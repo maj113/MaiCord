@@ -16,8 +16,7 @@ MessageResultCardHeaderLayout message_result_card_header_layout(float left, floa
     const float name = wanted < room ? wanted : room;
     MessageResultCardHeaderLayout layout{};
     layout.name = {left, 0, left + name, 0};
-    if (stamp > 0)
-        layout.timestamp = {left + name + kMessageResultCardHeaderGap, 0, right, 0};
+    if (stamp > 0) layout.timestamp = {left + name + kMessageResultCardHeaderGap, 0, right, 0};
     return layout;
 }
 } // namespace maicord

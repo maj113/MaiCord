@@ -32,12 +32,10 @@ bool local_day_date(u64 second, MessageLocalDay* day, u32* date, Convert convert
         if (convert(end, &local) && calendar_date(local) == day->date && local.wHour == 23 && local.wMinute == 59 &&
             local.wSecond == 59)
             day->last_second = end;
-        else
-            day->failed_end = end;
+        else day->failed_end = end;
     }
     if (second < day->first_second || second > day->last_second) {
-        if (!convert(second, &local))
-            return false;
+        if (!convert(second, &local)) return false;
         const u64 end = second + 86'399u - (local.wHour * 3'600u + local.wMinute * 60u + local.wSecond);
         day->date = calendar_date(local);
         day->first_second = day->last_second = second;

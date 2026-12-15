@@ -97,9 +97,7 @@ struct MessageActionBarResult {
     MessageActionBarError error;
     bool changed;
 
-    constexpr bool ok() const noexcept {
-        return error == MessageActionBarError::none;
-    }
+    constexpr bool ok() const noexcept { return error == MessageActionBarError::none; }
 };
 
 struct MessageActionBarHit {
@@ -118,9 +116,7 @@ struct MessageActionBarPointerResult {
     MessageActionBarError error;
     bool changed;
 
-    constexpr bool ok() const noexcept {
-        return error == MessageActionBarError::none;
-    }
+    constexpr bool ok() const noexcept { return error == MessageActionBarError::none; }
 };
 
 struct MessageActionBar {
@@ -140,6 +136,8 @@ struct MessageActionBar {
     // Items before this index are quick reactions followed by a section gap.
     u8 section_end;
     u8 item_count;
+    // A pointer hovering a message opens the bar. The touch shell has none (each reader tests kUiTouchShell first): a
+    // long press opens the message sheet with the bar's actions (message_context_sheet_order).
     bool active;
 };
 

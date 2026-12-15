@@ -65,8 +65,7 @@ bool retain_system_text(MessageTextPresentation* presentation, const ChatStateSt
     input.content = content;
     const UserRecord* author = users && record.author_id ? user_store_find(*users, record.author_id) : nullptr;
     input.author = member_nickname(*presentation, state, record.channel_id, record.author_id);
-    if (!input.author.bytes)
-        input.author = author ? user_store_name(*users, *author) : Utf8View{};
+    if (!input.author.bytes) input.author = author ? user_store_name(*users, *author) : Utf8View{};
     const ChannelRecord* channel = chat_state_store_find_channel(state, record.channel_id);
     if (channel && channel->guild_id) {
         if (const GuildRecord* guild = chat_state_store_find_guild(state, channel->guild_id))
@@ -87,8 +86,7 @@ bool retain_system_text(MessageTextPresentation* presentation, const ChatStateSt
         } else if (target_id && users) {
             if (const UserRecord* target = user_store_find(*users, target_id)) {
                 const Utf8View name = user_store_name(*users, *target);
-                if (name.bytes)
-                    input.target = name;
+                if (name.bytes) input.target = name;
             }
         }
         input.same_user = target_id && target_id == record.author_id;
@@ -96,9 +94,8 @@ bool retain_system_text(MessageTextPresentation* presentation, const ChatStateSt
         input.call_ended = rich->system.call_ended;
         input.call_participated = rich->system.call_participated;
         input.call_ended_ms = rich->system.call_ended_ms;
-        if (record.type == message_type_poll_result) {
+        if (record.type == message_type_poll_result)
             input.poll_question = poll_result_field(*rich_store, *rich, utf8_literal("poll_question_text"));
-        }
     }
     const u32 available = presentation->utf8.count - presentation->utf8_count;
     MessageSystemText system{};
@@ -147,8 +144,7 @@ bool retain_system_text(MessageTextPresentation* presentation, const ChatStateSt
             kind = MessageMarkdownSemanticKind::link;
             flags = text_style_bold | text_style_link;
             break;
-        case MessageSystemSpanKind::emphasis:
-            break;
+        case MessageSystemSpanKind::emphasis: break;
         }
         presentation->styles[presentation->style_count++] = TextStyleSpan{span.offset, span.bytes, flags};
         if (target && kind != MessageMarkdownSemanticKind::none)
@@ -175,16 +171,14 @@ bool retain_system_text(MessageTextPresentation* presentation, const ChatStateSt
 bool append_obscure_label(MessageTextPresentation* presentation, MessageMediaObscure obscure, const UiRect& media,
                           const UiWidgetReference& owner, const UiRect& clip, const Theme& theme, const MessageRecord& record,
                           u16 measurement) noexcept {
-    if (obscure == MessageMediaObscure::none)
-        return true;
+    if (obscure == MessageMediaObscure::none) return true;
     const Utf8View label = message_media_obscure_label(obscure);
     const bool notice = message_media_obscure_notice(obscure);
     const UiRect box = notice
                            ? UiRect{media.left + 12.0f, media.top, media.right - 12.0f, media.bottom}
                            : message_media_obscure_pill(media, obscure);
     const UiRect visible = ui_rect_intersection(clip, box);
-    if (!ui_rect_has_area(box) || !ui_rect_has_area(visible) || box.right - box.left < 8.0f)
-        return true;
+    if (!ui_rect_has_area(box) || !ui_rect_has_area(visible) || box.right - box.left < 8.0f) return true;
     return append_marked(presentation, label, notice ? TextStyleSpan{} : TextStyleSpan{0, label.bytes, text_style_bold},
                          nullptr, owner, box, visible,
                          notice ? ui_background_muted_text_color(theme) : theme.tokens.text.on_accent, &record,
@@ -217,8 +211,7 @@ bool append_alt_badge(MessageTextPresentation* presentation, Utf8View descriptio
         return true;
     const UiRect box{media.left + 12.5f, media.bottom - 36.0f, media.left + 64.0f, media.bottom - 4.0f};
     const UiRect visible = ui_rect_intersection(clip, box);
-    if (!ui_rect_has_area(visible))
-        return true;
+    if (!ui_rect_has_area(visible)) return true;
     constexpr Utf8View label = utf8_literal("ALT");
     const MessageMarkdownSemantic semantic{attachment | (snapshot ? kMessageAltSnapshot : 0ull), 0, label.bytes, 0, 0,
                                            MessageMarkdownSemanticKind::alt_text, 0};
@@ -244,8 +237,7 @@ bool append_plugin_accessories(MessageTextPresentation* presentation, const UiPl
     for (u32 index = 0; index < decoration.accessory_count && index < kUiPluginRenderAccessories; ++index) {
         const UiPluginRenderNode& node = decoration.accessories[index];
         const Utf8View text = node.text.bytes ? node.text : node.tooltip;
-        if (!text.bytes)
-            continue;
+        if (!text.bytes) continue;
         const bool button = node.kind == kUiPluginRenderButton;
         const bool link = node.kind == kUiPluginRenderLink;
         const MessageMarkdownSemantic semantic{index + 1u, 0, text.bytes,
@@ -270,8 +262,6 @@ bool append_plugin_accessories(MessageTextPresentation* presentation, const UiPl
                             .source_id = kUiPluginRenderGeneratedSource}))
             return !ui_rect_has_area(clip);
         auto& command = presentation->commands[before];
-        // The measured width is known from the previous pass: wrap a node that
-        // would cross the line end onto the next line.
         const float width = maximum(command.measured_width, 0.0f);
         if (placed && x > region.left && x + width > region.right) {
             x = region.left;
@@ -281,8 +271,7 @@ bool append_plugin_accessories(MessageTextPresentation* presentation, const UiPl
         x += width + 12.0f;
         placed = true;
     }
-    if (placed)
-        *top += kAnnotationLineHeight;
+    if (placed) *top += kAnnotationLineHeight;
     return true;
 }
 
@@ -309,8 +298,7 @@ bool append_plugin_card(MessageTextPresentation* presentation, const UiPluginRen
     const auto append = [&](Utf8View text, u32 style, u8 size, u64 target, float x, const Color& color, u8 slot,
                             bool wrap, MessageTextCommand** placed) noexcept {
         *placed = nullptr;
-        if (!text.bytes || !ui_rect_has_area(clip))
-            return true;
+        if (!text.bytes || !ui_rect_has_area(clip)) return true;
         const MessageMarkdownSemantic semantic{target, 0, text.bytes,
                                                scoped_source_offset(kUiPluginRenderGeneratedSource, 0), 0,
                                                MessageMarkdownSemanticKind::link, 0};
@@ -356,8 +344,7 @@ bool append_plugin_card(MessageTextPresentation* presentation, const UiPluginRen
         y += kMessageEmbedBlockGap;
         float x = left, line = 0.0f;
         const auto part = [&](Utf8View text, u32 style, u64 target, const Color& color, u8 slot) noexcept {
-            if (!append(text, style, text_size_xs, target, x, color, slot, false, &command))
-                return false;
+            if (!append(text, style, text_size_xs, target, x, color, slot, false, &command)) return false;
             const float part_width = command ? command->measured_width : 0.0f;
             if (command && x > left && x + part_width > left + column) {
                 y += maximum(line, kMessageEmbedLineMinimum);
@@ -370,8 +357,7 @@ bool append_plugin_card(MessageTextPresentation* presentation, const UiPluginRen
             natural = maximum(natural, x - region.left + kMessageEmbedEndInset);
             return true;
         };
-        if (!part(card.caption, text_style_subtext, 0, muted, 18))
-            return false;
+        if (!part(card.caption, text_style_subtext, 0, muted, 18)) return false;
         for (u32 i = 0; i < buttons; ++i) {
             const UiPluginRenderCardButton& button = card.buttons[i];
             const u8 slot = static_cast<u8>(19 + 2 * i);
@@ -415,8 +401,7 @@ bool append_annotations(MessageTextPresentation* presentation, const MessageScen
     measured.items->plugin_card_top = 0.0f;
     measured.items->plugin_card_height = 0.0f;
     measured.items->plugin_card_width = 0.0f;
-    if (forwarded)
-        return true;
+    if (forwarded) return true;
     // A failure on a control shows under its action row instead.
     const bool failed = scene.interaction.failed && scene.interaction.message_id == record.id &&
                         failed_component_host(scene, record) == kMessageComponentNone;
@@ -429,8 +414,7 @@ bool append_annotations(MessageTextPresentation* presentation, const MessageScen
         return true;
     }
     const UiLayoutNode* notice = message_scene_layout_node(scene, row.notice);
-    if (!notice)
-        return fail(presentation, MessageTextPresentationError::layout);
+    if (!notice) return fail(presentation, MessageTextPresentationError::layout);
     const UiRect region = notice->content_rectangle;
     float top = region.top + offset;
     const UiWidgetReference owner{&scene.widgets, row.notice};
@@ -455,11 +439,10 @@ bool append_annotations(MessageTextPresentation* presentation, const MessageScen
         // notice's shaped width ("Only you can see this \u2022 Dismiss message"). The icon cell is an EM SPACE, a
         // 4-DIP gap and a joiner, as the status icons and link chips have.
         const auto notice_text =
-            utf8_literal("\xE2\x80\x83\xE2\x80\x85\xE2\x80\x8DOnly you can see this \xE2\x80\xA2 ");
+            utf8_literal("\xE2\x80\x83\xE2\x80\x85\xE2\x80\x8DOnly you see this \xE2\x80\xA2 ");
         const auto dismiss_text = utf8_literal("Dismiss message");
         const UiRect line{region.left, top, maximum(region.left + 1.0f, region.right), top + kAnnotationLineHeight};
         if (ui_rect_has_area(ui_rect_intersection(line, row_clip))) {
-            // The footer is set in the small muted type.
             const MessageMarkdownSemantic eye{static_cast<u64>(MessageMarkdownChipIcon::ephemeral), 0, 3, 0, 0,
                                               MessageMarkdownSemanticKind::chip_icon, 0};
             if (!append_marked(presentation, notice_text, {0, notice_text.bytes, text_style_subtext}, &eye, owner, line,
@@ -493,8 +476,7 @@ bool append_edited_tail(MessageTextPresentation* presentation, const MessageScen
                         const MessageSceneRowWidget& row, const UiRect& row_clip, const Theme& theme,
                         const MessageRecord& record, u16 measurement_index) noexcept {
     const UiLayoutNode* group = message_scene_layout_node(scene, row.edited);
-    if (!group)
-        return fail(presentation, MessageTextPresentationError::layout);
+    if (!group) return fail(presentation, MessageTextPresentationError::layout);
     // The group takes the line's height from this pass, as the notice group does.
     MessageTextMeasurement& measured = presentation->measurements[measurement_index];
     measured.rich_layout.edited = measured.items->edited_height = kAnnotationLineHeight;
@@ -522,8 +504,7 @@ bool append_card_line(MessageTextPresentation* presentation, const Utf8View& tex
                       const UiRect& rectangle, const UiRect& clip, const Color& color, const MessageRecord& record, u8 slot,
                       u16 measurement, UiTextAlignment alignment = UiTextAlignment::start) noexcept {
     const UiRect visible = ui_rect_intersection(clip, rectangle);
-    if (!text.bytes || !ui_rect_has_area(rectangle) || !ui_rect_has_area(visible))
-        return true;
+    if (!text.bytes || !ui_rect_has_area(rectangle) || !ui_rect_has_area(visible)) return true;
     // Measured (notice kind: no height contribution) so centred labels align.
     return append_marked(presentation, text, style ? TextStyleSpan{0, text.bytes, style} : TextStyleSpan{}, nullptr,
                          owner, rectangle, visible, color, &record, measurement,
@@ -568,21 +549,18 @@ bool append_event_card(MessageTextPresentation* presentation, const MessageScene
         detail_bytes += take;
     };
     if (event) {
-        if (event->entity == ScheduledEventEntity::external)
-            add({event->location, event->location_bytes});
+        if (event->entity == ScheduledEventEntity::external) add({event->location, event->location_bytes});
         else if (const auto* channel = chat_state_store_find_channel(state, event->channel_id))
             add(chat_state_store_channel_name(state, *channel));
         if (event->user_count_known) {
-            if (detail_bytes)
-                add(utf8_literal(" \xC2\xB7 "));
+            if (detail_bytes) add(utf8_literal(" \xC2\xB7 "));
             char count[16];
             add({count, decimal_write_grouped(count, event->user_count)});
             add(utf8_literal(" interested"));
         }
     }
     Utf8View detail{};
-    if (detail_bytes && !retain_text(presentation, {detail_storage, detail_bytes}, &detail))
-        return false;
+    if (detail_bytes && !retain_text(presentation, {detail_storage, detail_bytes}, &detail)) return false;
     return append_card_line(presentation, header, text_style_bold, owner, geometry.header, row_clip,
                             event && event->status == ScheduledEventStatus::active
                                 ? theme.tokens.text.positive
@@ -615,11 +593,9 @@ bool append_invite_cards(MessageTextPresentation* presentation, const MessageSce
         total += kMessageInviteCardHeight + (i ? kMessageInviteCardGap : 0.0f);
         const UiWidgetHandle item_widget = message_scene_rich_item_widget(row, MessageSceneRichItemKind::invite, i);
         const UiLayoutNode* node = message_scene_layout_node(scene, item_widget);
-        if (!node)
-            return fail(presentation, MessageTextPresentationError::layout);
+        if (!node) return fail(presentation, MessageTextPresentationError::layout);
         const auto geometry = message_invite_card_geometry(node->rectangle);
-        if (!ui_rect_has_area(ui_rect_intersection(geometry.card, row_clip)))
-            continue;
+        if (!ui_rect_has_area(ui_rect_intersection(geometry.card, row_clip))) continue;
         const UiWidgetReference owner{&scene.widgets, item_widget};
         if (invite_link_event(links[i])) {
             if (!append_event_card(presentation, scene, links[i], geometry, owner, record, state, theme, row_clip,
@@ -634,8 +610,7 @@ bool append_invite_cards(MessageTextPresentation* presentation, const MessageSce
         Utf8View name = known ? Utf8View{entry->invite.name, entry->invite.name_bytes}
                         : invalid ? utf8_literal("Invalid invite")
                                   : utf8_literal("Loading invite\xE2\x80\xA6");
-        if (known && !name.bytes)
-            name = utf8_literal("Unnamed server");
+        if (known && !name.bytes) name = utf8_literal("Unnamed server");
         char detail_storage[96];
         u32 detail_bytes = 0;
         if (known && entry->invite.counts_known) {
@@ -651,12 +626,11 @@ bool append_invite_cards(MessageTextPresentation* presentation, const MessageSce
         Utf8View detail{};
         if (detail_bytes && !retain_text(presentation, {detail_storage, detail_bytes}, &detail))
             return false;
-        if (invalid)
-            detail = utf8_literal("This invite may have expired.");
+        if (invalid) detail = utf8_literal("The invite may have expired.");
         const bool joined = known && (entry->joined || chat_state_store_find_guild(state, entry->invite.guild_id));
         const u8 ordinal = static_cast<u8>(i);
-        if (!append_card_line(presentation, invalid ? utf8_literal("You received an invite, but\xE2\x80\xA6")
-                                                    : utf8_literal("You've been invited to join a server"),
+        if (!append_card_line(presentation, invalid ? utf8_literal("You got an invite, but\xE2\x80\xA6")
+                                                    : utf8_literal("Server invite"),
                               text_style_bold, owner, geometry.header, row_clip,
                               ui_background_muted_text_color(theme), record, ordinal, measurement_index) ||
             !append_card_line(presentation, name, known ? text_style_bold : 0, owner, geometry.name, row_clip,
@@ -682,6 +656,53 @@ bool append_invite_cards(MessageTextPresentation* presentation, const MessageSce
         }
     }
     measurement->rich_layout.invites = total;
+    return true;
+}
+
+// A Checkpoint card: its title, then each stat's value over its caption, in the cells presentation.cpp paints the
+// card's icons and pictures in. The card's width and height go to `items` first: it lays out from them.
+__declspec(noinline) bool append_checkpoint_card(MessageTextPresentation* presentation, const MessageScene& scene,
+                                                 const MessageSceneRowWidget& row, const MessageRichStore& store,
+                                                 const MessageRichRecord& rich, u32 index, const Theme& theme,
+                                                 const UiRect& clip, const MessageRecord& record,
+                                                 u16 measurement_index, MessageRichItemLayout* items,
+                                                 float text_width) noexcept {
+    const UiLayoutNode* region = message_scene_layout_node(scene, row.components);
+    const float available = region ? ui_rect_width(region->content_rectangle) : text_width;
+    items->component_widths[index] = maximum(1.0f, minimum(available, kMessageCheckpointCardWidth));
+    const u16 version = rich.components[index].style;
+    const u32 stats = message_checkpoint_stat_count(rich, index);
+    const Utf8View note = message_checkpoint_note(version, stats);
+    items->heights[kMessageRichComponentItemOffset + index] =
+        message_checkpoint_card_height(stats, note.bytes != 0, theme.scale);
+    const UiWidgetHandle widget = message_scene_rich_item_widget(row, MessageSceneRichItemKind::component, index);
+    const UiLayoutNode* node = message_scene_layout_node(scene, widget);
+    if (!node) return fail(presentation, MessageTextPresentationError::layout);
+    const UiRect card = node->rectangle;
+    if (!ui_rect_has_area(ui_rect_intersection(card, clip))) return true;
+    const UiWidgetReference owner{&scene.widgets, widget};
+    const MessageCheckpointCell title = message_checkpoint_title(card, theme.scale);
+    if (!append_card_line(presentation, gateway_checkpoint_label(version), text_style_bold, owner, title.value, clip,
+                          theme.text_primary, record, 0, measurement_index) ||
+        (note.bytes && !append_card_line(presentation, note, kTextStyleSizeCodeSm, owner, title.caption, clip,
+                                         theme.text_secondary, record, 0, measurement_index)))
+        return false;
+    u32 ordinal = 0;
+    for (u32 i = index + 1; i < rich.component_count; ++i) {
+        const MessageRichComponent& stat = rich.components[i];
+        if (stat.parent != index || stat.type != gateway_component_checkpoint_stat) continue;
+        const MessageCheckpointCell cell = message_checkpoint_cell(card, ordinal++, theme.scale);
+        char value[kMessageCheckpointValueBytes];
+        const u32 bytes = message_checkpoint_stat_value(store, stat, {value, sizeof(value)});
+        Utf8View retained{};
+        const u8 slot = static_cast<u8>(ordinal);
+        if ((bytes && !retain_text(presentation, {value, bytes}, &retained)) ||
+            !append_card_line(presentation, retained, text_style_bold, owner, cell.value, clip, theme.text_primary,
+                              record, slot, measurement_index) ||
+            !append_card_line(presentation, message_checkpoint_stat_caption(stat.style), kTextStyleSizeCodeSm, owner,
+                              cell.caption, clip, theme.text_secondary, record, slot, measurement_index))
+            return false;
+    }
     return true;
 }
 
@@ -711,8 +732,7 @@ bool append_plugin_collapsed(MessageTextPresentation* presentation, const UiPlug
     char* out = presentation->utf8.data + presentation->utf8_count;
     const u32 base = presentation->utf8_count - text_begin;
     u32 at = 0;
-    if (lead)
-        out[at++] = ' ';
+    if (lead) out[at++] = ' ';
     copy_bytes(out + at, label.data, label.bytes);
     copy_bytes(out + at + label.bytes, separator.data, separator.bytes);
     copy_bytes(out + at + label.bytes + separator.bytes, show.data, show.bytes);
@@ -735,8 +755,7 @@ bool append_plugin_collapsed(MessageTextPresentation* presentation, const UiPlug
 bool append_intro(MessageTextPresentation* presentation, const MessageScene& scene, const Theme& theme) noexcept {
     const MessageSceneIntroGeometry geometry = message_scene_intro_geometry(scene);
     const UiRect clip = geometry.area;
-    if (scene.content_gated || !ui_rect_has_area(clip))
-        return true;
+    if (scene.content_gated || !ui_rect_has_area(clip)) return true;
     const UiWidgetReference owner{&scene.widgets, scene.root};
     const MessageSceneIntro& intro = scene.intro;
     const struct {
@@ -776,9 +795,7 @@ bool append_rich_media_text(BuildContext& context, const MessageScene& scene,
             const UiWidgetHandle item_widget =
                 message_scene_rich_item_widget(row, MessageSceneRichItemKind::attachment, index);
             const UiLayoutNode* item_layout = message_scene_layout_node(scene, item_widget);
-            if (!item_layout) {
-                return fail(presentation, MessageTextPresentationError::layout);
-            }
+            if (!item_layout) return fail(presentation, MessageTextPresentationError::layout);
             const UiWidgetReference owner{&scene.widgets, item_widget};
             const float item_left = item_layout->content_rectangle.left;
             const auto& attachment = rich->attachments[index];
@@ -795,9 +812,8 @@ bool append_rich_media_text(BuildContext& context, const MessageScene& scene,
             const UiRect attachment_clip = ui_rect_intersection(
                 row_clip, {item_left, row_clip.top, item_left + item_width, row_clip.bottom});
             if (!initialize_flow(presentation, *item_layout, item_left, item_width, attachment_clip,
-                                 &flow)) {
+                                 &flow))
                 return false;
-            }
             const UiSize preview =
                 message_rich_attachment_preview_extent(*rich_store, rich->attachments[index], text_width);
             float required_extent = 42.0f;
@@ -817,8 +833,7 @@ bool append_rich_media_text(BuildContext& context, const MessageScene& scene,
                     auto& audio = *static_cast<AudioTextContext*>(source);
                     auto* p = audio.presentation;
                     Utf8View retained{};
-                    if (!retain_text(p, command.text, &retained))
-                        return false;
+                    if (!retain_text(p, command.text, &retained)) return false;
                     return append_marked(
                         p, retained, {0, command.text.bytes, command.style_flags}, nullptr, command.owner,
                         command.rectangle, command.clip, command.color, audio.record,
@@ -863,9 +878,7 @@ bool append_rich_media_text(BuildContext& context, const MessageScene& scene,
                 }
             } else {
                 Utf8View label = message_rich_store_string(*rich_store, rich->attachments[index].filename);
-                if (label.bytes == 0) {
-                    label = utf8_literal("Attachment");
-                }
+                if (label.bytes == 0) label = utf8_literal("Attachment");
                 UiRect label_rectangle{};
                 if (!ui_text_flow_advance(&flow, 7.0f) ||
                     !begin_flow_item_clamped(&flow, 36.0f, 44.0f, &label_rectangle) ||
@@ -878,9 +891,8 @@ bool append_rich_media_text(BuildContext& context, const MessageScene& scene,
             }
             const u32 slot = kMessageRichAttachmentItemOffset + index;
             if (!ui_text_flow_ensure_extent(&flow, required_extent) ||
-                !finish_flow(presentation, flow, &row_measurement.items->heights[slot])) {
+                !finish_flow(presentation, flow, &row_measurement.items->heights[slot]))
                 return fail(presentation, MessageTextPresentationError::layout);
-            }
             saturating_accumulate(presentation->rich.attachments);
         }
         row_measurement.rich_layout.attachments = rich_item_total(
@@ -895,9 +907,7 @@ bool append_rich_media_text(BuildContext& context, const MessageScene& scene,
             const UiWidgetHandle item_widget =
                 message_scene_rich_item_widget(row, MessageSceneRichItemKind::embed, index);
             const UiLayoutNode* item_layout = message_scene_layout_node(scene, item_widget);
-            if (!item_layout) {
-                return fail(presentation, MessageTextPresentationError::layout);
-            }
+            if (!item_layout) return fail(presentation, MessageTextPresentationError::layout);
             const UiWidgetReference owner{&scene.widgets, item_widget};
             MessageRichItemLayout& merged_items = *row_measurement.items;
             if (message_rich_embed_merge_host(*rich_store, *rich, index) != index) {
@@ -919,16 +929,15 @@ bool append_rich_media_text(BuildContext& context, const MessageScene& scene,
             const MessageRichEmbedPlan plan = message_rich_embed_plan(*rich_store, embed);
             const bool media_only = plan.media_only;
             const UiSize thumb = message_rich_embed_thumbnail_extent(
-                *rich_store, embed, maximum(1.f, embed_width - kMessageEmbedContentInset - kMessageEmbedEndInset));
+                *rich_store, embed, plan, maximum(1.f, embed_width - kMessageEmbedContentInset - kMessageEmbedEndInset));
             const bool thumbnail = thumb.width > 0.0f;
             const float thumbnail_inset = thumbnail ? thumb.width + kMessageEmbedThumbnailGap : 0;
             const float body_width = maximum(1.f, embed_width - thumbnail_inset);
             const UiRect embed_clip = ui_rect_intersection(
                 row_clip, UiRect{embed_left, row_clip.top, embed_left + embed_width, row_clip.bottom});
             if (!ui_rect_has_area(embed_clip) ||
-                !initialize_flow(presentation, *item_layout, embed_left, body_width, embed_clip, &flow)) {
+                !initialize_flow(presentation, *item_layout, embed_left, body_width, embed_clip, &flow))
                 return false;
-            }
             const u32 embed_command_begin = presentation->command_count;
             float natural_width = 0;
             MessageRichItemLayout& measured_items = *row_measurement.items;
@@ -962,8 +971,7 @@ bool append_rich_media_text(BuildContext& context, const MessageScene& scene,
                 // Author: optional 24-DIP round icon, semibold name, author.url link.
                 const Utf8View author_name = message_rich_store_string(*rich_store, embed.author_name);
                 if (author_name.bytes) {
-                    if (!block_gap())
-                        return fail(presentation, MessageTextPresentationError::layout);
+                    if (!block_gap()) return fail(presentation, MessageTextPresentationError::layout);
                     const bool icon = message_rich_embed_author_icon(*rich_store, embed).bytes != 0;
                     const float inset =
                         kMessageEmbedContentInset + (icon ? kMessageEmbedAuthorIcon + kMessageEmbedIconGap : 0.0f);
@@ -1013,9 +1021,8 @@ bool append_rich_media_text(BuildContext& context, const MessageScene& scene,
                 if (plan.fields &&
                     !append_embed_fields(&context, *rich_store, *rich, embed, &flow, theme.text_primary,
                                          theme.text_primary, owner, measurement_index, &natural_width,
-                                         plan.markdown)) {
+                                         plan.markdown))
                     return false;
-                }
                 natural_width += thumbnail_inset;
                 if (thumbnail &&
                     !ui_text_flow_ensure_extent(
@@ -1026,17 +1033,11 @@ bool append_rich_media_text(BuildContext& context, const MessageScene& scene,
             measured_items.embed_media_tops[index] = 0.0f;
             measured_items.embed_media_widths[index] = 0.0f;
             measured_items.embed_media_heights[index] = 0.0f;
-            MessageRichEmbedMediaSelection media{};
             MessageRichEmbedGallery gallery{};
-            UiSize extent{};
             // A gallery sits in the text column, beside any corner thumbnail.
-            if (message_rich_embed_gallery(*rich_store, *rich, index, &gallery))
-                extent = {message_rich_embed_gallery_width(
-                              embed, maximum(0.0f, body_width - (media_only ? 0.0f : text_insets))),
-                          kMessageEmbedGalleryHeight};
-            else if (message_rich_embed_media_select(*rich_store, embed, &media))
-                extent = message_rich_embed_media_extent(
-                    media, maximum(0.0f, embed_width - (media_only ? 0.0f : text_insets)));
+            const UiSize extent = message_rich_embed_media_size(
+                *rich_store, *rich, index, maximum(0.0f, body_width - (media_only ? 0.0f : text_insets)),
+                maximum(0.0f, embed_width - (media_only ? 0.0f : text_insets)), &gallery);
             const float media_width = extent.width, media_height = extent.height;
             if (media_width > 0.0f && media_height > 0.0f) {
                 if (!media_only && !ui_text_flow_advance(&flow, kMessageEmbedMediaGap))
@@ -1066,14 +1067,12 @@ bool append_rich_media_text(BuildContext& context, const MessageScene& scene,
                                                   owner, embed_clip, theme, *record, measurement_index)))
                         return false;
                 }
-                if (!ui_text_flow_advance(&flow, media_height)) {
+                if (!ui_text_flow_advance(&flow, media_height))
                     return fail(presentation, MessageTextPresentationError::layout);
-                }
             }
             if (media_only) {
-                if (!ui_text_flow_ensure_extent(&flow, media_height)) {
+                if (!ui_text_flow_ensure_extent(&flow, media_height))
                     return fail(presentation, MessageTextPresentationError::layout);
-                }
             } else {
                 // Footer: optional 20-DIP round icon, "text \u2022 Yesterday at 10:08 PM".
                 const Utf8View footer = message_rich_store_string(*rich_store, embed.footer_text);
@@ -1106,8 +1105,7 @@ bool append_rich_media_text(BuildContext& context, const MessageScene& scene,
                     line = Utf8View{out, bytes};
                 }
                 if (line.bytes) {
-                    if (!block_gap())
-                        return fail(presentation, MessageTextPresentationError::layout);
+                    if (!block_gap()) return fail(presentation, MessageTextPresentationError::layout);
                     const bool icon = message_rich_embed_footer_icon(*rich_store, embed).bytes != 0;
                     const float inset =
                         kMessageEmbedContentInset + (icon ? kMessageEmbedFooterIcon + kMessageEmbedIconGap : 0.0f);
@@ -1120,9 +1118,8 @@ bool append_rich_media_text(BuildContext& context, const MessageScene& scene,
                         return false;
                     measure_from(first, inset + kMessageEmbedEndInset);
                 }
-                if (!ui_text_flow_advance(&flow, kMessageEmbedBottomInset + kMessageEmbedItemGap)) {
+                if (!ui_text_flow_advance(&flow, kMessageEmbedBottomInset + kMessageEmbedItemGap))
                     return fail(presentation, MessageTextPresentationError::layout);
-                }
             }
             const u32 slot = kMessageRichEmbedItemOffset + index;
             // The content width comes from the initial maximum-width pass.
@@ -1137,9 +1134,7 @@ bool append_rich_media_text(BuildContext& context, const MessageScene& scene,
             if (measured && retained_width <= 0)
                 measured_items.embed_widths[index] =
                     minimum(maximum_width, maximum(kMessageEmbedMinimumWidth, natural_width));
-            if (!finish_flow(presentation, flow, &row_measurement.items->heights[slot])) {
-                return false;
-            }
+            if (!finish_flow(presentation, flow, &row_measurement.items->heights[slot])) return false;
             saturating_accumulate(presentation->rich.embeds);
         }
         row_measurement.rich_layout.embeds = rich_item_total(*row_measurement.items,
@@ -1199,8 +1194,7 @@ __declspec(noinline) bool append_poll_text(MessageTextPresentation* presentation
         const auto& poll_text = *static_cast<PollTextContext*>(source);
         auto* p = poll_text.presentation;
         Utf8View retained{};
-        if (!retain_text(p, command.text, &retained))
-            return false;
+        if (!retain_text(p, command.text, &retained)) return false;
         return append_marked(p, retained,
                              command.style_flags != text_style_none ? TextStyleSpan{0, command.text.bytes, command.style_flags}
                                                                     : TextStyleSpan{},
@@ -1232,7 +1226,6 @@ __declspec(noinline) bool append_content_segments(
     const Color& content_color, const MessageRecord* record, u16 measurement_index, u16 source_id,
     const Color& role_color, u64 edited_unix_seconds) noexcept {
     QuoteSegment segments[kQuoteSegmentMaximum];
-    // Compact rows keep the name inline with the first line of the body.
     u32 segment_count = split ? split_quote_segments(display_content, styles, semantics, segments) : 0u;
     if (segment_count == 0) {
         segments[0] = QuoteSegment{display_content, styles, semantics, false, false};
@@ -1242,8 +1235,7 @@ __declspec(noinline) bool append_content_segments(
         // The label follows the last plain text; after a quote or a code block, or with no text at all, it
         // starts a line of its own. Without room the label is left out.
         u32 last = segment_count;
-        while (last != 0 && segments[last - 1].text.bytes == 0)
-            --last;
+        while (last != 0 && segments[last - 1].text.bytes == 0) --last;
         if (last != 0 && !segments[last - 1].quote && !segments[last - 1].code) {
             QuoteSegment& tail = segments[last - 1];
             append_edited_label(presentation, edited_unix_seconds, &tail.text, &tail.styles, &tail.semantics);
@@ -1257,14 +1249,12 @@ __declspec(noinline) bool append_content_segments(
     bool first_segment = true;
     for (u32 index = 0; index < segment_count; ++index) {
         const QuoteSegment& segment = segments[index];
-        if (segment.text.bytes == 0)
-            continue;
+        if (segment.text.bytes == 0) continue;
         float left = text_left + (segment.quote ? quote_text_inset() : 0.0f);
         float width = segment.quote ? quote_text_width(text_width) : text_width;
         if (segment.code) {
             // A message code block is at most 90% of the markup width.
-            if (first_segment)
-                content_top += kMessageCodeBlockInset;
+            if (first_segment) content_top += kMessageCodeBlockInset;
             left += kMessageCodeBlockInset;
             width = maximum(1.0f, width * 0.9f - 2.0f * kMessageCodeBlockInset);
         }

@@ -42,11 +42,7 @@ void message_scene_invalidate_geometry(MessageScene* scene) noexcept {
 }
 
 bool message_scene_bind_theme_styles(MessageScene* scene, const UiResolvedThemeStyles* styles) noexcept {
-    const u32 revision = styles && styles->ready ? styles->geometry_revision : 0;
-    if (scene->theme_styles == styles && scene->theme_geometry_revision == revision)
-        return false;
-    scene->theme_styles = styles;
-    scene->theme_geometry_revision = revision;
+    if (!ui_theme_styles_bind(&scene->theme_styles, &scene->theme_geometry_revision, styles)) return false;
     message_scene_invalidate_geometry(scene);
     return true;
 }
@@ -79,7 +75,7 @@ MessageMediaObscure message_scene_media_obscure(const MessageScene& scene, Messa
     const MessageMediaObscure obscure = message_media_obscure(
         scene.media_reveals, reveal_key, spoiler, explicit_media, policy.filter,
         message_rich_display().spoilers == MessageSpoilerReveal::always, policy.explicit_reveal_allowed);
-    if (obscure == MessageMediaObscure::blocked || !message_id || !scene.plugin_decorations ||
+    if (obscure == MessageMediaObscure::blocked || !message_id || !kUiPlugins || !scene.plugin_decorations ||
         !g_ui_plugin_render_query || !scene.timeline || !scene.timeline->store)
         return obscure;
     // Plugin media verdicts: hide replaces the preview like blocked media,
@@ -87,10 +83,8 @@ MessageMediaObscure message_scene_media_obscure(const MessageScene& scene, Messa
     const MessageRecord* record = message_store_find_record(*scene.timeline->store, message_id);
     const auto* decoration =
         record ? message_scene_plugin_decoration(scene, record->id, record->revision) : nullptr;
-    if (!decoration)
-        return obscure;
-    if (decoration->media == ui_plugin_media_hide)
-        return MessageMediaObscure::plugin_hidden;
+    if (!decoration) return obscure;
+    if (decoration->media == ui_plugin_media_hide) return MessageMediaObscure::plugin_hidden;
     if (decoration->media == ui_plugin_media_blur && obscure == MessageMediaObscure::none &&
         !message_media_revealed(scene.media_reveals, reveal_key))
         return MessageMediaObscure::explicit_content;
@@ -104,28 +98,22 @@ constexpr u8 kTombstoneTone = 4; // MC_TONE_CRITICAL
 const UiPluginRenderDecoration* message_scene_tombstone_decoration(const MessageScene& scene,
                                                                    const MessageRecord& record) noexcept {
     const auto* plugin = message_scene_plugin_decoration(scene, record.id, record.revision);
-    if (plugin)
-        copy_value(&g_tombstone_decoration, *plugin);
-    else
-        reset_value(&g_tombstone_decoration);
-    if (!g_tombstone_decoration.name_suffix.bytes) {
-        g_tombstone_decoration.name_suffix = utf8_literal("deleted");
-        g_tombstone_decoration.name_tone = kTombstoneTone;
-    }
+    if (plugin) copy_value(&g_tombstone_decoration, *plugin);
+    else reset_value(&g_tombstone_decoration);
+    g_tombstone_decoration.mark = utf8_literal("deleted");
+    g_tombstone_decoration.mark_tone = kTombstoneTone;
     return &g_tombstone_decoration;
 }
 
 bool message_scene_reveal_media(MessageScene* scene, u64 reveal_key) noexcept {
-    if (!message_media_reveal(&scene->media_reveals, reveal_key))
-        return false;
+    if (!message_media_reveal(&scene->media_reveals, reveal_key)) return false;
     // Blocked notices and blur labels can differ in height from previews.
     message_scene_invalidate_geometry(scene);
     return true;
 }
 
 bool message_scene_mark_unplayable(MessageScene* scene, u64 reveal_key, MessageMediaUnplayable reason) noexcept {
-    if (!message_media_mark_unplayable(&scene->media_unplayable, reveal_key, reason))
-        return false;
+    if (!message_media_mark_unplayable(&scene->media_unplayable, reveal_key, reason)) return false;
     // The box keeps its size; the text pass adds the label and the paint drops the play control.
     message_scene_invalidate_geometry(scene);
     return true;
@@ -139,10 +127,8 @@ bool message_scene_set_interaction(MessageScene* scene, const MessageSceneIntera
     const bool notice_changed = current.failed != interaction.failed ||
                                 (interaction.failed && current.message_id != interaction.message_id);
     scene->interaction = interaction;
-    if (notice_changed)
-        message_scene_invalidate_geometry(scene);
-    else
-        scene->dirty = true;
+    if (notice_changed) message_scene_invalidate_geometry(scene);
+    else scene->dirty = true;
     return true;
 }
 
@@ -153,32 +139,28 @@ u32 message_scene_invite_codes(const MessageScene& scene, const MessageRecord& r
         message_type_is_system(record.type) || plugin_folded(scene, record))
         return 0;
     const MessageStoreResult found = message_store_find(*scene.timeline->store, record.id);
-    if (!found.ok())
-        return 0;
+    if (!found.ok()) return 0;
     const Utf8View content = message_store_content(*scene.timeline->store, found.handle);
     return message_markdown_find_invites(
         content, {output.data, minimum<u32>(output.count, kMessageInviteCardMaximum)});
 }
 
 bool message_scene_set_content_gated(MessageScene* scene, bool gated) noexcept {
-    if (scene->content_gated == gated)
-        return false;
+    if (scene->content_gated == gated) return false;
     scene->content_gated = gated;
     scene->dirty = true;
     return true;
 }
 
 bool message_scene_bind_invite_cards(MessageScene* scene, const InviteCardCache* cache) noexcept {
-    if (scene->invite_cards == cache)
-        return false;
+    if (scene->invite_cards == cache) return false;
     scene->invite_cards = cache;
     message_scene_invalidate_geometry(scene);
     return true;
 }
 
 bool message_scene_bind_scheduled_events(MessageScene* scene, const ScheduledEventStore* events) noexcept {
-    if (scene->scheduled_events == events)
-        return false;
+    if (scene->scheduled_events == events) return false;
     scene->scheduled_events = events;
     return true;
 }
@@ -206,10 +188,8 @@ float message_scene_reply_line_height(const MessageScene& scene) noexcept {
 }
 
 bool message_scene_bind_poll_source(MessageScene* scene, const MessageScenePollBinding* binding) noexcept {
-    if (binding && (!binding->measure || !binding->backend_revision))
-        return false;
-    if (scene->polls == binding)
-        return true;
+    if (binding && (!binding->measure || !binding->backend_revision)) return false;
+    if (scene->polls == binding) return true;
     scene->polls = binding;
     scene->prepared_signature = 0;
     scene->dirty = true;
@@ -219,21 +199,20 @@ bool message_scene_bind_poll_source(MessageScene* scene, const MessageScenePollB
 bool message_scene_poll_projection(const MessageScene& scene, const MessageSceneRowWidget& row,
                                    const Theme& theme, const Slice<UiPollAnswer>& answers,
                                    UiPollProjection* out) noexcept {
-    if (!scene.active || row.forwarded_snapshot || row.redacted || !scene.polls ||
-        !scene.timeline || !scene.timeline->store || !ui_widget_manager_resolve(scene.widgets, row.poll))
+    if (!scene.active || row.forwarded_snapshot || row.redacted || !scene.timeline || !scene.timeline->store ||
+        !ui_widget_manager_resolve(scene.widgets, row.poll))
         return false;
     const auto* record = message_store_resolve(*scene.timeline->store, row.message);
     const auto* node = message_scene_layout_node(scene, row.poll);
     const auto* poll = record ? row_poll(scene, *record) : nullptr;
-    UiPollState state{};
+    UiPollState state;
     if (!record || record->id != row.message_id || record->revision != row.message_revision || !poll ||
         row.poll_content_revision != poll->content_revision ||
         row.poll_result_revision != poll->result_revision || !node ||
-        !poll_state(scene, *record, row.message, answers, &state))
+        !poll_state(scene, *record, *poll, row.message, answers, &state))
         return false;
-    const UiPollStyle style = ui_theme_poll_style(scene.theme_styles);
-    return ui_poll_controls_project(state, node->content_rectangle, style,
-                                    theme, scene.polls->measure, scene.polls->backend_revision, out);
+    return ui_poll_controls_project(state, node->content_rectangle, ui_theme_poll_style(scene.theme_styles), theme,
+                                    scene.polls->measure, scene.polls->backend_revision, out);
 }
 
 bool message_scene_initialize_owned(MessageScene* scene, MessageTimeline* timeline, u32 maximum_rows,
@@ -243,9 +222,8 @@ bool message_scene_initialize_owned(MessageScene* scene, MessageTimeline* timeli
     // its timeline and released its previous scene. Both pass constant row counts far below a widget slot.
     StableStorage owned_rows{};
     if (!stable_storage_initialize(&owned_rows, 2u * maximum_rows, initial_rows,
-                                   sizeof(MessageSceneRowWidget), alignof(MessageSceneRowWidget), false)) {
+                                   sizeof(MessageSceneRowWidget), false))
         return false;
-    }
     reset_value<MessageScene>(scene);
     scene->rows = Slice<MessageSceneRowWidget>{stable_storage_data<MessageSceneRowWidget>(owned_rows),
                                                owned_rows.capacity};
@@ -279,9 +257,8 @@ void message_scene_release(MessageScene* scene) noexcept {
 // Callers ask for more rows than the scene holds.
 static inline bool reserve_rows(MessageScene* scene, u32 required_rows) noexcept {
     if (required_rows > scene->snapshot_storage_offset ||
-        !stable_storage_grow(&scene->owned_rows, required_rows)) {
+        !stable_storage_grow(&scene->owned_rows, required_rows))
         return false;
-    }
     scene->rows =
         Slice<MessageSceneRowWidget>{stable_storage_data<MessageSceneRowWidget>(scene->owned_rows),
                                      minimum(scene->snapshot_storage_offset, scene->owned_rows.capacity)};
@@ -294,18 +271,25 @@ bool message_scene_set_highlight(MessageScene* scene, u64 message_id, float leve
         level = 0.0f;
     }
     level = minimum(level, 1.0f);
-    if (scene->highlight_message_id == message_id && scene->highlight_level == level)
-        return false;
+    if (scene->highlight_message_id == message_id && scene->highlight_level == level) return false;
     scene->highlight_message_id = message_id;
     scene->highlight_level = level;
     saturating_increment(scene->highlight_revision);
     return true;
 }
 
+#if defined(MAICORD_TOUCH_SHELL)
+bool message_scene_set_reply_target(MessageScene* scene, u64 message_id) noexcept {
+    if (scene->reply_target_id == message_id) return false;
+    scene->reply_target_id = message_id;
+    saturating_increment(scene->highlight_revision);
+    return true;
+}
+#endif
+
 bool message_scene_set_unread_cursor(MessageScene* scene, u64 channel_id, u64 last_read_message_id,
                                      bool known) noexcept {
-    if (!scene->timeline || !scene->timeline->store || (known && !channel_id))
-        return false;
+    if (!scene->timeline || !scene->timeline->store || (known && !channel_id)) return false;
     if (!known) {
         channel_id = 0;
         last_read_message_id = 0;
@@ -322,21 +306,17 @@ bool message_scene_set_unread_cursor(MessageScene* scene, u64 channel_id, u64 la
 }
 
 bool message_scene_show_result_cards(MessageScene* scene) noexcept {
-    if (!scene->timeline)
-        return false;
-    if (scene->result_cards)
-        return true;
+    if (!scene->timeline) return false;
+    if (scene->result_cards) return true;
     // Result cards show no intro. A zero intro height keeps the first row's extent free of it.
     scene->result_cards = true;
     scene->intro_height = 0.0f;
-    saturating_increment(scene->result_card_revision);
     scene->dirty = true;
     return true;
 }
 
 MessageHandle message_scene_source_handle(const MessageScene& scene, u32 index) noexcept {
-    if (!scene.timeline || !scene.timeline->store)
-        return {};
+    if (!scene.timeline || !scene.timeline->store) return {};
     if (scene.source_order.count)
         return index < scene.source_order.count ? scene.source_order[index] : MessageHandle{};
     return message_store_ordered_handle(*scene.timeline->store, index);
@@ -355,8 +335,7 @@ bool message_scene_set_source_order(MessageScene* scene, const ConstSlice<Messag
         scene->source_order_revision == revision)
         return true;
     for (u32 i = 0; i < order.count; ++i) {
-        if (!message_store_resolve(*scene->timeline->store, order[i]))
-            return false;
+        if (!message_store_resolve(*scene->timeline->store, order[i])) return false;
     }
     scene->source_order = order;
     scene->source_order_revision = revision;
@@ -370,15 +349,11 @@ namespace {
 // DM and group DM avatar 80 px (no margin).
 inline float intro_icon_extent(MessageSceneIntroKind kind) noexcept {
     switch (kind) {
-    case MessageSceneIntroKind::channel:
-        return 68.0f;
-    case MessageSceneIntroKind::thread:
-        return 64.0f;
+    case MessageSceneIntroKind::channel: return 68.0f;
+    case MessageSceneIntroKind::thread: return 64.0f;
     case MessageSceneIntroKind::direct_message:
-    case MessageSceneIntroKind::group_direct_message:
-        return 80.0f;
-    default:
-        return 0.0f;
+    case MessageSceneIntroKind::group_direct_message: return 80.0f;
+    default: return 0.0f;
     }
 }
 inline float intro_icon_margin(MessageSceneIntroKind kind) noexcept {
@@ -386,8 +361,7 @@ inline float intro_icon_margin(MessageSceneIntroKind kind) noexcept {
 }
 float intro_measure_text(MessageScene* scene, u16 item, const Utf8View& text, const ConstSlice<TextStyleSpan>& styles,
                          float width, float line, float em) noexcept {
-    if (!text.bytes)
-        return 0.0f;
+    if (!text.bytes) return 0.0f;
     if (scene->intro_measure) {
         u64 signature = hash64_words(kHash64Seed, text.data, text.bytes);
         for (u32 index = 0; index < styles.count; ++index)
@@ -420,8 +394,7 @@ void refresh_intro_measurement(MessageScene* scene, float viewport_width) noexce
         return;
     }
     const float width = maximum(1.0f, viewport_width - 2.0f * kMessageSceneIntroMargin);
-    if (scene->intro_measured_width == width)
-        return;
+    if (scene->intro_measured_width == width) return;
     const Utf8View header = message_scene_intro_header(intro);
     const Utf8View subtitle = message_scene_intro_subtitle(intro);
     const Utf8View description = message_scene_intro_description(intro);
@@ -436,26 +409,22 @@ void refresh_intro_measurement(MessageScene* scene, float viewport_width) noexce
                            kMessageSceneIntroDescriptionLine * scale, 16.0f * scale);
     float height = 2.0f * kMessageSceneIntroMargin + intro_icon_margin(intro.kind) + intro_icon_extent(intro.kind) +
                    scene->intro_subtitle_height + scene->intro_description_height;
-    if (header.bytes)
-        height += 2.0f * kMessageSceneIntroHeaderMargin + scene->intro_header_height;
+    if (header.bytes) height += 2.0f * kMessageSceneIntroHeaderMargin + scene->intro_header_height;
     scene->intro_height = height;
     scene->intro_measured_width = width;
 }
 // The intro occupies the top of the first row, or with no rows the bottom of
 // the viewport (an empty channel's beginning).
 inline UiRect intro_area(const MessageScene& scene) noexcept {
-    if (!scene.active || !(scene.intro_height > 0.0f))
-        return {};
+    if (!scene.active || !(scene.intro_height > 0.0f)) return {};
     if (scene.timeline && scene.timeline->list && scene.timeline->list->count == 0)
         return {scene.viewport.left, scene.viewport.bottom - scene.intro_height, scene.viewport.right,
                 scene.viewport.bottom};
     for (u32 index = 0; index < scene.count; ++index) {
         const auto& row = scene.rows[index];
-        if (row.source_index != 0 || row.forwarded_snapshot)
-            continue;
+        if (row.source_index != 0 || row.forwarded_snapshot) continue;
         const auto* node = message_scene_layout_node(scene, row.widget);
-        if (!node)
-            return {};
+        if (!node) return {};
         UiRect area = node->rectangle;
         area.bottom = minimum(area.bottom, area.top + scene.intro_height);
         return area;
@@ -465,24 +434,19 @@ inline UiRect intro_area(const MessageScene& scene) noexcept {
 struct IntroWriter {
     MessageSceneIntro* intro;
     u32 used;
-    // Appends whole UTF-8 sequences while they fit.
     __declspec(noinline) void append(const char* source, u32 count) noexcept {
         for (u32 offset = 0; source && offset < count;) {
             const Utf8DecodeResult decoded = utf8_decode_one(source + offset, count - offset);
-            if (!decoded.valid || decoded.width > kMessageSceneIntroTextBytes - used)
-                return;
+            if (!decoded.valid || decoded.width > kMessageSceneIntroTextBytes - used) return;
             copy_bytes(intro->text + used, source + offset, decoded.width);
             used += decoded.width;
             offset += decoded.width;
         }
     }
-    void add(const Utf8View& text) noexcept {
-        append(text.data, text.bytes);
-    }
+    void add(const Utf8View& text) noexcept { append(text.data, text.bytes); }
     template <usize Count> __forceinline void add(const char (&text)[Count]) noexcept {
         append(text, Count - 1);
     }
-    // Marks the text written since `begin` bold.
     void bold_since(u32 description_begin, u32 begin) noexcept {
         if (used > begin && intro->description_span_count < kMessageSceneIntroSpanMaximum)
             intro->description_spans[intro->description_span_count++] = {begin - description_begin, used - begin,
@@ -506,7 +470,6 @@ bool message_scene_intro_compose(MessageSceneIntro* intro, MessageSceneIntroKind
     intro->channel_id = channel_id;
     intro->locked = locked;
     IntroWriter out{intro, 0};
-    // Header (channel welcome / thread name / conversation name).
     if (kind == MessageSceneIntroKind::channel) {
         out.add("Welcome to #");
         out.add(name);
@@ -515,7 +478,6 @@ bool message_scene_intro_compose(MessageSceneIntro* intro, MessageSceneIntroKind
         out.add(name);
     }
     intro->header_bytes = out.used;
-    // Subtitle: a DM recipient's username.
     if (kind == MessageSceneIntroKind::direct_message) {
         out.add(username);
         intro->user_id = user_id;
@@ -524,30 +486,29 @@ bool message_scene_intro_compose(MessageSceneIntro* intro, MessageSceneIntroKind
     const u32 description = out.used;
     switch (kind) {
     case MessageSceneIntroKind::channel:
-        out.add("This is the start of the #");
+        out.add("The #");
         out.add(name);
         if (locked) {
             out.add(" ");
             out.bold(description, utf8_literal("private"));
         }
-        out.add(" channel.");
+        out.add(" channel starts here.");
         break;
     case MessageSceneIntroKind::thread:
-        if (locked)
-            out.add("@mention users to add them to this private thread.");
+        if (locked) out.add("@mention users to add them to this private thread.");
         break;
     case MessageSceneIntroKind::direct_message:
-        out.add("This is the beginning of your direct message history with ");
+        out.add("Your direct messages with ");
         out.bold(description, name);
-        out.add(".");
+        out.add(" start here.");
         break;
     case MessageSceneIntroKind::group_direct_message:
-        out.add("Welcome to the beginning of the ");
+        out.add("The ");
         out.bold(description, name);
-        out.add(" group.");
+        out.add(" group starts here.");
         break;
     case MessageSceneIntroKind::no_history: {
-        out.add("You do not have permission to view the message history of ");
+        out.add("You cannot see the message history of ");
         const u32 begin = out.used;
         out.add("#");
         out.add(name);
@@ -555,8 +516,7 @@ bool message_scene_intro_compose(MessageSceneIntro* intro, MessageSceneIntroKind
         out.add(".");
         break;
     }
-    default:
-        break;
+    default: break;
     }
     intro->description_bytes = out.used - description;
     return true;
@@ -582,12 +542,9 @@ bool message_scene_set_intro(MessageScene* scene, const MessageSceneIntro* intro
     signature = hash64_words(signature, intro ? intro->description_spans : nullptr,
                              (intro ? intro->description_span_count : 0) * static_cast<u32>(sizeof(TextStyleSpan)));
     scene->intro_measure = measure;
-    if (signature == scene->intro_signature)
-        return false;
-    if (intro)
-        copy_value(&scene->intro, *intro);
-    else
-        reset_value(&scene->intro);
+    if (signature == scene->intro_signature) return false;
+    if (intro) copy_value(&scene->intro, *intro);
+    else reset_value(&scene->intro);
     scene->intro_signature = signature;
     scene->intro_header_style = {0, header_bytes, text_style_bold, text_size_xxl, {}};
     scene->intro_subtitle_style = {0, subtitle_bytes, text_style_bold, text_size_lg, {}};
@@ -602,16 +559,14 @@ bool message_scene_set_intro(MessageScene* scene, const MessageSceneIntro* intro
 MessageSceneIntroGeometry message_scene_intro_geometry(const MessageScene& scene) noexcept {
     MessageSceneIntroGeometry geometry{};
     const UiRect area = intro_area(scene);
-    if (!ui_rect_has_area(area))
-        return geometry;
+    if (!ui_rect_has_area(area)) return geometry;
     const MessageSceneIntro& intro = scene.intro;
     geometry.area = area;
     const float left = area.left + kMessageSceneIntroMargin;
     const float right = maximum(left + 1.0f, area.right - kMessageSceneIntroMargin);
     float top = area.top + kMessageSceneIntroMargin + intro_icon_margin(intro.kind);
     const float icon = intro_icon_extent(intro.kind);
-    if (icon > 0.0f)
-        geometry.icon = {left, top, left + icon, top + icon};
+    if (icon > 0.0f) geometry.icon = {left, top, left + icon, top + icon};
     top += icon;
     if (intro.header_bytes) {
         top += kMessageSceneIntroHeaderMargin;
@@ -627,16 +582,31 @@ MessageSceneIntroGeometry message_scene_intro_geometry(const MessageScene& scene
     return geometry;
 }
 
+#if defined(MAICORD_TOUCH_SHELL)
+UiRect message_scene_date_divider_rectangle(const MessageScene& scene, const MessageSceneRowWidget& row) noexcept {
+    const auto* node = scene.active && row.day_start && !row.forwarded_snapshot && row.message_id
+                           ? message_scene_layout_node(scene, row.widget)
+                           : nullptr;
+    if (!node) return {};
+    auto rectangle = node->rectangle;
+    rectangle.top = minimum(rectangle.bottom, rectangle.top + intro_row_height(scene, row));
+    rectangle.bottom = minimum(rectangle.bottom, rectangle.top + kMessageSceneDateDividerHeight);
+    return rectangle;
+}
+#endif
 UiRect message_scene_unread_divider_rectangle(const MessageScene& scene,
                                               const MessageSceneRowWidget& row) noexcept {
     if (!scene.active || !scene.unread_cursor_known || row.forwarded_snapshot || !row.message_id ||
         row.message_id != scene.unread_first_message_id)
         return {};
     const auto* node = message_scene_layout_node(scene, row.widget);
-    if (!node)
-        return {};
+    if (!node) return {};
     auto rectangle = node->rectangle;
     rectangle.top = minimum(rectangle.bottom, rectangle.top + intro_row_height(scene, row));
+#if defined(MAICORD_TOUCH_SHELL)
+    if (row.day_start)
+        rectangle.top = minimum(rectangle.bottom, rectangle.top + kMessageSceneDateDividerHeight);
+#endif
     rectangle.bottom = minimum(rectangle.bottom, rectangle.top + kUiUnreadDividerStyle.height);
     return rectangle;
 }
@@ -644,23 +614,37 @@ UiRect message_scene_unread_divider_rectangle(const MessageScene& scene,
 UiRect message_scene_message_rectangle(const MessageScene& scene,
                                        const MessageSceneRowWidget& row) noexcept {
     const auto* node = message_scene_layout_node(scene, row.widget);
-    if (!node)
-        return {};
+    if (!node) return {};
     auto rectangle = node->rectangle;
     rectangle.top = minimum(rectangle.bottom, rectangle.top + intro_row_height(scene, row));
     const auto divider = message_scene_unread_divider_rectangle(scene, row);
-    if (ui_rect_has_area(divider))
-        rectangle.top = divider.bottom;
+    if (ui_rect_has_area(divider)) rectangle.top = divider.bottom;
+#if defined(MAICORD_TOUCH_SHELL)
+    else if (const UiRect date = message_scene_date_divider_rectangle(scene, row); ui_rect_has_area(date))
+        rectangle.top = date.bottom;
+#endif
     return rectangle;
 }
+
+#if defined(MAICORD_TOUCH_SHELL)
+UiRect message_scene_swipe_band(const MessageScene& scene, u64 message_id) noexcept {
+    for (u32 index = 0; message_id && index < scene.count; ++index) {
+        const MessageSceneRowWidget& row = scene.rows[index];
+        if (row.message_id != message_id) continue;
+        const UiRect message = message_scene_message_rectangle(scene, row);
+        return {scene.viewport.left, maximum(scene.viewport.top, message.top), scene.viewport.right,
+                minimum(scene.viewport.bottom, message.bottom)};
+    }
+    return {};
+}
+#endif
 
 MessageSceneResult message_scene_update(MessageScene* scene, const UiRect& viewport_view) noexcept {
     const UiRect viewport = viewport_view; // the scene is written below
     if (!scene->timeline || !scene->timeline->store || !scene->timeline->list ||
         !scene->rows.data || !scene->widgets.storage.data || !ui_rect_valid_or_empty(viewport) ||
-        message_scene_source_count(*scene) != scene->timeline->list->count) {
+        message_scene_source_count(*scene) != scene->timeline->list->count)
         return scene_error(scene, MessageSceneError::invalid_input);
-    }
     if (!ui_rect_has_area(viewport)) {
         const bool changed =
             scene->active || scene->count != 0 || !ui_rect_equal(scene->viewport, viewport);
@@ -670,9 +654,8 @@ MessageSceneResult message_scene_update(MessageScene* scene, const UiRect& viewp
         return MessageSceneResult{MessageSceneError::none, 0, 0, changed};
     }
     const u32 viewport_units = ui_extent_units(ui_rect_height(viewport));
-    if (viewport_units == 0 || !message_timeline_set_viewport(scene->timeline, viewport_units)) {
+    if (viewport_units == 0 || !message_timeline_set_viewport(scene->timeline, viewport_units))
         return scene_error(scene, MessageSceneError::model);
-    }
     refresh_intro_measurement(scene, ui_rect_width(viewport));
     const u64 prepared_before = scene->prepared_signature;
     if (!prepare_resident_measurements(scene, viewport))
@@ -683,8 +666,7 @@ MessageSceneResult message_scene_update(MessageScene* scene, const UiRect& viewp
                             : ui_variable_list_buffered_range(*scene->timeline->list, scene->timeline->scroll_units,
                                                               viewport_units,
                                                               ui_extent_units(kMessageScenePreparationMarginDips));
-    if (scene->result_cards)
-        range.count = minimum(range.count, kMessageResultCardStyle.materialized_rows);
+    if (scene->result_cards) range.count = minimum(range.count, kMessageResultCardStyle.materialized_rows);
     const UiVariableList& list = *scene->timeline->list;
     if (!scene->result_cards && scene->active && !scene->dirty && scene->count &&
         scene->first + scene->count <= list.count && scene->source_count == message_scene_source_count(*scene) &&
@@ -732,8 +714,7 @@ MessageSceneResult message_scene_update(MessageScene* scene, const UiRect& viewp
     // Only the two branches below write layout specifications of this scene.
     if (retained) {
         for (u32 local = 0; local < range.count; ++local) {
-            if (unchanged && !scene->rows[local].poll_content_revision)
-                continue;
+            if (unchanged && !scene->rows[local].poll_content_revision) continue;
             scene->layout_specs_stale = true;
             if (!refresh_retained_row(scene, &scene->rows[local], range.first + local, &data_changed))
                 return scene_error(scene, MessageSceneError::model);
@@ -747,8 +728,7 @@ MessageSceneResult message_scene_update(MessageScene* scene, const UiRect& viewp
         const UiWidgetResult root = ui_widget_manager_add(
             &scene->widgets, ui_widget_invalid_handle(),
             UiWidgetDesc{kMessageRootWidgetId, UiWidgetKind::scroll_view, ui_widget_enabled,
-                         UiLayoutNodeSpec{utf8_literal("MessageTimeline"), ui_layout_scroll_root_style(), UiSize{},
-                                          kMessageRootWidgetId}});
+                         {utf8_literal("MessageTimeline"), ui_layout_scroll_root_style()}});
         if (!root.ok()) {
             clear_materialization(scene);
             return scene_error(scene, MessageSceneError::widget);
@@ -816,9 +796,7 @@ MessageSceneResult message_scene_update(MessageScene* scene, const UiRect& viewp
     scene->observed_scroll_units = scene->timeline->scroll_units;
     scene->dirty = false;
     scene->scroll_dirty = false;
-    if (scene->focused_message_id != 0) {
-        message_scene_focus_message(scene, scene->focused_message_id);
-    }
+    if (scene->focused_message_id != 0) message_scene_focus_message(scene, scene->focused_message_id);
     const float rows_origin = laid_out.top - local_scroll;
     const bool scroll_only = retained && scroll_changed && !viewport_changed && !data_changed &&
                              !observed_change && !was_dirty && !paint_changed;
@@ -833,7 +811,6 @@ MessageSceneResult message_scene_update(MessageScene* scene, const UiRect& viewp
                               scroll_only ? scroll_shift : 0.0f};
 }
 
-// A scroll of the timeline marks the scene for an update that can only move its rows.
 static bool note_scroll(MessageScene* scene, bool scrolled, const bool* changed) noexcept {
     scene->scroll_dirty = scene->scroll_dirty || (scrolled && *changed);
     return scrolled;
@@ -841,17 +818,12 @@ static bool note_scroll(MessageScene* scene, bool scrolled, const bool* changed)
 
 bool message_scene_scroll_by(MessageScene* scene, i64 delta_units, u64 bottom_tolerance_units,
                              bool* changed) noexcept {
-    return note_scroll(scene, scene->timeline && message_timeline_scroll_by(scene->timeline, delta_units,
-                                                                           bottom_tolerance_units, changed),
+    return note_scroll(scene, message_timeline_scroll_by(scene->timeline, delta_units, bottom_tolerance_units, changed),
                        changed);
 }
 
-bool message_scene_scroll_to_start(MessageScene* scene, bool* changed) noexcept {
-    return note_scroll(scene, scene->timeline && message_timeline_scroll_to_start(scene->timeline, changed), changed);
-}
-
-bool message_scene_scroll_to_bottom(MessageScene* scene, bool* changed) noexcept {
-    return note_scroll(scene, scene->timeline && message_timeline_scroll_to_bottom(scene->timeline, changed), changed);
+bool message_scene_scroll_to_edge(MessageScene* scene, bool bottom, bool* changed) noexcept {
+    return note_scroll(scene, message_timeline_scroll_to_edge(scene->timeline, bottom, changed), changed);
 }
 
 bool message_scene_set_text_metrics(MessageScene* scene, u32 source_index, float reply_height,
@@ -865,17 +837,12 @@ bool message_scene_set_text_metrics(MessageScene* scene, u32 source_index, float
         !ui_extent_valid(content_height) || (rich_layout && !message_rich_layout_valid(*rich_layout)) ||
         (rich_item_layout && !message_rich_item_layout_valid(*rich_item_layout)) ||
         (!reaction_widths.data && reaction_widths.count != 0) ||
-        reaction_widths.count > kGatewayMessageReactionMaximum) {
+        reaction_widths.count > kGatewayMessageReactionMaximum)
         return false;
-    }
     MessageSceneRowWidget* row = message_scene_find_row(scene, source_index);
-    if (!row) {
-        return false;
-    }
+    if (!row) return false;
     const MessageRecord* record = message_store_resolve(*scene->timeline->store, row->message);
-    if (!record || record->id != row->message_id) {
-        return false;
-    }
+    if (!record || record->id != row->message_id) return false;
     const MessageRichRecord* rich = row_rich(*scene, *record);
     const float measured_reply = rich && message_rich_has_header(*rich) ? reply_height : 0.0f;
     const float text_width = available_text_width(*scene, scene->viewport);
@@ -884,18 +851,17 @@ bool message_scene_set_text_metrics(MessageScene* scene, u32 source_index, float
         rich_item_layout ? *rich_item_layout : row->rich_item_layout;
     float intrinsic_reaction_widths[kGatewayMessageReactionMaximum]{};
     if (rich && reaction_widths.count >= rich->reaction_count) {
+        const MessageReactionLayoutMetrics& metrics = message_reaction_metrics();
         for (u32 index = 0; index < rich->reaction_count; ++index) {
             const float label_width = reaction_widths[index];
             intrinsic_reaction_widths[index] =
-                kDefaultMessageReactionLayoutMetrics.content_left_padding +
-                kDefaultMessageReactionLayoutMetrics.content_right_padding + label_width +
+                metrics.content_left_padding + metrics.content_right_padding + label_width +
                 (rich->reactions[index].emoji_id != 0 ||
                          (scene->timeline->rich_store &&
                           regional_flag_sequence(message_rich_store_string(*scene->timeline->rich_store,
                                                                            rich->reactions[index].name)))
-                     ? kDefaultMessageReactionLayoutMetrics.emoji_extent +
-                           kDefaultMessageReactionLayoutMetrics.emoji_gap
-                     : kDefaultMessageReactionLayoutMetrics.unicode_text_inset);
+                     ? metrics.emoji_extent + metrics.emoji_gap
+                     : metrics.unicode_text_inset);
         }
         measured_rich.reactions = message_rich_reaction_layout_height(
             *rich, text_width,
@@ -905,9 +871,8 @@ bool message_scene_set_text_metrics(MessageScene* scene, u32 source_index, float
         !message_rich_layout_equal(
             measured_rich, message_rich_aggregate_layout(
                                *rich, measured_items, text_width,
-                               ConstSlice<float>{intrinsic_reaction_widths, rich->reaction_count}))) {
+                               ConstSlice<float>{intrinsic_reaction_widths, rich->reaction_count})))
         return false;
-    }
     const float measured_content =
         maximum(content_height, content_present ? 16.0f : 0.0f) +
         content_trailing(measured_rich.total() > 0.0f || row->poll_height > 0.0f || row->has_snapshot);
@@ -927,8 +892,7 @@ bool message_scene_set_text_metrics(MessageScene* scene, u32 source_index, float
     row->measured_reply_height = measured_reply;
     row->measured_content_height = measured_content;
     copy_value(&row->rich_layout, measured_rich);
-    if (&measured_items != &row->rich_item_layout)
-        copy_value(&row->rich_item_layout, measured_items);
+    if (&measured_items != &row->rich_item_layout) copy_value(&row->rich_item_layout, measured_items);
     row->rich_layout_measured = row->rich_layout_measured || rich_layout != nullptr;
     row->measured_width = text_width;
     row->text_measured = true;
@@ -936,9 +900,7 @@ bool message_scene_set_text_metrics(MessageScene* scene, u32 source_index, float
     const u32 desired_units = ui_extent_units(row_required_height(*scene, *row, rich));
     const u32 resident_units = ui_variable_list_item_units(*scene->timeline->list, source_index);
     if (desired_units != resident_units) {
-        if (!set_resident_height(scene, source_index, desired_units)) {
-            return false;
-        }
+        if (!set_resident_height(scene, source_index, desired_units)) return false;
         scene->dirty = true;
         saturating_increment(scene->measurement_updates);
         *changed = true;
@@ -951,19 +913,19 @@ bool message_scene_set_text_metrics(MessageScene* scene, u32 source_index, float
 
 UiWidgetHandle message_scene_rich_item_widget(const MessageSceneRowWidget& row,
                                               MessageSceneRichItemKind kind, u32 index) noexcept {
-    if (kind == MessageSceneRichItemKind::poll)
-        return index == 0 ? row.poll : ui_widget_invalid_handle();
-    const u32 count = kind == MessageSceneRichItemKind::attachment  ? row.attachment_item_count
-                      : kind == MessageSceneRichItemKind::embed     ? row.embed_item_count
-                      : kind == MessageSceneRichItemKind::sticker   ? row.sticker_item_count
-                      : kind == MessageSceneRichItemKind::component ? row.component_item_count
-                      : kind == MessageSceneRichItemKind::invite    ? row.invite_item_count
-                                                                    : row.notice_item_count;
-    u32 slot = 0;
-    if (index >= count || !message_rich_item_slot(kind, index, &slot)) {
-        return ui_widget_invalid_handle();
-    }
-    return row.rich_items[slot];
+    if (kind == MessageSceneRichItemKind::poll) return index == 0 ? row.poll : ui_widget_invalid_handle();
+    // The items' build order (message_rich_widgets_build): attachments, embeds, stickers, components, invites,
+    // then the notice. kPlace gives each MessageRichItemKind's place in it.
+    const u8 counts[]{row.attachment_item_count, row.embed_item_count,  row.sticker_item_count,
+                      row.component_item_count,  row.invite_item_count, row.notice_item_count};
+    static constexpr u8 kPlace[]{0, 1, 2, 3, 5, 0, 4};
+    static_assert(static_cast<u32>(MessageSceneRichItemKind::notice) == 4 &&
+                  static_cast<u32>(MessageSceneRichItemKind::invite) + 1 == sizeof(kPlace));
+    const u32 kind_index = static_cast<u32>(kind);
+    if (kind_index >= sizeof(kPlace) || index >= counts[kPlace[kind_index]]) return ui_widget_invalid_handle();
+    u32 position = index;
+    for (u32 place = 0; place < kPlace[kind_index]; ++place) position += counts[place];
+    return {static_cast<u16>(row.item_first.slot + position), row.item_first.generation};
 }
 
 const MessageSceneRowWidget* message_scene_snapshot_row(const MessageScene& scene,
@@ -993,8 +955,7 @@ bool message_scene_set_snapshot_text_metrics(MessageScene* scene, u32 source_ind
     auto* child =
         outer ? const_cast<MessageSceneRowWidget*>(message_scene_snapshot_row(*scene, *outer)) : nullptr;
     const auto* rich = child ? snapshot_rich(*scene, child->message_id) : nullptr;
-    if (!child || !rich)
-        return false;
+    if (!child || !rich) return false;
     const float content = maximum(content_height, content_present ? 16.f : 0.f) +
                           content_trailing((rich_layout ? rich_layout->total() : child->rich_layout.total()) > 0.f);
     const MessageRichItemLayout& items = rich_item_layout ? *rich_item_layout : child->rich_item_layout;
@@ -1008,20 +969,17 @@ bool message_scene_set_snapshot_text_metrics(MessageScene* scene, u32 source_ind
                !message_rich_item_layout_equal(child->rich_item_layout, items);
     child->measured_content_height = content;
     child->rich_layout = layout;
-    if (&items != &child->rich_item_layout)
-        copy_value(&child->rich_item_layout, items);
+    if (&items != &child->rich_item_layout) copy_value(&child->rich_item_layout, items);
     child->rich_layout_measured = rich_layout != nullptr || child->rich_layout_measured;
     child->text_measured = true;
     message_scene_detail::retain_measurement(scene, *child);
     const auto* record = message_store_resolve(*scene->timeline->store, outer->message);
-    if (!record)
-        return false;
+    if (!record) return false;
     outer->snapshot_height = row_required_height(*scene, *child, rich) +
                              snapshot_following_gap(*scene, row_rich(*scene, *record));
     const u32 units = ui_extent_units(row_required_height(*scene, *outer, row_rich(*scene, *record)));
     if (units != ui_variable_list_item_units(*scene->timeline->list, source_index)) {
-        if (!set_resident_height(scene, source_index, units))
-            return false;
+        if (!set_resident_height(scene, source_index, units)) return false;
         *changed = true;
     }
     scene->dirty = scene->dirty || *changed;
@@ -1035,44 +993,47 @@ const UiLayoutNode* message_scene_rich_item_layout_node(const MessageScene& scen
     return message_scene_layout_node(scene, message_scene_rich_item_widget(row, kind, index));
 }
 
+// Whether `widget` is one of the `count` consecutive slots from `first`: a row's reaction buttons or rich items.
+static inline bool in_run(UiWidgetHandle first, u32 count, UiWidgetHandle widget) noexcept {
+    return widget.generation == first.generation && static_cast<u32>(widget.slot) - first.slot < count;
+}
+
+static inline u32 rich_item_total(const MessageSceneRowWidget& row) noexcept {
+    return row.attachment_item_count + row.embed_item_count + row.sticker_item_count + row.component_item_count +
+           row.invite_item_count + row.notice_item_count;
+}
+
 const MessageSceneRowWidget* message_scene_resolve(const MessageScene& scene,
                                                    UiWidgetHandle widget) noexcept {
     // Every row owns one fixed-stride widget ID range (build_row), so the
     // widget's ID names the only row that can hold its handle.
     const UiWidget* found = ui_widget_manager_resolve(scene.widgets, widget);
-    if (!found || found->id < 2u) {
-        return nullptr;
-    }
+    if (!found || found->id < 2u) return nullptr;
     const MessageSceneRowWidget* row = message_scene_find_row(scene, (found->id - 2u) / kMessageSceneWidgetsPerRow);
-    if (!row) {
-        return nullptr;
-    }
+    if (!row) return nullptr;
     const auto same = [&](UiWidgetHandle handle) noexcept {
-        return handle.slot == widget.slot && handle.generation == widget.generation;
+        return ui_widget_handle_equal(handle, widget);
     };
     const UiWidgetHandle handles[] = {row->widget,   row->avatar,     row->body,        row->reply,
                                       row->author,   row->content,    row->attachments, row->embeds,
                                       row->stickers, row->components, row->reactions,   row->notice,
                                       row->poll,     row->thread,     row->edited};
     for (const auto handle : handles)
-        if (same(handle))
-            return row;
-    for (u32 reaction = 0; reaction < row->reaction_button_count; ++reaction)
-        if (same(row->reaction_buttons[reaction]))
-            return row;
-    for (const auto handle : row->rich_items)
-        if (same(handle))
-            return row;
+        if (same(handle)) return row;
+#if defined(MAICORD_TOUCH_SHELL)
+    const u32 reactions = row->reaction_button_count + (row->reaction_add ? 1u : 0u);
+#else
+    const u32 reactions = row->reaction_button_count;
+#endif
+    if (in_run(row->reaction_first, reactions, widget) || in_run(row->item_first, rich_item_total(*row), widget))
+        return row;
     if (const auto* child = message_scene_snapshot_row(scene, *row)) {
         const UiWidgetHandle child_handles[]{child->widget,      child->reply,  child->content,
                                              child->attachments, child->embeds, child->stickers,
                                              child->components,  child->notice};
         for (const auto handle : child_handles)
-            if (same(handle))
-                return row;
-        for (const auto handle : child->rich_items)
-            if (same(handle))
-                return row;
+            if (same(handle)) return row;
+        if (in_run(child->item_first, rich_item_total(*child), widget)) return row;
     }
     return nullptr;
 }
@@ -1082,9 +1043,7 @@ MessageSceneRowWidget* message_scene_find_row(MessageScene* scene, u32 source_in
 }
 
 const MessageSceneRowWidget* message_scene_find_row(const MessageScene& scene, u32 source_index) noexcept {
-    if (source_index < scene.first || source_index - scene.first >= scene.count) {
-        return nullptr;
-    }
+    if (source_index < scene.first || source_index - scene.first >= scene.count) return nullptr;
     const MessageSceneRowWidget* row = &scene.rows[source_index - scene.first];
     return row->source_index == source_index ? row : nullptr;
 }
@@ -1096,23 +1055,19 @@ const UiLayoutNode* message_scene_layout_node(const MessageScene& scene, UiWidge
 MessageSceneHit message_scene_hit_test(const MessageScene& scene, float x, float y) noexcept {
     const UiWidgetHandle widget = ui_widget_manager_hit_test(scene.widgets, x, y);
     const MessageSceneRowWidget* row = message_scene_resolve(scene, widget);
-    if (!row)
-        return {};
+    if (!row) return {};
     // The channel-beginning block and the unread divider are not part of the message: its rectangle starts below them.
-    if (y < message_scene_message_rectangle(scene, *row).top)
-        return {};
+    if (y < message_scene_message_rectangle(scene, *row).top) return {};
     // Rich children retain their own widget clipping during intrinsic-height
     // convergence; only the decoration strip adds a new hit exclusion.
     return MessageSceneHit{row->message_id, widget, row->source_index};
 }
 
 MessageReplyHit message_scene_reply_hit_test(const MessageScene& scene, float x, float y) noexcept {
-    if (!scene.active || !scene.timeline->rich_store || !ui_rect_contains(scene.viewport, x, y))
-        return {};
+    if (!scene.active || !scene.timeline->rich_store || !ui_rect_contains(scene.viewport, x, y)) return {};
     const auto hit = message_scene_hit_test(scene, x, y);
     const auto* row = hit.message_id ? message_scene_find_row(scene, hit.source_index) : nullptr;
-    if (!row || row->message_id != hit.message_id)
-        return {};
+    if (!row || row->message_id != hit.message_id) return {};
     const auto* preview = message_scene_layout_node(scene, row->reply);
     if (!preview ||
         !ui_rect_contains(ui_rect_intersection(preview->rectangle, preview->clip_rectangle), x, y))
@@ -1130,39 +1085,42 @@ MessageReplyHit message_scene_reply_hit_test(const MessageScene& scene, float x,
 }
 
 u32 message_scene_reaction_index(const MessageScene& scene, MessageSceneHit hit) noexcept {
-    if (hit.message_id == 0 || !message_rich_display().reactions)
-        return kMessageSceneNoReaction;
+    if (hit.message_id == 0 || !message_rich_display().reactions) return kMessageSceneNoReaction;
     const MessageSceneRowWidget* row = message_scene_find_row(scene, hit.source_index);
     if (!row || row->message_id != hit.message_id || !ui_widget_manager_resolve(scene.widgets, hit.widget))
         return kMessageSceneNoReaction;
-    for (u32 reaction = 0; reaction < row->reaction_button_count; ++reaction)
-        if (ui_widget_handle_equal(row->reaction_buttons[reaction], hit.widget))
-            return reaction;
-    return kMessageSceneNoReaction;
+    return in_run(row->reaction_first, row->reaction_button_count, hit.widget)
+               ? hit.widget.slot - row->reaction_first.slot
+               : kMessageSceneNoReaction;
 }
+
+#if defined(MAICORD_TOUCH_SHELL)
+bool message_scene_reaction_add(const MessageScene& scene, MessageSceneHit hit) noexcept {
+    const MessageSceneRowWidget* row =
+        hit.message_id ? message_scene_find_row(scene, hit.source_index) : nullptr;
+    return row && row->message_id == hit.message_id && row->reaction_add &&
+           ui_widget_handle_equal(message_scene_reaction_widget(*row, row->reaction_button_count), hit.widget);
+}
+#endif
 
 MessageStickerHit message_scene_sticker_hit(const MessageScene& scene, float x, float y) noexcept {
     const auto at = message_scene_hit_test(scene, x, y);
     const MessageSceneRowWidget* row = at.message_id ? message_scene_find_row(scene, at.source_index) : nullptr;
-    if (!row || row->message_id != at.message_id)
-        return {};
+    if (!row || row->message_id != at.message_id) return {};
     for (u32 snapshot = 0; snapshot < 2; ++snapshot) {
         const MessageSceneRowWidget* items = snapshot ? message_scene_snapshot_row(scene, *row) : row;
         for (u32 index = 0; items && index < items->sticker_item_count; ++index) {
             const UiWidgetHandle widget =
                 message_scene_rich_item_widget(*items, MessageSceneRichItemKind::sticker, index);
-            if (!ui_widget_handle_matches(widget, at.widget))
-                continue;
+            if (!ui_widget_handle_matches(widget, at.widget)) continue;
             const UiLayoutNode* node = message_scene_layout_node(scene, widget);
-            if (!node)
-                return {};
+            if (!node) return {};
             // Drawn at the item's origin (presentation.cpp).
             const float extent = kDefaultMessageStickerLayoutMetrics.extent;
             const UiRect preview = ui_rect_intersection(
                 {node->rectangle.left, node->rectangle.top, node->rectangle.left + extent, node->rectangle.top + extent},
                 node->clip_rectangle);
-            if (!ui_rect_has_area(preview) || !ui_rect_contains(preview, x, y))
-                return {};
+            if (!ui_rect_has_area(preview) || !ui_rect_contains(preview, x, y)) return {};
             return {row->message_id, preview, widget, index, snapshot != 0};
         }
     }

@@ -96,8 +96,6 @@ struct MessageTextSelectionText {
     Arena data;     // commands, their text and semantics, and the copy's output
     u64 noted_signature;
     usize copy_mark; // one past where the last copy's output starts; zero for none
-    // Bytes of kept text and copy output together; zero is kMessageTextSelectionTextBytes. Kept by a release.
-    usize capacity;
     u32 noted_builds;
     u32 count;
     // A selected message's text did not fit at the last note: the copy refuses rather than copy less.

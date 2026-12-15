@@ -32,6 +32,8 @@ struct MessageMediaCommand {
     bool search_result;
     // Non-zero: the rectangle covers a centred square tile (search media grid);
     // the renderer masks the media to that tile with this corner radius (DIP).
+    // With cover on the touch shell (kMessageMediaCoverTiles: a search card's
+    // picture), the rectangle itself is the tile.
     u8 tile_radius;
     // MessageMediaObscure: spoiler/explicit previews draw blurred.
     u8 obscure;
@@ -45,6 +47,11 @@ struct MessageMediaCommand {
     bool open_link;
 };
 static_assert(sizeof(MessageMediaCommand) == 80, "Keep media commands compact: they fill a per-frame scratch array.");
+#if defined(MAICORD_TOUCH_SHELL)
+inline constexpr bool kMessageMediaCoverTiles = true;
+#else
+inline constexpr bool kMessageMediaCoverTiles = false;
+#endif
 
 struct MessageMediaCommandStream {
     Slice<MessageMediaCommand> storage;

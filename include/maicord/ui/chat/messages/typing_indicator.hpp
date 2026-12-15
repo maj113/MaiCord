@@ -40,7 +40,6 @@ inline constexpr float kUiTypingLabelDrop = 2.f;
 u16 ui_typing_dots_phase(u64 now_ms, bool animate) noexcept;
 // Dot `index` at `phase`: scale (of kUiTypingDotSize) and opacity.
 void ui_typing_dot_pose(u32 index, u16 phase, float* scale, float* opacity) noexcept;
-// The dots' box in a typing row.
 UiRect ui_typing_dots_row(UiRect row) noexcept;
 // The dots' paint quads, as ui_typing_dots_paint pushes them.
 void ui_typing_dots_quads(const UiRect& row, const Color&, u16 phase, PaintQuad output[kUiTypingDotCount]) noexcept;

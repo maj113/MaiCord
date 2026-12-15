@@ -158,7 +158,6 @@ bool append_command_role(MessageTextPresentation* presentation, const Utf8View& 
                          const UiRect& rectangle, const UiRect& clip, const Color& color,
                          const MessageRecord* record, u16 measurement_index, const CommandLook& look,
                          const Color& inline_role_color) noexcept;
-// Copies `text` into the retained text bank.
 bool retain_text(MessageTextPresentation* presentation, const Utf8View& text, Utf8View* output) noexcept;
 // Appends one command carrying `span` (none when its byte_count is 0) and `semantic` (none when null), both
 // retained in the banks.
@@ -260,6 +259,13 @@ bool append_invite_cards(MessageTextPresentation* presentation, const MessageSce
                          const MessageSceneRowWidget& row, const MessageRecord& record, const ChatStateStore& state,
                          const Theme& theme, const UiRect& row_clip, u16 measurement_index,
                          u64 now_unix_seconds) noexcept;
+// Rare and stack-heavy (a stat's value): kept out of append_row's frame, which every row enters.
+__declspec(noinline) bool append_checkpoint_card(MessageTextPresentation* presentation, const MessageScene& scene,
+                                                 const MessageSceneRowWidget& row, const MessageRichStore& store,
+                                                 const MessageRichRecord& rich, u32 index, const Theme& theme,
+                                                 const UiRect& clip, const MessageRecord& record,
+                                                 u16 measurement_index, MessageRichItemLayout* items,
+                                                 float text_width) noexcept;
 bool append_plugin_collapsed(MessageTextPresentation* presentation, const UiPluginRenderDecoration& decoration,
                              Utf8View* text, ConstSlice<TextStyleSpan>* styles,
                              ConstSlice<MessageMarkdownSemantic>* semantics) noexcept;
@@ -286,8 +292,6 @@ bool append_row(MessageTextPresentation* presentation, const MessageScene& scene
                 const UserStore* users, const NavigationView& navigation, const Theme& theme,
                 u64 now_unix_seconds, bool forwarded,
                 MessageTextPresentationStage skip = MessageTextPresentationStage::none) noexcept;
-constexpr float quote_text_inset() noexcept {
-    return kQuoteSpine + kQuoteStartPadding;
-}
+constexpr float quote_text_inset() noexcept { return kQuoteSpine + kQuoteStartPadding; }
 
 } // namespace maicord::text_presentation_detail

@@ -105,8 +105,7 @@ void test_search_query(void (*check)(bool, const char*) noexcept) noexcept {
                   .ok(),
           "search_query_validates_leap_calendar_dates");
     char full[kMessageSearchContentBytes + 1];
-    for (auto& c : full)
-        c = 'a';
+    for (auto& c : full) c = 'a';
     const auto capacity =
         ui_search_query_parse({full, kMessageSearchContentBytes}, MessageSearchScope::guild,
                               71, MessageSearchSort::newest);

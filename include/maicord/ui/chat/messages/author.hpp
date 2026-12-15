@@ -14,6 +14,8 @@ struct MessageAuthorLayout {
     // Plugin decorations (message decorations): muted text around the name and up
     // to four badges after the accessory, read from the host cache.
     UiTextCommand name_prefix, name_suffix;
+    // The decoration's mark (a deleted message's "deleted") after the timestamp, at the line's end.
+    UiTextCommand mark;
     // Accessibility's Role Colors "Next to names": a dot in the role colour before the name (empty otherwise).
     UiTextCommand role_dot;
     UiPluginSlotBadge decorations[kUiPluginRenderBadges];
@@ -69,7 +71,6 @@ MessageAppCheckHit message_author_app_check_hit_test(const MessageScene& scene, 
                                                      UiTextMeasureCache* cache, const Theme& theme, float x,
                                                      float y) noexcept;
 
-// A plugin accessory button on a message's author line.
 struct MessagePluginSlotHit {
     u64 owner_id, action_id, channel_id, message_id;
 };

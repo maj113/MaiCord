@@ -13,8 +13,7 @@ constexpr UiHoverCardMotion kEntrance{{kUiNamesCardEntranceMs, UiMotionCurve::sp
 // "AKA" in the muted label style, and "+N" after the pictures.
 constexpr float kLabelWidth = 28, kMoreWidth = 24, kAnchorOverlap = 12;
 float text_width(UiTextMeasureCache* cache, const Utf8View& text, u32 flags, float limit) noexcept {
-    if (!text.bytes)
-        return 0.f;
+    if (!text.bytes) return 0.f;
     UiTextMeasureValue measured{};
     const TextStyleSpan span{0, text.bytes, flags};
     if (cache && ui_text_measure_cache_measure(
@@ -57,8 +56,7 @@ bool ui_names_card_show(UiNamesCardScene* s, u64 identity, const UiNamesCardCont
                         UiRect viewport, u64 now_ms, bool reduced_motion, UiTextMeasureCache* measure) noexcept {
     if (!identity || !content.row_count || !ui_rect_valid(viewport) || !ui_rect_has_area(anchor) ||
         !ui_hover_card_initialize(*s, utf8_literal("Other names"))) {
-        if (s->active)
-            ui_hover_card_close(s);
+        if (s->active) ui_hover_card_close(s);
         return false;
     }
     const bool fresh = !s->active || s->identity != identity;
@@ -108,8 +106,7 @@ bool ui_names_card_show(UiNamesCardScene* s, u64 identity, const UiNamesCardCont
     if (top + height > viewport.bottom - kUiNamesCardGap)
         top = maximum(viewport.top + kUiNamesCardGap, anchor.top - kUiNamesCardGap - height);
     s->settled = s->panel = {left, top, left + width, top + height};
-    if (fresh)
-        ui_hover_card_restart(s, kEntrance, now_ms, reduced_motion);
+    if (fresh) ui_hover_card_restart(s, kEntrance, now_ms, reduced_motion);
     s->progress = s->entrance.value;
     layout(*s, username_width);
     if (!ui_widget_manager_layout_rectangle(&s->widgets, viewport).ok()) {
@@ -122,8 +119,7 @@ bool ui_names_card_show(UiNamesCardScene* s, u64 identity, const UiNamesCardCont
 }
 
 bool ui_names_card_tick(UiNamesCardScene* s, u64 now_ms, bool reduced_motion) noexcept {
-    if (!ui_hover_card_advance(s, kEntrance, now_ms, reduced_motion))
-        return false;
+    if (!ui_hover_card_advance(s, kEntrance, now_ms, reduced_motion)) return false;
     ++s->revision;
     return true;
 }
@@ -141,8 +137,7 @@ bool ui_names_card_media(const UiNamesCardScene& s, u32 index, UiNamesCardMedia*
 }
 
 bool ui_names_card_paint(const UiNamesCardScene& s, const Theme& theme, PaintStream* paint) noexcept {
-    if (!s.active)
-        return true;
+    if (!s.active) return true;
     UiPaint p{paint, theme};
     const float a = clamp_unit(s.progress);
     p.use<ui_hover_card_paint_surface>(s, theme, theme.scale.radius_md);
@@ -157,8 +152,7 @@ bool ui_names_card_paint(const UiNamesCardScene& s, const Theme& theme, PaintStr
 }
 
 bool ui_names_card_text_output(const UiNamesCardScene& s, const Theme& theme, UiTextOutput* out) noexcept {
-    if (!s.active)
-        return true;
+    if (!s.active) return true;
     UiTextPen<UiTextClip::region> text{out, s.widgets, s.panel};
     const auto owner = s.owner.handle;
     const float a = clamp_unit(s.progress);

@@ -15,17 +15,9 @@ struct MessageRichRecord;
 
 // Explicit content redaction (text_and_images.explicit_content_settings):
 // 1 SHOW, 2 BLUR, 3 BLOCK; unset resolves per context in the settings host.
-enum class MessageExplicitFilter : u8 {
-    show,
-    blur,
-    block
-};
+enum class MessageExplicitFilter : u8 { show, blur, block };
 
-enum class MessageMediaContext : u8 {
-    guild,
-    friend_dm,
-    other_dm
-};
+enum class MessageMediaContext : u8 { guild, friend_dm, other_dm };
 MessageExplicitFilter message_explicit_filter_resolve(MessageMediaContext context, u64 explicit_value,
                                                       u64 legacy_value,
                                                       const AccountContentPolicy& account) noexcept;
@@ -100,7 +92,6 @@ bool message_rich_attachment_explicit(const MessageRichAttachment& attachment) n
 bool message_rich_embed_explicit(const MessageRichEmbed& embed) noexcept;
 bool message_rich_component_spoiler(const MessageRichComponent& component) noexcept;
 
-// Label shown over an obscured preview.
 Utf8View message_media_obscure_label(MessageMediaObscure obscure) noexcept;
 
 // Centred label pill over an obscured preview (empty when it cannot fit).

@@ -13,6 +13,8 @@ struct ReactionPreferenceStore;
 struct PopupItem;
 
 inline constexpr u32 kComposerAutocompleteCapacity = 16;
+// The longest ':' query that lists emoji (a longer one lists none).
+inline constexpr u32 kComposerEmojiQueryMaximumBytes = 128;
 // At most ten rows: users first, then roles fill the rows left, then
 // @everyone/@here take any row still free (listed between users and roles).
 inline constexpr u32 kMentionAutocompleteLimit = 10;

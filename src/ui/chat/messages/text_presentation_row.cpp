@@ -28,6 +28,11 @@ constexpr CommandLook kLookMiddleSecond{.vertical = UiTextAlignment::center,
                                         .slot = 1,
                                         .overflow = TextOverflow::ellipsis};
 constexpr CommandLook kLookMiddleClipped{.vertical = UiTextAlignment::center, .wrapping = TextWrapping::no_wrap};
+// A touch thread card's "See Thread ›": the third command of the card, at its line's end.
+constexpr CommandLook kLookThreadLink{.horizontal = UiTextAlignment::end,
+                                      .vertical = UiTextAlignment::center,
+                                      .wrapping = TextWrapping::no_wrap,
+                                      .slot = 2};
 // The unread divider's label sits in a fixed 24-DIP band with a fixed width: the interface's size.
 constexpr CommandLook kLookDividerLabel{.horizontal = UiTextAlignment::end,
                                         .vertical = UiTextAlignment::center,
@@ -37,18 +42,13 @@ constexpr CommandLook kLookDividerLabel{.horizontal = UiTextAlignment::end,
 bool append_rich_line(MessageTextPresentation* presentation, Utf8View text, UiTextFlowLayout* flow,
                       const Color& color, const UiWidgetReference& owner, const MessageRecord& record,
                       u16 measurement_index, MessageTextMeasurementKind measurement_kind) noexcept {
-    if (text.bytes == 0) {
-        return true;
-    }
+    if (text.bytes == 0) return true;
     UiRect rectangle{};
-    if (!begin_item(presentation, flow, 0.0f, 0.0f, &rectangle)) {
-        return false;
-    }
+    if (!begin_item(presentation, flow, 0.0f, 0.0f, &rectangle)) return false;
     if (!append_command(presentation, text, kNoStyles, kNoSemantics, owner, rectangle, flow->clip_rectangle,
                         color, &record, measurement_index,
-                        {.kind = measurement_kind, .minimum_height = 16.0f, .gap_after = 3.0f})) {
+                        {.kind = measurement_kind, .minimum_height = 16.0f, .gap_after = 3.0f}))
         return false;
-    }
     return commit_last_command(presentation, flow);
 }
 
@@ -67,21 +67,31 @@ struct RetainedAuthorHeader {
 
 RetainedAuthorHeader retain_author_header(MessageTextPresentation* presentation, Utf8View name,
                                           u64 timestamp_ms, u64 now_unix_seconds) noexcept {
-    if (name.bytes == 0) {
-        return RetainedAuthorHeader{};
-    }
+    if (name.bytes == 0) return RetainedAuthorHeader{};
     char timestamp_storage[kMessageMarkdownTimestampMaximumBytes];
-    const TimestampFormatResult timestamp =
-        timestamp_ms != 0
-            ? format_timestamp_local(timestamp_ms / 1'000u, 't', now_unix_seconds,
-                                             Slice<char>{timestamp_storage, sizeof(timestamp_storage)})
-            : TimestampFormatResult{};
+    // Discord mobile's header: the time alone today, "Yesterday at" and the time, else the date and the time; the
+    // text is made again when the day changes.
+    TimestampFormatResult timestamp{};
+    if (timestamp_ms != 0 && kMessageTouchDisplay) {
+        timestamp = format_timestamp_calendar(timestamp_ms / 1'000u, now_unix_seconds,
+                                              Slice<char>{timestamp_storage, sizeof(timestamp_storage)});
+        if (timestamp.ok && timestamp.next_update_unix_seconds != 0 &&
+            (presentation->next_timestamp_update_unix_seconds == 0 ||
+             timestamp.next_update_unix_seconds < presentation->next_timestamp_update_unix_seconds))
+            presentation->next_timestamp_update_unix_seconds = timestamp.next_update_unix_seconds;
+        if (timestamp.ok && timestamp.bytes > 9 && bytes_equal(timestamp_storage, "Today at ", 9)) {
+            timestamp.bytes -= 9;
+            for (u32 i = 0; i < timestamp.bytes; ++i) timestamp_storage[i] = timestamp_storage[i + 9];
+        }
+    } else if (timestamp_ms != 0) {
+        timestamp = format_timestamp_local(timestamp_ms / 1'000u, 't', now_unix_seconds,
+                                           Slice<char>{timestamp_storage, sizeof(timestamp_storage)});
+    }
     const u32 separator = timestamp.ok && timestamp.bytes != 0 ? 1u : 0u;
     const u32 timestamp_bytes = separator != 0 ? timestamp.bytes : 0u;
     if (name.bytes + separator + timestamp_bytes > presentation->utf8.count - presentation->utf8_count ||
-        1u + (timestamp_bytes != 0 ? 1u : 0u) > presentation->styles.count - presentation->style_count) {
+        1u + (timestamp_bytes != 0 ? 1u : 0u) > presentation->styles.count - presentation->style_count)
         return RetainedAuthorHeader{};
-    }
     const u32 text_begin = presentation->utf8_count;
     const u32 style_begin = presentation->style_count;
     copy_bytes(presentation->utf8.data + presentation->utf8_count, name.data, name.bytes);
@@ -89,9 +99,8 @@ RetainedAuthorHeader retain_author_header(MessageTextPresentation* presentation,
     presentation->styles[presentation->style_count++] = TextStyleSpan{0, name.bytes, text_style_bold};
     if (separator != 0) {
         presentation->utf8.data[presentation->utf8_count++] = ' ';
-        for (u32 index = 0; index < timestamp_bytes; ++index) {
+        for (u32 index = 0; index < timestamp_bytes; ++index)
             presentation->utf8.data[presentation->utf8_count++] = timestamp_storage[index];
-        }
         presentation->styles[presentation->style_count++] =
             TextStyleSpan{name.bytes + separator, timestamp_bytes, text_style_subtext};
     }
@@ -182,20 +191,17 @@ bool append_row(MessageTextPresentation* presentation, const MessageScene& scene
                 const MessageSceneRowWidget& row, const ChatStateStore& state,
                 const UserStore* users, const NavigationView& navigation, const Theme& theme,
                 u64 now_unix_seconds, bool forwarded, MessageTextPresentationStage skip) noexcept {
-    if (row.redacted || scene.content_gated)
-        return true;
+    if (row.redacted || scene.content_gated) return true;
     const MessageStore* const store = scene.timeline ? scene.timeline->store : nullptr;
     const MessageRecord* record = store ? message_store_resolve(*store, row.message) : nullptr;
-    if (!record || record->id != row.message_id) {
+    if (!record || record->id != row.message_id)
         return fail(presentation, MessageTextPresentationError::model);
-    }
     presentation->failure_message_id = record->id;
     presentation->failure_source_index = row.source_index;
     set_failure_context(presentation, MessageTextPresentationStage::row,
                         MessageTextPresentationOperation::resolve_layout);
-    if (presentation->measurement_count >= presentation->measurements.count) {
+    if (presentation->measurement_count >= presentation->measurements.count)
         return fail(presentation, MessageTextPresentationError::capacity);
-    }
     const UiLayoutNode* row_layout = message_scene_layout_node(scene, row.widget);
     const UiLayoutNode* reply = message_scene_layout_node(scene, row.reply);
     const UiLayoutNode* author = message_scene_layout_node(scene, row.author);
@@ -203,9 +209,8 @@ bool append_row(MessageTextPresentation* presentation, const MessageScene& scene
     // Rich groups exist only for rows that have such items (the item nodes
     // carry their own checks); the notice group is always present.
     const UiLayoutNode* notice = message_scene_layout_node(scene, row.notice);
-    if (!row_layout || !reply || (!forwarded && !author) || !content_layout || !notice) {
+    if (!row_layout || !reply || (!forwarded && !author) || !content_layout || !notice)
         return fail(presentation, MessageTextPresentationError::layout);
-    }
 
     // Rows clip to their own rectangle, never the viewport: overscan rows are
     // measured before they scroll in, and a scrolled projection stays exact.
@@ -215,9 +220,27 @@ bool append_row(MessageTextPresentation* presentation, const MessageScene& scene
     const float text_width = ui_rect_width(content_layout->content_rectangle);
     // Transient zero-area rows are valid retained states. They must not poison
     // every other message by failing the atomic build.
-    if (!ui_rect_has_area(row_clip) || text_width <= 0.0f) {
-        return true;
+    if (!ui_rect_has_area(row_clip) || text_width <= 0.0f) return true;
+#if defined(MAICORD_TOUCH_SHELL)
+    if (const UiRect date = message_scene_date_divider_rectangle(scene, row); ui_rect_has_area(date)) {
+        const u32 start = presentation->utf8_count;
+        const TimestampFormatResult label =
+            format_long_date(record->timestamp_ms / 1'000u,
+                             {presentation->utf8.data + start, presentation->utf8.count - start});
+        constexpr CommandLook kLookDate{.horizontal = UiTextAlignment::center,
+                                        .vertical = UiTextAlignment::center,
+                                        .wrapping = TextWrapping::no_wrap,
+                                        .overflow = TextOverflow::ellipsis,
+                                        .interface_text = true};
+        presentation->utf8_count += label.bytes;
+        if (label.bytes &&
+            !append_command(presentation, {presentation->utf8.data + start, label.bytes}, kNoStyles, kNoSemantics,
+                            UiWidgetReference{&scene.widgets, row.widget}, date, row_clip,
+                            ui_background_muted_text_color(theme), nullptr, kInvalidMessageTextMeasurement,
+                            kLookDate))
+            return false;
     }
+#endif
     const auto divider = message_scene_unread_divider_rectangle(scene, row);
     if (ui_rect_has_area(divider)) {
         const auto geometry = ui_unread_divider_geometry(divider);
@@ -266,18 +289,15 @@ bool append_row(MessageTextPresentation* presentation, const MessageScene& scene
     row_measurement.rich_layout = row.rich_layout;
     row_measurement.items = &const_cast<MessageSceneRowWidget&>(row).rich_item_layout; // see append_row_isolated
     row_measurement.content_present = content.bytes != 0;
-    for (u32 index = 0; index < kGatewayMessageReactionMaximum; ++index) {
+    for (u32 index = 0; index < kGatewayMessageReactionMaximum; ++index)
         row_measurement.reaction_widths[index] = row.reaction_widths[index];
-    }
 
     const MessageRichStore* rich_store = scene.timeline->rich_store;
     const MessageRichRecord* rich = rich_store
                                         ? (forwarded ? message_rich_store_snapshot(*rich_store, record->id)
                                                      : message_rich_store_find(*rich_store, record->id))
                                         : nullptr;
-    if (rich && rich->message_revision != record->revision) {
-        rich = nullptr;
-    }
+    if (rich && rich->message_revision != record->revision) rich = nullptr;
     if (collapsed)
         rich = nullptr; // the scene built no rich widgets for this row
     const MessageMediaPolicyResult media_policy =
@@ -286,8 +306,7 @@ bool append_row(MessageTextPresentation* presentation, const MessageScene& scene
                    message_media_owner(*record, forwarded ? message_rich_store_find(*rich_store, record->id) : rich))
              : MessageMediaPolicyResult{MessageExplicitFilter::show, true};
     if (forwarded) {
-        if (!rich)
-            return fail(presentation, MessageTextPresentationError::model);
+        if (!rich) return fail(presentation, MessageTextPresentationError::model);
         content = message_rich_store_string(*rich_store, rich->snapshot.content);
         content_color = theme.text_primary;
         row_measurement.content_present = content.bytes != 0;
@@ -310,43 +329,36 @@ bool append_row(MessageTextPresentation* presentation, const MessageScene& scene
         UiTextFlowLayout flow{};
         const float reply_indent = message_scene_reply_indent(scene);
         if (!initialize_flow(presentation, *reply, text_left + reply_indent, maximum(1.0f, text_width - reply_indent),
-                             row_clip, &flow)) {
+                             row_clip, &flow))
             return false;
-        }
         Utf8View label{};
         const bool interaction_header = rich->reference.state == GatewayMessageReferenceState::none;
         if (interaction_header) {
             label = member_nickname(*presentation, state, record->channel_id, rich->interaction.user_id);
             if (label.bytes == 0)
                 label = message_rich_store_string(*rich_store, rich->interaction.user_name);
-            if (label.bytes == 0)
-                label = utf8_literal("Unknown user");
+            if (label.bytes == 0) label = utf8_literal("Unknown user");
         } else if (rich->reference.state == GatewayMessageReferenceState::available) {
             label = member_nickname(*presentation, state, record->channel_id, rich->reference.author_id);
             if (label.bytes == 0)
                 label = message_rich_store_string(*rich_store, rich->reference.author_name);
             if (label.bytes == 0 && users) {
                 const auto* user = user_store_find(*users, rich->reference.author_id);
-                if (user)
-                    label = user_store_name(*users, *user);
+                if (user) label = user_store_name(*users, *user);
             }
-            if (label.bytes == 0) {
-                label = utf8_literal("Reply");
-            }
+            if (label.bytes == 0) label = utf8_literal("Reply");
         } else if (rich->reference.state == GatewayMessageReferenceState::deleted) {
-            label = utf8_literal("Original message was deleted");
+            label = utf8_literal("The original message is deleted");
         } else {
-            label = utf8_literal("Message could not be loaded");
+            label = utf8_literal("The message did not load");
         }
         const bool reference_available = rich->reference.state == GatewayMessageReferenceState::available;
         const Utf8View reference_content = message_rich_store_string(*rich_store, rich->reference.content);
         // A resident poll keeps its question in the poll store, not the quote.
         Utf8View poll_question{};
-        if (reference_available && !interaction_header && reference_content.bytes == 0 && scene.polls &&
-            scene.polls->store) {
+        if (reference_available && !interaction_header && reference_content.bytes == 0 && scene.polls)
             if (const auto* poll = message_poll_store_find(*scene.polls->store, rich->reference.message_id))
                 poll_question = message_poll_store_string(*scene.polls->store, poll->question);
-        }
         BuildContext reply_context{presentation, &state, users, &navigation, record, now_unix_seconds};
         // A quoted join, app-premium or poll-result notice reads as its system line, without an author name.
         const MessageReplyLeading leading = interaction_header ? MessageReplyLeading::avatar
@@ -381,7 +393,7 @@ bool append_row(MessageTextPresentation* presentation, const MessageScene& scene
                 ? message_rich_reply_icon(rich->reference.content_flags, rich->reference.message_type,
                                           reference_content.bytes == 0,
                                           poll_question.bytes != 0 ||
-                                              (rich->reference.content_flags & gateway_reference_poll_question))
+                                              (rich->reference.content_flags & gateway_reference_summary))
                 : MessageReplyIcon::none;
         const UiWidgetReference owner{&scene.widgets, row.reply};
         // Role colours are server data and pass through every theme unchanged. The quoted author's name is muted;
@@ -413,9 +425,7 @@ bool append_row(MessageTextPresentation* presentation, const MessageScene& scene
                     ? minimum(line.measured_width, ui_rect_width(line.rectangle))
                     : 0.0f;
         }
-        if (!finish_flow(presentation, flow, &row_measurement.reply_height)) {
-            return false;
-        }
+        if (!finish_flow(presentation, flow, &row_measurement.reply_height)) return false;
         saturating_accumulate(presentation->rich.replies);
     }
 
@@ -430,15 +440,12 @@ bool append_row(MessageTextPresentation* presentation, const MessageScene& scene
         set_failure_context(presentation, MessageTextPresentationStage::author,
                             MessageTextPresentationOperation::append_command);
         const UserRecord* user = user_store_find(*users, record->author_id);
-        // One member lookup gives the nickname and the role colour.
         const GuildMemberRecord* member =
             channel_member(*presentation, state, record->channel_id, record->author_id);
         Utf8View name = member ? guild_member_store_nickname(*member) : Utf8View{};
-        if (name.bytes == 0 && user)
-            name = user_store_name(*users, *user);
-        if (name.bytes == 0 && record->delivery != MessageDeliveryState::authoritative) {
+        if (name.bytes == 0 && user) name = user_store_name(*users, *user);
+        if (name.bytes == 0 && record->delivery != MessageDeliveryState::authoritative)
             name = utf8_literal("You");
-        }
         Color author_color = record->delivery == MessageDeliveryState::failed ? theme.notification
                              : record->delivery == MessageDeliveryState::pending
                                  ? ui_background_muted_text_color(theme)
@@ -526,7 +533,7 @@ bool append_row(MessageTextPresentation* presentation, const MessageScene& scene
                 presentation->next_timestamp_update_unix_seconds = expires;
             const UserRecord* app_user = users ? user_store_find(*users, record->author_id) : nullptr;
             name = failed ? Utf8View{} : app_user ? user_store_name(*users, *app_user) : utf8_literal("The app");
-            suffix = failed ? utf8_literal("The application did not respond") : utf8_literal(" is thinking...");
+            suffix = failed ? utf8_literal("The app sent no reply") : utf8_literal(" is working...");
         }
         // An icon cell of EM SPACEs (one for the failure icon, two for the
         // three dots), a 4 DIP gap and a joiner, as link chips do.
@@ -547,10 +554,8 @@ bool append_row(MessageTextPresentation* presentation, const MessageScene& scene
             static_cast<u64>(failed ? MessageMarkdownChipIcon::failed : MessageMarkdownChipIcon::pending_dots), 0,
             failed ? 3u : 6u, 0, 0, MessageMarkdownSemanticKind::chip_icon, 0};
         semantics = {&icon, 1};
-        if (failed)
-            content_color = theme.notification;
-        else
-            presentation->status_dots = true;
+        if (failed) content_color = theme.notification;
+        else presentation->status_dots = true;
         row_measurement.content_present = true;
     } else if (compact_name.bytes) {
         if (!compact_content(presentation, &context, compact_name, parse ? content : Utf8View{}, &display_content,
@@ -571,8 +576,7 @@ bool append_row(MessageTextPresentation* presentation, const MessageScene& scene
                         record->delivery == MessageDeliveryState::authoritative;
     const bool edited_tail = edited && row.edited.slot != kInvalidUiWidgetSlot;
     const u64 edited_inline = edited && !edited_tail ? record->edited_timestamp_ms / 1'000u : 0u;
-    if (edited_inline)
-        row_measurement.content_present = true;
+    if (edited_inline) row_measurement.content_present = true;
     if (!append_content_segments(presentation, scene, row, display_content, styles, semantics,
                                  parse && !system_row && !thinking && !command_status,
                                  content_layout->content_rectangle.top, text_left, text_width, row_clip, content_color,
@@ -636,6 +640,13 @@ bool append_row(MessageTextPresentation* presentation, const MessageScene& scene
             const bool hidden = concealed != MessageMediaObscure::none && spoiler != index;
             const UiRect component_clip =
                 hidden ? UiRect{row_clip.left, row_clip.top, row_clip.left + 0.01f, row_clip.top + 0.01f} : row_clip;
+            if (kind == MessageComponentKind::checkpoint) {
+                if (!append_checkpoint_card(presentation, scene, row, *rich_store, *rich, index, theme,
+                                            component_clip, *record, measurement_index, &measured_items, text_width))
+                    return false;
+                saturating_accumulate(presentation->rich.components);
+                continue;
+            }
             // Parents are folded from their measured children below; media
             // leaves and separators have fixed extents.
             if (!text_leaf) {
@@ -681,9 +692,7 @@ bool append_row(MessageTextPresentation* presentation, const MessageScene& scene
                 continue;
             }
             const UiLayoutNode* item_layout = message_scene_layout_node(scene, item_widget);
-            if (!item_layout) {
-                return fail(presentation, MessageTextPresentationError::layout);
-            }
+            if (!item_layout) return fail(presentation, MessageTextPresentationError::layout);
             const UiRect box = item_layout->rectangle;
             const UiRect item_clip = ui_rect_intersection(component_clip, box);
             const u32 command_begin = presentation->command_count;
@@ -707,8 +716,7 @@ bool append_row(MessageTextPresentation* presentation, const MessageScene& scene
                     presentation->failure_flow_error = flow.last_error;
                     return fail(presentation, MessageTextPresentationError::layout);
                 }
-                if (!finish_flow(presentation, flow, &measured_items.heights[slot]))
-                    return false;
+                if (!finish_flow(presentation, flow, &measured_items.heights[slot])) return false;
                 float measured_width = 0;
                 for (u32 c = command_begin; c < presentation->command_count; ++c)
                     measured_width = maximum(measured_width, presentation->commands[c].measured_width);
@@ -718,7 +726,6 @@ bool append_row(MessageTextPresentation* presentation, const MessageScene& scene
                 saturating_accumulate(presentation->rich.components);
                 continue;
             }
-            // Single-line controls: button labels, select placeholders and file names.
             Utf8View label{};
             Color color = theme.text_primary;
             float left_inset = kMessageComponentButtonPadding, right_inset = kMessageComponentButtonPadding;
@@ -755,8 +762,7 @@ bool append_row(MessageTextPresentation* presentation, const MessageScene& scene
                         return fail(presentation, MessageTextPresentationError::capacity);
                     TextStyleSpan* spans = presentation->styles.data + presentation->style_count;
                     u32 count = 0;
-                    if (unicode.bytes)
-                        spans[count++] = {0, unicode.bytes, 0, text_size_md, {}};
+                    if (unicode.bytes) spans[count++] = {0, unicode.bytes, 0, text_size_md, {}};
                     if (label.bytes > unicode.bytes)
                         spans[count++] = {unicode.bytes, label.bytes - unicode.bytes, 0, text_size_sm, {}};
                     presentation->style_count += count;
@@ -777,16 +783,13 @@ bool append_row(MessageTextPresentation* presentation, const MessageScene& scene
                         label = message_rich_store_string(*rich_store, rich->components[option].label);
                         color = theme.text_primary;
                     }
-                if (!label.bytes)
-                    label = message_rich_store_string(*rich_store, component.content);
-                if (!label.bytes)
-                    label = utf8_literal("Make a selection");
+                if (!label.bytes) label = message_rich_store_string(*rich_store, component.content);
+                if (!label.bytes) label = utf8_literal("Pick an option");
                 left_inset = kMessageComponentSelectPadding;
                 right_inset = kMessageComponentSelectIconLane;
             } else {
                 label = message_rich_store_string(*rich_store, component.label);
-                if (!label.bytes)
-                    label = utf8_literal("File");
+                if (!label.bytes) label = utf8_literal("File");
                 left_inset += 36.0f; // file glyph
                 color = theme.tokens.text.link;
             }
@@ -892,30 +895,54 @@ bool append_row(MessageTextPresentation* presentation, const MessageScene& scene
 
     if (row.rich_layout.thread > 0.0f && rich->thread.id) {
         const auto* node = message_scene_layout_node(scene, row.thread);
-        if (!node)
-            return fail(presentation, MessageTextPresentationError::layout);
+        if (!node) return fail(presentation, MessageTextPresentationError::layout);
         const UiRect card = message_thread_card_rectangle(node->rectangle);
         const float left = card.left + kMessageThreadCardPaddingDips + 30.0f;
         const float right = maximum(left + 1.0f, card.right - kMessageThreadCardPaddingDips);
         const UiWidgetReference owner{&scene.widgets, row.thread};
         Utf8View name = message_rich_store_string(*rich_store, rich->thread.name);
-        if (!name.bytes)
-            name = utf8_literal("Thread");
-        char detail[96];
-        const u32 detail_bytes = message_thread_card_detail(rich->thread, {detail, sizeof(detail)});
-        const Utf8View meta = detail_bytes ? Utf8View{detail, detail_bytes} : utf8_literal("Open thread");
-        const bool single = !detail_bytes && !rich->thread.name.bytes;
-        Utf8View retained{};
-        if (!single && !retain_text(presentation, meta, &retained))
-            return false;
-        if (!append_marked(presentation, name, TextStyleSpan{0, name.bytes, text_style_bold}, nullptr, owner,
-                           {left, card.top + (single ? 16.0f : 8.0f), right, card.top + (single ? 34.0f : 26.0f)},
-                           row_clip, theme.text_primary, record, kInvalidMessageTextMeasurement, kLookMiddle) ||
-            (!single &&
-             !append_command(presentation, retained, kNoStyles, kNoSemantics, owner,
-                             {left, card.top + 27.0f, right, card.top + 43.0f}, row_clip, theme.text_secondary,
-                             record, kInvalidMessageTextMeasurement, kLookMiddleSecond)))
-            return false;
+        if (!name.bytes) name = utf8_literal("Thread");
+        if (kMessageTouchDisplay) {
+            // Discord mobile's card: the name from the card's padding, "See Thread ›" at the line's end in the link
+            // colour, and under them, body-sm, the counts, or "There are no messages in this thread yet." in italics
+            // while it has none.
+            constexpr Utf8View kSee = utf8_literal("See Thread \xE2\x80\xBA");
+            constexpr float kSeeWidth = 100.0f;
+            const float start = card.left + kMessageThreadCardPaddingDips,
+                        end = maximum(start + 1.0f, card.right - kMessageThreadCardPaddingDips),
+                        see = maximum(start, end - kSeeWidth);
+            char counts[96];
+            const u32 count_bytes =
+                rich->thread.message_count ? message_thread_card_detail(rich->thread, {counts, sizeof(counts)}) : 0;
+            Utf8View line = utf8_literal("No messages in this thread.");
+            if (count_bytes && !retain_text(presentation, {counts, count_bytes}, &line)) return false;
+            if (!append_marked(presentation, name, TextStyleSpan{0, name.bytes, text_style_bold}, nullptr, owner,
+                               {start, card.top + 8.0f, maximum(start + 1.0f, see - 8.0f), card.top + 26.0f},
+                               row_clip, theme.text_primary, record, kInvalidMessageTextMeasurement, kLookMiddle) ||
+                !append_marked(presentation, kSee, TextStyleSpan{0, kSee.bytes, text_style_bold}, nullptr, owner,
+                               {see, card.top + 8.0f, end, card.top + 26.0f}, row_clip, theme.tokens.text.link,
+                               record, kInvalidMessageTextMeasurement, kLookThreadLink) ||
+                !append_marked(presentation, line,
+                               TextStyleSpan{0, line.bytes, kTextStyleSizeCodeSm | (count_bytes ? 0u : text_style_italic)},
+                               nullptr, owner, {start, card.top + 27.0f, end, card.top + 43.0f}, row_clip,
+                               theme.text_secondary, record, kInvalidMessageTextMeasurement, kLookMiddleSecond))
+                return false;
+        } else {
+            char detail[96];
+            const u32 detail_bytes = message_thread_card_detail(rich->thread, {detail, sizeof(detail)});
+            const Utf8View meta = detail_bytes ? Utf8View{detail, detail_bytes} : utf8_literal("Open thread");
+            const bool single = !detail_bytes && !rich->thread.name.bytes;
+            Utf8View retained{};
+            if (!single && !retain_text(presentation, meta, &retained)) return false;
+            if (!append_marked(presentation, name, TextStyleSpan{0, name.bytes, text_style_bold}, nullptr, owner,
+                               {left, card.top + (single ? 16.0f : 8.0f), right, card.top + (single ? 34.0f : 26.0f)},
+                               row_clip, theme.text_primary, record, kInvalidMessageTextMeasurement, kLookMiddle) ||
+                (!single &&
+                 !append_command(presentation, retained, kNoStyles, kNoSemantics, owner,
+                                 {left, card.top + 27.0f, right, card.top + 43.0f}, row_clip, theme.text_secondary,
+                                 record, kInvalidMessageTextMeasurement, kLookMiddleSecond)))
+                return false;
+        }
     }
     if (rich->truncations != 0 && skip != MessageTextPresentationStage::notice) {
         set_failure_context(presentation, MessageTextPresentationStage::notice,

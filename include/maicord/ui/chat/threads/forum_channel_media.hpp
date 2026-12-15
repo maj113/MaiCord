@@ -11,8 +11,7 @@ namespace maicord {
 inline bool forum_channel_avatar_media_resolve(const UiThreadBrowserScene& scene, u32 index,
                                                AvatarMedia* out) noexcept {
     UiRect rectangle{}, clip{};
-    if (!ui_forum_channel_avatar(scene, index, &rectangle, &clip))
-        return false;
+    if (!ui_forum_channel_avatar(scene, index, &rectangle, &clip)) return false;
     const auto& post = scene.view->forum->posts[index];
     return avatar_media_place(post.author_id, post.avatar_hash, rectangle, clip, out);
 }
@@ -31,16 +30,21 @@ struct ForumChannelThumbnailMedia {
 inline bool forum_channel_thumbnail_resolve(const UiThreadBrowserScene& scene, u32 index, u32 dpi,
                                             ForumChannelThumbnailMedia* out) noexcept {
     UiRect well{}, clip{};
-    if (!dpi || !ui_forum_channel_media(scene, index, &well, &clip))
-        return false;
+    if (!dpi || !ui_forum_channel_media(scene, index, &well, &clip)) return false;
     const auto& post = scene.view->forum->posts[index];
     const auto format = static_cast<MediaAttachmentFormat>(post.media_format);
     if (!post.media_id || !post.media_url.bytes || !post.media_width || !post.media_height ||
         (format != MediaAttachmentFormat::png && format != MediaAttachmentFormat::jpeg &&
          format != MediaAttachmentFormat::webp))
         return false;
-    const float scale = minimum(ui_rect_width(well) / static_cast<float>(post.media_width),
-                                ui_rect_height(well) / static_cast<float>(post.media_height));
+    // A touch card's thumbnail fills its well and is cut to it (Discord's resizeMode cover); the desktop's fits inside.
+    const float scale =
+#if defined(MAICORD_TOUCH_SHELL)
+        scene.touch ? maximum(ui_rect_width(well) / static_cast<float>(post.media_width),
+                              ui_rect_height(well) / static_cast<float>(post.media_height)) :
+#endif
+        minimum(ui_rect_width(well) / static_cast<float>(post.media_width),
+                ui_rect_height(well) / static_cast<float>(post.media_height));
     const float width = static_cast<float>(post.media_width) * scale;
     const float height = static_cast<float>(post.media_height) * scale;
     const float left = (well.left + well.right - width) * .5f, top = (well.top + well.bottom - height) * .5f;
@@ -52,8 +56,7 @@ inline bool forum_channel_thumbnail_resolve(const UiThreadBrowserScene& scene, u
     return ui_rect_has_area(out->clip) && media_asset_key_valid(out->key);
 }
 inline bool forum_channel_thumbnail_current(const UiThreadBrowserScene& scene, u32 dpi, MediaAssetKey key) noexcept {
-    if (key.kind != MediaAssetKind::attachment)
-        return false;
+    if (key.kind != MediaAssetKind::attachment) return false;
     for (u32 i = 0; i < scene.count && i < kUiThreadBrowserPageCapacity; ++i) {
         ForumChannelThumbnailMedia media{};
         if (forum_channel_thumbnail_resolve(scene, i, dpi, &media) && media_asset_key_equal(media.key, key))

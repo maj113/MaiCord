@@ -1,10 +1,10 @@
 #include "maicord/ui/chat/polls/controls.hpp"
+#include "maicord/ui/kit/scene_kit.hpp"
 #include "maicord/ui/chat/polls/presentation.hpp"
 #include "maicord/core/memory.hpp"
 #include "maicord/ui/theme/foreground_color.hpp"
 #include "maicord/core/decimal.hpp"
 #include "maicord/core/hash.hpp"
-#include "maicord/core/utf.hpp"
 
 namespace maicord {
 bool ui_poll_closed(const UiPollState& state) noexcept {
@@ -15,64 +15,24 @@ bool ui_poll_counts_visible(const UiPollState& state) noexcept {
     return state.results || ui_poll_closed(state);
 }
 namespace {
-bool positive(float value) noexcept {
-    return ui_coordinate_valid(value) && value > 0;
-}
-bool text_valid(const Utf8View& text, u32 bytes, u32 scalars = ~0u) noexcept {
-    if (text.bytes > bytes || (!text.data && text.bytes))
-        return false;
-    u32 offset{}, count{};
-    while (offset < text.bytes) {
-        const auto decoded = utf8_decode_one(text.data + offset, text.bytes - offset);
-        if (!decoded.valid || ++count > scalars)
-            return false;
-        offset += decoded.width;
-    }
-    return true;
-}
-bool state_valid(const UiPollState& state) noexcept {
-    if (!state.owner || !state.generation || !state.revision || !state.content_revision ||
-        !text_valid(state.question, kUiPollQuestionMaximumBytes, 300) || !text_valid(state.status, 256) ||
-        !state.answers.data || !state.answers.count || state.answers.count > kUiPollMaximumAnswers)
-        return false;
-    if (state.total_votes_known && state.total_votes > static_cast<u64>(~0u) * kUiPollMaximumAnswers)
-        return false;
-    u32 selected{};
-    for (u32 i = 0; i < state.answers.count; ++i) {
-        const auto& answer = state.answers[i];
-        if (!answer.id || !text_valid(answer.text, kUiPollAnswerMaximumBytes, 55) ||
-            !text_valid(answer.emoji_name, kUiPollEmojiMaximumBytes))
-            return false;
-        for (u32 j = 0; j < i; ++j)
-            if (state.answers[j].id == answer.id)
-                return false;
-        selected += answer.selected ? 1u : 0u;
-    }
-    return state.multiselect || selected <= 1;
-}
+bool positive(float value) noexcept { return ui_coordinate_valid(value) && value > 0; }
 u32 selected_count(const UiPollState& state) noexcept {
     u32 count{};
-    for (u32 i = 0; i < state.answers.count; ++i)
-        count += state.answers[i].selected ? 1u : 0u;
+    for (u32 i = 0; i < state.answers.count; ++i) count += state.answers[i].selected ? 1u : 0u;
     return count;
 }
 bool own_vote(const UiPollState& state) noexcept {
     for (u32 i = 0; i < state.answers.count; ++i)
-        if (state.answers[i].me_known && state.answers[i].me_voted)
-            return true;
+        if (state.answers[i].me_known && state.answers[i].me_voted) return true;
     return false;
 }
 // The primary action, first match: none when closed (results only, no Retry); Retry;
 // "Remove Vote" once voted; "Go back to vote" while results are shown without a vote; "Vote".
 UiPollControl primary(const UiPollState& state) noexcept {
-    if (!state.supported || ui_poll_closed(state))
-        return UiPollControl::none;
-    if (state.can_retry)
-        return UiPollControl::retry;
-    if (own_vote(state))
-        return state.can_remove_vote ? UiPollControl::remove_vote : UiPollControl::none;
-    if (state.results)
-        return state.can_view_results ? UiPollControl::results : UiPollControl::none;
+    if (!state.supported || ui_poll_closed(state)) return UiPollControl::none;
+    if (state.can_retry) return UiPollControl::retry;
+    if (own_vote(state)) return state.can_remove_vote ? UiPollControl::remove_vote : UiPollControl::none;
+    if (state.results) return state.can_view_results ? UiPollControl::results : UiPollControl::none;
     return UiPollControl::vote;
 }
 // The tertiary "Show results" text action: open, not voted, results hidden.
@@ -88,8 +48,7 @@ Utf8View answer_text(const UiPollAnswer& answer, const UiPollStyle& style) noexc
 }
 bool measure(const UiPollState& state, const Utf8View& text, u16 item, u32 flags, float width, bool no_wrap,
              UiTextMeasureCache* cache, u16 backend, UiTextMeasureValue* value) noexcept {
-    if (!positive(width))
-        return false;
+    if (!positive(width)) return false;
     const TextStyleSpan span{0, text.bytes, flags};
     u64 signature = hash64_words(kHash64Seed, text.data, text.bytes);
     signature = hash64_mix(signature, flags);
@@ -108,14 +67,11 @@ bool measure(const UiPollState& state, const Utf8View& text, u16 item, u32 flags
 template <u32 N> void number(char (&text)[N], u8& count, u64 value, bool grouped = false) noexcept {
     char digits[32];
     const u32 bytes = grouped ? decimal_write_grouped(digits, value) : decimal_write(digits, value);
-    for (u32 i = 0; i < bytes && count < N; ++i)
-        text[count++] = digits[i];
+    for (u32 i = 0; i < bytes && count < N; ++i) text[count++] = digits[i];
 }
 template <u32 N> void literal(char (&text)[N], u8& count, const char* value) noexcept {
-    while (*value && count < N)
-        text[count++] = *value++;
+    while (*value && count < N) text[count++] = *value++;
 }
-// "{n} vote(s)" with grouped digits.
 template <u32 N> void votes_label(char (&text)[N], u8& count, u64 votes) noexcept {
     number(text, count, votes, true);
     literal(text, count, votes == 1 ? " vote" : " votes");
@@ -124,8 +80,7 @@ void labels(UiPollProjection& projection) noexcept {
     const auto& state = projection.state;
     u32 top{};
     for (u32 i = 0; i < state.answers.count; ++i)
-        if (state.answers[i].count_known)
-            top = maximum(top, state.answers[i].count);
+        if (state.answers[i].count_known) top = maximum(top, state.answers[i].count);
     const bool ended = ui_poll_closed(state);
     for (u32 i = 0; i < state.answers.count; ++i) {
         const auto& answer = state.answers[i];
@@ -146,8 +101,7 @@ void labels(UiPollProjection& projection) noexcept {
         // Winners once closed: the most votes, at least one; ties share it.
         projection.victor_answers[i] = ended && top && answer.count == top;
     }
-    if (ended)
-        literal(projection.expiry_text, projection.expiry_bytes, "Poll closed");
+    if (ended) literal(projection.expiry_text, projection.expiry_bytes, "Poll closed");
     else if (state.expiry_known && state.expiry_ms) {
         const u64 remaining = state.expiry_ms - state.now_ms;
         constexpr u64 minute = 60'000, hour = 60 * minute, day = 24 * hour;
@@ -160,8 +114,7 @@ void labels(UiPollProjection& projection) noexcept {
         } else if (remaining >= minute) {
             number(projection.expiry_text, projection.expiry_bytes, remaining / minute);
             literal(projection.expiry_text, projection.expiry_bytes, "m left");
-        } else
-            literal(projection.expiry_text, projection.expiry_bytes, "< 1m left");
+        } else literal(projection.expiry_text, projection.expiry_bytes, "< 1m left");
     }
     if (state.total_votes_known)
         votes_label(projection.summary_text, projection.summary_bytes, state.total_votes);
@@ -177,8 +130,7 @@ void labels(UiPollProjection& projection) noexcept {
 const UiPollAnswer* find_answer(const UiPollState& state, u32 id, u32* index = nullptr) noexcept {
     for (u32 i = 0; i < state.answers.count; ++i)
         if (state.answers[i].id == id) {
-            if (index)
-                *index = i;
+            if (index) *index = i;
             return &state.answers[i];
         }
     return nullptr;
@@ -200,9 +152,7 @@ bool eligible(const UiPollScene& scene, UiPollTarget target) noexcept {
                ui_rect_intersection(ui_poll_target_rectangle(scene.projection, target), scene.clip));
 }
 // A scene that is not active holds only zeros: its style is read while it is active, and every projection stores one.
-void clear_scene(UiPollScene* scene) noexcept {
-    clear_bytes(scene, static_cast<u32>(sizeof(UiPollScene)));
-}
+void clear_scene(UiPollScene* scene) noexcept { clear_bytes(scene, static_cast<u32>(sizeof(UiPollScene))); }
 void sign_text(UiPollScene* scene) noexcept {
     scene->text_signature = ui_text_output_signature<UiPollScene, ui_poll_scene_text_output>(*scene);
 }
@@ -220,11 +170,9 @@ u32 targets(const UiPollProjection& projection, UiPollTarget* output) noexcept {
 
 bool ui_poll_measure_layout(const UiPollState& state, float width, const UiPollStyle& style,
                             UiTextMeasureCache* cache, u16 backend, UiPollLayout* out) noexcept {
-    if (!cache || !state_valid(state) || !positive(width))
-        return false;
+    if (!positive(width)) return false;
     width = minimum(width, style.maximum_width);
-    if (width < style.minimum_width)
-        return false;
+    if (width < style.minimum_width) return false;
     UiPollLayout layout{};
     layout.width = width;
     auto& geometry = layout.geometry;
@@ -232,10 +180,8 @@ bool ui_poll_measure_layout(const UiPollState& state, float width, const UiPollS
     // Answer rows: vertical padding is half the inline padding; item_gap
     // separates label, votes and icon.
     const float row_vertical = style.answer_padding * .5f, item_gap = style.gap;
-    if (right - left < 2 * style.answer_padding + style.marker + item_gap)
-        return false;
+    if (right - left < 2 * style.answer_padding + style.marker + item_gap) return false;
     UiTextMeasureValue measured{};
-    // Header grid: question/prompt beside a reserved info column.
     const float info_column = style.marker + style.gap;
     const float header_right = right - left > info_column + style.marker ? right - info_column : right;
     if (!measure(state, question(state, style), 0, style.question_style, header_right - left, false, cache,
@@ -294,7 +240,6 @@ bool ui_poll_measure_layout(const UiPollState& state, float width, const UiPollS
         text_heights[i] = text_height;
         row_text_height = maximum(row_text_height, text_height);
     }
-    // Every answer row is as tall as the tallest.
     const float row_height = maximum(style.answer_minimum_height, 2 * row_vertical + row_text_height);
     for (u32 i = 0; i < state.answers.count; ++i) {
         const auto& answer = state.answers[i];
@@ -346,8 +291,7 @@ bool ui_poll_measure_layout(const UiPollState& state, float width, const UiPollS
     u8 details_bytes = 0;
     if (state.total_votes_known) {
         u64 nines = 9;
-        for (u64 votes = state.total_votes; votes >= 10; votes /= 10)
-            nines = nines * 10 + 9;
+        for (u64 votes = state.total_votes; votes >= 10; votes /= 10) nines = nines * 10 + 9;
         votes_label(details, details_bytes, nines);
         literal(details, details_bytes, " \xE2\x88\x99 ");
     }
@@ -364,15 +308,13 @@ bool ui_poll_measure_layout(const UiPollState& state, float width, const UiPollS
     const float details_height = maximum(style.label_minimum_height, measured.size.height);
     geometry.summary = {left, top + (style.target - details_height) * .5f, right,
                         top + (style.target + details_height) * .5f};
-    if (stacked)
-        top += style.target + style.gap;
+    if (stacked) top += style.target + style.gap;
     // Buttons are placed per state in projection; this row is their band.
     geometry.vote = geometry.remove_vote = geometry.results = geometry.retry = {left, top, right, top + style.target};
     top += style.target;
     layout.height = top + style.padding;
     geometry.bounds = {0, 0, width, layout.height};
-    if (!positive(layout.height) || layout.height > kMaximumUiCoordinate)
-        return false;
+    if (!positive(layout.height) || layout.height > kMaximumUiCoordinate) return false;
     copy_value(out, layout);
     return true;
 }
@@ -398,33 +340,27 @@ bool project_measured(const UiPollState& state, UiPoint origin, const UiPollLayo
     geometry.remove_vote = primary_control == UiPollControl::remove_vote ? primary_rect : UiRect{};
     geometry.retry = primary_control == UiPollControl::retry ? primary_rect : UiRect{};
     projection.results_primary = primary_control == UiPollControl::results;
-    if (projection.results_primary)
-        geometry.results = primary_rect;
+    if (projection.results_primary) geometry.results = primary_rect;
     else if (show_results(state)) {
         const float right = primary_width ? primary_rect.left - 2 * style.padding : band.right;
         geometry.results = {right - layout.show_width, band.top, right, band.bottom};
-    } else
-        reset_value(&geometry.results);
+    } else reset_value(&geometry.results);
     if (layout.geometry.footer_rows == 1) {
-        // The details text ends before the actions.
         const float actions_left = ui_rect_has_area(geometry.results) ? geometry.results.left
                                    : primary_width                    ? primary_rect.left
                                                                       : band.right;
         geometry.summary.right = maximum(geometry.summary.left + 1, actions_left - 2 * style.padding * .5f);
     }
     UiRect* rectangles[]{
-        &geometry.bounds, &geometry.question, &geometry.instruction, &geometry.status,  &geometry.summary,
-        &geometry.expiry, &geometry.vote,     &geometry.remove_vote, &geometry.results, &geometry.retry};
-    for (auto* rectangle : rectangles)
-        offset(*rectangle, origin);
+        &geometry.bounds, &geometry.question,    &geometry.instruction, &geometry.status,
+        &geometry.summary, &geometry.vote,       &geometry.remove_vote, &geometry.results, &geometry.retry};
+    for (auto* rectangle : rectangles) offset(*rectangle, origin);
     for (auto& answer : geometry.answers) {
         UiRect* parts[]{&answer.bounds, &answer.marker, &answer.emoji, &answer.text, &answer.result,
                         &answer.percent};
-        for (auto* part : parts)
-            offset(*part, origin);
+        for (auto* part : parts) offset(*part, origin);
     }
-    if (!ui_rect_valid_or_empty(geometry.bounds))
-        return false;
+    if (!ui_rect_valid_or_empty(geometry.bounds)) return false;
     projection.surface = theme.surface_high;
     projection.foreground = ui_foreground_color(theme, theme.text_primary);
     projection.secondary = ui_foreground_color(theme, theme.tokens.text.muted);
@@ -478,34 +414,22 @@ UiRect ui_poll_target_rectangle(const UiPollProjection& projection, UiPollTarget
         return find_answer(projection.state, target.answer_id, &index)
                    ? projection.geometry.answers[index].bounds
                    : UiRect{};
-    case UiPollControl::vote:
-        return projection.geometry.vote;
-    case UiPollControl::remove_vote:
-        return projection.geometry.remove_vote;
-    case UiPollControl::results:
-        return projection.geometry.results;
-    case UiPollControl::retry:
-        return projection.geometry.retry;
-    default:
-        return {};
+    case UiPollControl::vote: return projection.geometry.vote;
+    case UiPollControl::remove_vote: return projection.geometry.remove_vote;
+    case UiPollControl::results: return projection.geometry.results;
+    case UiPollControl::retry: return projection.geometry.retry;
+    default: return {};
     }
 }
 bool ui_poll_target_enabled(const UiPollProjection& projection, UiPollTarget target) noexcept {
-    if (!ui_poll_target_visible(projection, target))
-        return false;
+    if (!ui_poll_target_visible(projection, target)) return false;
     switch (target.control) {
-    case UiPollControl::answer:
-        return projection.answers_enabled;
-    case UiPollControl::vote:
-        return projection.vote_enabled;
-    case UiPollControl::remove_vote:
-        return projection.remove_enabled;
-    case UiPollControl::results:
-        return projection.results_enabled;
-    case UiPollControl::retry:
-        return projection.retry_enabled;
-    default:
-        return false;
+    case UiPollControl::answer: return projection.answers_enabled;
+    case UiPollControl::vote: return projection.vote_enabled;
+    case UiPollControl::remove_vote: return projection.remove_enabled;
+    case UiPollControl::results: return projection.results_enabled;
+    case UiPollControl::retry: return projection.retry_enabled;
+    default: return false;
     }
 }
 bool ui_poll_target_visible(const UiPollProjection& projection, UiPollTarget target) noexcept {
@@ -514,12 +438,10 @@ bool ui_poll_target_visible(const UiPollProjection& projection, UiPollTarget tar
         return false;
     const auto& state = projection.state;
     switch (target.control) {
-    case UiPollControl::answer:
-        return true;
+    case UiPollControl::answer: return true;
     case UiPollControl::results:
         return projection.results_primary ? primary(state) == UiPollControl::results : show_results(state);
-    default:
-        return target.control == primary(state);
+    default: return target.control == primary(state);
     }
 }
 UiPollTarget ui_poll_controls_hit(const UiPollProjection& projection, UiPoint point) noexcept {
@@ -533,8 +455,7 @@ UiPollTarget ui_poll_controls_hit(const UiPollProjection& projection, UiPoint po
 }
 bool ui_poll_controls_action(const UiPollProjection& projection, UiPollTarget target,
                              UiPollAction* out) noexcept {
-    if (!ui_poll_target_enabled(projection, target))
-        return false;
+    if (!ui_poll_target_enabled(projection, target)) return false;
     UiPollActionKind kind{};
     switch (target.control) {
     case UiPollControl::answer:
@@ -552,15 +473,14 @@ bool ui_poll_controls_action(const UiPollProjection& projection, UiPollTarget ta
     case UiPollControl::retry:
         kind = UiPollActionKind::retry;
         break;
-    default:
-        return false;
+    default: return false;
     }
     *out = {projection.state.owner, projection.state.generation, projection.state.revision, kind,
             target.answer_id};
     return true;
 }
 bool ui_poll_action_current(const UiPollState& state, const UiPollAction& action) noexcept {
-    if (!state_valid(state) || action.owner != state.owner || action.generation != state.generation ||
+    if (action.owner != state.owner || action.generation != state.generation ||
         action.revision != state.revision)
         return false;
     if (action.kind != UiPollActionKind::toggle_answer && action.kind != UiPollActionKind::voters &&
@@ -581,10 +501,8 @@ bool ui_poll_action_current(const UiPollState& state, const UiPollAction& action
     case UiPollActionKind::voters:
         return ui_poll_counts_visible(state) && state.can_view_voters && !state.loading &&
                find_answer(state, action.answer_id);
-    case UiPollActionKind::retry:
-        return state.can_retry && !state.loading && !ui_poll_closed(state);
-    default:
-        return false;
+    case UiPollActionKind::retry: return state.can_retry && !state.loading && !ui_poll_closed(state);
+    default: return false;
     }
 }
 bool ui_poll_scene_project(UiPollScene* scene, const UiPollState& state, UiRect bounds, UiRect clip,
@@ -628,10 +546,8 @@ bool ui_poll_scene_project(UiPollScene* scene, const UiPollState& state, UiRect 
         scene->focus = focus;
         scene->keyboard_focus = keyboard;
     }
-    if (same && eligible(*scene, hover))
-        scene->hover = hover;
-    if (capture_current && eligible(*scene, capture))
-        scene->capture = capture;
+    if (same && eligible(*scene, hover)) scene->hover = hover;
+    if (capture_current && eligible(*scene, capture)) scene->capture = capture;
     sign_text(scene);
     return true;
 }
@@ -680,8 +596,7 @@ UiPollSceneResult ui_poll_scene_pointer(UiPollScene* scene, UiPollPointerEvent e
 }
 UiPollSceneResult ui_poll_scene_key(UiPollScene* scene, UiPollKey key) noexcept {
     UiPollSceneResult result{};
-    if (!scene_current(*scene))
-        return result;
+    if (!scene_current(*scene)) return result;
     if (key == UiPollKey::activate) {
         result.handled = eligible(*scene, scene->focus);
         result.action_requested =
@@ -693,16 +608,11 @@ UiPollSceneResult ui_poll_scene_key(UiPollScene* scene, UiPollKey key) noexcept 
     u32 available{}, current = ~0u;
     for (u32 i = 0; i < count; ++i)
         if (eligible(*scene, all[i])) {
-            if (ui_poll_target_equal(all[i], scene->focus))
-                current = available;
+            if (ui_poll_target_equal(all[i], scene->focus)) current = available;
             enabled[available++] = all[i];
         }
-    if (!available)
-        return result;
-    u32 next = key == UiPollKey::last || key == UiPollKey::previous ? available - 1 : 0;
-    if (current < available && (key == UiPollKey::next || key == UiPollKey::previous))
-        next = key == UiPollKey::next ? (current + 1) % available : (current + available - 1) % available;
-    scene->focus = enabled[next];
+    if (!available) return result;
+    scene->focus = enabled[ui_ring_index(ui_ring(key), available, current)];
     scene->keyboard_focus = true;
     result.handled = true;
     return result;

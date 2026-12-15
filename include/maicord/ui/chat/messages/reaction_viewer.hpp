@@ -20,9 +20,13 @@ inline constexpr float kReactionViewerUserRowHeight = 52.0f;
 inline constexpr float kReactionViewerAggregateRowHeight = 40.0f;
 inline constexpr u32 kReactionViewerNoIndex = ~0u;
 
-enum ReactionViewerUserFlag : u8 {
-    reaction_viewer_user_bot = 1u << 0,
-};
+#if defined(MAICORD_TOUCH_SHELL)
+// Discord Android's reactions sheet (MessageReactionsContent in the 358 bundle): a strip of tabs (an emoji and its count
+// each) that scrolls sideways, a 48-DIP line with the selected emoji's name, then 48-DIP user rows.
+inline constexpr float kReactionViewerTouchRowHeight = 48.0f, kReactionViewerTouchStrip = 56.0f,
+                       kReactionViewerTouchTab = 40.0f, kReactionViewerTouchAvatar = 32.0f;
+#endif
+enum ReactionViewerUserFlag : u8 { reaction_viewer_user_bot = 1u << 0 };
 
 struct ReactionViewerAggregate {
     u64 emoji_id;
@@ -85,33 +89,27 @@ struct ReactionViewer {
     bool complete;
     bool failed;
     bool truncated;
+#if defined(MAICORD_TOUCH_SHELL)
+    // The touch layout's sheet (the host sets it while the touch layout shows), with the system bars' and the keyboard's
+    // insets: `header` is its strip of tabs, which scrolls sideways by aggregate_scroll; no close button. touch_title is
+    // the selected emoji's name line, ":sob:" (a Unicode emoji's primary shortcode) or ":name:".
+    UiInsets touch_insets;
+    bool touch;
+    u8 touch_title_bytes;
+    char touch_title[kMessageReactionMaximumEmojiNameBytes + 2];
+#endif
 };
 
-enum class ReactionViewerError : u8 {
-    none,
-    invalid_input,
-    no_reactions,
-    capacity,
-    layout,
-    stale_page,
-};
+enum class ReactionViewerError : u8 { none, invalid_input, no_reactions, capacity, layout, stale_page };
 
 struct ReactionViewerResult {
     ReactionViewerError error;
     bool changed;
 
-    constexpr bool ok() const noexcept {
-        return error == ReactionViewerError::none;
-    }
+    constexpr bool ok() const noexcept { return error == ReactionViewerError::none; }
 };
 
-enum class ReactionViewerHitKind : u8 {
-    outside,
-    panel,
-    close,
-    aggregate,
-    user,
-};
+enum class ReactionViewerHitKind : u8 { outside, panel, close, aggregate, user };
 
 struct ReactionViewerHit {
     UiRect rectangle;

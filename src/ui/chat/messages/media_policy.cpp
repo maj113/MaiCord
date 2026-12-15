@@ -42,33 +42,28 @@ MessageMediaOwner message_media_owner(const MessageRecord& record,
 
 bool message_media_revealed(const MessageMediaReveals& reveals, u64 key) noexcept {
     for (u32 i = 0; i < reveals.count; ++i)
-        if (reveals.keys[i] == key)
-            return true;
+        if (reveals.keys[i] == key) return true;
     return false;
 }
 
 bool message_media_reveal(MessageMediaReveals* reveals, u64 key) noexcept {
-    if (!key || message_media_revealed(*reveals, key))
-        return false;
+    if (!key || message_media_revealed(*reveals, key)) return false;
     reveals->keys[reveals->cursor] = key;
     reveals->cursor = (reveals->cursor + 1u) % kMessageMediaRevealMaximum;
-    if (reveals->count < kMessageMediaRevealMaximum)
-        ++reveals->count;
+    if (reveals->count < kMessageMediaRevealMaximum) ++reveals->count;
     ++reveals->revision;
     return true;
 }
 
 MessageMediaUnplayable message_media_unplayable(const MessageMediaUnplayables& marks, u64 key) noexcept {
     for (u32 i = 0; i < marks.keys.count; ++i)
-        if (marks.keys.keys[i] == key)
-            return marks.reasons[i];
+        if (marks.keys.keys[i] == key) return marks.reasons[i];
     return MessageMediaUnplayable::none;
 }
 
 bool message_media_mark_unplayable(MessageMediaUnplayables* marks, u64 key,
                                    MessageMediaUnplayable reason) noexcept {
-    if (reason == MessageMediaUnplayable::none || !message_media_reveal(&marks->keys, key))
-        return false;
+    if (reason == MessageMediaUnplayable::none || !message_media_reveal(&marks->keys, key)) return false;
     // message_media_reveal wrote the key into the slot before the cursor.
     constexpr u32 last = kMessageMediaRevealMaximum - 1u;
     marks->reasons[(marks->keys.cursor + last) % kMessageMediaRevealMaximum] = reason;
@@ -78,8 +73,7 @@ bool message_media_mark_unplayable(MessageMediaUnplayables* marks, u64 key,
 Utf8View message_media_unplayable_label(MessageMediaUnplayable reason) noexcept {
     // A short label: a GIF box is often under 300 DIPs wide, and a longer one ends in an ellipsis.
     constexpr Utf8View no_decoder = utf8_literal("No decoder for this video format");
-    if (reason == MessageMediaUnplayable::none)
-        return {};
+    if (reason == MessageMediaUnplayable::none) return {};
 #if defined(_WIN32)
     return no_decoder;
 #else
@@ -91,16 +85,13 @@ Utf8View message_media_unplayable_label(MessageMediaUnplayable reason) noexcept 
 MessageMediaObscure message_media_obscure(const MessageMediaReveals& reveals, u64 key, bool spoiler,
                                           bool explicit_media, MessageExplicitFilter filter,
                                           bool spoilers_always, bool explicit_reveal_allowed) noexcept {
-    if (explicit_media && filter == MessageExplicitFilter::block)
-        return MessageMediaObscure::blocked;
+    if (explicit_media && filter == MessageExplicitFilter::block) return MessageMediaObscure::blocked;
     if (explicit_media && filter == MessageExplicitFilter::blur && !explicit_reveal_allowed)
         return MessageMediaObscure::explicit_content;
-    if (message_media_revealed(reveals, key))
-        return MessageMediaObscure::none;
+    if (message_media_revealed(reveals, key)) return MessageMediaObscure::none;
     if (explicit_media && filter == MessageExplicitFilter::blur)
         return MessageMediaObscure::explicit_content;
-    if (spoiler && !spoilers_always)
-        return MessageMediaObscure::spoiler;
+    if (spoiler && !spoilers_always) return MessageMediaObscure::spoiler;
     return MessageMediaObscure::none;
 }
 
@@ -125,16 +116,11 @@ bool message_rich_component_spoiler(const MessageRichComponent& component) noexc
 
 Utf8View message_media_obscure_label(MessageMediaObscure obscure) noexcept {
     switch (obscure) {
-    case MessageMediaObscure::spoiler:
-        return utf8_literal("Spoiler");
-    case MessageMediaObscure::explicit_content:
-        return utf8_literal("Explicit content");
-    case MessageMediaObscure::blocked:
-        return utf8_literal("Explicit content blocked");
-    case MessageMediaObscure::plugin_hidden:
-        return utf8_literal("Media hidden by a plugin");
-    default:
-        return {};
+    case MessageMediaObscure::spoiler: return utf8_literal("Spoiler");
+    case MessageMediaObscure::explicit_content: return utf8_literal("Explicit content");
+    case MessageMediaObscure::blocked: return utf8_literal("Explicit content blocked");
+    case MessageMediaObscure::plugin_hidden: return utf8_literal("Media hidden by a plugin");
+    default: return {};
     }
 }
 
@@ -143,8 +129,7 @@ __declspec(noinline) u64 message_media_reveal_key(u64 message_id, MessageMediaSo
     u64 value = message_id * 0x9E3779B97F4A7C15ull;
     value ^= (static_cast<u64>(source) + 1u) << 56u;
     value ^= static_cast<u64>(index + 1u) * 0xBF58476D1CE4E5B9ull;
-    if (snapshot)
-        value ^= 0x94D049BB133111EBull;
+    if (snapshot) value ^= 0x94D049BB133111EBull;
     return value ? value : 1u;
 }
 
@@ -153,8 +138,7 @@ UiRect message_media_obscure_pill(const UiRect& media, MessageMediaObscure obscu
     const float available = media.right - media.left - 16.0f;
     const float width = wanted < available ? wanted : available;
     const float height = 28.0f;
-    if (width < 40.0f || media.bottom - media.top < height + 8.0f)
-        return {};
+    if (width < 40.0f || media.bottom - media.top < height + 8.0f) return {};
     const float cx = (media.left + media.right) * 0.5f, cy = (media.top + media.bottom) * 0.5f;
     return {cx - width * 0.5f, cy - height * 0.5f, cx + width * 0.5f, cy + height * 0.5f};
 }

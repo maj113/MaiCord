@@ -30,11 +30,7 @@ enum class ReceivedAttachmentKind : u8 {
 
 // The link pair is named after the URL: a cdn.discordapp.com still image
 // is an "Image Link", any other image/video file name a "Media Link".
-enum class ReceivedAttachmentLinkKind : u8 {
-    link,
-    image,
-    media
-};
+enum class ReceivedAttachmentLinkKind : u8 { link, image, media };
 ReceivedAttachmentLinkKind received_attachment_link_kind(const Utf8View& url) noexcept;
 
 struct ReceivedAttachmentMenuFacts {

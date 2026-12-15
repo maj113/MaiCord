@@ -11,8 +11,7 @@ UiSearchFilterKind filter_kind(Utf8View key) noexcept {
     u32 index = 1;
     for (NameList list{"from\0in\0mentions\0has\0pinned\0authorType\0fileType\0linkFrom\0fileName\0"}; list;
          list.next(), ++index)
-        if (ascii_equal_ignore_case(key, list.name()))
-            return static_cast<UiSearchFilterKind>(index);
+        if (ascii_equal_ignore_case(key, list.name())) return static_cast<UiSearchFilterKind>(index);
     return UiSearchFilterKind::none;
 }
 bool decode(Utf8View query, u32 caret, UiSearchFilterContext& out) noexcept {
@@ -111,8 +110,7 @@ bool ui_search_filter_fixed_choice(UiSearchFilterKind kind, u32 index, UiSearchF
     default: return false;
     }
     const Utf8View label = name_list_at(labels, index);
-    if (!label.bytes)
-        return false;
+    if (!label.bytes) return false;
     static constexpr u8 file_icons[]{0, 0, 0, 0, 1, 1, 2, 3, 3, 4};
     const bool file = !values;
     *row = {file ? index + 1 : 0,

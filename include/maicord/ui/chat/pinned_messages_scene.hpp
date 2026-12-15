@@ -72,6 +72,12 @@ struct UiPinnedMessagesScene {
     u8 page_bytes;
     // Host-sampled UiSpinnerClock phase; part of the panel's paint stamp.
     u8 spinner_phase;
+#if defined(MAICORD_TOUCH_SHELL)
+    // Discord Android's Pinned Messages page instead of the panel (the host sets it, with the page's viewport, while the
+    // touch layout shows): a 56 header (back, the title over the channel's name, refresh), cards 16 from the sides,
+    // touch-sized controls, and the page buttons only when other pages exist.
+    bool touch;
+#endif
 };
 // Viewport is the available message/content area below the shell header.
 // Source and content descriptors remain borrowed under revision/current fences.

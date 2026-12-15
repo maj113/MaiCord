@@ -15,12 +15,12 @@ namespace maicord {
 static const MessageSceneRowWidget* command_row(const MessageScene& scene, const MessageTextCommand& c) noexcept {
     // Only the one reply-line command of an interaction row passes these;
     // resolving the row (a scan of the scene) comes last.
-    if (c.measurement_kind != MessageTextMeasurementKind::reply || c.styles.count != 2 ||
-        !(c.styles[0].flags & text_style_inline_role_color) ||
-        !(c.styles[1].flags & (text_style_mention | text_style_link)) || c.owner.manager != &scene.widgets)
+    if (c.measurement_kind != MessageTextMeasurementKind::reply || c.styles_count != 2 ||
+        !(c.styles_data[0].flags & text_style_inline_role_color) ||
+        !(c.styles_data[1].flags & (text_style_mention | text_style_link)) || c.owner_manager != &scene.widgets)
         return nullptr;
-    const auto* row = message_scene_resolve(scene, c.owner.handle);
-    return row && c.owner.handle.slot == row->reply.slot && c.owner.handle.generation == row->reply.generation &&
+    const auto* row = message_scene_resolve(scene, c.owner_handle);
+    return row && ui_widget_handle_equal(c.owner_handle, row->reply) &&
                    c.message_id == row->message_id && c.message_revision == row->message_revision
                ? row
                : nullptr;
@@ -28,8 +28,7 @@ static const MessageSceneRowWidget* command_row(const MessageScene& scene, const
 
 // The quoted author's avatar left of a reply line; none in the compact display (a reply badge instead).
 static UiRect reply_avatar(const MessageScene& scene, const UiRect& line) noexcept {
-    if (scene.display.compact)
-        return {};
+    if (scene.display.compact) return {};
     const float left = line.left - kMessageReplyTextInset, cy = (line.top + line.bottom) * .5f;
     return {left, cy - kMessageInteractionAvatar * .5f, left + kMessageInteractionAvatar,
             cy + kMessageInteractionAvatar * .5f};
@@ -38,29 +37,26 @@ static UiRect reply_avatar(const MessageScene& scene, const UiRect& line) noexce
 bool message_interaction_layout(const MessageScene& scene, const MessageTextCommand& command,
                                 const UserStore& users, UiTextMeasureCache* cache, const Theme& theme,
                                 MessageInteractionLayout* out) noexcept {
-    if (!scene.timeline || !scene.timeline->store || !scene.timeline->rich_store)
-        return false;
+    if (!scene.timeline || !scene.timeline->store || !scene.timeline->rich_store) return false;
     const auto* row = command_row(scene, command);
-    if (!row)
-        return false;
+    if (!row) return false;
     const auto* record = message_store_resolve(*scene.timeline->store, row->message);
     const auto* rich = record ? message_rich_store_find(*scene.timeline->rich_store, record->id) : nullptr;
     if (!rich || rich->message_revision != record->revision || rich->reference.state != GatewayMessageReferenceState::none ||
         !message_rich_has_interaction(*rich))
         return false;
-    const TextStyleSpan& name_span = command.styles[0];
-    const TextStyleSpan& command_span = command.styles[1];
-    if (name_span.byte_offset || name_span.byte_count > command.text.bytes ||
-        command_span.byte_offset > command.text.bytes ||
-        command_span.byte_count > command.text.bytes - command_span.byte_offset ||
+    const TextStyleSpan& name_span = command.styles_data[0];
+    const TextStyleSpan& command_span = command.styles_data[1];
+    if (name_span.byte_offset || name_span.byte_count > command.text_bytes ||
+        command_span.byte_offset > command.text_bytes ||
+        command_span.byte_count > command.text_bytes - command_span.byte_offset ||
         name_span.byte_count >= command_span.byte_offset)
         return false;
-    const Utf8View name{command.text.data, name_span.byte_count};
-    const Utf8View used{command.text.data + name_span.byte_count + 1u,
+    const Utf8View name{command.text_data, name_span.byte_count};
+    const Utf8View used{command.text_data + name_span.byte_count + 1u,
                         command_span.byte_offset - name_span.byte_count - 2u};
-    const Utf8View label{command.text.data + command_span.byte_offset, command_span.byte_count};
-    if (!name.bytes || !used.bytes || !label.bytes)
-        return false;
+    const Utf8View label{command.text_data + command_span.byte_offset, command_span.byte_count};
+    if (!name.bytes || !used.bytes || !label.bytes) return false;
     const bool chip = (command_span.flags & text_style_mention) != 0;
     const u64 user_id = rich->interaction.user_id;
     const auto measure = [&](Utf8View text, u32 flags, u16 salt) noexcept {
@@ -91,7 +87,7 @@ bool message_interaction_layout(const MessageScene& scene, const MessageTextComm
                           u32 flags) noexcept {
         const float end = minimum(right, left + width);
         *target = {text,
-                   command.owner,
+                   message_text_command_owner(command),
                    {left, line.top, maximum(left, end), line.bottom},
                    command.clip,
                    color,
@@ -112,7 +108,7 @@ bool message_interaction_layout(const MessageScene& scene, const MessageTextComm
     if (appearance && appearance->primary_enabled && appearance->primary_tag.bytes &&
         appearance->primary_guild_id && x < right) {
         auto& tag = out->tag;
-        tag.owner = command.owner.handle;
+        tag.owner = command.owner_handle;
         tag.label = appearance->primary_tag.view();
         tag.style = text_style_subtext | text_style_bold;
         tag.leading = true;
@@ -149,10 +145,8 @@ bool message_interaction_layout(const MessageScene& scene, const MessageTextComm
 
 bool message_interaction_paint(const MessageInteractionLayout& layout, const MessageTextCommand& command,
                                const Theme& theme, PaintStream* paint) noexcept {
-    if (!ui_rect_has_area(layout.chip))
-        return true;
-    if (!paint_stream_push_clip(paint, command.clip))
-        return false;
+    if (!ui_rect_has_area(layout.chip)) return true;
+    if (!paint_stream_push_clip(paint, command.clip)) return false;
     const bool ok = paint_stream_push_rounded(paint, layout.chip,
                                               layout.chip_hovered ? theme.tokens.emphasis.fill
                                                                   : theme.tokens.mention.inline_background,
@@ -167,16 +161,13 @@ MessageInteractionHit message_interaction_hit_test(const MessageScene& scene,
                                                    const MessageTextPresentation& text, const UserStore& users,
                                                    UiTextMeasureCache* cache, const Theme& theme, float x,
                                                    float y) noexcept {
-    if (!scene.active || !ui_rect_contains(scene.viewport, x, y))
-        return {};
+    if (!scene.active || !ui_rect_contains(scene.viewport, x, y)) return {};
     for (u32 i = 0; i < text.command_count; ++i) {
         const auto& command = text.commands[i];
         // The layout resolves the command's row (command_row) and refuses every other command.
-        if (!ui_rect_contains(ui_rect_intersection(command.clip, scene.viewport), x, y))
-            continue;
+        if (!ui_rect_contains(ui_rect_intersection(command.clip, scene.viewport), x, y)) continue;
         MessageInteractionLayout layout;
-        if (!message_interaction_layout(scene, command, users, cache, theme, &layout))
-            continue;
+        if (!message_interaction_layout(scene, command, users, cache, theme, &layout)) continue;
         const auto at = [&](MessageInteractionTarget target, UiRect rectangle) noexcept -> MessageInteractionHit {
             return ui_rect_contains(ui_rect_intersection(rectangle, command.clip), x, y)
                        ? MessageInteractionHit{target, layout.user_id, layout.guild_id, layout.message_id,
@@ -191,8 +182,7 @@ MessageInteractionHit message_interaction_hit_test(const MessageScene& scene,
             at(MessageInteractionTarget::tag, layout.tag.label.bytes ? layout.tag.rectangle : UiRect{}),
             at(MessageInteractionTarget::command, command_rectangle)};
         for (const auto& hit : hits)
-            if (hit.target != MessageInteractionTarget::none)
-                return hit;
+            if (hit.target != MessageInteractionTarget::none) return hit;
     }
     return {};
 }
@@ -202,11 +192,9 @@ bool message_interaction_command_anchor(const MessageScene& scene, const Message
                                         u64 message_id, UiRect* anchor) noexcept {
     for (u32 i = 0; i < text.command_count; ++i) {
         const auto& command = text.commands[i];
-        if (command.message_id != message_id)
-            continue;
+        if (command.message_id != message_id) continue;
         MessageInteractionLayout layout;
-        if (!message_interaction_layout(scene, command, users, cache, theme, &layout))
-            continue;
+        if (!message_interaction_layout(scene, command, users, cache, theme, &layout)) continue;
         *anchor = ui_rect_has_area(layout.chip) ? layout.chip : layout.command.rectangle;
         return ui_rect_intersects(*anchor, scene.viewport);
     }
@@ -216,18 +204,17 @@ bool message_interaction_command_anchor(const MessageScene& scene, const Message
 MessageInteractionHit message_reply_author_hit_test(const MessageScene& scene,
                                                     const MessageTextPresentation& text,
                                                     UiTextMeasureCache* cache, float x, float y) noexcept {
-    if (!scene.active || !scene.timeline->rich_store || !ui_rect_contains(scene.viewport, x, y))
-        return {};
+    if (!scene.active || !scene.timeline->rich_store || !ui_rect_contains(scene.viewport, x, y)) return {};
     for (u32 i = 0; i < text.command_count; ++i) {
         const auto& command = text.commands[i];
-        if (command.measurement_kind != MessageTextMeasurementKind::reply || !command.styles.count ||
-            command.styles[0].byte_offset || !(command.styles[0].flags & text_style_inline_role_color) ||
-            command.styles[0].byte_count > command.text.bytes || command.owner.manager != &scene.widgets ||
+        if (command.measurement_kind != MessageTextMeasurementKind::reply || !command.styles_count ||
+            command.styles_data[0].byte_offset || !(command.styles_data[0].flags & text_style_inline_role_color) ||
+            command.styles_data[0].byte_count > command.text_bytes || command.owner_manager != &scene.widgets ||
             !ui_rect_contains(ui_rect_intersection(command.clip, scene.viewport), x, y))
             continue;
-        const auto* row = message_scene_resolve(scene, command.owner.handle);
-        if (!row || command.owner.handle.slot != row->reply.slot ||
-            command.owner.handle.generation != row->reply.generation || command.message_id != row->message_id ||
+        const auto* row = message_scene_resolve(scene, command.owner_handle);
+        if (!row || !ui_widget_handle_equal(command.owner_handle, row->reply) ||
+            command.message_id != row->message_id ||
             command.message_revision != row->message_revision)
             continue;
         const auto* record = message_store_resolve(*scene.timeline->store, row->message);
@@ -236,7 +223,7 @@ MessageInteractionHit message_reply_author_hit_test(const MessageScene& scene,
             rich->reference.state != GatewayMessageReferenceState::available ||
             message_rich_reply_leading(rich->reference) != MessageReplyLeading::avatar)
             continue;
-        const Utf8View name{command.text.data, command.styles[0].byte_count};
+        const Utf8View name{command.text_data, command.styles_data[0].byte_count};
         const TextStyleSpan span{0, name.bytes, text_style_bold};
         UiTextMeasureValue value{};
         const bool measured =

@@ -7,15 +7,15 @@
 #include "maicord/ui/theme/styles.hpp"
 #include "maicord/ui/theme/style_projection.hpp"
 
-
 namespace maicord::message_scene_detail {
 
 bool plugin_folded(const MessageScene& scene, const MessageRecord& record) noexcept;
 bool edited_tail(const MessageScene& scene, const MessageRecord& record) noexcept;
 const MessageRichRecord* row_rich(const MessageScene& scene, const MessageRecord& record) noexcept;
 const MessagePollRecord* row_poll(const MessageScene& scene, const MessageRecord& record) noexcept;
-bool poll_state(const MessageScene& scene, const MessageRecord& record, MessageHandle handle,
-                const Slice<UiPollAnswer>& answers, UiPollState* out) noexcept;
+// The state of `poll`, the row_poll result of `record`. `answers` holds kUiPollMaximumAnswers entries.
+bool poll_state(const MessageScene& scene, const MessageRecord& record, const MessagePollRecord& poll,
+                MessageHandle handle, const Slice<UiPollAnswer>& answers, UiPollState* out) noexcept;
 float content_trailing(bool accessories) noexcept;
 float intro_row_height(const MessageScene& scene, const MessageSceneRowWidget& row) noexcept;
 bool set_resident_height(MessageScene* scene, u32 index, u32 units) noexcept;
@@ -39,12 +39,8 @@ inline float message_em(const MessageScene& scene) noexcept {
     const auto* bank = scene.theme_styles;
     return bank && bank->ready ? ui_theme_chat_size(bank->typography) : 16.f;
 }
-inline float content_height(const MessageScene& scene) noexcept {
-    return message_em(scene) * 1.3125f;
-}
-inline bool compact(const MessageScene& scene) noexcept {
-    return scene.display.compact;
-}
+inline float content_height(const MessageScene& scene) noexcept { return message_em(scene) * 1.3125f; }
+inline bool compact(const MessageScene& scene) noexcept { return scene.display.compact; }
 // Compact: the avatar column becomes the timestamp column (width by clock
 // shape); the name starts one gap after it. Every compact row, grouped or
 // not, owns that column so the hidden timestamp of a grouped row keeps the
@@ -56,9 +52,7 @@ inline float avatar_width(const MessageScene& scene) noexcept {
 inline float avatar_gap(const MessageScene& scene) noexcept {
     return compact(scene) ? message_em(scene) * kMessageSceneCompactGapEm : metrics(scene).message_avatar_gap;
 }
-inline float reply_height(const MessageScene& scene) noexcept {
-    return message_em(scene) * 1.375f;
-}
+inline float reply_height(const MessageScene& scene) noexcept { return message_em(scene) * 1.375f; }
 inline float available_text_width(const MessageScene& scene, const UiRect& viewport) noexcept {
     return maximum(0.0f, ui_rect_width(viewport) - metrics(scene).message_left - avatar_width(scene) -
                              avatar_gap(scene) - metrics(scene).message_right);

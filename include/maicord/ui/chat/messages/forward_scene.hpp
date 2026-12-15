@@ -4,7 +4,12 @@
 namespace maicord {
 inline constexpr u32 kUiMessageForwardMaximumRows = 100;
 inline constexpr u32 kUiMessageForwardMaximumTargets = 5;
+#if defined(MAICORD_TOUCH_SHELL)
+// The touch sheet's taller list of 64-DIP rows needs more slots.
+inline constexpr u32 kUiMessageForwardVisibleRows = 20;
+#else
 inline constexpr u32 kUiMessageForwardVisibleRows = 10;
+#endif
 inline constexpr u32 kUiMessageForwardWidgetCapacity = 7 + kUiMessageForwardVisibleRows + kUiMessageForwardMaximumTargets;
 inline constexpr float kUiMessageForwardRowHeight = 52.f;
 using UiMessageForwardRow = UiQuickSwitcherRow;
@@ -47,6 +52,13 @@ struct UiMessageForwardScene {
     char send_label[32], selection_label[48];
     u8 send_label_bytes, selection_label_bytes;
     bool active, compact, receipts_visible;
+#if defined(MAICORD_TOUCH_SHELL)
+    // Discord Android's Forward To sheet instead of the dialog (the host sets it before an update while the touch layout
+    // shows), with the insets of the system bars and the keyboard that its header and footer keep clear of. laid_* are
+    // what the last layout used.
+    UiInsets touch_insets, laid_insets;
+    bool touch, laid_touch;
+#endif
 };
 // Strings and descriptors are borrowed under revision + current authority fences.
 // Selection, sending and retry eligibility belong to the host workflow, not this scene.
@@ -82,8 +94,7 @@ bool ui_message_forward_scene_media(const UiMessageForwardScene&, u32 slot, cons
                                     UiMessageForwardMedia*) noexcept;
 // Modal backdrops dismiss on click but stay an arrow.
 inline UiCursor ui_message_forward_scene_cursor(const UiMessageForwardScene& scene, float x, float y) noexcept {
-    if (!ui_rect_contains(scene.panel, x, y))
-        return UiCursor::arrow;
+    if (!ui_rect_contains(scene.panel, x, y)) return UiCursor::arrow;
     const auto action = ui_message_forward_scene_hit_test(scene, x, y).action;
     return ui_action_cursor(action != UiMessageForwardAction::none,
                             action == UiMessageForwardAction::edit || action == UiMessageForwardAction::caption);

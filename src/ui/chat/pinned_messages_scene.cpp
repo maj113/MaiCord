@@ -3,6 +3,9 @@
 #include "maicord/ui/kit/scene_kit.hpp"
 #include "maicord/core/memory.hpp"
 #include "maicord/core/utf.hpp"
+#if defined(MAICORD_TOUCH_SHELL)
+#include "maicord/ui/theme/touch_table.hpp"
+#endif
 
 namespace maicord {
 namespace {
@@ -16,6 +19,11 @@ float excerpt_height(const UiPinnedMessagesRow& row) noexcept {
 float card_height(const UiPinnedMessagesRow& row) noexcept {
     return 56.f + excerpt_height(row) + (row.detail.bytes ? 24.f : 0.f) + 44.f;
 }
+#if defined(MAICORD_TOUCH_SHELL)
+// The touch page (UiPinnedMessagesScene::touch; Discord Android's pins page, a page of search results on the page
+// colour). The footer's page buttons show only when other pages exist (or Retry).
+constexpr float kTouchHeader = 56, kTouchFooter = 64;
+#endif
 bool row_valid(const UiPinnedMessagesRow& row, u64 channel) noexcept {
     // The app measures body_height into 24..144 DIPs (or leaves 48).
     return row.channel_id == channel && row.message_id &&
@@ -40,21 +48,34 @@ bool rebuild(UiPinnedMessagesScene& s) noexcept {
     if (!s.root.generation) return false;
     const auto& c = *s.content;
     const auto p = s.panel;
-    s.close = ui_scene_add(s, ui_rect_edges(p, ui_end(-44), ui_start(12), ui_end(-12), ui_start(44)),
+    s.close = ui_scene_add(s,
+#if defined(MAICORD_TOUCH_SHELL)
+                           s.touch ? ui_rect_edges(p, ui_start(8), ui_start(8), ui_start(48), ui_start(48)) :
+#endif
+                           ui_rect_edges(p, ui_end(-44), ui_start(12), ui_end(-12), ui_start(44)),
                            {UiPinnedMessagesAction::close, c.channel_id}, utf8_literal("Close pins"), true, s.root);
-    s.refresh = ui_scene_add(s, ui_rect_edges(p, ui_end(-80), ui_start(12), ui_end(-48), ui_start(44)),
+    s.refresh = ui_scene_add(s,
+#if defined(MAICORD_TOUCH_SHELL)
+                             s.touch ? ui_rect_edges(p, ui_end(-48), ui_start(8), ui_end(-8), ui_start(48)) :
+#endif
+                             ui_rect_edges(p, ui_end(-80), ui_start(12), ui_end(-48), ui_start(44)),
                              {UiPinnedMessagesAction::refresh, c.channel_id}, utf8_literal("Refresh pins"),
                              c.phase != UiPinnedMessagesPhase::loading && !c.loading_more, s.root);
     s.body_owner = ui_scene_add(s, s.body, {}, utf8_literal("Pinned messages viewport"), false, s.root);
     if (!s.close.generation || !s.refresh.generation || !s.body_owner.generation) return false;
-    while (s.first < s.measured_count && s.offsets[s.first + 1] <= s.scroll_dips)
-        ++s.first;
+    while (s.first < s.measured_count && s.offsets[s.first + 1] <= s.scroll_dips) ++s.first;
     for (u32 i = s.first; i < s.measured_count && s.count < kUiPinnedMessagesVisibleRows; ++i) {
         const float top = s.body.top + s.offsets[i] - s.scroll_dips + card_gap;
         if (top >= s.body.bottom) break;
         UiPinnedMessagesRow row{};
         if (!s.source->resolve(s.source->context, i, &row) || !row_valid(row, c.channel_id)) return false;
+#if defined(MAICORD_TOUCH_SHELL)
+        const UiRect card = s.touch ? UiRect{s.body.left + kUiTouchCardMargin, top, s.body.right - kUiTouchCardMargin,
+                                             top + card_height(row)}
+                                    : UiRect{s.body.left + card_inset, top, s.body.right - 24, top + card_height(row)};
+#else
         const UiRect card{s.body.left + card_inset, top, s.body.right - 24, top + card_height(row)};
+#endif
         if (!ui_rect_intersects(card, s.body)) continue;
         const u32 slot = s.count++;
         s.visible[slot] = row;
@@ -68,8 +89,11 @@ bool rebuild(UiPinnedMessagesScene& s) noexcept {
                                     utf8_literal("Jump to pinned message"), row.jump_enabled, s.body_owner);
         if (!s.rows[slot].generation) return false;
         if (!row.can_unpin) continue;
-        const auto control = ui_rect_intersection(ui_rect_edges(card, ui_end(-40), ui_start(8), ui_end(-8), ui_start(40)),
-                                                  s.body);
+        const auto control = ui_rect_intersection(
+#if defined(MAICORD_TOUCH_SHELL)
+            s.touch ? ui_rect_edges(card, ui_end(-44), ui_start(4), ui_end(-4), ui_start(44)) :
+#endif
+            ui_rect_edges(card, ui_end(-40), ui_start(8), ui_end(-8), ui_start(40)), s.body);
         if (!ui_rect_has_area(control)) continue;
         s.unpin[slot] = ui_scene_add(s, control, {UiPinnedMessagesAction::unpin, row.channel_id, row.message_id},
                                      utf8_literal("Unpin message"), true, s.body_owner);
@@ -77,12 +101,20 @@ bool rebuild(UiPinnedMessagesScene& s) noexcept {
         if (row.unpin_pending)
             s.widgets.storage[s.unpin[slot].slot].flags &= static_cast<u16>(~ui_widget_focusable);
     }
-    const auto f = ui_rect_edges(s.footer, ui_start(12), ui_start(10), ui_end(-12), ui_end(-10));
+    const auto f =
+#if defined(MAICORD_TOUCH_SHELL)
+        s.touch ? ui_rect_edges(s.footer, ui_start(16), ui_start(12), ui_end(-16), ui_end(-12)) :
+#endif
+        ui_rect_edges(s.footer, ui_start(12), ui_start(10), ui_end(-12), ui_end(-10));
     const bool ready = c.phase == UiPinnedMessagesPhase::ready && !c.loading_more;
     if (c.phase == UiPinnedMessagesPhase::failed) {
         s.retry = ui_scene_add(s, f, {UiPinnedMessagesAction::retry, c.channel_id}, utf8_literal("Retry loading pins"),
                                !c.loading_more, s.root);
-    } else if (s.measured_count || (c.phase == UiPinnedMessagesPhase::ready && (c.has_previous || c.has_next))) {
+    } else if ((s.measured_count || (c.phase == UiPinnedMessagesPhase::ready && (c.has_previous || c.has_next)))
+#if defined(MAICORD_TOUCH_SHELL)
+               && (!s.touch || c.has_previous || c.has_next)
+#endif
+    ) {
         const float button_width = minimum(88.f, ui_rect_width(s.footer) * .3f);
         s.previous = ui_scene_add(s, {f.left, f.top, f.left + button_width, f.bottom},
                                   {UiPinnedMessagesAction::previous, c.channel_id}, utf8_literal("Newer pins"),
@@ -124,8 +156,7 @@ bool ui_pinned_messages_scene_update(UiPinnedMessagesScene* s, const UiPinnedMes
     // preserve the current offset and semantic keyboard target.
     if (s->active && !same_page) {
         s->scroll_dips = 0;
-        if (s->focused.channel_id != content->channel_id)
-            reset_value(&s->focused);
+        if (s->focused.channel_id != content->channel_id) reset_value(&s->focused);
         else if (s->focused.message_id)
             s->focused = first_message
                 ? UiPinnedMessagesTarget{UiPinnedMessagesAction::jump, content->channel_id, first_message}
@@ -134,10 +165,23 @@ bool ui_pinned_messages_scene_update(UiPinnedMessagesScene* s, const UiPinnedMes
     if (!s->storage.arena.base && !ui_scene_open(&s->storage, &s->widgets, kUiPinnedMessagesWidgetCapacity))
         return false;
     s->viewport = viewport;
+#if defined(MAICORD_TOUCH_SHELL)
+    if (s->touch) {
+        // The page: all of the viewport; the footer only while page buttons or Retry show.
+        const bool footer = content->phase == UiPinnedMessagesPhase::failed || content->has_previous ||
+                            content->has_next;
+        s->panel = viewport;
+        s->header = {viewport.left, viewport.top, viewport.right, viewport.top + kTouchHeader};
+        s->footer = {viewport.left, viewport.bottom - (footer ? kTouchFooter : 0.f), viewport.right, viewport.bottom};
+    } else {
+#endif
     const float width = minimum(kUiPinnedMessagesPreferredWidth, ui_rect_width(viewport));
     s->panel = {viewport.right - width, viewport.top, viewport.right, viewport.bottom};
     s->header = {s->panel.left, s->panel.top, s->panel.right, s->panel.top + kUiPinnedMessagesHeaderHeight};
     s->footer = {s->panel.left, s->panel.bottom - kUiPinnedMessagesFooterHeight, s->panel.right, s->panel.bottom};
+#if defined(MAICORD_TOUCH_SHELL)
+    }
+#endif
     const bool banner = content->mutation_failed || (count && content->phase == UiPinnedMessagesPhase::failed);
     s->status_rectangle = banner ? UiRect{s->panel.left, s->header.bottom, s->panel.right,
         minimum(s->footer.top, s->header.bottom + 36)} : UiRect{};
@@ -156,6 +200,10 @@ bool ui_pinned_messages_scene_update(UiPinnedMessagesScene* s, const UiPinnedMes
     copy_bytes(s->offsets, offsets, sizeof(offsets));
     s->scroll_dips = minimum(maximum(0.f, s->scroll_dips), ui_pinned_messages_scene_scroll_maximum(*s));
     s->overlay = ui_rect_width(viewport) < 720;
+#if defined(MAICORD_TOUCH_SHELL)
+    // A jump leaves the page for the chat.
+    s->overlay = s->overlay || s->touch;
+#endif
     s->active = true;
     if (!rebuild(*s)) { s->active = false; return false; }
     return true;
@@ -170,8 +218,7 @@ UiPinnedMessagesTarget ui_pinned_messages_scene_target(const UiPinnedMessagesSce
     const auto target = s.targets[handle.slot];
     if (target.action == UiPinnedMessagesAction::unpin)
         for (u32 i = 0; i < s.count; ++i)
-            if (ui_widget_handle_equal(s.unpin[i], handle) && s.visible[i].unpin_pending)
-                return {};
+            if (ui_widget_handle_equal(s.unpin[i], handle) && s.visible[i].unpin_pending) return {};
     return target;
 }
 UiPinnedMessagesTarget ui_pinned_messages_scene_hit_test(const UiPinnedMessagesScene& s, float x, float y) noexcept {
@@ -227,7 +274,6 @@ bool ui_pinned_messages_scene_move_focus(UiPinnedMessagesScene* s, UiPinnedMessa
     const auto& content = *s->content;
     const bool idle = !content.loading_more;
     UiPinnedMessagesTarget pick{};
-    // Close, Refresh, each row's Jump and Unpin, then the footer buttons.
     return ui_ring_pick(
                [&](auto emit) noexcept {
                    emit({UiPinnedMessagesAction::close, content.channel_id});
@@ -266,8 +312,65 @@ bool ui_pinned_messages_scene_spinner_visible(const UiPinnedMessagesScene& s) no
             ui_rect_intersects(s.cards[i], s.body)) return true;
     return false;
 }
+#if defined(MAICORD_TOUCH_SHELL)
+namespace {
+// The touch page (kTouchHeader): the page colour (the touch ground on a gradient theme), back and refresh, the
+// header's hairline, the cards in the card colour (radius 16) with their avatar, action rule, jump glyph and unpin, the
+// empty state, and the page buttons in the tile colour.
+bool touch_paint(const UiPinnedMessagesScene& s, const Theme& theme, PaintStream* out) noexcept {
+    const UiTouchTableColors c = ui_touch_table_colors(theme);
+    const auto& content = *s.content;
+    const bool refresh = content.phase != UiPinnedMessagesPhase::loading && !content.loading_more;
+    UiPaint p{out, theme};
+    p.clip(s.panel);
+    if (ui_background_active(theme)) p.use<ui_touch_ground_paint>(s.panel, theme, 0.f);
+    else p.fill(s.panel, theme.base_lower);
+    p.icon(UiIcon::arrow_left, ui_rect_shrink(ui_bounds(s, s.close), 8), c.label)
+        .icon(UiIcon::refresh, ui_rect_shrink(ui_bounds(s, s.refresh), 8), refresh ? c.label : c.muted)
+        .fill({s.header.left, s.header.bottom - kUiTouchRowDivider, s.header.right, s.header.bottom}, c.divider)
+        .clip(s.body);
+    for (u32 i = 0; p && i < s.count; ++i) {
+        const UiRect r = s.cards[i];
+        const auto& row = s.visible[i];
+        p.rounded(r, c.card, 16);
+        UiRect avatar{}, clip{};
+        if (ui_pinned_messages_scene_avatar(s, i, &avatar, &clip))
+            p.rounded(avatar, theme.avatar_placeholder, theme.scale.radius_full)
+                .rounded(ui_rect_edges(avatar, ui_start(10), ui_start(6), ui_end(-10), ui_start(14)), c.muted,
+                         theme.scale.radius_sm)
+                .rounded(ui_rect_edges(avatar, ui_start(6), ui_start(16), ui_end(-6), ui_end(-4)), c.muted, 6);
+        const float action_top = r.bottom - 38;
+        p.fill({r.left + 12, action_top - 3, r.right - 12, action_top - 3 + kUiTouchRowDivider}, c.divider)
+            .icon(UiIcon::reply, {r.left + 12, action_top + 5, r.left + 30, action_top + 23},
+                  row.jump_enabled ? theme.tokens.emphasis.outline : c.muted);
+        if (!row.can_unpin) continue;
+        const UiRect unpin = ui_rect_edges(r, ui_end(-44), ui_start(4), ui_end(-4), ui_start(44));
+        if (row.unpin_pending) p.spinner(ui_rect_shrink(unpin, 10), c.muted, s.spinner_phase);
+        else p.icon(UiIcon::unpin, ui_rect_shrink(unpin, 8), c.muted);
+    }
+    if (!s.measured_count) {
+        const UiRect r = s.body;
+        const float x = (r.left + r.right) * .5f, y = r.top + minimum(40.f, ui_rect_height(r) * .2f);
+        if (content.phase == UiPinnedMessagesPhase::loading)
+            p.spinner({x - 12, y - 12, x + 12, y + 12}, theme.tokens.emphasis.outline, s.spinner_phase);
+        else
+            p.icon(content.phase == UiPinnedMessagesPhase::failed ? UiIcon::warning : UiIcon::pin,
+                   {x - 16, y - 16, x + 16, y + 16}, c.muted);
+    }
+    p.unclip();
+    const UiWidgetHandle buttons[]{s.retry, s.previous, s.next};
+    for (const UiWidgetHandle button : buttons)
+        if (button.generation) p.rounded(ui_bounds(s, button), c.tile, 8);
+    if (ui_rect_has_area(s.status_rectangle)) p.fill(s.status_rectangle, theme.base_lowest);
+    return p.end();
+}
+} // namespace
+#endif
 bool ui_pinned_messages_scene_paint(const UiPinnedMessagesScene& s, const Theme& theme, PaintStream* out) noexcept {
     if (!current(s)) return true;
+#if defined(MAICORD_TOUCH_SHELL)
+    if (s.touch) return touch_paint(s, theme, out);
+#endif
     UiPaint p{out, theme};
     p.popover(s.panel, 0).rule_below(s.header).rule_above(s.footer)
         .icon(UiIcon::pin, ui_rect_edges(s.panel, ui_start(12), ui_start(16), ui_start(36), ui_start(40)), theme.text_secondary)
@@ -293,8 +396,7 @@ bool ui_pinned_messages_scene_paint(const UiPinnedMessagesScene& s, const Theme&
         if (!row.can_unpin) continue;
         const auto unpin = ui_rect_edges(r, ui_end(-40), ui_start(8), ui_end(-8), ui_start(40));
         p.look<kUiGhostButton>(unpin, ui_widget_state(s.widgets, s.unpin[i]));
-        if (row.unpin_pending)
-            p.spinner(ui_rect_shrink(unpin, 8), theme.text_secondary, s.spinner_phase);
+        if (row.unpin_pending) p.spinner(ui_rect_shrink(unpin, 8), theme.text_secondary, s.spinner_phase);
         else
             p.icon(UiIcon::unpin, ui_rect_shrink(unpin, 6), ui_hovered(s, s.unpin[i]) ? theme.notification : theme.text_secondary);
     }
@@ -317,10 +419,21 @@ bool ui_pinned_messages_scene_text_output(const UiPinnedMessagesScene& s, const 
     UiTextPen text{out, s.widgets, s.panel, s.body};
     const auto& c = *s.content;
     const auto p = s.panel;
+#if defined(MAICORD_TOUCH_SHELL)
+    if (s.touch)
+        text(s.root, utf8_literal("Pinned Messages"), ui_rect_edges(p, ui_start(56), ui_start(8), ui_end(-56), ui_start(30)),
+             theme.text_primary, text_style_heading_3 | text_style_bold)
+            (s.root, c.channel, ui_rect_edges(p, ui_start(56), ui_start(30), ui_end(-56), ui_start(48)),
+             theme.text_secondary, kTextStyleSizeCodeSm);
+    else {
+#endif
     text(s.root, utf8_literal("Pins"), ui_rect_edges(p, ui_start(44), ui_start(10), ui_end(-84), ui_start(36)),
          theme.text_primary, text_style_bold);
     text(s.root, c.channel, ui_rect_edges(p, ui_start(16), ui_start(38), ui_end(-16), ui_start(58)), theme.text_secondary,
          text_style_subtext);
+#if defined(MAICORD_TOUCH_SHELL)
+    }
+#endif
     for (u32 i = 0; i < s.count; ++i) {
         const auto& row = s.visible[i];
         const auto r = s.cards[i];
@@ -341,8 +454,7 @@ bool ui_pinned_messages_scene_text_output(const UiPinnedMessagesScene& s, const 
                                   TextOverflow::ellipsis, UiTextFace::normal};
             command.effect.themed_styles = true;
             command.styles = {&s.body_styles[i], 1};
-            if (ui_rect_has_area(clip))
-                text.emit(command);
+            if (ui_rect_has_area(clip)) text.emit(command);
         } else {
             text(card, body, body_rectangle, theme.text_primary, 0, ui_text_wrap | ui_text_in_body);
         }

@@ -10,12 +10,7 @@ inline constexpr u32 kDelimiterCapacity = 32;
 // List levels the official client nests (its list rule stops at the eleventh).
 inline constexpr u32 kListLevels = 11;
 
-enum class DelimiterKind : u8 {
-    emphasis,
-    code,
-    masked_link,
-    spoiler,
-};
+enum class DelimiterKind : u8 { emphasis, code, masked_link, spoiler };
 
 enum class OutputMode : u8 { transformed, source, recognition };
 

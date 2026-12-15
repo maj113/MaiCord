@@ -28,7 +28,7 @@ struct UiComposerVoiceView {
     bool held;        // Hold-to-record: releasing over the button sends.
     bool hold_inside;
     bool pulse;       // Record dot phase (blinks at 2 Hz while recording).
-    bool error;       // status is an error.
+    bool error;
     u32 elapsed_ms;   // Recorded duration.
     u32 position_ms;  // Preview position (review).
     float progress;   // Upload progress 0..1 (sending).

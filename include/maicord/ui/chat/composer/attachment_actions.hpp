@@ -67,11 +67,9 @@ inline UiRect ui_gif_favorite_rectangle(const UiRect& media, const Theme& theme)
     const float inset = theme.scale.space_2 + theme.scale.space_1;
     const float size = 30.f;
     const UiRect star{media.left + inset, media.top + inset, media.left + inset + size, media.top + inset + size};
-    if (star.right + inset > media.right || star.bottom + inset > media.bottom)
-        return {};
+    if (star.right + inset > media.right || star.bottom + inset > media.bottom) return {};
     const UiRect save = ui_attachment_save_rectangle(media, false);
-    if (ui_rect_has_area(save) && star.right + theme.scale.space_2 > save.left)
-        return {};
+    if (ui_rect_has_area(save) && star.right + theme.scale.space_2 > save.left) return {};
     return star;
 }
 // Shown while the media widget is hovered or focused. A saved GIF draws a
@@ -94,8 +92,7 @@ inline bool ui_gif_favorite_paint(PaintStream* paint, UiWidgetReference owner, U
     const float x = (rectangle.left + rectangle.right - size) * .5f;
     const float y = (rectangle.top + rectangle.bottom - size) * .5f;
     auto color = favorite ? theme.tokens.emphasis.outline : ui_foreground_color(theme, theme.text_primary);
-    if (pending)
-        color.alpha *= .5f;
+    if (pending) color.alpha *= .5f;
     const bool ok = ui_background_paint_surface(paint, rectangle, theme, theme.surface_high, theme.interactive,
                                                 theme.scale.radius_sm, 1, 1, UiBackgroundSurfaceMode::gradient,
                                                 UiBackgroundTier::highest) &&

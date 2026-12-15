@@ -6,19 +6,7 @@
 #include "maicord/ui/core/widget_builder.hpp"
 namespace maicord {
 namespace {
-enum Part : u32 {
-    card,
-    header,
-    preview,
-    meta,
-    name,
-    status,
-    actions,
-    remove,
-    retry,
-    spoiler,
-    describe
-};
+enum Part : u32 { card, header, preview, meta, name, status, actions, remove, retry, spoiler, describe };
 u32 part(UiAttachmentDraftAction a) noexcept {
     return a == UiAttachmentDraftAction::remove     ? remove
            : a == UiAttachmentDraftAction::retry    ? retry
@@ -87,44 +75,33 @@ bool ui_attachment_draft_list_build(UiAttachmentDraftList* list, UiWidgetManager
             const auto added = builder.widget(
                 owner, {key_base + r * kUiAttachmentDraftParts + p, utf8_literal("DraftAttachment")}, kind,
                 flags, layout);
-            if (!added.ok())
-                return false;
+            if (!added.ok()) return false;
             list->parts[r][p] = added.handle;
         }
     }
     return true;
 }
 Utf8View ui_attachment_draft_list_label(const UiAttachmentDraftList& list, u32 key) noexcept {
-    if (key < list.key_base)
-        return {};
+    if (key < list.key_base) return {};
     const u32 offset = key - list.key_base, row = offset / kUiAttachmentDraftParts,
               p = offset % kUiAttachmentDraftParts;
-    if (row >= list.rows.count)
-        return {};
+    if (row >= list.rows.count) return {};
     const auto& v = list.rows[row];
     switch (p) {
-    case name:
-        return v.filename;
-    case status:
-        return v.status;
-    case remove:
-        return utf8_literal("Remove");
-    case retry:
-        return v.can_retry ? utf8_literal("Retry") : Utf8View{};
-    case spoiler:
-        return utf8_literal("Spoiler");
-    case describe:
-        return v.description.bytes ? utf8_literal("Edit details") : utf8_literal("Details");
-    default:
-        return {};
+    case name: return v.filename;
+    case status: return v.status;
+    case remove: return utf8_literal("Remove");
+    case retry: return v.can_retry ? utf8_literal("Retry") : Utf8View{};
+    case spoiler: return utf8_literal("Spoiler");
+    case describe: return v.description.bytes ? utf8_literal("Edit details") : utf8_literal("Details");
+    default: return {};
     }
 }
 bool ui_attachment_draft_list_single_line(const UiAttachmentDraftList& list, u32 key) noexcept {
     return key >= list.key_base && (key - list.key_base) % kUiAttachmentDraftParts != status;
 }
 bool ui_attachment_draft_list_layout(UiAttachmentDraftList* list, float width, bool editable) noexcept {
-    if (!list->manager || !ui_coordinate_valid(width) || width <= 0)
-        return false;
+    if (!list->manager || !ui_coordinate_valid(width) || width <= 0) return false;
     const auto& style = list->style;
     const u32 columns = width >= style.minimum_card_width * 2 + style.gap ? 2u : 1u;
     const float card_width = (width - style.gap * (columns - 1)) / columns;
@@ -132,8 +109,7 @@ bool ui_attachment_draft_list_layout(UiAttachmentDraftList* list, float width, b
         const auto& view = list->rows[r];
         for (u32 p = 0; p < kUiAttachmentDraftParts; ++p) {
             auto* widget = ui_widget_manager_resolve(list->manager, list->parts[r][p]);
-            if (!widget)
-                return false;
+            if (!widget) return false;
             auto* layout = ui_widget_manager_layout_node(list->manager, list->parts[r][p]);
             if (p == card) {
                 layout->spec.style.width = ui_layout_fixed(card_width);
@@ -160,8 +136,7 @@ bool ui_attachment_draft_list_layout(UiAttachmentDraftList* list, float width, b
                                                    : view.can_describe);
                 widget->flags =
                     enabled ? ui_widget_enabled | ui_widget_hit_test | ui_widget_focusable : ui_widget_none;
-                if (shown)
-                    layout->spec.style.flags |= ui_layout_node_visible;
+                if (shown) layout->spec.style.flags |= ui_layout_node_visible;
                 else
                     layout->spec.style.flags = static_cast<u16>(layout->spec.style.flags &
                                                                 ~static_cast<u16>(ui_layout_node_visible));
@@ -189,41 +164,34 @@ UiWidgetHandle ui_attachment_draft_list_handle(const UiAttachmentDraftList& list
     const u32 p = part(action);
     if (p < kUiAttachmentDraftParts)
         for (u32 r = 0; r < list.rows.count; ++r)
-            if (list.rows[r].id == id)
-                return list.parts[r][p];
+            if (list.rows[r].id == id) return list.parts[r][p];
     return ui_widget_invalid_handle();
 }
 UiRect ui_attachment_draft_list_preview(const UiAttachmentDraftList& list, u32 row, UiRect* clip) noexcept {
     const auto* n = node(list, row, preview);
     if (!n) {
-        if (clip)
-            reset_value(clip);
+        if (clip) reset_value(clip);
         return {};
     }
-    if (clip)
-        *clip = ui_rect_intersection(n->content_rectangle, n->clip_rectangle);
+    if (clip) *clip = ui_rect_intersection(n->content_rectangle, n->clip_rectangle);
     return n->content_rectangle;
 }
 UiRect ui_attachment_draft_list_progress(const UiAttachmentDraftList& list, u32 row) noexcept {
     const auto* content = node(list, row, card);
     const auto* metadata = node(list, row, header);
-    if (!content || !metadata || !ui_attachment_draft_progress_visible(list.rows[row]))
-        return {};
+    if (!content || !metadata || !ui_attachment_draft_progress_visible(list.rows[row])) return {};
     const float top = metadata->rectangle.bottom + list.style.gap;
     return {content->content_rectangle.left, top, content->content_rectangle.right,
             top + list.style.progress_height};
 }
 bool ui_attachment_draft_list_paint(const UiAttachmentDraftList& list, const Theme& theme,
                                     PaintStream* paint, bool focus_visible) noexcept {
-    if (!list.manager || !paint)
-        return false;
+    if (!list.manager || !paint) return false;
     for (u32 r = 0; r < list.rows.count; ++r) {
         const auto& view = list.rows[r];
         const auto* n = node(list, r, card);
-        if (!n)
-            return false;
-        if (!paint_stream_push_clip(paint, n->clip_rectangle))
-            return false;
+        if (!n) return false;
+        if (!paint_stream_push_clip(paint, n->clip_rectangle)) return false;
         bool ok = ui_background_paint_surface(paint, n->rectangle, theme, theme.surface, theme.interactive,
                                               list.style.radius, 1);
         const auto picture = ui_attachment_draft_list_preview(list, r);
@@ -250,18 +218,15 @@ bool ui_attachment_draft_list_paint(const UiAttachmentDraftList& list, const The
         }
         for (u32 p = remove; ok && p < kUiAttachmentDraftParts; ++p) {
             const auto* b = node(list, r, p);
-            if (!b)
-                return false;
-            if (!b->visible)
-                continue;
+            if (!b) return false;
+            if (!b->visible) continue;
             const bool focused = ui_widget_handle_matches(list.manager->focused, list.parts[r][p]) && focus_visible;
             ok = ui_background_paint_surface(paint, b->rectangle, theme, theme.surface_high,
                                              focused || (p == spoiler && view.spoiler) ? theme.tokens.border.focus
                                                                                        : theme.interactive,
                                              list.style.radius, focused ? 2.f : 1.f);
         }
-        if (!paint_stream_pop_clip(paint) || !ok)
-            return false;
+        if (!paint_stream_pop_clip(paint) || !ok) return false;
     }
     return true;
 }
@@ -271,14 +236,11 @@ bool ui_attachment_draft_list_text(const UiAttachmentDraftList& list, const Them
         for (u32 p = name; p < kUiAttachmentDraftParts; ++p) {
             const auto text =
                 ui_attachment_draft_list_label(list, list.key_base + r * kUiAttachmentDraftParts + p);
-            if (!text.bytes)
-                continue;
+            if (!text.bytes) continue;
             const auto* n = node(list, r, p);
-            if (!n || !n->visible)
-                continue;
+            if (!n || !n->visible) continue;
             const auto clip = ui_rect_intersection(n->content_rectangle, n->clip_rectangle);
-            if (!ui_rect_has_area(clip))
-                continue;
+            if (!ui_rect_has_area(clip)) continue;
             const bool button = p >= remove,
                        enabled =
                            !button || ui_widget_manager_input_enabled(*list.manager, list.parts[r][p]);

@@ -1,6 +1,5 @@
 #include "maicord/ui/chat/messages/reaction_presentation.hpp"
 
-#include "maicord/core/decimal.hpp"
 #include "maicord/core/text_bank.hpp"
 #include "maicord/ui/text/emoji_catalog.hpp"
 #include "maicord/ui/text/regional_flag.hpp"
@@ -8,28 +7,16 @@
 namespace maicord {
 namespace {
 
-// Store strings are views of the rich store's text or empty, and a name holds at most 0xFFFF bytes.
-u32 label_bytes(const MessageRichStore& store, const MessageRichReaction& reaction) noexcept {
-    u32 required = decimal_digits(reaction.count);
-    if (reaction.emoji_id == 0 && !regional_flag_sequence(message_rich_store_string(store, reaction.name))) {
-        const Utf8View name = message_rich_store_string(store, reaction.name);
-        required += name.bytes + (name.bytes != 0 ? 1u : 0u);
-    }
-    return required;
-}
-
 bool append_label(const MessageRichStore& store, const MessageRichReaction& reaction, Slice<char> output,
                   u32* cursor, Utf8View* label) noexcept {
     TextWriter writer{{output.data + *cursor, output.count - *cursor}};
     if (reaction.emoji_id == 0 && !regional_flag_sequence(message_rich_store_string(store, reaction.name))) {
         const Utf8View name = message_rich_store_string(store, reaction.name);
         writer.add(name);
-        if (name.bytes != 0)
-            writer.add(" ");
+        if (name.bytes != 0) writer.add(" ");
     }
     writer.number(reaction.count);
-    if (!writer.ok)
-        return false;
+    if (!writer.ok) return false;
     *cursor += writer.used;
     *label = Utf8View{writer.output.data, writer.used};
     return label->bytes != 0;
@@ -46,17 +33,15 @@ bool message_reaction_presentation_resolve(const MessageScene& scene, const Mess
                                            MessageReactionVisualItem* item) noexcept {
     if (row.message_id == 0 || row.message_id != rich.message_id ||
         row.message_revision != rich.message_revision || row.reaction_button_count != rich.reaction_count ||
-        index >= rich.reaction_count) {
+        index >= rich.reaction_count)
         return false;
-    }
     const UiWidget* region = ui_widget_manager_resolve(scene.widgets, row.reactions);
-    const UiWidgetHandle handle = row.reaction_buttons[index];
+    const UiWidgetHandle handle = message_scene_reaction_widget(row, index);
     const UiWidget* widget = ui_widget_manager_resolve(scene.widgets, handle);
     const UiLayoutNode* layout = message_scene_layout_node(scene, handle);
     if (!region || !widget || !layout || layout->parent != row.reactions.slot || widget->kind != UiWidgetKind::button ||
-        !ui_rect_has_area(layout->rectangle) || !ui_rect_has_area(layout->content_rectangle)) {
+        !ui_rect_has_area(layout->rectangle) || !ui_rect_has_area(layout->content_rectangle))
         return false;
-    }
     const MessageRichReaction& reaction = rich.reactions[index];
     const auto* store = scene.timeline ? scene.timeline->rich_store : nullptr;
     const u16 flag = reaction.emoji_id == 0 && store
@@ -69,26 +54,23 @@ bool message_reaction_presentation_resolve(const MessageScene& scene, const Mess
     text.top -= optical_lift;
     text.bottom -= optical_lift;
     UiRect emoji{};
+    const MessageReactionLayoutMetrics& metrics = message_reaction_metrics();
     if (reaction.emoji_id != 0 || flag) {
         emoji.left = layout->content_rectangle.left;
-        emoji.right = emoji.left + kDefaultMessageReactionLayoutMetrics.emoji_extent;
-        emoji.top =
-            layout->rectangle.top +
-            (ui_rect_height(layout->rectangle) - kDefaultMessageReactionLayoutMetrics.emoji_extent) * 0.5f -
-            optical_lift;
-        emoji.bottom = emoji.top + kDefaultMessageReactionLayoutMetrics.emoji_extent;
+        emoji.right = emoji.left + metrics.emoji_extent;
+        emoji.top = layout->rectangle.top + (ui_rect_height(layout->rectangle) - metrics.emoji_extent) * 0.5f -
+                    optical_lift;
+        emoji.bottom = emoji.top + metrics.emoji_extent;
         if (!ui_rect_has_area(emoji) || emoji.left < layout->rectangle.left ||
-            emoji.right > layout->content_rectangle.right) {
+            emoji.right > layout->content_rectangle.right)
             return false;
-        }
-        text.left = emoji.right + kDefaultMessageReactionLayoutMetrics.emoji_gap;
+        text.left = emoji.right + metrics.emoji_gap;
     } else {
-        text.left += kDefaultMessageReactionLayoutMetrics.unicode_text_inset;
+        text.left += metrics.unicode_text_inset;
     }
     if (!ui_rect_has_area(text) || text.left < layout->content_rectangle.left ||
-        text.right > layout->content_rectangle.right) {
+        text.right > layout->content_rectangle.right)
         return false;
-    }
     *item = MessageReactionVisualItem{handle,
                                       layout->rectangle,
                                       text,
@@ -104,39 +86,22 @@ MessageReactionPresentationResult message_reaction_presentation_build(
     const MessageScene& scene, const MessageSceneRowWidget& row, const MessageRichStore& store,
     const MessageRichRecord& rich, Slice<char> utf8, Slice<MessageReactionTextItem> items) noexcept {
     if (row.message_id == 0 || row.message_id != rich.message_id ||
-        row.message_revision != rich.message_revision) {
+        row.message_revision != rich.message_revision)
         return error(MessageReactionPresentationError::model);
-    }
-    if (row.reaction_button_count != rich.reaction_count || items.count < rich.reaction_count) {
+    if (row.reaction_button_count != rich.reaction_count || items.count < rich.reaction_count)
         return error(MessageReactionPresentationError::capacity);
-    }
-    u32 required_bytes = 0;
-    for (u32 index = 0; index < rich.reaction_count; ++index) {
-        MessageReactionVisualItem visual{};
-        if (!message_reaction_presentation_resolve(scene, row, rich, index, &visual)) {
-            return error(MessageReactionPresentationError::layout);
-        }
-        const u32 item_bytes = label_bytes(store, rich.reactions[index]);
-        if (required_bytes > utf8.count || item_bytes > utf8.count - required_bytes) {
-            return error(MessageReactionPresentationError::capacity);
-        }
-        required_bytes += item_bytes;
-    }
-
     u32 utf8_count = 0;
     for (u32 index = 0; index < rich.reaction_count; ++index) {
         MessageReactionVisualItem visual{};
-        if (!message_reaction_presentation_resolve(scene, row, rich, index, &visual)) {
+        if (!message_reaction_presentation_resolve(scene, row, rich, index, &visual))
             return error(MessageReactionPresentationError::layout);
-        }
         Utf8View label{};
-        if (!append_label(store, rich.reactions[index], utf8, &utf8_count, &label)) {
+        if (!append_label(store, rich.reactions[index], utf8, &utf8_count, &label))
             return error(MessageReactionPresentationError::capacity);
-        }
         items[index] =
             MessageReactionTextItem{label, visual.widget, visual.text_rectangle, visual.selected};
     }
-    return MessageReactionPresentationResult{rich.reaction_count, required_bytes,
+    return MessageReactionPresentationResult{rich.reaction_count, utf8_count,
                                              MessageReactionPresentationError::none};
 }
 
@@ -154,12 +119,10 @@ MessageReactionTooltipLabel message_reaction_tooltip_label(u64 emoji_id, Utf8Vie
     } else {
         out.add(emoji);
     }
-    if (!out.ok)
-        return {};
+    if (!out.ok) return {};
     const u32 heading = out.used;
     const u32 shown = names.count, others = count > shown ? count - shown : 0;
-    if (!shown || shown > bold.count)
-        return {heading, 0};
+    if (!shown || shown > bold.count) return {heading, 0};
     out.add(" reacted by ");
     for (u32 i = 0; i < shown; ++i) {
         if (i)

@@ -6,20 +6,8 @@
 namespace maicord {
 inline constexpr u32 kUiAttachmentDraftMaximum = 10;
 inline constexpr u32 kUiAttachmentDraftParts = 11;
-enum class UiAttachmentDraftAction : u8 {
-    none,
-    remove,
-    retry,
-    spoiler,
-    describe
-};
-enum class UiAttachmentDraftPhase : u8 {
-    preparing,
-    waiting,
-    uploading,
-    ready,
-    failed
-};
+enum class UiAttachmentDraftAction : u8 { none, remove, retry, spoiler, describe };
+enum class UiAttachmentDraftPhase : u8 { preparing, waiting, uploading, ready, failed };
 struct UiAttachmentDraftView {
     u64 id;
     Utf8View filename, status, description;

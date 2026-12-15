@@ -1,5 +1,8 @@
 #include "maicord/ui/chat/messages/component_layout.hpp"
+#include "maicord/core/decimal.hpp"
 #include "maicord/core/hash.hpp"
+#include "maicord/core/text_bank.hpp"
+#include "maicord/ui/widgets/icon.hpp"
 #include "maicord/ui/theme/theme.hpp"
 #include "maicord/model/chat/message_rich_store.hpp"
 #include "maicord/ui/core/geometry.hpp"
@@ -29,11 +32,9 @@ bool section_accessory(const MessageRichRecord& rich, u32 index) noexcept {
 // True when every child of the row at `index` is a button or select.
 bool row_holds_only_buttons(const MessageRichRecord& rich, u32 index) noexcept {
     for (u32 j = index + 1; j < rich.component_count; ++j) {
-        if (rich.components[j].parent != index)
-            continue;
+        if (rich.components[j].parent != index) continue;
         const auto child = message_component_kind(rich.components[j]);
-        if (child != MessageComponentKind::button && child != MessageComponentKind::select)
-            return false;
+        if (child != MessageComponentKind::button && child != MessageComponentKind::select) return false;
     }
     return true;
 }
@@ -42,8 +43,7 @@ bool row_holds_only_buttons(const MessageRichRecord& rich, u32 index) noexcept {
 Color over(Color top, Color bottom) noexcept {
     const float under = bottom.alpha * (1 - top.alpha);
     const float alpha = top.alpha + under;
-    if (alpha <= 0)
-        return {};
+    if (alpha <= 0) return {};
     return {(top.red * top.alpha + bottom.red * under) / alpha, (top.green * top.alpha + bottom.green * under) / alpha,
             (top.blue * top.alpha + bottom.blue * under) / alpha, alpha};
 }
@@ -52,34 +52,26 @@ Color over(Color top, Color bottom) noexcept {
 
 MessageComponentKind message_component_kind(const MessageRichComponent& component) noexcept {
     switch (component.type) {
-    case gateway_component_action_row:
-        return MessageComponentKind::row;
-    case gateway_component_button:
-        return MessageComponentKind::button;
+    case gateway_component_action_row: return MessageComponentKind::row;
+    case gateway_component_button: return MessageComponentKind::button;
     case gateway_component_string_select:
     case gateway_component_user_select:
     case gateway_component_role_select:
     case gateway_component_mentionable_select:
-    case gateway_component_channel_select:
-        return MessageComponentKind::select;
-    case gateway_component_section:
-        return MessageComponentKind::section;
-    case gateway_component_text_display:
-        return MessageComponentKind::text;
-    case gateway_component_thumbnail:
-        return MessageComponentKind::thumbnail;
-    case gateway_component_media_gallery:
-        return MessageComponentKind::gallery;
-    case gateway_component_gallery_item:
-        return MessageComponentKind::gallery_item;
-    case gateway_component_file:
-        return MessageComponentKind::file;
-    case gateway_component_separator:
-        return MessageComponentKind::separator;
-    case gateway_component_container:
-        return MessageComponentKind::container;
+    case gateway_component_channel_select: return MessageComponentKind::select;
+    case gateway_component_section: return MessageComponentKind::section;
+    case gateway_component_text_display: return MessageComponentKind::text;
+    case gateway_component_thumbnail: return MessageComponentKind::thumbnail;
+    case gateway_component_media_gallery: return MessageComponentKind::gallery;
+    case gateway_component_gallery_item: return MessageComponentKind::gallery_item;
+    case gateway_component_file: return MessageComponentKind::file;
+    case gateway_component_separator: return MessageComponentKind::separator;
+    case gateway_component_container: return MessageComponentKind::container;
+    case gateway_component_checkpoint_card: return MessageComponentKind::checkpoint;
     case gateway_component_select_option:
-        // An option is data for its select's menu. Its description (in content) is no text of the message.
+    case gateway_component_checkpoint_stat:
+        // Options are data for their select's menu (an option's description in content is no text of the
+        // message); stats are data for their card.
         return MessageComponentKind::hidden;
     default:
         // Unknown wire types still carry text when present.
@@ -93,8 +85,7 @@ bool message_component_is_link(const MessageRichComponent& component) noexcept {
 }
 
 bool message_component_interactive(const MessageRichComponent& component) noexcept {
-    if (component.disabled)
-        return false;
+    if (component.disabled) return false;
     if (component.type == gateway_component_button)
         return message_component_is_link(component) ||
                (component.style >= 1 && component.style <= 4 && component.custom_id.bytes != 0);
@@ -103,20 +94,14 @@ bool message_component_interactive(const MessageRichComponent& component) noexce
 
 float message_component_leaf_height(const MessageRichComponent& component) noexcept {
     switch (message_component_kind(component)) {
-    case MessageComponentKind::button:
-        return kMessageComponentButtonHeight;
-    case MessageComponentKind::select:
-        return kMessageComponentSelectHeight;
+    case MessageComponentKind::button: return kMessageComponentButtonHeight;
+    case MessageComponentKind::select: return kMessageComponentSelectHeight;
     case MessageComponentKind::text:
         return component.content.bytes != 0 ? kMessageComponentTextEstimate : 0.0f;
-    case MessageComponentKind::thumbnail:
-        return kMessageComponentThumbnailExtent;
-    case MessageComponentKind::file:
-        return kMessageComponentFileHeight;
-    case MessageComponentKind::separator:
-        return separator_height(component);
-    default:
-        return 0.0f;
+    case MessageComponentKind::thumbnail: return kMessageComponentThumbnailExtent;
+    case MessageComponentKind::file: return kMessageComponentFileHeight;
+    case MessageComponentKind::separator: return separator_height(component);
+    default: return 0.0f;
     }
 }
 
@@ -129,15 +114,11 @@ float message_component_leaf_width(const MessageRichComponent& component, float 
         // Generous until a label is shaped: measuring inside a narrower
         // box would clip the natural width the next pass converges to.
         return minimum(width, kMessageComponentSelectMaximumWidth);
-    case MessageComponentKind::thumbnail:
-        return kMessageComponentThumbnailExtent;
-    case MessageComponentKind::gallery:
-        return minimum(width, kMessageComponentGalleryMaximumWidth);
+    case MessageComponentKind::thumbnail: return kMessageComponentThumbnailExtent;
+    case MessageComponentKind::gallery: return minimum(width, kMessageComponentGalleryMaximumWidth);
     case MessageComponentKind::text:
-    case MessageComponentKind::separator:
-        return width;
-    default:
-        return 0.0f;
+    case MessageComponentKind::separator: return width;
+    default: return 0.0f;
     }
 }
 
@@ -181,18 +162,13 @@ static float gallery_aspect(const MessageRichRecord& rich, u32 gallery) noexcept
 }
 
 float message_component_gallery_height(u32 count, float width, float aspect) noexcept {
-    if (count == 0 || width <= 0.0f)
-        return 0.0f;
+    if (count == 0 || width <= 0.0f) return 0.0f;
     const float gap = kMessageComponentGalleryGap;
     // A lone item keeps its own aspect (16:9 until its size is known).
-    if (count == 1)
-        return minimum(width * (aspect > 0.0f ? aspect : 0.5625f), kGallerySingleMaximum);
-    if (count == 2)
-        return gallery_pair_height(width);
-    if (count == 3)
-        return minimum(kGalleryGridMaximum, (width - gap) * 2.0f / 3.0f);
-    if (count == 4)
-        return 2.0f * minimum((kGalleryGridMaximum - gap) * 0.5f, (width - gap) * 0.5f) + gap;
+    if (count == 1) return minimum(width * (aspect > 0.0f ? aspect : 0.5625f), kGallerySingleMaximum);
+    if (count == 2) return gallery_pair_height(width);
+    if (count == 3) return minimum(kGalleryGridMaximum, (width - gap) * 2.0f / 3.0f);
+    if (count == 4) return 2.0f * minimum((kGalleryGridMaximum - gap) * 0.5f, (width - gap) * 0.5f) + gap;
     const float lead = gallery_lead_height(count, width);
     const u32 rows = (count - count % 3) / 3;
     const float triple = (width - 2.0f * gap) / 3.0f;
@@ -200,12 +176,10 @@ float message_component_gallery_height(u32 count, float width, float aspect) noe
 }
 
 UiRect message_component_gallery_cell(u32 count, u32 index, float width, float aspect) noexcept {
-    if (index >= count || width <= 0.0f)
-        return {};
+    if (index >= count || width <= 0.0f) return {};
     const float gap = kMessageComponentGalleryGap;
     const float height = message_component_gallery_height(count, width, aspect);
-    if (count == 1)
-        return {0, 0, aspect > 0.0f ? minimum(width, height / aspect) : width, height};
+    if (count == 1) return {0, 0, aspect > 0.0f ? minimum(width, height / aspect) : width, height};
     const float half = (width - gap) * 0.5f;
     if (count == 2) {
         const float left = index * (half + gap);
@@ -215,8 +189,7 @@ UiRect message_component_gallery_cell(u32 count, u32 index, float width, float a
         // One item over two-thirds of the width beside two stacked ones.
         const float large = (width - gap) * 2.0f / 3.0f;
         const float small = (height - gap) * 0.5f;
-        if (index == 0)
-            return {0, 0, large, height};
+        if (index == 0) return {0, 0, large, height};
         const float top = (index - 1) * (small + gap);
         return {large + gap, top, width, top + small};
     }
@@ -228,8 +201,7 @@ UiRect message_component_gallery_cell(u32 count, u32 index, float width, float a
     const u32 lead = count % 3;
     const float lead_height = gallery_lead_height(count, width);
     if (index < lead) {
-        if (lead == 1)
-            return {0, 0, width, lead_height};
+        if (lead == 1) return {0, 0, width, lead_height};
         const float left = index * (half + gap);
         return {left, 0, left + half, lead_height};
     }
@@ -258,11 +230,9 @@ static u32 child_ordinal(const MessageRichRecord& rich, u32 index) noexcept {
 }
 
 u32 message_component_error_host(const MessageRichRecord& rich, u32 index) noexcept {
-    if (index >= rich.component_count)
-        return kMessageComponentNone;
+    if (index >= rich.component_count) return kMessageComponentNone;
     const u16 parent = rich.components[index].parent;
-    if (parent >= rich.component_count)
-        return kMessageComponentNone;
+    if (parent >= rich.component_count) return kMessageComponentNone;
     const auto kind = message_component_kind(rich.components[parent]);
     return kind == MessageComponentKind::row || kind == MessageComponentKind::section ? parent
                                                                                        : kMessageComponentNone;
@@ -283,13 +253,13 @@ bool message_component_hit_target(const MessageRichComponent& component) noexcep
 
 float message_component_measure_tree(const MessageRichRecord& rich, MessageRichItemLayout* items,
                                      float available_width, u32 error_host) noexcept {
-    // Per-parent accumulators for the reverse fold.
     float sum_height[kGatewayMessageComponentMaximum]{}, max_height[kGatewayMessageComponentMaximum]{};
     float sum_width[kGatewayMessageComponentMaximum]{}, max_width[kGatewayMessageComponentMaximum]{};
     float accessory_height[kGatewayMessageComponentMaximum]{}, accessory_width[kGatewayMessageComponentMaximum]{};
     u8 children[kGatewayMessageComponentMaximum]{};
     float total = 0;
     u32 roots = 0;
+    if (available_width > 0) message_component_limit_accessories(rich, items, available_width);
     for (u32 cursor = rich.component_count; cursor != 0; --cursor) {
         const u32 i = cursor - 1;
         const auto& component = rich.components[i];
@@ -307,12 +277,10 @@ float message_component_measure_tree(const MessageRichRecord& rich, MessageRichI
                                                  2 * kMessageComponentPadding
                                            : available_width;
             if (lane > 0 && width > lane && row_holds_only_buttons(rich, i)) {
-                // Replay the children in order to count the wrapped lines.
                 u32 lines = 1;
                 float line = 0, widest = 0;
                 for (u32 j = i + 1; j < rich.component_count; ++j) {
-                    if (rich.components[j].parent != i)
-                        continue;
+                    if (rich.components[j].parent != i) continue;
                     const float child = items->component_widths[j];
                     if (line > 0 && line + kMessageComponentGap + child > lane) {
                         ++lines;
@@ -348,14 +316,12 @@ float message_component_measure_tree(const MessageRichRecord& rich, MessageRichI
         case MessageComponentKind::hidden:
         case MessageComponentKind::gallery_item:
             height = 0;
-            if (component.type == gateway_component_select_option)
-                width = 0;
+            if (component.type == gateway_component_select_option) width = 0;
             continue; // options and cells never contribute to the parent
         default:
             break; // measured leaf
         }
-        if (i == error_host)
-            height += kMessageComponentErrorHeight;
+        if (i == error_host) height += kMessageComponentErrorHeight;
         if (component.parent < i) {
             const u32 parent = component.parent;
             if (section_accessory(rich, i)) {
@@ -377,8 +343,30 @@ float message_component_measure_tree(const MessageRichRecord& rich, MessageRichI
             ++roots;
         }
     }
-    // Root components stack with the root gap between them.
     return total + static_cast<float>(roots > 1 ? roots - 1 : 0) * message_component_root_gap(&rich);
+}
+
+void message_component_limit_accessories(const MessageRichRecord& rich, MessageRichItemLayout* items,
+                                         float available) noexcept {
+    for (u32 i = 0; i < rich.component_count; ++i) {
+        if (!section_accessory(rich, i)) continue;
+        float padding = 0;
+        for (u16 at = rich.components[rich.components[i].parent].parent; at != kNoParent;
+             at = rich.components[at].parent)
+            if (rich.components[at].type == gateway_component_container)
+                padding += 2 * kMessageComponentPadding;
+        const float shared =
+            (padding > 0 ? minimum(available, kMessageComponentMaximumWidth) - padding : available) -
+            kMessageComponentSectionGap;
+        const float limit = maximum(0.0f, maximum(shared - kMessageComponentSectionTextMinimum, shared * 0.5f));
+        float& width = items->component_widths[i];
+        if (width <= limit) continue;
+        width = limit;
+        if (message_component_kind(rich.components[i]) == MessageComponentKind::thumbnail) {
+            float& height = items->heights[kMessageRichComponentItemOffset + i];
+            height = minimum(height, limit);
+        }
+    }
 }
 
 float message_component_root_gap(const MessageRichRecord* rich) noexcept {
@@ -440,12 +428,11 @@ UiLayoutStyle message_component_style(const MessageRichRecord& rich, u32 index,
     case MessageComponentKind::select:
         style.flow = UiLayoutFlow::overlay;
         break;
-    default:
-        break;
+    default: break;
     }
     if (kind == MessageComponentKind::button || kind == MessageComponentKind::select ||
         kind == MessageComponentKind::thumbnail || kind == MessageComponentKind::gallery ||
-        kind == MessageComponentKind::file) {
+        kind == MessageComponentKind::file || kind == MessageComponentKind::checkpoint) {
         style.width = ui_layout_fixed(maximum(1.0f, width));
         style.horizontal_alignment = UiLayoutAlignment::start;
     }
@@ -461,8 +448,7 @@ UiLayoutStyle message_component_style(const MessageRichRecord& rich, u32 index,
             float accessory = 0, accessory_height = 0;
             bool button = false;
             for (u32 i = parent + 1u; i < rich.component_count; ++i) {
-                if (rich.components[i].parent != parent)
-                    continue;
+                if (rich.components[i].parent != parent) continue;
                 const float child = items.heights[kMessageRichComponentItemOffset + i];
                 if (section_accessory(rich, i)) {
                     accessory = items.component_widths[i];
@@ -470,12 +456,10 @@ UiLayoutStyle message_component_style(const MessageRichRecord& rich, u32 index,
                     button = rich.components[i].type == gateway_component_button;
                     continue;
                 }
-                if (i < index)
-                    top += child + kMessageComponentSectionTextGap;
+                if (i < index) top += child + kMessageComponentSectionTextGap;
                 column += child + (texts++ ? kMessageComponentSectionTextGap : 0.0f);
             }
-            if (button && accessory_height > column)
-                top += (accessory_height - column) * 0.5f;
+            if (button && accessory_height > column) top += (accessory_height - column) * 0.5f;
             style.margin.top = top;
             style.margin.right = accessory > 0 ? accessory + kMessageComponentSectionGap : 0.0f;
             style.horizontal_alignment = UiLayoutAlignment::stretch;
@@ -531,6 +515,118 @@ MessageComponentButtonColors message_component_button_colors(const Theme& theme,
         colors.text.alpha *= 0.5f;
     }
     return colors;
+}
+
+namespace {
+// A card's title line and a cell's value line, the caption under it, and the cell they make.
+constexpr float kCheckpointLineHeight = 20.0f;
+constexpr float kCheckpointCaptionHeight = 18.0f;
+constexpr float kCheckpointCellHeight = kCheckpointLineHeight + kCheckpointCaptionHeight;
+constexpr float kCheckpointTitleIconExtent = 20.0f;
+// The card's inset and the gap between its columns, then the gap under its title.
+float checkpoint_padding(const UiThemeScale& scale) noexcept { return 2 * scale.space_4; }
+float checkpoint_title_gap(const UiThemeScale& scale) noexcept { return scale.space_4 + scale.space_2; }
+} // namespace
+
+float message_checkpoint_card_height(u32 stats, bool note, const UiThemeScale& scale) noexcept {
+    const u32 rows = (stats + 1) / 2;
+    const float body = rows   ? checkpoint_title_gap(scale) + static_cast<float>(rows) * kCheckpointCellHeight +
+                                  static_cast<float>(rows - 1) * scale.space_4
+                       : note ? kCheckpointCaptionHeight
+                              : 0.0f;
+    return 2 * checkpoint_padding(scale) + kCheckpointLineHeight + body;
+}
+
+MessageCheckpointCell message_checkpoint_title(const UiRect& card, const UiThemeScale& scale) noexcept {
+    const float padding = checkpoint_padding(scale);
+    const float left = card.left + padding, top = card.top + padding;
+    const float right = maximum(left, card.right - padding);
+    const float text = minimum(right, left + kCheckpointTitleIconExtent + scale.space_4);
+    return {{left, top, left + kCheckpointTitleIconExtent, top + kCheckpointTitleIconExtent},
+            {text, top, right, top + kCheckpointLineHeight},
+            {text, top + kCheckpointLineHeight, right, top + kCheckpointCellHeight}};
+}
+
+Utf8View message_checkpoint_note(u16 version, u32 stats) noexcept {
+    return version == 1 && !stats ? utf8_literal("Shared their Checkpoint character") : Utf8View{};
+}
+
+MessageCheckpointCell message_checkpoint_cell(const UiRect& card, u32 ordinal, const UiThemeScale& scale) noexcept {
+    const float padding = checkpoint_padding(scale);
+    const float column = maximum(0.0f, (ui_rect_width(card) - 3 * padding) * 0.5f);
+    const float left = card.left + padding + static_cast<float>(ordinal % 2) * (column + padding);
+    const float top = card.top + padding + kCheckpointLineHeight + checkpoint_title_gap(scale) +
+                      static_cast<float>(ordinal / 2) * (kCheckpointCellHeight + scale.space_4);
+    const float icon_top = top + (kCheckpointCellHeight - kMessageCheckpointIconExtent) * 0.5f;
+    const float right = left + column;
+    const float text = minimum(right, left + kMessageCheckpointIconExtent + scale.space_4);
+    return {{left, icon_top, left + kMessageCheckpointIconExtent, icon_top + kMessageCheckpointIconExtent},
+            {text, top, right, top + kCheckpointLineHeight},
+            {text, top + kCheckpointLineHeight, right, top + kCheckpointCellHeight}};
+}
+
+u32 message_checkpoint_stat_count(const MessageRichRecord& rich, u32 card) noexcept {
+    u32 count = 0;
+    for (u32 i = card + 1; i < rich.component_count; ++i)
+        count += rich.components[i].parent == card && rich.components[i].type == gateway_component_checkpoint_stat;
+    return count;
+}
+
+u32 message_checkpoint_stat_value(const MessageRichStore& store, const MessageRichComponent& stat,
+                                  const Slice<char>& output) noexcept {
+    TextWriter w{output};
+    char digits[26];
+    const u32 count = stat.id;
+    switch (stat.style) {
+    case gateway_checkpoint_voice_minutes:
+        // Hours from an hour on, else minutes.
+        w.add(digits, decimal_write_grouped(digits, count >= 60 ? count / 60 : count));
+        w.add(count >= 60 ? "h" : "m", 1);
+        break;
+    case gateway_checkpoint_messages:
+    case gateway_checkpoint_emojis: w.add(digits, decimal_write_grouped(digits, count)); break;
+    case gateway_checkpoint_guild_days:
+    case gateway_checkpoint_game_days:
+        w.add(digits, decimal_write_grouped(digits, count));
+        w.add("d");
+        break;
+    case gateway_checkpoint_top_emoji:
+        // A custom emoji is named as it is typed; a Unicode one is its own character.
+        if (stat.emoji_id) w.add(":");
+        w.add(message_rich_store_string(store, stat.label));
+        if (stat.emoji_id) w.add(":");
+        break;
+    default: w.add(message_rich_store_string(store, stat.label)); break;
+    }
+    return w.finish();
+}
+
+Utf8View message_checkpoint_stat_caption(u16 stat) noexcept {
+    static constexpr Utf8View kCaptions[kGatewayCheckpointStatMaximum]{
+        utf8_literal("In voice"),    utf8_literal("Messages sent"), utf8_literal("Top server"),
+        utf8_literal("Days active"), utf8_literal("Emoji sent"),    utf8_literal("Top emoji"),
+        utf8_literal("Days played"), utf8_literal("Top game")};
+    return stat - 1u < kGatewayCheckpointStatMaximum ? kCaptions[stat - 1u] : Utf8View{};
+}
+
+UiIcon message_checkpoint_stat_icon(u16 stat) noexcept {
+    static constexpr UiIcon kIcons[kGatewayCheckpointStatMaximum]{
+        UiIcon::headphones, UiIcon::message_text, UiIcon::guild,      UiIcon::calendar,
+        UiIcon::emoji,      UiIcon::emoji,        UiIcon::controller, UiIcon::controller};
+    return stat - 1u < kGatewayCheckpointStatMaximum ? kIcons[stat - 1u] : UiIcon::sparkles;
+}
+
+Color message_checkpoint_tint(const Theme& theme, u8 palette) noexcept {
+    const UiThemeTokens& tokens = theme.tokens;
+    switch (palette) {
+    case 1: return tokens.ansi.cyan;
+    case 2: return tokens.ansi.bright_blue;
+    case 3: return tokens.accent.boost;
+    case 4: return tokens.accent.success;
+    case 5: return tokens.accent.danger;
+    case 6: return tokens.accent.warning;
+    default: return tokens.accent.brand;
+    }
 }
 
 } // namespace maicord

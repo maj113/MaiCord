@@ -10,23 +10,35 @@
 namespace maicord {
 using namespace search_scene_detail;
 float ui_search_scene_scroll_maximum(const UiSearchScene& s) noexcept {
+#if defined(MAICORD_TOUCH_SHELL)
+    if (touch_list(s)) return maximum(0.f, s.list_height - ui_rect_height(s.body));
+#endif
     const float total = tiled(s) ? s.content_height : s.row_offsets[s.measured_count];
     return s.source ? maximum(0.f, total - ui_rect_height(s.body)) : 0;
 }
 u32 ui_search_scene_visible_tile_count(const UiSearchScene& s) noexcept {
+#if defined(MAICORD_TOUCH_SHELL)
+    // The touch page's cards ask for their pictures as the grid's tiles do.
+    if (current(s) && tiled(s) && touch_cards(s)) return s.rich_projection->visible_count;
+#endif
     return current(s) && tiled(s) && s.layout == UiSearchLayout::grid ? s.rich_projection->visible_count
                                                                       : 0;
 }
 bool ui_search_scene_visible_tile(const UiSearchScene& s, u32 slot, UiSearchTarget* target) noexcept {
-    if (slot >= ui_search_scene_visible_tile_count(s))
-        return false;
+    if (slot >= ui_search_scene_visible_tile_count(s)) return false;
     const auto& item = s.rich_projection->items[s.rich_projection->visible[slot]];
+#if defined(MAICORD_TOUCH_SHELL)
+    if (touch_cards(s)) {
+        UiSearchItem picture{};
+        if (!card_picture(s, item, &picture)) return false;
+        *target = card_picture_target(s, picture);
+        return ui_search_scene_target_current(s, *target);
+    }
+#endif
     *target = item_target(s, item, true);
     return target->action == UiSearchAction::rich_item && ui_search_scene_target_current(s, *target);
 }
-bool ui_search_scene_current(const UiSearchScene& scene) noexcept {
-    return current(scene);
-}
+bool ui_search_scene_current(const UiSearchScene& scene) noexcept { return current(scene); }
 bool ui_search_scene_bind_theme_styles(UiSearchScene* scene, const UiResolvedThemeStyles* styles) noexcept {
     const bool changed = scene->theme_styles != styles;
     scene->theme_styles = styles;
@@ -42,8 +54,7 @@ bool ui_search_scene_set_media_policy(UiSearchScene* scene, const MessageMediaPo
         return false;
     scene->media_policy = policy;
     scene->media_policy_dirty = true;
-    if (scene->rich_projection)
-        message_scene_set_media_policy(&scene->rich_projection->scene, policy);
+    if (scene->rich_projection) message_scene_set_media_policy(&scene->rich_projection->scene, policy);
     return true;
 }
 MessageScene* ui_search_scene_message_scene(UiSearchScene* scene) noexcept {
@@ -57,36 +68,29 @@ const MessageScene* ui_search_scene_message_scene(const UiSearchScene& s) noexce
     return &s.rich_projection->scene;
 }
 bool ui_search_scene_refresh_rich(UiSearchScene* s) noexcept {
-    if (!current(*s))
-        return false;
+    if (!current(*s)) return false;
     auto* scene = ui_search_scene_message_scene(s);
-    if (!scene)
-        return !rich_enabled(*s);
+    if (!scene) return !rich_enabled(*s);
     auto& p = *s->rich_projection;
     if (p.height_updates == scene->timeline->list->height_updates &&
         p.layout_passes == scene->layout_passes && !message_scene_pending(*scene))
         return true;
-    if (!message_scene_update(scene, rich_viewport(*s)).ok())
-        return false;
+    if (!message_scene_update(scene, rich_viewport(*s)).ok()) return false;
     configure_rich_input(*scene, *s->source);
-    if (s->layout == UiSearchLayout::list)
-        s->scroll_dips = ui_extent_dips(scene->timeline->scroll_units);
-    if (!measure_rows(*s) || !rebuild(*s))
-        return false;
+    if (s->layout == UiSearchLayout::list) s->scroll_dips = ui_extent_dips(scene->timeline->scroll_units);
+    if (!measure_rows(*s) || !rebuild(*s)) return false;
     p.height_updates = scene->timeline->list->height_updates;
     p.layout_passes = scene->layout_passes;
     return true;
 }
 bool ui_search_scene_target_current(const UiSearchScene& s, const UiSearchTarget& target) noexcept {
-    if (!current(s) || target.action == UiSearchAction::none)
-        return false;
+    if (!current(s) || target.action == UiSearchAction::none) return false;
     if (target.action == UiSearchAction::filter_value)
         return s.choice_source && choices_current(s) &&
                target.source_revision == s.choice_source_revision &&
                target.source_index >= s.choice_first &&
                target.source_index < u32{s.choice_first} + s.choice_count;
-    if (target.action != UiSearchAction::result && target.action != UiSearchAction::rich_item)
-        return true;
+    if (target.action != UiSearchAction::result && target.action != UiSearchAction::rich_item) return true;
     if (!s.source || target.source_revision != s.source_revision || target.source_index >= s.source->count)
         return false;
     UiSearchRow row{};
@@ -94,8 +98,7 @@ bool ui_search_scene_target_current(const UiSearchScene& s, const UiSearchTarget
         (row.unavailable && !(target.action == UiSearchAction::result && row.access_check)) ||
         row.channel_id != target.channel_id || row.message_id != target.message_id)
         return false;
-    if (target.action != UiSearchAction::rich_item)
-        return true;
+    if (target.action != UiSearchAction::rich_item) return true;
     const auto* native = ui_search_scene_message_scene(s);
     if (target.rich_kind == MessageSceneRichItemKind::poll) {
         const auto* poll_row = native ? message_scene_find_row(*native, target.source_index) : nullptr;
@@ -111,8 +114,7 @@ bool ui_search_scene_target_current(const UiSearchScene& s, const UiSearchTarget
                poll->content_revision == poll_row->poll_content_revision &&
                ui_widget_manager_input_enabled(native->widgets, poll_row->poll);
     }
-    if (!native || !native->timeline->rich_store)
-        return false;
+    if (!native || !native->timeline->rich_store) return false;
     const auto& store = *native->timeline->rich_store;
     const auto* record = message_store_resolve(*native->timeline->store,
                                                message_scene_source_handle(*native, target.source_index));
@@ -126,28 +128,23 @@ bool ui_search_scene_target_current(const UiSearchScene& s, const UiSearchTarget
     case MessageSceneRichItemKind::attachment:
         return target.rich_index < rich->attachment_count && rich->attachments[target.rich_index].url.bytes;
     case MessageSceneRichItemKind::embed: {
-        if (target.rich_index >= rich->embed_count)
-            return false;
-        if (target.resource == MediaEmbedResource::none)
-            return true;
+        if (target.rich_index >= rich->embed_count) return false;
+        if (target.resource == MediaEmbedResource::none) return true;
         MessageRichEmbedMediaSelection selected{};
         return message_rich_embed_resource_select(store, rich->embeds[target.rich_index], target.resource,
                                                   &selected);
     }
-    case MessageSceneRichItemKind::sticker:
-        return target.rich_index < rich->sticker_count;
+    case MessageSceneRichItemKind::sticker: return target.rich_index < rich->sticker_count;
     case MessageSceneRichItemKind::component:
         return target.rich_index < rich->component_count && !rich->components[target.rich_index].disabled;
-    default:
-        return false;
+    default: return false;
     }
 }
 UiSearchTarget ui_search_scene_rich_widget_target(const UiSearchScene& s, UiWidgetHandle handle) noexcept {
     const auto* scene = ui_search_scene_message_scene(s);
     const auto* outer = scene ? message_scene_resolve(*scene, handle) : nullptr;
     const auto* record = outer ? message_store_resolve(*scene->timeline->store, outer->message) : nullptr;
-    if (!record || outer->redacted)
-        return {};
+    if (!record || outer->redacted) return {};
     if (ui_widget_handle_equal(outer->poll, handle)) {
         const auto target = rich_target(s, record->channel_id, record->id, outer->source_index,
                                         MessageSceneRichItemKind::poll, 0, false);
@@ -156,15 +153,14 @@ UiSearchTarget ui_search_scene_rich_widget_target(const UiSearchScene& s, UiWidg
     const MessageSceneRowWidget* rows[]{outer, message_scene_snapshot_row(*scene, *outer)};
     for (u32 child = 0; child < 2; ++child) {
         const auto* row = rows[child];
-        if (!row)
-            continue;
+        if (!row) continue;
         const u32 counts[]{row->attachment_item_count, row->embed_item_count, row->sticker_item_count,
                            row->component_item_count, row->notice_item_count};
         for (u32 kind = 0; kind < 4; ++kind)
             for (u32 index = 0; index < counts[kind]; ++index) {
                 const auto item = message_scene_rich_item_widget(
                     *row, static_cast<MessageSceneRichItemKind>(kind), index);
-                if (item.slot != handle.slot || item.generation != handle.generation ||
+                if (!ui_widget_handle_equal(item, handle) ||
                     !ui_widget_manager_input_enabled(scene->widgets, handle))
                     continue;
                 auto target = rich_target(s, record->channel_id, record->id, outer->source_index,
@@ -194,29 +190,47 @@ UiSearchTarget ui_search_scene_rich_widget_target(const UiSearchScene& s, UiWidg
 }
 UiRect ui_search_scene_content_clip(const UiSearchScene& s, const UiRect& rectangle) noexcept {
     // Item layouts hide the message projection, including its text and emoji.
-    if (!current(s) || tiled(s))
-        return {};
+    if (!current(s) || tiled(s)) return {};
     return overlay_clip(s, rectangle);
 }
 namespace {
 const MessageSceneRowWidget* rich_target_row(const UiSearchScene& s, const UiSearchTarget& target,
                                              const MessageScene** output_scene) noexcept {
     const auto* scene = ui_search_scene_message_scene(s);
-    if (!scene || !ui_search_scene_target_current(s, target))
-        return nullptr;
+    if (!scene || !ui_search_scene_target_current(s, target)) return nullptr;
     const auto* outer = message_scene_find_row(*scene, target.source_index);
     const auto* record = outer ? message_store_resolve(*scene->timeline->store, outer->message) : nullptr;
     if (!record || record->id != target.message_id || record->channel_id != target.channel_id)
         return nullptr;
-    if (output_scene)
-        *output_scene = scene;
+    if (output_scene) *output_scene = scene;
     return target.snapshot ? message_scene_snapshot_row(*scene, *outer) : outer;
 }
 } // namespace
 bool ui_search_scene_rich_preview_geometry(const UiSearchScene& s, const UiSearchTarget& target, UiRect* rectangle,
                                            UiRect* clip) noexcept {
-    if (!rectangle || !clip || target.action != UiSearchAction::rich_item)
+    if (target.action != UiSearchAction::rich_item) return false;
+#if defined(MAICORD_TOUCH_SHELL)
+    // A card's picture: its thumbnail (as the card paints it, the quad past its bottom clipped square).
+    if (tiled(s) && touch_cards(s)) {
+        const auto& p = *s.rich_projection;
+        for (u32 v = 0; current(s) && v < p.visible_count; ++v) {
+            UiSearchItem picture{};
+            if (target.save || !card_picture(s, p.items[p.visible[v]], &picture)) continue;
+            const UiSearchTarget expected = card_picture_target(s, picture);
+            if (expected.source_index != target.source_index || expected.rich_kind != target.rich_kind ||
+                expected.rich_index != target.rich_index || expected.snapshot != target.snapshot ||
+                expected.resource != target.resource)
+                continue;
+            if (!ui_search_scene_target_current(s, target)) return false;
+            const UiRect thumb = touch_card_geometry(p.screens[v]).thumb;
+            const float bottom = thumb.bottom - kUiTouchRowDivider;
+            *rectangle = tile_cover(s, picture, {thumb.left, thumb.top, thumb.right, bottom + kTouchCardRadius});
+            *clip = ui_rect_intersection(overlay_clip(s, thumb), {thumb.left, thumb.top, thumb.right, bottom});
+            return ui_rect_has_area(*clip);
+        }
         return false;
+    }
+#endif
     if (tiled(s)) {
         u32 slot = 0;
         const auto* item = current(s) ? target_item(s, target, &slot) : nullptr;
@@ -233,12 +247,10 @@ bool ui_search_scene_rich_preview_geometry(const UiSearchScene& s, const UiSearc
     const auto* node =
         row ? message_scene_rich_item_layout_node(*scene, *row, target.rich_kind, target.rich_index)
             : nullptr;
-    if (!node)
-        return false;
+    if (!node) return false;
     const auto& store = *scene->timeline->rich_store;
     const auto* rich = rich_scoped(store, target.message_id, target.snapshot);
-    if (!rich)
-        return false;
+    if (!rich) return false;
     if (target.rich_kind == MessageSceneRichItemKind::attachment &&
         target.rich_index < rich->attachment_count) {
         const auto& attachment = rich->attachments[target.rich_index];
@@ -252,8 +264,7 @@ bool ui_search_scene_rich_preview_geometry(const UiSearchScene& s, const UiSearc
         } else {
             const UiSize extent =
                 message_rich_attachment_preview_extent(store, attachment, ui_rect_width(node->content_rectangle));
-            if (!(extent.width > 0.0f))
-                return false;
+            if (!(extent.width > 0.0f)) return false;
             *rectangle = {node->rectangle.left, node->rectangle.top, node->rectangle.left + extent.width,
                           node->rectangle.top + extent.height};
         }
@@ -268,8 +279,7 @@ bool ui_search_scene_rich_preview_geometry(const UiSearchScene& s, const UiSearc
             const UiSize extent = message_rich_embed_thumbnail_extent(
                 store, rich->embeds[i],
                 maximum(1.f, right - node->rectangle.left - kMessageEmbedContentInset - kMessageEmbedEndInset));
-            if (!(extent.width > 0.0f))
-                return false;
+            if (!(extent.width > 0.0f)) return false;
             *rectangle = message_rich_embed_thumbnail_rect(
                 {node->rectangle.left, node->rectangle.top, right, node->rectangle.bottom}, extent.width, extent.height,
                 rich->embeds[i].type == GatewayMessageEmbedType::components);
@@ -297,8 +307,7 @@ bool ui_search_scene_rich_preview_geometry(const UiSearchScene& s, const UiSearc
             return false;
         const float width = row->rich_item_layout.embed_media_widths[i];
         const float height = row->rich_item_layout.embed_media_heights[i];
-        if (width <= 0 || height <= 0)
-            return false;
+        if (width <= 0 || height <= 0) return false;
         const float left =
             node->content_rectangle.left + message_rich_embed_media_left(message_rich_embed_media_only(rich->embeds[i]));
         const float top = node->content_rectangle.top + row->rich_item_layout.embed_media_tops[i];
@@ -308,8 +317,7 @@ bool ui_search_scene_rich_preview_geometry(const UiSearchScene& s, const UiSearc
         const float extent = kDefaultMessageStickerLayoutMetrics.extent;
         *rectangle = {node->rectangle.left, node->rectangle.top, node->rectangle.left + extent,
                       node->rectangle.top + extent};
-    } else
-        return false;
+    } else return false;
     *clip = rich_item_clip(s, *rectangle, node->clip_rectangle);
     return ui_rect_has_area(*clip);
 }
@@ -327,7 +335,7 @@ bool ui_search_scene_update(UiSearchScene* s, const UiSearchSource* source, cons
         return false;
     }
     if (!ui_rect_has_area(viewport) || ui_rect_width(title) < 120 ||
-        source && (source->count > 125 || (source->current && !source->current(source->context))))
+        source && (source->count > kUiSearchSourceMaximum || (source->current && !source->current(source->context))))
         return false;
     const float width = minimum(280.f, maximum(120.f, ui_rect_width(title) - 96));
     const UiRect field =
@@ -337,9 +345,24 @@ bool ui_search_scene_update(UiSearchScene* s, const UiSearchSource* source, cons
         !ui_coordinate_valid(field.right) || !ui_coordinate_valid(field.bottom) ||
         ui_rect_width(field) < 80)
         return false;
-    const UiRect chip = content->scope_chip.bytes ? ui_search_scope_chip_rectangle(field) : UiRect{};
-    const UiRect text_area{ui_rect_has_area(chip) ? chip.right + 6 : field.left + 8, field.top, field.right - 36,
-                           field.bottom};
+    UiRect chip = content->scope_chip.bytes ? ui_search_scope_chip_rectangle(field) : UiRect{};
+    UiRect text_area{ui_rect_has_area(chip) ? chip.right + 6 : field.left + 8, field.top, field.right - 36,
+                     field.bottom};
+#if defined(MAICORD_TOUCH_SHELL)
+    // The touch field leads with its search glyph and has no Search button: the keyboard's action key searches. A scope
+    // chip follows the glyph, as wide as its label, at most half of the field.
+    if (content->touch) {
+        if (content->scope_chip.bytes) {
+            const float room = (ui_rect_width(field) - 40.f - 12.f) * .5f;
+            chip = {field.left + 40.f, field.top + 6.f,
+                    field.left + 40.f + minimum(room, content->scope_chip_width > 0 ? content->scope_chip_width
+                                                                                      : kUiSearchScopeChipWidth),
+                    field.bottom - 6.f};
+        }
+        text_area = {ui_rect_has_area(chip) ? chip.right + 6 : field.left + 40, field.top, field.right - 12,
+                     field.bottom};
+    }
+#endif
     const u16 layout = static_cast<u16>((content->panel ? 1 : 0) | (content->filters ? 2 : 0) |
                                         (content->previous ? 4 : 0) | (content->next ? 8 : 0) |
                                         (content->sort << 4) | (static_cast<u16>(content->phase) << 7));
@@ -351,6 +374,18 @@ bool ui_search_scene_update(UiSearchScene* s, const UiSearchSource* source, cons
     const u32 source_revision = source ? source->revision : 0;
     const u32 geometry_revision =
         s->theme_styles && s->theme_styles->ready ? s->theme_styles->geometry_revision : 0;
+#if defined(MAICORD_TOUCH_SHELL)
+    // The Recent tab's Photos & Media moves the suggestions' end and the body: a new layout.
+    if (s->recent_media != content->touch_recent_media) s->active = false;
+    s->recent_media = content->touch_recent_media;
+    // Another Members or Channels list (or none): a new layout.
+    const u64 list_key = content->touch && ui_search_touch_list(*content)
+                             ? (u64{content->tab} << 40 | u64{content->touch_list_count}) ^
+                                   reinterpret_cast<usize>(content->touch_list)
+                             : 0;
+    if (s->list_key != list_key) s->active = false;
+    s->list_key = list_key;
+#endif
     const bool same_publication =
         s->choice_source == choices && s->choice_rows == (choices ? choices->rows.data : nullptr) &&
         s->choice_source_revision == (choices ? choices->revision : 0) &&
@@ -360,8 +395,7 @@ bool ui_search_scene_update(UiSearchScene* s, const UiSearchSource* source, cons
     const bool warm = !s->media_policy_dirty && same_choices && s->active && s->source == source &&
                       s->source_revision == source_revision && ui_rect_equal(s->viewport, viewport) &&
                       ui_rect_equal(s->field, field) && ui_rect_equal(s->text, text_area);
-    if (warm && s->content == content && s->content_revision == content->revision)
-        return true;
+    if (warm && s->content == content && s->content_revision == content->revision) return true;
     if (warm && s->content_layout == menu_layout && s->pagination_total == content->total &&
         s->pagination_offset == content->offset && s->pagination_page_size == content->page_size) {
         s->content = content;
@@ -370,7 +404,14 @@ bool ui_search_scene_update(UiSearchScene* s, const UiSearchSource* source, cons
         ++s->revision;
         return true;
     }
+#if defined(MAICORD_TOUCH_SHELL)
+    // The Members or Channels list's rows are widgets too.
+    const u32 widget_capacity = source && source->rich_timeline ? kUiSearchWidgetCapacity
+                                : content->touch            ? 48 + kUiSearchTouchListVisible
+                                                            : 48;
+#else
     const u32 widget_capacity = source && source->rich_timeline ? kUiSearchWidgetCapacity : 48;
+#endif
     if (!s->storage.arena.base || s->storage.widgets.count < widget_capacity) {
         const u16 generation = s->widgets.generation;
         ui_fixed_widget_storage_release(&s->storage);
@@ -378,8 +419,7 @@ bool ui_search_scene_update(UiSearchScene* s, const UiSearchSource* source, cons
                            alignof(UiSearchTarget)))
             return false;
         s->targets = ui_fixed_widget_storage_sidecar<UiSearchTarget>(s->storage);
-        if (generation)
-            s->widgets.generation = generation;
+        if (generation) s->widgets.generation = generation;
     }
     s->viewport = viewport;
     s->field = field;
@@ -418,10 +458,8 @@ bool ui_search_scene_update(UiSearchScene* s, const UiSearchSource* source, cons
         s->choice_count = static_cast<u16>(
             minimum(choices->rows.count, static_cast<u32>(maximum(0.f, available - chrome) / row_height)));
         s->choice_first = minimum(prior_first, static_cast<u16>(s->choice_total - s->choice_count));
-        if (s->choice_selected == kUiSearchFilterNoSelection)
-            s->choice_first = 0;
-        else if (s->choice_selected < s->choice_first)
-            s->choice_first = s->choice_selected;
+        if (s->choice_selected == kUiSearchFilterNoSelection) s->choice_first = 0;
+        else if (s->choice_selected < s->choice_first) s->choice_first = s->choice_selected;
         else if (s->choice_count && s->choice_selected >= s->choice_first + s->choice_count)
             s->choice_first = static_cast<u16>(s->choice_selected + 1 - s->choice_count);
         s->chooser.top = top;
@@ -429,6 +467,34 @@ bool ui_search_scene_update(UiSearchScene* s, const UiSearchSource* source, cons
     }
     s->sort_chooser = {s->panel.right - 192, s->panel.top + 76, s->panel.right - 8,
                        minimum(s->panel.bottom - 44, s->panel.top + 204)};
+#if defined(MAICORD_TOUCH_SHELL)
+    // The touch page is the whole window under the status bar: its header (title) on top, then the tabs, the count's
+    // row and the results. The suggestions and the filters take the page under the tabs (Discord's Recent tab), the
+    // sort's menu drops from the count's row. On the details page the results alone fill the viewport.
+    if (content->touch && content->touch_details) {
+        s->panel = s->body = viewport;
+        s->chooser = s->sort_chooser = {};
+    } else if (content->touch) {
+        s->panel = {viewport.left, title.top, viewport.right, viewport.bottom};
+        s->body = {s->panel.left, title.bottom + kTouchTabRow + kTouchCountRow, s->panel.right, s->panel.bottom};
+        s->chooser = {viewport.left, title.bottom + kTouchTabRow + kUiTouchRowDivider, viewport.right,
+                      viewport.bottom};
+        s->sort_chooser = {s->panel.right - kUiTouchCardMargin - 192, s->body.top, s->panel.right - kUiTouchCardMargin,
+                           minimum(s->body.bottom, s->body.top + 128)};
+    }
+    // The Recent tab's Photos & Media: the suggestions take their rows alone, the title's row follows, then the tiles.
+    if (content->touch && !content->touch_details && content->touch_recent_media && choices) {
+        s->chooser.bottom = minimum(viewport.bottom, s->chooser.top + kTouchChoiceHeading +
+                                                         s->choice_count * choice_row_height(*s) +
+                                                         choice_hint_height(*s));
+        s->body.top = minimum(viewport.bottom, s->chooser.bottom + kTouchMediaTitleRow);
+    }
+    // The Members and Channels lists have no count's row: they start under the tabs.
+    if (content->touch && !content->touch_details && ui_search_touch_list(*content))
+        s->body.top = s->chooser.top;
+    // A failed next page's row takes the bottom of the results (touch_more_rectangle).
+    if (content->touch && content->touch_more_failed) s->body.bottom -= kTouchMoreRow;
+#endif
     s->overlay = ui_rect_width(viewport) < 680;
     s->source = source;
     s->content = content;
@@ -458,15 +524,11 @@ void ui_search_scene_release(UiSearchScene* s) noexcept {
     s->choice_selected = kUiSearchFilterNoSelection;
 }
 bool ui_search_scene_scroll(UiSearchScene* s, float offset) noexcept {
-    if (!current(*s) || !ui_coordinate_valid(offset))
-        return false;
+    if (!current(*s) || !ui_coordinate_valid(offset)) return false;
     const float next = maximum(0.f, minimum(offset, ui_search_scene_scroll_maximum(*s)));
-    if (next == s->scroll_dips)
-        return true;
+    if (next == s->scroll_dips) return true;
     s->scroll_dips = next;
-    if (!bind_rich(*s) || !measure_rows(*s))
-        return false;
-    return rebuild(*s);
+    return bind_rich(*s) && measure_rows(*s) && rebuild(*s);
 }
 bool ui_search_scene_filter_choice_geometry(const UiSearchScene& scene, u32 source_index, UiRect* rectangle,
                                             UiRect* clip) noexcept {
@@ -480,8 +542,7 @@ bool ui_search_scene_filter_choice_geometry(const UiSearchScene& scene, u32 sour
             continue;
         const auto* node = ui_widget_manager_layout_node(
             scene.widgets, {static_cast<u16>(slot), scene.widgets.generation});
-        if (!node)
-            return false;
+        if (!node) return false;
         *rectangle = node->rectangle;
         *clip = ui_rect_intersection(node->rectangle,
                                      ui_rect_intersection(node->clip_rectangle, scene.chooser));
@@ -499,13 +560,15 @@ bool ui_search_scene_filter_choice_avatar(const UiSearchScene& scene, u32 source
         !choice_menu_geometry(scene, row, &geometry))
         return false;
     *rectangle = choice_avatar_rectangle(geometry, row);
+#if defined(MAICORD_TOUCH_SHELL)
+    if (touch(scene)) *rectangle = geometry.icon;
+#endif
     *clip = ui_rect_intersection(*rectangle, row_clip);
     return ui_rect_has_area(*clip);
 }
 namespace {
 void hit_test(const UiSearchScene& s, float x, float y, UiSearchTarget* out) noexcept {
-    if (!current(s))
-        return;
+    if (!current(s)) return;
     const auto hit = ui_widget_manager_hit_test(s.widgets, x, y);
     const auto target =
         hit.generation && hit.slot < s.storage.widgets.count ? s.targets[hit.slot] : UiSearchTarget{};
@@ -513,8 +576,7 @@ void hit_test(const UiSearchScene& s, float x, float y, UiSearchTarget* out) noe
         menu_hit(s, x, y))
         return;
     if (target.action != UiSearchAction::none) {
-        if (ui_search_scene_target_current(s, target))
-            *out = target;
+        if (ui_search_scene_target_current(s, target)) *out = target;
         return;
     }
     const auto* rich_scene = tiled(s) ? nullptr : ui_search_scene_message_scene(s);
@@ -524,30 +586,25 @@ void hit_test(const UiSearchScene& s, float x, float y, UiSearchTarget* out) noe
     const auto rich_hit = message_scene_hit_test(*rich_scene, x, y);
     const auto* outer =
         rich_hit.message_id ? message_scene_find_row(*rich_scene, rich_hit.source_index) : nullptr;
-    if (outer && outer->redacted)
-        return;
+    if (outer && outer->redacted) return;
     const auto* record =
         outer ? message_store_resolve(*rich_scene->timeline->store, outer->message) : nullptr;
-    if (!record)
-        return;
+    if (!record) return;
     if (outer->poll_content_revision) {
         const auto* node = message_scene_layout_node(*rich_scene, outer->poll);
         if (node && ui_rect_contains(rich_item_clip(s, node->rectangle, node->clip_rectangle), x, y)) {
             const auto poll_target = rich_target(s, record->channel_id, record->id, outer->source_index,
                                                  MessageSceneRichItemKind::poll, 0, false);
-            if (ui_search_scene_target_current(s, poll_target))
-                *out = poll_target;
+            if (ui_search_scene_target_current(s, poll_target)) *out = poll_target;
             return;
         }
     }
     const MessageSceneRowWidget* projected[]{outer, message_scene_snapshot_row(*rich_scene, *outer)};
     for (u32 child = 0; child < 2; ++child) {
         const auto* row = projected[child];
-        if (!row)
-            continue;
+        if (!row) continue;
         const auto* rich = rich_scoped(*rich_scene->timeline->rich_store, record->id, child != 0);
-        if (!rich)
-            continue;
+        if (!rich) continue;
         const u32 counts[]{row->attachment_item_count, row->embed_item_count, row->sticker_item_count,
                            row->component_item_count, row->notice_item_count};
         for (u32 kind = 0; kind < 5; ++kind)
@@ -568,13 +625,11 @@ void hit_test(const UiSearchScene& s, float x, float y, UiSearchTarget* out) noe
                                  message_rich_embed_resource_select(
                                      *rich_scene->timeline->rich_store, rich->embeds[index],
                                      MediaEmbedResource::thumbnail, &selected);
-                } else if (kind == 2)
-                    actionable = index < rich->sticker_count && rich->stickers[index].id;
+                } else if (kind == 2) actionable = index < rich->sticker_count && rich->stickers[index].id;
                 else if (kind == 3)
                     actionable = index < rich->component_count && rich->components[index].type == 2 &&
                                  !rich->components[index].disabled;
-                if (!actionable)
-                    continue;
+                if (!actionable) continue;
                 auto result = rich_target(s, record->channel_id, record->id, outer->source_index, item_kind,
                                           index, child != 0);
                 if (item_kind == MessageSceneRichItemKind::attachment &&
@@ -585,10 +640,8 @@ void hit_test(const UiSearchScene& s, float x, float y, UiSearchTarget* out) noe
                     if (!ui_audio_card_geometry(node->content_rectangle, audio_style, &geometry,
                                                 message_rich_record_voice(*rich)))
                         return;
-                    if (ui_rect_contains(geometry.download, x, y))
-                        result.save = true;
-                    else if (!ui_rect_contains(geometry.play_pause, x, y))
-                        return;
+                    if (ui_rect_contains(geometry.download, x, y)) result.save = true;
+                    else if (!ui_rect_contains(geometry.play_pause, x, y)) return;
                 }
                 if (item_kind == MessageSceneRichItemKind::embed) {
                     MessageRichEmbedGallery gallery{};
@@ -608,8 +661,7 @@ void hit_test(const UiSearchScene& s, float x, float y, UiSearchTarget* out) noe
                             *out = result;
                             return;
                         }
-                        if (ui_rect_contains(rich_item_clip(s, block, node->clip_rectangle), x, y))
-                            return;
+                        if (ui_rect_contains(rich_item_clip(s, block, node->clip_rectangle), x, y)) return;
                         *out = result;
                         return;
                     }
@@ -644,17 +696,71 @@ bool ui_search_scene_contains(const UiSearchScene& s, float x, float y) noexcept
            (ui_rect_contains(s.field, x, y) || (s.content->panel && ui_rect_contains(s.panel, x, y)) ||
             (chooser_open(s) && ui_rect_contains(s.chooser, x, y)));
 }
+#if defined(MAICORD_TOUCH_SHELL)
+bool ui_search_scene_list_avatar(const UiSearchScene& s, u32 slot, const UiSearchTouchListRow** row, UiRect* rectangle,
+                                 UiRect* clip) noexcept {
+    if (!current(s) || !touch_list(s) || slot >= s.list_count) return false;
+    const auto& source = s.content->touch_list[s.list_first + slot];
+    if (source.heading || source.channel) return false;
+    *row = &source;
+    *rectangle = touch_list_avatar(touch_list_row(s, slot));
+    *clip = ui_rect_intersection(*rectangle, s.body);
+    return ui_rect_has_area(*clip);
+}
+#endif
 bool ui_search_scene_avatar(const UiSearchScene& s, u32 slot, UiRect* rectangle, UiRect* clip) noexcept {
+#if defined(MAICORD_TOUCH_SHELL)
+    // A card's or a media tile's author (its row in visible[slot]: rebuild fills it for each visible item).
+    if (current(s) && tiled(s) && touch_item_avatars(s)) {
+        if (slot >= s.rich_projection->visible_count || slot >= kUiSearchVisibleRows) return false;
+        const UiRect item = s.rich_projection->screens[slot];
+        *rectangle = touch_cards(s) ? touch_card_geometry(item).avatar : touch_tile_avatar(item);
+        *clip = overlay_clip(s, *rectangle);
+        return ui_rect_has_area(*clip);
+    }
+#endif
     // rebuild keeps count within kUiSearchVisibleRows; only a current scene has a message scene.
     const auto* scene = slot < s.count ? ui_search_scene_message_scene(s) : nullptr;
-    if (!scene || !s.content->panel || !ui_widget_manager_resolve(s.widgets, s.rows[slot]))
-        return false;
+    if (!scene || !s.content->panel || !ui_widget_manager_resolve(s.widgets, s.rows[slot])) return false;
     const auto* row = message_scene_find_row(*scene, s.first + slot);
     const auto* avatar = row ? message_scene_layout_node(*scene, row->avatar) : nullptr;
-    if (!avatar)
-        return false;
+    if (!avatar) return false;
     *rectangle = avatar->rectangle;
     *clip = overlay_clip(s, *rectangle);
     return ui_rect_has_area(*clip);
 }
+#if defined(MAICORD_TOUCH_SHELL)
+// The touch page's first tab is Discord's Recent: its suggestions and recent media with an empty field, the message
+// results once the field searches. A server's page has Members and Channels after it.
+Utf8View ui_search_tab_label(u32 tab) noexcept {
+    return tab == 0                      ? utf8_literal("Recent")
+           : tab == kUiSearchTabMembers  ? utf8_literal("Members")
+           : tab == kUiSearchTabChannels ? utf8_literal("Channels")
+                                         : tab_label(tab);
+}
+// Discord's wording: the empty state of a search that found nothing, and the note while the index is not ready (the
+// API's 202, which the host retries after its retry_after).
+UiSearchTouchNotice ui_search_scene_touch_notice(const UiSearchScene& s) noexcept {
+    UiSearchTouchNotice notice{};
+    // The Members and Channels lists say nothing about a search.
+    if (!s.content || touch_list(s)) return notice;
+    const UiSearchContent& c = *s.content;
+    const bool empty = !(s.source && s.source->count);
+    if (c.phase == UiSearchPhase::indexing && empty) {
+        notice.title = utf8_literal("Indexing messages");
+        notice.body = c.touch_server ? utf8_literal("This server is being indexed. Results show here once it's done.")
+                                     : utf8_literal("These messages are being indexed. Results show here once it's "
+                                                    "done.");
+    } else if (c.phase == UiSearchPhase::ready && !c.stale && !c.total && empty) {
+        notice.title = utf8_literal("No results found");
+        notice.body = utf8_literal("No messages match this search. Try other words or filters.");
+    }
+    // The row over the results: what went wrong (the host's status), no count; nothing over an empty state. The
+    // details page has no such row: an empty list there says what the search is doing in the middle.
+    if (c.touch_details) {
+        if (!notice.title.bytes && empty) notice.body = c.status;
+    } else if (!notice.title.bytes) notice.note = c.status;
+    return notice;
+}
+#endif
 } // namespace maicord

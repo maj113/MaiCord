@@ -12,20 +12,17 @@ constexpr u32 kMediaExtensionCount = name_list_count(kMediaExtensions);
 u32 path_extension(Utf8View path) noexcept {
     u32 dot = path.bytes;
     for (u32 index = path.bytes; index-- > 0;) {
-        if (path.data[index] == '/')
-            break;
+        if (path.data[index] == '/') break;
         if (path.data[index] == '.') {
             dot = index;
             break;
         }
     }
-    if (dot == path.bytes)
-        return kMediaExtensionCount;
+    if (dot == path.bytes) return kMediaExtensionCount;
     const Utf8View extension{path.data + dot + 1, path.bytes - dot - 1};
     u32 index = 0;
     for (NameList list{kMediaExtensions}; list; list.next(), ++index)
-        if (ascii_equal_ignore_case(extension, list.name()))
-            return index;
+        if (ascii_equal_ignore_case(extension, list.name())) return index;
     return kMediaExtensionCount;
 }
 constexpr Utf8View kSecureScheme = utf8_literal("https://");
@@ -41,18 +38,15 @@ inline Utf8View link_label(ReceivedAttachmentLinkKind link, bool open) noexcept 
 } // namespace
 
 ReceivedAttachmentLinkKind received_attachment_link_kind(const Utf8View& url) noexcept {
-    if (!secure_url(url))
-        return ReceivedAttachmentLinkKind::link;
+    if (!secure_url(url)) return ReceivedAttachmentLinkKind::link;
     u32 host_end = kSecureScheme.bytes;
     while (host_end < url.bytes && url.data[host_end] != '/' && url.data[host_end] != '?' &&
            url.data[host_end] != '#')
         ++host_end;
     u32 path_end = host_end;
-    while (path_end < url.bytes && url.data[path_end] != '?' && url.data[path_end] != '#')
-        ++path_end;
+    while (path_end < url.bytes && url.data[path_end] != '?' && url.data[path_end] != '#') ++path_end;
     const u32 extension = path_extension({url.data + host_end, path_end - host_end});
-    if (extension == kMediaExtensionCount)
-        return ReceivedAttachmentLinkKind::link;
+    if (extension == kMediaExtensionCount) return ReceivedAttachmentLinkKind::link;
     return extension < kImageExtensionCount &&
                    ascii_equal_ignore_case({url.data + kSecureScheme.bytes, host_end - kSecureScheme.bytes},
                                            utf8_literal("cdn.discordapp.com"))
@@ -61,8 +55,7 @@ ReceivedAttachmentLinkKind received_attachment_link_kind(const Utf8View& url) no
 }
 
 u32 received_attachment_menu(const ReceivedAttachmentMenuFacts& facts, const Slice<PopupItem>& output) noexcept {
-    if (!secure_url(facts.url))
-        return 0;
+    if (!secure_url(facts.url)) return 0;
     u32 count = 0;
     const auto add = [&](Utf8View label, u32 action, UiIcon icon, bool group_start) noexcept {
         PopupItem item{
@@ -103,8 +96,7 @@ u32 link_pair(const Utf8View (&labels)[kMessageLinkMenuItems], const u32 (&actio
 } // namespace
 
 u32 message_link_menu(Utf8View url, Slice<PopupItem> output) noexcept {
-    if (!url.bytes)
-        return 0;
+    if (!url.bytes) return 0;
     const auto link = received_attachment_link_kind(url);
     const Utf8View labels[]{link_label(link, false), link_label(link, true)};
     static constexpr u32 actions[]{kMessageLinkActionCopy, kMessageLinkActionOpen};

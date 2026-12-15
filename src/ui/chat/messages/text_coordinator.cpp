@@ -14,16 +14,13 @@ MessageTextCoordinatorResult result(
 
 MessageTextCoordinatorResult message_text_coordinator_converge(
     const MessageTextCoordinatorRequest& request) noexcept {
-    if (request.trace) {
-        request.trace->count = 0;
-    }
+    if (request.trace) request.trace->count = 0;
     u64 previous_projection = 0;
     u64 previous_scroll_units = 0;
     u64 previous_total_units = 0;
     u32 previous_first = 0;
     u32 previous_count = 0;
     bool have_previous_projection = false;
-    // The projection reached its fixed point: refuse overflow.
     const auto finish = [&](u8 passes) noexcept {
         if (request.presentation->rich.flow_overflow_regions != 0)
             return result(MessageTextCoordinatorError::overflow, passes);
@@ -39,9 +36,7 @@ MessageTextCoordinatorResult message_text_coordinator_converge(
     for (u32 pass = 0; pass < kMaximumMessageTextConvergencePasses; ++pass) {
         const u8 passes = static_cast<u8>(pass + 1u);
         const MessageSceneResult scene = message_scene_update(request.scene, request.scene->viewport);
-        if (!scene.ok()) {
-            return result(MessageTextCoordinatorError::scene, passes, scene.error);
-        }
+        if (!scene.ok()) return result(MessageTextCoordinatorError::scene, passes, scene.error);
         MessageTextPresentation& presentation = *request.presentation;
         if (pass == 0 && request.scroll_refresh && scene.scroll_only && presentation.active &&
             presentation.shift_layout_passes && presentation.shift_layout_passes + 1 == request.scene->layout_passes &&

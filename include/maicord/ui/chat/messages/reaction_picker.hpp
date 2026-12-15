@@ -5,6 +5,7 @@
 
 namespace maicord {
 struct ChatStateStore;
+struct CustomEmojiRecord;
 
 struct MessageComposer;
 
@@ -28,11 +29,7 @@ inline constexpr u32 kReactionPickerSectionUnicode = 2;
 inline constexpr u32 kReactionPickerSectionSearch = 10;
 inline constexpr u32 kReactionPickerSectionGuild = 16;
 
-enum class ReactionPickerError : u8 {
-    none,
-    invalid_input,
-    capacity,
-};
+enum class ReactionPickerError : u8 { none, invalid_input, capacity };
 
 struct ReactionPickerGuild {
     u64 id;
@@ -65,9 +62,7 @@ struct ReactionPickerResult {
     ReactionPickerError error;
     bool changed;
 
-    constexpr bool ok() const noexcept {
-        return error == ReactionPickerError::none;
-    }
+    constexpr bool ok() const noexcept { return error == ReactionPickerError::none; }
 };
 
 // Custom emoji are borrowed from the chat state by index: results and the
@@ -99,11 +94,14 @@ struct ReactionPickerModel {
 
 // message_id is the owner identity (a message, or the composer's channel). The
 // preference store seeds, personalizes and persists the Frequently Used and
-// Favorites sections. The picker searches the caller's composer.
+// Favorites sections. The picker searches the caller's composer. Without
+// external_emojis (no Use External Emojis in the channel) only server guild_id's
+// custom emoji are listed.
 ReactionPickerResult reaction_picker_open(ReactionPickerModel* picker, u64 message_id,
                                           ReactionPreferenceStore* preferences, u64 now_ms,
                                           const ChatStateStore* state, u64 guild_id, MessageComposer* search,
-                                          ReactionPreferenceKind kind = ReactionPreferenceKind::reaction) noexcept;
+                                          ReactionPreferenceKind kind = ReactionPreferenceKind::reaction,
+                                          bool external_emojis = true) noexcept;
 void reaction_picker_release(ReactionPickerModel* picker) noexcept;
 // Rebuilds the results once the search document's text revision changes.
 ReactionPickerResult reaction_picker_refresh_search(ReactionPickerModel* picker) noexcept;
@@ -121,6 +119,8 @@ bool reaction_picker_result_at(const ReactionPickerModel&, u32 logical_index, Re
 Utf8View reaction_picker_section_label(const ReactionPickerModel&, u32 section) noexcept;
 // The server a custom emoji result comes from; empty for Unicode emoji.
 Utf8View reaction_picker_result_guild_name(const ReactionPickerModel&, u32 logical_index) noexcept;
+// The chat state's record of a custom emoji result (no search of the emoji table); null for a Unicode emoji.
+const CustomEmojiRecord* reaction_picker_result_custom(const ReactionPickerModel&, u32 logical_index) noexcept;
 // Account settings keys: custom emoji IDs in decimal, Unicode emoji by
 // emoji_shortcode_key() (keys for entries this client adds). Returns 0 when
 // the emoji has no settings key. Parsing accepts any alias, catalog name or

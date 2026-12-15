@@ -71,9 +71,6 @@ bool composer_spellcheck_tick(ComposerSpellcheck* spellcheck, const ComposerSpel
 constexpr u64 composer_spellcheck_next_wake(const ComposerSpellcheck& spellcheck) noexcept {
     return spellcheck.refresh ? 1 : spellcheck.due_at_ms;
 }
-constexpr ConstSlice<TextCompositionSpan> composer_spellcheck_spans(const ComposerSpellcheck& spellcheck) noexcept {
-    return {spellcheck.spans, spellcheck.span_count};
-}
 // Menu rows for a flagged word at offset; 0 when there is none. Labels borrow
 // the spellcheck's suggestion storage, valid until the next build.
 u32 composer_spellcheck_menu_build(ComposerSpellcheck* spellcheck, Utf8View text, u32 text_revision, u32 offset,

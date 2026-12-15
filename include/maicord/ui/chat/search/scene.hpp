@@ -14,21 +14,17 @@ inline constexpr u32 kUiSearchVisibleRows = 24;
 inline constexpr u32 kUiSearchWidgetCapacity =
     48 + 2 * kUiSearchVisibleRows * kGatewayMessageAttachmentMaximum;
 // Media, Files and Links tabs lay out individual attachments/links rather than messages.
+#if defined(MAICORD_TOUCH_SHELL)
+// The touch list holds every page of its search's bank (app search: kSearchBankPages of 125 messages).
+inline constexpr u32 kUiSearchSourceMaximum = 1000;
+inline constexpr u32 kUiSearchItemMaximum = 1280;
+#else
+inline constexpr u32 kUiSearchSourceMaximum = 125;
 inline constexpr u32 kUiSearchItemMaximum = 160;
+#endif
 inline constexpr u32 kUiSearchVisibleItems = 64;
-enum class UiSearchLayout : u8 {
-    list,
-    grid,
-    files,
-    links
-};
-enum class UiSearchPhase : u8 {
-    empty,
-    loading,
-    indexing,
-    ready,
-    failed
-};
+enum class UiSearchLayout : u8 { list, grid, files, links };
+enum class UiSearchPhase : u8 { empty, loading, indexing, ready, failed };
 enum class UiSearchAction : u8 {
     none,
     edit,
@@ -61,7 +57,10 @@ enum class UiSearchAction : u8 {
     tab,    // source_index is the MessageSearchTab
     recent, // source_index is the recent search
     clear_recent,
-    scope   // the field's removable scope chip
+    scope,  // the field's removable scope chip
+#if defined(MAICORD_TOUCH_SHELL)
+    list_row, // a row of the touch page's Members or Channels tab; source_index is its UiSearchTouchListRow
+#endif
 };
 // The panel's close control: a 32-DIP square icon button at the top right.
 inline constexpr float kUiSearchCloseExtent = 32;
@@ -124,6 +123,15 @@ struct UiSearchSource {
     ConstSlice<MessageHandle> rich_order;
     const MessageScenePollBinding* polls;
 };
+#if defined(MAICORD_TOUCH_SHELL)
+// A row of the Members or Channels tab: a heading ("Owner — 1", "Text Channels") or a member (avatar, name and
+// username) or a channel (its glyph, name and how long ago it was active). id is the user's or the channel's.
+struct UiSearchTouchListRow {
+    u64 id;
+    Utf8View label, detail, avatar_hash;
+    bool heading, channel;
+};
+#endif
 struct UiSearchContent {
     UiEditView edit;
     Utf8View status;
@@ -149,7 +157,75 @@ struct UiSearchContent {
     // Borrowed under the content revision, newest first, at most five.
     const Utf8View* recent = nullptr;
     u8 recent_count = 0;
+#if defined(MAICORD_TOUCH_SHELL)
+    // The touch shell's search page (src/app/chat/search/touch_search.cpp) rather than the desktop's panel: `title` is
+    // the page's header, which holds back, the field (the header geometry's search_field) and Filters; then the tabs,
+    // in Discord's order (ui_search_touch_tab), each as wide as its label (touch_tab_widths, DIPs, in that order).
+    bool touch = false;
+    bool touch_server = false; // the page searches a server (its indexing note names the server)
+    // The channel details page's Media, Links or Files (channel_details_scene.hpp) rather than the page: the results
+    // alone fill the viewport (the details page's list), with no header, field, tabs, count's row or pages; an empty
+    // list shows its state in the middle.
+    bool touch_details = false;
+    // The list's next page failed to load: a row under the list says so, and a tap there asks again (its target's
+    // action is next, and `next` is set with this flag so the scene lays out again).
+    bool touch_more_failed = false;
+    // The Recent tab's empty field on the page for every DM, over media results (result_tab 1): Discord's "Photos &
+    // Media" under Suggested. The suggestions take their rows' height alone, a title row with View all (the Media
+    // tab) follows, and the results' tiles fill the page under it.
+    bool touch_recent_media = false;
+    // A server's page has Discord's Members and Channels tabs (kUiSearchTabMembers, kUiSearchTabChannels) after
+    // Recent: 7 tabs, else 5. While one of them is selected (`tab`), `touch_list` (borrowed under the revision) fills the
+    // page in place of the results: headings and rows, which scroll.
+    u8 touch_tab_count = 5;
+    const UiSearchTouchListRow* touch_list = nullptr;
+    u32 touch_list_count = 0;
+    float touch_tab_widths[7]{};
+    // The width of scope_chip on the touch page (DIPs, the host measures its label); the chip follows the field's search
+    // glyph there. Zero: the desktop's width.
+    float scope_chip_width = 0;
+#endif
 };
+#if defined(MAICORD_TOUCH_SHELL)
+// The tab slots: on touch the 5 message tabs and a server's Members and Channels.
+inline constexpr u32 kUiSearchTabSlots = 7;
+inline constexpr u8 kUiSearchTabMembers = 5, kUiSearchTabChannels = 6;
+// The Members or Channels tab's list holds at most kUiSearchTouchListMaximum rows, of which at most
+// kUiSearchTouchListVisible show at once.
+inline constexpr u32 kUiSearchTouchListMaximum = 512, kUiSearchTouchListVisible = 24;
+// The touch page's tabs in Discord's order (Recent, a server's Members and Channels, then Media, Pins, Links, Files):
+// the tab at `slot`, counted from the left, of `count` (5 or 7).
+constexpr u8 ui_search_touch_tab(u32 slot, u32 count = 5) noexcept {
+    constexpr u8 kOrder[5]{0, 1, 4, 3, 2};
+    constexpr u8 kServerOrder[7]{0, kUiSearchTabMembers, kUiSearchTabChannels, 1, 4, 3, 2};
+    return count == 7 ? (slot < 7 ? kServerOrder[slot] : u8{0}) : slot < 5 ? kOrder[slot] : u8{0};
+}
+// The Members or Channels tab is selected: its list fills the page.
+constexpr bool ui_search_touch_list(const UiSearchContent& content) noexcept {
+    return content.touch && content.tab >= kUiSearchTabMembers;
+}
+#else
+inline constexpr u32 kUiSearchTabSlots = 5;
+#endif
+#if defined(MAICORD_TOUCH_SHELL)
+// The touch tabs' label style, and the label of MessageSearchTab `tab`: the host measures them for touch_tab_widths.
+inline constexpr u32 kUiSearchTouchTabStyle = kTextStyleSizeCodeMd | text_style_bold;
+Utf8View ui_search_tab_label(u32 tab) noexcept;
+// The touch page's header and the field in its middle (capture 28).
+inline constexpr float kUiSearchTouchHeader = 56, kUiSearchTouchField = 40;
+// What the touch page says about its search: `note` in the row over the results (the status, else the count), and
+// `title` and `body` in the middle of an empty list (no results, or messages still being indexed); empty strings
+// where it shows nothing.
+struct UiSearchTouchNotice {
+    Utf8View note, title, body;
+};
+struct UiSearchScene;
+UiSearchTouchNotice ui_search_scene_touch_notice(const UiSearchScene&) noexcept;
+// The Members list's visible row `slot` (from the list's first shown row): the member's row and its avatar circle,
+// clipped to the body; false for a heading, a channel or a slot past the shown rows.
+bool ui_search_scene_list_avatar(const UiSearchScene&, u32 slot, const UiSearchTouchListRow** row, UiRect* rectangle,
+                                 UiRect* clip) noexcept;
+#endif
 struct UiSearchScene {
     MessageMediaPolicy media_policy;
     bool media_policy_dirty;
@@ -166,7 +242,7 @@ struct UiSearchScene {
     UiRect viewport, field, text, panel, body, chooser, sort_chooser, scope_chip;
     UiWidgetHandle root, edit, scope, buttons[9], rows[kUiSearchVisibleRows];
     UiWidgetHandle pages[5];
-    UiWidgetHandle tabs[5];
+    UiWidgetHandle tabs[kUiSearchTabSlots];
     char tab_text[5][12];
     u8 tab_bytes[5];
     UiSearchLayout layout;
@@ -174,7 +250,7 @@ struct UiSearchScene {
     UiSearchRow visible[kUiSearchVisibleRows];
     UiRect row_rectangles[kUiSearchVisibleRows];
     UiRect group_rectangles[kUiSearchVisibleRows];
-    float row_offsets[126];
+    float row_offsets[kUiSearchSourceMaximum + 1];
     u32 measured_count;
     UiSearchTarget* targets;
     u32 first, count, source_revision, content_revision, revision;
@@ -187,6 +263,17 @@ struct UiSearchScene {
     u16 content_layout;
     u8 count_bytes;
     bool active, overlay;
+#if defined(MAICORD_TOUCH_SHELL)
+    bool recent_media; // the layout's UiSearchContent::touch_recent_media
+    // The Members or Channels tab's list (ui_search_touch_list): its height (DIPs), its first shown row, how many
+    // show, and their rectangles and widgets.
+    float list_height;
+    u32 list_first, list_count;
+    UiRect list_rows[kUiSearchTouchListVisible];
+    UiWidgetHandle list_widgets[kUiSearchTouchListVisible];
+    u64 list_key; // the list the layout shows: its tab, count and rows (a new one lays the page out again)
+    float touch_tab_gap; // the touch tabs' gap (DIPs): 24, less where a server's seven tabs need the room
+#endif
     Arena rich_projection_storage;
     UiSearchRichProjection* rich_projection;
 };

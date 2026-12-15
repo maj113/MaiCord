@@ -33,5 +33,10 @@ u32 message_invite_icon_url(const GuildInvite& invite, const Slice<char>& output
 // A scheduled event's cover ("https://cdn.discordapp.com/guild-events/{id}/{hash}.png?size=256");
 // 0 without a cover. Keyed like invite icons.
 u32 message_event_cover_url(const ScheduledEvent& event, const Slice<char>& output) noexcept;
+// The picture of a Checkpoint card's top server ("https://cdn.discordapp.com/icons/{guild}/{hash}.png?size=128", the
+// invite icon's URL) or top game ("https://cdn.discordapp.com/app-icons/{application}/{hash}.png?size=128"); 0 for
+// other stats and for one without an icon. Keyed like invite icons.
+u32 message_checkpoint_icon_url(const MessageRichStore& store, const MessageRichComponent& stat,
+                                const Slice<char>& output) noexcept;
 
 } // namespace maicord

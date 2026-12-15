@@ -1,4 +1,5 @@
 #include "maicord/ui/chat/private_channel_rows.hpp"
+#include "maicord/core/ascii.hpp"
 #include "maicord/ui/widgets/activity_status.hpp"
 #include "maicord/ui/account/profile_activity.hpp"
 #include "maicord/ui/chat/private_channel_title.hpp"
@@ -18,6 +19,14 @@
 #include "maicord/model/user/private_channel_store.hpp"
 #include "maicord/ui/account/profile_appearance.hpp"
 #include "maicord/ui/account/profile_media.hpp"
+#if defined(MAICORD_TOUCH_SHELL)
+#include "maicord/core/time.hpp"
+#include "maicord/model/chat/chat_state.hpp"
+#include "maicord/ui/theme/touch_table.hpp"
+#include "maicord/model/chat/private_preview.hpp"
+#include "maicord/ui/shell/presentation.hpp"
+#include "maicord/ui/shell/navigation_foreground.hpp"
+#endif
 #include "maicord/ui/plugins/slot_surfaces.hpp"
 #include "maicord/ui/shell/popup_scene.hpp"
 
@@ -40,14 +49,12 @@ PrivateRow find_row(const ChatStateStore* state, u64 channel_id) noexcept {
     PrivateRow row{};
     row.channel = chat_state_store_find_channel(*state, channel_id);
     row.metadata = record(*state, row.channel);
-    if (!row.metadata)
-        return row;
+    if (!row.metadata) return row;
     const auto recipients = private_channel_store_recipients(*state->private_channels, *row.metadata);
     for (u32 i = 0; i < recipients.count && !row.member; ++i)
         if (recipients[i] != state->self_user_id) {
             row.member = true;
-            if (row.channel->type == 1)
-                row.peer = recipients[i];
+            if (row.channel->type == 1) row.peer = recipients[i];
         }
     return row;
 }
@@ -59,6 +66,20 @@ inline bool mobile_peer(const UiPrivateRowSource& source, const PrivateRow& row)
 float row_text_right(const ShellNavigationScene& scene, u32 index, const UiRect& content) noexcept {
     UiPluginSlotBadge plugin{};
     return shell_navigation_plugin_badge(scene, index, &plugin) ? plugin.badge.rectangle.left - 6.0f : content.right;
+}
+// Where a row's name line ends: before its plugin badge and, on a touch row, its age; the text pass takes
+// the same.
+float row_name_right(const ShellNavigationScene& scene, u32 index,
+                     [[maybe_unused]] const UiPrivateRowSource& source, [[maybe_unused]] u64 channel_id,
+                     const UiRect& content) noexcept {
+    const float right = row_text_right(scene, index, content);
+#if defined(MAICORD_TOUCH_SHELL)
+    char storage[8];
+    if (g_ui_touch_lists)
+        return ui_private_row_name_right(
+            source, channel_id, ui_private_row_age(source, channel_id, {storage, sizeof(storage)}), right);
+#endif
+    return right;
 }
 enum class UiPrivateRowStatus : u8 { none, online, idle, dnd, offline };
 } // namespace
@@ -130,10 +151,17 @@ Utf8View row_subtitle(const UiPrivateRowSource& source, const PrivateRow& row, c
         return utf8_literal("Typing…");
     if (metadata->request_flags & private_request_spam) return utf8_literal("Possible spam");
     if (metadata->request_flags & private_request_pending) return utf8_literal("Message request");
+#if defined(MAICORD_TOUCH_SHELL)
+    // Discord's mobile rows show the last message (ui_private_row_preview); without one a one-to-one row shows the
+    // peer's activity status and a group its member count.
+    UiPrivateRowPreview preview;
+    if (g_ui_touch_lists && ui_private_row_preview(source, row.channel->id, storage, &preview))
+        return preview.line;
+#endif
     if (row.channel->type == 1) {
         const auto* peer_appearance =
             row.peer ? user_appearance_find(source.users->appearance, row.peer) : nullptr;
-        if (peer_appearance && peer_appearance->system) return utf8_literal("Official Discord Message");
+        if (peer_appearance && peer_appearance->system) return utf8_literal("Message from Discord");
         return peer_activity(source, row, storage, glyph);
     }
     if (row.channel->type != 3) return {};
@@ -163,9 +191,230 @@ u32 ui_private_row_group_members(const ChatStateStore& state, u64 channel_id, u6
     return count;
 }
 UiRect ui_private_row_subtitle_rectangle(const UiRect& label) noexcept {
+#if defined(MAICORD_TOUCH_SHELL)
+    // Touch: the preview's 16 line under the name's 20 one, which starts 3 inside the highlight.
+    if (g_ui_touch_lists) {
+        const float top = label.top + kUiTouchPrivateRowHighlightTop + 3.f + kUiTouchLabelLine;
+        return {label.left, top, label.right, top + kUiTouchPrivateRowPreviewLine};
+    }
+#endif
     const float middle = (label.top + label.bottom) * .5f;
     return {label.left, middle + 1.f, label.right, middle + 17.f};
 }
+#if defined(MAICORD_TOUCH_SHELL)
+Utf8View ui_private_row_age(const UiPrivateRowSource& source, u64 channel_id, Slice<char> storage) noexcept {
+    const ChannelRecord* channel = source.state ? chat_state_store_find_channel(*source.state, channel_id) : nullptr;
+    if (!channel || !channel->last_message_id || !source.now_ms) return {};
+    const u64 sent = (channel->last_message_id >> 22) + kSnowflakeEpochMilliseconds;
+    return ui_compact_age((source.now_ms - minimum(source.now_ms, sent)) / 1000, storage);
+}
+float ui_private_row_name_right(const UiPrivateRowSource& source, u64 channel_id, Utf8View age,
+                                float text_right) noexcept {
+    return age.bytes ? text_right - kUiTouchPrivateRowAgeGap -
+                           shell_text_width(source.measure, channel_id, kUiPrivateRowAgeMeasure, age,
+                                            kUiPrivateRowPreviewStyle, 64.f)
+                     : text_right;
+}
+namespace {
+// Appends `text` to `out` at `*used`, cut at a code point when it does not fit.
+void put(Slice<char> out, u32* used, Utf8View text) noexcept {
+    const u32 bytes = utf8_truncated_length(text, static_cast<u32>(out.count) - *used);
+    copy_bytes(out.data + *used, text.data, bytes);
+    *used += bytes;
+}
+// The snowflake after `at` up to '>' (the mention's end, set in *end); 0 when the text holds none there.
+u64 mention_id(Utf8View text, u32 at, u32* end) noexcept {
+    u64 id = 0;
+    u32 i = at;
+    for (; i < text.bytes && text.data[i] >= '0' && text.data[i] <= '9' && id <= (~0ull - 9) / 10; ++i)
+        id = id * 10 + static_cast<u64>(text.data[i] - '0');
+    if (i == at || i >= text.bytes || text.data[i] != '>') return 0;
+    *end = i + 1;
+    return id;
+}
+// A link to an attachment on Discord's CDN at `at`: its end, with the file's name (the path's last segment, without
+// the query) in *name; 0 elsewhere.
+u32 attachment_link(Utf8View text, u32 at, Utf8View* name) noexcept {
+    static constexpr Utf8View kHosts[]{utf8_literal("https://cdn.discordapp.com/attachments/"),
+                                       utf8_literal("https://media.discordapp.net/attachments/")};
+    for (const Utf8View& host : kHosts) {
+        if (text.bytes - at < host.bytes || !utf8_equal({text.data + at, host.bytes}, host)) continue;
+        u32 end = at + host.bytes, file = end, query = 0;
+        for (; end < text.bytes && !ascii_is_space(text.data[end]); ++end) {
+            if (!query && text.data[end] == '/') file = end + 1;
+            else if (!query && text.data[end] == '?') query = end;
+        }
+        const u32 stop = query ? query : end;
+        if (stop <= file) return 0;
+        *name = {text.data + file, stop - file};
+        return end;
+    }
+    return 0;
+}
+// The message's text as Discord's list shows it: <@id> and <@!id> as @name, <#id> as #channel, <:name:id> and
+// <a:name:id> as :name:, a link to an attachment as a paperclip and the file's name (its smartOutput rule); anything
+// else as written.
+void put_message(const UiPrivateRowSource& source, Utf8View text, Slice<char> out, u32* used) noexcept {
+    u32 at = 0;
+    while (at < text.bytes && *used < out.count) {
+        const char* data = text.data;
+        u32 end = 0;
+        Utf8View file;
+        if (data[at] == 'h' && (end = attachment_link(text, at, &file)) != 0) {
+            put(out, used, utf8_literal("\xF0\x9F\x93\x8E "));
+            put(out, used, file);
+            at = end;
+            continue;
+        }
+        if (data[at] == '<' && at + 2 < text.bytes) {
+            const bool user = data[at + 1] == '@', channel = data[at + 1] == '#';
+            const u32 digits = at + 2 + (user && data[at + 2] == '!' ? 1u : 0u);
+            if (const u64 id = user || channel ? mention_id(text, digits, &end) : 0) {
+                const UserRecord* person = user ? user_store_find(*source.users, id) : nullptr;
+                const ChannelRecord* place = channel ? chat_state_store_find_channel(*source.state, id) : nullptr;
+                const Utf8View named = person  ? user_store_name(*source.users, *person)
+                                       : place ? chat_state_store_channel_name(*source.state, *place)
+                                               : Utf8View{};
+                // A mention whose user or channel has no name here stays as written.
+                if (named.bytes) {
+                    put(out, used, user ? utf8_literal("@") : utf8_literal("#"));
+                    put(out, used, named);
+                    at = end;
+                    continue;
+                }
+            }
+            const u32 name = data[at + 1] == ':' ? at + 2 : data[at + 1] == 'a' && data[at + 2] == ':' ? at + 3 : 0;
+            u32 colon = name;
+            while (name && colon < text.bytes && data[colon] != ':' && data[colon] != '>') ++colon;
+            if (name && colon > name && colon < text.bytes && data[colon] == ':' && mention_id(text, colon + 1, &end)) {
+                put(out, used, utf8_literal(":"));
+                put(out, used, {data + name, colon - name});
+                put(out, used, utf8_literal(":"));
+                at = end;
+                continue;
+            }
+        }
+        u32 next = at + 1;
+        while (next < text.bytes && (static_cast<u8>(data[next]) & 0xC0) == 0x80) ++next;
+        if (next - at > out.count - *used) break;
+        put(out, used, {data + at, next - at});
+        at = next;
+    }
+}
+// A person's name as the list shows it; empty when the client does not know them.
+Utf8View person(const UiPrivateRowSource& source, u64 id) noexcept {
+    const UserRecord* user = id ? user_store_find(*source.users, id) : nullptr;
+    return user ? user_store_name(*source.users, *user) : Utf8View{};
+}
+void put_count(Slice<char> out, u32* used, u32 count, Utf8View one, Utf8View many) noexcept {
+    char digits[20];
+    put(out, used, {digits, decimal_write(digits, count)});
+    put(out, used, count == 1 ? one : many);
+}
+} // namespace
+bool ui_private_row_preview(const UiPrivateRowSource& source, u64 channel_id, Slice<char> storage,
+                            UiPrivateRowPreview* output) noexcept {
+    reset_value(output);
+    if (!source.previews || !g_ui_touch_lists) return false;
+    const PrivateRow row = find_row(source.state, channel_id);
+    const PrivatePreview* preview = row.metadata && (row.channel->type == 1 || row.channel->type == 3)
+                                        ? private_preview_store_find(*source.previews, channel_id)
+                                        : nullptr;
+    // A one-to-one row with a message shows it, never the peer's status (MessagesItemChannelContent).
+    if (!preview || (row.metadata->request_flags & (private_request_spam | private_request_pending)) ||
+        (source.typing && typing_store_channel_count(*source.typing, channel_id, source.state->self_user_id)))
+        return false;
+    const u64 self = source.state->self_user_id;
+    const Utf8View author = person(source, preview->author_id), member = person(source, preview->member_id);
+    const Utf8View text{preview->text, preview->text_bytes};
+    u32 used = 0;
+    if (private_preview_authored(preview->kind) && (preview->author_id == self || author.bytes)) {
+        put(storage, &used, preview->author_id == self ? utf8_literal("You") : author);
+        put(storage, &used, utf8_literal(": "));
+    }
+    output->prefix = used;
+    // A system sentence needs its author's name; one about another member needs theirs.
+    const bool system = !private_preview_authored(preview->kind) && preview->kind != PrivatePreviewKind::call_ongoing &&
+                        preview->kind != PrivatePreviewKind::call_missed &&
+                        preview->kind != PrivatePreviewKind::call_ended;
+    const bool other =
+        preview->kind == PrivatePreviewKind::member_added ||
+        (preview->kind == PrivatePreviewKind::member_removed && preview->member_id != preview->author_id);
+    if ((system && !author.bytes) || (other && !member.bytes)) return false;
+    if (system) put(storage, &used, author);
+    UiIcon glyph = UiIcon::count;
+    switch (preview->kind) {
+    case PrivatePreviewKind::text: put_message(source, text, storage, &used); break;
+    case PrivatePreviewKind::voice: put(storage, &used, utf8_literal("Voice message")); break;
+    case PrivatePreviewKind::images:
+        put_count(storage, &used, preview->count, utf8_literal(" image"), utf8_literal(" images"));
+        glyph = UiIcon::image;
+        break;
+    case PrivatePreviewKind::videos:
+        put_count(storage, &used, preview->count, utf8_literal(" video"), utf8_literal(" videos"));
+        glyph = UiIcon::video;
+        break;
+    case PrivatePreviewKind::audio:
+        put_count(storage, &used, preview->count, utf8_literal(" audio file"), utf8_literal(" audio files"));
+        glyph = UiIcon::file_audio;
+        break;
+    case PrivatePreviewKind::files:
+        put_count(storage, &used, preview->count, utf8_literal(" file"), utf8_literal(" files"));
+        glyph = UiIcon::attachment;
+        break;
+    case PrivatePreviewKind::links:
+        put_count(storage, &used, preview->count, utf8_literal(" link"), utf8_literal(" links"));
+        glyph = UiIcon::link;
+        break;
+    case PrivatePreviewKind::sticker:
+        put(storage, &used, text);
+        glyph = UiIcon::sticker;
+        break;
+    case PrivatePreviewKind::poll:
+        put(storage, &used, text);
+        glyph = UiIcon::poll;
+        break;
+    case PrivatePreviewKind::forward: put(storage, &used, utf8_literal("Forwarded a message")); break;
+    case PrivatePreviewKind::member_added:
+        put(storage, &used, utf8_literal(" added "));
+        put(storage, &used, member);
+        put(storage, &used, utf8_literal(" to the group."));
+        break;
+    case PrivatePreviewKind::member_removed:
+        if (!other) {
+            put(storage, &used, utf8_literal(" left the group."));
+            break;
+        }
+        put(storage, &used, utf8_literal(" removed "));
+        put(storage, &used, member);
+        put(storage, &used, utf8_literal(" from the group."));
+        break;
+    case PrivatePreviewKind::call_ongoing:
+        put(storage, &used, utf8_literal("Ongoing Call"));
+        glyph = UiIcon::phone;
+        output->positive = true;
+        break;
+    case PrivatePreviewKind::call_missed:
+        put(storage, &used, utf8_literal("Missed Call"));
+        glyph = UiIcon::phone_off;
+        break;
+    case PrivatePreviewKind::call_ended:
+        put(storage, &used, utf8_literal("Call Ended"));
+        glyph = UiIcon::phone_off;
+        break;
+    case PrivatePreviewKind::renamed:
+        put(storage, &used, utf8_literal(" renamed the channel: "));
+        put(storage, &used, text);
+        break;
+    case PrivatePreviewKind::icon: put(storage, &used, utf8_literal(" set a new group icon.")); break;
+    case PrivatePreviewKind::pinned: put(storage, &used, utf8_literal(" pinned a message.")); break;
+    }
+    output->glyphed = glyph != UiIcon::count;
+    output->glyph = output->glyphed ? glyph : UiIcon::message_text;
+    output->line = {storage.data, used};
+    return used > output->prefix;
+}
+#endif
 UiRect ui_private_row_status_rectangle(const UiRect& avatar) noexcept {
     const float size = ui_rect_width(avatar) * .3125f;
     return {avatar.right - size, avatar.bottom - size, avatar.right, avatar.bottom};
@@ -175,15 +424,38 @@ UiRect ui_private_row_close_rectangle(const UiRect& row) noexcept {
     return {row.right - 34.f, middle - 8.f, row.right - 18.f, middle + 8.f};
 }
 UiRect ui_private_row_name_rectangle(const UiRect& content, bool subtitle, float right) noexcept {
+#if defined(MAICORD_TOUCH_SHELL)
+    // Touch: the first of the two 20 lines 3 inside the highlight, or alone centred on it.
+    if (g_ui_touch_lists) {
+        const float top = content.top + kUiTouchPrivateRowHighlightTop +
+                          (subtitle ? 3.f : (kUiTouchPrivateRowHighlight - kUiTouchLabelLine) * .5f);
+        return {content.left, top, right, top + kUiTouchLabelLine};
+    }
+#endif
     const float middle = (content.top + content.bottom) * .5f;
     return subtitle ? UiRect{content.left, middle - 19.f, right, middle + 1.f}
                     : UiRect{content.left, middle - 10.f, right, middle + 10.f};
 }
 namespace {
+#if defined(MAICORD_TOUCH_SHELL)
+// A touch conversation row keeps its two lines while its last message's preview is on its way (Preload Messages), so
+// the name does not move when the line comes.
+bool two_line(const UiPrivateRowSource& source, const PrivateRow& row, bool subtitle) noexcept {
+    if (subtitle || !g_ui_touch_lists || !source.previews || !row.metadata ||
+        (row.channel->type != 1 && row.channel->type != 3) || !row.channel->last_message_id)
+        return subtitle;
+    const PrivatePreview* preview = private_preview_store_find(*source.previews, row.channel->id);
+    return !preview || preview->message_id < row.channel->last_message_id;
+}
+#else
+constexpr bool two_line(const UiPrivateRowSource&, const PrivateRow&, bool subtitle) noexcept {
+    return subtitle;
+}
+#endif
 bool row_chip(const UiPrivateRowSource& source, const PrivateRow& row, UiWidgetHandle owner, const UiRect& content,
               float right, bool subtitle, UiPrivateRowChip* output) noexcept {
     reset_value(output);
-    output->name = ui_private_row_name_rectangle(content, subtitle, right);
+    output->name = ui_private_row_name_rectangle(content, two_line(source, row, subtitle), right);
     const u64 peer = row.peer;
     const auto* appearance = peer ? user_appearance_find(source.users->appearance, peer) : nullptr;
     if (!appearance) return false;
@@ -199,6 +471,10 @@ bool row_chip(const UiPrivateRowSource& source, const PrivateRow& row, UiWidgetH
         badge.leading = true;
         output->kind = UiPrivateRowChipKind::server_tag;
         output->guild_id = appearance->primary_guild_id;
+#if defined(MAICORD_TOUCH_SHELL)
+        // Touch: Discord's mobile row shows the tag on a filled chip without an outline, as the APP tag's.
+        badge.compact = g_ui_touch_lists;
+#endif
     } else {
         return false;
     }
@@ -223,7 +499,17 @@ bool row_chip(const UiPrivateRowSource& source, const PrivateRow& row, UiWidgetH
         name_width = measured.size.width + 2.f;
     const UiRect wide{0.f, output->name.top, 4096.f, output->name.bottom};
     const float chip_width = ui_rect_width(ui_badge_widget_layout(source.measure, badge, wide).outer);
-    output->name.right = output->name.left + minimum(name_width, maximum(0.f, width - chip_width - kUiPrivateRowChipGap));
+    output->name.right =
+        output->name.left + minimum(name_width, maximum(0.f, width - chip_width - kUiPrivateRowChipGap));
+#if defined(MAICORD_TOUCH_SHELL)
+    // Discord's mobile rows drop the chip rather than cut the name to a stub: the name keeps the whole line.
+    if (g_ui_touch_lists && ui_rect_width(output->name) < minimum(name_width, kUiTouchPrivateRowNameMinimum)) {
+        const UiRect whole{output->name.left, output->name.top, right, output->name.bottom};
+        reset_value(output);
+        output->name = whole;
+        return false;
+    }
+#endif
     UiRect line = output->name;
     line.left = output->name.right + kUiPrivateRowChipGap;
     line.right = minimum(right, line.left + chip_width);
@@ -231,6 +517,11 @@ bool row_chip(const UiPrivateRowSource& source, const PrivateRow& row, UiWidgetH
     return true;
 }
 } // namespace
+#if defined(MAICORD_TOUCH_SHELL)
+bool ui_private_row_two_line(const UiPrivateRowSource& source, u64 channel_id, bool subtitle) noexcept {
+    return two_line(source, find_row(source.state, channel_id), subtitle);
+}
+#endif
 bool ui_private_row_chip(const UiPrivateRowSource& source, u64 channel_id, UiWidgetHandle owner, const UiRect& content,
                          float right, bool subtitle, UiPrivateRowChip* output) noexcept {
     return row_chip(source, find_row(source.state, channel_id), owner, content, right, subtitle, output);
@@ -241,9 +532,22 @@ u64 ui_private_row_menu_channel(const UiPrivateRowSource& source) noexcept {
 // Where a hovered or selected row shows its peer's nameplate: the row's highlight, as the navigation chrome paints a
 // conversation's hover and selection (shell_presentation_build_chrome).
 static UiRect ui_private_row_highlight(const UiRect& row, const UiRect& avatar) noexcept {
+#if defined(MAICORD_TOUCH_SHELL)
+    if (g_ui_touch_lists) return ui_private_row_touch_highlight(row);
+#endif
     const float right = row.right - kShellChannelHighlightRight;
     return {minimum(right - 1.f, maximum(row.left + 8.f, avatar.left - 8.f)), row.top + 1.f, right, row.bottom - 1.f};
 }
+#if defined(MAICORD_TOUCH_SHELL)
+Color ui_private_row_touch_selected(const Theme& theme) noexcept {
+    Color fill = theme.tokens.state.row_hover;
+    fill.alpha *= 2.f / 3.f;
+    return fill;
+}
+Color ui_private_row_preview_color(const Theme& theme, bool bright) noexcept {
+    return bright ? theme.text_primary : ui_background_muted_text_color(theme);
+}
+#endif
 bool ui_private_row_media(const ShellNavigationScene& scene, u32 index, const UiPrivateRowSource& source,
                           u64 selected_channel_id, bool animate, UiPrivateRowMedia layer, ProfileMedia* output) noexcept {
     if (!scene.active || index >= scene.count) return false;
@@ -258,13 +562,17 @@ bool ui_private_row_media(const ShellNavigationScene& scene, u32 index, const Ui
         char subtitle[192];
         UiPrivateRowChip chip{};
         return row_chip(source, private_row, row.label, label->content_rectangle,
-                        row_text_right(scene, index, label->content_rectangle),
+                        row_name_right(scene, index, source, row.view.id, label->content_rectangle),
                         row_subtitle(source, private_row, {subtitle, sizeof(subtitle)}, nullptr).bytes != 0, &chip) &&
                chip.kind == UiPrivateRowChipKind::server_tag &&
                user_guild_badge_media(*appearance, ui_badge_geometry(chip.badge, scene.widgets).icon, scene.viewport,
                                       output);
     }
-    const bool selected = selected_channel_id ? row.view.id == selected_channel_id : row.view.selected;
+    bool selected = selected_channel_id ? row.view.id == selected_channel_id : row.view.selected;
+#if defined(MAICORD_TOUCH_SHELL)
+    // A touch row is selected while its conversation is the one the chat page showed (navigation_view.cpp).
+    if (g_ui_touch_lists) selected = row.view.selected;
+#endif
     const bool hovered = shell_navigation_scene_resolve(scene, scene.widgets.hovered) == &row;
     const auto plate = ui_private_row_plate(selected, hovered, animate,
                                             ui_private_row_menu_channel(source) == row.view.id);
@@ -306,20 +614,15 @@ bool decorations(PaintStream* stream, const UiPrivateRowSource& source, const Pr
                  const UiRect& avatar, const Color& surface, const Color* highlight, const Theme& theme,
                  bool row) noexcept {
     if (type == 3 && !custom_icon(private_row).bytes) {
-        // The generated icon: the front avatar's cut, then an online group's
-        // dot at the usual corner.
         const auto front = ui_private_row_group_avatar(avatar, 1);
-        if (!ring(stream, front, surface) || (highlight && !ring(stream, front, *highlight)))
-            return false;
-        if (!row || row_status(source, private_row) != UiPrivateRowStatus::online)
-            return true;
+        if (!ring(stream, front, surface) || (highlight && !ring(stream, front, *highlight))) return false;
+        if (!row || row_status(source, private_row) != UiPrivateRowStatus::online) return true;
         const auto dot = ui_private_row_status_rectangle(avatar);
         return ui_presence_paint(stream, dot, UiPresence::online, surface, theme) &&
                (!highlight || ring(stream, dot, *highlight));
     }
     const auto status = row_status(source, private_row);
-    if (status == UiPrivateRowStatus::none || (!row && !private_row.peer))
-        return true;
+    if (status == UiPrivateRowStatus::none || (!row && !private_row.peer)) return true;
     const auto dot = ui_private_row_status_rectangle(avatar);
     if (status == UiPrivateRowStatus::online && mobile_peer(source, private_row)) {
         const auto phone = ui_presence_mobile_geometry(dot, 2.f);
@@ -353,10 +656,19 @@ bool ui_private_rows_overlay_paint(const ShellNavigationScene& scene, const UiRe
         const auto* layout = shell_navigation_scene_layout_node(scene, row);
         const auto* icon = ui_widget_manager_layout_node(scene.widgets, row.icon);
         if (!layout || !icon || !ui_rect_intersects(layout->rectangle, clip)) continue;
-        const bool selected = selected_channel_id ? row.view.id == selected_channel_id : row.view.selected;
-        const bool over = hovered == &row;
-        const Color highlight = ui_background_hover_color(theme, selected ? theme.interactive : theme.surface_high,
-                                                          selected ? .28f : .20f);
+        bool selected = selected_channel_id ? row.view.id == selected_channel_id : row.view.selected;
+        bool over = hovered == &row;
+        Color highlight = ui_background_hover_color(theme, selected ? theme.interactive : theme.surface_high,
+                                                    selected ? .28f : .20f);
+        // A touch row has no hover fill (the chrome); the close button still shows on the row last tapped.
+        const bool closable = over;
+#if defined(MAICORD_TOUCH_SHELL)
+        if (g_ui_touch_lists) {
+            selected = row.view.selected;
+            highlight = ui_private_row_touch_selected(theme);
+            over = false;
+        }
+#endif
         const PrivateRow private_row = find_row(source.state, row.view.id);
         // A nameplate replaces the highlight, so the status dot's ring is cut from the plate instead.
         const auto* appearance = row.view.type == 1
@@ -377,19 +689,42 @@ bool ui_private_rows_overlay_paint(const ShellNavigationScene& scene, const UiRe
             ok = ui_icon_paint(stream, ui_activity_glyph_icon(glyph),
                                ui_activity_glyph_rectangle(ui_private_row_subtitle_rectangle(label->content_rectangle)),
                                theme.tokens.status.online);
+#if defined(MAICORD_TOUCH_SHELL)
+        // A touch preview's glyph 4 after its text (shell_text_presentation draws the text short of it).
+        UiPrivateRowPreview preview{};
+        char preview_storage[192];
+        if (ok && label && g_ui_touch_lists && (row.view.type == 1 || row.view.type == 3) &&
+            ui_private_row_preview(source, row.view.id, {preview_storage, sizeof(preview_storage)}, &preview) &&
+            preview.glyphed) {
+            UiRect line_rectangle = ui_private_row_subtitle_rectangle(label->content_rectangle);
+            line_rectangle.right = row_text_right(scene, i, label->content_rectangle);
+            const float width = shell_text_width(
+                source.measure, row.view.id, kUiPrivateRowPreviewMeasure, preview.line, kUiPrivateRowPreviewStyle,
+                ui_rect_width(line_rectangle) - kUiPrivateRowPreviewGlyph - kUiPrivateRowPreviewGlyphGap);
+            ok = ui_icon_paint(stream, preview.glyph, ui_private_row_preview_glyph(line_rectangle, width),
+                               preview.positive ? theme.tokens.text.positive
+                                                : ui_private_row_preview_color(
+                                                      theme, selected || (row.view.unread && !row.view.muted)));
+        }
+#endif
         UiPrivateRowChip chip{};
         if (ok && label && row.view.type == 1 &&
             row_chip(source, private_row, row.label, label->content_rectangle,
-                     row_text_right(scene, i, label->content_rectangle), line.bytes != 0, &chip) &&
+                     row_name_right(scene, i, source, row.view.id, label->content_rectangle),
+                     line.bytes != 0, &chip) &&
             chip.kind != UiPrivateRowChipKind::none)
             ok = ui_badge_paint(chip.badge, scene.widgets, theme, stream);
-        if (ok && over && !row.view.mention_count)
+        if (ok && closable && !row.view.mention_count)
             ok = ui_icon_paint(stream, UiIcon::close, ui_private_row_close_rectangle(layout->rectangle),
                                theme.text_secondary);
     }
     return paint_stream_pop_clip(stream) && ok;
 }
 UiRect ui_private_header_avatar(const UiScene& scene) noexcept {
+#if defined(MAICORD_TOUCH_SHELL)
+    // A page in the chat's place on Home (the Servers page) holds the header: no DM's avatar over its title.
+    if (scene.layout_flags & ui_shell_layout_page) return {};
+#endif
     const auto* title = ui_scene_node(scene, UiSemantic::title_bar);
     const auto* label = ui_scene_node(scene, UiSemantic::title_label);
     if (!title || !label) return {};
@@ -423,8 +758,7 @@ Utf8View header_line(const UiPrivateRowSource& source, u64 channel_id, const Sli
     const PrivateRow row = find_row(source.state, channel_id);
     const Utf8View plain = peer_activity(source, row, storage, glyph);
     UserActivitySet set{};
-    if (!plain.bytes || !user_activity_find(source.users->activities, row.peer, &set))
-        return plain;
+    if (!plain.bytes || !user_activity_find(source.users->activities, row.peer, &set)) return plain;
     u8 order[kUserActivityMaximum];
     const u32 ordered = profile_activity_order(set, {order, kUserActivityMaximum});
     u32 count = 0;
@@ -461,8 +795,7 @@ static bool header_name_width(const UiPrivateRowSource& source, u64 channel_id, 
                               u64* peer_out) noexcept {
     const PrivateRow row = find_row(source.state, channel_id);
     const auto* channel = row.channel;
-    if (!channel || channel->type != 1 || !source.measure || room <= 0 || !row.member)
-        return false;
+    if (!channel || channel->type != 1 || !source.measure || room <= 0 || !row.member) return false;
     // The name as the header shows it (shell_text_presentation): after the avatar, one line.
     char name_storage[512];
     const Utf8View name = private_channel_title(*source.state, source.users, *channel, {name_storage, sizeof(name_storage)});
@@ -519,52 +852,32 @@ bool ui_private_header_activity(const UiScene& scene, const UiPrivateRowSource& 
     output->text = ui_activity_glyph_text(line, output->glyph);
     return ui_rect_width(output->text) > 0;
 }
-UiRect ui_private_member_crown_rectangle(const UiRect& label, float name_width) noexcept {
-    const float middle = (label.top + label.bottom) * .5f, half = kUiPrivateMemberCrownExtent * .5f;
-    const float room = ui_rect_width(label) - kUiPrivateMemberCrownExtent - kUiPrivateMemberCrownGap;
-    const float left = label.left + maximum(0.f, minimum(name_width, room)) + kUiPrivateMemberCrownGap;
-    return {left, middle - half, left + kUiPrivateMemberCrownExtent, middle + half};
-}
-bool ui_private_member_owner_paint(const MemberListScene& scene, const ChatStateStore& state, const Theme& theme,
+bool ui_private_member_owner_paint(const MemberListScene& scene, const Theme& theme,
                                    PaintStream* stream) noexcept {
-    if (!scene.active || !scene.source || scene.source->guild_id || !state.private_channels) return true;
-    const auto* channel = chat_state_store_find_channel(state, scene.source->list_id);
-    const auto* record = channel && channel->type == 3
-                             ? private_channel_store_find(*state.private_channels, channel->id)
-                             : nullptr;
-    if (!record || !record->owner_id) return true;
-    if (!paint_stream_push_clip(stream, scene.viewport))
-        return false;
+    if (!scene.count || !member_list_group_owner(scene)) return true;
+    if (!paint_stream_push_clip(stream, scene.viewport)) return false;
     bool ok = true;
     for (u32 i = 0; ok && i < scene.count; ++i) {
-        const auto& row = scene.rows[i];
-        if (!member_list_scene_row_resident(scene, i) || row.kind != MemberListRowKind::member ||
-            row.user_id != record->owner_id)
-            continue;
-        const auto* label = member_list_scene_layout_node(scene, row.label);
-        if (!label)
-            continue;
-        // The crown follows the name; an unmeasured name keeps it at the line's end.
-        const auto line = label->content_rectangle;
-        float name_width = ui_rect_width(line);
-        if (scene.measure && scene.members && scene.users) {
-            const auto name = member_list_row_label(row.source_row, *scene.members, *scene.users, state, 0);
-            UiTextMeasureValue measured{};
-            if (name.bytes &&
-                ui_text_measure_cache_measure(scene.measure,
-                                              {{0x4e414d45, hash64_words(kHash64Seed, name.data, name.bytes), 0, 0x43, 0},
-                                               name,
-                                               {},
-                                               {maximum(1.f, ui_rect_width(line)), 40},
-                                               true,
-                                               UiTextFace::normal},
-                                              &measured)
-                    .ok())
-                name_width = measured.size.width;
-        }
-        ok = ui_icon_paint(stream, UiIcon::crown, ui_private_member_crown_rectangle(line, name_width),
-                           theme.tokens.accent.warning);
+        const UiRect crown = member_list_crown_rectangle(scene, i);
+        if (ui_rect_width(crown) > 0)
+            ok = ui_icon_paint(stream, UiIcon::crown, crown, theme.tokens.accent.warning);
     }
     return paint_stream_pop_clip(stream) && ok;
 }
+
+#if defined(MAICORD_TOUCH_SHELL)
+Utf8View ui_compact_age(u64 seconds, Slice<char> storage) noexcept {
+    static constexpr struct {
+        u64 seconds;
+        char unit[3];
+    } kUnits[]{{365 * 86'400ull, "y"}, {30 * 86'400ull, "mo"}, {86'400, "d"}, {3'600, "h"}, {60, "m"}};
+    u32 unit = 0;
+    while (unit + 1 < sizeof(kUnits) / sizeof(kUnits[0]) && seconds < kUnits[unit].seconds) ++unit;
+    if (storage.count < 8) return {};
+    // Five digits and two letters at most.
+    u32 used = decimal_write(storage.data, clamp_value<u64>(seconds / kUnits[unit].seconds, 1, 99'999));
+    for (const char* c = kUnits[unit].unit; *c; ++c) storage.data[used++] = *c;
+    return {storage.data, used};
+}
+#endif
 } // namespace maicord

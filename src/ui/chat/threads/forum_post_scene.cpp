@@ -8,13 +8,14 @@
 #include "maicord/core/hash.hpp"
 #include "maicord/core/utf.hpp"
 #include "maicord/ui/text/measure_cache.hpp"
+#if defined(MAICORD_TOUCH_SHELL)
+#include "maicord/ui/theme/touch_table.hpp"
+#endif
 
 namespace maicord {
 namespace {
 constexpr u32 attachment_key_base = 4096;
-u32 idx(ForumPostElement e) noexcept {
-    return static_cast<u32>(e);
-}
+u32 idx(ForumPostElement e) noexcept { return static_cast<u32>(e); }
 bool edit(ForumPostElement e) noexcept {
     return e == ForumPostElement::title || e == ForumPostElement::body;
 }
@@ -23,9 +24,7 @@ bool button(ForumPostElement e) noexcept {
            e == ForumPostElement::accept || e == ForumPostElement::risk || e == ForumPostElement::tags ||
            e == ForumPostElement::add_files;
 }
-u32 field_index(ForumPostElement e) noexcept {
-    return e == ForumPostElement::body ? 1u : 0u;
-}
+u32 field_index(ForumPostElement e) noexcept { return e == ForumPostElement::body ? 1u : 0u; }
 Utf8View label(const ForumPostContent& c, u32 key) noexcept {
     if (key >= kForumPostElements)
         return key - kForumPostElements < c.tags.count ? c.tags[key - kForumPostElements].name : Utf8View{};
@@ -76,9 +75,10 @@ bool natural(ForumPostScene* s, u32 key, UiSize constraint, UiTextMeasureValue* 
 }
 bool measure(void* context, const UiLayoutMeasureRequest& r, UiSize* size) noexcept {
     auto* s = static_cast<ForumPostScene*>(context);
-    if (!r.key)
-        return false;
-    const u32 key = r.key >= attachment_key_base ? r.key : r.key - 1;
+    // Every node is built with its element's key as its widget ID (UiWidgetBuilder).
+    const u32 id = s->widgets.storage[r.node.slot].id;
+    if (!id) return false;
+    const u32 key = id >= attachment_key_base ? id : id - 1;
     if (!(key >= attachment_key_base ? ui_attachment_draft_list_label(s->attachment_list, key)
                                      : label(s->content, key))
              .bytes) {
@@ -86,8 +86,7 @@ bool measure(void* context, const UiLayoutMeasureRequest& r, UiSize* size) noexc
         return true;
     }
     UiTextMeasureValue value{};
-    if (!natural(s, key, r.constraint, &value))
-        return false;
+    if (!natural(s, key, r.constraint, &value)) return false;
     *size = value.size;
     if (key >= kForumPostElements || button(static_cast<ForumPostElement>(key)))
         size->width = minimum(size->width, r.constraint.width);
@@ -97,8 +96,7 @@ UiWidgetHandle target_handle(const ForumPostScene& s, ForumPostTarget t) noexcep
     if (t.element == ForumPostElement::attachments) {
         const auto handle =
             ui_attachment_draft_list_handle(s.attachment_list, t.attachment_id, t.attachment_action);
-        if (t.attachment_widget.generation && (handle.slot != t.attachment_widget.slot ||
-                                               handle.generation != t.attachment_widget.generation))
+        if (t.attachment_widget.generation && !ui_widget_handle_equal(handle, t.attachment_widget))
             return ui_widget_invalid_handle();
         return handle;
     }
@@ -112,11 +110,9 @@ ForumPostTarget target_of(const ForumPostScene& s, UiWidgetHandle h) noexcept {
     if (attachment.id)
         return {ForumPostElement::attachments, 0, attachment.id, attachment.action, attachment.widget};
     for (u32 i = 0; i < s.content.tags.count; ++i)
-        if (ui_widget_handle_matches(h, s.tags[i]))
-            return {ForumPostElement::tags, i};
+        if (ui_widget_handle_matches(h, s.tags[i])) return {ForumPostElement::tags, i};
     for (u32 i = 0; i < kForumPostElements; ++i)
-        if (ui_widget_handle_matches(h, s.elements[i]))
-            return {static_cast<ForumPostElement>(i), 0};
+        if (ui_widget_handle_matches(h, s.elements[i])) return {static_cast<ForumPostElement>(i), 0};
     return {ForumPostElement::count, 0};
 }
 bool build(ForumPostScene* s) noexcept {
@@ -124,14 +120,10 @@ bool build(ForumPostScene* s) noexcept {
         if (!ui_scene_open(&s->storage, &s->widgets,
                            kForumPostElements + kForumPostTagCapacity + kUiAttachmentDraftMaximum * kUiAttachmentDraftParts))
             return false;
-    } else
-        ui_widget_manager_reset(&s->widgets);
-    for (auto& h : s->elements)
-        h = ui_widget_invalid_handle();
-    for (auto& h : s->tags)
-        h = ui_widget_invalid_handle();
-    if (!ui_widget_manager_set_measure_callback(&s->widgets, measure, s))
-        return false;
+    } else ui_widget_manager_reset(&s->widgets);
+    for (auto& h : s->elements) h = ui_widget_invalid_handle();
+    for (auto& h : s->tags) h = ui_widget_invalid_handle();
+    if (!ui_widget_manager_set_measure_callback(&s->widgets, measure, s)) return false;
     UiWidgetBuilder b(s->widgets);
     const ForumPostElement order[] = {ForumPostElement::root,
                                       ForumPostElement::panel,
@@ -200,8 +192,7 @@ bool build(ForumPostScene* s) noexcept {
             // Optional groups have no geometry when their inventory is empty.
             style.flags |= ui_layout_node_allow_zero_size;
             style.gap = e == ForumPostElement::attachments ? s->content.attachment_style.gap : 8;
-            if (e == ForumPostElement::actions)
-                parent = s->elements[idx(ForumPostElement::panel)];
+            if (e == ForumPostElement::actions) parent = s->elements[idx(ForumPostElement::panel)];
         } else if (edit(e)) {
             kind = UiWidgetKind::text_field;
             style.height = ui_layout_fixed(e == ForumPostElement::title ? s->content.style.title_height
@@ -216,23 +207,25 @@ bool build(ForumPostScene* s) noexcept {
                 style.width = ui_layout_content();
                 style.padding = {12, 8, 12, 8};
                 style.minimum_size = {0, 36};
+#if defined(MAICORD_TOUCH_SHELL)
+                // The touch page: tag chips 32 high, the other buttons Discord's large (48) ones, 16 padding.
+                if (s->content.style.page != 0) {
+                    style.padding = {16, 8, 16, 8};
+                    style.minimum_size = {0, tag ? 32.f : 48.f};
+                }
+#endif
                 flags = ui_widget_enabled | ui_widget_hit_test | ui_widget_focusable;
-                if (tag)
-                    parent = s->elements[idx(ForumPostElement::tags)];
+                if (tag) parent = s->elements[idx(ForumPostElement::tags)];
                 else if (e == ForumPostElement::add_files)
                     parent = s->elements[idx(ForumPostElement::attachment_toolbar)];
-                else if (e != ForumPostElement::risk)
-                    parent = s->elements[idx(ForumPostElement::actions)];
+                else if (e != ForumPostElement::risk) parent = s->elements[idx(ForumPostElement::actions)];
             } else if (e == ForumPostElement::attachment_status)
                 parent = s->elements[idx(ForumPostElement::attachment_toolbar)];
         }
         const auto added = b.widget(parent, {key + 1, utf8_literal("ForumPost")}, kind, flags, style);
-        if (!added.ok())
-            return false;
-        if (tag)
-            s->tags[key - kForumPostElements] = added.handle;
-        else
-            s->elements[key] = added.handle;
+        if (!added.ok()) return false;
+        if (tag) s->tags[key - kForumPostElements] = added.handle;
+        else s->elements[key] = added.handle;
     }
     return ui_attachment_draft_list_build(&s->attachment_list, &s->widgets,
                                           s->elements[idx(ForumPostElement::attachments)], s->content.attachments,
@@ -259,23 +252,23 @@ bool forum_post_update(ForumPostScene* s, const ForumPostContent& c, UiRect view
     u64 presentation = kHash64Seed, tree = hash64_mix(kHash64Seed, c.uncertain);
     for (u32 i = 0; i < kForumPostElements + c.tags.count; ++i) {
         const auto text = label(c, i);
-        if (!utf8_validate(text).valid)
-            return false;
+        if (!utf8_validate(text).valid) return false;
         if (i != idx(ForumPostElement::title) && i != idx(ForumPostElement::body))
             layout = hash64_words(layout, text.data, text.bytes);
     }
     for (u32 i = 0; i < c.tags.count; ++i) {
         const auto& tag = c.tags[i];
-        if (!tag.id)
-            return false;
+        if (!tag.id) return false;
         for (u32 j = 0; j < i; ++j)
-            if (c.tags[j].id == tag.id)
-                return false;
+            if (c.tags[j].id == tag.id) return false;
         tree = hash64_mix(tree, tag.id);
         const u64 tag_flags = static_cast<u64>(tag.selected) | (static_cast<u64>(tag.enabled) << 1);
         presentation = hash64_mix(presentation, tag_flags);
     }
     tree = hash64_mix(tree, c.tags.count);
+#if defined(MAICORD_TOUCH_SHELL)
+    tree = hash64_mix(tree, c.style.page != 0);
+#endif
     tree = hash64_mix(tree, c.attachments.count);
     layout = hash64_words(layout, &c.attachment_style, sizeof(c.attachment_style));
     for (u32 i = 0; i < c.attachments.count; ++i) {
@@ -284,8 +277,7 @@ bool forum_post_update(ForumPostScene* s, const ForumPostContent& c, UiRect view
             !utf8_validate(row.status).valid || !utf8_validate(row.description).valid)
             return false;
         for (u32 j = 0; j < i; ++j)
-            if (c.attachments[j].id == row.id)
-                return false;
+            if (c.attachments[j].id == row.id) return false;
         tree = hash64_mix(tree, row.id);
         layout = hash64_words(layout, row.filename.data, row.filename.bytes);
         layout = hash64_words(layout, row.status.data, row.status.bytes);
@@ -360,19 +352,25 @@ bool forum_post_update(ForumPostScene* s, const ForumPostContent& c, UiRect view
            c.can_accept && (!c.uncertain || c.risk_acknowledged));
     u32 selected_count = 0;
     for (u32 i = 0; i < c.tags.count; ++i)
-        if (c.tags[i].selected)
-            ++selected_count;
+        if (c.tags[i].selected) ++selected_count;
     for (u32 i = 0; i < c.tags.count; ++i)
         enable(s->tags[i], c.editable && c.tags[i].enabled &&
                                (c.tags[i].selected || selected_count < kForumPostSelectedTagMaximum));
     const float inset =
         minimum(style.inset, 8.f + minimum(ui_rect_width(viewport), ui_rect_height(viewport)) * .1f);
     const float pad = ui_rect_width(viewport) < 240 ? 8.f : style.padding;
-    const float panel_width = minimum(style.maximum_width, ui_rect_width(viewport) - inset);
+    const float panel_width =
+#if defined(MAICORD_TOUCH_SHELL)
+        style.page != 0 ? ui_rect_width(viewport) :
+#endif
+        minimum(style.maximum_width, ui_rect_width(viewport) - inset);
     if (!was || rebuilt || layout != s->layout_signature) {
         auto* panel = ui_widget_manager_layout_node(&s->widgets, s->elements[idx(ForumPostElement::panel)]);
         panel->spec.style.width = ui_layout_fixed(panel_width);
         const float panel_height =
+#if defined(MAICORD_TOUCH_SHELL)
+            style.page != 0 ? ui_rect_height(viewport) :
+#endif
             minimum(760.f, ui_rect_height(viewport) - minimum(inset, ui_rect_height(viewport) * .25f));
         panel->spec.style.height = ui_layout_fixed(panel_height);
         auto* content = ui_widget_manager_layout_node(&s->widgets, s->elements[idx(ForumPostElement::content)]);
@@ -395,14 +393,11 @@ bool forum_post_update(ForumPostScene* s, const ForumPostContent& c, UiRect view
         for (u32 i = 0; i < kForumPostElements + c.tags.count; ++i) {
             const bool tag = i >= kForumPostElements;
             const auto e = tag ? ForumPostElement::tags : static_cast<ForumPostElement>(i);
-            if ((!tag && !button(e)) || (!tag && e == ForumPostElement::tags))
-                continue;
+            if ((!tag && !button(e)) || (!tag && e == ForumPostElement::tags)) continue;
             const auto handle = tag ? s->tags[i - kForumPostElements] : s->elements[i];
-            if (!handle.generation)
-                continue;
+            if (!handle.generation) continue;
             UiTextMeasureValue value{};
-            if (!natural(s, i, {kMaximumUiCoordinate, kMaximumUiCoordinate}, &value))
-                return false;
+            if (!natural(s, i, {kMaximumUiCoordinate, kMaximumUiCoordinate}, &value)) return false;
             auto* node =
                 ui_widget_manager_layout_node(&s->widgets, handle);
             node->spec.style.minimum_size.width =
@@ -410,16 +405,12 @@ bool forum_post_update(ForumPostScene* s, const ForumPostContent& c, UiRect view
             node->spec.style.maximum_size.width = available;
             node->spec.style.height = ui_layout_fixed(maximum(36.f, value.size.height + 16));
         }
-        if (!ui_attachment_draft_list_layout(&s->attachment_list, available, c.editable))
-            return false;
-        // Reserve complete control labels before the card's wrapping flow
-        // assigns rows. Ellipsis is reserved for names and exceptional widths.
+        if (!ui_attachment_draft_list_layout(&s->attachment_list, available, c.editable)) return false;
         for (u32 row = 0; row < c.attachments.count; ++row) {
             for (u32 part = 7; part < kUiAttachmentDraftParts; ++part) {
                 const u32 key = attachment_key_base + row * kUiAttachmentDraftParts + part;
                 UiTextMeasureValue value{};
-                if (!natural(s, key, {kMaximumUiCoordinate, kMaximumUiCoordinate}, &value))
-                    return false;
+                if (!natural(s, key, {kMaximumUiCoordinate, kMaximumUiCoordinate}, &value)) return false;
                 const auto handle = s->attachment_list.parts[row][part];
                 auto* node =
                     ui_widget_manager_layout_node(&s->widgets, handle);
@@ -428,8 +419,7 @@ bool forum_post_update(ForumPostScene* s, const ForumPostContent& c, UiRect view
                             node->spec.style.maximum_size.width);
             }
         }
-        if (!ui_widget_manager_layout_rectangle(&s->widgets, viewport).ok())
-            return false;
+        if (!ui_widget_manager_layout_rectangle(&s->widgets, viewport).ok()) return false;
     }
     if (!ui_attachment_draft_list_layout(&s->attachment_list, maximum(1.f, panel_width - pad * 2), c.editable))
         return false;
@@ -441,17 +431,13 @@ bool forum_post_update(ForumPostScene* s, const ForumPostContent& c, UiRect view
     s->text_signature[1] = text_signatures[1];
     s->active = true;
     ui_widget_manager_reconcile_input(&s->widgets);
-    if (changed)
-        ++s->revision;
-    if (rebuilt && prior.element != ForumPostElement::count)
-        forum_post_focus(s, prior);
+    if (changed) ++s->revision;
+    if (rebuilt && prior.element != ForumPostElement::count) forum_post_focus(s, prior);
     if (!was || forum_post_focused(*s).element == ForumPostElement::count)
         return forum_post_focus(s, {c.editable ? ForumPostElement::title : ForumPostElement::cancel, 0});
     return true;
 }
-void forum_post_release(ForumPostScene* s) noexcept {
-    ui_scene_release(s);
-}
+void forum_post_release(ForumPostScene* s) noexcept { ui_scene_release(s); }
 ForumPostTarget forum_post_hit_test(const ForumPostScene& s, float x, float y) noexcept {
     return s.active ? target_of(s, ui_widget_manager_hit_test(s.widgets, x, y))
                     : ForumPostTarget{ForumPostElement::count, 0};
@@ -464,17 +450,14 @@ bool forum_post_focus(ForumPostScene* s, ForumPostTarget t) noexcept {
         (!edit(t.element) && !button(t.element) && t.element != ForumPostElement::attachments))
         return false;
     const auto h = target_handle(*s, t);
-    if (!ui_widget_manager_focus(&s->widgets, h))
-        return false;
+    if (!ui_widget_manager_focus(&s->widgets, h)) return false;
     const auto revision = s->widgets.layout.revision;
     const bool ok = ui_widget_reveal(&s->widgets, h).ok();
-    if (s->widgets.layout.revision != revision)
-        ++s->revision;
+    if (s->widgets.layout.revision != revision) ++s->revision;
     return ok;
 }
 bool forum_post_move_focus(ForumPostScene* s, bool reverse) noexcept {
-    if (!s->active)
-        return false;
+    if (!s->active) return false;
     // Visual order is independent of retained storage insertion order.
     ForumPostTarget order[kForumPostTagCapacity + 7 + kUiAttachmentDraftMaximum * 4]{};
     u32 count = 0;
@@ -487,13 +470,10 @@ bool forum_post_move_focus(ForumPostScene* s, bool reverse) noexcept {
     for (u32 r = 0; r < s->content.attachments.count; ++r)
         for (auto action : attachment_actions)
             order[count++] = {ForumPostElement::attachments, 0, s->content.attachments[r].id, action, {}};
-    for (u32 i = 0; i < s->content.tags.count; ++i)
-        order[count++] = {ForumPostElement::tags, i};
-    if (s->content.uncertain)
-        order[count++] = {ForumPostElement::risk, 0};
+    for (u32 i = 0; i < s->content.tags.count; ++i) order[count++] = {ForumPostElement::tags, i};
+    if (s->content.uncertain) order[count++] = {ForumPostElement::risk, 0};
     order[count++] = {ForumPostElement::cancel, 0};
-    if (s->content.uncertain)
-        order[count++] = {ForumPostElement::inspect, 0};
+    if (s->content.uncertain) order[count++] = {ForumPostElement::inspect, 0};
     order[count++] = {ForumPostElement::accept, 0};
     const auto current = forum_post_focused(*s);
     u32 position = count;
@@ -507,21 +487,18 @@ bool forum_post_move_focus(ForumPostScene* s, bool reverse) noexcept {
     for (u32 step = 0; step < count; ++step) {
         position = reverse ? (position == 0 || position == count ? count - 1 : position - 1)
                            : (position == count || position + 1 == count ? 0 : position + 1);
-        if (forum_post_focus(s, order[position]))
-            return true;
+        if (forum_post_focus(s, order[position])) return true;
     }
     return false;
 }
 
 UiScrollbarGeometry forum_post_scrollbar(const ForumPostScene& s) noexcept {
-    if (!s.active)
-        return {};
+    if (!s.active) return {};
     UiWidgetScrollGeometry geometry{};
     const auto owner = s.elements[idx(ui_rect_height(s.viewport) < 240 ? ForumPostElement::panel
                                                                        : ForumPostElement::content)];
     const auto* panel = forum_post_node(s, ForumPostElement::panel);
-    if (!panel || !ui_widget_scroll_geometry(s.widgets, owner, &geometry))
-        return {};
+    if (!panel || !ui_widget_scroll_geometry(s.widgets, owner, &geometry)) return {};
     auto viewport = geometry.viewport;
     // Place the shared overlay thumb in the modal's existing themed padding.
     viewport.right = maximum(viewport.right, minimum(panel->rectangle.right - s.content.style.corner_radius,
@@ -530,45 +507,40 @@ UiScrollbarGeometry forum_post_scrollbar(const ForumPostScene& s) noexcept {
                                  ui_rect_height(geometry.viewport) + geometry.maximum.y);
 }
 bool forum_post_scroll(ForumPostScene* s, float delta) noexcept {
-    if (!s->active || !ui_coordinate_valid(delta))
-        return false;
+    if (!s->active || !ui_coordinate_valid(delta)) return false;
     UiWidgetScrollGeometry geometry{};
     const auto h = s->elements[idx(ui_rect_height(s->viewport) < 240 ? ForumPostElement::panel
                                                                      : ForumPostElement::content)];
-    if (!ui_widget_scroll_geometry(s->widgets, h, &geometry))
-        return false;
+    if (!ui_widget_scroll_geometry(s->widgets, h, &geometry)) return false;
     const float offset = minimum(maximum(0.f, geometry.offset.y + delta), geometry.maximum.y);
-    if (offset == geometry.offset.y)
-        return true;
+    if (offset == geometry.offset.y) return true;
     const bool ok =
         ui_widget_manager_set_scroll(&s->widgets, h, {0, offset}) &&
         ui_widget_manager_layout_rectangle(&s->widgets, s->viewport).ok();
-    if (ok)
-        ++s->revision;
+    if (ok) ++s->revision;
     return ok;
 }
 bool forum_post_paint(const ForumPostScene& s, const TextFormEditGeometry (&geometry)[2],
                       const Theme& theme, PaintStream* out) noexcept {
-    if (!s.active)
-        return true;
+    if (!s.active) return true;
     const auto* panel = forum_post_node(s, ForumPostElement::panel);
-    if (!panel)
-        return false;
+    if (!panel) return false;
     UiPaint p{out, theme};
     p.clip(s.viewport)
         .fill(s.viewport, theme.tokens.overlay.scrim)
         .use<ui_surface_paint>(panel->rectangle, theme, UiElevation::dialog,
+#if defined(MAICORD_TOUCH_SHELL)
+                               s.content.style.page != 0 ? 0.f :
+#endif
                                s.content.style.corner_radius + panel->spec.style.padding.left, nullptr,
                                &theme.interactive);
     const auto focused = forum_post_focused(s);
     for (u32 i = 0; p && i < kForumPostElements + s.content.tags.count; ++i) {
         const bool tag = i >= kForumPostElements;
         const auto e = tag ? ForumPostElement::tags : static_cast<ForumPostElement>(i);
-        if ((!tag && !edit(e) && !button(e)) || (!tag && e == ForumPostElement::tags))
-            continue;
+        if ((!tag && !edit(e) && !button(e)) || (!tag && e == ForumPostElement::tags)) continue;
         const auto h = tag ? s.tags[i - kForumPostElements] : s.elements[i];
-        if (!h.generation)
-            continue;
+        if (!h.generation) continue;
         const auto* node = ui_widget_manager_layout_node(s.widgets, h);
         if (!node) {
             p.fail();
@@ -583,6 +555,18 @@ bool forum_post_paint(const ForumPostScene& s, const TextFormEditGeometry (&geom
                     : (selected || (e == ForumPostElement::accept && enabled) ? theme.tokens.emphasis.fill
                                                                               : theme.surface_high);
         const bool ring = has_focus && s.content.focus_visible;
+#if defined(MAICORD_TOUCH_SHELL)
+        // The touch page: fields in the card colour with radius 8 and no border (Discord's inputs), tags as round chips,
+        // buttons radius 8 in the tile colour and Post (or a picked tag) in the brand's.
+        if (s.content.style.page != 0)
+            p.clip(node->clip_rectangle)
+                .rounded(node->rectangle,
+                         edit(e)                                                   ? ui_touch_table_colors(theme).card
+                         : selected || (e == ForumPostElement::accept && enabled) ? background
+                                                                                  : ui_touch_table_colors(theme).tile,
+                         tag ? ui_rect_height(node->rectangle) * .5f : 8.f);
+        else
+#endif
         p.clip(node->clip_rectangle)
             .rounded_border(node->rectangle, background, ring ? theme.tokens.border.focus : theme.interactive,
                             s.content.style.corner_radius, ring ? 2.f : 1.f);
@@ -612,23 +596,18 @@ bool forum_post_paint(const ForumPostScene& s, const TextFormEditGeometry (&geom
 }
 bool forum_post_text_output(const ForumPostScene& s, const TextFormEditGeometry (&geometry)[2],
                             const Theme& theme, UiTextOutput* output) noexcept {
-    if (!s.active)
-        return true;
+    if (!s.active) return true;
     for (u32 i = 0; i < kForumPostElements + s.content.tags.count; ++i) {
         const auto text = label(s.content, i);
-        if (!text.bytes)
-            continue;
+        if (!text.bytes) continue;
         const bool tag = i >= kForumPostElements;
         const auto e = tag ? ForumPostElement::tags : static_cast<ForumPostElement>(i);
         const auto h = tag ? s.tags[i - kForumPostElements] : s.elements[i];
-        if (!h.generation)
-            continue;
+        if (!h.generation) continue;
         const auto* node = ui_widget_manager_layout_node(s.widgets, h);
-        if (!node)
-            return false;
+        if (!node) return false;
         const auto clip = ui_rect_overlap(node->content_rectangle, node->clip_rectangle);
-        if (!ui_rect_has_area(clip))
-            continue;
+        if (!ui_rect_has_area(clip)) continue;
         const bool action = tag || button(e),
                    enabled = !action || ui_widget_manager_input_enabled(s.widgets, h);
         const bool secondary = e == ForumPostElement::hint || e == ForumPostElement::tags_hint ||

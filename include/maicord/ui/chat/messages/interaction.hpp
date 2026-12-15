@@ -32,7 +32,6 @@ struct MessageInteractionLayout {
 
 enum class MessageInteractionTarget : u8 { none, avatar, name, tag, command };
 // MessageScene::header_hover_target values 1..4 are these targets.
-
 struct MessageInteractionHit {
     MessageInteractionTarget target;
     u64 user_id, guild_id, message_id, channel_id;

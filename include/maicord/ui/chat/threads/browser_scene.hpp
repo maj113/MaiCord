@@ -18,7 +18,11 @@ enum class UiThreadBrowserTab : u8 { active, archived, search };
 enum class UiThreadBrowserAction : u8 {
     none, close, active, archived, previous, next, retry, open_thread, create_post,
     // Forum/media post list controls; forum_tag carries the tag ID in thread_id.
-    forum_sort, forum_list, forum_gallery, forum_tag
+    forum_sort, forum_list, forum_gallery, forum_tag,
+#if defined(MAICORD_TOUCH_SHELL)
+    // The touch layout's Tags button: the tag filter sheet (Discord's ForumTagFilterActionSheet).
+    forum_tags,
+#endif
 };
 struct UiThreadBrowserRow {
     u64 thread_id;
@@ -103,7 +107,41 @@ struct UiThreadBrowserScene {
     bool active;
     // Host-sampled UiSpinnerClock phase; part of the panel's paint stamp.
     u8 spinner_phase;
+#if defined(MAICORD_TOUCH_SHELL)
+    // The touch layout (Discord Android's forum and thread lists): the host sets it on a phone or tablet; the panel
+    // then has no header of its own (the page header names the channel), a row of pill buttons, cards and a New
+    // Post button floating at its foot.
+    bool touch;
+    UiWidgetHandle forum_tags;
+#endif
 };
+#if defined(MAICORD_TOUCH_SHELL)
+// The touch layout's measures (Discord Android 358's ForumChannel, ForumPostContainer, ForumPostList* and the
+// design system's Button, Card and FloatingActionButton): the header row 8 + 32 + 8 over a 1-DIP divider, its
+// buttons ("secondary", size sm) 32 high with radius 8, 12 padding, a 12 icon 4 from the label, 8 apart; the list
+// 12 from the sides and 8 from the divider, cards 12 apart; a card (surface-high) radius 16 with 12 padding: an
+// optional row of the pin and the tag pills (24 high, 8 under it), the author and age line (18, 6 under it), the
+// title (20, 6 under it), two lines of the preview (18 each) beside an 80 thumbnail 12 away (radius 4), 12 under
+// them the reply count line (18). Tag pills: 8 padding, radius 12, 4 apart, a 1 border. A pinned post's round 23
+// brand badge with a 14 pin. The New Post button: 56 round, 16 from the panel's right and foot.
+struct UiThreadBrowserTouchStyle {
+    float row_height, divider, side, button_height, button_radius, button_padding, button_icon, button_icon_gap,
+        button_gap, list_top, card_gap, card_radius, card_padding, card_header, card_header_gap, details,
+        details_gap, title, title_gap, preview_line, content_gap, footer, thumbnail, thumbnail_gap, thumbnail_radius,
+        pill_padding, pill_gap, pin, pin_glyph, fab, fab_margin, gallery_columns_width;
+};
+inline constexpr UiThreadBrowserTouchStyle kUiThreadBrowserTouchStyle{
+    48, 1, 12, 32, 8, 12, 12, 4,
+    8, 8, 12, 16, 12, 24, 8, 18,
+    6, 20, 6, 18, 12, 18, 80, 12, 4,
+    8, 4, 23, 14, 56, 16, 600};
+// The header row's buttons fit their labels at body-sm semibold: Sort & View and Tags with their 12 glyphs, Older
+// Posts; a thread list's Active and Archived.
+inline constexpr float kUiForumTouchSortWidth = 124, kUiForumTouchTagsWidth = 80, kUiForumTouchOlderWidth = 112,
+                       kUiForumTouchActiveWidth = 76, kUiForumTouchArchivedWidth = 96;
+// A touch list card's height: its header row only when the post is pinned or tagged.
+float ui_forum_touch_card_height(const UiForumPost&) noexcept;
+#endif
 static_assert(__is_trivial(UiThreadBrowserScene) && __is_standard_layout(UiThreadBrowserScene));
 // A first-class content panel fills the supplied main-content viewport.
 bool ui_thread_browser_scene_update(UiThreadBrowserScene*, const UiThreadBrowserView*, const UiRect& viewport) noexcept;
@@ -125,6 +163,11 @@ bool ui_thread_browser_scene_scroll(UiThreadBrowserScene*, float offset) noexcep
 // True while the panel paints its loading spinner (no rows yet).
 bool ui_thread_browser_scene_spinner_visible(const UiThreadBrowserScene&) noexcept;
 bool ui_thread_browser_scene_paint(const UiThreadBrowserScene&, const Theme&, PaintStream*) noexcept;
+#if defined(MAICORD_TOUCH_SHELL)
+// The touch layout's New Post button, which floats over the list: the renderer paints it in a layer after the list's
+// pictures and text, so its circle covers them.
+bool ui_thread_browser_scene_paint_overlay(const UiThreadBrowserScene&, const Theme&, PaintStream*) noexcept;
+#endif
 bool ui_thread_browser_scene_text_output(const UiThreadBrowserScene&, const Theme&, UiTextOutput*) noexcept;
 inline UiCursor ui_thread_browser_scene_cursor(const UiThreadBrowserScene& scene, float x, float y) noexcept {
     return ui_action_cursor(ui_thread_browser_scene_hit_test(scene, x, y).action != UiThreadBrowserAction::none);

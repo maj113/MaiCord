@@ -22,21 +22,14 @@ struct MessageReactionVisualItem {
     u16 regional_flag;
 };
 
-enum class MessageReactionPresentationError : u8 {
-    none,
-    model,
-    layout,
-    capacity,
-};
+enum class MessageReactionPresentationError : u8 { none, model, layout, capacity };
 
 struct MessageReactionPresentationResult {
     u32 item_count;
     u32 utf8_bytes;
     MessageReactionPresentationError error;
 
-    constexpr bool ok() const noexcept {
-        return error == MessageReactionPresentationError::none;
-    }
+    constexpr bool ok() const noexcept { return error == MessageReactionPresentationError::none; }
 };
 
 MessageReactionPresentationResult message_reaction_presentation_build(

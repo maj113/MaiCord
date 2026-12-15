@@ -2,21 +2,13 @@
 #include "maicord/protocol/messages/search.hpp"
 
 namespace maicord {
-enum class UiSearchQueryError : u8 {
-    none,
-    invalid_text,
-    capacity,
-    invalid_filter,
-    invalid_date
-};
+enum class UiSearchQueryError : u8 { none, invalid_text, capacity, invalid_filter, invalid_date };
 // Filters accept snowflakes or native mention syntax; labels never confer identity.
 struct UiSearchQueryResult {
     MessageSearchQuery query;
     UiSearchQueryError error;
     u32 error_offset;
-    constexpr bool ok() const noexcept {
-        return error == UiSearchQueryError::none;
-    }
+    constexpr bool ok() const noexcept { return error == UiSearchQueryError::none; }
 };
 struct UiSearchQueryContext {
     void* context;

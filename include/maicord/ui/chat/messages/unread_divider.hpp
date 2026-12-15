@@ -6,11 +6,6 @@
 namespace maicord {
 inline constexpr Utf8View kUiUnreadDividerLabel = utf8_literal("New messages");
 struct UiUnreadDividerGeometry { UiRect line, label; };
-// Nearest device-pixel edge for a DIP coordinate at a positive, valid pixel_scale (dpi / 96).
-inline float ui_unread_divider_snap(float dip, float pixel_scale) noexcept {
-    const float pixels = dip * pixel_scale;
-    return static_cast<float>(static_cast<i64>(pixels + (pixels < 0 ? -.5f : .5f))) / pixel_scale;
-}
 // A positive pixel_scale snaps the hairline to whole device pixels at least
 // one pixel thick, so it stays crisp at fractional DPI and while scrolling.
 inline UiUnreadDividerGeometry ui_unread_divider_geometry(const UiRect& rectangle, float pixel_scale = 0) noexcept {
@@ -27,10 +22,10 @@ inline UiUnreadDividerGeometry ui_unread_divider_geometry(const UiRect& rectangl
         auto& line = geometry.line;
         const float pixels = maximum(1.f, static_cast<float>(static_cast<i64>(style.line_thickness * pixel_scale + .5f)));
         const float extent = pixels / maximum(pixel_scale, 1e-3f);
-        line.top = ui_unread_divider_snap(center - extent * .5f, pixel_scale);
+        line.top = ui_snap_to_pixel(center - extent * .5f, pixel_scale);
         line.bottom = line.top + extent;
-        line.left = ui_unread_divider_snap(line.left, pixel_scale);
-        line.right = maximum(line.left, ui_unread_divider_snap(line.right, pixel_scale));
+        line.left = ui_snap_to_pixel(line.left, pixel_scale);
+        line.right = maximum(line.left, ui_snap_to_pixel(line.right, pixel_scale));
     }
     return geometry;
 }

@@ -1,4 +1,5 @@
 #include "maicord/ui/chat/polls/controls.hpp"
+#include "maicord/ui/kit/scene_kit.hpp"
 #include "maicord/core/memory.hpp"
 #include "maicord/ui/theme/foreground_color.hpp"
 #include "maicord/core/decimal.hpp"
@@ -28,15 +29,12 @@ bool valid(const UiPollVotersState& state) noexcept {
             return false;
         selected = selected || answer.id == state.answer_id;
         for (u32 j = 0; j < i; ++j)
-            if (state.answers[j].id == answer.id)
-                return false;
+            if (state.answers[j].id == answer.id) return false;
     }
     for (u32 i = 0; i < state.voters.count; ++i) {
-        if (!state.voters[i].id || !valid_text(state.voters[i].name, 512))
-            return false;
+        if (!state.voters[i].id || !valid_text(state.voters[i].name, 512)) return false;
         for (u32 j = 0; j < i; ++j)
-            if (state.voters[j].id == state.voters[i].id)
-                return false;
+            if (state.voters[j].id == state.voters[i].id) return false;
     }
     return selected;
 }
@@ -102,23 +100,15 @@ UiPollVotersTarget target_at(const UiPollVotersScene& scene, u32 ordinal, UiRect
 bool enabled_at(const UiPollVotersScene& scene, UiPollVotersTarget target, const UiRect& rectangle) noexcept {
     if (target.control != UiPollVotersControl::answer && target.control != UiPollVotersControl::user && target.id)
         return false;
-    if (!ui_rect_has_area(rectangle))
-        return false;
+    if (!ui_rect_has_area(rectangle)) return false;
     switch (target.control) {
-    case UiPollVotersControl::close:
-        return true;
-    case UiPollVotersControl::answer:
-        return !scene.state.loading && target.id != scene.state.answer_id;
-    case UiPollVotersControl::user:
-        return !scene.state.loading && !scene.state.error;
-    case UiPollVotersControl::previous:
-        return !scene.state.loading && scene.state.has_previous;
-    case UiPollVotersControl::next:
-        return !scene.state.loading && scene.state.has_next;
-    case UiPollVotersControl::retry:
-        return !scene.state.loading && scene.state.can_retry;
-    default:
-        return false;
+    case UiPollVotersControl::close: return true;
+    case UiPollVotersControl::answer: return !scene.state.loading && target.id != scene.state.answer_id;
+    case UiPollVotersControl::user: return !scene.state.loading && !scene.state.error;
+    case UiPollVotersControl::previous: return !scene.state.loading && scene.state.has_previous;
+    case UiPollVotersControl::next: return !scene.state.loading && scene.state.has_next;
+    case UiPollVotersControl::retry: return !scene.state.loading && scene.state.can_retry;
+    default: return false;
     }
 }
 } // namespace
@@ -145,8 +135,7 @@ bool ui_poll_voters_scene_project(UiPollVotersScene* scene, const UiPollVotersSt
     geometry.viewport = viewport;
     const float width = minimum(style.preferred_width, ui_rect_width(viewport) - 2 * style.margin);
     const float height = minimum(style.preferred_height, ui_rect_height(viewport) - 2 * style.margin);
-    if (width < 160 || height < 200)
-        return false;
+    if (width < 160 || height < 200) return false;
     const float left = (viewport.left + viewport.right - width) * .5f;
     const float top = (viewport.top + viewport.bottom - height) * .5f;
     geometry.panel = {left, top, left + width, top + height};
@@ -199,8 +188,7 @@ bool ui_poll_voters_scene_project(UiPollVotersScene* scene, const UiPollVotersSt
         geometry.answers[i] = {x, y, x + style.target, y + style.target};
         x += style.target + style.gap;
     }
-    if (!geometry.columns)
-        y += style.target + style.gap;
+    if (!geometry.columns) y += style.target + style.gap;
     const auto status = state.status.bytes    ? state.status
                         : state.loading       ? style.loading
                         : state.error         ? style.failed
@@ -229,8 +217,7 @@ bool ui_poll_voters_scene_project(UiPollVotersScene* scene, const UiPollVotersSt
             total += widths[i] + style.gap;
         }
     const bool second_row = total > inner_right - inner_left + style.gap;
-    if (second_row)
-        footer_y -= style.target + style.gap;
+    if (second_row) footer_y -= style.target + style.gap;
     x = inner_left;
     float button_y = footer_y;
     UiRect* buttons[]{&geometry.previous, &geometry.next, &geometry.retry};
@@ -245,8 +232,7 @@ bool ui_poll_voters_scene_project(UiPollVotersScene* scene, const UiPollVotersSt
         }
     geometry.page = {inner_left, footer_y - 20 - style.gap, inner_right, footer_y - style.gap};
     geometry.body = {inner_left, y, inner_right, geometry.page.top - style.gap};
-    if (ui_rect_height(geometry.body) < style.row_height)
-        return false;
+    if (ui_rect_height(geometry.body) < style.row_height) return false;
     copy_bytes(projected.page_text, "Page ", 5);
     projected.page_bytes =
         static_cast<u8>(5 + decimal_write(projected.page_text + 5, static_cast<u64>(state.page_index) + 1));
@@ -268,19 +254,16 @@ bool ui_poll_voters_scene_project(UiPollVotersScene* scene, const UiPollVotersSt
     return true;
 }
 bool ui_poll_voters_scene_scroll(UiPollVotersScene* scene, float delta) noexcept {
-    if (!current(*scene) || !ui_coordinate_valid(delta))
-        return false;
+    if (!current(*scene) || !ui_coordinate_valid(delta)) return false;
     const float old = scene->scroll;
     publish_scroll(*scene, old + delta);
-    if (old == scene->scroll)
-        return false;
+    if (old == scene->scroll) return false;
     reset_value(&scene->hover);
     reset_value(&scene->capture);
     return true;
 }
 UiRect ui_poll_voters_row_rectangle(const UiPollVotersScene& scene, u32 index) noexcept {
-    if (index >= scene.state.voters.count)
-        return {};
+    if (index >= scene.state.voters.count) return {};
     const float top =
         scene.geometry.body.top + static_cast<float>(index) * scene.style.row_height - scene.scroll;
     return {scene.geometry.body.left, top, scene.geometry.body.right, top + scene.style.row_height};
@@ -297,26 +280,19 @@ bool ui_poll_voters_avatar(const UiPollVotersScene& scene, u32 index, UiRect* re
 }
 UiRect ui_poll_voters_target_rectangle(const UiPollVotersScene& scene, UiPollVotersTarget target) noexcept {
     switch (target.control) {
-    case UiPollVotersControl::close:
-        return scene.geometry.close;
-    case UiPollVotersControl::previous:
-        return scene.geometry.previous;
-    case UiPollVotersControl::next:
-        return scene.geometry.next;
-    case UiPollVotersControl::retry:
-        return scene.geometry.retry;
+    case UiPollVotersControl::close: return scene.geometry.close;
+    case UiPollVotersControl::previous: return scene.geometry.previous;
+    case UiPollVotersControl::next: return scene.geometry.next;
+    case UiPollVotersControl::retry: return scene.geometry.retry;
     case UiPollVotersControl::answer:
         for (u32 i = 0; i < scene.state.answers.count; ++i)
-            if (scene.state.answers[i].id == target.id)
-                return scene.geometry.answers[i];
+            if (scene.state.answers[i].id == target.id) return scene.geometry.answers[i];
         break;
     case UiPollVotersControl::user:
         for (u32 i = 0; i < scene.state.voters.count; ++i)
-            if (scene.state.voters[i].id == target.id)
-                return ui_poll_voters_row_rectangle(scene, i);
+            if (scene.state.voters[i].id == target.id) return ui_poll_voters_row_rectangle(scene, i);
         break;
-    default:
-        break;
+    default: break;
     }
     return {};
 }
@@ -324,8 +300,7 @@ bool ui_poll_voters_target_enabled(const UiPollVotersScene& scene, UiPollVotersT
     return current(scene) && enabled_at(scene, target, ui_poll_voters_target_rectangle(scene, target));
 }
 UiPollVotersTarget ui_poll_voters_scene_hit(const UiPollVotersScene& scene, UiPoint point) noexcept {
-    if (!current(scene) || !ui_rect_contains(scene.geometry.panel, point.x, point.y))
-        return {};
+    if (!current(scene) || !ui_rect_contains(scene.geometry.panel, point.x, point.y)) return {};
     for (u32 ordinal = 0, count = target_count(scene); ordinal < count; ++ordinal) {
         UiRect rectangle;
         const auto target = target_at(scene, ordinal, &rectangle);
@@ -338,8 +313,7 @@ UiPollVotersTarget ui_poll_voters_scene_hit(const UiPollVotersScene& scene, UiPo
     return {};
 }
 bool ui_poll_voters_scene_focus(UiPollVotersScene* scene, UiPollVotersTarget target) noexcept {
-    if (!ui_poll_voters_target_enabled(*scene, target))
-        return false;
+    if (!ui_poll_voters_target_enabled(*scene, target)) return false;
     if (target.control == UiPollVotersControl::user) {
         const auto row = ui_poll_voters_target_rectangle(*scene, target);
         if (row.top < scene->geometry.body.top)
@@ -369,8 +343,7 @@ UiPollVotersSceneResult ui_poll_voters_scene_pointer(UiPollVotersScene* scene, U
     } else if (event == UiPollPointerEvent::up && scene->capture.control != UiPollVotersControl::none) {
         result.handled = result.release_capture = true;
         result.action_requested = ui_poll_voters_target_equal(hit, scene->capture);
-        if (result.action_requested)
-            result.action = action(*scene, hit);
+        if (result.action_requested) result.action = action(*scene, hit);
         reset_value(&scene->capture);
     } else
         result.handled =
@@ -379,12 +352,10 @@ UiPollVotersSceneResult ui_poll_voters_scene_pointer(UiPollVotersScene* scene, U
 }
 UiPollVotersSceneResult ui_poll_voters_scene_key(UiPollVotersScene* scene, UiPollKey key) noexcept {
     UiPollVotersSceneResult result{};
-    if (!current(*scene))
-        return result;
+    if (!current(*scene)) return result;
     if (key == UiPollKey::activate) {
         result.handled = result.action_requested = ui_poll_voters_target_enabled(*scene, scene->focus);
-        if (result.action_requested)
-            result.action = action(*scene, scene->focus);
+        if (result.action_requested) result.action = action(*scene, scene->focus);
         return result;
     }
     UiPollVotersTarget enabled[kUiPollMaximumAnswers + kUiPollVoterPageMaximum + 4];
@@ -392,18 +363,12 @@ UiPollVotersSceneResult ui_poll_voters_scene_key(UiPollVotersScene* scene, UiPol
     for (u32 ordinal = 0, count = target_count(*scene); ordinal < count; ++ordinal) {
         UiRect rectangle;
         const auto target = target_at(*scene, ordinal, &rectangle);
-        if (!enabled_at(*scene, target, rectangle))
-            continue;
-        if (ui_poll_voters_target_equal(target, scene->focus))
-            focused = available;
+        if (!enabled_at(*scene, target, rectangle)) continue;
+        if (ui_poll_voters_target_equal(target, scene->focus)) focused = available;
         enabled[available++] = target;
     }
-    if (!available)
-        return result;
-    u32 next = key == UiPollKey::last || key == UiPollKey::previous ? available - 1 : 0;
-    if (focused < available && (key == UiPollKey::next || key == UiPollKey::previous))
-        next = key == UiPollKey::next ? (focused + 1) % available : (focused + available - 1) % available;
-    result.handled = ui_poll_voters_scene_focus(scene, enabled[next]);
+    if (!available) return result;
+    result.handled = ui_poll_voters_scene_focus(scene, enabled[ui_ring_index(ui_ring(key), available, focused)]);
     return result;
 }
 } // namespace maicord

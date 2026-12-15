@@ -22,32 +22,24 @@ MessageTypingPresentationResult message_typing_presentation_build(const TypingSt
                                                                   Slice<char> output, MessageTypingName* names) noexcept {
     // The caller gives the active channel, never 0.
     if (!typing.records.data || typing.count > typing.records.count || !users.records ||
-        !users.order || !users.names) {
+        !users.order || !users.names)
         return failure(MessageTypingPresentationError::invalid_input);
-    }
     const u32 count = typing_store_channel_count(typing, channel_id, self_user_id);
-    if (count == 0) {
-        return MessageTypingPresentationResult{};
-    }
+    if (count == 0) return MessageTypingPresentationResult{};
     TextWriter writer{output};
     u32 named = 0;
     if (count > 3) {
         writer.add(utf8_literal("Several people"));
-        if (names && writer.ok)
-            names[named++] = {0, static_cast<u16>(writer.used)};
+        if (names && writer.ok) names[named++] = {0, static_cast<u16>(writer.used)};
         writer.add(utf8_literal(" are typing..."));
     } else {
         u64 ids[3]{};
         const u32 written =
             typing_store_channel_users(typing, channel_id, self_user_id, Slice<u64>{ids, 3});
-        if (written != count) {
-            return failure(MessageTypingPresentationError::invalid_input);
-        }
+        if (written != count) return failure(MessageTypingPresentationError::invalid_input);
         for (u32 index = 0; index < written; ++index) {
             const Utf8View name = display_name(users, ids[index]);
-            if (index != 0) {
-                writer.add(index + 1 == written ? utf8_literal(" and ") : utf8_literal(", "));
-            }
+            if (index != 0) writer.add(index + 1 == written ? utf8_literal(" and ") : utf8_literal(", "));
             const u32 name_at = writer.used;
             writer.add(name.bytes != 0 ? name : utf8_literal("Someone"));
             if (names && writer.ok)
@@ -55,9 +47,7 @@ MessageTypingPresentationResult message_typing_presentation_build(const TypingSt
         }
         writer.add(written == 1 ? utf8_literal(" is typing...") : utf8_literal(" are typing..."));
     }
-    if (!writer.ok) {
-        return failure(MessageTypingPresentationError::capacity);
-    }
+    if (!writer.ok) return failure(MessageTypingPresentationError::capacity);
     return MessageTypingPresentationResult{writer.used, count, named, MessageTypingPresentationError::none};
 }
 

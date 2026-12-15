@@ -16,14 +16,14 @@ using namespace text_presentation_detail;
 
 namespace text_presentation_detail {
 u64 command_content_signature(const MessageTextCommand& command) noexcept {
-    u64 hash = hash64_words(kHash64Seed, command.text.data, command.text.bytes);
+    u64 hash = hash64_words(kHash64Seed, command.text_data, command.text_bytes);
     // Offset and count are one word, flags and size the other: two mixes cover the four fields.
-    for (u32 index = 0; index < command.styles.count; ++index) {
-        const TextStyleSpan& style = command.styles[index];
+    for (u32 index = 0; index < command.styles_count; ++index) {
+        const TextStyleSpan& style = command.styles_data[index];
         hash = hash64_mix(hash, style.byte_offset | static_cast<u64>(style.byte_count) << 32);
         hash = hash64_mix(hash, style.flags | static_cast<u64>(style.size) << 32);
     }
-    return hash64_mix(hash, command.styles.count | static_cast<u64>(command.wrapping) << 32 |
+    return hash64_mix(hash, command.styles_count | static_cast<u64>(command.wrapping) << 32 |
                                 static_cast<u64>(command.overflow) << 40);
 }
 
@@ -50,8 +50,7 @@ UiSize previous_measurement(MessageTextPresentation* presentation, u64 identity)
         const u32 offset = presentation->measurement_history_offset + index * 4u;
         const u64 candidate = static_cast<u64>(presentation->byte_style_scratch[offset]) |
                               (static_cast<u64>(presentation->byte_style_scratch[offset + 1u]) << 32u);
-        if (candidate != identity)
-            continue;
+        if (candidate != identity) continue;
         FloatWord height{}, width{};
         height.word = presentation->byte_style_scratch[offset + 2u];
         width.word = presentation->byte_style_scratch[offset + 3u];
@@ -63,9 +62,7 @@ UiSize previous_measurement(MessageTextPresentation* presentation, u64 identity)
 
 } // namespace
 bool fail(MessageTextPresentation* presentation, MessageTextPresentationError error) noexcept {
-    if (presentation->last_error == MessageTextPresentationError::none) {
-        presentation->last_error = error;
-    }
+    if (presentation->last_error == MessageTextPresentationError::none) presentation->last_error = error;
     return false;
 }
 
@@ -104,19 +101,14 @@ Utf8View member_nickname(const MessageTextPresentation& presentation, const Chat
 
 namespace {
 Utf8View resolve_entity_name(const BuildContext* context, MessageMarkdownEntityKind kind, u64 id) noexcept {
-    if (id == 0) {
-        return Utf8View{};
-    }
+    if (id == 0) return Utf8View{};
     if (kind == MessageMarkdownEntityKind::game)
         return context->presentation->games ? game_store_name(*context->presentation->games, id) : Utf8View{};
     if (kind == MessageMarkdownEntityKind::user) {
-        if (!context->users) {
-            return Utf8View{};
-        }
+        if (!context->users) return Utf8View{};
         const Utf8View nickname =
             member_nickname(*context->presentation, *context->state, context->message->channel_id, id);
-        if (nickname.bytes)
-            return nickname;
+        if (nickname.bytes) return nickname;
         const UserRecord* user = user_store_find(*context->users, id);
         return user ? user_store_name(*context->users, *user) : Utf8View{};
     }
@@ -170,8 +162,7 @@ bool resolve_channel(void* opaque, u64 guild_id, u64 channel_id, MessageMarkdown
     const ChatStateStore& state = *context->state;
     context->trace.entities = true;
     const ChannelRecord* channel = chat_state_store_find_channel(state, channel_id);
-    if (channel && !channel->occupied)
-        channel = nullptr;
+    if (channel && !channel->occupied) channel = nullptr;
     u8 flags = 0;
     if (channel) {
         const u8 type = channel->type;
@@ -182,8 +173,7 @@ bool resolve_channel(void* opaque, u64 guild_id, u64 channel_id, MessageMarkdown
             flags |= message_markdown_channel_viewable;
         if (type != 4 && (type <= 3 || type == 5 || type == 6 || (type >= 10 && type <= 16)))
             flags |= message_markdown_channel_mentionable;
-        if (direct)
-            flags |= message_markdown_channel_private;
+        if (direct) flags |= message_markdown_channel_private;
         guild_id = channel->guild_id;
         target->name = chat_state_store_channel_name(state, *channel);
         target->icon = chip_channel_icon(state, *channel);
@@ -203,8 +193,7 @@ bool resolve_channel(void* opaque, u64 guild_id, u64 channel_id, MessageMarkdown
         target->guild_name = chat_state_store_guild_name(state, *guild);
         target->guild_icon = chat_state_store_guild_icon_hash(*guild).bytes != 0 && guild->icon_variant != 0;
         const ChannelRecord* own = chat_state_store_find_channel(state, context->message->channel_id);
-        if (own && own->guild_id == guild->id)
-            flags |= message_markdown_channel_same_guild;
+        if (own && own->guild_id == guild->id) flags |= message_markdown_channel_same_guild;
     }
     target->flags = flags;
     // Icon cells, margins, the chevron and an ellipsis around three labels.
@@ -253,8 +242,7 @@ u64 markdown_cache_key(Utf8View source, const MessageMarkdownOptions& options, M
 
 u64 markdown_spoiler_signature(const BuildContext& context) noexcept {
     const MessageTextPresentation& presentation = *context.presentation;
-    if (presentation.reveal_spoilers)
-        return 1;
+    if (presentation.reveal_spoilers) return 1;
     u64 signature = 2;
     for (u32 index = 0; context.message && index < presentation.spoiler_reveal_count; ++index) {
         const MessageTextSpoilerReveal& reveal = presentation.spoiler_reveals[index];
@@ -273,8 +261,7 @@ MessageMarkdownCacheEntry* markdown_cache_find(MessageMarkdownCache* cache, u64 
     const u32 mask = cache->slot_count - 1u;
     for (u32 probe = 0; probe < kMarkdownCacheProbes; ++probe) {
         MessageMarkdownCacheEntry& entry = cache->entries[(static_cast<u32>(key) + probe) & mask];
-        if (entry.key == key && markdown_payload_live(*cache, entry))
-            return &entry;
+        if (entry.key == key && markdown_payload_live(*cache, entry)) return &entry;
     }
     return nullptr;
 }
@@ -284,10 +271,8 @@ MessageMarkdownCacheEntry* markdown_cache_slot(MessageMarkdownCache* cache, u64 
     MessageMarkdownCacheEntry* oldest = nullptr;
     for (u32 probe = 0; probe < kMarkdownCacheProbes; ++probe) {
         MessageMarkdownCacheEntry& entry = cache->entries[(static_cast<u32>(key) + probe) & mask];
-        if (entry.key == key || !markdown_payload_live(*cache, entry))
-            return &entry;
-        if (!oldest || entry.position < oldest->position)
-            oldest = &entry;
+        if (entry.key == key || !markdown_payload_live(*cache, entry)) return &entry;
+        if (!oldest || entry.position < oldest->position) oldest = &entry;
     }
     return oldest;
 }
@@ -308,8 +293,7 @@ bool markdown_cache_write(MessageMarkdownCache* cache, MessageMarkdownCacheEntry
         return false;
     }
     const u64 offset = cache->head % cache->arena_bytes;
-    if (offset + bytes > cache->arena_bytes)
-        cache->head += cache->arena_bytes - offset;
+    if (offset + bytes > cache->arena_bytes) cache->head += cache->arena_bytes - offset;
     u8* payload = cache->arena + cache->head % cache->arena_bytes;
     entry->position = cache->head + 1u;
     cache->head += bytes;
@@ -379,8 +363,7 @@ MessageMarkdownResult markdown_parse_cached(MessageTextPresentation* presentatio
     saturating_accumulate(presentation->markdown_parses);
     const MessageMarkdownResult parsed =
         message_markdown_parse(source, text_output, scratch, span_output, options, semantic_output);
-    if (!cache || !parsed.ok())
-        return parsed;
+    if (!cache || !parsed.ok()) return parsed;
     const MarkdownParseTrace& trace = context->trace;
     const u64 required = u64{source.bytes} + trace.extra_bytes + trace.largest_emission + 1u;
     if (required > text_capacity || (parsed.semantics_truncated && !full_semantics) || parsed.span_count > 0xFFFFu ||
@@ -418,8 +401,7 @@ MessageMarkdownResult cached_markdown_parse(MessageTextPresentation* presentatio
                                                                scratch, span_output, options, semantic_output);
     if (presentation->underline_links && result.ok())
         for (u32 i = 0; i < result.span_count && i < span_output.count; ++i)
-            if (span_output[i].flags & text_style_link)
-                span_output[i].flags |= text_style_underline;
+            if (span_output[i].flags & text_style_link) span_output[i].flags |= text_style_underline;
     return result;
 }
 
@@ -428,28 +410,28 @@ bool append_command(MessageTextPresentation* presentation, const Utf8View& text,
                     const UiWidgetReference& owner,
                     const UiRect& rectangle, const UiRect& clip, const Color& color,
                     const MessageRecord* record, u16 measurement_index, const CommandLook& look) noexcept {
-    if (text.bytes == 0) {
-        return true;
-    }
+    if (text.bytes == 0) return true;
     set_failure_operation(presentation, MessageTextPresentationOperation::append_command);
-    if (presentation->command_count >= presentation->commands.count) {
+    if (presentation->command_count >= presentation->commands.count)
         return fail(presentation, MessageTextPresentationError::capacity);
-    }
     const UiWidget* owner_widget = ui_widget_manager_resolve(*owner.manager, owner.handle);
-    if (!owner_widget || !ui_rect_has_area(rectangle) || !ui_rect_has_area(clip)) {
+    if (!owner_widget || !ui_rect_has_area(rectangle) || !ui_rect_has_area(clip))
         return fail(presentation, MessageTextPresentationError::layout);
-    }
     MessageTextCommand& command = presentation->commands[presentation->command_count];
-    command = MessageTextCommand{text,
-                                 styles,
-                                 semantics,
-                                 owner,
+    command = MessageTextCommand{text.data,
+                                 styles.data,
+                                 semantics.data,
+                                 owner.manager,
                                  rectangle,
                                  clip,
                                  color,
                                  kNoRoleColor,
                                  record ? record->id : 0,
                                  0,
+                                 text.bytes,
+                                 styles.count,
+                                 semantics.count,
+                                 owner.handle,
                                  record ? record->revision : 0,
                                  look.minimum_height,
                                  look.gap_after,
@@ -521,13 +503,9 @@ bool append_marked(MessageTextPresentation* presentation, const Utf8View& text, 
 
 bool begin_flow_item_clamped(UiTextFlowLayout* flow, float left_inset, float right_inset,
                              UiRect* rectangle) noexcept {
-    if (!ui_extent_valid(left_inset) || !ui_extent_valid(right_inset)) {
-        return false;
-    }
+    if (!ui_extent_valid(left_inset) || !ui_extent_valid(right_inset)) return false;
     const float width = ui_rect_width(flow->content_rectangle);
-    if (width <= 0.0f) {
-        return false;
-    }
+    if (width <= 0.0f) return false;
     // Retained rows can briefly be narrower than the normal pane floor while DWM
     // drives an interactive resize. Fixed rich-content insets are decoration, not
     // a reason to reject the whole text stream: keep at least one positive DIP
@@ -542,14 +520,11 @@ bool begin_flow_item_clamped(UiTextFlowLayout* flow, float left_inset, float rig
 bool begin_item(MessageTextPresentation* presentation, UiTextFlowLayout* flow, float left_inset,
                 float right_inset, UiRect* rectangle) noexcept {
     set_failure_operation(presentation, MessageTextPresentationOperation::begin_flow_item);
-    if (begin_flow_item_clamped(flow, left_inset, right_inset, rectangle)) {
-        return true;
-    }
+    if (begin_flow_item_clamped(flow, left_inset, right_inset, rectangle)) return true;
     presentation->failure_flow_error = flow->last_error;
     return fail(presentation, MessageTextPresentationError::layout);
 }
 
-// Commits the command just appended as the flow's next item.
 bool commit_last_command(MessageTextPresentation* presentation, UiTextFlowLayout* flow) noexcept {
     const MessageTextCommand& command = presentation->commands[presentation->command_count - 1];
     set_failure_operation(presentation, MessageTextPresentationOperation::commit_flow_item);
@@ -572,8 +547,7 @@ u32 reply_preview_source(Utf8View content, char* output, u32 capacity) noexcept 
         const char* text = content.data + at;
         const u32 left = content.bytes - at;
         if (left >= 3 && text[0] == '`' && text[1] == '`' && text[2] == '`') {
-            if (used + 3 > capacity)
-                break;
+            if (used + 3 > capacity) break;
             ansi = !fence && left >= 8 && ascii_lower(text[3]) == 'a' && ascii_lower(text[4]) == 'n' &&
                    ascii_lower(text[5]) == 's' && ascii_lower(text[6]) == 'i' &&
                    (text[7] == '\n' || (text[7] == '\r' && left >= 9 && text[8] == '\n'));
@@ -587,21 +561,18 @@ u32 reply_preview_source(Utf8View content, char* output, u32 capacity) noexcept 
             at += escape;
             continue;
         }
-        if (used == capacity)
-            break;
+        if (used == capacity) break;
         output[used++] = text[0];
         ++at;
     }
     if (at < content.bytes) {
         // Never end inside a UTF-8 sequence.
         u32 lead = used;
-        while (lead && (static_cast<u8>(output[lead - 1]) & 0xC0u) == 0x80u)
-            --lead;
+        while (lead && (static_cast<u8>(output[lead - 1]) & 0xC0u) == 0x80u) --lead;
         if (lead) {
             const u8 first = static_cast<u8>(output[lead - 1]);
             const u32 width = first < 0x80u ? 1u : first >= 0xF0u ? 4u : first >= 0xE0u ? 3u : 2u;
-            if (used - (lead - 1) < width)
-                used = lead - 1;
+            if (used - (lead - 1) < width) used = lead - 1;
         }
         if (fence) {
             copy_bytes(output + used, "\n```", 4);
@@ -627,8 +598,7 @@ retain_reply_summary(MessageTextPresentation* presentation, BuildContext* contex
     // scratch below the measurement history (as parse_content's do), written
     // before they are read; only the span and chip records stay on the stack.
     constexpr u32 scratch_words = maximum_display_bytes + (maximum_source_bytes + 4 + maximum_display_bytes + 3) / 4;
-    if (presentation->measurement_history_offset < scratch_words)
-        return RetainedReplySummary{};
+    if (presentation->measurement_history_offset < scratch_words) return RetainedReplySummary{};
     u32* const byte_styles = presentation->byte_style_scratch.data;
     char* const source = reinterpret_cast<char*>(byte_styles + maximum_display_bytes);
     char* const transformed = source + maximum_source_bytes + 4;
@@ -637,7 +607,7 @@ retain_reply_summary(MessageTextPresentation* presentation, BuildContext* contex
     // only their icon cells are kept, so the line stays one jump target.
     MessageMarkdownSemantic chip_semantics[64];
 
-    const bool poll = (content_flags & gateway_reference_poll_question) != 0;
+    const bool poll = (content_flags & gateway_reference_summary) != 0;
     Utf8View display_content{};
     u32 display_style_count = 0;
     Utf8View placeholder{};
@@ -668,18 +638,16 @@ retain_reply_summary(MessageTextPresentation* presentation, BuildContext* contex
         }
     }
     if (!placeholder.bytes && !display_content.bytes) {
-        if (poll_question.bytes)
-            display_content = poll_question;
+        if (poll_question.bytes) display_content = poll_question;
         else if (content_flags & gateway_reference_stickers)
-            placeholder = utf8_literal("Click to see sticker");
+            placeholder = utf8_literal("Click to show the sticker");
         else if (content_flags & gateway_reference_interaction)
-            placeholder = utf8_literal("Click to see command");
+            placeholder = utf8_literal("Click to show the command");
         else if (content_flags & gateway_reference_voice_message)
-            placeholder = utf8_literal("Click to see voice message");
+            placeholder = utf8_literal("Click to show the voice message");
         else if (content_flags & gateway_reference_components_v2)
-            placeholder = utf8_literal("Click to see message");
-        else
-            placeholder = utf8_literal("Click to see attachment");
+            placeholder = utf8_literal("Click to show the message");
+        else placeholder = utf8_literal("Click to show the attachment");
     }
     if (placeholder.bytes) {
         display_content = placeholder;
@@ -712,14 +680,12 @@ retain_reply_summary(MessageTextPresentation* presentation, BuildContext* contex
     if (author_bytes + time_gap > presentation->utf8.count - presentation->utf8_count ||
         separator + forward_bytes + display_content.bytes >
             presentation->utf8.count - presentation->utf8_count - author_bytes - time_gap ||
-        retained_style_count > presentation->styles.count - presentation->style_count) {
+        retained_style_count > presentation->styles.count - presentation->style_count)
         return RetainedReplySummary{};
-    }
 
     const u32 text_begin = presentation->utf8_count;
     const u32 style_begin = presentation->style_count;
-    if (at_sign)
-        presentation->utf8.data[presentation->utf8_count++] = '@';
+    if (at_sign) presentation->utf8.data[presentation->utf8_count++] = '@';
     copy_bytes(presentation->utf8.data + presentation->utf8_count, author.data, author.bytes);
     presentation->utf8_count += author.bytes;
     if (author.bytes != 0) {
@@ -733,17 +699,14 @@ retain_reply_summary(MessageTextPresentation* presentation, BuildContext* contex
         presentation->styles[presentation->style_count++] =
             TextStyleSpan{author_bytes + 1u, time_bytes, text_style_subtext};
     }
-    if (separator != 0) {
-        presentation->utf8.data[presentation->utf8_count++] = ' ';
-    }
+    if (separator != 0) presentation->utf8.data[presentation->utf8_count++] = ' ';
     copy_bytes(presentation->utf8.data + presentation->utf8_count, forward_cell.data, forward_bytes);
     presentation->utf8_count += forward_bytes;
     char* content_out = presentation->utf8.data + presentation->utf8_count;
     copy_bytes(content_out, display_content.data, display_content.bytes);
     // Newlines inside text, inline code and emphasis render as spaces.
     for (u32 index = 0; index < display_content.bytes; ++index)
-        if (content_out[index] == '\n' || content_out[index] == '\r')
-            content_out[index] = ' ';
+        if (content_out[index] == '\n' || content_out[index] == '\r') content_out[index] = ' ';
     presentation->utf8_count += display_content.bytes;
     const u32 content_offset = author_bytes + time_gap + separator + forward_bytes;
     if (placeholder.bytes) {
@@ -756,8 +719,7 @@ retain_reply_summary(MessageTextPresentation* presentation, BuildContext* contex
         // An emoji-only reply has no remaining style after removing its jumbo
         // presentation. Normal text is represented by a gap, not a zero-flag
         // span (which is invalid to both measurement and glyph shaping).
-        if (!flags)
-            continue;
+        if (!flags) continue;
         presentation->styles[presentation->style_count++] =
             TextStyleSpan{content_offset + source_span.byte_offset, source_span.byte_count, flags};
     }
@@ -834,14 +796,11 @@ RetainedReplySummary retain_reply_plain(MessageTextPresentation* presentation, c
 RetainedReplySummary retain_reply_media_mention(MessageTextPresentation* presentation, Utf8View author,
                                                 bool at_sign, Utf8View content) noexcept {
     u32 split = 0;
-    while (split < content.bytes && content.data[split] != '\x1f')
-        ++split;
-    if (split >= content.bytes || !author.bytes)
-        return {};
+    while (split < content.bytes && content.data[split] != '\x1f') ++split;
+    if (split >= content.bytes || !author.bytes) return {};
     Utf8View title{content.data, split};
     const Utf8View stamp{content.data + split + 1, content.bytes - split - 1};
-    if (!title.bytes)
-        title = utf8_literal("Untitled");
+    if (!title.bytes) title = utf8_literal("Untitled");
     const u32 author_bytes = author.bytes + (at_sign ? 1u : 0u);
     const u32 bytes = author_bytes + 1 + title.bytes + 1 + stamp.bytes;
     if (!stamp.bytes || bytes > presentation->utf8.count - presentation->utf8_count ||
@@ -849,8 +808,7 @@ RetainedReplySummary retain_reply_media_mention(MessageTextPresentation* present
         return {};
     char* out = presentation->utf8.data + presentation->utf8_count;
     u32 at = 0;
-    if (at_sign)
-        out[at++] = '@';
+    if (at_sign) out[at++] = '@';
     copy_bytes(out + at, author.data, author.bytes);
     at += author.bytes;
     out[at++] = ' ';
@@ -901,9 +859,7 @@ bool append_reply_line(MessageTextPresentation* presentation, const Utf8View& te
     UiRect rectangle{};
     // Reserve the leading 16-DIP referenced-author avatar plus a 4-DIP gap,
     // and room for a trailing 20-DIP icon (4-DIP gap) when one follows.
-    if (!begin_item(presentation, flow, left_inset, right_inset, &rectangle)) {
-        return false;
-    }
+    if (!begin_item(presentation, flow, left_inset, right_inset, &rectangle)) return false;
     // Bound shaping to one line (the box of one quoted line); the renderer applies character-granularity
     // ellipsis inside this retained width.
     rectangle.bottom = rectangle.top + line_height;
@@ -926,9 +882,7 @@ bool initialize_flow(MessageTextPresentation* presentation, const UiLayoutNode& 
     set_failure_operation(presentation, MessageTextPresentationOperation::initialize_flow);
     const UiRect content{text_left, region.content_rectangle.top, text_left + text_width,
                          region.content_rectangle.bottom};
-    if (ui_text_flow_initialize(flow, content, clip)) {
-        return true;
-    }
+    if (ui_text_flow_initialize(flow, content, clip)) return true;
     presentation->failure_flow_error = flow->last_error;
     return fail(presentation, MessageTextPresentationError::layout);
 }
@@ -936,21 +890,16 @@ bool initialize_flow(MessageTextPresentation* presentation, const UiLayoutNode& 
 bool finish_flow(MessageTextPresentation* presentation, const UiTextFlowLayout& flow,
                  float* height) noexcept {
     set_failure_operation(presentation, MessageTextPresentationOperation::finish_flow, flow.last_error);
-    if (!flow.active || flow.item_open || flow.last_error != UiTextFlowError::none) {
+    if (!flow.active || flow.item_open || flow.last_error != UiTextFlowError::none)
         return fail(presentation, MessageTextPresentationError::layout);
-    }
     *height = ui_text_flow_required_height(flow);
-    if (flow.overflow) {
-        saturating_accumulate(presentation->rich.flow_overflow_regions);
-    }
+    if (flow.overflow) saturating_accumulate(presentation->rich.flow_overflow_regions);
     return true;
 }
 
 float rich_item_total(const MessageRichItemLayout& layout, u32 begin, u32 count) noexcept {
     float total = 0.0f;
-    for (u32 index = 0; index < count; ++index) {
-        total += layout.heights[begin + index];
-    }
+    for (u32 index = 0; index < count; ++index) total += layout.heights[begin + index];
     return total;
 }
 

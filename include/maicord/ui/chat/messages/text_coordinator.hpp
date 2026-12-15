@@ -68,9 +68,7 @@ struct MessageTextCoordinatorResult {
     MessageTextPresentationError presentation_error;
     u8 passes;
 
-    constexpr bool ok() const noexcept {
-        return error == MessageTextCoordinatorError::none;
-    }
+    constexpr bool ok() const noexcept { return error == MessageTextCoordinatorError::none; }
 };
 
 // Converges the scene and its text projection; on success the caller publishes the converged text.

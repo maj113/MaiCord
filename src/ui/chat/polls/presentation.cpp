@@ -15,17 +15,12 @@ bool border(PaintStream* stream, const UiRect& bounds, const Color& fill, const 
     return !ui_rect_has_area(bounds) ||
            paint_stream_push_rounded_border(stream, bounds, fill, line, radius, width);
 }
-UiRect centered(const UiRect& bounds, float extent) noexcept {
-    const float x = (bounds.left + bounds.right) * .5f, y = (bounds.top + bounds.bottom) * .5f;
-    return {x - extent * .5f, y - extent * .5f, x + extent * .5f, y + extent * .5f};
-}
 // Label placement bits: unwrapped, then the horizontal alignment in bits 2-3 and the vertical in bits 4-5
 // (UiTextAlignment values).
 constexpr u32 label_nowrap = 1, label_center = 1u << 2, label_end = 2u << 2, label_middle = 1u << 4;
 bool label(UiTextOutput* output, const Utf8View& text, const UiRect& bounds, const UiRect& clip,
            const UiWidgetReference& owner, const Color& color, u32 flags, u32 placement = 0) noexcept {
-    if (!text.bytes || !ui_rect_intersects(bounds, clip))
-        return true;
+    if (!text.bytes || !ui_rect_intersects(bounds, clip)) return true;
     return ui_text_output_push_owned(output, {text, owner, bounds, clip, color, flags,
                                               static_cast<UiTextAlignment>((placement >> 2) & 3u),
                                               static_cast<UiTextAlignment>((placement >> 4) & 3u),
@@ -55,31 +50,28 @@ bool selection(PaintStream* paint, UiRect marker, bool selected, bool multiple, 
                Color ring) noexcept {
     const float extent = ui_rect_width(marker);
     if (!multiple) {
-        const UiRect circle = centered(marker, extent * (20.f / 24.f));
-        if (!border(paint, circle, {}, ring, ui_rect_width(circle) * .5f, extent / 12.f))
-            return false;
-        if (!selected)
-            return true;
-        const UiRect dot = centered(marker, extent * (10.f / 24.f));
+        const UiRect circle = ui_rect_centered(marker, extent * (20.f / 24.f));
+        if (!border(paint, circle, {}, ring, ui_rect_width(circle) * .5f, extent / 12.f)) return false;
+        if (!selected) return true;
+        const UiRect dot = ui_rect_centered(marker, extent * (10.f / 24.f));
         return rounded(paint, dot, projection.accent, ui_rect_width(dot) * .5f);
     }
-    const UiRect box = centered(marker, extent * (20.f / 24.f));
+    const UiRect box = ui_rect_centered(marker, extent * (20.f / 24.f));
     const float radius = ui_rect_width(box) * .15f;
-    if (!selected)
-        return border(paint, box, {}, ring, radius, extent / 12.f);
+    if (!selected) return border(paint, box, {}, ring, radius, extent / 12.f);
     return rounded(paint, box, projection.accent, radius) &&
-           ui_icon_paint(paint, UiIcon::check, centered(box, ui_rect_width(box) * .85f),
+           ui_icon_paint(paint, UiIcon::check, ui_rect_centered(box, ui_rect_width(box) * .85f),
                          projection.primary_foreground);
 }
 // The own-vote circle check in results: accent while open, victor color on a
 // winning answer once closed, muted on the others.
 bool own_check(PaintStream* paint, UiRect marker, Color fill, Color ink) noexcept {
-    const UiRect circle = centered(marker, ui_rect_width(marker) * (20.f / 24.f));
+    const UiRect circle = ui_rect_centered(marker, ui_rect_width(marker) * (20.f / 24.f));
     return rounded(paint, circle, fill, ui_rect_width(circle) * .5f) &&
-           ui_icon_paint(paint, UiIcon::check, centered(circle, ui_rect_width(circle) * .7f), ink);
+           ui_icon_paint(paint, UiIcon::check, ui_rect_centered(circle, ui_rect_width(circle) * .7f), ink);
 }
-// The rectangles from bounds through retry are consecutive members: six, the answers (six rectangles each), then four.
-static_assert(__builtin_offsetof(UiPollGeometry, answers) == 6 * sizeof(UiRect));
+// The rectangles from bounds through retry are consecutive members: five, the answers (six rectangles each), then four.
+static_assert(__builtin_offsetof(UiPollGeometry, answers) == 5 * sizeof(UiRect));
 static_assert(sizeof(UiPollAnswerGeometry) == 6 * sizeof(UiRect));
 static_assert(__builtin_offsetof(UiPollGeometry, vote) ==
               __builtin_offsetof(UiPollGeometry, answers) + kUiPollMaximumAnswers * sizeof(UiPollAnswerGeometry));
@@ -90,13 +82,10 @@ constexpr u32 kPollGeometryRectangleBytes = __builtin_offsetof(UiPollGeometry, r
 bool ui_poll_controls_paint(const UiPollProjection& projection, const UiPollStyle& style, const UiRect& clip,
                             const Theme& theme, UiWidgetReference owner, PaintStream* paint,
                             UiPollTarget focus, UiPollTarget hover, bool keyboard) noexcept {
-    if (!paint || !ui_poll_owner_current(owner) || !ui_rect_valid_or_empty(clip))
-        return false;
+    if (!paint || !ui_poll_owner_current(owner) || !ui_rect_valid_or_empty(clip)) return false;
     const auto visible = ui_rect_intersection(clip, projection.geometry.bounds);
-    if (!ui_rect_has_area(visible))
-        return true;
-    if (!paint_stream_push_clip(paint, visible))
-        return false;
+    if (!ui_rect_has_area(visible)) return true;
+    if (!paint_stream_push_clip(paint, visible)) return false;
     const auto& state = projection.state;
     const bool results = ui_poll_counts_visible(state);
     const bool ended = ui_poll_closed(state);
@@ -114,8 +103,7 @@ bool ui_poll_controls_paint(const UiPollProjection& projection, const UiPollStyl
             const bool victor = projection.victor_answers[i];
             const bool hovered =
                 ui_poll_target_equal(target, hover) && ui_poll_target_enabled(projection, target);
-            if (!rounded(paint, row.bounds, projection.answer_fill, style.radius))
-                return false;
+            if (!rounded(paint, row.bounds, projection.answer_fill, style.radius)) return false;
             // The vote percentage bar sits behind the row content.
             if (results && answer.count_known && state.total_votes_known && projection.percentages[i]) {
                 // The row's own rounded shape cut at the share: concentric with the
@@ -127,18 +115,15 @@ bool ui_poll_controls_paint(const UiPollProjection& projection, const UiPollStyl
                 if (!paint_stream_push_clip(paint, row.bounds.left, row.bounds.top, right, row.bounds.bottom))
                     return false;
                 const bool filled = rounded(paint, row.bounds, fill, style.radius);
-                if (!paint_stream_pop_clip(paint) || !filled)
-                    return false;
+                if (!paint_stream_pop_clip(paint) || !filled) return false;
             }
             // Outline: accent while selected (voting) or voted, victor color
             // for a winner, the hover outline on hover while voting.
             Color outline{};
             if (!results)
                 outline = answer.selected ? projection.outline : hovered ? projection.outline_hover : Color{};
-            else
-                outline = victor ? projection.victor : voted && !ended ? projection.outline : Color{};
-            if (outline.alpha > 0 && !border(paint, row.bounds, {}, outline, style.radius))
-                return false;
+            else outline = victor ? projection.victor : voted && !ended ? projection.outline : Color{};
+            if (outline.alpha > 0 && !border(paint, row.bounds, {}, outline, style.radius)) return false;
             if (!results) {
                 if (!selection(paint, row.marker, answer.selected, state.multiselect, projection,
                                projection.foreground))
@@ -146,8 +131,7 @@ bool ui_poll_controls_paint(const UiPollProjection& projection, const UiPollStyl
             } else if (voted) {
                 const Color fill = !ended ? projection.accent : victor ? projection.victor : projection.selected;
                 const Color ink = !ended || victor ? projection.primary_foreground : projection.foreground;
-                if (!own_check(paint, row.marker, fill, ink))
-                    return false;
+                if (!own_check(paint, row.marker, fill, ink)) return false;
             }
             if (keyboard && ui_poll_target_equal(focus, target) &&
                 ui_poll_target_enabled(projection, target) &&
@@ -159,11 +143,9 @@ bool ui_poll_controls_paint(const UiPollProjection& projection, const UiPollStyl
                                                 {UiPollControl::results},
                                                 {UiPollControl::retry}};
         for (auto target : targets) {
-            if (!ui_poll_target_visible(projection, target))
-                continue;
+            if (!ui_poll_target_visible(projection, target)) continue;
             const auto bounds = ui_poll_target_rectangle(projection, target);
-            if (!ui_rect_has_area(bounds))
-                continue;
+            if (!ui_rect_has_area(bounds)) continue;
             const bool enabled = ui_poll_target_enabled(projection, target);
             const bool hovered = enabled && ui_poll_target_equal(target, hover);
             // "Show results" is a text action without a surface.
@@ -172,12 +154,9 @@ bool ui_poll_controls_paint(const UiPollProjection& projection, const UiPollStyl
                 Color fill = projection.selected;
                 if (target.control == UiPollControl::vote) {
                     fill = projection.accent;
-                    if (!enabled)
-                        fill.alpha *= .5f;
-                } else if (hovered)
-                    fill = theme.tokens.state.pressed;
-                if (!rounded(paint, bounds, fill, style.radius))
-                    return false;
+                    if (!enabled) fill.alpha *= .5f;
+                } else if (hovered) fill = theme.tokens.state.pressed;
+                if (!rounded(paint, bounds, fill, style.radius)) return false;
             }
             if (keyboard && enabled && ui_poll_target_equal(focus, target) &&
                 !border(paint, ui_rect_shrink(bounds, -2), {}, projection.outline, style.radius + 2, 2))
@@ -192,8 +171,7 @@ bool ui_poll_controls_paint(const UiPollProjection& projection, const UiPollStyl
 
 bool ui_poll_controls_text_output(const UiPollProjection& projection, const UiPollStyle& style, const UiRect& clip,
                                   UiWidgetReference owner, UiTextOutput* output, UiPollTarget hover) noexcept {
-    if (!ui_poll_owner_current(owner) || !ui_rect_valid_or_empty(clip))
-        return false;
+    if (!ui_poll_owner_current(owner) || !ui_rect_valid_or_empty(clip)) return false;
     const auto visible = ui_rect_intersection(clip, projection.geometry.bounds);
     const auto& geometry = projection.geometry;
     const auto& state = projection.state;
@@ -221,8 +199,7 @@ bool ui_poll_controls_text_output(const UiPollProjection& projection, const UiPo
             !label(output, answer.emoji_name, row.emoji, visible, owner, projection.foreground, text_style_none,
                    label_nowrap | label_center | label_middle))
             return false;
-        if (!results)
-            continue;
+        if (!results) continue;
         if (!label(output, ui_poll_count_label(projection, i), row.result, visible, owner, projection.foreground,
                    style.count_style, label_nowrap | label_end | label_middle) ||
             (answer.count_known &&
@@ -237,16 +214,13 @@ bool ui_poll_controls_text_output(const UiPollProjection& projection, const UiPo
     const Utf8View texts[]{style.vote, style.remove_vote,
                            projection.results_primary ? style.back : style.view_results, style.retry};
     for (u32 i = 0; i < 4; ++i) {
-        if (!ui_poll_target_visible(projection, targets[i]))
-            continue;
+        if (!ui_poll_target_visible(projection, targets[i])) continue;
         const auto bounds = ui_poll_target_rectangle(projection, targets[i]);
         const bool enabled = ui_poll_target_enabled(projection, targets[i]);
         const bool text_action = targets[i].control == UiPollControl::results && !projection.results_primary;
         Color color = targets[i].control == UiPollControl::vote ? projection.primary_foreground
                                                                 : projection.foreground;
-        if (!enabled)
-            color.alpha *= .5f;
-        // The tertiary action underlines on hover.
+        if (!enabled) color.alpha *= .5f;
         const u32 flags = style.button_style |
                           (text_action && enabled && ui_poll_target_equal(targets[i], hover) ? text_style_underline
                                                                                              : 0u);
@@ -266,8 +240,7 @@ bool ui_poll_scene_text_output(const UiPollScene& scene, UiTextOutput* output) n
            ui_poll_controls_text_output(scene.projection, scene.style, scene.clip, scene.owner, output, scene.hover);
 }
 u64 ui_poll_scene_paint_revision(const UiPollScene& scene) noexcept {
-    if (!scene.active || !ui_poll_owner_current(scene.owner))
-        return 0;
+    if (!scene.active || !ui_poll_owner_current(scene.owner)) return 0;
     u64 hash = hash64_words(kHash64Seed, &scene.projection.geometry, kPollGeometryRectangleBytes);
     hash = hash64_words(hash, &scene.clip, sizeof(scene.clip));
     hash = hash64_mix(hash, reinterpret_cast<usize>(scene.owner.manager));
@@ -294,8 +267,7 @@ u64 ui_poll_scene_paint_revision(const UiPollScene& scene) noexcept {
                        scene.projection.results_enabled, scene.projection.retry_enabled,
                        scene.projection.answers_enabled, scene.projection.results_primary,
                        scene.keyboard_focus,             ui_poll_closed(scene.projection.state)};
-    for (bool flag : flags)
-        hash = hash64_mix(hash, flag);
+    for (bool flag : flags) hash = hash64_mix(hash, flag);
     static constexpr UiPollControl controls[]{UiPollControl::vote, UiPollControl::remove_vote,
                                               UiPollControl::results, UiPollControl::retry};
     for (auto control : controls)
@@ -314,10 +286,8 @@ u64 ui_poll_scene_text_revision(const UiPollScene& scene) noexcept {
 
 bool ui_poll_voters_scene_paint(const UiPollVotersScene& scene, const Theme& theme,
                                 PaintStream* paint) noexcept {
-    if (!scene.active)
-        return true;
-    if (!ui_poll_owner_current(scene.owner))
-        return false;
+    if (!scene.active) return true;
+    if (!ui_poll_owner_current(scene.owner)) return false;
     const auto& geometry = scene.geometry;
     Color dim = theme.base_lowest;
     dim.alpha = scene.style.backdrop_opacity;
@@ -343,8 +313,7 @@ bool ui_poll_voters_scene_paint(const UiPollVotersScene& scene, const Theme& the
                                            theme.interactive, scene.style.radius))
                 return false;
         }
-        if (!paint_stream_push_clip(paint, geometry.body))
-            return false;
+        if (!paint_stream_push_clip(paint, geometry.body)) return false;
         bool rows_ok = true;
         for (u32 i = scene.first; rows_ok && i < scene.first + scene.visible; ++i) {
             const auto row = ui_poll_voters_row_rectangle(scene, i);
@@ -361,14 +330,12 @@ bool ui_poll_voters_scene_paint(const UiPollVotersScene& scene, const Theme& the
                 rows_ok = rows_ok && border(paint, row, {}, scene.accent, scene.style.radius, 2);
         }
         const bool popped = paint_stream_pop_clip(paint);
-        if (!rows_ok || !popped)
-            return false;
+        if (!rows_ok || !popped) return false;
         static constexpr UiPollVotersTarget buttons[]{
             {UiPollVotersControl::previous}, {UiPollVotersControl::next}, {UiPollVotersControl::retry}};
         for (auto button : buttons) {
             const auto bounds = ui_poll_voters_target_rectangle(scene, button);
-            if (!ui_rect_has_area(bounds))
-                continue;
+            if (!ui_rect_has_area(bounds)) continue;
             const bool enabled = ui_poll_voters_target_enabled(scene, button);
             if (!border(paint, bounds,
                         enabled && button.control == UiPollVotersControl::retry ? scene.accent
@@ -388,10 +355,8 @@ bool ui_poll_voters_scene_paint(const UiPollVotersScene& scene, const Theme& the
     return drawn && popped;
 }
 bool ui_poll_voters_scene_text_output(const UiPollVotersScene& scene, UiTextOutput* output) noexcept {
-    if (!scene.active)
-        return true;
-    if (!ui_poll_owner_current(scene.owner))
-        return false;
+    if (!scene.active) return true;
+    if (!ui_poll_owner_current(scene.owner)) return false;
     const auto& geometry = scene.geometry;
     if (!label(output, scene.style.title, geometry.title, geometry.panel, scene.owner, scene.foreground,
                text_style_bold, label_nowrap | label_middle) ||
@@ -427,8 +392,7 @@ bool ui_poll_voters_scene_text_output(const UiPollVotersScene& scene, UiTextOutp
         }
         char text[2]{};
         u32 bytes{};
-        if (i + 1 >= 10)
-            text[bytes++] = '1';
+        if (i + 1 >= 10) text[bytes++] = '1';
         text[bytes++] = static_cast<char>('0' + (i + 1) % 10);
         const auto color = answer.id == scene.state.answer_id ? scene.accent_foreground : scene.foreground;
         if (!label(output, {text, bytes}, geometry.answers[i], geometry.panel, scene.owner, color,
@@ -477,8 +441,7 @@ u64 ui_poll_voters_scene_text_revision(const UiPollVotersScene& scene) noexcept 
                : 0;
 }
 u64 ui_poll_voters_scene_paint_revision(const UiPollVotersScene& scene) noexcept {
-    if (!scene.active || !ui_poll_owner_current(scene.owner))
-        return 0;
+    if (!scene.active || !ui_poll_owner_current(scene.owner)) return 0;
     const auto& g = scene.geometry;
     // The rectangles from viewport through page are consecutive members: eight, the answers, then four.
     static_assert(__builtin_offsetof(UiPollVotersGeometry, answers) == 8 * sizeof(UiRect));

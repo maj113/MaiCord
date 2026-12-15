@@ -283,7 +283,6 @@ bool ui_thread_header_paint(const UiThreadHeader& h, const Theme& theme, PaintSt
     const auto primary = ui_thread_header_primary_action(h.view);
     ok = ok && paint_button(h, h.widgets.primary, g.primary, theme, out, accent_action(primary)) &&
         paint_button(h, h.widgets.cancel, g.cancel, theme, out, false);
-    // The overflow menu is an icon button like the channel header's toggles.
     if (ui_rect_has_area(g.overflow))
         ok = ok && ui_button_icon_paint(out, *h.manager, h.widgets.overflow, UiIcon::ellipsis_vertical, theme,
             false, true, UiButtonSurface::palette);
@@ -340,7 +339,7 @@ u32 ui_thread_menu_build(const UiThreadHeaderView& v, UiThreadMenuActions action
         if (!available) {
             if (action == UiThreadAction::unarchive) item.detail = v.locked_known && v.locked
                 ? utf8_literal("This thread is locked.") : Utf8View{};
-            else if (action == UiThreadAction::join) item.detail = utf8_literal("You can't join this thread.");
+            else if (action == UiThreadAction::join) item.detail = utf8_literal("Joining this thread is not possible.");
             else if (v.busy) item.detail = utf8_literal("A thread action is pending.");
         }
         item.presentation = ui_menu_row_presentation(icon, item.detail.bytes != 0);

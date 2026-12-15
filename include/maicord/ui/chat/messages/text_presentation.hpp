@@ -36,11 +36,13 @@ enum class MessageTextMeasurementKind : u8 {
     notice,
 };
 
+// The text, its styles and semantics and the owning widget are held as pointers here and counts (and the widget
+// handle) beside the other 4-byte fields, so no view pads the record; the accessors below give the views.
 struct MessageTextCommand {
-    Utf8View text;
-    ConstSlice<TextStyleSpan> styles;
-    ConstSlice<MessageMarkdownSemantic> semantics;
-    UiWidgetReference owner;
+    const char* text_data;
+    const TextStyleSpan* styles_data;
+    const MessageMarkdownSemantic* semantics_data;
+    const UiWidgetManager* owner_manager;
     UiRect rectangle;
     UiRect clip;
     Color color;
@@ -49,6 +51,10 @@ struct MessageTextCommand {
     // Identity of the shaping inputs and source. Refresh it when those change.
     // Zero lets measurement hash the content of caller-supplied commands.
     u64 measurement_identity;
+    u32 text_bytes;
+    u32 styles_count;
+    u32 semantics_count;
+    UiWidgetHandle owner_handle;
     u32 message_revision;
     float minimum_height;
     float gap_after;
@@ -69,20 +75,49 @@ struct MessageTextCommand {
     u16 source_id;
 };
 
+constexpr Utf8View message_text_command_text(const MessageTextCommand& command) noexcept {
+    return {command.text_data, command.text_bytes};
+}
+constexpr ConstSlice<TextStyleSpan> message_text_command_styles(const MessageTextCommand& command) noexcept {
+    return {command.styles_data, command.styles_count};
+}
+constexpr ConstSlice<MessageMarkdownSemantic> message_text_command_semantics(
+    const MessageTextCommand& command) noexcept {
+    return {command.semantics_data, command.semantics_count};
+}
+constexpr UiWidgetReference message_text_command_owner(const MessageTextCommand& command) noexcept {
+    return {command.owner_manager, command.owner_handle};
+}
+inline void message_text_command_set_text(MessageTextCommand* command, Utf8View text) noexcept {
+    command->text_data = text.data;
+    command->text_bytes = text.bytes;
+}
+inline void message_text_command_set_styles(MessageTextCommand* command,
+                                            ConstSlice<TextStyleSpan> styles) noexcept {
+    command->styles_data = styles.data;
+    command->styles_count = styles.count;
+}
+inline void message_text_command_set_semantics(MessageTextCommand* command,
+                                               ConstSlice<MessageMarkdownSemantic> semantics) noexcept {
+    command->semantics_data = semantics.data;
+    command->semantics_count = semantics.count;
+}
+inline void message_text_command_set_owner(MessageTextCommand* command, UiWidgetReference owner) noexcept {
+    command->owner_manager = owner.manager;
+    command->owner_handle = owner.handle;
+}
+
 // The face a message command is measured, drawn and hit-tested in. Message text is chat text, sized by Text size in
 // chat. Reactions, attachment labels, components, notices and the unread divider sit in fixed boxes (a 24-DIP
 // reaction pill with its 14-DIP count, buttons, file cards): they keep the interface's size.
 constexpr UiTextFace message_text_command_face(const MessageTextCommand& command) noexcept {
-    if (command.interface_text)
-        return UiTextFace::normal;
+    if (command.interface_text) return UiTextFace::normal;
     switch (command.measurement_kind) {
     case MessageTextMeasurementKind::attachment:
     case MessageTextMeasurementKind::component:
     case MessageTextMeasurementKind::reaction:
-    case MessageTextMeasurementKind::notice:
-        return UiTextFace::normal;
-    default:
-        return ui_text_face_chat(UiTextFace::normal);
+    case MessageTextMeasurementKind::notice: return UiTextFace::normal;
+    default: return ui_text_face_chat(UiTextFace::normal);
     }
 }
 
@@ -94,28 +129,27 @@ inline constexpr float kMessageCodeBlockInset = 8.0f;
 inline constexpr float kMessageCodeBlockBorder = 1.0f;
 inline constexpr float kMessageCodeBlockMargin = 6.0f;
 constexpr bool message_text_command_code_block(const MessageTextCommand& command) noexcept {
-    return command.styles.count != 0 && text_span_framed_block(command.styles[0]);
+    return command.styles_count != 0 && text_span_framed_block(command.styles_data[0]);
 }
 // The framed box of a measured code-block command; empty otherwise.
 constexpr UiRect message_text_code_block_box(const MessageTextCommand& command) noexcept {
     const float height = command.measured_height > command.minimum_height ? command.measured_height
                                                                           : command.minimum_height;
-    if (!message_text_command_code_block(command) || !(command.measured_height > 0))
-        return {};
+    if (!message_text_command_code_block(command) || !(command.measured_height > 0)) return {};
     return {command.rectangle.left - kMessageCodeBlockInset, command.rectangle.top - kMessageCodeBlockInset,
             command.rectangle.right + kMessageCodeBlockInset, command.rectangle.top + height + kMessageCodeBlockInset};
 }
 
 struct MessageTextMeasurement {
     u64 message_id;
+    // The scene row's (or snapshot row's) item layout: the build writes it in place. items_changed tells whether the
+    // build changed it, against the copy taken when the row's build began.
+    MessageRichItemLayout* items;
     u32 message_revision;
     u32 source_index;
     float reply_height;
     float content_height;
     MessageRichLayout rich_layout;
-    // The scene row's (or snapshot row's) item layout: the build writes it in place. items_changed tells whether the
-    // build changed it, against the copy taken when the row's build began.
-    MessageRichItemLayout* items;
     float reaction_widths[kGatewayMessageReactionMaximum];
     bool content_present;
     bool forwarded;
@@ -166,14 +200,7 @@ struct MessageTextRichMetrics {
     u32 skipped_components;
 };
 
-enum class MessageTextPresentationError : u8 {
-    none,
-    invalid_input,
-    model,
-    layout,
-    capacity,
-    measurement,
-};
+enum class MessageTextPresentationError : u8 { none, invalid_input, model, layout, capacity, measurement };
 
 enum class MessageTextPresentationStage : u8 {
     none,
@@ -205,9 +232,7 @@ struct MessageTextPresentationResult {
     u32 measurement_count;
     MessageTextPresentationError error;
 
-    constexpr bool ok() const noexcept {
-        return error == MessageTextPresentationError::none;
-    }
+    constexpr bool ok() const noexcept { return error == MessageTextPresentationError::none; }
 };
 
 // A message whose text failed to lay out with an error of layout or model. The build drew it without the failing
@@ -385,8 +410,8 @@ u32 message_text_command_copy_end(const MessageTextCommand& command) noexcept;
 static_assert(sizeof(MessageTextSemantic) == 32);
 static_assert(sizeof(MessageTextHit) == 32);
 static_assert(sizeof(MessageTextSpoilerReveal) == 16);
-static_assert(sizeof(MessageTextCommand) == 176);
-static_assert(sizeof(MessageTextMeasurement) == 160);
+static_assert(sizeof(MessageTextCommand) == 160);
+static_assert(sizeof(MessageTextMeasurement) == 152);
 static_assert(sizeof(MessageTextRichMetrics) == 32);
 static_assert(sizeof(MessageTextDegradation) == 24);
 static_assert(sizeof(MessageMarkdownCacheEntry) == 56);

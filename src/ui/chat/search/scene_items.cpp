@@ -10,9 +10,7 @@ namespace maicord {
 using namespace search_scene_detail;
 
 namespace search_scene_detail {
-bool rich_enabled(const UiSearchScene& s) noexcept {
-    return s.source && s.source->rich_timeline;
-}
+bool rich_enabled(const UiSearchScene& s) noexcept { return s.source && s.source->rich_timeline; }
 const MessageRichRecord* rich_scoped(const MessageRichStore& store, u64 message_id, bool snapshot) noexcept {
     return snapshot ? message_rich_store_snapshot(store, message_id)
                     : message_rich_store_find(store, message_id);
@@ -20,10 +18,8 @@ const MessageRichRecord* rich_scoped(const MessageRichStore& store, u64 message_
 namespace {
 void block_input(UiWidgetManager* widgets, UiWidgetHandle handle, bool blocked) noexcept {
     if (auto* widget = ui_widget_manager_resolve(widgets, handle)) {
-        if (blocked)
-            widget->flags |= ui_widget_block_input;
-        else
-            widget->flags &= static_cast<u16>(~ui_widget_block_input);
+        if (blocked) widget->flags |= ui_widget_block_input;
+        else widget->flags &= static_cast<u16>(~ui_widget_block_input);
     }
 }
 UiSearchTarget source_target(const UiSearchScene& s, UiSearchAction action, u64 channel_id, u64 message_id,
@@ -56,8 +52,7 @@ void configure_rich_input(MessageScene& scene, const UiSearchSource& source) noe
                                       snapshot ? &scene.snapshot_rows.data[outer.snapshot_slot] : nullptr};
         for (u32 child = 0; child < 2; ++child) {
             auto* row = rows[child];
-            if (!row)
-                continue;
+            if (!row) continue;
             if (row->redacted != redacted) {
                 row->redacted = redacted;
                 scene.dirty = true;
@@ -65,11 +60,9 @@ void configure_rich_input(MessageScene& scene, const UiSearchSource& source) noe
             }
             block_input(&scene.widgets, row->widget, redacted);
             block_input(&scene.widgets, row->poll, redacted);
-            if (redacted)
-                continue;
+            if (redacted) continue;
             const auto* rich = rich_scoped(*scene.timeline->rich_store, row->message_id, child != 0);
-            if (!rich)
-                continue;
+            if (!rich) continue;
             for (u32 j = 0; j < rich->embed_count; ++j) {
                 MessageRichEmbedMediaSelection selected{};
                 if (!message_rich_embed_media_select(*scene.timeline->rich_store, rich->embeds[j],
@@ -86,20 +79,17 @@ void configure_rich_input(MessageScene& scene, const UiSearchSource& source) noe
                 }
             }
             for (u32 j = 0; j < rich->component_count; ++j) {
-                if (!rich->components[j].disabled)
-                    continue;
+                if (!rich->components[j].disabled) continue;
                 auto* widget = ui_widget_manager_resolve(
                     &scene.widgets,
                     message_scene_rich_item_widget(*row, MessageSceneRichItemKind::component, j));
-                if (widget)
-                    widget->flags &= static_cast<u16>(~(ui_widget_hit_test | ui_widget_focusable));
+                if (widget) widget->flags &= static_cast<u16>(~(ui_widget_hit_test | ui_widget_focusable));
             }
         }
     }
 }
 bool bind_rich(UiSearchScene& s) noexcept {
-    if (!rich_enabled(s))
-        return true;
+    if (!rich_enabled(s)) return true;
     auto* timeline = s.source->rich_timeline;
     if (!timeline->store || !timeline->rich_store || !timeline->list ||
         timeline->store->count > s.source->count || timeline->list->count != s.source->count ||
@@ -109,8 +99,7 @@ bool bind_rich(UiSearchScene& s) noexcept {
         if (!arena_initialize(&s.rich_projection_storage, sizeof(UiSearchRichProjection), 0, 4096, ArenaTag::ui))
             return false;
         s.rich_projection = arena_allocate_zero<UiSearchRichProjection>(&s.rich_projection_storage);
-        if (!s.rich_projection)
-            return false;
+        if (!s.rich_projection) return false;
     }
     auto& p = *s.rich_projection;
     if (!p.widgets.widgets.arena.base &&
@@ -152,8 +141,7 @@ bool bind_rich(UiSearchScene& s) noexcept {
         !message_scene_update(&p.scene, rich_viewport(s)).ok())
         return false;
     configure_rich_input(p.scene, *s.source);
-    if (!items)
-        s.scroll_dips = ui_extent_dips(timeline->scroll_units);
+    if (!items) s.scroll_dips = ui_extent_dips(timeline->scroll_units);
     return true;
 }
 bool chooser_open(const UiSearchScene& s) noexcept {
@@ -163,23 +151,20 @@ bool recent_shown(const UiSearchScene& s) noexcept {
     return !s.choice_source && !s.content->filters && s.content->recent_count && s.content->recent &&
            !s.content->edit.text.bytes;
 }
-float recent_top(const UiSearchScene& s) noexcept {
-    return s.chooser.top + 28 + 5 * 48 + 4;
-}
+float recent_top(const UiSearchScene& s) noexcept { return s.chooser.top + 28 + 5 * 48 + 4; }
 UiIcon choice_icon(const UiSearchFilterChoiceSource& source, const UiSearchFilterChoiceView& row) noexcept {
     switch (source.kind) {
     case UiSearchFilterKind::from:
+#if defined(MAICORD_TOUCH_SHELL)
+        // A server's matches list its channels among its members.
+        if (row.semantic == kUiSearchTouchChannelRow) return UiIcon::channel;
+#endif
         return UiIcon::user;
-    case UiSearchFilterKind::mentions:
-        return UiIcon::mention;
-    case UiSearchFilterKind::in:
-        return UiIcon::channel;
-    case UiSearchFilterKind::pinned:
-        return UiIcon::pin;
-    case UiSearchFilterKind::link_from:
-        return UiIcon::link;
-    case UiSearchFilterKind::file_name:
-        return UiIcon::file_text;
+    case UiSearchFilterKind::mentions: return UiIcon::mention;
+    case UiSearchFilterKind::in: return UiIcon::channel;
+    case UiSearchFilterKind::pinned: return UiIcon::pin;
+    case UiSearchFilterKind::link_from: return UiIcon::link;
+    case UiSearchFilterKind::file_name: return UiIcon::file_text;
     case UiSearchFilterKind::author_type:
         return row.semantic == 1 ? UiIcon::bot : row.semantic == 2 ? UiIcon::webhook : UiIcon::user;
     case UiSearchFilterKind::file_type: {
@@ -189,21 +174,14 @@ UiIcon choice_icon(const UiSearchFilterChoiceSource& source, const UiSearchFilte
     }
     case UiSearchFilterKind::has:
         switch (row.semantic) {
-        case 0:
-            return UiIcon::link;
-        case 3:
-            return UiIcon::play;
-        case 5:
-            return UiIcon::speaker;
-        case 6:
-            return UiIcon::sticker;
-        case 8:
-            return UiIcon::forwarded;
-        default:
-            return UiIcon::attachment;
+        case 0: return UiIcon::link;
+        case 3: return UiIcon::play;
+        case 5: return UiIcon::speaker;
+        case 6: return UiIcon::sticker;
+        case 8: return UiIcon::forwarded;
+        default: return UiIcon::attachment;
         }
-    default:
-        return UiIcon::search;
+    default: return UiIcon::search;
     }
 }
 bool choices_current(const UiSearchScene& scene) noexcept {
@@ -224,8 +202,7 @@ float choice_heading_height(const UiSearchScene& scene) noexcept {
     return maximum(ui_theme_metrics(scene.theme_styles).control_height, choice_em(scene) * 1.3125f);
 }
 float choice_hint_height(const UiSearchScene& scene) noexcept {
-    if (scene.choice_total && !scene.choice_source->hint.bytes)
-        return 0;
+    if (scene.choice_total && !scene.choice_source->hint.bytes) return 0;
     const float ratio = scene.theme_styles && scene.theme_styles->ready
                             ? scene.theme_styles->typography.subtext_ratio
                             : .8125f;
@@ -233,12 +210,20 @@ float choice_hint_height(const UiSearchScene& scene) noexcept {
                    choice_em(scene) * ratio * 2 * 1.3125f);
 }
 float choice_row_height(const UiSearchScene& scene) noexcept {
+#if defined(MAICORD_TOUCH_SHELL)
+    if (touch(scene)) return scene.choice_details ? kTouchChoiceRow : kUiTouchRowHeight;
+#endif
     const auto& metrics = ui_theme_metrics(scene.theme_styles);
     const float line = choice_em(scene) * 1.3125f;
     return maximum(scene.choice_details ? metrics.menu_detail_height : metrics.menu_row_height,
                    line * (scene.choice_details ? 2.f : 1.f) + 2 * metrics.menu_padding);
 }
 UiRect choice_rows_rectangle(const UiSearchScene& scene) noexcept {
+#if defined(MAICORD_TOUCH_SHELL)
+    if (touch(scene))
+        return {scene.chooser.left, scene.chooser.top + kTouchChoiceHeading, scene.chooser.right,
+                scene.chooser.bottom - choice_hint_height(scene)};
+#endif
     const auto& metrics = ui_theme_metrics(scene.theme_styles);
     return {scene.chooser.left + metrics.menu_padding,
             scene.chooser.top + metrics.menu_padding + choice_heading_height(scene),
@@ -247,6 +232,20 @@ UiRect choice_rows_rectangle(const UiSearchScene& scene) noexcept {
 }
 bool choice_menu_geometry(const UiSearchScene& scene, const UiRect& rectangle,
                           UiMenuRowGeometry* geometry) noexcept {
+#if defined(MAICORD_TOUCH_SHELL)
+    if (touch(scene)) {
+        const float middle = (rectangle.top + rectangle.bottom) * .5f, left = rectangle.left + kUiTouchCardMargin;
+        const float text = left + kTouchChoiceAvatar + kUiTouchRowPadding, right = rectangle.right - kUiTouchCardMargin;
+        *geometry = {};
+        geometry->icon = {left, middle - kTouchChoiceAvatar * .5f, left + kTouchChoiceAvatar,
+                          middle + kTouchChoiceAvatar * .5f};
+        geometry->primary = scene.choice_details ? UiRect{text, middle - kUiTouchLabelLine, right, middle}
+                                                 : UiRect{text, rectangle.top, right, rectangle.bottom};
+        geometry->detail = {text, middle, right, middle + kUiTouchSubLabelLine};
+        geometry->clip = ui_rect_intersection(rectangle, scene.chooser);
+        return true;
+    }
+#endif
     const auto& metrics = ui_theme_metrics(scene.theme_styles);
     const UiRect content{rectangle.left + metrics.menu_padding, rectangle.top + metrics.menu_padding,
                          rectangle.right - metrics.menu_padding, rectangle.bottom - metrics.menu_padding};
@@ -257,6 +256,9 @@ bool choice_menu_geometry(const UiSearchScene& scene, const UiRect& rectangle,
 // People suggestions (from:, mentions:) show the user's avatar where other
 // filters show an icon: a circle centred on the icon slot, as tall as the row.
 bool choice_person(const UiSearchFilterChoiceSource& source, const UiSearchFilterChoiceView& row) noexcept {
+#if defined(MAICORD_TOUCH_SHELL)
+    if (source.kind == UiSearchFilterKind::from && row.semantic == kUiSearchTouchChannelRow) return false;
+#endif
     return row.id && (source.kind == UiSearchFilterKind::from || source.kind == UiSearchFilterKind::mentions);
 }
 UiRect choice_avatar_rectangle(const UiMenuRowGeometry& geometry, const UiRect& row) noexcept {
@@ -265,7 +267,6 @@ UiRect choice_avatar_rectangle(const UiMenuRowGeometry& geometry, const UiRect& 
     const float half = minimum(12.f, maximum(ui_rect_width(geometry.icon), ui_rect_height(geometry.icon)) * .5f + 2.f);
     return {cx - half, cy - half, cx + half, cy + half};
 }
-// Tab presentation and the per-item layouts of the Media, Files and Links tabs.
 Utf8View tab_label(u32 tab) noexcept {
     static constexpr Utf8View labels[] = {utf8_literal("Messages"), utf8_literal("Media"), utf8_literal("Files"),
                                    utf8_literal("Links"), utf8_literal("Pins")};
@@ -278,8 +279,7 @@ u8 compact_count(char* out, u64 value) noexcept {
         out[used++] = '.';
         out[used++] = static_cast<char>('0' + value / 100 % 10);
     }
-    if (value >= 1000)
-        out[used++] = 'k';
+    if (value >= 1000) out[used++] = 'k';
     return used;
 }
 u8 size_text(char* out, u64 bytes) noexcept {
@@ -296,8 +296,7 @@ u8 size_text(char* out, u64 bytes) noexcept {
         out[used++] = static_cast<char>('0' + scaled % 10);
     }
     out[used++] = ' ';
-    for (const char* u = units[unit]; *u; ++u)
-        out[used++] = *u;
+    for (const char* u = units[unit]; *u; ++u) out[used++] = *u;
     return used;
 }
 } // namespace
@@ -306,8 +305,7 @@ Utf8View url_hostname(Utf8View url) noexcept {
     while (at + 2 < url.bytes &&
            !(url.data[at] == ':' && url.data[at + 1] == '/' && url.data[at + 2] == '/'))
         ++at;
-    if (at + 2 >= url.bytes)
-        return {};
+    if (at + 2 >= url.bytes) return {};
     at += 3;
     u32 end = at;
     while (end < url.bytes && url.data[end] != '/' && url.data[end] != '?' && url.data[end] != '#' &&
@@ -326,8 +324,7 @@ static bool content_link(Utf8View text, u32* offset, u32* bytes) noexcept {
         while (end < text.bytes && static_cast<u8>(text.data[end]) > ' ' && text.data[end] != '>' &&
                text.data[end] != '|' && text.data[end] != ')')
             ++end;
-        if (end == host)
-            continue;
+        if (end == host) continue;
         *offset = at;
         *bytes = end - at;
         return true;
@@ -356,8 +353,7 @@ const MessageRichEmbed* item_embed(const UiSearchScene& s, const UiSearchItem& i
 MessageMediaObscure item_obscure(const UiSearchScene& s, const UiSearchItem& item) noexcept {
     const auto& timeline = *s.source->rich_timeline;
     const auto* record = message_store_resolve(*timeline.store, source_handle(s, item.source_index));
-    if (!record || !s.rich_projection)
-        return MessageMediaObscure::none;
+    if (!record || !s.rich_projection) return MessageMediaObscure::none;
     bool spoiler = false, explicit_media = false;
     MessageMediaSource source{};
     if (const auto* attachment = item_attachment(s, item)) {
@@ -377,17 +373,17 @@ MessageMediaObscure item_obscure(const UiSearchScene& s, const UiSearchItem& ite
         explicit_media);
 }
 UiSearchLayout layout_for(const UiSearchSource* source, const UiSearchContent& content) noexcept {
+#if defined(MAICORD_TOUCH_SHELL)
+    if (!source || !source->rich_timeline || !(content.tabs || content.touch_details) || !content.panel)
+#else
     if (!source || !source->rich_timeline || !content.tabs || !content.panel)
+#endif
         return UiSearchLayout::list;
     switch (content.result_tab) {
-    case 1:
-        return UiSearchLayout::grid;
-    case 2:
-        return UiSearchLayout::files;
-    case 3:
-        return UiSearchLayout::links;
-    default:
-        return UiSearchLayout::list;
+    case 1: return UiSearchLayout::grid;
+    case 2: return UiSearchLayout::files;
+    case 3: return UiSearchLayout::links;
+    default: return UiSearchLayout::list;
     }
 }
 bool tiled(const UiSearchScene& s) noexcept {
@@ -395,9 +391,15 @@ bool tiled(const UiSearchScene& s) noexcept {
 }
 namespace {
 float items_left(const UiSearchScene& s) noexcept {
+#if defined(MAICORD_TOUCH_SHELL)
+    if (touch(s)) return s.body.left + kUiTouchCardMargin;
+#endif
     return s.body.left + 12;
 }
 float items_right(const UiSearchScene& s) noexcept {
+#if defined(MAICORD_TOUCH_SHELL)
+    if (touch(s)) return s.body.right - kUiTouchCardMargin;
+#endif
     return s.body.right - 20;
 }
 bool build_items(UiSearchScene& s) noexcept {
@@ -411,23 +413,17 @@ bool build_items(UiSearchScene& s) noexcept {
     const auto& store = *timeline.rich_store;
     for (u32 i = 0; i < s.source->count && p.item_count < kUiSearchItemMaximum; ++i) {
         UiSearchRow row{};
-        if (!s.source->resolve(s.source->context, i, &row))
-            return false;
-        if (row.unavailable || !row.hit)
-            continue;
+        if (!s.source->resolve(s.source->context, i, &row)) return false;
+        if (row.unavailable || !row.hit) continue;
         // A message can repeat as context in another result group.
         bool seen = false;
-        for (u32 j = 0; j < p.item_count && !seen; ++j)
-            seen = p.items[j].message_id == row.message_id;
-        if (seen)
-            continue;
+        for (u32 j = 0; j < p.item_count && !seen; ++j) seen = p.items[j].message_id == row.message_id;
+        if (seen) continue;
         const auto handle = source_handle(s, i);
         const auto* record = message_store_resolve(*timeline.store, handle);
-        if (!record || record->id != row.message_id)
-            return false;
+        if (!record || record->id != row.message_id) return false;
         const auto push = [&](UiSearchItemKind kind, u32 index, bool snapshot) noexcept -> UiSearchItem* {
-            if (p.item_count == kUiSearchItemMaximum)
-                return nullptr;
+            if (p.item_count == kUiSearchItemMaximum) return nullptr;
             auto& item = p.items[p.item_count++];
             reset_value(&item);
             item.source_index = i;
@@ -441,16 +437,14 @@ bool build_items(UiSearchScene& s) noexcept {
         u32 links = 0;
         for (u32 scope = 0; scope < 2; ++scope) {
             const auto* rich = rich_scoped(store, record->id, scope != 0);
-            if (!rich)
-                continue;
+            if (!rich) continue;
             if (s.layout != UiSearchLayout::links)
                 for (u32 a = 0; a < rich->attachment_count; ++a) {
                     const auto& attachment = rich->attachments[a];
                     const bool media =
                         message_rich_attachment_preview_extent(store, attachment, 400).width > 0.0f &&
                         !message_rich_attachment_audio_supported(store, attachment);
-                    if (!attachment.url.bytes || (s.layout == UiSearchLayout::grid && !media))
-                        continue;
+                    if (!attachment.url.bytes || (s.layout == UiSearchLayout::grid && !media)) continue;
                     push(UiSearchItemKind::attachment, a, scope != 0);
                 }
             for (u32 e = 0; e < rich->embed_count; ++e) {
@@ -486,11 +480,25 @@ bool build_items(UiSearchScene& s) noexcept {
         const u32 rows = (p.item_count + columns - 1) / columns;
         s.content_height = 8 + rows * (tile + gap) + 4;
     } else {
-        for (u32 k = 0; k < p.item_count; ++k) {
-            const float y = 8 + k * 60.f;
-            p.items[k].rectangle = {left, y, left + width, y + 56};
+#if defined(MAICORD_TOUCH_SHELL)
+        // Discord's cards, two across (touch_card_geometry).
+        if (touch(s)) {
+            const float card = maximum(1.f, (width - kTouchCardGap) * .5f);
+            const float height = card * kTouchCardThumb + kTouchCardText;
+            for (u32 k = 0; k < p.item_count; ++k) {
+                const float x = left + (k % 2) * (card + kTouchCardGap), y = 8 + (k / 2) * (height + kTouchCardGap);
+                p.items[k].rectangle = {x, y, x + card, y + height};
+            }
+            s.content_height = 8 + ((p.item_count + 1) / 2) * (height + kTouchCardGap) + 4;
+        } else
+#endif
+        {
+            for (u32 k = 0; k < p.item_count; ++k) {
+                const float y = 8 + k * 60.f;
+                p.items[k].rectangle = {left, y, left + width, y + 56};
+            }
+            s.content_height = 8 + p.item_count * 60.f + 4;
         }
-        s.content_height = 8 + p.item_count * 60.f + 4;
     }
     p.item_revision = s.source->revision;
     p.item_layout = s.layout;
@@ -519,8 +527,7 @@ UiRect tile_cover(const UiSearchScene& s, const UiSearchItem& item, const UiRect
         }
     }
     const float tw = ui_rect_width(tile), th = ui_rect_height(tile);
-    if (w <= 0 || h <= 0 || tw <= 0 || th <= 0)
-        return tile;
+    if (w <= 0 || h <= 0 || tw <= 0 || th <= 0) return tile;
     const float scale = maximum(tw / w, th / h);
     const float cw = w * scale, ch = h * scale;
     const float cx = (tile.left + tile.right) * .5f, cy = (tile.top + tile.bottom) * .5f;
@@ -545,6 +552,41 @@ UiSearchTarget item_target(const UiSearchScene& s, const UiSearchItem& item, boo
     }
     return target;
 }
+#if defined(MAICORD_TOUCH_SHELL)
+bool card_picture(const UiSearchScene& s, const UiSearchItem& item, UiSearchItem* picture) noexcept {
+    if (item_obscure(s, item) != MessageMediaObscure::none) return false;
+    *picture = item;
+    const auto& store = *s.source->rich_timeline->rich_store;
+    if (const auto* attachment = item_attachment(s, item)) {
+        const auto format = message_rich_attachment_format(store, *attachment);
+        return format != MediaAttachmentFormat::unknown && format != MediaAttachmentFormat::mp4 && attachment->width &&
+               attachment->height;
+    }
+    const auto* embed = item_embed(s, item);
+    if (!embed) return false;
+    // A GIF's or a video's embed (Tenor, a post with a video) shows its thumbnail, as its poster in the chat.
+    const auto picture_format = [](const MessageRichEmbedMediaSelection& selected) noexcept {
+        return selected.format != MediaAttachmentFormat::unknown && selected.format != MediaAttachmentFormat::mp4;
+    };
+    MessageRichEmbedMediaSelection selected{};
+    if ((!message_rich_embed_media_select(store, *embed, &selected) || !picture_format(selected)) &&
+        (!message_rich_embed_resource_select(store, *embed, MediaEmbedResource::thumbnail, &selected) ||
+         !picture_format(selected)))
+        return false;
+    picture->resource = selected.resource;
+    return true;
+}
+UiSearchTarget card_picture_target(const UiSearchScene& s, const UiSearchItem& picture) noexcept {
+    auto target =
+        source_target(s, UiSearchAction::rich_item, picture.channel_id, picture.message_id, picture.source_index);
+    const bool embed = picture.kind == UiSearchItemKind::embed;
+    target.rich_kind = embed ? MessageSceneRichItemKind::embed : MessageSceneRichItemKind::attachment;
+    target.rich_index = picture.rich_index;
+    target.snapshot = picture.snapshot;
+    target.resource = embed ? picture.resource : MediaEmbedResource::none;
+    return target;
+}
+#endif
 // Only for a tiled scene (ui_search_scene_rich_preview_geometry).
 const UiSearchItem* target_item(const UiSearchScene& s, const UiSearchTarget& target,
                                 u32* slot) noexcept {
@@ -583,54 +625,30 @@ bool current(const UiSearchScene& s) noexcept {
 }
 Utf8View label(UiSearchAction a) noexcept {
     switch (a) {
-    case UiSearchAction::submit:
-        return utf8_literal("Search");
-    case UiSearchAction::close:
-        return utf8_literal("Close");
-    case UiSearchAction::filters:
-        return utf8_literal("Filters");
-    case UiSearchAction::sort:
-        return utf8_literal("Sort");
-    case UiSearchAction::more_filters:
-        return utf8_literal("More filters");
-    case UiSearchAction::previous:
-        return utf8_literal("Previous");
-    case UiSearchAction::next:
-        return utf8_literal("Next");
-    case UiSearchAction::newest:
-        return utf8_literal("Newest");
-    case UiSearchAction::oldest:
-        return utf8_literal("Oldest");
-    case UiSearchAction::relevance:
-        return utf8_literal("Most relevant");
-    case UiSearchAction::filter_from:
-        return utf8_literal("From a specific user");
-    case UiSearchAction::filter_in:
-        return utf8_literal("Sent in a channel");
-    case UiSearchAction::filter_has:
-        return utf8_literal("Includes a link, file or embed");
-    case UiSearchAction::filter_mentions:
-        return utf8_literal("Mentions a user");
-    case UiSearchAction::filter_on:
-        return utf8_literal("Sent on a date");
-    case UiSearchAction::filter_before:
-        return utf8_literal("Sent before a date");
-    case UiSearchAction::filter_after:
-        return utf8_literal("Sent after a date");
-    case UiSearchAction::filter_pinned:
-        return utf8_literal("Pinned messages");
-    case UiSearchAction::filter_link_from:
-        return utf8_literal("Links from a website");
-    case UiSearchAction::filter_file_type:
-        return utf8_literal("File type");
-    case UiSearchAction::filter_file_name:
-        return utf8_literal("File name");
-    case UiSearchAction::filter_author_type:
-        return utf8_literal("Sent by a user, bot or webhook");
-    case UiSearchAction::clear_recent:
-        return utf8_literal("Clear");
-    default:
-        return {};
+    case UiSearchAction::submit: return utf8_literal("Search");
+    case UiSearchAction::close: return utf8_literal("Close");
+    case UiSearchAction::filters: return utf8_literal("Filters");
+    case UiSearchAction::sort: return utf8_literal("Sort");
+    case UiSearchAction::more_filters: return utf8_literal("More filters");
+    case UiSearchAction::previous: return utf8_literal("Previous");
+    case UiSearchAction::next: return utf8_literal("Next");
+    case UiSearchAction::newest: return utf8_literal("Newest");
+    case UiSearchAction::oldest: return utf8_literal("Oldest");
+    case UiSearchAction::relevance: return utf8_literal("Most relevant");
+    case UiSearchAction::filter_from: return utf8_literal("From a specific user");
+    case UiSearchAction::filter_in: return utf8_literal("Sent in a channel");
+    case UiSearchAction::filter_has: return utf8_literal("Includes a link, file or embed");
+    case UiSearchAction::filter_mentions: return utf8_literal("Mentions a user");
+    case UiSearchAction::filter_on: return utf8_literal("Sent on a date");
+    case UiSearchAction::filter_before: return utf8_literal("Sent before a date");
+    case UiSearchAction::filter_after: return utf8_literal("Sent after a date");
+    case UiSearchAction::filter_pinned: return utf8_literal("Pinned messages");
+    case UiSearchAction::filter_link_from: return utf8_literal("Links from a website");
+    case UiSearchAction::filter_file_type: return utf8_literal("File type");
+    case UiSearchAction::filter_file_name: return utf8_literal("File name");
+    case UiSearchAction::filter_author_type: return utf8_literal("Sent by a user, bot or webhook");
+    case UiSearchAction::clear_recent: return utf8_literal("Clear");
+    default: return {};
     }
 }
 namespace {
@@ -643,8 +661,7 @@ UiWidgetHandle add(UiSearchScene& s, const UiRect& rectangle, const UiSearchTarg
         static_cast<u16>(enabled ? ui_widget_enabled | ui_widget_hit_test | ui_widget_focusable
                                  : ui_widget_none),
         name, rectangle, origin);
-    if (!result.ok())
-        return ui_widget_invalid_handle();
+    if (!result.ok()) return ui_widget_invalid_handle();
     s.targets[result.handle.slot] = target;
     return result.handle;
 }
@@ -654,6 +671,40 @@ UiWidgetHandle add_action(UiSearchScene& s, const UiRect& rectangle, UiSearchAct
     target.source_index = source_index;
     return add(s, rectangle, target, name, enabled);
 }
+#if defined(MAICORD_TOUCH_SHELL)
+bool menus_closed(const UiSearchScene& s) noexcept;
+// The Members or Channels tab's rows down the body from the scroll: a member's or a channel's row is a widget (its
+// tap), a heading is not.
+bool add_list(UiSearchScene& s) noexcept {
+    const UiSearchTouchListRow* rows = s.content->touch_list;
+    const u32 count = touch_list_count(s);
+    s.list_height = 0;
+    for (u32 i = 0; i < count; ++i) s.list_height += rows[i].heading ? kTouchListHeading : kTouchListRow;
+    s.scroll_dips = minimum(s.scroll_dips, ui_search_scene_scroll_maximum(s));
+    s.list_first = s.list_count = 0;
+    float top = 0;
+    for (; s.list_first < count; ++s.list_first) {
+        const float height = rows[s.list_first].heading ? kTouchListHeading : kTouchListRow;
+        if (top + height > s.scroll_dips) break;
+        top += height;
+    }
+    for (u32 i = s.list_first; i < count && s.list_count < kUiSearchTouchListVisible; ++i) {
+        const float y = s.body.top + top - s.scroll_dips;
+        if (y >= s.body.bottom) break;
+        top += rows[i].heading ? kTouchListHeading : kTouchListRow;
+        const UiRect r{s.body.left, y, s.body.right, s.body.top + top - s.scroll_dips};
+        s.list_rows[s.list_count] = r;
+        UiWidgetHandle& widget = s.list_widgets[s.list_count++];
+        widget = {};
+        if (!rows[i].heading &&
+            !(widget = add_action(s, ui_rect_intersection(r, s.body), UiSearchAction::list_row, rows[i].label,
+                                  menus_closed(s), i))
+                 .generation)
+            return false;
+    }
+    return true;
+}
+#endif
 } // namespace
 void count_label(UiSearchScene& s) noexcept {
     UiLabelWriter writer{s.count_text, &s.count_bytes};
@@ -670,17 +721,16 @@ void count_label(UiSearchScene& s) noexcept {
         writer << heading;
         return;
     }
-    writer << static_cast<u64>(s.content->total) << utf8_literal(" results");
+    // "1 result", else "N results": the one literal without its last byte for one.
+    writer << static_cast<u64>(s.content->total) << Utf8View{" results", s.content->total == 1 ? 7u : 8u};
 }
 UiRect overlay_region(const UiSearchScene& s, const UiRect& rectangle) noexcept {
     auto region = s.body;
     if (chooser_open(s) && ui_rect_intersects(rectangle, s.chooser))
         region.top = maximum(region.top, s.chooser.bottom);
     if (s.content->sort_menu && ui_rect_intersects(rectangle, s.sort_chooser)) {
-        if (rectangle.left < s.sort_chooser.left)
-            region.right = minimum(region.right, s.sort_chooser.left);
-        else
-            region.top = maximum(region.top, s.sort_chooser.bottom);
+        if (rectangle.left < s.sort_chooser.left) region.right = minimum(region.right, s.sort_chooser.left);
+        else region.top = maximum(region.top, s.sort_chooser.bottom);
     }
     return region;
 }
@@ -693,6 +743,10 @@ bool menu_hit(const UiSearchScene& s, float x, float y) noexcept {
 }
 namespace {
 bool menus_closed(const UiSearchScene& s) noexcept {
+#if defined(MAICORD_TOUCH_SHELL)
+    // The Recent tab's suggestions leave its tabs and its Photos & Media to tap.
+    if (touch_recent_media(s)) return !s.content->sort_menu;
+#endif
     return !chooser_open(s) && !s.content->sort_menu;
 }
 UiRect item_save_rectangle(const UiRect& row) noexcept {
@@ -725,31 +779,23 @@ Utf8View item_link(const UiSearchScene& s, const UiSearchItem& item) noexcept {
 }
 namespace {
 UiIcon item_icon(const UiSearchScene& s, const UiSearchItem& item) noexcept {
-    if (s.layout == UiSearchLayout::links)
-        return UiIcon::link;
+    if (s.layout == UiSearchLayout::links) return UiIcon::link;
     const auto* attachment = item_attachment(s, item);
-    if (!attachment)
-        return UiIcon::file;
+    if (!attachment) return UiIcon::file;
     const auto& store = *s.source->rich_timeline->rich_store;
-    if (message_rich_attachment_audio_supported(store, *attachment))
-        return UiIcon::file_audio;
+    if (message_rich_attachment_audio_supported(store, *attachment)) return UiIcon::file_audio;
     switch (message_rich_attachment_format(store, *attachment)) {
-    case MediaAttachmentFormat::mp4:
-        return UiIcon::file_video;
-    case MediaAttachmentFormat::unknown:
-        break;
-    default:
-        return UiIcon::image;
+    case MediaAttachmentFormat::mp4: return UiIcon::file_video;
+    case MediaAttachmentFormat::unknown: break;
+    default: return UiIcon::image;
     }
     const auto name = message_rich_store_string(store, attachment->filename);
     const auto ends = [&](const char* suffix, u32 bytes) noexcept {
-        if (name.bytes < bytes)
-            return false;
+        if (name.bytes < bytes) return false;
         for (u32 i = 0; i < bytes; ++i) {
             char c = name.data[name.bytes - bytes + i];
             c = c >= 'A' && c <= 'Z' ? static_cast<char>(c + 32) : c;
-            if (c != suffix[i])
-                return false;
+            if (c != suffix[i]) return false;
         }
         return true;
     };
@@ -763,8 +809,7 @@ UiIcon item_icon(const UiSearchScene& s, const UiSearchItem& item) noexcept {
                      {".md", 3, UiIcon::file_text},     {".pdf", 4, UiIcon::file_text},
                      {".log", 4, UiIcon::file_text},    {".json", 5, UiIcon::file_text}};
     for (const auto& entry : kSuffixes)
-        if (ends(entry.suffix, entry.bytes))
-            return entry.icon;
+        if (ends(entry.suffix, entry.bytes)) return entry.icon;
     return UiIcon::file;
 }
 bool add_items(UiSearchScene& s) noexcept {
@@ -774,10 +819,8 @@ bool add_items(UiSearchScene& s) noexcept {
     for (u32 k = 0; k < p.item_count && p.visible_count < kUiSearchVisibleItems; ++k) {
         const auto& item = p.items[k];
         const auto screen = item_screen(s, item);
-        if (screen.bottom <= s.body.top)
-            continue;
-        if (screen.top >= s.body.bottom)
-            break;
+        if (screen.bottom <= s.body.top) continue;
+        if (screen.top >= s.body.bottom) break;
         const u32 v = p.visible_count++;
         p.visible[v] = static_cast<u16>(k);
         p.screens[v] = screen;
@@ -787,10 +830,28 @@ bool add_items(UiSearchScene& s) noexcept {
         const Utf8View name = s.layout == UiSearchLayout::grid ? utf8_literal("Open media")
                               : title.bytes                    ? title
                                                                : utf8_literal("Jump");
+#if defined(MAICORD_TOUCH_SHELL)
+        // A card is one target: a file saves (Discord's card downloads it), a link opens. Its author and channel come
+        // from its result row (the author's avatar: ui_search_scene_avatar).
+        if (touch_cards(s)) {
+            if (const auto* attachment = item_attachment(s, item))
+                p.detail_bytes[v] = size_text(p.details[v], attachment->size);
+            p.primary[v] = add(s, ui_rect_intersection(screen, s.body),
+                               item_target(s, item, s.layout != UiSearchLayout::files), name, enabled);
+            if (!p.primary[v].generation) return false;
+            if (v < kUiSearchVisibleRows && !s.source->resolve(s.source->context, item.source_index, &s.visible[v]))
+                return false;
+            continue;
+        }
+#endif
         p.primary[v] =
             add(s, ui_rect_intersection(screen, s.body), item_target(s, item, true), name, enabled);
-        if (!p.primary[v].generation)
+        if (!p.primary[v].generation) return false;
+#if defined(MAICORD_TOUCH_SHELL)
+        if (touch_item_avatars(s) && v < kUiSearchVisibleRows &&
+            !s.source->resolve(s.source->context, item.source_index, &s.visible[v]))
             return false;
+#endif
         UiRect secondary{};
         Utf8View secondary_name{};
         if (s.layout == UiSearchLayout::files) {
@@ -805,8 +866,7 @@ bool add_items(UiSearchScene& s) noexcept {
         secondary = ui_rect_intersection(secondary, s.body);
         if (ui_rect_has_area(secondary)) {
             p.secondary[v] = add(s, secondary, item_target(s, item, false), secondary_name, enabled);
-            if (!p.secondary[v].generation)
-                return false;
+            if (!p.secondary[v].generation) return false;
         }
     }
     return true;
@@ -825,8 +885,13 @@ bool paint_items(PaintStream* out, const UiSearchScene& s, const Theme& theme,
         const bool hover = ui_hovered(s, proj.primary[v]), focus = ui_focused(s, proj.primary[v]);
         if (s.layout == UiSearchLayout::grid) {
             const MessageMediaObscure obscure = item_obscure(s, item);
-            // Tiles round with the card radius token; media quads are masked to the same corners.
+            // Tiles round with the card radius token (on touch Discord's media tile radius); media quads are masked
+            // to the same corners.
+#if defined(MAICORD_TOUCH_SHELL)
+            const float tile_radius = touch(s) ? kTouchMediaRadius : theme.scale.radius_md;
+#else
             const float tile_radius = theme.scale.radius_md;
+#endif
             p.rounded(screen, theme.surface_high, tile_radius);
             if (message_media_obscure_notice(obscure)) {
                 const float cx = (screen.left + screen.right) * .5f, cy = (screen.top + screen.bottom) * .5f;
@@ -848,6 +913,7 @@ bool paint_items(PaintStream* out, const UiSearchScene& s, const Theme& theme,
                     command.id = attachment->id;
                     command.kind = MessageMediaCommandKind::attachment;
                     command.format = static_cast<u8>(format);
+                    command.animated = message_rich_attachment_animated(*attachment);
                     command.ordinary_video =
                         format == MediaAttachmentFormat::mp4 && obscure == MessageMediaObscure::none;
                 } else if (const auto* embed = item_embed(s, item)) {
@@ -864,8 +930,7 @@ bool paint_items(PaintStream* out, const UiSearchScene& s, const Theme& theme,
                                                  obscure == MessageMediaObscure::none;
                     }
                 }
-                if (command.id && record)
-                    media->storage[media->count++] = command;
+                if (command.id && record) media->storage[media->count++] = command;
             }
             // Media quads draw above this paint, so the ring sits in the gap around the tile.
             if (hover || focus)
@@ -873,6 +938,68 @@ bool paint_items(PaintStream* out, const UiSearchScene& s, const Theme& theme,
                                  focus ? theme.tokens.border.focus : theme.interactive, tile_radius + 2, 2);
             continue;
         }
+#if defined(MAICORD_TOUCH_SHELL)
+        // Discord's card (touch_card_geometry): its ground; the thumbnail with its top corners rounded and a hairline
+        // under it, holding the picture (drawn over the paint with the card's corners: the quad reaches past the
+        // thumbnail's bottom, which clips it square) or the item's glyph; the author's avatar placeholder (the renderer
+        // draws the avatar over it) and the channel's glyph.
+        if (touch_cards(s)) {
+            const UiTouchTableColors colors = ui_touch_table_colors(theme);
+            const UiSearchCardGeometry card = touch_card_geometry(screen);
+            const UiRect thumb = card.thumb;
+            p.rounded(screen, colors.card, kTouchCardRadius)
+                .rounded(thumb, colors.tile, kTouchCardRadius)
+                .rounded({thumb.left, thumb.top + kTouchCardRadius, thumb.right, thumb.bottom}, colors.tile, 0)
+                .rounded({thumb.left, thumb.bottom - kUiTouchRowDivider, thumb.right, thumb.bottom}, colors.divider, 0);
+            UiSearchItem picture{};
+            const auto* record = message_store_resolve(*timeline.store, source_handle(s, item.source_index));
+            const UiRect picture_clip = overlay_clip(s, thumb);
+            if (card_picture(s, item, &picture) && record && media && media->storage.data &&
+                media->count < media->storage.count && ui_rect_has_area(picture_clip)) {
+                MessageMediaCommand command{};
+                // The picture covers the thumbnail stretched past its bottom by the corner radius (cover: the renderer
+                // fits the picture and masks it to that rectangle), which the clip cuts square at the hairline.
+                command.rectangle = {thumb.left, thumb.top, thumb.right,
+                                     thumb.bottom - kUiTouchRowDivider + kTouchCardRadius};
+                command.clip = ui_rect_intersection(picture_clip, {thumb.left, thumb.top, thumb.right,
+                                                                   thumb.bottom - kUiTouchRowDivider});
+                command.cover = true;
+                command.owner = {&s.widgets, proj.primary[v]};
+                command.message_revision = record->revision;
+                command.snapshot = picture.snapshot;
+                command.search_result = true;
+                command.tile_radius = static_cast<u8>(kTouchCardRadius);
+                if (const auto* attachment = item_attachment(s, picture)) {
+                    command.id = attachment->id;
+                    command.kind = MessageMediaCommandKind::attachment;
+                    command.format = static_cast<u8>(message_rich_attachment_format(store, *attachment));
+                    command.animated = message_rich_attachment_animated(*attachment);
+                } else if (const auto* embed = item_embed(s, picture)) {
+                    MessageRichEmbedMediaSelection selected{};
+                    if (message_rich_embed_resource_select(store, *embed, picture.resource, &selected)) {
+                        command.id = picture.message_id;
+                        command.kind = MessageMediaCommandKind::embed;
+                        command.format = static_cast<u8>(selected.format);
+                        command.embed_index = static_cast<u8>(picture.rich_index);
+                        command.embed_resource = static_cast<u8>(picture.resource);
+                    }
+                }
+                if (command.id) media->storage[media->count++] = command;
+            } else {
+                const float cx = (thumb.left + thumb.right) * .5f, cy = (thumb.top + thumb.bottom) * .5f;
+                p.icon(item_icon(s, item),
+                       {cx - kTouchCardIcon * .5f, cy - kTouchCardIcon * .5f, cx + kTouchCardIcon * .5f,
+                        cy + kTouchCardIcon * .5f},
+                       colors.muted);
+            }
+            p.rounded(card.avatar, theme.avatar_placeholder, kTouchCardAvatar * .5f)
+                .icon(UiIcon::channel, card.glyph, colors.muted);
+            if (hover || focus)
+                p.rounded_border({screen.left - 2, screen.top - 2, screen.right + 2, screen.bottom + 2}, Color{},
+                                 focus ? theme.tokens.border.focus : theme.interactive, kTouchCardRadius + 2, 2);
+            continue;
+        }
+#endif
         p.use<ui_background_paint_surface>(screen, theme, hover ? theme.surface_high : theme.surface,
                                            focus ? theme.tokens.border.focus : theme.surface_high,
                                            theme.scale.radius_md, 1.f, 1.f, kGradient, UiBackgroundTier::low,
@@ -893,15 +1020,25 @@ bool paint_items(PaintStream* out, const UiSearchScene& s, const Theme& theme,
     return p.end();
 }
 bool paint_tabs(PaintStream* out, const UiSearchScene& s, const Theme& theme) noexcept {
-    if (!s.content->tabs)
-        return true;
+    if (!s.content->tabs) return true;
     UiPaint p{out, theme};
+#if defined(MAICORD_TOUCH_SHELL)
+    if (touch(s)) {
+        const float line = touch_header(s).bottom + kTouchTabRow;
+        p.rounded({s.panel.left, line, s.panel.right, line + kUiTouchRowDivider}, ui_touch_table_colors(theme).divider,
+                  0);
+        const auto r = s.content->tab < kUiSearchTabSlots ? ui_bounds(s, s.tabs[s.content->tab]) : UiRect{};
+        if (ui_rect_has_area(r))
+            p.rounded({r.left + s.touch_tab_gap * .5f, line - kTouchUnderline, r.right - s.touch_tab_gap * .5f, line},
+                      theme.tokens.emphasis.outline, kTouchUnderline * .5f);
+        return p.end();
+    }
+#endif
     const auto panel = s.panel;
     p.separator({panel.left + 8, panel.top + 115, panel.right - 8, panel.top + 116});
     for (u32 i = 0; p && i < 5; ++i) {
         const auto r = ui_bounds(s, s.tabs[i]);
-        if (!ui_rect_has_area(r))
-            continue;
+        if (!ui_rect_has_area(r)) continue;
         if (ui_hovered(s, s.tabs[i]) || ui_focused(s, s.tabs[i]))
             p.rounded({r.left, r.top, r.right, r.bottom - 3},
                       ui_background_hover_color(theme, theme.interactive_hover, .18f), 6);
@@ -917,45 +1054,126 @@ bool rebuild(UiSearchScene& s) noexcept {
                                      : UiSearchTarget{};
     clear_bytes(s.targets, s.storage.widgets.count * sizeof(UiSearchTarget));
     s.root = ui_scene_root(&s.widgets, utf8_literal("Message search"));
-    if (!s.root.generation)
-        return false;
+    if (!s.root.generation) return false;
+#if defined(MAICORD_TOUCH_SHELL)
+    // The details page's results have no field: the page's tabs choose what they show.
+    s.edit = touch_details(s) ? UiWidgetHandle{}
+                              : add_action(s, s.field, UiSearchAction::edit, utf8_literal("Search messages"));
+#else
     s.edit = add_action(s, s.field, UiSearchAction::edit, utf8_literal("Search messages"));
+#endif
     // After the edit: the chip wins hit tests over the field it sits in.
     s.scope = ui_rect_has_area(s.scope_chip)
                   ? add_action(s, s.scope_chip, UiSearchAction::scope, utf8_literal("Remove search scope"))
                   : UiWidgetHandle{};
     const UiRect submit{s.field.right - 32, s.field.top, s.field.right, s.field.bottom};
-    s.buttons[0] = add_action(s, submit, UiSearchAction::submit, utf8_literal("Search"));
+#if defined(MAICORD_TOUCH_SHELL)
+    // The touch field has no Search button: the keyboard's action key searches.
+    s.buttons[0] = {};
+    if (!touch(s))
+#endif
+        s.buttons[0] = add_action(s, submit, UiSearchAction::submit, utf8_literal("Search"));
     s.count = 0;
     s.first = 0;
     s.page_count = 0;
     if (s.content->panel) {
         const auto p = s.panel;
-        // Icon button (× with a "Close search" tooltip), a 32-DIP square like the header buttons.
-        s.buttons[1] = add_action(s, ui_search_close_rectangle(p), UiSearchAction::close,
-                                  utf8_literal("Close search"));
-        s.buttons[2] = add_action(s, ui_rect_edges(p, ui_end(-196), ui_start(40), ui_end(-124), ui_start(72)),
-                                  UiSearchAction::filters, label(UiSearchAction::filters));
-        s.buttons[8] = add_action(s, ui_rect_edges(p, ui_end(-120), ui_start(40), ui_end(-8), ui_start(72)),
-                                  UiSearchAction::sort, label(UiSearchAction::sort));
-        for (u32 i = 0; i < 5; ++i) {
+#if defined(MAICORD_TOUCH_SHELL)
+        // The touch header's back (which closes the page) and Filters, squares as tall as the header at its ends;
+        // the sort at the end of the count's row.
+        if (touch_details(s)) {
+            reset_value(&s.buttons[1]);
+            reset_value(&s.buttons[2]);
+            reset_value(&s.buttons[8]);
+        } else if (touch(s)) {
+            const UiRect header = touch_header(s);
+            const float side = ui_rect_height(header);
+            s.buttons[1] = add_action(s, {header.left, header.top, header.left + side, header.bottom},
+                                      UiSearchAction::close, utf8_literal("Back"));
+            s.buttons[2] = add_action(s, {header.right - side, header.top, header.right, header.bottom},
+                                      UiSearchAction::filters, label(UiSearchAction::filters));
+            // The Recent tab's Photos & Media has no count's row: View all (the Media tab) ends its title's row.
+            // The Members and Channels lists have no sort.
+            if (touch_list(s)) reset_value(&s.buttons[8]);
+            else if (touch_recent_media(s)) {
+                const UiRect title = touch_media_title(s);
+                reset_value(&s.buttons[8]);
+                if (!add_action(s, {title.right - kTouchMediaViewAll, title.top, title.right, title.bottom},
+                                UiSearchAction::tab, utf8_literal("View all"), true, 1u /* Media */)
+                         .generation)
+                    return false;
+            } else
+                s.buttons[8] = add_action(s,
+                                          {p.right - kUiTouchCardMargin - 120, s.body.top - kTouchCountRow + 4,
+                                           p.right - kUiTouchCardMargin, s.body.top - 4},
+                                          UiSearchAction::sort, label(UiSearchAction::sort));
+        } else
+#endif
+        {
+            // Icon button (× with a "Close search" tooltip), a 32-DIP square like the header buttons.
+            s.buttons[1] = add_action(s, ui_search_close_rectangle(p), UiSearchAction::close,
+                                      utf8_literal("Close search"));
+            s.buttons[2] = add_action(s, ui_rect_edges(p, ui_end(-196), ui_start(40), ui_end(-124), ui_start(72)),
+                                      UiSearchAction::filters, label(UiSearchAction::filters));
+            s.buttons[8] = add_action(s, ui_rect_edges(p, ui_end(-120), ui_start(40), ui_end(-8), ui_start(72)),
+                                      UiSearchAction::sort, label(UiSearchAction::sort));
+        }
+        for (u32 i = 0; i < kUiSearchTabSlots; ++i) {
             reset_value(&s.tabs[i]);
-            if (!s.content->tabs)
-                continue;
+            if (!s.content->tabs) continue;
+#if defined(MAICORD_TOUCH_SHELL)
+            // The desktop's panel has the five message tabs alone (those before Members).
+            if (touch(s) || i >= kUiSearchTabMembers) continue;
+#endif
             const float width = (ui_rect_width(p) - 16) / 5;
             s.tabs[i] = add_action(
                 s, {p.left + 8 + i * width, p.top + 76, p.left + 8 + (i + 1) * width, p.top + 116},
                 UiSearchAction::tab, tab_label(i), menus_closed(s), i);
         }
+#if defined(MAICORD_TOUCH_SHELL)
+        // The touch tabs in Discord's order, each its label's width with half of the gap on either side.
+        if (touch(s) && s.content->tabs) {
+            const float top = touch_header(s).bottom;
+            // A server's seven tabs close their gaps (to 8 DIPs at the least) to fit the page's width.
+            const u32 count = minimum<u32>(s.content->touch_tab_count, kUiSearchTabSlots);
+            float labels = 0;
+            for (u32 slot = 0; slot < count; ++slot) labels += s.content->touch_tab_widths[slot];
+            const float room = ui_rect_width(p) - 2 * kUiTouchCardMargin;
+            s.touch_tab_gap = count > 1 && labels + kTouchTabGap * static_cast<float>(count - 1) > room
+                                  ? maximum(8.f, (ui_rect_width(p) - labels) / static_cast<float>(count + 1))
+                                  : kTouchTabGap;
+            float x = p.left + (s.touch_tab_gap < kTouchTabGap ? s.touch_tab_gap : kUiTouchCardMargin);
+            // The touch chooser (the suggestions, Filters) fills the page under the tabs: they stay to tap.
+            for (u32 slot = 0; slot < count; ++slot) {
+                const u8 tab = ui_search_touch_tab(slot, s.content->touch_tab_count);
+                const float width = s.content->touch_tab_widths[slot];
+                s.tabs[tab] = add_action(s, {x - s.touch_tab_gap * .5f, top, x + width + s.touch_tab_gap * .5f,
+                                             top + kTouchTabRow},
+                                         UiSearchAction::tab, ui_search_tab_label(tab), !s.content->sort_menu, tab);
+                x += width + s.touch_tab_gap;
+            }
+        }
+#endif
         static constexpr UiSearchAction sorts[] = {UiSearchAction::newest, UiSearchAction::oldest,
                                                    UiSearchAction::relevance};
-        for (u32 i = 0; i < 3; ++i)
-            reset_value(&s.buttons[3 + i]);
-        s.buttons[6] = add_action(s, ui_rect_edges(p, ui_start(8), ui_end(-36), ui_start(76), ui_end(-8)),
-                                  UiSearchAction::previous, label(UiSearchAction::previous),
-                                  s.content->previous);
-        s.buttons[7] = add_action(s, ui_rect_edges(p, ui_end(-72), ui_end(-36), ui_end(-8), ui_end(-8)),
-                                  UiSearchAction::next, label(UiSearchAction::next), s.content->next);
+        for (u32 i = 0; i < 3; ++i) reset_value(&s.buttons[3 + i]);
+#if defined(MAICORD_TOUCH_SHELL)
+        // The touch list grows as it scrolls (the app loads its next page): it has no pages to choose. When its next
+        // page failed, the row under it asks again (next).
+        if (touch(s)) {
+            reset_value(&s.buttons[6]);
+            reset_value(&s.buttons[7]);
+            if (touch_more_height(s))
+                s.buttons[7] = add_action(s, touch_more_rectangle(s), UiSearchAction::next, kTouchMoreText, true);
+        } else
+#endif
+        {
+            s.buttons[6] = add_action(s, ui_rect_edges(p, ui_start(8), ui_end(-36), ui_start(76), ui_end(-8)),
+                                      UiSearchAction::previous, label(UiSearchAction::previous),
+                                      s.content->previous);
+            s.buttons[7] = add_action(s, ui_rect_edges(p, ui_end(-72), ui_end(-36), ui_end(-8), ui_end(-8)),
+                                      UiSearchAction::next, label(UiSearchAction::next), s.content->next);
+        }
         const u32 page_size = s.content->page_size ? s.content->page_size : 25;
         const u64 total_pages = s.content->total / page_size + (s.content->total % page_size != 0);
         const u64 page = s.content->offset / page_size;
@@ -963,10 +1181,12 @@ bool rebuild(UiSearchScene& s) noexcept {
         const u32 slots = minimum(5u, static_cast<u32>(maximum(0.f, (ui_rect_width(p) - 176) / 32)));
         const u32 visible_pages = minimum(slots, static_cast<u32>(minimum(total_pages, u64{5})));
         const float pages_left = (p.left + p.right - visible_pages * 32.f + 4.f) * .5f;
+#if defined(MAICORD_TOUCH_SHELL)
+        if (!touch(s))
+#endif
         for (u32 i = 0; i < slots && start + i < total_pages; ++i) {
             const u64 index = start + i;
-            if (index > ~u32{0} / page_size)
-                break;
+            if (index > ~u32{0} / page_size) break;
             const u8 bytes = static_cast<u8>(decimal_write(s.page_text[i], index + 1));
             s.page_bytes[i] = bytes;
             const float x = pages_left + i * 32;
@@ -975,16 +1195,18 @@ bool rebuild(UiSearchScene& s) noexcept {
                              {s.page_text[i], bytes}, s.content->phase == UiSearchPhase::ready);
             ++s.page_count;
         }
+#if defined(MAICORD_TOUCH_SHELL)
+        if (touch_list(s)) {
+            if (!add_list(s)) return false;
+        } else
+#endif
         if (tiled(s)) {
-            if (!add_items(s))
-                return false;
+            if (!add_items(s)) return false;
         } else if (s.source && s.source->count) {
-            while (s.first < s.source->count && s.row_offsets[s.first + 1] <= s.scroll_dips)
-                ++s.first;
+            while (s.first < s.source->count && s.row_offsets[s.first + 1] <= s.scroll_dips) ++s.first;
             for (u32 i = s.first; i < s.source->count && s.count < kUiSearchVisibleRows; ++i) {
                 const float y = s.body.top + s.row_offsets[i] - s.scroll_dips;
-                if (y >= s.body.bottom)
-                    break;
+                if (y >= s.body.bottom) break;
                 UiSearchRow row{};
                 // The search bank holds decoded JSON text, OS-formatted dates and channel names, all valid UTF-8.
                 if (!s.source->resolve(s.source->context, i, &row) || !row.channel_id || !row.message_id)
@@ -1000,8 +1222,7 @@ bool rebuild(UiSearchScene& s) noexcept {
                 s.group_rectangles[s.count] = {card.left + 16, y, maximum(card.left + 16, jump.left - 8),
                                                y + heading};
                 s.row_rectangles[s.count] = card;
-                if (!ui_rect_has_area(ui_rect_intersection(card, s.body)))
-                    continue;
+                if (!ui_rect_has_area(ui_rect_intersection(card, s.body))) continue;
                 UiSearchTarget target = source_target(s, UiSearchAction::result, row.channel_id, row.message_id, i);
                 s.rows[s.count] = add(s, ui_rect_intersection(jump, s.body), target,
                                       row.access_check ? utf8_literal("Check access") : utf8_literal("Jump"),
@@ -1016,8 +1237,7 @@ bool rebuild(UiSearchScene& s) noexcept {
                         const auto* record = !rich_row ? nullptr
                                              : rich_scoped(*native.timeline->rich_store,
                                                            rich_row->message_id, child != 0);
-                        if (!record)
-                            continue;
+                        if (!record) continue;
                         for (u32 item = 0; item < record->attachment_count; ++item) {
                             const auto* node = message_scene_rich_item_layout_node(
                                 native, *rich_row, MessageSceneRichItemKind::attachment, item);
@@ -1044,8 +1264,7 @@ bool rebuild(UiSearchScene& s) noexcept {
                                 save_rectangle = ui_attachment_save_rectangle(file, true);
                             }
                             const auto save = rich_item_clip(s, save_rectangle, node->clip_rectangle);
-                            if (!ui_rect_has_area(save))
-                                continue;
+                            if (!ui_rect_has_area(save)) continue;
                             auto save_target = rich_target(s, row.channel_id, row.message_id, i,
                                                            MessageSceneRichItemKind::attachment, item,
                                                            child != 0);
@@ -1064,8 +1283,7 @@ bool rebuild(UiSearchScene& s) noexcept {
             for (u32 i = 0; i < 3; ++i) {
                 const float top = s.sort_chooser.top + 4 + i * 40;
                 const float bottom = minimum(top + 40, s.sort_chooser.bottom - 4);
-                if (bottom <= top)
-                    break;
+                if (bottom <= top) break;
                 s.buttons[3 + i] = add_action(s, {s.sort_chooser.left + 4, top, s.sort_chooser.right - 4, bottom},
                                               sorts[i], label(sorts[i]));
             }
@@ -1082,8 +1300,7 @@ bool rebuild(UiSearchScene& s) noexcept {
             target.source_index = index;
             target.source_revision = s.choice_source_revision;
             const auto added = add(s, rectangle, target, s.choice_source->rows[index].label);
-            if (!added.generation)
-                return false;
+            if (!added.generation) return false;
             // Selection belongs to the focused native edit. Value rows accept
             // pointers without joining Tab traversal or taking the TSF target.
             s.widgets.storage[added.slot].flags &= static_cast<u16>(~ui_widget_focusable);
@@ -1098,8 +1315,7 @@ bool rebuild(UiSearchScene& s) noexcept {
                 const float row = s.content->filters ? 40.f : 48.f;
                 const float top = s.chooser.top + 28 + i * row,
                             bottom = minimum(top + row, s.chooser.bottom - 4);
-                if (bottom <= top)
-                    break;
+                if (bottom <= top) break;
                 add_action(s, {s.chooser.left + 4, top, s.chooser.right - 4, bottom}, action, label(action));
             }
         if (chooser_open(s) && recent_shown(s)) {
@@ -1111,8 +1327,7 @@ bool rebuild(UiSearchScene& s) noexcept {
                 return false;
             for (u32 i = 0; i < s.content->recent_count; ++i) {
                 const float top = heading + 28 + i * 36, bottom = minimum(top + 36, s.chooser.bottom - 4);
-                if (bottom <= top)
-                    break;
+                if (bottom <= top) break;
                 if (!add_action(s, {s.chooser.left + 4, top, s.chooser.right - 4, bottom},
                                 UiSearchAction::recent, s.content->recent[i], true, i)
                          .generation)

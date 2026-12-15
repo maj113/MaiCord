@@ -17,6 +17,9 @@
 #include "maicord/model/chat/chat_state.hpp"
 #include "maicord/model/chat/game_store.hpp"
 #include "maicord/media/core/asset.hpp"
+#if defined(MAICORD_TOUCH_SHELL)
+#include "maicord/ui/layout/density.hpp"
+#endif
 
 namespace maicord {
 namespace {
@@ -40,14 +43,11 @@ inline constexpr usize kMessageComposerSceneStorageBytes =
     alignof(UiWidget) + alignof(UiLayoutNode);
 
 inline bool initialize_owned_storage(MessageComposerScene* scene) noexcept {
-    if (!arena_initialize(&scene->owned_storage, kMessageComposerSceneStorageBytes, 0, 4 * 1024, ArenaTag::ui)) {
+    if (!arena_initialize(&scene->owned_storage, kMessageComposerSceneStorageBytes, 0, 4 * 1024, ArenaTag::ui))
         return false;
-    }
     // The new arena already supplies zero-filled presentation and widget storage.
     auto* storage = arena_allocate<MessageComposerPresentationStorage>(&scene->owned_storage);
-    if (!storage) {
-        return false;
-    }
+    if (!storage) return false;
     scene->display = storage->display;
     scene->reply_label = storage->reply_label;
     scene->attachment_strip = &storage->attachment_strip;
@@ -95,20 +95,17 @@ u32 plugin_slot_count() noexcept {
 inline constexpr float kComposerReplyHeight = 28.0f;
 inline constexpr float kComposerTypingHeight = 20.0f;
 
-bool reply_label_equal(const MessageComposerScene& scene, const Utf8View& label) noexcept {
-    return utf8_equal(Utf8View{scene.reply_label, scene.reply_label_bytes}, label);
-}
-
 inline bool composer_can_send(const MessageComposer& model, bool channel_allows,
                               MessageComposerAttachmentInput attachments, u8 premium_type) noexcept {
     const bool present = attachments.label.bytes != 0;
-    return (!present || (attachments.ready && attachments.can_attach)) &&
+#if defined(MAICORD_TOUCH_SHELL)
+    const bool ready = attachments.ready || attachments.uploading;
+#else
+    const bool ready = attachments.ready;
+#endif
+    return (!present || (ready && attachments.can_attach)) &&
            message_composer_can_send(model, channel_allows, message_composer_maximum_codepoints(premium_type),
                                      present || attachments.retained_content);
-}
-
-inline bool typing_label_equal(const MessageComposerScene& scene, Utf8View label) noexcept {
-    return utf8_equal(Utf8View{scene.typing_label, scene.typing_label_bytes}, label);
 }
 
 bool update_placeholder(MessageComposerScene* scene, const MessageComposer& model,
@@ -119,56 +116,48 @@ bool update_placeholder(MessageComposerScene* scene, const MessageComposer& mode
     const Utf8View name =
         channel ? chat_state_store_channel_name(*context->state, *channel) : Utf8View{};
     const bool replaced = context && context->placeholder_override.bytes;
-    const Utf8View prefix = replaced        ? context->placeholder_override
+#if defined(MAICORD_TOUCH_SHELL)
+    // Discord mobile quotes a thread's name: Message "name".
+    const bool quoted = g_ui_touch_lists && !replaced && name.bytes && channel->type >= 10 && channel->type <= 12;
+#else
+    constexpr bool quoted = false;
+#endif
+    const Utf8View prefix = replaced          ? context->placeholder_override
+                            : quoted          ? utf8_literal("Message \"")
                             : name.bytes != 0 ? utf8_literal("Message #")
                                               : utf8_literal("Message");
     char text[kMessageComposerPlaceholderBytes];
     u32 used = minimum<u32>(prefix.bytes, sizeof(text));
     copy_bytes(text, prefix.data, used);
-    for (u32 offset = 0; !replaced && offset < name.bytes;) {
-        const Utf8DecodeResult decoded = utf8_decode_one(name.data + offset, name.bytes - offset);
-        if (!decoded.valid || decoded.width > sizeof(text) - used)
-            break;
-        copy_bytes(text + used, name.data + offset, decoded.width);
-        used += decoded.width;
-        offset += decoded.width;
-    }
-    if (utf8_equal(Utf8View{scene->placeholder, scene->placeholder_bytes}, Utf8View{text, used})) {
+    if (!replaced) used += utf8_copy_truncated(text + used, sizeof(text) - used, name);
+    if (quoted && used < sizeof(text)) text[used++] = '"';
+    if (utf8_equal(Utf8View{scene->placeholder, scene->placeholder_bytes}, Utf8View{text, used}))
         return false;
-    }
     copy_bytes(scene->placeholder, text, used);
     scene->placeholder_bytes = static_cast<u16>(used);
     return true;
 }
 
-UiLayoutStyle root_style(const UiResolvedThemeStyles* styles = nullptr) noexcept {
-    UiLayoutStyle style = ui_layout_style();
-    style.flow = UiLayoutFlow::vertical;
-    style.width = ui_layout_fill();
-    style.height = ui_layout_fill();
+UiLayoutStyle controls_style(const UiResolvedThemeStyles* styles = nullptr) noexcept {
+    UiLayoutStyle style = ui_layout_fill_style(ui_layout_node_visible);
+    style.flow = UiLayoutFlow::horizontal;
     style.gap = ui_theme_metrics(styles).composer_padding;
     style.horizontal_alignment = UiLayoutAlignment::stretch;
     style.vertical_alignment = UiLayoutAlignment::stretch;
+    return style;
+}
+
+UiLayoutStyle root_style(const UiResolvedThemeStyles* styles = nullptr) noexcept {
+    UiLayoutStyle style = controls_style(styles);
+    style.flow = UiLayoutFlow::vertical;
     style.flags = static_cast<u16>(ui_layout_node_visible | ui_layout_node_clip_children);
     return style;
 }
 
 UiLayoutStyle surface_style(const UiResolvedThemeStyles* styles = nullptr) noexcept {
     UiLayoutStyle style = root_style(styles);
-    style.padding =
-        UiInsets{ui_theme_metrics(styles).composer_padding, ui_theme_metrics(styles).composer_padding,
-                 ui_theme_metrics(styles).composer_padding, ui_theme_metrics(styles).composer_padding};
-    return style;
-}
-
-UiLayoutStyle controls_style(const UiResolvedThemeStyles* styles = nullptr) noexcept {
-    UiLayoutStyle style = ui_layout_style();
-    style.flow = UiLayoutFlow::horizontal;
-    style.width = ui_layout_fill();
-    style.height = ui_layout_fill();
-    style.gap = ui_theme_metrics(styles).composer_padding;
-    style.horizontal_alignment = UiLayoutAlignment::stretch;
-    style.vertical_alignment = UiLayoutAlignment::stretch;
+    const float padding = ui_theme_metrics(styles).composer_padding;
+    style.padding = UiInsets{padding, padding, padding, padding};
     return style;
 }
 
@@ -196,15 +185,12 @@ UiLayoutStyle fixed_control_style(float width, const UiResolvedThemeStyles* styl
 }
 
 UiLayoutStyle edit_style(const UiResolvedThemeStyles* styles = nullptr) noexcept {
-    UiLayoutStyle style = ui_layout_style();
-    style.width = ui_layout_fill();
-    style.height = ui_layout_fill();
+    UiLayoutStyle style = ui_layout_fill_style(
+        static_cast<u16>(ui_layout_node_visible | ui_layout_node_clip_children | ui_layout_node_text_content));
     style.padding = UiInsets{ui_theme_metrics(styles).menu_gap, ui_theme_metrics(styles).menu_padding,
                              ui_theme_metrics(styles).menu_gap, ui_theme_metrics(styles).menu_padding};
     style.horizontal_alignment = UiLayoutAlignment::stretch;
     style.vertical_alignment = UiLayoutAlignment::stretch;
-    style.flags = static_cast<u16>(ui_layout_node_visible | ui_layout_node_clip_children |
-                                   ui_layout_node_text_content);
     return style;
 }
 
@@ -247,8 +233,7 @@ float controls_text_width(float composer_width, const UiResolvedThemeStyles* sty
 }
 // The height of the wrapped toolbar below the compact width (0 at or above it). composer_width is positive.
 float controls_toolbar_height(float composer_width, const UiResolvedThemeStyles* styles, u32 plugin_count) noexcept {
-    if (composer_width >= compact_controls_minimum_width(styles, plugin_count))
-        return 0.f;
+    if (composer_width >= compact_controls_minimum_width(styles, plugin_count)) return 0.f;
     const float gap = ui_theme_metrics(styles).composer_padding;
     const float available = maximum(0.f, composer_width - gap - gap);
     const u32 trailing = 4u + plugin_count;
@@ -286,33 +271,59 @@ void configure_controls(MessageComposerScene* scene, const UiRect& viewport, flo
         scene->attachment_strip && scene->attachment_strip->count ? UiInsets{} : reply_style(styles).padding;
     typing->spec.style.padding.right = ui_theme_metrics(styles).composer_padding;
     const float width = ui_rect_width(viewport);
-    // The recording bar folds the media pickers and plugins away.
+#if defined(MAICORD_TOUCH_SHELL)
+    const bool touch = message_composer_scene_touch_box(*scene);
+#else
+    constexpr bool touch = false;
+#endif
+    // The recording bar folds the media pickers and plugins away; the touch shell folds GIF and sticker into the
+    // expression panel, as Discord's mobile app does. Follow keeps only the notice and its button.
     const bool voice_bar = ui_composer_voice_bar_visible(scene->voice_mode);
-    const bool compact = compact_controls(width, styles, scene->plugin_count) || voice_bar;
+    const bool follow = scene->follow != MessageComposerFollow::none;
+    const bool compact = compact_controls(width, styles, scene->plugin_count) || voice_bar || touch;
     const UiWidgetHandle accessories[]{scene->add_attachment, scene->gif, scene->sticker, scene->emoji,
                                        scene->send};
     const UiLayoutStyle accessory = fixed_control_style(accessory_width(styles), styles);
     for (u32 i = 0; i < 5; ++i) {
         auto* node = layout(accessories[i]);
         node->spec.style = accessory;
-        if (compact && (i == 1 || i == 2)) // GIF and sticker
+        if ((compact && (i == 1 || i == 2)) || (follow && i != 4)) // GIF and sticker; all but Send for Follow
             node->spec.style.flags = static_cast<u16>(node->spec.style.flags & ~ui_layout_node_visible);
     }
     for (u32 i = 0; i < kMessageComposerPluginSlots; ++i) {
         auto* plugin = layout(scene->plugin_slots[i]);
         plugin->spec.style = accessory;
-        if (i >= scene->plugin_count || voice_bar)
+        if (i >= scene->plugin_count || voice_bar || follow)
             plugin->spec.style.flags = static_cast<u16>(plugin->spec.style.flags & ~ui_layout_node_visible);
     }
-    const float toolbar = controls_toolbar_height(width, styles, scene->plugin_count);
+    const float toolbar = touch || follow ? 0.f : controls_toolbar_height(width, styles, scene->plugin_count);
     controls->spec.style = controls_style(styles);
     edit->spec.style = edit_style(styles);
     scene->widgets.layout.wrap_nodes = toolbar != 0.f ? 1u : 0u;
+    if (follow) {
+        auto* send = layout(scene->send);
+        send->spec.style.width = ui_layout_fixed(kMessageComposerFollowButtonWidth);
+        // The bar's button keeps the same gap to the surface's right edge as above and below it.
+        const UiInsets& inset = surface_node->spec.style.padding;
+        const float row = ui_rect_height(viewport) - chrome - inset.top - inset.bottom;
+        send->spec.style.margin.right = maximum(0.f, (row - accessory.height.value) * .5f);
+#if defined(MAICORD_TOUCH_SHELL)
+        // The card: the notice over a full-width button, inset alike from the card's sides and bottom.
+        if (scene->follow == MessageComposerFollow::card) {
+            controls->spec.style.flow = UiLayoutFlow::vertical;
+            controls->spec.style.gap = kMessageComposerFollowCardGap;
+            send->spec.style.width = ui_layout_fill();
+            send->spec.style.height = ui_layout_fixed(kMessageComposerFollowButtonHeight);
+            send->spec.style.margin.right = 0.f;
+            edit->spec.style.padding.left = edit->spec.style.padding.right = 0.f;
+            surface_node->spec.style.padding.left = surface_node->spec.style.padding.right =
+                surface_node->spec.style.padding.bottom = kMessageComposerFollowCardInset;
+        }
+#endif
+    }
     if (toolbar != 0.f) {
         const auto surface = surface_style(styles);
         controls->spec.style.flow = UiLayoutFlow::horizontal_wrap;
-        // A fixed editor consumes the remainder of the first row; the wrap
-        // engine then fits the trailing actions into the available width.
         edit->spec.style.width =
             ui_layout_fixed(controls_text_width(width, styles, scene->plugin_count) +
                             edit->spec.style.padding.left + edit->spec.style.padding.right);
@@ -322,6 +333,22 @@ void configure_controls(MessageComposerScene* scene, const UiRect& viewport, flo
         controls->measure_constraint = {maximum(0.f, width - surface.padding.left - surface.padding.right),
                                         kMaximumUiCoordinate};
     }
+#if defined(MAICORD_TOUCH_SHELL)
+    // The touch shell's box: the strips span it edge to edge, the input row is inset alike on every side, and its
+    // buttons are squares.
+    if (touch) {
+        constexpr float inset = kMessageComposerTouchInset, button = kMessageComposerTouchButton;
+        surface_node->spec.style.padding = UiInsets{};
+        surface_node->spec.style.gap = 0.f;
+        controls->spec.style.padding = UiInsets{inset, inset, inset, inset};
+        const UiWidgetHandle squares[]{scene->add_attachment, scene->emoji, scene->send};
+        for (const UiWidgetHandle handle : squares) {
+            auto* node = layout(handle);
+            node->spec.style.width = node->spec.style.height = ui_layout_fixed(button);
+        }
+        reply->spec.style.padding = UiInsets{12.f, 0.f, inset, 0.f};
+    }
+#endif
 }
 
 u64 projection_input_signature(const MessageComposerScene& scene, const MessageComposer& model,
@@ -343,10 +370,8 @@ u64 projection_input_signature(const MessageComposerScene& scene, const MessageC
     }
     signature = hash64_mix(signature, context ? reinterpret_cast<usize>(context->users) : 0);
     signature = hash64_mix(signature, context ? reinterpret_cast<usize>(context->state) : 0);
-    if (context && context->users)
-        signature = hash64_mix(signature, context->users->revision);
-    if (context && context->games)
-        signature = hash64_mix(signature, context->games->revision);
+    if (context && context->users) signature = hash64_mix(signature, context->users->revision);
+    if (context && context->games) signature = hash64_mix(signature, context->games->revision);
     if (context && context->state) {
         signature = hash64_mix(signature, context->state->guild_mutations |
                                               static_cast<u64>(context->state->channel_mutations) << 32);
@@ -361,8 +386,7 @@ u64 projection_input_signature(const MessageComposerScene& scene, const MessageC
                                               static_cast<u64>(context->state->name_wasted) << 32);
         for (u32 index = 0; index < scene.projection_span_count; ++index) {
             const auto& span = scene.projection_spans[index];
-            if (span.kind != MessageComposerProjectionKind::role)
-                continue;
+            if (span.kind != MessageComposerProjectionKind::role) continue;
             const auto* role =
                 chat_state_store_find_role(*context->state, context->guild_id, span.target);
             signature = hash64_mix(signature, span.target);
@@ -398,30 +422,18 @@ inline void banner_row(UiLayoutNode* node, bool shown, float height) noexcept {
 
 UiWidgetHandle control_handle(const MessageComposerScene& scene, MessageComposerControl control) noexcept {
     switch (control) {
-    case MessageComposerControl::add_attachment:
-        return scene.add_attachment;
-    case MessageComposerControl::attachments:
-        return scene.attachments;
-    case MessageComposerControl::edit:
-        return scene.edit;
-    case MessageComposerControl::emoji:
-        return scene.emoji;
-    case MessageComposerControl::gif:
-        return scene.gif;
-    case MessageComposerControl::sticker:
-        return scene.sticker;
-    case MessageComposerControl::send:
-        return scene.send;
-    case MessageComposerControl::cancel_reply:
-        return scene.reply_cancel;
-    case MessageComposerControl::command_close:
-        return scene.command_close;
-    case MessageComposerControl::reply_mention:
-        return scene.reply_mention;
-    case MessageComposerControl::typing_indicator:
-        return scene.typing_indicator;
-    default:
-        return ui_widget_invalid_handle();
+    case MessageComposerControl::add_attachment: return scene.add_attachment;
+    case MessageComposerControl::attachments: return scene.attachments;
+    case MessageComposerControl::edit: return scene.edit;
+    case MessageComposerControl::emoji: return scene.emoji;
+    case MessageComposerControl::gif: return scene.gif;
+    case MessageComposerControl::sticker: return scene.sticker;
+    case MessageComposerControl::send: return scene.send;
+    case MessageComposerControl::cancel_reply: return scene.reply_cancel;
+    case MessageComposerControl::command_close: return scene.command_close;
+    case MessageComposerControl::reply_mention: return scene.reply_mention;
+    case MessageComposerControl::typing_indicator: return scene.typing_indicator;
+    default: return ui_widget_invalid_handle();
     }
 }
 
@@ -446,9 +458,7 @@ constexpr Utf8View kGameIconCell = utf8_literal("\xE2\x80\x83\xE2\x80\x86");
 // `first` is below source.bytes and holds the token's '<'.
 bool projected_token_at(const Utf8View& source, u32 first, const MessageComposerProjectionContext* context,
                         ProjectedToken* token) noexcept {
-    if (source.bytes - first < 4) {
-        return false;
-    }
+    if (source.bytes - first < 4) return false;
     u32 cursor = first + 1;
     MessageComposerProjectionKind kind{};
     char marker = 0;
@@ -460,9 +470,7 @@ bool projected_token_at(const Utf8View& source, u32 first, const MessageComposer
     } else if (source.data[cursor] == '@') {
         marker = '@';
         ++cursor;
-        if (cursor < source.bytes && source.data[cursor] == '!') {
-            ++cursor;
-        }
+        if (cursor < source.bytes && source.data[cursor] == '!') ++cursor;
         if (cursor < source.bytes && source.data[cursor] == '&') {
             kind = MessageComposerProjectionKind::role;
             ++cursor;
@@ -480,26 +488,19 @@ bool projected_token_at(const Utf8View& source, u32 first, const MessageComposer
         const u32 name_first = cursor;
         while (cursor < source.bytes && source.data[cursor] != ':') {
             const char c = source.data[cursor++];
-            if (!(ascii_is_alnum(c) || c == '_'))
-                return false;
+            if (!(ascii_is_alnum(c) || c == '_')) return false;
         }
-        if (cursor == name_first || cursor == source.bytes)
-            return false;
+        if (cursor == name_first || cursor == source.bytes) return false;
         ++cursor;
     } else {
         return false;
     }
     const u32 digits_first = cursor;
-    while (cursor < source.bytes && source.data[cursor] >= '0' && source.data[cursor] <= '9') {
-        ++cursor;
-    }
-    if (cursor >= source.bytes || source.data[cursor] != '>') {
-        return false;
-    }
+    while (cursor < source.bytes && source.data[cursor] >= '0' && source.data[cursor] <= '9') ++cursor;
+    if (cursor >= source.bytes || source.data[cursor] != '>') return false;
     u64 id = 0;
-    if (!decimal_parse_padded({source.data + digits_first, cursor - digits_first}, &id) || id == 0) {
+    if (!decimal_parse_padded({source.data + digits_first, cursor - digits_first}, &id) || id == 0)
         return false;
-    }
     if (kind != MessageComposerProjectionKind::emoji && kind != MessageComposerProjectionKind::game &&
         (!context || !context->state))
         return false;
@@ -520,37 +521,27 @@ bool projected_token_at(const Utf8View& source, u32 first, const MessageComposer
         // chip, any other "@unknown-game" as plain text.
         label = context && context->games ? game_store_name(*context->games, id) : Utf8View{};
         icon_cell = label.bytes != 0;
-        if (!icon_cell)
-            label = utf8_literal("unknown-game");
-        else
-            marker = 0;
+        if (!icon_cell) label = utf8_literal("unknown-game");
+        else marker = 0;
     } else {
         const RoleRecord* role =
             chat_state_store_find_role(*context->state, context->guild_id, id);
         label = role ? chat_state_store_role_name(*context->state, *role) : Utf8View{};
         color = role ? role->color : 0;
     }
-    if (label.bytes == 0 || !label.data) {
-        return false;
-    }
+    if (label.bytes == 0 || !label.data) return false;
     *token = ProjectedToken{label, id, cursor + 1, color, kind, marker, animated, icon_cell};
     return true;
 }
 
 u32 display_offset_from_source(const MessageComposerScene& scene, u32 source) noexcept {
-    if (source == 0) {
-        return 0;
-    }
+    if (source == 0) return 0;
     const u32 source_last = scene.display_source_last;
-    if (source >= source_last) {
-        return scene.display_bytes;
-    }
+    if (source >= source_last) return scene.display_bytes;
     i64 adjustment = 0;
     for (u32 index = 0; index < scene.projection_span_count; ++index) {
         const MessageComposerProjectionSpan& span = scene.projection_spans[index];
-        if (source <= span.source_first) {
-            break;
-        }
+        if (source <= span.source_first) break;
         if (source < span.source_last) {
             if (span.kind == MessageComposerProjectionKind::regional_flag)
                 return span.display_first + source - span.source_first;
@@ -573,8 +564,7 @@ void update_source_styles(MessageComposerScene* scene, const MessageComposer& mo
     scene->styles_revision = model.text_revision;
 }
 void append_display_style(MessageComposerScene* scene, u32 first, u32 count, u32 flags) noexcept {
-    if (!count || !flags)
-        return;
+    if (!count || !flags) return;
     if (scene->display_style_count) {
         auto& last = scene->display_styles[scene->display_style_count - 1];
         if (last.flags == flags && last.byte_offset + last.byte_count == first) {
@@ -586,8 +576,7 @@ void append_display_style(MessageComposerScene* scene, u32 first, u32 count, u32
         scene->display_styles[scene->display_style_count++] = {first, count, flags};
 }
 inline bool display_style_available(const MessageComposerScene& scene, u32 first, u32 flags) noexcept {
-    if (!flags || scene.display_style_count < kTextStyleSpanMaximum)
-        return true;
+    if (!flags || scene.display_style_count < kTextStyleSpanMaximum) return true;
     const auto& last = scene.display_styles[scene.display_style_count - 1];
     return last.flags == flags && last.byte_offset + last.byte_count == first;
 }
@@ -653,8 +642,7 @@ void project_display(MessageComposerScene* scene, const MessageComposer& model,
         }
         if (option_chip || game_head || (!option_chip && cursor == game_end_at)) {
             const bool game_chip = !option_chip;
-            if (game_chip)
-                head = game_head;
+            if (game_chip) head = game_head;
             const auto& option = game_chip ? MessageComposerOptionChip{} : context->option_chips[chip];
             const bool named = game_chip || option.key_last > option.name_first;
             const Utf8View name = game_chip ? utf8_literal("@game")
@@ -689,11 +677,10 @@ void project_display(MessageComposerScene* scene, const MessageComposer& model,
                     cursor, last, display_first, scene->display_bytes, 0,
                     head ? MessageComposerProjectionKind::command_option
                          : MessageComposerProjectionKind::command_option_end,
-                    flags, false};
+                    false, flags};
                 scene->atomic_spans[scene->projection_span_count++] = MessageComposerAtomicSpan{cursor, last};
                 append_display_style(scene, display_first, scene->display_bytes - display_first, style);
-                if (game_chip && !head)
-                    game_end_at = ~0u;
+                if (game_chip && !head) game_end_at = ~0u;
                 cursor = last;
                 continue;
             }
@@ -720,8 +707,7 @@ void project_display(MessageComposerScene* scene, const MessageComposer& model,
                                    kMessageComposerDisplayBytes - scene->display_bytes;
         if (projected) {
             const u32 display_first = scene->display_bytes;
-            if (token.marker)
-                scene->display[scene->display_bytes++] = token.marker;
+            if (token.marker) scene->display[scene->display_bytes++] = token.marker;
             if (token.icon_cell) {
                 copy_bytes(scene->display + scene->display_bytes, kGameIconCell.data, kGameIconCell.bytes);
                 scene->display_bytes += kGameIconCell.bytes;
@@ -730,7 +716,7 @@ void project_display(MessageComposerScene* scene, const MessageComposer& model,
             scene->display_bytes += token.label.bytes;
             scene->projection_spans[scene->projection_span_count++] = MessageComposerProjectionSpan{
                 cursor,      token.source_last, display_first, scene->display_bytes,
-                token.color, token.kind,        token.id,      token.animated};
+                token.color, token.kind,        token.animated, token.id};
             // Flags retain the model's existing Unicode caret/delete policy.
             // The media projection changes no source bytes or atomic boundary.
             scene->atomic_spans[scene->projection_span_count - 1] =
@@ -757,12 +743,10 @@ void project_display(MessageComposerScene* scene, const MessageComposer& model,
                 const auto& span = scene->source_styles[style_index];
                 stop = minimum(stop, span.byte_offset > cursor ? span.byte_offset : span.byte_offset + span.byte_count);
             }
-            if (game_end_at > cursor)
-                stop = minimum(stop, game_end_at);
+            if (game_end_at > cursor) stop = minimum(stop, game_end_at);
             for (u32 n = 0; context && n < context->option_chip_count; ++n) {
                 const auto& option = context->option_chips[n];
-                if (option.head_first > cursor)
-                    stop = minimum<u32>(stop, option.head_first);
+                if (option.head_first > cursor) stop = minimum<u32>(stop, option.head_first);
                 if (option.end_last > option.value_last && option.value_last > cursor)
                     stop = minimum<u32>(stop, option.value_last);
             }
@@ -778,9 +762,7 @@ void project_display(MessageComposerScene* scene, const MessageComposer& model,
             }
         }
         const Utf8DecodeResult decoded = utf8_decode_one(model.text + cursor, end - cursor);
-        if (!decoded.valid || decoded.width > kMessageComposerDisplayBytes - scene->display_bytes) {
-            break;
-        }
+        if (!decoded.valid || decoded.width > kMessageComposerDisplayBytes - scene->display_bytes) break;
         append_display_style(scene, scene->display_bytes, decoded.width, style);
         // A command option end marker (U+2063) outside a chip, until the next
         // command sync removes it, shows as a hair space of the same UTF-8 and
@@ -848,6 +830,14 @@ bool store_attachment_tiles(MessageComposerScene* scene, const ConstSlice<UiComp
 
 void clamp_attachment_scroll(MessageComposerScene* scene) noexcept {
     auto& strip = *scene->attachment_strip;
+#if defined(MAICORD_TOUCH_SHELL)
+    if (strip.count && message_composer_scene_touch_box(*scene)) {
+        strip.scroll = ui_composer_touch_strip_clamp_scroll(
+            ui_widget_manager_layout_node(scene->widgets, scene->attachments)->content_rectangle, strip.count,
+            strip.scroll);
+        return;
+    }
+#endif
     strip.scroll = strip.count ? ui_composer_attachment_strip_clamp_scroll(
                                      ui_widget_manager_layout_node(scene->widgets, scene->attachments)->content_rectangle,
                                      strip.count, strip.scroll)
@@ -899,6 +889,11 @@ constexpr ComposerWidgetSpec kComposerWidgets[]{
                     UiWidgetKind::text, composer_style_typing),
     composer_widget(&Scene::surface, &Scene::root, utf8_literal("ComposerSurface"), kComposerSurfaceId,
                     UiWidgetKind::container, composer_style_surface),
+#if defined(MAICORD_TOUCH_SHELL)
+    // The touch box's strip lies over the box, above its reply and option bars (Discord Android's).
+    composer_widget(&Scene::attachments, &Scene::surface, utf8_literal("Attachments"), kComposerAttachmentsId,
+                    UiWidgetKind::button, composer_style_reply),
+#endif
     composer_widget(&Scene::command_bar, &Scene::surface, utf8_literal("CommandBar"), kComposerCommandBarId,
                     UiWidgetKind::container, composer_style_banner),
     composer_widget(&Scene::command_close, &Scene::command_bar, utf8_literal("Close"), kComposerCommandCloseId,
@@ -909,8 +904,10 @@ constexpr ComposerWidgetSpec kComposerWidgets[]{
                     UiWidgetKind::button, composer_style_mention),
     composer_widget(&Scene::reply_cancel, &Scene::reply, utf8_literal("CancelReply"), kComposerReplyCancelId,
                     UiWidgetKind::button, composer_style_cancel),
+#if !defined(MAICORD_TOUCH_SHELL)
     composer_widget(&Scene::attachments, &Scene::surface, utf8_literal("Attachments"), kComposerAttachmentsId,
                     UiWidgetKind::button, composer_style_reply),
+#endif
     composer_widget(&Scene::controls, &Scene::surface, utf8_literal("ComposerControls"), kComposerControlsId,
                     UiWidgetKind::container, composer_style_controls, ui_widget_enabled),
     composer_widget(&Scene::add_attachment, &Scene::controls, utf8_literal("AddAttachment"), kComposerAttachmentId,
@@ -1000,11 +997,9 @@ bool message_composer_scene_initialize_owned(MessageComposerScene* scene) noexce
 
 bool message_composer_scene_bind_theme_styles(MessageComposerScene* scene,
                                               const UiResolvedThemeStyles* styles) noexcept {
-    if (styles && !styles->ready)
-        return false;
+    if (styles && !styles->ready) return false;
     const u32 revision = styles ? styles->geometry_revision : 0;
-    if (scene->theme_styles == styles && scene->observed_geometry_revision == revision)
-        return false;
+    if (scene->theme_styles == styles && scene->observed_geometry_revision == revision) return false;
     scene->theme_styles = styles;
     scene->observed_geometry_revision = revision;
     scene->measured_row_height = 0.f;
@@ -1023,12 +1018,31 @@ float message_composer_scene_toolbar_height(float composer_width,
     return composer_width <= 0.f ? 0.f : controls_toolbar_height(composer_width, styles, plugin_slot_count());
 }
 
-static float composer_row_height(float natural, const UiResolvedThemeStyles* styles) noexcept {
-    const auto& metrics = ui_theme_metrics(styles);
-    const float minimum_height =
-        maximum(kMessageComposerMinimumHeight,
-                maximum(32.f, metrics.control_height) + 2.f * metrics.composer_padding);
+// The input row: at least a control high with the surface's padding, at most the maximum. The touch shell's row
+// holds its square buttons inset alike on every side.
+static float composer_row_height(const MessageComposerScene& scene, float natural) noexcept {
+    const auto& metrics = ui_theme_metrics(scene.theme_styles);
+    float minimum_height = maximum(kMessageComposerMinimumHeight,
+                                   maximum(32.f, metrics.control_height) + 2.f * metrics.composer_padding);
+#if defined(MAICORD_TOUCH_SHELL)
+    if (message_composer_scene_touch_box(scene))
+        minimum_height = maximum(minimum_height, kMessageComposerTouchButton + 2.f * kMessageComposerTouchInset);
+#endif
     return minimum(kMessageComposerMaximumHeight, maximum(minimum_height, natural));
+}
+
+float message_composer_scene_controls_rows_height(const MessageComposerScene& scene, float composer_width) noexcept {
+#if defined(MAICORD_TOUCH_SHELL)
+    // The card's button, the gap over it and the card's deeper bottom inset.
+    if (scene.follow == MessageComposerFollow::card)
+        return kMessageComposerFollowButtonHeight + kMessageComposerFollowCardGap + kMessageComposerFollowCardInset -
+               ui_theme_metrics(scene.theme_styles).composer_padding;
+    // The touch box keeps its buttons in its one row at every width (configure_controls): no toolbar wraps below it.
+    if (message_composer_scene_touch_box(scene)) return 0.f;
+#endif
+    return scene.follow != MessageComposerFollow::none
+               ? 0.f
+               : message_composer_scene_toolbar_height(composer_width, scene.theme_styles);
 }
 
 float message_composer_scene_measured_height(const MessageComposerScene& scene,
@@ -1037,16 +1051,22 @@ float message_composer_scene_measured_height(const MessageComposerScene& scene,
     const float extras = message_composer_scene_chrome_height(
         scene.reply_message_id != 0, message_composer_scene_attachment_row(scene),
         styles, scene.command_bar_name_bytes != 0);
-    return composer_row_height(text_height + editor_padding_height(styles), styles) +
-           message_composer_scene_toolbar_height(ui_rect_width(scene.viewport), styles) + extras;
+    float natural = text_height + editor_padding_height(styles);
+#if defined(MAICORD_TOUCH_SHELL)
+    // The touch row's inset replaces the surface's padding.
+    if (message_composer_scene_touch_box(scene))
+        natural += 2.f * (kMessageComposerTouchInset - ui_theme_metrics(styles).composer_padding);
+#endif
+    return composer_row_height(scene, natural) +
+           message_composer_scene_controls_rows_height(scene, ui_rect_width(scene.viewport)) + extras;
 }
 
 float message_composer_scene_cached_height(const MessageComposerScene& scene, bool reply, u8 attachments,
                                            float composer_width, bool command_bar) noexcept {
     const auto* styles = scene.theme_styles;
     const float width = composer_width > 0.f ? composer_width : ui_rect_width(scene.viewport);
-    return composer_row_height(scene.measured_row_height, styles) +
-           message_composer_scene_toolbar_height(width, styles) +
+    return composer_row_height(scene, scene.measured_row_height) +
+           message_composer_scene_controls_rows_height(scene, width) +
            message_composer_scene_chrome_height(reply, attachments, styles, command_bar);
 }
 
@@ -1074,8 +1094,7 @@ MessageComposerSceneResult message_composer_scene_update(
         return failure(MessageComposerSceneError::invalid_input);
     }
     message_composer_scene_bind_theme_styles(scene, scene->theme_styles);
-    if (projection && projection->state)
-        scene->premium_type = projection->state->self_premium_type;
+    if (projection && projection->state) scene->premium_type = projection->state->self_premium_type;
     if (scene->model != model) {
         if (scene->model && scene->model->atomic_spans.data == scene->atomic_spans)
             reset_value(&scene->model->atomic_spans);
@@ -1121,21 +1140,34 @@ MessageComposerSceneResult message_composer_scene_update(
     const auto enabled_if = [](bool enabled) noexcept {
         return static_cast<u16>(ui_widget_hit_test | ui_widget_focusable | (enabled ? ui_widget_enabled : 0));
     };
+    // Follow: the notice takes no input and Send is the Follow button.
+    const MessageComposerFollow follow = projection ? projection->follow : MessageComposerFollow::none;
+    const bool follow_changed = scene->follow != follow;
+    scene->follow = follow;
+    const bool editing = follow == MessageComposerFollow::none;
     // While recording, Add deletes the recording and Emoji stops or plays it.
-    add->flags = projection && projection->command.name_bytes ? ui_widget_none :
+    add->flags = (projection && projection->command.name_bytes) || !editing ? ui_widget_none :
         enabled_if(voice_bar ? voice_controls : attachments.can_attach);
-    send->flags = enabled_if(send_enabled);
-    emoji->flags = enabled_if(voice_bar ? voice_controls : channel_allows_send);
+    send->flags = editing ? enabled_if(send_enabled) : kComposerFocusFlags;
+    emoji->flags = !editing ? ui_widget_none : enabled_if(voice_bar ? voice_controls : channel_allows_send);
     const u32 plugin_count = plugin_slot_count();
+#if defined(MAICORD_TOUCH_SHELL)
+    const bool folded = projection && projection->touch;
+#else
+    constexpr bool folded = false;
+#endif
     gif->flags = sticker->flags =
-        compact_controls(ui_rect_width(viewport), scene->theme_styles, plugin_count) || voice_bar
+        compact_controls(ui_rect_width(viewport), scene->theme_styles, plugin_count) || voice_bar || folded || !editing
             ? ui_widget_none
             : enabled_if(can_send);
-    edit->flags = voice_bar ? static_cast<u16>(ui_widget_hit_test) : enabled_if(channel_allows_send);
+    edit->flags = !editing  ? ui_widget_none
+                  : voice_bar ? static_cast<u16>(ui_widget_hit_test)
+                              : enabled_if(channel_allows_send);
     for (u32 i = 0; i < kMessageComposerPluginSlots; ++i)
         ui_widget_manager_resolve(&scene->widgets, scene->plugin_slots[i])->flags =
-            i < plugin_count && !voice_bar ? static_cast<u16>(ui_widget_enabled | ui_widget_hit_test | ui_widget_focusable)
-                                           : ui_widget_none;
+            i < plugin_count && !voice_bar && editing
+                ? static_cast<u16>(ui_widget_enabled | ui_widget_hit_test | ui_widget_focusable)
+                : ui_widget_none;
     const bool plugins_changed = scene->plugin_count != plugin_count;
     scene->plugin_count = static_cast<u8>(plugin_count);
     UiWidget* reply = ui_widget_manager_resolve(&scene->widgets, scene->reply);
@@ -1172,7 +1204,7 @@ MessageComposerSceneResult message_composer_scene_update(
     command_bar->flags = ui_widget_none;
     command_close->flags = scene->command_bar_name_bytes != 0 ? kComposerInteractiveFlags : ui_widget_none;
     const bool reply_changed =
-        scene->reply_message_id != reply_message_id || !reply_label_equal(*scene, reply_label);
+        scene->reply_message_id != reply_message_id || !utf8_equal({scene->reply_label, scene->reply_label_bytes}, reply_label);
     reply_mention_visible &= reply_message_id != 0;
     const bool mention_visibility_changed = scene->reply_mention_visible != reply_mention_visible;
     mention_layout->spec.style.flags = static_cast<u16>(
@@ -1180,24 +1212,58 @@ MessageComposerSceneResult message_composer_scene_update(
     mention->flags = reply_mention_visible
                          ? static_cast<u16>(ui_widget_enabled | ui_widget_hit_test | ui_widget_focusable)
                          : ui_widget_none;
-    const bool typing_changed = !typing_label_equal(*scene, typing_label);
+    const bool typing_changed = !utf8_equal({scene->typing_label, scene->typing_label_bytes}, typing_label);
+#if defined(MAICORD_TOUCH_SHELL)
+    // The touch box's strip lies over the box (ui_composer_touch_strip_height), and stays while it closes.
+    const u8 attachment_row = (attachments.tiles.count || ui_composer_touch_strip_closing()) && projection &&
+                                      projection->touch && editing
+                                  ? message_composer_attachment_row_touch
+                                  : message_composer_attachment_row(attachments);
+#else
     const u8 attachment_row = message_composer_attachment_row(attachments);
+#endif
     const u8 previous_attachment_row = message_composer_scene_attachment_row(*scene);
     const bool tiles_changed = store_attachment_tiles(scene, attachments.tiles);
     const bool attachments_changed =
         !utf8_equal(message_composer_scene_attachment_label(*scene), attachments.label) ||
         scene->attachments_ready != attachments.ready || scene->can_attach != attachments.can_attach ||
-        scene->retained_content != attachments.retained_content || tiles_changed;
+        scene->retained_content != attachments.retained_content || tiles_changed
+#if defined(MAICORD_TOUCH_SHELL)
+        || scene->attachments_uploading != attachments.uploading || scene->send_waiting != attachments.send_waiting
+#endif
+        ;
     banner_row(attachment_layout, attachment_row != 0, ui_composer_attachment_strip_height());
     attachment_layout->spec.style.padding = attachment_row ? UiInsets{} : reply_style(scene->theme_styles).padding;
     attachment_widget->flags = attachment_row ? kComposerInteractiveFlags : ui_widget_none;
     banner_row(reply_layout, reply_message_id != 0, kComposerReplyHeight);
+#if defined(MAICORD_TOUCH_SHELL)
+    // The touch box has no gaps between its rows: each row above the input takes the gap below it, so the box
+    // keeps its height. The reply strip spans the box; the others keep an inset.
+    const bool touch = projection && projection->touch;
+    const u32 reply_name_color = projection ? projection->reply_name_color : 0;
+    const bool touch_changed = scene->touch != touch || scene->reply_name_color != reply_name_color;
+    scene->touch = touch;
+    scene->reply_name_color = reply_name_color;
+    auto& bar_padding = command_bar_layout->spec.style.padding;
+    bar_padding = UiInsets{kUiMenuRowHorizontalPadding, 0.f, 0.f, 0.f};
+    if (message_composer_scene_touch_box(*scene)) {
+        const float gap = ui_theme_metrics(scene->theme_styles).composer_padding;
+        banner_row(reply_layout, reply_message_id != 0, kComposerReplyHeight + gap);
+        banner_row(command_bar_layout, scene->command_bar_name_bytes != 0, kMessageComposerCommandBarHeight + gap);
+        banner_row(attachment_layout, attachment_row != 0, ui_composer_touch_strip_height());
+        attachment_layout->spec.style.padding = UiInsets{};
+        bar_padding = UiInsets{kMessageComposerTouchInset, gap, kMessageComposerTouchInset, 0.f};
+    }
+#else
+    constexpr bool touch_changed = false;
+#endif
     reply->flags = ui_widget_none;
     cancel->flags = reply_message_id != 0 ? kComposerInteractiveFlags : ui_widget_none;
     ui_widget_manager_reconcile_input(&scene->widgets);
     const bool attachments_resized = previous_attachment_row != attachment_row;
     const bool relayout = scene->geometry_dirty || !scene->active || reply_changed || plugins_changed ||
-                          mention_visibility_changed || attachments_resized || bar_resized ||
+                          mention_visibility_changed || attachments_resized || bar_resized || touch_changed ||
+                          follow_changed ||
                           !ui_rect_equal(scene->viewport, viewport);
     bool changed = relayout || scene->model != model || scene->observed_revision != model->revision ||
                    scene->command.name_bytes != (projection ? projection->command.name_bytes : 0) ||
@@ -1226,7 +1292,6 @@ MessageComposerSceneResult message_composer_scene_update(
         scene->projection_input_signature = projection_input_signature(*scene, *model, projection);
         scene->projected_selection = selection;
     } else if (scene->projected_selection != selection) {
-        // The projection did not read the caret: a caret move changes the display selection only.
         scene->display_caret = display_offset_from_source(*scene, model->caret);
         scene->display_anchor = display_offset_from_source(*scene, model->anchor);
         scene->projected_selection = selection;
@@ -1253,14 +1318,17 @@ MessageComposerSceneResult message_composer_scene_update(
     clamp_attachment_scroll(scene);
     scene->attachments_ready = attachments.ready;
     scene->can_attach = attachments.can_attach;
+#if defined(MAICORD_TOUCH_SHELL)
+    scene->attachments_uploading = attachments.uploading;
+    scene->send_waiting = attachments.send_waiting;
+#endif
     scene->retained_content = attachments.retained_content;
     scene->active = true;
     return MessageComposerSceneResult{MessageComposerSceneError::none, changed};
 }
 
 UiRect message_composer_scene_command_avatar(const MessageComposerScene& scene) noexcept {
-    if (!scene.active || scene.command.avatar.kind == MediaAssetKind::none)
-        return {};
+    if (!scene.active || scene.command.avatar.kind == MediaAssetKind::none) return {};
     const auto* attachment = message_composer_scene_layout_node(scene, MessageComposerControl::add_attachment);
     const float extent = ui_theme_metrics(scene.theme_styles).menu_icon;
     const float x = (attachment->rectangle.left + attachment->rectangle.right) * .5f;
@@ -1270,35 +1338,21 @@ UiRect message_composer_scene_command_avatar(const MessageComposerScene& scene) 
 
 MessageComposerControl message_composer_scene_hit_test(const MessageComposerScene& scene, float x,
                                                        float y) noexcept {
-    if (!scene.active) {
-        return MessageComposerControl::none;
-    }
+    if (!scene.active) return MessageComposerControl::none;
     const UiWidgetHandle hit = ui_widget_manager_hit_test(scene.widgets, x, y);
     const UiWidget* widget = ui_widget_manager_resolve(scene.widgets, hit);
-    if (!widget) {
-        return MessageComposerControl::none;
-    }
+    if (!widget) return MessageComposerControl::none;
     switch (widget->id) {
-    case kComposerAttachmentId:
-        return MessageComposerControl::add_attachment;
-    case kComposerEditId:
-        return MessageComposerControl::edit;
-    case kComposerEmojiId:
-        return MessageComposerControl::emoji;
-    case kComposerGifId:
-        return MessageComposerControl::gif;
-    case kComposerStickerId:
-        return MessageComposerControl::sticker;
-    case kComposerSendId:
-        return MessageComposerControl::send;
-    case kComposerReplyCancelId:
-        return MessageComposerControl::cancel_reply;
-    case kComposerCommandCloseId:
-        return MessageComposerControl::command_close;
-    case kComposerReplyMentionId:
-        return MessageComposerControl::reply_mention;
-    case kComposerAttachmentsId:
-        return MessageComposerControl::attachments;
+    case kComposerAttachmentId: return MessageComposerControl::add_attachment;
+    case kComposerEditId: return MessageComposerControl::edit;
+    case kComposerEmojiId: return MessageComposerControl::emoji;
+    case kComposerGifId: return MessageComposerControl::gif;
+    case kComposerStickerId: return MessageComposerControl::sticker;
+    case kComposerSendId: return MessageComposerControl::send;
+    case kComposerReplyCancelId: return MessageComposerControl::cancel_reply;
+    case kComposerCommandCloseId: return MessageComposerControl::command_close;
+    case kComposerReplyMentionId: return MessageComposerControl::reply_mention;
+    case kComposerAttachmentsId: return MessageComposerControl::attachments;
     default:
         return widget->id >= kComposerPluginId && widget->id < kComposerPluginId + scene.plugin_count
                    ? MessageComposerControl::plugin_slot
@@ -1307,8 +1361,7 @@ MessageComposerControl message_composer_scene_hit_test(const MessageComposerScen
 }
 
 u32 message_composer_scene_plugin_slot(const MessageComposerScene& scene, float x, float y) noexcept {
-    if (!scene.active)
-        return kMessageComposerPluginSlots;
+    if (!scene.active) return kMessageComposerPluginSlots;
     const UiWidget* widget = ui_widget_manager_resolve(scene.widgets, ui_widget_manager_hit_test(scene.widgets, x, y));
     return widget && widget->id >= kComposerPluginId && widget->id < kComposerPluginId + scene.plugin_count
                ? widget->id - kComposerPluginId
@@ -1324,6 +1377,10 @@ Utf8View message_composer_scene_attachment_label(const MessageComposerScene& sce
     return Utf8View{scene.attachment_strip->label, scene.attachment_label_bytes};
 }
 u8 message_composer_scene_attachment_row(const MessageComposerScene& scene) noexcept {
+#if defined(MAICORD_TOUCH_SHELL)
+    if ((scene.attachment_strip->count || ui_composer_touch_strip_closing()) && message_composer_scene_touch_box(scene))
+        return message_composer_attachment_row_touch;
+#endif
     return scene.attachment_strip->count ? message_composer_attachment_row_strip : message_composer_attachment_row_none;
 }
 ConstSlice<UiComposerAttachmentTile> message_composer_scene_attachment_tiles(const MessageComposerScene& scene) noexcept {
@@ -1333,11 +1390,9 @@ UiComposerAttachmentStripView message_composer_scene_attachment_view(const Messa
                                                                      bool focus_visible) noexcept {
     UiComposerAttachmentStripView view{};
     view.hovered = view.selected = kUiComposerAttachmentNoTile;
-    if (!scene.active || !scene.attachment_strip->count)
-        return view;
+    if (!scene.active || !scene.attachment_strip->count) return view;
     const auto* node = ui_widget_manager_layout_node(scene.widgets, scene.attachments);
-    if (!node->visible)
-        return view;
+    if (!node->visible) return view;
     const auto& strip = *scene.attachment_strip;
     view.tiles = {strip.tiles, strip.count};
     view.strip = ui_rect_intersection(node->content_rectangle, node->clip_rectangle);
@@ -1347,31 +1402,42 @@ UiComposerAttachmentStripView message_composer_scene_attachment_view(const Messa
     view.selected = message_composer_scene_attachment_selected(scene);
     view.focus_visible = focus_visible && ui_widget_handle_matches(scene.widgets.focused, scene.attachments);
     view.owner = {&scene.widgets, scene.attachments};
+#if defined(MAICORD_TOUCH_SHELL)
+    view.touch = message_composer_scene_touch_box(scene);
+    view.opacity = g_ui_composer_touch_strip.shown;
+    view.spinner_phase = g_ui_composer_touch_strip.spinner_phase;
+#endif
     return view;
 }
 UiComposerAttachmentHit message_composer_scene_attachment_hit(const MessageComposerScene& scene, float x,
                                                               float y) noexcept {
     const auto view = message_composer_scene_attachment_view(scene, false);
+#if defined(MAICORD_TOUCH_SHELL)
+    if (view.touch) return ui_composer_touch_strip_hit(view.strip, view.tiles, view.scroll, x, y);
+#endif
     return ui_composer_attachment_strip_hit(view.strip, view.tiles, view.scroll, x, y);
 }
 bool message_composer_scene_attachment_hover(MessageComposerScene* scene, UiComposerAttachmentHit hit) noexcept {
     auto& strip = *scene->attachment_strip;
-    if (hit.index >= strip.count)
-        hit = {kUiComposerAttachmentNoTile, UiComposerAttachmentPart::none};
-    if (strip.hovered == hit.index && strip.hovered_part == hit.part)
-        return false;
+    if (hit.index >= strip.count) hit = {kUiComposerAttachmentNoTile, UiComposerAttachmentPart::none};
+    if (strip.hovered == hit.index && strip.hovered_part == hit.part) return false;
     strip.hovered = hit.index;
     strip.hovered_part = hit.part;
     return true;
 }
 bool message_composer_scene_attachment_scroll(MessageComposerScene* scene, float delta) noexcept {
-    if (!scene->attachment_strip->count || delta != delta)
-        return false;
+    if (!scene->attachment_strip->count || delta != delta) return false;
     const auto view = message_composer_scene_attachment_view(*scene, false);
+#if defined(MAICORD_TOUCH_SHELL)
+    const float next = view.touch ? ui_composer_touch_strip_clamp_scroll(view.strip, scene->attachment_strip->count,
+                                                                         scene->attachment_strip->scroll + delta)
+                                  : ui_composer_attachment_strip_clamp_scroll(
+                                        view.strip, scene->attachment_strip->count, scene->attachment_strip->scroll + delta);
+#else
     const float next = ui_composer_attachment_strip_clamp_scroll(view.strip, scene->attachment_strip->count,
                                                                  scene->attachment_strip->scroll + delta);
-    if (next == scene->attachment_strip->scroll)
-        return false;
+#endif
+    if (next == scene->attachment_strip->scroll) return false;
     scene->attachment_strip->scroll = next;
     return true;
 }
@@ -1382,27 +1448,32 @@ bool message_composer_scene_attachment_select(MessageComposerScene* scene, u32 i
     strip.selected_id = id;
     if (index < strip.count) {
         const auto view = message_composer_scene_attachment_view(*scene, false);
+#if defined(MAICORD_TOUCH_SHELL)
+        const float next = view.touch ? ui_composer_touch_strip_reveal(view.strip, strip.count, index, strip.scroll)
+                                      : ui_composer_attachment_strip_reveal(view.strip, strip.count, index, strip.scroll);
+#else
         const float next = ui_composer_attachment_strip_reveal(view.strip, strip.count, index, strip.scroll);
+#endif
         changed = changed || next != strip.scroll;
         strip.scroll = next;
     }
     return changed;
 }
 u32 message_composer_scene_attachment_selected(const MessageComposerScene& scene) noexcept {
-    if (!scene.attachment_strip->selected_id)
-        return kUiComposerAttachmentNoTile;
+    if (!scene.attachment_strip->selected_id) return kUiComposerAttachmentNoTile;
     for (u32 i = 0; i < scene.attachment_strip->count; ++i)
-        if (scene.attachment_strip->tiles[i].id == scene.attachment_strip->selected_id)
-            return i;
+        if (scene.attachment_strip->tiles[i].id == scene.attachment_strip->selected_id) return i;
     return kUiComposerAttachmentNoTile;
 }
 bool message_composer_scene_can_send(const MessageComposerScene& scene) noexcept {
+    MessageComposerAttachmentInput attachments{message_composer_scene_attachment_label(scene), scene.attachments_ready,
+                                               scene.can_attach, scene.retained_content, {}};
+#if defined(MAICORD_TOUCH_SHELL)
+    attachments.uploading = scene.attachments_uploading;
+#endif
     return scene.active && scene.model &&
            (!scene.reply_message_id || !scene.reply_mention_visible || scene.reply_sendable) &&
-           composer_can_send(*scene.model, scene.channel_allows_send,
-                             {message_composer_scene_attachment_label(scene), scene.attachments_ready,
-                              scene.can_attach, scene.retained_content},
-                             scene.premium_type);
+           composer_can_send(*scene.model, scene.channel_allows_send, attachments, scene.premium_type);
 }
 
 void message_composer_scene_set_voice(MessageComposerScene* scene, const UiComposerVoiceView* view) noexcept {
@@ -1422,7 +1493,7 @@ bool message_composer_scene_focus_edit(MessageComposerScene* scene) noexcept {
 
 bool message_composer_scene_focus_control(MessageComposerScene* scene,
                                           MessageComposerControl control) noexcept {
-    return scene && scene->active && control != MessageComposerControl::none &&
+    return scene->active && control != MessageComposerControl::none &&
            ui_widget_manager_focus(&scene->widgets, control_handle(*scene, control));
 }
 
@@ -1430,8 +1501,7 @@ MessageComposerControl message_composer_scene_focused_control(const MessageCompo
     if (!scene.active || !ui_widget_manager_input_enabled(scene.widgets, scene.widgets.focused))
         return MessageComposerControl::none;
     const auto* widget = ui_widget_manager_resolve(scene.widgets, scene.widgets.focused);
-    if (!widget || !(widget->flags & ui_widget_focusable))
-        return MessageComposerControl::none;
+    if (!widget || !(widget->flags & ui_widget_focusable)) return MessageComposerControl::none;
     static constexpr MessageComposerControl controls[] = {
         MessageComposerControl::command_close, MessageComposerControl::cancel_reply,
         MessageComposerControl::reply_mention,
@@ -1441,8 +1511,7 @@ MessageComposerControl message_composer_scene_focused_control(const MessageCompo
         MessageComposerControl::attachments};
     for (auto control : controls) {
         const auto handle = control_handle(scene, control);
-        if (ui_widget_handle_equal(handle, scene.widgets.focused))
-            return control;
+        if (ui_widget_handle_equal(handle, scene.widgets.focused)) return control;
     }
     return message_composer_scene_focused_plugin_slot(scene) < kMessageComposerPluginSlots
                ? MessageComposerControl::plugin_slot
@@ -1451,8 +1520,7 @@ MessageComposerControl message_composer_scene_focused_control(const MessageCompo
 
 u32 message_composer_scene_focused_plugin_slot(const MessageComposerScene& scene) noexcept {
     for (u32 i = 0; scene.active && i < scene.plugin_count; ++i)
-        if (ui_widget_handle_equal(scene.plugin_slots[i], scene.widgets.focused))
-            return i;
+        if (ui_widget_handle_equal(scene.plugin_slots[i], scene.widgets.focused)) return i;
     return kMessageComposerPluginSlots;
 }
 
@@ -1472,16 +1540,14 @@ Utf8View message_composer_scene_reply_label(const MessageComposerScene& scene) n
 }
 
 Utf8View message_composer_scene_reply_mention_label(const MessageComposerScene& scene) noexcept {
-    if (!scene.active || !scene.reply_message_id || !scene.reply_mention_visible)
-        return {};
+    if (!scene.active || !scene.reply_message_id || !scene.reply_mention_visible) return {};
     return scene.mention_reply_author ? utf8_literal("ON") : utf8_literal("OFF");
 }
 UiRect message_composer_scene_reply_mention_icon(const MessageComposerScene& scene) noexcept {
     const auto* mention = message_composer_scene_reply_mention_label(scene).bytes
                               ? message_composer_scene_layout_node(scene, MessageComposerControl::reply_mention)
                               : nullptr;
-    if (!mention)
-        return {};
+    if (!mention) return {};
     const auto r = mention->rectangle;
     const float y = (r.top + r.bottom) * .5f;
     return {r.left + kMessageComposerReplyMentionPadding, y - 8, r.left + kMessageComposerReplyMentionPadding + 16,
@@ -1492,8 +1558,7 @@ UiRect message_composer_scene_reply_mention_text(const MessageComposerScene& sce
     const auto* mention = ui_rect_has_area(icon)
                               ? message_composer_scene_layout_node(scene, MessageComposerControl::reply_mention)
                               : nullptr;
-    if (!mention)
-        return {};
+    if (!mention) return {};
     return {icon.right + 4, mention->rectangle.top, mention->rectangle.right - kMessageComposerReplyMentionPadding * .5f,
             mention->rectangle.bottom};
 }
@@ -1521,8 +1586,7 @@ Utf8View message_composer_scene_command_bar_detail(const MessageComposerScene& s
 UiRect message_composer_scene_command_bar_text_rectangle(const MessageComposerScene& scene) noexcept {
     const auto* bar = ui_widget_manager_layout_node(scene.widgets, scene.command_bar);
     const auto* close = message_composer_scene_layout_node(scene, MessageComposerControl::command_close);
-    if (!scene.command_bar_name_bytes)
-        return {};
+    if (!scene.command_bar_name_bytes) return {};
     auto rectangle = bar->content_rectangle;
     rectangle.right = maximum(rectangle.left, close->rectangle.left - ui_theme_metrics(scene.theme_styles).menu_gap);
     return rectangle;
@@ -1538,24 +1602,18 @@ Utf8View message_composer_scene_placeholder(const MessageComposerScene& scene) n
 
 u32 message_composer_scene_display_offset_from_model(const MessageComposerScene& scene,
                                                      u32 model_byte_offset) noexcept {
-    if (!scene.model || model_byte_offset > scene.model->bytes) {
-        return scene.display_bytes;
-    }
+    if (!scene.model || model_byte_offset > scene.model->bytes) return scene.display_bytes;
     return display_offset_from_source(scene, model_byte_offset);
 }
 
 u32 message_composer_scene_model_offset_from_display(const MessageComposerScene& scene,
                                                      u32 display_byte_offset) noexcept {
-    if (!scene.model) {
-        return 0;
-    }
+    if (!scene.model) return 0;
     const u32 display = minimum(display_byte_offset, scene.display_bytes);
     i64 adjustment = 0;
     for (u32 index = 0; index < scene.projection_span_count; ++index) {
         const MessageComposerProjectionSpan& span = scene.projection_spans[index];
-        if (display <= span.display_first) {
-            break;
-        }
+        if (display <= span.display_first) break;
         if (display < span.display_last) {
             if (span.kind == MessageComposerProjectionKind::regional_flag)
                 return span.source_first + display - span.display_first;
@@ -1572,8 +1630,7 @@ u32 message_composer_scene_model_offset_from_display(const MessageComposerScene&
 bool message_composer_scene_composition_range(const MessageComposerScene& scene,
                                               const TextCompositionSpan& span, u32* first,
                                               u32* last) noexcept {
-    if (!scene.model || span.start >= span.end)
-        return false;
+    if (!scene.model || span.start >= span.end) return false;
     u32 begin = 0, end = 0;
     const auto source = message_composer_text(*scene.model);
     if (!utf8_byte_offset_for_utf16_position(source, span.start, &begin) ||
@@ -1591,8 +1648,7 @@ bool message_composer_scene_composition_range(const MessageComposerScene& scene,
 
 u32 message_composer_scene_chip_ranges(const MessageComposerScene& scene,
                                        const Slice<MessageComposerChipRange>& output) noexcept {
-    if (!scene.model)
-        return 0;
+    if (!scene.model) return 0;
     const auto display = message_composer_scene_display_text(scene);
     // The value of the window's last chip ends past the text only when the
     // window holds the end of the draft.
@@ -1600,8 +1656,7 @@ u32 message_composer_scene_chip_ranges(const MessageComposerScene& scene,
     u32 count = 0;
     for (u32 index = 0; index < scene.projection_span_count && count < output.count; ++index) {
         const auto& span = scene.projection_spans[index];
-        if (span.kind != MessageComposerProjectionKind::command_option)
-            continue;
+        if (span.kind != MessageComposerProjectionKind::command_option) continue;
         const u8 flags = static_cast<u8>(span.target);
         u32 first = 0, last = 0;
         if (!utf8_utf16_position_for_byte_offset(display, span.display_first, &first) ||
@@ -1633,6 +1688,12 @@ float message_composer_scene_chrome_height(
     bool reply, u8 attachments, const UiResolvedThemeStyles* styles,
     bool command_bar) noexcept {
     const float gap = ui_theme_metrics(styles).composer_padding;
+#if defined(MAICORD_TOUCH_SHELL)
+    // The touch box's strip lies over the box, its own gap under it.
+    if (attachments == message_composer_attachment_row_touch)
+        return message_composer_scene_chrome_height(reply, message_composer_attachment_row_none, styles, command_bar) +
+               ui_composer_touch_strip_height();
+#endif
     // The typing strip is always reserved: the indicator draws inside it, so the message list above never moves.
     return (command_bar ? kMessageComposerCommandBarHeight + gap : 0.f) + (reply ? kComposerReplyHeight + gap : 0.f) +
            kComposerTypingHeight + gap +

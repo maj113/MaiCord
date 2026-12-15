@@ -13,20 +13,13 @@ inline constexpr u32 kMessageContextMaximumMediaItems = 5;
 inline constexpr u32 kMessageContextMaximumPopupItems =
     kMessageContextMaximumItems + kMessageContextMaximumMediaItems + kMessageContextMaximumExtraItems;
 
-enum class MessageContextControllerError : u8 {
-    none,
-    invalid_input,
-    menu,
-    popup,
-};
+enum class MessageContextControllerError : u8 { none, invalid_input, menu, popup };
 
 struct MessageContextControllerResult {
     MessageContextControllerError error;
     bool changed;
 
-    constexpr bool ok() const noexcept {
-        return error == MessageContextControllerError::none;
-    }
+    constexpr bool ok() const noexcept { return error == MessageContextControllerError::none; }
 };
 
 struct MessageContextController {

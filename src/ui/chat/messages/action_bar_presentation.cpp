@@ -22,19 +22,14 @@ static_assert(sizeof(kKindIcons) / sizeof(kKindIcons[0]) == static_cast<u32>(Mes
 
 bool message_action_bar_presentation_build(const MessageActionBar& bar, const Theme& theme,
                                            PaintStream* paint) noexcept {
-    if (!bar.active) {
-        return true;
-    }
+    if (kUiTouchShell || !bar.active) return true;
     // Clipped to the timeline viewport minus the overlays above it (unread
     // banner, jump pill), so the toolbar slides under them. An open bar has a
     // message, its owner and at most kMessageActionBarCapacity items (message_action_bar_open).
     const UiRect visible = message_action_bar_visible_rectangle(bar);
-    if (!ui_rect_has_area(visible) || !paint_stream_push_clip(paint, visible)) {
-        return false;
-    }
+    if (!ui_rect_has_area(visible) || !paint_stream_push_clip(paint, visible)) return false;
     UiPluginSlotNode plugins[kMessageActionBarPluginItems];
     const u32 plugin_count = ui_plugin_slot_toolbar(kUiPluginSlotMessageHover, bar.message_id, {plugins, kMessageActionBarPluginItems});
-    // The hover toolbar floats over the timeline like any popover.
     bool success = ui_surface_paint_plate(paint, bar.rectangle, theme, UiElevation::popover, theme.scale.radius_sm);
     for (u32 index = 0; success && index < bar.item_count; ++index) {
         const MessageActionBarItem& item = bar.items[index];
@@ -42,9 +37,7 @@ bool message_action_bar_presentation_build(const MessageActionBar& bar, const Th
             const Color hover = ui_background_hover_color(theme, theme.surface_high);
             success = paint_stream_push_rounded_border(paint, item.rectangle, hover, hover, 4.0f, 0.0f);
         }
-        if (!success) {
-            break;
-        }
+        if (!success) break;
         if (item.kind == MessageActionBarItemKind::plugin) {
             // A slot change since the bar opened leaves the cell blank until it reconfigures.
             if (item.catalog_index < plugin_count)
@@ -66,25 +59,18 @@ bool message_action_bar_presentation_build(const MessageActionBar& bar, const Th
 
 bool message_action_bar_text_presentation_build_output(const MessageActionBar& bar, const Theme& theme,
                                                        UiTextOutput* text) noexcept {
-    if (!bar.active) {
-        return true;
-    }
+    if (kUiTouchShell || !bar.active) return true;
     const UiRect visible = message_action_bar_visible_rectangle(bar);
-    if (!ui_rect_has_area(visible)) {
-        return false;
-    }
+    if (!ui_rect_has_area(visible)) return false;
     for (u32 index = 0; index < bar.item_count; ++index) {
         const MessageActionBarItem& item = bar.items[index];
-        if (item.kind != MessageActionBarItemKind::quick_reaction || item.glyph.bytes == 0)
-            continue;
-        if (!ui_rect_intersects(item.rectangle, visible))
-            continue;
+        if (item.kind != MessageActionBarItemKind::quick_reaction || item.glyph.bytes == 0) continue;
+        if (!ui_rect_intersects(item.rectangle, visible)) continue;
         if (!ui_text_output_push(text, UiTextCommand{item.glyph, bar.owner, item.rectangle, visible,
                                                      theme.text_primary, text_style_picker_emoji,
                                                      UiTextAlignment::center, UiTextAlignment::center,
-                                                     TextWrapping::no_wrap, TextOverflow::clip})) {
+                                                     TextWrapping::no_wrap, TextOverflow::clip}))
             return false;
-        }
     }
     return true;
 }

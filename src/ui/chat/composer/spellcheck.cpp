@@ -20,10 +20,8 @@ u64 lookup(const ComposerSpellcheck& s, u64 hash) noexcept {
     for (u32 probe = 0, slot = static_cast<u32>(hash >> 32) & (kComposerSpellcheckCacheCapacity - 1);
          probe < kComposerSpellcheckCacheCapacity; ++probe, slot = (slot + 1) & (kComposerSpellcheckCacheCapacity - 1)) {
         const u64 entry = s.cache[slot];
-        if (!entry)
-            return 0;
-        if ((entry & ~kVerdictMask) == hash)
-            return entry & kVerdictMask;
+        if (!entry) return 0;
+        if ((entry & ~kVerdictMask) == hash) return entry & kVerdictMask;
     }
     return 0;
 }
@@ -41,10 +39,8 @@ void store(ComposerSpellcheck* s, u64 hash, u64 verdict) noexcept {
     for (u32 slot = static_cast<u32>(hash >> 32) & (kComposerSpellcheckCacheCapacity - 1);;
          slot = (slot + 1) & (kComposerSpellcheckCacheCapacity - 1)) {
         u64& entry = s->cache[slot];
-        if (entry && (entry & ~kVerdictMask) != hash)
-            continue;
-        if (!entry)
-            ++s->cache_count;
+        if (entry && (entry & ~kVerdictMask) != hash) continue;
+        if (!entry) ++s->cache_count;
         entry = hash | verdict;
         return;
     }
@@ -70,8 +66,7 @@ struct PassResult {
 };
 bool marked(const ComposerSpellcheck& s, u64 hash, u32 first, u32 last) noexcept {
     for (u32 i = 0; i < s.span_count; ++i) {
-        if (s.spans[i].start > first)
-            break;
+        if (s.spans[i].start > first) break;
         if (s.spans[i].start == first && s.spans[i].end == last && s.span_hashes[i] == (hash | kMisspelled))
             return true;
     }
@@ -79,8 +74,7 @@ bool marked(const ComposerSpellcheck& s, u64 hash, u32 first, u32 last) noexcept
 }
 bool saved_misspelling(const ComposerSpellcheck& s, u64 hash) noexcept {
     for (u32 i = 0; i < s.span_count; ++i)
-        if (s.span_hashes[i] == (hash | kMisspelled))
-            return true;
+        if (s.span_hashes[i] == (hash | kMisspelled)) return true;
     return false;
 }
 PassResult pass(ComposerSpellcheck* s, const ComposerSpellcheckDocument& document, u32 budget,
@@ -107,18 +101,14 @@ PassResult pass(ComposerSpellcheck* s, const ComposerSpellcheckDocument& documen
                 verdict = kMisspelled;
             } else {
                 first = units.advance(token.first); last = units.advance(token.last); positions = true;
-                if (marked(*s, hash, first, last))
-                    verdict = kMisspelled;
+                if (marked(*s, hash, first, last)) verdict = kMisspelled;
             }
         }
-        if (!verdict && retain_marks && token.first < s->checked_through)
-            verdict = kCorrect;
+        if (!verdict && retain_marks && token.first < s->checked_through) verdict = kCorrect;
         if (!verdict) {
-            if (s->unavailable)
-                break;
+            if (s->unavailable) break;
             if (!budget) {
-                if (!pending)
-                    first_unchecked = token.first;
+                if (!pending) first_unchecked = token.first;
                 pending = true;
                 continue;
             }
@@ -135,8 +125,7 @@ PassResult pass(ComposerSpellcheck* s, const ComposerSpellcheckDocument& documen
             verdict = checked == ComposerSpellVerdict::misspelled ? kMisspelled : kCorrect;
             store(s, hash, verdict);
         }
-        if (verdict != kMisspelled || count == kComposerSpellcheckSpanCapacity)
-            continue;
+        if (verdict != kMisspelled || count == kComposerSpellcheckSpanCapacity) continue;
         if (!positions) {
             first = units.advance(token.first);
             last = units.advance(token.last);
@@ -153,8 +142,7 @@ PassResult pass(ComposerSpellcheck* s, const ComposerSpellcheckDocument& documen
         s->span_count = count;
     }
     copy_bytes(s->span_hashes, next_hashes, count * sizeof(next_hashes[0]));
-    if (!count)
-        s->saved_marks_may_be_evicted = false;
+    if (!count) s->saved_marks_may_be_evicted = false;
     return {changed, pending};
 }
 bool clear_spans(ComposerSpellcheck* s) noexcept {
@@ -173,8 +161,7 @@ bool composer_spellcheck_tick(ComposerSpellcheck* s, const ComposerSpellcheckDoc
         s->observed = false;
         s->checked_through = 0;
         const bool changed = clear_spans(s);
-        if (changed)
-            ++s->revision;
+        if (changed) ++s->revision;
         return changed;
     }
     const bool fresh = !s->observed || document.model != s->model || document.identity != s->identity;
@@ -200,37 +187,31 @@ bool composer_spellcheck_tick(ComposerSpellcheck* s, const ComposerSpellcheckDoc
     if (s->refresh) {
         s->refresh = false;
         s->checked_through = 0;
-        if (!s->due_at_ms)
-            s->due_at_ms = now_ms;
+        if (!s->due_at_ms) s->due_at_ms = now_ms;
     }
     if (s->due_at_ms && now_ms >= s->due_at_ms) {
         const auto result = pass(s, document, kComposerSpellcheckTickBudget);
         changed = changed || result.changed;
         s->due_at_ms = result.pending ? now_ms + kComposerSpellcheckContinueMs : 0;
     }
-    if (changed)
-        ++s->revision;
+    if (changed) ++s->revision;
     return changed;
 }
 
 static bool word_at(const ComposerSpellcheck& s, Utf8View text, u32 offset, SpellToken* word,
                     bool retain_marks) noexcept {
-    if (!s.span_count)
-        return false;
+    if (!s.span_count) return false;
     auto tokenizer = spell_tokenizer(text);
     Utf16Cursor units{text, 0, 0};
     SpellToken token{};
     while (spell_tokenizer_next(&tokenizer, &token)) {
-        if (token.first > offset)
-            return false;
-        if (offset > token.last)
-            continue;
+        if (token.first > offset) return false;
+        if (offset > token.last) continue;
         const u64 hash = key({text.data + token.first, token.last - token.first});
         const u64 verdict = lookup(s, hash);
         if (verdict != kMisspelled) {
             const u32 first = units.advance(token.first), last = units.advance(token.last);
-            if (verdict || !retain_marks || !marked(s, hash, first, last))
-                return false;
+            if (verdict || !retain_marks || !marked(s, hash, first, last)) return false;
         }
         *word = token;
         return true;
@@ -243,8 +224,7 @@ u32 composer_spellcheck_menu_build(ComposerSpellcheck* s, Utf8View text, u32 tex
     s->menu_word = false;
     s->suggestion_count = 0;
     SpellToken word{};
-    if (!word_at(*s, text, offset, &word, text_revision == s->span_text_revision))
-        return 0;
+    if (!word_at(*s, text, offset, &word, text_revision == s->span_text_revision)) return 0;
     const Utf8View value{text.data + word.first, word.last - word.first};
     s->suggestion_count = minimum(s->backend.suggest(s->backend.context, value,
                                                      {s->suggestion_text, sizeof(s->suggestion_text)},
@@ -277,15 +257,13 @@ ComposerSpellcheckActivation composer_spellcheck_menu_activate(ComposerSpellchec
     const Utf8View word{text.data + first, last - first};
     if (action < kComposerSpellcheckActionAdd) {
         const u32 index = action - kComposerSpellcheckActionBase;
-        if (index >= s->suggestion_count)
-            return {};
+        if (index >= s->suggestion_count) return {};
         return {ComposerSpellcheckEffect::replace, first, last, s->suggestions[index]};
     }
     s->backend.learn(s->backend.context, word, action == kComposerSpellcheckActionAdd);
     const u64 hash = key(word);
     for (u32 i = 0; i < s->span_count; ++i)
-        if (s->span_hashes[i] == (hash | kMisspelled))
-            s->span_hashes[i] = 0;
+        if (s->span_hashes[i] == (hash | kMisspelled)) s->span_hashes[i] = 0;
     store(s, hash, kCorrect);
     s->refresh = true;
     return {ComposerSpellcheckEffect::learned, first, last, {}};

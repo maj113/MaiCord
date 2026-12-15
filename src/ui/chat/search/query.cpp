@@ -12,34 +12,26 @@ namespace {
 u32 name_flag(const char* names, Utf8View value) noexcept {
     u32 flag = 1;
     for (NameList list{names}; list; list.next(), flag <<= 1)
-        if (utf8_equal(value, list.name()))
-            return flag;
+        if (utf8_equal(value, list.name())) return flag;
     return 0;
 }
-u32 author_type(Utf8View value) noexcept {
-    return name_flag(kMessageSearchAuthorTypeNames, value);
-}
+u32 author_type(Utf8View value) noexcept { return name_flag(kMessageSearchAuthorTypeNames, value); }
 // A negated value ("-link") moves the flag to the excluded set.
 bool negatable(const Utf8View& value, u32 (*parse)(Utf8View) noexcept, u32* included, u32* excluded) noexcept {
     const bool negated = value.bytes > 1 && value.data[0] == '-';
     const u32 flag = parse(negated ? Utf8View{value.data + 1, value.bytes - 1} : value);
-    if (!flag || ((negated ? *included : *excluded) & flag))
-        return false;
+    if (!flag || ((negated ? *included : *excluded) & flag)) return false;
     (negated ? *excluded : *included) |= flag;
     return true;
 }
 bool term(Utf8View value, char* output, u8* bytes, u32 capacity, bool hostname, bool extension) noexcept {
-    if (extension && value.bytes && value.data[0] == '.')
-        value = {value.data + 1, value.bytes - 1};
-    if (!value.bytes || value.bytes > capacity || *bytes)
-        return false;
+    if (extension && value.bytes && value.data[0] == '.') value = {value.data + 1, value.bytes - 1};
+    if (!value.bytes || value.bytes > capacity || *bytes) return false;
     for (u32 i = 0; i < value.bytes; ++i) {
         char c = value.data[i];
         const bool alnum = ascii_is_alnum(c);
-        if ((hostname && !alnum && c != '.' && c != '-') || (extension && !alnum))
-            return false;
-        if (hostname || extension)
-            c = ascii_lower(c);
+        if ((hostname && !alnum && c != '.' && c != '-') || (extension && !alnum)) return false;
+        if (hostname || extension) c = ascii_lower(c);
         output[i] = c;
     }
     *bytes = static_cast<u8>(value.bytes);
@@ -64,9 +56,7 @@ bool quoted_value(Utf8View value, Slice<char> storage, Utf8View* out) noexcept {
     *out = {storage.data, bytes};
     return true;
 }
-bool number(Utf8View t, u64* out) noexcept {
-    return decimal_parse(t, out) && *out != 0;
-}
+bool number(Utf8View t, u64* out) noexcept { return decimal_parse(t, out) && *out != 0; }
 bool append_id(Utf8View value, u64* ids, u8* count, const UiSearchQueryContext* context,
                bool channel) noexcept {
     if (!value.bytes) return false;
@@ -81,36 +71,26 @@ bool append_id(Utf8View value, u64* ids, u8* count, const UiSearchQueryContext* 
     }
     u64 id = 0;
     if (!number(value, &id)) {
-        if (mention || !context)
-            return false;
+        if (mention || !context) return false;
         const auto resolve = channel ? context->channel : context->user;
-        if (!resolve || !resolve(context->context, value, &id) || !id)
-            return false;
+        if (!resolve || !resolve(context->context, value, &id) || !id) return false;
     }
     for (u32 i = 0; i < *count; ++i)
-        if (ids[i] == id)
-            return true;
-    if (*count == kMessageSearchFilterIds)
-        return false;
+        if (ids[i] == id) return true;
+    if (*count == kMessageSearchFilterIds) return false;
     ids[(*count)++] = id;
     return true;
 }
 bool date(Utf8View value, u64* day) noexcept {
-    if (value.bytes != 10 || value.data[4] != '-' || value.data[7] != '-')
-        return false;
+    if (value.bytes != 10 || value.data[4] != '-' || value.data[7] != '-') return false;
     u32 year = 0, month = 0, d = 0;
     for (u32 i = 0; i < 10; ++i) {
-        if (i == 4 || i == 7)
-            continue;
+        if (i == 4 || i == 7) continue;
         const auto c = value.data[i];
-        if (c < '0' || c > '9')
-            return false;
-        if (i < 4)
-            year = year * 10 + c - '0';
-        else if (i < 7)
-            month = month * 10 + c - '0';
-        else
-            d = d * 10 + c - '0';
+        if (c < '0' || c > '9') return false;
+        if (i < 4) year = year * 10 + c - '0';
+        else if (i < 7) month = month * 10 + c - '0';
+        else d = d * 10 + c - '0';
     }
     if (year < 2015 || year > 2100 || !month || month > 12 || !d || d > civil_month_days(year, month))
         return false;
@@ -134,15 +114,19 @@ UiSearchQueryResult ui_search_query_parse(const Utf8View& text, MessageSearchSco
     q.scope_id = scope_id;
     q.sort = sort;
     q.limit = 25;
+#if defined(MAICORD_TOUCH_SHELL)
+    // The touch page's search of every DM (private_channels) has no id.
+    if ((!scope_id && scope != MessageSearchScope::private_channels) || !utf8_validate(text).valid ||
+        text.bytes > kMessageSearchContentBytes) {
+#else
     if (!scope_id || !utf8_validate(text).valid || text.bytes > kMessageSearchContentBytes) {
+#endif
         result.error = UiSearchQueryError::invalid_text;
         return result;
     }
     for (u32 at = 0; at < text.bytes;) {
-        while (at < text.bytes && text.data[at] == ' ')
-            ++at;
-        if (at == text.bytes)
-            break;
+        while (at < text.bytes && text.data[at] == ' ') ++at;
+        if (at == text.bytes) break;
         const u32 first = at;
         bool quoted = false, escaped = false;
         u32 quote_offset = first;
@@ -157,8 +141,7 @@ UiSearchQueryResult ui_search_query_parse(const Utf8View& text, MessageSearchSco
                 quoted = !quoted;
                 if (quoted) quote_offset = at;
             }
-            if (c == ' ' && !quoted)
-                break;
+            if (c == ' ' && !quoted) break;
             escaped = c == '\\' ? !escaped : false;
             ++at;
         }
@@ -169,8 +152,7 @@ UiSearchQueryResult ui_search_query_parse(const Utf8View& text, MessageSearchSco
         }
         const Utf8View token{text.data + first, at - first};
         u32 colon = 0;
-        while (colon < token.bytes && token.data[colon] != ':')
-            ++colon;
+        while (colon < token.bytes && token.data[colon] != ':') ++colon;
         const Utf8View key{token.data, colon};
         Utf8View value{token.data + minimum(colon + 1, token.bytes),
                        token.bytes - minimum(colon + 1, token.bytes)};
@@ -189,14 +171,10 @@ UiSearchQueryResult ui_search_query_parse(const Utf8View& text, MessageSearchSco
             result.error_offset = first;
             return result;
         }
-        if (!recognized)
-            filter = false;
-        else if (kind == 0)
-            ok = append_id(value, q.author_ids, &q.author_count, context, false);
-        else if (kind == 1)
-            ok = append_id(value, q.mention_ids, &q.mention_count, context, false);
-        else if (kind == 2)
-            ok = append_id(value, q.channel_ids, &q.channel_count, context, true);
+        if (!recognized) filter = false;
+        else if (kind == 0) ok = append_id(value, q.author_ids, &q.author_count, context, false);
+        else if (kind == 1) ok = append_id(value, q.mention_ids, &q.mention_count, context, false);
+        else if (kind == 2) ok = append_id(value, q.channel_ids, &q.channel_count, context, true);
         else if (kind == 3) {
             u32 included = q.has, excluded = q.has_excluded;
             ok = negatable(value, has, &included, &excluded);
@@ -242,10 +220,8 @@ UiSearchQueryResult ui_search_query_parse(const Utf8View& text, MessageSearchSco
                 return result;
             }
             const u64 start = day_first << 22, end = day_last << 22;
-            if (kind == 5)
-                q.max_id = q.max_id ? minimum(q.max_id, start) : start;
-            else if (kind == 6)
-                q.min_id = maximum(q.min_id, end);
+            if (kind == 5) q.max_id = q.max_id ? minimum(q.max_id, start) : start;
+            else if (kind == 6) q.min_id = maximum(q.min_id, end);
             else {
                 q.min_id = maximum(q.min_id, start);
                 q.max_id = q.max_id ? minimum(q.max_id, end) : end;
@@ -263,8 +239,7 @@ UiSearchQueryResult ui_search_query_parse(const Utf8View& text, MessageSearchSco
                 result.error_offset = first;
                 return result;
             }
-            if (q.content_bytes)
-                q.content[q.content_bytes++] = ' ';
+            if (q.content_bytes) q.content[q.content_bytes++] = ' ';
             copy_bytes(q.content + q.content_bytes, token.data, token.bytes);
             q.content_bytes += static_cast<u16>(token.bytes);
         }

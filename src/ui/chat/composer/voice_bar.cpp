@@ -26,8 +26,7 @@ u32 bar_count(float width) noexcept {
 
 UiComposerVoiceBarGeometry ui_composer_voice_bar_geometry(const UiRect& bar, const UiComposerVoiceView& view) noexcept {
     UiComposerVoiceBarGeometry g{};
-    if (!ui_rect_has_area(bar))
-        return g;
+    if (!ui_rect_has_area(bar)) return g;
     const float center = (bar.top + bar.bottom) * .5f;
     float left = bar.left + 4.f;
     if (view.mode == UiComposerVoiceMode::recording) {
@@ -50,16 +49,14 @@ UiComposerVoiceBarGeometry ui_composer_voice_bar_geometry(const UiRect& bar, con
 
 bool ui_composer_voice_bar_paint(const UiComposerVoiceView& view, UiRect bar, const Theme& theme,
                                  PaintStream* paint) noexcept {
-    if (!ui_composer_voice_bar_visible(view.mode) || !ui_rect_has_area(bar))
-        return true;
+    if (!ui_composer_voice_bar_visible(view.mode) || !ui_rect_has_area(bar)) return true;
     const auto g = ui_composer_voice_bar_geometry(bar, view);
     if (view.mode == UiComposerVoiceMode::recording &&
         !paint_stream_push_rounded(paint, g.dot, ui_theme_color_alpha(theme.tokens.accent.danger, view.pulse ? 1.f : .45f),
                                    kDot * .5f))
         return false;
     const u32 count = minimum(bar_count(ui_rect_width(g.waveform)), 512u);
-    if (!count)
-        return true;
+    if (!count) return true;
     const float center = (g.waveform.top + g.waveform.bottom) * .5f;
     const float peak_height = maximum(kMinimumPeak, ui_rect_height(g.waveform));
     const Color idle = ui_background_muted_text_color(theme);
@@ -78,15 +75,12 @@ bool ui_composer_voice_bar_paint(const UiComposerVoiceView& view, UiRect bar, co
         if (view.mode == UiComposerVoiceMode::recording) {
             // Bar i shows level (levels - count + i); older ones are idle.
             const u32 from_right = count - 1 - i;
-            if (from_right < levels)
-                value = view.levels[levels - 1 - from_right];
-            else
-                color = idle;
+            if (from_right < levels) value = view.levels[levels - 1 - from_right];
+            else color = idle;
         } else {
             const u32 first = i * kUiComposerVoiceWaveform / count;
             const u32 end = maximum(first + 1, (i + 1) * kUiComposerVoiceWaveform / count);
-            for (u32 s = first; s < end; ++s)
-                value = view.waveform[s] > value ? view.waveform[s] : value;
+            for (u32 s = first; s < end; ++s) value = view.waveform[s] > value ? view.waveform[s] : value;
             if ((static_cast<float>(i) + .5f) / static_cast<float>(count) > played &&
                 view.mode != UiComposerVoiceMode::failed)
                 color = idle;
@@ -102,8 +96,7 @@ bool ui_composer_voice_bar_paint(const UiComposerVoiceView& view, UiRect bar, co
 
 bool ui_composer_voice_bar_text(const UiComposerVoiceView& view, UiRect bar, UiRect clip, UiWidgetReference owner,
                                 const Theme& theme, UiTextOutput* output) noexcept {
-    if (!ui_composer_voice_bar_visible(view.mode) || !ui_rect_has_area(bar))
-        return true;
+    if (!ui_composer_voice_bar_visible(view.mode) || !ui_rect_has_area(bar)) return true;
     const auto g = ui_composer_voice_bar_geometry(bar, view);
     char time[24];
     u32 bytes = 0;

@@ -51,14 +51,7 @@ enum class UiComposerAttachmentPhase : u8 {
     failed,
 };
 
-enum class UiComposerAttachmentPart : u8 {
-    none,
-    tile,
-    retry,
-    spoiler,
-    edit,
-    remove,
-};
+enum class UiComposerAttachmentPart : u8 { none, tile, retry, spoiler, edit, remove };
 
 struct UiComposerAttachmentTile {
     u64 id;
@@ -156,8 +149,62 @@ struct UiComposerAttachmentStripView {
     UiComposerAttachmentPart hovered_part;
     u32 selected;
     bool focus_visible;
+#if defined(MAICORD_TOUCH_SHELL)
+    // The touch shell's strip (ui_composer_touch_strip_*): the paint, text and thumbnail functions take its geometry,
+    // its tiles drawn at `opacity` (g_ui_composer_touch_strip.shown while it opens), a preparing tile's spinner at
+    // `spinner_phase`.
+    bool touch;
+    float opacity;
+    u8 spinner_phase;
+#endif
     UiWidgetReference owner;
 };
+
+#if defined(MAICORD_TOUCH_SHELL)
+// The touch shell's strip (Discord Android's), over the composer box. A tap on a tile opens its sheet, on its button
+// removes it; a horizontal drag scrolls the row.
+inline constexpr float kUiComposerTouchStripTile = 60, kUiComposerTouchStripGap = 8, kUiComposerTouchStripLeading = 12,
+                       kUiComposerTouchStripTop = 8, kUiComposerTouchStripBottom = 12, kUiComposerTouchStripRadius = 8,
+                       kUiComposerTouchStripRemove = 20, kUiComposerTouchStripRemoveX = 8, kUiComposerTouchStripRemoveY = 4,
+                       kUiComposerTouchStripTarget = 36;
+inline constexpr float kUiComposerTouchStripHeight =
+    kUiComposerTouchStripTop + kUiComposerTouchStripTile + kUiComposerTouchStripBottom;
+// The strip opens and closes (Discord's layout animation): its height and its tiles' opacity follow `shown` from 0 to
+// 1 over kUiComposerTouchStripMotionUs, eased out (cubic). Once a host moves it (`hosted`,
+// ui_composer_touch_strip_step, laying the shell out at each step), the empty strip stays while it closes after its
+// last tile went; the scene, the composer's height and the paint read it. Without a host (the probes) it rests open.
+inline constexpr u64 kUiComposerTouchStripMotionUs = 200'000;
+// `spinner_phase`: the loading spinners' step (the frame clock's, while ui_composer_touch_strip_spinning).
+struct UiComposerTouchStripMotion {
+    float shown = 1, from = 1, to = 1;
+    u64 start_us;
+    bool hosted;
+    u8 spinner_phase;
+};
+inline constinit UiComposerTouchStripMotion g_ui_composer_touch_strip{};
+inline float ui_composer_touch_strip_height() noexcept {
+    return kUiComposerTouchStripHeight * g_ui_composer_touch_strip.shown;
+}
+// The empty strip closing (it keeps its row).
+inline bool ui_composer_touch_strip_closing() noexcept {
+    return g_ui_composer_touch_strip.hosted && g_ui_composer_touch_strip.shown > 0;
+}
+// Moves `motion` toward open (`tiles`) or closed at now_us: a change of side starts from where it is; `jump` (another
+// conversation, reduced motion) puts it there at once. True while it moves.
+bool ui_composer_touch_strip_step(UiComposerTouchStripMotion* motion, bool tiles, bool jump, u64 now_us) noexcept;
+float ui_composer_touch_strip_clamp_scroll(const UiRect& strip, u32 count, float scroll) noexcept;
+float ui_composer_touch_strip_reveal(const UiRect& strip, u32 count, u32 index, float scroll) noexcept;
+// card and media: the tile; actions: its remove button; buttons[0]: the button's target.
+UiComposerAttachmentTileGeometry ui_composer_touch_tile_geometry(const UiRect& strip,
+                                                                 const UiComposerAttachmentTile& tile, u32 index,
+                                                                 float scroll) noexcept;
+UiComposerAttachmentHit ui_composer_touch_strip_hit(const UiRect& strip, ConstSlice<UiComposerAttachmentTile> tiles,
+                                                    float scroll, float x, float y) noexcept;
+// A thumbnail `width` x `height` covering `tile` (centred; the tile clips it).
+UiRect ui_composer_touch_strip_cover(const UiRect& tile, u32 width, u32 height) noexcept;
+// The strip shows a tile the picker prepares without a picture: its loading spinner turns.
+bool ui_composer_touch_strip_spinning(const UiComposerAttachmentStripView& view) noexcept;
+#endif
 // Cards, media wells, file icons and spoiler veils: drawn below thumbnails.
 bool ui_composer_attachment_strip_paint_base(const UiComposerAttachmentStripView& view, const Theme& theme,
                                              PaintStream* paint) noexcept;

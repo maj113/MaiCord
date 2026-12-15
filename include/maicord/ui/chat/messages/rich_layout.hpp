@@ -42,6 +42,21 @@ struct MessageReactionLayoutMetrics {
 
 inline constexpr MessageReactionLayoutMetrics kDefaultMessageReactionLayoutMetrics{
     24.0f, 4.0f, 6.0f, 2.0f, 6.0f, 0.0f, 16.0f, 4.0f};
+// The touch client (Android) shows Discord mobile's message look: its reaction pills and add pill, rounder cards and
+// media, the date dividers and the thread card.
+#if defined(__ANDROID__)
+inline constexpr bool kMessageTouchDisplay = true;
+#else
+inline constexpr bool kMessageTouchDisplay = false;
+#endif
+// Discord's mobile reaction pills (PhoenixRE.md §5.1): a 20 emoji, 6 before the count (14 sp), inside 6 DIPs at the
+// ends and 5 above and below, so 30 high (at least 40 wide, which one digit already passes), 4 apart both ways, radius
+// kTouchMessageReactionRadius; on touch an add pill (an 18 smiley with 6 all round, kTouchMessageReactionAddWidth
+// wide) ends a message's reactions.
+inline constexpr MessageReactionLayoutMetrics kTouchMessageReactionLayoutMetrics{
+    30.0f, 4.0f, 6.0f, 5.0f, 6.0f, 0.0f, 20.0f, 6.0f};
+inline constexpr float kTouchMessageReactionAddWidth = 30.0f, kTouchMessageReactionAddGlyph = 18.0f,
+                       kTouchMessageReactionRadius = 6.0f;
 
 // A message's stickers: each a 160 DIP square at the
 // content's start without a caption, 4 DIPs apart (the accessories' row gap),
@@ -76,17 +91,8 @@ struct MessageRichLayout {
     }
 };
 
-enum class MessageRichItemKind : u8 {
-    attachment,
-    embed,
-    sticker,
-    component,
-    notice,
-    poll,
-    invite,
-};
+enum class MessageRichItemKind : u8 { attachment, embed, sticker, component, notice, poll, invite };
 
-// Invite card parts inside its item rectangle.
 struct MessageInviteCardGeometry {
     UiRect card, header, icon, name, detail, button;
 };
@@ -126,12 +132,6 @@ inline constexpr float kMessageReplyLeadingIconInset = 16.0f;
 // draw at this opacity of their colour, the rest of the preview at full.
 inline constexpr float kMessageReplyAuthorOpacity = 0.64f;
 
-// Embed card: 4-DIP accent border, 12-DIP start and 16-DIP end padding, 2-DIP
-// top padding plus an 8-DIP margin above every block, 16 DIPs above large media
-// and 16 DIPs below the last block; a components embed (a container) pads 16
-// DIPs above and below its content. The corner thumbnail (at most 80x80) sits
-// 16 DIPs right of the text column; author icons are 24 DIPs and footer icons
-// 20 DIPs, 8 DIPs before their text, both round.
 inline constexpr float kMessageEmbedMaximumWidth = 520.0f;
 inline constexpr float kMessageEmbedAccentWidth = 4.0f;
 inline constexpr float kMessageEmbedContentInset = 16.0f; // card left to text (accent + 12)
@@ -159,7 +159,6 @@ constexpr float message_rich_embed_media_left(bool media_only) noexcept {
     return media_only ? 0.0f : kMessageEmbedContentInset;
 }
 
-// Which parts of one embed are shown.
 struct MessageRichEmbedPlan {
     bool media_only;       // bare image/video/gifv without a card
     bool markdown;         // only rich embeds parse markdown; others show raw text
@@ -188,8 +187,8 @@ enum class MessageSpoilerReveal : u8 { on_click, moderator, always };
 struct MessageRichDisplay {
     bool attachment_media = true; // inline_attachment_media: previews, else file cards
     bool embed_media = true;      // inline_embed_media: link images and video
-    bool embeds = true;           // render_embeds
-    bool reactions = true;        // render_reactions
+    bool embeds = true;
+    bool reactions = true;
     MessageMediaAnimation gifs = MessageMediaAnimation::always;
     MessageMediaAnimation emoji = MessageMediaAnimation::always;
     MessageMediaAnimation stickers = MessageMediaAnimation::always;
@@ -209,14 +208,27 @@ constexpr bool message_media_animates(MessageMediaAnimation mode, bool interacti
     return mode == MessageMediaAnimation::always || (mode == MessageMediaAnimation::interaction && interacting);
 }
 const MessageRichDisplay& message_rich_display() noexcept;
+// The reaction pills' metrics: the touch client's or the desktop's.
+constexpr const MessageReactionLayoutMetrics& message_reaction_metrics() noexcept {
+    return kMessageTouchDisplay ? kTouchMessageReactionLayoutMetrics : kDefaultMessageReactionLayoutMetrics;
+}
+// Whether `rich`'s reactions end in the touch client's add pill.
+inline bool message_rich_reaction_add(const MessageRichRecord& rich) noexcept {
+    return kMessageTouchDisplay && message_rich_display().reactions && rich.reaction_count &&
+           rich.reaction_count < kGatewayMessageReactionMaximum;
+}
 // Returns true when anything that changes row geometry changed.
 bool message_rich_set_display(const MessageRichDisplay&) noexcept;
 
 bool message_rich_embed_resource_select(const MessageRichStore&, const MessageRichEmbed&,
                                         MediaEmbedResource, MessageRichEmbedMediaSelection*) noexcept;
-// The size of the corner thumbnail; zero when the embed shows none.
+// The size of the corner thumbnail; zero when the embed shows none. `plan`: the embed's message_rich_embed_plan;
+// `selected`, when given, receives the thumbnail's media for a nonzero size.
 UiSize message_rich_embed_thumbnail_extent(const MessageRichStore&, const MessageRichEmbed&,
                                            float available_width) noexcept;
+UiSize message_rich_embed_thumbnail_extent(const MessageRichStore&, const MessageRichEmbed&,
+                                           const MessageRichEmbedPlan& plan, float available_width,
+                                           MessageRichEmbedMediaSelection* selected = nullptr) noexcept;
 
 // Card bounds inside the ThreadCard widget rectangle.
 constexpr UiRect message_thread_card_rectangle(UiRect widget) noexcept {
@@ -236,10 +248,13 @@ bool message_rich_layout_equal(const MessageRichLayout& left, const MessageRichL
 bool message_rich_item_layout_valid(const MessageRichItemLayout& layout) noexcept;
 bool message_rich_item_layout_equal(const MessageRichItemLayout& left,
                                     const MessageRichItemLayout& right) noexcept;
-bool message_rich_item_slot(MessageRichItemKind kind, u32 index, u32* slot) noexcept;
 
 MediaAttachmentFormat message_rich_attachment_format(const MessageRichStore& store,
                                                      const MessageRichAttachment& attachment) noexcept;
+// Discord flags an animated image IS_ANIMATED: a WebP with the flag plays as an animation, as an embed's does.
+constexpr bool message_rich_attachment_animated(const MessageRichAttachment& attachment) noexcept {
+    return (attachment.flags & kGatewayMediaAnimatedFlag) != 0;
+}
 // Media the official client offers to save as a favourite GIF (its star), by
 // URL extension: an attachment with a size whose URL is a .gif, or a .webp/.avif
 // Discord flags IS_ANIMATED (1 << 5). Embeds: a gifv, or the embed image (not a
@@ -285,9 +300,6 @@ bool message_rich_embed_gallery(const MessageRichStore&, const MessageRichRecord
 // A gallery image: the embed's image, else an article/image thumbnail.
 bool message_rich_embed_gallery_select(const MessageRichStore&, const MessageRichEmbed&,
                                        MessageRichEmbedMediaSelection*) noexcept;
-// Gallery width for the host: the first image's fitted width plus insets when
-// that is at least 300 DIPs, else 520 wide.
-float message_rich_embed_gallery_width(const MessageRichEmbed& host, float available_width) noexcept;
 // Tile `ordinal` (< kMessageEmbedGalleryDrawn) of a gallery of `count` images.
 UiRect message_rich_embed_gallery_tile(const UiRect& gallery, u32 count, u32 ordinal) noexcept;
 // Where embed `index` draws as a gallery tile: its host and ordinal; false when
@@ -313,13 +325,15 @@ UiRect message_rich_embed_icon_rect(const MessageRichItemLayout& layout, u32 ind
 // Decoder for an author/footer icon URL (proxy URLs without an extension
 // still serve PNG); part of the icon's URL-keyed media identity.
 MediaAttachmentFormat message_rich_embed_icon_format(const Utf8View& url) noexcept;
-// Corner thumbnail rectangle inside a card of the given bounds.
 UiRect message_rich_embed_thumbnail_rect(UiRect card, float width, float height, bool components) noexcept;
 bool message_rich_embed_suppresses_content(const MessageRichStore& store, const MessageRichRecord& rich,
                                            Utf8View content) noexcept;
-// The size of the embed's own media block; zero when it has none.
-UiSize message_rich_embed_media_extent(const MessageRichEmbedMediaSelection& selection,
-                                       float available_width) noexcept;
+// The size of embed `index`'s media block: its gallery (`gallery` set) at most `gallery_width` wide, else its own
+// media at most `media_width` wide; zero when it has none. The touch shell shows a provider video's poster (YouTube)
+// as Discord's mobile client does: across the whole `media_width` at the poster's aspect, at most 300 high;
+// presentation.cpp crops the picture to cover it. The layout estimate and the text pass both use this size.
+UiSize message_rich_embed_media_size(const MessageRichStore& store, const MessageRichRecord& rich, u32 index,
+                                     float gallery_width, float media_width, MessageRichEmbedGallery* gallery) noexcept;
 float message_rich_reaction_button_width(const MessageRichReaction& reaction) noexcept;
 float message_rich_reaction_layout_height(const MessageRichRecord& rich, float available_width,
                                           const ConstSlice<float>& intrinsic_widths = {}) noexcept;

@@ -57,22 +57,15 @@ struct UiPollStyle {
     u32 button_style{text_style_fold_size(text_style_bold, text_size_sm)};
     Utf8View question_fallback{utf8_literal("Poll")}, answer_fallback{utf8_literal("Answer")};
     Utf8View vote{utf8_literal("Vote")}, remove_vote{utf8_literal("Remove Vote")};
-    Utf8View view_results{utf8_literal("Show results")}, back{utf8_literal("Go back to vote")};
+    Utf8View view_results{utf8_literal("Show results")}, back{utf8_literal("Back to the poll")};
     Utf8View retry{utf8_literal("Retry")};
-    Utf8View single{utf8_literal("Select one answer")}, multi{utf8_literal("Select one or more answers")};
+    Utf8View single{utf8_literal("Pick one")}, multi{utf8_literal("Pick one or more")};
     Utf8View closed{utf8_literal("Poll closed")}, unavailable{utf8_literal("Poll unavailable")};
     Utf8View unknown_results{utf8_literal("Results unavailable")};
     Utf8View loading{utf8_literal("Updating poll\xE2\x80\xA6")},
-        failed{utf8_literal("Seems like something's gone wrong. Sorry about that.")};
+        failed{utf8_literal("That did not work. Try again later.")};
 };
-enum class UiPollControl : u8 {
-    none,
-    answer,
-    vote,
-    remove_vote,
-    results,
-    retry
-};
+enum class UiPollControl : u8 { none, answer, vote, remove_vote, results, retry };
 struct UiPollTarget {
     UiPollControl control;
     u32 answer_id;
@@ -86,7 +79,7 @@ struct UiPollAnswerGeometry {
     UiRect bounds, marker, emoji, text, result, percent;
 };
 struct UiPollGeometry {
-    UiRect bounds, question, instruction, status, summary, expiry;
+    UiRect bounds, question, instruction, status, summary;
     UiPollAnswerGeometry answers[kUiPollMaximumAnswers];
     UiRect vote, remove_vote, results, retry;
     u8 footer_rows;
@@ -131,15 +124,7 @@ UiPollTarget ui_poll_controls_hit(const UiPollProjection&, UiPoint) noexcept;
 UiRect ui_poll_target_rectangle(const UiPollProjection&, UiPollTarget) noexcept;
 bool ui_poll_target_enabled(const UiPollProjection&, UiPollTarget) noexcept;
 bool ui_poll_target_visible(const UiPollProjection&, UiPollTarget) noexcept;
-enum class UiPollActionKind : u8 {
-    none,
-    toggle_answer,
-    vote,
-    remove_vote,
-    results,
-    voters,
-    retry
-};
+enum class UiPollActionKind : u8 { none, toggle_answer, vote, remove_vote, results, voters, retry };
 struct UiPollAction {
     u64 owner, generation, revision;
     UiPollActionKind kind;
@@ -147,20 +132,9 @@ struct UiPollAction {
 };
 bool ui_poll_controls_action(const UiPollProjection&, UiPollTarget, UiPollAction*) noexcept;
 bool ui_poll_action_current(const UiPollState&, const UiPollAction&) noexcept;
-enum class UiPollKey : u8 {
-    activate,
-    previous,
-    next,
-    first,
-    last
-};
-enum class UiPollPointerEvent : u8 {
-    down,
-    move,
-    up,
-    leave,
-    cancel
-};
+// next, previous, first and last come first so that ui_ring() converts them.
+enum class UiPollKey : u8 { next, previous, first, last, activate };
+enum class UiPollPointerEvent : u8 { down, move, up, leave, cancel };
 enum class UiPollSourceSurface : u8 { timeline, search };
 // A poll surface's owner widget still exists, is enabled and takes input. Internal linkage, as the per-file
 // copies it replaces had: the per-frame revision checks call it without home space and keep their tail calls.
@@ -220,15 +194,7 @@ struct UiPollVotersStyle {
     Utf8View loading{utf8_literal("Loading voters…")}, failed{utf8_literal("Couldn't load voters")};
     Utf8View empty{utf8_literal("No voters to show")};
 };
-enum class UiPollVotersControl : u8 {
-    none,
-    close,
-    answer,
-    user,
-    previous,
-    next,
-    retry
-};
+enum class UiPollVotersControl : u8 { none, close, answer, user, previous, next, retry };
 struct UiPollVotersTarget {
     UiPollVotersControl control;
     u64 id;
@@ -287,8 +253,7 @@ inline UiCursor ui_poll_controls_cursor(const UiPollProjection& projection, UiPo
     return ui_action_cursor(target.control != UiPollControl::none && ui_poll_target_enabled(projection, target));
 }
 inline UiCursor ui_poll_scene_cursor(const UiPollScene& scene, UiPoint point) noexcept {
-    if (!scene.active)
-        return UiCursor::arrow;
+    if (!scene.active) return UiCursor::arrow;
     const auto target = ui_poll_scene_hit(scene, point);
     return ui_action_cursor(target.control != UiPollControl::none &&
                             ui_poll_target_enabled(scene.projection, target));

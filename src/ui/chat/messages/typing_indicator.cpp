@@ -9,8 +9,7 @@ float ramp(float wave, float low) noexcept {
 }
 // The next step while the dots animate; zero otherwise.
 u64 next_wake(u64 now_ms, bool animate) noexcept {
-    if (!animate)
-        return 0;
+    if (!animate) return 0;
     return now_ms + kUiTypingDotsStepMs - now_ms % kUiTypingDotsStepMs;
 }
 } // namespace

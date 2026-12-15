@@ -23,7 +23,6 @@ inline constexpr char kMessageSeeds[] =
 
 inline constexpr u32 kReactionPickerCustomResult = 0x8000'0000u;
 
-// Picker section headers.
 inline constexpr char kSectionNames[] =
     "Frequently Used\0Favorites\0People\0Nature\0Food\0Activities\0Travel\0Objects\0Symbols\0Flags\0Search results\0";
 static_assert(name_list_count(kSectionNames) == kReactionPickerSectionSearch + 1);
@@ -39,9 +38,8 @@ inline bool storage_valid(const ReactionPickerModel* picker) noexcept {
 
 // The caller released the model first and releases it again on failure.
 bool initialize_storage(ReactionPickerModel* picker, const ChatStateStore* state, MessageComposer* search) noexcept {
-    if (!arena_initialize(&picker->storage, kReactionPickerStorageBytes, 0, 4 * 1024, ArenaTag::ui)) {
+    if (!arena_initialize(&picker->storage, kReactionPickerStorageBytes, 0, 4 * 1024, ArenaTag::ui))
         return false;
-    }
     const u32 emoji_capacity =
         maximum(1u, minimum(kReactionPickerCustomEmojiCapacity, state->emoji_count));
     const u32 guild_capacity =
@@ -57,8 +55,7 @@ bool initialize_storage(ReactionPickerModel* picker, const ChatStateStore* state
 
 // Only rebuild_results pushes, after checking storage_valid.
 inline bool push_result(ReactionPickerModel* picker, u32 value) noexcept {
-    if (picker->result_count >= picker->result_capacity)
-        return false;
+    if (picker->result_count >= picker->result_capacity) return false;
     picker->results[picker->result_count++] = value;
     return true;
 }
@@ -78,8 +75,7 @@ inline Utf8View custom_name(const CustomEmojiRecord& emoji) noexcept {
 }
 
 inline bool push_section(ReactionPickerModel* picker, u32 section) noexcept {
-    if (picker->section_count >= picker->guild_count + 10)
-        return false;
+    if (picker->section_count >= picker->guild_count + 10) return false;
     if (picker->section_count) {
         auto& previous = picker->sections[picker->section_count - 1];
         previous.count = picker->result_count - previous.first;
@@ -96,8 +92,7 @@ inline bool push_section(ReactionPickerModel* picker, u32 section) noexcept {
 }
 
 Utf8View section_label(const ReactionPickerModel& picker, u32 section) noexcept {
-    if (section >= picker.section_count)
-        return {};
+    if (section >= picker.section_count) return {};
     const auto& source = picker.sections[section];
     if (source.guild_id)
         for (u32 i = 0; i < picker.guild_count; ++i)
@@ -112,34 +107,29 @@ bool custom_before(const CustomEmojiRecord& left, const CustomEmojiRecord& right
     for (u32 index = 0; index < shared; ++index) {
         const u8 left_value = ascii_lower(static_cast<u8>(left_name.data[index]));
         const u8 right_value = ascii_lower(static_cast<u8>(right_name.data[index]));
-        if (left_value != right_value) {
-            return left_value < right_value;
-        }
+        if (left_value != right_value) return left_value < right_value;
     }
     return left_name.bytes != right_name.bytes ? left_name.bytes < right_name.bytes : left.id < right.id;
 }
 
-bool snapshot_custom_emojis(ReactionPickerModel* picker, const ChatStateStore* state,
-                            u64 guild_id) noexcept {
+bool snapshot_custom_emojis(ReactionPickerModel* picker, const ChatStateStore* state, u64 guild_id,
+                            bool external_emojis) noexcept {
     picker->custom_emoji_count = picker->guild_count = 0;
     picker->state = state;
     picker->emoji_mutations = state->emoji_mutations;
     const CustomEmojiRecord* emojis = state->emojis;
     bool valid = true;
-    // Selected server first, followed by the account's server order.
-    for (u32 pass = 0; valid && pass <= state->guild_count; ++pass) {
+    // Selected server first, followed by the account's server order; the others only with external emoji.
+    for (u32 pass = 0; valid && pass <= (external_emojis ? state->guild_count : 0u); ++pass) {
         const auto* guild = pass == 0 ? chat_state_store_find_guild(*state, guild_id)
                                       : &state->guilds[state->guild_order[pass - 1]];
-        if (!guild || guild->unavailable || (pass && guild->id == guild_id))
-            continue;
-        if (picker->guild_count == kReactionPickerGuildCapacity)
-            break;
+        if (!guild || guild->unavailable || (pass && guild->id == guild_id)) continue;
+        if (picker->guild_count == kReactionPickerGuildCapacity) break;
         const u32 first = picker->custom_emoji_count;
         // Each server's emoji are one run of the table.
         for (u32 index = guild->emoji_first; index < guild->emoji_first + guild->emoji_count; ++index) {
             const auto& source = emojis[index];
-            if (!chat_state_store_emoji_usable(*state, source))
-                continue;
+            if (!chat_state_store_emoji_usable(*state, source)) continue;
             const auto name = chat_state_store_emoji_name(source);
             if (!name.bytes || name.bytes > kCustomEmojiNameMaximumBytes) {
                 valid = false;
@@ -148,8 +138,7 @@ bool snapshot_custom_emojis(ReactionPickerModel* picker, const ChatStateStore* s
             picker->custom_order[picker->custom_emoji_count++] = index;
         }
         const u32 count = picker->custom_emoji_count - first;
-        if (!valid || !count)
-            continue;
+        if (!valid || !count) continue;
         auto& target = picker->guilds[picker->guild_count++];
         target.id = guild->id;
         target.icon_variant = guild->icon_variant;
@@ -158,8 +147,7 @@ bool snapshot_custom_emojis(ReactionPickerModel* picker, const ChatStateStore* s
         const auto hash = chat_state_store_guild_icon_hash(*guild);
         target.animated = hash.bytes > 2 && hash.data[0] == 'a' && hash.data[1] == '_';
         auto name = chat_state_store_guild_name(*state, *guild);
-        if (name.bytes == 0 || name.bytes > sizeof(target.name))
-            name = utf8_literal("Server emoji");
+        if (name.bytes == 0 || name.bytes > sizeof(target.name)) name = utf8_literal("Server emoji");
         target.name_bytes = static_cast<u16>(name.bytes);
         copy_bytes(target.name, name.data, name.bytes);
         heap_sort_shared(picker->custom_order + first, count, [emojis](u32 left, u32 right) noexcept {
@@ -171,12 +159,8 @@ bool snapshot_custom_emojis(ReactionPickerModel* picker, const ChatStateStore* s
 
 bool seed_preferences(ReactionPreferenceStore* preferences, ReactionPreferenceKind kind, u64 now_ms) noexcept {
     const auto* table = reaction_preferences_table(*preferences, kind);
-    if (table && table->seeded) {
-        return true;
-    }
-    if (!table || now_ms == 0) {
-        return false;
-    }
+    if (table && table->seeded) return true;
+    if (!table || now_ms == 0) return false;
     if (table->usage_count == 0) {
         const bool reaction = kind == ReactionPreferenceKind::reaction;
         for (NameList seed{reaction ? kReactionSeeds : kMessageSeeds}; seed; seed.next()) {
@@ -186,9 +170,8 @@ bool seed_preferences(ReactionPreferenceStore* preferences, ReactionPreferenceKi
                 !reaction_preferences_track_emoji(preferences, kind,
                                                   reaction_emoji_unicode(static_cast<u16>(catalog_index)),
                                                   now_ms, 1, false)
-                     .ok()) {
+                     .ok())
                 return false;
-            }
         }
     }
     preferences->tables[static_cast<u32>(kind)].seeded = true;
@@ -211,14 +194,12 @@ void preference_results(const ReactionPickerModel& picker, const ConstSlice<Reac
         if (emojis[i].custom() && wanted_count < kReactionPreferenceFavoriteCapacity)
             wanted[wanted_count++] = {emojis[i].custom_id, i};
     }
-    if (!wanted_count)
-        return;
+    if (!wanted_count) return;
     heap_sort_shared(wanted, wanted_count, [](const Wanted& left, const Wanted& right) noexcept { return left.id < right.id; });
     for (u32 p = 0; p < picker.custom_emoji_count; ++p) {
         const u32 index = picker.custom_order[p];
         const auto* emoji = custom_emoji(picker, index);
-        if (!emoji)
-            return;
+        if (!emoji) return;
         u32 first = 0, count = wanted_count;
         while (count) {
             const u32 step = count / 2;
@@ -255,8 +236,7 @@ ReactionPickerResult rebuild_results(ReactionPickerModel* picker) noexcept {
         bool shown = false;
         for (u32 i = 0; i < favored.count; ++i) {
             const u32 value = values[i];
-            if (value == ~0u)
-                continue;
+            if (value == ~0u) continue;
             if ((!shown && !push_section(picker, kReactionPickerSectionFavorites)) || !push_result(picker, value))
                 return {ReactionPickerError::capacity, false};
             shown = true;
@@ -269,8 +249,7 @@ ReactionPickerResult rebuild_results(ReactionPickerModel* picker) noexcept {
         preference_results(*picker, used, catalog.count, values);
         for (u32 i = 0; i < used.count; ++i) {
             const u32 value = values[i];
-            if (value != ~0u && !push_result(picker, value))
-                return {ReactionPickerError::capacity, false};
+            if (value != ~0u && !push_result(picker, value)) return {ReactionPickerError::capacity, false};
         }
         for (u32 guild = 0; guild < picker->guild_count; ++guild) {
             const auto& server = picker->guilds[guild];
@@ -285,8 +264,7 @@ ReactionPickerResult rebuild_results(ReactionPickerModel* picker) noexcept {
                 return {ReactionPickerError::capacity, false};
             const auto range = emoji_catalog_category_range(static_cast<EmojiCategory>(category));
             for (u32 i = range.first; i < range.one_past_last; ++i)
-                if (!push_result(picker, i))
-                    return {ReactionPickerError::capacity, false};
+                if (!push_result(picker, i)) return {ReactionPickerError::capacity, false};
         }
     } else {
         if (!push_section(picker, kReactionPickerSectionSearch))
@@ -322,21 +300,19 @@ ReactionPickerResult reaction_picker_open(ReactionPickerModel* picker, u64 messa
                                           ReactionPreferenceStore* preferences, u64 now_ms,
                                           const ChatStateStore* state, u64 guild_id,
                                           MessageComposer* search,
-                                          ReactionPreferenceKind kind) noexcept {
+                                          ReactionPreferenceKind kind, bool external_emojis) noexcept {
     if (message_id == 0 ||
         search->bytes > kReactionPickerMaximumQueryBytes ||
-        !utf8_validate(message_composer_text(*search)).valid) {
+        !utf8_validate(message_composer_text(*search)).valid)
         return ReactionPickerResult{ReactionPickerError::invalid_input, false};
-    }
-    if (!seed_preferences(preferences, kind, now_ms)) {
+    if (!seed_preferences(preferences, kind, now_ms))
         return ReactionPickerResult{ReactionPickerError::invalid_input, false};
-    }
     reaction_picker_release(picker);
     if (!initialize_storage(picker, state, search)) {
         reaction_picker_release(picker);
         return ReactionPickerResult{ReactionPickerError::capacity, false};
     }
-    if (!snapshot_custom_emojis(picker, state, guild_id)) {
+    if (!snapshot_custom_emojis(picker, state, guild_id, external_emojis)) {
         reaction_picker_release(picker);
         return ReactionPickerResult{ReactionPickerError::capacity, false};
     }
@@ -355,9 +331,7 @@ ReactionPickerResult reaction_picker_open(ReactionPickerModel* picker, u64 messa
     picker->preference_kind = kind;
     picker->message_id = message_id;
     const ReactionPickerResult rebuilt = rebuild_results(picker);
-    if (!rebuilt.ok()) {
-        reaction_picker_release(picker);
-    }
+    if (!rebuilt.ok()) reaction_picker_release(picker);
     return rebuilt;
 }
 
@@ -367,12 +341,10 @@ void reaction_picker_release(ReactionPickerModel* picker) noexcept {
 }
 
 ReactionPickerResult reaction_picker_refresh_search(ReactionPickerModel* picker) noexcept {
-    if (!storage_valid(picker))
-        return {ReactionPickerError::invalid_input, false};
+    if (!storage_valid(picker)) return {ReactionPickerError::invalid_input, false};
     if (picker->search->bytes > kReactionPickerMaximumQueryBytes)
         return {ReactionPickerError::capacity, false};
-    if (picker->search_revision == picker->search->text_revision)
-        return {ReactionPickerError::none, false};
+    if (picker->search_revision == picker->search->text_revision) return {ReactionPickerError::none, false};
     picker->query_bytes = picker->search->bytes;
     picker->search_revision = picker->search->text_revision;
     return rebuild_results(picker);
@@ -400,27 +372,21 @@ bool resolve_result(const ReactionPickerModel& picker, u32 result, ReactionPicke
     reset_value<ReactionPickerSelection>(selection);
     if ((result & kReactionPickerCustomResult) != 0) {
         const auto* found = custom_emoji(picker, result & ~kReactionPickerCustomResult);
-        if (!found) {
-            return false;
-        }
+        if (!found) return false;
         const CustomEmojiRecord& emoji = *found;
         selection->emoji_id = emoji.id;
         selection->name = custom_name(emoji);
         selection->catalog_index = ~0u;
         selection->custom = true;
         selection->animated = (emoji.flags & custom_emoji_animated) != 0;
-        if (label)
-            *label = selection->name;
+        if (label) *label = selection->name;
         return selection->emoji_id != 0 && selection->name.bytes != 0;
     }
     const ConstSlice<EmojiCatalogEntry> catalog = unicode_emoji_catalog();
-    if (result >= catalog.count) {
-        return false;
-    }
+    if (result >= catalog.count) return false;
     selection->name = catalog[result].glyph();
     selection->catalog_index = result;
-    if (label)
-        *label = catalog[result].name();
+    if (label) *label = catalog[result].name();
     return true;
 }
 } // namespace
@@ -433,15 +399,16 @@ bool reaction_picker_result_at(const ReactionPickerModel& picker, u32 index,
 Utf8View reaction_picker_section_label(const ReactionPickerModel& picker, u32 section) noexcept {
     return storage_valid(&picker) ? section_label(picker, section) : Utf8View{};
 }
-Utf8View reaction_picker_result_guild_name(const ReactionPickerModel& picker, u32 index) noexcept {
-    if (!storage_valid(&picker) || index >= picker.result_count)
-        return {};
+const CustomEmojiRecord* reaction_picker_result_custom(const ReactionPickerModel& picker, u32 index) noexcept {
+    if (!storage_valid(&picker) || index >= picker.result_count) return nullptr;
     const u32 result = picker.results[index];
-    const auto* emoji = result & kReactionPickerCustomResult
-                            ? custom_emoji(picker, result & ~kReactionPickerCustomResult)
-                            : nullptr;
-    if (!emoji)
-        return {};
+    return result & kReactionPickerCustomResult ? custom_emoji(picker, result & ~kReactionPickerCustomResult)
+                                                : nullptr;
+}
+
+Utf8View reaction_picker_result_guild_name(const ReactionPickerModel& picker, u32 index) noexcept {
+    const auto* emoji = reaction_picker_result_custom(picker, index);
+    if (!emoji) return {};
     for (u32 guild = 0; guild < picker.guild_count; ++guild)
         if (picker.guilds[guild].id == emoji->guild_id)
             return {picker.guilds[guild].name, picker.guilds[guild].name_bytes};
@@ -449,14 +416,12 @@ Utf8View reaction_picker_result_guild_name(const ReactionPickerModel& picker, u3
 }
 
 u32 reaction_emoji_settings_key(ReactionEmojiRef emoji, const Slice<char>& output) noexcept {
-    if (!emoji.valid())
-        return 0;
+    if (!emoji.valid()) return 0;
     if (emoji.custom())
         return decimal_digits(emoji.custom_id) > output.count ? 0
                                                               : decimal_write(output.data, emoji.custom_id);
     const auto catalog = unicode_emoji_catalog();
-    if (emoji.catalog_index >= catalog.count)
-        return 0;
+    if (emoji.catalog_index >= catalog.count) return 0;
     return emoji_shortcode_key(catalog[emoji.catalog_index].glyph(), output);
 }
 
@@ -465,8 +430,7 @@ ReactionEmojiRef reaction_emoji_from_settings_key(const Utf8View& key) noexcept 
     // Emoji names such as "100" and "1234" are Unicode names, not snowflakes. Digits past 64 bits name no alias,
     // so they find nothing below.
     u64 id = 0;
-    if (decimal_parse(key, &id) && id >= (1ull << 22))
-        return reaction_emoji_custom(id);
+    if (decimal_parse(key, &id) && id >= (1ull << 22)) return reaction_emoji_custom(id);
     // Any alias or catalog name, or the emoji sequence itself.
     const bool sequence = key.bytes && static_cast<u8>(key.data[0]) >= 0x80u;
     const u32 index = emoji_catalog_find_glyph(sequence ? key : emoji_shortcode_glyph(key));
@@ -477,11 +441,9 @@ u32 reaction_emoji_scan_message(Utf8View content, Slice<ReactionEmojiRef> output
     u32 count = 0;
     const u32 limit = minimum(content.bytes, 4'000u);
     const auto add = [&](ReactionEmojiRef emoji) noexcept {
-        if (!emoji.valid() || count == output.count)
-            return;
+        if (!emoji.valid() || count == output.count) return;
         for (u32 i = 0; i < count; ++i)
-            if (output[i] == emoji)
-                return;
+            if (output[i] == emoji) return;
         output[count++] = emoji;
     };
     const auto pictographic = [](u32 c) noexcept {
@@ -500,8 +462,7 @@ u32 reaction_emoji_scan_message(Utf8View content, Slice<ReactionEmojiRef> output
         if (c == '<') {
             // <:name:id> or <a:name:id>
             u32 cursor = at + 1;
-            if (cursor < limit && content.data[cursor] == 'a')
-                ++cursor;
+            if (cursor < limit && content.data[cursor] == 'a') ++cursor;
             if (cursor < limit && content.data[cursor] == ':') {
                 u32 name_end = cursor + 1;
                 while (name_end < limit && name_end - cursor <= 33 && content.data[name_end] != ':' &&
@@ -513,8 +474,7 @@ u32 reaction_emoji_scan_message(Utf8View content, Slice<ReactionEmojiRef> output
                 if (name_end < limit && content.data[name_end] == ':' && name_end > cursor + 1 &&
                     id_end < limit && content.data[id_end] == '>' && id_end > name_end + 1) {
                     const auto emoji = reaction_emoji_from_settings_key({content.data + name_end + 1, id_end - name_end - 1});
-                    if (emoji.custom())
-                        add(emoji);
+                    if (emoji.custom()) add(emoji);
                     at = id_end + 1;
                     continue;
                 }
@@ -537,20 +497,16 @@ u32 reaction_emoji_scan_message(Utf8View content, Slice<ReactionEmojiRef> output
         u32 end = at + decoded.width;
         if (regional && end < limit) {
             const auto next = utf8_decode_one(content.data + end, limit - end);
-            if (next.valid && next.codepoint >= 0x1F1E6 && next.codepoint <= 0x1F1FF)
-                end += next.width;
+            if (next.valid && next.codepoint >= 0x1F1E6 && next.codepoint <= 0x1F1FF) end += next.width;
         }
         for (;;) {
-            if (end >= limit || end - at > kUnicodeEmojiMaximumGlyphBytes)
-                break;
+            if (end >= limit || end - at > kUnicodeEmojiMaximumGlyphBytes) break;
             const auto next = utf8_decode_one(content.data + end, limit - end);
-            if (!next.valid || !joins(next.codepoint))
-                break;
+            if (!next.valid || !joins(next.codepoint)) break;
             end += next.width;
             if (next.codepoint == 0x200D && end < limit) {
                 const auto joined = utf8_decode_one(content.data + end, limit - end);
-                if (!joined.valid)
-                    break;
+                if (!joined.valid) break;
                 end += joined.width;
             }
         }
@@ -558,8 +514,7 @@ u32 reaction_emoji_scan_message(Utf8View content, Slice<ReactionEmojiRef> output
         u32 index = end - at > decoded.width || !keycap_base ? emoji_catalog_find_glyph({content.data + at, end - at}) : ~0u;
         if (index > 0xFFFEu && !keycap_base)
             index = emoji_catalog_find_glyph({content.data + at, decoded.width});
-        if (index <= 0xFFFEu)
-            add(reaction_emoji_unicode(static_cast<u16>(index)));
+        if (index <= 0xFFFEu) add(reaction_emoji_unicode(static_cast<u16>(index)));
         at = index <= 0xFFFEu ? end : at + decoded.width;
     }
     return count;

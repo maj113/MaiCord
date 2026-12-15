@@ -8,11 +8,7 @@ namespace maicord {
 
 inline constexpr u32 kMessageTypingLabelMaximumBytes = 512;
 
-enum class MessageTypingPresentationError : u8 {
-    none,
-    invalid_input,
-    capacity,
-};
+enum class MessageTypingPresentationError : u8 { none, invalid_input, capacity };
 
 struct MessageTypingPresentationResult {
     u32 bytes;
@@ -20,9 +16,7 @@ struct MessageTypingPresentationResult {
     u32 named; // Spans written to `names`.
     MessageTypingPresentationError error;
 
-    constexpr bool ok() const noexcept {
-        return error == MessageTypingPresentationError::none;
-    }
+    constexpr bool ok() const noexcept { return error == MessageTypingPresentationError::none; }
 };
 
 // names, when given, receives one bold span per name (up to three), or the one span of "Several people"

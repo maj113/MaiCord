@@ -11,8 +11,7 @@ MessageContextControllerResult reject(MessageContextControllerError error) noexc
 }
 
 bool valid_extras(const ConstSlice<PopupItem>& items, u32 maximum = kMessageContextMaximumExtraItems) noexcept {
-    if (items.count > maximum || (!items.data && items.count))
-        return false;
+    if (items.count > maximum || (!items.data && items.count)) return false;
     constexpr u16 allowed_flags = popup_item_enabled | popup_item_danger |
         popup_item_checked | popup_item_separator_before;
     for (u32 index = 0; index < items.count; ++index) {
@@ -86,9 +85,8 @@ MessageContextControllerResult message_context_controller_open(
     bool can_mark_unread_authoritative, bool reply_target_deleted, bool can_create_thread_authoritative,
     bool developer_mode, MessageContextMenuExtras extras, ConstSlice<PopupItem> media_items) noexcept {
     if (message.id == 0 || !valid_extras(extra_items) ||
-        !valid_extras(media_items, kMessageContextMaximumMediaItems)) {
+        !valid_extras(media_items, kMessageContextMaximumMediaItems))
         return reject(MessageContextControllerError::invalid_input);
-    }
     for (u32 media = 0; media < media_items.count; ++media)
         for (u32 extra = 0; extra < extra_items.count; ++extra)
             if (media_items[media].action == extra_items[extra].action)
@@ -99,9 +97,7 @@ MessageContextControllerResult message_context_controller_open(
         can_message_author, can_pin_authoritative, can_forward_authoritative,
         can_mark_unread_authoritative, reply_target_deleted, can_create_thread_authoritative, developer_mode,
         extras);
-    if (!built.ok()) {
-        return reject(MessageContextControllerError::menu);
-    }
+    if (!built.ok()) return reject(MessageContextControllerError::menu);
     PopupItem combined[kMessageContextMaximumPopupItems];
     // Media groups precede the developer-mode Copy ID, which stays last of
     // the built-in rows; plugin extras follow everything.
@@ -117,14 +113,17 @@ MessageContextControllerResult message_context_controller_open(
             combined[count].flags = static_cast<u16>(combined[count].flags | popup_item_separator_before);
         ++count;
     }
-    if (trailing_id)
-        combined[count++] = menu.items[menu.count - 1];
+    if (trailing_id) combined[count++] = menu.items[menu.count - 1];
     for (u32 index = 0; index < extra_items.count; ++index) {
         combined[count] = extra_items[index];
         combined[count].flags = static_cast<u16>((extra_items[index].flags & ~popup_item_separator_before) |
                                                  (index == 0 ? popup_item_separator_before : 0));
         ++count;
     }
+#if defined(MAICORD_TOUCH_SHELL)
+    if (popup_scene_sheet(*popup, PopupKind::context_menu))
+        count = message_context_sheet_order({combined, kMessageContextMaximumPopupItems}, count, menu, extras);
+#endif
     PopupRollback rollback;
     rollback.save(*popup, count);
     const PopupSceneResult opened =

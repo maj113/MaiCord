@@ -194,7 +194,6 @@ struct MessageMarkdownOptions {
     MessageMarkdownResolveChannel resolve_channel;
 };
 
-// The TextSize the markdown gives a run with these style flags.
 constexpr u8 message_markdown_text_size(u32 flags, u8 base_size) noexcept {
     return flags & text_style_heading_1   ? u8{text_size_xl}
            : flags & text_style_heading_2 ? u8{text_size_lg}
@@ -221,9 +220,7 @@ struct MessageMarkdownResult {
     bool semantics_truncated;
     MessageMarkdownError error;
 
-    constexpr bool ok() const noexcept {
-        return error == MessageMarkdownError::none;
-    }
+    constexpr bool ok() const noexcept { return error == MessageMarkdownError::none; }
 };
 
 // Produces display UTF-8 with recognized control delimiters removed and a
@@ -268,9 +265,7 @@ struct InviteLink {
     // both IDs are set and code holds the event ID digits (for de-duplication).
     u64 event_guild_id, event_id;
 };
-constexpr bool invite_link_event(const InviteLink& link) noexcept {
-    return link.event_id != 0;
-}
+constexpr bool invite_link_event(const InviteLink& link) noexcept { return link.event_id != 0; }
 // discord.gg/<code>, discord.com/invite/<code> and discordapp.com/invite/<code>
 // (www., canary. and ptb. hosts too) with an http(s) scheme, and event links
 // on the full hosts. Query and fragment are ignored. The whole value must be

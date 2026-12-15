@@ -17,8 +17,7 @@ bool starts_with(Utf8View text, u32 at, const char* literal, u32 bytes) noexcept
 
 // The identity of the URL written: the picture's format from the path's extension (PNG when it has none).
 bool finish(const TextWriter& w, GameImageMedia* output) noexcept {
-    if (!w.ok || !w.used)
-        return false;
+    if (!w.ok || !w.used) return false;
     output->url_bytes = w.used;
     const auto format = message_component_media_format(output->url_view());
     output->key = message_component_media_key(hash64_words(kHash64Seed, output->url, w.used),
@@ -28,11 +27,9 @@ bool finish(const TextWriter& w, GameImageMedia* output) noexcept {
 }
 
 bool hash_media(u64 id, Utf8View hash, u32 size, bool keep_aspect_ratio, GameImageMedia* output) noexcept {
-    if (!id || !hash.bytes || hash.bytes > 64)
-        return false;
+    if (!id || !hash.bytes || hash.bytes > 64) return false;
     for (u32 i = 0; i < hash.bytes; ++i)
-        if (!ascii_is_alnum(hash.data[i]) && hash.data[i] != '_')
-            return false;
+        if (!ascii_is_alnum(hash.data[i]) && hash.data[i] != '_') return false;
     TextWriter w{{output->url, kGameImageUrlBytes}};
     w.add("https://cdn.discordapp.com/app-icons/");
     w.number(id);
@@ -40,8 +37,7 @@ bool hash_media(u64 id, Utf8View hash, u32 size, bool keep_aspect_ratio, GameIma
     w.add(hash);
     w.add(".png?size=");
     w.number(size);
-    if (keep_aspect_ratio)
-        w.add("&keep_aspect_ratio=true");
+    if (keep_aspect_ratio) w.add("&keep_aspect_ratio=true");
     return finish(w, output);
 }
 
@@ -51,15 +47,12 @@ bool url_media(Utf8View url, u32 size, bool keep_aspect_ratio, GameImageMedia* o
     if (!starts_with(url, 0, "https://", 8))
         return false;
     u32 host_end = 8;
-    while (host_end < url.bytes && url.data[host_end] != '/' && url.data[host_end] != '?')
-        ++host_end;
+    while (host_end < url.bytes && url.data[host_end] != '/' && url.data[host_end] != '?') ++host_end;
     const Utf8View host{url.data + 8, host_end - 8};
     bool query = false, sized = false;
     for (u32 i = host_end; i < url.bytes; ++i) {
-        if (url.data[i] == '?')
-            query = true;
-        if ((url.data[i] == '?' || url.data[i] == '&') && starts_with(url, i + 1, "size=", 5))
-            sized = true;
+        if (url.data[i] == '?') query = true;
+        if ((url.data[i] == '?' || url.data[i] == '&') && starts_with(url, i + 1, "size=", 5)) sized = true;
     }
     const bool cdn = ascii_equal_ignore_case(host, utf8_literal("cdn.discordapp.com")) ||
                      ascii_equal_ignore_case(host, utf8_literal("media.discordapp.net"));
@@ -76,15 +69,13 @@ bool url_media(Utf8View url, u32 size, bool keep_aspect_ratio, GameImageMedia* o
         w.number(size);
         w.add("&height=");
         w.number(size);
-        if (keep_aspect_ratio)
-            w.add("&keep_aspect_ratio=true");
+        if (keep_aspect_ratio) w.add("&keep_aspect_ratio=true");
     }
     return finish(w, output);
 }
 
 bool image(const GuildAdminGame& game, bool cover, u32 size_dips, u32 dpi, GameImageMedia* output) noexcept {
-    if (!output || !size_dips)
-        return false;
+    if (!output || !size_dips) return false;
     reset_value(output);
     const Utf8View value = cover ? Utf8View{game.cover, game.cover_bytes} : Utf8View{game.icon, game.icon_bytes};
     const u32 size = ui_guild_image_request_size(size_dips, dpi);

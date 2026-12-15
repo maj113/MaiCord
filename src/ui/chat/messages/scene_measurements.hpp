@@ -13,6 +13,9 @@ struct Measurement {
     float reply_height;
     float content_height;
     bool grouped;
+#if defined(MAICORD_TOUCH_SHELL)
+    bool day_start; // MessageSceneRowWidget::day_start
+#endif
     bool measured;
     bool rich_measured;
     // The item layout (672 bytes) lives in the slot's entry of the second bank

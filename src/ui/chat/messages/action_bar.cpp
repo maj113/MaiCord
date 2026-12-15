@@ -18,12 +18,9 @@ UiRect occluded_clip(const MessageActionBar& bar, const UiRect& rectangle, const
     UiRect clip = viewport;
     const float middle = (rectangle.top + rectangle.bottom) * .5f;
     for (const UiRect& occluder : bar.occluders) {
-        if (!ui_rect_intersects(occluder, rectangle))
-            continue;
-        if ((occluder.top + occluder.bottom) * .5f <= middle)
-            clip.top = maximum(clip.top, occluder.bottom);
-        else
-            clip.bottom = minimum(clip.bottom, occluder.top);
+        if (!ui_rect_intersects(occluder, rectangle)) continue;
+        if ((occluder.top + occluder.bottom) * .5f <= middle) clip.top = maximum(clip.top, occluder.bottom);
+        else clip.bottom = minimum(clip.bottom, occluder.top);
     }
     clip.bottom = maximum(clip.bottom, clip.top);
     return clip;
@@ -31,9 +28,8 @@ UiRect occluded_clip(const MessageActionBar& bar, const UiRect& rectangle, const
 
 bool layout_items(MessageActionBar* bar, const UiRect& row, const UiRect& viewport, bool divider) noexcept {
     if (!ui_rect_has_area(row) || !ui_rect_has_area(viewport) || !bar->item_count ||
-        bar->item_count > kMessageActionBarCapacity) {
+        bar->item_count > kMessageActionBarCapacity)
         return false;
-    }
     const bool sectioned = bar->section_end != 0 && bar->section_end < bar->item_count;
     const float width = kMessageActionBarPanelPadding * 2.0f +
                         kMessageActionBarCellExtent * static_cast<float>(bar->item_count) +
@@ -46,21 +42,15 @@ bool layout_items(MessageActionBar* bar, const UiRect& row, const UiRect& viewpo
     const float top =
         maximum(viewport.top + kMessageActionBarPanelPadding,
                 row.top - (divider ? 0 : kMessageActionBarRowOverhang));
-    if (right - left < width || top + height > viewport.bottom) {
-        return false;
-    }
+    if (right - left < width || top + height > viewport.bottom) return false;
     bar->rectangle = UiRect{left, top, right, top + height};
     bar->viewport = viewport;
     bar->clip = occluded_clip(*bar, bar->rectangle, viewport);
-    // Entirely under an overlay: nothing to show or hit.
-    if (!ui_rect_intersects(bar->rectangle, bar->clip))
-        return false;
+    if (!ui_rect_intersects(bar->rectangle, bar->clip)) return false;
     float x = left + kMessageActionBarPanelPadding;
     const float y = top + kMessageActionBarPanelPadding;
     for (u32 index = 0; index < bar->item_count; ++index) {
-        if (sectioned && index == bar->section_end) {
-            x += kMessageActionBarSectionGap;
-        }
+        if (sectioned && index == bar->section_end) x += kMessageActionBarSectionGap;
         bar->items[index].rectangle =
             UiRect{x, y, x + kMessageActionBarCellExtent, y + kMessageActionBarCellExtent};
         x += kMessageActionBarCellExtent;
@@ -75,10 +65,8 @@ inline bool forwardable(const MessageRecord& message) noexcept {
 }
 
 u16 effective_capabilities(const MessageRecord& message, u16 capabilities) noexcept {
-    if (message.delivery == MessageDeliveryState::failed)
-        return 0;
-    if (!forwardable(message))
-        capabilities = static_cast<u16>(capabilities & ~message_action_bar_forward);
+    if (message.delivery == MessageDeliveryState::failed) return 0;
+    if (!forwardable(message)) capabilities = static_cast<u16>(capabilities & ~message_action_bar_forward);
     return capabilities;
 }
 
@@ -121,28 +109,23 @@ bool build_items(MessageActionBar* bar, const MessageRecord& message, const Reac
     const bool expanded = (capabilities & message_action_bar_expanded) != 0;
     if (expanded) {
         const bool pinned = (message.presentation_flags & message_presentation_pinned) != 0;
-        if (capabilities & message_action_bar_copy_id)
-            push(bar, Action::copy_id, Kind::copy_id);
+        if (capabilities & message_action_bar_copy_id) push(bar, Action::copy_id, Kind::copy_id);
         push(bar, Action::copy_link, Kind::copy_link);
         if (capabilities & message_action_bar_mark_unread)
             push(bar, Action::mark_unread, Kind::mark_unread);
         if (capabilities & message_action_bar_pin)
             push(bar, pinned ? Action::unpin : Action::pin, pinned ? Kind::unpin : Kind::pin);
-        if (own)
-            push(bar, Action::reply, Kind::reply);
+        if (own) push(bar, Action::reply, Kind::reply);
     } else {
         MessageContextMenuModel context;
         const MessageContextMenuResult menu =
             message_context_menu_build(&context, message, false, false, false, preferences);
-        if (!menu.ok() || context.count < kMessageActionBarQuickReactionCount) {
-            return false;
-        }
+        if (!menu.ok() || context.count < kMessageActionBarQuickReactionCount) return false;
         for (u32 index = 0; index < kMessageActionBarQuickReactionCount; ++index) {
             MessageContextQuickReaction quick{};
             if (!message_context_menu_resolve_quick_reaction(
-                    context, static_cast<u32>(MessageContextAction::quick_reaction_0) + index, &quick)) {
+                    context, static_cast<u32>(MessageContextAction::quick_reaction_0) + index, &quick))
                 return false;
-            }
             bar->items[bar->item_count++] = MessageActionBarItem{
                 {}, quick.glyph, quick.catalog_index,
                 static_cast<Action>(static_cast<u32>(Action::quick_reaction_0) + index), Kind::quick_reaction};
@@ -151,13 +134,11 @@ bool build_items(MessageActionBar* bar, const MessageRecord& message, const Reac
     }
     push(bar, Action::add_reaction, Kind::add_reaction);
     push(bar, own ? Action::edit : Action::reply, own ? Kind::edit : Kind::reply);
-    if (capabilities & message_action_bar_forward)
-        push(bar, Action::forward, Kind::forward);
+    if (capabilities & message_action_bar_forward) push(bar, Action::forward, Kind::forward);
     push_plugins(bar, message.id);
     if (expanded && (capabilities & message_action_bar_delete))
         push(bar, Action::delete_message, Kind::delete_message);
-    else
-        push(bar, Action::more, Kind::more);
+    else push(bar, Action::more, Kind::more);
     return true;
 }
 
@@ -174,8 +155,7 @@ bool pin_state_current(const MessageActionBar& bar, const MessageRecord& message
 inline const MessageSceneRowWidget* owner_row(const MessageScene& scene, const MessageActionBar& bar) noexcept {
     for (u32 index = 0; index < scene.rows.count; ++index) {
         const auto& candidate = scene.rows[index];
-        if (candidate.message_id == bar.message_id && candidate.widget.slot == bar.owner.handle.slot &&
-            candidate.widget.generation == bar.owner.handle.generation)
+        if (candidate.message_id == bar.message_id && ui_widget_handle_equal(candidate.widget, bar.owner.handle))
             return &candidate;
     }
     return nullptr;
@@ -199,9 +179,8 @@ MessageActionBarResult message_action_bar_open(MessageActionBar* bar, const Mess
     }
     const MessageSceneRowWidget* row = message_scene_find_row(scene, hit.source_index);
     const UiLayoutNode* layout = row ? message_scene_layout_node(scene, row->widget) : nullptr;
-    if (!row || row->message_id != message.id || !layout) {
+    if (!row || row->message_id != message.id || !layout)
         return reject(MessageActionBarError::invalid_input);
-    }
     const u32 preference_revision = preferences ? preferences->revision : 0;
     const u16 capabilities = effective_capabilities(message, options.capabilities);
     const bool failed = message.delivery == MessageDeliveryState::failed;
@@ -210,8 +189,7 @@ MessageActionBarResult message_action_bar_open(MessageActionBar* bar, const Mess
         bar->capabilities == capabilities && pin_state_current(*bar, message) && plugins_current(*bar, failed) &&
         bar->item_count &&
         (bar->items[0].kind == MessageActionBarItemKind::retry) == failed &&
-        bar->owner.manager == &scene.widgets && bar->owner.handle.slot == row->widget.slot &&
-        bar->owner.handle.generation == row->widget.generation) {
+        bar->owner.manager == &scene.widgets && ui_widget_handle_equal(bar->owner.handle, row->widget)) {
         const UiRect previous = bar->rectangle;
         const UiRect previous_clip = bar->clip;
         if (!layout_items(bar, message_scene_message_rectangle(scene, *row), scene.viewport, divider)) {
@@ -231,12 +209,10 @@ MessageActionBarResult message_action_bar_open(MessageActionBar* bar, const Mess
     candidate.preference_revision = preference_revision;
     candidate.capabilities = capabilities;
     candidate.active = true;
-    if (!build_items(&candidate, message, preferences, capabilities)) {
+    if (!build_items(&candidate, message, preferences, capabilities))
         return reject(MessageActionBarError::quick_reactions);
-    }
-    if (!layout_items(&candidate, message_scene_message_rectangle(scene, *row), scene.viewport, divider)) {
+    if (!layout_items(&candidate, message_scene_message_rectangle(scene, *row), scene.viewport, divider))
         return reject(MessageActionBarError::layout);
-    }
     const bool opening = !bar->active || bar->message_id != message.id;
     bool items_changed = opening || bar->item_count != candidate.item_count;
     for (u32 index = 0; !items_changed && index < candidate.item_count; ++index) {
@@ -245,8 +221,7 @@ MessageActionBarResult message_action_bar_open(MessageActionBar* bar, const Mess
     }
     candidate.hovered_index = !opening && !items_changed ? bar->hovered_index : kMessageActionBarNoItem;
     const bool changed = items_changed || !ui_rect_equal(bar->rectangle, candidate.rectangle) ||
-                         bar->owner.handle.slot != candidate.owner.handle.slot ||
-                         bar->owner.handle.generation != candidate.owner.handle.generation;
+                         !ui_widget_handle_equal(bar->owner.handle, candidate.owner.handle);
     candidate.revision = bar->revision;
     saturating_increment_if(changed, candidate.revision);
     copy_value(bar, candidate);
@@ -256,8 +231,7 @@ MessageActionBarResult message_action_bar_open(MessageActionBar* bar, const Mess
 bool message_action_bar_reconfigure(MessageActionBar* bar, const MessageScene& scene,
                                     const ReactionPreferenceStore* preferences,
                                     MessageActionBarOptions options) noexcept {
-    if (!bar->active)
-        return false;
+    if (kUiTouchShell || !bar->active) return false;
     const MessageRecord* record = scene.timeline && scene.timeline->store
                                       ? message_store_find_record(*scene.timeline->store, bar->message_id)
                                       : nullptr;
@@ -272,8 +246,7 @@ bool message_action_bar_reconfigure(MessageActionBar* bar, const MessageScene& s
 }
 
 bool message_action_bar_synchronize(MessageActionBar* bar, const MessageScene& scene) noexcept {
-    if (!bar->active)
-        return false;
+    if (kUiTouchShell || !bar->active) return false;
     const MessageRecord* message = scene.timeline && scene.timeline->store
                                        ? message_store_find_record(*scene.timeline->store, bar->message_id)
                                        : nullptr;
@@ -285,8 +258,7 @@ bool message_action_bar_synchronize(MessageActionBar* bar, const MessageScene& s
         }
     }
     const UiLayoutNode* layout = row ? message_scene_layout_node(scene, row->widget) : nullptr;
-    if (!message || !supported_delivery(*message) || !row || !layout)
-        return message_action_bar_close(bar);
+    if (!message || !supported_delivery(*message) || !row || !layout) return message_action_bar_close(bar);
     const UiRect previous = bar->rectangle;
     const UiRect previous_clip = bar->clip;
     const UiWidgetHandle previous_owner = bar->owner.handle;
@@ -295,15 +267,13 @@ bool message_action_bar_synchronize(MessageActionBar* bar, const MessageScene& s
         return message_action_bar_close(bar);
     bar->owner = UiWidgetReference{&scene.widgets, row->widget};
     const bool updated = !ui_rect_equal(previous, bar->rectangle) || !ui_rect_equal(previous_clip, bar->clip) ||
-                         previous_owner.slot != bar->owner.handle.slot ||
-                         previous_owner.generation != bar->owner.handle.generation;
+                         !ui_widget_handle_equal(previous_owner, bar->owner.handle);
     saturating_increment_if(updated, bar->revision);
     return updated;
 }
 
 bool message_action_bar_close(MessageActionBar* bar) noexcept {
-    if (!bar->active)
-        return false;
+    if (kUiTouchShell || !bar->active) return false;
     bar->active = false;
     bar->message_id = 0;
     bar->hovered_index = kMessageActionBarNoItem;
@@ -313,8 +283,7 @@ bool message_action_bar_close(MessageActionBar* bar) noexcept {
 }
 
 UiRect message_action_bar_visible_rectangle(const MessageActionBar& bar) noexcept {
-    if (!bar.active)
-        return UiRect{};
+    if (kUiTouchShell || !bar.active) return UiRect{};
     const UiRect visible = ui_rect_intersection(bar.rectangle, bar.clip);
     return ui_rect_has_area(visible) ? visible : UiRect{};
 }
@@ -324,13 +293,10 @@ bool message_action_bar_set_occluders(MessageActionBar* bar, const UiRect* occlu
         const UiRect next = index < count && ui_rect_has_area(occluders[index]) ? occluders[index] : UiRect{};
         bar->occluders[index] = next;
     }
-    if (!bar->active)
-        return false;
+    if (kUiTouchShell || !bar->active) return false;
     const UiRect clip = occluded_clip(*bar, bar->rectangle, bar->viewport);
-    if (ui_rect_equal(clip, bar->clip))
-        return false;
-    if (!ui_rect_intersects(bar->rectangle, clip))
-        return message_action_bar_close(bar);
+    if (ui_rect_equal(clip, bar->clip)) return false;
+    if (!ui_rect_intersects(bar->rectangle, clip)) return message_action_bar_close(bar);
     bar->clip = clip;
     saturating_increment(bar->revision);
     return true;
@@ -340,8 +306,7 @@ bool message_action_bar_set_occluders(MessageActionBar* bar, const UiRect* occlu
 // one has no visible rectangle.
 MessageActionBarHit message_action_bar_hit_test(const MessageActionBar& bar, float x, float y) noexcept {
     const UiRect visible = message_action_bar_visible_rectangle(bar);
-    if (!ui_rect_contains(visible, x, y))
-        return MessageActionBarHit{};
+    if (!ui_rect_contains(visible, x, y)) return MessageActionBarHit{};
     for (u32 index = 0; index < bar.item_count; ++index) {
         const MessageActionBarItem& item = bar.items[index];
         if (ui_rect_contains(item.rectangle, x, y)) {
@@ -359,8 +324,7 @@ bool message_hover_scroll_gate_observe(MessageHoverScrollGate* gate, u32 generat
     gate->scroll = scroll;
     gate->generation = generation;
     gate->scroll_known = true;
-    if (!moved || gate->suppressed)
-        return false;
+    if (!moved || gate->suppressed) return false;
     gate->suppressed = true;
     return true;
 }
@@ -368,8 +332,7 @@ bool message_hover_scroll_gate_observe(MessageHoverScrollGate* gate, u32 generat
 bool message_hover_scroll_gate_pointer(MessageHoverScrollGate* gate, float x, float y) noexcept {
     // Windows repeats WM_MOUSEMOVE at an unchanged position (activation,
     // capture changes); only a real move ends the scroll suppression.
-    if (!gate->pointer_known || gate->pointer_x != x || gate->pointer_y != y)
-        gate->suppressed = false;
+    if (!gate->pointer_known || gate->pointer_x != x || gate->pointer_y != y) gate->suppressed = false;
     gate->pointer_x = x;
     gate->pointer_y = y;
     gate->pointer_known = true;
@@ -380,8 +343,7 @@ bool message_hover_scroll_gate_pointer(MessageHoverScrollGate* gate, float x, fl
 static bool set_hover(MessageActionBar* bar, float x, float y) noexcept {
     const MessageActionBarHit hit = message_action_bar_hit_test(*bar, x, y);
     const u32 next = hit.action != MessageActionBarAction::none ? hit.item_index : kMessageActionBarNoItem;
-    if (bar->hovered_index == next)
-        return false;
+    if (bar->hovered_index == next) return false;
     bar->hovered_index = next;
     saturating_increment(bar->revision);
     return true;
@@ -390,9 +352,8 @@ static bool set_hover(MessageActionBar* bar, float x, float y) noexcept {
 MessageActionBarPointerResult message_action_bar_track_pointer(
     MessageActionBar* bar, MessageScene* scene, float x, float y, const ReactionPreferenceStore* preferences,
     MessageActionBarPolicy policy) noexcept {
-    if (!scene->active) {
+    if (!scene->active)
         return MessageActionBarPointerResult{{}, 0, MessageActionBarError::invalid_input, false};
-    }
     const UiWidgetHandle prior = scene->widgets.hovered;
     const u32 prior_bar_revision = bar->revision;
     MessageActionBarHit retained = message_action_bar_hit_test(*bar, x, y);
@@ -416,7 +377,7 @@ MessageActionBarPointerResult message_action_bar_track_pointer(
         next = message.message_id != 0 ? message.widget : ui_widget_invalid_handle();
         // No stored message has id 0, so a miss finds no record.
         const MessageRecord* record = message_store_find_record(*scene->timeline->store, message.message_id);
-        if (record && supported_delivery(*record)) {
+        if (!kUiTouchShell && record && supported_delivery(*record)) {
             const MessageActionBarResult opened = message_action_bar_open(
                 bar, *scene, message, *record, preferences,
                 MessageActionBarOptions{policy ? policy(record->id) : u16{0}});
@@ -429,13 +390,12 @@ MessageActionBarPointerResult message_action_bar_track_pointer(
             message_action_bar_close(bar);
         }
     }
-    if (!ui_widget_manager_hover(&scene->widgets, next)) {
+    if (!ui_widget_manager_hover(&scene->widgets, next))
         return MessageActionBarPointerResult{{}, message.message_id, MessageActionBarError::scene, false};
-    }
     const MessageActionBarHit action = message_action_bar_hit_test(*bar, x, y);
     return MessageActionBarPointerResult{action, retained.inside ? retained.message_id : message.message_id,
                                          MessageActionBarError::none,
-                                         prior.slot != next.slot || prior.generation != next.generation ||
+                                         !ui_widget_handle_equal(prior, next) ||
                                              hover_changed || prior_bar_revision != bar->revision};
 }
 

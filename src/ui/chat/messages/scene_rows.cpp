@@ -14,31 +14,21 @@ using namespace message_scene_detail;
 
 namespace message_scene_detail {
 namespace {
-float author_height(const MessageScene& scene) noexcept {
-    return message_em(scene) * 1.3125f;
-}
+float author_height(const MessageScene& scene) noexcept { return message_em(scene) * 1.3125f; }
 float avatar_height(const MessageScene& scene, bool grouped) noexcept {
     return compact(scene) ? content_height(scene) : grouped ? 0.0f : metrics(scene).message_avatar;
 }
 float group_top(const MessageScene& scene) noexcept {
     static constexpr float spacing[]{0.0f, 0.0f, 4.0f, 8.0f, 16.0f, 24.0f};
     const u8 code = scene.display.group_spacing;
-    if (code && code < 6)
-        return spacing[code] + 1.0f;
+    if (code && code < 6) return spacing[code] + 1.0f;
     return compact(scene) ? 1.0f : metrics(scene).message_top;
 }
-float snapshot_header(const MessageScene& scene) noexcept {
-    return message_em(scene) * 1.5f;
-}
-float snapshot_padding(const MessageScene& scene) noexcept {
-    return metrics(scene).message_rich_gap + 2.f;
-}
-float grouped_minimum(const MessageScene& scene) noexcept {
-    return message_em(scene) * 1.375f;
-}
+float snapshot_header(const MessageScene& scene) noexcept { return message_em(scene) * 1.5f; }
+float snapshot_padding(const MessageScene& scene) noexcept { return metrics(scene).message_rich_gap + 2.f; }
+float grouped_minimum(const MessageScene& scene) noexcept { return message_em(scene) * 1.375f; }
 float ungrouped_minimum(const MessageScene& scene) noexcept {
-    if (compact(scene))
-        return group_top(scene) + content_height(scene) + metrics(scene).message_bottom;
+    if (compact(scene)) return group_top(scene) + content_height(scene) + metrics(scene).message_bottom;
     return group_top(scene) +
            maximum(author_height(scene) + content_height(scene), metrics(scene).message_avatar) +
            metrics(scene).message_bottom;
@@ -74,9 +64,8 @@ UiLayoutStyle avatar_style(const MessageScene& scene, bool grouped, float reply_
     // The large avatar belongs to the current author, so it starts below the
     // reply preview that precedes the header.
     style.margin.top = grouped && !compact(scene) ? 0.0f : reply_height;
-    if (grouped && !compact(scene)) {
+    if (grouped && !compact(scene))
         style.flags = static_cast<u16>(ui_layout_node_visible | ui_layout_node_allow_zero_size);
-    }
     return style;
 }
 
@@ -107,9 +96,7 @@ __forceinline u64 hash_mix_string(u64 hash, MessageRichString value) noexcept {
 }
 // Small fields that fit one 8-byte word share one mix. The signature is only compared in memory.
 u64 rich_layout_signature(const MessageRichRecord* rich) noexcept {
-    if (!rich) {
-        return 0;
-    }
+    if (!rich) return 0;
     u64 hash = kHash64Seed;
     hash = hash64_mix(hash, rich->message_revision | static_cast<u64>(rich->has_forwarded_snapshot) << 32 |
                               static_cast<u64>(rich->forwarded_snapshot_child) << 33 |
@@ -230,7 +217,6 @@ const MessageRichRecord* row_stored_rich(const MessageScene& scene, const Messag
 const MessageRichRecord* current_rich(const MessageRichRecord* stored, const MessageRecord& record) noexcept {
     return stored && stored->message_revision == record.revision ? stored : nullptr;
 }
-// The forwarded snapshot of a stored record.
 const MessageRichRecord* stored_snapshot(const MessageScene& scene, const MessageRichRecord* stored) noexcept {
     return stored ? message_rich_store_snapshot_of(*scene.timeline->rich_store, *stored) : nullptr;
 }
@@ -239,51 +225,51 @@ const MessageRichRecord* row_rich(const MessageScene& scene, const MessageRecord
     return current_rich(row_stored_rich(scene, record), record);
 }
 
+namespace {
+// Whether a row can show a poll: an available, authoritative message that no plugin folds.
+bool poll_row(const MessageScene& scene, const MessageRecord& record) noexcept {
+    return record.content_availability == MessageContentAvailability::available &&
+           record.delivery == MessageDeliveryState::authoritative && !plugin_folded(scene, record);
+}
+} // namespace
 const MessagePollRecord* row_poll(const MessageScene& scene, const MessageRecord& record) noexcept {
-    if (!scene.polls || !scene.polls->store ||
-        record.content_availability != MessageContentAvailability::available ||
-        record.delivery != MessageDeliveryState::authoritative || plugin_folded(scene, record))
-        return nullptr;
+    if (!scene.polls || !poll_row(scene, record)) return nullptr;
     const auto* poll = message_poll_store_find(*scene.polls->store, record.id);
     return poll && poll->channel_id == record.channel_id ? poll : nullptr;
 }
 
 namespace {
-bool unavailable_poll(const MessageScene& scene, const MessageRecord& record) noexcept {
-    return record.content_availability == MessageContentAvailability::available &&
-           record.delivery == MessageDeliveryState::authoritative &&
-           (record.presentation_flags & message_presentation_has_poll) && !plugin_folded(scene, record) &&
-           !row_poll(scene, record);
+// A poll message whose poll the store lacks (`poll` is the row_poll result) shows a notice in the poll's place.
+bool unavailable_poll(const MessageScene& scene, const MessageRecord& record, const MessagePollRecord* poll) noexcept {
+    return !poll && (record.presentation_flags & message_presentation_has_poll) && poll_row(scene, record);
 }
 
 } // namespace
-bool poll_state(const MessageScene& scene, const MessageRecord& record, MessageHandle handle,
-                const Slice<UiPollAnswer>& answers, UiPollState* out) noexcept {
-    const auto* poll = row_poll(scene, record);
-    if (!poll || !answers.data || answers.count < poll->answer_count ||
-        poll->answer_count > kUiPollMaximumAnswers)
-        return false;
+static_assert(kUiPollMaximumAnswers >= kGatewayMessagePollMaximumAnswers);
+bool poll_state(const MessageScene& scene, const MessageRecord& record, const MessagePollRecord& poll,
+                MessageHandle handle, const Slice<UiPollAnswer>& answers, UiPollState* out) noexcept {
+    // The host's state of a poll it can act on; any other poll shows the store's state.
+    if (scene.polls->project_state(scene.polls->context, record.id, answers, out)) return true;
     UiPollState state{};
     state.owner = record.id;
     state.generation = handle.generation;
-    state.revision = hash64_mix(poll->content_revision, poll->result_revision);
-    if (!state.revision)
-        state.revision = 1;
-    state.content_revision = poll->content_revision;
-    state.result_revision = poll->result_revision;
-    state.question = message_poll_store_string(*scene.polls->store, poll->question);
+    state.revision = hash64_mix(poll.content_revision, poll.result_revision);
+    if (!state.revision) state.revision = 1;
+    state.content_revision = poll.content_revision;
+    state.result_revision = poll.result_revision;
+    state.question = message_poll_store_string(*scene.polls->store, poll.question);
     state.now_ms = scene.polls->now_ms;
-    state.expiry_ms = poll->expiry_ms;
-    state.expiry_known = (poll->fields & gateway_message_poll_field_expiry) && !poll->expiry_null;
-    state.multiselect = poll->allow_multiselect;
-    state.results_known = poll->results_known;
-    state.finalized = poll->is_finalized;
-    state.finalized_known = poll->results_known;
-    state.supported = poll->layout_type == 1;
-    state.total_votes_known = poll->results_known;
+    state.expiry_ms = poll.expiry_ms;
+    state.expiry_known = (poll.fields & gateway_message_poll_field_expiry) && !poll.expiry_null;
+    state.multiselect = poll.allow_multiselect;
+    state.results_known = poll.results_known;
+    state.finalized = poll.is_finalized;
+    state.finalized_known = poll.results_known;
+    state.supported = poll.layout_type == 1;
+    state.total_votes_known = poll.results_known;
     bool mine_known = true, mine = false;
-    for (u32 i = 0; i < poll->answer_count; ++i) {
-        const auto& source = poll->answers[i];
+    for (u32 i = 0; i < poll.answer_count; ++i) {
+        const auto& source = poll.answers[i];
         answers[i] = {source.id,
                       message_poll_store_string(*scene.polls->store, source.text),
                       message_poll_store_string(*scene.polls->store, source.emoji_name),
@@ -299,43 +285,29 @@ bool poll_state(const MessageScene& scene, const MessageRecord& record, MessageH
         mine_known = mine_known && source.me_known;
         mine = mine || (source.me_known && source.me_voted);
     }
-    state.answers = {answers.data, poll->answer_count};
+    state.answers = {answers.data, poll.answer_count};
     state.results = state.finalized || mine;
     state.can_vote = scene.polls->can_vote && mine_known;
     state.can_remove_vote = state.can_vote && mine;
     state.can_view_results = true;
     state.can_view_voters = scene.polls->can_view_voters;
-    if (scene.polls->project_state) {
-        UiPollState selected{};
-        if (scene.polls->project_state(scene.polls->context, record.id, answers, &selected)) {
-            if (selected.owner != record.id || selected.content_revision != poll->content_revision ||
-                selected.answers.data != answers.data || selected.answers.count != poll->answer_count)
-                return false;
-            for (u32 i = 0; i < poll->answer_count; ++i)
-                if (selected.answers[i].id != poll->answers[i].id)
-                    return false;
-            state = selected;
-        }
-    }
     *out = state;
     return true;
 }
 
 namespace {
-bool poll_height(const MessageScene& scene, const MessageRecord& record, MessageHandle handle, float width,
-                 float* out) noexcept {
-    *out = 0;
-    if (!row_poll(scene, record)) {
-        *out = unavailable_poll(scene, record) ? 64.f : 0;
+// The height of a row's poll card (`poll` is the row_poll result), or of the notice of a poll the store lacks.
+bool poll_height(const MessageScene& scene, const MessageRecord& record, const MessagePollRecord* poll,
+                 MessageHandle handle, float width, float* out) noexcept {
+    if (!poll) {
+        *out = unavailable_poll(scene, record, poll) ? 64.f : 0;
         return true;
     }
     UiPollAnswer answers[kUiPollMaximumAnswers];
-    UiPollState state{};
+    UiPollState state;
     UiPollLayout layout{};
-    const UiPollStyle style = ui_theme_poll_style(scene.theme_styles);
-    if (!scene.polls->measure ||
-        !poll_state(scene, record, handle, {answers, kUiPollMaximumAnswers}, &state) ||
-        !ui_poll_measure_layout(state, width, style, scene.polls->measure,
+    if (!poll_state(scene, record, *poll, handle, {answers, kUiPollMaximumAnswers}, &state) ||
+        !ui_poll_measure_layout(state, width, ui_theme_poll_style(scene.theme_styles), scene.polls->measure,
                                 scene.polls->backend_revision, &layout))
         return false;
     *out = layout.height + metrics(scene).message_rich_gap;
@@ -353,8 +325,7 @@ bool local_message_date(u64 timestamp_ms, MessageLocalDay* day, u32* date) noexc
 bool message_group_neighbors(const MessageRecord& previous, const MessageRecord& current,
                              const MessageRichRecord* current_rich, MessageLocalDay* day) noexcept {
     // System rows always stand alone and never start a group.
-    if (message_type_is_system(previous.type) || message_type_is_system(current.type))
-        return false;
+    if (message_type_is_system(previous.type) || message_type_is_system(current.type)) return false;
     // Delivery state is not a boundary: a pending or failed send groups exactly
     // as its confirmed form will.
     if (previous.channel_id != current.channel_id || previous.author_id == 0 ||
@@ -363,8 +334,7 @@ bool message_group_neighbors(const MessageRecord& previous, const MessageRecord&
         previous.content_availability != current.content_availability)
         return false;
     // A reply starts a group; a subsequent plain message may continue it.
-    if (current_rich && message_rich_has_header(*current_rich))
-        return false;
+    if (current_rich && message_rich_has_header(*current_rich)) return false;
     u32 previous_date = 0;
     u32 current_date = 0;
     return local_message_date(previous.timestamp_ms, day, &previous_date) &&
@@ -373,22 +343,17 @@ bool message_group_neighbors(const MessageRecord& previous, const MessageRecord&
 
 bool row_is_grouped(const MessageScene& scene, const MessageRecord& record, const MessageRichRecord* rich,
                     u32 source_index) noexcept {
-    if (scene.result_cards)
-        return false;
+    if (scene.result_cards) return false;
     // System rows use the headerless (grouped) geometry: icon gutter, one line.
-    if (message_type_is_system(record.type))
-        return true;
+    if (message_type_is_system(record.type)) return true;
     if (record.id == scene.unread_first_message_id || source_index == 0 || record.author_id == 0 ||
-        record.timestamp_ms == 0 || (rich && message_rich_has_header(*rich))) {
+        record.timestamp_ms == 0 || (rich && message_rich_has_header(*rich)))
         return false;
-    }
     const MessageStore& store = *scene.timeline->store;
     const MessageRecord* previous =
         message_store_resolve(store, message_scene_source_handle(scene, source_index - 1u));
     MessageLocalDay day;
-    if (!previous || !message_group_neighbors(*previous, record, rich, &day)) {
-        return false;
-    }
+    if (!previous || !message_group_neighbors(*previous, record, rich, &day)) return false;
 
     // The seven-minute boundary is measured from the first row of the current
     // group, not from the preceding message. Locate the homogeneous run, then
@@ -401,23 +366,18 @@ bool row_is_grouped(const MessageScene& scene, const MessageRecord& record, cons
         const MessageRecord* right =
             message_store_resolve(store, message_scene_source_handle(scene, run_first));
         if (!left || !right || right->id == scene.unread_first_message_id ||
-            !message_group_neighbors(*left, *right, row_rich(scene, *right), &day)) {
+            !message_group_neighbors(*left, *right, row_rich(scene, *right), &day))
             break;
-        }
         --run_first;
     }
     const MessageRecord* anchor =
         message_store_resolve(store, message_scene_source_handle(scene, run_first));
-    if (!anchor) {
-        return false;
-    }
+    if (!anchor) return false;
     u32 group_first = run_first;
     u64 anchor_timestamp = anchor->timestamp_ms;
     for (u32 index = run_first + 1u; index <= source_index; ++index) {
         const MessageRecord* item = message_store_resolve(store, message_scene_source_handle(scene, index));
-        if (!item || item->timestamp_ms < anchor_timestamp) {
-            return false;
-        }
+        if (!item || item->timestamp_ms < anchor_timestamp) return false;
         if (item->timestamp_ms - anchor_timestamp >= kMessageGroupIntervalMilliseconds) {
             group_first = index;
             anchor_timestamp = item->timestamp_ms;
@@ -428,9 +388,7 @@ bool row_is_grouped(const MessageScene& scene, const MessageRecord& record, cons
 
 float row_reply_height(const MessageScene& scene, const MessageSceneRowWidget& row,
                        const MessageRichRecord* rich) noexcept {
-    if (!rich || !message_rich_has_header(*rich)) {
-        return 0.0f;
-    }
+    if (!rich || !message_rich_has_header(*rich)) return 0.0f;
     return row.text_measured ? row.measured_reply_height : reply_height(scene);
 }
 
@@ -443,9 +401,7 @@ float desired_content_height(const MessageScene& scene, const MessageSceneRowWid
 // top padding when attachments, embeds, stickers, components, invites,
 // reactions, a notice, a thread, a poll or a forwarded message follow; 5 DIPs
 // under text alone.
-float content_trailing(bool accessories) noexcept {
-    return accessories ? 2.0f : 5.0f;
-}
+float content_trailing(bool accessories) noexcept { return accessories ? 2.0f : 5.0f; }
 
 namespace {
 inline float unread_row_height(const MessageScene& scene, const MessageSceneRowWidget& row) noexcept {
@@ -465,6 +421,11 @@ float intro_row_height(const MessageScene& scene, const MessageSceneRowWidget& r
 namespace {
 // Everything above the message body inside a row: intro, then unread divider.
 float row_leading(const MessageScene& scene, const MessageSceneRowWidget& row) noexcept {
+#if defined(MAICORD_TOUCH_SHELL)
+    // The touch shell's date divider sits between the intro and the unread divider.
+    if (row.day_start && !row.forwarded_snapshot)
+        return intro_row_height(scene, row) + kMessageSceneDateDividerHeight + unread_row_height(scene, row);
+#endif
     return intro_row_height(scene, row) + unread_row_height(scene, row);
 }
 
@@ -477,19 +438,16 @@ float result_card_trailing(const MessageScene& scene) noexcept {
 } // namespace
 bool set_resident_height(MessageScene* scene, u32 index, u32 units) noexcept {
     auto& timeline = *scene->timeline;
-    if (!scene->source_order.count)
-        return message_timeline_set_item_height(&timeline, index, units);
+    if (!scene->source_order.count) return message_timeline_set_item_height(&timeline, index, units);
     // An immutable result projection may repeat model handles. Its variable
     // list has display indices, while the model retains canonical ID lookup.
     // A list with items has a nonzero total, so the anchor is valid then.
     const UiScrollAnchor anchor = timeline.follow_bottom
                                       ? UiScrollAnchor{}
                                       : ui_variable_list_capture_anchor(*timeline.list, timeline.scroll_units);
-    if (!ui_variable_list_set_height(timeline.list, index, units))
-        return false;
+    if (!ui_variable_list_set_height(timeline.list, index, units)) return false;
     u64 restored = timeline.scroll_units;
-    if (anchor.valid && !ui_variable_list_restore_anchor(*timeline.list, anchor, &restored))
-        return false;
+    if (anchor.valid && !ui_variable_list_restore_anchor(*timeline.list, anchor, &restored)) return false;
     return message_timeline_restore_scroll(&timeline, restored, timeline.follow_bottom);
 }
 
@@ -501,7 +459,13 @@ float row_required_height(const MessageScene& scene, const MessageSceneRowWidget
     if (row.forwarded_snapshot)
         return snapshot_header(scene) + 2.0f * snapshot_padding(scene) +
                desired_content_height(scene, row) + row.rich_layout.total();
+#if defined(MAICORD_TOUCH_SHELL)
+    // The estimate's rule (the large avatar starts below the reply line): both heights agree.
+    const float minimum_height = row.grouped ? grouped_minimum(scene)
+                                             : ungrouped_minimum(scene) + row_reply_height(scene, row, rich);
+#else
     const float minimum_height = row.grouped ? grouped_minimum(scene) : ungrouped_minimum(scene);
+#endif
     return row_leading(scene, row) + result_card_leading(scene) + result_card_trailing(scene) +
            maximum(minimum_height,
                    row_top_padding(scene, row.grouped) + row_bottom_padding(scene, row.grouped) +
@@ -511,10 +475,9 @@ float row_required_height(const MessageScene& scene, const MessageSceneRowWidget
 }
 
 const MessageRichRecord* snapshot_rich(const MessageScene& scene, u64 message_id) noexcept {
-    if (scene.plugin_decorations && g_ui_plugin_render_query) {
+    if (kUiPlugins && scene.plugin_decorations && g_ui_plugin_render_query) {
         const MessageRecord* record = message_store_find_record(*scene.timeline->store, message_id);
-        if (record && plugin_folded(scene, *record))
-            return nullptr;
+        if (record && plugin_folded(scene, *record)) return nullptr;
     }
     return scene.timeline->rich_store ? message_rich_store_snapshot(*scene.timeline->rich_store, message_id)
                                       : nullptr;
@@ -524,8 +487,7 @@ namespace {
 float snapshot_estimated_height(MessageScene* scene, MessageHandle handle,
                                 const MessageRichRecord* snapshot, float width,
                                 const MessageRichRecord* outer) noexcept {
-    if (!snapshot)
-        return 0.0f;
+    if (!snapshot) return 0.0f;
     auto* cached = scene->timeline->store->capacity + handle.slot < scene->owned_measurements.capacity
                        ? message_scene_detail::measurement(scene, handle.slot, true)
                        : nullptr;
@@ -552,7 +514,7 @@ bool prepare_resident_measurements(MessageScene* scene, const UiRect& viewport) 
     epoch = hash64_mix(epoch, timeline.reset_generation);
     epoch = hash64_mix(epoch, scene->theme_geometry_revision);
     epoch = hash64_mix(epoch, scene->unread_revision);
-    epoch = hash64_mix(epoch, scene->result_card_revision);
+    epoch = hash64_mix(epoch, scene->result_cards);
     epoch = hash64_mix(epoch, scene->source_order_revision);
     epoch = hash64_mix(epoch, store.created);
     epoch = hash64_mix(epoch, store.updated);
@@ -563,8 +525,7 @@ bool prepare_resident_measurements(MessageScene* scene, const UiRect& viewport) 
     epoch = hash64_mix(epoch, timeline.list->generation);
     epoch = hash64_mix(epoch, ui_extent_units(scene->intro_height));
     // Plugin verdicts can hide rows; remeasure when any decoration changes.
-    if (scene->plugin_decorations)
-        epoch = hash64_mix(epoch, g_ui_plugin_render_revision);
+    if (scene->plugin_decorations) epoch = hash64_mix(epoch, g_ui_plugin_render_revision);
     if (rich_store) {
         epoch = hash64_mix(epoch, rich_store->updated);
         epoch = hash64_mix(epoch, rich_store->deleted);
@@ -580,8 +541,7 @@ bool prepare_resident_measurements(MessageScene* scene, const UiRect& viewport) 
         epoch = hash64_mix(epoch, store.records[store.order[0]].id);
         epoch = hash64_mix(epoch, store.records[store.order[store.count - 1]].id);
     }
-    if (scene->prepared_signature == epoch)
-        return true;
+    if (scene->prepared_signature == epoch) return true;
     scene->unread_first_message_id = 0;
     if (scene->unread_cursor_known) {
         for (u32 index = 0; index < source_count; ++index) {
@@ -595,8 +555,7 @@ bool prepare_resident_measurements(MessageScene* scene, const UiRect& viewport) 
         }
     }
     const UiScrollAnchor anchor = ui_variable_list_capture_anchor(*timeline.list, timeline.scroll_units);
-    if (source_count && !anchor.valid)
-        return false;
+    if (source_count && !anchor.valid) return false;
     const MessageRecord* previous = nullptr;
     u64 group_start = 0;
     MessageLocalDay day;
@@ -609,7 +568,6 @@ bool prepare_resident_measurements(MessageScene* scene, const UiRect& viewport) 
     const float default_content = content_height(*scene), default_reply = reply_height(*scene);
     const float snapshot_width = maximum(1.f, width - 2 * snapshot_padding(*scene));
     constexpr float divider_height = kUiUnreadDividerStyle.height;
-    // The part of each row's measurement key that is the same for the whole pass.
     const u64 pass_key = hash64_mix(hash64_mix(hash64_mix(kHash64Seed, timeline.reset_generation), width_units),
                                   scene->theme_geometry_revision);
     // A timeline's sources run in ascending id order, so each rich search starts where the last one ended. Another
@@ -618,8 +576,7 @@ bool prepare_resident_measurements(MessageScene* scene, const UiRect& viewport) 
     for (u32 index = 0; index < source_count; ++index) {
         const MessageHandle handle = message_scene_source_handle(*scene, index);
         const MessageRecord* record = message_store_resolve(store, handle);
-        if (!record)
-            return false;
+        if (!record) return false;
         // A plugin-hidden message keeps a one-unit slot and neither starts nor
         // continues a group, so its neighbours keep their own headers.
         if (scene->plugin_decorations &&
@@ -635,23 +592,29 @@ bool prepare_resident_measurements(MessageScene* scene, const UiRect& viewport) 
                                               : nullptr;
         const MessageRichRecord* rich = current_rich(stored, *record);
         const bool divider = record->id == scene->unread_first_message_id;
+#if defined(MAICORD_TOUCH_SHELL)
+        // On a phone a new local day after an earlier message starts with a date divider.
+        u32 previous_date = 0, current_date = 0;
+        const bool day_start = kMessageTouchDisplay && previous && previous->timestamp_ms &&
+                               record->timestamp_ms &&
+                               local_message_date(previous->timestamp_ms, &day, &previous_date) &&
+                               local_message_date(record->timestamp_ms, &day, &current_date) &&
+                               previous_date != current_date;
+#endif
         const bool neighbors = previous && message_group_neighbors(*previous, *record, rich, &day);
         const bool system = !scene->result_cards && message_type_is_system(record->type);
         const bool grouped = system || (!scene->result_cards && !divider && neighbors &&
                                         record->timestamp_ms - group_start < kMessageGroupIntervalMilliseconds);
-        if (!grouped)
-            group_start = record->timestamp_ms;
+        if (!grouped) group_start = record->timestamp_ms;
         previous = record;
         auto* cached = message_scene_detail::measurement(scene, handle.slot);
-        if (!cached)
-            return false;
+        if (!cached) return false;
         u64 key = hash64_mix(pass_key, record->id);
         key = hash64_mix(key, handle.generation);
         key = hash64_mix(key, record->revision);
         key = hash64_mix(key, rich_layout_signature(rich));
         // Compact group starts carry the author name inside the body text.
-        if (scene->display.compact)
-            key = hash64_mix(key, grouped ? 2 : 1);
+        if (scene->display.compact) key = hash64_mix(key, grouped ? 2 : 1);
         // Group headers/divider height do not change body wrapping. Preserve
         // the existing text/rich measurements when only read state changes.
         if (cached->signature != key) {
@@ -668,26 +631,35 @@ bool prepare_resident_measurements(MessageScene* scene, const UiRect& viewport) 
                 cached->reactions[i] = message_rich_reaction_button_width(rich->reactions[i]);
         }
         cached->grouped = grouped;
+#if defined(MAICORD_TOUCH_SHELL)
+        cached->day_start = day_start;
+#endif
         const float reply = !rich || !message_rich_has_header(*rich) ? 0.0f
                             : cached->measured                       ? cached->reply_height
                                                                      : default_reply;
         float poll_extent{};
-        if (!poll_height(*scene, *record, handle, width, &poll_extent))
-            return false;
+        if (!poll_height(*scene, *record, row_poll(*scene, *record), handle, width, &poll_extent)) return false;
+#if defined(MAICORD_TOUCH_SHELL)
+        // The large avatar starts below the reply line (avatar_style): a row is as high as the avatar's end, also
+        // when its body is empty (a thread's starter message), not as high as the avatar alone.
+        const float floor_height = minimum_height[grouped] + (grouped ? 0.0f : reply);
+#endif
         const float height =
             card_height + intro_index_height(*scene, index) + (divider ? divider_height : 0) +
+#if defined(MAICORD_TOUCH_SHELL)
+            (day_start ? kMessageSceneDateDividerHeight : 0) +
+            maximum(floor_height,
+#else
             maximum(minimum_height[grouped],
+#endif
                     chrome_height[grouped] + reply + cached->content_height + cached->rich.total() + poll_extent +
                         snapshot_estimated_height(scene, handle, stored_snapshot(*scene, stored), snapshot_width,
                                                   rich));
-        if (!ui_variable_list_set_height(timeline.list, index, ui_extent_units(height)))
-            return false;
+        if (!ui_variable_list_set_height(timeline.list, index, ui_extent_units(height))) return false;
     }
     u64 restored = timeline.scroll_units;
-    if (anchor.valid && !ui_variable_list_restore_anchor(*timeline.list, anchor, &restored))
-        return false;
-    if (!message_timeline_restore_scroll(&timeline, restored, timeline.follow_bottom))
-        return false;
+    if (anchor.valid && !ui_variable_list_restore_anchor(*timeline.list, anchor, &restored)) return false;
+    if (!message_timeline_restore_scroll(&timeline, restored, timeline.follow_bottom)) return false;
     scene->prepared_signature = epoch;
     return true;
 }
@@ -695,13 +667,11 @@ bool prepare_resident_measurements(MessageScene* scene, const UiRect& viewport) 
 namespace {
 // The handles are the row's, live since the materialization made them.
 bool set_fixed_height(MessageScene* scene, UiWidgetHandle handle, float height) noexcept {
-    if (!ui_extent_valid(height))
-        return false;
+    if (!ui_extent_valid(height)) return false;
     ui_widget_manager_layout_node(&scene->widgets, handle)->spec.style.height = ui_layout_fixed(height);
     return true;
 }
 
-// What refresh_row found for a row: its message and the record that the rich store holds for it.
 struct RowSource {
     const MessageRecord* record;
     const MessageRichRecord* stored;
@@ -792,21 +762,17 @@ bool row_identity_matches(const MessageScene& scene, const MessageSceneRowWidget
     InviteLink invites[kMessageInviteCardMaximum];
     return record && row.source_index == source_index && row.message_id == record->id &&
            message_rich_widgets_structure_matches(
-               row, rich, record && (row_poll(scene, *record) || unavailable_poll(scene, *record)),
+               row, rich, row_poll(scene, *record) || unavailable_poll(scene, *record, nullptr),
                no_invites ? 0u
                           : message_scene_invite_codes(scene, *record, {invites, kMessageInviteCardMaximum}),
-               record && edited_tail(scene, *record));
+               edited_tail(scene, *record));
 }
 
 } // namespace
 bool materialization_matches(const MessageScene& scene, u32 first, u32 count) noexcept {
-    if (!scene.active || scene.first != first || scene.count != count) {
-        return false;
-    }
+    if (!scene.active || scene.first != first || scene.count != count) return false;
     for (u32 local = 0; local < count; ++local) {
-        if (!row_identity_matches(scene, scene.rows[local], first + local)) {
-            return false;
-        }
+        if (!row_identity_matches(scene, scene.rows[local], first + local)) return false;
     }
     return true;
 }
@@ -815,9 +781,7 @@ static bool refresh_row(MessageScene* scene, MessageSceneRowWidget* row, u32 sou
                         bool preserve_measurement, bool* data_changed, RowSource* source) noexcept {
     const MessageHandle handle = message_scene_source_handle(*scene, source_index);
     const MessageRecord* record = message_store_resolve(*scene->timeline->store, handle);
-    if (!record) {
-        return false;
-    }
+    if (!record) return false;
     if (!preserve_measurement || row->message.slot != handle.slot ||
         row->message.generation != handle.generation || row->message_id != record->id ||
         row->message_revision != record->revision || record->revision == ~u32{0})
@@ -828,15 +792,14 @@ static bool refresh_row(MessageScene* scene, MessageSceneRowWidget* row, u32 sou
     const u64 signature = rich_layout_signature(rich);
     const float width = available_text_width(*scene, scene->viewport);
     const auto* poll = row_poll(*scene, *record);
-    const bool missing_poll = unavailable_poll(*scene, *record);
+    const bool missing_poll = unavailable_poll(*scene, *record, poll);
     const u32 poll_content = poll ? poll->content_revision : missing_poll ? ~u32{0} : 0;
     const u32 poll_result = poll ? poll->result_revision : 0;
     const bool poll_changed =
         row->poll_content_revision != poll_content || row->poll_result_revision != poll_result;
     if (!preserve_measurement || row->message_id != record->id || row->measured_width != width ||
         poll_changed || row->poll_backend_revision != (scene->polls ? scene->polls->backend_revision : 0)) {
-        if (!poll_height(*scene, *record, handle, width, &row->poll_height))
-            return false;
+        if (!poll_height(*scene, *record, poll, handle, width, &row->poll_height)) return false;
     }
     row->poll_content_revision = poll_content;
     row->poll_unavailable = missing_poll;
@@ -853,6 +816,11 @@ static bool refresh_row(MessageScene* scene, MessageSceneRowWidget* row, u32 sou
                     row->message.generation != handle.generation ||
                     row->message_revision != record->revision || row->rich_signature != signature ||
                     grouping_changed || poll_changed;
+#if defined(MAICORD_TOUCH_SHELL)
+    const bool day_start = cached && cached->day_start;
+    *data_changed = *data_changed || row->day_start != day_start;
+    row->day_start = day_start;
+#endif
     row->message = handle;
     row->message_id = record->id;
     row->message_revision = record->revision;
@@ -865,7 +833,6 @@ static bool refresh_row(MessageScene* scene, MessageSceneRowWidget* row, u32 sou
         *data_changed = *data_changed || row->redacted != hidden;
         row->redacted = hidden;
     }
-    // A materialized snapshot row knows its height; otherwise estimate it.
     if (const auto* child = message_scene_snapshot_row(*scene, *row))
         row->snapshot_height =
             row_required_height(*scene, *child, nullptr) + snapshot_following_gap(*scene, rich);
@@ -894,8 +861,7 @@ static bool refresh_row(MessageScene* scene, MessageSceneRowWidget* row, u32 sou
             }
         }
     }
-    if (cached)
-        message_scene_detail::restore_measurement(*scene, row, *cached);
+    if (cached) message_scene_detail::restore_measurement(*scene, row, *cached);
     return true;
 }
 
@@ -916,39 +882,30 @@ __forceinline UiWidgetResult add_region(MessageScene* scene, UiWidgetHandle pare
 } // namespace
 // A row without a message id gets no retained state: build_row clears it.
 void rebase_retained_rows(MessageScene* scene, u32 first, u32 count) noexcept {
-    if (!scene->active || scene->count == 0 || count == 0) {
-        return;
-    }
+    if (!scene->active || scene->count == 0 || count == 0) return;
     const u32 old_first = scene->first;
     const u32 old_end = old_first + scene->count;
     const u32 new_end = first + count;
     const u32 overlap_first = maximum(old_first, first);
     const u32 overlap_end = minimum(old_end, new_end);
     if (overlap_first >= overlap_end) {
-        for (u32 local = 0; local < count; ++local) {
-            scene->rows[local].message_id = 0;
-        }
+        for (u32 local = 0; local < count; ++local) scene->rows[local].message_id = 0;
         return;
     }
 
     const u32 destination_first = overlap_first - first;
     const u32 destination_end = overlap_end - first;
     if (first >= old_first) {
-        for (u32 source = overlap_first; source < overlap_end; ++source) {
+        for (u32 source = overlap_first; source < overlap_end; ++source)
             copy_value(&scene->rows[source - first], scene->rows[source - old_first]);
-        }
     } else {
         for (u32 source = overlap_end; source != overlap_first; --source) {
             const u32 source_index = source - 1u;
             copy_value(&scene->rows[source_index - first], scene->rows[source_index - old_first]);
         }
     }
-    for (u32 local = 0; local < destination_first; ++local) {
-        scene->rows[local].message_id = 0;
-    }
-    for (u32 local = destination_end; local < count; ++local) {
-        scene->rows[local].message_id = 0;
-    }
+    for (u32 local = 0; local < destination_first; ++local) scene->rows[local].message_id = 0;
+    for (u32 local = destination_end; local < count; ++local) scene->rows[local].message_id = 0;
 }
 
 bool build_row(MessageScene* scene, u32 local, u32 source_index) noexcept {
@@ -959,20 +916,15 @@ bool build_row(MessageScene* scene, u32 local, u32 source_index) noexcept {
     // A new row clears only the fields before its layouts. refresh_row writes the rich layout, the reaction widths
     // and the item layout, and message_rich_widgets_build writes the rich widget handles, before anything reads them.
     // The row's own handles are written below before anything reads them.
-    if (!preserve_measurement)
-        clear_bytes(&row, offsetof(MessageSceneRowWidget, rich_layout));
+    if (!preserve_measurement) clear_bytes(&row, offsetof(MessageSceneRowWidget, rich_layout));
     bool data_changed = false;
     RowSource source;
-    if (!refresh_row(scene, &row, source_index, preserve_measurement, &data_changed, &source)) {
-        return false;
-    }
+    if (!refresh_row(scene, &row, source_index, preserve_measurement, &data_changed, &source)) return false;
     const MessageRecord* record = source.record;
     const MessageRichRecord* stored = source.stored;
     const MessageRichRecord* rich = current_rich(stored, *record);
     const float height = row_required_height(*scene, row, rich);
-    if (source_index > (~0u - 2u) / kMessageSceneWidgetsPerRow) {
-        return false;
-    }
+    if (source_index > (~0u - 2u) / kMessageSceneWidgetsPerRow) return false;
     // Every materialized row owns one disjoint, fixed-stride ID range.  The
     // root owns ID 1, row N owns [2 + N * stride, 1 + (N + 1) * stride], and
     // rich children stay inside that range.  Validate the arithmetic once and
@@ -988,16 +940,12 @@ bool build_row(MessageScene* scene, u32 local, u32 source_index) noexcept {
     const UiWidgetResult body = ui_widget_manager_add_keyed(&scene->widgets, root.handle, id + 2u,
                                                             UiWidgetKind::container, ui_widget_enabled, "Body",
                                                             body_style());
-    if (!root.ok() || !avatar.ok() || !body.ok()) {
-        return false;
-    }
+    if (!root.ok() || !avatar.ok() || !body.ok()) return false;
     const UiWidgetResult reply = add_region(scene, body.handle, id + 3u, "Reply", 0.0f);
     const UiWidgetResult author =
         add_region(scene, body.handle, id + 4u, "Author", row_author_height(*scene, row.grouped));
     const UiWidgetResult content = add_region(scene, body.handle, id + 5u, "Content", content_height(*scene));
-    if (!reply.ok() || !author.ok() || !content.ok()) {
-        return false;
-    }
+    if (!reply.ok() || !author.ok() || !content.ok()) return false;
     row.widget = root.handle;
     row.avatar = avatar.handle;
     row.body = body.handle;
@@ -1054,15 +1002,13 @@ bool build_row(MessageScene* scene, u32 local, u32 source_index) noexcept {
         const auto frame = ui_widget_manager_add_keyed(&scene->widgets, body.handle, child_id,
                                                        UiWidgetKind::container, ui_widget_enabled,
                                                        "ForwardedSnapshot", snapshot_style);
-        if (!frame.ok())
-            return false;
+        if (!frame.ok()) return false;
         child.widget = child.body = frame.handle;
         child.avatar = child.author = ui_widget_invalid_handle();
         const auto header = add_region(scene, frame.handle, child_id + 3u, "Forwarded", snapshot_header(*scene));
         const auto child_content = add_region(scene, frame.handle, child_id + 5u, "ForwardedContent",
                                               desired_content_height(*scene, child));
-        if (!header.ok() || !child_content.ok())
-            return false;
+        if (!header.ok() || !child_content.ok()) return false;
         child.reply = header.handle;
         child.content = child_content.handle;
         if (!message_rich_widgets_build(&scene->widgets, frame.handle, child_id, snapshot, &child))
@@ -1071,9 +1017,8 @@ bool build_row(MessageScene* scene, u32 local, u32 source_index) noexcept {
     InviteLink invites[kMessageInviteCardMaximum];
     const u32 invite_count = message_scene_invite_codes(*scene, *record, {invites, kMessageInviteCardMaximum});
     if (!message_rich_widgets_build(&scene->widgets, body.handle, id, rich, &row, invite_count,
-                                    edited_tail(*scene, *record))) {
+                                    edited_tail(*scene, *record)))
         return false;
-    }
     return apply_row_specs(scene, &row, source);
 }
 } // namespace message_scene_detail

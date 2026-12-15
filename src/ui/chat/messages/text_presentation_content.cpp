@@ -18,43 +18,31 @@ u32 scoped_source_offset(u16 source_id, u32 offset) noexcept {
 
 MessageRichString rich_source_string(const MessageRichRecord& rich, u16 source_id) noexcept {
     const u16 source = source_id & ~(kRichTextSource | kForwardedTextSource);
-    if (source == kRichTextBody && rich.forwarded_snapshot_child)
-        return rich.snapshot.content;
+    if (source == kRichTextBody && rich.forwarded_snapshot_child) return rich.snapshot.content;
     if (source >= kRichTextEmbedBegin && source < kRichTextFieldBegin) {
         const u32 index = (source - kRichTextEmbedBegin) / kRichTextEmbedSlots;
-        if (index >= rich.embed_count)
-            return {};
+        if (index >= rich.embed_count) return {};
         const auto& embed = rich.embeds[index];
         switch ((source - kRichTextEmbedBegin) % kRichTextEmbedSlots) {
-        case 0:
-            return embed.author_name;
-        case 1:
-            return embed.title;
-        case 2:
-            return embed.description;
-        case 3:
-            return embed.footer_text;
-        case 4:
-            return embed.url;
-        case 5:
-            return embed.author_url;
-        case 6:
-            return embed.provider_name;
-        default:
-            return embed.provider_url;
+        case 0: return embed.author_name;
+        case 1: return embed.title;
+        case 2: return embed.description;
+        case 3: return embed.footer_text;
+        case 4: return embed.url;
+        case 5: return embed.author_url;
+        case 6: return embed.provider_name;
+        default: return embed.provider_url;
         }
     }
     if (source >= kRichTextFieldBegin && source < kRichTextComponentBegin) {
         const u32 index = (source - kRichTextFieldBegin) / 2u;
-        if (index >= rich.embed_field_count)
-            return {};
+        if (index >= rich.embed_field_count) return {};
         return (source - kRichTextFieldBegin) % 2u ? rich.embed_fields[index].value
                                                    : rich.embed_fields[index].name;
     }
     if (source >= kRichTextComponentBegin) {
         const u32 index = (source - kRichTextComponentBegin) / 2u;
-        if (index >= rich.component_count)
-            return {};
+        if (index >= rich.component_count) return {};
         return (source - kRichTextComponentBegin) % 2u ? rich.components[index].content
                                                        : rich.components[index].label;
     }
@@ -66,15 +54,13 @@ bool spoiler_revealed(void* opaque, u32 source_offset) noexcept {
     auto* context = static_cast<BuildContext*>(opaque);
     context->trace.spoilers = true;
     const MessageTextPresentation& presentation = *context->presentation;
-    if (presentation.reveal_spoilers)
-        return true;
+    if (presentation.reveal_spoilers) return true;
     for (u32 index = 0; index < presentation.spoiler_reveal_count; ++index) {
         const MessageTextSpoilerReveal& reveal = presentation.spoiler_reveals[index];
         if (reveal.message_id == context->message->id &&
             reveal.message_revision == context->message->revision &&
-            reveal.source_offset == scoped_source_offset(context->source_id, source_offset)) {
+            reveal.source_offset == scoped_source_offset(context->source_id, source_offset))
             return true;
-        }
     }
     return false;
 }
@@ -101,7 +87,9 @@ bool compact_content(MessageTextPresentation* presentation, BuildContext* contex
     constexpr Utf8View avatar_cell = utf8_literal("\xE2\x80\x8A\xE2\x80\x83\xE2\x80\x85");
     constexpr Utf8View dot_cell = utf8_literal("\xE2\x80\x82\xE2\x80\x85");
     const Utf8View name_prefix = decoration ? decoration->name_prefix : Utf8View{};
-    const Utf8View name_suffix = decoration ? decoration->name_suffix : Utf8View{};
+    // A compact row has no author line: its mark ("deleted") follows the name when no plugin suffix does.
+    const bool marked = decoration && !decoration->name_suffix.bytes && decoration->mark.bytes;
+    const Utf8View name_suffix = marked ? decoration->mark : decoration ? decoration->name_suffix : Utf8View{};
     const u32 avatar = avatar_user ? avatar_cell.bytes : 0u, dot = dot_rgb ? dot_cell.bytes : 0u;
     const u32 lead = avatar + (name_prefix.bytes ? name_prefix.bytes + 1u : 0u) + dot;
     const u32 tail = name_suffix.bytes ? name_suffix.bytes + 1u : 0u;
@@ -110,13 +98,13 @@ bool compact_content(MessageTextPresentation* presentation, BuildContext* contex
     const u32 leading_semantics = (avatar ? 1u : 0u) + (dot ? 1u : 0u);
     if (prefix > presentation->utf8.count - presentation->utf8_count ||
         leading_spans > presentation->styles.count - presentation->style_count ||
-        leading_semantics > presentation->semantics.count - presentation->semantic_count) {
+        leading_semantics > presentation->semantics.count - presentation->semantic_count)
         return fail(presentation, MessageTextPresentationError::capacity);
-    }
     const u32 text_begin = presentation->utf8_count;
     const u32 style_begin = presentation->style_count;
     const u32 decoration_flags =
         text_style_subtext | (decoration && decoration->name_tone == kUiPluginToneRole ? text_style_inline_role_color : 0u);
+    const u32 suffix_flags = marked ? u32{text_style_subtext} : decoration_flags;
     char* out = presentation->utf8.data + text_begin;
     const u32 semantic_begin = presentation->semantic_count;
     if (avatar) {
@@ -141,7 +129,7 @@ bool compact_content(MessageTextPresentation* presentation, BuildContext* contex
         out[lead + name.bytes] = ' ';
         copy_bytes(out + lead + name.bytes + 1u, name_suffix.data, name_suffix.bytes);
         presentation->styles[presentation->style_count++] =
-            TextStyleSpan{lead + name.bytes + 1u, name_suffix.bytes, decoration_flags};
+            TextStyleSpan{lead + name.bytes + 1u, name_suffix.bytes, suffix_flags};
     }
     out[prefix - 1u] = ' ';
     presentation->utf8_count += prefix;
@@ -247,8 +235,7 @@ bool append_edited_label(MessageTextPresentation* presentation, u64 edited_unix_
         presentation->semantic_count += semantic_count;
     }
     char* tail = presentation->utf8.data + presentation->utf8_count;
-    if (space)
-        *tail++ = ' ';
+    if (space) *tail++ = ' ';
     copy_bytes(tail, kEditedLabel.data, kEditedLabel.bytes);
     presentation->utf8_count += space + kEditedLabel.bytes;
     const u32 label_offset = text_bytes + space;
@@ -265,9 +252,8 @@ bool append_edited_label(MessageTextPresentation* presentation, u64 edited_unix_
 bool parse_content(MessageTextPresentation* presentation, BuildContext* context, const Utf8View& source,
                    Utf8View* text, ConstSlice<TextStyleSpan>* styles,
                    ConstSlice<MessageMarkdownSemantic>* semantics, u32 base_style, u8 base_size) noexcept {
-    if (source.bytes > presentation->measurement_history_offset) {
+    if (source.bytes > presentation->measurement_history_offset)
         return fail(presentation, MessageTextPresentationError::capacity);
-    }
     const u32 text_begin = presentation->utf8_count;
     const u32 style_begin = presentation->style_count;
     const u32 semantic_begin = presentation->semantic_count;
@@ -297,8 +283,7 @@ bool parse_content(MessageTextPresentation* presentation, BuildContext* context,
         Slice<MessageMarkdownSemantic>{
             presentation->semantics.data + semantic_begin,
             minimum(presentation->semantics.count - semantic_begin, kMessageMarkdownSemanticMaximum)});
-    if (!parsed.ok())
-        return true;
+    if (!parsed.ok()) return true;
     presentation->utf8_count += parsed.text.bytes;
     presentation->style_count += parsed.span_count;
     presentation->semantic_count += parsed.semantic_count;
@@ -312,9 +297,8 @@ bool parse_content(MessageTextPresentation* presentation, BuildContext* context,
                                                      parsed.semantic_count};
     if (parsed.next_timestamp_update_unix_seconds != 0 &&
         (presentation->next_timestamp_update_unix_seconds == 0 ||
-         parsed.next_timestamp_update_unix_seconds < presentation->next_timestamp_update_unix_seconds)) {
+         parsed.next_timestamp_update_unix_seconds < presentation->next_timestamp_update_unix_seconds))
         presentation->next_timestamp_update_unix_seconds = parsed.next_timestamp_update_unix_seconds;
-    }
     return true;
 }
 
@@ -335,12 +319,10 @@ float quote_text_width(float width) noexcept {
 // crosses a boundary.
 u32 split_quote_segments(const Utf8View& text, const ConstSlice<TextStyleSpan>& styles,
                          const ConstSlice<MessageMarkdownSemantic>& semantics, QuoteSegment* output) noexcept {
-    // Ordinary styled text has no block boundaries to split.
     u32 block = 0;
     while (block < styles.count && !(styles[block].flags & (text_style_quote | text_style_code_block)))
         ++block;
-    if (block == styles.count)
-        return 0;
+    if (block == styles.count) return 0;
     struct Range {
         u32 begin, end;
         bool quote, code;
@@ -349,8 +331,7 @@ u32 split_quote_segments(const Utf8View& text, const ConstSlice<TextStyleSpan>& 
     bool blocks = false;
     u32 style = 0, code_style = 0;
     const auto flags_at = [&](u32 at) noexcept {
-        while (style < styles.count && styles[style].byte_offset + styles[style].byte_count <= at)
-            ++style;
+        while (style < styles.count && styles[style].byte_offset + styles[style].byte_count <= at) ++style;
         return style < styles.count && styles[style].byte_offset <= at ? styles[style].flags : 0u;
     };
     const auto add = [&](u32 begin, u32 end, bool quote, bool code) noexcept {
@@ -360,8 +341,7 @@ u32 split_quote_segments(const Utf8View& text, const ConstSlice<TextStyleSpan>& 
             ranges[count - 1].end = end;
             return true;
         }
-        if (count == kQuoteSegmentMaximum)
-            return false;
+        if (count == kQuoteSegmentMaximum) return false;
         ranges[count++] = {begin, end, quote, code};
         return true;
     };
@@ -374,10 +354,8 @@ u32 split_quote_segments(const Utf8View& text, const ConstSlice<TextStyleSpan>& 
             while (end < text.bytes && (flags_at(end) & text_style_code_block))
                 end = minimum(text.bytes, styles[style].byte_offset + styles[style].byte_count);
             u32 last = end;
-            while (last > at && text.data[last - 1] == '\n')
-                --last;
-            if (last > at && !add(at, last, quote, true))
-                return 0;
+            while (last > at && text.data[last - 1] == '\n') --last;
+            if (last > at && !add(at, last, quote, true)) return 0;
             blocks = true;
             at = end < text.bytes && text.data[end] == '\n' ? end + 1 : end;
             continue;
@@ -390,28 +368,22 @@ u32 split_quote_segments(const Utf8View& text, const ConstSlice<TextStyleSpan>& 
         const u32 limit = code_style < styles.count ? minimum(text.bytes, styles[code_style].byte_offset)
                                                     : text.bytes;
         u32 end = at;
-        while (end < limit && text.data[end] != '\n')
-            ++end;
+        while (end < limit && text.data[end] != '\n') ++end;
         blocks = blocks || quote;
-        if (!add(at, end, quote, false))
-            return 0;
+        if (!add(at, end, quote, false)) return 0;
         at = end < text.bytes && text.data[end] == '\n' ? end + 1 : end;
     }
-    if (!blocks || count == 0)
-        return 0;
+    if (!blocks || count == 0) return 0;
     // A span or semantic may reach into the newlines after its run, no further.
     const auto next_begin = [&](u32 k) noexcept { return k + 1 < count ? ranges[k + 1].begin : text.bytes; };
     const auto segment_of = [&](u32 offset, u32 bytes, u32 from) noexcept {
-        while (from < count && offset >= next_begin(from))
-            ++from;
+        while (from < count && offset >= next_begin(from)) ++from;
         return from < count && offset + bytes <= next_begin(from) ? from : count;
     };
     for (u32 i = 0, k = 0; i < styles.count; ++i)
-        if ((k = segment_of(styles[i].byte_offset, styles[i].byte_count, k)) == count)
-            return 0;
+        if ((k = segment_of(styles[i].byte_offset, styles[i].byte_count, k)) == count) return 0;
     for (u32 i = 0, k = 0; i < semantics.count; ++i)
-        if ((k = segment_of(semantics[i].byte_offset, semantics[i].byte_count, k)) == count)
-            return 0;
+        if ((k = segment_of(semantics[i].byte_offset, semantics[i].byte_count, k)) == count) return 0;
     auto* spans = const_cast<TextStyleSpan*>(styles.data);
     auto* marks = const_cast<MessageMarkdownSemantic*>(semantics.data);
     u32 read_style = 0, write_style = 0, read_mark = 0, write_mark = 0;
@@ -423,20 +395,17 @@ u32 split_quote_segments(const Utf8View& text, const ConstSlice<TextStyleSpan>& 
             TextStyleSpan span = spans[read_style];
             const u32 begin = maximum(span.byte_offset, range.begin);
             const u32 end = minimum(span.byte_offset + span.byte_count, range.end);
-            if (end <= begin)
-                continue;
+            if (end <= begin) continue;
             span.byte_offset = begin - range.begin;
             span.byte_count = end - begin;
-            if (range.code)
-                span.reserved[2] |= kTextSpanFramedBlock;
+            if (range.code) span.reserved[2] |= kTextSpanFramedBlock;
             spans[write_style++] = span;
         }
         for (; read_mark < semantics.count && marks[read_mark].byte_offset < limit; ++read_mark) {
             MessageMarkdownSemantic mark = marks[read_mark];
             const u32 begin = maximum(mark.byte_offset, range.begin);
             const u32 end = minimum(mark.byte_offset + mark.byte_count, range.end);
-            if (end <= begin)
-                continue;
+            if (end <= begin) continue;
             mark.byte_offset = begin - range.begin;
             mark.byte_count = end - begin;
             marks[write_mark++] = mark;
@@ -456,8 +425,7 @@ u32 split_quote_segments(const Utf8View& text, const ConstSlice<TextStyleSpan>& 
 float quote_gap_after(const QuoteSegment* segments, u32 count, u32 index, float last) noexcept {
     const float after = segments[index].code ? kMessageCodeBlockInset : 0.0f;
     for (u32 next = index + 1; next < count; ++next) {
-        if (!segments[next].text.bytes)
-            continue;
+        if (!segments[next].text.bytes) continue;
         const float margin = segments[next].code                             ? kMessageCodeBlockMargin
                              : segments[index].quote || segments[next].quote ? kQuoteMargin
                                                                              : 0.0f;
@@ -472,16 +440,13 @@ bool append_rich_markdown_line(BuildContext* context, const Utf8View& source, u1
                                MessageTextMeasurementKind measurement_kind, float gap_after,
                                u32 base_style, u8 base_size) noexcept {
     MessageTextPresentation* const presentation = context->presentation;
-    if (source.bytes == 0) {
-        return true;
-    }
+    if (source.bytes == 0) return true;
     Utf8View display = source;
     ConstSlice<TextStyleSpan> styles{};
     ConstSlice<MessageMarkdownSemantic> semantics{};
     context->source_id = source_id;
-    if (!parse_content(presentation, context, source, &display, &styles, &semantics, base_style, base_size)) {
+    if (!parse_content(presentation, context, source, &display, &styles, &semantics, base_style, base_size))
         return false;
-    }
     QuoteSegment segments[kQuoteSegmentMaximum];
     u32 segment_count = split_quote_segments(display, styles, semantics, segments);
     if (segment_count == 0) {
@@ -491,8 +456,7 @@ bool append_rich_markdown_line(BuildContext* context, const Utf8View& source, u1
     bool first = true;
     for (u32 index = 0; index < segment_count; ++index) {
         const QuoteSegment& segment = segments[index];
-        if (segment.text.bytes == 0)
-            continue;
+        if (segment.text.bytes == 0) continue;
         float left = left_inset, right = right_inset;
         const float width = maximum(1.0f, ui_rect_width(flow->content_rectangle) - left_inset - right_inset);
         if (segment.quote) {
@@ -512,9 +476,7 @@ bool append_rich_markdown_line(BuildContext* context, const Utf8View& source, u1
         }
         first = false;
         UiRect rectangle{};
-        if (!begin_item(presentation, flow, left, right, &rectangle)) {
-            return false;
-        }
+        if (!begin_item(presentation, flow, left, right, &rectangle)) return false;
         if (!append_command(presentation, segment.text, segment.styles, segment.semantics, owner, rectangle,
                             flow->clip_rectangle, color, context->message, measurement_index,
                             {.kind = measurement_kind,
@@ -524,9 +486,7 @@ bool append_rich_markdown_line(BuildContext* context, const Utf8View& source, u1
                              .source_id = context->source_id})) {
             return false;
         }
-        if (!commit_last_command(presentation, flow)) {
-            return false;
-        }
+        if (!commit_last_command(presentation, flow)) return false;
     }
     return true;
 }
@@ -537,7 +497,6 @@ float framed_width(const MessageTextCommand& command) noexcept {
     return command.measured_width + (message_text_command_code_block(command) ? 2.0f * kMessageCodeBlockInset : 0.0f);
 }
 
-// Whether the pointer rests on the embed link addressed by `scoped` in this message.
 bool embed_link_hovered(const MessageTextPresentation& presentation, u64 message_id, u32 scoped) noexcept {
     return presentation.has_hover && presentation.hovered_message_id == message_id &&
            presentation.hovered_kind == MessageMarkdownSemanticKind::link &&
@@ -561,8 +520,7 @@ bool append_embed_plain_line(BuildContext* context, const Utf8View& text, UiText
                              const Utf8View& link, u16 link_source, float minimum_height,
                              u16 source_id, u8 size) noexcept {
     MessageTextPresentation* const presentation = context->presentation;
-    if (text.bytes == 0)
-        return true;
+    if (text.bytes == 0) return true;
     const bool linked = link.bytes != 0 && link_source != 0 && link.bytes <= 0xFFFFu;
     const u32 scoped = linked ? scoped_source_offset(link_source, 0) : 0;
     if (linked && embed_link_hovered(*presentation, context->message->id, scoped))
@@ -581,9 +539,7 @@ bool append_embed_plain_line(BuildContext* context, const Utf8View& text, UiText
         semantics = {presentation->semantics.data + presentation->semantic_count++, 1};
     }
     UiRect rectangle{};
-    if (!begin_item(presentation, flow, left_inset, right_inset, &rectangle)) {
-        return false;
-    }
+    if (!begin_item(presentation, flow, left_inset, right_inset, &rectangle)) return false;
     if (!append_command(presentation, text, styles, semantics, owner, rectangle, flow->clip_rectangle, color,
                         context->message, measurement_index,
                         {.kind = MessageTextMeasurementKind::embed,
@@ -604,8 +560,7 @@ bool append_embed_block(BuildContext* context, const Utf8View& source, u16 sourc
                         float left_inset, float right_inset, const Color& color, const UiWidgetReference& owner,
                         u16 measurement_index, bool markdown, u8 rules, u32 base_style, u8 base_size,
                         const Utf8View& link, u16 link_source) noexcept {
-    if (source.bytes == 0)
-        return true;
+    if (source.bytes == 0) return true;
     if (!markdown) {
         return append_embed_plain_line(context, source, flow, left_inset, right_inset, color, owner,
                                        measurement_index, base_style, link, link_source, kMessageEmbedLineMinimum,
@@ -622,22 +577,21 @@ bool append_embed_block(BuildContext* context, const Utf8View& source, u16 sourc
                                                     owner, measurement_index, MessageTextMeasurementKind::embed, 0.0f,
                                                     base_style, base_size);
     context->markdown_rules = 0;
-    if (!appended)
-        return false;
+    if (!appended) return false;
     if (linked && presentation->command_count == command_before + 1 &&
         presentation->semantic_count < presentation->semantics.count) {
         MessageTextCommand& command = presentation->commands[presentation->command_count - 1];
         // The parsed semantics are the newest entries; extend that run by one.
-        const bool contiguous = command.semantics.count == 0 ||
-                                command.semantics.data + command.semantics.count ==
+        const bool contiguous = command.semantics_count == 0 ||
+                                command.semantics_data + command.semantics_count ==
                                     presentation->semantics.data + presentation->semantic_count;
         if (contiguous) {
-            MessageMarkdownSemantic* first = command.semantics.count
-                                                 ? const_cast<MessageMarkdownSemantic*>(command.semantics.data)
+            MessageMarkdownSemantic* first = command.semantics_count
+                                                 ? const_cast<MessageMarkdownSemantic*>(command.semantics_data)
                                                  : presentation->semantics.data + presentation->semantic_count;
             presentation->semantics[presentation->semantic_count++] = MessageMarkdownSemantic{
-                0, 0, command.text.bytes, scoped, static_cast<u16>(link.bytes), MessageMarkdownSemanticKind::link, 0};
-            command.semantics = {first, command.semantics.count + 1};
+                0, 0, command.text_bytes, scoped, static_cast<u16>(link.bytes), MessageMarkdownSemanticKind::link, 0};
+            message_text_command_set_semantics(&command, {first, command.semantics_count + 1});
         }
     }
     return true;
@@ -669,9 +623,8 @@ bool append_embed_fields(BuildContext* context, const MessageRichStore& store, c
         if (rich.embed_fields[field].inline_field) {
             u32 inline_count = 0;
             while (field + inline_count < field_end && inline_count < 3 &&
-                   rich.embed_fields[field + inline_count].inline_field) {
+                   rich.embed_fields[field + inline_count].inline_field)
                 ++inline_count;
-            }
             const u32 fitting_columns = maximum<u32>(
                 1u, static_cast<u32>((inner_width + column_gap) / (minimum_column_width + column_gap)));
             columns = minimum(inline_count, fitting_columns);
@@ -695,9 +648,8 @@ bool append_embed_fields(BuildContext* context, const MessageRichStore& store, c
                 UiRect{left, flow->clip_rectangle.top, left + column_width, flow->clip_rectangle.bottom});
             UiTextFlowLayout column_flow{};
             if (!ui_rect_has_area(content) || !ui_rect_has_area(clip) ||
-                !ui_text_flow_initialize(&column_flow, content, clip)) {
+                !ui_text_flow_initialize(&column_flow, content, clip))
                 return fail(presentation, MessageTextPresentationError::layout);
-            }
             const u32 field_source = kRichTextFieldBegin + (field + column) * 2u;
             const MessageRichEmbedField& value = rich.embed_fields[field + column];
             if (!append_embed_block(context, message_rich_store_string(store, value.name),
@@ -726,8 +678,7 @@ bool append_embed_fields(BuildContext* context, const MessageRichStore& store, c
 Utf8View poll_result_field(const MessageRichStore& store, const MessageRichRecord& rich, const Utf8View& name) noexcept {
     for (u32 e = 0; e < rich.embed_count; ++e) {
         const auto& embed = rich.embeds[e];
-        if (embed.type != GatewayMessageEmbedType::poll_result)
-            continue;
+        if (embed.type != GatewayMessageEmbedType::poll_result) continue;
         const u32 end = static_cast<u32>(embed.field_begin) + embed.field_count;
         for (u32 f = embed.field_begin; f < end && f < rich.embed_field_count; ++f) {
             if (utf8_equal(message_rich_store_string(store, rich.embed_fields[f].name), name))
@@ -741,8 +692,7 @@ namespace {
 u32 parse_u32(const Utf8View& text) noexcept {
     u32 value = 0;
     for (u32 i = 0; i < text.bytes && i < 9; ++i) {
-        if (text.data[i] < '0' || text.data[i] > '9')
-            break;
+        if (text.data[i] < '0' || text.data[i] > '9') break;
         value = value * 10u + static_cast<u32>(text.data[i] - '0');
     }
     return value;
@@ -754,8 +704,7 @@ TextWriter retained_writer(const MessageTextPresentation& presentation) noexcept
 }
 // Keeps what the writer wrote; empty when it did not fit.
 Utf8View retain(MessageTextPresentation* presentation, const TextWriter& writer) noexcept {
-    if (!writer.ok)
-        return {};
+    if (!writer.ok) return {};
     presentation->utf8_count += writer.used;
     return {writer.output.data, writer.used};
 }
@@ -775,30 +724,25 @@ bool append_poll_result(BuildContext* context, const MessageRichStore& store, co
     char number[16];
     const Utf8View share{number, decimal_write(number, percent)};
     TextWriter head = retained_writer(*presentation);
-    if (!total)
-        head.add("There was no winner");
+    if (!total) head.add("There was no winner");
     else if (victor) {
         const Utf8View emoji = poll_result_field(store, rich, utf8_literal("victor_answer_emoji_name"));
         const Utf8View answer = poll_result_field(store, rich, utf8_literal("victor_answer_text"));
         if (emoji.bytes && !poll_result_field(store, rich, utf8_literal("victor_answer_emoji_id")).bytes) {
             head.add(emoji);
-            if (answer.bytes)
-                head.add(" ");
+            if (answer.bytes) head.add(" ");
         }
         head.add(answer.bytes || emoji.bytes ? answer : utf8_literal("Answer"));
-    } else
-        head.add("The results were tied");
+    } else head.add("The results were tied");
     const Utf8View head_text = retain(presentation, head);
     TextWriter detail = retained_writer(*presentation);
     if (total) {
-        if (victor)
-            detail.add("Winning answer \xE2\x80\xA2 ");
+        if (victor) detail.add("Winning answer \xE2\x80\xA2 ");
         detail.add(share);
         detail.add("%");
     }
     const Utf8View detail_text = retain(presentation, detail);
-    if (!head.ok || !detail.ok)
-        return fail(presentation, MessageTextPresentationError::capacity);
+    if (!head.ok || !detail.ok) return fail(presentation, MessageTextPresentationError::capacity);
     return append_embed_plain_line(context, head_text, flow, kMessageEmbedContentInset, kMessageEmbedEndInset, text,
                                    owner, measurement_index, text_style_bold, kNoLink, 0, 16.0f, 0, text_size_sm) &&
            append_embed_plain_line(context, detail_text, flow, kMessageEmbedContentInset, kMessageEmbedEndInset, muted,

@@ -5,12 +5,13 @@
 #include "maicord/core/memory.hpp"
 #include "maicord/ui/guild/icon_media.hpp"
 #include "maicord/ui/media/avatar_media.hpp"
+#if defined(MAICORD_TOUCH_SHELL)
+#include "maicord/ui/theme/touch_table.hpp"
+#endif
 
 namespace maicord {
 namespace {
-bool current(const UiMessageForwardScene& s) noexcept {
-    return ui_row_scene_current(s);
-}
+bool current(const UiMessageForwardScene& s) noexcept { return ui_row_scene_current(s); }
 // The 32-DIP destination tile leading each row; identity images cover it.
 constexpr float kDestinationTileRadius = 8.f;
 // The close button's hover plate: dialog material, no focus outline.
@@ -19,6 +20,30 @@ constexpr UiLook kClose{.fill = UI_TOKEN(surface_high), .focus = UI_TOKEN(surfac
 UiRect destination_tile(const UiRect& row) noexcept {
     return ui_rect_edges(row, ui_start(10), ui_start(10), ui_start(42), ui_start(42));
 }
+// Discord Android's Forward To sheet (ForwardModal, ForwardMessageFooter, ForwardPreview in the 358 bundle; touch
+// layout only): a scrollable sheet at its expanded detent, the window less the status bar and a 56 header, up to 500
+// wide and centred, top corners 24, the drag handle. Under the handle the header row (close at the start, "Forward To"
+// centred), the round search field, then the destinations as 64-DIP rows (a 40 server icon or avatar 16 in, the name
+// and its place, a 24 check box 16 from the end). The footer under a hairline: the message preview (a 4-wide bar, the
+// author and a line of the message), then the optional message field beside Send.
+#if defined(MAICORD_TOUCH_SHELL)
+constexpr float kTouchRow = kUiTouchRowTallHeight, kTouchTile = 40, kTouchControl = 40, kTouchSend = 112,
+                kTouchPreview = 40;
+UiRect touch_close(const UiRect& panel) noexcept {
+    return ui_rect_edges(panel, ui_start(8), ui_start(24), ui_start(8 + kTouchControl), ui_start(24 + kTouchControl));
+}
+float row_height(const UiMessageForwardScene& s) noexcept {
+    return s.touch ? kTouchRow : kUiMessageForwardRowHeight;
+}
+// A destination's 40 icon well on the sheet, 16 in and centred on its row.
+UiRect touch_tile(const UiRect& row) noexcept {
+    constexpr float in = (kTouchRow - kTouchTile) * .5f;
+    return ui_rect_edges(row, ui_start(kUiTouchCardMargin), ui_start(in), ui_start(kUiTouchCardMargin + kTouchTile),
+                         ui_start(in + kTouchTile));
+}
+#else
+constexpr float row_height(const UiMessageForwardScene&) noexcept { return kUiMessageForwardRowHeight; }
+#endif
 bool view_valid(UiEditView view, u32 maximum_bytes) noexcept {
     if (view.text.bytes > maximum_bytes || view.anchor > view.text.bytes || view.caret > view.text.bytes ||
         !utf8_validate(view.text).valid) return false;
@@ -102,12 +127,21 @@ bool layout(UiMessageForwardScene& s, bool force = false) noexcept {
     bool dirty = force;
     dirty |= rectangle(s, s.edit, s.field, s.panel, true, !s.content->committed && s.content->edit.active && !s.content->sending);
     dirty |= rectangle(s, s.caption, s.caption_field, s.panel, true, !s.content->committed && s.content->caption.active && !s.content->sending);
-    dirty |= rectangle(s, s.close, ui_rect_edges(s.panel, ui_end(-44), ui_start(8), ui_end(-12), ui_start(40)),
+    dirty |= rectangle(s, s.close,
+#if defined(MAICORD_TOUCH_SHELL)
+                       s.touch ? touch_close(s.panel) :
+#endif
+                       ui_rect_edges(s.panel, ui_end(-44), ui_start(8), ui_end(-12), ui_start(40)),
         s.panel, true, true);
     dirty |= rectangle(s, s.send, s.send_rectangle, s.panel, true, footer_action(s) != UiMessageForwardAction::none);
-    dirty |= rectangle(s, s.cancel, s.cancel_rectangle, s.panel, true, true);
+    // The sheet has no Cancel: its close and the scrim close it.
+    dirty |= rectangle(s, s.cancel, s.cancel_rectangle, s.panel,
+#if defined(MAICORD_TOUCH_SHELL)
+                       !s.touch &&
+#endif
+                       true, true);
     dirty |= rectangle(s, s.body_owner, s.body, s.panel, true, false, false);
-    const u32 first = static_cast<u32>(s.scroll_dips / kUiMessageForwardRowHeight);
+    const u32 first = static_cast<u32>(s.scroll_dips / row_height(s));
     if (s.first != first) ui_widget_manager_release_pointer(&s.widgets);
     s.first = first; s.count = 0;
     for (u32 i = 0; i < kUiMessageForwardVisibleRows; ++i) {
@@ -115,7 +149,11 @@ bool layout(UiMessageForwardScene& s, bool force = false) noexcept {
         UiRect r{};
         bool visible = index < s.accepted_count;
         if (visible) {
-            const float top = s.body.top + index * kUiMessageForwardRowHeight - s.scroll_dips;
+            const float top = s.body.top + index * row_height(s) - s.scroll_dips;
+#if defined(MAICORD_TOUCH_SHELL)
+            if (s.touch) r = {s.body.left, top, s.body.right, top + kTouchRow};
+            else
+#endif
             r = {s.body.left + 2, top, s.body.right - 14, top + kUiMessageForwardRowHeight};
             visible = ui_rect_intersects(r, s.body);
         }
@@ -155,6 +193,21 @@ UiIcon destination_icon(UiQuickSwitcherKind kind) noexcept {
     return kind == UiQuickSwitcherKind::text_channel ? UiIcon::channel :
         kind == UiQuickSwitcherKind::group_private ? UiIcon::members : UiIcon::direct_message;
 }
+// A destination row's second line: the send state of a picked row (`retry` names how to retry a failed one), else the
+// row's own detail.
+Utf8View row_detail(const UiMessageForwardSelection* picked, const UiMessageForwardRow& row, Utf8View retry) noexcept {
+    return picked && picked->state != UiMessageForwardState::ready && picked->detail.bytes ? picked->detail
+           : picked && picked->state == UiMessageForwardState::cancelled ? utf8_literal("Cancelled")
+           : picked && picked->state == UiMessageForwardState::sent      ? utf8_literal("Sent")
+           : picked && picked->state == UiMessageForwardState::sending   ? utf8_literal("Sending…")
+           : picked && picked->state == UiMessageForwardState::failed    ? retry
+                                                                         : row.detail;
+}
+Utf8View empty_heading(const UiMessageForwardScene& s) noexcept {
+    return s.content->phase == UiMessageForwardPhase::unavailable  ? utf8_literal("No available destinations")
+           : s.content->phase == UiMessageForwardPhase::no_matches ? utf8_literal("No matches")
+                                                                   : utf8_literal("Choose where to forward");
+}
 void labels(UiMessageForwardScene& s) noexcept {
     u32 send_count = 0;
     for (u32 i = 0; i < s.content->selected_count; ++i)
@@ -166,16 +219,49 @@ void labels(UiMessageForwardScene& s) noexcept {
     s.selection_label_bytes = write(s.selection_label, "0 of 5 selected");
     s.selection_label[0] = static_cast<char>('0' + s.content->selected_count);
 }
+#if defined(MAICORD_TOUCH_SHELL)
+// The sheet's parts (the comment at kTouchRow). On a short window (a phone on its side) the sheet starts under the
+// status bar.
+void touch_geometry(UiMessageForwardScene& s) noexcept {
+    const UiRect v = s.viewport;
+    const UiInsets in = s.touch_insets;
+    const float pad = kUiTouchCardMargin, width = minimum(kUiTouchSheetMaximumWidth, ui_rect_width(v));
+    const float left = (v.left + v.right - width) * .5f, right = left + width;
+    const float top = v.top + in.top + (ui_rect_height(v) - in.top - in.bottom >= 640 ? kUiTouchSheetHeader : 0.f);
+    s.panel = {left, top, right, v.bottom};
+    s.compact = false;
+    const float y = top + 24 + kTouchControl + 8;
+    s.field = {left + pad, y, right - pad, y + kTouchControl};
+    s.text = {s.field.left + 40, y + 6, s.field.right - 12, y + kTouchControl - 6};
+    s.hint = {};
+    const float bottom = v.bottom - in.bottom - pad;
+    s.send_rectangle = {right - pad - kTouchSend, bottom - kTouchControl, right - pad, bottom};
+    s.cancel_rectangle = {};
+    s.caption_field = {left + pad, s.send_rectangle.top, s.send_rectangle.left - 8, bottom};
+    s.caption_text = {s.caption_field.left + 12, s.caption_field.top + 6, s.caption_field.right - 12, bottom - 6};
+    s.preview = {left + pad, s.caption_field.top - 12 - kTouchPreview, right - pad, s.caption_field.top - 12};
+    s.footer = {left, s.preview.top - 12, right, v.bottom};
+    s.receipts_visible = false;
+    s.receipts = {};
+    s.body = {left, s.field.bottom + 8, right, s.footer.top};
+}
+#endif
 } // namespace
 
 bool ui_message_forward_scene_current(const UiMessageForwardScene& s) noexcept { return current(s); }
 float ui_message_forward_scene_scroll_maximum(const UiMessageForwardScene& s) noexcept {
-    return maximum(0.f, s.accepted_count * kUiMessageForwardRowHeight - ui_rect_height(s.body));
+    return maximum(0.f, s.accepted_count * row_height(s) - ui_rect_height(s.body));
 }
 bool ui_message_forward_scene_update(UiMessageForwardScene* s, const UiMessageForwardSource* source,
     const UiMessageForwardContent* content, UiRect viewport) noexcept {
     if (!ui_rect_valid(viewport) || ui_rect_width(viewport) < 240 || ui_rect_height(viewport) < 300) return false;
-    if (current(*s) && s->source == source && s->content == content && ui_rect_equal(s->viewport, viewport)) return true;
+#if defined(MAICORD_TOUCH_SHELL)
+    const bool posed = s->laid_touch == s->touch && bytes_equal(&s->laid_insets, &s->touch_insets, sizeof(UiInsets));
+#else
+    constexpr bool posed = true;
+#endif
+    if (posed && current(*s) && s->source == source && s->content == content && ui_rect_equal(s->viewport, viewport))
+        return true;
     if (content->selected_count > kUiMessageForwardMaximumTargets ||
         !view_valid(content->edit, 512) || !view_valid(content->caption, 8000) ||
         content->author.bytes > 256 || content->preview.bytes > 2048 || content->media_summary.bytes > 256 ||
@@ -215,6 +301,12 @@ bool ui_message_forward_scene_update(UiMessageForwardScene* s, const UiMessageFo
     if (s->content_revision != content->revision) ui_widget_manager_release_pointer(&s->widgets);
     s->source = source; s->content = content; s->viewport = viewport;
     s->source_revision = source ? source->revision : 0; s->content_revision = content->revision;
+#if defined(MAICORD_TOUCH_SHELL)
+    s->laid_touch = s->touch;
+    s->laid_insets = s->touch_insets;
+    if (s->touch) touch_geometry(*s);
+    else {
+#endif
     const float width = minimum(620.f, ui_rect_width(viewport) - (ui_rect_width(viewport) < 400 ? 16.f : 48.f));
     const float height = minimum(700.f, ui_rect_height(viewport) - 24.f);
     const float left = viewport.left + (ui_rect_width(viewport) - width) * .5f;
@@ -249,7 +341,6 @@ bool ui_message_forward_scene_update(UiMessageForwardScene* s, const UiMessageFo
     const float receipts_top = s->caption_field.top - (s->receipts_visible ? receipt_height + 8 : 0);
     s->receipts = {left + inset, receipts_top, right, s->caption_field.top - 8};
     s->body = {left + inset - 2, y, right + 2, receipts_top - 8};
-    // Very short windows preserve both editable fields and a useful destination row.
     if (ui_rect_height(s->body) < 34) {
         const float reclaim = 34 - ui_rect_height(s->body);
         s->preview.bottom -= minimum(reclaim, ui_rect_height(s->preview));
@@ -257,11 +348,14 @@ bool ui_message_forward_scene_update(UiMessageForwardScene* s, const UiMessageFo
         s->field.top -= shift; s->field.bottom -= shift; s->text.top -= shift; s->text.bottom -= shift;
         s->hint.top -= shift; s->hint.bottom -= shift; s->body.top -= shift;
     }
+#if defined(MAICORD_TOUCH_SHELL)
+    }
+#endif
     if (!ui_rect_has_area(s->body)) { s->active = false; return false; }
     s->scroll_dips = minimum(s->scroll_dips, ui_message_forward_scene_scroll_maximum(*s));
     if ((republished || !ui_rect_equal(old_panel, s->panel)) && s->selected < s->accepted_count) {
-        const float row_top = s->selected * kUiMessageForwardRowHeight;
-        const float row_bottom = row_top + kUiMessageForwardRowHeight;
+        const float row_top = s->selected * row_height(*s);
+        const float row_bottom = row_top + row_height(*s);
         if (row_top < s->scroll_dips) s->scroll_dips = row_top;
         else if (row_bottom > s->scroll_dips + ui_rect_height(s->body))
             s->scroll_dips = minimum(ui_message_forward_scene_scroll_maximum(*s),
@@ -313,7 +407,7 @@ static bool select_row(UiMessageForwardScene* s, u32 index, bool reveal = true) 
     if (index >= s->accepted_count || !s->accepted[index].enabled) return false;
     const auto previous = s->selected; s->selected = index;
     if (reveal) {
-        const float top = index * kUiMessageForwardRowHeight, bottom = top + kUiMessageForwardRowHeight;
+        const float top = index * row_height(*s), bottom = top + row_height(*s);
         const float offset = top < s->scroll_dips ? top : bottom > s->scroll_dips + ui_rect_height(s->body) ?
             bottom - ui_rect_height(s->body) : s->scroll_dips;
         if (!ui_message_forward_scene_scroll(s, offset)) return false;
@@ -323,20 +417,9 @@ static bool select_row(UiMessageForwardScene* s, u32 index, bool reveal = true) 
 }
 bool ui_message_forward_scene_move(UiMessageForwardScene* s, UiQuickSwitcherMove move) noexcept {
     if (!current(*s) || !s->accepted_count || move > UiQuickSwitcherMove::page_previous) return false;
-    const bool reverse = move == UiQuickSwitcherMove::previous || move == UiQuickSwitcherMove::page_previous || move == UiQuickSwitcherMove::last;
-    const u32 step = move == UiQuickSwitcherMove::page_next || move == UiQuickSwitcherMove::page_previous ?
-        maximum(1u, static_cast<u32>(ui_rect_height(s->body) / kUiMessageForwardRowHeight)) : 1;
-    u32 index = s->selected;
-    if (move == UiQuickSwitcherMove::first || index >= s->accepted_count) index = 0;
-    else if (move == UiQuickSwitcherMove::last) index = s->accepted_count - 1;
-    else if (reverse) index = step > index ? 0 : index - step;
-    else index = minimum(s->accepted_count - 1, index + step);
-    for (u32 i = 0; i < s->accepted_count; ++i) {
-        if (s->accepted[index].enabled) return select_row(s, index);
-        if (reverse) { if (!index) break; --index; }
-        else { if (index + 1 == s->accepted_count) break; ++index; }
-    }
-    return false;
+    const u32 index = ui_quick_switcher_move_target(s->accepted, s->accepted_count, s->selected,
+                                                    ui_rect_height(s->body) / row_height(*s), move);
+    return index != ~0u && select_row(s, index);
 }
 bool ui_message_forward_scene_set_hover(UiMessageForwardScene* s, float x, float y) noexcept {
     if (!current(*s)) return false;
@@ -350,33 +433,148 @@ bool ui_message_forward_scene_set_hover(UiMessageForwardScene* s, float x, float
 
 bool ui_message_forward_scene_media(const UiMessageForwardScene& s, u32 slot, const ChatStateStore* state,
                                     UiMessageForwardMedia* output) noexcept {
-    if (!current(s) || slot >= s.count)
-        return false;
+    if (!current(s) || slot >= s.count) return false;
     const auto& row = s.visible[slot];
     MediaAssetKey key{};
     Utf8View hash{};
     bool circle = false;
     if (row.kind == UiQuickSwitcherKind::private_channel && row.user_id) {
-        if (!avatar_media_key(row.user_id, row.avatar_hash, &key))
-            return false;
+        if (!avatar_media_key(row.user_id, row.avatar_hash, &key)) return false;
         hash = row.avatar_hash;
         circle = true;
     } else if (row.kind == UiQuickSwitcherKind::text_channel && row.guild_id && state) { // row_valid admits no voice
-        if (!guild_icon_media_key(*state, row.guild_id, &key, &hash))
-            return false;
-    } else
-        return false;
-    const UiRect rectangle = destination_tile(s.row_rectangles[slot]);
+        if (!guild_icon_media_key(*state, row.guild_id, &key, &hash)) return false;
+    } else return false;
+    const UiRect rectangle =
+#if defined(MAICORD_TOUCH_SHELL)
+        s.touch ? touch_tile(s.row_rectangles[slot]) :
+#endif
+        destination_tile(s.row_rectangles[slot]);
     const UiRect clip = ui_rect_overlap(rectangle, s.body);
-    if (!ui_rect_has_area(clip))
-        return false;
+    if (!ui_rect_has_area(clip)) return false;
+#if defined(MAICORD_TOUCH_SHELL)
+    // On the sheet a server's icon is a rounded square ("things are squircles").
+    *output = {key, hash, rectangle, clip, circle ? 0.f : s.touch ? kUiTouchCardRadius : kDestinationTileRadius, circle};
+#else
     *output = {key, hash, rectangle, clip, circle ? 0.f : kDestinationTileRadius, circle};
+#endif
     return true;
 }
+#if defined(MAICORD_TOUCH_SHELL)
+namespace {
+bool touch_paint(const UiMessageForwardScene& s, const Theme& t, PaintStream* out, const UiEditGeometry* query,
+                 const UiEditGeometry* caption, u32 dpi) noexcept {
+    const UiTouchTableColors c = ui_touch_table_colors(t);
+    const UiRect p = s.panel;
+    const float middle = (p.left + p.right) * .5f;
+    const Color brand = t.tokens.emphasis.fill, on_brand = ui_surface_foreground(t, brand);
+    const Color error = ui_foreground_color(t, t.notification);
+    UiPaint pen{out, t};
+    pen.clip(s.viewport)
+        .fill(s.viewport, c.scrim)
+        .use<ui_touch_ground_paint>(UiRect{p.left, p.top, p.right, p.bottom + kUiTouchSheetRadius}, t,
+                                    kUiTouchSheetRadius)
+        .rounded({middle - kUiTouchHandleWidth * .5f, p.top + kUiTouchHandleTop, middle + kUiTouchHandleWidth * .5f,
+                  p.top + kUiTouchHandleTop + kUiTouchHandleHeight},
+                 c.handle, kUiTouchHandleHeight * .5f)
+        .icon(UiIcon::close, ui_rect_shrink(touch_close(p), 8), c.label)
+        .rounded(s.field, c.card, ui_rect_height(s.field) * .5f)
+        .icon(UiIcon::search, ui_rect_edges(s.field, ui_start(12), ui_start(10), ui_start(32), ui_start(30)), c.muted);
+    if (pen && !ui_edit_field_paint_content(out, s.text, presentation_view(s.content->edit, s.content->sending ||
+                                                                                           s.content->committed),
+                                            query, t, dpi))
+        pen.fail();
+    pen.clip(s.body);
+    for (u32 i = 0; pen && i < s.count; ++i) {
+        const UiRect r = s.row_rectangles[i];
+        const UiMessageForwardRow& row = s.visible[i];
+        const auto* picked = find_selection(s, row.channel_id);
+        const UiRect tile = touch_tile(r);
+        const float mid = (r.top + r.bottom) * .5f;
+        const UiRect box{r.right - kUiTouchCardMargin - kUiTouchCheck, mid - kUiTouchCheck * .5f,
+                         r.right - kUiTouchCardMargin, mid + kUiTouchCheck * .5f};
+        pen.rounded(tile, c.tile, row.kind == UiQuickSwitcherKind::private_channel ? kTouchTile * .5f : kUiTouchCardRadius)
+            .icon(destination_icon(row.kind), ui_rect_shrink(tile, 8), c.muted);
+        if (picked && picked->state == UiMessageForwardState::failed) pen.icon(UiIcon::retry, box, error);
+        else if (picked && picked->state == UiMessageForwardState::cancelled)
+            pen.icon(UiIcon::close, box, c.muted);
+        else if (picked && picked->state == UiMessageForwardState::sending)
+            pen.icon(UiIcon::sending, box, brand);
+        else if (picked)
+            pen.rounded(box, brand, kUiTouchCheckRadius).icon(UiIcon::check, ui_rect_shrink(box, 3), on_brand);
+        else if (toggle_enabled(s, row)) pen.rounded_border(box, Color{}, c.muted, kUiTouchCheckRadius, 2);
+    }
+    const bool enabled = footer_action(s) != UiMessageForwardAction::none;
+    pen.unclip()
+        .fill({s.footer.left, s.footer.top, s.footer.right, s.footer.top + kUiTouchRowDivider}, c.divider)
+        .rounded({s.preview.left, s.preview.top, s.preview.left + 4, s.preview.bottom}, c.divider, 2)
+        .rounded(s.caption_field, c.card, 8);
+    if (pen && !ui_edit_field_paint_content(out, s.caption_text, presentation_view(s.content->caption,
+                                                                                   s.content->sending ||
+                                                                                       s.content->committed),
+                                            caption, t, dpi))
+        pen.fail();
+    return pen.rounded(s.send_rectangle, enabled ? brand : c.tile, 8).end();
+}
+
+bool touch_text(const UiMessageForwardScene& s, const Theme& t, UiTextOutput* out, const UiEditGeometry* query,
+                const UiEditGeometry* caption) noexcept {
+    const UiTouchTableColors c = ui_touch_table_colors(t);
+    const UiRect p = s.panel, close = touch_close(p);
+    const Color error = ui_foreground_color(t, t.notification);
+    UiTextPen<UiTextClip::label> text{out, s.widgets, s.panel, s.body};
+    text(s.root, utf8_literal("Forward To"), {close.right + 8, close.top, p.right - (close.right - p.left) - 8,
+                                              close.bottom},
+         c.label, text_style_heading_3 | text_style_bold, ui_text_center);
+    const bool committed = s.content->sending || s.content->committed;
+    if (text.ok() && (!ui_edit_field_text_output(out, {&s.widgets, s.edit}, s.text,
+                                                 presentation_view(s.content->edit, committed), query,
+                                                 utf8_literal("Search"), c.label) ||
+                      !ui_edit_field_text_output(out, {&s.widgets, s.caption}, s.caption_text,
+                                                 presentation_view(s.content->caption, committed), caption,
+                                                 utf8_literal("Add a message (optional)"), c.label)))
+        text.fail();
+    constexpr u32 label = kTextStyleSizeCodeMd | text_style_bold, small = kTextStyleSizeCodeSm;
+    constexpr float name = kUiTouchCardMargin + kTouchTile + 12, end = kUiTouchCardMargin + kUiTouchCheck + 12;
+    for (u32 i = 0; text.ok() && i < s.count; ++i) {
+        const UiRect r = s.row_rectangles[i];
+        const UiMessageForwardRow& row = s.visible[i];
+        const auto* picked = find_selection(s, row.channel_id);
+        const auto detail = row_detail(picked, row, utf8_literal("Failed • tap to retry"));
+        const bool shown = row.enabled && (!s.content->committed || picked);
+        text(s.rows[i], row.label, ui_rect_edges(r, ui_start(name), ui_start(12), ui_end(-end), ui_start(32)),
+             shown ? c.label : c.muted, label, ui_text_in_body)
+            (s.rows[i], detail, ui_rect_edges(r, ui_start(name), ui_start(32), ui_end(-end), ui_start(52)),
+             picked && picked->state == UiMessageForwardState::failed ? error : c.muted, small, ui_text_in_body);
+    }
+    if (!s.accepted_count) {
+        const float top = s.body.top + 32;
+        text(s.body_owner, empty_heading(s), {s.body.left + 16, top, s.body.right - 16, top + 24}, c.label, label,
+             ui_text_in_body | ui_text_center)
+            (s.body_owner, s.content->status.bytes ? s.content->status : utf8_literal("Try a channel or conversation name."),
+             {s.body.left + 16, top + 28, s.body.right - 16, top + 48}, c.muted, small, ui_text_in_body | ui_text_center);
+    }
+    const UiRect v = s.preview;
+    const Utf8View line = s.content->status.bytes ? s.content->status
+                          : s.content->preview.bytes ? s.content->preview
+                                                     : s.content->media_summary;
+    text(s.root, s.content->author, {v.left + 12, v.top + 1, v.right, v.top + 20}, c.label, small | text_style_bold)
+        (s.root, line, {v.left + 12, v.top + 20, v.right, v.bottom - 1}, c.muted, small);
+    const bool enabled = footer_action(s) != UiMessageForwardAction::none;
+    return text(s.send, {s.send_label, s.send_label_bytes}, s.send_rectangle,
+                enabled ? ui_surface_foreground(t, t.tokens.emphasis.fill) : c.muted, small | text_style_bold,
+                ui_text_center)
+        .ok();
+}
+} // namespace
+#endif
 
 bool ui_message_forward_scene_paint(const UiMessageForwardScene& s, const Theme& t, PaintStream* out,
     const UiEditGeometry* query, const UiEditGeometry* caption, u32 dpi) noexcept {
     if (!current(s)) return true;
+#if defined(MAICORD_TOUCH_SHELL)
+    if (s.touch) return touch_paint(s, t, out, query, caption, dpi);
+#endif
     UiPaint pen{out, t};
     const auto p = s.panel;
     const auto accent = ui_foreground_color(t, t.tokens.emphasis.outline);
@@ -404,8 +602,7 @@ bool ui_message_forward_scene_paint(const UiMessageForwardScene& s, const Theme&
         pen.surface(avatar, t.base_lowest, t.base_lowest, kDestinationTileRadius, true)
             .icon(destination_icon(s.visible[i].kind), ui_rect_shrink(avatar, 6), t.text_secondary);
         const UiRect box = ui_rect_edges(r, ui_end(-30), ui_start(16), ui_end(-10), ui_start(36));
-        if (picked && picked->state == UiMessageForwardState::failed)
-            pen.icon(UiIcon::retry, box, error);
+        if (picked && picked->state == UiMessageForwardState::failed) pen.icon(UiIcon::retry, box, error);
         else if (picked && picked->state == UiMessageForwardState::cancelled)
             pen.icon(UiIcon::close, box, t.text_secondary);
         else if (picked && picked->state == UiMessageForwardState::sending)
@@ -440,6 +637,9 @@ bool ui_message_forward_scene_paint(const UiMessageForwardScene& s, const Theme&
 bool ui_message_forward_scene_text_output(const UiMessageForwardScene& s, const Theme& t, UiTextOutput* out,
     const UiEditGeometry* query, const UiEditGeometry* caption) noexcept {
     if (!current(s)) return true;
+#if defined(MAICORD_TOUCH_SHELL)
+    if (s.touch) return touch_text(s, t, out, query, caption);
+#endif
     UiTextPen<UiTextClip::label> text{out, s.widgets, s.panel, s.body};
     const auto p = s.panel;
     const auto accent = ui_foreground_color(t, t.tokens.emphasis.outline);
@@ -479,11 +679,7 @@ bool ui_message_forward_scene_text_output(const UiMessageForwardScene& s, const 
         const auto row_rectangle = s.row_rectangles[i]; const auto& row = s.visible[i];
         const auto* picked = find_selection(s, row.channel_id);
         const auto color = row.enabled && (!s.content->committed || picked) ? t.text_primary : t.text_secondary;
-        const auto detail = picked && picked->state != UiMessageForwardState::ready && picked->detail.bytes ? picked->detail :
-            picked && picked->state == UiMessageForwardState::cancelled ? utf8_literal("Cancelled") :
-            picked && picked->state == UiMessageForwardState::sent ? utf8_literal("Sent") :
-            picked && picked->state == UiMessageForwardState::sending ? utf8_literal("Sending…") :
-            picked && picked->state == UiMessageForwardState::failed ? utf8_literal("Failed • select to retry") : row.detail;
+        const auto detail = row_detail(picked, row, utf8_literal("Failed • select to retry"));
         text(s.rows[i], row.label, ui_rect_edges(row_rectangle, ui_start(52), ui_start(5), ui_end(-38), ui_start(28)), color,
              picked ? text_style_bold : 0, ui_text_in_body);
         text(s.rows[i], detail, ui_rect_edges(row_rectangle, ui_start(52), ui_start(28), ui_end(-38), ui_end(-4)),
@@ -491,11 +687,9 @@ bool ui_message_forward_scene_text_output(const UiMessageForwardScene& s, const 
              ui_text_in_body);
     }
     if (!s.accepted_count) {
-        const auto heading = s.content->phase == UiMessageForwardPhase::unavailable ? utf8_literal("No available destinations") :
-            s.content->phase == UiMessageForwardPhase::no_matches ? utf8_literal("No matches") : utf8_literal("Choose where to forward");
         const float mid = (s.body.top + s.body.bottom) * .5f;
-        text(s.body_owner, heading, {s.body.left + 8, mid - 22, s.body.right - 8, mid + 2}, t.text_primary, text_style_bold,
-             ui_text_in_body | ui_text_center);
+        text(s.body_owner, empty_heading(s), {s.body.left + 8, mid - 22, s.body.right - 8, mid + 2}, t.text_primary,
+             text_style_bold, ui_text_in_body | ui_text_center);
         text(s.body_owner, s.content->status.bytes ? s.content->status : utf8_literal("Try a channel or conversation name."),
              {s.body.left + 8, mid + 3, s.body.right - 8, mid + 27}, t.text_secondary, text_style_subtext,
              ui_text_in_body | ui_text_center);

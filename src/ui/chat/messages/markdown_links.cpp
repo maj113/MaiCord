@@ -42,15 +42,7 @@ bool unicode_space(u32 cp) noexcept {
 }
 
 bool starts_with(const Parser& parser, const char* value, u32 bytes) noexcept {
-    if (bytes > parser.input.bytes - parser.input_offset) {
-        return false;
-    }
-    for (u32 index = 0; index < bytes; ++index) {
-        if (parser.input.data[parser.input_offset + index] != value[index]) {
-            return false;
-        }
-    }
-    return true;
+    return starts_with_at(parser, parser.input_offset, value, bytes);
 }
 
 bool emit_byte(Parser* parser, char value, u32 added_style, u32 source_offset) noexcept {
@@ -68,9 +60,8 @@ bool emit_byte(Parser* parser, char value, u32 added_style, u32 source_offset) n
         ++parser->output_bytes;
         return true;
     }
-    if (parser->output_bytes >= parser->output.count || parser->output_bytes >= parser->styles.count) {
+    if (parser->output_bytes >= parser->output.count || parser->output_bytes >= parser->styles.count)
         return false;
-    }
     parser->output[parser->output_bytes] = value;
     const u32 jumbo = parser->emoji_only && !ascii_is_space(value) ? text_style_jumbo_emoji : 0u;
     parser->styles[parser->output_bytes] =
@@ -80,13 +71,9 @@ bool emit_byte(Parser* parser, char value, u32 added_style, u32 source_offset) n
 }
 
 bool emit_range(Parser* parser, u32 begin, u32 end, u32 added_style) noexcept {
-    if (begin > end || end > parser->input.bytes) {
-        return false;
-    }
+    if (begin > end || end > parser->input.bytes) return false;
     for (u32 offset = begin; offset < end; ++offset) {
-        if (!emit_byte(parser, parser->input.data[offset], added_style, offset)) {
-            return false;
-        }
+        if (!emit_byte(parser, parser->input.data[offset], added_style, offset)) return false;
     }
     return true;
 }
@@ -95,9 +82,8 @@ bool append_semantic(Parser* parser, MessageMarkdownSemanticKind kind, u64 targe
                      u32 byte_count, u32 source_offset, u32 source_bytes, u8 reserved) noexcept {
     if (byte_count == 0 || byte_offset > parser->output_bytes ||
         byte_count > parser->output_bytes - byte_offset || source_offset > parser->input.bytes ||
-        source_bytes > parser->input.bytes - source_offset || source_bytes > 0xFFFFu) {
+        source_bytes > parser->input.bytes - source_offset || source_bytes > 0xFFFFu)
         return false;
-    }
     if (parser->semantic_count >= parser->semantics.count) {
         parser->semantics_truncated = true;
         return true;
@@ -113,12 +99,8 @@ static bool semantic_hovered(const Parser& parser, MessageMarkdownSemanticKind k
 }
 
 static void apply_style(Parser* parser, u32 begin, u32 end, u32 style) noexcept {
-    if (begin > end || end > parser->output_bytes) {
-        return;
-    }
-    for (u32 offset = begin; offset < end; ++offset) {
-        parser->styles[offset] |= style;
-    }
+    if (begin > end || end > parser->output_bytes) return;
+    for (u32 offset = begin; offset < end; ++offset) parser->styles[offset] |= style;
 }
 
 namespace {
@@ -127,9 +109,7 @@ inline bool ascii_identifier(char value) noexcept {
            value == '#';
 }
 void remove_output(Parser* parser, u32 offset, u32 bytes) noexcept {
-    if (bytes == 0 || offset > parser->output_bytes || bytes > parser->output_bytes - offset) {
-        return;
-    }
+    if (bytes == 0 || offset > parser->output_bytes || bytes > parser->output_bytes - offset) return;
     const u32 remaining = parser->output_bytes - offset - bytes;
     if (parser->output_mode != OutputMode::transformed) {
         parser->output_bytes -= bytes;
@@ -150,20 +130,14 @@ void remove_output(Parser* parser, u32 offset, u32 bytes) noexcept {
     }
     for (u32 index = 0; index < parser->semantic_count; ++index) {
         MessageMarkdownSemantic& semantic = parser->semantics[index];
-        if (semantic.byte_offset >= offset + bytes) {
-            semantic.byte_offset -= bytes;
-        }
+        if (semantic.byte_offset >= offset + bytes) semantic.byte_offset -= bytes;
     }
 }
 // A fence's language tag: 1-32 identifier bytes, a trailing CR allowed.
 bool valid_code_language(const char* tag, u32 bytes) noexcept {
-    if (bytes == 0 || bytes > 32) {
-        return false;
-    }
+    if (bytes == 0 || bytes > 32) return false;
     for (u32 offset = 0; offset < bytes; ++offset) {
-        if (!ascii_identifier(tag[offset]) && !(tag[offset] == '\r' && offset + 1 == bytes)) {
-            return false;
-        }
+        if (!ascii_identifier(tag[offset]) && !(tag[offset] == '\r' && offset + 1 == bytes)) return false;
     }
     return true;
 }
@@ -183,8 +157,7 @@ bool compact_ansi_piece(void* context, u32 begin, u32 end, AnsiTextStyle style) 
         parser->styles[to + i] = parser->styles[from + i] | style.flags;
     }
     compaction.write += bytes;
-    if (style.foreground == kAnsiColorNone && style.background == kAnsiColorNone)
-        return true;
+    if (style.foreground == kAnsiColorNone && style.background == kAnsiColorNone) return true;
     if (parser->ansi_run_count) {
         AnsiColorRun& last = parser->ansi_runs[parser->ansi_run_count - 1];
         if (last.end == to && last.foreground == style.foreground && last.background == style.background) {
@@ -208,9 +181,7 @@ inline void transform_ansi_block(Parser* parser, u32 begin) noexcept {
     const u32 end = parser->output_bytes;
     AnsiCompaction compaction{parser, begin, begin};
     ansi_text_scan(Utf8View{parser->output.data + begin, end - begin}, compact_ansi_piece, &compaction);
-    if (compaction.write != end) {
-        parser->output_bytes = compaction.write;
-    }
+    if (compaction.write != end) parser->output_bytes = compaction.write;
 }
 
 // A reply preview removes /\x1B\[(\d+(?:[:;]\d+)*)m/g from a ```ansi block
@@ -235,17 +206,13 @@ inline void strip_ansi_sgr(Parser* parser, u32 begin) noexcept {
 // either end when a backtick lies past the spaces there (/^ (?= *`)|(` *) $/g).
 inline void trim_code_edges(Parser* parser, u32 begin) noexcept {
     u32 after = begin + 1;
-    while (after < parser->output_bytes && parser->output[after] == ' ')
-        ++after;
+    while (after < parser->output_bytes && parser->output[after] == ' ') ++after;
     if (parser->output[begin] == ' ' && after < parser->output_bytes && parser->output[after] == '`')
         remove_output(parser, begin, 1);
     u32 last = parser->output_bytes - 1;
-    if (parser->output[last] != ' ')
-        return;
-    while (last > begin && parser->output[last - 1] == ' ')
-        --last;
-    if (last > begin && parser->output[last - 1] == '`')
-        --parser->output_bytes;
+    if (parser->output[last] != ' ') return;
+    while (last > begin && parser->output[last - 1] == ' ') --last;
+    if (last > begin && parser->output[last - 1] == '`') --parser->output_bytes;
 }
 } // namespace
 void close_delimiter(Parser* parser, const Delimiter& delimiter) noexcept {
@@ -287,9 +254,7 @@ void close_delimiter(Parser* parser, const Delimiter& delimiter) noexcept {
     CodeLanguage language = CodeLanguage::none;
     if (delimiter.kind == DelimiterKind::code && delimiter.marker_bytes == 3) {
         u32 newline = content_begin;
-        while (newline < parser->output_bytes && parser->output[newline] != '\n') {
-            ++newline;
-        }
+        while (newline < parser->output_bytes && parser->output[newline] != '\n') ++newline;
         if (newline < parser->output_bytes &&
             valid_code_language(parser->output.data + content_begin, newline - content_begin)) {
             language = code_language_from_tag(
@@ -300,15 +265,12 @@ void close_delimiter(Parser* parser, const Delimiter& delimiter) noexcept {
         u32 lead = 0;
         while (content_begin + lead < parser->output_bytes && parser->output[content_begin + lead] == '\n')
             ++lead;
-        if (lead != 0 && content_begin + lead < parser->output_bytes) {
+        if (lead != 0 && content_begin + lead < parser->output_bytes)
             remove_output(parser, content_begin, lead);
-        }
     }
     content_begin = delimiter.output_offset + delimiter.marker_bytes;
     const u32 content_bytes = parser->output_bytes - content_begin;
-    if (content_bytes == 0) {
-        return;
-    }
+    if (content_bytes == 0) return;
     remove_output(parser, delimiter.output_offset, delimiter.marker_bytes);
     if (delimiter.kind == DelimiterKind::code && delimiter.marker_bytes < 3)
         trim_code_edges(parser, delimiter.output_offset);
@@ -326,8 +288,7 @@ void close_delimiter(Parser* parser, const Delimiter& delimiter) noexcept {
         remove_output(parser, delimiter.output_offset, lead);
         while (parser->output_bytes > delimiter.output_offset && parser->output[parser->output_bytes - 1] == '\n')
             --parser->output_bytes;
-        if (language == CodeLanguage::ansi)
-            strip_ansi_sgr(parser, delimiter.output_offset);
+        if (language == CodeLanguage::ansi) strip_ansi_sgr(parser, delimiter.output_offset);
         apply_style(parser, delimiter.output_offset, parser->output_bytes, text_style_monospace);
         return;
     }
@@ -335,12 +296,9 @@ void close_delimiter(Parser* parser, const Delimiter& delimiter) noexcept {
         const bool revealed =
             parser->options->spoiler_revealed &&
             parser->options->spoiler_revealed(parser->options->context, delimiter.input_offset);
-        if (revealed) {
-            applied_style &= ~text_style_spoiler;
-        }
-        if (semantic_hovered(*parser, MessageMarkdownSemanticKind::spoiler, delimiter.input_offset)) {
+        if (revealed) applied_style &= ~text_style_spoiler;
+        if (semantic_hovered(*parser, MessageMarkdownSemanticKind::spoiler, delimiter.input_offset))
             applied_style |= text_style_interactive_hover;
-        }
     }
     apply_style(parser, delimiter.output_offset, parser->output_bytes, applied_style);
     if (delimiter.kind == DelimiterKind::spoiler) {
@@ -370,9 +328,7 @@ void close_delimiter(Parser* parser, const Delimiter& delimiter) noexcept {
     }
 }
 bool valid_url(Utf8View input, u32 begin, u32 end) noexcept {
-    if (begin >= end || end - begin > 2'048) {
-        return false;
-    }
+    if (begin >= end || end - begin > 2'048) return false;
     static constexpr Utf8View schemes[]{utf8_literal("https://"), utf8_literal("http://"),
                                         utf8_literal("discord://")};
     bool scheme = false;
@@ -380,13 +336,10 @@ bool valid_url(Utf8View input, u32 begin, u32 end) noexcept {
         const bool fits = prefix.bytes <= end - begin;
         scheme = scheme || (fits && bytes_equal(input.data + begin, prefix.data, prefix.bytes));
     }
-    if (!scheme) {
-        return false;
-    }
+    if (!scheme) return false;
     for (u32 offset = begin; offset < end; ++offset) {
-        if (ascii_is_space(input.data[offset]) || input.data[offset] == '<' || input.data[offset] == '>') {
+        if (ascii_is_space(input.data[offset]) || input.data[offset] == '<' || input.data[offset] == '>')
             return false;
-        }
     }
     return true;
 }
@@ -401,8 +354,7 @@ bool masked_link_target(Utf8View input, u32 open, u32* url_begin, u32* url_end, 
     const u32 limit = input.bytes - open > 4'096 ? open + 4'096 : input.bytes;
     const auto blank = [&](u32 at) noexcept { return input.data[at] == ' ' || input.data[at] == '\t'; };
     u32 at = open + 1;
-    while (at < limit && blank(at))
-        ++at;
+    while (at < limit && blank(at)) ++at;
     const bool angle = at < limit && input.data[at] == '<';
     at += angle ? 1u : 0u;
     const u32 begin = at;
@@ -427,21 +379,16 @@ bool masked_link_target(Utf8View input, u32 open, u32* url_begin, u32* url_end, 
         ++at;
     }
     const u32 end = at;
-    if (angle && at < limit && input.data[at] == '>')
-        ++at;
+    if (angle && at < limit && input.data[at] == '>') ++at;
     u32 cursor = at;
-    while (cursor < limit && blank(cursor))
-        ++cursor;
+    while (cursor < limit && blank(cursor)) ++cursor;
     if (cursor > at && cursor < limit && (input.data[cursor] == '"' || input.data[cursor] == '\'')) {
         const char quote = input.data[cursor];
         u32 title = cursor + 1;
-        while (title < limit && input.data[title] != quote)
-            ++title;
-        if (title >= limit)
-            return false;
+        while (title < limit && input.data[title] != quote) ++title;
+        if (title >= limit) return false;
         cursor = title + 1;
-        while (cursor < limit && blank(cursor))
-            ++cursor;
+        while (cursor < limit && blank(cursor)) ++cursor;
     }
     if (cursor >= limit || input.data[cursor] != ')' || (check_url && !valid_url(input, begin, end)))
         return false;
@@ -469,13 +416,11 @@ bool masked_link_at(const Parser& parser, MaskedLink* link) noexcept {
             continue;
         }
         if (value == '[') {
-            if (++nesting > 10)
-                return false;
+            if (++nesting > 10) return false;
             nested = true;
             continue;
         }
-        if (value != ']')
-            continue;
+        if (value != ']') continue;
         if (nesting) {
             --nesting;
             continue;
@@ -495,19 +440,14 @@ bool masked_link_at(const Parser& parser, MaskedLink* link) noexcept {
 // text holds another masked link fails the link checks.
 bool try_close_masked_link(Parser* parser) noexcept {
     if (parser->depth == 0 || parser->input_offset != parser->link.text_end ||
-        parser->input.data[parser->input_offset] != ']') {
+        parser->input.data[parser->input_offset] != ']')
         return false;
-    }
     u32 link = parser->depth;
-    while (link != 0 && parser->delimiters[link - 1].kind == DelimiterKind::emphasis)
-        --link;
-    if (link == 0 || parser->delimiters[link - 1].kind != DelimiterKind::masked_link)
-        return false;
+    while (link != 0 && parser->delimiters[link - 1].kind == DelimiterKind::emphasis) --link;
+    if (link == 0 || parser->delimiters[link - 1].kind != DelimiterKind::masked_link) return false;
     const u32 url_begin = parser->link.url_begin, url_end = parser->link.url_end;
     const Delimiter delimiter = parser->delimiters[link - 1];
-    if (parser->output_bytes <= delimiter.output_offset + delimiter.marker_bytes) {
-        return false;
-    }
+    if (parser->output_bytes <= delimiter.output_offset + delimiter.marker_bytes) return false;
     // Emphasis opened inside the link text and never closed stays literal.
     parser->depth = link - 1;
     close_delimiter(parser, delimiter);
@@ -532,17 +472,14 @@ u32 autolink_bytes(Utf8View input, u32 begin) noexcept {
     for (u32 item = 0; item < 3 && !scheme; ++item)
         if (lengths[item] <= input.bytes - begin && bytes_equal(input.data + begin, schemes[item], lengths[item]))
             scheme = lengths[item];
-    if (!scheme)
-        return 0;
+    if (!scheme) return 0;
     u32 end = begin + scheme;
     while (end < input.bytes && end - begin < 4'096) {
         const char value = input.data[end];
-        if (ascii_is_space(value) || value == '<')
-            break;
+        if (ascii_is_space(value) || value == '<') break;
         if (static_cast<u8>(value) >= 0x80) {
             const Utf8DecodeResult decoded = utf8_decode_one(input.data + end, input.bytes - end);
-            if (!decoded.valid || !decoded.width || unicode_space(decoded.codepoint))
-                break;
+            if (!decoded.valid || !decoded.width || unicode_space(decoded.codepoint)) break;
             end += decoded.width;
             continue;
         }
@@ -552,10 +489,8 @@ u32 autolink_bytes(Utf8View input, u32 begin) noexcept {
         return value == '.' || value == ',' || value == ':' || value == ';' || value == '"' || value == '\'' ||
                value == ']';
     };
-    while (end > begin + scheme && trailing(input.data[end - 1]))
-        --end;
-    if (end < begin + scheme + 2)
-        return 0;
+    while (end > begin + scheme && trailing(input.data[end - 1])) --end;
+    if (end < begin + scheme + 2) return 0;
     if (input.data[end - 1] == ')') {
         u32 opens = 0, closes = 0;
 #pragma clang loop vectorize(disable) interleave(disable)
@@ -563,8 +498,7 @@ u32 autolink_bytes(Utf8View input, u32 begin) noexcept {
             opens += input.data[at] == '(' ? 1u : 0u;
             closes += input.data[at] == ')' ? 1u : 0u;
         }
-        if (closes > opens)
-            --end;
+        if (closes > opens) --end;
     }
     u32 host = begin + scheme;
     while (host < end && input.data[host] != '/' && input.data[host] != '?' && input.data[host] != '#')
@@ -579,11 +513,9 @@ inline u32 angle_link_bytes(Utf8View input, u32 at) noexcept {
     while (end < input.bytes && end - at < 4'096 && input.data[end] != ' ' && input.data[end] != '>' &&
            input.data[end] != '\n')
         ++end;
-    if (end >= input.bytes || input.data[end] != '>')
-        return 0;
+    if (end >= input.bytes || input.data[end] != '>') return 0;
     u32 colon = at + 1;
-    while (colon < end && input.data[colon] != ':')
-        ++colon;
+    while (colon < end && input.data[colon] != ':') ++colon;
     if (colon == at + 1 || colon + 1 >= end || input.data[colon + 1] != '/' || !valid_url(input, at + 1, end))
         return 0;
     return end + 1 - at;
@@ -594,8 +526,7 @@ inline u32 angle_link_bytes(Utf8View input, u32 at) noexcept {
 // feed, spaces other than U+0020, and the blank letters U+034F, U+1160,
 // U+17B4, U+17B5, U+3164 and U+FFA0.
 bool link_invisible(u32 cp) noexcept {
-    if (cp < 0x80)
-        return cp < 0x20 ? cp != '\n' : cp == 0x7F;
+    if (cp < 0x80) return cp < 0x20 ? cp != '\n' : cp == 0x7F;
     if (cp == 0x34F || cp == 0x1160 || cp == 0x17B4 || cp == 0x17B5 || cp == 0x3164 || cp == 0xFFA0)
         return true;
     const UnicodeGeneralCategory category = unicode_properties(cp)->general_category();
@@ -642,22 +573,19 @@ __declspec(noinline) bool masked_link_url_safe(Utf8View input, u32 url_begin, u3
     for (u32 at = url_begin; at < url_end;) {
         const u8 value = static_cast<u8>(input.data[at]);
         if (value < 0x80) {
-            if (link_invisible(value))
-                return false;
+            if (link_invisible(value)) return false;
             ++at;
             continue;
         }
         const Utf8DecodeResult decoded = utf8_decode_one(input.data + at, url_end - at);
-        if (!decoded.width || link_invisible(decoded.codepoint))
-            return false;
+        if (!decoded.width || link_invisible(decoded.codepoint)) return false;
         at += decoded.width;
     }
     if (input.data[url_begin] == 'h') {
         // valid_url: "http://" or "https://".
         for (u32 at = url_begin + (input.data[url_begin + 4] == 's' ? 8 : 7); at < url_end && input.data[at] != '/';
              ++at)
-            if (input.data[at] == '%')
-                return false;
+            if (input.data[at] == '%') return false;
     }
     return true;
 }
@@ -691,8 +619,7 @@ __declspec(noinline) bool screened_text_safe(Utf8View input, u32 text_begin, u32
         const char value = input.data[at];
         if (static_cast<u8>(value) < 0x80) {
             ++at;
-            if (link_invisible(static_cast<u8>(value)))
-                continue;
+            if (link_invisible(static_cast<u8>(value))) continue;
             const char mapped = value == 'H'   ? 'h'
                                 : value == 'P' ? 'p'
                                 : value == 'S' ? 's'
@@ -717,8 +644,7 @@ __declspec(noinline) bool screened_text_safe(Utf8View input, u32 text_begin, u32
         }
         at += width;
     }
-    if (blank || holds_link({screened, used}))
-        return false;
+    if (blank || holds_link({screened, used})) return false;
     u32 kept = 0;
     for (u32 at = 0; at < used; ++at) {
         const char value = screened[at];
@@ -741,10 +667,8 @@ bool masked_link_safe(Utf8View input, const MaskedLink& link, u32 text_begin, bo
         const u8 value = static_cast<u8>(input.data[at]);
         odd |= static_cast<u32>(static_cast<u8>(value - 0x21u) > 0x5Du) | static_cast<u32>(value == '%');
     }
-    if (odd && !masked_link_url_safe(input, link.url_begin, link.url_end))
-        return false;
-    if (nested && holds_masked_link(input, text_begin, link.text_end))
-        return false;
+    if (odd && !masked_link_url_safe(input, link.url_begin, link.url_end)) return false;
+    if (nested && holds_masked_link(input, text_begin, link.text_end)) return false;
     bool visible = false;
     for (u32 at = text_begin; at < link.text_end; ++at) {
         const u8 value = static_cast<u8>(input.data[at]);
@@ -767,8 +691,7 @@ bool masked_link_safe(Utf8View input, const MaskedLink& link, u32 text_begin, bo
 // verbatim so "_", "*" or ":" inside them never start formatting or emoji.
 bool try_emit_autolink(Parser* parser, bool* matched) noexcept {
     *matched = false;
-    if (parser->options->no_links)
-        return true;
+    if (parser->options->no_links) return true;
     if (parser->depth != 0 && parser->delimiters[parser->depth - 1].kind == DelimiterKind::masked_link)
         return true;
     const Utf8View input = parser->input;
@@ -776,8 +699,7 @@ bool try_emit_autolink(Parser* parser, bool* matched) noexcept {
     u32 begin = at, bytes = 0, consumed = 0;
     if (input.data[at] == '<') {
         consumed = angle_link_bytes(input, at);
-        if (!consumed)
-            return true;
+        if (!consumed) return true;
         begin = at + 1;
         bytes = consumed - 2;
     } else {
@@ -791,13 +713,11 @@ bool try_emit_autolink(Parser* parser, bool* matched) noexcept {
                     break;
                 }
             }
-            if (bytes < 10)
-                bytes = 0;
+            if (bytes < 10) bytes = 0;
         }
         consumed = bytes;
     }
-    if (!bytes)
-        return true;
+    if (!bytes) return true;
     const u32 display_begin = parser->output_bytes;
     u32 style = text_style_link;
     if (semantic_hovered(*parser, MessageMarkdownSemanticKind::link, begin))
@@ -833,8 +753,7 @@ bool decimal_u64(Utf8View input, u32 begin, u32 end, u64* value) noexcept {
 // One or more ASCII digits: the \d+ of the official client's mention rules, at any length.
 bool tag_digits(Utf8View input, u32 begin, u32 end) noexcept {
     for (u32 at = begin; at < end; ++at)
-        if (!ascii_is_digit(input.data[at]))
-            return false;
+        if (!ascii_is_digit(input.data[at])) return false;
     return begin < end;
 }
 // The official client's text for a role that it cannot find.
@@ -845,8 +764,7 @@ inline bool ascii_letter(char value) noexcept {
 }
 
 bool take_literal(Utf8View input, u32* cursor, const char* literal, u32 bytes) noexcept {
-    if (bytes > input.bytes - *cursor || !bytes_equal(input.data + *cursor, literal, bytes))
-        return false;
+    if (bytes > input.bytes - *cursor || !bytes_equal(input.data + *cursor, literal, bytes)) return false;
     *cursor += bytes;
     return true;
 }
@@ -856,8 +774,7 @@ bool take_literal(Utf8View input, u32* cursor, const char* literal, u32 bytes) n
 bool channel_segment(Utf8View input, u32* cursor, u64* value, bool* numeric) noexcept {
     const u32 begin = *cursor;
     u32 end = begin;
-    while (end < input.bytes && ascii_is_digit(input.data[end]))
-        ++end;
+    while (end < input.bytes && ascii_is_digit(input.data[end])) ++end;
     *numeric = end != begin;
     if (!*numeric)
         while (end < input.bytes && (ascii_letter(input.data[end]) || input.data[end] == '-'))
@@ -883,21 +800,16 @@ bool channel_link_at(Utf8View input, u32 begin, MessageLink* link) noexcept {
     u32 cursor = begin;
     if (!take_literal(input, &cursor, "https://", 8))
         return false;
-    if (!take_literal(input, &cursor, "canary.", 7))
-        take_literal(input, &cursor, "ptb.", 4);
-    if (!take_literal(input, &cursor, "discord", 7))
-        return false;
+    if (!take_literal(input, &cursor, "canary.", 7)) take_literal(input, &cursor, "ptb.", 4);
+    if (!take_literal(input, &cursor, "discord", 7)) return false;
     take_literal(input, &cursor, "app", 3);
-    if (!take_literal(input, &cursor, ".com/channels/", 14))
-        return false;
+    if (!take_literal(input, &cursor, ".com/channels/", 14)) return false;
     u64 guild_id = 0, channel_id = 0, message_id = 0;
     bool numeric = false;
     if (!take_literal(input, &cursor, "@me", 3)) {
         const u32 guild_begin = cursor;
-        while (cursor < input.bytes && ascii_is_digit(input.data[cursor]))
-            ++cursor;
-        if (!decimal_u64(input, guild_begin, cursor, &guild_id) || guild_id == 0)
-            return false;
+        while (cursor < input.bytes && ascii_is_digit(input.data[cursor])) ++cursor;
+        if (!decimal_u64(input, guild_begin, cursor, &guild_id) || guild_id == 0) return false;
     }
     if (!take_literal(input, &cursor, "/", 1) || !channel_segment(input, &cursor, &channel_id, &numeric) ||
         !numeric)
@@ -914,10 +826,8 @@ bool channel_link_at(Utf8View input, u32 begin, MessageLink* link) noexcept {
         return true;
     }
     if (take_literal(input, &end, "/", 1)) {
-        if (channel_segment(input, &end, &message_id, &numeric) && !numeric)
-            return false;
-        if (message_id)
-            cursor = end;
+        if (channel_segment(input, &end, &message_id, &numeric) && !numeric) return false;
+        if (message_id) cursor = end;
     }
     // ?query: [\w%=&+-]+
     if (cursor + 1 < input.bytes && input.data[cursor] == '?') {
@@ -926,8 +836,7 @@ bool channel_link_at(Utf8View input, u32 begin, MessageLink* link) noexcept {
                                      input.data[end] == '%' || input.data[end] == '=' || input.data[end] == '&' ||
                                      input.data[end] == '+' || input.data[end] == '-'))
             ++end;
-        if (end > cursor + 1)
-            cursor = end;
+        if (end > cursor + 1) cursor = end;
     }
     *link = MessageLink{guild_id, channel_id, message_id, cursor - begin};
     return true;
@@ -988,17 +897,13 @@ bool emit_chip_name(const Chip& chip, Utf8View name) noexcept {
     u32 units = 0, kept = 0, points = 0;
     for (u32 at = 0; at < name.bytes;) {
         const Utf8DecodeResult decoded = utf8_decode_one(name.data + at, name.bytes - at);
-        if (!decoded.valid || !decoded.width)
-            return false;
+        if (!decoded.valid || !decoded.width) return false;
         units += decoded.codepoint > 0xFFFFu ? 2u : 1u;
-        if (++points <= 31)
-            kept = at + decoded.width;
+        if (++points <= 31) kept = at + decoded.width;
         at += decoded.width;
     }
-    if (units <= 32)
-        return emit_view(chip.parser, name, chip.style);
-    while (kept && (ascii_is_space(name.data[kept - 1]) || name.data[kept - 1] == '.'))
-        --kept;
+    if (units <= 32) return emit_view(chip.parser, name, chip.style);
+    while (kept && (ascii_is_space(name.data[kept - 1]) || name.data[kept - 1] == '.')) --kept;
     return emit_view(chip.parser, {name.data, kept}, chip.style) &&
            emit_view(chip.parser, utf8_literal("\xE2\x80\xA6"), chip.style);
 }
@@ -1072,8 +977,7 @@ bool emit_channel_chip(Parser* parser, const MessageLink& link, bool url, u32 so
             ok = emit_view(parser, utf8_literal("#unknown-channel"), 0);
         }
     } else if (flags & message_markdown_channel_same_guild) {
-        if (!message)
-            ok = emit_chip_channel(chip, target.icon, target.name);
+        if (!message) ok = emit_chip_channel(chip, target.icon, target.name);
         else if ((flags & message_markdown_channel_forum_post) && (flags & message_markdown_channel_parent_known))
             ok = emit_chip_channel(chip, target.parent_icon, target.parent_name) && emit_chip_separator(chip) &&
                  emit_chip_channel(chip, target.icon, target.name);
@@ -1086,8 +990,7 @@ bool emit_channel_chip(Parser* parser, const MessageLink& link, bool url, u32 so
                   ? emit_chip_icon(chip, MessageMarkdownChipIcon::message)
                   : emit_chip_channel(chip, target.icon, target.name));
     }
-    if (!ok)
-        return false;
+    if (!ok) return false;
     return *result != ChipResult::chip ||
            append_semantic(parser, kind, message ? link.message_id : link.channel_id, display_begin,
                            parser->output_bytes - display_begin, source_begin, link.source_bytes);
@@ -1105,9 +1008,7 @@ bool try_emit_channel_link(Parser* parser, bool* matched) noexcept {
     const MessageMarkdownOptions* options = parser->options;
     // Embed titles keep this rule (only the attachment-link rule is omitted there);
     // masked link text does not.
-    if (inside_masked_link(*parser) || !channel_link_at(parser->input, source_begin, &link)) {
-        return true;
-    }
+    if (inside_masked_link(*parser) || !channel_link_at(parser->input, source_begin, &link)) return true;
     if (options->preserve_entities) {
         *matched = true;
         parser->input_offset += link.source_bytes;
@@ -1115,15 +1016,12 @@ bool try_emit_channel_link(Parser* parser, bool* matched) noexcept {
     }
     if (options->resolve_channel) {
         ChipResult result{};
-        if (!emit_channel_chip(parser, link, true, source_begin, &result))
-            return false;
-        if (result == ChipResult::none)
-            return true;
+        if (!emit_channel_chip(parser, link, true, source_begin, &result)) return false;
+        if (result == ChipResult::none) return true;
     } else {
         // Plain-text surfaces: a message URL reads "#channel › 💬"; a channel
         // URL stays an ordinary link.
-        if (!link.message_id)
-            return true;
+        if (!link.message_id) return true;
         const u32 display_begin = parser->output_bytes;
         u32 channel_style = text_style_mention | text_style_link;
         u32 suffix_style = text_style_link;
@@ -1135,8 +1033,7 @@ bool try_emit_channel_link(Parser* parser, bool* matched) noexcept {
         if (options->resolve_entity) {
             channel_name = options->resolve_entity(options->context, MessageMarkdownEntityKind::channel,
                                                    link.channel_id);
-            if (!chip_view_valid(channel_name))
-                reset_value<Utf8View>(&channel_name);
+            if (!chip_view_valid(channel_name)) reset_value<Utf8View>(&channel_name);
         }
         if (!emit_byte(parser, '#', channel_style) ||
             !(channel_name.bytes != 0 ? emit_view(parser, channel_name, channel_style)
@@ -1153,9 +1050,7 @@ bool try_emit_channel_link(Parser* parser, bool* matched) noexcept {
 }
 
 namespace {
-bool ascii_host_label(char value) noexcept {
-    return ascii_is_alnum(value) || value == '-';
-}
+bool ascii_host_label(char value) noexcept { return ascii_is_alnum(value) || value == '-'; }
 
 #pragma clang attribute push(__attribute__((minsize)), apply_to = function)
 // The attachment-link rule (prefix match):
@@ -1171,59 +1066,43 @@ u32 attachment_link_at(Utf8View input, u32 begin, u32* name_begin, u32* name_end
     while (cursor < input.bytes && (ascii_host_label(input.data[cursor]) || input.data[cursor] == '.'))
         ++cursor;
     const u32 host_end = cursor;
-    if (!take_literal(input, &cursor, "/", 1))
-        return 0;
+    if (!take_literal(input, &cursor, "/", 1)) return 0;
     // The last three labels: <service>.discordapp.<net|com>.
     constexpr u32 suffix = 15; // ".discordapp.net"
-    if (host_end - host <= suffix)
-        return 0;
+    if (host_end - host <= suffix) return 0;
     const char* tail = input.data + host_end - suffix;
     const bool net = bytes_equal(tail, ".discordapp.net", suffix);
-    if (!net && !bytes_equal(tail, ".discordapp.com", suffix))
-        return 0;
+    if (!net && !bytes_equal(tail, ".discordapp.com", suffix)) return 0;
     u32 service = host_end - suffix;
-    while (service > host && input.data[service - 1] != '.')
-        --service;
-    // Leading labels: each non-empty, then a dot.
+    while (service > host && input.data[service - 1] != '.') --service;
     for (u32 at = host; at < service; ++at)
-        if (input.data[at] == '.' && (at == host || input.data[at - 1] == '.'))
-            return 0;
+        if (input.data[at] == '.' && (at == host || input.data[at - 1] == '.')) return 0;
     const Utf8View label{input.data + service, host_end - suffix - service};
     u32 name = 0;
-    if (net && label.bytes >= 5 && bytes_equal(label.data, "media", 5))
-        name = 5;
-    else if (net && label.bytes >= 6 && bytes_equal(label.data, "images", 6))
-        name = 6;
-    else if (!net && label.bytes >= 3 && bytes_equal(label.data, "cdn", 3))
-        name = 3;
-    if (!name)
-        return 0;
+    if (net && label.bytes >= 5 && bytes_equal(label.data, "media", 5)) name = 5;
+    else if (net && label.bytes >= 6 && bytes_equal(label.data, "images", 6)) name = 6;
+    else if (!net && label.bytes >= 3 && bytes_equal(label.data, "cdn", 3)) name = 3;
+    if (!name) return 0;
     if (name != label.bytes) {
-        if (label.data[name] != '-' || name + 1 == label.bytes)
-            return 0;
+        if (label.data[name] != '-' || name + 1 == label.bytes) return 0;
         for (u32 at = name + 1; at < label.bytes; ++at)
-            if (!ascii_is_alnum(label.data[at]))
-                return 0;
+            if (!ascii_is_alnum(label.data[at])) return 0;
     }
     if (!take_literal(input, &cursor, "attachments/", 12) &&
         !take_literal(input, &cursor, "ephemeral-attachments/", 22))
         return 0;
     for (u32 id = 0; id < 2; ++id) {
         const u32 digits = cursor;
-        while (cursor < input.bytes && ascii_is_digit(input.data[cursor]))
-            ++cursor;
-        if (cursor == digits || !take_literal(input, &cursor, "/", 1))
-            return 0;
+        while (cursor < input.bytes && ascii_is_digit(input.data[cursor])) ++cursor;
+        if (cursor == digits || !take_literal(input, &cursor, "/", 1)) return 0;
     }
     const u32 file = cursor;
     while (cursor < input.bytes &&
            (ascii_is_alnum(input.data[cursor]) || input.data[cursor] == '.' || input.data[cursor] == '_' ||
             input.data[cursor] == '-'))
         ++cursor;
-    while (cursor > file && input.data[cursor - 1] == '.')
-        --cursor;
-    if (cursor == file)
-        return 0;
+    while (cursor > file && input.data[cursor - 1] == '.') --cursor;
+    if (cursor == file) return 0;
     *name_begin = file;
     *name_end = cursor;
     if (cursor < input.bytes && input.data[cursor] == '?') {
@@ -1243,13 +1122,11 @@ u32 attachment_link_at(Utf8View input, u32 begin, u32* name_begin, u32* name_end
 bool try_emit_attachment_link(Parser* parser, bool* matched) noexcept {
     *matched = false;
     const MessageMarkdownOptions* options = parser->options;
-    if (options->no_links || options->preserve_entities || inside_masked_link(*parser))
-        return true;
+    if (options->no_links || options->preserve_entities || inside_masked_link(*parser)) return true;
     const u32 begin = parser->input_offset;
     u32 name_begin = 0, name_end = 0;
     const u32 bytes = attachment_link_at(parser->input, begin, &name_begin, &name_end);
-    if (!bytes)
-        return true;
+    if (!bytes) return true;
     const bool hovered = semantic_hovered(*parser, MessageMarkdownSemanticKind::link, begin);
     const Chip chip{parser, text_style_mention | (hovered ? u32{text_style_interactive_hover} : 0u), begin, hovered};
     const u32 display_begin = parser->output_bytes;
@@ -1271,21 +1148,16 @@ bool output_available(const Parser& parser, u32 bytes) noexcept {
 }
 
 bool emit_view(Parser* parser, Utf8View value, u32 style) noexcept {
-    if (!output_available(*parser, value.bytes)) {
-        return false;
-    }
+    if (!output_available(*parser, value.bytes)) return false;
     for (u32 index = 0; index < value.bytes; ++index) {
-        if (!emit_byte(parser, value.data[index], style)) {
-            return false;
-        }
+        if (!emit_byte(parser, value.data[index], style)) return false;
     }
     return true;
 }
 
 // A role that names nothing or that the resolver does not find: kUnknownRole, plain text with no semantic.
 bool emit_unknown_role(Parser* parser, u32 tag_end) noexcept {
-    if (!emit_view(parser, kUnknownRole, 0))
-        return false;
+    if (!emit_view(parser, kUnknownRole, 0)) return false;
     parser->input_offset = tag_end + 1;
     return true;
 }
@@ -1301,16 +1173,13 @@ bool emit_entity_tag(Parser* parser, MessageMarkdownEntityKind entity_kind,
     }
     const u32 display_begin = parser->output_bytes;
     u32 style = text_style_mention;
-    if (semantic_hovered(*parser, semantic_kind, tag_begin)) {
-        style |= text_style_interactive_hover;
-    }
+    if (semantic_hovered(*parser, semantic_kind, tag_begin)) style |= text_style_interactive_hover;
     Utf8View resolved{};
     if (id && parser->options->resolve_entity) {
         resolved = parser->options->resolve_entity(parser->options->context, entity_kind, id);
         if ((!resolved.data && resolved.bytes != 0) ||
-            (resolved.bytes != 0 && !utf8_validate(resolved).valid)) {
+            (resolved.bytes != 0 && !utf8_validate(resolved).valid))
             reset_value<Utf8View>(&resolved);
-        }
     }
     if (entity_kind == MessageMarkdownEntityKind::role && id && parser->options->resolve_entity &&
         resolved.bytes == 0)
@@ -1318,9 +1187,8 @@ bool emit_entity_tag(Parser* parser, MessageMarkdownEntityKind entity_kind,
     const bool use_resolved = resolved.bytes != 0 && output_available(*parser, resolved.bytes + 1);
     if (!emit_byte(parser, sigil, style) ||
         !(use_resolved ? emit_view(parser, resolved, style)
-                       : emit_range(parser, digits_begin, digits_end, style))) {
+                       : emit_range(parser, digits_begin, digits_end, style)))
         return false;
-    }
     if (id)
         append_semantic(parser, semantic_kind, id, display_begin, parser->output_bytes - display_begin,
                         tag_begin, tag_end + 1 - tag_begin);
@@ -1331,62 +1199,47 @@ bool emit_entity_tag(Parser* parser, MessageMarkdownEntityKind entity_kind,
 bool try_emit_timestamp(Parser* parser, u32 begin, u32 end, bool* matched) noexcept {
     *matched = false;
     if (begin + 3 >= end || parser->input.data[begin + 1] != 't' || parser->input.data[begin + 2] != ':' ||
-        !parser->options->format_timestamp) {
+        !parser->options->format_timestamp)
         return true;
-    }
     // <t:(-?\d{1,17})(?::style)?>
     const u32 digits_begin = begin + 3 + (parser->input.data[begin + 3] == '-' ? 1u : 0u);
     u32 digits_end = digits_begin;
-    while (digits_end < end && ascii_is_digit(parser->input.data[digits_end])) {
-        ++digits_end;
-    }
-    if (digits_end == digits_begin || digits_end - digits_begin > 17) {
-        return true;
-    }
+    while (digits_end < end && ascii_is_digit(parser->input.data[digits_end])) ++digits_end;
+    if (digits_end == digits_begin || digits_end - digits_begin > 17) return true;
     char style_character = 'f';
     if (digits_end < end) {
-        if (digits_end + 2 != end || parser->input.data[digits_end] != ':') {
-            return true;
-        }
+        if (digits_end + 2 != end || parser->input.data[digits_end] != ':') return true;
         style_character = parser->input.data[digits_end + 1];
         const bool valid_style = style_character == 't' || style_character == 'T' ||
                                  style_character == 'd' || style_character == 'D' ||
                                  style_character == 'f' || style_character == 'F' ||
                                  style_character == 's' || style_character == 'S' || style_character == 'R';
-        if (!valid_style) {
-            return true;
-        }
+        if (!valid_style) return true;
     }
     // The official client takes only times its dates reach: 8.64e15 ms either
     // side of 1970.
     u64 magnitude = 0;
-    if (!decimal_u64(parser->input, digits_begin, digits_end, &magnitude) || magnitude > 8'640'000'000'000ull) {
+    if (!decimal_u64(parser->input, digits_begin, digits_end, &magnitude) || magnitude > 8'640'000'000'000ull)
         return true;
-    }
     const i64 seconds = digits_begin == begin + 3 ? static_cast<i64>(magnitude) : -static_cast<i64>(magnitude);
     char formatted[kMessageMarkdownTimestampMaximumBytes]; // the formatter writes the bytes it reports
     const TimestampFormatResult result =
         parser->options->format_timestamp(parser->options->context, seconds, style_character,
                                           Slice<char>{formatted, kMessageMarkdownTimestampMaximumBytes});
     if (!result.ok || result.bytes == 0 || result.bytes > sizeof(formatted) ||
-        !utf8_validate(Utf8View{formatted, result.bytes}).valid) {
+        !utf8_validate(Utf8View{formatted, result.bytes}).valid)
         return true;
-    }
     u32 style = text_style_timestamp | text_style_link;
-    if (semantic_hovered(*parser, MessageMarkdownSemanticKind::timestamp, begin)) {
+    if (semantic_hovered(*parser, MessageMarkdownSemanticKind::timestamp, begin))
         style |= text_style_interactive_hover | text_style_underline;
-    }
     const u32 display_begin = parser->output_bytes;
-    if (!emit_view(parser, Utf8View{formatted, result.bytes}, style)) {
-        return false;
-    }
+    if (!emit_view(parser, Utf8View{formatted, result.bytes}, style)) return false;
     append_semantic(parser, MessageMarkdownSemanticKind::timestamp, static_cast<u64>(seconds), display_begin,
                     result.bytes, begin, end + 1 - begin);
     if (result.next_update_unix_seconds != 0 &&
         (parser->next_timestamp_update_unix_seconds == 0 ||
-         result.next_update_unix_seconds < parser->next_timestamp_update_unix_seconds)) {
+         result.next_update_unix_seconds < parser->next_timestamp_update_unix_seconds))
         parser->next_timestamp_update_unix_seconds = result.next_update_unix_seconds;
-    }
     parser->input_offset = end + 1;
     *matched = true;
     return true;
@@ -1400,18 +1253,15 @@ bool command_mention_name(Utf8View input, u32 begin, u32 end) noexcept {
     for (u32 index = begin; index < end; ++index) {
         const u8 value = static_cast<u8>(input.data[index]);
         if (value == ' ') {
-            if (length == 0 || ++words == 3)
-                return false;
+            if (length == 0 || ++words == 3) return false;
             length = 0;
             continue;
         }
         const bool word =
             ascii_is_alnum(static_cast<char>(value)) || value == '-' || value == '_' || value >= 0x80u;
-        if (!word)
-            return false;
+        if (!word) return false;
         // Continuation bytes do not start a new code point.
-        if ((value & 0xC0u) != 0x80u && ++length > 32)
-            return false;
+        if ((value & 0xC0u) != 0x80u && ++length > 32) return false;
     }
     return length != 0;
 }
@@ -1423,8 +1273,7 @@ bool command_mention_name(Utf8View input, u32 begin, u32 end) noexcept {
 bool emit_game_mention(Parser* parser, u64 id, u32 begin, u32 end) noexcept {
     const MessageMarkdownOptions* options = parser->options;
     parser->input_offset = end + 1;
-    if (options->preserve_entities)
-        return emit_range(parser, begin, end + 1, text_style_mention);
+    if (options->preserve_entities) return emit_range(parser, begin, end + 1, text_style_mention);
     Utf8View name{};
     if (id && options->resolve_entity) {
         name = options->resolve_entity(options->context, MessageMarkdownEntityKind::game, id);
@@ -1448,35 +1297,24 @@ bool emit_game_mention(Parser* parser, u64 id, u32 begin, u32 end) noexcept {
 
 bool try_emit_entity_tag(Parser* parser, bool* matched) noexcept {
     *matched = false;
-    if (parser->options->profile_bio && starts_with(*parser, "<@", 2))
-        return true;
-    if (parser->input.data[parser->input_offset] != '<') {
-        return true;
-    }
+    if (parser->options->profile_bio && starts_with(*parser, "<@", 2)) return true;
+    if (parser->input.data[parser->input_offset] != '<') return true;
     u32 end = parser->input_offset + 1;
     while (end < parser->input.bytes && end - parser->input_offset <= 128 &&
            parser->input.data[end] != '>' && parser->input.data[end] != '\n' &&
-           parser->input.data[end] != '\r') {
+           parser->input.data[end] != '\r')
         ++end;
-    }
-    if (end >= parser->input.bytes || parser->input.data[end] != '>') {
-        return true;
-    }
+    if (end >= parser->input.bytes || parser->input.data[end] != '>') return true;
     const u32 begin = parser->input_offset;
-    if (!try_emit_timestamp(parser, begin, end, matched)) {
-        return false;
-    }
-    if (*matched) {
-        return true;
-    }
+    if (!try_emit_timestamp(parser, begin, end, matched)) return false;
+    if (*matched) return true;
     // Game, user, role, channel and command tags take any digits (\d+), as in the official client. An id of 0 or
     // past 64 bits names nothing.
     u64 id = 0;
     if (begin + 3 < end && parser->input.data[begin + 1] == '@' && parser->input.data[begin + 2] == '$' &&
         tag_digits(parser->input, begin + 3, end)) {
         *matched = true;
-        if (!decimal_u64(parser->input, begin + 3, end, &id))
-            id = 0;
+        if (!decimal_u64(parser->input, begin + 3, end, &id)) id = 0;
         return emit_game_mention(parser, id, begin, end);
     }
     if (begin + 2 < end && parser->input.data[begin + 1] == '@') {
@@ -1505,8 +1343,7 @@ bool try_emit_entity_tag(Parser* parser, bool* matched) noexcept {
     }
     // A channel id of 0 or past 64 bits names no channel: the unknown channel chip, as for any unknown id.
     if (begin + 2 < end && parser->input.data[begin + 1] == '#' && tag_digits(parser->input, begin + 2, end)) {
-        if (!decimal_u64(parser->input, begin + 2, end, &id))
-            id = 0;
+        if (!decimal_u64(parser->input, begin + 2, end, &id)) id = 0;
         *matched = true;
         if (parser->options->resolve_channel && !parser->options->preserve_entities) {
             ChipResult result{};
@@ -1529,9 +1366,8 @@ bool try_emit_entity_tag(Parser* parser, bool* matched) noexcept {
         // <a?:(\w+):(\d+)>: the name is ASCII letters, digits and "_".
         u32 separator = name_begin;
         while (separator < end &&
-               (ascii_is_alnum(parser->input.data[separator]) || parser->input.data[separator] == '_')) {
+               (ascii_is_alnum(parser->input.data[separator]) || parser->input.data[separator] == '_'))
             ++separator;
-        }
         if (separator > name_begin && separator < end && parser->input.data[separator] == ':' &&
             decimal_u64(parser->input, separator + 1, end, &id) && id != 0) {
             *matched = true;
@@ -1550,28 +1386,23 @@ bool try_emit_entity_tag(Parser* parser, bool* matched) noexcept {
             // U+FFFC reserves one shaped inline-object cell.  The renderer
             // suppresses its glyph and places the atlas emoji in this semantic
             // cell, so the raw <:name:id> token is never exposed visually.
-            if (!emit_view(parser, utf8_literal("\xEF\xBF\xBC"), text_style_custom_emoji))
-                return false;
+            if (!emit_view(parser, utf8_literal("\xEF\xBF\xBC"), text_style_custom_emoji)) return false;
             const bool animated = parser->input.data[begin + 1] == 'a';
             if (!append_semantic(parser, MessageMarkdownSemanticKind::custom_emoji, id, display_begin,
-                                 3, begin, end + 1 - begin, animated ? 1u : 0u)) {
+                                 3, begin, end + 1 - begin, animated ? 1u : 0u))
                 return false;
-            }
             parser->input_offset = end + 1;
             return true;
         }
     }
     if (begin + 4 < end && parser->input.data[begin + 1] == '/') {
         u32 separator = end;
-        while (separator > begin + 2 && parser->input.data[separator - 1] != ':') {
-            --separator;
-        }
+        while (separator > begin + 2 && parser->input.data[separator - 1] != ':') --separator;
         if (separator > begin + 2 && separator < end && command_mention_name(parser->input, begin + 2, separator - 1) &&
             tag_digits(parser->input, separator, end)) {
             *matched = true;
             // A command id of 0 or past 64 bits still shows the chip, with the target 0.
-            if (!decimal_u64(parser->input, separator, end, &id))
-                id = 0;
+            if (!decimal_u64(parser->input, separator, end, &id)) id = 0;
             if (parser->options->preserve_entities) {
                 parser->input_offset = end + 1;
                 return emit_range(parser, begin, end + 1, text_style_mention);
@@ -1581,14 +1412,12 @@ bool try_emit_entity_tag(Parser* parser, bool* matched) noexcept {
             if (!bio && semantic_hovered(*parser, MessageMarkdownSemanticKind::command_mention, begin))
                 style |= text_style_interactive_hover;
             const u32 display_begin = parser->output_bytes;
-            if (!emit_byte(parser, '/', style) || !emit_range(parser, begin + 2, separator - 1, style)) {
+            if (!emit_byte(parser, '/', style) || !emit_range(parser, begin + 2, separator - 1, style))
                 return false;
-            }
             if (!bio && !append_semantic(parser, MessageMarkdownSemanticKind::command_mention, id,
                                          display_begin, parser->output_bytes - display_begin, begin,
-                                         end + 1 - begin)) {
+                                         end + 1 - begin))
                 return false;
-            }
             parser->input_offset = end + 1;
             return true;
         }
@@ -1598,9 +1427,7 @@ bool try_emit_entity_tag(Parser* parser, bool* matched) noexcept {
 
 namespace {
 inline bool word_boundary_after(Utf8View input, u32 offset) noexcept {
-    if (offset >= input.bytes) {
-        return true;
-    }
+    if (offset >= input.bytes) return true;
     const char value = input.data[offset];
     return !(ascii_is_alnum(value) || value == '_');
 }
@@ -1623,24 +1450,19 @@ bool try_emit_named_mention(Parser* parser, bool* matched) noexcept {
 }
 
 bool starts_with_at(const Parser& parser, u32 at, const char* value, u32 bytes) noexcept {
-    if (at > parser.input.bytes || bytes > parser.input.bytes - at)
-        return false;
+    if (at > parser.input.bytes || bytes > parser.input.bytes - at) return false;
     for (u32 index = 0; index < bytes; ++index)
-        if (parser.input.data[at + index] != value[index])
-            return false;
+        if (parser.input.data[at + index] != value[index]) return false;
     return true;
 }
 #pragma clang attribute push(__attribute__((minsize)), apply_to = function)
 namespace {
 bool invite_starts(Utf8View input, u32 at, const char* text) noexcept {
     for (u32 i = 0; text[i]; ++i)
-        if (at + i >= input.bytes || ascii_lower(input.data[at + i]) != text[i])
-            return false;
+        if (at + i >= input.bytes || ascii_lower(input.data[at + i]) != text[i]) return false;
     return true;
 }
-bool invite_code_byte(char c) noexcept {
-    return ascii_is_alnum(c) || c == '-';
-}
+bool invite_code_byte(char c) noexcept { return ascii_is_alnum(c) || c == '-'; }
 bool invite_url_byte(char c) noexcept {
     return static_cast<u8>(c) > 0x20 && c != '<' && c != '>' && c != '"' && c != '`';
 }
@@ -1651,10 +1473,8 @@ bool invite_link_at(Utf8View input, u32 begin, InviteLink* link) noexcept {
         at += 8;
     else if (invite_starts(input, at, "http://"))
         at += 7;
-    else
-        return false;
-    if (invite_starts(input, at, "www."))
-        at += 4;
+    else return false;
+    if (invite_starts(input, at, "www.")) at += 4;
     bool short_host = false;
     static constexpr const char* kHosts[] = {"discord.gg", "canary.discord.com", "ptb.discord.com", "discord.com",
                                              "discordapp.com"};
@@ -1667,8 +1487,7 @@ bool invite_link_at(Utf8View input, u32 begin, InviteLink* link) noexcept {
             host = true;
         }
     }
-    if (!host)
-        return false;
+    if (!host) return false;
     u64 event_guild = 0, event_id = 0;
     u32 code_begin = at, code_bytes = 0;
     if (!short_host && invite_starts(input, at, "/events/")) {
@@ -1684,12 +1503,10 @@ bool invite_link_at(Utf8View input, u32 begin, InviteLink* link) noexcept {
             *value = parsed;
             return at > begin && parsed != 0;
         };
-        if (!number(&event_guild) || at >= input.bytes || input.data[at] != '/')
-            return false;
+        if (!number(&event_guild) || at >= input.bytes || input.data[at] != '/') return false;
         ++at;
         code_begin = at;
-        if (!number(&event_id))
-            return false;
+        if (!number(&event_id)) return false;
         code_bytes = at - code_begin;
         if (at + 1 < input.bytes && input.data[at] == '/' && ascii_is_digit(input.data[at + 1])) {
             u64 recurrence = 0;
@@ -1698,21 +1515,17 @@ bool invite_link_at(Utf8View input, u32 begin, InviteLink* link) noexcept {
         }
     } else {
         if (!short_host) {
-            if (!invite_starts(input, at, "/invite/"))
-                return false;
+            if (!invite_starts(input, at, "/invite/")) return false;
             at += 8;
         } else {
             ++at;
         }
         code_begin = at;
-        while (at < input.bytes && invite_code_byte(input.data[at]))
-            ++at;
+        while (at < input.bytes && invite_code_byte(input.data[at])) ++at;
         code_bytes = at - code_begin;
     }
-    if (!code_bytes || code_bytes > kInviteCodeMaximumBytes)
-        return false;
-    if (at < input.bytes && input.data[at] == '/')
-        ++at;
+    if (!code_bytes || code_bytes > kInviteCodeMaximumBytes) return false;
+    if (at < input.bytes && input.data[at] == '/') ++at;
     if (at < input.bytes && input.data[at] == '.' && (at + 1 == input.bytes || !invite_url_byte(input.data[at + 1])))
         ++at;
     else if (at + 1 < input.bytes && input.data[at] == '.' && invite_url_byte(input.data[at + 1]))
@@ -1742,8 +1555,7 @@ bool invite_link_at(Utf8View input, u32 begin, InviteLink* link) noexcept {
 
 bool message_markdown_invite_link(Utf8View value, InviteLink* link) noexcept {
     InviteLink parsed{};
-    if (!invite_link_at(value, 0, &parsed) || parsed.source_bytes != value.bytes)
-        return false;
+    if (!invite_link_at(value, 0, &parsed) || parsed.source_bytes != value.bytes) return false;
     *link = parsed;
     return true;
 }
@@ -1765,25 +1577,22 @@ u32 message_markdown_find_invites(Utf8View content, Slice<InviteLink> output) no
             duplicate = output[i].code_bytes == link.code_bytes && output[i].event_id == link.event_id &&
                         output[i].event_guild_id == link.event_guild_id &&
                         bytes_equal(output[i].code, link.code, link.code_bytes);
-        if (!duplicate)
-            output[count++] = link;
+        if (!duplicate) output[count++] = link;
     }
     return count;
 }
 
 bool message_markdown_message_link(Utf8View value, MessageLink* link) noexcept {
     MessageLink parsed{};
-    if (!channel_link_at(value, 0, &parsed) || !parsed.message_id || parsed.source_bytes != value.bytes) {
+    if (!channel_link_at(value, 0, &parsed) || !parsed.message_id || parsed.source_bytes != value.bytes)
         return false;
-    }
     *link = parsed;
     return true;
 }
 
 Utf8View message_markdown_attachment_link(Utf8View value) noexcept {
     u32 name_begin = 0, name_end = 0;
-    if (!value.data || attachment_link_at(value, 0, &name_begin, &name_end) != value.bytes)
-        return {};
+    if (!value.data || attachment_link_at(value, 0, &name_begin, &name_end) != value.bytes) return {};
     return {value.data + name_begin, name_end - name_begin};
 }
 
@@ -1799,22 +1608,18 @@ u32 message_markdown_mention_text(Utf8View source, MessageMarkdownResolveEntity 
             const bool channel = source.data[at + 1] == '#';
             u32 digits = at + 2;
             const bool role = !channel && source.data[digits] == '&';
-            if (!channel && (role || source.data[digits] == '!'))
-                ++digits;
+            if (!channel && (role || source.data[digits] == '!')) ++digits;
             u32 end = digits;
-            while (end < source.bytes && ascii_is_digit(source.data[end]))
-                ++end;
+            while (end < source.bytes && ascii_is_digit(source.data[end])) ++end;
             // The parser's tag ends within 129 bytes of its '<' (try_emit_entity_tag).
             if (end > digits && end < source.bytes && end - at <= 129 && source.data[end] == '>') {
                 u64 id = 0;
-                if (!decimal_u64(source, digits, end, &id))
-                    id = 0;
+                if (!decimal_u64(source, digits, end, &id)) id = 0;
                 const MessageMarkdownEntityKind kind = channel ? MessageMarkdownEntityKind::channel
                                                        : role  ? MessageMarkdownEntityKind::role
                                                                : MessageMarkdownEntityKind::user;
                 Utf8View name = id && resolve ? resolve(context, kind, id) : Utf8View{};
-                if (!chip_view_valid(name))
-                    name = {};
+                if (!chip_view_valid(name)) name = {};
                 if (name.bytes) {
                     add(channel ? utf8_literal("#") : utf8_literal("@"));
                     add(name);
@@ -1833,8 +1638,7 @@ u32 message_markdown_mention_text(Utf8View source, MessageMarkdownResolveEntity 
         }
         const Utf8DecodeResult decoded = utf8_decode_one(source.data + at, source.bytes - at);
         const u32 width = decoded.valid && decoded.width ? decoded.width : 1;
-        if (used + width > output.count)
-            break;
+        if (used + width > output.count) break;
         copy_bytes(output.data + used, source.data + at, width);
         used += width;
         at += width;
