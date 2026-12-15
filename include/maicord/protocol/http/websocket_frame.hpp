@@ -33,11 +33,7 @@ enum class WebSocketError : u8 {
     output_too_small,
 };
 
-enum class WebSocketParseState : u8 {
-    frame,
-    need_more,
-    error,
-};
+enum class WebSocketParseState : u8 { frame, need_more, error };
 
 struct WebSocketFrame {
     ConstSlice<u8> payload;
@@ -54,9 +50,7 @@ struct WebSocketParseResult {
     WebSocketError error;
     WebSocketParseState state;
 
-    constexpr bool ok() const noexcept {
-        return state == WebSocketParseState::frame;
-    }
+    constexpr bool ok() const noexcept { return state == WebSocketParseState::frame; }
 };
 
 struct WebSocketMessageTracker {
@@ -65,12 +59,7 @@ struct WebSocketMessageTracker {
     bool fragmented;
 };
 
-enum class WebSocketMessageState : u8 {
-    fragment,
-    message_complete,
-    control,
-    error,
-};
+enum class WebSocketMessageState : u8 { fragment, message_complete, control, error };
 
 struct WebSocketMessageStep {
     u64 message_bytes;
@@ -78,9 +67,7 @@ struct WebSocketMessageStep {
     WebSocketError error;
     WebSocketMessageState state;
 
-    constexpr bool ok() const noexcept {
-        return state != WebSocketMessageState::error;
-    }
+    constexpr bool ok() const noexcept { return state != WebSocketMessageState::error; }
 };
 
 using WebSocketWriteResult = ByteResult<WebSocketError>;

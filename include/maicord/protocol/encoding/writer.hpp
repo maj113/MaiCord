@@ -19,7 +19,6 @@ bool protocol_writer_append_c_string(ProtocolWriter* writer, const char* value) 
 bool protocol_writer_append_u64(ProtocolWriter* writer, u64 value) noexcept;
 // A snowflake in its JSON form: decimal digits in a string.
 bool protocol_writer_append_snowflake(ProtocolWriter* writer, u64 id) noexcept;
-// A JSON array of snowflake strings.
 bool protocol_writer_append_snowflake_array(ProtocolWriter* writer, const u64* ids, u32 count) noexcept;
 bool protocol_writer_append_json_string(ProtocolWriter* writer, const Utf8View& value) noexcept;
 
@@ -97,7 +96,6 @@ template <typename Part> constexpr OrNull<Part> or_null(bool present, Part value
 // An id that is null when zero; a string that is null when empty.
 constexpr OrNull<SnowflakeText> nullable_snowflake(u64 id) noexcept { return {id != 0, {id}}; }
 constexpr OrNull<JsonText> nullable_json(const Utf8View& value) noexcept { return {value.bytes != 0, {value}}; }
-// "true" or "false", as a protocol_write part.
 constexpr const char* json_bool(bool value) noexcept { return value ? "true" : "false"; }
 template <typename Part> __forceinline bool protocol_put(ProtocolWriter* writer, const OrNull<Part>& part) noexcept {
     return part.present ? protocol_put(writer, part.value) : protocol_writer_append_c_string(writer, "null");
@@ -163,10 +161,8 @@ struct GuardedWriter {
         put_optional_snowflake(id.present, id.value.id);
     }
     template <typename Part> __forceinline void put_one(const OrNull<Part>& part) noexcept {
-        if (part.present)
-            put_one(part.value);
-        else
-            put_text("null");
+        if (part.present) put_one(part.value);
+        else put_text("null");
     }
     // Writes the parts: a C string or literal, a char, an unsigned integer, a Utf8View, json_text, snowflake_text,
     // percent_text or or_null of those.

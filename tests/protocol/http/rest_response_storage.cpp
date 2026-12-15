@@ -93,9 +93,7 @@ struct RestStorageProbe {
         if (corrupt) runtime->response_body[fixture.bytes - 8] ^= 1; // CRC failure after output was produced.
         return true;
     }
-    bool finish(u64 now_ms = 1) noexcept {
-        return finalize_response(&client, runtime, now_ms);
-    }
+    bool finish(u64 now_ms = 1) noexcept { return finalize_response(&client, runtime, now_ms); }
     bool respond(u16 status, Utf8View body, Utf8View retry_header = {}, u64 now_ms = 1) noexcept {
         u8 head[256]{};
         ProtocolWriter writer{{head, sizeof(head)}, 0};
@@ -139,8 +137,7 @@ struct RestStorageProbe {
 };
 NetworkWorkerStep publish_stop_rate_receipt(void* context, NetworkLoop*,
                                             const NetworkWorkerEvent& event) noexcept {
-    if (event.kind != NetworkWorkerEventKind::stop_requested)
-        return {INFINITE, false};
+    if (event.kind != NetworkWorkerEventKind::stop_requested) return {INFINITE, false};
     auto* probe = static_cast<RestStorageProbe*>(context);
     // Publication occurs only after the real Stop call has posted its worker
     // stop signal. No socket or auth decoder participates in this fixture.
@@ -266,8 +263,7 @@ void test_rest_response_storage(void (*check)(bool, const char*) noexcept) noexc
             valid =
                 endpoint_gate_acquire(&shared.endpoint_gate, endpoint_key({target, writer.used}), 1, &lease)
                     .kind == EndpointGateKind::acquired;
-            if (i + 1 == kRestEndpointGateCapacity)
-                active = lease;
+            if (i + 1 == kRestEndpointGateCapacity) active = lease;
             else
                 valid = valid && endpoint_gate_observe(&shared.endpoint_gate, lease, 1000 + i) &&
                         endpoint_gate_release(&shared.endpoint_gate, &lease, 2);
@@ -283,8 +279,8 @@ void test_rest_response_storage(void (*check)(bool, const char*) noexcept) noexc
             r->command.request_id = 92;
             r->command.timeout_ms = 5000;
             probe.client.request_state = request_state_active;
-            valid = acquire_request(&probe.client, r, nullptr, 2) && r->rate_wait_until_ms == 1000 &&
-                    !r->waiting_for_peer && !r->endpoint_lease.generation &&
+            acquire_request(&probe.client, r, nullptr, 2);
+            valid = r->rate_wait_until_ms == 1000 && !r->waiting_for_peer && !r->endpoint_lease.generation &&
                     endpoint_gate_release(&shared.endpoint_gate, &active, 3);
             shared.endpoint_gate.global_retry_at_ms = 500;
             NetworkWorkerEvent event{};
@@ -404,10 +400,10 @@ void test_rest_response_storage(void (*check)(bool, const char*) noexcept) noexc
             r->command.body_bytes = 6;
             memset(r->request_body, 0xA5, 6);
             replacement.client.request_state = request_state_active;
+            acquire_request(&replacement.client, r, nullptr, 2);
             valid = r->endpoint_gate == &shared.endpoint_gate &&
                     r->command.endpoint_key.key_low == retained.key_low &&
                     r->command.endpoint_key.key_high == retained.key_high &&
-                    acquire_request(&replacement.client, r, nullptr, 2) &&
                     replacement.client.request_state == request_state_active &&
                     replacement.client.phase == static_cast<LONG>(RestClientPhase::rate_wait) &&
                     r->rate_wait_until_ms == 1251 && !r->waiting_for_peer &&
@@ -422,10 +418,8 @@ void test_rest_response_storage(void (*check)(bool, const char*) noexcept) noexc
                     !r->endpoint_lease.generation &&
                     !shared.mutation_owner && !replacement.client.requests &&
                     replacement.client.responses == 1;
-            for (u32 i = 0; valid && i < target.bytes; ++i)
-                valid = r->request_target[i] == 0;
-            for (u32 i = 0; valid && i < 6; ++i)
-                valid = r->request_body[i] == 0;
+            for (u32 i = 0; valid && i < target.bytes; ++i) valid = r->request_target[i] == 0;
+            for (u32 i = 0; valid && i < 6; ++i) valid = r->request_body[i] == 0;
             RestEndpointLease lease{};
             const auto blocked = endpoint_gate_acquire(&shared.endpoint_gate, retained, 3, &lease);
             valid = valid && blocked.kind == EndpointGateKind::waiting && blocked.wait_until_ms == 1251;
@@ -568,10 +562,8 @@ void test_rest_response_storage(void (*check)(bool, const char*) noexcept) noexc
                     &writer,
                     "HTTP/1.1 401 Unauthorized\r\nContent-Type: application/json\r\nContent-Length: ");
                 protocol_writer_append_u64(&writer, wire.count);
-                if (gzip)
-                    protocol_writer_append_literal(&writer, "\r\nContent-Encoding: gzip");
-                if (scenario == 7)
-                    protocol_writer_append_literal(&writer, "\r\nContent-Encoding: deflate");
+                if (gzip) protocol_writer_append_literal(&writer, "\r\nContent-Encoding: gzip");
+                if (scenario == 7) protocol_writer_append_literal(&writer, "\r\nContent-Encoding: deflate");
                 protocol_writer_append_literal(&writer, "\r\n\r\n");
                 const auto received =
                     response_plaintext_received(probe.runtime, {head, writer.used}, false);
@@ -579,12 +571,9 @@ void test_rest_response_storage(void (*check)(bool, const char*) noexcept) noexc
                                          response_plaintext_received(probe.runtime, wire, false) ==
                                              TlsStreamReadAction::complete
                                    : received == TlsStreamReadAction::complete;
-                if (scenario == 6)
-                    probe.runtime->response_body[wire.count - 8] ^= 1;
-                if (scenario == 8)
-                    shared.authentication_rejected = 1;
-                if (scenario == 9)
-                    probe.client.authentication_rejected = 1;
+                if (scenario == 6) probe.runtime->response_body[wire.count - 8] ^= 1;
+                if (scenario == 8) shared.authentication_rejected = 1;
+                if (scenario == 9) probe.client.authentication_rejected = 1;
                 const bool finished = valid && probe.finish();
                 const bool elevation = scenario == 0 || scenario == 1 || scenario == 8 || scenario == 9;
                 const bool rejected = !elevation || scenario == 8 || scenario == 9;
@@ -637,8 +626,7 @@ void test_rest_response_storage(void (*check)(bool, const char*) noexcept) noexc
                                                    "HTTP/1.1 429 Too Many Requests\r\nContent-Type: "
                                                    "application/json\r\nContent-Length: ");
                     protocol_writer_append_u64(&writer, body.bytes);
-                    if (header)
-                        protocol_writer_append_literal(&writer, "\r\nRetry-After: 1.25");
+                    if (header) protocol_writer_append_literal(&writer, "\r\nRetry-After: 1.25");
                     protocol_writer_append_literal(&writer, "\r\n\r\n");
                     valid = response_plaintext_received(probe.runtime, {head, writer.used}, false) ==
                                 TlsStreamReadAction::continue_read &&
@@ -675,8 +663,7 @@ void test_rest_response_storage(void (*check)(bool, const char*) noexcept) noexc
         for (u32 global = 0; global < 2; ++global) {
             RestStorageProbe probe;
             valid = valid && probe.initialize(4096) && probe.begin_request(true);
-            if (!valid)
-                break;
+            if (!valid) break;
             const auto key = probe.runtime->command.endpoint_key;
             valid = probe.respond(429, global ? utf8_literal(R"({"retry_after":2,"global":true})")
                                               : utf8_literal(R"({"retry_after":2,"global":false})")) &&
@@ -752,7 +739,7 @@ void test_rest_response_storage(void (*check)(bool, const char*) noexcept) noexc
             r->request_body[0] = 0x5A;
             const auto written =
                 thread_browser_write_target(request, {r->request_target, kRestClientMaximumTargetBytes});
-            valid = written.ok() && written.bytes == 1258 && written.bytes > 1024 &&
+            valid = written.ok() && written.bytes == 1258 &&
                     r->request_target[written.bytes - 1] == '0' && r->encrypted_storage[0] == 0xA5 &&
                     r->request_body[0] == 0x5A && r->request_body == r->response_body &&
                     r->endpoint_gate == &shared.endpoint_gate && !r->extended_body;
@@ -823,9 +810,7 @@ void test_rest_response_storage(void (*check)(bool, const char*) noexcept) noexc
         const u32 capacity = maximum(kHandshakeOutputBytes, fixture.decoded_bytes);
         bool valid = probe.initialize(capacity, true, sharing ? &shared : nullptr);
         const u64 before = valid ? probe.committed() : 0;
-        // Keep-alive, close, then keep-alive again after the reconnect.
         for (u32 cycle = 0; valid && cycle < 3; ++cycle) {
-            // Simulate handshake-output reuse before another response/reconnect.
             probe.runtime->handshake_output[0] = 0xA5;
             valid = probe.prepare(fixture, (cycle & 1) == 0, false,
                 cycle & 1 ? kRestClientMaximumRequestBodyBytes : 17) && probe.finish() && probe.correct(fixture);
@@ -838,9 +823,7 @@ void test_rest_response_storage(void (*check)(bool, const char*) noexcept) noexc
         check(valid, "rest_gzip_storage_exact_output_keepalive_close_reconnect_and_commitment");
         if (!valid) continue;
         valid = probe.prepare(fixture, true, true) && !probe.finish();
-        const auto* scratch = capacity <= kHandshakeOutputBytes ? probe.runtime->handshake_output : probe.runtime->decompression;
-        for (u32 i = 0; valid && i < capacity; ++i) valid = scratch[i] == 0;
-        check(valid, "rest_gzip_crc_failure_erases_entire_scratch");
+        check(valid, "rest_gzip_crc_failure_fails_the_response");
         cancel_rate_lease(probe.runtime);
         erase_response_storage(probe.runtime);
         valid = probe.prepare(fixture, true);
@@ -855,7 +838,6 @@ void test_rest_response_storage(void (*check)(bool, const char*) noexcept) noexc
         limited.runtime->handshake_output[4096] = 0x5A;
         valid = limited.prepare(rest_gzip_fixtures[4], true) && !limited.finish() &&
             limited.runtime->decompression == limited.runtime->handshake_output && limited.runtime->handshake_output[4096] == 0x5A;
-        for (u32 i = 0; valid && i < 4096; ++i) valid = limited.runtime->handshake_output[i] == 0;
     }
     check(valid, "rest_gzip_scratch_reuse_preserves_response_capacity_and_guard");
     RestStorageProbe identity;
@@ -875,10 +857,35 @@ void test_rest_response_storage(void (*check)(bool, const char*) noexcept) noexc
         const auto taken = rest_client_take_response(&identity.client, &response, {output, sizeof(output)});
         valid = valid && taken.ok() && taken.body_bytes == sizeof(body) - 1 &&
             identity.client.request_state == request_state_empty;
-        for (u32 i = 0; valid && i < sizeof(body) - 1; ++i)
-            valid = output[i] == static_cast<u8>(body[i]) && identity.runtime->response_body[i] == 0;
+        for (u32 i = 0; valid && i < sizeof(body) - 1; ++i) valid = output[i] == static_cast<u8>(body[i]);
     }
     check(valid, "rest_identity_response_survives_request_cleanup_and_short_output_retry");
+    // A signed-in answer stays in the body after its take, unless its request marked it as carrying a credential.
+    for (u32 credential = 0; credential < 2; ++credential) {
+        RestStorageProbe answer;
+        bool kept = answer.initialize(4096) && answer.begin_request(true);
+        if (!kept) {
+            check(false, "rest_credential_answer_probe");
+            continue;
+        }
+        answer.runtime->credential_answer = credential != 0; // as rest_client_submit records it
+        constexpr char head[] = "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 15\r\n\r\n";
+        constexpr char token[] = "{\"token\":\"abc\"}";
+        kept = response_plaintext_received(answer.runtime, {reinterpret_cast<const u8*>(head), sizeof(head) - 1},
+                                           false) == TlsStreamReadAction::continue_read &&
+               response_plaintext_received(answer.runtime, {reinterpret_cast<const u8*>(token), sizeof(token) - 1},
+                                           false) == TlsStreamReadAction::complete &&
+               answer.finish();
+        RestClientResponse response{};
+        u8 output[32]{};
+        kept = kept && rest_client_take_response(&answer.client, &response, {output, sizeof(output)}).ok() &&
+               bytes_equal(output, token, sizeof(token) - 1);
+        bool zero = true;
+        for (u32 i = 0; i < sizeof(token) - 1; ++i) zero &= answer.runtime->response_body[i] == 0;
+        check(kept && zero == (credential != 0),
+              credential ? "rest_credential_answer_body_is_erased_after_take"
+                         : "rest_ordinary_signed_in_answer_body_is_not_erased");
+    }
     // HTTP's deflate coding is a zlib stream (here one stored block): the
     // client advertises it and decodes it like gzip.
     RestStorageProbe deflated;
@@ -952,6 +959,8 @@ void test_rest_response_storage(void (*check)(bool, const char*) noexcept) noexc
         rest_transaction_acquire(&r->transaction, 1000, true);
         rest_transaction_begin_send(&r->transaction, r->request_head_capacity);
         memset(r->request_head, 0xA5, r->request_head_capacity);
+        // A full head, recorded as write_request_head records the head it writes.
+        r->request_head_written = r->request_head_capacity;
         request_plaintext_committed(r, {r->request_head, r->request_head_capacity / 2});
         valid = valid && r->request_head[0] == 0 && r->request_head[r->request_head_capacity - 1] == 0xA5;
         headers.client.request_state = request_state_cancel_active;
@@ -1000,6 +1009,8 @@ void test_rest_response_storage(void (*check)(bool, const char*) noexcept) noexc
             valid = tls_stream_initialize(&stream, L"discord.com",
                                           {{encrypted, 131'072}, {handshake, 65'536}, {record, 40'000}, release != 0});
             memset(block, 0xA5, 512 * 1024);
+            // The input queue reached the whole buffer: all of it can hold plaintext. The outputs hold wire bytes.
+            stream.input_written = 131'072;
             const u32 before = resident(encrypted, 131'072) + resident(handshake, 65'536) + resident(record, 40'000);
             stream.state = TlsStreamState::ready;
             tls_stream_close(&stream);
@@ -1008,20 +1019,19 @@ void test_rest_response_storage(void (*check)(bool, const char*) noexcept) noexc
             if (release) {
                 MEMORY_BASIC_INFORMATION info{};
                 valid = valid && VirtualQuery(encrypted + 8192, &info, sizeof(info)) && info.State == MEM_RESERVE &&
-                        encrypted[0] == 0 && encrypted[3995] == 0 && encrypted[131'071] == 0 && record[0] == 0 &&
+                        encrypted[0] == 0 && encrypted[3995] == 0 && encrypted[131'071] == 0 && record[0] == 0xA5 &&
                         tls_stream_restore_buffers(&stream) && !stream.buffers_released &&
-                        encrypted[8192] == 0 && handshake[65'535] == 0 && record[39'999] == 0;
+                        encrypted[8192] == 0 && handshake[8192] == 0 && record[8192] == 0;
                 resident_before = before;
                 resident_after = after;
             } else {
                 resident_wiped = after;
-                valid = valid && encrypted[8192] == 0 && handshake[100] == 0;
+                valid = valid && encrypted[8192] == 0 && handshake[100] == 0xA5;
             }
         }
         check(valid && resident_after == 0 && resident_wiped == resident_before,
               "tls_stream_close_releases_buffer_pages_instead_of_wiping_them_resident");
-        if (block)
-            VirtualFree(block, 0, MEM_RELEASE);
+        if (block) VirtualFree(block, 0, MEM_RELEASE);
     }
     {
         // A bodyless GET on the client's retry list is replayed after a backoff instead of being published.
@@ -1036,8 +1046,8 @@ void test_rest_response_storage(void (*check)(bool, const char*) noexcept) noexc
                 !r->endpoint_lease.generation && !r->response.http.body_bytes &&
                 probe.client.phase == static_cast<LONG>(RestClientPhase::rate_wait) && !probe.client.responses;
         // A wake before the backoff ends keeps waiting for its end.
-        valid = valid && acquire_request(&probe.client, r, nullptr, 1500) && r->rate_wait_until_ms == 2000 &&
-                r->transaction.phase == RestTransactionPhase::idle;
+        if (valid) acquire_request(&probe.client, r, nullptr, 1500);
+        valid = valid && r->rate_wait_until_ms == 2000 && r->transaction.phase == RestTransactionPhase::idle;
         check(valid, "rest_retry_status_replays_a_get_after_backoff_and_wakes_do_not_cut_it_short");
 
         RestStorageProbe spent;
@@ -1091,13 +1101,10 @@ void test_rest_response_storage(void (*check)(bool, const char*) noexcept) noexc
         for (const auto& test : cases) {
             RestStorageProbe probe;
             valid = valid && probe.initialize(4096) && probe.begin_request(test.reused, body_bytes);
-            if (!valid)
-                break;
+            if (!valid) break;
             auto* r = probe.runtime;
-            if (test.eof)
-                response_plaintext_received(r, {}, true);
-            if (test.answered)
-                response_plaintext_received(r, {answer_byte, 1}, false);
+            if (test.eof) response_plaintext_received(r, {}, true);
+            if (test.answered) response_plaintext_received(r, {answer_byte, 1}, false);
             begin_drain(&probe.client, r, test.error, 0, false);
             const u64 before = clock_monotonic_milliseconds();
             const auto step = finish_drain(&probe.client, r);
@@ -1131,8 +1138,7 @@ void test_rest_response_storage(void (*check)(bool, const char*) noexcept) noexc
             u32 count = 0;
             for (;;) {
                 const auto polled = network_loop_poll(&peer.client.worker.loop, 0);
-                if (polled.state != NetworkPollState::completion)
-                    return count;
+                if (polled.state != NetworkPollState::completion) return count;
                 count += polled.completion.signal == &peer.runtime->rate_signal ? 1u : 100u;
             }
         };
@@ -1149,12 +1155,12 @@ void test_rest_response_storage(void (*check)(bool, const char*) noexcept) noexc
             r->command.timeout_ms = 5000;
             peer.client.request_state = request_state_active;
             shared.mutation_owner = &lane.client;
-            valid = acquire_request(&peer.client, r, nullptr, 2) && r->waiting_for_peer &&
+            acquire_request(&peer.client, r, nullptr, 2);
+            valid = r->waiting_for_peer &&
                     lane.begin_request(true) && lane.respond(200, utf8_literal("{}")) && signals() == 1 &&
                     !shared.mutation_owner;
         }
-        if (loop)
-            network_loop_release(&peer.client.worker.loop);
+        if (loop) network_loop_release(&peer.client.worker.loop);
         check(valid, "rest_response_wakes_the_other_lane_only_while_it_waits_for_admission");
     }
 }

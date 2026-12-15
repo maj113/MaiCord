@@ -11,15 +11,11 @@ namespace {
 
 inline constexpr char kWebSocketGuid[] = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
 
-inline u32 rotate_left(u32 value, u32 shift) noexcept {
-    return (value << shift) | (value >> (32 - shift));
-}
+inline u32 rotate_left(u32 value, u32 shift) noexcept { return (value << shift) | (value >> (32 - shift)); }
 
 void sha1_block(const u8* block, u32* hash) noexcept {
     u32 words[80];
-    for (u32 index = 0; index < 16; ++index) {
-        words[index] = byte_load_be32(block + index * 4);
-    }
+    for (u32 index = 0; index < 16; ++index) words[index] = byte_load_be32(block + index * 4);
     for (u32 index = 16; index < 80; ++index) {
         words[index] =
             rotate_left(words[index - 3] ^ words[index - 8] ^ words[index - 14] ^ words[index - 16], 1);
@@ -75,44 +71,30 @@ void accept_of(const ConstSlice<u8>& client_key, u8* output) noexcept {
     sha1_block(blocks, hash);
     sha1_block(blocks + 64, hash);
     u8 digest[20];
-    for (u32 index = 0; index < 5; ++index) {
-        byte_store_be32(digest + index * 4, hash[index]);
-    }
+    for (u32 index = 0; index < 5; ++index) byte_store_be32(digest + index * 4, hash[index]);
     base64_encode({digest, sizeof(digest)}, {reinterpret_cast<char*>(output), kWebSocketAcceptBytes});
 }
 
 inline bool equal_bytes(ConstSlice<u8> left, ConstSlice<u8> right) noexcept {
-    if (left.count != right.count) {
-        return false;
-    }
+    if (left.count != right.count) return false;
     u8 difference = 0;
-    for (u32 index = 0; index < left.count; ++index) {
-        difference |= left[index] ^ right[index];
-    }
+    for (u32 index = 0; index < left.count; ++index) difference |= left[index] ^ right[index];
     return difference == 0;
 }
 
 bool valid_target(ConstSlice<u8> target) noexcept {
-    if (target.count == 0 || target[0] != '/') {
-        return false;
-    }
+    if (target.count == 0 || target[0] != '/') return false;
     for (u32 index = 0; index < target.count; ++index) {
         const u8 value = target[index];
-        if (value <= 0x20 || value >= 0x7F || value == '#') {
-            return false;
-        }
+        if (value <= 0x20 || value >= 0x7F || value == '#') return false;
     }
     return true;
 }
 
 bool valid_host(ConstSlice<u8> host) noexcept {
-    if (host.count == 0) {
-        return false;
-    }
+    if (host.count == 0) return false;
     for (u32 index = 0; index < host.count; ++index) {
-        if (host[index] <= 0x20 || host[index] >= 0x7F) {
-            return false;
-        }
+        if (host[index] <= 0x20 || host[index] >= 0x7F) return false;
     }
     return true;
 }
@@ -167,16 +149,33 @@ WebSocketHandshakeWriteResult websocket_write_opening_request(ConstSlice<u8> tar
                                                               ConstSlice<u8> client_key, Slice<u8> output,
                                                               const WebSocketPageFields* page) noexcept {
     // The client key is the caller's websocket_encode_client_key output, the output its own array.
-    if (!valid_target(target)) {
+    if (!valid_target(target))
         return WebSocketHandshakeWriteResult{0, WebSocketHandshakeError::invalid_target};
-    }
-    if (!valid_host(host)) {
-        return WebSocketHandshakeWriteResult{0, WebSocketHandshakeError::invalid_host};
-    }
+    if (!valid_host(host)) return WebSocketHandshakeWriteResult{0, WebSocketHandshakeError::invalid_host};
     const WebSocketPageFields fields = page ? *page : WebSocketPageFields{};
-    if (!http_field_value_valid(fields.accept_language) || !http_field_value_valid(fields.cookie)) {
+    if (!http_field_value_valid(fields.accept_language) || !http_field_value_valid(fields.cookie))
         return WebSocketHandshakeWriteResult{0, WebSocketHandshakeError::invalid_input};
-    }
+#if defined(__ANDROID__)
+    // The Android client opens its WebSockets with OkHttp: the upgrade headers OkHttp sets and the client's user
+    // agent (and the page's Origin where asked), then the Host, Accept-Encoding and cookies OkHttp's bridge adds. It
+    // sends no languages.
+    static constexpr char upgrade[] = " HTTP/1.1\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: ";
+    static constexpr char version[] = "\r\nSec-WebSocket-Version: 13\r\nUser-Agent: ";
+    static constexpr char origin[] = "\r\nOrigin: https://discord.com";
+    static constexpr char cookie[] = "Cookie: ";
+    constexpr u32 fixed_bytes = sizeof("GET ") - 1 + sizeof(upgrade) - 1 + sizeof(version) - 1 +
+                                sizeof(kClientUserAgent) - 1 + sizeof("\r\nHost: \r\nAccept-Encoding: gzip\r\n\r\n") - 1;
+    const u64 origin_bytes = fields.origin ? sizeof(origin) - 1 : 0;
+    const u64 cookie_bytes = fields.cookie.count ? sizeof(cookie) - 1 + fields.cookie.count + 2 : 0;
+    if (u64{fixed_bytes} + target.count + host.count + client_key.count + origin_bytes + cookie_bytes > output.count)
+        return WebSocketHandshakeWriteResult{0, WebSocketHandshakeError::output_too_small};
+    ProtocolWriter writer{output, 0};
+    bool written = protocol_write(&writer, "GET ", target, upgrade, client_key, version, kClientUserAgent);
+    if (written && fields.origin) written = protocol_write(&writer, origin);
+    written = written && protocol_write(&writer, "\r\nHost: ", host, "\r\nAccept-Encoding: gzip\r\n");
+    if (written && fields.cookie.count) written = protocol_write(&writer, cookie, fields.cookie, "\r\n");
+    written = written && protocol_write(&writer, "\r\n");
+#else
     static constexpr char middle[] = "\r\nConnection: Upgrade\r\nPragma: no-cache\r\nCache-Control: no-cache\r\n"
                                      "User-Agent: ";
     // Chromium's network stack adds its default encodings and the profile's
@@ -192,16 +191,15 @@ WebSocketHandshakeWriteResult websocket_write_opening_request(ConstSlice<u8> tar
     const u64 language_bytes = fields.accept_language.count ? sizeof(language) - 1 + fields.accept_language.count + 2 : 0;
     const u64 cookie_bytes = fields.cookie.count ? sizeof(cookie) - 1 + fields.cookie.count + 2 : 0;
     if (u64{fixed_bytes} + target.count + host.count + client_key.count + language_bytes + cookie_bytes >
-        output.count) {
+        output.count)
         return WebSocketHandshakeWriteResult{0, WebSocketHandshakeError::output_too_small};
-    }
     ProtocolWriter writer{output, 0};
     bool written = protocol_write(&writer, "GET ", target, " HTTP/1.1\r\nHost: ", host, middle, kClientUserAgent, after_agent);
     if (written && fields.accept_language.count)
         written = protocol_write(&writer, language, fields.accept_language, "\r\n");
-    if (written && fields.cookie.count)
-        written = protocol_write(&writer, cookie, fields.cookie, "\r\n");
+    if (written && fields.cookie.count) written = protocol_write(&writer, cookie, fields.cookie, "\r\n");
     written = written && protocol_write(&writer, key, client_key, "\r\n\r\n");
+#endif
     return written ? WebSocketHandshakeWriteResult{writer.used, WebSocketHandshakeError::none}
                    : WebSocketHandshakeWriteResult{0, WebSocketHandshakeError::output_too_small};
 }
@@ -221,26 +219,17 @@ WebSocketHandshakeValidation websocket_validate_opening_response(const ConstSlic
                                             WebSocketHandshakeState::need_more};
     }
     if (parsed.state == HttpParseState::error) {
-        if (visitor.error != WebSocketHandshakeError::none) {
+        if (visitor.error != WebSocketHandshakeError::none)
             return validation_error(visitor.error, parsed.error);
-        }
         return validation_error(WebSocketHandshakeError::http_error, parsed.error);
     }
-    if (parsed.head.version_major != 1 || parsed.head.version_minor != 1) {
+    if (parsed.head.version_major != 1 || parsed.head.version_minor != 1)
         return validation_error(WebSocketHandshakeError::invalid_http_version);
-    }
-    if (parsed.head.status_code != 101) {
-        return validation_error(WebSocketHandshakeError::invalid_status);
-    }
-    if (!parsed.head.upgrade_websocket) {
-        return validation_error(WebSocketHandshakeError::missing_upgrade);
-    }
-    if (!parsed.head.connection_upgrade) {
+    if (parsed.head.status_code != 101) return validation_error(WebSocketHandshakeError::invalid_status);
+    if (!parsed.head.upgrade_websocket) return validation_error(WebSocketHandshakeError::missing_upgrade);
+    if (!parsed.head.connection_upgrade)
         return validation_error(WebSocketHandshakeError::missing_connection_upgrade);
-    }
-    if (visitor.accept_count == 0) {
-        return validation_error(WebSocketHandshakeError::missing_accept);
-    }
+    if (visitor.accept_count == 0) return validation_error(WebSocketHandshakeError::missing_accept);
     return WebSocketHandshakeValidation{parsed.head.header_bytes, HttpError::none,
                                         WebSocketHandshakeError::none, WebSocketHandshakeState::complete};
 }

@@ -16,16 +16,16 @@ RestClientSubmitResult capture_submit(RestClient* client, const RestClientReques
     c.request_id = request.request_id;
     c.target_bytes = request.target.count;
     c.body_bytes = request.body.count;
+    c.header_bytes = request.extra_headers.count;
     c.json = request.json_body;
     c.safe = request.target.data && c.target_bytes <= sizeof(c.target) && c.body_bytes <= sizeof(c.body) &&
-             (!c.body_bytes || request.body.data) &&
+             (!c.body_bytes || request.body.data) && c.header_bytes <= sizeof(c.headers) &&
              request.timeout_ms == kRestClientDefaultTimeoutMs &&
              (request.json_body || !c.body_bytes);
-    if (!c.safe)
-        return refused;
+    if (!c.safe) return refused;
     copy_bytes(c.target, request.target.data, c.target_bytes);
-    if (c.body_bytes)
-        copy_bytes(c.body, request.body.data, c.body_bytes);
+    if (c.body_bytes) copy_bytes(c.body, request.body.data, c.body_bytes);
+    if (c.header_bytes) copy_bytes(c.headers, request.extra_headers.data, c.header_bytes);
     return {c.error};
 }
 
@@ -40,16 +40,13 @@ bool capture_cancel(RestClient* client, u64 request_id) noexcept {
     RestCapture& c = *captured;
     ++c.cancellations;
     c.client = client;
-    if (request_id != c.active_id || c.published)
-        return false;
+    if (request_id != c.active_id || c.published) return false;
     c.active_id = 0;
     return true;
 }
 } // namespace
 
-void rest_install_hooks(const RestHooks& hooks) noexcept {
-    installed = hooks;
-}
+void rest_install_hooks(const RestHooks& hooks) noexcept { installed = hooks; }
 
 void rest_install_capture(RestCapture& capture) noexcept {
     captured = &capture;

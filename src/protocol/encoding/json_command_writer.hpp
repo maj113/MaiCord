@@ -15,19 +15,15 @@ struct JsonCommandWriter {
     bool ok = true;
 
     __declspec(noinline) void raw(const char* value, u32 bytes) noexcept {
-        if (output)
-            copy_bytes(output + at, value, bytes);
+        if (output) copy_bytes(output + at, value, bytes);
         at += bytes;
     }
     __declspec(noinline) void number(u64 value) noexcept {
-        if (output)
-            at += decimal_write(output + at, value);
-        else
-            at += decimal_digits(value);
+        if (output) at += decimal_write(output + at, value);
+        else at += decimal_digits(value);
     }
     __declspec(noinline) void byte(char value) noexcept {
-        if (output)
-            output[at] = static_cast<u8>(value);
+        if (output) output[at] = static_cast<u8>(value);
         ++at;
     }
     // A snowflake as a JSON string.
@@ -37,8 +33,7 @@ struct JsonCommandWriter {
         byte('"');
     }
     void string(const EncodedString& value) noexcept {
-        if (output)
-            write_json_string(output + at, value.source);
+        if (output) write_json_string(output + at, value.source);
         at += value.bytes;
     }
     // A JSON string measured as it is written.
@@ -48,8 +43,7 @@ struct JsonCommandWriter {
             ok = false;
             return;
         }
-        if (output)
-            write_json_string(output + at, value);
+        if (output) write_json_string(output + at, value);
         at += count;
     }
 
@@ -66,10 +60,8 @@ struct JsonCommandWriter {
     template <typename Bool>
         requires(__is_same(Bool, bool))
     __forceinline void put_one(Bool value) noexcept {
-        if (value)
-            put_one("true");
-        else
-            put_one("false");
+        if (value) put_one("true");
+        else put_one("false");
     }
     __forceinline void put_one(const Utf8View& value) noexcept { raw(value.data, value.bytes); }
     __forceinline void put_one(const ConstSlice<u8>& value) noexcept {
@@ -81,15 +73,12 @@ struct JsonCommandWriter {
     template <typename... Parts> __forceinline void put(const Parts&... parts) noexcept { (put_one(parts), ...); }
 };
 
-// Runs emit(writer) once to measure the command and once to write it.
 template <typename Emit> GatewayCommandWriteResult write_json_command(Slice<u8> output, Emit emit) noexcept {
     JsonCommandWriter measure{};
     emit(measure);
-    if (measure.at > ~u32{0})
-        return {0, GatewayCommandError::value_too_large};
+    if (measure.at > ~u32{0}) return {0, GatewayCommandError::value_too_large};
     const auto bytes = static_cast<u32>(measure.at);
-    if (bytes > output.count)
-        return {bytes, GatewayCommandError::output_too_small};
+    if (bytes > output.count) return {bytes, GatewayCommandError::output_too_small};
     JsonCommandWriter writer{output.data, 0};
     emit(writer);
     return {bytes, GatewayCommandError::none};

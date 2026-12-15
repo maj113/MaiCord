@@ -4,6 +4,26 @@
 
 namespace maicord {
 
+#if defined(__ANDROID__)
+// Mobile protocol compatibility profile: the official Android client, Discord 358200 from Google Play (versionName
+// 358.0). Its HTTP layer (Cronet) sends no browser headers, so there is no Chromium brand list here.
+inline constexpr char kClientUserAgent[] = "Discord-Android/358200;RNA";
+inline constexpr char kClientOperatingSystem[] = "Android";
+inline constexpr char kClientBrowser[] = "Discord Android";
+// The Play build's flavor and build type ("google" + "Release").
+inline constexpr char kClientReleaseChannel[] = "googleRelease";
+// client_version: the versionName with the suffix of the Android client (" - rn").
+inline constexpr char kClientVersion[] = "358.0 - rn";
+// client_build_number: the versionCode times 10^8, as the Android client reports it.
+inline constexpr u64 kClientBuildNumber = 358'200ull * 100'000'000ull;
+// client_app_state: a client in the foreground and one in the background (the app state names of the Android client).
+#define MAICORD_CLIENT_APP_STATE_FOCUSED "active"
+#define MAICORD_CLIENT_APP_STATE_UNFOCUSED "background"
+#else
+// client_app_state: the desktop page's focus.
+#define MAICORD_CLIENT_APP_STATE_FOCUSED "focused"
+#define MAICORD_CLIENT_APP_STATE_UNFOCUSED "unfocused"
+
 // Desktop protocol compatibility profile: the official desktop client of the platform MaiCord runs on. Keep the HTTP
 // header and Gateway/REST properties together; these are not MaiCord's binary version or evidence that the native
 // renderer embeds any of these web runtimes.
@@ -26,7 +46,7 @@ inline constexpr char kClientSecChUaPlatform[] = "\"Linux\"";
 inline constexpr char kClientBrowser[] = "Discord Client";
 // Stable web build number: the BUILD_NUMBER the discord.com/app page serves
 // (GLOBAL_ENV) and its entry bundle embeds as client_build_number.
-inline constexpr unsigned kClientBuildNumber = 681'709;
+inline constexpr unsigned kClientBuildNumber = 693'686;
 
 // The desktop app and Electron versions the user agent names, reported as the
 // client_version and browser_version properties.
@@ -50,8 +70,7 @@ inline constexpr unsigned kClientNativeBuildNumber = 97'685;
 // Where text ends when the user agent continues with it at `at`, else null.
 consteval const char* client_user_agent_skip(const char* at, const char* text) noexcept {
     while (*text)
-        if (*at++ != *text++)
-            return nullptr;
+        if (*at++ != *text++) return nullptr;
     return at;
 }
 // True when kClientUserAgent holds prefix followed by version and a space.
@@ -59,8 +78,7 @@ consteval bool client_user_agent_names(const char* prefix, const char* version) 
     for (const char* at = kClientUserAgent; *at; ++at) {
         const char* after = client_user_agent_skip(at, prefix);
         after = after ? client_user_agent_skip(after, version) : nullptr;
-        if (after && *after == ' ')
-            return true;
+        if (after && *after == ' ') return true;
     }
     return false;
 }
@@ -86,8 +104,7 @@ consteval ClientBrandList client_brand_list(const char* chrome_version) noexcept
     const char grease[] = {'N', 'o', 't', grease_characters[seed % 11], 'A', grease_characters[(seed + 1) % 11],
                            'B', 'r', 'a', 'n', 'd', 0};
     char major[8]{};
-    for (u32 i = 0; i < major_digits; ++i)
-        major[i] = chrome_version[i];
+    for (u32 i = 0; i < major_digits; ++i) major[i] = chrome_version[i];
     const char* brands[2][2] = {{grease, grease_versions[seed % 3]}, {"Chromium", major}};
     // ShuffleBrandList for two brands: entry i moves to {seed % 2, (seed + 1) % 2}[i].
     const char* ordered[2][2]{};
@@ -99,8 +116,7 @@ consteval ClientBrandList client_brand_list(const char* chrome_version) noexcept
     const auto quoted = [&list](const char* text) {
         list.text[list.bytes++] = '"';
         for (; *text; ++text) {
-            if (*text == '"' || *text == '\\')
-                list.text[list.bytes++] = '\\';
+            if (*text == '"' || *text == '\\') list.text[list.bytes++] = '\\';
             list.text[list.bytes++] = *text;
         }
         list.text[list.bytes++] = '"';
@@ -119,5 +135,6 @@ consteval ClientBrandList client_brand_list(const char* chrome_version) noexcept
     return list;
 }
 inline constexpr ClientBrandList kClientBrandList = client_brand_list(kClientChromeVersion);
+#endif
 
 } // namespace maicord

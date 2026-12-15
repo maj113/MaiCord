@@ -7,7 +7,6 @@
 #include "maicord/protocol/http/http1.hpp"
 #include "maicord/core/utf.hpp"
 
-
 namespace maicord {
 namespace {
 
@@ -40,7 +39,6 @@ struct Writer {
         raw(digits, decimal_write(digits, value));
     }
     void json(Utf8View value) noexcept {
-        static constexpr char hex[] = "0123456789abcdef";
         raw("\"", 1);
         for (u32 i = 0; i < value.bytes; ++i) {
             const u8 c = static_cast<u8>(value.data[i]);
@@ -50,7 +48,7 @@ struct Writer {
                 const char escaped[6]{'\\', 'u', '2', '0', '2', static_cast<u8>(value.data[i + 2]) == 0xA8 ? '8' : '9'};
                 raw(escaped, 6); i += 2;
             } else if (c < 0x20 || c == '"' || c == '\\' || c == '<' || c == '>' || c == '&' || c == '\'' || c == 0x7f) {
-                const char escaped[6]{'\\', 'u', '0', '0', hex[c >> 4], hex[c & 15]};
+                const char escaped[6]{'\\', 'u', '0', '0', ascii_hex_digit(c >> 4), ascii_hex_digit(c)};
                 raw(escaped, 6);
             } else {
                 raw(&value.data[i], 1);
@@ -68,12 +66,8 @@ struct TokenBody {
 };
 bool token_member(void* opaque, JsonString name, JsonValue value) noexcept {
     auto* body = static_cast<TokenBody*>(opaque);
-    JsonString token{};
-    if (body->fields++ || !json_string_equals_ascii(name, utf8_literal("token")) || name.has_escapes ||
-        !json_value_as_string(value, &token) || token.has_escapes)
-        return false;
-    body->token = token.encoded;
-    return true;
+    return !body->fields++ && json_string_equals_ascii(name, utf8_literal("token")) && !name.has_escapes &&
+           json_value_as_plain_string(value, &body->token);
 }
 
 struct ProviderSources {
@@ -97,13 +91,10 @@ ProviderSources provider_sources(CaptchaBridgeProvider provider) noexcept {
     case CaptchaBridgeProvider::turnstile:
         return {"https://challenges.cloudflare.com", "https://challenges.cloudflare.com",
                 "https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit&amp;onload=mcReady", 't'};
-    default:
-        return {};
+    default: return {};
     }
 }
-Utf8View cstring(const char* value) noexcept {
-    return {value, c_string_length(value)};
-}
+Utf8View cstring(const char* value) noexcept { return {value, c_string_length(value)}; }
 
 static constexpr char kPageHead[] =
     "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\">"
@@ -175,8 +166,7 @@ void write_body(Writer& out, const CaptchaBridgePage& page, const ProviderSource
     out.literal(kPageHead);
     if (page.provider == CaptchaBridgeProvider::recaptcha_enterprise)
         out.literal("Checking your browser&#8230;");
-    else
-        out.literal("Complete the check below to continue in MaiCord.");
+    else out.literal("Complete the check below to continue in MaiCord.");
     out.literal(kPageContent);
     const char code[2]{sources.code, 0};
     out.literal("{\"p\":"); out.json({code, 1});
@@ -317,10 +307,9 @@ CaptchaBridgeParseResult captcha_bridge_parse_request(ConstSlice<u8> input, u16 
 
 CaptchaBridgeWriteResult captcha_bridge_write_hex(ConstSlice<u8> random, Slice<u8> output) noexcept {
     if (output.count < 32) return {32, CaptchaBridgeProtocolError::capacity};
-    static constexpr char digits[] = "0123456789abcdef";
     for (u32 i = 0; i < 16; ++i) {
-        output[i * 2] = static_cast<u8>(digits[random[i] >> 4]);
-        output[i * 2 + 1] = static_cast<u8>(digits[random[i] & 15]);
+        output[i * 2] = static_cast<u8>(ascii_hex_digit(random[i] >> 4));
+        output[i * 2 + 1] = static_cast<u8>(ascii_hex_digit(random[i]));
     }
     return {32, CaptchaBridgeProtocolError::none};
 }

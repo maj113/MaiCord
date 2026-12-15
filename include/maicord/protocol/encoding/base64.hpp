@@ -18,9 +18,7 @@ struct Base64Result {
     u32 error_offset;
     Base64Error error;
 
-    constexpr bool ok() const noexcept {
-        return error == Base64Error::none;
-    }
+    constexpr bool ok() const noexcept { return error == Base64Error::none; }
 };
 
 constexpr u32 base64_encoded_size(u32 input_bytes) noexcept {

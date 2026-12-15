@@ -1,7 +1,6 @@
 #include "maicord/protocol/auth/account_requirement.hpp"
 #include "maicord/app/account/user_account_coordinator.hpp"
 #include "maicord/app/account/account_host.hpp"
-#include "maicord/ui/chat/composer/message_composer_scene.hpp"
 #include "maicord/app/gateway/client_dispatch.hpp"
 
 namespace maicord {
@@ -152,33 +151,5 @@ void test_account_requirement(void (*check)(bool, const char*) noexcept) noexcep
     for (const auto body : invalid_elevation)
         check(!api_rejection_is_mfa_challenge(body, {scratch, 512}),
               "partial duplicate mistyped or malformed elevation errors never exempt session rejection");
-
-    char text[128]{};
-    MessageComposer composer{};
-    MessageComposerScene scene{};
-    const bool initialized = message_composer_initialize(&composer, {text, sizeof(text)}) &&
-                             message_composer_scene_initialize_owned(&scene);
-    check(initialized, "read-only account composer fixture initializes");
-    if (initialized) {
-        message_composer_reset(&composer, 7, false);
-        message_composer_insert_utf8(&composer, utf8_literal("keep this draft"));
-        const auto notice = account_requirement_notice(AccountRequirement::safety_flows);
-        check(message_composer_scene_update(&scene, &composer, {0, 0, 640, 110}, true, 9,
-                                            utf8_literal("Reply"), nullptr, notice, {{}, false, true}, true)
-                      .ok() &&
-                  !message_composer_scene_can_send(scene) && !scene.can_attach &&
-                  message_composer_scene_focus_edit(&scene) &&
-                  message_composer_insert_utf8(&composer, utf8_literal("!")) ==
-                      MessageComposerResult::changed &&
-                  utf8_equal(message_composer_text(composer), utf8_literal("keep this draft!")) &&
-                  scene.typing_label_bytes == notice.bytes,
-              "restriction disables sending and uploads while draft editing and reply context remain "
-              "available");
-        check(message_composer_scene_update(&scene, &composer, {0, 0, 640, 110}, true).ok() &&
-                  message_composer_scene_can_send(scene) &&
-                  utf8_equal(message_composer_text(composer), utf8_literal("keep this draft!")),
-              "clearing restriction preserves the draft and makes the send button available");
-    }
-    message_composer_scene_release(&scene);
 }
 } // namespace maicord

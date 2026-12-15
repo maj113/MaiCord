@@ -4,12 +4,7 @@
 #include "maicord/protocol/http/websocket_frame.hpp"
 
 namespace maicord {
-enum class WebSocketReadState : u8 {
-    need_input,
-    message,
-    control,
-    error
-};
+enum class WebSocketReadState : u8 { need_input, message, control, error };
 struct WebSocketMessageRead {
     ConstSlice<u8> payload;
     WebSocketOpcode opcode;

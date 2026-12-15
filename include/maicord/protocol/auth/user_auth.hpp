@@ -27,13 +27,7 @@ inline constexpr Utf8View kUserAuthExperimentsTarget =
     utf8_literal("/api/v9/experiments?with_guild_experiments=true");
 inline constexpr Utf8View kUserAuthLocationMetadataTarget = utf8_literal("/api/v9/auth/location-metadata");
 
-enum class UserAuthWriteError : u8 {
-    none,
-    invalid_input,
-    invalid_utf8,
-    value_too_large,
-    output_too_small,
-};
+enum class UserAuthWriteError : u8 { none, invalid_input, invalid_utf8, value_too_large, output_too_small };
 
 using UserAuthWriteResult = ByteResult<UserAuthWriteError>;
 
@@ -46,12 +40,7 @@ struct UserAuthPasswordRequest {
     bool undelete;
 };
 
-enum class UserAuthMfaType : u8 {
-    totp,
-    sms,
-    backup,
-    webauthn,
-};
+enum class UserAuthMfaType : u8 { totp, sms, backup, webauthn };
 
 enum class UserAuthOperation : u8 {
     password,
@@ -221,9 +210,7 @@ struct UserAuthDecodeResult {
     JsonScanError scan_error;
     JsonReadError read_error;
 
-    constexpr bool ok() const noexcept {
-        return error == UserAuthDecodeError::none;
-    }
+    constexpr bool ok() const noexcept { return error == UserAuthDecodeError::none; }
 };
 
 // The decoder does not keep credentials. Secret response strings are copied only
@@ -299,9 +286,7 @@ struct UserAuthTransitionResult {
     u64 generation;
     UserAuthTransitionError error;
 
-    constexpr bool ok() const noexcept {
-        return error == UserAuthTransitionError::none;
-    }
+    constexpr bool ok() const noexcept { return error == UserAuthTransitionError::none; }
 };
 
 void user_auth_state_initialize(UserAuthState* state) noexcept;

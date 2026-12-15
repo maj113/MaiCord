@@ -1,4 +1,4 @@
-#include "../../support/test_output.hpp"
+#include "../../support/test_check.hpp"
 #include "maicord/protocol/auth/login_continuations.hpp"
 #include "maicord/app/account/login/continuations.hpp"
 #include "maicord/core/memory.hpp"
@@ -14,15 +14,16 @@ bool filled_reset(ConstSlice<u8> bytes, u8 value) noexcept {
 void test_password_reset_protocol(void (*check)(bool, const char*) noexcept) noexcept {
     u8 body[1024]{};
     const UserAuthResetPasswordRequest request{utf8_literal("link\"\\secret"), utf8_literal("new\npassword")};
-    const auto measured = user_auth_measure_reset_password_request(request);
+    const auto measured = user_auth_write_reset_password_request(request, {});
     const auto written = user_auth_write_reset_password_request(request, {body, sizeof(body)});
-    check(measured.ok() && written.ok() && measured.bytes == written.bytes &&
+    check(measured.error == UserAuthWriteError::output_too_small && written.ok() && measured.bytes == written.bytes &&
+        measured.token_prefix_bytes == written.token_prefix_bytes &&
         utf8_equal({reinterpret_cast<const char*>(body), written.bytes},
             utf8_literal("{\"token\":\"link\\\"\\\\secret\",\"password\":\"new\\npassword\",\"source\":\"/reset\"}")) &&
         body[written.token_prefix_bytes] == ',',
         "reset initial JSON escapes secrets and fixes the observed reset source");
     const u32 prefix = written.token_prefix_bytes;
-    const auto tail_measure = user_auth_measure_reset_password_tail(utf8_literal("replacement"));
+    const auto tail_measure = user_auth_write_reset_password_tail(utf8_literal("replacement"), {});
     const auto tail = user_auth_write_reset_password_tail(utf8_literal("replacement"),
         {body + prefix, tail_measure.bytes});
     check(tail.ok() && tail.bytes == tail_measure.bytes &&
@@ -35,21 +36,19 @@ void test_password_reset_protocol(void (*check)(bool, const char*) noexcept) noe
         utf8_literal(",\"code\":\"123456\",\"ticket\":\"mfa-ticket\",\"method\":\"sms\"}"),
         utf8_literal(",\"code\":\"123456\",\"ticket\":\"mfa-ticket\",\"method\":\"backup\"}")};
     for (u32 i = 0; i < 3; ++i) {
-        const auto size = user_auth_measure_reset_mfa_suffix(utf8_literal("123456"), utf8_literal("mfa-ticket"), methods[i]);
         const auto result = user_auth_write_reset_mfa_suffix(utf8_literal("123456"), utf8_literal("mfa-ticket"), methods[i],
-            {body, size.bytes});
-        check(size.ok() && result.ok() && utf8_equal({reinterpret_cast<const char*>(body), result.bytes}, expected[i]),
+            {body, sizeof(body)});
+        check(result.ok() && utf8_equal({reinterpret_cast<const char*>(body), result.bytes}, expected[i]),
             "all text MFA methods append their own method at the reset endpoint");
     }
     constexpr Utf8View assertion = utf8_literal(
         "{\"id\":\"AQI\",\"rawId\":\"AQI\",\"response\":{\"authenticatorData\":\"AwQ\",\"clientDataJSON\":\"BQY\","
         "\"signature\":\"Bwg\",\"userHandle\":null},\"type\":\"public-key\",\"clientExtensionResults\":{},"
         "\"authenticatorAttachment\":\"platform\"}");
-    const auto assertion_size = user_auth_measure_reset_mfa_suffix(assertion, utf8_literal("ticket"), UserAuthMfaType::webauthn);
     const auto assertion_body = user_auth_write_reset_mfa_suffix(assertion, utf8_literal("ticket"), UserAuthMfaType::webauthn,
         {body, sizeof(body)});
     constexpr Utf8View assertion_tail = utf8_literal(",\"method\":\"webauthn\"}");
-    check(assertion_size.ok() && assertion_body.ok() && assertion_body.bytes == assertion_size.bytes &&
+    check(assertion_body.ok() &&
         utf8_equal({reinterpret_cast<const char*>(body) + assertion_body.bytes - assertion_tail.bytes, assertion_tail.bytes},
             assertion_tail),
         "WebAuthn reset accepts typed native assertion serialized as a JSON code string");
@@ -60,7 +59,8 @@ void test_password_reset_protocol(void (*check)(bool, const char*) noexcept) noe
         utf8_literal("{\"id\":\"AQI\",\"rawId\":\"AQM\",\"response\":{\"authenticatorData\":\"AwQ\",\"clientDataJSON\":\"BQY\",\"signature\":\"Bwg\",\"userHandle\":null},\"type\":\"public-key\",\"clientExtensionResults\":{},\"authenticatorAttachment\":null}"),
         utf8_literal("{\"id\":\"AQI\",\"rawId\":\"AQI\",\"response\":{\"authenticatorData\":true,\"clientDataJSON\":\"BQY\",\"signature\":\"Bwg\",\"userHandle\":null},\"type\":\"public-key\",\"clientExtensionResults\":{},\"authenticatorAttachment\":null}")};
     for (const Utf8View invalid : invalid_assertions)
-        check(!user_auth_measure_reset_mfa_suffix(invalid, utf8_literal("ticket"), UserAuthMfaType::webauthn).ok(),
+        check(!user_auth_write_reset_mfa_suffix(invalid, utf8_literal("ticket"), UserAuthMfaType::webauthn,
+            {body, sizeof(body)}).ok(),
             "reset WebAuthn rejects arbitrary tokens, missing fields, duplicates and invalid typed credentials");
     memset(body, 0x5A, sizeof(body));
     const auto short_body = user_auth_write_reset_password_request(request, {body, measured.bytes - 1});
@@ -69,7 +69,8 @@ void test_password_reset_protocol(void (*check)(bool, const char*) noexcept) noe
     const auto exact = user_auth_write_reset_password_request(request, {body, measured.bytes});
     check(exact.ok() && exact.bytes == measured.bytes,
         "reset initial writer accepts its exact measured capacity");
-    const auto suffix_size = user_auth_measure_reset_mfa_suffix(utf8_literal("123456"), utf8_literal("ticket"), UserAuthMfaType::totp);
+    const auto suffix_size = user_auth_write_reset_mfa_suffix(utf8_literal("123456"), utf8_literal("ticket"),
+        UserAuthMfaType::totp, {});
     memset(body, 0x5A, sizeof(body));
     check(user_auth_write_reset_mfa_suffix(utf8_literal("123456"), utf8_literal("ticket"), UserAuthMfaType::totp,
         {body, suffix_size.bytes - 1}).error == UserAuthWriteError::output_too_small &&
@@ -81,10 +82,11 @@ void test_password_reset_protocol(void (*check)(bool, const char*) noexcept) noe
     memset(maximum_token, 1, sizeof(maximum_token)); memset(maximum_password, 1, sizeof(maximum_password));
     const UserAuthResetPasswordRequest maximum_request{{maximum_token, sizeof(maximum_token)},
         {maximum_password, sizeof(maximum_password)}};
-    const auto maximum_measure = user_auth_measure_reset_password_request(maximum_request);
+    const auto maximum_measure = user_auth_write_reset_password_request(maximum_request, {});
     SecureBuffer maximum_body{};
     const auto maximum_allocation = secure_buffer_initialize(&maximum_body, maximum_measure.bytes);
-    check(maximum_measure.ok() && maximum_measure.bytes == 30764 && maximum_measure.token_prefix_bytes == 24587 &&
+    check(maximum_measure.error == UserAuthWriteError::output_too_small && maximum_measure.bytes == 30764 &&
+        maximum_measure.token_prefix_bytes == 24587 &&
         maximum_allocation.ok(), "reset u64 measurement accounts for maximum six-byte JSON escaping");
     if (maximum_body.data) {
         check(user_auth_write_reset_password_request(maximum_request,
@@ -157,7 +159,7 @@ void test_password_reset_protocol(void (*check)(bool, const char*) noexcept) noe
     check(user_auth_state_apply(&state, obsolete, response).error == UserAuthTransitionError::stale_generation,
         "cancelled reset cannot accept a late session");
     SecureBuffer link_token{};
-    check(secure_buffer_initialize(&link_token, kLoginResetMaximumTokenBytes).ok(), "reset URI storage is locked");
+    check(secure_buffer_initialize(&link_token, kLoginResetMaximumTokenBytes).ok(), "reset URI storage is ready");
     if (!link_token.data) return;
     const auto link = login_reset_consume_link(utf8_literal("https://discord.com/reset?token=query#%74oken=a%2Bb+c%F0%9F%98%80"), &link_token);
     check(link.ok() && utf8_equal({reinterpret_cast<const char*>(link_token.data), link_token.bytes},
@@ -194,17 +196,7 @@ void test_password_reset_protocol(void (*check)(bool, const char*) noexcept) noe
     secure_clear_bytes(challenge, sizeof(challenge)); secure_clear_bytes(body, sizeof(body));
 }
 } // namespace maicord
-
-
-namespace maicord {
-namespace password_reset_protocol_entry {
-u32 failures = 0;
-void check(bool passed, const char* label) noexcept {
-    test_check(&failures, passed, label);
-}
-}
-}
 extern "C" __declspec(noreturn) void WINAPI maicord_password_reset_protocol_entry() noexcept {
-    maicord::test_password_reset_protocol(maicord::password_reset_protocol_entry::check);
-    maicord::test_exit(maicord::password_reset_protocol_entry::failures, "reset protocol");
+    maicord::test_password_reset_protocol(maicord::check);
+    maicord::test_exit(maicord::g_failures, "reset protocol");
 }

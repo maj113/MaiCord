@@ -15,9 +15,7 @@ struct JarLock {
     explicit JarLock(CookieJar* locked) noexcept : jar(locked) {
         AcquireSRWLockExclusive(jar->lock.native());
     }
-    ~JarLock() noexcept {
-        ReleaseSRWLockExclusive(jar->lock.native());
-    }
+    ~JarLock() noexcept { ReleaseSRWLockExclusive(jar->lock.native()); }
 };
 
 constexpr u32 kRecordHeaderBytes = 24;
@@ -31,37 +29,26 @@ struct ParsedCookie {
     bool expired;
 };
 
-inline bool cookie_space(char c) noexcept {
-    return c == ' ' || c == '\t';
-}
+inline bool cookie_space(char c) noexcept { return c == ' ' || c == '\t'; }
 
 Utf8View trim(Utf8View text) noexcept {
     while (text.bytes && cookie_space(text.data[0])) {
         ++text.data;
         --text.bytes;
     }
-    while (text.bytes && cookie_space(text.data[text.bytes - 1]))
-        --text.bytes;
+    while (text.bytes && cookie_space(text.data[text.bytes - 1])) --text.bytes;
     return text;
 }
 
 // Chromium rejects control characters other than tab in names and values.
 bool cookie_octets(Utf8View text) noexcept {
     for (u32 i = 0; i < text.bytes; ++i)
-        if (text.data[i] == ';')
-            return false;
+        if (text.data[i] == ';') return false;
     return http_field_value_valid({reinterpret_cast<const u8*>(text.data), text.bytes});
 }
 
 u32 name_index(const Utf8View& text, const char* names) noexcept {
     return http_ascii_name_index({reinterpret_cast<const u8*>(text.data), text.bytes}, names);
-}
-
-bool begins_with(Utf8View text, const char* literal) noexcept {
-    for (u32 i = 0; literal[i]; ++i)
-        if (i >= text.bytes || text.data[i] != literal[i])
-            return false;
-    return true;
 }
 
 bool host_equal(const Utf8View& host, const Utf8View& domain) noexcept {
@@ -70,16 +57,14 @@ bool host_equal(const Utf8View& host, const Utf8View& domain) noexcept {
 
 // host is domain or one of its subdomains.
 bool domain_match(const Utf8View& host, const Utf8View& domain) noexcept {
-    if (host_equal(host, domain))
-        return true;
+    if (host_equal(host, domain)) return true;
     return host.bytes > domain.bytes && host.data[host.bytes - domain.bytes - 1] == '.' &&
            ascii_equal_ignore_case({host.data + host.bytes - domain.bytes, domain.bytes}, domain);
 }
 
 Utf8View request_path(Utf8View target) noexcept {
     u32 end = 0;
-    while (end < target.bytes && target.data[end] != '?' && target.data[end] != '#')
-        ++end;
+    while (end < target.bytes && target.data[end] != '?' && target.data[end] != '#') ++end;
     return end && target.data[0] == '/' ? Utf8View{target.data, end} : utf8_literal("/");
 }
 
@@ -88,14 +73,12 @@ inline Utf8View default_path(Utf8View target) noexcept {
     const Utf8View path = request_path(target);
     u32 last = 0;
     for (u32 i = 0; i < path.bytes; ++i)
-        if (path.data[i] == '/')
-            last = i;
+        if (path.data[i] == '/') last = i;
     return last ? Utf8View{path.data, last} : utf8_literal("/");
 }
 
 inline bool path_match(Utf8View request, Utf8View cookie) noexcept {
-    if (cookie.bytes > request.bytes || !bytes_equal(request.data, cookie.data, cookie.bytes))
-        return false;
+    if (cookie.bytes > request.bytes || !bytes_equal(request.data, cookie.data, cookie.bytes)) return false;
     return cookie.bytes == request.bytes || cookie.data[cookie.bytes - 1] == '/' ||
            request.data[cookie.bytes] == '/';
 }
@@ -121,15 +104,12 @@ inline bool parse_date(Utf8View text, i64* unix_ms) noexcept {
     u32 hour = 0, minute = 0, second = 0, day = 0, month = 0, year = 0;
     u32 at = 0;
     while (at < text.bytes) {
-        while (at < text.bytes && date_delimiter(static_cast<u8>(text.data[at])))
-            ++at;
+        while (at < text.bytes && date_delimiter(static_cast<u8>(text.data[at]))) ++at;
         u32 end = at;
-        while (end < text.bytes && !date_delimiter(static_cast<u8>(text.data[end])))
-            ++end;
+        while (end < text.bytes && !date_delimiter(static_cast<u8>(text.data[end]))) ++end;
         const Utf8View token{text.data + at, end - at};
         at = end;
-        if (!token.bytes)
-            continue;
+        if (!token.bytes) continue;
         u32 value = 0;
         const u32 digits = leading_digits(token, 0, &value);
         if (!have_time && digits >= 1 && digits <= 2 && digits < token.bytes && token.data[digits] == ':') {
@@ -160,18 +140,15 @@ inline bool parse_date(Utf8View text, i64* unix_ms) noexcept {
                     have_month = true;
                     month = index + 1;
                 }
-            if (have_month)
-                continue;
+            if (have_month) continue;
         }
         if (!have_year && digits >= 2 && digits <= 4) {
             have_year = true;
             year = value;
         }
     }
-    if (have_year && year <= 69)
-        year += 2000;
-    else if (have_year && year >= 70 && year <= 99)
-        year += 1900;
+    if (have_year && year <= 69) year += 2000;
+    else if (have_year && year >= 70 && year <= 99) year += 1900;
     if (!have_time || !have_day || !have_month || !have_year || year < 1601 || year > 9999 || day < 1 ||
         day > civil_month_days(year, month) || hour > 23 || minute > 59 || second > 59)
         return false;
@@ -187,14 +164,11 @@ inline bool parse_max_age(Utf8View text, i64* seconds) noexcept {
         negative = true;
         at = 1;
     }
-    if (at >= text.bytes)
-        return false;
+    if (at >= text.bytes) return false;
     i64 value = 0;
     for (; at < text.bytes; ++at) {
-        if (!ascii_is_digit(text.data[at]))
-            return false;
-        if (value < 400ll * 24 * 60 * 60)
-            value = value * 10 + (text.data[at] - '0');
+        if (!ascii_is_digit(text.data[at])) return false;
+        if (value < 400ll * 24 * 60 * 60) value = value * 10 + (text.data[at] - '0');
     }
     *seconds = negative ? -value : value;
     return true;
@@ -202,12 +176,10 @@ inline bool parse_max_age(Utf8View text, i64* seconds) noexcept {
 
 bool parse_set_cookie(Utf8View line, const CookieRequest& request, u64 now_ms, ParsedCookie* out) noexcept {
     u32 end = 0;
-    while (end < line.bytes && line.data[end] != ';')
-        ++end;
+    while (end < line.bytes && line.data[end] != ';') ++end;
     const Utf8View pair{line.data, end};
     u32 equals = 0;
-    while (equals < pair.bytes && pair.data[equals] != '=')
-        ++equals;
+    while (equals < pair.bytes && pair.data[equals] != '=') ++equals;
     if (equals < pair.bytes) {
         out->name = trim({pair.data, equals});
         out->value = trim({pair.data + equals + 1, pair.bytes - equals - 1});
@@ -226,18 +198,15 @@ bool parse_set_cookie(Utf8View line, const CookieRequest& request, u64 now_ms, P
     while (at < line.bytes) {
         ++at;
         u32 stop = at;
-        while (stop < line.bytes && line.data[stop] != ';')
-            ++stop;
+        while (stop < line.bytes && line.data[stop] != ';') ++stop;
         const Utf8View attribute{line.data + at, stop - at};
         at = stop;
         u32 split = 0;
-        while (split < attribute.bytes && attribute.data[split] != '=')
-            ++split;
+        while (split < attribute.bytes && attribute.data[split] != '=') ++split;
         const Utf8View key = trim({attribute.data, split});
         const Utf8View value =
             split < attribute.bytes ? trim({attribute.data + split + 1, attribute.bytes - split - 1}) : Utf8View{};
-        if (value.bytes > kCookieMaximumAttributeBytes)
-            continue;
+        if (value.bytes > kCookieMaximumAttributeBytes) continue;
         switch (name_index(key, "domain\0path\0expires\0max-age\0secure\0httponly\0samesite\0")) {
         case 0:
             domain = value;
@@ -272,46 +241,38 @@ bool parse_set_cookie(Utf8View line, const CookieRequest& request, u64 now_ms, P
     }
     if (have_domain && domain.bytes) {
         bool dotted = false;
-        for (u32 i = 0; i < domain.bytes; ++i)
-            dotted |= domain.data[i] == '.';
+        for (u32 i = 0; i < domain.bytes; ++i) dotted |= domain.data[i] == '.';
         if (domain.bytes > kCookieMaximumDomainBytes || !domain_match(request.host, domain) ||
             (!dotted && !host_equal(request.host, domain)))
             return false;
-        if (!dotted)
-            out->flags |= cookie_host_only;
+        if (!dotted) out->flags |= cookie_host_only;
         out->domain = domain;
     } else {
-        if (request.host.bytes > kCookieMaximumDomainBytes)
-            return false;
+        if (request.host.bytes > kCookieMaximumDomainBytes) return false;
         out->flags |= cookie_host_only;
         out->domain = request.host;
     }
     out->path = path.bytes && path.data[0] == '/' ? path : default_path(request.target);
-    if (out->path.bytes > kCookieMaximumPathBytes)
-        return false;
+    if (out->path.bytes > kCookieMaximumPathBytes) return false;
     // Max-Age wins over Expires; either may delete the cookie.
     out->expires_ms = 0;
     out->expired = false;
     i64 seconds = 0;
     i64 date = 0;
     if (max_age.bytes && parse_max_age(max_age, &seconds)) {
-        if (seconds <= 0)
-            out->expired = true;
-        else
-            out->expires_ms = now_ms + static_cast<u64>(seconds) * 1000;
+        if (seconds <= 0) out->expired = true;
+        else out->expires_ms = now_ms + static_cast<u64>(seconds) * 1000;
     } else if (expires.bytes && parse_date(expires, &date)) {
-        if (date <= static_cast<i64>(now_ms))
-            out->expired = true;
-        else
-            out->expires_ms = static_cast<u64>(date);
+        if (date <= static_cast<i64>(now_ms)) out->expired = true;
+        else out->expires_ms = static_cast<u64>(date);
     }
     if (out->expires_ms > now_ms + kCookieMaximumLifetimeMs)
         out->expires_ms = now_ms + kCookieMaximumLifetimeMs;
     // SameSite=None requires Secure; prefixed names their documented shape.
     const bool secure = (out->flags & cookie_secure) != 0;
     if ((out->same_site == CookieSameSite::none && !secure) ||
-        (begins_with(out->name, "__Secure-") && !secure) ||
-        (begins_with(out->name, "__Host-") &&
+        (utf8_starts_with(out->name, utf8_literal("__Secure-")) && !secure) ||
+        (utf8_starts_with(out->name, utf8_literal("__Host-")) &&
          (!secure || !(out->flags & cookie_host_only) || out->path.bytes != 1 || have_domain)))
         return false;
     // A cross-site response sets only cookies that may be sent cross-site.
@@ -321,8 +282,7 @@ bool parse_set_cookie(Utf8View line, const CookieRequest& request, u64 now_ms, P
 Utf8View entry_text(const CookieJar& jar, const CookieEntry& entry, u32 part) noexcept {
     u32 offset = entry.offset;
     const u32 sizes[4] = {entry.name_bytes, entry.value_bytes, entry.domain_bytes, entry.path_bytes};
-    for (u32 i = 0; i < part; ++i)
-        offset += sizes[i];
+    for (u32 i = 0; i < part; ++i) offset += sizes[i];
     return {jar.text + offset, sizes[part]};
 }
 
@@ -339,14 +299,12 @@ void reset_jar(CookieJar* jar) noexcept {
 void remove_entry(CookieJar* jar, u32 index) noexcept {
     const CookieEntry removed = jar->entries[index];
     const u32 bytes = entry_bytes(removed);
-    if (removed.expires_ms)
-        ++jar->persistent_revision;
+    if (removed.expires_ms) ++jar->persistent_revision;
     copy_bytes(jar->text + removed.offset, jar->text + removed.offset + bytes,
                jar->text_bytes - removed.offset - bytes);
     jar->text_bytes -= bytes;
     secure_clear_bytes(jar->text + jar->text_bytes, bytes);
-    for (u32 i = index; i + 1 < jar->count; ++i)
-        jar->entries[i] = jar->entries[i + 1];
+    for (u32 i = index; i + 1 < jar->count; ++i) jar->entries[i] = jar->entries[i + 1];
     --jar->count;
     clear_bytes(&jar->entries[jar->count], sizeof(CookieEntry));
     for (u32 i = 0; i < jar->count; ++i)
@@ -356,8 +314,7 @@ void remove_entry(CookieJar* jar, u32 index) noexcept {
 
 void drop_expired(CookieJar* jar, u64 now_ms) noexcept {
     for (u32 i = jar->count; i-- > 0;)
-        if (jar->entries[i].expires_ms && jar->entries[i].expires_ms <= now_ms)
-            remove_entry(jar, i);
+        if (jar->entries[i].expires_ms && jar->entries[i].expires_ms <= now_ms) remove_entry(jar, i);
 }
 
 bool same_identity(const CookieJar& jar, const CookieEntry& entry, const ParsedCookie& cookie) noexcept {
@@ -373,22 +330,19 @@ bool same_identity(const CookieJar& jar, const CookieEntry& entry, const ParsedC
 // one's creation time) and evicting the least recently used to make room.
 bool store(CookieJar* jar, const ParsedCookie& cookie, u64 created_ms, u64 now_ms) noexcept {
     const u32 bytes = cookie.name.bytes + cookie.value.bytes + cookie.domain.bytes + cookie.path.bytes;
-    if (bytes > kCookieJarTextBytes)
-        return false;
+    if (bytes > kCookieJarTextBytes) return false;
     for (u32 i = 0; i < jar->count; ++i)
         if (same_identity(*jar, jar->entries[i], cookie)) {
             created_ms = jar->entries[i].created_ms;
             remove_entry(jar, i);
             break;
         }
-    if (cookie.expired)
-        return false;
+    if (cookie.expired) return false;
     drop_expired(jar, now_ms);
     while (jar->count == kCookieJarCapacity || kCookieJarTextBytes - jar->text_bytes < bytes) {
         u32 oldest = 0;
         for (u32 i = 1; i < jar->count; ++i)
-            if (jar->entries[i].accessed_ms < jar->entries[oldest].accessed_ms)
-                oldest = i;
+            if (jar->entries[i].accessed_ms < jar->entries[oldest].accessed_ms) oldest = i;
         remove_entry(jar, oldest);
     }
     CookieEntry& entry = jar->entries[jar->count++];
@@ -407,12 +361,10 @@ bool store(CookieJar* jar, const ParsedCookie& cookie, u64 created_ms, u64 now_m
     cursor += cookie.name.bytes;
     copy_bytes(cursor, cookie.value.data, cookie.value.bytes);
     cursor += cookie.value.bytes;
-    for (u32 i = 0; i < cookie.domain.bytes; ++i)
-        *cursor++ = ascii_lower(cookie.domain.data[i]);
+    for (u32 i = 0; i < cookie.domain.bytes; ++i) *cursor++ = ascii_lower(cookie.domain.data[i]);
     copy_bytes(cursor, cookie.path.data, cookie.path.bytes);
     jar->text_bytes += bytes;
-    if (entry.expires_ms)
-        ++jar->persistent_revision;
+    if (entry.expires_ms) ++jar->persistent_revision;
     return true;
 }
 
@@ -444,12 +396,18 @@ bool visit_set_cookie(void* opaque, const HttpField& field) noexcept {
 
 u32 cookie_jar_store_response(CookieJar* jar, const CookieRequest& request, const ConstSlice<u8>& head,
                               u64 now_ms) noexcept {
-    if (!head.count)
-        return 0;
+    if (!head.count) return 0;
     JarLock guard(jar);
     StoreContext context{jar, &request, now_ms, 0};
     http_parse_response_head(head, head.count, 512, visit_set_cookie, &context);
     return context.stored;
+}
+
+void cookie_jar_store_values(CookieJar* jar, const CookieRequest& request, ConstSlice<ConstSlice<u8>> values,
+                             u64 now_ms) noexcept {
+    JarLock guard(jar);
+    for (u32 i = 0; i < values.count; ++i)
+        set_locked(jar, request, {reinterpret_cast<const char*>(values[i].data), values[i].count}, now_ms);
 }
 
 // Every caller gives a jar, a host and kCookieHeaderMaximumBytes of output: room for a full jar.
@@ -494,8 +452,7 @@ u32 cookie_jar_header(CookieJar* jar, const CookieRequest& request, u64 now_ms, 
         const Utf8View value = entry_text(*jar, entry, 1);
         copy_bytes(output.data + used, name.data, name.bytes);
         used += name.bytes;
-        if (name.bytes)
-            output[used++] = '=';
+        if (name.bytes) output[used++] = '=';
         copy_bytes(output.data + used, value.data, value.bytes);
         used += value.bytes;
     }
@@ -503,16 +460,14 @@ u32 cookie_jar_header(CookieJar* jar, const CookieRequest& request, u64 now_ms, 
 }
 
 u32 cookie_jar_encode_persistent(CookieJar* jar, u64 now_ms, Slice<u8> output) noexcept {
-    if (!jar || !output.data || output.count < kCookieJarPersistentMaximumBytes)
-        return 0;
+    if (!jar || !output.data || output.count < kCookieJarPersistentMaximumBytes) return 0;
     JarLock guard(jar);
     drop_expired(jar, now_ms);
     u32 used = 4;
     u32 count = 0;
     for (u32 i = 0; i < jar->count; ++i) {
         const CookieEntry& entry = jar->entries[i];
-        if (!entry.expires_ms)
-            continue;
+        if (!entry.expires_ms) continue;
         u8* record = output.data + used;
         byte_store_le64(record, entry.expires_ms);
         byte_store_le64(record + 8, entry.created_ms);
@@ -534,15 +489,13 @@ bool cookie_jar_decode_persistent(CookieJar* jar, ConstSlice<u8> input, u64 now_
     JarLock guard(jar);
     const u32 revision = jar->persistent_revision;
     reset_jar(jar);
-    if (!input.data || input.count < 4 || input.count > kCookieJarPersistentMaximumBytes)
-        return false;
+    if (!input.data || input.count < 4 || input.count > kCookieJarPersistentMaximumBytes) return false;
     const u32 count = byte_load_le32(input.data);
     u32 at = 4;
     bool valid = count <= kCookieJarCapacity;
     for (u32 i = 0; valid && i < count; ++i) {
         valid = input.count - at >= kRecordHeaderBytes;
-        if (!valid)
-            break;
+        if (!valid) break;
         const u8* record = input.data + at;
         ParsedCookie cookie{};
         cookie.expires_ms = byte_load_le64(record);
@@ -559,8 +512,7 @@ bool cookie_jar_decode_persistent(CookieJar* jar, ConstSlice<u8> input, u64 now_
                 same_site <= static_cast<u8>(CookieSameSite::strict) && name_bytes + value_bytes != 0 &&
                 name_bytes + value_bytes <= kCookieMaximumNameValueBytes && domain_bytes &&
                 domain_bytes <= kCookieMaximumDomainBytes && path_bytes;
-        if (!valid)
-            break;
+        if (!valid) break;
         const char* text = reinterpret_cast<const char*>(input.data + at);
         cookie.name = {text, name_bytes};
         cookie.value = {text + name_bytes, value_bytes};
@@ -571,25 +523,20 @@ bool cookie_jar_decode_persistent(CookieJar* jar, ConstSlice<u8> input, u64 now_
         valid = cookie_octets(cookie.name) && cookie_octets(cookie.value) && cookie.path.data[0] == '/' &&
                 ascii_graphic_string(cookie.domain, kCookieMaximumDomainBytes, true) &&
                 ascii_graphic_string(cookie.path, kCookieMaximumPathBytes, true);
-        if (valid && cookie.expires_ms > now_ms)
-            store(jar, cookie, created_ms, now_ms);
+        if (valid && cookie.expires_ms > now_ms) store(jar, cookie, created_ms, now_ms);
     }
     valid = valid && at == input.count;
-    if (!valid)
-        reset_jar(jar);
+    if (!valid) reset_jar(jar);
     jar->persistent_revision = revision + 1;
     return valid;
 }
 
 bool cookie_jar_has_persistent(CookieJar* jar, u32* revision) noexcept {
-    if (!jar)
-        return false;
+    if (!jar) return false;
     JarLock guard(jar);
-    if (revision)
-        *revision = jar->persistent_revision;
+    if (revision) *revision = jar->persistent_revision;
     for (u32 i = 0; i < jar->count; ++i)
-        if (jar->entries[i].expires_ms)
-            return true;
+        if (jar->entries[i].expires_ms) return true;
     return false;
 }
 

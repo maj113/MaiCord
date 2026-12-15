@@ -13,8 +13,6 @@ namespace {
 
 using protocol_detail::EncodedString;
 using protocol_detail::encoded_string;
-using protocol_detail::write_encoded;
-using protocol_detail::write_literal;
 
 struct DecodedField {
     JsonString value;
@@ -92,8 +90,7 @@ bool captcha_headers_size(const UserAuthCaptchaHeaders& headers, bool allow_empt
 }
 
 UserAuthWriteError string_error(const Utf8View& value, u32 maximum_bytes) noexcept {
-    if (value.bytes == 0)
-        return UserAuthWriteError::invalid_input;
+    if (value.bytes == 0) return UserAuthWriteError::invalid_input;
     return value.bytes > maximum_bytes ? UserAuthWriteError::value_too_large : UserAuthWriteError::invalid_utf8;
 }
 
@@ -116,12 +113,9 @@ bool reject_field(ResponseContext* context, u32 offset) noexcept {
 // A string member; an optional one also accepts null and stays absent.
 bool capture_string(ResponseContext* context, u32 field, JsonString name, JsonValue value, DecodedField* output,
                     bool optional = false) noexcept {
-    if (!mark_field(context, field, name.source_offset))
-        return false;
-    if (optional && value.kind == JsonValueKind::null_value)
-        return true;
-    if (!json_value_as_string(value, &output->value))
-        return reject_field(context, value.source_offset);
+    if (!mark_field(context, field, name.source_offset)) return false;
+    if (optional && value.kind == JsonValueKind::null_value) return true;
+    if (!json_value_as_string(value, &output->value)) return reject_field(context, value.source_offset);
     output->present = true;
     return true;
 }
@@ -129,8 +123,7 @@ bool capture_string(ResponseContext* context, u32 field, JsonString name, JsonVa
 // A boolean member; an optional one also accepts null as false.
 bool capture_bool(ResponseContext* context, u32 field, JsonString name, JsonValue value, bool* output,
                   bool optional = false) noexcept {
-    if (!mark_field(context, field, name.source_offset))
-        return false;
+    if (!mark_field(context, field, name.source_offset)) return false;
     if (optional && value.kind == JsonValueKind::null_value) {
         *output = false;
         return true;
@@ -175,25 +168,20 @@ bool visit_response(void* opaque, JsonString name, JsonValue value) noexcept {
         field = response_field_backup;
         break;
     case 17:
-        if (!mark_field(context, response_field_webauthn, name.source_offset))
-            return false;
-        if (value.kind == JsonValueKind::null_value)
-            return true;
+        if (!mark_field(context, response_field_webauthn, name.source_offset)) return false;
+        if (value.kind == JsonValueKind::null_value) return true;
         if (value.kind != JsonValueKind::object && value.kind != JsonValueKind::string)
             return reject_field(context, value.source_offset);
         context->webauthn_challenge = RawField{value, 0, true};
         context->capabilities = static_cast<u8>(context->capabilities | user_auth_mfa_capability_webauthn);
         return true;
     case 18:
-        if (!mark_field(context, response_field_captcha_key, name.source_offset))
-            return false;
+        if (!mark_field(context, response_field_captcha_key, name.source_offset)) return false;
         return value.kind == JsonValueKind::array ? true : reject_field(context, value.source_offset);
     case 19: {
-        if (!mark_field(context, response_field_user_id, name.source_offset))
-            return false;
+        if (!mark_field(context, response_field_user_id, name.source_offset)) return false;
         JsonString string{};
-        if (json_value_to_u64(value, &context->user_id))
-            return true;
+        if (json_value_to_u64(value, &context->user_id)) return true;
         return (json_value_as_string(value, &string) && json_string_to_u64(string, &context->user_id)) ||
                reject_field(context, value.source_offset);
     }
@@ -205,10 +193,8 @@ bool visit_response(void* opaque, JsonString name, JsonValue value) noexcept {
     default: return true;
     }
     bool enabled = false;
-    if (!capture_bool(context, field, name, value, &enabled, true))
-        return false;
-    if (enabled)
-        context->capabilities = static_cast<u8>(context->capabilities | capability);
+    if (!capture_bool(context, field, name, value, &enabled, true)) return false;
+    if (enabled) context->capabilities = static_cast<u8>(context->capabilities | capability);
     return true;
 }
 
@@ -238,8 +224,7 @@ UserAuthDecodeResult classify_response(u16 status_code, const Utf8View& body,
         return decode_failure(UserAuthDecodeError::invalid_input);
 
     const JsonScanResult scan = json_scan_structurals_avx1(body, structural_scratch);
-    if (!scan.ok())
-        return decode_failure(UserAuthDecodeError::scan_failed, scan.error_offset, scan.error);
+    if (!scan.ok()) return decode_failure(UserAuthDecodeError::scan_failed, scan.error_offset, scan.error);
     const JsonReadResult read = json_visit_root_object(
         body, ConstSlice<u32>{structural_scratch.data, scan.count}, maximum_depth, visit_response, context);
     if (!read.ok()) {
@@ -264,8 +249,7 @@ UserAuthDecodeResult classify_response(u16 status_code, const Utf8View& body,
             return decode_failure(UserAuthDecodeError::missing_required_field, body.bytes);
         if (context->token.present) {
             const auto error = measured_string(context->token.value, kUserAuthPhoneResetTokenBytes);
-            if (error != UserAuthDecodeError::none)
-                return decode_failure(error, body.bytes);
+            if (error != UserAuthDecodeError::none) return decode_failure(error, body.bytes);
         }
     }
     if (reset_mode) {
@@ -274,8 +258,7 @@ UserAuthDecodeResult classify_response(u16 status_code, const Utf8View& body,
             return decode_failure(UserAuthDecodeError::unexpected_response, body.bytes);
         const DecodedField* required[] = {&context->token, &context->ticket};
         for (const DecodedField* field : required) {
-            if (!field->present)
-                continue;
+            if (!field->present) continue;
             const auto error = measured_string(field->value, kUserAuthMaximumTicketBytes);
             if (error != UserAuthDecodeError::none)
                 return decode_failure(error, field->value.source_offset);
@@ -318,8 +301,7 @@ UserAuthDecodeResult classify_response(u16 status_code, const Utf8View& body,
 
 UserAuthDecodeError preflight_field(DecodedField* field, const Slice<char>& destination,
                                     bool require_nonempty) noexcept {
-    if (!field->present)
-        return UserAuthDecodeError::none;
+    if (!field->present) return UserAuthDecodeError::none;
     const JsonStringDecodeResult measured = json_string_decode_utf8(field->value, Slice<char>{nullptr, 0});
     if ((measured.error != JsonStringDecodeError::none && measured.error != JsonStringDecodeError::output_too_small) ||
         (require_nonempty && measured.bytes == 0))
@@ -331,8 +313,7 @@ UserAuthDecodeError preflight_field(DecodedField* field, const Slice<char>& dest
 }
 
 void decode_field(const DecodedField& field, const Slice<char>& destination) noexcept {
-    if (field.present)
-        json_string_decode_utf8(field.value, destination);
+    if (field.present) json_string_decode_utf8(field.value, destination);
 }
 
 Utf8View captcha_default_sitekey(const DecodedField& service) noexcept {
@@ -350,15 +331,13 @@ Utf8View captcha_default_sitekey(const DecodedField& service) noexcept {
 }
 
 void copy_raw(const RawField& field, Slice<char> destination) noexcept {
-    if (!field.present)
-        return;
+    if (!field.present) return;
     if (field.value.kind != JsonValueKind::string) {
         copy_bytes(destination.data, field.value.source.data, field.bytes);
         return;
     }
     JsonString string{};
-    if (json_value_as_string(field.value, &string))
-        json_string_decode_utf8(string, destination);
+    if (json_value_as_string(field.value, &string)) json_string_decode_utf8(string, destination);
 }
 
 UserAuthTransitionResult transition_failure(const UserAuthState* state, UserAuthTransitionError error) noexcept {
@@ -378,17 +357,10 @@ UserAuthWriteResult user_auth_write_password_request(const UserAuthPasswordReque
     if (!encoded_string(request.password, kUserAuthMaximumPasswordBytes, &password))
         return UserAuthWriteResult{0, string_error(request.password, kUserAuthMaximumPasswordBytes)};
 
-    u32 offset = 0;
-    write_literal(output.data, &offset, "{\"login\":");
-    write_encoded(output.data, &offset, login);
-    write_literal(output.data, &offset, ",\"password\":");
-    write_encoded(output.data, &offset, password);
-    if (request.undelete)
-        write_literal(output.data, &offset, ",\"undelete\":true");
-    else
-        write_literal(output.data, &offset, ",\"undelete\":false");
-    write_literal(output.data, &offset, ",\"login_source\":null,\"gift_code_sku_id\":null}");
-    return UserAuthWriteResult{offset, UserAuthWriteError::none};
+    ProtocolWriter writer{output, 0};
+    protocol_write(&writer, "{\"login\":", json_text(request.login), ",\"password\":", json_text(request.password),
+                   ",\"undelete\":", json_bool(request.undelete), ",\"login_source\":null,\"gift_code_sku_id\":null}");
+    return UserAuthWriteResult{writer.used, UserAuthWriteError::none};
 }
 
 bool user_auth_recovery_identifier_valid(Utf8View login) noexcept {
@@ -406,11 +378,9 @@ UserAuthWriteResult user_auth_write_recovery_request(Utf8View login, Slice<u8> o
     if (!user_auth_recovery_identifier_valid(login)) return {0, UserAuthWriteError::invalid_input};
     if (static_cast<u64>(sizeof("{\"login\":}") - 1) + encoded.bytes > output.count)
         return {0, UserAuthWriteError::output_too_small};
-    u32 offset = 0;
-    write_literal(output.data, &offset, "{\"login\":");
-    write_encoded(output.data, &offset, encoded);
-    output.data[offset++] = '}';
-    return {offset, UserAuthWriteError::none};
+    ProtocolWriter writer{output, 0};
+    protocol_write(&writer, "{\"login\":", json_text(login), '}');
+    return {writer.used, UserAuthWriteError::none};
 }
 
 bool user_auth_phone_code_valid(Utf8View code) noexcept {
@@ -430,11 +400,9 @@ UserAuthWriteResult user_auth_write_phone_verify_request(Slice<u8> body, u32 bas
         return {0, UserAuthWriteError::invalid_input};
     constexpr u32 suffix_bytes = 16;
     if (body.count - base_bytes < suffix_bytes) return {0, UserAuthWriteError::output_too_small};
-    u32 offset = base_bytes - 1;
-    write_literal(body.data, &offset, ",\"code\":\"");
-    copy_bytes(body.data + offset, code.data, code.bytes); offset += code.bytes;
-    write_literal(body.data, &offset, "\"}");
-    return {offset, UserAuthWriteError::none};
+    ProtocolWriter writer{body, base_bytes - 1};
+    protocol_write(&writer, ",\"code\":\"", code, "\"}");
+    return {writer.used, UserAuthWriteError::none};
 }
 
 UserAuthWriteResult user_auth_write_mfa_request(const UserAuthMfaRequest& request,
@@ -458,18 +426,13 @@ UserAuthWriteResult user_auth_write_mfa_request(const UserAuthMfaRequest& reques
     constexpr u32 fixed_bytes =
         sizeof("{\"code\":,\"ticket\":,\"login_source\":null,\"gift_code_sku_id\":null,\"login_instance_id\":}") - 1;
     const u64 required = static_cast<u64>(fixed_bytes) + code.bytes + ticket.bytes + instance.bytes;
-    if (required > output.count)
-        return UserAuthWriteResult{0, UserAuthWriteError::output_too_small};
+    if (required > output.count) return UserAuthWriteResult{0, UserAuthWriteError::output_too_small};
 
-    u32 offset = 0;
-    write_literal(output.data, &offset, "{\"code\":");
-    write_encoded(output.data, &offset, code);
-    write_literal(output.data, &offset, ",\"ticket\":");
-    write_encoded(output.data, &offset, ticket);
-    write_literal(output.data, &offset, ",\"login_source\":null,\"gift_code_sku_id\":null,\"login_instance_id\":");
-    write_encoded(output.data, &offset, instance);
-    output.data[offset++] = '}';
-    return UserAuthWriteResult{offset, UserAuthWriteError::none};
+    ProtocolWriter writer{output, 0};
+    protocol_write(&writer, "{\"code\":", json_text(request.code), ",\"ticket\":", json_text(request.ticket),
+                   ",\"login_source\":null,\"gift_code_sku_id\":null,\"login_instance_id\":",
+                   json_text(request.login_instance_id), '}');
+    return UserAuthWriteResult{writer.used, UserAuthWriteError::none};
 }
 
 UserAuthWriteResult user_auth_write_mfa_sms_send_request(const UserAuthMfaSmsSendRequest& request,
@@ -479,11 +442,9 @@ UserAuthWriteResult user_auth_write_mfa_sms_send_request(const UserAuthMfaSmsSen
         return UserAuthWriteResult{0, string_error(request.ticket, kUserAuthMaximumTicketBytes)};
     if (static_cast<u64>(sizeof("{\"ticket\":}") - 1) + ticket.bytes > output.count)
         return UserAuthWriteResult{0, UserAuthWriteError::output_too_small};
-    u32 offset = 0;
-    write_literal(output.data, &offset, "{\"ticket\":");
-    write_encoded(output.data, &offset, ticket);
-    output.data[offset++] = '}';
-    return UserAuthWriteResult{offset, UserAuthWriteError::none};
+    ProtocolWriter writer{output, 0};
+    protocol_write(&writer, "{\"ticket\":", json_text(request.ticket), '}');
+    return UserAuthWriteResult{writer.used, UserAuthWriteError::none};
 }
 
 UserAuthWriteResult user_auth_write_captcha_headers(const UserAuthCaptchaHeaders& headers,
@@ -491,23 +452,14 @@ UserAuthWriteResult user_auth_write_captcha_headers(const UserAuthCaptchaHeaders
     u32 required = 0;
     if (!captcha_headers_size(headers, false, &required))
         return UserAuthWriteResult{0, UserAuthWriteError::invalid_input};
-    if (required > output.count)
-        return UserAuthWriteResult{0, UserAuthWriteError::output_too_small};
-    u32 offset = 0;
-    const struct { Utf8View label, value; } lines[] = {
-        {utf8_literal("X-Captcha-Key: "), headers.key},
-        {utf8_literal("X-Captcha-Rqtoken: "), headers.rqtoken},
-        {utf8_literal("X-Captcha-Session-Id: "), headers.session_id}};
-    for (const auto& line : lines) {
-        if (line.value.bytes == 0)
-            continue;
-        copy_bytes(output.data + offset, line.label.data, line.label.bytes);
-        offset += line.label.bytes;
-        copy_bytes(output.data + offset, line.value.data, line.value.bytes);
-        offset += line.value.bytes;
-        write_literal(output.data, &offset, "\r\n");
-    }
-    return UserAuthWriteResult{offset, UserAuthWriteError::none};
+    if (required > output.count) return UserAuthWriteResult{0, UserAuthWriteError::output_too_small};
+    ProtocolWriter writer{output, 0};
+    const struct { const char* label; Utf8View value; } lines[] = {
+        {"X-Captcha-Key: ", headers.key}, {"X-Captcha-Rqtoken: ", headers.rqtoken},
+        {"X-Captcha-Session-Id: ", headers.session_id}};
+    for (const auto& line : lines)
+        if (line.value.bytes) protocol_write(&writer, line.label, line.value, "\r\n");
+    return UserAuthWriteResult{writer.used, UserAuthWriteError::none};
 }
 
 Utf8View user_auth_mfa_target(UserAuthMfaType type) noexcept {
@@ -524,12 +476,9 @@ u32 user_auth_mfa_data_maximum(UserAuthMfaType type) noexcept {
     switch (type) {
     case UserAuthMfaType::totp:
     case UserAuthMfaType::sms:
-    case UserAuthMfaType::backup:
-        return kUserAuthMaximumCodeBytes;
-    case UserAuthMfaType::webauthn:
-        return kUserAuthMaximumWebauthnCredentialBytes;
-    default:
-        return 0;
+    case UserAuthMfaType::backup: return kUserAuthMaximumCodeBytes;
+    case UserAuthMfaType::webauthn: return kUserAuthMaximumWebauthnCredentialBytes;
+    default: return 0;
     }
 }
 
@@ -548,8 +497,7 @@ Utf8View user_auth_target(UserAuthOperation operation) noexcept {
     case UserAuthOperation::phone_resend: return utf8_literal("/api/v9/phone-verifications/resend");
     case UserAuthOperation::phone_verify: return utf8_literal("/api/v9/phone-verifications/verify");
     case UserAuthOperation::reset_password:
-    case UserAuthOperation::reset_mfa:
-        return kLoginResetTarget;
+    case UserAuthOperation::reset_mfa: return kLoginResetTarget;
     case UserAuthOperation::experiments: return kUserAuthExperimentsTarget;
     case UserAuthOperation::location_metadata: return kUserAuthLocationMetadataTarget;
     default: return Utf8View{};
@@ -569,8 +517,7 @@ UserAuthWriteResult user_auth_write_request_head(UserAuthOperation operation, u6
         ((get || operation == UserAuthOperation::browser_handoff_exchange) &&
             (captcha.key.bytes || captcha.rqtoken.bytes || captcha.session_id.bytes)))
         return UserAuthWriteResult{0, UserAuthWriteError::invalid_input};
-    if (captcha_bytes > output.count)
-        return UserAuthWriteResult{0, UserAuthWriteError::output_too_small};
+    if (captcha_bytes > output.count) return UserAuthWriteResult{0, UserAuthWriteError::output_too_small};
     // The experiments request's context is the page it is made from:
     // base64 of {"location":"Login"}. The page sets the request's identity
     // headers itself, ahead of that context.
@@ -600,8 +547,7 @@ UserAuthWriteResult user_auth_write_request_head(UserAuthOperation operation, u6
         return UserAuthWriteResult{0, base.error == RestRequestError::output_capacity
                                           ? UserAuthWriteError::output_too_small
                                           : UserAuthWriteError::invalid_input};
-    if (captcha_bytes == 0)
-        return UserAuthWriteResult{base.bytes, UserAuthWriteError::none};
+    if (captcha_bytes == 0) return UserAuthWriteResult{base.bytes, UserAuthWriteError::none};
 
     // The CAPTCHA answer is the request's own header: it goes first.
     const u32 insertion = base.caller_headers_at;
@@ -627,8 +573,7 @@ static UserAuthDecodeResult decode_response_impl(u16 status_code, Utf8View body,
     const UserAuthDecodeResult classified =
         classify_response(status_code, body, structural_scratch, maximum_depth, &context, &parsed, false, reset_mode, phone_mode);
     reset_value<UserAuthResponse>(output);
-    if (!classified.ok())
-        return classified;
+    if (!classified.ok()) return classified;
 
     UserAuthDecodeError storage_error = preflight_field(&context.token, storage.token, true);
     const auto next = [&](DecodedField* field, const Slice<char>& destination, bool require_nonempty) noexcept {
@@ -648,8 +593,7 @@ static UserAuthDecodeResult decode_response_impl(u16 status_code, Utf8View body,
                 if (measured.error != JsonStringDecodeError::none &&
                     measured.error != JsonStringDecodeError::output_too_small)
                     storage_error = UserAuthDecodeError::invalid_field;
-                else
-                    challenge.bytes = measured.bytes;
+                else challenge.bytes = measured.bytes;
             }
         } else {
             challenge.bytes = challenge.value.source.bytes;
@@ -676,8 +620,7 @@ static UserAuthDecodeResult decode_response_impl(u16 status_code, Utf8View body,
     next(&context.captcha_rqtoken, storage.captcha_rqtoken, false);
     next(&context.captcha_session, storage.captcha_session_id, false);
     next(&context.captcha_user_flow, storage.captcha_user_flow, false);
-    if (storage_error != UserAuthDecodeError::none)
-        return decode_failure(storage_error, body.bytes);
+    if (storage_error != UserAuthDecodeError::none) return decode_failure(storage_error, body.bytes);
 
     decode_field(context.token, storage.token);
     decode_field(context.ticket, storage.ticket);
@@ -991,8 +934,7 @@ UserAuthTransitionResult user_auth_state_apply(UserAuthState* state, u64 generat
         state->phase = response.kind == UserAuthResponseKind::phone_code_sent ?
             UserAuthPhase::recovery_phone_required : UserAuthPhase::phone_token_ready;
         break;
-    default:
-        return transition_failure(state, UserAuthTransitionError::invalid_response);
+    default: return transition_failure(state, UserAuthTransitionError::invalid_response);
     }
     return transition_failure(state, UserAuthTransitionError::none);
 }
@@ -1011,21 +953,17 @@ struct ExperimentsIdsContext {
 };
 // A short visible-ASCII string into output; its bytes, or 0.
 u32 copy_id(JsonValue value, Slice<char> output) noexcept {
-    JsonString text{};
-    if (!json_value_as_string(value, &text) || text.has_escapes || !text.encoded.bytes ||
-        text.encoded.bytes > output.count)
-        return 0;
-    for (u32 i = 0; i < text.encoded.bytes; ++i)
-        if (text.encoded.data[i] < 0x21 || text.encoded.data[i] > 0x7E)
-            return 0;
-    copy_bytes(output.data, text.encoded.data, text.encoded.bytes);
-    return text.encoded.bytes;
+    Utf8View text{};
+    if (!json_value_as_plain_string(value, &text) || !text.bytes || text.bytes > output.count) return 0;
+    for (u32 i = 0; i < text.bytes; ++i)
+        if (text.data[i] < 0x21 || text.data[i] > 0x7E) return 0;
+    copy_bytes(output.data, text.data, text.bytes);
+    return text.bytes;
 }
 bool visit_experiments_ids(void* opaque, JsonString name, JsonValue value) noexcept {
     auto* context = static_cast<ExperimentsIdsContext*>(opaque);
     const bool fingerprint = json_name_is(name, utf8_literal("fingerprint"));
-    if (!fingerprint && !json_name_is(name, utf8_literal("installation")))
-        return true;
+    if (!fingerprint && !json_name_is(name, utf8_literal("installation"))) return true;
     if (const u32 bytes = copy_id(value, fingerprint ? context->fingerprint : context->installation))
         (fingerprint ? context->ids.fingerprint_bytes : context->ids.installation_bytes) = bytes;
     return true;
@@ -1034,8 +972,7 @@ bool visit_experiments_ids(void* opaque, JsonString name, JsonValue value) noexc
 
 UserAuthExperimentsIds user_auth_decode_experiments_ids(Utf8View body, Slice<u32> structural_scratch,
                                                         Slice<char> fingerprint, Slice<char> installation) noexcept {
-    if (!body.bytes)
-        return {};
+    if (!body.bytes) return {};
     const JsonScanResult scan = json_scan_structurals_avx1(body, structural_scratch);
     ExperimentsIdsContext context{fingerprint, installation, {}};
     // The visit validates every member it steps over: the guild experiments of a signed-out answer nest 11 levels

@@ -7,7 +7,6 @@
 #include "../encoding/json_write.hpp"
 #include "../encoding/json_field_lists.hpp"
 
-
 namespace maicord {
 namespace {
 using namespace protocol_detail;
@@ -121,9 +120,10 @@ BrowserSignInParseResult browser_sign_in_parse_request(ConstSlice<u8> input, u16
     const Utf8View host = fields.values[0], origin = fields.values[1], content_type = fields.values[2],
         request_method = fields.values[3], request_headers = fields.values[4], private_network = fields.values[5];
     const u32 length = fields.content_length;
-    u8 expected_host[32]; u32 host_bytes = 0;
-    write_literal(expected_host, &host_bytes, "127.0.0.1:"); host_bytes += decimal_write(expected_host + host_bytes, port);
-    if (!utf8_equal(host, {reinterpret_cast<const char*>(expected_host), host_bytes})) return reject(BrowserSignInError::host);
+    u8 expected_host[32];
+    ProtocolWriter host_text{{expected_host, sizeof(expected_host)}, 0};
+    protocol_write(&host_text, "127.0.0.1:", port);
+    if (!utf8_equal(host, {reinterpret_cast<const char*>(expected_host), host_text.used})) return reject(BrowserSignInError::host);
     if ((post || options || origin.bytes) && !utf8_equal(origin, kOrigin)) return reject(BrowserSignInError::origin);
     if (post && (!fields.has_content_length || !length ||
         !(folded(content_type, "application/json") || folded(content_type, "application/json; charset=utf-8")))) return reject(BrowserSignInError::framing);
@@ -181,14 +181,8 @@ BrowserSignInWriteResult browser_sign_in_write_key(ConstSlice<u8> random, Slice<
     if (!random.data || random.count != 16 || !byte_range_valid(random) || !destination(output) ||
         byte_ranges_overlap(random, {output.data, output.count})) return {0, BrowserSignInError::invalid_input};
     if (output.count < kBrowserSignInKeyBytes) return {kBrowserSignInKeyBytes, BrowserSignInError::capacity};
-    static constexpr char digits[] = "0123456789abcdef"; u32 cursor = 0;
-    for (u32 i = 0; i < 16; ++i) {
-        if (i == 4 || i == 6 || i == 8 || i == 10) output[cursor++] = '-';
-        const u8 byte = i == 6 ? static_cast<u8>((random[i] & 15u) | 0x40u) :
-            i == 8 ? static_cast<u8>((random[i] & 63u) | 0x80u) : random[i];
-        output[cursor++] = static_cast<u8>(digits[byte >> 4]); output[cursor++] = static_cast<u8>(digits[byte & 15]);
-    }
-    return {cursor, BrowserSignInError::none};
+    uuid4_write(random.data, reinterpret_cast<char*>(output.data));
+    return {kBrowserSignInKeyBytes, BrowserSignInError::none};
 }
 BrowserSignInWriteResult browser_sign_in_write_url(u16 port, const Utf8View& key,
                                                    const Slice<u8>& output) noexcept {
@@ -197,9 +191,9 @@ BrowserSignInWriteResult browser_sign_in_write_url(u16 port, const Utf8View& key
     static constexpr char prefix[] = "https://discord.com/login?redirect_to=%2Fhandoff%3Frpc%3D";
     const u32 required = sizeof(prefix) - 1 + 4 + sizeof("%26key%3D") - 1 + key.bytes;
     if (output.count < required) return {required, BrowserSignInError::capacity};
-    u32 cursor = 0; write_literal(output.data, &cursor, prefix); cursor += decimal_write(output.data + cursor, port);
-    write_literal(output.data, &cursor, "%26key%3D"); copy_bytes(output.data + cursor, key.data, key.bytes); cursor += key.bytes;
-    return {cursor, BrowserSignInError::none};
+    ProtocolWriter writer{output, 0};
+    protocol_write(&writer, prefix, port, "%26key%3D", key);
+    return {writer.used, BrowserSignInError::none};
 }
 BrowserSignInWriteResult browser_sign_in_write_exchange(Utf8View key, Utf8View token, Slice<u8> output) noexcept {
     EncodedString key_string{}, token_string{};
@@ -207,9 +201,9 @@ BrowserSignInWriteResult browser_sign_in_write_exchange(Utf8View key, Utf8View t
         !encoded_string(token, kBrowserSignInMaximumTokenBytes, &token_string) || !destination(output, key, token)) return {0, BrowserSignInError::invalid_input};
     const u32 required = sizeof("{\"key\":,\"handoff_token\":}") - 1 + key_string.bytes + token_string.bytes;
     if (required > kBrowserSignInMaximumBodyBytes || required > output.count) return {required, BrowserSignInError::capacity};
-    u32 cursor = 0; write_literal(output.data, &cursor, "{\"key\":"); write_encoded(output.data, &cursor, key_string);
-    write_literal(output.data, &cursor, ",\"handoff_token\":"); write_encoded(output.data, &cursor, token_string); output[cursor++] = '}';
-    return {cursor, BrowserSignInError::none};
+    ProtocolWriter writer{output, 0};
+    protocol_write(&writer, "{\"key\":", json_text(key), ",\"handoff_token\":", json_text(token), '}');
+    return {writer.used, BrowserSignInError::none};
 }
 BrowserSignInWriteResult browser_sign_in_write_response(const BrowserSignInRequest& request, Slice<u8> output) noexcept {
     if (!destination(output, request.nonce.encoded) ||
@@ -225,8 +219,9 @@ BrowserSignInWriteResult browser_sign_in_write_response(const BrowserSignInReque
         static constexpr char tail[] = "Content-Length: 0\r\nConnection: close\r\n\r\n";
         const u32 required = sizeof(head) + sizeof(tail) - 2 + (request.private_network ? sizeof(network) - 1 : 0);
         if (output.count < required) return {required, BrowserSignInError::capacity};
-        u32 cursor = 0; write_literal(output.data, &cursor, head); if (request.private_network) write_literal(output.data, &cursor, network); write_literal(output.data, &cursor, tail);
-        return {cursor, BrowserSignInError::none};
+        ProtocolWriter writer{output, 0};
+        protocol_write(&writer, head, request.private_network ? network : "", tail);
+        return {writer.used, BrowserSignInError::none};
     }
     if (request.kind != BrowserSignInRequestKind::post) return {0, BrowserSignInError::invalid_input};
     // The nonce is the page's request id, echoed back: not a secret.
@@ -237,11 +232,11 @@ BrowserSignInWriteResult browser_sign_in_write_response(const BrowserSignInReque
     // The reply echoes cmd and nonce; the handler returns nothing, so data and evt are null.
     const u32 body_bytes = sizeof("{\"cmd\":\"BROWSER_HANDOFF\",\"data\":null,\"evt\":null,\"nonce\":}") - 1 + encoded.bytes;
     static constexpr char head[] = "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nAccess-Control-Allow-Origin: https://discord.com\r\nVary: Origin\r\nCache-Control: no-store\r\nConnection: close\r\nContent-Length: ";
-    u8 length[10]; const u32 length_bytes = decimal_write(length, body_bytes);
-    const u32 required = sizeof(head) - 1 + length_bytes + 4 + body_bytes;
+    const u32 required = sizeof(head) - 1 + decimal_digits(body_bytes) + 4 + body_bytes;
     if (output.count < required) return {required, BrowserSignInError::capacity};
-    u32 cursor = 0; write_literal(output.data, &cursor, head); copy_bytes(output.data + cursor, length, length_bytes); cursor += length_bytes;
-    write_literal(output.data, &cursor, "\r\n\r\n{\"cmd\":\"BROWSER_HANDOFF\",\"data\":null,\"evt\":null,\"nonce\":"); write_encoded(output.data, &cursor, encoded); output[cursor++] = '}';
-    return {cursor, BrowserSignInError::none};
+    ProtocolWriter writer{output, 0};
+    protocol_write(&writer, head, body_bytes, "\r\n\r\n{\"cmd\":\"BROWSER_HANDOFF\",\"data\":null,\"evt\":null,\"nonce\":",
+                   json_text(Utf8View{nonce, decoded.bytes}), '}');
+    return {writer.used, BrowserSignInError::none};
 }
 } // namespace maicord

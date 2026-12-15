@@ -2,26 +2,21 @@
 #include "maicord/core/decimal.hpp"
 #include "maicord/core/memory.hpp"
 #include "maicord/core/name_list.hpp"
+#include "../encoding/json_command_writer.hpp"
 #include "../encoding/json_field_lists.hpp"
-
 
 namespace maicord {
 namespace {
 
 constexpr Utf8View kWebAuthnRpId = utf8_literal("discord.com");
 
-WebAuthnMfaResult failure(WebAuthnMfaError error, u32 offset = 0,
-                          JsonScanError scan_error = JsonScanError::none,
-                          JsonReadError read_error = JsonReadError::none,
-                          Base64Error base64_error = Base64Error::none, u32 bytes = 0) noexcept {
-    return WebAuthnMfaResult{bytes, offset, error, scan_error, read_error, base64_error};
+WebAuthnMfaResult failure(WebAuthnMfaError error, u32 bytes = 0) noexcept {
+    return WebAuthnMfaResult{bytes, error};
 }
 
 bool decode_string(const JsonString& string, const Slice<char>& output, u32* bytes) noexcept {
     const JsonStringDecodeResult decoded = json_string_decode_utf8(string, output);
-    if (!decoded.ok()) {
-        return false;
-    }
+    if (!decoded.ok()) return false;
     *bytes = decoded.bytes;
     return true;
 }
@@ -45,19 +40,14 @@ struct Document {
 WebAuthnMfaResult visit(const Document& document, const JsonValue& value, JsonMemberVisitor members,
                         JsonArrayVisitor items, void* context) noexcept {
     const JsonScanResult scan = json_scan_structurals_avx1(value.source, document.scratch);
-    if (!scan.ok()) {
-        return failure(WebAuthnMfaError::scan_failed, scan.error_offset, scan.error);
-    }
+    if (!scan.ok()) return failure(WebAuthnMfaError::scan_failed);
     const ConstSlice<u32> structurals{document.scratch.data, scan.count};
     const JsonReadResult read =
         members ? json_visit_value_object(value, structurals, document.maximum_depth, members, context)
                 : json_visit_value_array(value, structurals, document.maximum_depth, items, context);
-    if (read.ok()) {
-        return failure(WebAuthnMfaError::none);
-    }
+    if (read.ok()) return failure(WebAuthnMfaError::none);
     const WebAuthnMfaError stopped = *static_cast<const WebAuthnMfaError*>(context);
-    return failure(stopped != WebAuthnMfaError::none ? stopped : WebAuthnMfaError::invalid_json, read.error_offset,
-                   JsonScanError::none, read.error);
+    return failure(stopped != WebAuthnMfaError::none ? stopped : WebAuthnMfaError::invalid_json);
 }
 
 // How a member is read: an object or array (the JsonValueKind values) or a string, kept as found, or a timeout (1 to
@@ -91,18 +81,12 @@ struct Members {
 // A COSE algorithm: a whole number of at most seven digits.
 bool read_integer(const JsonValue& value, i32* output) noexcept {
     const Utf8View text = value.source;
-    if (value.kind != JsonValueKind::number || text.bytes == 0 || text.bytes > 8) {
-        return false;
-    }
+    if (value.kind != JsonValueKind::number || text.bytes == 0 || text.bytes > 8) return false;
     u32 at = text.data[0] == '-' ? 1u : 0u;
-    if (at == text.bytes) {
-        return false;
-    }
+    if (at == text.bytes) return false;
     i32 result = 0;
     for (; at < text.bytes; ++at) {
-        if (text.data[at] < '0' || text.data[at] > '9') {
-            return false;
-        }
+        if (text.data[at] < '0' || text.data[at] > '9') return false;
         result = result * 10 + (text.data[at] - '0');
     }
     *output = text.data[0] == '-' ? -result : result;
@@ -112,9 +96,7 @@ bool read_integer(const JsonValue& value, i32* output) noexcept {
 bool visit_member(void* opaque, JsonString name, JsonValue value) noexcept {
     auto* members = static_cast<Members*>(opaque);
     const u32 index = protocol_detail::table_index(name, members->names);
-    if (index >= members->names[0]) {
-        return true;
-    }
+    if (index >= members->names[0]) return true;
     if ((members->fields & (1u << index)) != 0) {
         members->error = WebAuthnMfaError::duplicate_field;
         return false;
@@ -144,9 +126,7 @@ bool visit_member(void* opaque, JsonString name, JsonValue value) noexcept {
         valid = read_integer(value, &members->integer);
         break;
     }
-    if (!valid) {
-        members->error = WebAuthnMfaError::invalid_field;
-    }
+    if (!valid) members->error = WebAuthnMfaError::invalid_field;
     return valid;
 }
 
@@ -212,11 +192,6 @@ u32 encoded_size(u32 bytes) noexcept {
     return (bytes / 3u) * 4u + (bytes % 3u == 0 ? 0u : bytes % 3u + 1u);
 }
 
-void write_literal(const Slice<u8>& output, u32* offset, const Utf8View& value) noexcept {
-    copy_bytes(output.data + *offset, value.data, value.bytes);
-    *offset += value.bytes;
-}
-
 bool valid_binary(const ConstSlice<u8>& value, bool require_nonempty) noexcept {
     return (!require_nonempty || value.count != 0) && (value.data || value.count == 0);
 }
@@ -228,12 +203,10 @@ WebAuthnMfaResult start_options(const JsonString& rp_id, u32 timeout_ms, WebAuth
                                 u32 bytes) noexcept {
     char decoded[kWebAuthnMfaMaximumRpIdBytes];
     u32 decoded_bytes = 0;
-    if (!decode_string(rp_id, Slice<char>{decoded, static_cast<u32>(sizeof(decoded))}, &decoded_bytes)) {
-        return failure(WebAuthnMfaError::value_too_large, rp_id.source_offset);
-    }
-    if (!utf8_equal({decoded, decoded_bytes}, kWebAuthnRpId)) {
-        return failure(WebAuthnMfaError::relying_party_mismatch, rp_id.source_offset);
-    }
+    if (!decode_string(rp_id, Slice<char>{decoded, static_cast<u32>(sizeof(decoded))}, &decoded_bytes))
+        return failure(WebAuthnMfaError::value_too_large);
+    if (!utf8_equal({decoded, decoded_bytes}, kWebAuthnRpId))
+        return failure(WebAuthnMfaError::relying_party_mismatch);
     clear_bytes(output, bytes);
     copy_bytes(output->rp_id, kWebAuthnRpId.data, kWebAuthnRpId.bytes);
     output->timeout_ms = timeout_ms;
@@ -244,15 +217,12 @@ WebAuthnMfaResult start_options(const JsonString& rp_id, u32 timeout_ms, WebAuth
 WebAuthnMfaResult decode_binary(const JsonString& string, Slice<u8> output, u32* bytes) noexcept {
     char encoded[2048];
     u32 encoded_bytes = 0;
-    if (!decode_string(string, Slice<char>{encoded, static_cast<u32>(sizeof(encoded))}, &encoded_bytes)) {
-        return failure(WebAuthnMfaError::value_too_large, string.source_offset);
-    }
+    if (!decode_string(string, Slice<char>{encoded, static_cast<u32>(sizeof(encoded))}, &encoded_bytes))
+        return failure(WebAuthnMfaError::value_too_large);
     const Base64Result decoded = base64url_decode(Utf8View{encoded, encoded_bytes}, output);
     if (!decoded.ok() || decoded.bytes == 0) {
         return failure(decoded.error == Base64Error::output_too_small ? WebAuthnMfaError::value_too_large
-                                                                      : WebAuthnMfaError::base64,
-                       string.source_offset + decoded.error_offset, JsonScanError::none, JsonReadError::none,
-                       decoded.error);
+                                                                      : WebAuthnMfaError::base64);
     }
     *bytes = decoded.bytes;
     return failure(WebAuthnMfaError::none);
@@ -268,28 +238,20 @@ WebAuthnMfaResult decode_credential_list(const Document& document, const JsonVal
                                          WebAuthnMfaRequestOptions* parsed) noexcept {
     CredentialArrayContext credential_values{};
     WebAuthnMfaResult visited = visit(document, list, nullptr, visit_credential_array, &credential_values);
-    if (!visited.ok()) {
-        return visited;
-    }
+    if (!visited.ok()) return visited;
     for (u32 index = 0; index < credential_values.count; ++index) {
         // id, type, transports
         Members credential{};
         visited = read_members<"id", "type", "transports">(
             document, credential_values.values[index],
             member_kinds(MemberKind::string, MemberKind::string, MemberKind::array), &credential);
-        if (!visited.ok()) {
-            return visited;
-        }
+        if (!visited.ok()) return visited;
         const JsonString& id = credential.member[0].string;
-        if ((credential.fields & 3u) != 3u) {
-            return failure(WebAuthnMfaError::missing_required_field, credential_values.values[index].source_offset);
-        }
-        if (short_string_index<"public-key">(credential.member[1].string) != 0) {
-            return failure(WebAuthnMfaError::invalid_field, credential.member[1].string.source_offset);
-        }
-        if (parsed->credential_id_bytes >= kWebAuthnMfaCredentialIdStorageBytes) {
-            return failure(WebAuthnMfaError::value_too_large, id.source_offset);
-        }
+        if ((credential.fields & 3u) != 3u) return failure(WebAuthnMfaError::missing_required_field);
+        if (short_string_index<"public-key">(credential.member[1].string) != 0)
+            return failure(WebAuthnMfaError::invalid_field);
+        if (parsed->credential_id_bytes >= kWebAuthnMfaCredentialIdStorageBytes)
+            return failure(WebAuthnMfaError::value_too_large);
         const u32 available = kWebAuthnMfaCredentialIdStorageBytes - parsed->credential_id_bytes;
         u32 id_bytes = 0;
         const WebAuthnMfaResult decoded_id =
@@ -297,16 +259,12 @@ WebAuthnMfaResult decode_credential_list(const Document& document, const JsonVal
                           Slice<u8>{parsed->credential_ids + parsed->credential_id_bytes,
                                     minimum(available, kWebAuthnMfaMaximumCredentialIdBytes)},
                           &id_bytes);
-        if (!decoded_id.ok()) {
-            return decoded_id;
-        }
+        if (!decoded_id.ok()) return decoded_id;
         WebAuthnAllowedCredential allowed{parsed->credential_id_bytes, id_bytes, webauthn_transport_none};
         if ((credential.fields & (1u << 2)) != 0) {
             TransportContext transports{};
             visited = visit(document, credential.member[2].value, nullptr, visit_transport, &transports);
-            if (!visited.ok()) {
-                return visited;
-            }
+            if (!visited.ok()) return visited;
             allowed.transports = transports.flags;
         }
         parsed->credentials[parsed->credential_count++] = allowed;
@@ -323,65 +281,37 @@ WebAuthnMfaResult decode_name(const Members& entity, u32 index, char* output) no
     return (entity.fields & (1u << index)) == 0 ||
                    decode_string(name, Slice<char>{output, kWebAuthnMfaMaximumEntityNameBytes}, &bytes)
                ? failure(WebAuthnMfaError::none)
-               : failure(WebAuthnMfaError::value_too_large, name.source_offset);
+               : failure(WebAuthnMfaError::value_too_large);
 }
 
 // CollectedClientData: the type's prefix up to the challenge, the challenge, then discord.com as the origin.
 WebAuthnMfaResult write_client_data(const u8* challenge, u32 challenge_bytes, const Utf8View& prefix,
                                     Slice<u8> output) noexcept {
-    if (challenge_bytes == 0 || challenge_bytes > kWebAuthnMfaMaximumChallengeBytes) {
+    if (challenge_bytes == 0 || challenge_bytes > kWebAuthnMfaMaximumChallengeBytes)
         return failure(WebAuthnMfaError::invalid_input);
-    }
     const u32 challenge_encoded = encoded_size(challenge_bytes);
     constexpr Utf8View suffix = utf8_literal(R"(","origin":"https://discord.com","crossOrigin":false})");
     const u64 required64 = static_cast<u64>(prefix.bytes) + challenge_encoded + suffix.bytes;
-    if (required64 > kWebAuthnMfaMaximumClientDataBytes) {
-        return failure(WebAuthnMfaError::value_too_large);
-    }
+    if (required64 > kWebAuthnMfaMaximumClientDataBytes) return failure(WebAuthnMfaError::value_too_large);
     const u32 required = static_cast<u32>(required64);
-    if (required > output.count) {
-        return failure(WebAuthnMfaError::output_too_small, 0, JsonScanError::none, JsonReadError::none,
-                       Base64Error::none, required);
-    }
-    u32 offset = 0;
-    write_literal(output, &offset, prefix);
+    if (required > output.count) return failure(WebAuthnMfaError::output_too_small, required);
+    ProtocolWriter writer{output, 0};
+    protocol_write(&writer, prefix);
     const Base64Result encoded =
         base64url_encode(ConstSlice<u8>{challenge, challenge_bytes},
-                         Slice<char>{reinterpret_cast<char*>(output.data + offset), output.count - offset});
-    if (!encoded.ok()) {
-        return failure(WebAuthnMfaError::base64, encoded.error_offset, JsonScanError::none, JsonReadError::none,
-                       encoded.error);
-    }
-    offset += encoded.bytes;
-    write_literal(output, &offset, suffix);
-    return failure(WebAuthnMfaError::none, 0, JsonScanError::none, JsonReadError::none, Base64Error::none, offset);
+                         Slice<char>{reinterpret_cast<char*>(output.data + writer.used), output.count - writer.used});
+    if (!encoded.ok()) return failure(WebAuthnMfaError::base64);
+    writer.used += encoded.bytes;
+    protocol_write(&writer, suffix);
+    return failure(WebAuthnMfaError::none, writer.used);
 }
 
-// Writes the credential JSON twice (counting, then for real): only a writing emitter stores.
-struct Emitter {
-    u8* destination;
-    u64 at;
-    bool write;
-};
+using Writer = protocol_detail::JsonCommandWriter;
 
-void emit_text(Emitter* e, const Utf8View& text) noexcept {
-    if (e->write) {
-        copy_bytes(e->destination + e->at, text.data, text.bytes);
-    }
-    e->at += text.bytes;
-}
-
-void emit_binary(Emitter* e, const ConstSlice<u8>& value) noexcept {
+void emit_binary(Writer& w, const ConstSlice<u8>& value) noexcept {
     const u32 bytes = encoded_size(value.count);
-    if (e->write) {
-        base64url_encode(value, Slice<char>{reinterpret_cast<char*>(e->destination + e->at), bytes});
-    }
-    e->at += bytes;
-}
-
-void emit_integer(Emitter* e, i32 value) noexcept {
-    char digits[12];
-    emit_text(e, {digits, decimal_write_signed(digits, value)});
+    if (w.output) base64url_encode(value, Slice<char>{reinterpret_cast<char*>(w.output + w.at), bytes});
+    w.at += bytes;
 }
 
 // The values of a PublicKeyCredential JSON (an assertion or an attestation).
@@ -401,23 +331,24 @@ constexpr char kCredentialHead[] = R"({"id":")" "\1" R"(","rawId":")" "\1" R"(",
 constexpr char kCredentialTail[] =
     R"(},"type":"public-key","clientExtensionResults":{},"authenticatorAttachment":)" "\x08" "}";
 
-void emit_template(Emitter* e, const char* text, const CredentialValues& values) noexcept {
+void emit_template(Writer& w, const char* text, const CredentialValues& values) noexcept {
     for (; *text != 0; ++text) {
         const u8 slot = static_cast<u8>(*text);
         if (slot > slot_attachment) {
-            emit_text(e, Utf8View{text, 1});
+            w.byte(*text);
         } else if (slot < slot_user_handle) {
-            emit_binary(e, values.binary[slot - 1]);
+            emit_binary(w, values.binary[slot - 1]);
         } else if (slot == slot_user_handle) {
             if (values.user_handle.count == 0) {
-                emit_text(e, utf8_literal("null"));
+                w.put("null");
             } else {
-                emit_text(e, utf8_literal("\""));
-                emit_binary(e, values.user_handle);
-                emit_text(e, utf8_literal("\""));
+                w.byte('"');
+                emit_binary(w, values.user_handle);
+                w.byte('"');
             }
         } else if (slot == slot_algorithm) {
-            emit_integer(e, values.algorithm);
+            char digits[12];
+            w.raw(digits, decimal_write_signed(digits, values.algorithm));
         } else if (slot == slot_transports) {
             constexpr u32 kBits[] = {webauthn_transport_usb, webauthn_transport_nfc, webauthn_transport_ble,
                                      webauthn_transport_internal, webauthn_transport_hybrid};
@@ -425,18 +356,16 @@ void emit_template(Emitter* e, const char* text, const CredentialValues& values)
             u32 index = 0;
             for (NameList list{"\"usb\"\0\"nfc\"\0\"ble\"\0\"internal\"\0\"hybrid\"\0"}; list; list.next(), ++index) {
                 if ((values.transports & kBits[index]) != 0) {
-                    if (!first) {
-                        emit_text(e, utf8_literal(","));
-                    }
-                    emit_text(e, list.name());
+                    if (!first) w.byte(',');
+                    w.put(list.name());
                     first = false;
                 }
             }
         } else {
-            emit_text(e, values.attachment == WebAuthnAuthenticatorAttachment::platform ? utf8_literal(R"("platform")")
-                         : values.attachment == WebAuthnAuthenticatorAttachment::cross_platform
-                             ? utf8_literal(R"("cross-platform")")
-                             : utf8_literal("null"));
+            w.put(values.attachment == WebAuthnAuthenticatorAttachment::platform ? utf8_literal(R"("platform")")
+                  : values.attachment == WebAuthnAuthenticatorAttachment::cross_platform
+                      ? utf8_literal(R"("cross-platform")")
+                      : utf8_literal("null"));
         }
     }
 }
@@ -444,24 +373,19 @@ void emit_template(Emitter* e, const char* text, const CredentialValues& values)
 // The credential: the head, the response members of `body`, the tail. Written twice: once to count, once for real,
 // so a short buffer is never half written.
 WebAuthnMfaResult write_credential(const char* body, const CredentialValues& values, Slice<u8> output) noexcept {
-    Emitter emitter{output.data, 0, false};
-    for (;;) {
-        emit_template(&emitter, kCredentialHead, values);
-        emit_template(&emitter, body, values);
-        emit_template(&emitter, kCredentialTail, values);
-        if (emitter.write) {
-            return failure(WebAuthnMfaError::none, 0, JsonScanError::none, JsonReadError::none,
-                           Base64Error::none, static_cast<u32>(emitter.at));
-        }
-        if (emitter.at > 0xFFFFFFFFull) {
-            return failure(WebAuthnMfaError::value_too_large);
-        }
-        if (emitter.at > output.count) {
-            return failure(WebAuthnMfaError::output_too_small, 0, JsonScanError::none, JsonReadError::none,
-                           Base64Error::none, static_cast<u32>(emitter.at));
-        }
-        emitter = Emitter{output.data, 0, true};
-    }
+    const auto emit = [&](Writer& w) noexcept {
+        emit_template(w, kCredentialHead, values);
+        emit_template(w, body, values);
+        emit_template(w, kCredentialTail, values);
+    };
+    Writer measure{};
+    emit(measure);
+    if (measure.at > 0xFFFFFFFFull) return failure(WebAuthnMfaError::value_too_large);
+    const u32 bytes = static_cast<u32>(measure.at);
+    if (bytes > output.count) return failure(WebAuthnMfaError::output_too_small, bytes);
+    Writer writer{output.data, 0};
+    emit(writer);
+    return failure(WebAuthnMfaError::none, bytes);
 }
 
 } // namespace
@@ -469,15 +393,11 @@ WebAuthnMfaResult write_credential(const char* body, const CredentialValues& val
 WebAuthnMfaResult webauthn_mfa_decode_request(Utf8View json, Slice<u32> structural_scratch,
                                               u32 maximum_depth,
                                               WebAuthnMfaRequestOptions* output) noexcept {
-    if (json.bytes == 0) {
-        return failure(WebAuthnMfaError::invalid_input);
-    }
+    if (json.bytes == 0) return failure(WebAuthnMfaError::invalid_input);
     const Document document{structural_scratch, maximum_depth};
     Members root{};
     WebAuthnMfaResult result = read_root(document, json, &root);
-    if (!result.ok()) {
-        return result;
-    }
+    if (!result.ok()) return result;
 
     Members key{};
     key.timeout_ms = 60'000;
@@ -486,49 +406,29 @@ WebAuthnMfaResult webauthn_mfa_decode_request(Utf8View json, Slice<u32> structur
         member_kinds(MemberKind::string, MemberKind::string, MemberKind::timeout, MemberKind::array,
                      MemberKind::string, MemberKind::object),
         &key);
-    if (!result.ok()) {
-        return result;
-    }
-    if ((key.fields & 3u) != 3u) {
-        return failure(WebAuthnMfaError::missing_required_field);
-    }
+    if (!result.ok()) return result;
+    if ((key.fields & 3u) != 3u) return failure(WebAuthnMfaError::missing_required_field);
     result = start_options(key.member[1].string, key.timeout_ms, output, static_cast<u32>(sizeof(*output)));
-    if (!result.ok()) {
-        return result;
-    }
+    if (!result.ok()) return result;
     result = decode_challenge(key.member[0].string, output);
-    if (!result.ok()) {
-        return result;
-    }
+    if (!result.ok()) return result;
 
     if ((key.fields & (1u << 4)) != 0) {
         const JsonString& verification_text = key.member[4].string;
         const u32 verification = short_string_index<"preferred", "required", "discouraged">(verification_text);
-        if (verification == ~0u) {
-            return failure(WebAuthnMfaError::invalid_field);
-        }
-        if (verification > 2) {
-            return failure(WebAuthnMfaError::invalid_field, verification_text.source_offset);
-        }
+        if (verification == ~0u || verification > 2) return failure(WebAuthnMfaError::invalid_field);
         output->user_verification = static_cast<WebAuthnUserVerification>(verification);
     }
 
     if ((root.fields & 2u) != 0) {
         const JsonString& mediation_text = root.member[1].string;
         const u32 mediation = short_string_index<"conditional", "optional", "required", "silent">(mediation_text);
-        if (mediation == ~0u) {
-            return failure(WebAuthnMfaError::invalid_field);
-        }
-        if (mediation > 3) {
-            return failure(WebAuthnMfaError::invalid_field, mediation_text.source_offset);
-        }
+        if (mediation == ~0u || mediation > 3) return failure(WebAuthnMfaError::invalid_field);
     }
 
     if ((key.fields & (1u << 3)) != 0) {
         result = decode_credential_list(document, key.member[3].value, output);
-        if (!result.ok()) {
-            return result;
-        }
+        if (!result.ok()) return result;
     }
 
     if ((key.fields & (1u << 5)) != 0) {
@@ -548,9 +448,8 @@ WebAuthnMfaResult webauthn_mfa_write_assertion(const WebAuthnMfaAssertionView& a
                                                Slice<u8> output) noexcept {
     if (!valid_binary(assertion.credential_id, true) || !valid_binary(assertion.client_data_json, true) ||
         !valid_binary(assertion.authenticator_data, true) || !valid_binary(assertion.signature, true) ||
-        !valid_binary(assertion.user_handle, false)) {
+        !valid_binary(assertion.user_handle, false))
         return failure(WebAuthnMfaError::invalid_input);
-    }
     return write_credential(R"("authenticatorData":")" "\2" R"(","clientDataJSON":")" "\3" R"(","signature":")" "\4"
                             R"(","userHandle":)" "\5",
                             CredentialValues{{assertion.credential_id, assertion.authenticator_data,
@@ -561,15 +460,11 @@ WebAuthnMfaResult webauthn_mfa_write_assertion(const WebAuthnMfaAssertionView& a
 
 WebAuthnMfaResult webauthn_mfa_decode_creation(Utf8View json, Slice<u32> structural_scratch, u32 maximum_depth,
                                                WebAuthnMfaCreationOptions* output) noexcept {
-    if (json.bytes == 0) {
-        return failure(WebAuthnMfaError::invalid_input);
-    }
+    if (json.bytes == 0) return failure(WebAuthnMfaError::invalid_input);
     const Document document{structural_scratch, maximum_depth};
     Members root{};
     WebAuthnMfaResult result = read_root(document, json, &root);
-    if (!result.ok()) {
-        return result;
-    }
+    if (!result.ok()) return result;
     Members key{};
     key.timeout_ms = 60'000;
     result = read_members<"challenge", "rp", "user", "pubKeyCredParams", "timeout", "excludeCredentials",
@@ -578,95 +473,62 @@ WebAuthnMfaResult webauthn_mfa_decode_creation(Utf8View json, Slice<u32> structu
         member_kinds(MemberKind::string, MemberKind::object, MemberKind::object, MemberKind::array,
                      MemberKind::timeout, MemberKind::array, MemberKind::object, MemberKind::string),
         &key);
-    if (!result.ok()) {
-        return result;
-    }
-    if ((key.fields & 7u) != 7u) {
-        return failure(WebAuthnMfaError::missing_required_field);
-    }
+    if (!result.ok()) return result;
+    if ((key.fields & 7u) != 7u) return failure(WebAuthnMfaError::missing_required_field);
 
     // rp ({id, name}) and user ({id, name, displayName}): strings all.
     constexpr u32 kEntity = member_kinds(MemberKind::string, MemberKind::string, MemberKind::string);
     Members rp{};
     result = read_members<"id", "name", "displayName">(document, key.member[1].value, kEntity, &rp);
-    if (!result.ok()) {
-        return result;
-    }
-    if ((rp.fields & 1u) == 0) {
-        return failure(WebAuthnMfaError::missing_required_field, key.member[1].value.source_offset);
-    }
+    if (!result.ok()) return result;
+    if ((rp.fields & 1u) == 0) return failure(WebAuthnMfaError::missing_required_field);
     WebAuthnMfaRequestOptions& request = output->request;
     result = start_options(rp.member[0].string, key.timeout_ms, &request, static_cast<u32>(sizeof(*output)));
-    if (!result.ok()) {
-        return result;
-    }
+    if (!result.ok()) return result;
     output->attestation_none = true;
     result = decode_name(rp, 1, output->rp_name);
-    if (!result.ok()) {
-        return result;
-    }
+    if (!result.ok()) return result;
 
     Members user{};
     result = read_members<"id", "name", "displayName">(document, key.member[2].value, kEntity, &user);
-    if (!result.ok()) {
-        return result;
-    }
-    if ((user.fields & 1u) == 0) {
-        return failure(WebAuthnMfaError::missing_required_field, key.member[2].value.source_offset);
-    }
+    if (!result.ok()) return result;
+    if ((user.fields & 1u) == 0) return failure(WebAuthnMfaError::missing_required_field);
     result = decode_binary(user.member[0].string, Slice<u8>{output->user_id, kWebAuthnMfaMaximumUserIdBytes},
                            &output->user_id_bytes);
-    if (!result.ok()) {
-        return result;
-    }
+    if (!result.ok()) return result;
     result = decode_name(user, 1, output->user_name);
-    if (!result.ok()) {
-        return result;
-    }
+    if (!result.ok()) return result;
     result = decode_name(user, 2, output->user_display_name);
-    if (!result.ok()) {
-        return result;
-    }
+    if (!result.ok()) return result;
     // A key may show either name: each stands in for the other, and a user with neither is the account.
     if (output->user_name[0] == 0) {
         copy_bytes(output->user_name, output->user_display_name[0] ? output->user_display_name : "Discord",
                    output->user_display_name[0] ? c_string_length(output->user_display_name) + 1 : 8u);
     }
-    if (output->user_display_name[0] == 0) {
+    if (output->user_display_name[0] == 0)
         copy_bytes(output->user_display_name, output->user_name, c_string_length(output->user_name) + 1);
-    }
 
     result = decode_challenge(key.member[0].string, &request);
-    if (!result.ok()) {
-        return result;
-    }
+    if (!result.ok()) return result;
 
     if ((key.fields & (1u << 3)) != 0) {
         CredentialArrayContext entries{};
         result = visit(document, key.member[3].value, nullptr, visit_credential_array, &entries);
-        if (!result.ok()) {
-            return result;
-        }
+        if (!result.ok()) return result;
         for (u32 index = 0; index < entries.count; ++index) {
             // {"type": "public-key", "alg": -7}
             Members parameter{};
             result = read_members<"type", "alg">(document, entries.values[index],
                                                  member_kinds(MemberKind::string, MemberKind::integer), &parameter);
-            if (!result.ok()) {
-                return result;
-            }
+            if (!result.ok()) return result;
             // Entries of another type, or of an algorithm no key here offers, are left out.
             if ((parameter.fields & 3u) != 3u || short_string_index<"public-key">(parameter.member[0].string) != 0 ||
-                output->algorithm_count == kWebAuthnMfaMaximumAlgorithms) {
+                output->algorithm_count == kWebAuthnMfaMaximumAlgorithms)
                 continue;
-            }
             bool listed = false;
-            for (u32 known = 0; known < output->algorithm_count; ++known) {
+            for (u32 known = 0; known < output->algorithm_count; ++known)
                 listed = listed || output->algorithms[known] == parameter.integer;
-            }
-            if (!listed) {
-                output->algorithms[output->algorithm_count++] = parameter.integer;
-            }
+            if (!listed) output->algorithms[output->algorithm_count++] = parameter.integer;
         }
     }
     if (output->algorithm_count == 0) {
@@ -680,14 +542,10 @@ WebAuthnMfaResult webauthn_mfa_decode_creation(Utf8View json, Slice<u32> structu
         result = read_members<"authenticatorAttachment", "residentKey", "requireResidentKey", "userVerification">(
             document, key.member[6].value,
             member_kinds(MemberKind::string, MemberKind::string, MemberKind::flag, MemberKind::string), &selection);
-        if (!result.ok()) {
-            return result;
-        }
+        if (!result.ok()) return result;
         if ((selection.fields & 1u) != 0) {
             const u32 attachment = short_string_index<"platform", "cross-platform">(selection.member[0].string);
-            if (attachment == ~0u) {
-                return failure(WebAuthnMfaError::invalid_field, selection.member[0].string.source_offset);
-            }
+            if (attachment == ~0u) return failure(WebAuthnMfaError::invalid_field);
             static constexpr WebAuthnAuthenticatorAttachment kAttachments[] = {
                 WebAuthnAuthenticatorAttachment::platform, WebAuthnAuthenticatorAttachment::cross_platform,
                 WebAuthnAuthenticatorAttachment::unknown};
@@ -695,9 +553,7 @@ WebAuthnMfaResult webauthn_mfa_decode_creation(Utf8View json, Slice<u32> structu
         }
         if ((selection.fields & 2u) != 0) {
             const u32 resident = short_string_index<"discouraged", "preferred", "required">(selection.member[1].string);
-            if (resident > 2) {
-                return failure(WebAuthnMfaError::invalid_field, selection.member[1].string.source_offset);
-            }
+            if (resident > 2) return failure(WebAuthnMfaError::invalid_field);
             output->resident_key = static_cast<WebAuthnResidentKey>(resident);
         } else if (selection.flag) {
             output->resident_key = WebAuthnResidentKey::required;
@@ -705,23 +561,18 @@ WebAuthnMfaResult webauthn_mfa_decode_creation(Utf8View json, Slice<u32> structu
         if ((selection.fields & 8u) != 0) {
             const u32 verification =
                 short_string_index<"preferred", "required", "discouraged">(selection.member[3].string);
-            if (verification > 2) {
-                return failure(WebAuthnMfaError::invalid_field, selection.member[3].string.source_offset);
-            }
+            if (verification > 2) return failure(WebAuthnMfaError::invalid_field);
             request.user_verification = static_cast<WebAuthnUserVerification>(verification);
         }
     }
     if ((key.fields & (1u << 7)) != 0) {
         const u32 attestation =
             short_string_index<"none", "indirect", "direct", "enterprise">(key.member[7].string);
-        if (attestation > 3) {
-            return failure(WebAuthnMfaError::invalid_field, key.member[7].string.source_offset);
-        }
+        if (attestation > 3) return failure(WebAuthnMfaError::invalid_field);
         output->attestation_none = attestation == 0;
     }
-    if ((key.fields & (1u << 5)) != 0) {
+    if ((key.fields & (1u << 5)) != 0)
         return decode_credential_list(document, key.member[5].value, &request);
-    }
     return failure(WebAuthnMfaError::none);
 }
 
@@ -736,17 +587,13 @@ WebAuthnMfaResult webauthn_mfa_write_attestation_object(const WebAuthnMfaAttesta
     const ConstSlice<u8>& statement = object.attestation_statement;
     const ConstSlice<u8>& data = object.authenticator_data;
     if (!object.format.data || object.format.bytes == 0 || object.format.bytes > 23 || !valid_binary(statement, false) ||
-        !valid_binary(data, true) || data.count > 0xFFFFu) {
+        !valid_binary(data, true) || data.count > 0xFFFFu)
         return failure(WebAuthnMfaError::invalid_input);
-    }
     // A map of three: "fmt" and its text, "attStmt" and its map, "authData" and its byte string.
     const u32 header = data.count < 24 ? 1u : data.count < 256 ? 2u : 3u;
     const u32 required = 1 + 4 + 1 + object.format.bytes + 8 + (statement.count ? statement.count : 1u) + 9 + header +
                          data.count;
-    if (required > output.count) {
-        return failure(WebAuthnMfaError::output_too_small, 0, JsonScanError::none, JsonReadError::none,
-                       Base64Error::none, required);
-    }
+    if (required > output.count) return failure(WebAuthnMfaError::output_too_small, required);
     u32 offset = 0;
     const auto put = [&](u8 byte) noexcept { output.data[offset++] = byte; };
     const auto text = [&](const char* name, u32 length) noexcept {
@@ -779,7 +626,7 @@ WebAuthnMfaResult webauthn_mfa_write_attestation_object(const WebAuthnMfaAttesta
     }
     copy_bytes(output.data + offset, data.data, data.count);
     offset += data.count;
-    return failure(WebAuthnMfaError::none, 0, JsonScanError::none, JsonReadError::none, Base64Error::none, offset);
+    return failure(WebAuthnMfaError::none, offset);
 }
 
 namespace {
@@ -791,9 +638,7 @@ struct CborHead {
 
 // The head of one CBOR item at `*at` (arguments up to 16 bits only: nothing in a COSE key needs more).
 bool cbor_head(const ConstSlice<u8>& data, u32* at, CborHead* head) noexcept {
-    if (*at >= data.count) {
-        return false;
-    }
+    if (*at >= data.count) return false;
     const u8 initial = data.data[(*at)++];
     const u32 information = initial & 31u;
     head->major = static_cast<u8>(initial >> 5);
@@ -815,20 +660,17 @@ bool cbor_head(const ConstSlice<u8>& data, u32* at, CborHead* head) noexcept {
 i32 webauthn_mfa_credential_algorithm(ConstSlice<u8> authenticator_data) noexcept {
     // rpIdHash (32), flags (1), signCount (4), AAGUID (16), the credential id's length (2) and the id; the COSE key
     // follows as a CBOR map whose entry 3 is the algorithm.
-    if (!authenticator_data.data || authenticator_data.count < 55 || (authenticator_data.data[32] & 0x40u) == 0) {
+    if (!authenticator_data.data || authenticator_data.count < 55 || (authenticator_data.data[32] & 0x40u) == 0)
         return 0;
-    }
     u32 at = 55u + (static_cast<u32>(authenticator_data.data[53]) << 8 | authenticator_data.data[54]);
     CborHead map{};
     if (at > authenticator_data.count || !cbor_head(authenticator_data, &at, &map) || map.major != 5 ||
-        map.argument > 16) {
+        map.argument > 16)
         return 0;
-    }
     for (u32 entry = 0; entry < map.argument; ++entry) {
         CborHead key{}, value{};
-        if (!cbor_head(authenticator_data, &at, &key) || !cbor_head(authenticator_data, &at, &value)) {
+        if (!cbor_head(authenticator_data, &at, &key) || !cbor_head(authenticator_data, &at, &value))
             return 0;
-        }
         if (key.major == 0 && key.argument == 3) {
             return value.major == 0   ? static_cast<i32>(value.argument)
                    : value.major == 1 ? -1 - static_cast<i32>(value.argument)
@@ -836,9 +678,7 @@ i32 webauthn_mfa_credential_algorithm(ConstSlice<u8> authenticator_data) noexcep
         }
         if (value.major == 2 || value.major == 3) {
             at += value.argument;
-            if (at > authenticator_data.count) {
-                return 0;
-            }
+            if (at > authenticator_data.count) return 0;
         } else if (value.major > 1) {
             return 0;
         }
@@ -848,17 +688,15 @@ i32 webauthn_mfa_credential_algorithm(ConstSlice<u8> authenticator_data) noexcep
 
 void webauthn_mfa_clear_aaguid(u8* authenticator_data, u32 bytes) noexcept {
     // rpIdHash (32 bytes), flags (1), signCount (4); the AAGUID (16) follows when the AT flag (0x40) is set.
-    if (authenticator_data && bytes >= 53 && (authenticator_data[32] & 0x40u) != 0) {
+    if (authenticator_data && bytes >= 53 && (authenticator_data[32] & 0x40u) != 0)
         clear_bytes(authenticator_data + 37, 16);
-    }
 }
 
 WebAuthnMfaResult webauthn_mfa_write_attestation(const WebAuthnMfaAttestationView& attestation,
                                                  Slice<u8> output) noexcept {
     if (!valid_binary(attestation.credential_id, true) || !valid_binary(attestation.client_data_json, true) ||
-        !valid_binary(attestation.attestation_object, true) || !valid_binary(attestation.authenticator_data, true)) {
+        !valid_binary(attestation.attestation_object, true) || !valid_binary(attestation.authenticator_data, true))
         return failure(WebAuthnMfaError::invalid_input);
-    }
     return write_credential(R"("attestationObject":")" "\2" R"(","authenticatorData":")" "\3"
                             R"(","clientDataJSON":")" "\4" R"(","publicKeyAlgorithm":)" "\6"
                             R"(,"transports":[)" "\7" "]",

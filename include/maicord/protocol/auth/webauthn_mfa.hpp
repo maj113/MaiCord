@@ -21,11 +21,7 @@ enum WebAuthnTransport : u32 {
     webauthn_transport_hybrid = 1u << 5,
 };
 
-enum class WebAuthnUserVerification : u8 {
-    preferred,
-    required,
-    discouraged,
-};
+enum class WebAuthnUserVerification : u8 { preferred, required, discouraged };
 
 struct WebAuthnAllowedCredential {
     u32 id_offset;
@@ -63,22 +59,12 @@ enum class WebAuthnMfaError : u8 {
 
 struct WebAuthnMfaResult {
     u32 bytes;
-    u32 error_offset;
     WebAuthnMfaError error;
-    JsonScanError scan_error;
-    JsonReadError read_error;
-    Base64Error base64_error;
 
-    constexpr bool ok() const noexcept {
-        return error == WebAuthnMfaError::none;
-    }
+    constexpr bool ok() const noexcept { return error == WebAuthnMfaError::none; }
 };
 
-enum class WebAuthnAuthenticatorAttachment : u8 {
-    unknown,
-    platform,
-    cross_platform,
-};
+enum class WebAuthnAuthenticatorAttachment : u8 { unknown, platform, cross_platform };
 
 struct WebAuthnMfaAssertionView {
     ConstSlice<u8> credential_id;
@@ -123,11 +109,7 @@ inline constexpr i32 kWebAuthnCoseEs256 = -7;
 inline constexpr i32 kWebAuthnCoseEdDsa = -8;
 inline constexpr i32 kWebAuthnCoseRs256 = -257;
 
-enum class WebAuthnResidentKey : u8 {
-    discouraged,
-    preferred,
-    required,
-};
+enum class WebAuthnResidentKey : u8 { discouraged, preferred, required };
 
 struct WebAuthnMfaCreationOptions {
     WebAuthnMfaRequestOptions request;

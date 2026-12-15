@@ -39,8 +39,7 @@ HttpResponseStreamStep pump(HttpResponseStream* d, u32 accepted) noexcept {
             // Without a Content-Length only chunked framing marks the end; a
             // close-delimited body cannot tell completion from truncation.
             if (d->expected_body_bytes == kHttpResponseLengthFromHead) {
-                if (parsed.head.has_content_length)
-                    d->expected_body_bytes = parsed.head.content_length;
+                if (parsed.head.has_content_length) d->expected_body_bytes = parsed.head.content_length;
                 else if (http_response_body_kind(parsed.head, false) != HttpBodyKind::chunked)
                     return fail(d, HttpResponseStreamError::unsupported_body, accepted);
             }
@@ -87,8 +86,7 @@ HttpResponseStreamStep pump(HttpResponseStream* d, u32 accepted) noexcept {
             return step(*d, accepted);
         }
         const u64 remaining = d->expected_body_bytes - d->body_bytes;
-        if (readable.count > remaining)
-            return fail(d, HttpResponseStreamError::unexpected_data, accepted);
+        if (readable.count > remaining) return fail(d, HttpResponseStreamError::unexpected_data, accepted);
         if (readable.count) {
             d->pending = readable;
             return step(*d, accepted);
@@ -113,8 +111,7 @@ bool http_response_stream_initialize(HttpResponseStream* d, Slice<u8> storage,
         !maximum_fields || (!parser && context))
         return false;
     const bool from_head = expected == kHttpResponseLengthFromHead;
-    if (from_head ? !maximum : expected > maximum)
-        return false;
+    if (from_head ? !maximum : expected > maximum) return false;
     reset_value(d);
     d->expected_body_bytes = expected;
     d->maximum_body_bytes = maximum;

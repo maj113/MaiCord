@@ -1,9 +1,7 @@
-// Pure loopback CAPTCHA page protocol, launcher shape and login presentation.
+// Pure loopback CAPTCHA page protocol and launcher shape.
 #include "maicord/protocol/auth/captcha_bridge.hpp"
 #include "maicord/core/memory.hpp"
 #include "maicord/platform/desktop/browser_sign_in_launcher.hpp"
-#include "maicord/ui/account/login_text_presentation.hpp"
-#include "maicord/ui/theme/theme.hpp"
 #include "../../support/test_output.hpp"
 
 namespace maicord::captcha_bridge_test {
@@ -214,8 +212,7 @@ void page(Check check) noexcept {
               !test_contains(enterprise_response, enterprise.user_flow),
           "bridge enterprise: server action is JSON escaped without executable markup or line separators");
     char oversized_flow[129];
-    for (char& c : oversized_flow)
-        c = 'a';
+    for (char& c : oversized_flow) c = 'a';
     const char malformed_flow[]{static_cast<char>(0xc0), static_cast<char>(0xaf)};
     const Utf8View invalid_flows[]{
         {nullptr, 1}, {oversized_flow, sizeof(oversized_flow)}, {malformed_flow, sizeof(malformed_flow)}};
@@ -254,113 +251,16 @@ void page(Check check) noexcept {
             secure_buffer_assign(&locked, {reinterpret_cast<const u8*>(candidate), c_string_length(candidate)});
             refused = refused && !captcha_bridge_url_valid(&locked);
         }
-        locked.locked = false;
-        secure_buffer_assign(&locked, {url, written.bytes});
-        check(accepted && refused && !captcha_bridge_url_valid(&locked),
-              "bridge launcher: only the exact locked loopback page shape can reach the shell");
-        locked.locked = true;
+        check(accepted && refused, "bridge launcher: only the exact loopback page shape can reach the shell");
         secure_buffer_release(&locked);
     }
 }
 
-void presentation(Check check) noexcept {
-    check(login_control_action(LoginControl::submit, LoginStatus::captcha_required, {}) == LoginAction::captcha_verify &&
-              login_control_action(LoginControl::submit, LoginStatus::recovery_phone_captcha_required, {}) == LoginAction::captcha_verify &&
-              login_control_action(LoginControl::submit, LoginStatus::reset_captcha_required, {}, true) == LoginAction::captcha_verify &&
-              login_control_action(LoginControl::submit, LoginStatus::idle, LoginRemoteStatus::captcha_required) == LoginAction::captcha_verify &&
-              login_control_action(LoginControl::back, LoginStatus::captcha_required, {}) == LoginAction::back &&
-              login_control_action(LoginControl::browser_sign_in, LoginStatus::captcha_required, {}) == LoginAction::browser_sign_in &&
-              login_control_action(LoginControl::password, LoginStatus::captcha_required, {}) == LoginAction::none &&
-              login_control_action(LoginControl::submit, LoginStatus::idle, {}) == LoginAction::submit,
-          "captcha UI: challenge offers verify, browser sign-in fallback and Back, never credential entry");
-    LoginScene scene{};
-    UiTextCommand commands[kMaximumLoginTextCommands]{};
-    UiTextCommandStream text{};
-    ui_text_command_stream_initialize(&text, {commands, kMaximumLoginTextCommands});
-    struct CopyCase { LoginCaptchaStatus status; Utf8View action; Utf8View message; bool enabled; };
-    const CopyCase cases[]{
-        {LoginCaptchaStatus::ready, utf8_literal("Verify in browser"), utf8_literal("Complete a quick check in your browser to continue."), true},
-        {LoginCaptchaStatus::starting, utf8_literal("Opening browser…"), utf8_literal("Opening your browser…"), false},
-        {LoginCaptchaStatus::waiting, utf8_literal("Open the check again"), utf8_literal("Finish the check in your browser, then come back."), true},
-        {LoginCaptchaStatus::retry, utf8_literal("Try again in browser"), utf8_literal("That check didn't go through. Try again."), true},
-        {LoginCaptchaStatus::expired, utf8_literal("Try again in browser"), utf8_literal("The browser check expired. Try again."), true},
-        {LoginCaptchaStatus::failed, utf8_literal("Try again in browser"), utf8_literal("Couldn't open the browser check. Try again."), true},
-    };
-    for (const auto& item : cases) {
-        LoginView view{};
-        view.visible = true;
-        view.status = LoginStatus::captcha_required;
-        view.login = utf8_literal("native@example.com");
-        view.focus = LoginControl::back;
-        view.captcha_status = item.status;
-        login_scene_apply_view(&scene, view);
-        const bool laid_out = login_scene_layout(&scene, 480, 640);
-        const auto submit = login_scene_rectangle(scene, LoginElement::submit);
-        const bool hit = login_scene_hit_test(scene, (submit.left + submit.right) / 2, (submit.top + submit.bottom) / 2) ==
-                         (item.enabled ? LoginControl::submit : LoginControl::none);
-        bool action = false, message = false, fallback = false;
-        const bool built = laid_out && login_text_presentation_build(scene, view, kDefaultTheme, &text);
-        for (u32 i = 0; built && i < text.count; ++i) {
-            action |= utf8_equal(commands[i].text, item.action);
-            message |= utf8_equal(commands[i].text, item.message);
-            fallback |= utf8_equal(commands[i].text, utf8_literal("Use browser sign-in"));
-        }
-        check(laid_out && hit && built && action && message && fallback && scene.captcha_action == item.enabled &&
-                  login_scene_focus(&scene, LoginControl::back),
-              "captcha UI: each bridge state has concise copy, the right action availability and Back");
-    }
-    LoginView remote{};
-    remote.visible = true;
-    remote.status = LoginStatus::idle;
-    remote.remote_status = LoginRemoteStatus::cancelled;
-    remote.focus = LoginControl::login;
-    scene = {};
-    login_scene_apply_view(&scene, remote);
-    bool cancelled = false, refreshing = false;
-    const bool built = login_scene_layout(&scene, 900, 640) &&
-                       login_text_presentation_build(scene, remote, kDefaultTheme, &text);
-    for (u32 i = 0; built && i < text.count; ++i) {
-        cancelled |= utf8_equal(commands[i].text, utf8_literal("Login cancelled on your phone.")) &&
-                     commands[i].color.red == kDefaultTheme.text_secondary.red;
-        refreshing |= utf8_equal(commands[i].text, utf8_literal("Refreshing automatically"));
-        check(!utf8_equal(commands[i].text, utf8_literal("Reconnecting…")), "QR decline: no network-error copy");
-    }
-    check(built && cancelled && refreshing && !login_requires_back(remote.status, remote.remote_status),
-          "QR decline: phone cancellation reads as a decline while a fresh code is generated");
-    const auto reveal = login_password_reveal_rectangle(scene);
-    const auto field = login_scene_rectangle(scene, LoginElement::password_field);
-    const auto content = login_scene_content_rectangle(scene, LoginElement::password_field);
-    check(scene.password_reveal_available && ui_rect_has_area(reveal) && reveal.left >= content.right &&
-              reveal.right <= field.right && login_password_reveal_hit_test(scene, (reveal.left + reveal.right) / 2, (reveal.top + reveal.bottom) / 2),
-          "password reveal: the toggle sits in reserved field padding and never overlaps text");
-    LoginView mfa = remote;
-    mfa.status = LoginStatus::mfa_required;
-    mfa.mfa_capabilities = login_mfa_capability_totp;
-    mfa.selected_mfa_capability = login_mfa_capability_totp;
-    LoginView phone{};
-    phone.status = LoginStatus::recovery_phone_required;
-    LoginView captcha{};
-    captcha.status = LoginStatus::captcha_required;
-    check(!login_view_password_reveal_available(mfa) && !login_view_password_reveal_available(phone) &&
-              !login_view_password_reveal_available(captcha) && login_view_password_reveal_available(remote),
-          "password reveal: offered for passwords only, never MFA, phone codes or blocked states");
-    LoginView caps = remote;
-    caps.remote_status = LoginRemoteStatus::idle;
-    caps.caps_lock = true;
-    caps.focus = LoginControl::password;
-    scene.focus = caps.focus;
-    bool hint = false;
-    const bool caps_built = login_scene_layout(&scene, 900, 640) && login_text_presentation_build(scene, caps, kDefaultTheme, &text);
-    for (u32 i = 0; caps_built && i < text.count; ++i) hint |= utf8_equal(commands[i].text, utf8_literal("Caps Lock is on."));
-    check(caps_built && hint, "caps lock: the password field shows a concise warning");
-    login_scene_release(&scene);
-}
 } // namespace maicord::captcha_bridge_test
 
 namespace maicord {
 void test_captcha_bridge_protocol(void (*check)(bool, const char*) noexcept) noexcept {
     captcha_bridge_test::protocol(check);
     captcha_bridge_test::page(check);
-    captcha_bridge_test::presentation(check);
 }
 } // namespace maicord

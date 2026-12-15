@@ -26,8 +26,7 @@ struct ProtoSource {
                                       : 0;
     }
     __declspec(noinline) u8 at(u32 p) const noexcept {
-        if (raw.data)
-            return raw[p];
+        if (raw.data) return raw[p];
         const u32 quartet = p / 3;
         if (quartet != cached_quartet) {
             const char* text = encoded.data + quartet * 4;
@@ -41,22 +40,17 @@ struct ProtoSource {
     }
 };
 
-inline ProtoSource proto_source(const ConstSlice<u8>& bytes) noexcept {
-    return {bytes, {}, bytes.count};
-}
+inline ProtoSource proto_source(const ConstSlice<u8>& bytes) noexcept { return {bytes, {}, bytes.count}; }
 
 // A base-128 varint of at most ten bytes in [p, end).
 __declspec(noinline) inline bool proto_varint(const ProtoSource& w, u32& p, u32 end, u64& n) noexcept {
     n = 0;
     for (u32 i = 0; i < 10; ++i) {
-        if (p >= end)
-            return false;
+        if (p >= end) return false;
         const u8 b = w.at(p++);
-        if (i == 9 && b > 1)
-            return false;
+        if (i == 9 && b > 1) return false;
         n |= static_cast<u64>(b & 127) << (i * 7);
-        if (!(b & 128))
-            return true;
+        if (!(b & 128)) return true;
     }
     return false;
 }
@@ -66,8 +60,7 @@ __declspec(noinline) inline bool proto_varint(const ProtoSource& w, u32& p, u32 
 __declspec(noinline) inline bool
 proto_tag(const ProtoSource& w, u32& p, u32 end, u32& field, u32& type) noexcept {
     u64 n = 0;
-    if (!proto_varint(w, p, end, n) || n > ~u32{0} || !(n >> 3))
-        return false;
+    if (!proto_varint(w, p, end, n) || n > ~u32{0} || !(n >> 3)) return false;
     field = static_cast<u32>(n >> 3);
     type = static_cast<u32>(n & 7);
     return true;
@@ -76,8 +69,7 @@ proto_tag(const ProtoSource& w, u32& p, u32 end, u32& field, u32& type) noexcept
 // A length prefix whose payload [p, stop) fits before end.
 __declspec(noinline) inline bool proto_length(const ProtoSource& w, u32& p, u32 end, u32& stop) noexcept {
     u64 n = 0;
-    if (!proto_varint(w, p, end, n) || n > end - p)
-        return false;
+    if (!proto_varint(w, p, end, n) || n > end - p) return false;
     stop = p + static_cast<u32>(n);
     return true;
 }
@@ -86,32 +78,25 @@ __declspec(noinline) inline bool proto_length(const ProtoSource& w, u32& p, u32 
 __declspec(noinline) inline bool proto_skip(const ProtoSource& w, u32& p, u32 end, u32 type, u32 field,
                                             u32 depth = 0) noexcept {
     u64 n = 0;
-    if (type == 0)
-        return proto_varint(w, p, end, n);
+    if (type == 0) return proto_varint(w, p, end, n);
     if (type == 1 || type == 5) {
         const u32 bytes = type == 1 ? 8 : 4;
-        if (bytes > end - p)
-            return false;
+        if (bytes > end - p) return false;
         p += bytes;
         return true;
     }
     if (type == 2) {
         u32 stop = 0;
-        if (!proto_length(w, p, end, stop))
-            return false;
+        if (!proto_length(w, p, end, stop)) return false;
         p = stop;
         return true;
     }
-    if (type != 3 || depth >= 16)
-        return false;
+    if (type != 3 || depth >= 16) return false;
     while (p < end) {
         u32 f = 0, t = 0;
-        if (!proto_tag(w, p, end, f, t))
-            return false;
-        if (t == 4)
-            return f == field;
-        if (!proto_skip(w, p, end, t, f, depth + 1))
-            return false;
+        if (!proto_tag(w, p, end, f, t)) return false;
+        if (t == 4) return f == field;
+        if (!proto_skip(w, p, end, t, f, depth + 1)) return false;
     }
     return false;
 }
@@ -119,8 +104,7 @@ __declspec(noinline) inline bool proto_skip(const ProtoSource& w, u32& p, u32 en
 // Little-endian fixed64 at p; the caller checked that eight bytes remain.
 inline u64 proto_fixed64(const ProtoSource& w, u32 p) noexcept {
     u64 value = 0;
-    for (u32 i = 0; i < 8; ++i)
-        value |= static_cast<u64>(w.at(p + i)) << (i * 8);
+    for (u32 i = 0; i < 8; ++i) value |= static_cast<u64>(w.at(p + i)) << (i * 8);
     return value;
 }
 
@@ -138,10 +122,8 @@ struct ProtoWriter {
     bool ok;
 
     void byte(u8 value) noexcept {
-        if (at < output.count)
-            output.data[at] = value;
-        else
-            ok = false;
+        if (at < output.count) output.data[at] = value;
+        else ok = false;
         ++at;
     }
     __declspec(noinline) void varint(u64 value) noexcept {
@@ -151,9 +133,7 @@ struct ProtoWriter {
             byte(static_cast<u8>(low | (value ? 128 : 0)));
         } while (value);
     }
-    void tag(u32 field, u32 type) noexcept {
-        varint((static_cast<u64>(field) << 3) | type);
-    }
+    void tag(u32 field, u32 type) noexcept { varint((static_cast<u64>(field) << 3) | type); }
     // A varint field, and a length-delimited string field.
     void scalar(u32 field, u64 value) noexcept {
         tag(field, 0);
@@ -165,8 +145,7 @@ struct ProtoWriter {
         bytes(text.data, text.bytes);
     }
     __declspec(noinline) void fixed64(u64 value) noexcept {
-        for (u32 i = 0; i < 8; ++i)
-            byte(static_cast<u8>(value >> (i * 8)));
+        for (u32 i = 0; i < 8; ++i) byte(static_cast<u8>(value >> (i * 8)));
     }
     void bytes(const void* data, u32 count) noexcept {
         if (count > output.count - minimum(at, output.count)) {
@@ -191,13 +170,11 @@ struct ProtoWriter {
             return;
         }
         u32 p = begin;
-        for (; p < end && p % 3; ++p)
-            output.data[at++] = source.at(p);
+        for (; p < end && p % 3; ++p) output.data[at++] = source.at(p);
         const u32 whole = (end - p) / 3 * 3;
         base64_decode({source.encoded.data + p / 3 * 4, whole / 3 * 4}, {output.data + at, whole});
         at += whole;
-        for (p += whole; p < end; ++p)
-            output.data[at++] = source.at(p);
+        for (p += whole; p < end; ++p) output.data[at++] = source.at(p);
     }
 };
 
@@ -221,8 +198,7 @@ inline bool proto_write_settings_patch(const ConstSlice<u8>& proto, u32 version,
     copy_bytes(output.data, kSettingsPatchHead, kSettingsPatchHeadBytes);
     u32 at = kSettingsPatchHeadBytes;
     const u32 encoded = base64_encoded_size(proto.count);
-    if (!base64_encode(proto, {reinterpret_cast<char*>(output.data + at), encoded}).ok())
-        return false;
+    if (!base64_encode(proto, {reinterpret_cast<char*>(output.data + at), encoded}).ok()) return false;
     at += encoded;
     output.data[at++] = '"';
     if (version || present) {

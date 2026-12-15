@@ -26,19 +26,9 @@ inline constexpr u32 kRestAuditReasonMaximumEncodedBytes = kRestAuditReasonMaxim
 // X-Discord-Original-MD5.
 inline constexpr u32 kRestExtraHeadersMaximumBytes = 9 * 1024;
 
-enum class RestMethod : u8 {
-    get,
-    post,
-    put,
-    patch,
-    delete_method,
-    head,
-};
+enum class RestMethod : u8 { get, post, put, patch, delete_method, head };
 
-enum class RestAuthorization : u8 {
-    none,
-    normal_user,
-};
+enum class RestAuthorization : u8 { none, normal_user };
 
 // Normal-user requests use the session token verbatim and attach client
 // metadata headers. The timezone is optional because a native Windows zone name
@@ -103,13 +93,7 @@ struct RestRequestHead {
 inline constexpr u32 kRestMultipartBoundaryMaximumBytes = 70;
 bool rest_multipart_boundary_valid(const ConstSlice<u8>& boundary) noexcept;
 
-enum class RestRequestError : u8 {
-    none,
-    invalid_input,
-    invalid_target,
-    invalid_token,
-    output_capacity,
-};
+enum class RestRequestError : u8 { none, invalid_input, invalid_target, invalid_token, output_capacity };
 
 struct RestRequestWriteResult {
     u32 bytes;
@@ -118,9 +102,7 @@ struct RestRequestWriteResult {
     // after an empty authorization header.
     u32 caller_headers_at;
 
-    constexpr bool ok() const noexcept {
-        return error == RestRequestError::none;
-    }
+    constexpr bool ok() const noexcept { return error == RestRequestError::none; }
 };
 
 struct RestAuditReasonResult {
@@ -148,7 +130,6 @@ u32 rest_append_extra_header(const Slice<u8>& output, u32 used, const Utf8View& 
 // 523 or 524 (its `retries` option, backed off, with X-Failed-Requests counting the failed tries):
 // message history, pins, recent mentions, a channel's invites and thread search. 0 for anything else.
 u8 rest_retry_budget(RestMethod method, ConstSlice<u8> target) noexcept;
-// The statuses the client retries.
 constexpr bool rest_retryable_status(u16 status) noexcept {
     return status == 502 || status == 504 || status == 507 || status == 598 || status == 599 ||
            (status >= 522 && status <= 524);
@@ -164,6 +145,12 @@ constexpr bool rest_retryable_status(u16 status) noexcept {
 // The caller owns secure erasure of the plaintext output after TLS framing.
 RestRequestWriteResult write_rest_request_head(const RestRequestHead& request,
                                                const Slice<u8>& output) noexcept;
+// The same head for a request whose parts passed those checks where they entered the client: the REST client's
+// submit (target, method, body, audit reason, extra headers, boundary), its configuration and session metadata (user
+// headers), its credential and the cookie jar. Nothing is checked again but the extra header lines, which a client
+// joins from two checked parts; a head that does not fit is refused as above.
+RestRequestWriteResult rest_write_checked_request_head(const RestRequestHead& request,
+                                                       const Slice<u8>& output) noexcept;
 
 enum class RestUserPropertiesError : u8 {
     none,
@@ -182,10 +169,7 @@ RestUserPropertiesResult write_rest_user_super_properties(const GatewayUserPrope
                                                           const Slice<u8>& json_scratch,
                                                           const Slice<u8>& output) noexcept;
 
-enum RateLimitField : u32 {
-    rate_limit_field_retry_after = 1u << 0,
-    rate_limit_field_global = 1u << 1,
-};
+enum RateLimitField : u32 { rate_limit_field_retry_after = 1u << 0, rate_limit_field_global = 1u << 1 };
 
 // The rate-limit fields of a head that the client acts on: Retry-After and
 // X-RateLimit-Global (a global 429). Like Discord's clients, the client
@@ -198,23 +182,9 @@ struct RateLimitHeaders {
 
 // Coarse response representation metadata. These values do not keep header text,
 // so they are safe to include in diagnostics.
-enum class RestContentType : u8 {
-    missing,
-    json,
-    html,
-    text,
-    other,
-};
+enum class RestContentType : u8 { missing, json, html, text, other };
 
-enum class RestContentEncoding : u8 {
-    missing,
-    identity,
-    gzip,
-    deflate,
-    brotli,
-    zstd,
-    other,
-};
+enum class RestContentEncoding : u8 { missing, identity, gzip, deflate, brotli, zstd, other };
 
 enum class RestBodyKind : u8 {
     empty,
@@ -233,12 +203,7 @@ struct RestRepresentation {
     RestContentEncoding content_encoding;
 };
 
-enum class RestHeadError : u8 {
-    none,
-    http,
-    duplicate_rate_field,
-    invalid_rate_value,
-};
+enum class RestHeadError : u8 { none, http, duplicate_rate_field, invalid_rate_value };
 
 struct RestHeadResult {
     HttpResponseHead head;
@@ -282,9 +247,7 @@ struct RateLimitBodyResult {
     RateLimitBodyError error;
     bool global;
 
-    constexpr bool ok() const noexcept {
-        return error == RateLimitBodyError::none;
-    }
+    constexpr bool ok() const noexcept { return error == RateLimitBodyError::none; }
 };
 
 RateLimitBodyResult decode_rate_limit_body(Utf8View body, Slice<u32> structural_scratch,
@@ -297,12 +260,7 @@ RateLimitBodyResult decode_rate_limit_body(Utf8View body, Slice<u32> structural_
 RateLimitBodyResult decode_search_indexing_body(const Utf8View& body, const Slice<u32>& structural_scratch,
                                             u32 maximum_depth) noexcept;
 
-enum class RestMajorParameter : u8 {
-    none,
-    channel,
-    guild,
-    webhook,
-};
+enum class RestMajorParameter : u8 { none, channel, guild, webhook };
 
 // route_id names a normalized endpoint template owned by the caller. major_key
 // is the channel/guild ID or a stable webhook-ID+token hash. Diagnostics name

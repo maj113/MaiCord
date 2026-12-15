@@ -20,9 +20,7 @@ namespace {
 u32 g_failures = 0;
 } // namespace
 
-void expect(bool condition, const char* name) noexcept {
-    test_check(&g_failures, condition, name);
-}
+void expect(bool condition, const char* name) noexcept { test_check(&g_failures, condition, name); }
 } // namespace maicord
 
 MAICORD_TEST_ENTRY(maicord_transport_entry) {

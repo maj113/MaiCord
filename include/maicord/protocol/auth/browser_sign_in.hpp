@@ -20,7 +20,7 @@ enum class BrowserSignInError : u8 {
 };
 
 // Views are invalid once input/decoded_query is erased or changed. The receiver
-// supplies locked storage; the protocol code never allocates or keeps secrets.
+// supplies secure storage; the protocol code never allocates or keeps secrets.
 struct BrowserSignInRequest {
     JsonString token;
     JsonString nonce;

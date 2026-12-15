@@ -6,8 +6,6 @@
 #include "maicord/sys/simd.hpp"
 
 namespace maicord::protocol_detail {
-
-// One name of a fixed list of JSON member names.
 template <usize N> struct MemberName {
     char text[N];
     constexpr MemberName(const char (&source)[N]) noexcept {

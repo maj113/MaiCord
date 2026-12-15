@@ -2,16 +2,10 @@
 // client data and the credential JSON the second request carries. Real authenticators are not exercised here.
 #include "maicord/protocol/auth/webauthn_mfa.hpp"
 #include "maicord/core/memory.hpp"
-#include "../../support/test_output.hpp"
+#include "../../support/test_check.hpp"
 
 namespace maicord {
 namespace {
-
-u32 g_failures;
-
-void check(bool valid, const char* label) noexcept {
-    test_check(&g_failures, valid, label);
-}
 
 constexpr char kCreation[] =
     R"({"publicKey":{"challenge":"AQIDBA","rp":{"id":"discord.com","name":"Discord"},)"
@@ -106,8 +100,7 @@ void test_decode() noexcept {
               decode("{}", &untouched).error == WebAuthnMfaError::missing_required_field,
           "a challenge that is not base64url, of the wrong shape or empty is refused");
     u8 long_id[100];
-    for (u32 i = 0; i < sizeof(long_id); ++i)
-        long_id[i] = 'A';
+    for (u32 i = 0; i < sizeof(long_id); ++i) long_id[i] = 'A';
     char long_json[320];
     const char head[] = R"({"publicKey":{"challenge":"AQIDBA","rp":{"id":"discord.com"},"user":{"id":")";
     u32 at = 0;
@@ -155,8 +148,7 @@ void test_attestation_object() noexcept {
 
     const u8 statement[] = {0xA1, 0x63, 'a', 'l', 'g', 0x26};
     u8 data[300];
-    for (u32 i = 0; i < sizeof(data); ++i)
-        data[i] = static_cast<u8>(i);
+    for (u32 i = 0; i < sizeof(data); ++i) data[i] = static_cast<u8>(i);
     object = {utf8_literal("packed"), {statement, sizeof(statement)}, {data, 200}};
     written = webauthn_mfa_write_attestation_object(object, Slice<u8>{output, 600});
     // map, "fmt" + 7 bytes, "attStmt" + the statement, "authData" + 0x58 0xC8 + 200 bytes.
@@ -174,8 +166,7 @@ void test_attestation_object() noexcept {
               output[1 + 4 + 7 + 8 + sizeof(statement) + 9 + 2] == 0x2C,
           "authenticator data of 300 bytes takes a two-byte length");
     u8 guard[8];
-    for (u8& byte : guard)
-        byte = 0xEE;
+    for (u8& byte : guard) byte = 0xEE;
     check(webauthn_mfa_write_attestation_object(object, Slice<u8>{guard, 8}).error == WebAuthnMfaError::output_too_small &&
               guard[0] == 0xEE,
           "an attestation object that does not fit is not written");
@@ -185,17 +176,14 @@ void test_attestation_object() noexcept {
 
     // "none" attestations drop the key's AAGUID; data without attested credential data is left alone.
     u8 attested[60];
-    for (u32 i = 0; i < sizeof(attested); ++i)
-        attested[i] = 0x55;
+    for (u32 i = 0; i < sizeof(attested); ++i) attested[i] = 0x55;
     attested[32] = 0x45;
     webauthn_mfa_clear_aaguid(attested, sizeof(attested));
     bool cleared = true, kept = attested[36] == 0x55 && attested[53] == 0x55;
-    for (u32 i = 37; i < 53; ++i)
-        cleared = cleared && attested[i] == 0;
+    for (u32 i = 37; i < 53; ++i) cleared = cleared && attested[i] == 0;
     check(cleared && kept, "the AAGUID's 16 bytes are zeroed, and nothing around them");
     attested[32] = 0x05;
-    for (u32 i = 37; i < 53; ++i)
-        attested[i] = 0x77;
+    for (u32 i = 37; i < 53; ++i) attested[i] = 0x77;
     webauthn_mfa_clear_aaguid(attested, sizeof(attested));
     check(attested[37] == 0x77 && attested[52] == 0x77, "authenticator data without the AT flag is left alone");
 }
@@ -260,8 +248,7 @@ void test_attestation() noexcept {
           "no transports is an empty list, an unknown attachment null and RS256 -257");
 
     u8 guard[40];
-    for (u8& byte : guard)
-        byte = 0xEE;
+    for (u8& byte : guard) byte = 0xEE;
     written = webauthn_mfa_write_attestation(view, Slice<u8>{guard, 40});
     check(written.error == WebAuthnMfaError::output_too_small && written.bytes > 40 && guard[0] == 0xEE &&
               guard[39] == 0xEE,

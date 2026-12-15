@@ -6,15 +6,11 @@
 #include "../../fixtures/rest_gzip_fixtures.hpp"
 #include "maicord/protocol/encoding/writer.hpp"
 #include "maicord/media/image/png_encode.hpp"
-#include "../../support/test_output.hpp"
+#include "../../support/test_check.hpp"
 #include "../../support/released_memory.hpp"
 
 namespace maicord {
 namespace user_settings_storage {
-u32 failures;
-void check(bool pass, const char* label) noexcept {
-    test_check(&failures, pass, label);
-}
 struct Probe : RestClientProbe {
     RestClientRequest request(RestMethod method, u64 id, ConstSlice<u8> body = {}) noexcept {
         static constexpr char target[] = "/api/v9/users/@me/settings-proto/2";
@@ -84,7 +80,7 @@ u32 user_settings_rest_storage_fixture() noexcept {
     memset(payload, 'a', sizeof(payload)); payload[0] = '"'; payload[sizeof(payload) - 1] = '"';
     Probe probe;
     check(probe.initialize(256 * 1024), "settings owner fixture initializes without network work");
-    if (!probe.runtime || !probe.client.worker.thread) return failures + 1;
+    if (!probe.runtime || !probe.client.worker.thread) return g_failures + 1;
     auto* r = probe.runtime;
     const u32 baseline = r->allocation_bytes;
     const auto patch = probe.request(RestMethod::patch, 1001, {payload, sizeof(payload)});
@@ -136,7 +132,7 @@ u32 user_settings_rest_storage_fixture() noexcept {
                    : bank && r->extended_body_bytes == 2 * 1024 * 1024 &&
                          bytes_equal(r->request_body, payload, sizeof(payload))),
             "large settings admission copies a large body into a bank and commits nothing ahead of a large response");
-        if (!submitted.ok()) return failures + 1;
+        if (!submitted.ok()) return g_failures + 1;
         check(rest_client_submit_user_settings(&probe.client, request, 2 * 1024 * 1024).error ==
             RestClientSubmitError::busy && r->extended_body == bank,
             "busy settings admission cannot replace existing bank");
@@ -288,7 +284,6 @@ u32 user_settings_rest_storage_fixture() noexcept {
         check(rest_client_take_response(&probe.client, &large_response, {}).ok() && large_response.request_id == 5002,
               "the small large-entry request cancels like any other");
     }
-    // Make signal posting fail without a worker and verify synchronous rollback.
     const auto loop = probe.client.worker.loop;
     probe.client.worker.loop = {};
     check(rest_client_submit_user_settings(&probe.client, cancelled, 2 * 1024 * 1024).error ==
@@ -309,7 +304,7 @@ u32 user_settings_rest_storage_fixture() noexcept {
     probe.runtime = nullptr;
     check(!probe.client.runtime && memory_released(destroy_bank),
         "joined storage teardown releases the body reservation of a pending extended response");
-    return failures;
+    return g_failures;
 }
 } // namespace user_settings_storage
 } // namespace maicord

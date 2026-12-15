@@ -26,11 +26,7 @@ enum class WebSocketHandshakeError : u8 {
     unsolicited_subprotocol,
 };
 
-enum class WebSocketHandshakeState : u8 {
-    complete,
-    need_more,
-    error,
-};
+enum class WebSocketHandshakeState : u8 { complete, need_more, error };
 
 using WebSocketHandshakeWriteResult = ByteResult<WebSocketHandshakeError>;
 
@@ -40,9 +36,7 @@ struct WebSocketHandshakeValidation {
     WebSocketHandshakeError error;
     WebSocketHandshakeState state;
 
-    constexpr bool ok() const noexcept {
-        return state == WebSocketHandshakeState::complete;
-    }
+    constexpr bool ok() const noexcept { return state == WebSocketHandshakeState::complete; }
 };
 
 WebSocketHandshakeWriteResult websocket_encode_client_key(const ConstSlice<u8>& nonce,
@@ -52,6 +46,11 @@ WebSocketHandshakeWriteResult websocket_encode_client_key(const ConstSlice<u8>& 
 struct WebSocketPageFields {
     ConstSlice<u8> accept_language;
     ConstSlice<u8> cookie;
+#if defined(__ANDROID__)
+    // Origin: https://discord.com, which the Android client's own sockets do not send and remote-auth-gateway
+    // requires (it answers 403 without it).
+    bool origin;
+#endif
 };
 
 // The browser opening request: Origin https://discord.com, the client

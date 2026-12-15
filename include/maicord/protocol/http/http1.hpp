@@ -29,11 +29,7 @@ enum class HttpError : u8 {
     invalid_trailer,
 };
 
-enum class HttpParseState : u8 {
-    complete,
-    need_more,
-    error,
-};
+enum class HttpParseState : u8 { complete, need_more, error };
 
 struct HttpField {
     ConstSlice<u8> name;
@@ -63,17 +59,10 @@ struct HttpHeadResult {
     HttpError error;
     HttpParseState state;
 
-    constexpr bool ok() const noexcept {
-        return state == HttpParseState::complete;
-    }
+    constexpr bool ok() const noexcept { return state == HttpParseState::complete; }
 };
 
-enum class HttpBodyKind : u8 {
-    none,
-    content_length,
-    chunked,
-    until_close,
-};
+enum class HttpBodyKind : u8 { none, content_length, chunked, until_close };
 
 HttpHeadResult http_parse_response_head(ConstSlice<u8> input, u32 maximum_header_bytes, u32 maximum_fields,
                                         HttpFieldVisitor visitor, void* context) noexcept;
@@ -115,14 +104,7 @@ struct HttpRequestFields {
 HttpRequestError http_parse_request_fields(const HttpRequestHead& head, const char* names, u32 wanted,
                                            u32 maximum_body_bytes, HttpRequestFields* fields) noexcept;
 
-enum class HttpChunkState : u8 {
-    size,
-    data,
-    data_terminator,
-    trailers,
-    complete,
-    failed,
-};
+enum class HttpChunkState : u8 { size, data, data_terminator, trailers, complete, failed };
 
 struct HttpChunkDecoder {
     u64 chunk_remaining;
@@ -136,12 +118,7 @@ struct HttpChunkDecoder {
     HttpChunkState state;
 };
 
-enum class HttpChunkStepState : u8 {
-    data,
-    need_more,
-    complete,
-    error,
-};
+enum class HttpChunkStepState : u8 { data, need_more, complete, error };
 
 struct HttpChunkStep {
     ConstSlice<u8> data;
@@ -149,9 +126,7 @@ struct HttpChunkStep {
     HttpError error;
     HttpChunkStepState state;
 
-    constexpr bool ok() const noexcept {
-        return state != HttpChunkStepState::error;
-    }
+    constexpr bool ok() const noexcept { return state != HttpChunkStepState::error; }
 };
 
 bool http_chunk_decoder_initialize(HttpChunkDecoder* decoder, u64 maximum_body_bytes,
@@ -159,12 +134,7 @@ bool http_chunk_decoder_initialize(HttpChunkDecoder* decoder, u64 maximum_body_b
                                    u32 maximum_trailers) noexcept;
 HttpChunkStep http_chunk_decode(HttpChunkDecoder* decoder, ConstSlice<u8> input) noexcept;
 
-enum class HttpResponseDecoderState : u8 {
-    head,
-    body,
-    complete,
-    failed,
-};
+enum class HttpResponseDecoderState : u8 { head, body, complete, failed };
 
 enum class HttpResponseDecoderError : u8 {
     none,
@@ -197,6 +167,8 @@ struct HttpResponseDecoder {
     u32 informational_responses;
     u32 maximum_header_bytes;
     u32 maximum_fields;
+    // The most bytes of the input storage written since initialization, from its start: the part to erase.
+    u32 input_written;
     HttpResponseDecoderState state;
     HttpResponseDecoderError error;
     bool request_was_head;
@@ -208,9 +180,7 @@ struct HttpResponseDecoderStep {
     HttpResponseDecoderState state;
     HttpResponseDecoderError error;
 
-    constexpr bool ok() const noexcept {
-        return error == HttpResponseDecoderError::none;
-    }
+    constexpr bool ok() const noexcept { return error == HttpResponseDecoderError::none; }
 };
 
 // The input storage holds at least maximum_header_bytes. The optional retained-head span must be empty or at

@@ -1,14 +1,9 @@
 #include "maicord/protocol/http/cookie_jar.hpp"
 #include "maicord/core/memory.hpp"
-#include "../../support/test_output.hpp"
+#include "../../support/test_check.hpp"
 
 namespace maicord {
 namespace cookie_jar_test {
-
-u32 failures;
-void check(bool success, const char* message) noexcept {
-    test_check(&failures, success, message);
-}
 
 // Synthetic values only.
 constexpr u64 kNow = 1'790'000'000'000ull; // 2026-09-21 14:13:20 UTC
@@ -22,8 +17,7 @@ u8 header[kCookieHeaderMaximumBytes];
 bool header_is(const CookieRequest& request, u64 now, const char* expected) noexcept {
     const u32 bytes = cookie_jar_header(&jar, request, now, {header, sizeof(header)});
     u32 length = 0;
-    while (expected[length])
-        ++length;
+    while (expected[length]) ++length;
     return bytes == length && bytes_equal(header, expected, length);
 }
 
@@ -33,8 +27,7 @@ bool set(const CookieRequest& request, const char* line, u64 now = kNow) noexcep
     constexpr char prefix[] = "HTTP/1.1 200 OK\r\nSet-Cookie: ";
     u32 length = sizeof(prefix) - 1;
     copy_bytes(head, prefix, length);
-    while (*line)
-        head[length++] = *line++;
+    while (*line) head[length++] = *line++;
     copy_bytes(head + length, "\r\n\r\n", 4);
     return cookie_jar_store_response(&jar, request, {reinterpret_cast<const u8*>(head), length + 4}, now) == 1;
 }
@@ -95,8 +88,7 @@ void test_rejections() noexcept {
     static char line[kCookieMaximumNameValueBytes + 8];
     line[0] = 'n';
     line[1] = '=';
-    for (u32 i = 2; i <= kCookieMaximumNameValueBytes; ++i)
-        line[i] = 'v';
+    for (u32 i = 2; i <= kCookieMaximumNameValueBytes; ++i) line[i] = 'v';
     line[kCookieMaximumNameValueBytes + 1] = 0;
     const bool limit = set(kApi, line);
     line[kCookieMaximumNameValueBytes + 1] = 'v';
@@ -136,8 +128,7 @@ void test_capacity() noexcept {
     stored &= set(kApi, line, kNow + 100);
     u32 bytes = cookie_jar_header(&jar, kApi, kNow + 100, {header, sizeof(header)});
     bool second = false;
-    for (u32 i = 0; i + 3 < bytes; ++i)
-        second |= bytes_equal(header + i, "cB=", 3);
+    for (u32 i = 0; i + 3 < bytes; ++i) second |= bytes_equal(header + i, "cB=", 3);
     check(stored && jar.count == kCookieJarCapacity && !second && bytes == kCookieJarCapacity * 6 - 2,
           "cookies: a full jar evicts its least recently used cookie");
 }
@@ -196,5 +187,5 @@ MAICORD_TEST_ENTRY(maicord_cookie_jar_entry) {
     test_capacity();
     test_persistence();
     test_copy();
-    maicord::test_exit(failures, "cookie jar");
+    maicord::test_exit(maicord::g_failures, "cookie jar");
 }

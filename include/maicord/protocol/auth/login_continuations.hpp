@@ -19,21 +19,16 @@ struct UserAuthResetWriteResult {
     UserAuthWriteError error;
     constexpr bool ok() const noexcept { return error == UserAuthWriteError::none; }
 };
-// Explicit measurements validate inputs and never touch storage. Writers take an
-// output that no input overlaps and perform every capacity check before writing.
-// token_prefix_bytes ends after the encoded token, before the password comma.
-UserAuthResetWriteResult user_auth_measure_reset_password_request(
-    const UserAuthResetPasswordRequest& request) noexcept;
+// Writers take an output that no input overlaps and check every input and the capacity before writing; a short
+// output fails with output_too_small and the bytes the body needs. token_prefix_bytes ends after the encoded token,
+// before the password comma.
 UserAuthResetWriteResult user_auth_write_reset_password_request(
     const UserAuthResetPasswordRequest& request, Slice<u8> output) noexcept;
 // Starts with ,"password": and closes the complete initial reset object.
-UserAuthWriteResult user_auth_measure_reset_password_tail(Utf8View password) noexcept;
 UserAuthWriteResult user_auth_write_reset_password_tail(Utf8View password, Slice<u8> output) noexcept;
 // Replace the retained initial body's final brace with this complete suffix.
 // Code normalization is the caller's method-specific responsibility. WebAuthn
 // accepts only the typed native assertion schema, never an arbitrary token.
-UserAuthWriteResult user_auth_measure_reset_mfa_suffix(
-    Utf8View code, Utf8View ticket, UserAuthMfaType type) noexcept;
 UserAuthWriteResult user_auth_write_reset_mfa_suffix(
     Utf8View code, Utf8View ticket, UserAuthMfaType type, Slice<u8> output) noexcept;
 } // namespace maicord

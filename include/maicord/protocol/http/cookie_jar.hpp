@@ -25,18 +25,9 @@ inline constexpr u32 kCookieHeaderMaximumBytes = kCookieJarTextBytes + 3 * kCook
 // cookie_jar_encode_persistent output for a full jar fits this.
 inline constexpr u32 kCookieJarPersistentMaximumBytes = 4 + kCookieJarCapacity * 24 + kCookieJarTextBytes;
 
-enum CookieFlag : u8 {
-    cookie_secure = 1u << 0,
-    cookie_http_only = 1u << 1,
-    cookie_host_only = 1u << 2,
-};
+enum CookieFlag : u8 { cookie_secure = 1u << 0, cookie_http_only = 1u << 1, cookie_host_only = 1u << 2 };
 
-enum class CookieSameSite : u8 {
-    unspecified,
-    none,
-    lax,
-    strict,
-};
+enum class CookieSameSite : u8 { unspecified, none, lax, strict };
 
 // text[offset...] holds the name, value, domain (lowercase, no leading dot)
 // and path. expires_ms is 0 for a session cookie; times are Unix milliseconds.
@@ -78,6 +69,9 @@ struct CookieRequest {
 // many cookies were stored.
 u32 cookie_jar_store_response(CookieJar* jar, const CookieRequest& request, const ConstSlice<u8>& head,
                               u64 now_ms) noexcept;
+// The same for the Set-Cookie field values of a complete head that the caller parsed, in their order.
+void cookie_jar_store_values(CookieJar* jar, const CookieRequest& request, ConstSlice<ConstSlice<u8>> values,
+                             u64 now_ms) noexcept;
 // Writes the Cookie header value for the request ("a=1; b=2", longer paths
 // first, then older cookies first) into kCookieHeaderMaximumBytes of output
 // and marks the cookies used. Returns the bytes, 0 when no cookie matches.

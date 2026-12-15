@@ -9,9 +9,8 @@ bool measure_encoded_string(const Utf8View& source, bool require_nonempty, u32 m
                             EncodedString* output) noexcept {
     u32 bytes = 0;
     if ((require_nonempty && source.bytes == 0) || source.bytes > maximum_bytes ||
-        !utf8_validate(source).valid || !measure_json_string(source, &bytes)) {
+        !utf8_validate(source).valid || !measure_json_string(source, &bytes))
         return false;
-    }
     *output = EncodedString{source, bytes};
     return true;
 }
@@ -28,9 +27,7 @@ bool measure_json_string(const Utf8View& source, u32* encoded_bytes) noexcept {
                  : value < 0x20 ? 6
                                 : 1;
     }
-    if (bytes > 0xFFFFFFFFull) {
-        return false;
-    }
+    if (bytes > 0xFFFFFFFFull) return false;
     *encoded_bytes = static_cast<u32>(bytes);
     return true;
 }
@@ -73,11 +70,6 @@ bool encoded_string(const Utf8View& source, bool require_nonempty, EncodedString
 
 bool encoded_string(const Utf8View& source, u32 maximum_bytes, EncodedString* output) noexcept {
     return measure_encoded_string(source, true, maximum_bytes, output);
-}
-
-void write_encoded(u8* output, u32* offset, const EncodedString& string) noexcept {
-    write_json_string(output + *offset, string.source);
-    *offset += string.bytes;
 }
 
 bool audit_reason_encodes(const Utf8View& reason) noexcept {

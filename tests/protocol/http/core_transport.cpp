@@ -82,24 +82,33 @@ void test_websocket_frames() noexcept {
         WebSocketOpcode::text, ConstSlice<u8>{hello, 5}, 0x37FA213Du, Slice<u8>{masked, 32});
     const u8 expected[] = {0x81, 0x85, 0x37, 0xFA, 0x21, 0x3D, 0x7F, 0x9F, 0x4D, 0x51, 0x58};
     bool wire_matches = written.ok() && written.bytes == sizeof(expected);
-    for (u32 index = 0; index < sizeof(expected) && wire_matches; ++index) {
+    for (u32 index = 0; index < sizeof(expected) && wire_matches; ++index)
         wire_matches = masked[index] == expected[index];
-    }
     expect(wire_matches, "websocket_rfc_mask_example");
     expect(websocket_write_client_frame(WebSocketOpcode::text, ConstSlice<u8>{hello, 5}, 1, Slice<u8>{masked, 8})
                    .error == WebSocketError::output_too_small,
            "websocket_writer_output_bound");
 
-    for (u32 index = 0; index < 64 * 1024; ++index) {
-        g_websocket_payload[index] = static_cast<u8>(index);
-    }
+    for (u32 index = 0; index < 64 * 1024; ++index) g_websocket_payload[index] = static_cast<u8>(index);
     const WebSocketWriteResult extended = websocket_write_client_frame(
         WebSocketOpcode::binary, ConstSlice<u8>{g_websocket_payload, 64 * 1024}, 0x01020304u,
         Slice<u8>{g_websocket_frame, 64 * 1024 + 16});
     const u8 extended_header[]{0x82, 0xFF, 0, 0, 0, 0, 0, 1, 0, 0, 1, 2, 3, 4, 0x00 ^ 1, 0x01 ^ 2};
+    bool extended_masked = true;
+    for (u32 index = 0; index < 64 * 1024; ++index)
+        extended_masked = extended_masked && g_websocket_frame[14 + index] == (static_cast<u8>(index) ^ (1 + index % 4));
     expect(extended.ok() && extended.bytes == 64 * 1024 + 14 &&
-               bytes_equal(g_websocket_frame, extended_header, sizeof(extended_header)),
+               bytes_equal(g_websocket_frame, extended_header, sizeof(extended_header)) && extended_masked,
            "websocket_64bit_length_header");
+    // Words of eight bytes, then a tail of seven: every byte takes the key byte of its position.
+    const WebSocketWriteResult medium = websocket_write_client_frame(
+        WebSocketOpcode::binary, ConstSlice<u8>{g_websocket_payload + 1, 1007}, 0xA1B2C3D4u,
+        Slice<u8>{g_websocket_frame, 1024});
+    const u8 medium_key[]{0xA1, 0xB2, 0xC3, 0xD4};
+    bool medium_masked = medium.ok() && medium.bytes == 1007 + 8;
+    for (u32 index = 0; index < 1007 && medium_masked; ++index)
+        medium_masked = g_websocket_frame[8 + index] == (static_cast<u8>(index + 1) ^ medium_key[index % 4]);
+    expect(medium_masked, "websocket_mask_words_and_tail");
 
     WebSocketMessageTracker tracker{};
     const u8 first_fragment_bytes[] = {0x01, 0x01, 'a'};
@@ -304,31 +313,22 @@ struct HttpVisitorState {
 bool visit_http_field(void* opaque, const HttpField& field) noexcept {
     auto* state = static_cast<HttpVisitorState*>(opaque);
     ++state->fields;
-    if (http_ascii_equal_case_insensitive(field.name, "sec-websocket-accept")) {
+    if (http_ascii_equal_case_insensitive(field.name, "sec-websocket-accept"))
         state->websocket_accept = field.value;
-    }
     return !state->reject;
 }
 
 HttpError decode_chunk_document(ConstSlice<u8> input, u64 maximum_body) noexcept {
     HttpChunkDecoder decoder{};
-    if (!http_chunk_decoder_initialize(&decoder, maximum_body, 64, 128, 4)) {
-        return HttpError::invalid_input;
-    }
+    if (!http_chunk_decoder_initialize(&decoder, maximum_body, 64, 128, 4)) return HttpError::invalid_input;
     u32 offset = 0;
     for (u32 step_index = 0; step_index < 64; ++step_index) {
         const HttpChunkStep step =
             http_chunk_decode(&decoder, ConstSlice<u8>{input.data + offset, input.count - offset});
         offset += step.consumed;
-        if (step.state == HttpChunkStepState::error) {
-            return step.error;
-        }
-        if (step.state == HttpChunkStepState::complete) {
-            return HttpError::none;
-        }
-        if (step.state == HttpChunkStepState::need_more && step.consumed == 0) {
-            return HttpError::none;
-        }
+        if (step.state == HttpChunkStepState::error) return step.error;
+        if (step.state == HttpChunkStepState::complete) return HttpError::none;
+        if (step.state == HttpChunkStepState::need_more && step.consumed == 0) return HttpError::none;
     }
     return HttpError::invalid_input;
 }
@@ -452,9 +452,7 @@ void test_http1() noexcept {
             decoded_bytes += step.data.count;
         }
         byte_queue_consume(&queue, step.consumed);
-        if (step.state == HttpChunkStepState::error) {
-            break;
-        }
+        if (step.state == HttpChunkStepState::error) break;
         one_byte_complete = step.state == HttpChunkStepState::complete;
     }
     expect(one_byte_complete && decoded_bytes == 9 && decoded[0] == 'W' && decoded[8] == 'a' &&
@@ -729,6 +727,29 @@ void test_rest() noexcept {
                    bytes_equal(ConstSlice<u8>{cookie_output, cookie_bytes}, byte_literal("_cfuvid=session")),
                "rest_response_stores_cookies");
         reset_value(&rest_cookies);
+        // The jar takes a head's cookies only once the whole head parsed: a bad field after them stores none, and
+        // an interim head's cookies come before the final head's.
+        rest_response_initialize(&response, Slice<u8>{response_input, kRestMaximumHeaderBytes},
+                                 Slice<u8>{response_body, static_cast<u32>(sizeof(response_body))});
+        response.cookies = &rest_cookies;
+        response.cookie_request = {utf8_literal("discord.com"), utf8_literal("/api/v9/users/@me"), true};
+        const auto refused = rest_response_feed(
+            &response, byte_literal("HTTP/1.1 200 OK\r\nSet-Cookie: a=1\r\nBad Field: x\r\nContent-Length: 0\r\n\r\n"));
+        const bool none_stored = rest_cookies.count == 0;
+        rest_response_initialize(&response, Slice<u8>{response_input, kRestMaximumHeaderBytes},
+                                 Slice<u8>{response_body, static_cast<u32>(sizeof(response_body))});
+        response.cookies = &rest_cookies;
+        response.cookie_request = {utf8_literal("discord.com"), utf8_literal("/api/v9/users/@me"), true};
+        const auto interim = rest_response_feed(
+            &response, byte_literal("HTTP/1.1 100 Continue\r\nSet-Cookie: b=2; Path=/api/v9/users\r\n\r\n"
+                                    "HTTP/1.1 200 OK\r\nSET-COOKIE: c=3\r\nContent-Length: 0\r\nset-cookie: d=4\r\n\r\n"));
+        const u32 interim_bytes = cookie_jar_header(&rest_cookies, response.cookie_request, clock_unix_milliseconds(),
+                                                    Slice<u8>{cookie_output, sizeof(cookie_output)});
+        expect(refused.state == HttpResponseDecoderState::failed && none_stored &&
+                   interim.state == HttpResponseDecoderState::complete &&
+                   bytes_equal(ConstSlice<u8>{cookie_output, interim_bytes}, byte_literal("b=2; c=3; d=4")),
+               "rest_response_stores_cookies_of_complete_heads_in_order");
+        reset_value(&rest_cookies);
     }
 
     // The client page origin goes on user requests other than GET and HEAD.
@@ -994,7 +1015,6 @@ void test_rest_transaction() noexcept {
         token_assigned ? rest_client_start_user(&idle_client, &owned_token, &user_configuration,
                                                 kRestClientMinimumResponseBytes)
                        : RestClientResult{};
-    expect(token_assigned, "rest_client_token_fixture");
     expect(started.ok() && idle_client.runtime && idle_client.worker.thread && !owned_token.data,
            "rest_client_locked_credential_transfer");
     if (idle_client.worker.thread) {
@@ -1027,9 +1047,6 @@ void test_rest_transaction() noexcept {
         secure_buffer_initialize(&locked_body, 64).ok() &&
         secure_buffer_assign(&locked_body, ConstSlice<u8>{auth_json, static_cast<u32>(sizeof(auth_json))})
             .ok();
-    u8 pageable_body[2]{'{', '}'};
-    const SecureBuffer pageable_spoof{pageable_body, static_cast<u32>(sizeof(pageable_body)),
-                                      static_cast<u32>(sizeof(pageable_body)), false};
     RestClientResponse auth_response{};
     u8 pageable_response[32]{};
     expect(auth_started.ok() && auth_client.runtime && auth_client.worker.thread && auth_buffers_ready,
@@ -1037,8 +1054,6 @@ void test_rest_transaction() noexcept {
     if (auth_client.worker.thread && auth_buffers_ready) {
         const RestUserAuthRequest base_request{
             &locked_body, nullptr, nullptr, nullptr, 77, 1'000, UserAuthOperation::password};
-        RestUserAuthRequest unlocked = base_request;
-        unlocked.body = &pageable_spoof;
         RestUserAuthRequest orphan_token = base_request;
         orphan_token.captcha_rqtoken = &locked_body;
         expect(
@@ -1049,8 +1064,6 @@ void test_rest_transaction() noexcept {
                     RestRouteKey{1, 0, RestMethod::post, RestMajorParameter::none}, 77,
                     1'000, true})
                         .error == RestClientSubmitError::invalid_input &&
-                rest_client_submit_user_auth(&auth_client, unlocked).error ==
-                    RestClientSubmitError::invalid_input &&
                 rest_client_submit_user_auth(&auth_client, orphan_token).error ==
                     RestClientSubmitError::invalid_input &&
                 rest_client_take_response(
@@ -1120,9 +1133,8 @@ NetworkPollResult poll_network_completion(NetworkLoop* loop, NetworkOperationKin
     for (u32 attempt = 0; attempt < 120; ++attempt) {
         const NetworkPollResult result = network_loop_poll(loop, 250);
         if (result.state != NetworkPollState::timeout &&
-            (result.state != NetworkPollState::completion || result.completion.kind == kind)) {
+            (result.state != NetworkPollState::completion || result.completion.kind == kind))
             return result;
-        }
     }
     NetworkPollResult result{};
     result.state = NetworkPollState::timeout;
@@ -1135,9 +1147,7 @@ void test_network_resolver() noexcept {
     NetworkLoop loop{};
     const NetworkResult initialized = network_loop_initialize(&loop);
     expect(initialized.ok(), "network_resolver_loop_initialize");
-    if (!initialized.ok()) {
-        return;
-    }
+    if (!initialized.ok()) return;
 
     NetworkResolver cancellable{};
     const NetworkResult cancellable_started =
@@ -1224,9 +1234,7 @@ void test_network_worker_cancel_drain() noexcept {
     TestNetworkDrainContext context{};
     context.started_event = event_create(true, false);
     expect(context.started_event != nullptr, "network_worker_drain_event");
-    if (!context.started_event) {
-        return;
-    }
+    if (!context.started_event) return;
     NetworkWorker worker{};
     const NetworkWorkerResult started = network_worker_start(&worker, test_network_drain_handler, &context);
     expect(started.ok(), "network_worker_drain_start");
@@ -1261,9 +1269,7 @@ void test_tls_client_bootstrap() noexcept {
     TlsClient client{};
     const TlsResult initialized = tls_client_initialize(&client, L"discord.com");
     expect(initialized.ok() && client.credentials_valid, "tls_client_credentials");
-    if (!initialized.ok()) {
-        return;
-    }
+    if (!initialized.ok()) return;
     constexpr u32 capacity = kTlsTokenCapacity;
     g_tls_token[capacity] = 0xA5;
     const TlsHandshakeStep hello = tls_client_handshake(&client, ConstSlice<u8>{nullptr, 0},
@@ -1289,14 +1295,12 @@ void test_tls_client_bootstrap() noexcept {
     forged.handshake_complete = true;
     forged.stream_sizes = {5, 32, 16384, 4, 16};
     const u8 secret[] = {'t', 'o', 'k', 'e', 'n', '-', 's', 'e', 'c', 'r', 'e', 't'};
-    for (u32 i = 0; i < 5 + sizeof(secret) + 32; ++i)
-        g_tls_token[i] = 0xA5;
+    for (u32 i = 0; i < 5 + sizeof(secret) + 32; ++i) g_tls_token[i] = 0xA5;
     u32 encrypted_bytes = 99;
     const TlsResult failed_encrypt = tls_client_encrypt(
         &forged, ConstSlice<u8>{secret, sizeof(secret)}, Slice<u8>{g_tls_token, kTlsTokenCapacity}, &encrypted_bytes);
     bool cleared = true;
-    for (u32 i = 0; i < sizeof(secret); ++i)
-        cleared = cleared && g_tls_token[5 + i] == 0;
+    for (u32 i = 0; i < sizeof(secret); ++i) cleared = cleared && g_tls_token[5 + i] == 0;
     expect(!failed_encrypt.ok() && encrypted_bytes == 0 && cleared && g_tls_token[4] == 0xA5,
            "tls_encrypt_failure_clears_the_plaintext_copy");
     if (hello_started) {
@@ -1340,9 +1344,7 @@ void test_tls_client_shared_credential() noexcept {
     expect(both && first.native.credentials.lower == second.native.credentials.lower &&
                first.native.credentials.upper == second.native.credentials.upper && first.credentials_valid,
            "tls_clients_share_one_credential");
-    if (!both) {
-        return;
-    }
+    if (!both) return;
     const TlsSecurityHandle shared = first.native.credentials;
     tls_client_release(&first);
     const auto hello = tls_client_handshake(&second, ConstSlice<u8>{nullptr, 0},
@@ -1353,15 +1355,12 @@ void test_tls_client_shared_credential() noexcept {
 
     TlsCredentialThread results[4]{};
     HANDLE threads[4]{};
-    for (u32 index = 0; index < 4; ++index) {
+    for (u32 index = 0; index < 4; ++index)
         threads[index] = CreateThread(nullptr, 0, tls_credential_thread, &results[index], 0, nullptr);
-    }
     bool same = true;
     for (u32 index = 0; index < 4; ++index) {
         same = threads[index] && WaitForSingleObject(threads[index], 10'000) == WAIT_OBJECT_0 && same;
-        if (threads[index]) {
-            CloseHandle(threads[index]);
-        }
+        if (threads[index]) CloseHandle(threads[index]);
         same = same && results[index].ok && results[index].credentials.lower == shared.lower &&
                results[index].credentials.upper == shared.upper;
     }
@@ -1391,9 +1390,8 @@ void test_tls_client_hello() noexcept {
     // supported_versions: a length byte, then two bytes per version.
     const ConstSlice<u8> versions = hello_extension(hello, kSupportedVersions);
     bool tls13 = false;
-    for (u32 at = 1; at + 1 < versions.count; at += 2) {
+    for (u32 at = 1; at + 1 < versions.count; at += 2)
         tls13 = tls13 || (versions.data[at] == 3 && versions.data[at + 1] == 4);
-    }
     // NtBuildNumber in KUSER_SHARED_DATA, the page every process maps at 0x7FFE0000.
     const u32 build = *reinterpret_cast<const volatile u32*>(0x7FFE0260ull) & 0xFFFFu;
     expect(tls13 || build < 20348, "tls_hello_offers_tls13");

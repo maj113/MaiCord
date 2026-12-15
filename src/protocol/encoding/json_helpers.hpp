@@ -25,11 +25,9 @@ inline bool unicode_blank(u32 scalar) noexcept {
 
 // A nonempty single-line name without control scalars; nonblank also rejects whitespace-only names.
 inline bool name_text_valid(Utf8View name, u32 maximum_bytes, u32 maximum_scalars, bool nonblank) noexcept {
-    if (!name.bytes || name.bytes > maximum_bytes || !view_valid(name))
-        return false;
+    if (!name.bytes || name.bytes > maximum_bytes || !view_valid(name)) return false;
     const auto valid = utf8_validate(name);
-    if (!valid.valid || !valid.codepoints || valid.codepoints > maximum_scalars)
-        return false;
+    if (!valid.valid || !valid.codepoints || valid.codepoints > maximum_scalars) return false;
     bool content = false;
     for (u32 at = 0; at < name.bytes;) {
         const auto scalar = utf8_decode_one(name.data + at, name.bytes - at);
@@ -41,7 +39,6 @@ inline bool name_text_valid(Utf8View name, u32 maximum_bytes, u32 maximum_scalar
     return !nonblank || content;
 }
 
-// A member name against an ASCII literal.
 inline bool name_is(const JsonString& name, const char* ascii) noexcept {
     return json_string_equals_ascii(name, {ascii, c_string_length(ascii)});
 }
@@ -55,11 +52,9 @@ bool decode_text(const JsonValue& value, char* output, u32 capacity, Size* bytes
         return nullable;
     }
     JsonString encoded{};
-    if (!json_value_as_string(value, &encoded))
-        return false;
+    if (!json_value_as_string(value, &encoded)) return false;
     const auto decoded = json_string_decode_utf8(encoded, {output, capacity});
-    if (!decoded.ok())
-        return false;
+    if (!decoded.ok()) return false;
     *bytes = static_cast<Size>(decoded.bytes);
     return true;
 }
@@ -68,8 +63,7 @@ bool decode_text(const JsonValue& value, char* output, u32 capacity, Size* bytes
 // boundary: the copied byte count, or 0 when value is not a string or does not fit Scratch.
 template <u32 Scratch> u32 copy_text_truncated(const JsonValue& value, char* output, u32 capacity) noexcept {
     JsonString string{};
-    if (!json_value_as_string(value, &string))
-        return 0;
+    if (!json_value_as_string(value, &string)) return 0;
     char decoded[Scratch];
     const auto result = json_string_decode_utf8(string, {decoded, Scratch});
     return result.ok() ? utf8_copy_truncated(output, capacity, {decoded, result.bytes}) : 0;
@@ -109,11 +103,9 @@ struct JsonBody : GuardedWriter {
 
     // The comma that a member or element after the first one needs.
     __declspec(noinline) void next() noexcept {
-        if (comma)
-            put_byte(',');
+        if (comma) put_byte(',');
         comma = true;
     }
-    // `"name":` of the next member.
     __declspec(noinline) void key(const char* name) noexcept {
         next();
         put_byte('"');
@@ -126,8 +118,7 @@ struct JsonBody : GuardedWriter {
     }
     template <typename... Parts>
     __forceinline void member_if(bool present, const char* name, const Parts&... parts) noexcept {
-        if (present)
-            member(name, parts...);
+        if (present) member(name, parts...);
     }
     template <typename Part> __forceinline void element(const Part& part) noexcept {
         next();
@@ -185,16 +176,13 @@ __declspec(noinline) inline JsonValue object_member(const JsonIndexedDocument& d
 // Empty when it is not a string or the arena is full.
 __declspec(noinline) inline Utf8View arena_string(Arena* storage, const JsonValue& value) noexcept {
     JsonString string{};
-    if (!json_value_as_string(value, &string))
-        return {};
-    if (!string.has_escapes)
-        return string.encoded;
+    if (!json_value_as_string(value, &string)) return {};
+    if (!string.has_escapes) return string.encoded;
     const auto size = json_string_decode_utf8(string, {});
     if (size.error != JsonStringDecodeError::output_too_small && size.error != JsonStringDecodeError::none)
         return {};
     char* decoded = arena_allocate<char>(storage, size.bytes ? size.bytes : 1u);
-    if (!decoded)
-        return {};
+    if (!decoded) return {};
     const auto result = json_string_decode_utf8(string, {decoded, size.bytes});
     return result.ok() ? Utf8View{decoded, result.bytes} : Utf8View{};
 }
