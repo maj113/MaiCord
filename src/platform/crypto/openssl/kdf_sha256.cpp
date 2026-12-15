@@ -32,8 +32,7 @@ struct Hash {
         return keyed ? mac_init(key) : library.EVP_DigestInit_ex(state.digest, library.EVP_sha256(), nullptr) == 1;
     }
     bool feed(ConstSlice<u8> bytes) noexcept {
-        if (!bytes.count)
-            return true;
+        if (!bytes.count) return true;
         return keyed ? library.EVP_MAC_update(state.hmac, bytes.data, bytes.count) == 1
                      : library.EVP_DigestUpdate(state.digest, bytes.data, bytes.count) == 1;
     }
@@ -47,8 +46,7 @@ struct Hash {
     }
     // OpenSSL keeps the key's pads in the context after a final: overwrite them with an empty key's.
     void forget() noexcept {
-        if (keyed)
-            mac_init({});
+        if (keyed) mac_init({});
     }
 };
 
@@ -56,21 +54,18 @@ KdfResult calculate(KdfSha256Workspace& workspace, ConstSlice<u8> key, ConstSlic
                     Slice<u8> output, bool expand, bool keyed, ConstSlice<u8> prefix) noexcept {
     // As on Windows: only a workspace whose initialization failed is refused (an initialized one loaded the library),
     // and an expansion is one block.
-    if (!workspace.storage.data)
-        return result(KdfError::not_initialized);
+    if (!workspace.storage.data) return result(KdfError::not_initialized);
     const u32 wanted = expand ? output.count : 32;
     const openssl::Crypto* library = openssl::crypto();
     const State& state = *reinterpret_cast<const State*>(workspace.storage.data);
     Hash hash{*library, state, keyed, key};
     u8 block[32]{};
     bool good = hash.begin() && hash.feed(prefix);
-    for (u32 part = 0; good && part != parts.count; ++part)
-        good = hash.feed(parts.data[part]);
+    for (u32 part = 0; good && part != parts.count; ++part) good = hash.feed(parts.data[part]);
     // T(1) = HMAC(PRK, info | 0x01), RFC 5869 section 2.3.
     static constexpr u8 first = 1;
     good = good && (!expand || hash.feed({&first, 1})) && hash.finish(block);
-    if (good)
-        copy_bytes(output.data, block, wanted);
+    if (good) copy_bytes(output.data, block, wanted);
     const i32 status = good ? 0 : openssl::error_status(*library);
     hash.forget();
     secure_clear_bytes(block, sizeof(block));
@@ -93,8 +88,7 @@ void free_state(const openssl::Crypto& library, const State& state) noexcept {
 KdfResult kdf_sha256_initialize(KdfSha256Workspace* workspace) noexcept {
     u32 failure = 0;
     const openssl::Crypto* library = openssl::crypto(&failure);
-    if (!library)
-        return result(KdfError::platform_failure, 0, openssl::library_status(failure));
+    if (!library) return result(KdfError::platform_failure, 0, openssl::library_status(failure));
     State state{};
     state.mac = library->EVP_MAC_fetch(nullptr, "HMAC", nullptr);
     state.hmac = state.mac ? library->EVP_MAC_CTX_new(state.mac) : nullptr;

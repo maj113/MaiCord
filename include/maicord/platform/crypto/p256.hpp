@@ -2,10 +2,7 @@
 #include "maicord/core/slice.hpp"
 
 namespace maicord {
-enum class P256Kind : u8 {
-    ecdh = 1,
-    ecdsa = 2
-};
+enum class P256Kind : u8 { ecdh = 1, ecdsa = 2 };
 enum class P256Error : u8 {
     none,
     invalid_input,
@@ -21,9 +18,7 @@ struct P256Result {
     u32 bytes;
     i32 native_status;
     P256Error error;
-    constexpr bool ok() const noexcept {
-        return error == P256Error::none;
-    }
+    constexpr bool ok() const noexcept { return error == P256Error::none; }
 };
 // The system crypto library holds the key material; no borrowed input buffers are kept after import.
 // Zero-initialize before use, use from one worker only, and do not copy. Never overwrite a live key:

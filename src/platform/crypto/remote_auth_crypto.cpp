@@ -10,9 +10,7 @@ RemoteAuthCryptoResult result(RemoteAuthCryptoError error, u32 bytes = 0, NTSTAT
     return RemoteAuthCryptoResult{bytes, static_cast<i32>(status), error};
 }
 
-u32 der_length_bytes(u32 length) noexcept {
-    return length < 128 ? 1u : length <= 0xFF ? 2u : 3u;
-}
+u32 der_length_bytes(u32 length) noexcept { return length < 128 ? 1u : length <= 0xFF ? 2u : 3u; }
 
 u32 der_object_bytes(u32 content_bytes) noexcept {
     return 1u + der_length_bytes(content_bytes) + content_bytes;
@@ -41,13 +39,9 @@ u32 write_der_header(u8* output, u8 tag, u32 length) noexcept {
 RemoteAuthCryptoResult remote_auth_crypto_initialize(RemoteAuthCrypto* crypto) noexcept {
     BCRYPT_KEY_HANDLE key = nullptr;
     NTSTATUS status = BCryptGenerateKeyPair(BCRYPT_RSA_ALG_HANDLE, &key, 2048, 0);
-    if (status >= 0) {
-        status = BCryptFinalizeKeyPair(key, 0);
-    }
+    if (status >= 0) status = BCryptFinalizeKeyPair(key, 0);
     if (status < 0) {
-        if (key) {
-            BCryptDestroyKey(key);
-        }
+        if (key) BCryptDestroyKey(key);
         return result(RemoteAuthCryptoError::platform_failure, 0, status);
     }
 
@@ -56,9 +50,7 @@ RemoteAuthCryptoResult remote_auth_crypto_initialize(RemoteAuthCrypto* crypto) n
 }
 
 void remote_auth_crypto_release(RemoteAuthCrypto* crypto) noexcept {
-    if (crypto->rsa_key) {
-        BCryptDestroyKey(static_cast<BCRYPT_KEY_HANDLE>(crypto->rsa_key));
-    }
+    if (crypto->rsa_key) BCryptDestroyKey(static_cast<BCRYPT_KEY_HANDLE>(crypto->rsa_key));
     SecureZeroMemory(crypto, sizeof(*crypto));
 }
 
@@ -71,8 +63,7 @@ RemoteAuthCryptoResult remote_auth_crypto_export_spki(const RemoteAuthCrypto& cr
     ULONG blob_bytes = 0;
     const NTSTATUS status = BCryptExportKey(static_cast<BCRYPT_KEY_HANDLE>(crypto.rsa_key), nullptr,
                                             BCRYPT_RSAPUBLIC_BLOB, blob, sizeof(blob), &blob_bytes, 0);
-    if (status < 0)
-        return result(RemoteAuthCryptoError::platform_failure, 0, status);
+    if (status < 0) return result(RemoteAuthCryptoError::platform_failure, 0, status);
     const auto* header = reinterpret_cast<const BCRYPT_RSAKEY_BLOB*>(blob);
     if (header->Magic != BCRYPT_RSAPUBLIC_MAGIC || header->BitLength != 2048 || header->cbModulus != 256 ||
         header->cbPublicExp == 0 || header->cbPublicExp > 8 ||
@@ -95,8 +86,7 @@ RemoteAuthCryptoResult remote_auth_crypto_export_spki(const RemoteAuthCrypto& cr
     // With the 256-byte modulus and at most 8 exponent bytes checked above, this is at most 300 bytes, below
     // kRemoteAuthPublicSpkiMaximumBytes.
     const u32 required = der_object_bytes(outer_content);
-    if (required > output.count)
-        return result(RemoteAuthCryptoError::output_too_small, required);
+    if (required > output.count) return result(RemoteAuthCryptoError::output_too_small, required);
 
     u32 offset = write_der_header(output.data, 0x30, outer_content);
     copy_bytes(output.data + offset, algorithm_identifier, sizeof(algorithm_identifier));
@@ -105,15 +95,11 @@ RemoteAuthCryptoResult remote_auth_crypto_export_spki(const RemoteAuthCrypto& cr
     output[offset++] = 0;
     offset += write_der_header(output.data + offset, 0x30, rsa_content);
     offset += write_der_header(output.data + offset, 0x02, modulus_content);
-    if (modulus_prefix != 0) {
-        output[offset++] = 0;
-    }
+    if (modulus_prefix != 0) output[offset++] = 0;
     copy_bytes(output.data + offset, modulus, header->cbModulus);
     offset += header->cbModulus;
     offset += write_der_header(output.data + offset, 0x02, exponent_content);
-    if (exponent_prefix != 0) {
-        output[offset++] = 0;
-    }
+    if (exponent_prefix != 0) output[offset++] = 0;
     copy_bytes(output.data + offset, exponent, header->cbPublicExp);
     offset += header->cbPublicExp;
     return result(RemoteAuthCryptoError::none, offset);
@@ -125,8 +111,7 @@ RemoteAuthCryptoResult remote_auth_crypto_fingerprint(const RemoteAuthCrypto& cr
     u8 spki[kRemoteAuthPublicSpkiMaximumBytes];
     const RemoteAuthCryptoResult exported =
         remote_auth_crypto_export_spki(crypto, Slice<u8>{spki, static_cast<u32>(sizeof(spki))});
-    if (!exported.ok())
-        return exported;
+    if (!exported.ok()) return exported;
     const NTSTATUS status =
         BCryptHash(BCRYPT_SHA256_ALG_HANDLE, nullptr, 0, spki, exported.bytes, digest.data, kRemoteAuthSha256Bytes);
     return status >= 0 ? result(RemoteAuthCryptoError::none, kRemoteAuthSha256Bytes, status)
@@ -138,9 +123,7 @@ RemoteAuthCryptoResult remote_auth_crypto_fingerprint(const RemoteAuthCrypto& cr
 // packet.
 RemoteAuthCryptoResult remote_auth_crypto_decrypt(const RemoteAuthCrypto& crypto, ConstSlice<u8> ciphertext,
                                                   Slice<u8> plaintext) noexcept {
-    if (ciphertext.count != 256) {
-        return result(RemoteAuthCryptoError::invalid_input);
-    }
+    if (ciphertext.count != 256) return result(RemoteAuthCryptoError::invalid_input);
     BCRYPT_OAEP_PADDING_INFO padding{BCRYPT_SHA256_ALGORITHM, nullptr, 0};
     ULONG written = 0;
     const NTSTATUS status =

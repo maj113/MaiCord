@@ -12,9 +12,7 @@ SecureRandomResult secure_random_fill(Slice<u8> output) noexcept {
     while (done != output.count) {
         const long got = syscall3(kSysGetrandom, reinterpret_cast<long>(output.data + done),
                                   static_cast<long>(output.count - done), 0);
-        if (got == -kErrorInterrupted) {
-            continue;
-        }
+        if (got == -kErrorInterrupted) continue;
         if (syscall_failed(got) || got == 0) {
             return SecureRandomResult{syscall_failed(got) ? static_cast<i32>(got) : -kErrorAgain,
                                       SecureRandomError::system_failure};

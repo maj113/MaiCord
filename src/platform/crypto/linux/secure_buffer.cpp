@@ -1,10 +1,9 @@
 // secure_buffer.hpp on Linux.
 //
-// Storage: private anonymous pages, excluded from core dumps (MADV_DONTDUMP) and from a forked child
-// (MADV_WIPEONFORK), locked with mlock. RLIMIT_MEMLOCK is 8 MiB on current kernels and as little as 64 KiB on old
-// ones, so a refused mlock does not fail the buffer: `locked` means "secure storage ready", the failure is
-// logged once and the pages keep the other two protections. The Windows working-set recovery and its named budget
-// mutex have no counterpart here: nothing else shares an mlock quota with this process.
+// Storage: a zeroed block of the C library's heap, cleared on release (secure_buffer_shared.inc). It is not locked
+// in memory and not kept out of a core dump. A core dump goes to the same user, who can read the master key too
+// (the key file or the Secret Service). The process never forks: xdg-open starts through posix_spawnp, which glibc
+// and musl run as a CLONE_VM | CLONE_VFORK child, and the update relaunch is an exec.
 //
 // User-bound protection: there is no DPAPI. A blob is sealed with XChaCha20-Poly1305 under a 32-byte master key. The
 // key lives in the freedesktop Secret Service (GNOME Keyring, KWallet, KeePassXC) when one is running and unlocked
@@ -18,14 +17,24 @@
 //     0x01 | nonce (24) | ciphertext (the plaintext's length) | tag (16)
 // with the version byte followed by the caller's `entropy` as the authenticated data, so a blob opens only for the
 // entropy it was sealed with, as with DPAPI.
+//
+// Android has the same storage and blob layout. The key file (no Secret Service there) holds the master key sealed
+// by the app's Android Keystore key (src/platform/crypto/android/keystore.hpp), and the opened key stays in a secure
+// buffer for the life of the process: each Keystore call crosses to the keystore service (on a phone, to its TEE).
 #include "maicord/platform/crypto/secure_buffer.hpp"
 #include "maicord/platform/crypto/random.hpp"
 #include "maicord/platform/crypto/xchacha20_poly1305.hpp"
 #include "maicord/core/data_path.hpp"
 #include "maicord/core/decimal.hpp"
+#include "maicord/core/heap.hpp"
 #include "maicord/core/log.hpp"
 #include "maicord/core/memory.hpp"
+#if defined(__ANDROID__)
+#include "../android/keystore.hpp"
+#else
 #include "maicord/platform/dbus/secret_service.hpp"
+#endif
+#include "maicord/os/linux/srwlock.hpp"
 #include "maicord/core/scratch_pages.hpp"
 #include "maicord/sys/linux/calls.hpp"
 #include "maicord/sys/linux/path.hpp"
@@ -36,13 +45,7 @@
 namespace maicord {
 namespace {
 
-// Linux x86-64 system calls and constants this file needs beyond sys/linux/calls.hpp.
-constexpr long kCallFsync = 74;
-constexpr long kCallFchmod = 91;
-constexpr long kCallLinkat = 265;
-constexpr long kCallRenameat2 = 316;
-constexpr int kAdviseDontDump = 16;
-constexpr int kAdviseWipeOnFork = 18;
+// Constants this file needs beyond sys/linux/calls.hpp.
 constexpr unsigned kRenameNoReplace = 1;
 constexpr u32 kErrorInvalidData = 13; // ERROR_INVALID_DATA, the Win32 number the callers log for a malformed blob
 
@@ -51,30 +54,26 @@ constexpr u32 kNonceBytes = 24;
 constexpr u32 kTagBytes = 16;
 constexpr u32 kBlobOverheadBytes = 1 + kNonceBytes + kTagBytes;
 constexpr u32 kMaximumEntropyBytes = 512;
+#if defined(__ANDROID__)
+constexpr u32 kKeyFileBytes = 4 + kKeystoreSealedBytes;
+constexpr char kKeyFileMagic[4] = {'M', 'C', 'K', 'A'};
+#else
 constexpr u32 kKeyFileBytes = 4 + 32;
 constexpr char kKeyFileMagic[4] = {'M', 'C', 'K', '1'};
+#endif
 constexpr u32 kPathCapacity = 1024;
 
 SecureBufferResult invalid_input() noexcept {
     return failure(SecureBufferError::invalid_input, static_cast<u32>(kErrorInvalid));
 }
 
-u32 error_number(long result) noexcept {
-    return static_cast<u32>(-result);
+SecureBufferResult no_memory() noexcept {
+    return failure(SecureBufferError::allocation_failed, static_cast<u32>(kErrorNoMemory));
 }
 
-volatile u32 g_mlock_refusal_logged;
+u32 error_number(long result) noexcept { return static_cast<u32>(-result); }
+
 volatile u32 g_key_file_noted;
-
-// The first refused mlock is logged; the pages stay usable.
-void note_unlocked(long result) noexcept {
-    if (__atomic_exchange_n(&g_mlock_refusal_logged, 1u, __ATOMIC_RELAXED) == 0) {
-        log_u64(LogLevel::warning, "secure_buffer", "mlock refused, errno", error_number(result));
-    }
-}
-
-// ---------------------------------------------------------------------------------------------------------------
-// The master key file.
 
 // Where the key lives, as UTF-8; `create` also creates the directories above it.
 bool key_path(char (&path)[kPathCapacity], u32* native_error, bool create) noexcept {
@@ -91,35 +90,38 @@ bool key_path(char (&path)[kPathCapacity], u32* native_error, bool create) noexc
     return true;
 }
 
-// Reads the key from an open file; the file holds exactly the magic and the 32 key bytes.
+// Reads the key from an open file; the file holds exactly the magic and the 32 key bytes (on Android, the key sealed by
+// the Keystore).
 bool read_key(int file, u8 (&key)[32]) noexcept {
     u8 bytes[kKeyFileBytes + 1];
     u32 done = 0;
     for (;;) {
         const long got = sys_read(file, bytes + done, sizeof(bytes) - done);
-        if (got == -kErrorInterrupted)
-            continue;
-        if (syscall_failed(got) || got == 0)
-            break;
+        if (got == -kErrorInterrupted) continue;
+        if (syscall_failed(got) || got == 0) break;
         done += static_cast<u32>(got);
-        if (done == sizeof(bytes))
-            break;
+        if (done == sizeof(bytes)) break;
     }
+#if defined(__ANDROID__)
+    u32 ignored = 0;
+    const bool valid =
+        done == kKeyFileBytes && bytes_equal(bytes, kKeyFileMagic, 4) && keystore_open(bytes + 4, key, &ignored);
+#else
     const bool valid = done == kKeyFileBytes && bytes_equal(bytes, kKeyFileMagic, 4);
-    if (valid)
-        copy_bytes(key, bytes + 4, 32);
+    if (valid) copy_bytes(key, bytes + 4, 32);
+#endif
     secure_clear_bytes(bytes, sizeof(bytes));
     return valid;
 }
 
 // Writes the new key file without a window in which a reader sees a partial one: a private temporary file, then a
 // link (or a no-replace rename) to the final name, which fails when another process created the key first.
-// Returns 0 when this call installed `key`, kErrorExists when another file is already there, or an errno.
-long install_key(const char* path, const u8 (&key)[32]) noexcept {
+// Returns 0 when this call installed `payload` (the key, or on Android the sealed key), kErrorExists when another file
+// is already there, or an errno.
+long install_key(const char* path, const u8 (&payload)[kKeyFileBytes - 4]) noexcept {
     char temporary[kPathCapacity + 24];
     u32 length = 0;
-    while (path[length] && length < kPathCapacity)
-        temporary[length] = path[length], ++length;
+    while (path[length] && length < kPathCapacity) temporary[length] = path[length], ++length;
     const char suffix[] = ".tmp.";
     copy_bytes(temporary + length, suffix, sizeof(suffix) - 1);
     length += sizeof(suffix) - 1;
@@ -132,41 +134,35 @@ long install_key(const char* path, const u8 (&key)[32]) noexcept {
     long opened = sys_openat(kAtCurrentDirectory, temporary, flags, 0600);
     if (opened == -kErrorExists && !syscall_failed(sys_unlink(temporary)))
         opened = sys_openat(kAtCurrentDirectory, temporary, flags, 0600);
-    if (syscall_failed(opened))
-        return -opened;
+    if (syscall_failed(opened)) return -opened;
     const int file = static_cast<int>(opened);
     // The umask could only narrow the mode, but a fixed mode is not left to it.
-    syscall2(kCallFchmod, file, 0600);
+    syscall2(kSysFchmod, file, 0600);
     u8 bytes[kKeyFileBytes];
     copy_bytes(bytes, kKeyFileMagic, 4);
-    copy_bytes(bytes + 4, key, 32);
+    copy_bytes(bytes + 4, payload, sizeof(payload));
     u32 done = 0;
     long error = 0;
     while (done != sizeof(bytes) && !error) {
         const long wrote = sys_write(file, bytes + done, sizeof(bytes) - done);
-        if (wrote == -kErrorInterrupted)
-            continue;
-        if (syscall_failed(wrote) || wrote == 0)
-            error = syscall_failed(wrote) ? -wrote : kErrorAgain;
-        else
-            done += static_cast<u32>(wrote);
+        if (wrote == -kErrorInterrupted) continue;
+        if (syscall_failed(wrote) || wrote == 0) error = syscall_failed(wrote) ? -wrote : kErrorAgain;
+        else done += static_cast<u32>(wrote);
     }
     secure_clear_bytes(bytes, sizeof(bytes));
     if (!error) {
-        const long synced = syscall1(kCallFsync, file);
-        if (syscall_failed(synced))
-            error = -synced;
+        const long synced = syscall1(kSysFsync, file);
+        if (syscall_failed(synced)) error = -synced;
     }
     sys_close(file);
     if (!error) {
-        long linked = syscall5(kCallLinkat, kAtCurrentDirectory, reinterpret_cast<long>(temporary), kAtCurrentDirectory,
+        long linked = syscall5(kSysLinkat, kAtCurrentDirectory, reinterpret_cast<long>(temporary), kAtCurrentDirectory,
                                reinterpret_cast<long>(path), 0);
         if (syscall_failed(linked) && -linked != kErrorExists) {
             // No hard links here (some network and mount filesystems): rename without replacing.
-            linked = syscall5(kCallRenameat2, kAtCurrentDirectory, reinterpret_cast<long>(temporary),
+            linked = syscall5(kSysRenameat2, kAtCurrentDirectory, reinterpret_cast<long>(temporary),
                               kAtCurrentDirectory, reinterpret_cast<long>(path), kRenameNoReplace);
-            if (!syscall_failed(linked))
-                return 0;
+            if (!syscall_failed(linked)) return 0;
         }
         error = syscall_failed(linked) ? -linked : 0;
     }
@@ -179,19 +175,22 @@ long install_key(const char* path, const u8 (&key)[32]) noexcept {
 // failure.
 bool file_master_key(u8 (&key)[32], u32* native_error, bool create) noexcept {
     char path[kPathCapacity];
-    if (!key_path(path, native_error, create))
-        return false;
+    if (!key_path(path, native_error, create)) return false;
+#if defined(__ANDROID__)
+    if (__atomic_exchange_n(&g_key_file_noted, 1u, __ATOMIC_RELAXED) == 0)
+        log_write(LogLevel::info, "secure_buffer", "user-bound secrets use a master key the Android Keystore seals");
+#else
     if (__atomic_exchange_n(&g_key_file_noted, 1u, __ATOMIC_RELAXED) == 0) {
         log_write(LogLevel::info, "secure_buffer",
                   "user-bound secrets use a 0600 key file in the data directory: no usable Secret Service keyring");
     }
+#endif
     for (u32 attempt = 0; attempt != 3; ++attempt) {
         const long opened = sys_openat(kAtCurrentDirectory, path, kOpenReadOnly | kOpenNoFollow | kOpenCloseOnExec);
         if (!syscall_failed(opened)) {
             const bool valid = read_key(static_cast<int>(opened), key);
             sys_close(static_cast<int>(opened));
-            if (valid)
-                return true;
+            if (valid) return true;
             *native_error = kErrorInvalidData;
             return false;
         }
@@ -204,7 +203,16 @@ bool file_master_key(u8 (&key)[32], u32* native_error, bool create) noexcept {
             *native_error = static_cast<u32>(-random.platform_status);
             return false;
         }
+#if defined(__ANDROID__)
+        u8 sealed[kKeystoreSealedBytes];
+        if (!keystore_seal(key, sealed, native_error)) {
+            secure_clear_bytes(key, 32);
+            return false;
+        }
+        const long installed = install_key(path, sealed);
+#else
         const long installed = install_key(path, key);
+#endif
         if (installed == 0) {
             log_write(LogLevel::info, "secure_buffer", "created the user-bound secrets key file");
             return true;
@@ -221,11 +229,24 @@ bool file_master_key(u8 (&key)[32], u32* native_error, bool create) noexcept {
     return false;
 }
 
-// ---------------------------------------------------------------------------------------------------------------
-// The Secret Service.
+#if defined(__ANDROID__)
+// The opened master key, kept for the process (see the top of the file). One thread at a time opens or makes it.
+SRWLOCK g_master_lock{};
+SecureBuffer g_master;
+
+bool master_key(u8 (&key)[32], u32* native_error, bool create) noexcept {
+    AcquireSRWLockExclusive(&g_master_lock);
+    bool good = g_master.bytes == 32;
+    if (good) copy_bytes(key, g_master.data, 32);
+    else if ((good = file_master_key(key, native_error, create)) && secure_buffer_initialize(&g_master, 32).ok())
+        secure_buffer_assign(&g_master, {key, 32});
+    ReleaseSRWLockExclusive(&g_master_lock);
+    return good;
+}
+#else
 
 constexpr const char* kServiceKeyLabel = "MaiCord master key";
-volatile u32 g_service_lock;
+SRWLOCK g_service_lock{};
 volatile u32 g_service_noted;
 
 // MAICORD_SECRET_SERVICE=off keeps the key in the file (the tests, and a user who wants no keyring).
@@ -250,8 +271,7 @@ const dbus::SecretAttribute kServiceAttributes[2] = {{"application", "maicord"},
 // Looks the key up in the Secret Service; the first-ever use stores one (a key file of the earlier version moves in
 // first, so blobs sealed under it stay readable). One thread at a time, so two do not both make a key.
 ServiceKey service_master_key(u8 (&key)[32], u32* native_error, bool create) noexcept {
-    if (!service_enabled())
-        return ServiceKey::none;
+    if (!service_enabled()) return ServiceKey::none;
     u32 length = 0;
     const dbus::SecretStatus looked = dbus::secret_lookup(kServiceAttributes, 2, key, 32, &length);
     if (looked == dbus::SecretStatus::ok && length == 32) {
@@ -323,16 +343,14 @@ ServiceKey service_master_key(u8 (&key)[32], u32* native_error, bool create) noe
 
 // The master key: the Secret Service's when there is one, else the key file's.
 bool master_key(u8 (&key)[32], u32* native_error, bool create) noexcept {
-    while (__atomic_exchange_n(&g_service_lock, 1u, __ATOMIC_ACQUIRE))
-        syscall1(24 /* sched_yield */, 0);
+    AcquireSRWLockExclusive(&g_service_lock);
     const ServiceKey service = service_master_key(key, native_error, create);
-    __atomic_store_n(&g_service_lock, 0u, __ATOMIC_RELEASE);
-    if (service == ServiceKey::used)
-        return true;
-    if (service == ServiceKey::missing)
-        return false;
+    ReleaseSRWLockExclusive(&g_service_lock);
+    if (service == ServiceKey::used) return true;
+    if (service == ServiceKey::missing) return false;
     return file_master_key(key, native_error, create);
 }
+#endif
 
 // The version byte and the entropy as one authenticated-data slice.
 struct Binding {
@@ -341,8 +359,7 @@ struct Binding {
 };
 
 bool bind(ConstSlice<u8> entropy, Binding* binding) noexcept {
-    if (entropy.count > kMaximumEntropyBytes)
-        return false;
+    if (entropy.count > kMaximumEntropyBytes) return false;
     binding->bytes[0] = kBlobVersion;
     copy_bytes(binding->bytes + 1, entropy.data, entropy.count);
     binding->count = 1 + entropy.count;
@@ -352,8 +369,7 @@ bool bind(ConstSlice<u8> entropy, Binding* binding) noexcept {
 // An XChaCha key for the master key, wiped by the owner's release.
 bool open_cipher(XChaChaKey* cipher, u32* native_error, bool create) noexcept {
     u8 key[32];
-    if (!master_key(key, native_error, create))
-        return false;
+    if (!master_key(key, native_error, create)) return false;
     const AeadResult initialized = xchacha_initialize(cipher, {key, 32});
     secure_clear_bytes(key, sizeof(key));
     if (!initialized.ok()) {
@@ -365,52 +381,18 @@ bool open_cipher(XChaChaKey* cipher, u32* native_error, bool create) noexcept {
 
 } // namespace
 
-// Every caller asks for a nonzero capacity. A zero one fails anyway: pages_map refuses it.
-SecureBufferResult secure_buffer_initialize(SecureBuffer* buffer, u32 capacity) noexcept {
-    reset_value<SecureBuffer>(buffer);
-    auto* allocation = static_cast<u8*>(commit_pages(capacity));
-    if (!allocation) {
-        return failure(SecureBufferError::allocation_failed, static_cast<u32>(kErrorNoMemory));
-    }
-    // Best effort: a refused DONTDUMP or WIPEONFORK only widens a core dump or the key's reach into a child.
-    sys_madvise(allocation, capacity, kAdviseDontDump);
-    sys_madvise(allocation, capacity, kAdviseWipeOnFork);
-    const long locked = sys_mlock(allocation, capacity);
-    if (syscall_failed(locked)) {
-        note_unlocked(locked);
-    }
-    buffer->data = allocation;
-    buffer->capacity = capacity;
-    buffer->locked = true;
-    return success();
-}
-
-void secure_buffer_release(SecureBuffer* buffer) noexcept {
-    if (buffer->data) {
-        secure_clear_bytes(buffer->data, buffer->capacity);
-        // The unmap also drops the lock (mlock(2): a lock lasts until munlock or munmap of the range).
-        pages_release(buffer->data, buffer->capacity);
-    }
-    reset_value<SecureBuffer>(buffer);
-}
-
-// The callers (plugin secrets, the startup shell key and the _block callers) give a filled, locked plaintext and
-// arrays of their own.
+// The callers (plugin secrets, the startup shell key and the _block callers) give a filled plaintext and arrays of
+// their own.
 SecureBufferResult secure_buffer_protect_user_bound(const SecureBuffer& plaintext, ConstSlice<u8> entropy,
                                                     Slice<u8> protected_output) noexcept {
     Binding binding;
-    if (!bind(entropy, &binding)) {
-        return invalid_input();
-    }
+    if (!bind(entropy, &binding)) return invalid_input();
     const u32 required = plaintext.bytes + kBlobOverheadBytes;
-    if (required > protected_output.count) {
-        return failure(SecureBufferError::output_too_small, 0, required);
-    }
+    if (required > protected_output.count) return failure(SecureBufferError::output_too_small, 0, required);
     u32 native_error = 0;
     XChaChaKey cipher{};
-    if (!open_cipher(&cipher, &native_error, true)) {
+    if (!open_cipher(&cipher, &native_error, true))
         return failure(SecureBufferError::protect_failed, native_error);
-    }
     u8* out = protected_output.data;
     u8* nonce = out + 1;
     u8* ciphertext = nonce + kNonceBytes;
@@ -430,9 +412,7 @@ SecureBufferResult secure_buffer_protect_user_bound(const SecureBuffer& plaintex
         }
     }
     xchacha_release(&cipher);
-    if (!result.ok()) {
-        secure_clear_bytes(out, required);
-    }
+    if (!result.ok()) secure_clear_bytes(out, required);
     return result;
 }
 
@@ -443,15 +423,12 @@ SecureBufferResult secure_buffer_protect_user_bound_block(const SecureBuffer& pl
     *block = nullptr;
     *block_bytes = 0;
     // The blob's size is known exactly, unlike a DPAPI blob's: one allocation, one call.
-    if (plaintext.bytes + kBlobOverheadBytes > maximum_bytes - header_bytes) {
+    if (plaintext.bytes + kBlobOverheadBytes > maximum_bytes - header_bytes)
         return failure(SecureBufferError::output_too_small, 0, plaintext.bytes + kBlobOverheadBytes);
-    }
     const u32 capacity = plaintext.bytes + kBlobOverheadBytes;
     const u32 total = header_bytes + capacity;
     auto* bytes = static_cast<u8*>(commit_pages(total));
-    if (!bytes) {
-        return failure(SecureBufferError::allocation_failed, static_cast<u32>(kErrorNoMemory));
-    }
+    if (!bytes) return failure(SecureBufferError::allocation_failed, static_cast<u32>(kErrorNoMemory));
     const SecureBufferResult result =
         secure_buffer_protect_user_bound(plaintext, entropy, Slice<u8>{bytes + header_bytes, capacity});
     if (result.ok() && result.bytes != 0) {
@@ -468,21 +445,17 @@ SecureBufferResult secure_buffer_protect_user_bound_block(const SecureBuffer& pl
 SecureBufferResult secure_buffer_unprotect_user_bound(ConstSlice<u8> protected_input, ConstSlice<u8> entropy,
                                                       SecureBuffer* plaintext) noexcept {
     Binding binding;
-    if (!bind(entropy, &binding)) {
-        return invalid_input();
-    }
-    if (protected_input.count <= kBlobOverheadBytes || protected_input.data[0] != kBlobVersion) {
+    if (!bind(entropy, &binding)) return invalid_input();
+    if (protected_input.count <= kBlobOverheadBytes || protected_input.data[0] != kBlobVersion)
         return failure(SecureBufferError::unprotect_failed, kErrorInvalidData);
-    }
     const u32 plain_bytes = protected_input.count - kBlobOverheadBytes;
     const u8* nonce = protected_input.data + 1;
     const u8* ciphertext = nonce + kNonceBytes;
     const u8* tag = ciphertext + plain_bytes;
     u32 native_error = 0;
     XChaChaKey cipher{};
-    if (!open_cipher(&cipher, &native_error, false)) {
+    if (!open_cipher(&cipher, &native_error, false))
         return failure(SecureBufferError::unprotect_failed, native_error);
-    }
     // Decrypted in a buffer of its own, so a wrong key, entropy or tampered blob leaves the caller's buffer as it
     // was, as DPAPI's separate output does.
     SecureBuffer opened{};
@@ -499,8 +472,6 @@ SecureBufferResult secure_buffer_unprotect_user_bound(ConstSlice<u8> protected_i
                              unsealed.error == AeadError::authentication_failed ? kErrorInvalidData
                                                                                 : static_cast<u32>(unsealed.native_status));
         }
-    } else {
-        result = failure(SecureBufferError::lock_failed, result.native_error);
     }
     secure_buffer_release(&opened);
     xchacha_release(&cipher);

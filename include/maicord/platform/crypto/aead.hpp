@@ -18,9 +18,7 @@ struct AeadResult {
     i32 native_status;
     AeadError error;
 
-    constexpr bool ok() const noexcept {
-        return error == AeadError::none;
-    }
+    constexpr bool ok() const noexcept { return error == AeadError::none; }
 };
 
 } // namespace maicord

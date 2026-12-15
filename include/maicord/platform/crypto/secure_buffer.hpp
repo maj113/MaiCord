@@ -8,7 +8,6 @@ enum class SecureBufferError : u8 {
     none,
     invalid_input,
     allocation_failed,
-    lock_failed,
     output_too_small,
     protect_failed,
     unprotect_failed,
@@ -19,18 +18,15 @@ struct SecureBufferResult {
     u32 native_error;
     SecureBufferError error;
 
-    constexpr bool ok() const noexcept {
-        return error == SecureBufferError::none;
-    }
+    constexpr bool ok() const noexcept { return error == SecureBufferError::none; }
 };
 
-// locked means the storage is ready for secrets. Windows VirtualLocks it; Linux mlocks it when the limit allows and
-// otherwise keeps it excluded from core dumps and fork (the failure is logged once).
+// Storage for one secret: a zeroed block of the process heap, cleared before it is freed. It is not locked in memory
+// and a core dump can hold it. A buffer without storage has null data.
 struct SecureBuffer {
     u8* data;
     u32 capacity;
     u32 bytes;
-    bool locked;
 };
 
 SecureBufferResult secure_buffer_initialize(SecureBuffer* buffer, u32 capacity) noexcept;

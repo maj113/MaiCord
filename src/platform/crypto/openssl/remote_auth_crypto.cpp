@@ -31,17 +31,14 @@ RemoteAuthCryptoResult remote_auth_crypto_initialize(RemoteAuthCrypto* crypto) n
                       library->EVP_PKEY_CTX_set_rsa_keygen_bits(context, 2048) == 1 &&
                       library->EVP_PKEY_generate(context, &key) == 1 && key;
     const auto outcome = good ? result(RemoteAuthCryptoError::none) : failure(*library);
-    if (context)
-        library->EVP_PKEY_CTX_free(context);
-    if (good)
-        crypto->rsa_key = key;
+    if (context) library->EVP_PKEY_CTX_free(context);
+    if (good) crypto->rsa_key = key;
     return outcome;
 }
 
 // A key exists only after an initialize that loaded the library.
 void remote_auth_crypto_release(RemoteAuthCrypto* crypto) noexcept {
-    if (crypto->rsa_key)
-        openssl::crypto()->EVP_PKEY_free(crypto->rsa_key);
+    if (crypto->rsa_key) openssl::crypto()->EVP_PKEY_free(crypto->rsa_key);
     secure_clear_bytes(crypto, sizeof(*crypto));
 }
 
@@ -50,8 +47,7 @@ void remote_auth_crypto_release(RemoteAuthCrypto* crypto) noexcept {
 RemoteAuthCryptoResult remote_auth_crypto_export_spki(const RemoteAuthCrypto& crypto, Slice<u8> output) noexcept {
     const openssl::Crypto& library = *openssl::crypto();
     const int required = library.i2d_PUBKEY(crypto.rsa_key, nullptr);
-    if (required <= 0)
-        return failure(library);
+    if (required <= 0) return failure(library);
     if (static_cast<u32>(required) > output.count)
         return result(RemoteAuthCryptoError::output_too_small, static_cast<u32>(required));
     u8* cursor = output.data;
@@ -60,29 +56,12 @@ RemoteAuthCryptoResult remote_auth_crypto_export_spki(const RemoteAuthCrypto& cr
     return result(RemoteAuthCryptoError::none, static_cast<u32>(required));
 }
 
-// The one caller gives a 32-byte array.
-RemoteAuthCryptoResult remote_auth_crypto_fingerprint(const RemoteAuthCrypto& crypto, Slice<u8> digest) noexcept {
-    u8 spki[kRemoteAuthPublicSpkiMaximumBytes];
-    const RemoteAuthCryptoResult exported =
-        remote_auth_crypto_export_spki(crypto, Slice<u8>{spki, static_cast<u32>(sizeof(spki))});
-    if (!exported.ok())
-        return exported;
-    HashStream hash = nullptr;
-    i32 status = hash_stream_begin(&hash, HashAlgorithm::sha256);
-    if (status >= 0)
-        status = hash_stream_update(hash, spki, exported.bytes);
-    if (status >= 0)
-        status = hash_stream_finish(hash, digest.data, kRemoteAuthSha256Bytes);
-    hash_stream_destroy(hash);
-    return status >= 0 ? result(RemoteAuthCryptoError::none, kRemoteAuthSha256Bytes)
-                       : result(RemoteAuthCryptoError::platform_failure, 0, status);
-}
+#include "remote_auth_fingerprint.inc"
 
 // The handshake gives its own arrays. The ciphertext size comes from a Remote Auth packet.
 RemoteAuthCryptoResult remote_auth_crypto_decrypt(const RemoteAuthCrypto& crypto, ConstSlice<u8> ciphertext,
                                                   Slice<u8> plaintext) noexcept {
-    if (ciphertext.count != 256)
-        return result(RemoteAuthCryptoError::invalid_input);
+    if (ciphertext.count != 256) return result(RemoteAuthCryptoError::invalid_input);
     const openssl::Crypto* library = openssl::crypto();
     // OAEP-SHA-256 with MGF1-SHA-256 and no label. The plaintext of an RSA-2048 block is at most 190 bytes.
     u8 decrypted[256];
@@ -103,8 +82,7 @@ RemoteAuthCryptoResult remote_auth_crypto_decrypt(const RemoteAuthCrypto& crypto
         copy_bytes(plaintext.data, decrypted, static_cast<u32>(written));
         outcome = result(RemoteAuthCryptoError::none, static_cast<u32>(written));
     }
-    if (context)
-        library->EVP_PKEY_CTX_free(context);
+    if (context) library->EVP_PKEY_CTX_free(context);
     secure_clear_bytes(decrypted, sizeof(decrypted));
     return outcome;
 }

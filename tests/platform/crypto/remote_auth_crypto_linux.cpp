@@ -1,16 +1,53 @@
-// remote_auth_crypto.hpp over OpenSSL (Linux): key generation, the SubjectPublicKeyInfo and its fingerprint, and
-// OAEP-SHA-256 decryption of a message that the test encrypts to the exported public key with libcrypto itself.
+// remote_auth_crypto.hpp over OpenSSL (Linux) and Conscrypt (Android): key generation, the SubjectPublicKeyInfo and its
+// fingerprint, and OAEP-SHA-256 decryption of a message that the test encrypts to the exported public key with the
+// system library itself (libcrypto; on Android Cipher through JNI).
 #include "maicord/platform/crypto/remote_auth_crypto.hpp"
 #include "maicord/platform/crypto/random.hpp"
 #include "maicord/core/memory.hpp"
 #include "maicord/core/shared_library.hpp"
 #include "../../support/test_output.hpp"
 #include "../../support/test_sha256.hpp"
+#if defined(__ANDROID__)
+#include "../../../src/platform/crypto/android/java.hpp"
+#endif
 
 namespace maicord {
 namespace {
 using Check = void (*)(bool, const char*) noexcept;
 
+#if defined(__ANDROID__)
+// The sender through KeyFactory "RSA" and Cipher "RSA/ECB/OAEPPadding" with SHA-256 and MGF1-SHA-256.
+struct Sender {
+    bool open() noexcept {
+        JNIEnv* env;
+        return java::table(&env);
+    }
+    void close() noexcept {}
+
+    bool encrypt(ConstSlice<u8> spki, ConstSlice<u8> message, u8 (&ciphertext)[256]) noexcept {
+        JNIEnv* env;
+        const java::Java& java = *java::table(&env);
+        java::Frame frame(env);
+        jobject factory = java::instance(env, java.key_factory, java.key_factory_get, "RSA");
+        jbyteArray encoded = factory ? java::new_bytes(env, spki) : nullptr;
+        jobject spec = encoded ? env->NewObject(java.x509, java.x509_new, encoded) : nullptr;
+        jobject key = spec ? env->CallObjectMethod(factory, java.key_factory_public, spec) : nullptr;
+        jobject cipher =
+            key && !jni_exception_clear(env) ? java::instance(env, java.cipher, java.cipher_get, "RSA/ECB/OAEPPadding") : nullptr;
+        jstring digest = cipher ? env->NewStringUTF("SHA-256") : nullptr;
+        jstring mask = digest ? env->NewStringUTF("MGF1") : nullptr;
+        jobject parameters =
+            mask ? env->NewObject(java.oaep, java.oaep_new, digest, mask, java.mgf1_sha256, java.psource_default) : nullptr;
+        if (parameters) env->CallVoidMethod(cipher, java.cipher_init_with, 1, key, parameters);
+        jbyteArray input = parameters && !jni_exception_clear(env) ? java::new_bytes(env, message) : nullptr;
+        auto* output =
+            input ? static_cast<jbyteArray>(env->CallObjectMethod(cipher, java.cipher_final, input)) : nullptr;
+        if (jni_exception_clear(env) || java::length(env, output) != 256) return false;
+        env->GetByteArrayRegion(output, 0, 256, reinterpret_cast<jbyte*>(ciphertext));
+        return true;
+    }
+};
+#else
 // What the test needs of libcrypto to play the sender: parse the SPKI and encrypt with OAEP-SHA-256.
 struct Sender {
     SharedLibrary library;
@@ -26,7 +63,7 @@ struct Sender {
     void (*EVP_PKEY_free)(void*);
 
     bool open() noexcept {
-        if (!shared_library_open(&library, "libcrypto.so.4") && !shared_library_open(&library, "libcrypto.so.3"))
+        if (!shared_library_open(&library, "libcrypto.so.3") && !shared_library_open(&library, "libcrypto.so.4"))
             return false;
 #define BIND(name) name = reinterpret_cast<decltype(name)>(dlsym(library.handle, #name))
         BIND(d2i_PUBKEY);
@@ -43,25 +80,25 @@ struct Sender {
         return d2i_PUBKEY && EVP_PKEY_CTX_new && EVP_PKEY_encrypt_init && EVP_PKEY_encrypt && EVP_PKEY_CTX_set_rsa_padding &&
                EVP_PKEY_CTX_set_rsa_oaep_md && EVP_PKEY_CTX_set_rsa_mgf1_md && EVP_sha256 && EVP_PKEY_CTX_free && EVP_PKEY_free;
     }
+    void close() noexcept { shared_library_close(&library); }
 
     // The 256-byte ciphertext of `message` to the key in `spki`; false on any failure.
     bool encrypt(ConstSlice<u8> spki, ConstSlice<u8> message, u8 (&ciphertext)[256]) noexcept {
         const u8* cursor = spki.data;
         void* key = d2i_PUBKEY(nullptr, &cursor, static_cast<long>(spki.count));
-        if (!key)
-            return false;
+        if (!key) return false;
         void* context = EVP_PKEY_CTX_new(key, nullptr);
         usize written = sizeof(ciphertext);
         const bool good = context && EVP_PKEY_encrypt_init(context) == 1 && EVP_PKEY_CTX_set_rsa_padding(context, 4) > 0 &&
                           EVP_PKEY_CTX_set_rsa_oaep_md(context, EVP_sha256()) > 0 &&
                           EVP_PKEY_CTX_set_rsa_mgf1_md(context, EVP_sha256()) > 0 &&
                           EVP_PKEY_encrypt(context, ciphertext, &written, message.data, message.count) == 1 && written == 256;
-        if (context)
-            EVP_PKEY_CTX_free(context);
+        if (context) EVP_PKEY_CTX_free(context);
         EVP_PKEY_free(key);
         return good;
     }
 };
+#endif
 
 }
 
@@ -70,8 +107,7 @@ void test_remote_auth_crypto(Check check) noexcept {
     u8 spki[kRemoteAuthPublicSpkiMaximumBytes], fingerprint[40];
     const auto initialized = remote_auth_crypto_initialize(&crypto);
     check(initialized.ok() && crypto.rsa_key, "remote auth RSA-2048 key generation");
-    if (!crypto.rsa_key)
-        return;
+    if (!crypto.rsa_key) return;
 
     // SubjectPublicKeyInfo: SEQUENCE { rsaEncryption with NULL, BIT STRING { RSAPublicKey 2048 bits, e = 65537 } }.
     static constexpr u8 kHeader[]{0x30, 0x82, 0x01, 0x22, 0x30, 0x0d, 0x06, 0x09, 0x2a, 0x86, 0x48, 0x86, 0xf7,
@@ -108,7 +144,7 @@ void test_remote_auth_crypto(Check check) noexcept {
     // Decryption of OAEP-SHA-256 ciphertexts made by another library to the exported key.
     Sender sender{};
     const bool sender_ready = sender.open();
-    check(sender_ready, "libcrypto provides the sender side of the OAEP test");
+    check(sender_ready, "the system library provides the sender side of the OAEP test");
     if (sender_ready) {
         u8 message[32], ciphertext[256], plaintext[64];
         check(secure_random_fill({message, 32}).ok() && sender.encrypt({spki, 294}, {message, 32}, ciphertext),
@@ -126,7 +162,6 @@ void test_remote_auth_crypto(Check check) noexcept {
         check(too_small.error == RemoteAuthCryptoError::output_too_small && too_small.bytes == 32 &&
                   test_filled(small, sizeof(small), 0xa5),
               "a short plaintext output reports the size and stays untouched");
-        // A damaged ciphertext fails and the destination is cleared.
         constexpr u32 damaged[]{0, 100, 255};
         for (u32 index : damaged) {
             ciphertext[index] ^= 1;
@@ -143,7 +178,7 @@ void test_remote_auth_crypto(Check check) noexcept {
         check(secure_random_fill({largest, 190}).ok() && sender.encrypt({spki, 294}, {largest, 190}, ciphertext) &&
                   remote_auth_crypto_decrypt(crypto, {ciphertext, 256}, {opened, 190}).ok() && bytes_equal(opened, largest, 190),
               "the largest OAEP message round-trips");
-        shared_library_close(&sender.library);
+        sender.close();
     }
 
     remote_auth_crypto_release(&crypto);

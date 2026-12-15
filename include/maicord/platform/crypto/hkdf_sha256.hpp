@@ -2,20 +2,12 @@
 #include "maicord/platform/crypto/secure_buffer.hpp"
 
 namespace maicord {
-enum class KdfError : u8 {
-    none,
-    invalid_input,
-    not_initialized,
-    storage,
-    platform_failure
-};
+enum class KdfError : u8 { none, invalid_input, not_initialized, storage, platform_failure };
 struct KdfResult {
     u32 bytes;
     i32 native_status;
     KdfError error;
-    constexpr bool ok() const noexcept {
-        return error == KdfError::none;
-    }
+    constexpr bool ok() const noexcept { return error == KdfError::none; }
 };
 // Shared by a single worker, not per sender/key. No copying or concurrent use.
 // One locked hash-object buffer is reused, then erased after every operation;

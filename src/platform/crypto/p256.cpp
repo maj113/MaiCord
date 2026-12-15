@@ -20,26 +20,20 @@ ULONG magic(P256Kind kind, bool private_key) noexcept {
 }
 P256Result import(P256Key* key, P256Kind kind, ConstSlice<u8> point, ConstSlice<u8> scalar,
                   bool private_key) noexcept {
-    if (key->handle)
-        return {0, 0, P256Error::invalid_input};
-    if ((!private_key || point.count) && !public_valid(point))
-        return {0, 0, P256Error::invalid_key};
-    if (private_key && (scalar.count != 32 || !scalar_valid(scalar)))
-        return {0, 0, P256Error::invalid_key};
+    if (key->handle) return {0, 0, P256Error::invalid_input};
+    if ((!private_key || point.count) && !public_valid(point)) return {0, 0, P256Error::invalid_key};
+    if (private_key && (scalar.count != 32 || !scalar_valid(scalar))) return {0, 0, P256Error::invalid_key};
     Blob blob{};
     blob.header = {magic(kind, private_key), 32};
-    if (point.count)
-        copy_bytes(blob.data, point.data + 1, 64);
-    if (private_key)
-        copy_bytes(blob.data + 64, scalar.data, 32);
+    if (point.count) copy_bytes(blob.data, point.data + 1, 64);
+    if (private_key) copy_bytes(blob.data + 64, scalar.data, 32);
     void* handle = nullptr;
     const auto status = BCryptImportKeyPair(
         algorithm(kind), nullptr, private_key ? BCRYPT_ECCPRIVATE_BLOB : BCRYPT_ECCPUBLIC_BLOB, &handle,
         reinterpret_cast<PUCHAR>(&blob), private_key ? 104 : 72, 0);
     SecureZeroMemory(&blob, sizeof(blob));
     if (status < 0) {
-        if (handle)
-            BCryptDestroyKey(handle);
+        if (handle) BCryptDestroyKey(handle);
         return {0, status,
                 status == static_cast<i32>(0xc000000du) ? P256Error::invalid_key
                                                         : P256Error::platform_failure};
@@ -50,10 +44,8 @@ P256Result import(P256Key* key, P256Kind kind, ConstSlice<u8> point, ConstSlice<
 P256Result export_key(const P256Key& key, Slice<u8> output, bool private_key) noexcept {
     const u32 needed = private_key ? 32 : 65;
     auto result = destination(key, output, needed);
-    if (!result.ok())
-        return result;
-    if (private_key && !key.has_private)
-        return {0, 0, P256Error::private_required};
+    if (!result.ok()) return result;
+    if (private_key && !key.has_private) return {0, 0, P256Error::private_required};
     Blob blob{};
     ULONG written = 0;
     const auto status =
@@ -63,8 +55,7 @@ P256Result export_key(const P256Key& key, Slice<u8> output, bool private_key) no
         blob.header.dwMagic != magic(key.kind, private_key)) {
         result = {0, status, P256Error::platform_failure};
     } else {
-        if (private_key)
-            copy_bytes(output.data, blob.data + 64, 32);
+        if (private_key) copy_bytes(output.data, blob.data + 64, 32);
         else {
             output.data[0] = 4;
             copy_bytes(output.data + 1, blob.data, 64);
@@ -76,35 +67,29 @@ P256Result export_key(const P256Key& key, Slice<u8> output, bool private_key) no
 }
 } // namespace
 void p256_release(P256Key* key) noexcept {
-    if (key->handle)
-        BCryptDestroyKey(key->handle);
+    if (key->handle) BCryptDestroyKey(key->handle);
     reset_value(key);
 }
 P256Result p256_ecdh(const P256Key& key, const P256Key& peer, Slice<u8> output) noexcept {
     auto result = ecdh_arguments(key, peer, output);
-    if (!result.ok())
-        return result;
+    if (!result.ok()) return result;
     void* agreement = nullptr;
     u8 temporary[32];
     ULONG written = 0;
     auto status = BCryptSecretAgreement(key.handle, peer.handle, &agreement, 0);
     if (status >= 0)
         status = BCryptDeriveKey(agreement, BCRYPT_KDF_RAW_SECRET, nullptr, temporary, 32, &written, 0);
-    if (agreement)
-        BCryptDestroySecret(agreement);
+    if (agreement) BCryptDestroySecret(agreement);
     if (status >= 0 && written == 32) {
-        for (u32 i = 0; i != 32; ++i)
-            output.data[i] = temporary[31 - i];
+        for (u32 i = 0; i != 32; ++i) output.data[i] = temporary[31 - i];
         result.bytes = 32;
-    } else
-        result = {0, status, P256Error::platform_failure};
+    } else result = {0, status, P256Error::platform_failure};
     SecureZeroMemory(temporary, sizeof(temporary));
     return result;
 }
 P256Result p256_sign_digest(const P256Key& key, ConstSlice<u8> digest, Slice<u8> signature) noexcept {
     auto result = sign_arguments(key, digest, signature);
-    if (!result.ok())
-        return result;
+    if (!result.ok()) return result;
     u8 temporary[64];
     ULONG written = 0;
     const auto status =
@@ -112,19 +97,15 @@ P256Result p256_sign_digest(const P256Key& key, ConstSlice<u8> digest, Slice<u8>
     if (status >= 0 && written == 64) {
         copy_bytes(signature.data, temporary, 64);
         result.bytes = 64;
-    } else
-        result = {0, status, P256Error::platform_failure};
+    } else result = {0, status, P256Error::platform_failure};
     SecureZeroMemory(temporary, sizeof(temporary));
     return result;
 }
 P256Result p256_verify_digest(const P256Key& key, ConstSlice<u8> digest,
                               ConstSlice<u8> signature) noexcept {
-    if (!key.handle)
-        return {0, 0, P256Error::not_initialized};
-    if (key.kind != P256Kind::ecdsa)
-        return {0, 0, P256Error::wrong_kind};
-    if (digest.count != 32 || signature.count != 64)
-        return {0, 0, P256Error::invalid_input};
+    if (!key.handle) return {0, 0, P256Error::not_initialized};
+    if (key.kind != P256Kind::ecdsa) return {0, 0, P256Error::wrong_kind};
+    if (digest.count != 32 || signature.count != 64) return {0, 0, P256Error::invalid_input};
     const auto status = BCryptVerifySignature(key.handle, nullptr, const_cast<u8*>(digest.data), 32,
                                               const_cast<u8*>(signature.data), 64, 0);
     return {0, status,

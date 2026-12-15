@@ -8,9 +8,7 @@ namespace maicord {
 namespace {
 
 // "expand 32-byte k", the first row of every ChaCha20 state.
-inline __m128i sigma() noexcept {
-    return _mm_set_epi32(0x6b206574, 0x79622d32, 0x3320646e, 0x61707865);
-}
+inline __m128i sigma() noexcept { return _mm_set_epi32(0x6b206574, 0x79622d32, 0x3320646e, 0x61707865); }
 
 // The ChaCha20 block of `key` and `row` (the counter word, then the nonce words) and the block of the next counter,
 // 128 bytes into `output`. With `hchacha`, only the HChaCha20 key of the first block (draft-irtf-cfrg-xchacha-03
@@ -72,8 +70,9 @@ MAICORD_HASWELL void blocks(const u8* key, __m128i row, u8* output, bool hchacha
     _mm256_storeu_si256(out + 3, _mm256_permute2x128_si256(c, d, 0x31));
 }
 
-#if defined(_WIN32)
-// The in-house ChaCha20-Poly1305. Linux always has OpenSSL by the time a voice key exists (the Gateway's TLS needs
+#if defined(_WIN32) || defined(__ANDROID__)
+// The in-house ChaCha20-Poly1305: Windows, and Android, where it runs per voice packet and a JNI call into Conscrypt
+// would cost more than the cipher. Linux always has OpenSSL by the time a voice key exists (the Gateway's TLS needs
 // it), so it carries no copy.
 //
 // Poly1305 in two 64-bit words and a small third (h2), as in the 64-bit C code of OpenSSL and of Andrew Moon's
@@ -115,6 +114,7 @@ void poly_block(Poly1305& poly, const u8* input) noexcept {
     poly.h2 = (h2 & 3) + static_cast<u64>(middle >> 64);
 }
 
+// The MAC input is AAD or ciphertext, both public, so the copy of a partial block is not wiped.
 void poly_padded(Poly1305& poly, ConstSlice<u8> input) noexcept {
     u32 offset = 0;
     while (input.count - offset >= 16) {
@@ -125,7 +125,6 @@ void poly_padded(Poly1305& poly, ConstSlice<u8> input) noexcept {
         u8 last[16]{};
         copy_bytes(last, input.data + offset, input.count - offset);
         poly_block(poly, last);
-        secure_clear_bytes(last, sizeof(last));
     }
 }
 
@@ -178,8 +177,7 @@ void xor_stream(ChaChaStream& stream, ConstSlice<u8> input, Slice<u8> output) no
             available = 128;
         }
         const u32 count = minimum(available, input.count - offset);
-        for (u32 i = 0; i != count; ++i)
-            output.data[offset + i] = input.data[offset + i] ^ key_stream[i];
+        for (u32 i = 0; i != count; ++i) output.data[offset + i] = input.data[offset + i] ^ key_stream[i];
         offset += count;
         key_stream += count;
         available -= count;
@@ -201,8 +199,7 @@ AeadResult chacha_crypt(const u8* subkey, const u8* row, ConstSlice<u8> aad, Con
         u8 expected[16];
         authenticate(poly, aad, input, expected);
         u32 difference = 0;
-        for (u32 i = 0; i != 16; ++i)
-            difference |= expected[i] ^ tag[i];
+        for (u32 i = 0; i != 16; ++i) difference |= expected[i] ^ tag[i];
         secure_clear_bytes(expected, sizeof(expected));
         if (difference) {
             secure_clear_bytes(stream.block, sizeof(stream.block));
@@ -219,8 +216,7 @@ AeadResult chacha_crypt(const u8* subkey, const u8* row, ConstSlice<u8> aad, Con
 
 AeadResult crypt(XChaChaKey& key, ConstSlice<u8> nonce, ConstSlice<u8> aad, ConstSlice<u8> input,
                  Slice<u8> output, ConstSlice<u8> tag, bool encrypt) noexcept {
-    if (!key.storage.data || !key.storage.locked)
-        return aead_result(AeadError::not_initialized);
+    if (!key.storage.data) return aead_result(AeadError::not_initialized);
     // Every caller passes a 24-byte nonce, a 16-byte tag and an output of the input's size, in its own arrays
     // (packet_crypto.cpp, the Linux secure buffer).
     // The storage holds the key, then the HChaCha20 subkey of the key and the first 16 nonce bytes.
@@ -229,7 +225,7 @@ AeadResult crypt(XChaChaKey& key, ConstSlice<u8> nonce, ConstSlice<u8> aad, Cons
     // The counter word, then the 96-bit IETF nonce: four zero bytes and the last eight nonce bytes.
     u8 row[16]{};
     copy_bytes(row + 8, nonce.data + 16, 8);
-#if defined(_WIN32)
+#if defined(_WIN32) || defined(__ANDROID__)
     const auto result = chacha_crypt(subkey, row, aad, input, output, tag, encrypt);
 #else
     // OpenSSL builds its key schedule per call in its own heap; the subkey here is the only copy of ours.
@@ -243,8 +239,7 @@ AeadResult crypt(XChaChaKey& key, ConstSlice<u8> nonce, ConstSlice<u8> aad, Cons
 
 AeadResult xchacha_initialize(XChaChaKey* key, ConstSlice<u8> secret) noexcept {
     // Every caller gives an array of its own, never the key object.
-    if (key->storage.data || secret.count != 32)
-        return aead_result(AeadError::invalid_input);
+    if (key->storage.data || secret.count != 32) return aead_result(AeadError::invalid_input);
     const auto allocated = secure_buffer_initialize(&key->storage, 64);
     if (!allocated.ok())
         return aead_result(AeadError::storage, 0, static_cast<i32>(allocated.native_error));
@@ -253,9 +248,7 @@ AeadResult xchacha_initialize(XChaChaKey* key, ConstSlice<u8> secret) noexcept {
     return aead_result(AeadError::none);
 }
 
-void xchacha_release(XChaChaKey* key) noexcept {
-    secure_buffer_release(&key->storage);
-}
+void xchacha_release(XChaChaKey* key) noexcept { secure_buffer_release(&key->storage); }
 
 AeadResult xchacha_encrypt(XChaChaKey& key, ConstSlice<u8> nonce, ConstSlice<u8> aad,
                            ConstSlice<u8> plaintext, Slice<u8> ciphertext, Slice<u8> tag) noexcept {

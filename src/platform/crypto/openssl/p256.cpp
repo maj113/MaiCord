@@ -9,6 +9,7 @@
 //   - ECDH returns OpenSSL's raw x coordinate, already big-endian (the CNG reversal is not needed);
 //   - signatures are converted between OpenSSL's DER and the 64-byte IEEE P1363 r||s of the API.
 #include "maicord/platform/crypto/p256.hpp"
+#include "maicord/platform/crypto/p256_signature.hpp"
 #include "openssl.hpp"
 #include "maicord/platform/crypto/random.hpp"
 #include "maicord/core/memory.hpp"
@@ -31,18 +32,15 @@ bool public_point(const openssl::Crypto& library, void* pkey, u8 (&point)[65]) n
     void* y = nullptr;
     bool good = library.EVP_PKEY_get_bn_param(pkey, "qx", &x) == 1 && x && library.EVP_PKEY_get_bn_param(pkey, "qy", &y) == 1 &&
                 y && library.BN_bn2binpad(x, point + 1, 32) == 32 && library.BN_bn2binpad(y, point + 33, 32) == 32;
-    if (x)
-        library.BN_clear_free(x);
-    if (y)
-        library.BN_clear_free(y);
+    if (x) library.BN_clear_free(x);
+    if (y) library.BN_clear_free(y);
     point[0] = 4;
     return good;
 }
 
 void* public_key(const openssl::Crypto& library, ConstSlice<u8> point) noexcept {
     void* context = library.EVP_PKEY_CTX_new_from_name(nullptr, "EC", nullptr);
-    if (!context)
-        return nullptr;
+    if (!context) return nullptr;
     void* pkey = nullptr;
     const openssl::Param parameters[]{openssl::param_utf8("group", "P-256", 5), openssl::param_octets("pub", point.data, point.count),
                                       openssl::param_end()};
@@ -66,16 +64,13 @@ void* private_key(const openssl::Crypto& library, ConstSlice<u8> scalar) noexcep
 
 P256Result import(P256Key* key, P256Kind kind, ConstSlice<u8> point, ConstSlice<u8> scalar,
                   bool private_scalar) noexcept {
-    if (key->handle)
-        return {0, 0, P256Error::invalid_input};
-    if ((!private_scalar || point.count) && !public_valid(point))
-        return {0, 0, P256Error::invalid_key};
+    if (key->handle) return {0, 0, P256Error::invalid_input};
+    if ((!private_scalar || point.count) && !public_valid(point)) return {0, 0, P256Error::invalid_key};
     if (private_scalar && (scalar.count != 32 || !scalar_valid(scalar)))
         return {0, 0, P256Error::invalid_key};
     u32 failure = 0;
     const openssl::Crypto* library = openssl::crypto(&failure);
-    if (!library)
-        return {0, openssl::library_status(failure), P256Error::platform_failure};
+    if (!library) return {0, openssl::library_status(failure), P256Error::platform_failure};
     void* pkey = private_scalar ? private_key(*library, scalar) : public_key(*library, point);
     if (!pkey) {
         // Only an import the library refused for this key is an invalid key; no library error queue entry is read.
@@ -96,10 +91,8 @@ P256Result import(P256Key* key, P256Kind kind, ConstSlice<u8> point, ConstSlice<
 P256Result export_key(const P256Key& key, Slice<u8> output, bool private_scalar) noexcept {
     const u32 needed = private_scalar ? 32 : 65;
     auto result = destination(key, output, needed);
-    if (!result.ok())
-        return result;
-    if (private_scalar && !key.has_private)
-        return {0, 0, P256Error::private_required};
+    if (!result.ok()) return result;
+    if (private_scalar && !key.has_private) return {0, 0, P256Error::private_required};
     // A key handle exists only after an import that loaded the library (here and below).
     const openssl::Crypto* library = openssl::crypto();
     u8 exported[65]{};
@@ -124,68 +117,17 @@ P256Result export_key(const P256Key& key, Slice<u8> output, bool private_scalar)
     return result;
 }
 
-// OpenSSL's DER ECDSA-Sig-Value {INTEGER r, INTEGER s} to r||s with each value left-padded to 32 bytes.
-bool der_to_raw(const u8* der, usize bytes, u8 (&raw)[64]) noexcept {
-    if (bytes < 8 || bytes > 72 || der[0] != 0x30 || der[1] != bytes - 2)
-        return false;
-    usize at = 2;
-    for (u32 part = 0; part != 2; ++part) {
-        if (at + 2 > bytes || der[at] != 0x02)
-            return false;
-        usize length = der[at + 1];
-        at += 2;
-        if (length == 0 || length > 33 || at + length > bytes)
-            return false;
-        const u8* value = der + at;
-        at += length;
-        while (length > 1 && value[0] == 0) {
-            ++value;
-            --length;
-        }
-        if (length > 32)
-            return false;
-        clear_bytes(raw + part * 32, 32);
-        copy_bytes(raw + part * 32 + (32 - length), value, static_cast<u32>(length));
-    }
-    return at == bytes;
-}
-
-// r||s to the minimal DER encoding OpenSSL's verifier demands; returns its length.
-u32 raw_to_der(const u8 (&raw)[64], u8 (&der)[72]) noexcept {
-    u32 at = 2;
-    for (u32 part = 0; part != 2; ++part) {
-        const u8* value = raw + part * 32;
-        u32 length = 32;
-        while (length > 1 && value[0] == 0) {
-            ++value;
-            --length;
-        }
-        const bool pad = (value[0] & 0x80) != 0;
-        der[at++] = 0x02;
-        der[at++] = static_cast<u8>(length + (pad ? 1 : 0));
-        if (pad)
-            der[at++] = 0;
-        copy_bytes(der + at, value, length);
-        at += length;
-    }
-    der[0] = 0x30;
-    der[1] = static_cast<u8>(at - 2);
-    return at;
-}
-
 } // namespace
 
 // A key handle exists only after an import that loaded the library.
 void p256_release(P256Key* key) noexcept {
-    if (key->handle)
-        openssl::crypto()->EVP_PKEY_free(key->handle);
+    if (key->handle) openssl::crypto()->EVP_PKEY_free(key->handle);
     reset_value(key);
 }
 
 P256Result p256_ecdh(const P256Key& key, const P256Key& peer, Slice<u8> output) noexcept {
     auto result = ecdh_arguments(key, peer, output);
-    if (!result.ok())
-        return result;
+    if (!result.ok()) return result;
     const openssl::Crypto* library = openssl::crypto();
     u8 shared[32];
     usize written = 32;
@@ -199,16 +141,14 @@ P256Result p256_ecdh(const P256Key& key, const P256Key& peer, Slice<u8> output) 
     } else {
         result = platform_failure(*library);
     }
-    if (context)
-        library->EVP_PKEY_CTX_free(context);
+    if (context) library->EVP_PKEY_CTX_free(context);
     secure_clear_bytes(shared, sizeof(shared));
     return result;
 }
 
 P256Result p256_sign_digest(const P256Key& key, ConstSlice<u8> digest, Slice<u8> signature) noexcept {
     auto result = sign_arguments(key, digest, signature);
-    if (!result.ok())
-        return result;
+    if (!result.ok()) return result;
     const openssl::Crypto* library = openssl::crypto();
     u8 der[80];
     u8 raw[64];
@@ -216,39 +156,33 @@ P256Result p256_sign_digest(const P256Key& key, ConstSlice<u8> digest, Slice<u8>
     void* context = library->EVP_PKEY_CTX_new(key.handle, nullptr);
     const bool good = context && library->EVP_PKEY_sign_init(context) == 1 &&
                       library->EVP_PKEY_sign(context, der, &written, digest.data, 32) == 1 &&
-                      der_to_raw(der, written, raw);
+                      p256_signature_from_der({der, static_cast<u32>(written)}, {raw, 64}).ok();
     if (good) {
         copy_bytes(signature.data, raw, 64);
         result.bytes = 64;
     } else {
         result = platform_failure(*library);
     }
-    if (context)
-        library->EVP_PKEY_CTX_free(context);
+    if (context) library->EVP_PKEY_CTX_free(context);
     secure_clear_bytes(raw, sizeof(raw));
     return result;
 }
 
 P256Result p256_verify_digest(const P256Key& key, ConstSlice<u8> digest, ConstSlice<u8> signature) noexcept {
-    if (!key.handle)
-        return {0, 0, P256Error::not_initialized};
-    if (key.kind != P256Kind::ecdsa)
-        return {0, 0, P256Error::wrong_kind};
-    if (digest.count != 32 || signature.count != 64)
-        return {0, 0, P256Error::invalid_input};
+    if (!key.handle) return {0, 0, P256Error::not_initialized};
+    if (key.kind != P256Kind::ecdsa) return {0, 0, P256Error::wrong_kind};
+    if (digest.count != 32 || signature.count != 64) return {0, 0, P256Error::invalid_input};
     const openssl::Crypto* library = openssl::crypto();
-    u8 raw[64];
-    u8 der[72];
-    copy_bytes(raw, signature.data, 64);
-    const u32 der_bytes = raw_to_der(raw, der);
+    u8 der[kP256DerSignatureMaximum];
+    // A zero r or s has no DER form: it cannot verify.
+    const u32 der_bytes = p256_signature_to_der(signature, {der, sizeof(der)}).bytes;
+    if (!der_bytes) return {0, 0, P256Error::invalid_signature};
     void* context = library->EVP_PKEY_CTX_new(key.handle, nullptr);
     int verified = -1;
     if (context && library->EVP_PKEY_verify_init(context) == 1)
         verified = library->EVP_PKEY_verify(context, der, der_bytes, digest.data, 32);
-    if (context)
-        library->EVP_PKEY_CTX_free(context);
-    if (verified == 1)
-        return {};
+    if (context) library->EVP_PKEY_CTX_free(context);
+    if (verified == 1) return {};
     // A signature that does not verify (a bad value, r or s out of range, another digest) is 0; anything below is a
     // failure of the library itself. Either way the error queue is emptied.
     const i32 status = openssl::error_status(*library);

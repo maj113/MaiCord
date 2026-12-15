@@ -7,15 +7,13 @@ namespace maicord {
 i32 hash_stream_begin(HashStream* stream, HashAlgorithm algorithm) noexcept {
     u32 failure = 0;
     const openssl::Crypto* library = openssl::crypto(&failure);
-    if (!library)
-        return openssl::library_status(failure);
+    if (!library) return openssl::library_status(failure);
     void* context = library->EVP_MD_CTX_new();
     const void* digest = algorithm == HashAlgorithm::md5 ? library->EVP_md5() : library->EVP_sha256();
     // MD5 can be disabled by a FIPS provider: the init then fails and the caller reports no fingerprint.
     if (!context || library->EVP_DigestInit_ex(context, digest, nullptr) != 1) {
         const i32 status = openssl::error_status(*library);
-        if (context)
-            library->EVP_MD_CTX_free(context);
+        if (context) library->EVP_MD_CTX_free(context);
         return status;
     }
     *stream = context;
@@ -36,8 +34,7 @@ i32 hash_stream_finish(HashStream stream, u8* digest, u32) noexcept {
 
 // A stream exists only after a begin that loaded the library.
 i32 hash_stream_destroy(HashStream stream) noexcept {
-    if (stream)
-        openssl::crypto()->EVP_MD_CTX_free(stream);
+    if (stream) openssl::crypto()->EVP_MD_CTX_free(stream);
     return 0;
 }
 

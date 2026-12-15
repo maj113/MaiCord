@@ -5,10 +5,10 @@
 
 namespace maicord {
 
-// The cipher is the in-house ChaCha20-Poly1305 on Windows and the system OpenSSL on Linux (a missing OpenSSL makes
-// each operation a platform_failure there). Zero-initialize; single worker ownership, no copying or concurrent
-// operations. One locked allocation holds the original key and the derived key. Only the original key survives an
-// operation; the derived key is erased.
+// The cipher is the in-house ChaCha20-Poly1305 on Windows and Android and the system OpenSSL on Linux (a missing
+// OpenSSL makes each operation a platform_failure there). Zero-initialize; single worker ownership, no copying or
+// concurrent operations. One secure allocation holds the original key and the derived key. Only the original key
+// survives an operation; the derived key is erased.
 struct XChaChaKey {
     SecureBuffer storage;
 };

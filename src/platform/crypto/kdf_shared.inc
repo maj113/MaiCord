@@ -4,9 +4,7 @@
 
 namespace {
 
-KdfResult result(KdfError error, u32 bytes = 0, i32 status = 0) noexcept {
-    return {bytes, status, error};
-}
+KdfResult result(KdfError error, u32 bytes = 0, i32 status = 0) noexcept { return {bytes, status, error}; }
 
 // One SHA-256 (keyed: HMAC) of `prefix` and `parts`, or with `expand` the HKDF-Expand of them, into `output`.
 KdfResult calculate(KdfSha256Workspace& workspace, ConstSlice<u8> key, ConstSlice<ConstSlice<u8>> parts,

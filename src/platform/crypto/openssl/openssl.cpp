@@ -6,9 +6,11 @@ namespace maicord {
 namespace openssl {
 namespace {
 
-// Sonames, newest first: OpenSSL 4.x, then 3.x (1.1 is libcrypto.so.1.1, never opened).
-constexpr const char* const kCryptoNames[] = {"libcrypto.so.4", "libcrypto.so.3"};
-constexpr const char* const kSslNames[] = {"libssl.so.4", "libssl.so.3"};
+// Sonames, the common one first: OpenSSL 3.x, then 4.x (1.1 is libcrypto.so.1.1, never opened). A soname that is not
+// installed costs a search of about 21 paths (the loader's and shared_library_open's), so the one that most
+// distributions ship comes first.
+constexpr const char* const kCryptoNames[] = {"libcrypto.so.3", "libcrypto.so.4"};
+constexpr const char* const kSslNames[] = {"libssl.so.3", "libssl.so.4"};
 constexpr u32 kSuffixCount = sizeof(kCryptoNames) / sizeof(kCryptoNames[0]);
 
 // Held only while the libraries load.
@@ -22,7 +24,7 @@ volatile u32 g_crypto_ready;
 volatile u32 g_ssl_ready;
 // The soname index of the first library that loaded. The other library starts there. A libssl loads only with
 // the libcrypto of its own soname and the same table, so a libcrypto that failed at a lower index fails there for
-// libssl too. After a libssl of the older soname, crypto() gets the libcrypto that libssl already holds. The load
+// libssl too. After a libssl of the later soname, crypto() gets the libcrypto that libssl already holds. The load
 // lock guards the index.
 u32 g_first_suffix;
 
@@ -44,16 +46,14 @@ static_assert(shared_library_name_count(kSslSymbols) * sizeof(void*) == sizeof(S
 bool resolve(const SharedLibrary& library, const char* library_name, void* table, usize table_bytes,
              const char* names) noexcept {
     const char* missing = shared_library_resolve(library, table, table_bytes, names);
-    if (missing)
-        shared_library_log_missing("openssl", library_name, missing);
+    if (missing) shared_library_log_missing("openssl", library_name, missing);
     return !missing;
 }
 
 // Opens kCryptoNames[index] into `library` and fills `table`; *failure says why not. The soname is the version.
 bool open_crypto(u32 index, SharedLibrary* library, Crypto* table, u32* failure) noexcept {
     const char* const name = kCryptoNames[index];
-    if (!shared_library_open(library, name))
-        return false;
+    if (!shared_library_open(library, name)) return false;
     if (!resolve(*library, name, table, sizeof(*table), kCryptoSymbols)) {
         shared_library_close(library);
         *failure = kFailureSymbol;
@@ -65,11 +65,9 @@ bool open_crypto(u32 index, SharedLibrary* library, Crypto* table, u32* failure)
 } // namespace
 
 const Crypto* crypto(u32* failure) noexcept {
-    if (__atomic_load_n(&g_crypto_ready, __ATOMIC_ACQUIRE))
-        return &g_crypto;
+    if (__atomic_load_n(&g_crypto_ready, __ATOMIC_ACQUIRE)) return &g_crypto;
     LoadGuard guard;
-    if (g_crypto_ready)
-        return &g_crypto;
+    if (g_crypto_ready) return &g_crypto;
     u32 reason = kFailureLibrary;
     for (u32 index = g_first_suffix; index < kSuffixCount; ++index) {
         if (open_crypto(index, &g_crypto_library, &g_crypto, &reason)) {
@@ -78,22 +76,18 @@ const Crypto* crypto(u32* failure) noexcept {
             return &g_crypto;
         }
     }
-    if (failure)
-        *failure = reason;
+    if (failure) *failure = reason;
     return nullptr;
 }
 
 const Ssl* ssl(u32* failure) noexcept {
-    if (__atomic_load_n(&g_ssl_ready, __ATOMIC_ACQUIRE))
-        return &g_ssl;
+    if (__atomic_load_n(&g_ssl_ready, __ATOMIC_ACQUIRE)) return &g_ssl;
     LoadGuard guard;
-    if (g_ssl_ready)
-        return &g_ssl;
+    if (g_ssl_ready) return &g_ssl;
     u32 reason = kFailureLibrary;
     for (u32 index = g_first_suffix; index < kSuffixCount; ++index) {
         const char* const name = kSslNames[index];
-        if (!shared_library_open(&g_ssl_library, name))
-            continue;
+        if (!shared_library_open(&g_ssl_library, name)) continue;
         // libssl pulls its libcrypto in; the second open of the same soname returns that load.
         if (!open_crypto(index, &g_ssl_crypto_library, &g_ssl.crypto, &reason)) {
             shared_library_close(&g_ssl_library);
@@ -109,8 +103,7 @@ const Ssl* ssl(u32* failure) noexcept {
         __atomic_store_n(&g_ssl_ready, 1u, __ATOMIC_RELEASE);
         return &g_ssl;
     }
-    if (failure)
-        *failure = reason;
+    if (failure) *failure = reason;
     return nullptr;
 }
 

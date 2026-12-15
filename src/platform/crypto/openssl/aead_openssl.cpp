@@ -11,11 +11,9 @@ AeadResult aead_openssl_chacha_crypt(const u8* key, ConstSlice<u8> nonce, ConstS
                                      Slice<u8> output, u8* tag, bool encrypt) noexcept {
     u32 failure = 0;
     const openssl::Crypto* library = openssl::crypto(&failure);
-    if (!library)
-        return aead_result(AeadError::platform_failure, 0, openssl::library_status(failure));
+    if (!library) return aead_result(AeadError::platform_failure, 0, openssl::library_status(failure));
     void* context = library->EVP_CIPHER_CTX_new();
-    if (!context)
-        return aead_result(AeadError::platform_failure, 0, openssl::error_status(*library));
+    if (!context) return aead_result(AeadError::platform_failure, 0, openssl::error_status(*library));
     const void* cipher = library->EVP_chacha20_poly1305();
     const bool keyed = encrypt ? library->EVP_EncryptInit_ex(context, cipher, nullptr, key, nonce.data) == 1
                                : library->EVP_DecryptInit_ex(context, cipher, nullptr, key, nonce.data) == 1;
@@ -59,8 +57,7 @@ AeadResult aead_openssl_chacha_crypt(const u8* key, ConstSlice<u8> nonce, ConstS
             result = authentic ? aead_result(AeadError::platform_failure, 0, status)
                                : aead_result(AeadError::authentication_failed);
             secure_clear_bytes(output.data, input.count);
-            if (encrypt)
-                secure_clear_bytes(tag, 16);
+            if (encrypt) secure_clear_bytes(tag, 16);
         }
     }
     // EVP_CIPHER_CTX_free cleanses the key schedule it holds.

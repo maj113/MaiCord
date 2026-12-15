@@ -1,7 +1,7 @@
 // The platform crypto tests of the Linux build in one process: the vectors tests/platform/crypto shares with the
 // Windows suite (AES-GCM, DAVE's 64-bit-tag AES-GCM, XChaCha20-Poly1305, P-256) and the ones for the parts a Linux
 // backend adds. The order is the order of tests/voice_setup_entry.cpp's, then the new ones.
-#include "../../support/test_output.hpp"
+#include "../../support/test_check.hpp"
 
 namespace maicord {
 
@@ -16,15 +16,6 @@ void test_secure_random(Check check) noexcept;
 void test_hash_stream(Check check) noexcept;
 void test_remote_auth_crypto(Check check) noexcept;
 
-namespace {
-
-u32 g_failures = 0;
-
-void check(bool condition, const char* label) noexcept {
-    test_check(&g_failures, condition, label);
-}
-
-} // namespace
 } // namespace maicord
 
 MAICORD_TEST_ENTRY(maicord_crypto_tests_entry) {

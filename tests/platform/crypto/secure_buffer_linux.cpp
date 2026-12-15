@@ -1,6 +1,6 @@
-// secure_buffer.hpp on Linux (src/platform/crypto/linux/secure_buffer.cpp): the storage and its kernel protections,
-// and the user-bound blobs sealed under the 0600 key file. argv[1] selects a case; the registry runs the default one
-// with a private XDG_DATA_HOME and the others with the environment they need.
+// secure_buffer.hpp on Linux (src/platform/crypto/linux/secure_buffer.cpp): the storage, and the user-bound blobs
+// sealed under the 0600 key file. argv[1] selects a case; the registry runs the default one with a private
+// XDG_DATA_HOME and the others with the environment they need.
 #include "maicord/platform/crypto/secure_buffer.hpp"
 #include "maicord/core/data_path.hpp"
 #include "maicord/core/decimal.hpp"
@@ -9,113 +9,29 @@
 #include "maicord/sys/linux/calls.hpp"
 #include "maicord/sys/linux/path.hpp"
 #include "maicord/sys/linux/process.hpp"
-#include "../../support/test_output.hpp"
+#include "../../support/test_check.hpp"
 
 namespace maicord {
 namespace {
 
 constexpr u32 kBlobOverhead = 1 + 24 + 16;
 constexpr long kCallStat = 4;
-constexpr long kCallGetrlimit = 97;
-constexpr long kCallSetrlimit = 160;
-constexpr long kResourceMemoryLock = 8;
-
-u32 g_failures = 0;
-
-void check(bool condition, const char* name) noexcept {
-    if (!condition) {
-        ++g_failures;
-        test_write_text("FAIL ");
-        test_write_line(name);
-    }
-}
 
 ConstSlice<u8> text(const char* value) noexcept {
     return {reinterpret_cast<const u8*>(value), c_string_length(value)};
 }
 
-bool line_starts_with(const char* line, const char* end, const char* prefix) noexcept {
-    for (; *prefix; ++prefix, ++line)
-        if (line >= end || *line != *prefix)
-            return false;
-    return true;
-}
-
-// The VmFlags line of the mapping that holds `address` ("rd wr mr mw me ac dd wf ..."), from /proc/self/smaps; false
-// when the file cannot be read or the address is not in it.
-bool mapping_flags(const void* address, char (&flags)[256]) noexcept {
-    const long opened = sys_open("/proc/self/smaps", kOpenReadOnly);
-    if (syscall_failed(opened))
-        return false;
-    static char buffer[1 << 20];
-    u32 used = 0;
-    while (used < sizeof(buffer) - 1) {
-        const long got = sys_read(static_cast<int>(opened), buffer + used, sizeof(buffer) - 1 - used);
-        if (syscall_failed(got) || got == 0)
-            break;
-        used += static_cast<u32>(got);
-    }
-    sys_close(static_cast<int>(opened));
-    const usize target = reinterpret_cast<usize>(address);
-    bool inside = false;
-    for (u32 at = 0; at < used;) {
-        u32 end = at;
-        while (end < used && buffer[end] != '\n')
-            ++end;
-        const char* line = buffer + at;
-        const char* line_end = buffer + end;
-        const bool hexadecimal = (line[0] >= '0' && line[0] <= '9') || (line[0] >= 'a' && line[0] <= 'f');
-        if (hexadecimal) {
-            // "start-end perms offset device inode path": the range is hexadecimal on both sides of the dash.
-            usize low = 0, high = 0;
-            const char* c = line;
-            for (; c < line_end && *c != '-'; ++c)
-                low = low * 16 + static_cast<usize>(*c <= '9' ? *c - '0' : *c - 'a' + 10);
-            for (++c; c < line_end && *c != ' '; ++c)
-                high = high * 16 + static_cast<usize>(*c <= '9' ? *c - '0' : *c - 'a' + 10);
-            inside = target >= low && target < high;
-        } else if (inside && line_starts_with(line, line_end, "VmFlags:")) {
-            u32 length = 0;
-            for (; length < 255 && line + length < line_end; ++length)
-                flags[length] = line[length];
-            flags[length] = 0;
-            return true;
-        }
-        at = end + 1;
-    }
-    return false;
-}
-
-bool has_flag(const char* flags, const char* flag) noexcept {
-    for (const char* c = flags; *c;) {
-        while (*c == ' ')
-            ++c;
-        const char* token = c;
-        while (*c && *c != ' ')
-            ++c;
-        if (c - token == 2 && token[0] == flag[0] && token[1] == flag[1])
-            return true;
-    }
-    return false;
-}
-
 bool contains(ConstSlice<u8> haystack, ConstSlice<u8> needle) noexcept {
     for (u32 i = 0; needle.count <= haystack.count && i <= haystack.count - needle.count; ++i)
-        if (bytes_equal(haystack.data + i, needle.data, needle.count))
-            return true;
+        if (bytes_equal(haystack.data + i, needle.data, needle.count)) return true;
     return false;
 }
 
 void storage_cases() noexcept {
     SecureBuffer buffer{};
     check(secure_buffer_initialize(&buffer, 100).ok() && buffer.data && buffer.capacity == 100 && buffer.bytes == 0 &&
-              buffer.locked && reinterpret_cast<usize>(buffer.data) % 4096 == 0,
-          "secure buffer is page-aligned storage that reports itself ready");
-    char flags[256];
-    if (mapping_flags(buffer.data, flags)) {
-        check(has_flag(flags, "dd"), "secure buffer pages are excluded from core dumps");
-        check(has_flag(flags, "wf"), "secure buffer pages are wiped in a forked child");
-    }
+              test_filled(buffer.data, 100, 0),
+          "secure buffer is zeroed storage that reports itself ready");
     const ConstSlice<u8> secret = text("the quick brown fox");
     check(secure_buffer_assign(&buffer, secret).ok() && buffer.bytes == secret.count &&
               bytes_equal(secure_buffer_view(buffer).data, secret.data, secret.count),
@@ -127,7 +43,7 @@ void storage_cases() noexcept {
               buffer.bytes == secret.count && bytes_equal(buffer.data, secret.data, secret.count),
           "secure buffer reports the size it needs and keeps its value");
     SecureBuffer moved{};
-    check(secure_buffer_transfer(&moved, &buffer) && !buffer.data && !buffer.locked && moved.data && moved.locked &&
+    check(secure_buffer_transfer(&moved, &buffer) && !buffer.data && moved.data &&
               moved.bytes == secret.count,
           "secure buffer ownership moves once");
     SecureBuffer empty{};
@@ -139,24 +55,8 @@ void storage_cases() noexcept {
     check(moved.data == retained && moved.bytes == 0 && test_filled(moved.data, moved.capacity, 0),
           "clearing wipes the whole capacity");
     secure_buffer_release(&moved);
-    check(!moved.data && !moved.locked && !moved.capacity && !moved.bytes, "release retires the owner");
+    check(!moved.data && !moved.capacity && !moved.bytes, "release retires the owner");
     secure_buffer_release(&moved);
-}
-
-// A refused mlock must not fail the buffer. Running as root or with CAP_IPC_LOCK the limit is not enforced, and
-// the case then only proves the buffer still works.
-void unlocked_case() noexcept {
-    u64 original[2]{};
-    const bool read = !syscall_failed(syscall2(kCallGetrlimit, kResourceMemoryLock, reinterpret_cast<long>(original)));
-    u64 none[2]{0, original[1]};
-    const bool lowered = read && !syscall_failed(syscall2(kCallSetrlimit, kResourceMemoryLock, reinterpret_cast<long>(none)));
-    SecureBuffer buffer{};
-    check(secure_buffer_initialize(&buffer, 4096).ok() && buffer.data && buffer.locked,
-          "secure buffer degrades when mlock is refused");
-    check(secure_buffer_assign(&buffer, text("still usable")).ok(), "an unlocked secure buffer holds a value");
-    secure_buffer_release(&buffer);
-    if (lowered)
-        syscall2(kCallSetrlimit, kResourceMemoryLock, reinterpret_cast<long>(original));
 }
 
 bool key_file(char (&path)[1024]) noexcept {
@@ -200,7 +100,6 @@ void user_bound_cases() noexcept {
     check(secure_buffer_protect_user_bound(plaintext, entropy, {other, 200}).ok() && !bytes_equal(blob, other, blob_bytes),
           "two protections of one plaintext differ");
 
-    // Output sizing never writes.
     memset(other, 0x5a, sizeof(other));
     const auto short_output = secure_buffer_protect_user_bound(plaintext, entropy, {other, blob_bytes - 1});
     check(short_output.error == SecureBufferError::output_too_small && short_output.bytes == blob_bytes &&
@@ -282,15 +181,13 @@ void user_bound_cases() noexcept {
     check(!syscall_failed(sys_unlink(path)), "the key file is removable again");
     char stale[1024 + 24];
     u32 length = 0;
-    while (path[length])
-        stale[length] = path[length], ++length;
+    while (path[length]) stale[length] = path[length], ++length;
     copy_bytes(stale + length, ".tmp.", 5);
     length += 5;
     length += decimal_write(stale + length, process_id());
     stale[length] = 0;
     const long planted = sys_openat(kAtCurrentDirectory, stale, kOpenWriteOnly | kOpenCreate | kOpenCloseOnExec, 0600);
-    if (!syscall_failed(planted))
-        sys_close(static_cast<int>(planted));
+    if (!syscall_failed(planted)) sys_close(static_cast<int>(planted));
     check(!syscall_failed(planted) && secure_buffer_protect_user_bound(plaintext, entropy, {other, 200}).ok() &&
               secure_buffer_unprotect_user_bound({other, blob_bytes}, entropy, &opened).ok() &&
               syscall_failed(syscall2(kCallStat, reinterpret_cast<long>(stale), reinterpret_cast<long>(status))),
@@ -330,7 +227,6 @@ MAICORD_TEST_ENTRY(maicord_secure_buffer_entry) {
         maicord::test_exit(maicord::g_failures, "maicord_secure_buffer_unavailable");
     }
     maicord::storage_cases();
-    maicord::unlocked_case();
     maicord::user_bound_cases();
     maicord::test_exit(maicord::g_failures, "maicord_secure_buffer");
 }

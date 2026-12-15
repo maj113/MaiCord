@@ -20,9 +20,7 @@ struct RemoteAuthCryptoResult {
     i32 platform_status;
     RemoteAuthCryptoError error;
 
-    constexpr bool ok() const noexcept {
-        return error == RemoteAuthCryptoError::none;
-    }
+    constexpr bool ok() const noexcept { return error == RemoteAuthCryptoError::none; }
 };
 
 // Holds one process-local ephemeral RSA-2048 key for Remote Auth v2 (QR sign-in): a CNG key handle, or on Linux an
