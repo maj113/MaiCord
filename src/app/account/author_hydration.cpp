@@ -18,7 +18,7 @@ bool author_hydration_visible() noexcept {
            !renderer_settings_hides_shell(g_app.renderer) && g_app.message_scene.active &&
            ui_rect_has_area(g_app.message_scene.viewport);
 }
-} // namespace
+}
 
 void pin_resident_members(AccountUiRuntime& ui, const MemberListScene& scene, u64 guild_id) noexcept {
     for (u32 i = 0; i < scene.count; ++i)
@@ -29,8 +29,7 @@ void pin_resident_members(AccountUiRuntime& ui, const MemberListScene& scene, u6
 }
 
 u64 application_author_hydration_next_wake() noexcept {
-    if (!author_hydration_visible())
-        return 0;
+    if (!author_hydration_visible()) return 0;
     const auto& ui = *g_app.account_ui;
     const auto& owner = ui.author_hydration;
     return ui.active_channel_id == owner.channel_id &&
@@ -61,22 +60,18 @@ static void follow_visible_members(const AccountUiRuntime& ui, u64 guild_id, con
     u32 wanted_count = 0;
     for (u32 i = 0; guild_id && i < count && wanted_count < kGatewayGuildSubscriptionMaximumMembers; ++i) {
         bool duplicate = ids[i] == 0 || ids[i] == ui.chat_state.self_user_id;
-        for (u32 j = 0; j < wanted_count && !duplicate; ++j)
-            duplicate = wanted[j] == ids[i];
-        if (!duplicate)
-            wanted[wanted_count++] = ids[i];
+        for (u32 j = 0; j < wanted_count && !duplicate; ++j) duplicate = wanted[j] == ids[i];
+        if (!duplicate) wanted[wanted_count++] = ids[i];
     }
     const u64 digest = hash64_bytes(hash64_mix(kHash64Seed, guild_id), wanted,
                                     wanted_count * static_cast<u32>(sizeof(wanted[0])));
-    if (guild_id == g_followed_guild && digest == g_followed_digest)
-        return;
+    if (guild_id == g_followed_guild && digest == g_followed_digest) return;
     const auto send = [&](u64 guild, const u64* users, u32 users_count) noexcept {
         GatewayGuildSubscription frame{};
         frame.guild_id = guild;
         frame.omit_channel_ranges = frame.omit_features = frame.members_present = true;
         frame.member_count = users_count;
-        for (u32 i = 0; i < users_count; ++i)
-            frame.members[i] = users[i];
+        for (u32 i = 0; i < users_count; ++i) frame.members[i] = users[i];
         return account_module_guild_subscribe(g_app.account.instance, &frame);
     };
     if (g_followed_guild && g_followed_guild != guild_id && g_followed_count)
@@ -89,8 +84,6 @@ static void follow_visible_members(const AccountUiRuntime& ui, u64 guild_id, con
     g_followed_count = wanted_count;
 }
 
-// The pin and request work, with the large ID scratch. Kept out of line so the per-frame caller
-// returns on an unchanged interest without a stack probe.
 __declspec(noinline) static void apply_visible_author_interest(AccountUiRuntime& ui, const ChannelRecord* selected,
                                                         bool eligible, const VisibleAuthorInterestKey& key,
                                                         u64 voice_guild, u64 now_ms, bool pins_reset) noexcept {
@@ -122,10 +115,8 @@ __declspec(noinline) static void apply_visible_author_interest(AccountUiRuntime&
                 user_store_find(ui.user_store, rows[i]))
                 continue;
             bool duplicate = false;
-            for (u32 j = 0; j < count && !duplicate; ++j)
-                duplicate = ids[j] == rows[i];
-            if (!duplicate)
-                ids[count++] = rows[i];
+            for (u32 j = 0; j < count && !duplicate; ++j) duplicate = ids[j] == rows[i];
+            if (!duplicate) ids[count++] = rows[i];
         }
     }
     // The Server Hub's members: pinned while it shows, asked for when their profile or member record is missing.
@@ -154,14 +145,13 @@ __declspec(noinline) static void apply_visible_author_interest(AccountUiRuntime&
         guild_member_store_clear_user_pins(&ui.guild_member_store);
         guild_member_store_refresh_visible_users(ui.guild_member_store, &ui.user_store);
         const auto& members = g_app.member_list_scene;
-        if (g_app.member_pane_visible && members.active && ui.member_list.thread_mode && selected &&
+        if ((kUiTouchShell || g_app.member_pane_visible) && members.active && ui.member_list.thread_mode && selected &&
             ui.member_list.guild_id == selected->guild_id && ui.member_list.list_id == selected->id)
             pin_resident_members(ui, members, selected->guild_id);
         for (u32 i = 0; i < count; ++i) {
             const auto* member =
                 guild_member_store_find(ui.guild_member_store, selected->guild_id, ids[i]);
-            if (member)
-                guild_member_store_pin_user(&ui.guild_member_store, selected->guild_id, ids[i]);
+            if (member) guild_member_store_pin_user(&ui.guild_member_store, selected->guild_id, ids[i]);
             user_store_pin(&ui.user_store, ids[i]);
             // Authors need their roles (name colour), voice rows and the hub's members their profile and record;
             // list rows were gathered because their record is missing.
@@ -196,8 +186,7 @@ __declspec(noinline) static void apply_visible_author_interest(AccountUiRuntime&
 void synchronize_visible_author_hydration(u64 now_ms) noexcept {
     // The interest follows people and asks for members through the running account: without one (a logout or
     // account switch while its UI stays, the offline shell) nothing is followed or asked for.
-    if (!g_app.account_ui || !g_app.account.instance)
-        return;
+    if (!g_app.account_ui || !g_app.account.instance) return;
     auto& ui = *g_app.account_ui;
     const bool pins_reset = g_author_member_pin_epoch != ui.guild_member_store.user_pin_epoch ||
                             g_author_user_pin_epoch != ui.user_store.pin_epoch;
@@ -221,9 +210,8 @@ void synchronize_visible_author_hydration(u64 now_ms) noexcept {
 }
 
 void application_author_hydration_reset() noexcept {
-    if (g_app.account_ui)
-        reset_value(&g_app.account_ui->author_hydration);
+    if (g_app.account_ui) reset_value(&g_app.account_ui->author_hydration);
     g_followed_guild = g_followed_count = 0;
 }
 
-} // namespace maicord::app_detail
+}

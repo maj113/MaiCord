@@ -12,31 +12,26 @@ namespace maicord {
 namespace {
 
 inline constexpr u8 kMagic[8] = {'M', 'A', 'I', 'C', 'A', 'C', 'C', 'T'};
-inline constexpr u8 kProfileMagic[8] = {'M', 'A', 'I', 'C', 'U', 'S', 'E', 'R'};
 inline constexpr u32 kHeaderBytes = 32;
 inline constexpr u32 kEntryBytes = 24 + kAccountInventoryDisplayNameBytes + kAccountInventoryUsernameBytes +
                                    kAccountInventoryAvatarHashBytes;
 static_assert(kEntryBytes == 256);
 static_assert(kHeaderBytes + kEntryBytes * kAccountInventoryMaximumAccounts <= kAccountInventoryMaximumFileBytes);
-inline constexpr u32 kProfileHeaderBytes = 48;
 
 AccountInventoryResult failure(AccountInventoryError error, u32 native_error = 0) noexcept {
-    return AccountInventoryResult{native_error, error, false};
+    return AccountInventoryResult{native_error, error};
 }
 
 bool label_valid(const char* bytes, u32 count) noexcept {
     for (u32 index = 0; index < count; ++index)
-        if (static_cast<u8>(bytes[index]) < 0x20 || bytes[index] == 0x7f)
-            return false;
+        if (static_cast<u8>(bytes[index]) < 0x20 || bytes[index] == 0x7f) return false;
     // A stored label never ends inside a code point.
     if (count && (static_cast<u8>(bytes[count - 1]) & 0x80)) {
         u32 lead = count - 1;
-        while (lead && (static_cast<u8>(bytes[lead]) & 0xc0) == 0x80)
-            --lead;
+        while (lead && (static_cast<u8>(bytes[lead]) & 0xc0) == 0x80) --lead;
         const u8 first = static_cast<u8>(bytes[lead]);
         const u32 width = first >= 0xf0 ? 4 : first >= 0xe0 ? 3 : first >= 0xc0 ? 2 : 0;
-        if (width == 0 || count - lead != width)
-            return false;
+        if (width == 0 || count - lead != width) return false;
     }
     return true;
 }
@@ -57,8 +52,7 @@ bool inventory_valid(const AccountInventory& inventory) noexcept {
         return false;
     for (u32 index = 0; index < inventory.count; ++index) {
         const auto& entry = inventory.entries[index];
-        if (!entry_valid(entry))
-            return false;
+        if (!entry_valid(entry)) return false;
         for (u32 other = 0; other < index; ++other)
             if (inventory.entries[other].slot == entry.slot || inventory.entries[other].user_id == entry.user_id)
                 return false;
@@ -105,25 +99,19 @@ bool decode_entry(const u8* input, AccountInventoryEntry* entry) noexcept {
     return true;
 }
 
-// Copies a bounded label prefix without splitting a code point.
 u8 copy_label(char* output, u32 capacity, Utf8View value) noexcept {
-    if (!value.data || !value.bytes)
-        return 0;
+    if (!value.data || !value.bytes) return 0;
     u32 bytes = minimum(value.bytes, capacity);
-    while (bytes < value.bytes && bytes && (static_cast<u8>(value.data[bytes]) & 0xc0) == 0x80)
-        --bytes;
+    while (bytes < value.bytes && bytes && (static_cast<u8>(value.data[bytes]) & 0xc0) == 0x80) --bytes;
     u32 kept = 0;
     for (; kept < bytes; ++kept)
-        if (static_cast<u8>(value.data[kept]) < 0x20 || value.data[kept] == 0x7f)
-            break;
-    // A control byte ends the label; trim back to a code point boundary.
-    while (kept < bytes && kept && (static_cast<u8>(value.data[kept]) & 0xc0) == 0x80)
-        --kept;
+        if (static_cast<u8>(value.data[kept]) < 0x20 || value.data[kept] == 0x7f) break;
+    while (kept < bytes && kept && (static_cast<u8>(value.data[kept]) & 0xc0) == 0x80) --kept;
     copy_bytes(output, value.data, kept);
     return static_cast<u8>(kept);
 }
 
-} // namespace
+}
 
 bool account_inventory_path(const AccountPaths& root, wchar_t* output, u32 capacity) noexcept {
     u32 length = 0;
@@ -145,8 +133,7 @@ AccountInventoryResult account_inventory_load(const wchar_t* path, AccountInvent
                                                              : AccountInventoryError::open,
                        read.native_error);
     const u32 file_size = read.bytes;
-    if (!bytes_equal(bytes, kMagic, sizeof(kMagic)))
-        return failure(AccountInventoryError::format);
+    if (!bytes_equal(bytes, kMagic, sizeof(kMagic))) return failure(AccountInventoryError::format);
     if (byte_load_le32(bytes + 8) != kAccountInventoryVersion)
         return failure(AccountInventoryError::version);
     const u32 count = byte_load_le32(bytes + 20);
@@ -161,8 +148,7 @@ AccountInventoryResult account_inventory_load(const wchar_t* path, AccountInvent
     for (u32 index = 0; index < count; ++index)
         if (!decode_entry(bytes + kHeaderBytes + index * kEntryBytes, &loaded.entries[index]))
             return failure(AccountInventoryError::format);
-    if (!inventory_valid(loaded))
-        return failure(AccountInventoryError::format);
+    if (!inventory_valid(loaded)) return failure(AccountInventoryError::format);
     *inventory = loaded;
     return AccountInventoryResult{};
 }
@@ -187,76 +173,40 @@ AccountInventoryResult account_inventory_save(const wchar_t* path, const Account
     return written.ok() ? AccountInventoryResult{} : failure(AccountInventoryError::write, written.native_error);
 }
 
-bool account_inventory_profile_user(const wchar_t* profile_path, u64* user_id) noexcept {
-    if (!wide_length(profile_path, kAccountProfileMaximumPathCharacters))
-        return false;
-    HANDLE file = file_open(profile_path, {FileAccess::read, FileCreate::existing, kFileShareRead, 0});
-    if (file == INVALID_HANDLE_VALUE)
-        return false;
-    u8 header[kProfileHeaderBytes];
-    u32 native_error = 0;
-    const bool read = file_persistence_read_complete(file, Slice<u8>{header, kProfileHeaderBytes}, &native_error);
-    file_close(file);
-    if (!read || !bytes_equal(header, kProfileMagic, sizeof(kProfileMagic)) ||
-        byte_load_le32(header + 12) != kProfileHeaderBytes)
-        return false;
-    const u64 id = byte_load_le64(header + 32);
-    if (!id)
-        return false;
-    *user_id = id;
-    return true;
-}
-
-AccountInventoryResult account_inventory_open(const AccountPaths& root, AccountInventory* inventory,
-                                              u64 now_unix_ms) noexcept {
+AccountInventoryResult account_inventory_open(const AccountPaths& root, AccountInventory* inventory) noexcept {
     wchar_t path[kAccountProfileMaximumPathCharacters];
     if (!account_inventory_path(root, path, kAccountProfileMaximumPathCharacters))
         return failure(AccountInventoryError::path);
     const AccountInventoryResult loaded = account_inventory_load(path, inventory);
-    if (loaded.error != AccountInventoryError::missing)
-        return loaded;
+    if (loaded.error != AccountInventoryError::missing) return loaded;
     reset_value(inventory);
-    u64 user_id = 0;
-    if (!account_inventory_profile_user(root.profile, &user_id))
-        return AccountInventoryResult{};
-    // The single-profile layout becomes slot 0 in place; nothing is moved.
-    inventory->entries[0].user_id = user_id;
-    inventory->entries[0].last_used_unix_ms = now_unix_ms;
-    inventory->count = 1;
-    AccountInventoryResult saved = account_inventory_save(path, *inventory);
-    saved.migrated = true;
-    return saved;
+    return AccountInventoryResult{};
 }
 
 const AccountInventoryEntry* account_inventory_find_slot(const AccountInventory& inventory, u32 slot) noexcept {
     for (u32 index = 0; index < inventory.count; ++index)
-        if (inventory.entries[index].slot == slot)
-            return &inventory.entries[index];
+        if (inventory.entries[index].slot == slot) return &inventory.entries[index];
     return nullptr;
 }
 
 const AccountInventoryEntry* account_inventory_find_user(const AccountInventory& inventory,
                                                          u64 user_id) noexcept {
     for (u32 index = 0; index < inventory.count; ++index)
-        if (inventory.entries[index].user_id == user_id)
-            return &inventory.entries[index];
+        if (inventory.entries[index].user_id == user_id) return &inventory.entries[index];
     return nullptr;
 }
 
 AccountInventoryError account_inventory_upsert(AccountInventory* inventory,
                                                const AccountInventoryEntry& entry) noexcept {
-    if (!entry_valid(entry))
-        return AccountInventoryError::invalid_input;
+    if (!entry_valid(entry)) return AccountInventoryError::invalid_input;
     const auto* same_user = account_inventory_find_user(*inventory, entry.user_id);
-    if (same_user && same_user->slot != entry.slot)
-        return AccountInventoryError::invalid_input;
+    if (same_user && same_user->slot != entry.slot) return AccountInventoryError::invalid_input;
     for (u32 index = 0; index < inventory->count; ++index)
         if (inventory->entries[index].slot == entry.slot) {
             copy_value(&inventory->entries[index], entry);
             return AccountInventoryError::none;
         }
-    if (inventory->count >= kAccountInventoryMaximumAccounts)
-        return AccountInventoryError::capacity;
+    if (inventory->count >= kAccountInventoryMaximumAccounts) return AccountInventoryError::capacity;
     inventory->entries[inventory->count++] = entry;
     return AccountInventoryError::none;
 }
@@ -288,8 +238,7 @@ bool account_inventory_touch(AccountInventory* inventory, u32 slot, u64 now_unix
 }
 
 bool account_inventory_free_slot(const AccountInventory& inventory, u32* slot) noexcept {
-    if (inventory.count >= kAccountInventoryMaximumAccounts)
-        return false;
+    if (inventory.count >= kAccountInventoryMaximumAccounts) return false;
     for (u32 candidate = 0; candidate < kAccountPathsSlotCount; ++candidate)
         if (!account_inventory_find_slot(inventory, candidate)) {
             *slot = candidate;
@@ -300,8 +249,7 @@ bool account_inventory_free_slot(const AccountInventory& inventory, u32* slot) n
 
 u32 account_inventory_order(const AccountInventory& inventory, u8 (&indices)[kAccountInventoryMaximumAccounts]) noexcept {
     const u32 count = inventory.count;
-    for (u32 index = 0; index < count; ++index)
-        indices[index] = static_cast<u8>(index);
+    for (u32 index = 0; index < count; ++index) indices[index] = static_cast<u8>(index);
     for (u32 index = 1; index < count; ++index) {
         const u8 value = indices[index];
         const auto& entry = inventory.entries[value];
@@ -310,8 +258,7 @@ u32 account_inventory_order(const AccountInventory& inventory, u8 (&indices)[kAc
             const auto& previous = inventory.entries[indices[position - 1]];
             const bool before = entry.last_used_unix_ms > previous.last_used_unix_ms ||
                                 (entry.last_used_unix_ms == previous.last_used_unix_ms && entry.slot < previous.slot);
-            if (!before)
-                break;
+            if (!before) break;
             indices[position] = indices[position - 1];
             --position;
         }
@@ -329,10 +276,9 @@ bool account_inventory_set_identity(AccountInventoryEntry* entry, Utf8View displ
     updated.display_name_bytes = copy_label(updated.display_name, kAccountInventoryDisplayNameBytes, display_name);
     updated.username_bytes = copy_label(updated.username, kAccountInventoryUsernameBytes, username);
     updated.avatar_hash_bytes = copy_label(updated.avatar_hash, kAccountInventoryAvatarHashBytes, avatar_hash);
-    if (bytes_equal(&updated, entry, sizeof(updated)))
-        return false;
+    if (bytes_equal(&updated, entry, sizeof(updated))) return false;
     copy_value(entry, updated);
     return true;
 }
 
-} // namespace maicord
+}

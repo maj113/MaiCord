@@ -10,7 +10,30 @@
 namespace maicord {
 namespace {
 AcceptanceRecordResult fail(AcceptanceRecordError error, DWORD native = 0) noexcept { return {error, native}; }
-} // namespace
+#if defined(__ANDROID__)
+// The length of the app's data root (local_data_root) when `path` lies below it, else 0. Android gives the root under
+// /data/user/0, a link the system made to /data/data, which the walk of acceptance_record_ancestors refuses: the walk
+// starts below the root instead, once the root, followed, is a directory. That is checked at the first record of the
+// process and kept, so nothing of it runs at start.
+u32 android_data_root(const wchar_t* path, u32 count) noexcept {
+    static i32 g_followed = -1; // -1 not checked yet, else whether the followed root is a directory
+    wchar_t root[kAcceptanceRecordMaximumPathCharacters + 2];
+    const u32 length = local_data_root(root, kAcceptanceRecordMaximumPathCharacters);
+    if (!length || length >= count || length >= kAcceptanceRecordMaximumPathCharacters || path[length] != kPathSeparator)
+        return 0;
+    for (u32 i = 0; i < length; ++i)
+        if (path[i] != root[i]) return 0;
+    if (g_followed < 0) {
+        // A final separator makes the lookup follow a link.
+        root[length] = kPathSeparator;
+        root[length + 1] = 0;
+        FileKind kind{};
+        g_followed = file_path_kind(root, &kind) && kind == FileKind::directory;
+    }
+    return g_followed ? length : 0;
+}
+#endif
+}
 
 bool acceptance_record_path_valid(const ConstSlice<wchar_t>& path) noexcept {
 #if defined(_WIN32)
@@ -63,6 +86,8 @@ AcceptanceRecordResult acceptance_record_ancestors(wchar_t* path, u32 count) noe
     wchar_t root[4]{path[0], L':', L'\\', 0};
     if (GetDriveTypeW(root) != DRIVE_FIXED) return fail(AcceptanceRecordError::path, ERROR_NOT_SUPPORTED);
     constexpr u32 kFirst = 3;
+#elif defined(__ANDROID__)
+    const u32 kFirst = android_data_root(path, count) + 1;
 #else
     constexpr u32 kFirst = 1;
 #endif
@@ -135,4 +160,4 @@ AcceptanceRecordResult acceptance_record_lock(const wchar_t* path, u32 count, HA
     return {};
 }
 
-} // namespace maicord
+}

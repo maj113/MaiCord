@@ -16,9 +16,7 @@ inline constexpr u32 kSessionOffset = kRqtokenOffset + kCaptchaChallengeRqtokenB
 inline constexpr u32 kUserFlowOffset = kSessionOffset + kCaptchaChallengeSessionBytes;
 static_assert(kUserFlowOffset + kCaptchaChallengeUserFlowBytes == kCaptchaChallengeSecretBytes);
 
-u8* secret(CaptchaChallenge* challenge, u32 offset) noexcept {
-    return challenge->secrets.data + offset;
-}
+u8* secret(CaptchaChallenge* challenge, u32 offset) noexcept { return challenge->secrets.data + offset; }
 
 const u8* secret(const CaptchaChallenge* challenge, u32 offset) noexcept {
     return challenge->secrets.data + offset;
@@ -28,7 +26,7 @@ Slice<char> storage(CaptchaChallenge* challenge, u32 offset, u32 capacity) noexc
     return Slice<char>{reinterpret_cast<char*>(secret(challenge, offset)), capacity};
 }
 
-} // namespace
+}
 
 CaptchaProvider captcha_provider_from_service(const ConstSlice<u8>& service) noexcept {
     // The service names and their providers, in the same order.
@@ -39,9 +37,7 @@ CaptchaProvider captcha_provider_from_service(const ConstSlice<u8>& service) noe
     const Utf8View view{reinterpret_cast<const char*>(service.data), service.count};
     u32 index = 0;
     for (NameList list{kNames}; list; list.next(), ++index) {
-        if (ascii_equal_ignore_case(view, list.name())) {
-            return kProviders[index];
-        }
+        if (ascii_equal_ignore_case(view, list.name())) return kProviders[index];
     }
     return CaptchaProvider::unknown;
 }
@@ -68,7 +64,7 @@ void secret_range(CaptchaChallengeSecretKind kind, const CaptchaChallengeSnapsho
     *bytes = snapshot.*kRanges[index].bytes;
 }
 
-} // namespace
+}
 
 CaptchaChallengeResult captcha_challenge_initialize(CaptchaChallenge* challenge) noexcept {
     // Both callers give a challenge without secrets (a reset owner, or after testing it).
@@ -83,9 +79,7 @@ CaptchaChallengeResult captcha_challenge_initialize(CaptchaChallenge* challenge)
 }
 
 void captcha_challenge_clear(CaptchaChallenge* challenge) noexcept {
-    if (!challenge->secrets.data) {
-        return;
-    }
+    if (!challenge->secrets.data) return;
     AcquireSRWLockExclusive(challenge->lock.native());
     clear_locked(challenge);
     ReleaseSRWLockExclusive(challenge->lock.native());
@@ -139,9 +133,7 @@ CaptchaChallengeResult captcha_challenge_decode(CaptchaChallenge* challenge, u16
         snapshot.active = true;
         *response = decoded;
     }
-    if (!result.ok()) {
-        reset_value<UserAuthResponse>(response);
-    }
+    if (!result.ok()) reset_value<UserAuthResponse>(response);
     ReleaseSRWLockExclusive(challenge->lock.native());
     return result;
 }
@@ -160,8 +152,7 @@ SecureBufferResult captcha_challenge_copy_secret(const CaptchaChallenge* challen
     u32 offset = 0;
     u32 bytes = 0;
     SecureBufferResult result{};
-    if (challenge->snapshot.active)
-        secret_range(kind, challenge->snapshot, &offset, &bytes);
+    if (challenge->snapshot.active) secret_range(kind, challenge->snapshot, &offset, &bytes);
     if (bytes == 0) {
         result = SecureBufferResult{0, ERROR_NOT_FOUND, SecureBufferError::invalid_input};
     } else {
@@ -196,9 +187,9 @@ bool captcha_challenge_visit_replay_headers(const CaptchaChallenge* challenge,
     AcquireSRWLockShared(challenge->lock.native());
     const CaptchaChallengeSnapshot snapshot = challenge->snapshot;
     SecureBuffer rqtoken{const_cast<u8*>(secret(challenge, kRqtokenOffset)), kCaptchaChallengeRqtokenBytes,
-                         snapshot.rqtoken_bytes, true};
+                         snapshot.rqtoken_bytes};
     SecureBuffer session{const_cast<u8*>(secret(challenge, kSessionOffset)), kCaptchaChallengeSessionBytes,
-                         snapshot.session_id_bytes, true};
+                         snapshot.session_id_bytes};
     const bool visited = snapshot.active && visitor(context, rqtoken.bytes != 0 ? &rqtoken : nullptr,
                                                     session.bytes != 0 ? &session : nullptr);
     reset_value<SecureBuffer>(&rqtoken);
@@ -207,4 +198,4 @@ bool captcha_challenge_visit_replay_headers(const CaptchaChallenge* challenge,
     return visited;
 }
 
-} // namespace maicord
+}

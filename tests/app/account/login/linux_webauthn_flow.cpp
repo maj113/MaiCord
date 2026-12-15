@@ -1,5 +1,5 @@
 #include "shell/state.hpp"
-#include "../../../support/test_output.hpp"
+#include "../../../support/test_check.hpp"
 #include "../../../support/window_fixture.hpp"
 #include "../../../support/account_module_fake.hpp"
 #include "account/login/auth.hpp"
@@ -38,13 +38,10 @@ constexpr char kCredential[] = "FAKE-CREDENTIAL-JSON";
 
 } // namespace
 
-bool webauthn_platform_available() noexcept {
-    return g_fake.available;
-}
+bool webauthn_platform_available() noexcept { return g_fake.available; }
 
 bool webauthn_ceremony_start(const WebAuthnMfaRequestOptions& request, const Waker&, u64 token) noexcept {
-    if (!g_fake.start_ok || g_fake.state != WebAuthnCeremonyState::idle)
-        return false;
+    if (!g_fake.start_ok || g_fake.state != WebAuthnCeremonyState::idle) return false;
     ++g_fake.starts;
     g_fake.token = token;
     copy_bytes(&g_fake.request, &request, static_cast<u32>(sizeof(request)));
@@ -57,13 +54,9 @@ bool webauthn_ceremony_start_creation(const WebAuthnMfaCreationOptions&, const W
     return false;
 }
 
-WebAuthnCeremonyState webauthn_ceremony_state() noexcept {
-    return g_fake.state;
-}
+WebAuthnCeremonyState webauthn_ceremony_state() noexcept { return g_fake.state; }
 
-WebAuthnPinPrompt webauthn_ceremony_pin_prompt() noexcept {
-    return g_fake.prompt;
-}
+WebAuthnPinPrompt webauthn_ceremony_pin_prompt() noexcept { return g_fake.prompt; }
 
 bool webauthn_ceremony_submit_pin(ConstSlice<u8> pin) noexcept {
     if (g_fake.state != WebAuthnCeremonyState::need_pin || pin.count < 4 || pin.count >= sizeof(g_fake.pin))
@@ -109,12 +102,6 @@ void renderer_set_login_caret_visible(D3D11Renderer*, bool) noexcept {}
 namespace login_flow_test {
 using namespace app_detail;
 
-u32 failures = 0;
-
-void check(bool condition, const char* label) noexcept {
-    test_check(&failures, condition, label);
-}
-
 struct Audit {
     u32 challenge_copies, mfa_submits;
     char credential[64];
@@ -130,7 +117,7 @@ SecureBufferResult WINAPI copy_challenge(void*, SecureBuffer* output) noexcept {
 
 AccountLoginStatus WINAPI mfa(void* instance, const SecureBuffer* credential, UserAuthMfaType type) noexcept {
     AccountLoginStatus result{};
-    if (instance != &audit || !credential || !credential->locked || !credential->bytes ||
+    if (instance != &audit || !credential || !credential->data || !credential->bytes ||
         credential->bytes >= sizeof(audit.credential)) {
         result.error = AccountLoginError::invalid_input;
         return result;
@@ -145,14 +132,11 @@ AccountLoginStatus WINAPI mfa(void* instance, const SecureBuffer* credential, Us
 
 bool same_text(const char* a, const char* b) noexcept {
     u32 i = 0;
-    while (a[i] && a[i] == b[i])
-        ++i;
+    while (a[i] && a[i] == b[i]) ++i;
     return a[i] == b[i];
 }
 
-LoginRuntime& login() noexcept {
-    return g_app.login;
-}
+LoginRuntime& login() noexcept { return g_app.login; }
 
 void seed() noexcept {
     clear_bytes(&g_fake, static_cast<u32>(sizeof(g_fake)));
@@ -179,12 +163,10 @@ void seed() noexcept {
     login().mfa.password = false;
 }
 
-// The key is chosen and its ceremony begun: the screen that waits for it.
 bool begin(u64* epoch) noexcept {
     login().mfa_type = UserAuthMfaType::totp;
     login().status = LoginStatus::mfa_required;
-    if (!application_login_select_mfa(UserAuthMfaType::webauthn, false))
-        return false;
+    if (!application_login_select_mfa(UserAuthMfaType::webauthn, false)) return false;
     *epoch = login().webauthn_post_epoch;
     return *epoch != 0 && login().status == LoginStatus::webauthn_required && login().webauthn_attempted &&
            application_login_run_webauthn(*epoch);
@@ -192,8 +174,7 @@ bool begin(u64* epoch) noexcept {
 
 void type_pin(const char* text) noexcept {
     u32 length = 0;
-    while (text[length])
-        ++length;
+    while (text[length]) ++length;
     secure_edit_insert_utf8(&login().mfa, Utf8View{text, length});
 }
 
@@ -210,7 +191,6 @@ void test_touch_and_success() noexcept {
               login().webauthn_attempted && !login().security_key_pin,
           "the screen waits for a touch (Back stays available)");
 
-    // The key answers: the credential goes to the server and the screen waits for it.
     g_fake.state = WebAuthnCeremonyState::done;
     check(application_login_webauthn_progress(epoch, kWebAuthnWakeDone) && audit.mfa_submits == 1 &&
               same_text(audit.credential, "FAKE-CREDENTIAL-JSON") && audit.type == UserAuthMfaType::webauthn,
@@ -224,7 +204,6 @@ void test_pin() noexcept {
     seed();
     u64 epoch = 0;
     begin(&epoch);
-    // The key wants a PIN: the code field takes it, masked.
     g_fake.state = WebAuthnCeremonyState::need_pin;
     g_fake.prompt = {false, -1};
     check(application_login_webauthn_progress(epoch, kWebAuthnWakePin), "the key's PIN prompt reaches the screen");
@@ -233,7 +212,6 @@ void test_pin() noexcept {
               application_active_login_edit() == &login().mfa,
           "the code field becomes a masked PIN field, focused");
 
-    // Too short to send; then sent.
     type_pin("12");
     check(application_login_submit_mfa() && g_fake.pins_sent == 0 && login().security_key_pin, "two characters are not a PIN");
     type_pin("34");
@@ -243,14 +221,12 @@ void test_pin() noexcept {
               !login().security_key_pin && !login().mfa.password && login().mfa.storage.bytes == 0,
           "the PIN is wiped from the field and the screen waits for the touch");
 
-    // A refused PIN is asked again, saying so.
     g_fake.state = WebAuthnCeremonyState::need_pin;
     g_fake.prompt = {true, 2};
     check(application_login_webauthn_progress(epoch, kWebAuthnWakePin) && login().security_key == LoginSecurityKey::pin_wrong &&
               login().security_key_pin && login().status == LoginStatus::mfa_required,
           "a refused PIN is asked for again, and says so");
 
-    // The ceremony ends while the PIN is asked (the request's time ran out): the failure, with the field back to a code field.
     type_pin("99");
     g_fake.state = WebAuthnCeremonyState::done;
     g_fake.error = WebAuthnCeremonyError::timed_out;
@@ -283,18 +259,15 @@ void test_failures() noexcept {
         g_fake.error = c.error;
         char label[96];
         u32 length = 0;
-        for (const char* p = c.label; *p && length < 60; ++p)
-            label[length++] = *p;
+        for (const char* p = c.label; *p && length < 60; ++p) label[length++] = *p;
         const char suffix[] = ": the failure is shown with its own words and the key can be tried again";
-        for (u32 i = 0; i < sizeof(suffix); ++i)
-            label[length++] = suffix[i];
+        for (u32 i = 0; i < sizeof(suffix); ++i) label[length++] = suffix[i];
         check(application_login_webauthn_progress(epoch, kWebAuthnWakeDone) &&
                   login().status == LoginStatus::webauthn_failed && login().security_key == c.shown &&
                   !login().webauthn_attempted && audit.mfa_submits == 0,
               label);
     }
 
-    // The server turned the credential down.
     seed();
     u64 epoch = 0;
     begin(&epoch);
@@ -310,7 +283,6 @@ void test_failures() noexcept {
 }
 
 void test_cancel() noexcept {
-    // Choosing another method while the key is asked cancels the ceremony; its late answer changes nothing.
     seed();
     u64 epoch = 0;
     begin(&epoch);
@@ -322,7 +294,6 @@ void test_cancel() noexcept {
               audit.mfa_submits == 0 && login().security_key == LoginSecurityKey::none,
           "its late answer is joined and dropped: the screen is the other method's");
 
-    // The same at the PIN prompt: the PIN field is a code field again.
     seed();
     begin(&epoch);
     g_fake.state = WebAuthnCeremonyState::need_pin;
@@ -333,7 +304,6 @@ void test_cancel() noexcept {
     check(!login().security_key_pin && !login().mfa.password && login().mfa.storage.bytes == 0 && g_fake.cancels == 1,
           "another method at the PIN prompt cancels it and wipes the PIN field");
 
-    // A PIN prompt of a screen that is gone is cancelled, not shown.
     seed();
     begin(&epoch);
     login().application_auth_epoch += 5;  // another sign-in screen
@@ -341,7 +311,6 @@ void test_cancel() noexcept {
     application_login_webauthn_progress(epoch, kWebAuthnWakePin);
     check(g_fake.cancels == 1 && !login().security_key_pin, "a PIN prompt for a screen that is gone is cancelled");
 
-    // Releasing the sign-in stops a ceremony in flight.
     seed();
     begin(&epoch);
     const u32 releases = g_fake.releases;
@@ -383,5 +352,5 @@ MAICORD_TEST_ENTRY(maicord_linux_webauthn_flow_entry) {
     test_failures();
     test_cancel();
     test_unavailable();
-    test_exit(failures, "linux_webauthn_flow");
+    test_exit(g_failures, "linux_webauthn_flow");
 }

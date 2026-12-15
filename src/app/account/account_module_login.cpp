@@ -8,12 +8,12 @@ namespace account_module_detail {
 // the REST queue copies the body before they return.
 u8 g_request_body[kMessageCreateMaximumBodyBytes];
 
-} // namespace account_module_detail
+}
 namespace {
 
 static_assert(kMessageEditMaximumBodyBytes <= sizeof(g_request_body) && kCdnMaximumTargetBytes * 2 <= sizeof(g_request_body));
 
-} // namespace
+}
 namespace account_module_detail {
 
 RestClient* module_rest(void* instance, bool details) noexcept {
@@ -29,7 +29,7 @@ RestClient* request_lane(void* instance, u64 request_id) noexcept {
     return request_id ? module_rest(instance, true) : nullptr;
 }
 
-} // namespace account_module_detail
+}
 
 GatewayClientSelfStatusSnapshot account_module_self_status_snapshot(void* instance) noexcept {
     auto* runtime = static_cast<AccountModuleRuntime*>(instance);
@@ -51,5 +51,5 @@ AccountModuleStatus module_failure(AccountModuleError error) noexcept {
     return status;
 }
 
-} // namespace account_module_detail
-} // namespace maicord
+}
+}

@@ -12,8 +12,7 @@ namespace {
 bool rewrite_version(const wchar_t* path, u32 version) noexcept {
     HANDLE handle =
         CreateFileW(path, GENERIC_WRITE, 0, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
-    if (handle == INVALID_HANDLE_VALUE)
-        return false;
+    if (handle == INVALID_HANDLE_VALUE) return false;
     LARGE_INTEGER offset{};
     offset.QuadPart = 8;
     u8 bytes[4]{};
@@ -32,12 +31,10 @@ void test_account_session_identity(void (*check)(bool, const char*) noexcept) no
     const bool temporary =
         directory_bytes && directory_bytes < MAX_PATH && GetTempFileNameW(directory, L"mci", 0, path);
     check(temporary, "identity fixture creates an isolated temporary file");
-    if (!temporary)
-        return;
+    if (!temporary) return;
     constexpr u64 profile_id = 0x123456789abcdef0ull;
     constexpr auto session = utf8_literal("synthetic-legacy-session");
     constexpr auto url = utf8_literal("wss://127.0.0.1:1");
-    // A resume state whose authenticated user is not known yet.
     GatewayUserSessionSnapshot legacy{};
     legacy.profile_id = profile_id;
     legacy.has_resume = true;
@@ -73,9 +70,9 @@ void test_account_session_identity(void (*check)(bool, const char*) noexcept) no
           "identity-bearing session retains cross-profile rejection and output atomicity");
     check(rewrite_version(path, 2) &&
               account_user_session_store_load(path, profile_id, &unchanged).error ==
-                  AccountFileError::unprotect &&
+                  AccountFileError::version &&
               unchanged.self_user_id == restored.self_user_id,
-          "changing a v4 header to v2 cannot bypass the version-bound DPAPI protection");
+          "an older session format (v2) fails without publishing an identity");
     check(rewrite_version(path, 1) &&
               account_user_session_store_load(path, profile_id, &unchanged).error ==
                   AccountFileError::version &&
@@ -93,7 +90,6 @@ void test_account_session_identity(void (*check)(bool, const char*) noexcept) no
               account_user_session_store_load(path, profile_id, &restored).ok() && !restored.has_resume &&
               !restored.self_user_id,
           "empty protected sessions do not retain an earlier authenticated identity");
-    // The analytics heartbeat session persists beside (or without) resume state.
     ClientHeartbeatSession heartbeat{1'700'000'000'000ull, 1'700'000'060'000ull, {}, true};
     copy_bytes(heartbeat.uuid, "0123abcd-4567-4890-a123-456789abcdef", kGatewayUserLaunchIdBytes);
     ClientHeartbeatSession loaded{};

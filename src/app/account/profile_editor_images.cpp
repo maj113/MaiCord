@@ -7,6 +7,7 @@
 #include "application_account_logout.hpp"
 #include "../settings/settings.hpp"
 #include "account_ui_runtime.hpp"
+#include "../shell/qr_scanner.hpp"
 #include "maicord/core/time.hpp"
 #include "profile_shuffle.hpp"
 #include "maicord/media/image/dominant_color.hpp"
@@ -18,9 +19,8 @@ namespace {
 
 bool read_image(Pick pick, ConstSlice<wchar_t> path, FileSnapshot snapshot, Utf8View* error) noexcept {
     auto& p = *owner;
-    *error = utf8_literal("Oops, something went wrong...");
-    if (!path.data || !path.count || path.count > kNativeFilePickerMaximumPathUnits)
-        return false;
+    *error = utf8_literal("The image could not be used. Try another one.");
+    if (!path.data || !path.count || path.count > kNativeFilePickerMaximumPathUnits) return false;
     auto& staged = p.staged;
     release_picked(staged);
     copy_bytes(staged.path, path.data, path.count * static_cast<u32>(sizeof(wchar_t)));
@@ -44,12 +44,10 @@ bool read_image(Pick pick, ConstSlice<wchar_t> path, FileSnapshot snapshot, Utf8
     auto* data = static_cast<u8*>(commit_pages(bytes));
     u32 native_error = 0;
     const bool read = data && file_persistence_read_complete(file, {data, bytes}, &native_error);
-    if (!snapshot.bytes)
-        file_snapshot_read(file, &snapshot);
+    if (!snapshot.bytes) file_snapshot_read(file, &snapshot);
     file_close(file);
     if (!read) {
-        if (data)
-            pages_release(data);
+        if (data) pages_release(data);
         release_picked(staged);
         return false;
     }
@@ -64,8 +62,7 @@ bool read_image(Pick pick, ConstSlice<wchar_t> path, FileSnapshot snapshot, Utf8
         return false;
     }
     describe(staged);
-    if (!request_preview(staged, snapshot))
-        staged.failed = true;
+    if (!request_preview(staged, snapshot)) staged.failed = true;
     p.staged_use = pick;
     const auto editor = ui_profile_dialog_crop_editor(application_viewport_dips());
     p.crop = image_crop_begin(pick == Pick::avatar ? ImageCropUse::avatar : ImageCropUse::banner, staged.info.width,
@@ -74,15 +71,14 @@ bool read_image(Pick pick, ConstSlice<wchar_t> path, FileSnapshot snapshot, Utf8
     return true;
 }
 
-} // namespace
+}
 namespace profile_editor_detail {
 
 // The one caller (application_profile_editor_synchronize) calls it only while the picker runs.
 void poll_picker() noexcept {
     auto& p = *owner;
     const auto status = native_file_picker_status(&p.picker);
-    if (status.phase != NativeFilePickerPhase::complete)
-        return;
+    if (status.phase != NativeFilePickerPhase::complete) return;
     if (!p.picker_consumed) {
         p.picker_consumed = true;
         Utf8View error{};
@@ -93,8 +89,7 @@ void poll_picker() noexcept {
                 reset_value(&p.status);
                 pump_previews(clock_monotonic_milliseconds());
                 dialog_update();
-            } else
-                p.status = error;
+            } else p.status = error;
         } else if (!status.ok() && status.error != NativeFilePickerError::cancelled && p.scene.active)
             p.status = utf8_literal("Couldn't open that file.");
     }
@@ -102,13 +97,12 @@ void poll_picker() noexcept {
     p.picking = Pick::none;
 }
 
-} // namespace profile_editor_detail
+}
 namespace {
 
 void start_pick(Pick pick) noexcept {
     auto& p = *owner;
-    if (p.picker.runtime || !application_account_connected() || !editable())
-        return;
+    if (p.picker.runtime || !application_account_connected() || !editable()) return;
     p.picker_consumed = false;
     p.picking = pick;
     if (native_file_picker_start(&p.picker, g_app.window, 1, utf8_literal("Select an Image")) !=
@@ -127,14 +121,11 @@ void remove_image(Pick pick) noexcept {
 }
 // Makes the data URI of a replaced image (once per save).
 bool prepare_uri(Picked& picked) noexcept {
-    if (picked.uri)
-        return true;
-    if (!picked.data)
-        return false;
+    if (picked.uri) return true;
+    if (!picked.data) return false;
     auto* uri = static_cast<u8*>(
         commit_pages(kAccountProfileImageUriCapacity));
-    if (!uri)
-        return false;
+    if (!uri) return false;
     ProfileImageRequest request{};
     request.source = {picked.data, picked.bytes};
     request.crop = image_crop_output(picked.crop);
@@ -148,8 +139,7 @@ bool prepare_uri(Picked& picked) noexcept {
     picked.uri = uri;
     picked.uri_bytes = request.data_uri_bytes;
     picked.has_md5 = request.has_original_md5;
-    if (picked.has_md5)
-        copy_bytes(picked.md5, request.original_md5, 32);
+    if (picked.has_md5) copy_bytes(picked.md5, request.original_md5, 32);
     return true;
 }
 
@@ -165,14 +155,14 @@ struct ColorPreview {
     u32 suggested[kImagePaletteColors];
 } g_color_preview;
 
-} // namespace
+}
 namespace profile_editor_detail {
 
 bool color_valid(TextFormOwnerKey key) noexcept {
     return owner && owner->lifetime == key.scope && owner->scene.active && editable();
 }
 
-} // namespace profile_editor_detail
+}
 namespace {
 
 void color_apply(u64 slot, u32 color) noexcept {
@@ -185,8 +175,7 @@ void color_apply(u64 slot, u32 color) noexcept {
         p.draft.name_style.colors[slot - color_name] = color;
     } else {
         u32 colors[2];
-        if (effective_theme(colors) != 2)
-            colors[0] = colors[1] = 0x41434A;
+        if (effective_theme(colors) != 2) colors[0] = colors[1] = 0x41434A;
         colors[slot == color_primary ? 0 : 1] = color;
         p.draft.theme_set = true;
         p.draft.theme_reset = false;
@@ -196,12 +185,10 @@ void color_apply(u64 slot, u32 color) noexcept {
     repaint();
 }
 void color_preview(TextFormOwnerKey key, u32 rgb) noexcept {
-    if (g_color_preview.active && color_valid(key))
-        color_apply(key.collection, rgb);
+    if (g_color_preview.active && color_valid(key)) color_apply(key.collection, rgb);
 }
 bool color_save(TextFormOwnerKey key, u32 rgb) noexcept {
-    if (!color_valid(key))
-        return false;
+    if (!color_valid(key)) return false;
     color_apply(key.collection, rgb);
     g_color_preview.applied = true;
     return true;
@@ -211,8 +198,7 @@ bool color_save(TextFormOwnerKey key, u32 rgb) noexcept {
 u32 avatar_palette(u32* colors) noexcept {
     ProfileMedia still;
     const auto& card = owner->preview;
-    if (!owner->preview_open)
-        return 0;
+    if (!owner->preview_open) return 0;
     if (card.pending_avatar.active) {
         const auto out = image_crop_output(card.pending_avatar.crop);
         const u32 dpi = card.media_dpi ? card.media_dpi : 96u;
@@ -229,8 +215,7 @@ u32 avatar_palette(u32* colors) noexcept {
 void color_closed(TextFormOwnerKey key) noexcept {
     const auto preview = g_color_preview;
     reset_value(&g_color_preview);
-    if (!preview.active || preview.applied || !color_valid(key))
-        return;
+    if (!preview.active || preview.applied || !color_valid(key)) return;
     auto& d = owner->draft;
     d.accent_set = preview.accent_set;
     d.accent = preview.accent;
@@ -273,11 +258,10 @@ void edit_color(ColorSlot slot) noexcept {
     request.preview = color_preview;
     request.save = color_save;
     request.closed = color_closed;
-    if (!application_color_picker_open(request))
-        reset_value(&g_color_preview);
+    if (!application_color_picker_open(request)) reset_value(&g_color_preview);
 }
 
-} // namespace
+}
 namespace profile_editor_detail {
 
 bool guard() noexcept {
@@ -291,7 +275,7 @@ bool guard() noexcept {
     return true;
 }
 
-} // namespace profile_editor_detail
+}
 namespace {
 
 // A dropdown row: enabled (the popup ignores clicks on rows without the flag), checked when it is the current value.
@@ -303,8 +287,7 @@ u16 dropdown_flags(bool current) noexcept {
 void open_dropdown(const UiSettingsTarget& target, ConstSlice<PopupItem> items) noexcept {
     auto& p = *owner;
     UiSettingsControlGeometry geometry{};
-    if (!ui_settings_scene_control_geometry(p.scene, target, &geometry))
-        return;
+    if (!ui_settings_scene_control_geometry(p.scene, target, &geometry)) return;
     settings_layer_open_choice(&p.layer, kProfilesPage.owner_id, items, geometry.field,
                                maximum(96.f, ui_rect_width(geometry.field)));
 }
@@ -326,8 +309,7 @@ void stop_trying() noexcept {
         release_picked(p.banner);
         d.banner = ProfileImageEdit::keep;
     }
-    if (gated & profile_editor_theme)
-        d.theme_set = d.theme_reset = false;
+    if (gated & profile_editor_theme) d.theme_set = d.theme_reset = false;
     if (gated & profile_editor_name_style) {
         d.name_style_set = false;
         d.name_style = p.base.name_style;
@@ -349,30 +331,27 @@ void stop_trying() noexcept {
         d.nameplate_sku = p.base.nameplate_sku;
         assign(&p.nameplate_asset, guild ? p.saved.member_nameplate_asset.view() : p.saved.nameplate_asset.view());
     }
-    if (gated & profile_editor_bio)
-        load_editor(editor_bio, p.base.bio);
+    if (gated & profile_editor_bio) load_editor(editor_bio, p.base.bio);
 }
 void hand_off(const UiSettingsTarget& target) noexcept {
-    if (!guard())
-        return;
-    // Focus leaves the closing editor scene, so Settings restores the shell.
+    if (!guard()) return;
     application_profile_editor_close(true);
     if (target.kind == UiSettingsTargetKind::action) {
-        if (target.control_id == kSettingsLogOutAction)
-            application_account_logout_open();
+        if (target.control_id == kSettingsLogOutAction) application_account_logout_open();
+#if defined(MAICORD_TOUCH_SHELL)
+        if constexpr (kUiTouchShell)
+            if (target.control_id == kSettingsScanQrAction && application_settings_resume())
+                application_touch_qr_scanner_open();
+#endif
         return;
     }
-    if (!application_settings_resume() || !g_app.settings)
-        return;
-    if (target.kind == UiSettingsTargetKind::page)
-        application_settings_open_page(target.page);
-    else if (target.kind == UiSettingsTargetKind::search)
-        application_settings_focus_search();
+    if (!application_settings_resume() || !g_app.settings) return;
+    if (target.kind == UiSettingsTargetKind::page) application_settings_open_page(target.page);
+    else if (target.kind == UiSettingsTargetKind::search) application_settings_focus_search();
 }
 void select_tab(ProfileEditorTab tab) noexcept {
     auto& p = *owner;
-    if (p.tab == tab || !guard())
-        return;
+    if (p.tab == tab || !guard()) return;
     p.tab = tab;
     if (tab == ProfileEditorTab::guild && !p.guild_id && p.guild_choice_count) {
         p.guild_id = p.guild_ids[0];
@@ -385,13 +364,12 @@ void select_tab(ProfileEditorTab tab) noexcept {
     queue_fetch();
 }
 
-} // namespace
+}
 namespace profile_editor_detail {
 
 static void select_guild(u32 index) noexcept {
     auto& p = *owner;
-    if (index >= p.guild_choice_count || p.guild_ids[index] == p.guild_id || !guard())
-        return;
+    if (index >= p.guild_choice_count || p.guild_ids[index] == p.guild_id || !guard()) return;
     p.guild_id = p.guild_ids[index];
     const auto* guild = chat_state_store_find_guild(state(), p.guild_id);
     p.guild_generation = guild ? guild->generation : 0;
@@ -406,28 +384,24 @@ void collect_guilds() noexcept {
     const auto& view = g_app.account_ui->navigation_view;
     for (u32 i = 0; i < view.guild_count && p.guild_choice_count < kGuildChoices; ++i) {
         const auto& row = view.guild_rows[i];
-        if (!guild_view_row_is_guild(row) || row.unavailable)
-            continue;
+        if (!guild_view_row_is_guild(row) || row.unavailable) continue;
         const auto* guild = chat_state_store_find_guild(state(), row.id);
-        if (!guild)
-            continue;
+        if (!guild) continue;
         p.guild_ids[p.guild_choice_count] = row.id;
         p.guild_choices[p.guild_choice_count++] = chat_state_store_guild_name(state(), *guild);
     }
 }
 
-} // namespace profile_editor_detail
+}
 namespace {
 
 void save() noexcept {
     auto& p = *owner;
-    if (!p.footer.can_save)
-        return;
-    // Data URIs are made once, here, from the cropped picks.
+    if (!p.footer.can_save) return;
     if ((p.draft.avatar == ProfileImageEdit::replace && !prepare_uri(p.avatar)) ||
         (p.draft.banner == ProfileImageEdit::replace && !prepare_uri(p.banner))) {
         p.failed = true;
-        p.status = utf8_literal("Unable to process image");
+        p.status = utf8_literal("The image could not be read.");
         return;
     }
     const auto draft = current_draft();
@@ -444,22 +418,19 @@ void save() noexcept {
     queue(account ? Op::save_account : Op::save_profile);
 }
 
-} // namespace
+}
 namespace profile_editor_detail {
 
 void activate(SettingsLayer*, const SettingsLayerActivation& activation) noexcept {
-    if (!owner)
-        return;
+    if (!owner) return;
     auto& p = *owner;
     const auto target = activation.value.target;
     switch (target.kind) {
     case UiSettingsTargetKind::close:
-        if (guard())
-            application_profile_editor_close();
+        if (guard()) application_profile_editor_close();
         return;
     case UiSettingsTargetKind::reset:
-        if (!saving())
-            discard();
+        if (!saving()) discard();
         repaint();
         return;
     case UiSettingsTargetKind::save:
@@ -467,17 +438,14 @@ void activate(SettingsLayer*, const SettingsLayerActivation& activation) noexcep
         repaint();
         return;
     case UiSettingsTargetKind::page:
-        if (!ui_page_key_equal(target.page, kProfilesPage))
-            hand_off(target);
+        if (!ui_page_key_equal(target.page, kProfilesPage)) hand_off(target);
         return;
     case UiSettingsTargetKind::search:
     case UiSettingsTargetKind::action:
         hand_off(target);
         return;
-    case UiSettingsTargetKind::control:
-        break;
-    default:
-        return;
+    case UiSettingsTargetKind::control: break;
+    default: return;
     }
     const u64 id = target.control_id;
     const u32 choice = activation.value.selected_choice;
@@ -504,24 +472,46 @@ void activate(SettingsLayer*, const SettingsLayerActivation& activation) noexcep
         }
         return;
     }
-    if (!editable())
+#if defined(MAICORD_TOUCH_SHELL)
+    if (id == control_profile) {
+        const bool guild = p.tab == ProfileEditorTab::guild;
+        PopupItem items[kGuildChoices + 1];
+        items[0] = {utf8_literal("Main Profile"), popup_profile + 1, dropdown_flags(!guild)};
+        for (u32 i = 0; i < p.guild_choice_count; ++i)
+            items[i + 1] = {p.guild_choices[i], popup_profile + 2 + i,
+                            dropdown_flags(guild && p.guild_ids[i] == p.guild_id)};
+        open_dropdown(target, {items, p.guild_choice_count + 1});
         return;
+    }
+#endif
+    if (!editable()) return;
+#if defined(MAICORD_TOUCH_SHELL)
+    // A touch page's item row (a choice row, its tap the first button): with an item set, a sheet of Change and
+    // Remove (choose_option), as Discord's edit buttons do.
+    if (activation.value.kind == UiSettingsControlKind::choice &&
+        (id == control_avatar || id == control_banner || id == control_decoration || id == control_effect ||
+         id == control_nameplate)) {
+        const auto* control = ui_settings_scene_control(p.scene, target);
+        if (control && control->choices.count > 1) {
+            const u32 base = popup_row + 1 + static_cast<u32>(id) * 2;
+            const PopupItem items[2] = {{control->choices[0], base, dropdown_flags(false)},
+                                        {control->choices[1], base + 1, dropdown_flags(false)}};
+            open_dropdown(target, {items, 2});
+            return;
+        }
+    }
+#endif
     switch (id) {
     case control_avatar:
-        if (choice == 0)
-            start_pick(Pick::avatar);
-        else
-            remove_image(Pick::avatar);
+        if (choice == 0) start_pick(Pick::avatar);
+        else remove_image(Pick::avatar);
         break;
     case control_banner:
-        if (choice == 0)
-            start_pick(Pick::banner);
-        else
-            remove_image(Pick::banner);
+        if (choice == 0) start_pick(Pick::banner);
+        else remove_image(Pick::banner);
         break;
     case control_decoration:
-        if (choice == 0)
-            open_picker_dialog(Dialog::decoration);
+        if (choice == 0) open_picker_dialog(Dialog::decoration);
         else {
             p.draft.decoration_set = true;
             p.draft.decoration_sku = 0;
@@ -529,16 +519,14 @@ void activate(SettingsLayer*, const SettingsLayerActivation& activation) noexcep
         }
         break;
     case control_effect:
-        if (choice == 0)
-            open_picker_dialog(Dialog::effect);
+        if (choice == 0) open_picker_dialog(Dialog::effect);
         else {
             p.draft.effect_set = true;
             p.draft.effect_sku = 0;
         }
         break;
     case control_theme:
-        if (choice < 2)
-            edit_color(choice ? color_accent : color_primary);
+        if (choice < 2) edit_color(choice ? color_accent : color_primary);
         else {
             p.draft.theme_set = true;
             p.draft.theme_reset = true;
@@ -548,17 +536,12 @@ void activate(SettingsLayer*, const SettingsLayerActivation& activation) noexcep
         edit_color(color_banner);
         break;
     case control_try:
-        // Not trying: the notice's Try It Out. Trying: Shuffle, then Stop Trying.
-        if (!p.trying)
-            p.trying = true;
-        else if (choice == 0)
-            shuffle();
-        else
-            stop_trying();
+        if (!p.trying) p.trying = true;
+        else if (choice == 0) shuffle();
+        else stop_trying();
         break;
     case control_name_style:
     case control_name_effect: {
-        // A dropdown of the fonts or the effects, the current one checked.
         const bool fonts = id == control_name_style;
         const auto& style = p.draft.name_style;
         const u32 current = !profile_name_style_set(style) ? ~0u
@@ -577,22 +560,19 @@ void activate(SettingsLayer*, const SettingsLayerActivation& activation) noexcep
         if (choice < p.draft.name_style.color_count)
             edit_color(static_cast<ColorSlot>(color_name + choice));
         else {
-            // Remove Style (Use Default on a server profile).
             p.draft.name_style_set = true;
             reset_value(&p.draft.name_style);
         }
         break;
     case control_nameplate:
-        if (choice == 0)
-            open_picker_dialog(Dialog::nameplate);
+        if (choice == 0) open_picker_dialog(Dialog::nameplate);
         else {
             p.draft.nameplate_set = true;
             p.draft.nameplate_sku = 0;
             reset_value(&p.nameplate_asset);
         }
         break;
-    default:
-        return;
+    default: return;
     }
     repaint();
 }
@@ -600,22 +580,41 @@ void activate(SettingsLayer*, const SettingsLayerActivation& activation) noexcep
 // A choice from one of the page's dropdowns (its action: the popup's base + the index + 1).
 void choose_option(u32 action) noexcept {
     auto& p = *owner;
+#if defined(MAICORD_TOUCH_SHELL)
+    if (action > popup_row) {
+        const u32 code = action - popup_row - 1;
+        SettingsLayerActivation pressed{};
+        pressed.value = {{UiSettingsTargetKind::control, kProfilesPage, code / 2}, UiSettingsControlKind::buttons, false,
+                         code % 2};
+        activate(nullptr, pressed);
+        return;
+    }
+    if (action > popup_profile) {
+        // The profiles' sheet: Main Profile, else the server at index - 1 (the per-server tab).
+        const u32 index = action - popup_profile - 1;
+        if (!index) select_tab(ProfileEditorTab::main);
+        else if (p.tab == ProfileEditorTab::guild) select_guild(index - 1);
+        else if (index - 1 < p.guild_choice_count && guard()) {
+            p.guild_id = p.guild_ids[index - 1];
+            const auto* guild = chat_state_store_find_guild(state(), p.guild_id);
+            p.guild_generation = guild ? guild->generation : 0;
+            select_tab(ProfileEditorTab::guild);
+        }
+        return;
+    }
+#endif
     if (action > popup_effect) {
-        if (!editable())
-            return;
+        if (!editable()) return;
         p.draft.name_style_set = true;
         p.draft.name_style = profile_name_style_with_effect(p.draft.name_style, action - popup_effect - 1);
     } else if (action > popup_font) {
-        if (!editable() || action - popup_font - 1 >= kProfileNameFontCount)
-            return;
+        if (!editable() || action - popup_font - 1 >= kProfileNameFontCount) return;
         auto& style = p.draft.name_style;
-        if (!profile_name_style_set(style))
-            style = profile_name_style_with_effect(style, 0);
+        if (!profile_name_style_set(style)) style = profile_name_style_with_effect(style, 0);
         style.font = kProfileNameFontIds[action - popup_font - 1];
         p.draft.name_style_set = true;
-    } else if (action)
-        select_guild(action - 1);
+    } else if (action) select_guild(action - 1);
 }
 
-} // namespace profile_editor_detail
-} // namespace maicord::app_detail
+}
+}

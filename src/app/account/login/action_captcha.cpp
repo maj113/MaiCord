@@ -2,9 +2,7 @@
 #include "maicord/core/memory.hpp"
 #include "../../shell/state.hpp"
 #include "maicord/core/time.hpp"
-#include "maicord/core/win32_kernel.hpp"
-
-#include "maicord/platform/desktop/shell_open.hpp"
+#include "maicord/platform/desktop/browser_sign_in_launcher.hpp"
 #include "maicord/app/account/login/account_action_captcha.hpp"
 
 namespace maicord::app_detail {
@@ -20,17 +18,14 @@ struct ActionCaptcha {
 };
 ActionCaptcha g_captcha{};
 
-bool available() noexcept {
-    return g_app.account.instance && g_app.account_ui;
-}
+bool available() noexcept { return g_app.account.instance && g_app.account_ui; }
 bool current(ApplicationActionCaptchaKind kind, u64 subject) noexcept {
     return g_captcha.kind == kind && g_captcha.subject == subject && kind != ApplicationActionCaptchaKind::none &&
            g_captcha.scope == g_app.plugin_account_scope_serial;
 }
 CaptchaBridgeStatus call(AccountActionCaptchaOperation operation, u64 request_id = 0, bool details = false,
                          SecureBuffer* url = nullptr) noexcept {
-    if (!available())
-        return {0, 0, 0, 0, CaptchaBridgePhase::empty, CaptchaBridgeError::state, false};
+    if (!available()) return {0, 0, 0, 0, CaptchaBridgePhase::empty, CaptchaBridgeError::state, false};
     AccountActionCaptchaRequest request{};
     request.operation = operation;
     request.generation = g_captcha.generation;
@@ -50,22 +45,7 @@ void reset() noexcept {
     reset_value(&g_captcha);
     g_captcha.generation = generation;
 }
-inline bool open_url(const SecureBuffer& url) noexcept {
-    // The URL carries the bridge's single-use state; it is never logged.
-    wchar_t wide[512];
-    if (!url.bytes || url.bytes >= 512)
-        return false;
-    for (u32 i = 0; i < url.bytes; ++i) {
-        if (url.data[i] < 0x21 || url.data[i] > 0x7E)
-            return false;
-        wide[i] = static_cast<wchar_t>(url.data[i]);
-    }
-    wide[url.bytes] = 0;
-    const bool opened = desktop_open_target(g_app.window, wide);
-    SecureZeroMemory(wide, sizeof(wide));
-    return opened;
 }
-} // namespace
 
 bool application_action_captcha_capture(ApplicationActionCaptchaKind kind, u64 subject,
                                         const RestClientResponse& response, const Utf8View& body) noexcept {
@@ -73,10 +53,7 @@ bool application_action_captcha_capture(ApplicationActionCaptchaKind kind, u64 s
         response.status_code != 400 || !response.rejection.captcha || !body.data || !body.bytes ||
         body.bytes > kMaximumBodyBytes || !available())
         return false;
-    if (g_captcha.phase == ApplicationActionCaptchaPhase::waiting ||
-        g_captcha.phase == ApplicationActionCaptchaPhase::solved)
-        call(AccountActionCaptchaOperation::cancel);
-    reset();
+    application_action_captcha_cancel();
     if (!secure_buffer_initialize(&g_captcha.body, body.bytes).ok() ||
         !secure_buffer_assign(&g_captcha.body, {reinterpret_cast<const u8*>(body.data), body.bytes}).ok()) {
         reset();
@@ -92,8 +69,7 @@ bool application_action_captcha_capture(ApplicationActionCaptchaKind kind, u64 s
 
 ApplicationActionCaptchaPhase application_action_captcha_phase(ApplicationActionCaptchaKind kind,
                                                                u64 subject) noexcept {
-    if (!current(kind, subject))
-        return ApplicationActionCaptchaPhase::none;
+    if (!current(kind, subject)) return ApplicationActionCaptchaPhase::none;
     application_action_captcha_poll();
     return g_captcha.phase;
 }
@@ -107,14 +83,14 @@ bool application_action_captcha_verify(ApplicationActionCaptchaKind kind, u64 su
                                     g_captcha.phase != ApplicationActionCaptchaPhase::failed) ||
         !g_captcha.body.bytes)
         return false;
-    if (!++g_captcha.generation)
-        ++g_captcha.generation;
+    if (!++g_captcha.generation) ++g_captcha.generation;
     const CaptchaBridgeStatus started = call(AccountActionCaptchaOperation::start);
-    // The module decoded its own locked copy; drop ours immediately.
+    // The module decoded its own secure copy; drop ours immediately.
     secure_buffer_release(&g_captcha.body);
     SecureBuffer url{};
     const bool opened = started.ok() && secure_buffer_initialize(&url, 512).ok() &&
-                        call(AccountActionCaptchaOperation::copy_url, 0, false, &url).ok() && open_url(url);
+                        call(AccountActionCaptchaOperation::copy_url, 0, false, &url).ok() &&
+                        captcha_bridge_launch(g_app.window, &url);
     secure_buffer_release(&url);
     if (!opened) {
         call(AccountActionCaptchaOperation::cancel);
@@ -127,15 +103,13 @@ bool application_action_captcha_verify(ApplicationActionCaptchaKind kind, u64 su
 }
 
 bool application_action_captcha_poll() noexcept {
-    if (g_captcha.phase != ApplicationActionCaptchaPhase::waiting)
-        return false;
+    if (g_captcha.phase != ApplicationActionCaptchaPhase::waiting) return false;
     if (g_captcha.scope != g_app.plugin_account_scope_serial || !available()) {
         reset();
         return true;
     }
     const u64 now = clock_monotonic_milliseconds();
-    if (now < g_captcha.poll_at)
-        return false;
+    if (now < g_captcha.poll_at) return false;
     g_captcha.poll_at = now + kPollMs;
     const CaptchaBridgeStatus status = call(AccountActionCaptchaOperation::status);
     if (status.phase == CaptchaBridgePhase::token_ready) {
@@ -154,8 +128,7 @@ bool application_action_captcha_poll() noexcept {
 
 bool application_action_captcha_arm(ApplicationActionCaptchaKind kind, u64 subject, u64 request_id,
                                     bool details) noexcept {
-    if (!current(kind, subject) || g_captcha.phase != ApplicationActionCaptchaPhase::solved)
-        return false;
+    if (!current(kind, subject) || g_captcha.phase != ApplicationActionCaptchaPhase::solved) return false;
     const bool armed = call(AccountActionCaptchaOperation::arm, request_id, details).ok();
     reset();
     return armed;
@@ -178,17 +151,13 @@ Utf8View application_action_captcha_status(ApplicationActionCaptchaPhase phase) 
         return utf8_literal("Discord needs a CAPTCHA first. Verify in your browser to continue.");
     case ApplicationActionCaptchaPhase::waiting:
         return utf8_literal("Complete the CAPTCHA in your browser\xE2\x80\xA6");
-    case ApplicationActionCaptchaPhase::solved:
-        return utf8_literal("Verified. Retrying\xE2\x80\xA6");
+    case ApplicationActionCaptchaPhase::solved: return utf8_literal("Verified. Retrying\xE2\x80\xA6");
     case ApplicationActionCaptchaPhase::failed:
         return utf8_literal("The CAPTCHA wasn't completed. Try again.");
-    case ApplicationActionCaptchaPhase::none:
-        break;
+    case ApplicationActionCaptchaPhase::none: break;
     }
     return {};
 }
 
-void application_action_captcha_release() noexcept {
-    reset();
+void application_action_captcha_release() noexcept { reset(); }
 }
-} // namespace maicord::app_detail

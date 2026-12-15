@@ -12,6 +12,10 @@
 #include "maicord/render/d3d11/layer_presentation.hpp"
 #include "maicord/platform/window/key.hpp"
 #include "account_access.hpp"
+#if defined(MAICORD_TOUCH_SHELL)
+#include "custom_status.hpp"
+#include "../shell/touch_shell.hpp"
+#endif
 
 namespace maicord::app_detail {
 namespace {
@@ -22,8 +26,7 @@ void choose(SettingsLayer*, u32 action) noexcept {
     repaint();
 }
 bool edited(SettingsLayer*, u64 control) noexcept {
-    if (editor_of(control) == editor_count)
-        return false;
+    if (editor_of(control) == editor_count) return false;
     owner->failed = false;
     reset_value(&owner->status);
     return true;
@@ -34,23 +37,19 @@ SettingsLayerEditor editor_hook(SettingsLayer*, u64 control) noexcept {
                                  : SettingsLayerEditor{&owner->models[index], &owner->bindings[index], index == editor_bio};
 }
 void close_hook(SettingsLayer*) noexcept {
-    if (guard())
-        application_profile_editor_close();
+    if (guard()) application_profile_editor_close();
 }
 constexpr SettingsLayerHooks kHooks{editor_hook, edited, activate, choose, close_hook,
                                     settings_hook<repaint>, nullptr, settings_hook<editable>};
 
 bool ensure_owner() noexcept {
-    if (owner)
-        return true;
+    if (owner) return true;
     owner = settings_modal_allocate<Owner>(kHooks);
-    if (!owner)
-        return false;
+    if (!owner) return false;
     for (u32 i = 0; i < editor_count; ++i)
         message_composer_initialize(&owner->models[i], {editor_buffer(i), editor_capacity(i)});
     return true;
 }
-// The user settings pages (their sidebar), with this page as Profiles.
 bool register_pages() noexcept {
     auto& p = *owner;
     ui_page_registry_initialize(&p.registry, {p.pages, kPageCapacity});
@@ -66,7 +65,6 @@ bool register_pages() noexcept {
             return false;
     }
     if (!profiles) {
-        // Settings not opened yet: the native pages from the catalog.
         for (u32 i = 0; i < kSettingsPanelCount; ++i) {
             const auto& panel = settings_catalog_panel(static_cast<SettingsPanel>(i));
             const UiPageKey key{kSettingsNativeOwner, i + 1ull};
@@ -81,14 +79,12 @@ bool register_pages() noexcept {
 
 Utf8View failure(const RestClientResponse& response, const Utf8View& body) noexcept {
     auto& p = *owner;
-    if (!response.transport_ok())
-        return utf8_literal("Couldn't reach Discord. Try again.");
+    if (!response.transport_ok()) return utf8_literal("Couldn't reach Discord. Try again.");
     if (profile_edit_decode_errors(body, json_scratch(), &p.errors)) {
         if (p.errors.username)
-            return utf8_literal("Your username is invalid or contains invalid characters. You must update your "
-                                "username before you can change other user settings.");
+            return utf8_literal("Your username has characters that are not allowed. Change your username first.");
         if (response.status_code == 429)
-            return p.errors.message.bytes ? p.errors.message.view() : utf8_literal("You are being rate limited.");
+            return p.errors.message.bytes ? p.errors.message.view() : utf8_literal("Too many requests. Wait a moment.");
     }
     return {};
 }
@@ -106,31 +102,25 @@ void load_profile(const Utf8View& body) noexcept {
     copy_bytes(p.base_profile, &p.preview_profile, sizeof(p.base_profile));
     p.load_failed = false;
     discard();
-    // The saved effect's layers come from its product.
     const u64 effect = p.base.effect_sku;
-    if (effect && p.effect.sku != effect)
-        p.effect_wanted = effect;
+    if (effect && p.effect.sku != effect) p.effect_wanted = effect;
 }
 
-} // namespace
+}
 
 bool application_profile_editor_open(ProfileEditorTab tab, u64 guild_id) noexcept {
-    if (!application_account_available() || !g_app.renderer_ready || g_app.text_form)
-        return false;
+    if (!application_account_available() || !g_app.renderer_ready || g_app.text_form) return false;
     if (application_profile_editor_active()) {
         if (owner->tab != tab || (guild_id && owner->guild_id != guild_id)) {
             owner->tab = tab;
-            if (guild_id)
-                owner->guild_id = guild_id;
+            if (guild_id) owner->guild_id = guild_id;
             queue_fetch();
         }
         return repaint();
     }
-    if (application_channel_overview_active())
-        return false;
+    if (application_channel_overview_active()) return false;
     const auto& s = state();
-    if (!s.self_user_id || !ensure_owner() || busy())
-        return false;
+    if (!s.self_user_id || !ensure_owner() || busy()) return false;
     settings_modal_yield();
     auto& p = *owner;
     p.lifetime = ++lifetime_serial;
@@ -151,10 +141,8 @@ bool application_profile_editor_open(ProfileEditorTab tab, u64 guild_id) noexcep
     collect_guilds();
     p.guild_id = guild_id ? guild_id : s.selected_guild_id;
     bool listed = false;
-    for (u32 i = 0; i < p.guild_choice_count; ++i)
-        listed = listed || p.guild_ids[i] == p.guild_id;
-    if (!listed)
-        p.guild_id = p.guild_choice_count ? p.guild_ids[0] : 0;
+    for (u32 i = 0; i < p.guild_choice_count; ++i) listed = listed || p.guild_ids[i] == p.guild_id;
+    if (!listed) p.guild_id = p.guild_choice_count ? p.guild_ids[0] : 0;
     const auto* guild = p.guild_id ? chat_state_store_find_guild(s, p.guild_id) : nullptr;
     p.guild_generation = guild ? guild->generation : 0;
     release_picked(p.avatar);
@@ -162,16 +150,30 @@ bool application_profile_editor_open(ProfileEditorTab tab, u64 guild_id) noexcep
     release_picked(p.staged);
     reset_value(&p.draft);
     settings_layer_reset(&p.layer);
-    if (!register_pages())
-        return false;
+    if (!register_pages()) return false;
     settings_modal_take_input();
     ui_settings_scene_set_presentation(&p.scene, UiSettingsPresentation::modal);
+#if defined(MAICORD_TOUCH_SHELL)
+    // On the touch shell the editor is the Profiles section of the settings pages, beside the touch list (Discord's,
+    // with its values): the stack brings the section in before the first layout.
+    if constexpr (kUiTouchShell) {
+        static UiSettingsNavEntry touch[kUiSettingsNavigationMaximum];
+        ui_settings_scene_bind_navigation(
+            &p.scene,
+            settings_catalog_navigation_touch(settings_catalog_navigation(application_account_logout_available()),
+                                              touch, application_settings_touch_values()),
+            1);
+        application_touch_shell_section_opening();
+    } else
+        ui_settings_scene_bind_navigation(&p.scene, settings_catalog_navigation(application_account_logout_available()),
+                                          1);
+#else
     ui_settings_scene_bind_navigation(&p.scene, settings_catalog_navigation(application_account_logout_available()), 1);
+#endif
     ui_settings_scene_bind_palette(&p.scene, {owner, palette_resolve, p.lifetime});
-    for (u32 i = 0; i < editor_count; ++i)
-        load_editor(i, {});
+    for (u32 i = 0; i < editor_count; ++i) load_editor(i, {});
     p.scene.focus = {UiSettingsTargetKind::page, kProfilesPage, 0};
-    if (!ui_settings_scene_update(&p.scene, &p.registry, application_viewport_dips()) || !project()) {
+    if (!ui_settings_scene_update(&p.scene, &p.registry, settings_modal_pages_viewport(p, true)) || !project()) {
         application_profile_editor_close(false);
         return false;
     }
@@ -180,19 +182,15 @@ bool application_profile_editor_open(ProfileEditorTab tab, u64 guild_id) noexcep
     g_app.context_focus = &p.scene.widgets;
     application_sync_attachment_drop_target();
     queue_fetch();
-    if (repaint())
-        return true;
+    if (repaint()) return true;
     application_profile_editor_close(false);
     return false;
 }
 
-bool application_profile_editor_active() noexcept {
-    return owner && owner->scene.active;
-}
+bool application_profile_editor_active() noexcept { return owner && owner->scene.active; }
 
 void application_profile_editor_close(bool restore_focus) noexcept {
-    if (!owner || !owner->scene.active)
-        return;
+    if (!owner || !owner->scene.active) return;
     auto& p = *owner;
     settings_modal_suspend(p);
     application_text_form_cancel_owner(color_valid);
@@ -219,8 +217,7 @@ void application_profile_editor_close(bool restore_focus) noexcept {
 
 void application_profile_editor_release() noexcept {
     application_profile_editor_close(false);
-    if (!owner)
-        return;
+    if (!owner) return;
     application_cancel_request(account_module_profile_edit, owner->request_id);
     if (owner->picker.runtime) {
         native_file_picker_cancel(&owner->picker);
@@ -229,14 +226,12 @@ void application_profile_editor_release() noexcept {
     release_picked(owner->avatar);
     release_picked(owner->banner);
     release_picked(owner->staged);
-    for (auto& model : owner->models)
-        message_composer_release(&model);
+    for (auto& model : owner->models) message_composer_release(&model);
     settings_modal_free(owner);
 }
 
 bool application_profile_editor_synchronize() noexcept {
-    if (!owner || !owner->scene.active)
-        return true;
+    if (!owner || !owner->scene.active) return true;
     auto& p = *owner;
     if (!scope_current()) {
         application_profile_editor_close(false);
@@ -247,16 +242,11 @@ bool application_profile_editor_synchronize() noexcept {
         poll_picker();
         changed = !p.picker.runtime;
     }
-    if (pump_previews(clock_monotonic_milliseconds()))
-        changed = true;
-    if (settings_layer_choice_lapsed(p.layer))
-        changed = true;
-    if (changed)
-        return refresh_dialog();
-    if (!project())
-        return false;
-    if (p.dialog_kind != Dialog::none)
-        dialog_update();
+    if (pump_previews(clock_monotonic_milliseconds())) changed = true;
+    if (settings_layer_choice_lapsed(p.layer)) changed = true;
+    if (changed) return refresh_dialog();
+    if (!project()) return false;
+    if (p.dialog_kind != Dialog::none) dialog_update();
     return settings_modal_sync_text(p);
 }
 
@@ -286,12 +276,10 @@ void dialog_action(UiProfileDialogAction action, u32 source) noexcept {
     case UiProfileDialogAction::item:
         if (source < p.item_count) {
             p.item_selected = source;
-            if (p.dialog_kind == Dialog::effect)
-                p.effect_wanted = p.items[source].sku;
+            if (p.dialog_kind == Dialog::effect) p.effect_wanted = p.items[source].sku;
         }
         break;
-    default:
-        return;
+    default: return;
     }
     refresh_dialog();
 }
@@ -300,11 +288,10 @@ bool dialog_event(const WindowEvent& event) noexcept {
     auto& d = p.dialog;
     if (input_vertical_wheel(event)) {
         const float delta = -input_wheel_notches(event) * 48.f;
-        if (ui_profile_dialog_scroll(&d, delta))
-            repaint();
+        if (ui_profile_dialog_scroll(&d, delta)) repaint();
         return true;
     }
-    if (event.type == EventType::cursor_query) {
+    if (window_event_sent(EventType::cursor_query) && event.type == EventType::cursor_query) {
         UiPoint point{};
         client_cursor_dip(event, &point);
         const auto hit = ui_profile_dialog_hit_test(d, point.x, point.y);
@@ -330,8 +317,7 @@ bool dialog_event(const WindowEvent& event) noexcept {
                 p.crop.offset_x = p.drag_offset_x + (x - p.drag_x);
                 p.crop.offset_y = p.drag_offset_y + (y - p.drag_y);
                 image_crop_clamp(&p.crop);
-            } else
-                set_zoom(x);
+            } else set_zoom(x);
             refresh_dialog();
         } else if (step == PointerStep::release) {
             p.crop_dragging = p.zoom_dragging = false;
@@ -343,7 +329,6 @@ bool dialog_event(const WindowEvent& event) noexcept {
     const auto hit = ui_profile_dialog_hit_test(d, x, y);
     const auto action = ui_profile_dialog_action(d, hit);
     if (step == PointerStep::press && !ui_rect_contains(d.rectangle, x, y)) {
-        // A click on the scrim closes the dialog like Cancel.
         close_dialog();
         repaint();
         return true;
@@ -368,10 +353,8 @@ bool dialog_event(const WindowEvent& event) noexcept {
                                                  : step == PointerStep::release ? UiButtonPointerEvent::release
                                                                            : UiButtonPointerEvent::move,
                                                  hit);
-    if (step == PointerStep::press && result.handled)
-        application_capture_pointer();
-    if (step == PointerStep::release)
-        application_release_capture();
+    if (step == PointerStep::press && result.handled) application_capture_pointer();
+    if (step == PointerStep::release) application_release_capture();
     if (result.changed) {
         ++d.revision;
         repaint();
@@ -385,8 +368,7 @@ bool dialog_event(const WindowEvent& event) noexcept {
 }
 bool dialog_key(UiInputKind kind, u32 key, bool repeated) noexcept {
     auto& p = *owner;
-    if (kind != UiInputKind::key_down && kind != UiInputKind::system_key_down)
-        return true;
+    if (kind != UiInputKind::key_down && kind != UiInputKind::system_key_down) return true;
     const bool shift = application_shift_down();
     if (key == key::escape && !repeated) {
         close_dialog();
@@ -415,14 +397,48 @@ bool dialog_key(UiInputKind kind, u32 key, bool repeated) noexcept {
     }
     return true;
 }
+#if defined(MAICORD_TOUCH_SHELL)
+// The touch preview's edit buttons (Discord's): a press on one holds the pointer, and its release on the same button
+// taps its row (Avatar or Profile Banner: a change, or the sheet of Change and Remove). A locked row takes no tap.
+bool preview_edit_event(const WindowEvent& event) noexcept {
+    auto& p = *owner;
+    if (input_focus_lost(event) || event.type == EventType::cancel_input || event.type == EventType::capture_lost) {
+        p.edit_pressed = ProfileAction::none;
+        return false;
+    }
+    const PointerStep step = input_pointer_step(event);
+    if (step == PointerStep::none || !p.preview_open || g_app.renderer.settings_profile_preview != &p.preview)
+        return false;
+    const auto action =
+        profile_scene_action(p.preview, profile_scene_hit_test(p.preview, client_dip_x(event), client_dip_y(event)));
+    if (step == PointerStep::press) {
+        if (action != ProfileAction::edit_banner && action != ProfileAction::edit_avatar) return false;
+        p.edit_pressed = action;
+        application_capture_pointer();
+        return true;
+    }
+    if (p.edit_pressed == ProfileAction::none) return false;
+    if (step != PointerStep::release) return true;
+    application_release_capture();
+    const ProfileAction pressed = p.edit_pressed;
+    p.edit_pressed = ProfileAction::none;
+    const UiSettingsTarget row{UiSettingsTargetKind::control, kProfilesPage,
+                               pressed == ProfileAction::edit_avatar ? control_avatar : control_banner};
+    const auto* control = ui_settings_scene_control(p.scene, row);
+    if (action == pressed && control && control->enabled) {
+        SettingsLayerActivation tap{};
+        tap.value = {row, UiSettingsControlKind::choice, false, 0};
+        activate(nullptr, tap);
+    }
+    return true;
+}
+#endif
 
-} // namespace
+}
 
 bool application_profile_editor_input(UiInputKind kind, u32 key, bool repeated) noexcept {
-    if (!owner || !owner->scene.active)
-        return false;
-    if (owner->dialog_kind != Dialog::none)
-        return dialog_key(kind, key, repeated);
+    if (!owner || !owner->scene.active) return false;
+    if (owner->dialog_kind != Dialog::none) return dialog_key(kind, key, repeated);
     return settings_layer_input(&owner->layer, kind, key, repeated);
 }
 
@@ -431,23 +447,31 @@ SettingsLayer* application_profile_editor_settings_layer() noexcept {
 }
 
 bool application_profile_editor_window_event(const WindowEvent& event) noexcept {
-    if (!application_profile_editor_active())
-        return false;
-    if (owner->dialog_kind != Dialog::none && owner->dialog.active)
-        return dialog_event(event);
+    if (!application_profile_editor_active()) return false;
+    if (owner->dialog_kind != Dialog::none && owner->dialog.active) return dialog_event(event);
+#if defined(MAICORD_TOUCH_SHELL)
+    if (touch_page() && preview_edit_event(event)) return true;
+    // The list's search field: the layer takes no tap there (a search is Settings'), so a tap hands off to Settings'
+    // search, as the field's keyboard activation does.
+    if (touch_page() && input_pointer_step(event) == PointerStep::release &&
+        ui_settings_scene_hit_test(owner->scene, client_dip_x(event), client_dip_y(event)).kind ==
+            UiSettingsTargetKind::search) {
+        settings_layer_cancel_pointer(&owner->layer);
+        SettingsLayerActivation tap{};
+        tap.value = {{UiSettingsTargetKind::search, {}, 0}, UiSettingsControlKind::action, false, 0};
+        activate(nullptr, tap);
+        return true;
+    }
+#endif
     return settings_layer_window_event(&owner->layer, event);
 }
 
 u64 application_profile_editor_next_wake() noexcept {
-    if (!owner || !owner->scene.active)
-        return 0;
-    // The preview's effect product loads after the profile.
+    if (!owner || !owner->scene.active) return 0;
     const bool product = owner->loaded && owner->effect_wanted && owner->effect_wanted != owner->effect_loaded &&
                          !owner->queued && !owner->request_id;
-    if (product)
-        return 1;
-    if (!owner->queued || owner->request_id)
-        return 0;
+    if (product) return 1;
+    if (!owner->queued || owner->request_id) return 0;
     return owner->retry_at ? owner->retry_at : 1;
 }
 
@@ -456,14 +480,11 @@ bool application_profile_editor_submit(u64 now) noexcept {
         g_app.details_request_owner != MessageHistoryRequestOwner::none || !g_app.account.instance)
         return false;
     auto& p = *owner;
-    if (!p.queued && p.loaded && p.effect_wanted && p.effect_wanted != p.effect_loaded)
-        queue(Op::product);
-    if (!p.queued)
-        return false;
+    if (!p.queued && p.loaded && p.effect_wanted && p.effect_wanted != p.effect_loaded) queue(Op::product);
+    if (!p.queued) return false;
     if (!scope_current() || !application_account_connected()) {
         p.queued = false;
-        if (p.op == Op::fetch)
-            p.load_failed = true;
+        if (p.op == Op::fetch) p.load_failed = true;
         else if (p.op == Op::save_account || p.op == Op::save_profile) {
             p.saving = false;
             p.failed = true;
@@ -512,17 +533,13 @@ bool application_profile_editor_submit(u64 now) noexcept {
     }
     const u64 id = application_next_request_id();
     const auto submitted = account_module_profile_edit(g_app.account.instance, &request, id);
-    if (submit_busy(submitted, p.retry_at, now, 50))
-        return true;
+    if (submit_busy(submitted, p.retry_at, now, 50)) return true;
     p.queued = false;
     if (!submitted.ok()) {
         log_u64(LogLevel::warning, "profile_editor", "submit_error", static_cast<u64>(submitted.error));
-        if (p.op == Op::fetch)
-            p.load_failed = true;
-        else if (p.op == Op::collectibles)
-            p.collectibles_failed = true;
-        else if (p.op == Op::product)
-            p.effect_loaded = p.effect_wanted;
+        if (p.op == Op::fetch) p.load_failed = true;
+        else if (p.op == Op::collectibles) p.collectibles_failed = true;
+        else if (p.op == Op::product) p.effect_loaded = p.effect_wanted;
         else {
             p.saving = false;
             p.failed = true;
@@ -545,18 +562,15 @@ bool application_profile_editor_owns_response(u64 request_id) noexcept {
 }
 
 bool application_profile_editor_response(const RestClientResponse& response, Utf8View body) noexcept {
-    if (!application_profile_editor_owns_response(response.request_id))
-        return false;
+    if (!application_profile_editor_owns_response(response.request_id)) return false;
     auto& p = *owner;
     p.request_id = 0;
-    if (!p.scene.active || !scope_current())
-        return true;
+    if (!p.scene.active || !scope_current()) return true;
     const bool ok = response.succeeded();
     const Slice<u32> structurals = json_scratch();
     switch (p.op) {
     case Op::fetch:
-        if (ok)
-            load_profile(body);
+        if (ok) load_profile(body);
         else {
             p.load_failed = true;
             log_u64(LogLevel::warning, "profile_editor", "fetch_status", response.status_code);
@@ -567,13 +581,11 @@ bool application_profile_editor_response(const RestClientResponse& response, Utf
         p.collectibles_failed = count == ~0u;
         p.collectibles_loaded = true;
         p.owned_count = count == ~0u ? 0 : count;
-        if (p.dialog_kind != Dialog::none && p.dialog_kind != Dialog::crop)
-            build_items(p.dialog_kind);
+        if (p.dialog_kind != Dialog::none && p.dialog_kind != Dialog::crop) build_items(p.dialog_kind);
         break;
     }
     case Op::product:
-        if (ok)
-            profile_effect_decode(body, structurals, p.effect_wanted, &p.effect);
+        if (ok) profile_effect_decode(body, structurals, p.effect_wanted, &p.effect);
         p.effect_loaded = p.effect_wanted;
         p.preview.effect_started_ms = 0;
         break;
@@ -590,7 +602,6 @@ bool application_profile_editor_response(const RestClientResponse& response, Utf
         }
         p.saving = false;
         if (!p.failed) {
-            // Saved: reload the profile (and let the popout refetch).
             if (g_app.profile && g_app.profile->data.user_id == p.self_user_id)
                 g_app.profile->loaded_at = 0;
             release_picked(p.avatar);
@@ -599,17 +610,14 @@ bool application_profile_editor_response(const RestClientResponse& response, Utf
         }
         break;
     }
-    default:
-        break;
+    default: break;
     }
-    if (!p.queued)
-        p.op = Op::none;
+    if (!p.queued) p.op = Op::none;
     return refresh_dialog();
 }
 
 u64 application_profile_editor_caret_wake() noexcept {
-    if (!application_profile_editor_active())
-        return 0;
+    if (!application_profile_editor_active()) return 0;
     u64 wake = settings_layer_next_wake(owner->layer);
     const bool previews = (owner->staged.data && !owner->staged.ready && !owner->staged.failed) ||
                           (owner->avatar.data && !owner->avatar.ready && !owner->avatar.failed) ||
@@ -625,7 +633,6 @@ u64 application_profile_editor_caret_wake() noexcept {
     return wake;
 }
 
-// The layer text editing goes to; none while a dialog is over the editor.
 SettingsLayer* application_profile_editor_edit_layer() noexcept {
     return application_profile_editor_active() && owner->dialog_kind == Dialog::none ? &owner->layer : nullptr;
 }
@@ -652,6 +659,9 @@ void application_profile_editor_frame_rejected(MediaAssetKey key) noexcept {
 }
 
 ProfileScene* application_profile_editor_preview() noexcept {
+#if defined(MAICORD_TOUCH_SHELL)
+    if (!application_profile_editor_active()) return application_custom_status_preview();
+#endif
     return application_profile_editor_active() && owner->preview_open ? &owner->preview : nullptr;
 }
 
@@ -659,4 +669,4 @@ const UiProfileDialogScene* application_profile_editor_dialog() noexcept {
     return application_profile_editor_active() && owner->dialog.active ? &owner->dialog : nullptr;
 }
 
-} // namespace maicord::app_detail
+}

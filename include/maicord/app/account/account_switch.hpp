@@ -19,11 +19,10 @@ enum class AccountSwitchOutcome : u8 { none, switched, added, cancelled, reverte
 
 inline constexpr u8 kAccountSwitchStopAttempts = 3;
 
-// The effects, defined by application_account_switch.cpp (tests link their own).
 bool account_switch_stop_begin() noexcept;
 AccountSwitchStop account_switch_stop_poll() noexcept;
 void account_switch_reset() noexcept;
-bool account_switch_select(u32 slot) noexcept;
+void account_switch_select(u32 slot) noexcept;
 bool account_switch_attach() noexcept;
 bool account_switch_open_login() noexcept;
 void account_switch_commit(u32 slot) noexcept;
@@ -46,4 +45,4 @@ bool account_switch_pump(AccountSwitch* machine) noexcept;
 // Ends add mode: authenticated commits the new slot, otherwise the source returns.
 bool account_switch_login_finished(AccountSwitch* machine, bool authenticated) noexcept;
 
-} // namespace maicord
+}

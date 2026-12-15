@@ -19,8 +19,7 @@ void retain_auth_retry(const AccountLoginStatus& status) noexcept {
     if (status.http_status == 429) {
         // Unknown receipts cannot erase a known floor or authorize an invented retry.
         const u64 due = status.retry_at_ms;
-        if (due && due <= clock_monotonic_milliseconds())
-            return;
+        if (due && due <= clock_monotonic_milliseconds()) return;
         if (!due) g_app.login.auth_retry_time_unknown = true;
         g_app.login.auth_retry_at_ms = maximum(g_app.login.auth_retry_at_ms, due);
         if (g_app.login.remote_restart_at_ms)
@@ -43,7 +42,6 @@ void invalidate_auth() noexcept {
     ++g_app.login.application_auth_epoch;
     g_app.login.webauthn_post_epoch = 0;
 #if !defined(_WIN32)
-    // A security-key ceremony of the screen being left is stopped, and the code field is the code field again.
     webauthn_ceremony_cancel();
     g_app.login.security_key = LoginSecurityKey::none;
     if (g_app.login.security_key_pin) {
@@ -54,14 +52,25 @@ void invalidate_auth() noexcept {
 #endif
 }
 
-} // namespace auth_detail
+}
 namespace {
+
+// An MFA answer that Discord refused: the method sent, the methods offered (bits: 1 app code, 2 SMS, 4 backup code,
+// 8 security key), the HTTP status and Discord's error code. No code, ticket or token.
+void log_mfa_outcome(const char* event, const AccountLoginStatus& status) noexcept {
+    LogEvent(event)
+        .field("method", static_cast<u64>(g_app.login.mfa_type))
+        .field("methods", g_app.login.mfa_capabilities)
+        .field("http_status", status.http_status)
+        .field("error_code", status.error_code)
+        .write(LogLevel::warning, "auth");
+}
 
 AccountLoginPhase mfa_pending_phase() noexcept {
     return g_app.login.reset_mode ? AccountLoginPhase::reset_mfa_pending : AccountLoginPhase::mfa_pending;
 }
 
-} // namespace
+}
 namespace auth_detail {
 
 bool present(LoginStatus status) noexcept {
@@ -80,21 +89,18 @@ bool present_focus(LoginControl focus) noexcept {
     return application_refresh_login_view();
 }
 
-// Back to code entry, or the WebAuthn retry, after the server turned an MFA attempt down.
 bool present_mfa_retry(LoginStatus code_status) noexcept {
     const bool webauthn = g_app.login.mfa_type == UserAuthMfaType::webauthn;
 #if !defined(_WIN32)
-    if (webauthn)
-        g_app.login.security_key = LoginSecurityKey::failed;
+    if (webauthn) g_app.login.security_key = LoginSecurityKey::failed;
 #endif
     return present(webauthn ? LoginStatus::webauthn_failed : code_status,
                    webauthn ? LoginControl::submit : LoginControl::password);
 }
 
-} // namespace auth_detail
+}
 namespace {
 
-// An MFA request is in flight.
 bool present_mfa_pending(LoginControl focus) noexcept {
     return present(g_app.login.reset_mode ? LoginStatus::reset_mfa_pending : LoginStatus::submitting,
                    focus);
@@ -103,7 +109,6 @@ bool present_mfa_pending(LoginControl focus) noexcept {
 bool webauthn_failed() noexcept {
     g_app.login.webauthn_attempted = false;
 #if !defined(_WIN32)
-    // A failure the ceremony named keeps its words; any other is the general one.
     LoginSecurityKey& key = g_app.login.security_key;
     if (key == LoginSecurityKey::none || key == LoginSecurityKey::touch || key == LoginSecurityKey::pin ||
         key == LoginSecurityKey::pin_wrong)
@@ -114,15 +119,7 @@ bool webauthn_failed() noexcept {
     return present(LoginStatus::webauthn_failed);
 }
 
-// The second factors the sign-in may pick first. Where a security key cannot be used the others come first, when the
-// account has any (the key stays on offer: choosing it says why it cannot be used).
-u8 first_choice_capabilities(u8 capabilities) noexcept {
-    constexpr u8 key = static_cast<u8>(login_mfa_capability_webauthn);
-    return !webauthn_platform_available() && (capabilities & ~key) != 0 ? static_cast<u8>(capabilities & ~key)
-                                                                          : capabilities;
 }
-
-} // namespace
 namespace auth_detail {
 
 // The server asked this login owner to wait before another request.
@@ -137,21 +134,33 @@ bool phone_request_blocked() noexcept {
            !host.login_instance || request_throttled();
 }
 
-} // namespace auth_detail
+}
 namespace {
 
-// Back and Escape can leave a pending flow, a rate limit or an in-flight WebAuthn ceremony.
+#if defined(__ANDROID__)
+// The phone's multi-factor step: Back closes its list of methods, else leaves the step for the sign-in form.
+bool phone_mfa_step_shown() noexcept {
+    const auto& login = g_app.login;
+    const LoginStatus s = login.status;
+    return login.mfa_capabilities != 0 && !login.reset_mode &&
+           (application_login_mfa_edit_shown(s) || s == LoginStatus::webauthn_failed);
+}
+#endif
+
 bool back_available() noexcept {
     const auto& login = g_app.login;
     return login_requires_back(login.status, login.remote_status) || login_phone_mode(login.status) ||
            login_recovery_mode(login.status) || login.reset_mode || application_login_auth_cooldown_active() ||
+#if defined(__ANDROID__)
+           phone_mfa_step_shown() ||
+#endif
 #if !defined(_WIN32)
            login.security_key_pin ||
 #endif
            (login.webauthn_attempted && login.status == LoginStatus::submitting);
 }
 
-} // namespace
+}
 namespace auth_detail {
 
 bool reset_failed() noexcept {
@@ -162,7 +171,7 @@ bool reset_failed() noexcept {
     return present(LoginStatus::reset_failed, LoginControl::back);
 }
 
-} // namespace auth_detail
+}
 namespace {
 
 void reset_backup_acknowledgement() noexcept {
@@ -175,6 +184,7 @@ void reset_mfa_progress() noexcept {
     auto& login = g_app.login;
     login.sms_requested = login.sms_sending = login.sms_failed = false;
     login.webauthn_attempted = false;
+    login.mfa_list = false;
     reset_backup_acknowledgement();
 }
 
@@ -192,16 +202,13 @@ bool login_control_mfa_type(LoginControl control, UserAuthMfaType* type) noexcep
     case LoginControl::mfa_webauthn:
         *type = UserAuthMfaType::webauthn;
         return true;
-    default:
-        return false;
+    default: return false;
     }
 }
 
 bool request_sms(bool allow_resend) noexcept {
-    if (application_account_logout_locked())
-        return false;
-    if (application_login_auth_cooldown_active())
-        return true;
+    if (application_account_logout_locked()) return false;
+    if (application_login_auth_cooldown_active()) return true;
     LoginRuntime& login = g_app.login;
     AccountHost& host = g_app.account;
     if (!host.login_instance || (login.mfa_capabilities & user_auth_mfa_capability_sms) == 0) {
@@ -209,12 +216,8 @@ bool request_sms(bool allow_resend) noexcept {
         login.sms_failed = true;
         return application_refresh_login_view();
     }
-    if (login.sms_sending) {
-        return true;
-    }
-    if (login.sms_requested && !allow_resend) {
-        return application_refresh_login_view();
-    }
+    if (login.sms_sending) return true;
+    if (login.sms_requested && !allow_resend) return application_refresh_login_view();
     host.login_status = account_module_login_send_sms(host.login_instance);
     retain_auth_retry(host.login_status);
     if (!host.login_status.ok() || host.login_status.phase != mfa_pending_phase()) {
@@ -231,29 +234,21 @@ bool request_sms(bool allow_resend) noexcept {
 }
 
 bool begin_webauthn() noexcept {
-    if (application_account_logout_locked())
-        return false;
-    if (application_login_auth_cooldown_active())
-        return true;
+    if (application_account_logout_locked()) return false;
+    if (application_login_auth_cooldown_active()) return true;
     if (!webauthn_platform_available()) {
-        // No security-key ceremony on this system: the status says so at once, instead of one that cannot run.
         log_write(LogLevel::info, "auth", "webauthn_unavailable");
 #if !defined(_WIN32)
         g_app.login.security_key = LoginSecurityKey::unavailable;
 #endif
         return webauthn_failed();
     }
-    if (!g_app.account.login_instance)
-        return present(LoginStatus::webauthn_failed);
-    if (g_app.login.webauthn_attempted) {
-        return true;
-    }
+    if (!g_app.account.login_instance) return present(LoginStatus::webauthn_failed);
+    if (g_app.login.webauthn_attempted) return true;
     g_app.login.webauthn_attempted = true;
     invalidate_auth();
     g_app.login.webauthn_post_epoch = g_app.login.application_auth_epoch;
-    if (!present(LoginStatus::webauthn_required, LoginControl::submit)) {
-        return false;
-    }
+    if (!present(LoginStatus::webauthn_required, LoginControl::submit)) return false;
     if (!window_post({window_surface_native(g_app.window), wake_begin_webauthn}, g_app.login.webauthn_post_epoch, 0)) {
         log_u64(LogLevel::error, "auth", "webauthn_post_native_error", thread_last_error());
         return webauthn_failed();
@@ -261,7 +256,7 @@ bool begin_webauthn() noexcept {
     return true;
 }
 
-} // namespace
+}
 
 void application_login_reset_remote_session() noexcept {
     auto& login = g_app.login;
@@ -282,8 +277,7 @@ void application_login_reset_attempt() noexcept {
 bool application_login_prepare_owner(AccountPaths* paths, AccountPathsError* error) noexcept {
     const auto resolved = account_paths_resolve(paths);
     const auto ensured = resolved.ok() ? account_paths_ensure_directories(*paths) : resolved;
-    if (error)
-        *error = ensured.error;
+    if (error) *error = ensured.error;
     return ensured.ok() && application_account_module_load();
 }
 
@@ -292,9 +286,7 @@ bool application_login_auth_cooldown_active() noexcept {
         (g_app.login.auth_retry_at_ms && clock_monotonic_milliseconds() < g_app.login.auth_retry_at_ms);
 }
 
-void application_login_retain_auth_retry() noexcept {
-    retain_auth_retry(g_app.account.login_status);
-}
+void application_login_retain_auth_retry() noexcept { retain_auth_retry(g_app.account.login_status); }
 
 u64 application_login_auth_deadline() noexcept {
     return !application_account_logout_locked() && g_app.login.visible ? g_app.login.auth_retry_at_ms : 0;
@@ -310,53 +302,50 @@ bool application_login_tick_auth_cooldown(u64 now_ms) noexcept {
 }
 
 void application_login_schedule_remote_restart(LoginRemoteStatus status) noexcept {
-    if (application_account_logout_locked())
-        return;
+    if (application_account_logout_locked()) return;
     LoginRuntime& login = g_app.login;
     const u32 shift = minimum<u32>(login.remote_retry_attempt, 4);
     const u32 base = minimum<u32>(kRemoteAuthRetryMinimumMs << shift, kRemoteAuthRetryMaximumMs);
     const u64 now_ms = clock_monotonic_milliseconds();
     const u32 jitter = static_cast<u32>((now_ms ^ (now_ms >> 17)) % 501);
     const u32 delay = minimum<u32>(base + jitter, kRemoteAuthRetryMaximumMs);
-    if (login.remote_retry_attempt != 0xff) {
-        ++login.remote_retry_attempt;
-    }
+    if (login.remote_retry_attempt != 0xff) ++login.remote_retry_attempt;
     login.remote_status = status;
     login.remote_restart_at_ms = login.auth_retry_time_unknown
                                      ? 0
                                      : maximum(now_ms + delay, login.auth_retry_at_ms);
 }
 
+u64 application_login_backup_deadline() noexcept {
+    const LoginRuntime& login = g_app.login;
+    return login.status == LoginStatus::mfa_backup_acknowledgement || application_login_mfa_edit_shown(login.status)
+               ? login.backup_acknowledgement_at_ms
+               : 0;
+}
+
 bool application_login_tick_backup_acknowledgement(u64 now_ms) noexcept {
-    if (application_account_logout_locked())
-        return true;
+    if (application_account_logout_locked()) return true;
     LoginRuntime& login = g_app.login;
-    if (login.status != LoginStatus::mfa_backup_acknowledgement ||
-        login.backup_acknowledgement_at_ms == 0) {
-        return true;
-    }
-    const u8 seconds = static_cast<u8>(
-        login_mfa_backup_acknowledgement_seconds(now_ms, login.backup_acknowledgement_at_ms));
-    if (seconds == login.backup_acknowledgement_seconds) {
-        return true;
-    }
+    const u64 ready_at_ms = application_login_backup_deadline();
+    if (ready_at_ms == 0) return true;
+    const u8 seconds = static_cast<u8>(login_mfa_backup_acknowledgement_seconds(now_ms, ready_at_ms));
+    if (seconds == login.backup_acknowledgement_seconds) return true;
     login.backup_acknowledgement_seconds = seconds;
-    if (seconds == 0) {
-        login.backup_acknowledgement_at_ms = 0;
-    }
+    if (seconds == 0) login.backup_acknowledgement_at_ms = 0;
     return application_refresh_login_view();
 }
 
 bool application_login_select_mfa(UserAuthMfaType type, bool allow_resend) noexcept {
-    if (application_account_logout_locked())
-        return false;
-    if (application_login_auth_cooldown_active())
-        return true;
+    if (application_account_logout_locked()) return false;
+    if (application_login_auth_cooldown_active()) return true;
     LoginRuntime& login = g_app.login;
     const u8 capability = login_mfa_capability(type);
-    if (capability == login_mfa_capability_none || (login.mfa_capabilities & capability) == 0) {
+    if (capability == login_mfa_capability_none || (login.mfa_capabilities & capability) == 0) return true;
+#if defined(__ANDROID__)
+    // The phone hides a security key it cannot use (application_login_view_state): it cannot be chosen either.
+    if ((login_mfa_offered(login.mfa_capabilities, webauthn_platform_available()) & capability) == 0)
         return true;
-    }
+#endif
     if (login.mfa_type != type) {
         invalidate_auth();
         secure_edit_clear(&login.mfa);
@@ -364,6 +353,7 @@ bool application_login_select_mfa(UserAuthMfaType type, bool allow_resend) noexc
         reset_backup_acknowledgement();
     }
     login.mfa_type = type;
+    login.mfa_list = false;
     if (type == UserAuthMfaType::webauthn) {
         login.status = LoginStatus::webauthn_required;
         login.focus = LoginControl::mfa_webauthn;
@@ -376,7 +366,12 @@ bool application_login_select_mfa(UserAuthMfaType type, bool allow_resend) noexc
             login.backup_acknowledgement_seconds = static_cast<u8>(
                 login_mfa_backup_acknowledgement_seconds(now_ms, login.backup_acknowledgement_at_ms));
         }
+#if defined(__ANDROID__)
+        // The phone shows the code's field during the countdown and holds its submit (Discord's app).
+        login.backup_acknowledged = true;
+#else
         return present(LoginStatus::mfa_backup_acknowledgement, LoginControl::submit);
+#endif
     }
     login.status = LoginStatus::mfa_required;
     login.focus = LoginControl::password;
@@ -406,18 +401,15 @@ struct WebAuthnFlight {
 // the answer of the call in *result.
 bool webauthn_begin(u64 posted_epoch, WebAuthnMfaRequestOptions* request, WebAuthnFlight* flight, bool* result) noexcept {
     *result = true;
-    if (application_account_logout_locked())
-        return false;
-    if (application_login_auth_cooldown_active())
-        return false;
+    if (application_account_logout_locked()) return false;
+    if (application_login_auth_cooldown_active()) return false;
     AccountHost& host = g_app.account;
     if (!g_app.login.visible || !posted_epoch || posted_epoch != g_app.login.webauthn_post_epoch ||
         posted_epoch != g_app.login.application_auth_epoch || !host.login_instance || host.stop_failed ||
         g_app.login.status != LoginStatus::webauthn_required || !g_app.login.webauthn_attempted ||
         login_requires_back(g_app.login.status, g_app.login.remote_status) ||
-        g_app.login.mfa_type != UserAuthMfaType::webauthn) {
+        g_app.login.mfa_type != UserAuthMfaType::webauthn)
         return false;
-    }
     SecureBuffer challenge{};
     SecureBuffer credential{};
     SecureBufferResult secured =
@@ -506,8 +498,7 @@ bool webauthn_finish(WebAuthnFlight& flight, bool asserted_ok, u64 error, u32 na
     if (!host.login_status.ok() || host.login_status.phase != mfa_pending_phase()) {
         log_u64(LogLevel::error, "auth", "webauthn_submit_error",
                 static_cast<u64>(host.login_status.error));
-        if (!g_app.login.reset_mode)
-            return webauthn_failed();
+        if (!g_app.login.reset_mode) return webauthn_failed();
         g_app.login.webauthn_attempted = false;
         return present(LoginStatus::reset_failed, LoginControl::back);
     }
@@ -516,7 +507,6 @@ bool webauthn_finish(WebAuthnFlight& flight, bool asserted_ok, u64 error, u32 na
 }
 
 #if !defined(_WIN32)
-// The ceremony of the flight in progress on Linux, between its begin and its finish (platform/desktop/webauthn.hpp).
 WebAuthnFlight g_flight;
 bool g_flight_active;
 
@@ -545,7 +535,6 @@ LoginSecurityKey security_key_state(WebAuthnCeremonyError error) noexcept {
     }
 }
 
-// The code field is the PIN field no more.
 void end_security_key_pin() noexcept {
     LoginRuntime& login = g_app.login;
     secure_edit_clear(&login.mfa);
@@ -556,8 +545,7 @@ void end_security_key_pin() noexcept {
 bool submit_security_key_pin() noexcept {
     LoginRuntime& login = g_app.login;
     const ConstSlice<u8> pin = secure_buffer_view(login.mfa.storage);
-    if (pin.count < 4)
-        return true;
+    if (pin.count < 4) return true;
     if (!webauthn_ceremony_submit_pin(pin))
         return true;  // the ceremony ended meanwhile: its wake brings the answer
     end_security_key_pin();
@@ -566,15 +554,14 @@ bool submit_security_key_pin() noexcept {
 }
 #endif
 
-} // namespace
+}
 
 #if defined(_WIN32)
 bool application_login_run_webauthn(u64 posted_epoch) noexcept {
     WebAuthnFlight flight{};
     WebAuthnMfaRequestOptions request{};
     bool result = true;
-    if (!webauthn_begin(posted_epoch, &request, &flight, &result))
-        return result;
+    if (!webauthn_begin(posted_epoch, &request, &flight, &result)) return result;
     const WindowsWebAuthnResult asserted =
         windows_webauthn_authenticate(g_app.window, request, &flight.credential);
     secure_clear_bytes(&request, sizeof(request));
@@ -584,15 +571,18 @@ bool application_login_run_webauthn(u64 posted_epoch) noexcept {
 #else
 bool application_login_run_webauthn(u64 posted_epoch) noexcept {
     webauthn_ceremony_release();
+    if (!webauthn_platform_available()) {
+        g_app.login.security_key = LoginSecurityKey::unavailable;
+        return webauthn_failed();
+    }
     WebAuthnMfaRequestOptions request{};
     bool result = true;
-    if (!webauthn_begin(posted_epoch, &request, &g_flight, &result))
-        return result;
+    if (!webauthn_begin(posted_epoch, &request, &g_flight, &result)) return result;
     if (!webauthn_ceremony_start(request, Waker{window_surface_native(g_app.window), wake_begin_webauthn},
                                  posted_epoch)) {
         secure_clear_bytes(&request, sizeof(request));
         secure_buffer_release(&g_flight.credential);
-        g_app.login.security_key = webauthn_platform_available() ? LoginSecurityKey::failed : LoginSecurityKey::unavailable;
+        g_app.login.security_key = LoginSecurityKey::failed;
         return webauthn_failed();
     }
     secure_clear_bytes(&request, sizeof(request));
@@ -603,8 +593,7 @@ bool application_login_run_webauthn(u64 posted_epoch) noexcept {
 bool application_login_webauthn_progress(u64 token, u64 kind) noexcept {
     LoginRuntime& login = g_app.login;
     if (kind == kWebAuthnWakePin) {
-        if (webauthn_ceremony_state() != WebAuthnCeremonyState::need_pin)
-            return true;
+        if (webauthn_ceremony_state() != WebAuthnCeremonyState::need_pin) return true;
         // The key's PIN is typed in the code field of the same screen; where the sign-in has no such field (a password reset
         // in progress) the ceremony ends and its failure is shown.
         if (!flight_current() || token != g_flight.posted_epoch || login.reset_mode) {
@@ -618,8 +607,7 @@ bool application_login_webauthn_progress(u64 token, u64 kind) noexcept {
         login.security_key = prompt.wrong ? LoginSecurityKey::pin_wrong : LoginSecurityKey::pin;
         return present(LoginStatus::mfa_required, LoginControl::password);
     }
-    if (kind != kWebAuthnWakeDone || webauthn_ceremony_state() != WebAuthnCeremonyState::done)
-        return true;
+    if (kind != kWebAuthnWakeDone || webauthn_ceremony_state() != WebAuthnCeremonyState::done) return true;
     // Joins the worker and takes the credential; what nobody waits for any more (a Back, another account) is dropped.
     const bool current = flight_current() && token == g_flight.posted_epoch;
     const WebAuthnCeremonyResult ended = webauthn_ceremony_finish(&g_flight.credential);
@@ -629,7 +617,6 @@ bool application_login_webauthn_progress(u64 token, u64 kind) noexcept {
         return true;
     }
     g_flight_active = false;
-    // The ceremony may end on the PIN screen: the screen goes back to the one that waits for the key.
     if (login.security_key_pin) {
         end_security_key_pin();
         login.status = g_flight.reset ? LoginStatus::reset_mfa_pending : LoginStatus::submitting;
@@ -640,33 +627,28 @@ bool application_login_webauthn_progress(u64 token, u64 kind) noexcept {
 
 void application_login_webauthn_release() noexcept {
     webauthn_ceremony_release();
-    if (g_flight_active)
-        secure_buffer_release(&g_flight.credential);
+    if (g_flight_active) secure_buffer_release(&g_flight.credential);
     g_flight_active = false;
 }
 #endif
 
 bool application_login_submit_mfa() noexcept {
-    if (application_account_logout_locked())
-        return false;
-    if (application_login_auth_cooldown_active())
-        return true;
+    if (application_account_logout_locked()) return false;
+    if (application_login_auth_cooldown_active()) return true;
     AccountHost& host = g_app.account;
-    if (!host.login_instance)
-        return present_focus(LoginControl::password);
+    if (!host.login_instance) return present_focus(LoginControl::password);
     if (g_app.login.mfa_type == UserAuthMfaType::webauthn) {
 #if !defined(_WIN32)
-        if (g_app.login.security_key_pin)
-            return submit_security_key_pin();
+        if (g_app.login.security_key_pin) return submit_security_key_pin();
 #endif
         return begin_webauthn();
     }
-    if (g_app.login.mfa_type == UserAuthMfaType::sms && g_app.login.sms_sending) {
-        return true;
-    }
-    const LoginMfaCodeResult validated =
-        login_mfa_validate_code(g_app.login.mfa_type, secure_buffer_view(g_app.login.mfa.storage));
-    if (!validated.ok())
+    if (g_app.login.mfa_type == UserAuthMfaType::sms && g_app.login.sms_sending) return true;
+    if (g_app.login.mfa_type == UserAuthMfaType::backup &&
+        login_mfa_backup_acknowledgement_seconds(clock_monotonic_milliseconds(),
+                                                 g_app.login.backup_acknowledgement_at_ms) != 0)
+        return application_refresh_login_view();
+    if (!login_mfa_validate_code(g_app.login.mfa_type, secure_buffer_view(g_app.login.mfa.storage)))
         return present(LoginStatus::mfa_input_invalid, LoginControl::password);
     host.login_status =
         account_module_login_submit_mfa(host.login_instance, &g_app.login.mfa.storage, g_app.login.mfa_type);
@@ -680,12 +662,10 @@ bool application_login_submit_mfa() noexcept {
 namespace {
 
 bool submit_password() noexcept {
-    if (application_account_logout_locked())
-        return false;
+    if (application_account_logout_locked()) return false;
     if (!g_app.login.visible || g_app.login.status == LoginStatus::restoring_session ||
-        g_app.login.status == LoginStatus::submitting) {
+        g_app.login.status == LoginStatus::submitting)
         return true;
-    }
     if (g_app.login.status == LoginStatus::mfa_backup_acknowledgement) {
         const u64 now_ms = clock_monotonic_milliseconds();
         const u32 seconds =
@@ -700,21 +680,17 @@ bool submit_password() noexcept {
     }
     if (g_app.login.status == LoginStatus::profile_save_failed)
         return present(LoginStatus::submitting, LoginControl::none) && application_login_pump();
-    if (login_requires_back(g_app.login.status, g_app.login.remote_status)) {
+    if (login_requires_back(g_app.login.status, g_app.login.remote_status))
         return application_refresh_login_view();
-    }
-    if (application_login_auth_cooldown_active())
-        return true;
+    if (application_login_auth_cooldown_active()) return true;
     if (g_app.login.status == LoginStatus::mfa_required ||
         g_app.login.status == LoginStatus::mfa_input_invalid ||
         g_app.login.status == LoginStatus::mfa_code_rejected ||
         g_app.login.status == LoginStatus::webauthn_required ||
-        g_app.login.status == LoginStatus::webauthn_failed) {
+        g_app.login.status == LoginStatus::webauthn_failed)
         return application_login_submit_mfa();
-    }
     if (g_app.login.reset_mode) return application_login_submit_reset();
-    if (g_app.login.login.storage.bytes == 0)
-        return present_focus(LoginControl::login);
+    if (g_app.login.login.storage.bytes == 0) return present_focus(LoginControl::login);
     if (login_reset_link_candidate({reinterpret_cast<const char*>(g_app.login.login.storage.data),
                                    g_app.login.login.storage.bytes})) return application_login_begin_reset();
     const bool verification = g_app.login.login.password || login_verification_link_candidate(
@@ -731,8 +707,7 @@ bool submit_password() noexcept {
         // The URI never survives consumption, even when it is malformed.
         secure_edit_clear(&g_app.login.login);
         secure_edit_clear(&g_app.login.password);
-        if (!consumed.ok())
-            return present(LoginStatus::rejected, LoginControl::login);
+        if (!consumed.ok()) return present(LoginStatus::rejected, LoginControl::login);
     }
     if (!verification && g_app.login.password.storage.bytes == 0)
         return present_focus(LoginControl::password);
@@ -756,8 +731,7 @@ bool submit_password() noexcept {
         }
         application_login_reset_remote_session();
     }
-    if (application_login_auth_cooldown_active())
-        return application_refresh_login_view();
+    if (application_login_auth_cooldown_active()) return application_refresh_login_view();
     AccountPaths paths;
     AccountPathsError path_error{};
     if (!application_login_prepare_owner(&paths, &path_error)) {
@@ -796,39 +770,31 @@ bool submit_password() noexcept {
     return present(LoginStatus::submitting, LoginControl::none);
 }
 
-} // namespace
+}
 
 bool application_login_pump() noexcept {
-    if (application_account_logout_locked())
-        return true;
+    if (application_account_logout_locked()) return true;
     AccountHost& host = g_app.account;
     // A failed stop still owns its worker. Do not accept queued authentication
     // results after the user cancelled; Back retries stop, shutdown keeps it.
     if (g_app.login.status == LoginStatus::cancelling) return true;
-    if (!host.login_instance) {
-        return true;
-    }
+    if (!host.login_instance) return true;
     host.login_status = account_host_login_pump(&host);
-    if (application_account_logout_locked())
-        return true;
+    if (application_account_logout_locked()) return true;
     if (host.login_status.event != UserAuthCoordinatorEventKind::none ||
         host.login_status.remote_event != RemoteAuthClientEventKind::none)
         retain_auth_retry(host.login_status);
     bool browser_handled = false;
     if (!application_browser_auth_pump(&browser_handled)) return false;
-    if (application_account_logout_locked())
-        return true;
-    if (browser_handled)
-        return true;
+    if (application_account_logout_locked()) return true;
+    if (browser_handled) return true;
     if (!application_captcha_auth_pump()) return false;
-    if (application_account_logout_locked() || !host.login_instance)
-        return true;
+    if (application_account_logout_locked() || !host.login_instance) return true;
     if (host.login_status.event == UserAuthCoordinatorEventKind::none &&
         host.login_status.remote_event == RemoteAuthClientEventKind::none && host.login_status.ok() &&
         !(host.login_status.phase == AccountLoginPhase::authenticated && host.login_status.profile_saved) &&
-        !(login_phone_mode(g_app.login.status) && host.login_status.phase == AccountLoginPhase::phone_token_ready)) {
+        !(login_phone_mode(g_app.login.status) && host.login_status.phase == AccountLoginPhase::phone_token_ready))
         return true;
-    }
     if (login_phone_mode(g_app.login.status)) {
         auto& login = g_app.login;
         if (host.login_status.phase == AccountLoginPhase::phone_token_ready) {
@@ -890,7 +856,7 @@ bool application_login_pump() noexcept {
         if (host.login_status.phase == AccountLoginPhase::mfa_required &&
             host.login_status.event == UserAuthCoordinatorEventKind::rejected &&
             !login.sms_sending &&
-            login_mfa_invalid_error(host.login_status.error_code)) {
+            host.login_status.error_code == kLoginMfaInvalidCode) {
             secure_edit_clear(&login.mfa);
             login.webauthn_attempted = false;
             return present_mfa_retry(LoginStatus::mfa_code_rejected);
@@ -927,58 +893,52 @@ bool application_login_pump() noexcept {
         return true;
     }
     const auto& status = host.login_status;
-    // The traced fields in the order of their names below: each one's offset and size (all unsigned or
-    // non-negative, so the low bytes of a zeroed u64 hold each value).
+    // One line per failed step, naming its cause.
+    static u64 logged_failure;
+    const bool failed = !status.ok() || status.phase == AccountLoginPhase::rejected ||
+                        status.phase == AccountLoginPhase::failed || status.phase == AccountLoginPhase::browser_failed;
+    const u64 failure = failed ? (status.request_id << 16 | u64{static_cast<u8>(status.phase)} << 8 |
+                                  static_cast<u8>(status.error)) + 1
+                               : 0;
+    if (failure != logged_failure && failure) {
+        // The traced fields in the order of their names below: each one's offset and size (all unsigned or
+        // non-negative, so the low bytes of a zeroed u64 hold each value).
 #define MAICORD_LOGIN_TRACE(field) {__builtin_offsetof(AccountLoginStatus, field), sizeof(AccountLoginStatus::field)}
-    static constexpr u8 kTrace[][2]{MAICORD_LOGIN_TRACE(phase),
-                                    MAICORD_LOGIN_TRACE(http_status),
-                                    MAICORD_LOGIN_TRACE(error),
-                                    MAICORD_LOGIN_TRACE(coordinator_error),
-                                    MAICORD_LOGIN_TRACE(coordinator_decode_error),
-                                    MAICORD_LOGIN_TRACE(coordinator_decode_error_offset),
-                                    MAICORD_LOGIN_TRACE(coordinator_scan_error),
-                                    MAICORD_LOGIN_TRACE(coordinator_read_error),
-                                    MAICORD_LOGIN_TRACE(coordinator_transport_error),
-                                    MAICORD_LOGIN_TRACE(coordinator_transition_error),
-                                    MAICORD_LOGIN_TRACE(coordinator_response_bytes),
-                                    MAICORD_LOGIN_TRACE(coordinator_response_kind),
-                                    MAICORD_LOGIN_TRACE(coordinator_content_type),
-                                    MAICORD_LOGIN_TRACE(coordinator_content_encoding),
-                                    MAICORD_LOGIN_TRACE(coordinator_body_kind),
-                                    MAICORD_LOGIN_TRACE(native_error),
-                                    MAICORD_LOGIN_TRACE(error_code),
-                                    MAICORD_LOGIN_TRACE(remote_event),
-                                    MAICORD_LOGIN_TRACE(remote_error),
-                                    MAICORD_LOGIN_TRACE(remote_handshake_error),
-                                    MAICORD_LOGIN_TRACE(remote_handshake_stage),
-                                    MAICORD_LOGIN_TRACE(remote_protocol_error),
-                                    MAICORD_LOGIN_TRACE(remote_crypto_error),
-                                    MAICORD_LOGIN_TRACE(remote_base64_error),
-                                    MAICORD_LOGIN_TRACE(remote_ticket_response_bytes),
-                                    MAICORD_LOGIN_TRACE(remote_ticket_response_kind),
-                                    MAICORD_LOGIN_TRACE(remote_ticket_decode_error),
-                                    MAICORD_LOGIN_TRACE(remote_ticket_decode_error_offset),
-                                    MAICORD_LOGIN_TRACE(remote_ticket_scan_error),
-                                    MAICORD_LOGIN_TRACE(remote_ticket_read_error),
-                                    MAICORD_LOGIN_TRACE(remote_ticket_error_code),
-                                    MAICORD_LOGIN_TRACE(remote_ticket_content_type),
-                                    MAICORD_LOGIN_TRACE(remote_ticket_content_encoding),
-                                    MAICORD_LOGIN_TRACE(remote_ticket_body_kind)};
+        static constexpr u8 kTrace[][2]{MAICORD_LOGIN_TRACE(phase),
+                                        MAICORD_LOGIN_TRACE(http_status),
+                                        MAICORD_LOGIN_TRACE(error),
+                                        MAICORD_LOGIN_TRACE(coordinator_error),
+                                        MAICORD_LOGIN_TRACE(response_decode_error),
+                                        MAICORD_LOGIN_TRACE(response_decode_error_offset),
+                                        MAICORD_LOGIN_TRACE(response_scan_error),
+                                        MAICORD_LOGIN_TRACE(response_read_error),
+                                        MAICORD_LOGIN_TRACE(coordinator_transport_error),
+                                        MAICORD_LOGIN_TRACE(coordinator_transition_error),
+                                        MAICORD_LOGIN_TRACE(response_content_type),
+                                        MAICORD_LOGIN_TRACE(response_content_encoding),
+                                        MAICORD_LOGIN_TRACE(response_body_kind),
+                                        MAICORD_LOGIN_TRACE(native_error),
+                                        MAICORD_LOGIN_TRACE(error_code),
+                                        MAICORD_LOGIN_TRACE(remote_error),
+                                        MAICORD_LOGIN_TRACE(remote_handshake_error),
+                                        MAICORD_LOGIN_TRACE(remote_handshake_stage),
+                                        MAICORD_LOGIN_TRACE(remote_protocol_error),
+                                        MAICORD_LOGIN_TRACE(remote_crypto_error),
+                                        MAICORD_LOGIN_TRACE(remote_base64_error),
+                                        MAICORD_LOGIN_TRACE(remote_ticket_error_code)};
 #undef MAICORD_LOGIN_TRACE
-    u64 trace[sizeof(kTrace) / sizeof(kTrace[0])]{};
-    for (u32 i = 0; i < sizeof(kTrace) / sizeof(kTrace[0]); ++i)
-        copy_bytes(&trace[i], reinterpret_cast<const u8*>(&status) + kTrace[i][0], kTrace[i][1]);
-    LogEvent("login_status")
-        .fields("phase\0http_status\0error\0coord_error\0coord_decode_error\0coord_decode_offset\0coord_scan_error\0"
-                "coord_read_error\0coord_transport_error\0coord_transition_error\0coord_response_bytes\0"
-                "coord_response_kind\0coord_content_type\0coord_content_encoding\0coord_body_kind\0native_error\0"
-                "error_code\0remote_event\0remote_error\0remote_handshake_error\0remote_handshake_stage\0"
-                "remote_protocol_error\0remote_crypto_error\0remote_base64_error\0ticket_response_bytes\0"
-                "ticket_response_kind\0ticket_decode_error\0ticket_decode_offset\0ticket_scan_error\0"
-                "ticket_read_error\0ticket_error_code\0ticket_content_type\0ticket_content_encoding\0"
-                "ticket_body_kind",
-                trace)
-        .write(LogLevel::info, "auth");
+        u64 trace[sizeof(kTrace) / sizeof(kTrace[0])]{};
+        for (u32 i = 0; i < sizeof(kTrace) / sizeof(kTrace[0]); ++i)
+            copy_bytes(&trace[i], reinterpret_cast<const u8*>(&status) + kTrace[i][0], kTrace[i][1]);
+        LogEvent("login_failed")
+            .fields("phase\0http_status\0error\0coord_error\0decode_error\0decode_offset\0scan_error\0read_error\0"
+                    "coord_transport_error\0coord_transition_error\0content_type\0content_encoding\0body_kind\0"
+                    "native_error\0error_code\0remote_error\0remote_handshake_error\0remote_handshake_stage\0"
+                    "remote_protocol_error\0remote_crypto_error\0remote_base64_error\0ticket_error_code",
+                    trace)
+            .write(LogLevel::warning, "auth");
+    }
+    logged_failure = failure;
     if (host.login_status.phase == AccountLoginPhase::authenticated && host.login_status.profile_saved) {
         const bool browser_session = host.login_status.browser_generation != 0;
         invalidate_auth();
@@ -998,8 +958,7 @@ bool application_login_pump() noexcept {
         application_account_attach_if_present();
         // Startup-marker recovery may block this late authenticated result.
         // Preserve that owner's presentation instead of reporting bad login.
-        if (application_account_logout_locked())
-            return true;
+        if (application_account_logout_locked()) return true;
         if (!host.instance) {
             g_app.login.visible = true;
             return g_app.login.reset_mode ? present(LoginStatus::reset_failed, LoginControl::back)
@@ -1020,9 +979,7 @@ bool application_login_pump() noexcept {
             host.login_instance, Slice<char>{url, static_cast<u32>(sizeof(url))}, &url_bytes);
         const bool encoded =
             copied && url_bytes == kRemoteAuthQrUrlBytes &&
-            qr_code_encode_m(ConstSlice<u8>{reinterpret_cast<const u8*>(url), url_bytes}, 5,
-                             &g_app.login.qr_code) &&
-            g_app.login.qr_code.size == kQrCodeSize;
+            qr_code_encode_m(ConstSlice<u8>{reinterpret_cast<const u8*>(url), url_bytes}, 5, &g_app.login.qr_code);
         if (!encoded) {
             account_module_login_cancel_remote_auth(host.login_instance);
             g_app.login.qr_ready = false;
@@ -1093,9 +1050,11 @@ bool application_login_pump() noexcept {
         g_app.login.sms_failed = true;
         return present(LoginStatus::mfa_required, LoginControl::mfa_sms);
     }
+    // A refused answer keeps the step and its ticket (the coordinator ends the sign-in only when Discord ends the
+    // ticket): another code or another method can follow.
     if (host.login_status.phase == AccountLoginPhase::mfa_required &&
-        host.login_status.event == UserAuthCoordinatorEventKind::rejected && !g_app.login.sms_sending &&
-        login_mfa_invalid_error(host.login_status.error_code)) {
+        host.login_status.event == UserAuthCoordinatorEventKind::rejected && !g_app.login.sms_sending) {
+        log_mfa_outcome("mfa_refused", host.login_status);
         secure_edit_clear(&g_app.login.mfa);
         g_app.login.webauthn_attempted = false;
         return present_mfa_retry(LoginStatus::mfa_code_rejected);
@@ -1103,23 +1062,23 @@ bool application_login_pump() noexcept {
     if (host.login_status.phase == AccountLoginPhase::mfa_required) {
         const bool needs_initial_selection = g_app.login.mfa_capabilities == 0;
         if (host.login_status.mfa_capabilities != 0) {
+            // The methods Discord offered (bits: 1 app code, 2 SMS, 4 backup code, 8 security key); no secret.
+            if (needs_initial_selection)
+                log_u64(LogLevel::info, "auth", "mfa_methods", host.login_status.mfa_capabilities);
             g_app.login.mfa_capabilities = host.login_status.mfa_capabilities;
         }
-        if (g_app.login.mfa_capabilities == 0)
-            return present(LoginStatus::rejected);
+        if (g_app.login.mfa_capabilities == 0) return present(LoginStatus::rejected);
         if ((needs_initial_selection ||
              (g_app.login.mfa_capabilities & login_mfa_capability(g_app.login.mfa_type)) == 0) &&
-            !login_mfa_first_supported(first_choice_capabilities(g_app.login.mfa_capabilities),
+            !login_mfa_first_supported(login_mfa_offered(g_app.login.mfa_capabilities, webauthn_platform_available()),
                                        &g_app.login.mfa_type))
             return present(LoginStatus::rejected);
         return application_login_select_mfa(g_app.login.mfa_type, false);
     }
     if (host.login_status.phase == AccountLoginPhase::captcha_required) {
-        // Enter verifies in the browser; Back and Escape still leave.
         g_app.login.status = LoginStatus::captcha_required;
         g_app.login.focus = LoginControl::submit;
-        if (g_app.login.remote_active)
-            g_app.login.remote_status = LoginRemoteStatus::captcha_required;
+        if (g_app.login.remote_active) g_app.login.remote_status = LoginRemoteStatus::captcha_required;
     } else if (host.login_status.error == AccountLoginError::profile &&
                host.login_status.phase == AccountLoginPhase::authenticated &&
                !host.login_status.profile_saved) {
@@ -1127,13 +1086,12 @@ bool application_login_pump() noexcept {
         g_app.login.focus = LoginControl::submit;
     } else if (host.login_status.phase == AccountLoginPhase::rejected ||
                host.login_status.phase == AccountLoginPhase::failed || !host.login_status.ok()) {
+        if (g_app.login.mfa_capabilities) log_mfa_outcome("mfa_failed", host.login_status);
         g_app.login.status = LoginStatus::rejected;
         g_app.login.account_suspended = host.login_status.account_suspended;
         g_app.login.focus = g_app.login.login.storage.bytes == 0 ? LoginControl::login : LoginControl::password;
         stop_login_owner();
-        if (g_app.login.visible) {
-            application_login_schedule_remote_restart(LoginRemoteStatus::refreshing);
-        }
+        if (g_app.login.visible) application_login_schedule_remote_restart(LoginRemoteStatus::refreshing);
         reset_mfa_progress();
         g_app.login.mfa_capabilities = 0;
         secure_edit_clear(&g_app.login.mfa);
@@ -1142,22 +1100,16 @@ bool application_login_pump() noexcept {
 }
 
 bool application_login_begin_remote_auth() noexcept {
-    if (application_account_logout_locked())
-        return false;
+    if (application_account_logout_locked()) return false;
     if (application_login_auth_cooldown_active()) {
         g_app.login.remote_restart_at_ms = g_app.login.auth_retry_time_unknown ? 0 : application_login_auth_deadline();
         return true;
     }
-    if (login_browser_mode(g_app.login.status))
-        return true;
+    if (login_browser_mode(g_app.login.status)) return true;
     if (g_app.login.reset_mode || login_phone_mode(g_app.login.status) || login_recovery_mode(g_app.login.status)) return true;
-    if (!g_app.login.visible) {
-        return false;
-    }
+    if (!g_app.login.visible) return false;
     if (g_app.login.status == LoginStatus::restoring_session) return true;
-    if (g_app.login.remote_active) {
-        return true;
-    }
+    if (g_app.login.remote_active) return true;
     if (g_app.login.status == LoginStatus::submitting ||
         g_app.login.status == LoginStatus::mfa_required ||
         g_app.login.status == LoginStatus::mfa_backup_acknowledgement ||
@@ -1201,19 +1153,27 @@ bool application_login_begin_remote_auth() noexcept {
     }
     g_app.login.remote_user_bytes = 0;
     g_app.login.remote_active = true;
-    // Keep the phone's decline visible until the replacement QR code arrives.
     g_app.login.remote_status = g_app.login.remote_status == LoginRemoteStatus::cancelled ? LoginRemoteStatus::cancelled
                                 : g_app.login.qr_ready ? LoginRemoteStatus::refreshing
                                                        : LoginRemoteStatus::connecting;
     return application_refresh_login_view();
 }
 
+#if defined(MAICORD_TOUCH_SHELL)
+bool application_login_back_available() noexcept { return g_app.login.visible && back_available(); }
+#endif
+
 bool application_login_cancel_blocked() noexcept {
-    if (application_account_logout_locked())
-        return true;
+    if (application_account_logout_locked()) return true;
     auto& login = g_app.login;
-    if (!login.visible || !back_available())
-        return true;
+    if (!login.visible || !back_available()) return true;
+#if defined(__ANDROID__)
+    if (login.mfa_list && phone_mfa_step_shown()) {
+        login.mfa_list = false;
+        login.focus = application_login_mfa_edit_shown(login.status) ? LoginControl::password : LoginControl::submit;
+        return application_refresh_login_view();
+    }
+#endif
     invalidate_auth();
     login.browser_launch_epoch = 0;
     // Leaving a password-path challenge keeps the typed identifier; the
@@ -1258,9 +1218,34 @@ bool application_login_cancel_blocked() noexcept {
 
 namespace {
 
+#if defined(__ANDROID__)
+constexpr u64 kLoginChoiceMotionOwner = 0x4D41494C4F47494Eull; // "MAILOGIN"
+// A row of the phone's method list: its radio takes the choice, and the one it leaves fades out
+// (application_login_motion_synchronize). Continue then opens the chosen method.
+bool choose_listed_method(UserAuthMfaType type) noexcept {
+    LoginRuntime& login = g_app.login;
+    const u8 capability = login_mfa_capability(type);
+    if ((login_mfa_offered(login.mfa_capabilities, webauthn_platform_available()) & capability) == 0) return true;
+    if (type != login.mfa_choice) {
+        static u64 serial;
+        login.mfa_choice_from = login_mfa_capability(login.mfa_choice);
+        login.mfa_choice = type;
+        ui_motion_transition_reset(&login.mfa_choice_motion, {kLoginChoiceMotionOwner, ++serial}, 0.0f);
+    }
+    return application_refresh_login_view();
+}
+#endif
+
 bool activate_login_control(LoginControl control) noexcept {
-    if (application_account_logout_locked())
-        return true;
+    if (application_account_logout_locked()) return true;
+#if defined(__ANDROID__)
+    if (g_app.login.mfa_list && phone_mfa_step_shown()) {
+        UserAuthMfaType listed{};
+        if (login_control_mfa_type(control, &listed)) return choose_listed_method(listed);
+        if (control == LoginControl::submit && !application_login_auth_cooldown_active())
+            return application_login_select_mfa(g_app.login.mfa_choice, true);
+    }
+#endif
     if (control == LoginControl::submit && g_app.login.auth_retry_time_unknown) {
         if (login_auth_retry_resume(g_app.login.status, g_app.login.captcha_status, true)) {
             // Retire the paused request before clearing its unknown receipt.
@@ -1272,6 +1257,14 @@ bool activate_login_control(LoginControl control) noexcept {
             return application_refresh_login_view();
         }
     }
+#if !defined(_WIN32)
+    // While the security key waits for a touch, another method stays one tap away: choosing it cancels the ceremony
+    // and keeps the step's ticket (Back would end the whole sign-in).
+    UserAuthMfaType waiting_switch{};
+    if (g_flight_active && g_app.login.status == LoginStatus::submitting && !g_app.login.reset_mode &&
+        login_control_mfa_type(control, &waiting_switch) && waiting_switch != UserAuthMfaType::webauthn)
+        return application_login_select_mfa(waiting_switch, true);
+#endif
     switch (login_control_action(control, g_app.login.status, g_app.login.remote_status,
                                  g_app.login.reset_mode)) {
     case LoginAction::recovery: return application_login_begin_recovery();
@@ -1287,18 +1280,29 @@ bool activate_login_control(LoginControl control) noexcept {
         UserAuthMfaType type{};
         return login_control_mfa_type(control, &type) && application_login_select_mfa(type, true);
     }
+#if defined(__ANDROID__)
+    case LoginAction::mfa_other: {
+        // The list of the methods opens without the code field (the keyboard goes down), with the step's method
+        // chosen, and closes back to it.
+        LoginRuntime& login = g_app.login;
+        login.mfa_list = !login.mfa_list;
+        login.mfa_choice = login.mfa_type;
+        login.mfa_choice_from = 0;
+        login.focus = login.mfa_list            ? LoginControl::none
+                      : application_login_mfa_edit_shown(login.status) ? LoginControl::password
+                                                     : LoginControl::submit;
+        return application_refresh_login_view();
+    }
+#endif
     default: return true;
     }
 }
 
-} // namespace
+}
 
 bool application_login_handle_click(const WindowEvent& event) noexcept {
-    if (application_account_logout_locked())
-        return true;
-    if (!g_app.login.visible) {
-        return false;
-    }
+    if (application_account_logout_locked()) return true;
+    if (!g_app.login.visible) return false;
     if (g_app.login.status == LoginStatus::restoring_session) return true;
     const i32 x = static_cast<short>(event.pointer.x);
     const i32 y = static_cast<short>(event.pointer.y);
@@ -1324,9 +1328,7 @@ bool application_login_handle_click(const WindowEvent& event) noexcept {
                 else ui_widget_manager_capture(&widgets, ui_widget_invalid_handle());
             }
         }
-        if (!handled) {
-            log_write(LogLevel::error, "ui", "login_pointer_position_failed");
-        }
+        if (!handled) log_write(LogLevel::error, "ui", "login_pointer_position_failed");
     } else if (!activate_login_control(hit)) {
         log_write(LogLevel::error, "ui", "login_activation_failed");
     }
@@ -1334,28 +1336,20 @@ bool application_login_handle_click(const WindowEvent& event) noexcept {
 }
 
 bool application_login_handle_key(u32 key, bool repeated) noexcept {
-    if (application_account_logout_locked())
-        return true;
-    if (!g_app.login.visible) {
-        return false;
-    }
-    if (repeated && (key == key::enter || key == key::space))
-        return true;
+    if (application_account_logout_locked()) return true;
+    if (!g_app.login.visible) return false;
+    if (repeated && (key == key::enter || key == key::space)) return true;
     if (g_app.login.status == LoginStatus::restoring_session) return true;
     if (key == key::caps_lock) {
-        // The Caps Lock hint follows the toggle state while typing a password.
         if (!application_refresh_login_view()) log_write(LogLevel::error, "ui", "login_caps_refresh_failed");
         return false;
     }
-    if (key == key::escape && back_available())
-        return application_login_cancel_blocked();
+    if (key == key::escape && back_available()) return application_login_cancel_blocked();
     const bool shift = application_shift_down();
     const bool control = application_command_down();
     if (key == key::tab) {
         const LoginControl next = login_scene_move_focus(&g_app.login_scene, shift);
-        if (next == LoginControl::none) {
-            return false;
-        }
+        if (next == LoginControl::none) return false;
         g_app.login.focus = next;
         return application_refresh_login_view();
     }
@@ -1378,12 +1372,8 @@ bool application_login_handle_key(u32 key, bool repeated) noexcept {
         return activate_login_control(g_app.login.focus);
     }
     SecureEdit* edit = application_active_login_edit();
-    if (!edit) {
-        return key == key::escape;
-    }
-    if (control && key == 'V') {
-        return application_login_paste();
-    }
+    if (!edit) return key == key::escape;
+    if (control && key == 'V') return application_login_paste();
     if (control && (key == 'C' || key == 'X')) {
         // A password, or a sign-in link that the field masks, never reaches the clipboard: a Windows password box
         // refuses copy and cut too. A cut removes the selection as Backspace does.
@@ -1421,8 +1411,7 @@ bool application_login_handle_key(u32 key, bool repeated) noexcept {
         case key::end:
             result = move(SecureEditMove::end);
             break;
-        default:
-            return false;
+        default: return false;
         }
     }
     if (result == SecureEditResult::changed && edit == &g_app.login.mfa)
@@ -1430,4 +1419,4 @@ bool application_login_handle_key(u32 key, bool repeated) noexcept {
     return result != SecureEditResult::invalid_input && application_refresh_login_view();
 }
 
-} // namespace maicord::app_detail
+}

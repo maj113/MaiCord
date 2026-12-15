@@ -5,10 +5,6 @@
 #include "maicord/ui/shell/popup_scene.hpp"
 
 namespace maicord::app_detail {
-// The shared user context menu (member list, message authors, DM list, voice
-// rows, profile cards) with its Invite to server, Roles and Apps follow-ups;
-// message menu extras (Apps, Remove embeds, Speak, Report); user notes; and
-// the requests behind them on the DETAILS lane (hosted by channel overview).
 enum class UserMenuSource : u8 { member_list, message, private_channel, voice, profile };
 // guild_id is the menu's server (zero: the selected one). Extra rows (a voice
 // row's Mute, for instance) come first; their actions stay with the caller.
@@ -22,7 +18,6 @@ MessageContextMenuExtras application_user_actions_message_extras(const MessageRe
 // Apps, Remove embeds, Speak message and Report message; false when the
 // action is not one of them.
 bool application_user_actions_message_activate(u64 message_id, u32 action) noexcept;
-// The command index for the active channel changed: an open Apps list refreshes.
 void application_user_actions_commands_changed() noexcept;
 // Says `text` aloud at Settings > Accessibility's Text-to-Speech rate (Speak message and the rate's Preview);
 // false when no speech engine is available.
@@ -34,6 +29,10 @@ bool application_user_note_edit(u64 user_id, Utf8View text) noexcept;
 void application_user_note_flush(u64 user_id) noexcept;
 // The note's last save was refused (its retries ran out); the next edit tries again.
 bool application_user_note_failed(u64 user_id) noexcept;
+#if defined(MAICORD_TOUCH_SHELL)
+// The note editor (a text form) for a user, the account itself included: opens once the saved note is known.
+bool application_user_note_open(u64 user_id) noexcept;
+#endif
 // USER_NOTE_UPDATE data (verbatim JSON).
 void application_user_actions_note_gateway(Utf8View data) noexcept;
 
@@ -42,4 +41,4 @@ bool application_user_actions_submit(u64 now) noexcept;
 bool application_user_actions_owns_response(u64 request_id) noexcept;
 bool application_user_actions_response(const RestClientResponse&, Utf8View body) noexcept;
 void application_user_actions_release() noexcept;
-} // namespace maicord::app_detail
+}

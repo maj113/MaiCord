@@ -5,12 +5,12 @@
 namespace maicord {
 // A CAPTCHA demanded by a signed-in user action (send, add friend, accept
 // invite). The challenge, solution and replay values stay in the module's
-// locked memory; the host only starts the browser bridge and asks to arm the
+// secure memory; the host only starts the browser bridge and asks to arm the
 // one retry.
 enum class AccountActionCaptchaOperation : u8 {
     start,    // decode the 400 body and start the loopback bridge
     status,   // poll; token_ready once a solution is held
-    copy_url, // bridge URL (holds the single-use state) into a locked buffer
+    copy_url, // bridge URL (holds the single-use state) into a secure buffer
     arm,      // attach X-Captcha-* headers to the submit with request_id, once
     cancel,   // stop the bridge, erase every secret and disarm
 };
@@ -40,4 +40,4 @@ CaptchaBridgeStatus account_action_captcha(AccountActionCaptcha*, RestClient* pr
                                            const AccountActionCaptchaRequest&) noexcept;
 void account_action_captcha_release(AccountActionCaptcha*, RestClient* primary,
                                     RestClient* details) noexcept;
-} // namespace maicord
+}

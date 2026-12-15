@@ -30,6 +30,9 @@
 #include "maicord/core/scratch_pages.hpp"
 #include "maicord/core/log.hpp"
 
+#if defined(MAICORD_TOUCH_SHELL)
+#include "maicord/app/chat/private_conversation.hpp"
+#endif
 #include "maicord/core/win32_kernel.hpp"
 #include "maicord/platform/window/key.hpp"
 #include "maicord/protocol/guild/admin.hpp"
@@ -41,6 +44,9 @@
 #include "../settings/catalog.hpp"
 #include "../settings/streamer_mode.hpp"
 #include "maicord/model/user/profile_connection.hpp"
+#if defined(MAICORD_TOUCH_SHELL)
+#include "../shell/touch_layout.hpp"
+#endif
 
 namespace maicord::app_detail {
 namespace {
@@ -50,13 +56,11 @@ constexpr u8 kMetadataAlbum = 2;
 // The card stack's motion owner ("PROFSTK1"); scene.opens is its lifetime.
 constexpr u64 kStackMotionOwner = 0x5052'4f46'5354'4b31ull;
 bool snapshot_message(MessageComposer* destination, const Utf8View& text) noexcept {
-    if (!destination->text && !message_composer_initialize_owned(destination))
-        return false;
+    if (!destination->text && !message_composer_initialize_owned(destination)) return false;
     return message_composer_restore(destination, 0, text, text.bytes, text.bytes);
 }
 bool repaint(bool text = false) noexcept {
-    if (text && !refresh_account_text(true))
-        return false;
+    if (text && !refresh_account_text(true)) return false;
     return !g_app.window || application_request_frame() != FALSE;
 }
 MessageComposer& edit_model(ApplicationProfile& p) noexcept {
@@ -71,6 +75,15 @@ bool sync_relation(ProfileScene& s, u64 user) noexcept {
     const bool changed = relation != s.relation || since != s.friends_since_ms;
     s.relation = relation;
     s.friends_since_ms = since;
+#if defined(MAICORD_TOUCH_SHELL)
+    // The sheet's Call calls the DM with the user while there is one (Discord's contact buttons).
+    const u64 call =
+        g_app.account_ui && s.sheet > 0 ? private_conversation_cached(g_app.account_ui->chat_state, user) : 0;
+    if (call != s.call_channel) {
+        s.call_channel = call;
+        return true;
+    }
+#endif
     return changed;
 }
 // The profile's widget games (the Board, the popout's Game Collection): asked
@@ -78,8 +91,7 @@ bool sync_relation(ProfileScene& s, u64 user) noexcept {
 bool sync_games(ApplicationProfile& p) noexcept {
     u64 ids[kProfileWidgetGameMaximum];
     const u32 count = profile_widget_game_ids(p.data, ids, kProfileWidgetGameMaximum);
-    for (u32 i = 0; i < count; ++i)
-        game_lookup_want(ids[i]);
+    for (u32 i = 0; i < count; ++i) game_lookup_want(ids[i]);
     p.scene.games = application_games();
     const u32 revision = game_lookup_revision();
     const bool changed = count && revision != p.games_revision;
@@ -87,24 +99,18 @@ bool sync_games(ApplicationProfile& p) noexcept {
     return changed;
 }
 // Visible: the window is shown and not minimized (tests run without one).
-bool window_shown() noexcept {
-    return !g_app.window || application_window_shown();
-}
-// One GET for the public applications (their icons) or a button's metadata.
+bool window_shown() noexcept { return !g_app.window || application_window_shown(); }
 bool submit_activity_request(ApplicationProfile& p, u64 now) noexcept {
     const bool metadata = p.metadata_pending;
-    if (!metadata && !profile_application_missing(p.applications, p.scene))
-        return false;
+    if (!metadata && !profile_application_missing(p.applications, p.scene)) return false;
     auto& ui = *g_app.account_ui;
-    if (++ui.message_history_request_id == 0)
-        ++ui.message_history_request_id;
+    if (++ui.message_history_request_id == 0) ++ui.message_history_request_id;
     const auto result = metadata ? account_module_profile_get(g_app.account.instance, p.metadata_user,
                                                               p.metadata_application, ui.message_history_request_id,
                                                               6, p.metadata_session.view())
                                  : profile_application_request(p.applications, p.scene, p.data.user_id,
                                                                ui.message_history_request_id);
-    if (submit_busy(result, p.retry_at, now, 100))
-        return true;
+    if (submit_busy(result, p.retry_at, now, 100)) return true;
     if (!result.ok()) {
         // Not retried: the card keeps its placeholder, the button does nothing.
         p.metadata_pending = false;
@@ -129,15 +135,13 @@ bool activity_response(ApplicationProfile& p, const RestClientResponse& response
         const u32 bytes = !ok    ? 0
                           : album ? user_activity_album_url(body, structurals, {url, sizeof(url)})
                                   : user_activity_button_url(body, structurals, p.metadata_button, {url, sizeof(url)});
-        // Only for the card still shown: a link from a closed card would surprise.
         if (bytes && p.scene.active && p.data.user_id == p.metadata_user)
             application_link_open({url, bytes}, album);
         return true;
     }
     if (profile_application_answer(p.applications, p.scene, response, body))
         p.retry_at = clock_monotonic_milliseconds() + 5000;
-    if (!p.scene.active)
-        return true;
+    if (!p.scene.active) return true;
     return profile_scene_layout(&p.scene, application_viewport_dips(), true) && repaint(true);
 }
 // Copies the store's note for the card (the store may change underneath). Without `request` the note is not asked
@@ -170,13 +174,10 @@ void sync_note_edit(ApplicationProfile& p) noexcept {
     e.caret_visible = e.focused;
 }
 bool begin_note(ApplicationProfile& p) noexcept {
-    if (!p.scene.note_visible || p.scene.note_loading)
-        return true;
-    if (!p.note.text && !message_composer_initialize_owned(&p.note, kUserNoteMaximumBytes))
-        return false;
+    if (!p.scene.note_visible || p.scene.note_loading) return true;
+    if (!p.note.text && !message_composer_initialize_owned(&p.note, kUserNoteMaximumBytes)) return false;
     const auto text = p.scene.note_text;
-    if (!message_composer_restore(&p.note, 0, text, text.bytes, text.bytes))
-        return false;
+    if (!message_composer_restore(&p.note, 0, text, text.bytes, text.bytes)) return false;
     p.note_user = p.data.user_id;
     p.note_text_revision = p.note.text_revision;
     p.message.focused = false;
@@ -188,12 +189,10 @@ bool begin_note(ApplicationProfile& p) noexcept {
 }
 // Leaving the field saves at once (the store skips unchanged notes).
 void end_note(ApplicationProfile& p) noexcept {
-    if (!p.scene.note_editing)
-        return;
+    if (!p.scene.note_editing) return;
     p.scene.note_editing = false;
     p.note.focused = false;
-    if (p.note_user)
-        application_user_note_flush(p.note_user);
+    if (p.note_user) application_user_note_flush(p.note_user);
     load_note(p);
     sync_note_edit(p);
     p.message_dragging = false;
@@ -214,8 +213,7 @@ UiRect part_rectangle(const ApplicationProfile& p, UiWidgetHandle target) noexce
     return node ? node->rectangle : p.scene.rectangle;
 }
 bool open_menu(ApplicationProfile& p, u32 count, UiRect anchor, float width) noexcept {
-    if (!count || g_app.popup_scene.active || g_app.text_form)
-        return true;
+    if (!count || g_app.popup_scene.active || g_app.text_form) return true;
     if (!popup_scene_open(&g_app.popup_scene, PopupKind::context_menu, p.data.user_id, {p.menu_items, count}, anchor,
                           application_viewport_dips(), width)
              .ok())
@@ -225,14 +223,12 @@ bool open_menu(ApplicationProfile& p, u32 count, UiRect anchor, float width) noe
     set_popup_owner(PopupOwnerKind::profile);
     return refresh_popup_text();
 }
-// Fills one menu row (label, action, flags and an optional second line) in place.
 void menu_row(PopupItem* out, Utf8View label, u32 action, Utf8View detail = {},
               u16 flags = popup_item_enabled) noexcept {
     popup_item_set(out, label, action, flags);
     out->detail = detail;
     out->presentation.secondary_line = detail.bytes != 0;
 }
-// Self in a server: "Edit Per-server Profile" / "Edit Main Profile".
 bool open_edit_menu(ApplicationProfile& p, UiRect anchor) noexcept {
     menu_row(&p.menu_items[0], utf8_literal("Edit Per-server Profile"), menu_edit_guild,
              utf8_literal("Visible only to those in this server"));
@@ -240,7 +236,6 @@ bool open_edit_menu(ApplicationProfile& p, UiRect anchor) noexcept {
              utf8_literal("Default profile and visible to everyone"));
     return open_menu(p, 2, anchor, 260);
 }
-// Friend Actions for the friend / pending header button.
 bool open_friend_menu(ApplicationProfile& p, UiRect anchor) noexcept {
     const u8 relation = application_friends_relation(p.data.user_id);
     u32 count = 0;
@@ -254,10 +249,8 @@ bool open_friend_menu(ApplicationProfile& p, UiRect anchor) noexcept {
                  popup_item_enabled | popup_item_danger);
     return open_menu(p, count, anchor, 220);
 }
-// The role picker: assignable roles the member does not hold, in display order.
 bool open_role_menu(ApplicationProfile& p, UiRect anchor) noexcept {
-    if (!g_app.account_ui || p.mutation != ProfileRoleChange::none)
-        return true;
+    if (!g_app.account_ui || p.mutation != ProfileRoleChange::none) return true;
     const auto& state = g_app.account_ui->chat_state;
     const u64 guild = p.data.guild_id;
     const auto roles = chat_state_store_guild_roles(state, guild);
@@ -268,14 +261,11 @@ bool open_role_menu(ApplicationProfile& p, UiRect anchor) noexcept {
     const RoleRecord* previous = nullptr;
     for (u32 i = 0; i < roles.count && count < 100; ++i) {
         const auto* role = ordered ? &roles[order[i]] : role_display_next(guild, roles, previous);
-        if (!role)
-            break;
+        if (!role) break;
         previous = role;
         bool held = false;
-        for (u32 k = 0; k < p.data.role_count; ++k)
-            held |= p.data.roles[k] == role->id;
-        if (held || !role_editable(policy, *role))
-            continue;
+        for (u32 k = 0; k < p.data.role_count; ++k) held |= p.data.roles[k] == role->id;
+        if (held || !role_editable(policy, *role)) continue;
         PopupItem& item = p.menu_items[count];
         menu_row(&item, chat_state_store_role_name(state, *role), menu_role_first + count);
         item.presentation = ui_menu_row_presentation(UiIcon::mention);
@@ -307,6 +297,18 @@ bool mutate_role(ApplicationProfile& p, u64 role, bool add) noexcept {
 // The popout becomes the full profile (UserProfileModalV2) on a tab.
 bool show_modal(ApplicationProfile& p, ProfileTab tab, bool note = false) noexcept {
     auto& s = p.scene;
+#if defined(MAICORD_TOUCH_SHELL)
+    if (application_touch_layout()) {
+        if (s.presentation != ProfilePresentation::popout || !(s.sheet > 0)) {
+            p.message.focused = false;
+            s.presentation = ProfilePresentation::popout;
+            s.sheet = minimum(ui_rect_width(application_viewport_dips()), kUiTouchSheetMaximumWidth);
+        }
+        s.section = tab == ProfileTab::widgets ? ProfileTab::main : tab;
+        s.scroll = 0;
+        return profile_scene_layout(&s, application_viewport_dips(), true) && repaint(true);
+    }
+#endif
     if (s.presentation != ProfilePresentation::modal) {
         p.message.focused = false;
         p.message_dragging = false;
@@ -314,16 +316,13 @@ bool show_modal(ApplicationProfile& p, ProfileTab tab, bool note = false) noexce
         s.scroll = 0;
         s.hovered = s.stack_hovered = false;
         s.hover_changed_ms = 0;
-        // A new surface: its entrance replays.
         ++s.opens;
     }
     s.section = tab;
     s.secondary_scroll = 0;
     s.scroll_to_note = note;
-    if (!profile_scene_layout(&s, application_viewport_dips(), true))
-        return false;
-    if (note && !s.note_editing && !begin_note(p))
-        return false;
+    if (!profile_scene_layout(&s, application_viewport_dips(), true)) return false;
+    if (note && !s.note_editing && !begin_note(p)) return false;
     return repaint(true);
 }
 // Its callers (the card's pointer and key handlers) run only while the profile card is open.
@@ -331,32 +330,40 @@ bool activate(ProfileAction action, UiWidgetHandle target = {}) noexcept {
     auto* p = g_app.profile;
     auto& s = p->scene;
     const auto* part = profile_scene_part(s, target);
+#if defined(MAICORD_TOUCH_SHELL)
+    if (s.sheet > 0 && (action == ProfileAction::main_tab || action == ProfileAction::widgets)) {
+        s.section = action == ProfileAction::main_tab ? ProfileTab::main : ProfileTab::widgets;
+        s.scroll = 0;
+        return profile_scene_layout(&s, application_viewport_dips(), true) && repaint(true);
+    }
+    // The sheet's Note card opens the note's form, as the You page's (dm_profile.cpp) and Discord's edit-note modal:
+    // the sheet has no field in place.
+    if (s.sheet > 0 && action == ProfileAction::note)
+        return application_user_note_open(p->data.user_id) || true;
+    if (action == ProfileAction::call) {
+        const u64 user = p->data.user_id, channel = s.call_channel;
+        application_profile_close();
+        return queue_private_conversation(PrivateConversationOperation::open, user) &&
+               application_private_channel_call(channel);
+    }
+#endif
     switch (action) {
-    case ProfileAction::note:
-        return s.note_editing || begin_note(*p);
-    case ProfileAction::open_note:
-        return show_modal(*p, ProfileTab::widgets, true);
+    case ProfileAction::note: return s.note_editing || begin_note(*p);
+    case ProfileAction::open_note: return show_modal(*p, ProfileTab::widgets, true);
     // The full profile opens on its first tab (the Board, else Activity).
     case ProfileAction::expand:
     case ProfileAction::view_bio:
-    case ProfileAction::widgets:
-        return show_modal(*p, ProfileTab::widgets);
+    case ProfileAction::widgets: return show_modal(*p, ProfileTab::widgets);
     case ProfileAction::card:
-    case ProfileAction::activity:
-        return show_modal(*p, ProfileTab::activity);
-    case ProfileAction::friends:
-        return show_modal(*p, ProfileTab::friends);
-    case ProfileAction::servers:
-        return show_modal(*p, ProfileTab::servers);
+    case ProfileAction::activity: return show_modal(*p, ProfileTab::activity);
+    case ProfileAction::friends: return show_modal(*p, ProfileTab::friends);
+    case ProfileAction::servers: return show_modal(*p, ProfileTab::servers);
     case ProfileAction::widget_more:
-        if (part)
-            s.widgets_expanded = static_cast<u8>(s.widgets_expanded ^ (1u << (part->source & 7)));
+        if (part) s.widgets_expanded = static_cast<u8>(s.widgets_expanded ^ (1u << (part->source & 7)));
         break;
     case ProfileAction::game: {
-        // The game's profile replaces the full profile.
         const u64 game = part ? part->target : 0;
-        if (!game)
-            return true;
+        if (!game) return true;
         application_profile_close();
         return application_game_profile_open(game) || true;
     }
@@ -369,8 +376,7 @@ bool activate(ProfileAction action, UiWidgetHandle target = {}) noexcept {
         // The chip closes the profile, then fills the composer
         // (closing keeps the profile's data).
         const u16 index = part ? part->source : 0xFFFF;
-        if (index >= p->commands.count)
-            return false;
+        if (index >= p->commands.count) return false;
         application_profile_close();
         if (!profile_commands_insert(p->commands, index))
             log_u64(LogLevel::warning, "profile", "command_insert_failed", index);
@@ -379,10 +385,8 @@ bool activate(ProfileAction action, UiWidgetHandle target = {}) noexcept {
     case ProfileAction::roles_toggle:
         s.roles_expanded = !s.roles_expanded;
         break;
-    case ProfileAction::choose_roles:
-        return open_role_menu(*p, part_rectangle(*p, target));
-    case ProfileAction::remove_role:
-        return !part || mutate_role(*p, part->target, false);
+    case ProfileAction::choose_roles: return open_role_menu(*p, part_rectangle(*p, target));
+    case ProfileAction::remove_role: return !part || mutate_role(*p, part->target, false);
     case ProfileAction::add_friend:
         if (!application_friends_user_action(p->data.user_id, ApplicationFriendsUserAction::add))
             log_u64(LogLevel::warning, "profile", "add_friend_refused", p->data.user_id);
@@ -393,34 +397,35 @@ bool activate(ProfileAction action, UiWidgetHandle target = {}) noexcept {
             log_u64(LogLevel::warning, "profile", "accept_friend_refused", p->data.user_id);
         sync_relation(s, p->data.user_id);
         break;
-    case ProfileAction::relationship:
-        return open_friend_menu(*p, part_rectangle(*p, target));
+    case ProfileAction::relationship: return open_friend_menu(*p, part_rectangle(*p, target));
     case ProfileAction::guild_tag:
+#if defined(MAICORD_TOUCH_SHELL)
+        if (part && part->target && g_app.popup_scene.sheets) {
+            const u64 guild = part->target;
+            application_profile_close();
+            return application_guild_card_open_from_profile(guild) || true;
+        }
+#endif
         return !part || !part->target || application_guild_card_open(part->target, part_rectangle(*p, target)) ||
                true;
     case ProfileAction::more:
-        if (g_app.popup_scene.active || g_app.text_form)
-            return true;
+        if (g_app.popup_scene.active || g_app.text_form) return true;
         return application_user_menu_open(p->data.user_id, part_rectangle(*p, target), p->data.guild_id,
                                           UserMenuSource::profile);
     case ProfileAction::edit:
-        // In a server: per-server or main profile; elsewhere the main editor.
         if (p->data.guild_id && p->data.joined_at.bytes)
             return open_edit_menu(*p, part_rectangle(*p, target));
         application_profile_close();
         return application_profile_editor_open(ProfileEditorTab::main) || true;
     case ProfileAction::plugin_slot: {
-        if (!part || part->media != ProfileMediaKind::plugin_slot)
-            return false;
+        if (!part || part->media != ProfileMediaKind::plugin_slot) return false;
         UiPluginSlotNode nodes[8]{};
         const u64 user = p->data.user_id;
         const u32 count = ui_plugin_slots(kUiPluginSlotProfileSection, 0, 0, user, {nodes, 8});
-        if (part->target >= count)
-            return true;
+        if (part->target >= count) return true;
         const auto& node = nodes[part->target];
         if (node.kind == ui_plugin_node_link) {
-            if (node.value.bytes)
-                application_open_content_url(node.value);
+            if (node.value.bytes) application_open_content_url(node.value);
             return true;
         }
         if (node.action_id)
@@ -430,17 +435,14 @@ bool activate(ProfileAction action, UiWidgetHandle target = {}) noexcept {
     }
     case ProfileAction::open_friend:
     case ProfileAction::open_server: {
-        if (!part)
-            return false;
+        if (!part) return false;
         const bool user = action == ProfileAction::open_friend;
         const u32 count = user ? p->data.mutual_friends_count : p->data.mutual_guild_count;
-        if (part->source >= count)
-            return false;
+        if (part->source >= count) return false;
         const auto id = user ? p->data.mutual_friends[part->source].id : p->data.mutual_guilds[part->source].id;
         if (user) {
             // The official client opens that user's full profile.
-            if (!application_profile_open(id, s.rectangle))
-                return false;
+            if (!application_profile_open(id, s.rectangle)) return false;
             return application_profile_expand(id) || true;
         }
         application_profile_close();
@@ -450,16 +452,13 @@ bool activate(ProfileAction action, UiWidgetHandle target = {}) noexcept {
     case ProfileAction::activity_spotify: {
         const auto* set = s.activity_set;
         const bool spotify = action == ProfileAction::activity_spotify;
-        if (!part || !set || part->source >= set->count || (!spotify && part->target > 1))
-            return true;
+        if (!part || !set || part->source >= set->count || (!spotify && part->target > 1)) return true;
         const auto& a = set->items[part->source];
         const bool album = spotify && part->media == ProfileMediaKind::activity_large;
         if (spotify && !album) {
-            // Play on Spotify and the track title: the track's page.
             char url[128];
             const u32 bytes = user_activity_spotify_url(a, {url, sizeof(url)});
-            if (bytes)
-                application_link_open({url, bytes}, true);
+            if (bytes) application_link_open({url, bytes}, true);
             return true;
         }
         // A button's URL, or the album behind Spotify's art, lives in the
@@ -477,7 +476,6 @@ bool activate(ProfileAction action, UiWidgetHandle target = {}) noexcept {
         return true;
     }
     case ProfileAction::voice_join: {
-        // Joins the channel (or opens the call already there) and closes the card.
         const auto* channel = part && part->target && g_app.account_ui
                                   ? chat_state_store_find_channel(g_app.account_ui->chat_state, part->target)
                                   : nullptr;
@@ -486,8 +484,7 @@ bool activate(ProfileAction action, UiWidgetHandle target = {}) noexcept {
         return !channel_id || application_voice_join(channel ? channel->guild_id : 0, channel_id) || true;
     }
     case ProfileAction::voice_guild:
-        if (!part || !part->target)
-            return true;
+        if (!part || !part->target) return true;
         application_profile_close();
         return select_content_guild(part->target);
     case ProfileAction::badge:
@@ -501,8 +498,7 @@ bool activate(ProfileAction action, UiWidgetHandle target = {}) noexcept {
             char url[512];
             const auto& connection = p->data.connections[part->source];
             const u32 bytes = profile_connection_url(connection, {url, sizeof(url)});
-            if (bytes)
-                application_link_open({url, bytes}, profile_connection_link_trusted(connection));
+            if (bytes) application_link_open({url, bytes}, profile_connection_link_trusted(connection));
         }
         return true;
     case ProfileAction::activity_watch: {
@@ -512,8 +508,7 @@ bool activate(ProfileAction action, UiWidgetHandle target = {}) noexcept {
             application_link_open(user_activity_text(set->items[part->source], UserActivityField::url), true);
         return true;
     }
-    case ProfileAction::close:
-        return application_profile_close();
+    case ProfileAction::close: return application_profile_close();
     case ProfileAction::message: {
         const auto id = p->data.user_id;
         application_profile_close();
@@ -531,16 +526,14 @@ bool activate(ProfileAction action, UiWidgetHandle target = {}) noexcept {
         p->retry_at = 0;
         s.phase = ProfilePhase::loading;
         break;
-    default:
-        return true;
+    default: return true;
     }
     return profile_scene_layout(&s, application_viewport_dips(), true) && repaint(true);
 }
-} // namespace
+}
 bool application_profile_expand(u64 user, ProfileTab tab) noexcept {
     auto* p = g_app.profile;
-    if (!p || !p->scene.active || p->data.user_id != user)
-        return false;
+    if (!p || !p->scene.active || p->data.user_id != user) return false;
     return show_modal(*p, tab);
 }
 bool application_profile_view_full(u64 user, const UiRect& anchor) noexcept {
@@ -556,8 +549,7 @@ bool application_profile_menu_activate(u32 action) noexcept {
     auto* p = g_app.profile;
     const u64 user = p ? p->menu_user : 0, guild = p ? p->menu_guild : 0;
     dismiss_popup();
-    if (!p || !p->scene.active || p->data.user_id != user)
-        return true;
+    if (!p || !p->scene.active || p->data.user_id != user) return true;
     if (action == menu_edit_main || action == menu_edit_guild) {
         application_profile_close();
         return application_profile_editor_open(action == menu_edit_main ? ProfileEditorTab::main
@@ -579,20 +571,15 @@ bool application_profile_menu_activate(u32 action) noexcept {
     return true;
 }
 bool application_profile_open(u64 user, const UiRect& anchor, ProfileAnchor kind) noexcept {
-    if (!g_app.account_ui || !user)
-        return false;
+    if (!g_app.account_ui || !user) return false;
     application_composer_text_input_suspend();
     end_message_composer_pointer_selection();
     end_message_text_selection();
-    if (!g_app.profile)
-        g_app.profile = commit_pages<ApplicationProfile>();
+    if (!g_app.profile) g_app.profile = commit_pages<ApplicationProfile>();
     auto* p = g_app.profile;
-    if (!p)
-        return false;
-    if (!p->message.text && !message_composer_initialize_owned(&p->message))
-        return false;
-    if (p->message_user != user)
-        message_composer_reset(&p->message, 0, false);
+    if (!p) return false;
+    if (!p->message.text && !message_composer_initialize_owned(&p->message)) return false;
+    if (p->message_user != user) message_composer_reset(&p->message, 0, false);
     p->message_user = user;
     if (!p->message_pending && p->pending_recipient == user && p->pending_message.bytes) {
         if (snapshot_message(&p->message, message_composer_text(p->pending_message)))
@@ -600,8 +587,7 @@ bool application_profile_open(u64 user, const UiRect& anchor, ProfileAnchor kind
     }
     p->message.focused = false;
     p->message_blink_at = 0;
-    if (p->scene.note_editing)
-        end_note(*p);
+    if (p->scene.note_editing) end_note(*p);
     p->scene.edit = {
         message_composer_text(p->message), p->message.anchor, p->message.caret, false, false, false};
     p->scene.message_failed = false;
@@ -612,6 +598,12 @@ bool application_profile_open(u64 user, const UiRect& anchor, ProfileAnchor kind
                          : kind == ProfileAnchor::member ? ProfilePlacement::left
                                                          : ProfilePlacement::right;
     p->scene.presentation = ProfilePresentation::popout;
+#if defined(MAICORD_TOUCH_SHELL)
+    // The touch layout shows the profile as its sheet (Discord's), as wide as a sheet: on a phone and, centred and 500
+    // wide, on a tablet, where the desktop card and the full profile dialog showed before.
+    p->scene.sheet =
+        application_touch_layout() ? minimum(ui_rect_width(application_viewport_dips()), kUiTouchSheetMaximumWidth) : 0;
+#endif
     sync_relation(p->scene, user);
     p->scene.scroll_to_note = false;
     p->scene.opened_ms = clock_monotonic_milliseconds();
@@ -627,14 +619,12 @@ bool application_profile_open(u64 user, const UiRect& anchor, ProfileAnchor kind
     // platforms for this user, so the DM path reads it as offline.
     const bool self = user == state.self_user_id;
     p->scene.presence = self ? application_self_presence(user) : UiPresence::unknown;
-    if (!self && member)
-        p->scene.presence = static_cast<UiPresence>(member->status);
+    if (!self && member) p->scene.presence = static_cast<UiPresence>(member->status);
     // Without a member row (DMs, friends, an unlisted member) the user's
     // presence as DMs show it.
     const auto* rows =
         p->scene.presence == UiPresence::unknown && !self ? application_private_channel_rows() : nullptr;
-    if (rows)
-        p->scene.presence = ui_user_presence(*rows, user);
+    if (rows) p->scene.presence = ui_user_presence(*rows, user);
     p->scene.presence_mobile =
         ui_presence_mobile(p->scene.presence, user_store_client_status(g_app.account_ui->user_store, user));
     if (!cached) {
@@ -649,8 +639,7 @@ bool application_profile_open(u64 user, const UiRect& anchor, ProfileAnchor kind
         p->scene.phase = ProfilePhase::loading;
         p->pending = true;
         p->retry_at = 0;
-    } else
-        p->scene.phase = ProfilePhase::ready;
+    } else p->scene.phase = ProfilePhase::ready;
     p->scene.effect = &p->effect;
     p->scene.effect_started_ms = 0;
     // The profile GET goes out first: its bio and mutuals fill the card, the note only its Note field.
@@ -668,17 +657,23 @@ bool application_profile_open(u64 user, const UiRect& anchor, ProfileAnchor kind
     g_app.renderer.profile_scene = &p->scene;
     return repaint(true);
 }
+#if defined(MAICORD_TOUCH_SHELL)
+bool application_profile_restore() noexcept {
+    const auto* p = g_app.profile;
+    if (!p || !p->data.user_id) return false;
+    const UiRect anchor = p->scene.anchor;
+    return application_profile_open(p->data.user_id, anchor, p->anchor_kind);
+}
+#endif
 bool application_profile_open_edit(u64 user) noexcept {
-    if (!g_app.account_ui || user != g_app.account_ui->chat_state.self_user_id || !user)
-        return false;
+    if (!g_app.account_ui || user != g_app.account_ui->chat_state.self_user_id || !user) return false;
     application_profile_close();
     return application_profile_editor_open(ProfileEditorTab::main);
 }
 namespace {
 // Closes the card now (the full profile's exit transition ends here).
 void close_now() noexcept {
-    if (!g_app.profile || !g_app.profile->scene.active)
-        return;
+    if (!g_app.profile || !g_app.profile->scene.active) return;
     application_composer_text_input_suspend();
     application_surface_motion_retire(RendererLayerSurface::profile);
     auto& s = g_app.profile->scene;
@@ -701,10 +696,9 @@ void close_now() noexcept {
     ++s.revision;
     repaint(true);
 }
-} // namespace
+}
 bool application_profile_close() noexcept {
-    if (!g_app.profile || !g_app.profile->scene.active)
-        return true;
+    if (!g_app.profile || !g_app.profile->scene.active) return true;
     // The full profile plays the modal exit first; the popout closes at once.
     if (g_app.profile->scene.presentation != ProfilePresentation::modal ||
         !application_surface_motion_exit(RendererLayerSurface::profile, close_now))
@@ -726,18 +720,14 @@ void application_profile_release() noexcept {
 }
 void application_profile_synchronize() noexcept {
     auto* p = g_app.profile;
-    if (!p || !p->scene.active || !g_app.account_ui)
-        return;
-    // A landed command index changes a bot's Commands; landed games the Board.
+    if (!p || !p->scene.active || !g_app.account_ui) return;
     bool changed = sync_games(*p);
     changed |= profile_commands_resolve(&p->commands, &p->scene, p->data, p->loaded_at);
-    if (changed && profile_scene_layout(&p->scene, application_viewport_dips(), true))
-        repaint(true);
+    if (changed && profile_scene_layout(&p->scene, application_viewport_dips(), true)) repaint(true);
 }
 void application_profile_layout(UiRect viewport) noexcept {
     auto* p = g_app.profile;
-    if (!p || !p->scene.active)
-        return;
+    if (!p || !p->scene.active) return;
     auto& s = p->scene;
     auto anchor = s.anchor;
     if (p->anchor_kind == ProfileAnchor::account) {
@@ -749,11 +739,9 @@ void application_profile_layout(UiRect viewport) noexcept {
             anchor.right = members.viewport.right;
         }
         for (u32 i = 0; i < members.count; ++i) {
-            if (members.rows[i].user_id != p->data.user_id)
-                continue;
+            if (members.rows[i].user_id != p->data.user_id) continue;
             const auto* row = member_list_scene_layout_node(members, members.rows[i].widget);
-            if (row)
-                anchor = row->rectangle;
+            if (row) anchor = row->rectangle;
             break;
         }
     } else if (!ui_rect_equal(s.viewport, viewport) && ui_rect_width(s.viewport) > 0) {
@@ -762,13 +750,11 @@ void application_profile_layout(UiRect viewport) noexcept {
         anchor.left += dx;
         anchor.right += dx;
     }
-    // Friend changes (add, accept, remove) show in the header buttons; plugin rows change with the plugins.
     static u64 plugin_revision;
     const bool plugins = ui_plugin_slot_surface_active(kUiPluginSlotProfileSection) &&
                          plugin_revision != g_plugin_surface_revision;
     plugin_revision = g_plugin_surface_revision;
     const bool related = sync_relation(s, p->data.user_id);
-    // Streamer Mode's personal information switch applies at once.
     const bool streamer = application_streamer_hide_personal() != s.hide_personal;
     s.hide_personal = application_streamer_hide_personal();
     const auto* call = application_voice_call();
@@ -783,8 +769,7 @@ void application_profile_layout(UiRect viewport) noexcept {
 }
 bool application_profile_refresh_message() noexcept {
     auto* p = g_app.profile;
-    if (!p || !p->scene.active)
-        return false;
+    if (!p || !p->scene.active) return false;
     auto& e = p->scene.edit;
     sync_note_edit(*p);
     if (p->scene.note_editing && p->note.text_revision != p->note_text_revision) {
@@ -797,7 +782,6 @@ bool application_profile_refresh_message() noexcept {
     ++p->scene.revision;
     return repaint(true);
 }
-// Keyboard focus inside the popout's card stack: on the first card, a button in it or the peek.
 static bool focus_in_stack(const ProfileScene& s) noexcept {
     const auto* node = s.focus_visible ? ui_widget_manager_layout_node(s.widgets, s.widgets.focused) : nullptr;
     return node && ui_rect_contains(s.stack, (node->rectangle.left + node->rectangle.right) * .5f,
@@ -813,13 +797,13 @@ void application_profile_tick(u64 now) noexcept {
         auto& s = p->scene;
         const UiMotionScope scope{kStackMotionOwner, s.opens};
         const float target = s.stack_hovered || focus_in_stack(s) ? 1.f : 0.f;
-        // A new popout, or the full profile, starts at rest.
         if (p->stack_motion.scope.generation != scope.generation) {
             ui_motion_transition_reset(&p->stack_motion, scope, 0);
             s.stack_shift = 0;
         }
         if (p->stack_motion.active || p->stack_motion.target != target) {
-            const float shift = application_motion_tick(&p->stack_motion, scope, target, now, kUiMotionCardStack) *
+            const float shift = application_motion_tick(&p->stack_motion, scope, target, application_motion_now_ms(),
+                                                        kUiMotionCardStack) *
                                 application_theme().scale.space_1;
             stack = shift != s.stack_shift;
             s.stack_shift = shift;
@@ -839,20 +823,17 @@ void application_profile_tick(u64 now) noexcept {
             ui_widget_manager_focus(&s.widgets, s.parts[index].widget);
         repaint(true);
     }
-    // Rich presence timers advance each second while the window shows them.
     if (p && p->scene.active && p->scene.activity_timed && window_shown() &&
         profile_scene_tick(&p->scene, clock_unix_milliseconds()))
         repaint(true);
-    if (!p || !p->scene.active || !p->message_blink_at || now < p->message_blink_at)
-        return;
+    if (!p || !p->scene.active || !p->message_blink_at || now < p->message_blink_at) return;
     p->scene.edit.caret_visible = !p->scene.edit.caret_visible;
     p->message_blink_at = now + application_caret_blink_ms();
     repaint();
 }
 bool application_profile_conversation_ready() noexcept {
     auto* p = g_app.profile;
-    if (!p || !p->message_pending || !g_app.account_ui)
-        return true;
+    if (!p || !p->message_pending || !g_app.account_ui) return true;
     auto& ui = *g_app.account_ui;
     const u64 channel = private_conversation_cached(ui.chat_state, p->pending_recipient);
     if (ui.private_conversation.phase == PrivateConversationPhase::failed &&
@@ -860,8 +841,7 @@ bool application_profile_conversation_ready() noexcept {
         ui.private_conversation.target_id == p->pending_recipient) {
         p->message_pending = false;
         p->scene.message_failed = p->message_user == p->pending_recipient;
-    } else if (!channel)
-        return true;
+    } else if (!channel) return true;
     else {
         p->message_pending = false;
         // A navigation change while opening the DM must not send to another channel.
@@ -883,15 +863,13 @@ bool application_profile_conversation_ready() noexcept {
             p->scene.message_failed = p->message_user == p->pending_recipient;
         }
     }
-    if (!p->scene.active || p->message_user != p->pending_recipient)
-        return true;
+    if (!p->scene.active || p->message_user != p->pending_recipient) return true;
     profile_scene_layout(&p->scene, application_viewport_dips(), true);
     return application_profile_refresh_message();
 }
 bool application_profile_character(u32 character) noexcept {
     auto* p = g_app.profile;
-    if (!p || !p->scene.active)
-        return false;
+    if (!p || !p->scene.active) return false;
     auto& model = edit_model(*p);
     if (!p->scene.edit.active || !model.focused || (p->message_pending && !p->scene.note_editing) || character < 32 ||
         character == 127 || character > 0xFFFF ||
@@ -906,14 +884,10 @@ bool application_profile_character(u32 character) noexcept {
 }
 bool application_profile_pointer(UiButtonPointerEvent event, UiPoint point) noexcept {
     auto* p = g_app.profile;
-    if (!p || !p->scene.active || g_app.popup_scene.active || g_app.text_form)
-        return false;
-    if (event == UiButtonPointerEvent::move)
-        update_scrollbar_hover(point.x, point.y);
+    if (!p || !p->scene.active || g_app.popup_scene.active || g_app.text_form) return false;
+    if (event == UiButtonPointerEvent::move) update_scrollbar_hover(point.x, point.y);
     auto& s = p->scene;
-    if (event == UiButtonPointerEvent::press)
-        s.focus_visible = false;
-    // Card hover shows the note button and dims the profile effect.
+    if (event == UiButtonPointerEvent::press) s.focus_visible = false;
     const bool over = ui_rect_contains(s.presentation == ProfilePresentation::modal ? s.card : s.rectangle, point.x,
                                        point.y) &&
                       event != UiButtonPointerEvent::cancel;
@@ -923,7 +897,6 @@ bool application_profile_pointer(UiButtonPointerEvent event, UiPoint point) noex
         ++s.revision;
         repaint();
     }
-    // Card stack hover parts its cards; application_profile_tick eases them.
     const bool over_stack = over && ui_rect_contains(s.stack, point.x, point.y);
     if (over_stack != s.stack_hovered) {
         s.stack_hovered = over_stack;
@@ -933,11 +906,9 @@ bool application_profile_pointer(UiButtonPointerEvent event, UiPoint point) noex
         application_profile_close();
         return true;
     }
-    if (application_profile_bio_pointer(&s, event, point))
-        return true;
+    if (application_profile_bio_pointer(&s, event, point)) return true;
     const bool in_edit = profile_scene_over_edit(s, point.x, point.y);
-    if (event == UiButtonPointerEvent::cancel)
-        p->message_dragging = false;
+    if (event == UiButtonPointerEvent::cancel) p->message_dragging = false;
     if (s.edit.active && ((event == UiButtonPointerEvent::press && in_edit) || p->message_dragging)) {
         if (event == UiButtonPointerEvent::press) {
             edit_model(*p).focused = true;
@@ -977,8 +948,7 @@ bool application_profile_pointer(UiButtonPointerEvent event, UiPoint point) noex
         window_focus(g_app.window);
         window_capture_pointer(g_app.window);
     }
-    if (event == UiButtonPointerEvent::release)
-        application_release_capture();
+    if (event == UiButtonPointerEvent::release) application_release_capture();
     if (result.changed) {
         bool text_changed = false;
         if (previous_hover.slot != s.widgets.hovered.slot ||
@@ -994,14 +964,12 @@ bool application_profile_pointer(UiButtonPointerEvent event, UiPoint point) noex
         if (text_changed) ++s.revision;
         repaint(text_changed);
     }
-    if (result.activate)
-        activate(profile_scene_action(s, result.target), result.target);
+    if (result.activate) activate(profile_scene_action(s, result.target), result.target);
     return true;
 }
 bool application_profile_double_click(UiPoint point) noexcept {
     auto* p = g_app.profile;
-    if (!p || !p->scene.active)
-        return false;
+    if (!p || !p->scene.active) return false;
     if (profile_scene_over_edit(p->scene, point.x, point.y)) {
         application_profile_pointer(UiButtonPointerEvent::press, point);
         auto& model = edit_model(*p);
@@ -1022,8 +990,7 @@ __declspec(noinline) static MessageComposerResult paste_clipboard(MessageCompose
 }
 bool application_profile_key(u32 key, bool down, bool repeated) noexcept {
     auto* p = g_app.profile;
-    if (!p || !p->scene.active)
-        return false;
+    if (!p || !p->scene.active) return false;
     auto& s = p->scene;
     if (s.note_editing && p->note.focused && (key == key::enter || key == key::escape)) {
         if (down && !repeated && !application_composer_text_input_composing()) {
@@ -1033,22 +1000,19 @@ bool application_profile_key(u32 key, bool down, bool repeated) noexcept {
         return true;
     }
     if (s.edit.active && edit_model(*p).focused && key != key::tab && key != key::escape) {
-        if (!down || (p->message_pending && !s.note_editing))
-            return true;
+        if (!down || (p->message_pending && !s.note_editing)) return true;
         auto* edit = &edit_model(*p);
         const bool control = application_command_down();
         const bool shift = application_shift_down();
         MessageComposerResult result = MessageComposerResult::unchanged;
         if (key == key::enter) {
-            if (application_composer_text_input_composing())
-                return true;
+            if (application_composer_text_input_composing()) return true;
             if (!repeated &&
                 message_composer_codepoints(*edit) <=
                     message_composer_maximum_codepoints(
                         g_app.account_ui ? g_app.account_ui->chat_state.self_premium_type : u8{0}) &&
                 edit->bytes) {
-                if (!snapshot_message(&p->pending_message, message_composer_text(*edit)))
-                    return true;
+                if (!snapshot_message(&p->pending_message, message_composer_text(*edit))) return true;
                 p->pending_recipient = p->message_user;
                 p->pending_message_revision = edit->text_revision;
                 p->message_pending = true;
@@ -1057,30 +1021,25 @@ bool application_profile_key(u32 key, bool down, bool repeated) noexcept {
                     s.message_failed = true;
                     profile_scene_layout(&s, s.viewport, true);
                     application_profile_refresh_message();
-                } else
-                    application_profile_conversation_ready();
+                } else application_profile_conversation_ready();
             }
             return true;
         }
         if (control && key == 'V') {
             result = paste_clipboard(edit);
-        } else
-            message_composer_edit_key(edit, key, control, shift, &result);
-        if (result == MessageComposerResult::changed)
-            application_profile_refresh_message();
+        } else message_composer_edit_key(edit, key, control, shift, &result);
+        if (result == MessageComposerResult::changed) application_profile_refresh_message();
         return true;
     }
     if (key == key::enter || key == key::space) {
         const auto result = ui_button_keyboard_key(
             &s.keyboard, &s.widgets, key == key::space ? UiButtonKey::space : UiButtonKey::enter, down,
             repeated);
-        if (result.activate)
-            activate(profile_scene_action(s, result.target), result.target);
+        if (result.activate) activate(profile_scene_action(s, result.target), result.target);
         repaint();
         return true;
     }
-    if (!down || repeated)
-        return true;
+    if (!down || repeated) return true;
     if (key == key::escape) {
         application_profile_close();
         return true;
@@ -1100,7 +1059,6 @@ bool application_profile_key(u32 key, bool down, bool repeated) noexcept {
     }
     return true;
 }
-// The pending profile or role request cannot be sent: the card shows its failed state.
 static void fail_pending_request(ApplicationProfile& p) noexcept {
     p.pending = false;
     p.mutation = ProfileRoleChange::none;
@@ -1112,10 +1070,8 @@ static void fail_pending_request(ApplicationProfile& p) noexcept {
 }
 bool application_profile_submit(u64 now) noexcept {
     auto* p = g_app.profile;
-    if (!p || !p->scene.active || p->retry_at > now)
-        return false;
-    if (!p->pending && !p->effect_pending)
-        return submit_activity_request(*p, now);
+    if (!p || !p->scene.active || p->retry_at > now) return false;
+    if (!p->pending && !p->effect_pending) return submit_activity_request(*p, now);
     auto& host = g_app.account;
     auto& ui = *g_app.account_ui;
     const bool roles = p->mutation != ProfileRoleChange::none;
@@ -1123,8 +1079,7 @@ bool application_profile_submit(u64 now) noexcept {
         fail_pending_request(*p);
         return true;
     }
-    if (++ui.message_history_request_id == 0)
-        ++ui.message_history_request_id;
+    if (++ui.message_history_request_id == 0) ++ui.message_history_request_id;
     const bool effect = p->effect_pending && !p->pending;
     const auto effect_id =
         p->data.guild_effect_sku_id ? p->data.guild_effect_sku_id : p->data.effect_sku_id;
@@ -1144,18 +1099,15 @@ bool application_profile_submit(u64 now) noexcept {
         result = account_module_profile_get(host.instance, effect ? effect_id : p->data.user_id, p->data.guild_id,
                                     ui.message_history_request_id, effect ? 4 : 0, {});
     }
-    if (submit_busy(result, p->retry_at, now, 100))
-        return true;
+    if (submit_busy(result, p->retry_at, now, 100)) return true;
     // The note a newly opened card held back (application_profile_open) follows its profile GET on the lane.
-    if (!roles && !effect)
-        load_note(*p);
+    if (!roles && !effect) load_note(*p);
     if (!result.ok()) {
         fail_pending_request(*p);
         return true;
     }
     p->requested_effect = effect ? effect_id : 0;
-    if (effect)
-        p->effect_pending = false;
+    if (effect) p->effect_pending = false;
     p->submitted_request = effect  ? ProfileRequest::effect
                            : roles ? ProfileRequest::roles
                                    : ProfileRequest::profile;
@@ -1172,8 +1124,7 @@ bool application_profile_response(const RestClientResponse& response, Utf8View b
     if (p && (p->submitted_request == ProfileRequest::applications ||
               p->submitted_request == ProfileRequest::metadata))
         return activity_response(*p, response, body);
-    if (!p || p->requested_user != p->data.user_id || p->requested_guild != p->data.guild_id)
-        return true;
+    if (!p || p->requested_user != p->data.user_id || p->requested_guild != p->data.guild_id) return true;
     if (p->submitted_request == ProfileRequest::effect) {
         p->submitted_request = ProfileRequest::profile;
         if (response.error == RestClientError::none && response.status_code == 200) {
@@ -1198,8 +1149,7 @@ bool application_profile_response(const RestClientResponse& response, Utf8View b
             p->scene.phase = ProfilePhase::failed;
             p->scene.http_status = response.status_code;
         }
-        if (!p->scene.active)
-            return true;
+        if (!p->scene.active) return true;
         return profile_scene_layout(&p->scene, application_viewport_dips(), true) && repaint(true);
     }
     bool parsed = false;
@@ -1221,8 +1171,7 @@ bool application_profile_response(const RestClientResponse& response, Utf8View b
             user_appearance_upsert(&users.appearance, p->data.guild_appearance);
         ++users.revision;
     }
-    if (!p->scene.active)
-        return true;
+    if (!p->scene.active) return true;
     profile_commands_resolve(&p->commands, &p->scene, p->data, p->loaded_at);
     sync_games(*p);
     return profile_scene_layout(&p->scene, application_viewport_dips(), true) && repaint(true);
@@ -1249,8 +1198,7 @@ bool application_profile_insert_message_text(Utf8View text) noexcept {
 }
 void application_profile_note_changed() noexcept {
     auto* p = g_app.profile;
-    if (!p || !p->scene.active || p->scene.note_editing)
-        return;
+    if (!p || !p->scene.active || p->scene.note_editing) return;
     load_note(*p);
     profile_scene_layout(&p->scene, application_viewport_dips(), true);
     repaint(true);
@@ -1275,4 +1223,4 @@ u64 application_profile_next_wake() noexcept {
     }
     return wake;
 }
-} // namespace maicord::app_detail
+}

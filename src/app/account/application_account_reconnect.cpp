@@ -12,6 +12,7 @@
 #include "maicord/ui/text/timestamp_format.hpp"
 #include "maicord/ui/chat/unread_banner_scene.hpp"
 #include "maicord/ui/shell/connection_status.hpp"
+#include "maicord/render/d3d11/renderer.hpp"
 
 namespace maicord::app_detail {
 namespace {
@@ -38,8 +39,7 @@ bool active() noexcept {
     return g_reconnect.phase != AccountReconnectPhase::idle || g_reconnect.gateway_down;
 }
 void forget() noexcept {
-    if (!active())
-        return;
+    if (!active()) return;
     account_reconnect_reset(&g_reconnect);
     g_restarted = nullptr;
     application_request_frame();
@@ -56,8 +56,7 @@ void log_schedule() noexcept {
 
 // Another account instance (a start, a restart, a stop) starts its session down.
 void follow_instance() noexcept {
-    if (g_app.account.instance == g_session_instance)
-        return;
+    if (g_app.account.instance == g_session_instance) return;
     g_session_instance = g_app.account.instance;
     g_session_up = false;
     g_session_retry_at_ms = g_restart_at_ms = 0;
@@ -82,7 +81,7 @@ bool indicator_update(u64 now_ms) noexcept {
     }
     return ui_connection_indicator_set(&g_indicator, link, retry_at_ms, now_ms);
 }
-} // namespace
+}
 
 void application_account_stop_recoverable(const char* stage) noexcept {
     // The shell stays up on cached state after this stop; never silent.
@@ -90,8 +89,7 @@ void application_account_stop_recoverable(const char* stage) noexcept {
     const auto& status = g_app.account.status;
     const AccountStopReason reason = account_reconnect_classify(status.coordinator_error, status.required_action);
     application_stop_account();
-    if (!shell_retained())
-        return;
+    if (!shell_retained()) return;
     if (!g_reconnect.jitter)
         g_reconnect.jitter = static_cast<u64>(clock_now()) ^ (clock_unix_milliseconds() << 20);
     // A stop that failed to join keeps its instance; restarts then fail until the cap.
@@ -102,15 +100,19 @@ void application_account_stop_recoverable(const char* stage) noexcept {
 }
 
 void application_account_reconnect_tick(u64 now_ms) noexcept {
-    if (!active())
-        return;
+    // The indicator's own change (the grace's end, a second of the countdown, the end of Connected) comes due in the
+    // turn: only a frame with a caption reads the indicator (an Android window has none), and a due wake that nothing
+    // serves holds each wait of the loop at zero.
+    if (deadline_due(now_ms, ui_connection_indicator_next_wake(g_indicator)) && indicator_update(now_ms) &&
+        g_app.renderer.caption_height)
+        application_request_frame();
+    if (!active()) return;
     const AccountHost& host = g_app.account;
     if (!shell_retained() || (host.instance && host.instance != g_restarted)) {
         forget();
         return;
     }
-    if (!account_reconnect_due(g_reconnect, now_ms))
-        return;
+    if (!account_reconnect_due(g_reconnect, now_ms)) return;
     account_reconnect_starting(&g_reconnect);
     log_u64(LogLevel::info, "account", "reconnect_attempt", g_reconnect.attempt);
     if (application_account_restart()) {
@@ -122,9 +124,7 @@ void application_account_reconnect_tick(u64 now_ms) noexcept {
     application_request_frame();
 }
 
-u64 application_account_reconnect_next_wake() noexcept {
-    return account_reconnect_next_wake(g_reconnect);
-}
+u64 application_account_reconnect_next_wake() noexcept { return account_reconnect_next_wake(g_reconnect); }
 
 void application_account_connection_observe(const GatewayClientEvent& event) noexcept {
     const auto banner = account_reconnect_banner(g_reconnect);
@@ -140,7 +140,6 @@ void application_account_connection_observe(const GatewayClientEvent& event) noe
     case GatewayClientEventKind::resuming:
         g_session_up = true;
         break;
-    // An attempt runs.
     case GatewayClientEventKind::websocket_opened:
     case GatewayClientEventKind::hello:
     case GatewayClientEventKind::identifying:
@@ -158,8 +157,7 @@ void application_account_connection_observe(const GatewayClientEvent& event) noe
                                     ? g_restart_at_ms
                                     : 0;
         break;
-    default:
-        return;
+    default: return;
     }
     if ((banner != account_reconnect_banner(g_reconnect)) | indicator_update(now_ms))
         application_request_frame();
@@ -167,15 +165,12 @@ void application_account_connection_observe(const GatewayClientEvent& event) noe
 
 void application_account_connection_restart(u64 restart_at_ms) noexcept {
     follow_instance();
-    if (restart_at_ms == g_restart_at_ms)
-        return;
+    if (restart_at_ms == g_restart_at_ms) return;
     g_restart_at_ms = restart_at_ms;
-    if (g_session_up)
-        return;
+    if (g_session_up) return;
     // Zero: the worker restarted and its first attempt runs.
     g_session_retry_at_ms = restart_at_ms;
-    if (indicator_update(clock_monotonic_milliseconds()))
-        application_request_frame();
+    if (indicator_update(clock_monotonic_milliseconds())) application_request_frame();
 }
 
 const UiConnectionIndicator& application_connection_indicator(u64 now_ms) noexcept {
@@ -190,8 +185,7 @@ u64 application_connection_indicator_next_wake() noexcept {
 UiBannerNotice application_account_connection_notice(Slice<char> scratch) noexcept {
     UiBannerNotice notice{};
     const auto banner = account_reconnect_banner(g_reconnect);
-    if (banner == AccountConnectionBanner::none || !shell_retained())
-        return notice;
+    if (banner == AccountConnectionBanner::none || !shell_retained()) return notice;
     notice.id = kConnectionNoticeId + static_cast<u64>(banner);
     switch (banner) {
     case AccountConnectionBanner::reconnecting:
@@ -229,8 +223,7 @@ UiBannerNotice application_account_connection_notice(Slice<char> scratch) noexce
                 : utf8_literal("Discord needs you to sign in or finish an account step before reconnecting.");
         notice.primary = utf8_literal("Reconnect");
         break;
-    case AccountConnectionBanner::none:
-        break;
+    case AccountConnectionBanner::none: break;
     }
     return notice;
 }
@@ -246,4 +239,4 @@ bool application_account_reconnect_now() noexcept {
     return true;
 }
 
-} // namespace maicord::app_detail
+}

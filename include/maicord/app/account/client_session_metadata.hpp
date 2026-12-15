@@ -27,13 +27,14 @@ bool client_heartbeat_session_valid(const ClientHeartbeatSession& session) noexc
 // the UI thread. Like the desktop client, each request first adds the current
 // heartbeat session and app state to the super properties, and the header is
 // re-encoded only when one of them changes. The base property views must
-// outlive the object; every function locks it except the reads of one aligned word (focused, refresh due).
+// outlive the object; every function locks it except the read of one aligned word (focused) and the refresh time.
 struct ClientSessionMetadata {
     SrwLock lock;
     u32 revision;
     GatewayUserProperties properties;
     ClientHeartbeatSession session;
-    // Monotonic time of the last activity refresh; zero before the first.
+    // Monotonic time of the last activity refresh; zero before the first. Only the Gateway worker reads and writes
+    // it (initialize zeroes it before that worker starts), so it needs no lock.
     u64 refreshed_at_ms;
     bool focused;
     // Request-time keys of the super-properties object: the app state once
@@ -95,4 +96,4 @@ ClientHeartbeatSession client_session_metadata_session(const ClientSessionMetada
 u64 client_session_metadata_refresh_due(const ClientSessionMetadata* metadata) noexcept;
 void client_session_metadata_refreshed(ClientSessionMetadata* metadata, u64 now_ms) noexcept;
 
-} // namespace maicord
+}

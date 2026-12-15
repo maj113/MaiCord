@@ -28,18 +28,15 @@ bool resize_identifier(u32 capacity) noexcept {
     edit.storage = grown;
     return true;
 }
-bool grow_identifier() noexcept {
-    return resize_identifier(kLoginVerificationMaximumLinkBytes);
-}
+bool grow_identifier() noexcept { return resize_identifier(kLoginVerificationMaximumLinkBytes); }
 bool phone_input_changed(SecureEditResult result) noexcept {
     if (result != SecureEditResult::changed) return true;
     application_login_code_edited(&g_app.login.status);
     if (!application_refresh_login_view()) return false;
-    if (login_phone_editable(g_app.login.status))
-        application_login_post_phone_verify();
+    if (login_phone_editable(g_app.login.status)) application_login_post_phone_verify();
     return true;
 }
-} // namespace
+}
 
 bool application_login_prepare_identifier() noexcept {
     if (login_phone_mode(g_app.login.status)) return true;
@@ -73,9 +70,7 @@ bool application_login_prepare_identifier() noexcept {
 
 bool application_login_paste() noexcept {
     SecureEdit* edit = application_active_login_edit();
-    if (!edit || !g_app.window) {
-        return true;
-    }
+    if (!edit || !g_app.window) return true;
     if (login_phone_mode(g_app.login.status)) {
         char digits[kLoginPhoneCodeDigits];
         const auto pasted = clipboard_read_utf8({digits, kLoginPhoneCodeDigits});
@@ -120,16 +115,13 @@ bool application_login_paste() noexcept {
             secure_edit_insert_utf8(edit, Utf8View{converted, pasted.bytes}) == SecureEditResult::changed;
     }
     SecureZeroMemory(converted, sizeof(converted));
-    if (changed && edit == &g_app.login.mfa)
-        application_login_code_edited(&g_app.login.status);
+    if (changed && edit == &g_app.login.mfa) application_login_code_edited(&g_app.login.status);
     return changed ? application_refresh_login_view() : true;
 }
 
 void application_login_tick_caret(u64 now_ms) noexcept {
     LoginRuntime& login = g_app.login;
-    if (login.caret_blink_at_ms == 0 || now_ms < login.caret_blink_at_ms) {
-        return;
-    }
+    if (login.caret_blink_at_ms == 0 || now_ms < login.caret_blink_at_ms) return;
     if (!g_app.renderer_ready || !g_app.renderer.login_edit.active || !application_window_keyboard_focus() ||
         login.caret_blink_ms == INFINITE) {
         login.caret_blink_at_ms = 0;
@@ -147,14 +139,10 @@ bool application_login_position_edit(LoginControl control, i32 client_x, i32 cli
                                      bool extend_selection) noexcept {
     if (g_app.login.focus != control) {
         g_app.login.focus = control;
-        if (!application_refresh_login_view()) {
-            return false;
-        }
+        if (!application_refresh_login_view()) return false;
     }
     SecureEdit* edit = application_active_login_edit();
-    if (!edit) {
-        return true;
-    }
+    if (!edit) return true;
     constexpr u32 kVisibleEditCodepoints = 48;
     char visible[kVisibleEditCodepoints * 4];
     u32 visible_bytes = 0;
@@ -172,9 +160,8 @@ bool application_login_position_edit(LoginControl control, i32 client_x, i32 cli
         login_phone_point_position(field, client_x * scale, client_y * scale, true, &relative_codepoint, &inside) :
         renderer_login_edit_hit_test(g_app.renderer, field, Utf8View{visible, visible_bytes}, client_x, client_y, &relative_codepoint));
     SecureZeroMemory(visible, sizeof(visible));
-    if (!hit || relative_codepoint > (control == LoginControl::phone_code ? kLoginPhoneCodeDigits : window.codepoints)) {
+    if (!hit || relative_codepoint > (control == LoginControl::phone_code ? kLoginPhoneCodeDigits : window.codepoints))
         return false;
-    }
     const SecureEditResult positioned =
         control == LoginControl::phone_code ? application_phone_select(edit,
             {extend_selection ? edit->anchor : relative_codepoint, relative_codepoint}) :
@@ -191,9 +178,8 @@ void application_login_end_pointer_selection() noexcept {
 
 bool application_login_handle_drag(const WindowEvent& event) noexcept {
     const LoginControl control = g_app.login.pointer_selection;
-    if (control != LoginControl::login && control != LoginControl::password && control != LoginControl::phone_code) {
+    if (control != LoginControl::login && control != LoginControl::password && control != LoginControl::phone_code)
         return false;
-    }
     if (!input_held(event)) {
         application_login_end_pointer_selection();
         return true;
@@ -218,13 +204,9 @@ bool application_login_handle_drag(const WindowEvent& event) noexcept {
 }
 
 bool application_login_handle_character(u32 character) noexcept {
-    if (!g_app.login.visible) {
-        return false;
-    }
+    if (!g_app.login.visible) return false;
     SecureEdit* edit = application_active_login_edit();
-    if (!edit || character < 0x20u || character > 0xFFFFu) {
-        return true;
-    }
+    if (!edit || character < 0x20u || character > 0xFFFFu) return true;
     if (login_phone_mode(g_app.login.status)) {
         const char digit = static_cast<char>(character);
         return character >= '0' && character <= '9' ? phone_input_changed(application_phone_insert_utf8(edit, {&digit, 1})) : true;
@@ -243,4 +225,4 @@ bool application_login_handle_character(u32 character) noexcept {
            application_refresh_login_view();
 }
 
-} // namespace maicord::app_detail
+}

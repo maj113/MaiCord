@@ -1,4 +1,5 @@
 #include "../shell/load_trace.hpp"
+#include "../shell/window_state.hpp"
 #include "../chat/channel_snapshots.hpp"
 #include "maicord/app/account/account_host.hpp"
 #include "maicord/app/chat/composer/message_draft_session.hpp"
@@ -47,6 +48,9 @@
 #include "maicord/app/gateway/client_dispatch.hpp"
 #include "maicord/ui/account/profile_scene.hpp"
 #include "maicord/render/d3d11/renderer.hpp"
+#if defined(MAICORD_ACCOUNT_IMAGE)
+#include "account_images.hpp"
+#endif
 
 namespace maicord::app_detail {
 namespace {
@@ -68,8 +72,7 @@ constexpr u32 kAccountSyncLoggedFailures = 64;
 
 void log_skipped_events(const MessageEventPumpDrainResult& drained) noexcept {
     g_sync.skipped += drained.apply_failures;
-    if (g_sync.logged >= kAccountSyncLoggedFailures)
-        return;
+    if (g_sync.logged >= kAccountSyncLoggedFailures) return;
     ++g_sync.logged;
     // Kinds, the failed check and sizes only: never payload contents.
     const auto& failure = drained.failure;
@@ -86,7 +89,6 @@ void log_skipped_events(const MessageEventPumpDrainResult& drained) noexcept {
 // True when the notice changed.
 bool observe_sync_health(AccountHost& host, const MessageEventPumpDrainResult& drained) noexcept {
     const AccountSyncPhase before = g_sync.phase;
-    // A clean READY replaced the whole account state.
     if (drained.ready_applied && !drained.state_incomplete) {
         g_sync.phase = AccountSyncPhase::healthy;
         g_sync.recovery_requested = false;
@@ -111,29 +113,24 @@ bool observe_sync_health(AccountHost& host, const MessageEventPumpDrainResult& d
 // presence for anyone else updates the model without invalidating text.
 bool presence_visible(void*, u64 guild_id, u64 user_id) noexcept {
     const AccountUiRuntime* ui = g_app.account_ui;
-    if (!ui)
-        return false;
+    if (!ui) return false;
     if (user_id == ui->chat_state.self_user_id ||
         (g_app.renderer.profile_scene && g_app.renderer.profile_scene->active))
         return true;
     // Private conversation rows show the overall status, which any server's
     // presence updates; message authors stay scoped to the selected server.
     const bool any_scope = !ui->chat_state.selected_guild_id;
-    if (guild_id != ui->chat_state.selected_guild_id && !any_scope)
-        return false;
+    if (guild_id != ui->chat_state.selected_guild_id && !any_scope) return false;
     const MemberListScene& members = g_app.member_list_scene;
     if (members.active)
         for (u32 index = 0; index < members.count; ++index)
-            if (members.rows[index].user_id == user_id)
-                return true;
-    if (guild_id != ui->chat_state.selected_guild_id)
-        return false;
+            if (members.rows[index].user_id == user_id) return true;
+    if (guild_id != ui->chat_state.selected_guild_id) return false;
     const MessageScene& messages = g_app.message_scene;
     if (messages.active)
         for (u32 index = 0; index < messages.count; ++index) {
             const MessageRecord* record = message_store_resolve(*messages.timeline->store, messages.rows[index].message);
-            if (record && record->author_id == user_id)
-                return true;
+            if (record && record->author_id == user_id) return true;
         }
     return false;
 }
@@ -147,8 +144,7 @@ bool presence_pending() noexcept {
 // Applies coalesced presence: in-place member rows, then one text refresh only
 // when an on-screen row or author changed. True requests that refresh.
 bool flush_presence(u64 now_ms) noexcept {
-    if (!g_app.account_ui || !presence_coalescer_take(&g_presence, now_ms))
-        return false;
+    if (!g_app.account_ui || !presence_coalescer_take(&g_presence, now_ms)) return false;
     AccountUiRuntime& ui = *g_app.account_ui;
     bool visible = g_app.message_pump.presence_visible_dirty;
     if (visible) {
@@ -188,10 +184,8 @@ bool navigation_gateway_scope_current(const BrowserGatewayDrain& drain) noexcept
 }
 bool accept_poll_receipt() noexcept {
     auto* drain = navigation_gateway_drain;
-    if (!drain || !g_app.account_ui || !navigation_gateway_scope_current(*drain))
-        return false;
-    if (drain->poll_checked)
-        return drain->poll_current;
+    if (!drain || !g_app.account_ui || !navigation_gateway_scope_current(*drain)) return false;
+    if (drain->poll_checked) return drain->poll_current;
     drain->poll_checked = true;
     auto& ui = *g_app.account_ui;
     if (drain->poll_has_sequence) {
@@ -204,21 +198,18 @@ bool accept_poll_receipt() noexcept {
         ui.poll_sequence_known = true;
     }
     drain->poll_current = true;
-    if (++ui.poll_gateway_serial == 0)
-        ++ui.poll_gateway_serial;
+    if (++ui.poll_gateway_serial == 0) ++ui.poll_gateway_serial;
     return true;
 }
 void collect_browser_gateway_scope(BrowserGatewayDrain& drain, BrowserGatewayScope scope) noexcept {
-    if (drain.all)
-        return;
+    if (drain.all) return;
     if (!scope.guild && !scope.parent) {
         drain.all = true;
         drain.count = 0;
         return;
     }
     for (u32 i = 0; i < drain.count; ++i)
-        if (drain.scopes[i].guild == scope.guild && drain.scopes[i].parent == scope.parent)
-            return;
+        if (drain.scopes[i].guild == scope.guild && drain.scopes[i].parent == scope.parent) return;
     if (drain.count == 8) {
         drain.all = true;
         drain.count = 0;
@@ -236,8 +227,7 @@ void finish_browser_gateway_receipt(BrowserGatewayDrain& drain) noexcept {
         g_app.account_ui->chat_state.self_user_id == drain.poll_ready_self)
         drain.navigation_self = drain.poll_ready_self;
     drain.poll_ready_self = 0;
-    if (!drain.pending)
-        return;
+    if (!drain.pending) return;
     const auto* state = g_app.account_ui ? &g_app.account_ui->chat_state : nullptr;
     // These snapshots bracket the previous event's actual model application,
     // not an unrelated message later in the same pump. Core conservatively
@@ -246,8 +236,7 @@ void finish_browser_gateway_receipt(BrowserGatewayDrain& drain) noexcept {
                          (state && (state->channel_mutations != drain.channels ||
                                     state->permission_mutations != drain.permissions ||
                                     state->guild_mutations != drain.guilds));
-    if (changed)
-        collect_browser_gateway_scope(drain, drain.pending_scope);
+    if (changed) collect_browser_gateway_scope(drain, drain.pending_scope);
     // Core does not keep forum tags or archive defaults. Even a channel
     // update with unchanged Core fields can replace this metadata.
     if (changed || drain.forum_metadata)
@@ -267,14 +256,12 @@ GatewayClientPopResult pop_browser_gateway(void* opaque, GatewayClientEvent* eve
     drain.guilds = drain.state ? drain.state->guild_mutations : 0;
     const auto popped = application_pop_account_gateway(drain.source, event, payload_output);
     drain.navigation_message_receipt = false;
-    if (!popped.ok() || !event)
-        return popped;
+    if (!popped.ok() || !event) return popped;
     const bool dispatch = event->kind == GatewayClientEventKind::dispatch;
     const bool ready = event->kind == GatewayClientEventKind::ready;
     const auto kind = event->dispatch_kind;
     // A startup shell saved for another account must not reject READY's.
-    if (ready && application_startup_shell_gateway_ready(event->state.id))
-        drain.navigation_self = 0;
+    if (ready && application_startup_shell_gateway_ready(event->state.id)) drain.navigation_self = 0;
     drain.poll_sequence = event->sequence;
     drain.poll_has_sequence = event->has_sequence;
     drain.poll_batched =
@@ -287,7 +274,6 @@ GatewayClientPopResult pop_browser_gateway(void* opaque, GatewayClientEvent* eve
     drain.forum_metadata = false;
     const bool message_delete = dispatch && (kind == GatewayClientDispatchKind::message_delete ||
                                              kind == GatewayClientDispatchKind::message_bulk_delete);
-    // Only READY and the deletes read the trimmed record. Other events do not pay for its copy.
     GatewayClientEvent decoded;
     ConstSlice<u8> decoded_payload{};
     const bool decoded_receipt =
@@ -313,12 +299,10 @@ GatewayClientPopResult pop_browser_gateway(void* opaque, GatewayClientEvent* eve
             for (u32 j = 0; j < i; ++j)
                 ready_valid = ready_valid && scratch[i] != scratch[j];
         if (ready_valid) {
-            if (!drain.navigation_self)
-                drain.poll_ready_self = event->state.id;
+            if (!drain.navigation_self) drain.poll_ready_self = event->state.id;
             application_message_navigation_gateway_reset();
             g_app.account_ui->poll_sequence_known = false;
-            if (++g_app.account_ui->poll_gateway_serial == 0)
-                ++g_app.account_ui->poll_gateway_serial;
+            if (++g_app.account_ui->poll_gateway_serial == 0) ++g_app.account_ui->poll_gateway_serial;
             application_poll_gateway_reset();
             // A new session cannot replay what cached channels missed.
             application_channel_snapshots_reset();
@@ -331,8 +315,7 @@ GatewayClientPopResult pop_browser_gateway(void* opaque, GatewayClientEvent* eve
         drain.pending = drain.force = true;
         return popped;
     }
-    if (!dispatch)
-        return popped;
+    if (!dispatch) return popped;
     switch (kind) {
     case GatewayClientDispatchKind::private_state_incomplete:
     case GatewayClientDispatchKind::ready_state_complete:
@@ -411,8 +394,7 @@ GatewayClientPopResult pop_browser_gateway(void* opaque, GatewayClientEvent* eve
         drain.pending_scope = {event->state.guild_id, 0};
         drain.pending = true;
         break;
-    default:
-        break;
+    default: break;
     }
     return popped;
 }
@@ -450,8 +432,7 @@ void observe_reaction_delete(void*, u64 channel_id, u64 message_id) noexcept {
         application_message_navigation_message_deleted(channel_id, message_id);
 }
 bool observe_poll_vote(void*, const GatewayMessagePollVoteEvent& event) noexcept {
-    if (!accept_poll_receipt())
-        return false;
+    if (!accept_poll_receipt()) return false;
     auto& ui = *g_app.account_ui;
     const auto applied = message_poll_store_vote(&ui.message_poll_store, event,
                                                  ui.chat_state.self_user_id, ui.poll_gateway_serial);
@@ -460,16 +441,13 @@ bool observe_poll_vote(void*, const GatewayMessagePollVoteEvent& event) noexcept
 }
 
 void refresh_member_role_authority(void*, u64 guild_id) noexcept {
-    if (!g_app.account_ui || !guild_id)
-        return;
+    if (!g_app.account_ui || !guild_id) return;
     const auto& state = g_app.account_ui->chat_state;
     const auto* channel = chat_state_store_find_channel(state, state.selected_channel_id);
-    if (!channel || channel->guild_id != guild_id)
-        return;
+    if (!channel || channel->guild_id != guild_id) return;
     auto& author = g_app.account_ui->author_hydration;
     if (author.guild_id == guild_id) {
-        for (auto& entry : author.cooldowns)
-            reset_value(&entry);
+        for (auto& entry : author.cooldowns) reset_value(&entry);
         author.retry_at_ms = 0;
         author.retry_delay_ms = 0;
         author.interest_current = false;
@@ -490,13 +468,11 @@ void drain_terminal_gateway_diagnostics() noexcept {
         return;
     }
     void* source = account_module_gateway_source(host.instance);
-    if (!source)
-        return;
+    if (!source) return;
     for (u32 count = 0; count < kGatewayClientEventCapacity; ++count) {
         GatewayClientEvent event{};
         const auto popped = account_module_gateway_pop(source, &event, scratch);
-        if (popped.error == GatewayClientPopError::empty)
-            break;
+        if (popped.error == GatewayClientPopError::empty) break;
         if (!popped.ok() || popped.payload_bytes > scratch.count) {
             secure_clear_bytes(scratch.data, scratch.count);
             log_u64(LogLevel::error, "gateway", "terminal_diagnostic_pop_error",
@@ -506,12 +482,10 @@ void drain_terminal_gateway_diagnostics() noexcept {
         if (event.kind == GatewayClientEventKind::failed ||
             event.kind == GatewayClientEventKind::closed)
             application_log_gateway_event(event);
-        if (popped.payload_bytes)
-            secure_clear_bytes(scratch.data, popped.payload_bytes);
+        if (popped.payload_bytes) secure_clear_bytes(scratch.data, popped.payload_bytes);
     }
 }
 
-// The drain stage that stopped the account, for its log line.
 const char* g_drain_failure;
 bool drain_failed(const char* stage) noexcept {
     g_drain_failure = stage;
@@ -519,27 +493,30 @@ bool drain_failed(const char* stage) noexcept {
 }
 bool drain_account_events() noexcept {
     AccountHost& host = g_app.account;
-    message_event_pump_set_view_active(&g_app.message_pump, !application_thread_browser_read_blocked() &&
-                                                                application_read_state_eligible());
-    message_event_pump_set_read_ack_cancel(&g_app.message_pump, application_read_state_cancel, nullptr);
-    message_event_pump_set_read_ack_observer(&g_app.message_pump, application_read_state_ack_observed,
-                                             nullptr);
-    message_event_pump_set_read_token_reset(&g_app.message_pump, application_read_state_reset_token);
-    message_event_pump_set_create_observer(&g_app.message_pump, application_notifications_message, &g_app);
-    message_event_pump_set_read_badge(&g_app.message_pump, application_notifications_read_badge, &g_app);
-    message_event_pump_set_member_roles_refresh(&g_app.message_pump, refresh_member_role_authority, &g_app);
+    auto& pump = g_app.message_pump;
+    pump.view_active = !application_thread_browser_read_blocked() && application_read_state_eligible();
+    pump.read_ack_cancel = application_read_state_cancel;
+    pump.read_ack_observe = application_read_state_ack_observed;
+    pump.read_token_reset = application_read_state_reset_token;
+    pump.message_create_observe = application_notifications_message;
+    pump.message_create_context = &g_app;
+    pump.read_badge = application_notifications_read_badge;
+    pump.read_badge_context = &g_app;
+    pump.member_roles_refresh = refresh_member_role_authority;
+    pump.member_roles_refresh_context = &g_app;
     const bool observe_reactions = application_message_reaction_observation_needed();
     const bool observe_forum = application_forum_post_observation_needed();
-    message_event_pump_set_poll_observer(&g_app.message_pump, observe_poll_vote, &g_app);
-    message_event_pump_set_reaction_observers(&g_app.message_pump,
-                                              observe_reactions ? observe_message_reaction : nullptr,
-                                              observe_reaction_source, observe_reaction_delete, &g_app);
-    g_app.message_pump.source_observe_poll_only = !observe_reactions && !observe_forum;
-    message_event_pump_set_inactive_observer(&g_app.message_pump, application_channel_snapshots_observe, nullptr);
-    message_event_pump_set_presence_visibility(&g_app.message_pump, presence_visible, nullptr);
+    pump.poll_vote_observe = observe_poll_vote;
+    pump.poll_vote_context = &g_app;
+    pump.reaction_observe = observe_reactions ? observe_message_reaction : nullptr;
+    pump.reaction_source_observe = observe_reaction_source;
+    pump.reaction_delete_observe = observe_reaction_delete;
+    pump.reaction_observe_context = &g_app;
+    pump.source_observe_poll_only = !observe_reactions && !observe_forum;
+    pump.inactive_observe = application_channel_snapshots_observe;
+    pump.presence_visible = presence_visible;
     const u32 poll_revision = g_app.account_ui->message_poll_store.revision;
-    if (g_sync.instance != host.instance)
-        g_sync = {host.instance};
+    if (g_sync.instance != host.instance) g_sync = {host.instance};
     bool repaint = false;
     bool ready_applied = false;
     if (void* const source = account_module_gateway_source(host.instance)) {
@@ -560,13 +537,11 @@ bool drain_account_events() noexcept {
             &g_app.message_pump, &browser_drain, pop_browser_gateway, kGatewayClientEventCapacity);
         navigation_gateway_drain = previous_navigation_drain;
         finish_browser_gateway_receipt(browser_drain);
-        if (drained.private_state_incomplete && !private_was_incomplete) {
+        if (drained.private_state_incomplete && !private_was_incomplete)
             log_write(LogLevel::error, "account", "private_state_incomplete");
-        }
         repaint = repaint || drained.repaint;
         ready_applied = ready_applied || drained.ready_applied;
-        if (drained.apply_failures)
-            log_skipped_events(drained);
+        if (drained.apply_failures) log_skipped_events(drained);
         if (g_app.message_pump.hydration_skipped != hydration_skipped)
             log_u64(LogLevel::warning, "account", "message_author_cache_skipped",
                     g_app.message_pump.hydration_skipped - hydration_skipped);
@@ -610,8 +585,7 @@ bool drain_account_events() noexcept {
         // count only makes the next pump copy again. A failed copy keeps the old count and the next pump tries again.
         const u32 revision = account_module_voice_revision(host.instance);
         const bool copied = revision != ui.voice_revision && account_module_voice_snapshot(host.instance, &voice);
-        if (copied)
-            ui.voice_revision = revision;
+        if (copied) ui.voice_revision = revision;
         if (copied && !(voice == ui.voice_session)) {
             ui.voice_session = voice;
             const u64 call = gateway_voice_call_channel(voice);
@@ -640,18 +614,18 @@ bool drain_account_events() noexcept {
         }
     }
     application_voice_pump();
-    if (!consume_message_send_completions())
-        return drain_failed("send_completion_sync_failed");
-    if (!synchronize_navigation_view())
-        return drain_failed("navigation_sync_failed");
-    if (!synchronize_selected_channel())
-        return drain_failed("selected_channel_sync_failed");
-    // A startup shell ends with READY's selection settled; collapsed
-    // categories it brings back rebuild the channel list.
+    if (!consume_message_send_completions()) return drain_failed("send_completion_sync_failed");
+    if (!synchronize_navigation_view()) return drain_failed("navigation_sync_failed");
+    if (!synchronize_selected_channel()) return drain_failed("selected_channel_sync_failed");
+#if defined(MAICORD_ACCOUNT_IMAGE)
+    // A RESUMED of the account image's session ends it as READY does.
+    if (application_account_images_take_resumed()) ready_applied = true;
+#endif
     if (ready_applied) {
         application_startup_shell_ready();
-        if (!synchronize_navigation_view())
-            return drain_failed("navigation_sync_failed");
+        if (!synchronize_navigation_view()) return drain_failed("navigation_sync_failed");
+    } else {
+        application_startup_shell_settle();
     }
     const u32 thread_revision = application_thread_actions_publication_revision();
     application_thread_actions_synchronize();
@@ -661,8 +635,7 @@ bool drain_account_events() noexcept {
         application_record_presentation_failure("thread_browser_sync_failed");
     application_thread_creation_synchronize();
     application_forum_post_synchronize();
-    if (!application_poll_synchronize())
-        application_record_presentation_failure("poll_sync_failed");
+    application_poll_synchronize();
     repaint =
         repaint || (g_app.account_ui && poll_revision != g_app.account_ui->message_poll_store.revision);
     if (thread_revision != application_thread_actions_publication_revision()) {
@@ -671,19 +644,17 @@ bool drain_account_events() noexcept {
         repaint = true;
     }
     application_notifications_selection(&g_app);
-    if (presence_pending())
-        presence_coalescer_note(&g_presence, clock_monotonic_milliseconds());
-    if (repaint && g_app.window) {
-        application_request_frame();
-    }
+    if (presence_pending()) presence_coalescer_note(&g_presence, clock_monotonic_milliseconds());
+    if (repaint && g_app.window) application_request_frame();
     application_notifications_wake(&g_app);
     return true;
 }
 
-} // namespace
+}
 
-bool application_pump_visible_static_media(bool* repaint) noexcept {
-    if (application_thread_browser_active()) {
+bool application_pump_visible_static_media(bool* repaint, bool may_reuse_scan) noexcept {
+    // A minimized window takes the visible pump, which commits an empty visible set (nothing shows).
+    if (application_thread_browser_active() && !application_window_minimized()) {
         // The browser covers only the chat column: keep uncovered chrome
         // animations playing instead of stalling the shared timeline. A content page takes the visible pump: the
         // chat beneath it is hidden (content_media_visible) while its pictures, a profile popout or a game profile
@@ -693,18 +664,15 @@ bool application_pump_visible_static_media(bool* repaint) noexcept {
         *repaint = preview.repaint;
         return preview.ok;
     }
-    const ApplicationMediaPumpResult pumped = application_pump_visible_media(&g_app);
+    const ApplicationMediaPumpResult pumped = application_pump_visible_media(&g_app, may_reuse_scan);
     if (!pumped.ok || (pumped.text_changed && !refresh_account_text(true)) ||
-        (pumped.history_requested && !pump_message_history())) {
+        (pumped.history_requested && !pump_message_history()))
         return false;
-    }
     *repaint = pumped.repaint;
     return true;
 }
 
-u64 application_presence_next_wake() noexcept {
-    return g_app.account_ui ? g_presence.flush_at_ms : 0;
-}
+u64 application_presence_next_wake() noexcept { return g_app.account_ui ? g_presence.flush_at_ms : 0; }
 
 Utf8View application_account_sync_notice() noexcept {
     if (!g_app.account_ui || !g_app.account.instance || g_sync.instance != g_app.account.instance)
@@ -714,19 +682,15 @@ Utf8View application_account_sync_notice() noexcept {
         return utf8_literal("Some updates could not be applied. Refreshing account data.");
     case AccountSyncPhase::stale:
         return utf8_literal("Some updates could not be applied. Restart MaiCord if anything looks out of date.");
-    case AccountSyncPhase::healthy:
-        break;
+    case AccountSyncPhase::healthy: break;
     }
     return {};
 }
 
 bool application_pump_account() noexcept {
-    if (application_account_logout_blocked())
-        return true;
+    if (application_account_logout_blocked()) return true;
     AccountHost& host = g_app.account;
-    if (!host.instance || host.stop_failed) {
-        return true;
-    }
+    if (!host.instance || host.stop_failed) return true;
     const u64 now_ms = clock_monotonic_milliseconds();
     AccountUiRuntime& ui = *g_app.account_ui;
     message_draft_session_persist(ui.message_draft_session, ui.message_drafts, now_ms, false);
@@ -753,23 +717,16 @@ bool application_pump_account() noexcept {
         g_app.account_ui ? g_app.account_ui->chat_state.channel_mutations : 0;
     const u32 selection_publication =
         g_app.account_ui ? g_app.account_ui->chat_state.selection_revision : 0;
-    if (!pump_message_history()) {
-        log_write(LogLevel::error, "account", "message_history_pump_failed");
-    }
+    if (!pump_message_history()) log_write(LogLevel::error, "account", "message_history_pump_failed");
     if (g_app.account_ui &&
         (channel_publication != g_app.account_ui->chat_state.channel_mutations ||
          selection_publication != g_app.account_ui->chat_state.selection_revision) &&
         (!synchronize_navigation_view() || !synchronize_selected_channel()))
         return false;
-    if (!application_refresh_thread_actions_menu())
-        return false;
-    if (!application_scoped_read_menu_refresh())
-        return false;
+    if (!application_refresh_thread_actions_menu()) return false;
+    if (!application_scoped_read_menu_refresh()) return false;
     if (!application_read_state_observe())
         log_write(LogLevel::warning, "read", "automatic_ack_not_admitted");
-    // Start model-ready requests before presentation work so their worker can
-    // connect/receive while the UI prepares text. Coalesce coordinator and model
-    // changes into one conditional presentation pass afterward.
     const u64 thread_publication =
         g_app.account_ui && !application_friends_active()
             ? application_thread_header_projection(
@@ -781,8 +738,7 @@ bool application_pump_account() noexcept {
     if (!refresh_account_text(thread_stale || presence_repaint ||
                               (observations & account_host_observation_phase) != 0))
         return false;
-    if (presence_repaint && g_app.window)
-        application_request_frame();
+    if (presence_repaint && g_app.window) application_request_frame();
     if (!present_private_conversation_error() || !application_private_channel_present_error())
         log_write(LogLevel::warning, "private", "error_presentation_failed");
     // A startup shell released the view before READY; the catalog waits for it.
@@ -791,12 +747,11 @@ bool application_pump_account() noexcept {
         application_trace_load_stage("authenticated_shell_released");
         g_app.login.visible = false;
         g_app.login.status = LoginStatus::idle;
-        if (!application_synchronize_login_view())
-            return false;
+        if (!application_synchronize_login_view()) return false;
         application_catalog_restore();
         application_request_frame();
     }
     return true;
 }
 
-} // namespace maicord::app_detail
+}

@@ -11,19 +11,16 @@ CaptchaBridgeStatus refused(const AccountActionCaptcha* captcha, CaptchaBridgeEr
 }
 
 void stop_bridge(AccountActionCaptcha* captcha) noexcept {
-    if (captcha->bridge.runtime)
-        captcha->status = captcha_bridge_stop(&captcha->bridge, 5'000);
+    if (captcha->bridge.runtime) captcha->status = captcha_bridge_stop(&captcha->bridge, 5'000);
 }
 
 void erase(AccountActionCaptcha* captcha) noexcept {
     stop_bridge(captcha);
-    if (captcha->challenge.secrets.data)
-        captcha_challenge_clear(&captcha->challenge);
+    if (captcha->challenge.secrets.data) captcha_challenge_clear(&captcha->challenge);
     secure_buffer_release(&captcha->token);
     captcha->challenge_ready = false;
 }
 
-// Builds the replay headers in locked memory and arms them on one lane.
 bool arm(AccountActionCaptcha* captcha, RestClient* rest, u64 request_id) noexcept {
     SecureBuffer headers{}, rqtoken{}, session{};
     bool ok = rest && captcha->token.bytes &&
@@ -48,7 +45,7 @@ bool arm(AccountActionCaptcha* captcha, RestClient* rest, u64 request_id) noexce
     secure_buffer_release(&session);
     return ok;
 }
-} // namespace
+}
 
 CaptchaBridgeStatus account_action_captcha(AccountActionCaptcha* captcha, RestClient* primary,
                                            RestClient* details,
@@ -76,8 +73,7 @@ CaptchaBridgeStatus account_action_captcha(AccountActionCaptcha* captcha, RestCl
             },
             captcha, 0);
         captcha->challenge_ready = captcha->status.ok();
-        if (!captcha->status.ok())
-            erase(captcha);
+        if (!captcha->status.ok()) erase(captcha);
         return captcha->status;
     }
     case AccountActionCaptchaOperation::status:
@@ -90,8 +86,7 @@ CaptchaBridgeStatus account_action_captcha(AccountActionCaptcha* captcha, RestCl
                 stop_bridge(captcha);
                 captcha->status.generation = bridge.generation;
                 captcha->status.phase = taken ? CaptchaBridgePhase::token_ready : CaptchaBridgePhase::failed;
-                if (!taken)
-                    erase(captcha);
+                if (!taken) erase(captcha);
             } else if (bridge.phase == CaptchaBridgePhase::expired || bridge.phase == CaptchaBridgePhase::failed ||
                        bridge.phase == CaptchaBridgePhase::cancelled) {
                 stop_bridge(captcha);
@@ -131,4 +126,4 @@ void account_action_captcha_release(AccountActionCaptcha* captcha, RestClient* p
     captcha_challenge_release(&captcha->challenge);
     reset_value(captcha);
 }
-} // namespace maicord
+}

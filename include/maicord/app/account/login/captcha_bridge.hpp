@@ -22,7 +22,7 @@ struct CaptchaBridgeStatus {
     constexpr bool ok() const noexcept { return error == CaptchaBridgeError::none; }
 };
 struct CaptchaBridge { void* runtime; };
-// Views are copied synchronously into the bridge's locked arena.
+// Views are copied synchronously into the bridge's secure arena.
 struct CaptchaBridgeChallenge {
     Utf8View sitekey;
     Utf8View rqdata;
@@ -39,10 +39,10 @@ inline constexpr u32 kCaptchaBridgeDefaultTimeoutMs = 5 * 60 * 1000;
 // browser. Generation must be nonzero. Timeout: 1 s through 5 minutes.
 CaptchaBridgeStatus captcha_bridge_start(CaptchaBridge* bridge, u64 generation, u32 timeout_ms,
                                          const CaptchaBridgeChallenge& challenge) noexcept;
-// Fills a locked buffer with one challenge secret of the stored challenge `context` names.
+// Fills a secure buffer with one challenge secret of the stored challenge `context` names.
 using CaptchaSecretCopy = SecureBufferResult (*)(void* context, CaptchaChallengeSecretKind kind,
                                                  SecureBuffer* output) noexcept;
-// Starts the bridge from a stored challenge. copy_secret(context, kind, SecureBuffer*) fills a locked buffer with
+// Starts the bridge from a stored challenge. copy_secret(context, kind, SecureBuffer*) fills a secure buffer with
 // one challenge secret. The sitekey is required; rqdata and user_flow stay empty when absent. A failed
 // sitekey copy reports invalid_input with copy_native_error.
 CaptchaBridgeStatus captcha_bridge_start_copied(CaptchaBridge* bridge, u64 generation, u32 timeout_ms,
@@ -61,4 +61,4 @@ SecureBufferResult captcha_bridge_take_token(CaptchaBridge* bridge, u64 expected
 // failed join keeps the runtime for retry. Join timeout: 0 through 5000 ms.
 CaptchaBridgeStatus captcha_bridge_stop(CaptchaBridge* bridge, u32 timeout_ms) noexcept;
 
-} // namespace maicord
+}

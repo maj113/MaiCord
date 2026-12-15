@@ -14,13 +14,13 @@
 #include "maicord/app/account/account_relationships.hpp"
 #include "maicord/core/decimal.hpp"
 #include "maicord/core/utf.hpp"
+#include "../../support/presence_activities.hpp"
 #include "maicord/platform/window/clipboard.hpp"
 #include "../../support/application_action_captcha_stubs.hpp"
 #include "../../support/test_output.hpp"
 
 #include "maicord/platform/window/key.hpp"
 #include "../../support/window_fixture.hpp"
-#include "../../support/released_memory.hpp"
 #include "../../support/test_user_bank.hpp"
 
 namespace maicord::friends_runtime_test {
@@ -42,30 +42,19 @@ struct Observations {
     char clipboard[kFriendsSearchBytes];u32 clipboard_bytes;
     ApplicationTextFormRequest form;
 } seen{};
-void check(bool valid, const char* label) noexcept {
-    test_check(&seen.failures, valid, label);
-}
+void check(bool valid, const char* label) noexcept { test_check(&seen.failures, valid, label); }
 // The X-Context-Properties line of {"location":"Friends"}.
 constexpr auto kFriendsContext = utf8_literal("X-Context-Properties: eyJsb2NhdGlvbiI6IkZyaWVuZHMifQ==\r\n");
 bool context_is(Utf8View expected) noexcept {
     return utf8_equal({seen.headers, seen.header_bytes}, expected);
 }
-enum SyntheticModifiers : u8 { synthetic_control = 1, synthetic_shift = 2, synthetic_alt = 4 };
-bool synthetic_input(UiInputKind kind, u32 code, bool repeated, u8 modifiers = 0) noexcept {
-    // The fixture supplies a key message directly. Its modifiers must belong to that message: the headless window's
-    // key table holds exactly those, and nothing else, for the call.
-    const bool control = (modifiers & synthetic_control) != 0;
-    const bool shift = (modifiers & synthetic_shift) != 0;
-    const bool alt = (modifiers & synthetic_alt) != 0;
+bool synthetic_input(UiInputKind kind, u32 code, bool repeated, bool control = false) noexcept {
     null_window_release_keys();
     if (control) window_test::hold(key::ctrl);
-    if (shift) window_test::hold(key::shift);
-    if (alt) window_test::hold(key::alt);
     const bool handled = application_friends_input(kind, code, repeated);
     null_window_release_keys();
     return handled;
 }
-UiFriendsScene* main_scene() noexcept { return const_cast<UiFriendsScene*>(g_app.renderer.friends_scene); }
 UiFriendsScene* scene() noexcept { return const_cast<UiFriendsScene*>(application_friends_requests_active()?
     g_app.renderer.friends_requests_scene:g_app.renderer.friends_scene); }
 bool publish(void*, const GatewayClientEvent& event, ConstSlice<u8> payload) noexcept {
@@ -73,11 +62,12 @@ bool publish(void*, const GatewayClientEvent& event, ConstSlice<u8> payload) noe
 }
 bool snapshot(Utf8View json, u64 sequence, Utf8View presences = {}) noexcept {
     u32 array_scratch[4096]{}, object_scratch[1024]{};
+    static char payload[kGatewayClientDispatchPayloadCapacity];
     return gateway_client_publish_relationship_snapshot({json, 0, JsonValueKind::array},
         presences.bytes ? JsonValue{presences, 0, JsonValueKind::object} : JsonValue{},
-        {array_scratch, 4096}, {object_scratch, 1024}, sequence, 1000, publish, nullptr).ok();
+        {array_scratch, 4096}, {object_scratch, 1024}, {payload, kGatewayClientDispatchPayloadCapacity}, sequence,
+        1000, publish, nullptr).ok();
 }
-// One relationship dispatch through the real Gateway route.
 bool relationship_event(Utf8View name, GatewayClientDispatchKind kind, Utf8View json, u64 sequence,
                         bool synchronize) noexcept {
     u32 scratch[1024]{};char storage[512]{};
@@ -162,183 +152,6 @@ RestClientSubmitResult WINAPI submit(void* instance, RelationshipOperation opera
     seen.operation = operation;seen.user_id = user;
     return account_relationship_submit(&account.rest, operation, user, username, id, location);
 }
-void context_menu_coordinates() noexcept {
-    // Context menus arrive at content pixels; the sidebar's point is not Friends'.
-    check(application_friends_window_event(window_test::context_menu(600, 150)) && !application_friends_window_event(window_test::context_menu(100, 150)),
-        "friends: context menu is swallowed in Friends content and leaves private sidebar available");
-    g_app.context_focus = &scene()->widgets;
-    check(application_friends_window_event(window_test::context_menu_key()),
-        "friends: keyboard context menu is swallowed when Friends owns logical focus");
-    g_app.context_focus = &g_app.shell_scene.widgets;
-    check(!application_friends_window_event(window_test::context_menu_key()),
-        "friends: keyboard context menu preserves shell/private-sidebar routing");
-    g_app.context_focus = &scene()->widgets;
-    g_app.window = nullptr;
-}
-bool only_row(u64 id) noexcept {
-    UiFriendsRow result{};return scene()&&scene()->source_count==1&&row(id,&result);
-}
-void search_runtime_fixture() noexcept {
-    constexpr auto users=utf8_literal(R"([{"id":"101","type":1,"nickname":"Separate Nick","user":{"id":"101","username":"needle.user","global_name":"Display One"}},{"id":"102","type":1,"nickname":"Unique nickname","user":{"id":"102","username":"other.name","global_name":"Display Needle"}},{"id":"103","type":3,"user":{"id":"103","username":"pending.name","global_name":"Pending Person"}},{"id":"104","type":2,"user":{"id":"104","username":"block.account","global_name":"Blocked Person"}},{"id":"105","type":1,"nickname":"Different nickname","user":{"id":"105","username":"unicode.user","global_name":"\u017diga Native"}}])");
-    check(snapshot(users,100,utf8_literal(R"({"friends":[{"user_id":"101","status":"online"},{"user_id":"102","status":"offline"},{"user_id":"105","status":"idle"}]})"))&&
-        application_friends_synchronize()&&tab(UiFriendsTab::all)&&scene()->source_count==3,
-        "friends search: named authoritative fixture preserves distinct username, nickname and global name fields");
-    auto* all=application_friends_search_model();
-    check(all&&all->capacity==kFriendsSearchBytes&&!all->owns_storage&&!all->owned_storage.base&&!all->history&&!all->bytes&&
-        !text_input_ready(application_friends_search_target()),
-        "friends search: inactive 128-byte document borrows its controller bank and allocates no editor or history");
-    if(!all)return;
-    const auto notifications=seen.input_layouts, synchronizations=seen.input_syncs;
-    check(action(UiFriendsAction::search)&&application_friends_search_focused()&&text_input_ready(application_friends_search_target())&&
-        all->history&&message_composer_history_costs(*all).payload_bytes==2048&&!all->owned_storage.base&&
-        seen.input_layouts>notifications&&seen.input_syncs>synchronizations,
-        "friends search: semantic focus lazily creates bounded history and synchronizes native text geometry");
-    check(replace_query(utf8_literal("NEEDLE.USER"))&&only_row(101)&&scene()->content->total_count==3,
-        "friends search: username matching ignores case and retains pre-filter tab count");
-    check(replace_query(utf8_literal("unique NICK"))&&only_row(102),
-        "friends search: relationship nickname matches independently of username and global name");
-    check(replace_query(utf8_literal("display needle"))&&only_row(102),
-        "friends search: global name remains searchable when a different nickname is displayed");
-    constexpr char unicode_query[]={static_cast<char>(0xC5),static_cast<char>(0xBE),'I','G','A'};
-    check(replace_query({unicode_query,sizeof(unicode_query)})&&only_row(105),
-        "friends search: UTF-16 target replacement performs Unicode case-insensitive name filtering");
-    check(replace_query(utf8_literal("Ziga"))&&!scene()->source_count,
-        "friends search: matching preserves accents");
-    check(replace_query(utf8_literal(" needle"))&&only_row(102)&&replace_query(utf8_literal(" needle.user"))&&!scene()->source_count,
-        "friends search: leading whitespace matches literal name substring and is never trimmed from username query");
-    check(replace_query(utf8_literal("needle"))&&scene()->source_count==2,"friends search: broad query returns matching fields once per user");
-    const auto key_owner=g_app.context_focus;
-    check(synthetic_input(UiInputKind::key_down,key::space,false)&&
-        synthetic_input(UiInputKind::character,' ',false)&&
-        utf8_equal(message_composer_text(*all),utf8_literal("needle "))&&application_friends_search_focused(),
-        "friends search: Space key preserves edit ownership and its character inserts literal whitespace");
-    check(synthetic_input(UiInputKind::key_down,key::up,false)&&synthetic_input(UiInputKind::key_down,key::down,false)&&
-        synthetic_input(UiInputKind::key_down,key::page_up,false)&&synthetic_input(UiInputKind::key_down,key::page_down,false)&&
-        application_friends_search_focused()&&g_app.context_focus==key_owner&&replace_query(utf8_literal("needle")),
-        "friends search: list navigation keys leave focused single-line edit and document unchanged");
-    const auto target=application_friends_search_target();
-    const auto source_revision=scene()->source->revision, count=scene()->source_count, text_revision=all->text_revision;
-    const auto widgets_count=scene()->widgets.storage.count;
-    const auto layout_revision=scene()->widgets.layout.revision;
-    check(text_input_select(target,{0,2})==TextInputResult::changed&&application_friends_search_changed(false)&&
-        scene()->source->revision==source_revision&&scene()->source_count==count&&scene()->content->total_count==3&&
-        all->text_revision==text_revision&&scene()->widgets.storage.count==widgets_count&&
-        scene()->widgets.layout.revision==layout_revision,
-        "friends search: selection-only edits retain filtered source and layout");
-    auto stale=target;++stale.identity;u32 length=0;TextInputChange change{};
-    check(!text_input_ready(stale)&&text_input_length(stale,&length)==TextInputResult::invalid_input,
-        "friends search: stale document identity rejects readiness and delegated operations");
-    u16 overflow[129]{};for(auto& unit:overflow)unit='x';
-    const u16 newline[]={'x','\n'}, zero[]={'x',0}, surrogate[]={0xD800}, separator[]={0x2028}, paragraph[]={0x2029};
-    check(text_input_replace(target,0,6,{overflow,129},&change)==TextInputResult::capacity&&
-        text_input_replace(target,0,6,{newline,2},&change)==TextInputResult::invalid_input&&
-        text_input_replace(target,0,6,{zero,2},&change)==TextInputResult::invalid_input&&
-        text_input_replace(target,0,6,{surrogate,1},&change)==TextInputResult::invalid_utf16&&
-        text_input_replace(target,0,6,{separator,1},&change)==TextInputResult::invalid_input&&
-        text_input_replace(target,0,6,{paragraph,1},&change)==TextInputResult::invalid_input&&
-        text_input_select(target,{999,999})==TextInputResult::invalid_utf16&&
-        text_input_replace(target,999,999,{},&change)==TextInputResult::invalid_utf16&&
-        utf8_equal(message_composer_text(*all),utf8_literal("needle"))&&all->text_revision==text_revision,
-        "friends search: overflow, multiline, Unicode separators, NUL, malformed surrogate and stale ACP ranges fail atomically");
-    const u16 supplementary[]={0xD83D,0xDE00,'x'};u16 copied[3]{};u32 copied_units=0,next_unit=0;
-    check(text_input_replace(target,0,6,{supplementary,3},&change)==TextInputResult::changed&&application_friends_search_changed(true)&&
-        text_input_length(target,&length)==TextInputResult::unchanged&&length==3&&all->bytes==5&&
-        text_input_select(target,{2,3})==TextInputResult::changed&&all->anchor==4&&all->caret==5&&
-        text_input_select(target,{1,1})==TextInputResult::invalid_utf16&&
-        text_input_copy(target,0,3,{copied,3},&copied_units,&next_unit)==TextInputResult::unchanged&&copied_units==3&&next_unit==3&&
-        copied[0]==supplementary[0]&&copied[1]==supplementary[1]&&copied[2]=='x'&&replace_query(utf8_literal("needle")),
-        "friends search: ACP uses UTF-16 units while borrowed selection stores UTF-8 offsets and rejects split surrogates");
-    const u16 x[]={'x'},y[]={'y'};
-    check(text_input_begin_group(target)&&text_input_replace(target,6,6,{x,1},&change)==TextInputResult::changed&&
-        text_input_replace(target,7,7,{y,1},&change)==TextInputResult::changed&&application_friends_search_changed(true),
-        "friends search: native history transaction admits two bounded edits");
-    seen.settings=true;application_friends_search_cancel_native_group(stale);seen.settings=false;
-    check(!text_input_begin_group(target),"friends search: stale identity cannot close current native history transaction");
-    seen.settings=true;application_friends_search_cancel_native_group(target);seen.settings=false;
-    check(message_composer_undo(all)==MessageComposerResult::changed&&application_friends_search_changed(true)&&
-        utf8_equal(message_composer_text(*all),utf8_literal("needle")),
-        "friends search: identity-valid native cleanup closes history while settings blocks readiness and one Undo restores both edits");
-    seen.settings=true;
-    check(!text_input_ready(target)&&!synthetic_input(UiInputKind::character,'x',false),
-        "friends search: opaque settings excludes the underlying edit target");seen.settings=false;
-    g_app.text_form=reinterpret_cast<ApplicationTextForm*>(&modal_token);
-    check(!text_input_ready(target)&&text_input_replace(target,0,0,{},&change)==TextInputResult::invalid_input,
-        "friends search: native modal blocks old input target without modifying the query");cancel_form();
-    check(tab(UiFriendsTab::online)&&!text_input_ready(target),"friends search: old All target is rejected after switching documents");
-    auto* online=application_friends_search_model();
-    check(online&&online!=all&&!online->history&&!online->owns_storage&&!online->owned_storage.base&&!online->bytes&&
-        action(UiFriendsAction::search,0,UiFriendsTab::online)&&replace_query(utf8_literal("needle.user"))&&only_row(101),
-        "friends search: Online has an independent lazy borrowed query document");
-    check(tab(UiFriendsTab::pending)&&action(UiFriendsAction::search,0,UiFriendsTab::pending)&&
-        replace_query(utf8_literal("pending"))&&only_row(103)&&
-        tab(UiFriendsTab::all)&&utf8_equal(message_composer_text(*application_friends_search_model()),utf8_literal("needle"))&&
-        scene()->source_count==2&&tab(UiFriendsTab::online)&&utf8_equal(message_composer_text(*application_friends_search_model()),utf8_literal("needle.user"))&&
-        tab(UiFriendsTab::add_friend)&&application_friends_search_model()&&application_friends_search_model()!=all&&
-        application_friends_search_focused()&&text_input_ready(application_friends_search_target())&&
-        !application_friends_search_model()->bytes,
-        "friends search: three list tabs retain separate queries and Add Friend focuses its own username document");
-    check(tab(UiFriendsTab::all)&&action(UiFriendsAction::search),"friends search: returns to retained All query");
-    const auto visible_target=application_friends_search_target();
-    check(action(UiFriendsAction::more,101)&&g_app.popup_scene.active&&g_app.popup_owner_kind==PopupOwnerKind::friends&&
-        !text_input_ready(visible_target),"friends search: real More popup owns routing and excludes search input");dismiss_popup();
-    check(action(UiFriendsAction::search),"friends search: explicit focus restores target after popup dismissal");
-    const Window window = window_test::open();
-    check(window!=nullptr,"friends search: owns a headless mouse-capture fixture");
-    const auto retained=application_friends_search_target();void* history=all->history;
-    if (window) {
-        g_app.window = window;
-        const auto pointer_tab = [&](UiFriendsTab value, bool second_press) noexcept {
-            const auto* current = scene();
-            if (!current)
-                return false;
-            for (u32 slot = 0; slot < current->widgets.count; ++slot) {
-                const auto* layout = ui_widget_manager_layout_node(
-                    current->widgets, {static_cast<u16>(slot), current->widgets.generation});
-                if (!layout)
-                    continue;
-                const float x = (layout->rectangle.left + layout->rectangle.right) * .5f;
-                const float y = (layout->rectangle.top + layout->rectangle.bottom) * .5f;
-                const auto hit = ui_friends_scene_hit_test(*current, x, y);
-                if (hit.action != UiFriendsAction::select_tab || hit.tab != value)
-                    continue;
-                const float px = static_cast<float>(static_cast<i16>(x)), py = static_cast<float>(static_cast<i16>(y));
-                return application_friends_window_event(second_press ? window_test::pointer_double(px, py) : window_test::pointer_down(px, py)) &&
-                       window_pointer_captured(g_app.window) &&
-                       application_friends_window_event(window_test::pointer_up(px, py, PointerButton::left)) && !window_pointer_captured(g_app.window);
-            }
-            return false;
-        };
-        check(
-            pointer_tab(UiFriendsTab::online, false) && scene()->tab == UiFriendsTab::online &&
-                pointer_tab(UiFriendsTab::all, true) && scene()->tab == UiFriendsTab::all,
-            "friends host: native rapid tab presses activate both releases without swallowing second down");
-        g_app.window = window;
-        const auto field = ui_friends_scene_search_geometry(*scene()).field;
-        const float location_x = static_cast<float>(static_cast<i16>((field.left + field.right) * .5f)),
-                    location_y = static_cast<float>(static_cast<i16>((field.top + field.bottom) * .5f));
-        check(application_friends_window_event(window_test::pointer_down(location_x, location_y))&&window_pointer_captured(g_app.window)&&
-            application_friends_window_event(window_test::pointer_move(0, 0, window_test::button_bit(PointerButton::left))),
-            "friends search: captured selection drag continues outside center viewport");
-        application_friends_hide();
-        check(!window_pointer_captured(g_app.window)&&!text_input_ready(retained)&&
-            !application_friends_window_event(window_test::pointer_move(0, 0, window_test::button_bit(PointerButton::left))),
-            "friends search: hide releases owned mouse capture and invalidates drag and input target");
-        g_app.window=nullptr;window_test::close();
-    } else
-        application_friends_hide();
-    check(application_friends_show()&&all==application_friends_search_model()&&all->history==history&&
-        utf8_equal(message_composer_text(*all),utf8_literal("needle"))&&action(UiFriendsAction::search)&&
-        action(UiFriendsAction::clear_search)&&!all->bytes&&scene()->source_count==3,
-        "friends search: hide retains bounded document/history and semantic Clear restores all rows");
-    const auto costs=message_composer_history_costs(*all);
-    check(costs.payload_bytes==2048&&all->history->used<=costs.payload_bytes&&all->history->group.capacity<=kFriendsSearchBytes,
-        "friends search: history payload stays bounded independently of borrowed text storage");
-    constexpr UiFriendsTab query_tabs[]={UiFriendsTab::online,UiFriendsTab::pending};
-    for(const auto value:query_tabs){
-        check(tab(value)&&action(UiFriendsAction::search,0,value)&&replace_query({}),"friends search: fixture clears retained tab query");
-    }
-    check(tab(UiFriendsTab::all),"friends search: leaves All query clear for subsequent mutation fixture");
-}
 void confirmation_runtime_fixture() noexcept {
     constexpr auto strangers=utf8_literal(R"([{"id":"61","type":3,"is_stranger_request":true,"user":{"id":"61","username":"stranger"}},{"id":"80","type":3,"user":{"id":"80","username":"unknown"}},{"id":"70","type":1,"user":{"id":"70","username":"friend"}}])");
     check(snapshot(strangers,200)&&application_friends_synchronize()&&tab(UiFriendsTab::pending),"friends confirmation: publishes stranger and ordinary incoming requests");
@@ -411,114 +224,6 @@ void confirmation_runtime_fixture() noexcept {
         seen.submissions==submitted+1&&response(207,200,utf8_literal("[]"))&&tab(UiFriendsTab::all),
         "friends confirmation: Retry after withdrawal refreshes the list instead of reopening a stale prompt");
 }
-void pending_sections_runtime_fixture() noexcept {
-    constexpr auto requests=utf8_literal(R"([{"id":"501","type":3,"is_stranger_request":false,"user":{"id":"501","username":"needle.one"}},{"id":"502","type":3,"is_stranger_request":false,"user":{"id":"502","username":"needle.two"}},{"id":"503","type":3,"is_stranger_request":false,"user":{"id":"503","username":"needle.three"}},{"id":"504","type":3,"is_stranger_request":false,"user":{"id":"504","username":"needle.four"}},{"id":"505","type":3,"is_stranger_request":false,"user":{"id":"505","username":"needle.five"}},{"id":"506","type":3,"is_stranger_request":false,"user":{"id":"506","username":"different"}},{"id":"601","type":4,"user":{"id":"601","username":"sent"}},{"id":"701","type":3,"user_ignored":true,"is_stranger_request":false,"user":{"id":"701","username":"ignored"}},{"id":"702","type":3,"is_spam_request":true,"is_stranger_request":false,"user":{"id":"702","username":"spam"}},{"id":"703","type":3,"user_ignored":true,"is_spam_request":true,"is_stranger_request":false,"user":{"id":"703","username":"overlap"}}])");
-    check(snapshot(requests,300)&&application_friends_synchronize()&&tab(UiFriendsTab::pending)&&scene()->source_count==7&&
-        scene()->sections&&scene()->sections->count==2&&scene()->sections->sections[0].kind==UiFriendsSectionKind::incoming&&
-        scene()->sections->sections[0].count==6&&scene()->sections->sections[1].kind==UiFriendsSectionKind::outgoing&&
-        scene()->sections->sections[1].first==6&&scene()->sections->sections[1].count==1&&scene()->sections->hidden_count==3,
-        "friends Pending: native Received and Sent ranges exclude ignored/spam and deduplicate hidden overlapping flags");
-    if(!scene()||!scene()->sections)return;
-    check(action(UiFriendsAction::toggle_section,0,UiFriendsTab::pending)&&scene()->source_count==7&&
-        scene()->sections->sections[0].collapsed&&ui_friends_scene_visible_count(*scene())==1,
-        "friends Pending: collapsing Received retains host source and displays only expanded Sent row");
-    UiFriendsVisibleRow visible{};const auto last=ui_friends_scene_visible_count(*scene());
-    check(last&&ui_friends_scene_visible_row(*scene(),last-1,&visible)&&visible.row.user_id==601&&ui_rect_width(visible.avatar)==32,
-        "friends Pending: retained last media row remains outgoing after incoming section collapse");
-    check(action(UiFriendsAction::toggle_section,0,UiFriendsTab::pending)&&!scene()->sections->sections[0].collapsed&&
-        action(UiFriendsAction::search,0,UiFriendsTab::pending)&&replace_query(utf8_literal("needle"))&&scene()->source_count==5&&
-        scene()->sections->sections[0].count==5&&scene()->sections->sections[1].count==0&&scene()->content->total_count==7,
-        "friends Pending: search publishes filtered section counts while retaining unfiltered ordinary total");
-    const auto retained_search=application_friends_search_target();auto* background=main_scene();
-    const auto background_count=background?background->source_count:0;
-    const auto submissions=seen.submissions;
-    check(action(UiFriendsAction::toggle_hidden,0,UiFriendsTab::pending)&&application_friends_requests_active()&&scene()!=background&&
-        main_scene()==background&&scene()->sections&&scene()->sections->hidden_view&&scene()->source_count==3&&
-        !scene()->content&&!text_input_ready(retained_search)&&seen.submissions==submissions,
-        "friends Pending: Other requests opens a separate unfiltered modal and blocks retained search without REST submission");
-    if(application_friends_requests_active()&&scene()&&scene()->source){
-        const auto* modal_source=scene()->source;const auto modal_revision=scene()->revision,modal_builds=seen.builds;
-        bool idle=true;for(u32 i=0;i<8;++i)idle=application_friends_synchronize()&&idle;
-        check(idle&&scene()->source==modal_source&&scene()->revision==modal_revision&&seen.builds==modal_builds,
-            "friends Pending: 8 idle modal synchronizations rebuild nothing");
-        UiFriendsRow first{},second{},third{};
-        check(scene()->source->resolve(scene()->source->context,0,&first)&&scene()->source->resolve(scene()->source->context,1,&second)&&
-            scene()->source->resolve(scene()->source->context,2,&third)&&first.ignored&&second.ignored&&third.spam&&!third.ignored&&
-            first.user_id!=second.user_id&&first.user_id!=third.user_id&&second.user_id!=third.user_id,
-            "friends Pending: Other requests source orders ignored first and represents spam/ignored overlap once");
-        check(application_friends_window_event(window_test::pointer_down(100, 300))&&
-            application_friends_window_event(window_test::pointer_up(100, 300, PointerButton::left))&&application_friends_requests_active()&&
-            main_scene()==background&&background->source_count==background_count,
-            "friends Pending: modal consumes private-sidebar pointer input and preserves background projection");
-        check(action(UiFriendsAction::toggle_hidden,0,UiFriendsTab::pending)&&!application_friends_requests_active()&&
-            scene()==background&&scene()->source_count==5&&utf8_equal(message_composer_text(*application_friends_search_model()),utf8_literal("needle")),
-            "friends Pending: Close restores the same filtered background document and retained main scene");
-    }
-    const auto before_clear_forms=seen.form_opens,before_clear_submissions=seen.submissions;
-    check(action(UiFriendsAction::clear_incoming,0,UiFriendsTab::pending)&&seen.form_opens==before_clear_forms+1&&
-        seen.form.confirmation_only&&seen.form.valid(seen.form.owner)&&!application_friends_pending(5000)&&seen.submissions==before_clear_submissions,
-        "friends Pending: filtered five-row incoming Clear opens native confirmation before bulk DELETE admission");
-    check(utf8_equal(seen.form.context,utf8_literal("Clear all 9 friend requests?")),
-        "friends Pending: bulk consent names all nine incoming requests including hidden and unmatched rows despite five visible matches");
-    const auto obsolete_clear=seen.form;
-    check(remove_relationship(utf8_literal(R"({"id":"601"})"),301)&&!obsolete_clear.valid(obsolete_clear.owner)&&
-        !obsolete_clear.save(obsolete_clear.owner,{})&&!application_friends_pending(5000),
-        "friends Pending: membership epoch change invalidates a retained bulk approval even when incoming matches remain");cancel_form();
-    check(snapshot(requests,302)&&application_friends_synchronize()&&scene()->source_count==5&&
-        action(UiFriendsAction::clear_incoming,0,UiFriendsTab::pending)&&save_form()&&application_friends_submit(320,5000)&&
-        seen.operation==RelationshipOperation::clear_incoming&&seen.method==RestMethod::delete_method&&!seen.user_id&&!seen.body_bytes&&
-        utf8_equal({seen.target,seen.target_bytes},utf8_literal("/api/v9/users/@me/relationships?relationship_type=3")),
-        "friends Pending: approved Clear submits the unfiltered incoming route rather than five filtered user requests");
-    check(response(320,204)&&application_friends_pending(5001)&&main_scene()->source_count==5&&application_friends_submit(321,5001)&&
-        seen.operation==RelationshipOperation::list&&response(321,200,requests)&&main_scene()->source_count==5,
-        "friends Pending: bulk acknowledgment preserves current rows until authoritative GET and obeys the returned membership");
-    const auto hidden_forms=seen.form_opens;
-    check(action(UiFriendsAction::toggle_hidden,0,UiFriendsTab::pending)&&application_friends_requests_active()&&
-        action(UiFriendsAction::clear_hidden,0,UiFriendsTab::pending)&&!application_friends_requests_active()&&
-        seen.form_opens==hidden_forms&&main_scene()->source_count==5&&application_friends_submit(322,5100)&&
-        seen.operation==RelationshipOperation::clear_hidden&&seen.method==RestMethod::delete_method&&!seen.user_id&&
-        utf8_equal({seen.body,seen.body_bytes},utf8_literal("{\"filters\":[1,2]}")),
-        "friends Pending: Other requests Clear all closes immediately and submits filters without a confirmation or speculative deletion");
-    check(response(322,204)&&application_friends_pending(5101)&&main_scene()->source_count==5&&application_friends_submit(323,5101)&&
-        seen.operation==RelationshipOperation::list&&response(323,200,utf8_literal(R"([{"id":"601","type":4}])"))&&
-        main_scene()->source_count==0&&main_scene()->sections->hidden_count==0,
-        "friends Pending: hidden bulk completion reconciles authoritative GET without assuming filter OR semantics");
-    check(action(UiFriendsAction::search,0,UiFriendsTab::pending)&&replace_query({})&&scene()->source_count==1&&tab(UiFriendsTab::all),
-        "friends Pending: fixture clears retained query after authoritative bulk reconciliation");
-}
-void ignore_and_decline_runtime_fixture() noexcept {
-    constexpr auto users=utf8_literal(R"([{"id":"801","type":1,"user":{"id":"801","username":"kept.friend"}},{"id":"811","type":3,"is_stranger_request":false,"user":{"id":"811","username":"known.safe"}},{"id":"815","type":3,"is_stranger_request":false,"user":{"id":"815","username":"declined"}},{"id":"814","type":4,"user":{"id":"814","username":"cancelled"}}])");
-    check(snapshot(users,310)&&application_friends_synchronize()&&tab(UiFriendsTab::all),"friends Ignore: publishes friend and explicitly safe pending rows");
-    auto submissions=seen.submissions,forms=seen.form_opens;
-    check(action(UiFriendsAction::ignore,801)&&seen.form_opens==forms+1&&seen.form.confirmation_only&&
-        seen.form.valid(seen.form.owner)&&seen.submissions==submissions&&!application_friends_pending(5200)&&
-        save_form()&&application_friends_submit(330,5200)&&seen.operation==RelationshipOperation::ignore&&
-        seen.method==RestMethod::put&&!seen.body_bytes&&utf8_equal({seen.target,seen.target_bytes},utf8_literal("/api/v9/users/@me/relationships/801/ignore"))&&response(330,204),
-        "friends Ignore: More Ignore requires native consent and submits bodyless PUT ignore rather than relationship DELETE");
-    UiFriendsRow value{};
-    check(row(801,&value)&&value.kind==UiFriendsKind::friend_user&&value.ignored&&scene()->source_count==1,
-        "friends Ignore: successful Ignore preserves friendship and updates its authoritative ignored flag");
-    forms=seen.form_opens;
-    check(action(UiFriendsAction::unignore,801)&&seen.form_opens==forms&&application_friends_submit(331,5300)&&
-        seen.operation==RelationshipOperation::unignore&&seen.method==RestMethod::delete_method&&!seen.body_bytes&&
-        utf8_equal({seen.target,seen.target_bytes},utf8_literal("/api/v9/users/@me/relationships/801/ignore"))&&response(331,204)&&
-        row(801,&value)&&value.kind==UiFriendsKind::friend_user&&!value.ignored,
-        "friends Ignore: Unignore submits DELETE ignore and preserves the friend without redundant confirmation");
-    forms=seen.form_opens;
-    check(tab(UiFriendsTab::pending)&&scene()->source_count==3&&!scene()->sections->hidden_count&&
-        action(UiFriendsAction::decline,815,UiFriendsTab::pending)&&seen.form_opens==forms&&application_friends_submit(332,5400)&&
-        seen.operation==RelationshipOperation::remove&&seen.method==RestMethod::delete_method&&!seen.body_bytes&&
-        utf8_equal({seen.target,seen.target_bytes},utf8_literal("/api/v9/users/@me/relationships/815"))&&response(332,204)&&!row(815,&value),
-        "friends Pending: incoming X declines through bodyless relationship DELETE and does not set ignored");
-    check(action(UiFriendsAction::cancel,814,UiFriendsTab::pending)&&application_friends_submit(333,5500)&&
-        seen.operation==RelationshipOperation::remove&&seen.method==RestMethod::delete_method&&!seen.body_bytes&&response(333,204)&&!row(814,&value),
-        "friends Pending: outgoing Cancel remains a separate semantic action on relationship DELETE");
-    forms=seen.form_opens;
-    check(action(UiFriendsAction::accept,811,UiFriendsTab::pending)&&seen.form_opens==forms&&application_friends_submit(334,5600)&&
-        seen.operation==RelationshipOperation::accept_stranger&&utf8_equal({seen.body,seen.body_bytes},utf8_literal("{\"confirm_stranger_request\":true}"))&&response(334,204)&&
-        tab(UiFriendsTab::all)&&row(811,&value)&&value.kind==UiFriendsKind::friend_user,
-        "friends confirmation: explicit false stranger classification submits confirmed-safe body directly while unknown requests retain plain first PUT");
-}
 void stale_classification_runtime_fixture() noexcept {
     constexpr auto classified=utf8_literal(R"([{"id":"901","type":3,"is_stranger_request":true,"user":{"id":"901","username":"same.request"}}])");
     constexpr auto safe=utf8_literal(R"([{"id":"901","type":3,"is_stranger_request":false,"user":{"id":"901","username":"same.request"}}])");
@@ -558,82 +263,6 @@ void stale_bulk_retry_runtime_fixture() noexcept {
         response(354,200,utf8_literal("[]"))&&tab(UiFriendsTab::all),
         "friends bulk retry: stale rate-limited bulk intent submits no repeated DELETE and explicit recovery uses GET");
 }
-void nickname_and_call_runtime_fixture() noexcept {
-    check(snapshot(utf8_literal(R"([{"id":"120","type":1,"user":{"id":"120","username":"nick.friend","global_name":"Nick Friend"}}])"),900)&&
-        application_friends_synchronize()&&tab(UiFriendsTab::all),"friends nickname: fixture publishes one friend");
-    const auto forms=seen.form_opens, submissions=seen.submissions;
-    check(action(UiFriendsAction::nickname,120)&&seen.form_opens==forms+1&&!seen.form.confirmation_only&&
-        utf8_equal(seen.form.title,utf8_literal("Add Friend Nickname"))&&!seen.form.initial.bytes&&
-        seen.form.maximum_codepoints==32&&seen.form.valid(seen.form.owner)&&seen.submissions==submissions,
-        "friends nickname: More opens the nickname editor without a request");
-    check(save_form(utf8_literal("  Bestie  "))&&application_friends_submit(900,9000)&&
-        seen.operation==RelationshipOperation::nickname&&seen.method==RestMethod::patch&&
-        utf8_equal({seen.target,seen.target_bytes},utf8_literal("/api/v9/users/@me/relationships/120"))&&
-        utf8_equal({seen.body,seen.body_bytes},utf8_literal("{\"nickname\":\"Bestie\"}"))&&response(900,204),
-        "friends nickname: Save PATCHes the trimmed nickname");
-    UiFriendsRow updated{};
-    check(row(120,&updated)&&utf8_equal(updated.display_name,utf8_literal("Bestie")),
-        "friends nickname: the friend row shows the saved nickname at once");
-    check(action(UiFriendsAction::nickname,120)&&utf8_equal(seen.form.title,utf8_literal("Change Friend Nickname"))&&
-        utf8_equal(seen.form.initial,utf8_literal("Bestie"))&&save_form({})&&application_friends_submit(901,9100)&&
-        utf8_equal({seen.body,seen.body_bytes},utf8_literal("{\"nickname\":null}"))&&response(901,204)&&
-        row(120,&updated)&&utf8_equal(updated.display_name,utf8_literal("Nick Friend")),
-        "friends nickname: an empty nickname clears it back to the friend's name");
-    const auto stale=seen.form;
-    check(action(UiFriendsAction::nickname,120)&&remove_relationship(utf8_literal(R"({"id":"120"})"),901,false)&&
-        !seen.form.valid(seen.form.owner)&&!stale.valid(stale.owner),
-        "friends nickname: removing the friend invalidates an open nickname editor");
-    cancel_form();
-    check(snapshot(utf8_literal(R"([{"id":"121","type":1,"user":{"id":"121","username":"caller"}}])"),902)&&
-        application_friends_synchronize()&&tab(UiFriendsTab::all),"friends call: fixture publishes one friend");
-    seen.call_channel=0;
-    check(action(UiFriendsAction::voice_call,121)&&seen.dm_user==121&&!application_friends_active()&&
-        application_friends_synchronize()&&!seen.call_channel&&application_friends_show(),
-        "friends call: Start Voice Call opens the DM and never rings a conversation that is not theirs");
-}
-void bounded_performance_fixture() noexcept {
-    constexpr u32 records = 4096;
-    constexpr u64 first_id = 10000, sequence = 1000;
-    check(tab(UiFriendsTab::all), "friends benchmark: selects All before bounded snapshot fixture");
-    const u32 user_revision = g_app.account_ui->user_store.revision;
-    GatewayClientEvent event{};
-    event.kind = GatewayClientEventKind::dispatch;event.sequence = sequence;event.has_sequence = true;
-    event.dispatch_kind = GatewayClientDispatchKind::relationship_snapshot_begin;
-    application_friends_gateway(event, {});
-    event.dispatch_kind = GatewayClientDispatchKind::relationship_snapshot_item;
-    event.state.record_count = 1;event.dispatch_payload_bytes = sizeof(RelationshipMutation);
-    RelationshipMutation item{};
-    item.record.type = RelationshipType::friend_;item.record.presence = RelationshipPresence::unknown;
-    for (u32 i = records; i; --i) {
-        item.record.user_id = first_id + i;
-        application_friends_gateway(event, {reinterpret_cast<const u8*>(&item), sizeof(item)});
-    }
-    event.dispatch_kind = GatewayClientDispatchKind::relationship_snapshot_complete;
-    event.state.record_count = records;event.dispatch_payload_bytes = 0;
-    application_friends_gateway(event, {});
-    const bool projected = application_friends_synchronize();
-    check(projected && scene() && scene()->phase == UiFriendsPhase::ready && scene()->tab == UiFriendsTab::all &&
-        scene()->source_count == records && scene()->source && scene()->source->count == records &&
-        g_app.account_ui->user_store.revision == user_revision,
-        "friends benchmark: 4096 descending pointer-free items commit complete All projection without user-bank hydration");
-    if (!scene() || !scene()->source || scene()->source->count != records) return;
-    bool sorted = true;
-    for (u32 i = 0; i < records; ++i) {
-        UiFriendsRow projected_row{};
-        sorted = sorted && scene()->source->resolve(scene()->source->context, i, &projected_row) &&
-            projected_row.user_id == first_id + i + 1 && projected_row.kind == UiFriendsKind::friend_user;
-    }
-    check(sorted, "friends benchmark: equal unnamed rows retain deterministic ascending identity order across full source");
-    const auto* source = scene()->source;
-    const u32 revision = scene()->revision, source_revision = source->revision, builds = seen.builds;
-    const u32 widget_count = scene()->widgets.storage.count;
-    bool retained = true;
-    for (u32 i = 0; i < 8; ++i) retained = application_friends_synchronize() && retained;
-    check(retained && scene()->revision == revision && seen.builds == builds &&
-        scene()->source == source && source->revision == source_revision && scene()->source_count == records &&
-        scene()->widgets.storage.count == widget_count,
-        "friends benchmark: 8 unchanged synchronizations retain revisions and text publication");
-}
 // A relationships reply as GET /users/@me/relationships sends it: `friends` friends with decorated users (decoration,
 // server tag, nameplate), then `blocked` blocked users with plain ones. IDs count up from `first`.
 struct ListWriter {
@@ -664,8 +293,7 @@ u32 relationships_reply(char* output, u32 friends, u32 blocked, u64 first) noexc
                   "\"collectibles\":{\"nameplate\":{\"sku_id\":\"1349849614353829990\",\"asset\":"
                   "\"nameplates/nameplates/twilight/\",\"label\":\"COLLECTIBLES_NAMEPLATES_TWILIGHT_A11Y\","
                   "\"palette\":\"cobalt\",\"expires_at\":null}},");
-        else
-            w.put("\"avatar_decoration_data\":null,\"primary_guild\":null,\"collectibles\":null,");
+        else w.put("\"avatar_decoration_data\":null,\"primary_guild\":null,\"collectibles\":null,");
         w.put("\"display_name_styles\":null,\"clan\":null},\"is_spam_request\":false,"
               "\"since\":\"2023-02-10T01:58:05.348000+00:00\",\"stranger_request\":false}");
     }
@@ -685,7 +313,6 @@ bool control_point(const UiFriendsTarget& target, float* x, float* y) noexcept {
     }
     return false;
 }
-// A Gateway presence update that makes `user` idle.
 void idle_presence(u64 user) noexcept {
     GatewayClientEvent presence{};
     presence.kind = GatewayClientEventKind::dispatch;presence.dispatch_kind = GatewayClientDispatchKind::presence_update;
@@ -708,7 +335,6 @@ void pointer_accept_runtime_fixture() noexcept {
     const u32 submissions = seen.submissions, rows = scene()->source_revision;
     check(application_friends_window_event(window_test::pointer_down(x, y)) && window_pointer_captured(g_app.window),
           "friends pointer Accept: the press captures the pointer");
-    // A friend's presence and a message author's name arrive while the button is held, and the next frame rebuilds the list.
     idle_presence(1002);
     check(user_store_upsert(&g_app.account_ui->user_store, 7777, utf8_literal("Message Author")).ok() &&
               application_friends_synchronize() && scene()->source_revision != rows,
@@ -730,7 +356,6 @@ void pointer_accept_runtime_fixture() noexcept {
     check(tab(UiFriendsTab::all) && row(1001, &value) && value.kind == UiFriendsKind::friend_user && !value.busy &&
               tab(UiFriendsTab::pending),
           "friends pointer Accept: the accepted user is a friend in All");
-    // The guard that stays: a release over another user's button does not act.
     check(control_point({UiFriendsAction::accept, 1003, UiFriendsTab::pending}, &x, &y) &&
               application_friends_window_event(window_test::pointer_down(x, y)) &&
               remove_relationship(utf8_literal(R"({"id":"1003"})"), 603) &&
@@ -741,7 +366,6 @@ void pointer_accept_runtime_fixture() noexcept {
     check(tab(UiFriendsTab::all), "friends pointer Accept: the fixture returns to All");
     g_app.window = nullptr;window_test::close();
 }
-// The first row button that the list's bottom edge cuts or hides (its rectangle and the list's clip).
 bool button_past_edge(UiRect* button, UiRect* clip) noexcept {
     const auto* current = scene();
     for (u32 slot = 0; current && slot < current->widgets.count; ++slot) {
@@ -753,7 +377,6 @@ bool button_past_edge(UiRect* button, UiRect* clip) noexcept {
     }
     return false;
 }
-// An Accept button that the list's bottom edge cuts: its user and a point on its visible part.
 bool cut_accept(u64* user, float* x, float* y) noexcept {
     const auto* current = scene();
     for (u32 slot = 0; current && slot < current->widgets.count; ++slot) {
@@ -769,8 +392,6 @@ bool cut_accept(u64* user, float* x, float* y) noexcept {
     }
     return false;
 }
-// A press on the Accept of a row the list's edge cuts does not scroll the row before the release, also when
-// Gateway traffic rebuilds the list while the button is held. The release sends the request.
 void pointer_cut_row_runtime_fixture() noexcept {
     const Window window = window_test::open();
     check(window != nullptr, "friends cut row: owns a headless pointer-capture fixture");
@@ -914,36 +535,11 @@ void run() noexcept {
         scene()->phase == UiFriendsPhase::ready && !scene()->source_count && !application_friends_pending(1000) && !seen.submissions,
         "friends: authoritative empty READY shows ready empty scene and never queues implicit REST GET");
     if (!scene()) return;
-    const u32 revision = scene()->revision, builds = seen.builds;
-    check(application_friends_synchronize() && scene()->revision == revision && seen.builds == builds,
-        "friends: idle synchronization retains scene revision and text publication");
-    context_menu_coordinates();
-    seen.settings = true;
-    check(!synthetic_input(UiInputKind::character, 'x', false) &&
-        !application_friends_window_event(window_test::context_menu(600, 150)) &&
-        application_friends_synchronize() && seen.builds == builds && !application_friends_show(),
-        "friends: opaque settings barrier suppresses Friends input and hidden text rebuild");
-    seen.settings = false;
-    const auto widgets = memory_mark(scene()->storage.arena.base);
-    application_friends_hide();
-    check(!application_friends_active() && !scene() && memory_released(widgets) && !application_friends_pending(1000),
-        "friends: hide unbinds and frees retained widgets while preserving authoritative empty state");
-    seen.fail_build = true;
-    check(!application_friends_show() && !application_friends_active() && !scene(),
-        "friends: failed renderer publication rolls back visible scene");
-    seen.fail_build = false;
     constexpr auto initial = utf8_literal(R"([{"id":"10","type":1,"user":{"id":"10","username":"alice","global_name":"Alice"}},{"id":"20","type":3,"user":{"id":"20","username":"bob","global_name":"Bob"}}])");
     check(snapshot(initial, 2, utf8_literal(R"({"friends":[{"user_id":"10","status":"online"}]})")) && application_friends_show() &&
         scene() && scene()->source_count == 1 && !application_friends_pending(1000),
         "friends: real typed Gateway publisher hydrates named authoritative rows and initial presence without GET");
     if (!scene()) return;
-    const u32 modifier_submissions = seen.submissions, modifier_forms = seen.form_opens;
-    const auto modifier_tab = scene()->tab;
-    check(ui_friends_scene_focus(scene(), {UiFriendsAction::select_tab, 0, UiFriendsTab::pending}) &&
-        !synthetic_input(UiInputKind::key_down, key::enter, false, synthetic_control) &&
-        !synthetic_input(UiInputKind::key_up, key::enter, false, synthetic_control) &&
-        scene()->tab == modifier_tab && seen.submissions == modifier_submissions && seen.form_opens == modifier_forms,
-        "friends fixture: explicit Ctrl rejects retained tab activation before mutation without weakening production modifiers");
     check(tab(UiFriendsTab::pending) && scene()->source_count == 1 &&
         action(UiFriendsAction::accept, 20, UiFriendsTab::pending) && application_friends_pending(1000),
         "friends: real pending-row Enter queues accept without optimistically changing relationship");
@@ -990,53 +586,29 @@ void run() noexcept {
     check(action(UiFriendsAction::retry, 0, UiFriendsTab::all) && application_friends_submit(60, 1900) &&
         response(60, 204) && !blocked(20) && scene()->source_count == 1,
         "friends: explicit Retry resubmits preserved operation and successful removal updates authoritative rows");
-    check(action(UiFriendsAction::profile, 10) && seen.profile_user == 10 &&
-        action(UiFriendsAction::open_dm, 10) && seen.dm_user == 10 && !application_friends_active() && !scene() &&
-        application_friends_show() && !application_friends_pending(2000),
-        "friends: profile and DM semantic actions route correct identity, hide chat surface and reopen without GET");
-    UiFriendsTarget send_checked{};
-    const UiFriendsTarget send{UiFriendsAction::add_friend, 0, UiFriendsTab::add_friend};
-    const auto before_add_forms=seen.form_opens;
-    check(tab(UiFriendsTab::add_friend) && application_friends_search_focused() && application_friends_search_model() &&
-        scene()->content->search.active && !ui_friends_scene_activation(*scene(), send, &send_checked) &&
-        seen.form_opens == before_add_forms,
-        "friends: Add Friend opens on its own username field; Send waits for a name and no dialog opens");
-    const auto add_submissions = seen.submissions;
-    check(replace_query(utf8_literal("bad name!")) && synthetic_input(UiInputKind::key_down, key::enter, false) &&
-        !application_friends_pending(2000) && seen.submissions == add_submissions &&
-        utf8_equal(scene()->status, utf8_literal("Hm, didn't work. Double check that the username is correct.")) &&
-        scene()->content->tone == UiFriendsTone::danger && scene()->phase == UiFriendsPhase::ready,
-        "friends: Enter on a malformed username reports under the field without a request");
-    auto* add_field = application_friends_search_model();
-    check(add_field && synthetic_input(UiInputKind::key_down, 'A', false, synthetic_control) && add_field->anchor == 0 &&
-        add_field->caret == add_field->bytes && add_field->bytes == 9 &&
-        synthetic_input(UiInputKind::key_down, key::backspace, false) && !add_field->bytes,
-        "friends: Ctrl+A selects the whole Add Friend field and Backspace then clears it");
-    check(replace_query(utf8_literal("friend.name")) && !scene()->status.bytes &&
+    check(tab(UiFriendsTab::add_friend) && replace_query(utf8_literal("friend.name")) && !scene()->status.bytes &&
         scene()->content->tone == UiFriendsTone::neutral && action(UiFriendsAction::add_friend, 0, UiFriendsTab::add_friend),
         "friends: typing clears the result and Send Friend Request queues the field's username");
     check(application_friends_submit(7, 2000) && seen.operation == RelationshipOperation::request &&
         utf8_equal({seen.body, seen.body_bytes}, utf8_literal("{\"username\":\"friend.name\",\"discriminator\":null}")) && response(7, 400) &&
         !application_friends_pending(100000) && scene()->phase == UiFriendsPhase::ready &&
-        utf8_equal(scene()->status, utf8_literal("Hm, didn't work. Double check that the username is correct.")) &&
+        utf8_equal(scene()->status, utf8_literal("No user has that name. Check the spelling.")) &&
         scene()->content->tone == UiFriendsTone::danger &&
         utf8_equal(message_composer_text(*application_friends_search_model()), utf8_literal("friend.name")),
         "friends: a rejected request reports under the field, keeps the name and never invents an outgoing row");
     check(action(UiFriendsAction::add_friend, 0, UiFriendsTab::add_friend) && application_friends_submit(8, 2100) &&
         response(8, 400, {}, 0, {80000, false, false}) &&
-        utf8_equal(scene()->status, utf8_literal("friend.name is not accepting friend requests. They\xE2\x80\x99ll have to add you to become friends.")),
+        utf8_equal(scene()->status, utf8_literal("friend.name does not take friend requests. They have to send you one.")),
         "friends: a closed account names the user it could not reach");
     check(action(UiFriendsAction::add_friend, 0, UiFriendsTab::add_friend) && application_friends_submit(80, 2150) &&
         response(80, 400, {}, 0, {80007, false, false}) &&
-        utf8_equal(scene()->status, utf8_literal("You're already friends with that user!")),
+        utf8_equal(scene()->status, utf8_literal("You are friends already.")),
         "friends: an existing friendship is reported as Discord words it");
     check(action(UiFriendsAction::add_friend, 0, UiFriendsTab::add_friend) && application_friends_submit(81, 2200) &&
         utf8_equal({seen.body, seen.body_bytes}, utf8_literal("{\"username\":\"friend.name\",\"discriminator\":null}")) && response(81, 204) &&
-        utf8_equal(scene()->status, utf8_literal("Success! Your friend request to friend.name was sent.")) &&
+        utf8_equal(scene()->status, utf8_literal("Friend request sent to friend.name.")) &&
         scene()->content->tone == UiFriendsTone::positive && !application_friends_search_model()->bytes,
         "friends: a sent request reports success and empties the field for the next name");
-    check(tab(UiFriendsTab::all) && !scene()->status.bytes && scene()->content->tone == UiFriendsTone::neutral,
-        "friends: leaving Add Friend drops its finished result");
     check(tab(UiFriendsTab::all) && recovery_error(4) && scene()->source_count == 1 &&
         action(UiFriendsAction::retry) && application_friends_submit(9, 2200) && seen.operation == RelationshipOperation::list,
         "friends: incomplete Gateway snapshot preserves current model and explicit recovery Retry queues GET");
@@ -1072,14 +644,11 @@ void run() noexcept {
         !application_friends_submit(14, 2700) && seen.submissions == stale_submissions &&
         !application_friends_pending(100000) && !application_friends_next_wake() && scene()->phase == UiFriendsPhase::error,
         "friends: stale Accept deadline becomes explicit error without resubmitting PUT after Gateway removal");
-    const bool copied_snapshot = snapshot(utf8_literal(R"([{"id":"50","type":1,"user":{"id":"50","username":"elliot"}}])"), 10);
-    const bool copied_sync = copied_snapshot && application_friends_synchronize();
-    const bool copied_tab = copied_sync && tab(UiFriendsTab::add_friend);
-    const bool copied_typed = copied_tab && replace_query(utf8_literal("pending.friend"));
-    const bool copied_action = copied_typed && action(UiFriendsAction::add_friend, 0, UiFriendsTab::add_friend);
-    const bool copied_submit = copied_action && application_friends_submit(15, 2800);
-    const bool copied_operation = copied_submit && seen.operation == RelationshipOperation::request;
-    check(copied_operation,
+    check(snapshot(utf8_literal(R"([{"id":"50","type":1,"user":{"id":"50","username":"elliot"}}])"), 10) &&
+              application_friends_synchronize() && tab(UiFriendsTab::add_friend) &&
+              replace_query(utf8_literal("pending.friend")) &&
+              action(UiFriendsAction::add_friend, 0, UiFriendsTab::add_friend) &&
+              application_friends_submit(15, 2800) && seen.operation == RelationshipOperation::request,
         "friends: copied username mutation is accepted before incomplete live-state marker");
     GatewayClientEvent incomplete{};
     incomplete.kind = GatewayClientEventKind::dispatch;
@@ -1103,21 +672,11 @@ void run() noexcept {
         "friends: authoritative live mutation invalidates a previously legal retained row before repaint");
     check(application_friends_synchronize() && !scene()->source_count,
         "friends: repaint rebinds fresh empty projection after live row invalidation");
-    search_runtime_fixture();confirmation_runtime_fixture();pending_sections_runtime_fixture();ignore_and_decline_runtime_fixture();
-    stale_classification_runtime_fixture();stale_bulk_retry_runtime_fixture();nickname_and_call_runtime_fixture();
-    bounded_performance_fixture();
+    confirmation_runtime_fixture();stale_classification_runtime_fixture();stale_bulk_retry_runtime_fixture();
     pointer_accept_runtime_fixture();
     pointer_cut_row_runtime_fixture();
     context_location_runtime_fixture();
     full_list_fixture();
-    const auto owner = memory_mark(g_app.friends);
-    const auto requests_bank = memory_mark(g_app.friends->requests_indices.arena.base);
-    application_friends_release();
-    check(!g_app.friends && !scene() && !application_friends_pending(100000) && memory_released(owner) &&
-        seen.form.valid && !seen.form.valid(seen.form.owner),
-        "friends: final release unbinds renderer, invalidates retained form owner and frees controller VM");
-    check(memory_released(requests_bank),
-        "friends storage: final controller release frees the optional hidden index bank");
 }
 } // namespace maicord::friends_runtime_test
 

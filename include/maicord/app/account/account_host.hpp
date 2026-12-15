@@ -11,20 +11,13 @@ inline constexpr u32 account_host_observation_ready = 1u << 1;
 inline constexpr u32 account_host_observation_session_saves = 1u << 2;
 inline constexpr u32 account_host_observation_session_save_failures = 1u << 3;
 
-enum class AccountHostError : u8 {
-    none,
-    invalid_input,
-    login_stop,
-    account_stop,
-};
+enum class AccountHostError : u8 { none, invalid_input, login_stop, account_stop };
 
 struct AccountHostResult {
     u32 native_error;
     AccountHostError error;
 
-    constexpr bool ok() const noexcept {
-        return error == AccountHostError::none;
-    }
+    constexpr bool ok() const noexcept { return error == AccountHostError::none; }
 };
 
 struct AccountHostStopResult {
@@ -34,9 +27,7 @@ struct AccountHostStopResult {
     u32 native_error;
     AccountHostError error;
 
-    constexpr bool ok() const noexcept {
-        return error == AccountHostError::none;
-    }
+    constexpr bool ok() const noexcept { return error == AccountHostError::none; }
 };
 
 struct AccountHost {
@@ -52,13 +43,12 @@ struct AccountHost {
     bool stop_failed;
 };
 
-static_assert(sizeof(AccountHost) == 216);
+static_assert(sizeof(AccountHost) == 200);
 
 // Attaches `module` to an empty host; an attached host keeps its module.
 AccountHostResult account_host_attach(AccountHost* host, HMODULE module) noexcept;
 // Moves source's ownership to destination and leaves source empty.
 void account_host_move(AccountHost* destination, AccountHost* source) noexcept;
-// Attaches the account module linked into this image.
 AccountHostResult account_host_load(AccountHost* host) noexcept;
 void account_host_release(AccountHost* host) noexcept;
 u32 account_host_observe(AccountHost* host, const AccountModuleStatus& status) noexcept;
@@ -86,4 +76,4 @@ u32 account_host_notification_handles(const AccountHost* host, HANDLE* output) n
 u32 account_host_wait_timeout(const AccountHost* host, u64 now_ms) noexcept;
 bool account_host_wake_due(const AccountHost* host, u64 now_ms) noexcept;
 
-} // namespace maicord
+}

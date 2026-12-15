@@ -35,7 +35,6 @@ struct AccountReconnect {
     bool gateway_down; // a running session lost its Gateway since READY/RESUMED
 };
 
-// A stop's reason from the coordinator error and pending requirement.
 AccountStopReason account_reconnect_classify(u8 coordinator_error, AccountRequirement required) noexcept;
 // The jittered delay before restart `attempt`: uniform in [d/2, d] where d
 // doubles from kAccountReconnectBaseMs up to kAccountReconnectCapMs.
@@ -58,4 +57,4 @@ void account_reconnect_reset(AccountReconnect*) noexcept;
 u64 account_reconnect_next_wake(const AccountReconnect&) noexcept;
 AccountConnectionBanner account_reconnect_banner(const AccountReconnect&) noexcept;
 
-} // namespace maicord
+}

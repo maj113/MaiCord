@@ -54,25 +54,16 @@ enum class AccountInventoryError : u8 {
 struct AccountInventoryResult {
     u32 native_error;
     AccountInventoryError error;
-    bool migrated;
 
-    constexpr bool ok() const noexcept {
-        return error == AccountInventoryError::none;
-    }
+    constexpr bool ok() const noexcept { return error == AccountInventoryError::none; }
 };
 
 // <application_directory>\accounts\accounts.inventory for the slot-0 paths.
 bool account_inventory_path(const AccountPaths& root, wchar_t* output, u32 capacity) noexcept;
 AccountInventoryResult account_inventory_load(const wchar_t* path, AccountInventory* inventory) noexcept;
 AccountInventoryResult account_inventory_save(const wchar_t* path, const AccountInventory& inventory) noexcept;
-// Loads the inventory. Without one, the single-profile layout's saved account
-// (slot 0) is adopted from its plaintext profile header (the credential is
-// never read or decrypted) and the new inventory is saved. No profile and no
-// inventory yields an empty inventory without writing anything.
-AccountInventoryResult account_inventory_open(const AccountPaths& root, AccountInventory* inventory,
-                                              u64 now_unix_ms) noexcept;
-// Reads only the 48-byte header of a protected profile; its ID is the user ID.
-bool account_inventory_profile_user(const wchar_t* profile_path, u64* user_id) noexcept;
+// Loads the inventory; without one, the inventory is empty and nothing is written.
+AccountInventoryResult account_inventory_open(const AccountPaths& root, AccountInventory* inventory) noexcept;
 
 const AccountInventoryEntry* account_inventory_find_slot(const AccountInventory& inventory, u32 slot) noexcept;
 const AccountInventoryEntry* account_inventory_find_user(const AccountInventory& inventory,
@@ -100,4 +91,4 @@ inline Utf8View account_inventory_avatar_hash(const AccountInventoryEntry& entry
     return {entry.avatar_hash, entry.avatar_hash_bytes};
 }
 
-} // namespace maicord
+}

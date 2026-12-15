@@ -5,7 +5,6 @@
 #include "maicord/core/memory.hpp"
 #include "maicord/core/time.hpp"
 
-
 namespace maicord {
 namespace {
 
@@ -23,9 +22,7 @@ inline constexpr u32 kPayloadCapacity = kPayloadHeaderBytes + kGatewaySessionIdC
                                         kGatewayResumeUrlCapacity - 1 + kHeartbeatBytes + 4 +
                                         kCookieJarPersistentMaximumBytes;
 
-AccountFileResult failure(AccountFileError error) noexcept {
-    return AccountFileResult{0, 0, error};
-}
+AccountFileResult failure(AccountFileError error) noexcept { return AccountFileResult{0, 0, error}; }
 
 bool snapshot_valid(const GatewayUserSessionSnapshot& snapshot) noexcept {
     return snapshot.profile_id != 0 && ((snapshot.has_resume && gateway_resume_validate(snapshot.resume)) ||
@@ -33,9 +30,9 @@ bool snapshot_valid(const GatewayUserSessionSnapshot& snapshot) noexcept {
 }
 
 // The caller's buffer is zeroed: bytes 24..32 stay zero.
-void make_entropy(u64 profile_id, u32 flags, u32 version, u8 (&output)[kAccountFileEntropyBytes]) noexcept {
+void make_entropy(u64 profile_id, u32 flags, u8 (&output)[kAccountFileEntropyBytes]) noexcept {
     copy_bytes(output, kMagic, sizeof(kMagic));
-    byte_store_le32(output + 8, version);
+    byte_store_le32(output + 8, kUserAccountSessionStoreVersion);
     byte_store_le32(output + 12, flags);
     byte_store_le64(output + 16, profile_id);
 }
@@ -48,8 +45,7 @@ u32 store_flags(const GatewayUserSessionSnapshot& snapshot, const ClientHeartbea
 
 bool encode(const GatewayUserSessionSnapshot& snapshot, const ClientHeartbeatSession* heartbeat,
             CookieJar* cookies, SecureBuffer* payload, u32* flags_output) noexcept {
-    if (!secure_buffer_initialize(payload, kPayloadCapacity).ok())
-        return false;
+    if (!secure_buffer_initialize(payload, kPayloadCapacity).ok()) return false;
     const u32 session_bytes = snapshot.has_resume ? snapshot.resume.session_id_bytes : 0;
     const u32 url_bytes = snapshot.has_resume ? snapshot.resume.resume_url_bytes : 0;
     u32 bytes = kPayloadHeaderBytes + session_bytes + url_bytes + (heartbeat ? kHeartbeatBytes : 0);
@@ -84,17 +80,15 @@ bool encode(const GatewayUserSessionSnapshot& snapshot, const ClientHeartbeatSes
 }
 
 // Fills the caller's zeroed snapshot and heartbeat. The caller drops them when this fails.
-bool decode(const SecureBuffer& payload, u64 expected_profile_id, u32 expected_flags, u32 version,
+bool decode(const SecureBuffer& payload, u64 expected_profile_id, u32 expected_flags,
             GatewayUserSessionSnapshot* snapshot, ClientHeartbeatSession* heartbeat,
             CookieJar* cookies) noexcept {
     const u32 heartbeat_bytes = (expected_flags & kFlagHeartbeat) ? kHeartbeatBytes : 0;
     const bool has_cookies = (expected_flags & kFlagCookies) != 0;
-    if (payload.bytes < kPayloadHeaderBytes || byte_load_le32(payload.data) != version ||
+    if (payload.bytes < kPayloadHeaderBytes || byte_load_le32(payload.data) != kUserAccountSessionStoreVersion ||
         byte_load_le32(payload.data + 4) != expected_flags ||
-        byte_load_le64(payload.data + 8) != expected_profile_id || (heartbeat_bytes && version < 3) ||
-        (has_cookies && version < 4)) {
+        byte_load_le64(payload.data + 8) != expected_profile_id)
         return false;
-    }
     const u32 session_bytes = byte_load_le32(payload.data + 24);
     const u32 url_bytes = byte_load_le32(payload.data + 28);
     const u64 cookie_offset = u64{kPayloadHeaderBytes} + session_bytes + url_bytes + heartbeat_bytes;
@@ -102,9 +96,8 @@ bool decode(const SecureBuffer& payload, u64 expected_profile_id, u32 expected_f
         has_cookies && cookie_offset + 4 <= payload.bytes ? byte_load_le32(payload.data + cookie_offset) : 0;
     if (session_bytes >= kGatewaySessionIdCapacity || url_bytes >= kGatewayResumeUrlCapacity ||
         (has_cookies && (!cookie_bytes || cookie_bytes > kCookieJarPersistentMaximumBytes)) ||
-        cookie_offset + (has_cookies ? 4ull + cookie_bytes : 0) != payload.bytes) {
+        cookie_offset + (has_cookies ? 4ull + cookie_bytes : 0) != payload.bytes)
         return false;
-    }
     ClientHeartbeatSession& restored = *heartbeat;
     if (heartbeat_bytes) {
         const u8* record = payload.data + kPayloadHeaderBytes + session_bytes + url_bytes;
@@ -112,16 +105,13 @@ bool decode(const SecureBuffer& payload, u64 expected_profile_id, u32 expected_f
         restored.last_used_ms = byte_load_le64(record + 8);
         copy_bytes(restored.uuid, record + 16, kGatewayUserLaunchIdBytes);
         restored.valid = true;
-        if (!client_heartbeat_session_valid(restored))
-            return false;
+        if (!client_heartbeat_session_valid(restored)) return false;
     }
     GatewayUserSessionSnapshot& decoded = *snapshot;
     decoded.profile_id = expected_profile_id;
     decoded.self_user_id = byte_load_le64(payload.data + 32);
     if ((expected_flags & kFlagResume) != 0) {
-        if (session_bytes == 0 || url_bytes == 0) {
-            return false;
-        }
+        if (session_bytes == 0 || url_bytes == 0) return false;
         decoded.resume.valid = true;
         decoded.resume.sequence = byte_load_le64(payload.data + 16);
         decoded.resume.session_id_bytes = static_cast<u16>(session_bytes);
@@ -130,9 +120,7 @@ bool decode(const SecureBuffer& payload, u64 expected_profile_id, u32 expected_f
         copy_bytes(decoded.resume.resume_url, payload.data + kPayloadHeaderBytes + session_bytes,
                    url_bytes);
         decoded.has_resume = true;
-        if (!gateway_resume_validate(decoded.resume)) {
-            return false;
-        }
+        if (!gateway_resume_validate(decoded.resume)) return false;
     } else if (session_bytes != 0 || url_bytes != 0 || byte_load_le64(payload.data + 16) != 0) {
         return false;
     }
@@ -143,31 +131,27 @@ bool decode(const SecureBuffer& payload, u64 expected_profile_id, u32 expected_f
 
 struct HeaderCheck {
     u64 profile_id;
-    u32 flags, version;
+    u32 flags;
 };
 
-// Version 2 (0.2.0 to 0.4.0) is still read: a saved account untouched since then keeps that file. The profile id is
-// at 24, the flags at 32, and 36..40 is zero.
+// The profile id is at 24, the flags at 32, and 36..40 is zero.
 AccountFileError check_header(ConstSlice<u8> file, void* context, u8 (&entropy)[kAccountFileEntropyBytes]) noexcept {
     auto* header = static_cast<HeaderCheck*>(context);
-    header->version = byte_load_le32(file.data + 8);
-    if (header->version < 2 || header->version > kUserAccountSessionStoreVersion)
-        return AccountFileError::version;
+    if (byte_load_le32(file.data + 8) != kUserAccountSessionStoreVersion) return AccountFileError::version;
     header->flags = byte_load_le32(file.data + 32);
     if (!bytes_equal(file.data, kMagic, sizeof(kMagic)) || byte_load_le64(file.data + 24) != header->profile_id ||
         (header->flags & ~kKnownFlags) != 0 || byte_load_le32(file.data + 36) != 0)
         return AccountFileError::format;
-    make_entropy(header->profile_id, header->flags, header->version, entropy);
+    make_entropy(header->profile_id, header->flags, entropy);
     return AccountFileError::none;
 }
 
-} // namespace
+}
 
 AccountFileResult account_user_session_store_save(
     const wchar_t* path, const GatewayUserSessionSnapshot& snapshot,
     const ClientHeartbeatSession* heartbeat, CookieJar* cookies) noexcept {
-    if (!snapshot_valid(snapshot))
-        return failure(AccountFileError::invalid_input);
+    if (!snapshot_valid(snapshot)) return failure(AccountFileError::invalid_input);
     SecureBuffer payload{};
     u32 flags = 0;
     if (!encode(snapshot, heartbeat, cookies, &payload, &flags)) {
@@ -175,7 +159,7 @@ AccountFileResult account_user_session_store_save(
         return failure(AccountFileError::memory);
     }
     u8 entropy[kAccountFileEntropyBytes]{};
-    make_entropy(snapshot.profile_id, flags, kUserAccountSessionStoreVersion, entropy);
+    make_entropy(snapshot.profile_id, flags, entropy);
     u8 header[kHeaderBytes]{};
     copy_bytes(header, kMagic, sizeof(kMagic));
     byte_store_le32(header + 8, kUserAccountSessionStoreVersion);
@@ -191,24 +175,19 @@ AccountFileResult account_user_session_store_save(
 AccountFileResult account_user_session_store_load(const wchar_t* path, u64 expected_profile_id,
                                                   GatewayUserSessionSnapshot* snapshot,
                                                   ClientHeartbeatSession* heartbeat, CookieJar* cookies) noexcept {
-    if (expected_profile_id == 0)
-        return failure(AccountFileError::invalid_input);
-    HeaderCheck header{expected_profile_id, 0, 0};
+    if (expected_profile_id == 0) return failure(AccountFileError::invalid_input);
+    HeaderCheck header{expected_profile_id, 0};
     SecureBuffer payload{};
     AccountFileResult loaded = account_file_load(path, kHeaderBytes, kAccountSessionStoreMaximumFileBytes,
                                                  kPayloadCapacity, check_header, &header, &payload);
-    if (!loaded.ok())
-        return loaded;
+    if (!loaded.ok()) return loaded;
     GatewayUserSessionSnapshot decoded{};
     ClientHeartbeatSession restored{};
-    const bool valid =
-        decode(payload, expected_profile_id, header.flags, header.version, &decoded, &restored, cookies);
+    const bool valid = decode(payload, expected_profile_id, header.flags, &decoded, &restored, cookies);
     secure_buffer_release(&payload);
-    if (!valid)
-        return failure(AccountFileError::format);
+    if (!valid) return failure(AccountFileError::format);
     *snapshot = decoded;
-    if (heartbeat)
-        *heartbeat = restored;
+    if (heartbeat) *heartbeat = restored;
     return loaded;
 }
 
@@ -243,7 +222,7 @@ u64 save_sequence(const GatewayUserSessionSnapshot& snapshot) noexcept {
     return snapshot.has_resume ? snapshot.resume.sequence : 0;
 }
 
-} // namespace
+}
 
 bool account_session_save_state_current(const AccountSessionSaveState& state,
                                         const GatewayUserSessionSnapshot& snapshot,
@@ -261,4 +240,4 @@ void account_session_save_state_record(AccountSessionSaveState* state,
     state->known = true;
 }
 
-} // namespace maicord
+}

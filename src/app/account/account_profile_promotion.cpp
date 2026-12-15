@@ -2,7 +2,6 @@
 #include "maicord/core/memory.hpp"
 #include "maicord/core/win32_error.hpp"
 
-
 namespace maicord {
 namespace {
 
@@ -16,20 +15,19 @@ AccountProfilePromotionResult success(AccountProfilePromotionPhase phase) noexce
 }
 
 bool valid_source(const AccountProfile& source) noexcept {
-    return source.metadata.profile_id != 0 && source.credential.data && source.credential.locked &&
+    return source.metadata.profile_id != 0 && source.credential.data &&
            source.credential.capacity != 0 && source.credential.bytes != 0 &&
            source.credential.bytes <= source.credential.capacity &&
            source.credential.bytes <= kAccountProfileMaximumCredentialBytes;
 }
 
-} // namespace
+}
 
 AccountProfilePromotionResult account_profile_promotion_stage(AccountProfilePromotion* promotion,
                                                               AccountProfile* source) noexcept {
     if (promotion->state.phase != AccountProfilePromotionPhase::empty || promotion->profile.credential.data ||
-        !valid_source(*source)) {
+        !valid_source(*source))
         return failure(promotion->state.phase, AccountProfilePromotionError::invalid_input, ERROR_INVALID_PARAMETER);
-    }
     if (!secure_buffer_transfer(&promotion->profile.credential, &source->credential)) {
         promotion->state =
             failure(AccountProfilePromotionPhase::empty, AccountProfilePromotionError::credential, ERROR_INVALID_STATE);
@@ -66,4 +64,4 @@ bool account_profile_promotion_has_credential(const AccountProfilePromotion& pro
     return promotion.state.phase == AccountProfilePromotionPhase::staged && valid_source(promotion.profile);
 }
 
-} // namespace maicord
+}

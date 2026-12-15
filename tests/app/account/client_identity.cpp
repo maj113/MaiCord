@@ -15,9 +15,7 @@ namespace {
 constexpr char kLaunchId[] = "11111111-2222-4333-8444-555555555555";
 constexpr char kSignature[] = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee";
 
-Utf8View text(const char* value) noexcept {
-    return {value, c_string_length(value)};
-}
+Utf8View text(const char* value) noexcept { return {value, c_string_length(value)}; }
 
 bool properties_json_equal(const GatewayUserProperties& properties, const char* expected) noexcept {
     u8 output[2048];
@@ -32,19 +30,19 @@ void test_windows_layout(void (*check)(bool, const char*) noexcept) noexcept {
         text(kLaunchId),
         utf8_literal("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) "
                      "discord/1.0.9267 Chrome/152.0.7977.169 Electron/44.10.0 Safari/537.36"),
-        utf8_literal("44.10.0"), utf8_literal("26100"), 681'709, 97'793, text(kSignature)};
-    check(properties_json_equal(
-              properties,
-              "{\"os\":\"Windows\",\"browser\":\"Discord Client\",\"release_channel\":\"stable\","
-              "\"client_version\":\"1.0.9267\",\"os_version\":\"10.0.26100\",\"os_version_is_release\":true,"
-              "\"os_sdk_version\":\"26100\",\"os_arch\":\"x64\","
-              "\"app_arch\":\"x64\",\"system_locale\":\"en-US\",\"has_client_mods\":false,"
-              "\"client_launch_id\":\"11111111-2222-4333-8444-555555555555\","
-              "\"browser_user_agent\":\"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like "
-              "Gecko) discord/1.0.9267 Chrome/152.0.7977.169 Electron/44.10.0 Safari/537.36\","
-              "\"browser_version\":\"44.10.0\",\"client_build_number\":681709,"
-              "\"native_build_number\":97793,\"client_event_source\":null,"
-              "\"launch_signature\":\"aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee\"}"),
+        utf8_literal("44.10.0"), utf8_literal("26100"), 693'686, 97'793, text(kSignature)};
+    constexpr char kWindowsJson[] =
+        "{\"os\":\"Windows\",\"browser\":\"Discord Client\",\"release_channel\":\"stable\","
+        "\"client_version\":\"1.0.9267\",\"os_version\":\"10.0.26100\",\"os_version_is_release\":true,"
+        "\"os_sdk_version\":\"26100\",\"os_arch\":\"x64\","
+        "\"app_arch\":\"x64\",\"system_locale\":\"en-US\",\"has_client_mods\":false,"
+        "\"client_launch_id\":\"11111111-2222-4333-8444-555555555555\","
+        "\"browser_user_agent\":\"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like "
+        "Gecko) discord/1.0.9267 Chrome/152.0.7977.169 Electron/44.10.0 Safari/537.36\","
+        "\"browser_version\":\"44.10.0\",\"client_build_number\":693686,"
+        "\"native_build_number\":97793,\"client_event_source\":null,"
+        "\"launch_signature\":\"aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee\"}";
+    check(properties_json_equal(properties, kWindowsJson),
           "the Windows client's properties keep their order, with os_sdk_version right after os_version_is_release");
     properties.os_sdk_version = {};
     u8 output[2048];
@@ -56,20 +54,7 @@ void test_windows_layout(void (*check)(bool, const char*) noexcept) noexcept {
     properties.distro = utf8_literal("Distro");
     properties.runtime_environment = utf8_literal("native");
     properties.display_server = utf8_literal("x11");
-    check(properties_json_equal(properties, "{\"os\":\"Windows\",\"browser\":\"Discord Client\",\"release_channel\":"
-                                            "\"stable\",\"client_version\":\"1.0.9267\",\"os_version\":"
-                                            "\"10.0.26100\",\"os_version_is_release\":true,"
-                                            "\"os_sdk_version\":\"26100\",\"os_arch\":\"x64\",\"app_arch\":\"x64\","
-                                            "\"system_locale\":\"en-US\",\"has_client_mods\":false,"
-                                            "\"client_launch_id\":\"11111111-2222-4333-8444-555555555555\","
-                                            "\"browser_user_agent\":\"Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
-                                            "AppleWebKit/537.36 (KHTML, like Gecko) discord/1.0.9267 "
-                                            "Chrome/152.0.7977.169 Electron/44.10.0 Safari/537.36\","
-                                            "\"browser_version\":\"44.10.0\","
-                                            "\"client_build_number\":681709,\"native_build_number\":97793,"
-                                            "\"client_event_source\":null,"
-                                            "\"launch_signature\":\"aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee\"}"),
-          "the Linux fields are not written into a Windows object");
+    check(properties_json_equal(properties, kWindowsJson), "the Linux fields are not written into a Windows object");
 }
 
 #if !defined(_WIN32)
@@ -113,7 +98,7 @@ void test_exact_object(void (*check)(bool, const char*) noexcept) noexcept {
                   "Gecko) discord/1.0.168 Chrome/152.0.7977.169 Electron/44.10.0 Safari/537.36\","
                   "\"browser_version\":\"44.10.0\",\"window_manager\":\"ubuntu:GNOME,ubuntu\","
                   "\"distro\":\"Ubuntu 24.04.1 LTS\",\"runtime_environment\":\"native\","
-                  "\"display_server\":\"wayland\",\"client_build_number\":681709,"
+                  "\"display_server\":\"wayland\",\"client_build_number\":693686,"
                   "\"native_build_number\":97685,\"client_event_source\":null,"
                   "\"launch_signature\":\"aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee\"}"),
           "a GNOME Wayland Ubuntu host reports the Linux client's exact property object");
@@ -154,7 +139,6 @@ void test_runtime_round_trip(void (*check)(bool, const char*) noexcept) noexcept
 }
 
 void test_other_hosts(void (*check)(bool, const char*) noexcept) noexcept {
-    // A Flatpak KDE X11 host in French, the interface languages in $LANGUAGE, lsb-release naming the distribution.
     static Built french;
     LinuxClientEnvironment environment{};
     environment.kernel_release = utf8_literal("5.15.153.1-microsoft-standard-WSL2");
@@ -179,7 +163,6 @@ void test_other_hosts(void (*check)(bool, const char*) noexcept) noexcept {
               utf8_equal({french.storage.discord_locale, french.storage.discord_locale_bytes}, utf8_literal("fr")),
           "$LANGUAGE leads the locale and the language list; lsb-release names the distro; Flatpak outranks Snap");
 
-    // Nothing set, nothing readable: the fallbacks and the omitted distro.
     static Built bare;
     LinuxClientEnvironment minimal{};
     minimal.kernel_release = utf8_literal("6.1.0");
@@ -215,7 +198,6 @@ void test_other_hosts(void (*check)(bool, const char*) noexcept) noexcept {
               empty.properties.display_server.bytes == 0 && utf8_equal(empty.properties.system_locale, utf8_literal("de")),
           "set-but-empty variables keep their empty value, and an empty $LC_ALL does not override $LANG");
 
-    // Locale precedence and normalisation.
     char locale[16];
     const auto locale_of = [&](const char* language, const char* lc_all, const char* lc_messages, const char* lang) {
         LinuxClientEnvironment host{};
@@ -266,7 +248,6 @@ void test_other_hosts(void (*check)(bool, const char*) noexcept) noexcept {
           "an unknown kernel release is an error rather than an invented os_version");
 }
 
-// The real host: whatever it is, the reading is well formed and builds a configuration the Gateway accepts.
 void test_running_host(void (*check)(bool, const char*) noexcept) noexcept {
     static LinuxClientEnvironmentBuffer buffer;
     const LinuxClientEnvironment environment = linux_client_environment_read(&buffer);

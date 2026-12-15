@@ -22,12 +22,9 @@ UserAccountCoordinatorResult rest_start_failure(const RestClientResult& started)
 
 // The one caller (user_account_coordinator_start) checked the source credential first.
 bool duplicate_credential(const SecureBuffer& source, SecureBuffer* destination) noexcept {
-    if (destination->data || source.bytes > kAccountProfileMaximumCredentialBytes)
-        return false;
+    if (destination->data || source.bytes > kAccountProfileMaximumCredentialBytes) return false;
     const SecureBufferResult initialized = secure_buffer_initialize(destination, source.bytes);
-    if (!initialized.ok()) {
-        return false;
-    }
+    if (!initialized.ok()) return false;
     if (!secure_buffer_assign(destination, secure_buffer_view(source)).ok()) {
         secure_buffer_release(destination);
         return false;
@@ -36,11 +33,8 @@ bool duplicate_credential(const SecureBuffer& source, SecureBuffer* destination)
 }
 
 void cleanup_failed_start(UserAccountCoordinator* coordinator, SecureBuffer* rest_credential) noexcept {
-    if (coordinator->details.worker.thread)
-        rest_client_stop(&coordinator->details, 5'000);
-    if (coordinator->rest.worker.thread) {
-        rest_client_stop(&coordinator->rest, 5'000);
-    }
+    if (coordinator->details.worker.thread) rest_client_stop(&coordinator->details, 5'000);
+    if (coordinator->rest.worker.thread) rest_client_stop(&coordinator->rest, 5'000);
     secure_buffer_release(rest_credential);
     secure_clear_bytes(coordinator, sizeof(*coordinator));
 }
@@ -53,17 +47,16 @@ void set_failure(UserAccountCoordinator* coordinator, UserAccountCoordinatorErro
     coordinator->state.gateway_restart_at_ms = 0;
 }
 
-} // namespace
+}
 
 UserAccountCoordinatorResult user_account_coordinator_start(UserAccountCoordinator* coordinator,
                                                             AccountProfile* profile,
                                                             const GatewayUserClientConfiguration* configuration,
                                                             Utf8View timezone, Utf8View accept_language) noexcept {
     if (coordinator->state.phase != UserAccountCoordinatorPhase::empty ||
-        profile->metadata.profile_id == 0 || !profile->credential.data || !profile->credential.locked ||
-        profile->credential.bytes == 0 || !gateway_user_client_configuration_validate(*configuration)) {
+        profile->metadata.profile_id == 0 || !profile->credential.data ||
+        profile->credential.bytes == 0 || !gateway_user_client_configuration_validate(*configuration))
         return invalid_result();
-    }
 
     u8 json_scratch[kRestUserSuperPropertiesMaximumBytes];
     u8 super_properties[kRestUserSuperPropertiesMaximumBytes];
@@ -181,8 +174,7 @@ bool user_account_coordinator_gateway_restart_due(const UserAccountCoordinator* 
 UserAccountCoordinatorResult user_account_coordinator_restart_gateway(
     UserAccountCoordinator* coordinator, const GatewayUserClientConfiguration* configuration,
     u64 now_ms) noexcept {
-    if (!user_account_coordinator_gateway_restart_due(coordinator, now_ms))
-        return coordinator->state;
+    if (!user_account_coordinator_gateway_restart_due(coordinator, now_ms)) return coordinator->state;
     AccountProfile profile{};
     const GatewayClientResult stopped =
         gateway_client_stop_return_user_profile(&coordinator->gateway, 5'000, &profile);
@@ -219,35 +211,28 @@ bool user_account_coordinator_snapshot_session(const UserAccountCoordinator* coo
                                                GatewayUserSessionSnapshot* snapshot) noexcept {
     if (coordinator->metadata.profile_id == 0 ||
         coordinator->state.phase == UserAccountCoordinatorPhase::empty ||
-        coordinator->state.phase == UserAccountCoordinatorPhase::stopped) {
+        coordinator->state.phase == UserAccountCoordinatorPhase::stopped)
         return false;
-    }
     return gateway_client_snapshot_user_session(&coordinator->gateway, snapshot);
 }
 
 bool user_account_coordinator_take_refreshed_credential(UserAccountCoordinator* coordinator,
                                                         SecureBuffer* output) noexcept {
-    if (!gateway_client_take_refreshed_credential(&coordinator->gateway, output))
-        return false;
+    if (!gateway_client_take_refreshed_credential(&coordinator->gateway, output)) return false;
     // REST writes every later request head with it; a 401 to a request already sent with the old one is not a
     // rejection of the session.
     const ConstSlice<u8> token = secure_buffer_view(*output);
-    if (coordinator->rest.runtime)
-        rest_client_replace_credential(&coordinator->rest, token);
-    if (coordinator->details.runtime)
-        rest_client_replace_credential(&coordinator->details, token);
+    if (coordinator->rest.runtime) rest_client_replace_credential(&coordinator->rest, token);
+    if (coordinator->details.runtime) rest_client_replace_credential(&coordinator->details, token);
     return true;
 }
 
 bool user_account_coordinator_replace_credential(UserAccountCoordinator* coordinator,
                                                  ConstSlice<u8> token) noexcept {
-    if (!gateway_client_replace_credential(&coordinator->gateway, token))
-        return false;
+    if (!gateway_client_replace_credential(&coordinator->gateway, token)) return false;
     coordinator->credential_replaced = true;
-    if (coordinator->rest.runtime)
-        rest_client_replace_credential(&coordinator->rest, token);
-    if (coordinator->details.runtime)
-        rest_client_replace_credential(&coordinator->details, token);
+    if (coordinator->rest.runtime) rest_client_replace_credential(&coordinator->rest, token);
+    if (coordinator->details.runtime) rest_client_replace_credential(&coordinator->details, token);
     return true;
 }
 
@@ -255,21 +240,17 @@ UserAccountCoordinatorResult user_account_coordinator_stop(UserAccountCoordinato
                                                            u32 timeout_ms,
                                                            GatewayUserSessionSnapshot* snapshot) noexcept {
     if (timeout_ms == 0 || coordinator->state.phase == UserAccountCoordinatorPhase::empty ||
-        coordinator->state.phase == UserAccountCoordinatorPhase::stopped) {
+        coordinator->state.phase == UserAccountCoordinatorPhase::stopped)
         return invalid_result();
-    }
     coordinator->state.phase = UserAccountCoordinatorPhase::stopping;
-    if (snapshot) {
-        gateway_client_snapshot_user_session(&coordinator->gateway, snapshot);
-    }
+    if (snapshot) gateway_client_snapshot_user_session(&coordinator->gateway, snapshot);
     AccountProfile returned{};
     const GatewayClientResult gateway_stopped =
         gateway_client_stop_return_user_profile(&coordinator->gateway, timeout_ms, &returned);
     const RestClientResult rest_stopped = coordinator->rest.worker.thread
                                               ? rest_client_stop(&coordinator->rest, timeout_ms)
                                               : RestClientResult{};
-    if (coordinator->details.worker.thread)
-        rest_client_stop(&coordinator->details, timeout_ms);
+    if (coordinator->details.worker.thread) rest_client_stop(&coordinator->details, timeout_ms);
     account_profile_release(&returned);
     // Stop results retain the original transport failure even after successful
     // teardown. Ownership, rather than the old error, decides whether we can release.
@@ -294,16 +275,11 @@ UserAccountCoordinatorResult user_account_coordinator_stop(UserAccountCoordinato
 u32 user_account_coordinator_notification_handles(const UserAccountCoordinator* coordinator, HANDLE* output) noexcept {
     u32 count = 0;
     const HANDLE rest = rest_client_notification_handle(&coordinator->rest);
-    if (rest) {
-        output[count++] = rest;
-    }
+    if (rest) output[count++] = rest;
     const HANDLE details = rest_client_notification_handle(&coordinator->details);
-    if (details)
-        output[count++] = details;
+    if (details) output[count++] = details;
     const HANDLE gateway = gateway_client_notification_handle(&coordinator->gateway);
-    if (gateway) {
-        output[count++] = gateway;
-    }
+    if (gateway) output[count++] = gateway;
     return count;
 }
 
@@ -324,8 +300,7 @@ RestClient* user_account_coordinator_startup_rest(UserAccountCoordinator* coordi
 RestClientTakeResult user_account_coordinator_take(UserAccountCoordinator* coordinator,
                                                    RestClientResponse* response, Slice<u8> body) noexcept {
     auto* rest = user_account_coordinator_startup_rest(coordinator);
-    if (!rest)
-        return {0, RestClientTakeError::invalid_input};
+    if (!rest) return {0, RestClientTakeError::invalid_input};
     auto result = rest_client_take_response(rest, response, body);
     return result.error == RestClientTakeError::empty && user_account_coordinator_rest(coordinator, true)
                ? rest_client_take_response(&coordinator->details, response, body)
@@ -336,4 +311,4 @@ GatewayClient* user_account_coordinator_gateway(UserAccountCoordinator* coordina
     return coordinator->gateway.runtime ? &coordinator->gateway : nullptr;
 }
 
-} // namespace maicord
+}

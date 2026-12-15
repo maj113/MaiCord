@@ -6,7 +6,6 @@
 
 namespace maicord {
 namespace {
-// The live fixture talks only to the receiver's own loopback listener.
 constexpr u32 kPatienceMs = 10000;
 bool wait_phase(const BrowserSignInReceiver* receiver, BrowserSignInReceiverPhase phase) noexcept {
     const u64 end = GetTickCount64() + kPatienceMs;
@@ -28,7 +27,6 @@ Utf8View handoff(Wire* body, Utf8View token) noexcept {
     body->add(utf8_literal("\"},\"nonce\":\"n1\"}"));
     return {reinterpret_cast<const char*>(body->data), body->bytes};
 }
-// Sends one request; returns the reply length (0: the server closed without one).
 u32 send_request(u16 port, const Wire& wire, u8* reply, u32 capacity) noexcept {
     const SOCKET handle = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
     if (handle == INVALID_SOCKET) return 0;
@@ -68,7 +66,6 @@ u32 get(u16 port, Utf8View token, u8* reply, u32 capacity) noexcept {
     wire.number(port); wire.add(utf8_literal("\r\n\r\n"));
     return send_request(port, wire, reply, capacity);
 }
-// Takes the current candidate; true when its exchange body holds token.
 bool take(BrowserSignInReceiver* receiver, Utf8View token, u64* candidate) noexcept {
     SecureBuffer exchange{};
     if (!secure_buffer_initialize(&exchange, kBrowserSignInMaximumBodyBytes).ok()) return false;
@@ -121,7 +118,6 @@ void live_worker(void (*check)(bool, const char*) noexcept) noexcept {
 }
 } // namespace
 
-// The shared worker is covered live here and in the captcha bridge fixture.
 void test_browser_sign_in_receiver(void (*check)(bool, const char*) noexcept) noexcept {
     live_worker(check);
     BrowserSignInReceiver receiver{};

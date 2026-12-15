@@ -15,12 +15,11 @@ GatewayClientSelfStatusSnapshot backend() noexcept {
 void observe(const GatewayClientSelfStatusSnapshot& self, ConstSlice<u8> group) noexcept {
     account_module_self_status_observe(g_app.account.instance, self.profile_id, self.self_user_id, group);
 }
-} // namespace
+}
 
 GatewayClientSelfStatusSnapshot application_self_status_snapshot() noexcept {
     auto snapshot = backend();
     bool saving = false;
-    // The status the session publishes waits for its save.
     if (application_user_settings_group(user_settings_status, nullptr, &saving) && saving)
         snapshot.pending = true;
     return snapshot;
@@ -31,14 +30,11 @@ UiPresence application_self_presence(u64 self_user_id) noexcept {
 // The callers (the account menu's four status items, the hub's online) give a settable status, never unknown.
 bool application_self_status_request(GatewayUserStatus status) noexcept {
     const auto self = backend();
-    if (!self.available)
-        return false;
-    if (self.authoritative && self.status == status)
-        return true;
+    if (!self.available) return false;
+    if (self.authoritative && self.status == status) return true;
     ConstSlice<u8> group{};
     u8 output[kSelfStatusSettingsMaximumGroupBytes + 64];
-    if (!application_user_settings_group(user_settings_status, &group))
-        return false;
+    if (!application_user_settings_group(user_settings_status, &group)) return false;
     const auto written =
         self_status_settings_write_status(group, status, clock_unix_milliseconds(), {output, sizeof(output)});
     return written.ok() && application_self_status_publish({output, written.bytes});
@@ -58,4 +54,4 @@ void application_self_status_settled() noexcept {
         observe(backend(), group);
     application_request_frame();
 }
-} // namespace maicord::app_detail
+}

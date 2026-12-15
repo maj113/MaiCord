@@ -12,15 +12,13 @@ BrowserSignInReceiverStatus browser_login_start(BrowserLogin* owner, u64 generat
 }
 
 BrowserSignInReceiverStatus browser_login_status(BrowserLogin* owner) noexcept {
-    if (owner->receiver.runtime)
-        owner->status = browser_sign_in_receiver_status(&owner->receiver);
+    if (owner->receiver.runtime) owner->status = browser_sign_in_receiver_status(&owner->receiver);
     return owner->status;
 }
 
 BrowserLoginPumpResult browser_login_pump(BrowserLogin* owner, UserAuthCoordinator* coordinator) noexcept {
     BrowserLoginPumpResult result{};
-    if (owner->authenticated)
-        return result;
+    if (owner->authenticated) return result;
     auto status = browser_login_status(owner);
     if (!status.ok() || status.phase == BrowserSignInReceiverPhase::expired ||
         status.phase == BrowserSignInReceiverPhase::cancelled ||
@@ -47,11 +45,9 @@ BrowserLoginPumpResult browser_login_pump(BrowserLogin* owner, UserAuthCoordinat
         owner->status = browser_sign_in_receiver_status(&owner->receiver);
         return result;
     }
-    if (status.phase != BrowserSignInReceiverPhase::exchange_pending)
-        return result;
+    if (status.phase != BrowserSignInReceiverPhase::exchange_pending) return result;
     result.coordinator = user_auth_coordinator_pump(coordinator, &result.event);
-    if (result.event.kind == UserAuthCoordinatorEventKind::none && result.coordinator.ok())
-        return result;
+    if (result.event.kind == UserAuthCoordinatorEventKind::none && result.coordinator.ok()) return result;
     if (result.event.kind == UserAuthCoordinatorEventKind::authenticated && result.coordinator.ok()) {
         // This is the final generation/candidate/deadline gate. A late response
         // cannot enter the ordinary protected profile transaction.
@@ -70,8 +66,7 @@ BrowserLoginPumpResult browser_login_pump(BrowserLogin* owner, UserAuthCoordinat
 
 HANDLE browser_login_notification_handle(const BrowserLogin* owner,
                                          const UserAuthCoordinator* coordinator) noexcept {
-    if (!owner->receiver.runtime)
-        return nullptr;
+    if (!owner->receiver.runtime) return nullptr;
     const auto status = browser_sign_in_receiver_status(&owner->receiver);
     return status.phase == BrowserSignInReceiverPhase::exchange_pending
                ? user_auth_coordinator_notification_handle(coordinator)
@@ -83,4 +78,4 @@ BrowserSignInReceiverStatus browser_login_stop(BrowserLogin* owner, u32 timeout_
     return owner->status;
 }
 
-} // namespace maicord
+}

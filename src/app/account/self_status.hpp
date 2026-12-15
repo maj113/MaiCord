@@ -3,7 +3,7 @@
 
 namespace maicord {
 enum class UiPresence : u8;
-} // namespace maicord
+}
 namespace maicord::app_detail {
 // The status (settings-proto/1 group 11: status, custom status, shared game) is a whole-group edit of the settings
 // store. The session publishes an edit at once; when its save settles, the session takes the group the server
@@ -18,4 +18,4 @@ bool application_self_status_request(GatewayUserStatus) noexcept;
 bool application_self_status_publish(ConstSlice<u8> group) noexcept;
 // The save of the status group settled (user_settings.cpp).
 void application_self_status_settled() noexcept;
-} // namespace maicord::app_detail
+}

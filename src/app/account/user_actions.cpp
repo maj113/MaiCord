@@ -27,12 +27,18 @@
 #include "maicord/ui/guild/context_policy.hpp"
 #include "maicord/ui/account/user_context_menu.hpp"
 #include "account_access.hpp"
-
+#if defined(__ANDROID__)
+#include "../settings/user_settings.hpp"
+#endif
+#if defined(MAICORD_TOUCH_SHELL)
+#include "../chat/for_later.hpp"
+#include "../shell/touch_layout.hpp"
+#endif
 
 namespace maicord::app_detail {
 namespace {
 using A = UserContextAction;
-constexpr u32 kModerationCapacity = 6;
+constexpr u32 kModerationCapacity = 7;
 constexpr u32 kPrivateMemberCapacity = 4;
 constexpr u32 kLeadingCapacity = 4;
 constexpr u32 kMenuCapacity = kLeadingCapacity + kUserContextMaximumItems + kModerationCapacity +
@@ -67,7 +73,6 @@ struct State {
     u32 role_count;
     ApplicationContextCommand apps[kUserContextAppItems];
     u32 app_count;
-    // Requests.
     InviteJob invite;
     u64 role_user, role_guild, role_id;
     bool role_add, role_queued;
@@ -87,55 +92,41 @@ struct State {
 };
 State* g_state;
 
-bool available() noexcept {
-    return g_app.account_ui && !g_app.login.visible && g_app.account.instance;
-}
-ChatStateStore& chat() noexcept {
-    return g_app.account_ui->chat_state;
-}
-u64 self_id() noexcept {
-    return g_app.account_ui ? g_app.account_ui->chat_state.self_user_id : 0;
-}
+bool available() noexcept { return g_app.account_ui && !g_app.login.visible && g_app.account.instance; }
+ChatStateStore& chat() noexcept { return g_app.account_ui->chat_state; }
+u64 self_id() noexcept { return g_app.account_ui ? g_app.account_ui->chat_state.self_user_id : 0; }
 State* ensure() noexcept {
     if (!g_state) {
         g_state = static_cast<State*>(commit_pages(sizeof(State)));
-        if (!g_state)
-            return nullptr;
+        if (!g_state) return nullptr;
         g_state->scope = g_app.plugin_account_scope_serial;
     }
     if (g_state->scope != g_app.plugin_account_scope_serial) {
-        // Another account: drop captured menus, queued work and cached notes.
         auto* notes = g_state->notes;
         const auto speech = g_state->speech;
         clear_bytes(g_state, static_cast<u32>(offsetof(State, notes)));
         g_state->scope = g_app.plugin_account_scope_serial;
         g_state->speech = speech;
-        if (notes)
-            user_note_reset(notes);
+        if (notes) user_note_reset(notes);
         g_state->notes = notes;
     }
     return g_state;
 }
 UserNoteStore* notes() noexcept {
     auto* s = ensure();
-    if (!s)
-        return nullptr;
+    if (!s) return nullptr;
     if (!s->notes)
         s->notes = static_cast<UserNoteStore*>(
             commit_pages(sizeof(UserNoteStore)));
     return s->notes;
 }
-u32 format_id(u64 value, char* out) noexcept {
-    return message_context_format_snowflake(value, {out, 20});
-}
+u32 format_id(u64 value, char* out) noexcept { return message_context_format_snowflake(value, {out, 20}); }
 
 bool is_bot(u64 user_id) noexcept {
     const auto* appearance = user_appearance_find(g_app.account_ui->user_store.appearance, user_id);
     return appearance && (appearance->fields & appearance_bot) && appearance->bot;
 }
-u64 menu_guild(u64 guild_id) noexcept {
-    return guild_id ? guild_id : chat().selected_guild_id;
-}
+u64 menu_guild(u64 guild_id) noexcept { return guild_id ? guild_id : chat().selected_guild_id; }
 bool composer_accepts_mention() noexcept {
     const u64 channel_id = g_app.account_ui->active_channel_id;
     const auto* channel = channel_id ? chat_state_store_find_channel(chat(), channel_id) : nullptr;
@@ -154,10 +145,8 @@ u32 collect_invite_guilds(u64 exclude, u64* output, u32 capacity) noexcept {
     u32 count = 0;
     for (u32 i = 0; i < view.guild_count && count < capacity; ++i) {
         const auto& row = view.guild_rows[i];
-        if (!guild_view_row_is_guild(row) || row.unavailable || row.id == exclude)
-            continue;
-        if (guild_context_invite_channel(chat(), row.id, 0))
-            output[count++] = row.id;
+        if (!guild_view_row_is_guild(row) || row.unavailable || row.id == exclude) continue;
+        if (guild_context_invite_channel(chat(), row.id, 0)) output[count++] = row.id;
     }
     return count;
 }
@@ -165,33 +154,27 @@ u32 collect_invite_guilds(u64 exclude, u64* output, u32 capacity) noexcept {
 u32 collect_roles(u64 guild_id, u64 user_id, u64* ids, bool* held, u32 capacity) noexcept {
     const auto& state = chat();
     const auto policy = role_edit_policy(state, guild_id);
-    if (!policy.allowed)
-        return 0;
+    if (!policy.allowed) return 0;
     const auto* member = guild_member_store_find(g_app.account_ui->guild_member_store, guild_id, user_id);
-    if (!member || !guild_member_store_role_ids_known(*member))
-        return 0;
+    if (!member || !guild_member_store_role_ids_known(*member)) return 0;
     const auto member_roles = guild_member_store_role_ids(g_app.account_ui->guild_member_store, *member);
     // Rank every editable role before cutting to the menu size; the store holds them by id.
     const RoleRecord* found[kGuildRoleMaximum];
     const auto roles = chat_state_store_guild_roles(state, guild_id);
     u32 count = 0;
     for (u32 i = 0; i < roles.count && count < kGuildRoleMaximum; ++i)
-        if (role_editable(policy, roles[i]))
-            found[count++] = &roles[i];
+        if (role_editable(policy, roles[i])) found[count++] = &roles[i];
     heap_sort_shared(found, count,
               [](const RoleRecord* left, const RoleRecord* right) noexcept { return role_before(*left, *right); });
     count = minimum(count, minimum<u32>(capacity, kUserContextRoleItems));
     for (u32 i = 0; i < count; ++i) {
         ids[i] = found[i]->id;
         held[i] = false;
-        for (u32 r = 0; r < member_roles.count; ++r)
-            held[i] = held[i] || member_roles[r] == found[i]->id;
+        for (u32 r = 0; r < member_roles.count; ++r) held[i] = held[i] || member_roles[r] == found[i]->id;
     }
     return count;
 }
-bool role_busy() noexcept {
-    return g_state && (g_state->role_queued || g_state->work == Work::role);
-}
+bool role_busy() noexcept { return g_state && (g_state->role_queued || g_state->work == Work::role); }
 
 bool menu_current(u64 user_id) noexcept {
     if (!g_state || g_state->scope != g_app.plugin_account_scope_serial || g_state->menu_user != user_id ||
@@ -215,8 +198,7 @@ bool reopen(const ConstSlice<PopupItem>& items, u64 owner, PopupOwnerKind kind, 
 bool open_invites() noexcept {
     auto& s = *g_state;
     s.invite_count = collect_invite_guilds(s.menu_guild, s.invite_guilds, kUserContextGuildItems);
-    if (!s.invite_count)
-        return dismiss_popup();
+    if (!s.invite_count) return dismiss_popup();
     UserContextChoice choices[kUserContextGuildItems];
     for (u32 i = 0; i < s.invite_count; ++i) {
         const auto* guild = chat_state_store_find_guild(chat(), s.invite_guilds[i]);
@@ -234,8 +216,7 @@ bool open_roles() noexcept {
     auto& s = *g_state;
     bool held[kUserContextRoleItems]{};
     s.role_count = collect_roles(s.menu_guild, s.menu_user, s.role_ids, held, kUserContextRoleItems);
-    if (!s.role_count)
-        return dismiss_popup();
+    if (!s.role_count) return dismiss_popup();
     UserContextRole roles[kUserContextRoleItems];
     for (u32 i = 0; i < s.role_count; ++i) {
         if (s.role_override_id == s.role_ids[i] && s.role_user == s.menu_user)
@@ -253,32 +234,34 @@ bool open_apps(u8 type, u64 owner, PopupOwnerKind kind) noexcept {
     bool loading = false;
     s.app_count = application_commands_context(type, {s.apps, kUserContextAppItems}, &loading);
     UserContextChoice choices[kUserContextAppItems];
-    for (u32 i = 0; i < s.app_count; ++i)
-        choices[i] = {s.apps[i].name, s.apps[i].application_name, false};
+    for (u32 i = 0; i < s.app_count; ++i) choices[i] = {s.apps[i].name, s.apps[i].application_name, false};
     const u32 count = user_context_apps_build({choices, s.app_count}, loading, {s.items, kUserContextAppItems});
     s.follow = FollowUp::apps;
     return count && (reopen({s.items, count}, owner, kind, 260.0f) || dismiss_popup());
 }
 
+#if defined(MAICORD_TOUCH_SHELL)
+// The touch You page keeps a note about the account itself too, as the official mobile client does.
+constexpr bool kSelfNote = true;
+#else
+constexpr bool kSelfNote = false;
+#endif
 bool note_form_valid(TextFormOwnerKey key) noexcept {
     return g_state && available() && key.scope == g_app.plugin_account_scope_serial &&
-           key.collection == g_state->note_form_serial && key.item && key.item != self_id();
+           key.collection == g_state->note_form_serial && key.item && (kSelfNote || key.item != self_id());
 }
 bool note_form_save(TextFormOwnerKey key, Utf8View text) noexcept {
-    if (!note_form_valid(key) || !user_note_valid(text))
-        return false;
+    if (!note_form_valid(key) || !user_note_valid(text)) return false;
     auto* store = notes();
     const u64 now = clock_monotonic_milliseconds();
-    if (!store || !user_note_edit(store, key.item, text, now))
-        return false;
+    if (!store || !user_note_edit(store, key.item, text, now)) return false;
     user_note_flush(store, key.item, now);
     return true;
 }
 bool open_note_form(u64 user_id) noexcept {
     auto& s = *g_state;
     s.note_form_user = 0;
-    if (++s.note_form_serial == 0)
-        ++s.note_form_serial;
+    if (++s.note_form_serial == 0) ++s.note_form_serial;
     const auto* user = user_store_find(g_app.account_ui->user_store, user_id);
     static char context[192];
     u32 used = 0;
@@ -307,32 +290,26 @@ bool open_note_form(u64 user_id) noexcept {
 // note the user has not seen.
 bool begin_note(u64 user_id) noexcept {
     auto* store = notes();
-    if (!store || !user_note_request(store, user_id))
-        return false;
+    if (!store || !user_note_request(store, user_id)) return false;
     const auto* entry = user_note_find(*store, user_id);
-    if (entry && entry->state == UserNoteState::loaded)
-        return open_note_form(user_id);
+    if (entry && entry->state == UserNoteState::loaded) return open_note_form(user_id);
     g_state->note_form_user = user_id;
     return true;
 }
 
 bool begin_invite(u64 guild_id) noexcept {
     auto& s = *g_state;
-    if (s.invite.phase != InvitePhase::idle)
-        return false;
+    if (s.invite.phase != InvitePhase::idle) return false;
     const u64 channel = guild_context_invite_channel(chat(), guild_id, 0);
-    if (!channel)
-        return false;
+    if (!channel) return false;
     s.invite = {s.menu_user, guild_id, channel, InvitePhase::create, 0, {}};
     if (s.sent_user != s.menu_user) {
         s.sent_user = s.menu_user;
         s.sent_count = 0;
     }
-    if (s.sent_count < kInviteSentMemory)
-        s.sent_guilds[s.sent_count++] = guild_id;
+    if (s.sent_count < kInviteSentMemory) s.sent_guilds[s.sent_count++] = guild_id;
     return true;
 }
-// Sends the invite link in the DM through the ordinary send queue.
 bool send_invite_link(u64 channel_id) noexcept {
     auto& s = *g_state;
     char text[64];
@@ -354,8 +331,7 @@ bool send_invite_link(u64 channel_id) noexcept {
     return queued.ok();
 }
 void finish_invite(bool ok) noexcept {
-    if (!ok)
-        log_write(LogLevel::warning, "user_menu", "invite_failed");
+    if (!ok) log_write(LogLevel::warning, "user_menu", "invite_failed");
     reset_value(&g_state->invite);
 }
 u64 read_channel_id(Utf8View body) noexcept {
@@ -379,9 +355,7 @@ u64 read_channel_id(Utf8View body) noexcept {
     return find.id;
 }
 
-bool lane_free() noexcept {
-    return g_app.details_request_owner == MessageHistoryRequestOwner::none;
-}
+bool lane_free() noexcept { return g_app.details_request_owner == MessageHistoryRequestOwner::none; }
 bool connected() noexcept {
     return available() && g_app.account.status.running &&
            g_app.account.status.required_action == AccountRequirement::none;
@@ -396,7 +370,7 @@ bool claim(u64 id, Work work, u64 user) noexcept {
     g_app.details_request_id = id;
     return true;
 }
-} // namespace
+}
 
 bool application_user_menu_open(u64 user_id, UiRect anchor, u64 guild_id, UserMenuSource source,
                                 ConstSlice<PopupItem> leading, const UiPopupFeedback* feedback) noexcept {
@@ -423,24 +397,31 @@ bool application_user_menu_open(u64 user_id, UiRect anchor, u64 guild_id, UserMe
     facts.can_invite = !self && collect_invite_guilds(guild, scratch, 1) != 0;
     bool held[kUserContextRoleItems];
     facts.can_edit_roles = guild && collect_roles(guild, user_id, scratch, held, 1) != 0;
-    if (!self && g_app.account_ui->active_channel_id)
-        facts.has_apps = apps_available(kCommandTypeUser);
+    if (!self && g_app.account_ui->active_channel_id) facts.has_apps = apps_available(kCommandTypeUser);
     facts.can_report = !self;
     // From a profile card the first row is View Full Profile; the full profile itself has none.
+#if defined(MAICORD_TOUCH_SHELL)
+    // On a touch screen the profile sheet is the full profile, and every profile surface opens it: no such row.
+    if (source == UserMenuSource::profile)
+        facts.profile_row = application_touch_layout() ||
+                                    (g_app.profile && g_app.profile->scene.active &&
+                                     g_app.profile->data.user_id == user_id &&
+                                     g_app.profile->scene.presentation == ProfilePresentation::modal)
+                                ? UserContextProfileRow::none
+                                : UserContextProfileRow::view_full;
+#else
     if (source == UserMenuSource::profile)
         facts.profile_row = g_app.profile && g_app.profile->scene.active && g_app.profile->data.user_id == user_id &&
                                     g_app.profile->scene.presentation == ProfilePresentation::modal
                                 ? UserContextProfileRow::none
                                 : UserContextProfileRow::view_full;
+#endif
     PopupItem items[kMenuCapacity]{};
     u32 count = 0;
-    for (u32 i = 0; i < leading.count; ++i)
-        items[count++] = leading[i];
+    for (u32 i = 0; i < leading.count; ++i) items[count++] = leading[i];
     const u32 builtins = user_context_menu_build(facts, {items + count, kUserContextMaximumItems});
-    if (!builtins && facts.profile_row != UserContextProfileRow::none)
-        return false;
-    if (count)
-        items[count].flags |= popup_item_separator_before;
+    if (!builtins && facts.profile_row != UserContextProfileRow::none) return false;
+    if (count) items[count].flags |= popup_item_separator_before;
     count += builtins;
     const VoiceState* voice = source == UserMenuSource::voice && guild
                                   ? voice_state_store_find(g_app.account_ui->voice_states, guild, user_id)
@@ -450,8 +431,7 @@ bool application_user_menu_open(u64 user_id, UiRect anchor, u64 guild_id, UserMe
                       : 0;
     if (!extra && !guild)
         extra = application_private_channel_member_items(user_id, {items + count, kPrivateMemberCapacity});
-    if (extra)
-        items[count].flags |= popup_item_separator_before;
+    if (extra) items[count].flags |= popup_item_separator_before;
     count += extra;
     popup_item_set(&items[count++], utf8_literal("Copy username"), popup_action_copy_member_name,
                    static_cast<u16>(popup_item_enabled | popup_item_separator_before));
@@ -466,8 +446,7 @@ bool application_user_menu_open(u64 user_id, UiRect anchor, u64 guild_id, UserMe
                              application_viewport_dips(), 240.0f, false, 0, 0, 0, feedback)
                 .ok())
             break;
-        if (shown == native)
-            return false;
+        if (shown == native) return false;
         application_plugins_menu_dismissed();
     }
     s.menu_user = user_id;
@@ -477,8 +456,7 @@ bool application_user_menu_open(u64 user_id, UiRect anchor, u64 guild_id, UserMe
     s.source = source;
     s.follow = FollowUp::none;
     set_popup_owner(PopupOwnerKind::member);
-    if (!application_plugins_menu_bind())
-        return false;
+    if (!application_plugins_menu_bind()) return false;
     if (source == UserMenuSource::member_list) {
         member_list_scene_focus_user(&g_app.member_list_scene, user_id);
         g_app.context_focus = &g_app.member_list_scene.widgets;
@@ -487,13 +465,11 @@ bool application_user_menu_open(u64 user_id, UiRect anchor, u64 guild_id, UserMe
 }
 
 u32 application_user_actions_private_channel_items(u64 channel_id, Slice<PopupItem> output) noexcept {
-    if (!available() || !ensure() || !chat().private_channels)
-        return 0;
+    if (!available() || !ensure() || !chat().private_channels) return 0;
     const auto* record = private_channel_store_find(*chat().private_channels, channel_id);
     const auto recipients = record ? private_channel_store_recipients(*chat().private_channels, *record)
                                    : ConstSlice<u64>{};
-    if (recipients.count != 1 || !recipients[0] || recipients[0] == self_id())
-        return 0;
+    if (recipients.count != 1 || !recipients[0] || recipients[0] == self_id()) return 0;
     const u64 user = recipients[0];
     UserContextFacts facts{};
     u8 relation = 0;
@@ -512,8 +488,7 @@ u32 application_user_actions_private_channel_items(u64 channel_id, Slice<PopupIt
     facts.can_report = true;
     facts.developer_mode = g_app.preferences.developer_mode;
     const u32 count = user_context_menu_build(facts, output);
-    if (!count)
-        return 0;
+    if (!count) return 0;
     output[0].flags |= popup_item_separator_before;
     auto& s = *g_state;
     s.menu_user = user;
@@ -526,8 +501,7 @@ u32 application_user_actions_private_channel_items(u64 channel_id, Slice<PopupIt
 }
 
 bool application_user_menu_activate(u32 action) noexcept {
-    if (!available() || !g_state || !g_app.popup_scene.active)
-        return dismiss_popup();
+    if (!available() || !g_state || !g_app.popup_scene.active) return dismiss_popup();
     auto& s = *g_state;
     const u64 owner = g_app.popup_scene.owner_id;
     // Message Apps: the follow-up of a message menu targets the message.
@@ -540,34 +514,28 @@ bool application_user_menu_activate(u32 action) noexcept {
         return application_commands_context_invoke(kCommandTypeMessage, command.command_id, owner) || true;
     }
     const u64 user = g_app.popup_owner_kind == PopupOwnerKind::private_channel ? s.menu_user : owner;
-    if (!menu_current(user))
-        return dismiss_popup();
+    if (!menu_current(user)) return dismiss_popup();
     if (action >= static_cast<u32>(A::invite_first) && action < static_cast<u32>(A::role_first)) {
         const u32 index = action - static_cast<u32>(A::invite_first);
-        if (s.follow != FollowUp::invite || index >= s.invite_count)
-            return dismiss_popup();
+        if (s.follow != FollowUp::invite || index >= s.invite_count) return dismiss_popup();
         const u64 guild = s.invite_guilds[index];
         dismiss_popup();
         return begin_invite(guild) || true;
     }
     if (action >= static_cast<u32>(A::role_first) && action < static_cast<u32>(A::app_first) - 1) {
         const u32 index = action - static_cast<u32>(A::role_first);
-        if (s.follow != FollowUp::roles || index >= s.role_count || role_busy())
-            return dismiss_popup();
+        if (s.follow != FollowUp::roles || index >= s.role_count || role_busy()) return dismiss_popup();
         bool held[kUserContextRoleItems]{};
         u64 ids[kUserContextRoleItems];
         const u32 count = collect_roles(s.menu_guild, user, ids, held, kUserContextRoleItems);
         u32 at = count;
         for (u32 i = 0; i < count; ++i)
-            if (ids[i] == s.role_ids[index])
-                at = i;
-        if (at == count)
-            return dismiss_popup();
+            if (ids[i] == s.role_ids[index]) at = i;
+        if (at == count) return dismiss_popup();
         s.role_user = user;
         s.role_guild = s.menu_guild;
         s.role_id = ids[at];
-        if (s.role_override_id == ids[at])
-            held[at] = s.role_override_add;
+        if (s.role_override_id == ids[at]) held[at] = s.role_override_add;
         s.role_add = !held[at];
         s.role_queued = true;
         s.role_override_id = ids[at];
@@ -576,8 +544,7 @@ bool application_user_menu_activate(u32 action) noexcept {
     }
     if (action >= static_cast<u32>(A::app_first)) {
         const u32 index = action - static_cast<u32>(A::app_first);
-        if (s.follow != FollowUp::apps || index >= s.app_count)
-            return dismiss_popup();
+        if (s.follow != FollowUp::apps || index >= s.app_count) return dismiss_popup();
         const auto command = s.apps[index];
         dismiss_popup();
         return application_commands_context_invoke(kCommandTypeUser, command.command_id, user) || true;
@@ -587,13 +554,11 @@ bool application_user_menu_activate(u32 action) noexcept {
     case A::profile:
         dismiss_popup();
         // From a profile card this is View Full Profile.
-        if (s.source == UserMenuSource::profile)
-            return application_profile_view_full(user, anchor) || true;
+        if (s.source == UserMenuSource::profile) return application_profile_view_full(user, anchor) || true;
         return application_profile_open(user, anchor) || true;
     case A::mention: {
         dismiss_popup();
-        if (!composer_accepts_mention())
-            return true;
+        if (!composer_accepts_mention()) return true;
         char text[32];
         u32 bytes = 0;
         text[bytes++] = '<';
@@ -635,18 +600,14 @@ bool application_user_menu_activate(u32 action) noexcept {
             log_u64(LogLevel::warning, "user_menu", "relationship_action_refused", static_cast<u64>(intent));
         return true;
     }
-    case A::invite_menu:
-        return open_invites();
-    case A::roles_menu:
-        return open_roles();
-    case A::apps_menu:
-        return open_apps(kCommandTypeUser, user, PopupOwnerKind::member);
+    case A::invite_menu: return open_invites();
+    case A::roles_menu: return open_roles();
+    case A::apps_menu: return open_apps(kCommandTypeUser, user, PopupOwnerKind::member);
     case A::copy_id: {
         dismiss_popup();
         char id[20];
         const u32 bytes = g_app.preferences.developer_mode ? format_id(user, id) : 0;
-        if (bytes)
-            application_copy_text({id, bytes}, kToastIdCopied, kToastIdCopyFailed);
+        if (bytes) application_copy_text({id, bytes}, kToastIdCopied, kToastIdCopyFailed);
         return true;
     }
     case A::report: {
@@ -657,15 +618,13 @@ bool application_user_menu_activate(u32 action) noexcept {
         target.guild_id = s.menu_guild;
         return application_report_open(target) || true;
     }
-    default:
-        return dismiss_popup();
+    default: return dismiss_popup();
     }
 }
 
 MessageContextMenuExtras application_user_actions_message_extras(const MessageRecord& record) noexcept {
     MessageContextMenuExtras extras{};
-    if (!available() || record.delivery != MessageDeliveryState::authoritative)
-        return extras;
+    if (!available() || record.delivery != MessageDeliveryState::authoritative) return extras;
     const bool own = record.author_id && record.author_id == self_id();
     const auto* rich = message_rich_store_find(g_app.account_ui->message_rich_store, record.id);
     const auto* row = navigation_view_find_channel(g_app.account_ui->navigation_view, record.channel_id);
@@ -676,6 +635,19 @@ MessageContextMenuExtras application_user_actions_message_extras(const MessageRe
         extras.apps = apps_available(kCommandTypeMessage);
     extras.speak = record.content_bytes != 0;
     extras.report = !own && record.author_id;
+#if defined(__ANDROID__)
+    // The message sheet's nudge names the double tap's reaction (Discord's synced setting).
+    const UiTouchReactionEmoji double_tap = application_user_settings_double_tap_emoji();
+    extras.double_tap_name = double_tap.name;
+    extras.double_tap_id = double_tap.id;
+    extras.double_tap_animated = double_tap.animated;
+#endif
+#if defined(MAICORD_TOUCH_SHELL)
+    // For Later's rows: a sent message saves as a bookmark or a reminder (Discord's sheet).
+    extras.for_later = true;
+    extras.bookmarked = application_for_later_bookmarked(record.id);
+    extras.reminder = application_for_later_due(record.id) != 0;
+#endif
     return extras;
 }
 
@@ -684,25 +656,21 @@ bool application_user_actions_message_activate(u64 message_id, u32 action) noexc
     if (value != MessageContextAction::apps_menu && value != MessageContextAction::remove_embeds &&
         value != MessageContextAction::speak_message && value != MessageContextAction::report_message)
         return false;
-    if (!available() || !ensure())
-        return dismiss_popup();
+    if (!available() || !ensure()) return dismiss_popup();
     const MessageStoreResult found = message_store_find(g_app.message_view.store, message_id);
     const MessageRecord* record = found.ok() ? message_store_resolve(g_app.message_view.store, found.handle) : nullptr;
-    if (!record)
-        return dismiss_popup();
+    if (!record) return dismiss_popup();
     const auto extras = application_user_actions_message_extras(*record);
     auto& s = *g_state;
     switch (value) {
     case MessageContextAction::apps_menu:
-        if (!extras.apps)
-            return dismiss_popup();
+        if (!extras.apps) return dismiss_popup();
         s.menu_message = message_id;
         s.menu_user = 0;
         return open_apps(kCommandTypeMessage, message_id, PopupOwnerKind::message);
     case MessageContextAction::remove_embeds:
         dismiss_popup();
-        if (!extras.remove_embeds || s.flags_queued || s.work == Work::flags)
-            return true;
+        if (!extras.remove_embeds || s.flags_queued || s.work == Work::flags) return true;
         s.flags_channel = record->channel_id;
         s.flags_message = record->id;
         s.flags_value = record->flags | kMessageFlagSuppressEmbeds;
@@ -728,8 +696,7 @@ bool application_user_actions_message_activate(u64 message_id, u32 action) noexc
     }
     default: {
         dismiss_popup();
-        if (!extras.report)
-            return true;
+        if (!extras.report) return true;
         ApplicationReportTarget target{};
         target.name = ReportMenuName::message;
         target.channel_id = record->channel_id;
@@ -741,8 +708,7 @@ bool application_user_actions_message_activate(u64 message_id, u32 action) noexc
 }
 
 void application_user_actions_commands_changed() noexcept {
-    if (!g_state || g_state->follow != FollowUp::apps || !g_app.popup_scene.active)
-        return;
+    if (!g_state || g_state->follow != FollowUp::apps || !g_app.popup_scene.active) return;
     const u64 owner = g_app.popup_scene.owner_id;
     if (g_app.popup_owner_kind == PopupOwnerKind::message && owner == g_state->menu_message)
         open_apps(kCommandTypeMessage, owner, PopupOwnerKind::message);
@@ -757,13 +723,18 @@ bool application_user_actions_speak(Utf8View text) noexcept {
 
 Utf8View application_user_note(u64 user_id, bool* loading) noexcept {
     *loading = false;
-    auto* store = available() && user_id && user_id != self_id() ? notes() : nullptr;
-    if (!store || !user_note_request(store, user_id))
-        return {};
+    auto* store = available() && user_id && (kSelfNote || user_id != self_id()) ? notes() : nullptr;
+    if (!store || !user_note_request(store, user_id)) return {};
     const auto* entry = user_note_find(*store, user_id);
     *loading = entry && (entry->state == UserNoteState::empty || entry->state == UserNoteState::loading);
     return user_note_text(*store, user_id);
 }
+
+#if defined(MAICORD_TOUCH_SHELL)
+bool application_user_note_open(u64 user_id) noexcept {
+    return available() && ensure() && begin_note(user_id);
+}
+#endif
 
 bool application_user_note_edit(u64 user_id, Utf8View text) noexcept {
     auto* store = available() ? notes() : nullptr;
@@ -782,8 +753,7 @@ bool application_user_note_failed(u64 user_id) noexcept {
 
 void application_user_actions_note_gateway(Utf8View data) noexcept {
     auto* store = g_state ? g_state->notes : nullptr;
-    if (!store || !available())
-        return;
+    if (!store || !available()) return;
     UserNoteRecord record{};
     if (!user_note_decode(data, {g_app.account_ui->message_history_page_structurals, 8192}, true, &record))
         return;
@@ -793,16 +763,13 @@ void application_user_actions_note_gateway(Utf8View data) noexcept {
 }
 
 u64 application_user_actions_next_wake() noexcept {
-    if (!g_state || !connected() || g_state->request_id || !lane_free())
-        return 0;
+    if (!g_state || !connected() || g_state->request_id || !lane_free()) return 0;
     const auto& s = *g_state;
     if (s.invite.phase == InvitePhase::create || s.invite.phase == InvitePhase::dm || s.role_queued || s.flags_queued)
         return s.retry_at ? s.retry_at : 1;
-    if (!s.notes)
-        return 0;
+    if (!s.notes) return 0;
     const auto next = user_note_next(*s.notes, clock_monotonic_milliseconds());
-    if (next.work != UserNoteWork::none)
-        return s.retry_at ? s.retry_at : 1;
+    if (next.work != UserNoteWork::none) return s.retry_at ? s.retry_at : 1;
     return next.due_ms;
 }
 
@@ -826,8 +793,7 @@ bool application_user_actions_submit(u64 now) noexcept {
         request.channel_id = s.invite.channel_id;
         request.invite = &options;
         const auto result = account_module_guild_admin(g_app.account.instance, &request, id);
-        if (busy(result))
-            return false;
+        if (busy(result)) return false;
         if (!result.ok()) {
             finish_invite(false);
             return false;
@@ -839,8 +805,7 @@ bool application_user_actions_submit(u64 now) noexcept {
         const u64 id = application_next_request_id();
         const auto result = account_module_private_conversation(g_app.account.instance, PrivateConversationOperation::open,
                                                         s.invite.user_id, id);
-        if (busy(result))
-            return false;
+        if (busy(result)) return false;
         if (!result.ok()) {
             finish_invite(false);
             return false;
@@ -900,32 +865,26 @@ bool application_user_actions_submit(u64 now) noexcept {
         }
         return result.ok() && claim(id, Work::flags, 0);
     }
-    if (!s.notes)
-        return false;
+    if (!s.notes) return false;
     const auto next = user_note_next(*s.notes, clock_monotonic_milliseconds());
-    if (next.work == UserNoteWork::none)
-        return false;
+    if (next.work == UserNoteWork::none) return false;
     UserSocialRequest request{};
     request.user_id = next.user_id;
     Utf8View sent{};
     if (next.work == UserNoteWork::save) {
-        if (!user_note_save_begin(s.notes, next.user_id, &sent))
-            return false;
+        if (!user_note_save_begin(s.notes, next.user_id, &sent)) return false;
         request.operation = UserSocialOperation::note_put;
         request.text = sent;
-    } else
-        request.operation = UserSocialOperation::note_get;
+    } else request.operation = UserSocialOperation::note_get;
     const u64 id = application_next_request_id();
     const auto result = account_module_user_social(g_app.account.instance, &request, id);
     if (!result.ok()) {
         if (next.work == UserNoteWork::save)
             user_note_save_finished(s.notes, next.user_id, false, clock_monotonic_milliseconds());
-        if (result.error == RestClientSubmitError::busy)
-            s.retry_at = now + 100;
+        if (result.error == RestClientSubmitError::busy) s.retry_at = now + 100;
         return false;
     }
-    if (next.work == UserNoteWork::load)
-        user_note_load_begin(s.notes, next.user_id);
+    if (next.work == UserNoteWork::load) user_note_load_begin(s.notes, next.user_id);
     return claim(id, next.work == UserNoteWork::save ? Work::note_save : Work::note_load, next.user_id);
 }
 
@@ -956,10 +915,8 @@ bool application_user_actions_response(const RestClientResponse& response, Utf8V
         copy_bytes(s.invite.code, invite.code, invite.code_bytes);
         s.invite.code_bytes = invite.code_bytes;
         const u64 dm = private_conversation_cached(chat(), s.invite.user_id);
-        if (dm)
-            finish_invite(send_invite_link(dm));
-        else
-            s.invite.phase = InvitePhase::dm;
+        if (dm) finish_invite(send_invite_link(dm));
+        else s.invite.phase = InvitePhase::dm;
         break;
     }
     case Work::invite_dm: {
@@ -978,8 +935,7 @@ bool application_user_actions_response(const RestClientResponse& response, Utf8V
             open_roles();
         break;
     case Work::flags:
-        if (!ok)
-            log_u64(LogLevel::warning, "user_menu", "suppress_embeds_status", response.status_code);
+        if (!ok) log_u64(LogLevel::warning, "user_menu", "suppress_embeds_status", response.status_code);
         break;
     case Work::note_load: {
         UserNoteRecord record{};
@@ -987,14 +943,11 @@ bool application_user_actions_response(const RestClientResponse& response, Utf8V
             user_note_loaded(s.notes, user, true, {record.text, record.bytes});
         else if (response.error == RestClientError::none && response.status_code == 404)
             user_note_loaded(s.notes, user, true, {});
-        else
-            user_note_loaded(s.notes, user, false, {});
+        else user_note_loaded(s.notes, user, false, {});
         if (s.note_form_user == user) {
             const auto* entry = user_note_find(*s.notes, user);
-            if (entry && entry->state == UserNoteState::loaded && !g_app.text_form)
-                open_note_form(user);
-            else
-                s.note_form_user = 0;
+            if (entry && entry->state == UserNoteState::loaded && !g_app.text_form) open_note_form(user);
+            else s.note_form_user = 0;
         }
         if (g_app.profile && g_app.profile->scene.active && g_app.profile->data.user_id == user)
             application_profile_note_changed();
@@ -1005,20 +958,17 @@ bool application_user_actions_response(const RestClientResponse& response, Utf8V
         if (g_app.profile && g_app.profile->scene.active && g_app.profile->data.user_id == user)
             application_profile_note_changed();
         break;
-    default:
-        break;
+    default: break;
     }
     return true;
 }
 
 void application_user_actions_release() noexcept {
-    if (!g_state)
-        return;
+    if (!g_state) return;
     application_text_form_cancel_owner(note_form_valid);
     speech_release(&g_state->speech);
-    if (g_state->notes)
-        pages_release(g_state->notes);
+    if (g_state->notes) pages_release(g_state->notes);
     pages_release(g_state);
     g_state = nullptr;
 }
-} // namespace maicord::app_detail
+}

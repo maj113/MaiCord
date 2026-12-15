@@ -24,27 +24,20 @@ bool host_empty(const AccountHost& host) noexcept {
 }
 
 // A module with an open login owner that no failed stop has blocked.
-bool login_live(const AccountHost* host) noexcept {
-    return host->login_instance && !host->stop_failed;
-}
+bool login_live(const AccountHost* host) noexcept { return host->login_instance && !host->stop_failed; }
 bool login_startable(const AccountHost* host) noexcept {
     return host->module && !host->login_instance && !host->stop_failed;
 }
-// Keeps the status of a login call that reached the module.
 AccountLoginStatus kept(AccountHost* host, const AccountLoginStatus& status) noexcept {
     host->login_status = status;
     return status;
 }
 
-} // namespace
+}
 
 AccountHostResult account_host_attach(AccountHost* host, HMODULE module) noexcept {
-    if (host->module) {
-        return AccountHostResult{};
-    }
-    if (!host_empty(*host)) {
-        return failure(AccountHostError::invalid_input, ERROR_INVALID_STATE);
-    }
+    if (host->module) return AccountHostResult{};
+    if (!host_empty(*host)) return failure(AccountHostError::invalid_input, ERROR_INVALID_STATE);
     clear_bytes(host, sizeof(*host));
     host->module = module;
     host->last_phase = 0xff;
@@ -57,9 +50,7 @@ void account_host_move(AccountHost* destination, AccountHost* source) noexcept {
     clear_bytes(source, sizeof(*source));
 }
 
-void account_host_release(AccountHost* host) noexcept {
-    clear_bytes(host, sizeof(*host));
-}
+void account_host_release(AccountHost* host) noexcept { clear_bytes(host, sizeof(*host)); }
 
 u32 account_host_observe(AccountHost* host, const AccountModuleStatus& status) noexcept {
     u32 observations = 0;
@@ -93,9 +84,7 @@ AccountModuleStartResult account_host_start(AccountHost* host, const wchar_t* pr
         return invalid;
     }
     AccountModuleStartResult started = account_module_start(profile_path, session_path, monotonic_now_ms);
-    if (started.ok()) {
-        host->instance = started.instance;
-    }
+    if (started.ok()) host->instance = started.instance;
     return started;
 }
 
@@ -150,8 +139,7 @@ AccountLoginStatus account_host_login_submit_phone_resend(AccountHost* host) noe
 }
 SecureBufferResult account_host_login_take_phone_reset_token(AccountHost* host, u64 expected_generation,
                                                              SecureBuffer* output) noexcept {
-    if (!login_live(host))
-        return {0, ERROR_INVALID_PARAMETER, SecureBufferError::invalid_input};
+    if (!login_live(host)) return {0, ERROR_INVALID_PARAMETER, SecureBufferError::invalid_input};
     const auto result =
         account_module_login_take_phone_reset_token(host->login_instance, expected_generation, output);
     if (result.ok()) {
@@ -163,8 +151,7 @@ SecureBufferResult account_host_login_take_phone_reset_token(AccountHost* host, 
 }
 
 AccountLoginStatus account_host_login_stop(AccountHost* host, u32 timeout_ms) noexcept {
-    if (!host->login_instance)
-        return login_refused();
+    if (!host->login_instance) return login_refused();
     host->login_status = account_module_login_stop(&host->login_instance, timeout_ms);
     if (host->login_instance) {
         host->stop_failed = true;
@@ -205,30 +192,20 @@ u32 account_host_notification_handles(const AccountHost* host, HANDLE* output) n
     u32 count = 0;
     if (host->instance && !host->stop_failed) {
         count = account_module_notification_handles(host->instance, output, capacity);
-        if (count > capacity) {
-            return 0;
-        }
+        if (count > capacity) return 0;
     }
     if (host->login_instance && !host->stop_failed && count < capacity) {
         const HANDLE login = account_module_login_notification_handle(host->login_instance);
         bool duplicate = false;
-        for (u32 index = 0; index < count; ++index) {
-            duplicate = duplicate || output[index] == login;
-        }
-        if (login && !duplicate) {
-            output[count++] = login;
-        }
+        for (u32 index = 0; index < count; ++index) duplicate = duplicate || output[index] == login;
+        if (login && !duplicate) output[count++] = login;
     }
     return count;
 }
 
 u32 account_host_wait_timeout(const AccountHost* host, u64 now_ms) noexcept {
-    if (!host->instance || host->stop_failed || host->status.next_wake_at_ms == 0) {
-        return INFINITE;
-    }
-    if (host->status.next_wake_at_ms <= now_ms) {
-        return 0;
-    }
+    if (!host->instance || host->stop_failed || host->status.next_wake_at_ms == 0) return INFINITE;
+    if (host->status.next_wake_at_ms <= now_ms) return 0;
     const u64 remaining = host->status.next_wake_at_ms - now_ms;
     return remaining >= INFINITE ? INFINITE - 1 : static_cast<u32>(remaining);
 }
@@ -238,4 +215,4 @@ bool account_host_wake_due(const AccountHost* host, u64 now_ms) noexcept {
            now_ms >= host->status.next_wake_at_ms;
 }
 
-} // namespace maicord
+}

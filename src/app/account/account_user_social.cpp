@@ -10,14 +10,12 @@ RestClientSubmitResult account_user_social_submit(RestClient* rest, const UserSo
                                                   u64 request_id) noexcept {
     u8 target[kUserSocialMaximumTargetBytes];
     const auto path = user_social_write_target(*request, {target, sizeof(target)});
-    if (!path.ok())
-        return {RestClientSubmitError::target_capacity};
+    if (!path.ok()) return {RestClientSubmitError::target_capacity};
     u8 body[kUserSocialMaximumBodyBytes];
     UserSocialWriteResult written{};
     if (user_social_has_body(request->operation)) {
         written = user_social_write_body(*request, {body, sizeof(body)});
-        if (!written.ok())
-            return {RestClientSubmitError::body_capacity};
+        if (!written.ok()) return {RestClientSubmitError::body_capacity};
     }
     const auto result = rest_client_submit(rest, {target, path.bytes},
                                            written.bytes ? ConstSlice<u8>{body, written.bytes}
@@ -28,4 +26,4 @@ RestClientSubmitResult account_user_social_submit(RestClient* rest, const UserSo
     secure_clear_bytes(body, written.bytes);
     return result;
 }
-} // namespace maicord
+}

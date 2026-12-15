@@ -2,6 +2,9 @@
 #include "maicord/app/net/rest_client.hpp"
 #include "maicord/ui/account/dm_profile_panel.hpp"
 #include "maicord/ui/widgets/button.hpp"
+#if defined(MAICORD_TOUCH_SHELL)
+#include "maicord/ui/core/scene.hpp"
+#endif
 
 namespace maicord { struct ProfileScene; }
 
@@ -34,4 +37,10 @@ bool application_dm_profile_response(const RestClientResponse& response, Utf8Vie
 bool application_dm_profile_hover(UiPoint point) noexcept;
 bool application_dm_profile_pointer(UiButtonPointerEvent event, UiPoint point) noexcept;
 void application_dm_profile_release() noexcept;
-} // namespace maicord::app_detail
+#if defined(MAICORD_TOUCH_SHELL)
+// The touch You page's taps that move the touch stack (the host asks before it passes a tap on as a click): the close
+// button pops the page (UiTouchPage::root), the dock's Settings pushes Settings, the Friends row opens Friends in the
+// chat's place (UiTouchPage::chat); UiTouchPage::you for any other tap, which the page takes as a click.
+UiTouchPage application_you_page_route(float x, float y) noexcept;
+#endif
+}

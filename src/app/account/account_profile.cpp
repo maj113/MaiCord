@@ -17,14 +17,11 @@ AccountFileResult failure(AccountFileError error, u32 native_error = 0, u32 byte
 }
 
 bool valid_credential(const SecureBuffer& credential) noexcept {
-    if (!credential.data || !credential.locked || credential.bytes == 0 ||
-        credential.bytes > kAccountProfileMaximumCredentialBytes) {
+    if (!credential.data || credential.bytes == 0 ||
+        credential.bytes > kAccountProfileMaximumCredentialBytes)
         return false;
-    }
     for (u32 index = 0; index < credential.bytes; ++index) {
-        if (credential.data[index] < 0x21 || credential.data[index] > 0x7E) {
-            return false;
-        }
+        if (credential.data[index] < 0x21 || credential.data[index] > 0x7E) return false;
     }
     return true;
 }
@@ -38,8 +35,7 @@ void make_entropy(u64 profile_id, u8 (&entropy)[kAccountFileEntropyBytes]) noexc
 
 // Bytes 24..32 and 40..48 are zero; the profile id is at 32. The context receives the metadata.
 AccountFileError check_header(ConstSlice<u8> file, void* context, u8 (&entropy)[kAccountFileEntropyBytes]) noexcept {
-    if (byte_load_le32(file.data + 8) != kAccountProfileVersion)
-        return AccountFileError::version;
+    if (byte_load_le32(file.data + 8) != kAccountProfileVersion) return AccountFileError::version;
     const u64 profile_id = byte_load_le64(file.data + 32);
     if (!bytes_equal(file.data, kProfileMagic, sizeof(kProfileMagic)) || byte_load_le64(file.data + 24) != 0 ||
         byte_load_le64(file.data + 40) != 0 || profile_id == 0)
@@ -49,7 +45,7 @@ AccountFileError check_header(ConstSlice<u8> file, void* context, u8 (&entropy)[
     return AccountFileError::none;
 }
 
-} // namespace
+}
 
 AccountFileResult account_file_save(const wchar_t* path, ConstSlice<u8> header, const SecureBuffer& plaintext,
                                     const u8 (&entropy)[kAccountFileEntropyBytes], u32 maximum_bytes) noexcept {
@@ -89,8 +85,7 @@ AccountFileResult account_file_load(const wchar_t* path, u32 header_bytes, u32 m
     if (characters == 0 || characters >= kAccountProfileMaximumPathCharacters)
         return failure(AccountFileError::invalid_input, ERROR_INVALID_PARAMETER);
     auto* file_bytes = static_cast<u8*>(commit_pages(maximum_bytes));
-    if (!file_bytes)
-        return failure(AccountFileError::memory, thread_last_error());
+    if (!file_bytes) return failure(AccountFileError::memory, thread_last_error());
     const FileReadResult read = file_persistence_read_file(path, {file_bytes, maximum_bytes}, header_bytes);
     if (!read.ok()) {
         file_persistence_secure_release(file_bytes, maximum_bytes);
@@ -144,8 +139,7 @@ AccountFileResult account_profile_load(const wchar_t* path, AccountProfile* prof
     AccountFileResult loaded = account_file_load(path, kProfileHeaderBytes, kAccountProfileMaximumFileBytes,
                                                  kAccountProfileMaximumCredentialBytes, check_header, &metadata,
                                                  &credential);
-    if (!loaded.ok())
-        return loaded;
+    if (!loaded.ok()) return loaded;
     if (!valid_credential(credential)) {
         secure_buffer_release(&credential);
         return failure(AccountFileError::unprotect);
@@ -159,4 +153,4 @@ void account_profile_release(AccountProfile* profile) noexcept {
     reset_value<AccountProfile>(profile);
 }
 
-} // namespace maicord
+}

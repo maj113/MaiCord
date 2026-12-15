@@ -93,5 +93,5 @@ struct ConsumeContext {
 bool consume_response(void* opaque, const RestClientResponse& transport_response,
                       ConstSlice<u8> locked_body) noexcept;
 
-} // namespace user_auth_coordinator_detail
-} // namespace maicord
+}
+}

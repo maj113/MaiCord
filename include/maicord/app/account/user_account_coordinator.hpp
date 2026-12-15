@@ -44,9 +44,7 @@ struct UserAccountCoordinatorResult {
     u64 gateway_restart_at_ms;
     u32 gateway_restart_attempt;
 
-    constexpr bool ok() const noexcept {
-        return error == UserAccountCoordinatorError::none;
-    }
+    constexpr bool ok() const noexcept { return error == UserAccountCoordinatorError::none; }
 };
 
 // Delay before restarting a failed Gateway worker: 2 s doubling to a 5 min cap.
@@ -68,7 +66,6 @@ struct UserAccountCoordinator {
     bool credential_replaced;
 };
 
-// Starts the REST lanes and a fresh IDENTIFY Gateway session for `profile`.
 UserAccountCoordinatorResult user_account_coordinator_start(UserAccountCoordinator* coordinator,
                                                             AccountProfile* profile,
                                                             const GatewayUserClientConfiguration* configuration,
@@ -120,4 +117,4 @@ RestClientTakeResult user_account_coordinator_take(UserAccountCoordinator* coord
                                                    Slice<u8> body) noexcept;
 GatewayClient* user_account_coordinator_gateway(UserAccountCoordinator* coordinator) noexcept;
 
-} // namespace maicord
+}

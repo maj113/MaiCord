@@ -3,7 +3,7 @@
 #include "maicord/core/data_path.hpp"
 #include "maicord/core/memory.hpp"
 #include "maicord/os/file.hpp"
-#include "../../support/test_output.hpp"
+#include "../../support/test_check.hpp"
 
 // The account's file locations on a Linux profile: data_path_build joins with '/', so what shared code appends to those
 // paths and compares against them must too (kPathSeparator), and a fresh user's data root does not exist yet: the
@@ -13,12 +13,6 @@
 
 namespace maicord {
 namespace {
-
-u32 g_failures = 0;
-
-void check(bool valid, const char* label) noexcept {
-    test_check(&g_failures, valid, label);
-}
 
 bool is_directory(const wchar_t* path) noexcept {
     FileStat stat{};

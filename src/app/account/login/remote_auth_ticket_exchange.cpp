@@ -39,9 +39,7 @@ RemoteAuthTicketExchangeResult failure(RemoteAuthTicketExchangeError error, u32 
     return result;
 }
 
-bool cancelled(HANDLE cancel_event) noexcept {
-    return wait_one(cancel_event, 0) == WAIT_OBJECT_0;
-}
+bool cancelled(HANDLE cancel_event) noexcept { return wait_one(cancel_event, 0) == WAIT_OBJECT_0; }
 
 bool consume_response(void* context, const RestClientResponse& response,
                       ConstSlice<u8> locked_body) noexcept {
@@ -82,13 +80,10 @@ void retain_response(RemoteAuthTicketExchangeResult* result, const RestClientRes
     // Zero means the transport could not determine a server deadline.
     if (response.rate_limited || response.status_code == 429)
         result->retry_at_ms = maximum(result->retry_at_ms, response.retry_at_ms);
-    result->response_bytes = response.body_bytes;
     result->content_type = response.content_type;
     result->content_encoding = response.content_encoding;
     result->body_kind = response.body_kind;
-    if (response.status_code < 400 || !response.transport_ok()) {
-        return;
-    }
+    if (response.status_code < 400 || !response.transport_ok()) return;
     result->decode_error = consumed.challenge.decode_error != UserAuthDecodeError::none
                                ? consumed.challenge.decode_error
                                : consumed.decoded.error;
@@ -100,20 +95,14 @@ void retain_response(RemoteAuthTicketExchangeResult* result, const RestClientRes
                                    ? ERROR_INSUFFICIENT_BUFFER
                                    : ERROR_INVALID_DATA;
     }
-    if (consumed.challenge.ok() || consumed.decoded.ok()) {
-        result->response_kind = consumed.response.kind;
-        if (consumed.response.has_error_code) {
-            result->error_code = consumed.response.error_code;
-        }
-    }
+    if ((consumed.challenge.ok() || consumed.decoded.ok()) && consumed.response.has_error_code)
+        result->error_code = consumed.response.error_code;
 }
 
 RemoteAuthTicketExchangeResult stop_transport(RemoteAuthTicketExchange* exchange,
                                               RemoteAuthTicketExchangeResult result,
                                               u32 timeout_ms) noexcept {
-    if (!exchange->transport.worker.thread) {
-        return result;
-    }
+    if (!exchange->transport.worker.thread) return result;
     RestClientResponse receipt{};
     const RestClientResult stopped =
         rest_client_stop_user_auth(&exchange->transport, timeout_ms, &receipt);
@@ -137,20 +126,17 @@ void clear_ephemeral(RemoteAuthTicketExchange* exchange) noexcept {
     secure_buffer_clear(&exchange->request);
     secure_buffer_clear(&exchange->captcha_solution);
     captcha_challenge_clear(&exchange->captcha);
-    InterlockedExchange(&exchange->captcha_submitted, 0);
+    WriteRelease(&exchange->captcha_submitted, 0);
 }
 
-} // namespace
+}
 
 RemoteAuthTicketExchangeResult remote_auth_ticket_exchange_initialize(
     RemoteAuthTicketExchange* exchange) noexcept {
-    // Both callers give a fresh exchange: a new remote auth runtime, or a test's own.
     reset_value<RemoteAuthTicketExchange>(exchange);
     SecureBufferResult secured =
         secure_buffer_initialize(&exchange->request, kRemoteAuthTicketExchangeRequestBytes);
-    if (!secured.ok()) {
-        return failure(RemoteAuthTicketExchangeError::memory, secured.native_error);
-    }
+    if (!secured.ok()) return failure(RemoteAuthTicketExchangeError::memory, secured.native_error);
     secured = secure_buffer_initialize(&exchange->credential, kRemoteAuthTicketExchangeCredentialBytes);
     if (!secured.ok()) {
         remote_auth_ticket_exchange_release(exchange);
@@ -184,9 +170,7 @@ RemoteAuthTicketExchangeResult remote_auth_ticket_exchange_run(
     if (cancelled(cancel_event)) return failure(RemoteAuthTicketExchangeError::cancelled);
     const RemoteAuthWriteResult body = remote_auth_write_ticket_request(
         ticket, Slice<char>{reinterpret_cast<char*>(exchange->request.data), exchange->request.capacity});
-    if (!body.ok()) {
-        return failure(RemoteAuthTicketExchangeError::request, ERROR_INVALID_DATA);
-    }
+    if (!body.ok()) return failure(RemoteAuthTicketExchangeError::request, ERROR_INVALID_DATA);
     exchange->request.bytes = body.bytes;
     const RestClientResult started =
         rest_client_start_user_auth(&exchange->transport, kRemoteAuthTicketExchangeResponseBytes);
@@ -263,9 +247,7 @@ RemoteAuthTicketExchangeResult remote_auth_ticket_exchange_run(
         }
         if (!response.transport_ok()) {
             result.error = RemoteAuthTicketExchangeError::transport;
-            if (result.native_error == 0) {
-                result.native_error = response.native_error;
-            }
+            if (result.native_error == 0) result.native_error = response.native_error;
             break;
         }
         if (response.status_code >= 200 && response.status_code < 300) {
@@ -286,9 +268,7 @@ RemoteAuthTicketExchangeResult remote_auth_ticket_exchange_run(
             consumed.response.kind != UserAuthResponseKind::captcha_required ||
             attempt == kMaximumCaptchaAttempts) {
             result.error = RemoteAuthTicketExchangeError::response;
-            if (response.native_error != 0) {
-                result.native_error = response.native_error;
-            }
+            if (response.native_error != 0) result.native_error = response.native_error;
             break;
         }
 
@@ -296,7 +276,7 @@ RemoteAuthTicketExchangeResult remote_auth_ticket_exchange_run(
         result.captcha_provider = snapshot.provider;
         result.captcha_invisible = snapshot.invisible;
         secure_buffer_clear(&exchange->captcha_solution);
-        InterlockedExchange(&exchange->captcha_submitted, 0);
+        WriteRelease(&exchange->captcha_submitted, 0);
         event_reset(captcha_event);
         if (event_function) {
             event_function(event_context, RemoteAuthTicketExchangeEvent{
@@ -326,12 +306,8 @@ RemoteAuthTicketExchangeResult remote_auth_ticket_exchange_run(
     }
 
     result = stop_transport(exchange, result, kStopTimeoutMs);
-    if (cancelled(cancel_event)) {
-        result.error = RemoteAuthTicketExchangeError::cancelled;
-    }
-    if (!result.ok()) {
-        secure_buffer_clear(&exchange->credential);
-    }
+    if (cancelled(cancel_event)) result.error = RemoteAuthTicketExchangeError::cancelled;
+    if (!result.ok()) secure_buffer_clear(&exchange->credential);
     clear_ephemeral(exchange);
     return result;
 }
@@ -349,15 +325,11 @@ void remote_auth_ticket_exchange_release(RemoteAuthTicketExchange* exchange) noe
     // secrets can be erased while a failed join remains quarantined.
     clear_ephemeral(exchange);
     secure_buffer_clear(&exchange->credential);
-    if (exchange->transport.worker.thread) {
-        rest_client_stop(&exchange->transport, kStopTimeoutMs);
-    }
+    if (exchange->transport.worker.thread) rest_client_stop(&exchange->transport, kStopTimeoutMs);
     // A failed join leaves the worker and its native storage live. Preserve
     // every owner for a subsequent stop/release retry instead of orphaning
     // that worker or freeing the enclosing exchange out from under it.
-    if (exchange->transport.worker.thread || exchange->transport.runtime) {
-        return;
-    }
+    if (exchange->transport.worker.thread || exchange->transport.runtime) return;
     captcha_challenge_release(&exchange->captcha);
     secure_buffer_release(&exchange->captcha_solution);
     secure_buffer_release(&exchange->credential);
@@ -377,19 +349,18 @@ SecureBufferResult remote_auth_ticket_exchange_submit_captcha(RemoteAuthTicketEx
     // The solution is the locked token the CAPTCHA bridge took, of at most kRemoteAuthTicketExchangeSolutionBytes.
     if (solution->bytes == 0 ||
         !captcha_challenge_snapshot(&exchange->captcha).active ||
-        InterlockedCompareExchange(&exchange->captcha_submitted, 1, 0) != 0) {
+        InterlockedCompareExchange(&exchange->captcha_submitted, 1, 0) != 0)
         return SecureBufferResult{0, ERROR_INVALID_STATE, SecureBufferError::invalid_input};
-    }
     const SecureBufferResult assigned =
         secure_buffer_assign(&exchange->captcha_solution, secure_buffer_view(*solution));
     if (!assigned.ok()) {
-        InterlockedExchange(&exchange->captcha_submitted, 0);
+        WriteRelease(&exchange->captcha_submitted, 0);
         return assigned;
     }
     if (!event_set(captcha_event)) {
         const u32 native_error = thread_last_error();
         secure_buffer_clear(&exchange->captcha_solution);
-        InterlockedExchange(&exchange->captcha_submitted, 0);
+        WriteRelease(&exchange->captcha_submitted, 0);
         return SecureBufferResult{0, native_error, SecureBufferError::invalid_input};
     }
     return assigned;
@@ -397,15 +368,12 @@ SecureBufferResult remote_auth_ticket_exchange_submit_captcha(RemoteAuthTicketEx
 
 SecureBufferResult remote_auth_ticket_exchange_take_credential(RemoteAuthTicketExchange* exchange,
                                                                SecureBuffer* output) noexcept {
-    if (exchange->credential.bytes == 0) {
+    if (exchange->credential.bytes == 0)
         return SecureBufferResult{0, ERROR_INVALID_STATE, SecureBufferError::invalid_input};
-    }
     const SecureBufferResult assigned =
         secure_buffer_assign(output, secure_buffer_view(exchange->credential));
-    if (assigned.ok()) {
-        secure_buffer_clear(&exchange->credential);
-    }
+    if (assigned.ok()) secure_buffer_clear(&exchange->credential);
     return assigned;
 }
 
-} // namespace maicord
+}

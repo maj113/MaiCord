@@ -1,20 +1,11 @@
-// Account restart schedule: jittered exponential backoff, the attempt cap and
-// manual Reconnect, no automatic restart after sign-in or requirement stops,
-// banner states, and wakes only at retry deadlines. Synthetic clock values.
 #include "maicord/app/account/account_reconnect.hpp"
 #include "maicord/app/account/user_account_coordinator.hpp"
 #include "maicord/protocol/auth/account_requirement.hpp"
-#include "../../support/test_output.hpp"
+#include "../../support/test_check.hpp"
 
 namespace maicord::account_reconnect_test {
 namespace {
-u32 failures{};
-void check(bool passed, const char* label) noexcept {
-    test_check(&failures, passed, label);
-}
-constexpr u8 error(UserAccountCoordinatorError value) noexcept {
-    return static_cast<u8>(value);
-}
+constexpr u8 error(UserAccountCoordinatorError value) noexcept { return static_cast<u8>(value); }
 u32 ceiling(u32 attempt) noexcept {
     u64 delay = u64{kAccountReconnectBaseMs} << (attempt > 20 ? 20 : attempt);
     return delay > kAccountReconnectCapMs ? kAccountReconnectCapMs : static_cast<u32>(delay);
@@ -22,9 +13,9 @@ u32 ceiling(u32 attempt) noexcept {
 
 void test_delay() noexcept {
     bool bounded = true, varied = false;
+    u32 first = 0;
     for (u64 seed = 1; seed <= 64; ++seed) {
         u64 jitter = seed * 0x9E37'79B9'7F4A'7C15ull;
-        u32 first = 0;
         for (u32 attempt = 0; attempt < 12; ++attempt) {
             const u32 delay = account_reconnect_delay(attempt, &jitter);
             bounded = bounded && delay >= ceiling(attempt) / 2 && delay <= ceiling(attempt);
@@ -38,8 +29,6 @@ void test_delay() noexcept {
     check(varied, "reconnect delay is jittered");
 }
 
-// A session that never reaches READY: every deadline restarts, every restart
-// stops again. The scheduler wakes only at those deadlines, then goes offline.
 void test_schedule_and_wakes() noexcept {
     AccountReconnect r{};
     r.jitter = 42;
@@ -56,8 +45,7 @@ void test_schedule_and_wakes() noexcept {
                          deadline - now <= kAccountReconnectCapMs;
         now = deadline;
         ++wakes;
-        if (!account_reconnect_due(r, now))
-            break;
+        if (!account_reconnect_due(r, now)) break;
         account_reconnect_starting(&r);
         ++restarts;
         banners = banners && account_reconnect_banner(r) == AccountConnectionBanner::reconnecting;
@@ -149,5 +137,5 @@ extern "C" __declspec(noreturn) void WINAPI maicord_account_reconnect_tests_entr
     test_schedule_and_wakes();
     test_user_stops();
     test_connection();
-    maicord::test_exit(failures, "account_reconnect");
+    maicord::test_exit(maicord::g_failures, "account_reconnect");
 }

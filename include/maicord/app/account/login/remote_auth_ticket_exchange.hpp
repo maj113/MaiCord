@@ -32,11 +32,9 @@ struct RemoteAuthTicketExchangeResult {
     u64 error_code;
     u64 retry_at_ms;
     u32 native_error;
-    u32 response_bytes;
     u32 decode_error_offset;
     u16 http_status;
     RemoteAuthHandshakeResult handshake;
-    UserAuthResponseKind response_kind;
     UserAuthDecodeError decode_error;
     JsonScanError scan_error;
     JsonReadError read_error;
@@ -47,15 +45,10 @@ struct RemoteAuthTicketExchangeResult {
     bool captcha_invisible;
     RemoteAuthTicketExchangeError error;
 
-    constexpr bool ok() const noexcept {
-        return error == RemoteAuthTicketExchangeError::none;
-    }
+    constexpr bool ok() const noexcept { return error == RemoteAuthTicketExchangeError::none; }
 };
 
-enum class RemoteAuthTicketExchangeEventKind : u8 {
-    captcha_required,
-    retrying,
-};
+enum class RemoteAuthTicketExchangeEventKind : u8 { captcha_required, retrying };
 
 struct RemoteAuthTicketExchangeEvent {
     RemoteAuthTicketExchangeResult status;
@@ -97,4 +90,4 @@ SecureBufferResult remote_auth_ticket_exchange_submit_captcha(RemoteAuthTicketEx
 SecureBufferResult remote_auth_ticket_exchange_take_credential(RemoteAuthTicketExchange* exchange,
                                                                SecureBuffer* output) noexcept;
 
-} // namespace maicord
+}

@@ -33,8 +33,7 @@ inline bool token_name(Utf8View name) noexcept {
     u32 count = 0;
     while (cursor < name.bytes) {
         u8 decoded = 0;
-        if (!next_byte(name, &cursor, &decoded) || count == 5 || decoded != expected[count++])
-            return false;
+        if (!next_byte(name, &cursor, &decoded) || count == 5 || decoded != expected[count++]) return false;
     }
     return count == 5;
 }
@@ -59,7 +58,6 @@ LoginVerificationLinkResult fail_link(SecureBuffer* output, LoginVerificationLin
     secure_buffer_clear(output);
     return {0, error};
 }
-// Validate form-percent UTF-8 without copying either selected or ignored data.
 bool form_valid(Utf8View value, u32* measured = nullptr) noexcept {
     u32 cursor = 0, bytes = 0, remaining = 0;
     u8 low = 0x80, high = 0xBF;
@@ -115,16 +113,15 @@ LoginResetLinkError find_reset_token(Utf8View parameters, Utf8View* selected, bo
     }
     return LoginResetLinkError::none;
 }
-} // namespace
+}
 
 bool login_verification_link_candidate(const Utf8View& link) noexcept {
     return link_candidate(link, kPrefix);
 }
 
 LoginVerificationLinkResult login_verification_consume_link(Utf8View link, SecureBuffer* output) noexcept {
-    if (!link.data || !link.bytes || link.bytes > kLoginVerificationMaximumLinkBytes) {
+    if (!link.data || !link.bytes || link.bytes > kLoginVerificationMaximumLinkBytes)
         return fail_link(output, LoginVerificationLinkError::invalid_input);
-    }
     constexpr Utf8View prefix = kPrefix;
     if (!login_verification_link_candidate(link))
         return fail_link(output, LoginVerificationLinkError::unsupported_link);
@@ -140,7 +137,6 @@ LoginVerificationLinkResult login_verification_consume_link(Utf8View link, Secur
         error = find_token({link.data + prefix.bytes + 1, fragment - prefix.bytes - 1}, &selected, &found);
     if (error != LoginVerificationLinkError::none) return fail_link(output, error);
     if (!found || !selected.bytes) return fail_link(output, LoginVerificationLinkError::missing_token);
-    // Validate/decode once without storage to bound the output before touching it.
     u32 cursor = 0;
     u32 bytes = 0;
     while (cursor < selected.bytes) {
@@ -188,4 +184,4 @@ LoginResetLinkResult login_reset_consume_link(Utf8View link, SecureBuffer* outpu
     output->bytes = bytes;
     return {bytes, LoginResetLinkError::none};
 }
-} // namespace maicord
+}

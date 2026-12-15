@@ -5,9 +5,6 @@
 
 namespace maicord {
 
-// The profile editor's account-side work: its REST requests on the DETAILS
-// lane (saves take the large-body path when they carry image data URIs) and
-// the local preparation of a picked avatar or banner.
 RestClientSubmitResult account_profile_edit_submit(RestClient* rest, const ProfileEditRequest* request,
                                                    u64 request_id) noexcept;
 
@@ -31,4 +28,4 @@ bool account_profile_image(ProfileImageRequest* request) noexcept;
 // cost memory.
 inline constexpr u32 kAccountProfileImageUriCapacity = kRestClientMaximumLargeRequestBodyBytes - 8192;
 
-} // namespace maicord
+}

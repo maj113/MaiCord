@@ -3,8 +3,7 @@
 namespace maicord::app_detail {
 
 u64 application_login_recovery_deadline() noexcept {
-    if (application_account_logout_locked())
-        return 0;
+    if (application_account_logout_locked()) return 0;
     return g_app.login.visible && g_app.login.status == LoginStatus::recovery_rate_limited &&
                    !g_app.account.stop_failed && g_app.account.login_instance
                ? g_app.account.login_status.retry_at_ms
@@ -12,8 +11,7 @@ u64 application_login_recovery_deadline() noexcept {
 }
 
 bool application_login_tick_recovery(u64 now_ms) noexcept {
-    if (application_account_logout_locked())
-        return true;
+    if (application_account_logout_locked()) return true;
     const u64 due = application_login_recovery_deadline();
     if (!due || now_ms < due) return true;
     g_app.account.login_status.retry_at_ms = 0;
@@ -23,8 +21,7 @@ bool application_login_tick_recovery(u64 now_ms) noexcept {
 namespace auth_detail {
 
 bool quiesce_recovery_owner() noexcept {
-    if (application_account_logout_locked())
-        return false;
+    if (application_account_logout_locked()) return false;
     auto& login = g_app.login;
     invalidate_auth();
     application_login_end_pointer_selection();
@@ -48,16 +45,13 @@ bool quiesce_recovery_owner() noexcept {
 }
 
 bool adopt_reset_token(SecureBuffer* token) noexcept {
-    if (application_account_logout_locked())
-        return false;
+    if (application_account_logout_locked()) return false;
     auto& login = g_app.login;
     secure_text_store_unbind(&login.text_store);
     application_login_end_pointer_selection();
     secure_edit_clear(&login.login);
     secure_buffer_release(&login.login.storage);
     if (!secure_buffer_transfer(&login.login.storage, token)) return false;
-    // The protected handoff allocation becomes the existing hidden edit owner.
-    // No temporary URI, extra retained token bank or token copy is needed.
     login.login.password = true;
     login.reset_mode = true; login.reset_retry = false;
     login.status = LoginStatus::reset_editing; login.focus = LoginControl::password;
@@ -74,11 +68,10 @@ void restore_identifier_bound() noexcept {
     }
 }
 
-} // namespace auth_detail
+}
 
 bool application_login_begin_recovery() noexcept {
-    if (application_account_logout_locked())
-        return false;
+    if (application_account_logout_locked()) return false;
     if (!g_app.login.visible || login_control_action(LoginControl::forgot_password, g_app.login.status,
                                                      g_app.login.remote_status) != LoginAction::recovery)
         return true;
@@ -87,8 +80,7 @@ bool application_login_begin_recovery() noexcept {
 }
 
 bool application_login_begin_reset() noexcept {
-    if (application_account_logout_locked())
-        return false;
+    if (application_account_logout_locked()) return false;
     auto& login = g_app.login;
     if (!login.visible || login.reset_mode || login_requires_back(login.status, login.remote_status)) return true;
     VerificationInput input{};
@@ -100,39 +92,33 @@ bool application_login_begin_reset() noexcept {
     secure_edit_clear(&login.login);
     if (!quiesce_recovery_owner()) return application_refresh_login_view();
     application_account_module_release();
-    if (g_app.account.module)
-        return present(LoginStatus::cancelling, LoginControl::back);
+    if (g_app.account.module) return present(LoginStatus::cancelling, LoginControl::back);
     if (!consumed.ok()) {
         login.login.password = false;
         return present(LoginStatus::rejected, LoginControl::login);
     }
-    if (!adopt_reset_token(&input.token))
-        return present(LoginStatus::rejected, LoginControl::login);
+    if (!adopt_reset_token(&input.token)) return present(LoginStatus::rejected, LoginControl::login);
     return application_refresh_login_view();
 }
 
 bool application_login_submit_reset() noexcept {
-    if (application_account_logout_locked())
-        return false;
-    if (application_login_auth_cooldown_active())
-        return true;
+    if (application_account_logout_locked()) return false;
+    if (application_login_auth_cooldown_active()) return true;
     auto& login = g_app.login;
     auto& host = g_app.account;
     if (!login.visible || !login.reset_mode || !login_reset_editable(login.status) || host.stop_failed) return true;
     const auto password = secure_buffer_view(login.password.storage);
     const auto valid = utf8_validate({reinterpret_cast<const char*>(password.data), password.count});
-    if (!login.password.storage.locked || !valid.valid || valid.codepoints < 8)
+    if (!login.password.storage.data || !valid.valid || valid.codepoints < 8)
         return present_focus(LoginControl::password);
     if (!host.login_instance) {
-        if (login.reset_retry || !login.login.storage.locked || !login.login.storage.bytes)
+        if (login.reset_retry || !login.login.storage.data || !login.login.storage.bytes)
             return reset_failed();
         AccountPaths paths;
-        if (!application_login_prepare_owner(&paths))
-            return reset_failed();
+        if (!application_login_prepare_owner(&paths)) return reset_failed();
         invalidate_auth();
         host.login_status = account_host_login_start_reset(&host, paths.profile);
-        if (!host.login_status.ok() || !host.login_instance)
-            return reset_failed();
+        if (!host.login_status.ok() || !host.login_instance) return reset_failed();
     }
     host.login_status = account_host_login_submit_reset(&host,
         login.reset_retry ? nullptr : &login.login.storage, &login.password.storage);
@@ -150,8 +136,7 @@ bool application_login_submit_reset() noexcept {
 }
 
 u64 application_login_reset_deadline() noexcept {
-    if (application_account_logout_locked())
-        return 0;
+    if (application_account_logout_locked()) return 0;
     return g_app.login.visible && g_app.login.reset_mode &&
                    g_app.login.status == LoginStatus::reset_rate_limited && !g_app.account.stop_failed &&
                    g_app.account.login_instance
@@ -160,8 +145,7 @@ u64 application_login_reset_deadline() noexcept {
 }
 
 bool application_login_tick_reset(u64 now_ms) noexcept {
-    if (application_account_logout_locked())
-        return true;
+    if (application_account_logout_locked()) return true;
     const auto due = application_login_reset_deadline();
     if (!due || now_ms < due) return true;
     g_app.account.login_status.retry_at_ms = 0;
@@ -180,30 +164,25 @@ bool application_login_tick_reset(u64 now_ms) noexcept {
 }
 
 bool application_login_submit_recovery() noexcept {
-    if (application_account_logout_locked())
-        return false;
-    if (application_login_auth_cooldown_active())
-        return true;
+    if (application_account_logout_locked()) return false;
+    if (application_login_auth_cooldown_active()) return true;
     auto& login = g_app.login;
     auto& host = g_app.account;
     if (!login.visible || !login_recovery_editable(login.status) || host.stop_failed || request_throttled())
         return true;
     const auto& identifier = login.login.storage;
     const Utf8View value{reinterpret_cast<const char*>(identifier.data), identifier.bytes};
-    if (!identifier.locked || !identifier.bytes || identifier.bytes > kUserAuthMaximumLoginBytes ||
+    if (!identifier.data || !identifier.bytes || identifier.bytes > kUserAuthMaximumLoginBytes ||
         login.login.password || !user_auth_recovery_identifier_valid(value))
         return present(LoginStatus::recovery_failed, LoginControl::login);
     // A failed/previous request owner must finish before a new explicit request.
     // The identifier stays solely in its existing locked edit through handoff.
     if (!quiesce_recovery_owner()) return application_refresh_login_view();
-    if (application_login_auth_cooldown_active())
-        return application_refresh_login_view();
+    if (application_login_auth_cooldown_active()) return application_refresh_login_view();
     AccountPaths paths;
-    if (!application_login_prepare_owner(&paths))
-        return present(LoginStatus::recovery_failed);
+    if (!application_login_prepare_owner(&paths)) return present(LoginStatus::recovery_failed);
     host.login_status = account_host_login_start(&host, paths.profile);
-    if (!host.login_status.ok() || !host.login_instance)
-        return present(LoginStatus::recovery_failed);
+    if (!host.login_status.ok() || !host.login_instance) return present(LoginStatus::recovery_failed);
     const auto submitted = account_host_login_submit_recovery(&host, &login.login.storage);
     retain_auth_retry(submitted);
     if (!submitted.ok() || submitted.phase != AccountLoginPhase::recovery_pending)
@@ -213,16 +192,13 @@ bool application_login_submit_recovery() noexcept {
 }
 
 bool application_login_submit_phone_verify() noexcept {
-    if (application_account_logout_locked())
-        return false;
-    if (application_login_auth_cooldown_active())
-        return true;
+    if (application_account_logout_locked()) return false;
+    if (application_login_auth_cooldown_active()) return true;
     auto& login = g_app.login;
-    if (phone_request_blocked())
-        return true;
+    if (phone_request_blocked()) return true;
     if (secure_text_store_composing(login.text_store)) return true;
     const Utf8View code{reinterpret_cast<const char*>(login.mfa.storage.data), login.mfa.storage.bytes};
-    if (!login.mfa.storage.locked || !login_phone_code_valid(code))
+    if (!login.mfa.storage.data || !login_phone_code_valid(code))
         return present(LoginStatus::recovery_phone_input_invalid, LoginControl::phone_code);
     invalidate_auth();
     application_login_end_pointer_selection();
@@ -237,13 +213,10 @@ bool application_login_submit_phone_verify() noexcept {
 }
 
 bool application_login_submit_phone_resend() noexcept {
-    if (application_account_logout_locked())
-        return false;
-    if (application_login_auth_cooldown_active())
-        return true;
+    if (application_account_logout_locked()) return false;
+    if (application_login_auth_cooldown_active()) return true;
     auto& login = g_app.login;
-    if (phone_request_blocked())
-        return true;
+    if (phone_request_blocked()) return true;
     invalidate_auth();
     application_login_end_pointer_selection();
     const auto submitted = account_host_login_submit_phone_resend(&g_app.account);
@@ -255,8 +228,7 @@ bool application_login_submit_phone_resend() noexcept {
 }
 
 bool application_login_run_phone_verify(u64 posted_epoch, u32 posted_revision) noexcept {
-    if (application_account_logout_locked())
-        return true;
+    if (application_account_logout_locked()) return true;
     const auto& login = g_app.login;
     if (!login.visible || posted_epoch != login.application_auth_epoch || posted_revision != login.mfa.revision ||
         !login_phone_editable(login.status)) return true;
@@ -266,8 +238,7 @@ bool application_login_run_phone_verify(u64 posted_epoch, u32 posted_revision) n
 }
 
 u64 application_login_phone_deadline() noexcept {
-    if (application_account_logout_locked())
-        return 0;
+    if (application_account_logout_locked()) return 0;
     const auto& login = g_app.login;
     return login.visible && (login.status == LoginStatus::recovery_phone_verify_rate_limited ||
         login.status == LoginStatus::recovery_phone_resend_rate_limited) &&
@@ -275,8 +246,7 @@ u64 application_login_phone_deadline() noexcept {
 }
 
 bool application_login_tick_phone(u64 now_ms) noexcept {
-    if (application_account_logout_locked())
-        return true;
+    if (application_account_logout_locked()) return true;
     const u64 due = application_login_phone_deadline();
     if (!due || now_ms < due) return true;
     g_app.account.login_status.retry_at_ms = 0;
@@ -284,4 +254,4 @@ bool application_login_tick_phone(u64 now_ms) noexcept {
     return present(LoginStatus::recovery_phone_required, LoginControl::phone_code);
 }
 
-} // namespace maicord::app_detail
+}

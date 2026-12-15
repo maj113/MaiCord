@@ -1,9 +1,6 @@
 #include "loopback_server.hpp"
 #include "maicord/app/account/login/captcha_bridge.hpp"
-#include "maicord/core/time.hpp"
-#include "maicord/core/deadline.hpp"
 #include "maicord/core/memory.hpp"
-#include "maicord/core/scratch_pages.hpp"
 #include "maicord/platform/crypto/random.hpp"
 
 namespace maicord {
@@ -26,10 +23,7 @@ struct Runtime : LoopbackServer {
     CaptchaBridgeProvider provider;
     bool invisible, spent;
 };
-Runtime* runtime_of(const CaptchaBridge* bridge) noexcept {
-    return static_cast<Runtime*>(bridge->runtime);
-}
-constexpr u32 kOwnerBytes = loopback_owner_bytes<Runtime>;
+Runtime* runtime_of(const CaptchaBridge* bridge) noexcept { return static_cast<Runtime*>(bridge->runtime); }
 u8* at(Runtime* runtime, u32 offset) noexcept { return runtime->storage.data + offset; }
 Utf8View view(Runtime* runtime, u32 offset, u32 bytes) noexcept {
     return {reinterpret_cast<const char*>(runtime->storage.data + offset), bytes};
@@ -148,10 +142,10 @@ LoopbackRequest request(LoopbackServer* server) noexcept {
     return answered ? LoopbackRequest::respond : LoopbackRequest::close;
 }
 constexpr LoopbackProfile kProfile{step, fail, loopback_bound<Runtime>, request, wipe, 0, 0, kWireBytes, kResponseOffset, 2, true};
-CaptchaBridgeStatus invalid(CaptchaBridgeError error = CaptchaBridgeError::invalid_input, u32 native = ERROR_INVALID_PARAMETER) noexcept {
-    CaptchaBridgeStatus result{}; result.error = error; result.native_error = native; return result;
+CaptchaBridgeStatus invalid(CaptchaBridgeError error = CaptchaBridgeError::invalid_input) noexcept {
+    CaptchaBridgeStatus result{}; result.error = error; result.native_error = ERROR_INVALID_PARAMETER; return result;
 }
-} // namespace
+}
 
 CaptchaBridgeStatus captcha_bridge_start(CaptchaBridge* bridge, u64 generation, u32 timeout_ms,
                                          const CaptchaBridgeChallenge& challenge) noexcept {
@@ -162,16 +156,11 @@ CaptchaBridgeStatus captcha_bridge_start(CaptchaBridge* bridge, u64 generation, 
         !captcha_bridge_rqdata_valid(challenge.rqdata) ||
         !captcha_bridge_user_flow_valid(challenge.user_flow))
         return invalid();
-    auto* runtime = static_cast<Runtime*>(commit_pages(kOwnerBytes));
-    if (!runtime) return invalid(CaptchaBridgeError::memory, thread_last_error());
-    bridge->runtime = runtime;
-    runtime->status.generation = generation;
-    runtime->status.deadline_ms = deadline_after(clock_monotonic_milliseconds(), timeout_ms);
-    runtime->status.phase = CaptchaBridgePhase::starting;
+    CaptchaBridgeStatus failed;
+    auto* runtime = loopback_create<Runtime>(bridge, generation, timeout_ms, kStorageBytes, &failed);
+    if (!runtime) return failed;
     runtime->provider = provider;
     runtime->invisible = challenge.invisible;
-    const auto secured = secure_buffer_initialize(&runtime->storage, kStorageBytes);
-    if (!secured.ok()) { const u32 native = secured.native_error; loopback_release<Runtime>(bridge); return invalid(CaptchaBridgeError::memory, native); }
     copy_bytes(at(runtime, kSitekeyOffset), challenge.sitekey.data, challenge.sitekey.bytes);
     runtime->sitekey_bytes = challenge.sitekey.bytes;
     if (challenge.rqdata.bytes) copy_bytes(at(runtime, kRqdataOffset), challenge.rqdata.data, challenge.rqdata.bytes);
@@ -184,13 +173,7 @@ CaptchaBridgeStatus captcha_bridge_start(CaptchaBridge* bridge, u64 generation, 
         captcha_bridge_write_hex({random, sizeof(random)}, {at(runtime, kStateOffset), kCaptchaBridgeStateBytes}).ok();
     SecureZeroMemory(random, sizeof(random));
     if (!state) { loopback_release<Runtime>(bridge); return invalid(CaptchaBridgeError::random); }
-    u32 native = 0;
-    const LoopbackStart started = loopback_start(runtime, &kProfile, false, &native);
-    if (started != LoopbackStart::none) {
-        loopback_release<Runtime>(bridge);
-        return invalid(started == LoopbackStart::event ? CaptchaBridgeError::event : CaptchaBridgeError::thread, native);
-    }
-    return loopback_snapshot(runtime);
+    return loopback_launch<Runtime>(bridge, &kProfile, false);
 }
 CaptchaBridgeStatus captcha_bridge_start_copied(CaptchaBridge* bridge, u64 generation, u32 timeout_ms,
                                                 CaptchaProvider provider, bool invisible,
@@ -202,10 +185,9 @@ CaptchaBridgeStatus captcha_bridge_start_copied(CaptchaBridge* bridge, u64 gener
             .ok() &&
         secure_buffer_initialize(&rqdata, kCaptchaChallengeRqdataBytes).ok() &&
         copy_secret(context, CaptchaChallengeSecretKind::sitekey, &sitekey).ok();
-    // user_flow borrows the locked tail; only sitekey owns/releases the arena.
+    // user_flow borrows the secure tail; only sitekey owns/releases the arena.
     if (sitekey.data)
-        user_flow = {sitekey.data + kCaptchaChallengeSitekeyBytes, kCaptchaChallengeUserFlowBytes, 0,
-                     sitekey.locked};
+        user_flow = {sitekey.data + kCaptchaChallengeSitekeyBytes, kCaptchaChallengeUserFlowBytes, 0};
     if (copied && !copy_secret(context, CaptchaChallengeSecretKind::rqdata, &rqdata).ok())
         secure_buffer_clear(&rqdata);
     if (copied && !copy_secret(context, CaptchaChallengeSecretKind::user_flow, &user_flow).ok())
@@ -268,4 +250,4 @@ SecureBufferResult captcha_bridge_take_token(CaptchaBridge* bridge, u64 expected
 CaptchaBridgeStatus captcha_bridge_stop(CaptchaBridge* bridge, u32 timeout_ms) noexcept {
     return loopback_stop<live, erase_secrets, Runtime>(bridge, timeout_ms);
 }
-} // namespace maicord
+}

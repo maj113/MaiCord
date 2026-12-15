@@ -27,6 +27,7 @@
 
 namespace maicord::app_detail {
 namespace {
+#if !defined(__ANDROID__)
 // The process snapshot interval. The official client's own interval is inside its native module, outside the
 // client research; between scans nothing runs.
 constexpr u64 kScanIntervalMs = 20'000;
@@ -35,7 +36,10 @@ constexpr u32 kChoiceMaximum = 24;
 constexpr u32 kAddGameRow = 0xff;
 constexpr u32 kPlayedTextBytes = 32;
 constexpr u32 kRemoveTextBytes = 8 + kRegisteredGameNameBytes;
+#endif
 
+// Android has no game detection: an app sees no other app's processes. Touch hides the Registered Games page
+// (settings_panel_touch) and the automatic Streamer Mode switch (settings_binding_unavailable), and no scan runs.
 struct ActivityState {
     u64 account_scope;
     PresenceIdle idle;
@@ -51,6 +55,7 @@ struct ActivityState {
     bool game, game_custom, streamer_tool, in_call;
     GatewayLocalPresence published;
     bool published_valid;
+#if !defined(__ANDROID__)
     u32 choice_count;
     u64 choices_at;
     // Text written before each read, so reset leaves its 15 KiB unwritten.
@@ -59,10 +64,11 @@ struct ActivityState {
     char choice_names[kChoiceMaximum][kRegisteredGameNameBytes];
     Utf8View choices[kChoiceMaximum];
     Utf8View choice_executables[kChoiceMaximum];
-    // Added Games rows: "Last played ..." and "Remove <name>".
     char played_text[kRegisteredGameMaximum][kPlayedTextBytes];
     char remove_text[kRegisteredGameMaximum][kRemoveTextBytes];
+#endif
 } g;
+#if !defined(__ANDROID__)
 // The registered games outlive account scopes; loaded once.
 RegisteredGames g_games;
 bool g_games_loaded;
@@ -76,7 +82,10 @@ struct Detectables {
     u64 retry_at; // monotonic ms; a failed refresh waits an hour
 } g_detectables;
 constexpr u64 kDetectableRetryMs = 60 * 60 * 1000;
-// Plugin rich presence outlives account scopes; the plugin clears its own.
+#endif
+#if !defined(__ANDROID__)
+// Plugin rich presence outlives account scopes; the plugin clears its own. Android loads no plugin
+// (src/app/plugins/android/absent.cpp).
 struct PluginActivity {
     u64 owner_id, sequence, application_id, start_ms, end_ms;
     char name[kGatewayLocalGameNameBytes];
@@ -91,36 +100,37 @@ u64 g_plugin_activity_sequence;
 const PluginActivity* plugin_activity() noexcept {
     const PluginActivity* newest = nullptr;
     for (const auto& activity : g_plugin_activities)
-        if (activity.owner_id && (!newest || activity.sequence > newest->sequence))
-            newest = &activity;
+        if (activity.owner_id && (!newest || activity.sequence > newest->sequence)) newest = &activity;
     return newest;
 }
+#endif
 
 void reset() noexcept {
+#if defined(__ANDROID__)
+    reset_value(&g);
+#else
     clear_bytes(&g, static_cast<u32>(offsetof(ActivityState, choice_text)));
+#endif
 }
 void scope() noexcept {
-    if (g.account_scope == g_app.plugin_account_scope_serial)
-        return;
+    if (g.account_scope == g_app.plugin_account_scope_serial) return;
     reset();
     g.account_scope = g_app.plugin_account_scope_serial;
 }
-inline bool module() noexcept {
-    return g_app.account.instance != nullptr;
-}
+inline bool module() noexcept { return g_app.account.instance != nullptr; }
+#if !defined(__ANDROID__)
 void load_games() noexcept {
-    if (g_games_loaded)
-        return;
+    if (g_games_loaded) return;
     g_games_loaded = true;
     if (!registered_games_load(&g_games)) {
         reset_value(&g_games);
         log_write(LogLevel::warning, "activity", "registered_games_load_failed");
     }
 }
+#endif
 GatewayActivitySharing sharing() noexcept {
     GatewayActivitySharing value{};
-    if (module())
-        account_module_local_presence(g_app.account.instance, nullptr, &value);
+    if (module()) account_module_local_presence(g_app.account.instance, nullptr, &value);
     return value;
 }
 u64 input_idle_ms() noexcept {
@@ -134,19 +144,17 @@ constexpr GUID kSessionUserPresence{0x3c0f4548, 0xc03f, 0x4c4d, {0xb9, 0xf2, 0x2
 bool g_user_away;
 // An idle presence while Windows reports the user away: nothing can end it but the user's return, which Windows
 // reports, so the check runs no timer.
-inline bool idle_until_return() noexcept {
-    return g.idle.idle && g_user_away;
-}
+inline bool idle_until_return() noexcept { return g.idle.idle && g_user_away; }
 #endif
 bool in_call() noexcept {
     const auto* ui = g_app.account_ui;
     return ui && ui->voice_session.channel_id && ui->voice_session.phase != VoiceSetupPhase::idle;
 }
+#if !defined(__ANDROID__)
 // The entry of the shown game: an added program by name, a detected game by application id (created on first
 // sight when `create`).
 u32 shown_entry(bool create) noexcept {
-    if (!g.game)
-        return kRegisteredGameNone;
+    if (!g.game) return kRegisteredGameNone;
     for (u32 i = 0; i < g_games.count; ++i) {
         const auto& game = g_games.items[i];
         if (g.game_custom ? (game.flags & registered_game_added) &&
@@ -158,24 +166,20 @@ u32 shown_entry(bool create) noexcept {
                ? kRegisteredGameNone
                : registered_games_seen(&g_games, {g.game_name, g.game_name_bytes}, g.game_application_id);
 }
-// Records when the shown game was last played (Added Games' "Last played").
 void played() noexcept {
     const u32 entry = shown_entry(true);
-    if (entry == kRegisteredGameNone)
-        return;
+    if (entry == kRegisteredGameNone) return;
     g_games.items[entry].last_played_ms = clock_unix_milliseconds();
     if (!registered_games_save(g_games))
         log_write(LogLevel::warning, "activity", "registered_games_save_failed");
 }
 void end_game() noexcept {
-    if (g.game)
-        played();
+    if (g.game) played();
     g.game = false;
 }
 void release_detectables() noexcept {
     detectable_refresh_cancel();
-    if (g_detectables.image)
-        pages_release(g_detectables.image, g_detectables.bytes);
+    if (g_detectables.image) pages_release(g_detectables.image, g_detectables.bytes);
     g_detectables = {};
 }
 void adopt_detectables(u8* image, u32 bytes) noexcept {
@@ -186,8 +190,7 @@ void adopt_detectables(u8* image, u32 bytes) noexcept {
         return;
     }
     auto& d = g_detectables;
-    if (d.image)
-        pages_release(d.image, d.bytes);
+    if (d.image) pages_release(d.image, d.bytes);
     d.image = image;
     d.bytes = bytes;
     d.list = list;
@@ -199,15 +202,12 @@ void detectables(u64 now_ms) noexcept {
     if (!d.loaded) {
         d.loaded = true;
         u32 bytes = 0;
-        if (u8* image = detectable_image_load(&bytes))
-            adopt_detectables(image, bytes);
+        if (u8* image = detectable_image_load(&bytes)) adopt_detectables(image, bytes);
     }
     bool finished = false;
     const auto refreshed = detectable_refresh_take(&finished);
-    if (refreshed.image)
-        adopt_detectables(refreshed.image, refreshed.bytes);
-    else if (finished)
-        log_write(LogLevel::warning, "activity", "detectables_refresh_failed");
+    if (refreshed.image) adopt_detectables(refreshed.image, refreshed.bytes);
+    else if (finished) log_write(LogLevel::warning, "activity", "detectables_refresh_failed");
     const auto* h = d.list.header;
     const u64 unix_now = clock_unix_milliseconds();
     const bool due = !h || unix_now >= minimum(h->games_checked_ms, h->exclusions_checked_ms) + kDetectableRefreshMs;
@@ -216,8 +216,7 @@ void detectables(u64 now_ms) noexcept {
 }
 void detect(u64 now_ms) noexcept {
     const bool games = g_app.preferences.game_detection;
-    if (!games && g_detectables.loaded)
-        release_detectables();
+    if (!games && g_detectables.loaded) release_detectables();
     if (!games && !g_app.preferences.streamer_auto) {
         end_game();
         g.streamer_tool = false;
@@ -227,21 +226,18 @@ void detect(u64 now_ms) noexcept {
     // The first scan waits an interval, so a process snapshot never lands in startup; 1 asks for one now.
     const bool first = !g.scan_at;
     if (first || now_ms < g.scan_at) {
-        if (first)
-            g.scan_at = deadline_after(now_ms, kScanIntervalMs);
+        if (first) g.scan_at = deadline_after(now_ms, kScanIntervalMs);
         return;
     }
     g.scan_at = deadline_after(now_ms, kScanIntervalMs);
     load_games();
-    if (games)
-        detectables(now_ms);
+    if (games) detectables(now_ms);
     // Streamer tools alone when game detection is off: no list, and select is not asked.
     const DetectableList list = games ? g_detectables.list : DetectableList{};
     GameScan scan;
     game_detection_scan(g_games, list, &scan);
     bool tool = false;
-    for (u32 i = 0; i < scan.count && !tool; ++i)
-        tool = game_detection_streamer_tool(scan.processes[i]);
+    for (u32 i = 0; i < scan.count && !tool; ++i) tool = game_detection_streamer_tool(scan.processes[i]);
     g.streamer_tool = tool;
     const auto match = games ? game_detection_select(g_games, list, {scan.processes, scan.count},
                                                      g.game ? g.game_pid : 0, scan.foreground_pid)
@@ -251,8 +247,7 @@ void detect(u64 now_ms) noexcept {
     if (!match.found) {
         const bool shown = g.game;
         end_game();
-        if (shown)
-            application_settings_refresh_pages();
+        if (shown) application_settings_refresh_pages();
         return;
     }
     char name[kGatewayLocalGameNameBytes];
@@ -272,8 +267,7 @@ void detect(u64 now_ms) noexcept {
     application_settings_refresh_pages();
 }
 void refresh_choices(u64 now_ms) noexcept {
-    if (g.choices_at && now_ms < g.choices_at)
-        return;
+    if (g.choices_at && now_ms < g.choices_at) return;
     g.choices_at = deadline_after(now_ms, kChoiceRefreshMs);
     load_games();
     Utf8View paths[kChoiceMaximum];
@@ -287,8 +281,7 @@ void refresh_choices(u64 now_ms) noexcept {
         for (u32 k = 0; k < g_games.count && !known; ++k)
             known = (g_games.items[k].flags & registered_game_added) &&
                     utf8_equal(paths[i], {g_games.items[k].executable, g_games.items[k].executable_bytes});
-        if (known)
-            continue;
+        if (known) continue;
         const u32 slot = g.choice_count++;
         g.choice_executables[slot] = paths[i];
         const u32 label = game_detection_display_name(paths[i], {g.choice_names[slot], kRegisteredGameNameBytes});
@@ -297,8 +290,7 @@ void refresh_choices(u64 now_ms) noexcept {
 }
 // "Toggle detection": a game turned off is never shown; the next tick rescans.
 bool toggle_detection(u32 entry) noexcept {
-    if (entry >= g_games.count)
-        return false;
+    if (entry >= g_games.count) return false;
     g_games.items[entry].flags ^= registered_game_detection_off;
     g.scan_at = 1;
     application_request_frame();
@@ -331,19 +323,18 @@ inline Utf8View played_text(u64 played_ms, char (&output)[kPlayedTextBytes]) noe
             text.next();
             continue;
         }
-        if (span.unit > 1)
-            used += decimal_write(output + used, (seconds + span.unit / 2) / span.unit);
+        if (span.unit > 1) used += decimal_write(output + used, (seconds + span.unit / 2) / span.unit);
         copy_bytes(output + used, text.at, text.bytes);
         return {output, used + text.bytes};
     }
     return {};
 }
-} // namespace
+#endif
+}
 
 void application_activity_tick(u64 now_ms) noexcept {
     scope();
-    if (!module())
-        return;
+    if (!module()) return;
     // A call holds the user online. The check runs where the call starts and where it ends, with no timer between.
     const bool call = in_call();
 #if defined(_WIN32)
@@ -364,10 +355,15 @@ void application_activity_tick(u64 now_ms) noexcept {
         g.idle_check_at = call ? 0 : deadline_after(now_ms, presence_idle_next_check_ms(g.idle, input));
 #endif
     }
+#if defined(__ANDROID__)
+    static_cast<void>(now_ms);
+#else
     detect(now_ms);
+#endif
     GatewayLocalPresence local{};
     local.idle = g.idle.idle;
     local.idle_since_ms = g.idle.idle ? g.idle.since_unix_ms : 0;
+#if !defined(__ANDROID__)
     if (const auto* plugin = plugin_activity()) {
         local.game = true;
         local.game_type = plugin->type;
@@ -387,24 +383,25 @@ void application_activity_tick(u64 now_ms) noexcept {
         copy_bytes(local.game_name, g.game_name, g.game_name_bytes);
         local.game_name_bytes = g.game_name_bytes;
     }
-    if (g.published_valid && gateway_local_presence_equal(g.published, local))
-        return;
+#endif
+    if (g.published_valid && gateway_local_presence_equal(g.published, local)) return;
     if (account_module_local_presence(g_app.account.instance, &local, nullptr)) {
         copy_value(&g.published, local);
         g.published_valid = true;
-        application_request_frame(); // Settings show the playing game.
+        application_request_frame();
     }
 }
 u64 application_activity_next_wake() noexcept {
-    if (!module())
-        return 0;
+    if (!module()) return 0;
 #if defined(_WIN32)
     u64 wake = idle_until_return() ? 0 : g.idle_check_at;
 #else
     u64 wake = g.idle_check_at;
 #endif
+#if !defined(__ANDROID__)
     if (g_app.preferences.game_detection || g_app.preferences.streamer_auto)
         wake = earliest_deadline(wake, g.scan_at ? g.scan_at : 1);
+#endif
     return wake;
 }
 #if defined(_WIN32)
@@ -429,33 +426,28 @@ bool application_activity_window_message(UINT message, WPARAM wparam, LPARAM lpa
 }
 #endif
 void application_activity_clear() noexcept {
-    // Account stop and exit: the refresh worker joins and the scan buffers go.
+#if !defined(__ANDROID__)
     release_detectables();
     game_detection_release();
+#endif
     reset();
 }
-bool application_activity_streamer_tool_running() noexcept {
-    return g.streamer_tool;
-}
+bool application_activity_streamer_tool_running() noexcept { return g.streamer_tool; }
+#if !defined(__ANDROID__)
 bool application_activity_set_plugin(u64 owner_id, const ApplicationPluginActivity* activity) noexcept {
-    if (!owner_id)
-        return false;
+    if (!owner_id) return false;
     PluginActivity* slot = nullptr;
     for (auto& candidate : g_plugin_activities)
-        if (candidate.owner_id == owner_id)
-            slot = &candidate;
+        if (candidate.owner_id == owner_id) slot = &candidate;
     if (!activity) {
-        if (slot)
-            reset_value(slot);
+        if (slot) reset_value(slot);
     } else {
         if (!activity->name.bytes || (activity->type != 0 && activity->type != 2 && activity->type != 3 &&
                                       activity->type != 5))
             return false;
         for (auto& candidate : g_plugin_activities)
-            if (!slot && !candidate.owner_id)
-                slot = &candidate;
-        if (!slot)
-            return false;
+            if (!slot && !candidate.owner_id) slot = &candidate;
+        if (!slot) return false;
         reset_value(slot);
         slot->owner_id = owner_id;
         slot->sequence = ++g_plugin_activity_sequence;
@@ -467,10 +459,10 @@ bool application_activity_set_plugin(u64 owner_id, const ApplicationPluginActivi
         slot->details_bytes = static_cast<u8>(utf8_copy_truncated(slot->details, activity->details));
         slot->state_bytes = static_cast<u8>(utf8_copy_truncated(slot->state, activity->state));
     }
-    // Publish now rather than at the next idle check.
     application_activity_tick(clock_monotonic_milliseconds());
     return true;
 }
+#endif
 
 bool application_activity_settings_project(SettingBinding binding, UiSettingsControl* control) noexcept {
     scope();
@@ -479,17 +471,15 @@ bool application_activity_settings_project(SettingBinding binding, UiSettingsCon
         const auto value = sharing();
         control->checked = value.share;
         control->enabled = value.known;
-        if (!value.known)
-            control->description = utf8_literal("Available once MaiCord connects.");
+        if (!value.known) control->description = utf8_literal("Available once MaiCord connects.");
         return true;
     }
+#if !defined(__ANDROID__)
     case SettingBinding::game_detection:
         control->checked = g_app.preferences.game_detection;
         return true;
-    case SettingBinding::registered_games:
-        return true;
+    case SettingBinding::registered_games: return true;
     case SettingBinding::current_game:
-        // Registered Games' Current Game: the shown game with its detection switch, else "No game detected".
         if (!g.game) {
             control->kind = UiSettingsControlKind::notice;
             control->label = utf8_literal("No game detected");
@@ -497,7 +487,7 @@ bool application_activity_settings_project(SettingBinding binding, UiSettingsCon
             return true;
         }
         control->label = {g.game_name, g.game_name_bytes};
-        control->description = utf8_literal("Now playing!");
+        control->description = utf8_literal("Playing now");
         control->checked = true;
         return true;
     case SettingBinding::add_game:
@@ -513,15 +503,17 @@ bool application_activity_settings_project(SettingBinding binding, UiSettingsCon
         }
         control->choices = {g.choices, g.choice_count};
         return true;
-    default:
-        return false;
+#endif
+    default: return false;
     }
 }
 bool application_activity_settings_activate(SettingBinding binding, bool checked, u32 choice, bool* result) noexcept {
     scope();
+#if defined(__ANDROID__)
+    static_cast<void>(choice);
+#endif
     switch (binding) {
     case SettingBinding::share_activity: {
-        // "Share my activity" rewrites the status group, which the settings store saves.
         ConstSlice<u8> group{};
         u8 output[kSelfStatusSettingsMaximumGroupBytes + 16];
         const auto written = sharing().known && application_user_settings_group(user_settings_status, &group)
@@ -530,31 +522,35 @@ bool application_activity_settings_activate(SettingBinding binding, bool checked
         *result = written.ok() && application_self_status_publish({output, written.bytes});
         return true;
     }
+#if !defined(__ANDROID__)
     case SettingBinding::current_game:
         load_games();
         *result = g.game && toggle_detection(shown_entry(true));
         return true;
     case SettingBinding::add_game: {
         *result = false;
-        if (choice >= g.choice_count)
-            return true;
+        if (choice >= g.choice_count) return true;
         load_games();
         *result = registered_games_add(&g_games, g.choices[choice], g.choice_executables[choice]) &&
                   registered_games_save(g_games);
         g.choices_at = 0;
-        g.scan_at = 1; // Detect the added game on the next tick.
+        g.scan_at = 1;
         application_request_frame();
         return true;
     }
-    default:
-        return false;
+#endif
+    default: return false;
     }
 }
 // The one caller (the settings projection) passes the rest of its control and presentation arrays.
 u32 application_activity_settings_list(Slice<UiSettingsControl> controls,
                                        Slice<UiSettingsControlPresentation> presentation) noexcept {
+#if defined(__ANDROID__)
+    static_cast<void>(controls);
+    static_cast<void>(presentation);
+    return 0;
+#else
     load_games();
-    // Added Games, played most recently first: each game's detection switch, then Remove (not while it plays).
     u32 order[kRegisteredGameMaximum];
     for (u32 i = 0; i < g_games.count; ++i) {
         u32 at = i;
@@ -569,15 +565,14 @@ u32 application_activity_settings_list(Slice<UiSettingsControl> controls,
         const u32 i = order[n];
         const auto& game = g_games.items[i];
         const Utf8View name{game.name, game.name_bytes};
-        const Utf8View status = i == playing          ? utf8_literal("Now playing!")
+        const Utf8View status = i == playing          ? utf8_literal("Playing now")
                                 : game.last_played_ms ? played_text(game.last_played_ms, g.played_text[i])
                                                       : Utf8View{};
         controls[count] = {settings_list_control_id(SettingBinding::registered_games, 2 * i), name, status,
                            UiSettingsControlKind::toggle, true, !(game.flags & registered_game_detection_off), {}, 0,
                            {}, nullptr};
         presentation[count++] = {UiSettingsVariant::standard, 0, kUiSettingsNoDefault};
-        if (i == playing || count == capacity)
-            continue;
+        if (i == playing || count == capacity) continue;
         constexpr Utf8View kRemove = utf8_literal("Remove ");
         copy_bytes(g.remove_text[i], kRemove.data, kRemove.bytes);
         copy_bytes(g.remove_text[i] + kRemove.bytes, name.data, name.bytes);
@@ -596,27 +591,34 @@ u32 application_activity_settings_list(Slice<UiSettingsControl> controls,
         presentation[count++] = {UiSettingsVariant::standard, 0, kUiSettingsNoDefault};
     }
     return count;
+#endif
 }
 bool application_activity_settings_row(u64 control_id) noexcept {
+#if defined(__ANDROID__)
+    static_cast<void>(control_id);
+    return false;
+#else
     return settings_list_control(control_id) && settings_list_binding(control_id) == SettingBinding::registered_games;
+#endif
 }
 bool application_activity_settings_activate_row(u64 control_id) noexcept {
-    if (!application_activity_settings_row(control_id))
-        return false;
+#if defined(__ANDROID__)
+    static_cast<void>(control_id);
+    return false;
+#else
+    if (!application_activity_settings_row(control_id)) return false;
     const u32 row = settings_list_index(control_id);
     const u32 index = row / 2;
     load_games();
-    if (index >= g_games.count)
-        return false;
-    if (!(row & 1))
-        return toggle_detection(index);
-    if (index == shown_entry(false))
-        return false; // The playing game has no Remove.
+    if (index >= g_games.count) return false;
+    if (!(row & 1)) return toggle_detection(index);
+    if (index == shown_entry(false)) return false;
     registered_games_remove(&g_games, index);
     const bool removed = registered_games_save(g_games);
     g.scan_at = 1;
     g.choices_at = 0;
     application_request_frame();
     return removed;
+#endif
 }
-} // namespace maicord::app_detail
+}

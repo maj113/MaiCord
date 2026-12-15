@@ -3,7 +3,7 @@
 
 namespace maicord::app_detail {
 // One pending CAPTCHA for a signed-in user action. The rejected body waits in
-// locked memory until the user chooses to verify; the module then holds the
+// secure memory until the user chooses to verify; the module then holds the
 // challenge, runs the loopback bridge and arms exactly one retry.
 enum class ApplicationActionCaptchaKind : u8 {
     none,
@@ -37,4 +37,4 @@ u64 application_action_captcha_next_wake() noexcept;
 Utf8View application_action_captcha_status(ApplicationActionCaptchaPhase) noexcept;
 // Account stop: the module already erased its copy.
 void application_action_captcha_release() noexcept;
-} // namespace maicord::app_detail
+}

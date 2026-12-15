@@ -21,8 +21,7 @@ struct PresenceIdleInput {
 // stopped, as the official client reports it.
 constexpr bool presence_idle_update(PresenceIdle* state, const PresenceIdleInput& in) noexcept {
     const bool idle = !in.in_call && in.input_idle_ms >= kPresenceIdleTimeoutMs;
-    if (idle == state->idle)
-        return false;
+    if (idle == state->idle) return false;
     state->idle = idle;
     state->since_unix_ms = !idle ? 0 : in.unix_now_ms > in.input_idle_ms ? in.unix_now_ms - in.input_idle_ms : in.unix_now_ms;
     return true;
@@ -31,9 +30,8 @@ constexpr bool presence_idle_update(PresenceIdle* state, const PresenceIdleInput
 // it), otherwise the time left before the timeout, bounded to [1 s, 60 s].
 // A call needs no check: the state changes only where the call starts or ends.
 constexpr u64 presence_idle_next_check_ms(const PresenceIdle& state, const PresenceIdleInput& in) noexcept {
-    if (state.idle)
-        return kPresenceIdlePollMs;
+    if (state.idle) return kPresenceIdlePollMs;
     const u64 left = kPresenceIdleTimeoutMs > in.input_idle_ms ? kPresenceIdleTimeoutMs - in.input_idle_ms : 0;
     return left < 1'000 ? 1'000 : left > 60'000 ? 60'000 : left;
 }
-} // namespace maicord
+}

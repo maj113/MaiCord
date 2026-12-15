@@ -43,4 +43,4 @@ bool account_logout_stop_take(AccountLogoutStopOwner* owner, AccountHostStopResu
 bool account_logout_stop_join_for_shutdown(AccountLogoutStopOwner* owner, u32 timeout_ms,
                                            AccountHostStopResult* result = nullptr) noexcept;
 
-} // namespace maicord
+}

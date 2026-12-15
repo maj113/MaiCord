@@ -17,4 +17,4 @@ void application_login_end_pointer_selection() noexcept;
 bool application_login_handle_drag(const WindowEvent& event) noexcept;
 bool application_login_handle_character(u32 character) noexcept;
 
-} // namespace maicord::app_detail
+}

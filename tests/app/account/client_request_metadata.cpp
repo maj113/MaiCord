@@ -5,8 +5,6 @@
 
 namespace maicord {
 namespace {
-// Request-time super properties: the header the shared metadata copies out
-// equals base64(JSON) of the expected object, and no other request copies.
 void test_client_session_metadata(const UserClientConfigurationStorage& configuration,
                                   void (*check)(bool, const char*) noexcept) noexcept {
     const GatewayUserProperties& base = configuration.configuration.properties;
@@ -17,7 +15,6 @@ void test_client_session_metadata(const UserClientConfigurationStorage& configur
     u32 locale_bytes = 0;
     u32 revision = 0;
     ClientSessionMetadata metadata{};
-    // The writer's one order: the heartbeat session (when there is one) before the app state.
     const auto matches = [&](u32 bytes, Utf8View heartbeat, Utf8View app_state) noexcept {
         GatewayUserProperties properties = base;
         properties.client_heartbeat_session_id = heartbeat;
@@ -161,11 +158,9 @@ void test_client_languages(void (*check)(bool, const char*) noexcept) noexcept {
 void test_client_request_metadata(void (*check)(bool, const char*) noexcept) noexcept {
     const auto contains = [](Utf8View value, Utf8View part) noexcept {
         for (u32 n = 0; n + part.bytes <= value.bytes; ++n)
-            if (utf8_equal({value.data + n, part.bytes}, part))
-                return true;
+            if (utf8_equal({value.data + n, part.bytes}, part)) return true;
         return false;
     };
-    // OS metadata only: no account/credential storage and no network workers.
     UserClientConfigurationStorage configuration{};
     check(user_client_configuration_initialize(&configuration).ok() &&
               configuration.configuration.properties.client_build_number == kClientBuildNumber &&
@@ -231,8 +226,7 @@ void test_client_request_metadata(void (*check)(bool, const char*) noexcept) noe
         write_rest_user_super_properties(configuration.configuration.properties, {scratch, sizeof(scratch)},
                                          {initial_properties, sizeof(initial_properties)});
     char launch_id[kGatewayUserLaunchIdBytes]{};
-    for (u32 n = 0; n < sizeof(launch_id); ++n)
-        launch_id[n] = configuration.client_launch_id[n];
+    for (u32 n = 0; n < sizeof(launch_id); ++n) launch_id[n] = configuration.client_launch_id[n];
     bool retained_identity = initial.ok() &&
         !contains({reinterpret_cast<const char*>(initial_properties), initial.bytes}, utf8_literal("\"device\":"));
     GatewayUserClientConfiguration replacement_configuration = configuration.configuration;
@@ -293,12 +287,10 @@ void test_client_request_metadata(void (*check)(bool, const char*) noexcept) noe
     headers.installation_id = {};
     written = write_rest_request_head(request, {output, sizeof(output)});
     const auto exact = write_rest_request_head(request, {output, written.bytes});
-    for (auto& byte : output)
-        byte = 0xa5;
+    for (auto& byte : output) byte = 0xa5;
     const auto short_output = write_rest_request_head(request, {output, written.bytes - 1});
     bool untouched = true;
-    for (const auto byte : output)
-        untouched &= byte == 0xa5;
+    for (const auto byte : output) untouched &= byte == 0xa5;
     check(exact.ok() && exact.bytes == written.bytes &&
               short_output.error == RestRequestError::output_capacity && untouched,
           "extra headers are included in exact-capacity calculation before writing");

@@ -29,4 +29,4 @@ HANDLE browser_login_notification_handle(const BrowserLogin* owner,
 // the whole owner alive when its worker cannot join.
 BrowserSignInReceiverStatus browser_login_stop(BrowserLogin* owner, u32 timeout_ms) noexcept;
 
-} // namespace maicord
+}

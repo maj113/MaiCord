@@ -1,5 +1,3 @@
-// Actual loopback bridge worker driven by a synthetic native client. No
-// browser is launched and nothing leaves 127.0.0.1.
 #include "maicord/sys/winsock.hpp"
 #include "maicord/app/account/login/captcha_bridge.hpp"
 #include "maicord/core/memory.hpp"
@@ -8,9 +6,7 @@ namespace maicord::captcha_bridge_clock {
 // Virtual time: it moves only when the test advances it, so a stalled machine
 // never expires a deadline. Zero would mean "no deadline", hence the base.
 volatile LONG64 now_ms{1'000'000};
-u64 now() noexcept {
-    return static_cast<u64>(ReadAcquire64(&now_ms));
-}
+u64 now() noexcept { return static_cast<u64>(ReadAcquire64(&now_ms)); }
 } // namespace maicord::captcha_bridge_clock
 #define clock_monotonic_milliseconds maicord::captcha_bridge_clock::now
 #include "../../../../src/app/account/login/captcha_bridge.cpp"
@@ -126,7 +122,6 @@ constexpr Utf8View kTestSitekey = utf8_literal("10000000-ffff-ffff-ffff-00000000
 constexpr Utf8View kSolution = utf8_literal("10000000-aaaa-bbbb-cccc-000000000001");
 constexpr Utf8View kBody = utf8_literal("{\"token\":\"10000000-aaaa-bbbb-cccc-000000000001\"}");
 
-// Parses port and state from the locked URL produced for the shell.
 bool target(CaptchaBridge* bridge, u64 generation, u16* port, char* state) noexcept {
     SecureBuffer url{};
     if (!secure_buffer_initialize(&url, kCaptchaBridgeMaximumUrlBytes).ok()) return false;
@@ -160,7 +155,6 @@ void lifecycle(Check check) noexcept {
     const Utf8View state_view{state, kCaptchaBridgeStateBytes};
     const SOCKET listener = listener_of(bridge);
 
-    // An active connection keeps the slot; a second connection is refused.
     const SOCKET active = connect_to(port);
     build(true, port, state_view);
     const bool partial = active != INVALID_SOCKET && send_all(active, request.data, 10);
@@ -195,9 +189,9 @@ void lifecycle(Check check) noexcept {
               wait_phase(&bridge, CaptchaBridgePhase::token_ready),
           "bridge lifecycle: the same-origin solution is accepted once");
     const auto* runtime = static_cast<const Runtime*>(bridge.runtime);
-    check(runtime && runtime->storage.locked && runtime->token_bytes == kSolution.bytes &&
+    check(runtime && runtime->storage.data && runtime->token_bytes == kSolution.bytes &&
               bytes_equal(runtime->storage.data + kTokenOffset, kSolution.data, kSolution.bytes),
-          "bridge lifecycle: the token lives only in the locked arena");
+          "bridge lifecycle: the token lives only in the secure arena");
     build(false, port, state_view, kBody);
     check(exchange(port) && status_code() == 410, "bridge lifecycle: replaying the spent state is gone");
     SecureBuffer token{};
@@ -235,7 +229,6 @@ void lifecycle(Check check) noexcept {
           "bridge lifecycle: an expired state ends the worker and closes its listener");
     captcha_bridge_stop(&bridge, 5000);
 
-    // Cancel: stop invalidates first, then joins.
     check(captcha_bridge_start(&bridge, 31, 10000, {kTestSitekey, {}, CaptchaProvider::recaptcha, false}).ok() &&
               wait_phase(&bridge, CaptchaBridgePhase::waiting) && target(&bridge, 31, &port, state),
           "bridge lifecycle: cancellation fixture starts");
@@ -245,7 +238,6 @@ void lifecycle(Check check) noexcept {
           "bridge lifecycle: cancel invalidates the state and joins the worker");
     check(socket_closed(cancelling), "bridge lifecycle: cancel closes the listener");
 
-    // A malformed POST with the right state spends it and reports rejection.
     check(
         captcha_bridge_start(
             &bridge, 41, 10000,

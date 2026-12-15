@@ -11,4 +11,4 @@ bool application_captcha_auth_pump() noexcept;
 void application_captcha_auth_reset() noexcept;
 u64 application_login_captcha_deadline() noexcept;
 bool application_login_tick_captcha(u64 now_ms) noexcept;
-} // namespace maicord::app_detail
+}

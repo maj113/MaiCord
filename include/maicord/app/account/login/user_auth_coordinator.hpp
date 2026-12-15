@@ -76,7 +76,6 @@ enum class UserAuthCoordinatorEventKind : u8 {
     phone_rejected,
 };
 
-// The secrets a caller copies out: the security key challenge and what the CAPTCHA bridge shows.
 enum class UserAuthCoordinatorSecretKind : u8 {
     webauthn_challenge,
     captcha_sitekey,
@@ -116,9 +115,7 @@ struct UserAuthCoordinatorResult {
     RestContentEncoding content_encoding;
     RestBodyKind body_kind;
 
-    constexpr bool ok() const noexcept {
-        return error == UserAuthCoordinatorError::none;
-    }
+    constexpr bool ok() const noexcept { return error == UserAuthCoordinatorError::none; }
 };
 
 struct UserAuthPasswordInput {
@@ -141,10 +138,10 @@ struct UserAuthCoordinator {
     u64 next_request_id;
 };
 
-// The coordinator creates a lazy auth transport and one 64 KiB locked arena.
+// The coordinator creates a lazy auth transport and one 64 KiB secure arena.
 // Submit copies caller secrets synchronously; callers may clear them on return.
 UserAuthCoordinatorResult user_auth_coordinator_start(UserAuthCoordinator* coordinator) noexcept;
-// Reset has one 104 KiB locked arena: 72 KiB request plus 32 KiB metadata.
+// Reset has one 104 KiB secure arena: 72 KiB request plus 32 KiB metadata.
 UserAuthCoordinatorResult user_auth_coordinator_start_reset(UserAuthCoordinator* coordinator) noexcept;
 // nullptr token is accepted only after an initial rejection kept
 // its encoded token prefix. Caller secrets are copied synchronously.
@@ -175,13 +172,13 @@ UserAuthCoordinatorResult user_auth_coordinator_submit_mfa(UserAuthCoordinator* 
                                                            const UserAuthMfaInput& input) noexcept;
 UserAuthCoordinatorResult user_auth_coordinator_submit_sms_send(UserAuthCoordinator* coordinator) noexcept;
 // Replays the pending password/MFA request after a server CAPTCHA
-// challenge. The original serialized request remains only in locked memory;
+// challenge. The original serialized request remains only in secure memory;
 // callers do not need to retain or resubmit credentials.
 UserAuthCoordinatorResult user_auth_coordinator_submit_captcha(UserAuthCoordinator* coordinator,
                                                                const SecureBuffer* solution) noexcept;
 
 // UI-thread pump. Events contain metadata and lengths only. Secret challenge
-// values can be copied only into an initialized locked buffer through the
+// values can be copied only into an initialized secure buffer through the
 // accessor below.
 UserAuthCoordinatorResult user_auth_coordinator_pump(UserAuthCoordinator* coordinator,
                                                      UserAuthCoordinatorEvent* event) noexcept;
@@ -206,4 +203,4 @@ UserAuthCoordinatorResult user_auth_coordinator_status(const UserAuthCoordinator
 UserAuthCoordinatorResult user_auth_coordinator_stop(UserAuthCoordinator* coordinator,
                                                      u32 timeout_ms) noexcept;
 
-} // namespace maicord
+}

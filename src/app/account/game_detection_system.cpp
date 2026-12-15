@@ -1,6 +1,3 @@
-// The system side of game detection: one process snapshot per scan, the "Add it!" program list, the saved games
-// and detectable list files, and the detectable list's refresh worker. Matching is game_detection.cpp, the list's
-// format and build detectable_list.cpp.
 #include "maicord/app/account/game_detection.hpp"
 #include "maicord/app/account/account_profile.hpp"
 #include "maicord/app/net/file_persistence.hpp"
@@ -29,20 +26,15 @@ constexpr u32 kRecordBytes = 5 + kRegisteredGameMaximum * (19 + kRegisteredGameN
 u8* g_line;
 u32 g_line_capacity;
 bool line_room(u32 bytes) noexcept {
-    if (bytes <= g_line_capacity)
-        return true;
-    if (g_line)
-        pages_release(g_line, g_line_capacity);
-    g_line_capacity = (bytes + 4095) & ~4095u;
+    if (bytes <= g_line_capacity) return true;
+    if (g_line) pages_release(g_line, g_line_capacity);
+    g_line_capacity = align_up<u32>(bytes, 4096u);
     g_line = static_cast<u8*>(commit_pages(g_line_capacity));
-    if (!g_line)
-        g_line_capacity = 0;
+    if (!g_line) g_line_capacity = 0;
     return g_line != nullptr;
 }
 // Folds a line to lowercase ASCII (other characters become '?'): argument texts are ASCII.
-char fold(u32 c) noexcept {
-    return c && c < 0x80 ? ascii_lower(static_cast<char>(c)) : c ? '?' : ' ';
-}
+char fold(u32 c) noexcept { return c && c < 0x80 ? ascii_lower(static_cast<char>(c)) : c ? '?' : ' '; }
 
 // Appends a candidate: its normalized path (or its file name when the path is unknown) and the argument texts its
 // command line holds.
@@ -51,8 +43,7 @@ void add_process(GameScan* scan, u32* used, u32 pid, Utf8View path, Utf8View com
     char* text = scan->text + *used;
     const u32 room = sizeof(scan->text) - *used;
     u8 bytes = 0;
-    if (room < kRegisteredGameExecutableBytes || !game_detection_normalize(path, text, &bytes))
-        return;
+    if (room < kRegisteredGameExecutableBytes || !game_detection_normalize(path, text, &bytes)) return;
     const Utf8View normalized{text, bytes};
     const u32 arguments = command_line.bytes ? game_detection_arguments(list, game_detection_file(normalized),
                                                                        command_line, {text + bytes, room - bytes})
@@ -82,16 +73,14 @@ constexpr u32 kListMarginBytes = 64 * 1024, kListMaximumBytes = 16 * 1024 * 1024
 struct WindowOwners {
     DWORD pids[512];
     u32 count;
-    bool titled; // Only windows with a title (the "Add it!" list).
+    bool titled;
 };
 void add_owner(WindowOwners& owners, HWND window) noexcept {
     DWORD pid = 0;
     GetWindowThreadProcessId(window, &pid);
     for (u32 i = 0; i < owners.count; ++i)
-        if (owners.pids[i] == pid)
-            return;
-    if (owners.count < 512)
-        owners.pids[owners.count++] = pid;
+        if (owners.pids[i] == pid) return;
+    if (owners.count < 512) owners.pids[owners.count++] = pid;
 }
 BOOL CALLBACK collect_child(HWND window, LPARAM opaque) {
     add_owner(*reinterpret_cast<WindowOwners*>(opaque), window);
@@ -114,8 +103,7 @@ BOOL CALLBACK collect_window(HWND window, LPARAM opaque) {
 }
 bool owns_window(const WindowOwners& owners, u32 pid) noexcept {
     for (u32 i = 0; i < owners.count; ++i)
-        if (owners.pids[i] == pid)
-            return true;
+        if (owners.pids[i] == pid) return true;
     return false;
 }
 // The image path of a process as UTF-8, or 0: the query QueryFullProcessImageNameW makes (ProcessImageFileNameWin32,
@@ -128,8 +116,7 @@ u32 image_path(HANDLE process, char* output, u32 capacity) noexcept {
     return utf16_to_utf8(image->Buffer, image->Length / 2u, output, capacity, false);
 }
 Utf8View command_line(HANDLE process) noexcept {
-    if (!process)
-        return {};
+    if (!process) return {};
     const auto query = [&](ULONG* needed) noexcept {
         return NtQueryInformationProcess(process, static_cast<PROCESSINFOCLASS>(kProcessCommandLineInformation),
                                          g_line, g_line_capacity, needed) >= 0;
@@ -142,8 +129,7 @@ Utf8View command_line(HANDLE process) noexcept {
     const wchar_t* text = line.Buffer;
     const u32 units = line.Length / 2;
     char* output = reinterpret_cast<char*>(g_line);
-    for (u32 i = 0; i < units; ++i)
-        output[i] = fold(text[i]);
+    for (u32 i = 0; i < units; ++i) output[i] = fold(text[i]);
     return {output, units};
 }
 // The file name of a list entry, normalized, or 0. Tool Help cut a name at MAX_PATH - 1 characters: so does this.
@@ -153,7 +139,7 @@ u32 file_name(const wchar_t* name, u32 units, char* output) noexcept {
     u8 bytes = 0;
     return converted && game_detection_normalize({utf8, converted}, output, &bytes) ? bytes : 0;
 }
-} // namespace
+}
 
 void game_detection_scan(const RegisteredGames& custom, const DetectableList& list, GameScan* scan) noexcept {
     scan->count = scan->foreground_pid = 0;
@@ -163,20 +149,17 @@ void game_detection_scan(const RegisteredGames& custom, const DetectableList& li
     u8* entries = nullptr;
     ULONG capacity = 0, bytes = 0;
     for (u32 attempt = 0; attempt < 3; ++attempt) {
-        capacity = (g_list_bytes + kListMarginBytes + 4095) & ~4095u;
+        capacity = align_up<u32>(g_list_bytes + kListMarginBytes, 4096u);
         entries = static_cast<u8*>(commit_pages(capacity));
         if (entries && NtQuerySystemInformation(SystemProcessInformation, entries, capacity, &bytes) >= 0 &&
             bytes <= capacity)
             break;
-        if (entries)
-            pages_release(entries, capacity);
+        if (entries) pages_release(entries, capacity);
         entries = nullptr;
-        if (bytes <= capacity || bytes > kListMaximumBytes)
-            return;
+        if (bytes <= capacity || bytes > kListMaximumBytes) return;
         g_list_bytes = bytes;
     }
-    if (!entries)
-        return;
+    if (!entries) return;
     g_list_bytes = bytes;
     const DWORD self = process_id();
     const usize base = reinterpret_cast<usize>(entries);
@@ -201,16 +184,13 @@ void game_detection_scan(const RegisteredGames& custom, const DetectableList& li
             const u32 path_bytes = image_path(process, path, sizeof(path));
             add_process(scan, &used, pid, path_bytes ? Utf8View{path, path_bytes} : Utf8View{file, file_bytes},
                         candidate.arguments ? command_line(process) : Utf8View{}, list);
-            if (process)
-                CloseHandle(process);
+            if (process) CloseHandle(process);
         }
-        if (!entry.next_entry_offset || entry.next_entry_offset > bytes - at)
-            break;
+        if (!entry.next_entry_offset || entry.next_entry_offset > bytes - at) break;
         at += entry.next_entry_offset;
     }
     pages_release(entries, capacity);
-    if (!scan->count)
-        return;
+    if (!scan->count) return;
     WindowOwners owners; // only the first `count` pids are read
     owners.count = 0;
     owners.titled = false;
@@ -218,8 +198,7 @@ void game_detection_scan(const RegisteredGames& custom, const DetectableList& li
     for (u32 i = 0; i < scan->count; ++i)
         scan->processes[i].windowed = owns_window(owners, scan->processes[i].pid);
     DWORD foreground = 0;
-    if (const HWND window = GetForegroundWindow())
-        GetWindowThreadProcessId(window, &foreground);
+    if (const HWND window = GetForegroundWindow()) GetWindowThreadProcessId(window, &foreground);
     scan->foreground_pid = foreground;
 }
 u32 game_detection_choices(Slice<char> storage, Slice<Utf8View> paths) noexcept {
@@ -230,23 +209,19 @@ u32 game_detection_choices(Slice<char> storage, Slice<Utf8View> paths) noexcept 
     const DWORD self = process_id();
     u32 count = 0, used = 0;
     for (u32 i = 0; i < owners.count && count < paths.count; ++i) {
-        if (owners.pids[i] == self || owners.pids[i] <= 4)
-            continue;
+        if (owners.pids[i] == self || owners.pids[i] <= 4) continue;
         const HANDLE process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, owners.pids[i]);
         char path[1024 * 3];
         const u32 path_bytes = image_path(process, path, sizeof(path));
-        if (process)
-            CloseHandle(process);
+        if (process) CloseHandle(process);
         u8 bytes = 0;
         if (!path_bytes || storage.count - used < kRegisteredGameExecutableBytes ||
             !game_detection_normalize({path, path_bytes}, storage.data + used, &bytes))
             continue;
         const Utf8View normalized{storage.data + used, bytes};
         bool listed = false;
-        for (u32 k = 0; k < count && !listed; ++k)
-            listed = utf8_equal(paths[k], normalized);
-        if (listed)
-            continue;
+        for (u32 k = 0; k < count && !listed; ++k) listed = utf8_equal(paths[k], normalized);
+        if (listed) continue;
         paths[count++] = normalized;
         used += bytes;
     }
@@ -259,11 +234,9 @@ u32 game_detection_choices(Slice<char> storage, Slice<Utf8View> paths) noexcept 
 // client which process owns a window, so every process counts as windowed and none as focused.
 bool parse_pid(const char* name, u32* pid) noexcept {
     u32 value = 0;
-    if (!*name)
-        return false;
+    if (!*name) return false;
     for (; *name; ++name) {
-        if (*name < '0' || *name > '9')
-            return false;
+        if (*name < '0' || *name > '9') return false;
         value = value * 10 + static_cast<u32>(*name - '0');
     }
     *pid = value;
@@ -277,8 +250,7 @@ struct ProcessName {
 };
 bool has(Utf8View text, Utf8View part) noexcept {
     for (u32 at = 0; at + part.bytes <= text.bytes; ++at)
-        if (bytes_equal(text.data + at, part.data, part.bytes))
-            return true;
+        if (bytes_equal(text.data + at, part.data, part.bytes)) return true;
     return false;
 }
 // argv[0] as Wine and Proton set it: a drive path, or a file named *.exe.
@@ -293,8 +265,7 @@ bool windows_program(Utf8View argv0) noexcept {
 // in "-daemon", "-monitor" or "-service" after its last '-').
 bool system_program(Utf8View path) noexcept {
     u32 dash = path.bytes;
-    while (dash && path.data[dash - 1] != '-')
-        --dash;
+    while (dash && path.data[dash - 1] != '-') --dash;
     const Utf8View tail = dash ? Utf8View{path.data + dash - 1, path.bytes - dash + 1} : Utf8View{};
     return has(path, utf8_literal("/sbin/")) || utf8_starts_with(path, utf8_literal("/bin/")) ||
            utf8_equal(tail, utf8_literal("-daemon")) || utf8_equal(tail, utf8_literal("-monitor")) ||
@@ -307,11 +278,9 @@ Utf8View python_script(const char* arguments, u32 bytes) noexcept {
     bool value = false;
     for (u32 at = 0, end = 0; at < bytes; at = end + 1) {
         end = at;
-        while (end < bytes && arguments[end])
-            ++end;
+        while (end < bytes && arguments[end]) ++end;
         const Utf8View argument{arguments + at, end - at};
-        if (end == bytes || !argument.bytes || utf8_equal(argument, utf8_literal("-c")))
-            return {};
+        if (end == bytes || !argument.bytes || utf8_equal(argument, utf8_literal("-c"))) return {};
         if (value) {
             value = false;
         } else if (argument.data[0] != '-') {
@@ -325,30 +294,25 @@ Utf8View python_script(const char* arguments, u32 bytes) noexcept {
 bool open_process(int proc, const char* pid, ProcessName* name) noexcept {
     char link[40] = "/proc/";
     u32 length = 6;
-    for (; *pid && length < 26; ++pid)
-        link[length++] = *pid;
+    for (; *pid && length < 26; ++pid) link[length++] = *pid;
     copy_bytes(link + length, "/exe", 5);
     char exe[1024];
     const long exe_bytes = sys_readlink(link, exe, sizeof(exe));
-    if (exe_bytes <= 0)
-        return false;
+    if (exe_bytes <= 0) return false;
     copy_bytes(link + length, "/cmdline", 9);
     const long fd = sys_openat(proc, link + 6, kOpenReadOnly | kOpenCloseOnExec);
-    if (fd < 0)
-        return false;
+    if (fd < 0) return false;
     char line[512];
     const long read = sys_read(static_cast<int>(fd), line, sizeof(line));
     const u32 line_bytes = read > 0 ? static_cast<u32>(read) : 0;
     u32 first = 0;
-    while (first < line_bytes && line[first])
-        ++first;
+    while (first < line_bytes && line[first]) ++first;
     Utf8View program{exe, static_cast<u32>(exe_bytes)};
     if (windows_program({line, first})) {
         program = {line, first};
     } else if (has(program, utf8_literal("/bin/python")) && first < line_bytes) {
         const Utf8View script = python_script(line + first + 1, line_bytes - first - 1);
-        if (script.bytes)
-            program = script;
+        if (script.bytes) program = script;
     }
     if (!game_detection_normalize(program, name->path, &name->bytes) ||
         system_program({name->path, name->bytes})) {
@@ -361,18 +325,14 @@ bool open_process(int proc, const char* pid, ProcessName* name) noexcept {
 constexpr u32 kCommandLineReadLimit = 1024 * 1024;
 Utf8View command_line(int fd) noexcept {
     for (;;) {
-        if (!line_room(4096))
-            return {};
+        if (!line_room(4096)) return {};
         const long bytes = sys_pread(fd, g_line, g_line_capacity, 0);
-        if (bytes <= 0)
-            return {};
-        // A full buffer may have cut the line: read it again into a larger one.
+        if (bytes <= 0) return {};
         if (static_cast<u32>(bytes) == g_line_capacity && g_line_capacity < kCommandLineReadLimit &&
             line_room(g_line_capacity * 2))
             continue;
         char* line = reinterpret_cast<char*>(g_line);
-        for (long i = 0; i < bytes; ++i)
-            line[i] = fold(static_cast<u8>(line[i]));
+        for (long i = 0; i < bytes; ++i) line[i] = fold(static_cast<u8>(line[i]));
         return {line, static_cast<u32>(bytes)};
     }
 }
@@ -380,16 +340,13 @@ Utf8View command_line(int fd) noexcept {
 // returns false.
 template <typename Visit> void each_process(Visit visit) noexcept {
     const long proc = sys_open("/proc", kOpenReadOnly | kOpenDirectory);
-    if (proc < 0)
-        return;
+    if (proc < 0) return;
     const u32 self = process_id();
     alignas(8) char records[4096];
     for (bool more = true; more;) {
         const long count = sys_getdents(static_cast<int>(proc), records, sizeof(records));
-        if (count == -kErrorInterrupted)
-            continue;
-        if (count <= 0)
-            break;
+        if (count == -kErrorInterrupted) continue;
+        if (count <= 0) break;
         for (long at = 0; at < count && more;) {
             const auto* record = reinterpret_cast<const Dirent64*>(records + at);
             at += record->record_length;
@@ -404,7 +361,7 @@ template <typename Visit> void each_process(Visit visit) noexcept {
     }
     sys_close(static_cast<int>(proc));
 }
-} // namespace
+}
 
 void game_detection_scan(const RegisteredGames& custom, const DetectableList& list, GameScan* scan) noexcept {
     scan->count = scan->foreground_pid = 0;
@@ -422,14 +379,12 @@ u32 game_detection_choices(Slice<char> storage, Slice<Utf8View> paths) noexcept 
     // Each program takes a slot of the storage; once all are taken the oldest gives way, so the newest
     // processes stay (pids grow).
     const u32 slots = minimum<u32>(paths.count, storage.count / kRegisteredGameExecutableBytes);
-    if (!slots)
-        return 0;
+    if (!slots) return 0;
     u32 count = 0, oldest = 0;
     each_process([&](u32, const ProcessName& process) noexcept {
         const Utf8View path{process.path, process.bytes};
         for (u32 k = 0; k < count; ++k)
-            if (utf8_equal(paths[k], path))
-                return true;
+            if (utf8_equal(paths[k], path)) return true;
         u32 slot = count;
         if (count < slots) {
             ++count;
@@ -457,8 +412,7 @@ u32 game_detection_choices(Slice<char> storage, Slice<Utf8View> paths) noexcept 
 #endif
 
 void game_detection_release() noexcept {
-    if (g_line)
-        pages_release(g_line, g_line_capacity);
+    if (g_line) pages_release(g_line, g_line_capacity);
     g_line = nullptr;
     g_line_capacity = 0;
 }
@@ -469,7 +423,8 @@ bool detectables_path(wchar_t* path, u32* length, bool create) noexcept {
     *length = built.length;
     return built.ok();
 }
-// The refresh worker: one thread per refresh (once a day), joined by the UI thread.
+// The refresh worker: one thread per refresh (once a day). Its release store of `finished` is its last access to
+// g_refresh and the transport, so the UI thread's acquire load of it publishes the result without a join.
 struct Refresh {
     Thread* thread;
     UpdateHttpsTransport* https;
@@ -486,14 +441,13 @@ u32 refresh_main(void*) noexcept {
     u32 previous_bytes = 0;
     u8* previous = detectable_image_load(&previous_bytes);
     r.result = detectable_refresh_run({native_exchange, r.https, {previous, previous_bytes}, r.now_ms});
-    if (previous)
-        pages_release(previous, previous_bytes);
+    if (previous) pages_release(previous, previous_bytes);
     wchar_t path[kAccountProfileMaximumPathCharacters];
     u32 length = 0;
     // An image that cannot be saved still serves this run.
     if (r.result.image && detectables_path(path, &length, true))
         file_persistence_write_atomic(path, length, {r.result.image, r.result.bytes}, false);
-    InterlockedExchange(&r.finished, 1);
+    write_release(&r.finished, 1);
     return 0;
 }
 void refresh_close() noexcept {
@@ -504,18 +458,16 @@ void refresh_close() noexcept {
     r.thread = nullptr;
     r.https = nullptr;
 }
-} // namespace
+}
 
 u8* detectable_image_load(u32* bytes) noexcept {
     *bytes = 0;
     wchar_t path[kAccountProfileMaximumPathCharacters];
     u32 length = 0;
-    if (!detectables_path(path, &length, false))
-        return nullptr;
+    if (!detectables_path(path, &length, false)) return nullptr;
     const FileHandle file =
         file_open(path, {FileAccess::read, FileCreate::existing, kFileShareRead | kFileShareWrite | kFileShareDelete, 0});
-    if (file == INVALID_HANDLE_VALUE)
-        return nullptr;
+    if (file == INVALID_HANDLE_VALUE) return nullptr;
     u64 size = 0;
     u8* image = file_size(file, &size) && size && size <= kDetectableGamesMaximumBytes
                     ? static_cast<u8*>(commit_pages(static_cast<usize>(size)))
@@ -532,18 +484,16 @@ u8* detectable_image_load(u32* bytes) noexcept {
 }
 bool detectable_refresh_start(u64 now_ms) noexcept {
     auto& r = g_refresh;
-    if (r.thread)
-        return false;
+    if (r.thread) return false;
     r.https = static_cast<UpdateHttpsTransport*>(commit_pages(sizeof(UpdateHttpsTransport)));
     if (!r.https || !update_https_initialize(r.https)) {
-        if (r.https)
-            pages_release(r.https, sizeof(UpdateHttpsTransport));
+        if (r.https) pages_release(r.https, sizeof(UpdateHttpsTransport));
         r.https = nullptr;
         return false;
     }
     r.now_ms = now_ms;
     r.result = {};
-    InterlockedExchange(&r.finished, 0);
+    r.finished = 0; // the thread start orders it before the worker
     r.thread = thread_start(refresh_main, nullptr, 256 * 1024, nullptr);
     if (!r.thread) {
         update_https_release(r.https);
@@ -554,9 +504,9 @@ bool detectable_refresh_start(u64 now_ms) noexcept {
 }
 DetectableRefreshResult detectable_refresh_take(bool* finished) noexcept {
     auto& r = g_refresh;
-    *finished = r.thread && read_acquire(&r.finished) && thread_wait(r.thread, 0);
-    if (!*finished)
-        return {};
+    // Closing a thread that is still returning is allowed (thread_close), so the flag needs no wait on the thread.
+    *finished = r.thread && read_acquire(&r.finished);
+    if (!*finished) return {};
     refresh_close();
     const DetectableRefreshResult result = r.result;
     r.result = {};
@@ -564,23 +514,19 @@ DetectableRefreshResult detectable_refresh_take(bool* finished) noexcept {
 }
 void detectable_refresh_cancel() noexcept {
     auto& r = g_refresh;
-    if (!r.thread)
-        return;
+    if (!r.thread) return;
     update_https_cancel(r.https);
     // A worker that does not stop keeps its memory: it may still be writing to it.
-    if (!thread_wait(r.thread, 5000))
-        return;
+    if (!thread_wait(r.thread, 5000)) return;
     refresh_close();
-    if (r.result.image)
-        pages_release(r.result.image, r.result.bytes);
+    if (r.result.image) pages_release(r.result.image, r.result.bytes);
     r.result = {};
 }
 
 bool registered_games_load(RegisteredGames* games) noexcept {
     reset_value(games);
     wchar_t path[kAccountProfileMaximumPathCharacters];
-    if (!data_path(path, kAccountProfileMaximumPathCharacters, L"games.bin").ok())
-        return false;
+    if (!data_path(path, kAccountProfileMaximumPathCharacters, L"games.bin").ok()) return false;
     u8 record[kRecordBytes];
     const FileReadResult read = file_persistence_read_file(path, {record, sizeof(record)});
     return read.error == FileReadError::missing || (read.ok() && registered_games_decode({record, read.bytes}, games));
@@ -592,4 +538,4 @@ bool registered_games_save(const RegisteredGames& games) noexcept {
     const DataPathResult built = data_path(path, kAccountProfileMaximumPathCharacters, L"games.bin", true);
     return built.ok() && file_persistence_write_atomic(path, built.length, {record, bytes}).ok();
 }
-} // namespace maicord
+}

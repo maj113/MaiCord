@@ -16,25 +16,17 @@ constexpr u32 kPartBytes = 120;
 
 Utf8View environment_view(const char* name) noexcept {
     const char* value = environment_get(name);
-    if (!value)
-        return {};
-    u32 bytes = 0;
-    while (value[bytes])
-        ++bytes;
-    return {value, bytes};
+    return {value, c_string_length(value)};
 }
 
-// A variable that is set and not empty.
 bool environment_nonempty(const char* name) noexcept {
     const char* value = environment_get(name);
     return value && *value;
 }
 
 u32 emit(Utf8View text, Slice<char> output) noexcept {
-    if (text.bytes >= output.count)
-        return 0;
-    if (text.bytes)
-        copy_bytes(output.data, text.data, text.bytes);
+    if (text.bytes >= output.count) return 0;
+    if (text.bytes) copy_bytes(output.data, text.data, text.bytes);
     output.data[text.bytes] = 0;
     return text.bytes;
 }
@@ -48,17 +40,13 @@ bool usable(Utf8View text, u32 limit) noexcept {
 // ("C", "POSIX", empty or malformed).
 u32 locale_tag(Utf8View raw, char* output) noexcept {
     u32 bytes = 0;
-    while (bytes < raw.bytes && raw.data[bytes] != '.' && raw.data[bytes] != '@')
-        ++bytes;
-    if (bytes == 0 || bytes >= kGatewayUserMaximumLocaleBytes)
-        return 0;
+    while (bytes < raw.bytes && raw.data[bytes] != '.' && raw.data[bytes] != '@') ++bytes;
+    if (bytes == 0 || bytes >= kGatewayUserMaximumLocaleBytes) return 0;
     const Utf8View name{raw.data, bytes};
-    if (utf8_equal(name, utf8_literal("C")) || utf8_equal(name, utf8_literal("POSIX")))
-        return 0;
+    if (utf8_equal(name, utf8_literal("C")) || utf8_equal(name, utf8_literal("POSIX"))) return 0;
     for (u32 index = 0; index < bytes; ++index) {
         const char c = raw.data[index];
-        if (!ascii_is_alnum(c) && c != '_' && c != '-')
-            return 0;
+        if (!ascii_is_alnum(c) && c != '_' && c != '-') return 0;
         output[index] = c == '_' ? '-' : c;
     }
     output[bytes] = 0;
@@ -68,8 +56,7 @@ u32 locale_tag(Utf8View raw, char* output) noexcept {
 // The entry of a colon-separated $LANGUAGE list that starts at `at`; `at` moves past its separator.
 Utf8View language_entry(Utf8View list, u32* at) noexcept {
     u32 end = *at;
-    while (end < list.bytes && list.data[end] != ':')
-        ++end;
+    while (end < list.bytes && list.data[end] != ':') ++end;
     const Utf8View entry{list.data + *at, end - *at};
     *at = end < list.bytes ? end + 1 : list.bytes + 1;
     return entry;
@@ -80,8 +67,7 @@ Utf8View language_entry(Utf8View list, u32* at) noexcept {
 Utf8View next_assignment(Utf8View text, Utf8View key, u32* from) noexcept {
     for (u32 line = *from; line < text.bytes;) {
         u32 end = line;
-        while (end < text.bytes && text.data[end] != '\n')
-            ++end;
+        while (end < text.bytes && text.data[end] != '\n') ++end;
         const u32 length = end - line;
         const u32 next = end + 1;
         if (length > key.bytes && bytes_equal(text.data + line, key.data, key.bytes) &&
@@ -100,21 +86,16 @@ Utf8View pretty_name(Utf8View os_release) noexcept {
     u32 from = 0;
     for (;;) {
         const Utf8View rest = next_assignment(os_release, utf8_literal("PRETTY_NAME"), &from);
-        if (!rest.data)
-            return {};
+        if (!rest.data) return {};
         u32 first = rest.bytes && rest.data[0] == '"' ? 1u : 0u;
         u32 last = first;
-        while (last < rest.bytes && rest.data[last] != '"')
-            ++last;
-        if (last == first)
-            continue;
+        while (last < rest.bytes && rest.data[last] != '"') ++last;
+        if (last == first) continue;
         const u32 after = last < rest.bytes ? last + 1 : last;
-        if (after == rest.bytes)
-            return {rest.data + first, last - first};
+        if (after == rest.bytes) return {rest.data + first, last - first};
     }
 }
 
-// lsb-release's DISTRIB_DESCRIPTION, without the quotes around it.
 Utf8View lsb_description(Utf8View lsb_release) noexcept {
     u32 from = 0;
     Utf8View value = ascii_trim(next_assignment(lsb_release, utf8_literal("DISTRIB_DESCRIPTION"), &from));
@@ -127,28 +108,25 @@ Utf8View lsb_description(Utf8View lsb_release) noexcept {
 // The text of a file up to buffer's capacity, null data when it cannot be read.
 Utf8View read_text(const char* path, char* buffer, u32 capacity) noexcept {
     const long file = sys_open(path, kOpenReadOnly);
-    if (syscall_failed(file))
-        return {};
+    if (syscall_failed(file)) return {};
     u32 size = 0;
     while (size < capacity) {
         const long got = sys_read(static_cast<int>(file), buffer + size, capacity - size);
-        if (syscall_failed(got) || got == 0)
-            break;
+        if (syscall_failed(got) || got == 0) break;
         size += static_cast<u32>(got);
     }
     sys_close(static_cast<int>(file));
     return {buffer, size};
 }
 
-} // namespace
+}
 
 LinuxClientEnvironment linux_client_environment_read(LinuxClientEnvironmentBuffer* buffer) noexcept {
     LinuxClientEnvironment environment{};
     Utsname name{};
     if (!syscall_failed(sys_uname(&name))) {
         u32 bytes = 0;
-        while (bytes < sizeof(name.release) - 1 && name.release[bytes])
-            ++bytes;
+        while (bytes < sizeof(name.release) - 1 && name.release[bytes]) ++bytes;
         copy_bytes(buffer->kernel_release, name.release, bytes);
         buffer->kernel_release[bytes] = 0;
         environment.kernel_release = {buffer->kernel_release, bytes};
@@ -177,8 +155,7 @@ u32 linux_client_system_locale(const LinuxClientEnvironment& environment, Slice<
     const Utf8View variables[] = {environment.lc_all, environment.lc_messages, environment.lang};
     for (const Utf8View& variable : variables)
         if (variable.data)
-            if (const u32 bytes = locale_tag(variable, tag))
-                return emit({tag, bytes}, output);
+            if (const u32 bytes = locale_tag(variable, tag)) return emit({tag, bytes}, output);
     return emit(utf8_literal("en-US"), output);
 }
 
@@ -188,10 +165,8 @@ static u32 linux_client_preferred_languages(const LinuxClientEnvironment& enviro
     char tag[kGatewayUserMaximumLocaleBytes];
     for (u32 at = 0; environment.language.data && at <= environment.language.bytes;) {
         const u32 bytes = locale_tag(language_entry(environment.language, &at), tag);
-        if (!bytes)
-            continue;
-        if (used + bytes + 1 > output.count)
-            break;
+        if (!bytes) continue;
+        if (used + bytes + 1 > output.count) break;
         copy_bytes(output.data + used, tag, bytes + 1);
         used += bytes + 1;
     }
@@ -204,8 +179,7 @@ u32 linux_client_window_manager(const LinuxClientEnvironment& environment, Slice
     };
     const Utf8View desktop = part(environment.xdg_current_desktop);
     const Utf8View session = part(environment.gdm_session);
-    if (desktop.bytes + 1 + session.bytes >= output.count)
-        return 0;
+    if (desktop.bytes + 1 + session.bytes >= output.count) return 0;
     copy_bytes(output.data, desktop.data, desktop.bytes);
     output.data[desktop.bytes] = ',';
     copy_bytes(output.data + desktop.bytes + 1, session.data, session.bytes);
@@ -217,27 +191,21 @@ u32 linux_client_window_manager(const LinuxClientEnvironment& environment, Slice
 u32 linux_client_distro(const LinuxClientEnvironment& environment, Slice<char> output) noexcept {
     // Missing files read as empty text, which names nothing.
     Utf8View description = ascii_trim(lsb_description(environment.lsb_release));
-    if (!description.bytes)
-        description = ascii_trim(pretty_name(environment.os_release));
-    if (!description.bytes || !usable(description, kGatewayUserMaximumHostBytes))
-        return 0;
+    if (!description.bytes) description = ascii_trim(pretty_name(environment.os_release));
+    if (!description.bytes || !usable(description, kGatewayUserMaximumHostBytes)) return 0;
     return emit(description, output);
 }
 
 Utf8View linux_client_runtime_environment(const LinuxClientEnvironment& environment) noexcept {
-    if (environment.flatpak)
-        return utf8_literal("flatpak");
-    if (environment.snap)
-        return utf8_literal("snap");
-    if (environment.appimage)
-        return utf8_literal("appimage");
+    if (environment.flatpak) return utf8_literal("flatpak");
+    if (environment.snap) return utf8_literal("snap");
+    if (environment.appimage) return utf8_literal("appimage");
     return utf8_literal("native");
 }
 
 // $XDG_SESSION_TYPE, "unknown" when unset; empty when set and empty.
 static Utf8View linux_client_display_server(const LinuxClientEnvironment& environment) noexcept {
-    if (!environment.xdg_session_type.data)
-        return utf8_literal("unknown");
+    if (!environment.xdg_session_type.data) return utf8_literal("unknown");
     return usable(environment.xdg_session_type, kGatewayUserMaximumRuntimeBytes) ? environment.xdg_session_type
                                                                                  : Utf8View{};
 }
@@ -248,8 +216,7 @@ UserClientConfigurationResult linux_client_identity_build(const LinuxClientEnvir
     // navigator.languages[0]: the locale Chromium resolved from the environment among the locales the host ships.
     char system_locale[kGatewayUserMaximumLocaleBytes];
     const u32 system_bytes = linux_client_system_locale(environment, {system_locale, sizeof(system_locale)});
-    if (!system_bytes)
-        return {0, UserClientConfigurationError::locale};
+    if (!system_bytes) return {0, UserClientConfigurationError::locale};
     const u32 locale_bytes =
         client_host_locale({system_locale, system_bytes}, {storage->locale, kGatewayUserMaximumLocaleBytes});
     const Utf8View host_locale{storage->locale, locale_bytes};
@@ -302,4 +269,4 @@ UserClientConfigurationResult linux_client_identity_build(const LinuxClientEnvir
     return {0, UserClientConfigurationError::none};
 }
 
-} // namespace maicord
+}

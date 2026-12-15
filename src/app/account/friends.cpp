@@ -35,6 +35,11 @@
 #include "../plugins/pipeline_host.hpp"
 #include "user_actions.hpp"
 #include "maicord/model/user/active_now.hpp"
+#if defined(MAICORD_TOUCH_SHELL)
+#include "maicord/ui/shell/navigation_view.hpp"
+#include "maicord/ui/shell/presentation.hpp"
+#include "maicord/ui/widgets/activity_status.hpp"
+#endif
 #include "maicord/model/user/friend_search.hpp"
 #include "maicord/platform/window/clipboard.hpp"
 #include "maicord/protocol/encoding/writer.hpp"
@@ -62,6 +67,25 @@ constexpr float kActiveDetailWidth = kUiFriendsActiveNowWidth - 2 * 16 - 2 * 14;
 // The Message Requests page lists at most this many request DMs per tab, newest first.
 constexpr u32 kFriendsDmRequestCapacity = 256;
 enum class FriendsRequestPhase : u8 { idle, queued, awaiting, retry, failed };
+// A relationship as an action saw it: the action goes ahead only while it is unchanged.
+struct RelationshipSeen {
+    RelationshipType type;
+    bool ignored, spam, stranger, stranger_known;
+};
+RelationshipSeen seen(const RelationshipRecord* r) noexcept {
+    return r ? RelationshipSeen{r->type, r->ignored, r->spam, r->stranger, r->stranger_known}
+             : RelationshipSeen{};
+}
+// Whether `current` is still the relationship `was` holds; an accept also needs it incoming, and shown
+// unless `hidden` allows the ignored and spam ones.
+bool unchanged(const RelationshipRecord* current, const RelationshipSeen& was, bool accept,
+               bool hidden) noexcept {
+    return current && current->type == was.type && current->ignored == was.ignored &&
+           current->spam == was.spam &&
+           (!accept || (current->type == RelationshipType::incoming && current->stranger == was.stranger &&
+                        current->stranger_known == was.stranger_known &&
+                        (hidden || (!current->ignored && !current->spam))));
+}
 struct FriendsRequest {
     u64 user_id, request_id, retry_at, membership_epoch, intent_epoch;
     // A username to send a request to (with its note after a line feed), or a friend's new nickname.
@@ -69,11 +93,11 @@ struct FriendsRequest {
     static_assert(kRelationshipRequestTextMaximumBytes >= kRelationshipNicknameMaximumBytes);
     u32 username_bytes;
     RelationshipOperation operation;
-    RelationshipType expected_type;
+    RelationshipSeen seen;
     FriendsRequestPhase phase;
     // Where the request started, for its X-Context-Properties header.
     RelationshipLocation location;
-    bool allow_hidden, expected_ignored, expected_spam, expected_stranger, expected_stranger_known;
+    bool allow_hidden;
     // Sent from a user menu to someone without a relationship (add or block).
     bool unknown_target;
 };
@@ -84,8 +108,6 @@ struct ApplicationFriends {
     RelationshipRecord* records;
     RelationshipRecord* candidate;
     u32* indices;
-    // The display name of each record that a projection sorts. The projection finds a name one time: a sort
-    // compares each name many times.
     Utf8View* names;
     StableStorage requests_indices;
     UiFriendsSource source, requests_source;
@@ -98,7 +120,7 @@ struct ApplicationFriends {
     Utf8View status;
     UiFriendsTarget pressed;
     UiFriendsTarget confirmation;
-    RelationshipType confirmation_type;
+    RelationshipSeen confirmation_seen;
     RelationshipLocation confirmation_location;
     char confirmation_text[512];
     u64 membership_epoch, snapshot_sequence, confirmation_serial, confirmation_epoch;
@@ -112,9 +134,8 @@ struct ApplicationFriends {
     bool search_focused, search_caret_visible, search_dragging, stranger_confirmation;
     // On Add Friend the keyboard edits the request note rather than the username.
     bool note_focused;
-    bool requests_visible, collapsed[2], confirmation_hidden, confirmation_ignored, confirmation_spam, confirmation_stranger, confirmation_stranger_known;
+    bool requests_visible, collapsed[2], confirmation_hidden;
     float thumb_grab;
-    // Active Now: the projection, its card strings and the inputs it saw.
     ActiveNowCard active_projection[kActiveNowMaximumCards];
     u32 active_projection_count;
     UiFriendsActiveCard active_cards[kUiFriendsActiveNowCards];
@@ -134,7 +155,6 @@ struct ApplicationFriends {
     UiFriendsTone add_tone;
     u32 incoming_badge;
     u64 call_user, nickname_serial;
-    // The list rows' hover fade.
     UiMotionHover row_hover;
     // The Message Requests page: the shown tab's request DMs, newest first, with their other person and the last
     // message's date; the inputs they were projected from; the Friends tab to return to.
@@ -162,8 +182,7 @@ void publish_dm_names() noexcept {
 }
 bool application_friends_notification_gates(u64 user_id, u32* gates) noexcept {
     const auto* store = application_friends_relationships();
-    if (!store)
-        return false;
+    if (!store) return false;
     const auto* row = relationship_store_find(*store, user_id);
     *gates = (row && row->type == RelationshipType::blocked ? notification_gate_blocked : 0) |
              (row && row->ignored ? notification_gate_ignored : 0);
@@ -195,10 +214,10 @@ bool request_current(const ApplicationFriends& friends, const FriendsRequest& re
     if (!request.user_id) return true;
     const auto* current = relationship_store_find(friends.store, request.user_id);
     if (request.unknown_target) return !current;
-    if (!current || current->type != request.expected_type || current->ignored != request.expected_ignored || current->spam != request.expected_spam) return false;
-    if (request.operation != RelationshipOperation::accept && request.operation != RelationshipOperation::accept_stranger) return true;
-    return current->type == RelationshipType::incoming && (request.allow_hidden || (!current->ignored && !current->spam)) &&
-        current->stranger == request.expected_stranger && current->stranger_known == request.expected_stranger_known;
+    return unchanged(current, request.seen,
+                     request.operation == RelationshipOperation::accept ||
+                         request.operation == RelationshipOperation::accept_stranger,
+                     request.allow_hidden);
 }
 void recovery(ApplicationFriends& friends, const char* text, u32 bytes) noexcept {
     friends.incomplete = true;friends.status = {text, bytes};
@@ -241,41 +260,40 @@ bool resolve_record(const ApplicationFriends& friends, u32 index, UiFriendsRow* 
     *row = {record.user_id, name.bytes ? name : utf8_literal("Unknown user"),
         user ? user_store_username(users, *user) : Utf8View{}, status_text(record, hidden),
         presence_dot(record.presence), record.type == RelationshipType::incoming ? UiFriendsKind::incoming :
-        record.type == RelationshipType::outgoing ? UiFriendsKind::outgoing :
-        record.type == RelationshipType::blocked ? UiFriendsKind::blocked : UiFriendsKind::friend_user,
+        record.type == RelationshipType::outgoing ? UiFriendsKind::outgoing : UiFriendsKind::friend_user,
         request_busy(friends), record.spam, record.ignored};
     row->mobile = user && record.type == RelationshipType::friend_ &&
                   ui_presence_mobile(row->presence, user->client_status);
     return true;
 }
+// The scene resolves only indices below its source's count.
 bool resolve(void* opaque, u32 index, UiFriendsRow* row) noexcept {
     const auto& friends = *static_cast<const ApplicationFriends*>(opaque);
-    return index < friends.source.count && resolve_record(friends, friends.indices[index], row, false);
+    return resolve_record(friends, friends.indices[index], row, false);
 }
 bool requests_resolve(void* opaque, u32 index, UiFriendsRow* row) noexcept {
     const auto& friends = *static_cast<const ApplicationFriends*>(opaque);
-    return index < friends.requests_source.count && resolve_record(friends,
-        stable_storage_data<u32>(friends.requests_indices)[index], row, true);
+    return resolve_record(friends, stable_storage_data<u32>(friends.requests_indices)[index], row, true);
+}
+bool find_index(const ApplicationFriends& friends, const u32* indices, u32 count, u64 id,
+                u32* index) noexcept {
+    for (u32 i = 0; i < count; ++i)
+        if (friends.records[indices[i]].user_id == id) { *index = i;return true; }
+    return false;
 }
 bool find(void* opaque, u64 id, u32* index) noexcept {
     const auto& friends = *static_cast<const ApplicationFriends*>(opaque);
-    for (u32 i = 0; i < friends.source.count; ++i) if (friends.records[friends.indices[i]].user_id == id) {
-        *index = i; return true;
-    }
-    return false;
+    return find_index(friends, friends.indices, friends.source.count, id, index);
 }
 bool requests_find(void* opaque, u64 id, u32* index) noexcept {
     const auto& friends = *static_cast<const ApplicationFriends*>(opaque);
-    const auto* indices = stable_storage_data<u32>(friends.requests_indices);
-    for (u32 i = 0; i < friends.requests_source.count; ++i) if (friends.records[indices[i]].user_id == id) {
-        *index = i;return true;
-    }
-    return false;
+    return find_index(friends, stable_storage_data<u32>(friends.requests_indices),
+                      friends.requests_source.count, id, index);
 }
 // A message request row: the other person, and the last message's date under their name.
 bool dm_resolve(void* opaque, u32 index, UiFriendsRow* row) noexcept {
     const auto& friends = *static_cast<const ApplicationFriends*>(opaque);
-    if (!g_app.account_ui || index >= friends.dm_source.count) return false;
+    if (!g_app.account_ui) return false;
     const auto& users = g_app.account_ui->user_store;
     const auto* user = user_store_find(users, friends.dm_users[index]);
     const auto name = user ? user_store_name(users, *user) : Utf8View{};
@@ -290,7 +308,6 @@ bool dm_find(void* opaque, u64 id, u32* index) noexcept {
     for (u32 i = 0; i < friends.dm_source.count; ++i) if (friends.dm_users[i] == id) { *index = i;return true; }
     return false;
 }
-// The request DM a Message Requests row stands for.
 inline u64 dm_channel(const ApplicationFriends& friends, u64 user_id) noexcept {
     u32 index = 0;
     return dm_find(const_cast<ApplicationFriends*>(&friends), user_id, &index) ? friends.dm_channels[index] : 0;
@@ -385,7 +402,7 @@ void project(ApplicationFriends& friends, bool force = false) noexcept {
         friends.user_revision == g_app.account_ui->user_store.revision && friends.query_revision == query_revision)) return;
     const auto& users = g_app.account_ui->user_store;
     if (!friends_relationship_storage_indices(&friends.storage, friends.store.count)) {
-        recovery(friends, "Couldn't update your friends list. Try again.");
+        recovery(friends, "The friends list did not update. Try again.");
         friends.source.count = 0;friends.total_count = 0;
         friends.section_rows[0] = {UiFriendsSectionKind::incoming, 0, 0, 0, friends.collapsed[0]};
         friends.section_rows[1] = {UiFriendsSectionKind::outgoing, 0, 0, 0, friends.collapsed[1]};
@@ -430,7 +447,7 @@ void project(ApplicationFriends& friends, bool force = false) noexcept {
     friends.requests_sections.hidden_count = hidden_count;++friends.requests_sections.revision;
     if (friends.requests_visible) {
         if ((!friends.requests_indices.arena.base && !stable_storage_initialize(&friends.requests_indices,
-            relationship_capacity, 0, sizeof(u32), alignof(u32))) ||
+            relationship_capacity, 0, sizeof(u32))) ||
             (hidden_count && !stable_storage_reserve(&friends.requests_indices, hidden_count))) {
             close_requests(friends);invalidate_sources(friends);
             recovery(friends, "Couldn't load other requests. Try again.");return;
@@ -453,9 +470,7 @@ void project(ApplicationFriends& friends, bool force = false) noexcept {
     }
     invalidate_sources(friends);
 }
-bool repaint() noexcept {
-    return application_friends_synchronize() && application_request_frame();
-}
+bool repaint() noexcept { return application_friends_synchronize() && application_request_frame(); }
 // Another surface owns the window's input.
 bool overlay_open() noexcept {
     return application_settings_active() || g_app.text_form || g_app.popup_scene.active ||
@@ -518,12 +533,10 @@ void project_content(ApplicationFriends& friends) noexcept {
     auto* model = friends_search_document(&friends.search, friends.tab);
     const bool focused = application_friends_search_focused();
     const auto edit = edit_view(model, focused && !friends.note_focused, friends.search_caret_visible);
-    // Add Friend's request note sits under its username.
     const bool adding = friends.tab == UiFriendsTab::add_friend;
     const auto note = edit_view(adding ? &friends.search.note : nullptr, focused && friends.note_focused,
                                 friends.search_caret_visible);
     const u32 revision = model ? model->revision : 0, note_revision = adding ? friends.search.note.revision : 0;
-    // The tone colours only the Add Friend result the status shows now.
     const auto tone = friends.status.data == friends.add_status ? friends.add_tone : UiFriendsTone::neutral;
     const auto* users = g_app.account_ui ? &g_app.account_ui->user_store : nullptr;
     if (revision != friends.edit_revision || note_revision != friends.note_revision ||
@@ -553,7 +566,6 @@ struct ActiveText : TextBank {
     void add(const Utf8View& text) noexcept {
         used += utf8_copy_truncated(data + used, capacity - used, text);
     }
-    // "text" after a middle dot.
     void add_after_dot(const Utf8View& text) noexcept {
         add(utf8_literal(" \xC2\xB7 "));
         add(text);
@@ -592,7 +604,6 @@ bool active_image(const UserActivity& activity, const UiActivityCardItem& item, 
     out->mask_radius = out->circular ? ui_rect_width(item.rect) * .5f : 4.f;
     return media_asset_key_valid(out->key);
 }
-// A laid-out card's images, collected again whenever it is laid out.
 void active_card_images(ApplicationFriends& friends, u32 slot, UiFriendsActiveCard* out) noexcept {
     const auto& detail = friends.active_details[slot];
     out->images = friends.active_images[slot];
@@ -626,8 +637,7 @@ void active_detail(ApplicationFriends& friends, u32 slot, const ActiveNowCard& c
         source = item;
         const UiActivityCardInput input{UiActivityCardSize::compact, kActiveDetailWidth, clock_unix_milliseconds(),
                                         false, false, false, false, nullptr, nullptr};
-        if (!ui_activity_card_layout(source, input, &detail) || !detail.count)
-            return;
+        if (!ui_activity_card_layout(source, input, &detail) || !detail.count) return;
         out->activity = &detail;
         active_card_images(friends, slot, out);
         if (ui_activity_card_timed(detail) && !friends.active_tick_at)
@@ -667,8 +677,7 @@ void project_active(ApplicationFriends& friends) noexcept {
     const bool same = active_now_equal({cards, projected}, {friends.active_projection, friends.active_projection_count});
     if (same && !users_changed && friends.active_now.collapsed == friends.active_collapsed && friends.active_now.revision)
         return;
-    for (u32 i = 0; i < projected; ++i)
-        friends.active_projection[i] = cards[i];
+    for (u32 i = 0; i < projected; ++i) friends.active_projection[i] = cards[i];
     friends.active_projection_count = projected;
     friends.active_tick_at = 0;
     const u32 shown = minimum(projected, kUiFriendsActiveNowCards);
@@ -681,15 +690,11 @@ void project_active(ApplicationFriends& friends) noexcept {
         if (card.kind == ActiveNowKind::voice) {
             const auto* channel = chat_state_store_find_channel(ui.chat_state, card.channel_id);
             const auto* guild = card.guild_id ? chat_state_store_find_guild(ui.chat_state, card.guild_id) : nullptr;
-            if (channel && card.guild_id)
-                title.add(chat_state_store_channel_name(ui.chat_state, *channel));
-            else
-                title.add(card.guild_id ? utf8_literal("Voice channel") : utf8_literal("In a call"));
+            if (channel && card.guild_id) title.add(chat_state_store_channel_name(ui.chat_state, *channel));
+            else title.add(card.guild_id ? utf8_literal("Voice channel") : utf8_literal("In a call"));
             member_names(subtitle, card);
-            if (guild)
-                subtitle.add_after_dot(chat_state_store_guild_name(ui.chat_state, *guild));
-            else if (card.name_bytes)
-                subtitle.add_after_dot({card.name, card.name_bytes});
+            if (guild) subtitle.add_after_dot(chat_state_store_guild_name(ui.chat_state, *guild));
+            else if (card.name_bytes) subtitle.add_after_dot({card.name, card.name_bytes});
             out.kind = UiFriendsActiveKind::voice;
         } else {
             char heading[160];
@@ -713,16 +718,62 @@ void project_active(ApplicationFriends& friends) noexcept {
         out.title = title.view();
         out.subtitle = subtitle.view();
         out.member_count = minimum(card.member_count, kUiFriendsActiveNowAvatars);
-        for (u32 m = 0; m < out.member_count; ++m)
-            out.members[m] = card.members[m];
+        for (u32 m = 0; m < out.member_count; ++m) out.members[m] = card.members[m];
         out.total = card.total;
     }
     friends.active_now.cards = friends.active_cards;
     friends.active_now.count = shown;
     friends.active_now.collapsed = friends.active_collapsed;
-    if (++friends.active_now.revision == 0)
-        ++friends.active_now.revision;
+    if (++friends.active_now.revision == 0) ++friends.active_now.revision;
 }
+#if defined(MAICORD_TOUCH_SHELL)
+// Touch Home's Active Now: one card for each online friend whose status shows something (ui_user_activity_status),
+// in the friends list's order, built again when the friends, users, appearances or activities change.
+struct TouchActiveNow {
+    NavigationActiveCard cards[kNavigationActiveNowCards];
+    char lines[kNavigationActiveNowCards][kAppearanceActivityBytes];
+    ProfileMedia art[kNavigationActiveNowCards];
+    NavigationActiveNow now;
+    u32 store_revision, user_revision, appearance_revision, activity_revision, dpi;
+    bool built;
+};
+TouchActiveNow g_touch_active;
+// The art of a friend's first activity (the one its status line names): the large image, else the small one in the
+// large slot (user_activity_artwork), at the art tile's pixel size rounded up to the CDN's power of two, keyed by URL
+// as the profile keys activity images. False without an image this client can fetch.
+bool touch_active_art(u64 user_id, ProfileMedia* out) noexcept {
+    UserActivitySet set{};
+    if (!user_activity_find(g_app.account_ui->user_store.activities, user_id, &set) || !set.count)
+        return false;
+    const UserActivity& activity = set.items[0];
+    const UserActivityArt art = user_activity_artwork(activity, false).large;
+    if (art != UserActivityArt::large && art != UserActivityArt::small_image) return false;
+    const u32 pixels = static_cast<u32>(kShellTouchActiveArt * static_cast<float>(g_app.renderer.dpi) / 96.f + .5f);
+    const u32 size = pixels <= 128 ? 128 : pixels <= 256 ? 256 : 512;
+    reset_value(out);
+    MediaAttachmentFormat format{};
+    const u32 bytes = user_activity_image_url_sized(activity, art == UserActivityArt::large, size,
+                                                    {out->url.data, sizeof(out->url.data)}, &format);
+    if (!bytes) return false;
+    out->url.bytes = static_cast<u16>(bytes);
+    out->key = media_asset_embed(hash64_words(kHash64Seed, out->url.data, bytes), 1, 0, MediaEmbedResource::image,
+                                 format, false,
+                                 size == 128   ? MediaResolutionTier::px128
+                                 : size == 256 ? MediaResolutionTier::px256
+                                               : MediaResolutionTier::px512);
+    out->key.kind = MediaAssetKind::profile_image;
+    out->mask_radius = kShellTouchActivePictureRadius;
+    return media_asset_key_valid(out->key);
+}
+// A custom status's server emoji (it has no Unicode form) in the art slot: its still picture, by the key the messages
+// and the profile's status line give it. The card draws it in the middle of the tile (queue_touch_active_now).
+bool touch_emoji_art(u64 emoji_id, ProfileMedia* out) noexcept {
+    reset_value(out);
+    out->key = media_asset_custom_emoji(emoji_id, false);
+    out->mask_radius = kShellTouchActivePictureRadius;
+    return media_asset_key_valid(out->key);
+}
+#endif
 constexpr u32 friends_popup_action_base = 0xF100;
 bool more(ApplicationFriends& friends, const UiFriendsTarget& target, UiRect anchor = {}) noexcept {
     auto& scene = input_scene(friends);
@@ -786,7 +837,6 @@ bool queue(RelationshipOperation operation, u64 id = 0, Utf8View username = {}, 
         application_action_captcha_phase(ApplicationActionCaptchaKind::friend_request, subject);
     if (g_app.friends && (captcha == ApplicationActionCaptchaPhase::captured ||
                           captcha == ApplicationActionCaptchaPhase::failed)) {
-        // Sending the same request again opens the browser challenge.
         application_action_captcha_verify(ApplicationActionCaptchaKind::friend_request, subject);
         g_app.friends->status = application_action_captcha_status(
             application_action_captcha_phase(ApplicationActionCaptchaKind::friend_request, subject));
@@ -794,8 +844,7 @@ bool queue(RelationshipOperation operation, u64 id = 0, Utf8View username = {}, 
         repaint();
         return true;
     }
-    if (captcha == ApplicationActionCaptchaPhase::waiting)
-        return true;
+    if (captcha == ApplicationActionCaptchaPhase::waiting) return true;
     auto* friends = ensure();
     if (!friends || !g_app.account_ui || !g_app.account.instance || request_busy(*friends) ||
         username.bytes > sizeof(FriendsRequest::username)) return false;
@@ -809,9 +858,7 @@ bool queue(RelationshipOperation operation, u64 id = 0, Utf8View username = {}, 
         return false;
     if (relationship) unknown_target = false;
     pending.unknown_target = unknown_target;
-    pending.expected_type = relationship ? relationship->type : RelationshipType::none;
-    pending.expected_ignored = relationship && relationship->ignored;pending.expected_spam = relationship && relationship->spam;
-    pending.expected_stranger = relationship && relationship->stranger;pending.expected_stranger_known = relationship && relationship->stranger_known;
+    pending.seen = seen(relationship);
     pending.allow_hidden = allow_hidden;pending.intent_epoch = friends->membership_epoch;
     pending.operation = operation;pending.user_id = id;pending.phase = FriendsRequestPhase::queued;
     pending.location = operation == RelationshipOperation::accept || operation == RelationshipOperation::accept_stranger ||
@@ -825,7 +872,6 @@ bool queue(RelationshipOperation operation, u64 id = 0, Utf8View username = {}, 
     project(*friends, true);repaint();
     return true;
 }
-// Add Friend's result line under the username field: "Success! ..." or why it failed.
 void add_result(ApplicationFriends& friends, UiFriendsTone tone, Utf8View first, Utf8View name = {},
                 Utf8View last = {}) noexcept {
     u32 used = utf8_copy_truncated(friends.add_status, first);
@@ -839,13 +885,13 @@ void add_result(ApplicationFriends& friends, UiFriendsTone tone, Utf8View first,
 constexpr u32 kAddFailureCodes[]{80000, 80007, 30002, 30078, 30059, 40068, 340007};
 constexpr u8 kAddFailureText[]{0, 1, 2, 3, 4, 5, 5, 6};
 constexpr char kAddFailureTexts[] =
-    " is not accepting friend requests. They\xE2\x80\x99ll have to add you to become friends.\0"
-    "You're already friends with that user!\0"
-    "You've maxed out your friend list. Welcome to the elite 1,000 friends club!\0"
-    "You've maxed out your pending outgoing friend requests.\0"
-    "You've maxed out your block list.\0"
-    "Your account has limited access\0"
-    "Hm, didn't work. Double check that the username is correct.";
+    " does not take friend requests. They have to send you one.\0"
+    "You are friends already.\0"
+    "Your friends list is full (1,000 friends).\0"
+    "Too many of your friend requests are still waiting.\0"
+    "Your block list is full.\0"
+    "This account has restrictions\0"
+    "No user has that name. Check the spelling.";
 Utf8View trimmed(Utf8View text) noexcept {
     while (text.bytes && text.data[0] == ' ') { ++text.data;--text.bytes; }
     while (text.bytes && text.data[text.bytes - 1] == ' ') --text.bytes;
@@ -867,7 +913,7 @@ bool submit_add(ApplicationFriends& friends) noexcept {
         if (note.bytes) { text[used++] = '\n';copy_bytes(text + used, note.data, note.bytes);used += note.bytes; }
     }
     if (!used || !write_relationship_body(RelationshipOperation::request, {text, used}, {body, sizeof(body)}).ok()) {
-        add_result(friends, UiFriendsTone::danger, utf8_literal("Hm, didn't work. Double check that the username is correct."));
+        add_result(friends, UiFriendsTone::danger, utf8_literal("No user has that name. Check the spelling."));
         return repaint();
     }
     return queue(RelationshipOperation::request, 0, {text, used});
@@ -889,7 +935,7 @@ inline bool open_nickname(ApplicationFriends& friends, u64 user_id) noexcept {
     search_focus(friends, false);
     ApplicationTextFormRequest request{current->nickname_bytes ? utf8_literal("Change Friend Nickname") :
         utf8_literal("Add Friend Nickname"),
-        utf8_literal("Find a friend faster with a personal nickname. It will only be visible to you in your direct messages."),
+        utf8_literal("A nickname that only you see, in your friends list and direct messages."),
         utf8_literal("Friend Nickname"), utf8_literal("Save"), {current->nickname, current->nickname_bytes},
         {g_app.account.status.profile_id, ++friends.nickname_serial, user_id}, nickname_valid, nickname_save,
         kRelationshipNicknameMaximumCodepoints};
@@ -907,14 +953,10 @@ bool confirmation_valid(TextFormOwnerKey key) noexcept {
     if (friends->confirmation.action == UiFriendsAction::clear_incoming)
         return !key.item && friends->membership_epoch == friends->confirmation_epoch;
     const auto* current = relationship_store_find(friends->store, key.item);
-    if (friends->confirmation_type == RelationshipType::none)
+    if (friends->confirmation_seen.type == RelationshipType::none)
         return !current && friends->confirmation.action == UiFriendsAction::block;
-    return current && current->type == friends->confirmation_type &&
-        current->ignored == friends->confirmation_ignored && current->spam == friends->confirmation_spam &&
-        (friends->confirmation.action != UiFriendsAction::accept ||
-            (current->type == RelationshipType::incoming &&
-                current->stranger == friends->confirmation_stranger && current->stranger_known == friends->confirmation_stranger_known &&
-                (friends->confirmation_hidden || (!current->ignored && !current->spam))));
+    return unchanged(current, friends->confirmation_seen,
+                     friends->confirmation.action == UiFriendsAction::accept, friends->confirmation_hidden);
 }
 bool confirmation_save(TextFormOwnerKey key, Utf8View) noexcept {
     if (!confirmation_valid(key) || request_busy(*g_app.friends)) return false;
@@ -923,7 +965,8 @@ bool confirmation_save(TextFormOwnerKey key, Utf8View) noexcept {
         action == UiFriendsAction::block ? RelationshipOperation::block :
         action == UiFriendsAction::ignore ? RelationshipOperation::ignore :
         action == UiFriendsAction::clear_incoming ? RelationshipOperation::clear_incoming : RelationshipOperation::remove,
-        key.item, {}, g_app.friends->confirmation_hidden, g_app.friends->confirmation_type == RelationshipType::none,
+        key.item, {}, g_app.friends->confirmation_hidden,
+        g_app.friends->confirmation_seen.type == RelationshipType::none,
         g_app.friends->confirmation_location);
     if (queued) g_app.friends->stranger_confirmation = false;
     return queued;
@@ -931,7 +974,7 @@ bool confirmation_save(TextFormOwnerKey key, Utf8View) noexcept {
 // Each confirmation (accept, block, ignore, remove, clear all): its title, its button, then the question around the
 // name or the count.
 constexpr const char* kConfirmTexts[]{
-    "Accept friend request\0" "Accept\0" "Accept a friend request from \0" "?",
+    "Accept friend request\0" "Accept\0" "Accept the friend request from \0" "?",
     "Block user\0" "Block\0" "Block \0" "?",
     "Ignore user\0" "Ignore\0" "Ignore \0" "? You'll stay friends.",
     "Remove Friend\0" "Remove Friend\0" "Remove \0" " from your friends?",
@@ -946,11 +989,9 @@ bool confirm(ApplicationFriends& friends, const UiFriendsTarget& target, Relatio
     if ((!bulk && !current && !stranger_block) || request_busy(friends) || (target.action == UiFriendsAction::accept &&
         (current->type != RelationshipType::incoming ||
             (!allow_hidden && (current->ignored || current->spam))))) return false;
-    friends.confirmation = target;friends.confirmation_type = current ? current->type : RelationshipType::none;
+    friends.confirmation = target;friends.confirmation_seen = seen(current);
     friends.confirmation_location = location;
     friends.confirmation_epoch = friends.membership_epoch;friends.confirmation_hidden = allow_hidden;
-    friends.confirmation_ignored = current && current->ignored;friends.confirmation_spam = current && current->spam;
-    friends.confirmation_stranger = current && current->stranger;friends.confirmation_stranger_known = current && current->stranger_known;
     ++friends.confirmation_serial;
     NameList texts{kConfirmTexts[target.action == UiFriendsAction::accept ? 0 : target.action == UiFriendsAction::block ? 1 :
         target.action == UiFriendsAction::ignore ? 2 : bulk ? 4 : 3]};
@@ -971,8 +1012,7 @@ bool confirm(ApplicationFriends& friends, const UiFriendsTarget& target, Relatio
         written = written && protocol_writer_append_u64(&writer, count);
     } else {
         Utf8View name{};
-        if (current)
-            name = relationship_display_name(*current, g_app.account_ui->user_store);
+        if (current) name = relationship_display_name(*current, g_app.account_ui->user_store);
         else if (const auto* user = user_store_find(g_app.account_ui->user_store, target.user_id))
             name = user_store_name(g_app.account_ui->user_store, *user);
         written = written && append(name.bytes ? name : utf8_literal("this user"));
@@ -1014,11 +1054,9 @@ bool activate(const UiFriendsTarget& target) noexcept {
         if (queued) { close_requests(*friends);return repaint(); }return false;
     }
     if (checked.action == UiFriendsAction::select_tab) {
-        // A finished Add Friend result stays with its tab.
         if (friends->status.data == friends->add_status && !request_busy(*friends)) friends->status = {};
         search_focus(*friends, false);friends->tab = checked.tab;project(*friends, true);
         if (!ui_friends_tab_requests(checked.tab)) friends->friends_tab = checked.tab;
-        // Add Friend opens on its username field.
         if (checked.tab == UiFriendsTab::add_friend) {
             if (!repaint()) return false;
             search_focus(*friends, true);
@@ -1035,12 +1073,13 @@ bool activate(const UiFriendsTarget& target) noexcept {
     }
     if (checked.action == UiFriendsAction::more) return more(*friends, checked);
     if (checked.action == UiFriendsAction::profile) return application_profile_open(checked.user_id, input_scene(*friends).surface);
-    if (checked.action == UiFriendsAction::open_dm) {
-        const bool queued = queue_private_conversation(PrivateConversationOperation::open, checked.user_id);
-        if (queued) { application_friends_hide();return synchronize_navigation_view() && synchronize_shell_layout() && refresh_account_text(true) && application_request_frame(); }
-        return false;
+    if (checked.action == UiFriendsAction::open_dm || checked.action == UiFriendsAction::voice_call) {
+        if (!queue_private_conversation(PrivateConversationOperation::open, checked.user_id)) return false;
+        if (checked.action == UiFriendsAction::voice_call) friends->call_user = checked.user_id;
+        application_friends_hide();
+        return synchronize_navigation_view() && synchronize_shell_layout() && refresh_account_text(true) &&
+               application_request_frame();
     }
-    // A message request: Accept DM moves it to the conversations, Ignore drops it.
     if (checked.action == UiFriendsAction::accept_dm || checked.action == UiFriendsAction::ignore_dm) {
         const u64 channel = dm_channel(*friends, checked.user_id);
         return channel && (checked.action == UiFriendsAction::accept_dm ? application_private_channel_accept_request(channel)
@@ -1049,18 +1088,9 @@ bool activate(const UiFriendsTarget& target) noexcept {
     }
     if (checked.action == UiFriendsAction::add_friend) {
         if (friends->tab == UiFriendsTab::add_friend) return submit_add(*friends);
-        // An empty Online or All tab leads to Add Friend.
         return activate({UiFriendsAction::select_tab, 0, UiFriendsTab::add_friend});
     }
     if (checked.action == UiFriendsAction::nickname) return open_nickname(*friends, checked.user_id);
-    if (checked.action == UiFriendsAction::voice_call) {
-        // The DM opens first; the call starts once it is the selected conversation.
-        if (!queue_private_conversation(PrivateConversationOperation::open, checked.user_id)) return false;
-        friends->call_user = checked.user_id;
-        application_friends_hide();
-        return synchronize_navigation_view() && synchronize_shell_layout() && refresh_account_text(true) &&
-               application_request_frame();
-    }
     if (checked.action == UiFriendsAction::retry && friends->stranger_confirmation) {
         const auto* current = relationship_store_find(friends->store, friends->request.user_id);
         if (!current || !request_current(*friends, friends->request)) {
@@ -1072,8 +1102,7 @@ bool activate(const UiFriendsTarget& target) noexcept {
                        friends->request.allow_hidden);
     }
     if (checked.action == UiFriendsAction::retry) {
-        if (!request_current(*friends, friends->request))
-            return queue(RelationshipOperation::list);
+        if (!request_current(*friends, friends->request)) return queue(RelationshipOperation::list);
         return queue(friends->request.operation, friends->request.user_id,
             {friends->request.username, friends->request.username_bytes}, friends->request.allow_hidden, false,
             friends->request.location);
@@ -1092,41 +1121,20 @@ inline bool search_host_ready(const TextInputTarget& target) noexcept {
     return application_friends_search_focused() && target.context == application_friends_search_model();
 }
 using SearchInput = ForwardedInput<search_host_ready, text_input_single_line_forbidden, true>;
+// Add Friend's note keeps to its 120 characters; the rest is the composer's own replacement.
 TextInputResult search_replace(const TextInputTarget& target, u32 a, u32 b, ConstSlice<u16> input, TextInputChange* change) noexcept {
-    if (!change || a > b || (!input.data && input.count)) return TextInputResult::invalid_input;
-    auto* model = static_cast<MessageComposer*>(target.context);
-    u32 first = 0, last = 0;
-    if (!utf8_byte_offset_for_utf16_position(message_composer_text(*model), a, &first) ||
-        !utf8_byte_offset_for_utf16_position(message_composer_text(*model), b, &last)) return TextInputResult::invalid_utf16;
-    char text[kRelationshipNoteMaximumBytes];u32 bytes = 0;
-    const u32 available = model->capacity - (model->bytes - (last - first));
-    if (input.count > available) return TextInputResult::capacity;
-    for (u32 i = 0; i < input.count; ++i) {
-        u32 scalar = input[i];
-        if (scalar == '\r' || scalar == '\n' || scalar == 0x2028 || scalar == 0x2029 || !scalar) return TextInputResult::invalid_input;
-        if (scalar >= 0xD800 && scalar <= 0xDBFF) {
-            if (i + 1 == input.count || input[i + 1] < 0xDC00 || input[i + 1] > 0xDFFF) return TextInputResult::invalid_utf16;
-            scalar = 0x10000 + ((scalar - 0xD800) << 10) + input[++i] - 0xDC00;
-        } else if (scalar >= 0xDC00 && scalar <= 0xDFFF) return TextInputResult::invalid_utf16;
-        char encoded[4];const u32 count = utf8_encode(scalar, encoded);
-        if (!count) return TextInputResult::invalid_utf16;
-        if (count > available - bytes || count > sizeof(text) - bytes) return TextInputResult::capacity;
-        copy_bytes(text + bytes, encoded, count);bytes += count;
+    const auto* model = static_cast<const MessageComposer*>(target.context);
+    if (g_app.friends && model == &g_app.friends->search.note && input.data) {
+        const Utf8View text = message_composer_text(*model);
+        u32 first = 0, last = 0, added = 0;
+        for (u32 i = 0; i < input.count; ++i) added += input[i] < 0xDC00 || input[i] > 0xDFFF;
+        if (utf8_byte_offset_for_utf16_position(text, a, &first) && utf8_byte_offset_for_utf16_position(text, b, &last) &&
+            first <= last && utf8_validate(text).codepoints - utf8_validate({text.data + first, last - first}).codepoints +
+                    added > kRelationshipNoteMaximumCodepoints)
+            return TextInputResult::capacity;
     }
-    // Add Friend's note keeps to its 120 characters.
-    if (g_app.friends && model == &g_app.friends->search.note &&
-        utf8_validate(message_composer_text(*model)).codepoints -
-                utf8_validate({model->text + first, last - first}).codepoints + utf8_validate({text, bytes}).codepoints >
-            kRelationshipNoteMaximumCodepoints)
-        return TextInputResult::capacity;
-    const auto result = message_composer_replace_range(model, first, last, {text, bytes});
-    if (result == MessageComposerResult::changed || result == MessageComposerResult::unchanged) {
-        *change = {a, b, a + input.count};return result == MessageComposerResult::changed ? TextInputResult::changed : TextInputResult::unchanged;
-    }
-    return result == MessageComposerResult::capacity ? TextInputResult::capacity : TextInputResult::invalid_input;
+    return SearchInput::operations.replace(target, a, b, input, change);
 }
-// Everything but the replacement forwards to the composer's own operations (the shared table), as the other single-line
-// fields do; this field decodes its text itself.
 constexpr TextInputOperations search_operations = [] {
     TextInputOperations operations = SearchInput::operations;
     operations.replace = search_replace;
@@ -1165,7 +1173,6 @@ bool search_keys(ApplicationFriends& friends, UiInputKind kind, u32 key) noexcep
     // The note is one line: Enter there does nothing, as in the official client.
     if (key == key::enter && friends.note_focused) { friends.held_key = key;return true; }
     if (key == key::enter && friends.tab == UiFriendsTab::add_friend) {
-        // Enter sends the request and keeps the field for the next name.
         friends.held_key = key;
         if (model->bytes) submit_add(friends);
         return true;
@@ -1217,7 +1224,6 @@ void application_friends_search_cancel_native_group(const TextInputTarget& targe
 bool application_friends_search_changed(bool content) noexcept {
     auto* friends = g_app.friends;if (!friends) return false;
     restart_search_blink(*friends);
-    // Typing a new name clears the previous send's result.
     if (content && friends->tab == UiFriendsTab::add_friend && friends->status.data == friends->add_status)
         friends->status = {};
     if (content) project(*friends);
@@ -1225,8 +1231,7 @@ bool application_friends_search_changed(bool content) noexcept {
 }
 bool application_friends_user_relation(u64 user_id, u8* relation) noexcept {
     const auto* store = application_friends_relationships();
-    if (!store)
-        return false;
+    if (!store) return false;
     const auto* current = relationship_store_find(*store, user_id);
     *relation = !current ? 0 : current->type == RelationshipType::friend_ ? 1 : current->type == RelationshipType::incoming ? 2 :
         current->type == RelationshipType::outgoing ? 3 : current->type == RelationshipType::blocked ? 4 : 0;
@@ -1274,14 +1279,12 @@ bool application_friends_popup_action(u32 action) noexcept {
     dismiss_popup();return activate(checked);
 }
 namespace {
-// Whether a shown Active Now card has a timer to advance.
 bool active_timed(const ApplicationFriends& friends) noexcept {
     if (!friends.scene.active_visible || friends.scene.active_collapsed) return false;
     for (u32 i = 0; i < friends.active_now.count; ++i)
         if (friends.active_cards[i].activity && ui_activity_card_timed(friends.active_details[i])) return true;
     return false;
 }
-// Advances the Active Now cards' timers; a timer whose text changed length lays its card out again.
 void tick_active(ApplicationFriends& friends, u64 now) noexcept {
     friends.active_tick_at = 0;
     if (!application_friends_active() || !active_timed(friends)) return;
@@ -1324,7 +1327,6 @@ void application_friends_tick(u64 now) noexcept {
     }
     repaint();
 }
-// The caret blink, and the Active Now timers while the column shows them.
 u64 application_friends_search_next_wake() noexcept {
     const auto* friends = g_app.friends;
     if (!friends) return 0;
@@ -1347,7 +1349,6 @@ bool show(UiFriendsTab tab) noexcept {
     auto* friends = ensure();if (!friends) return false;
     const auto selected = chat_state_store_select_home(&g_app.account_ui->chat_state);
     if (!selected.ok()) return false;
-    // Friends and Message Requests share the page; the sidebar marks Message Requests while it shows.
     if (friends->tab != tab) { search_focus(*friends, false);friends->tab = tab;project(*friends, true); }
     application_private_channel_set_requests_mode(ui_friends_tab_requests(tab));
     friends->visible = true;
@@ -1370,9 +1371,84 @@ bool application_friends_show_requests() noexcept {
     const auto* friends = g_app.friends;
     return show(friends && ui_friends_tab_requests(friends->tab) ? friends->tab : UiFriendsTab::requests);
 }
+#if defined(MAICORD_TOUCH_SHELL)
+bool application_friends_show_add() noexcept { return show(UiFriendsTab::add_friend); }
+const NavigationActiveNow* application_friends_touch_active_now() noexcept {
+    const RelationshipStore* store = application_friends_relationships();
+    if (!store || !g_app.account_ui) return nullptr;
+    const UserStore& users = g_app.account_ui->user_store;
+    TouchActiveNow& active = g_touch_active;
+    const u32 dpi = g_app.renderer.dpi;
+    if (active.built && active.store_revision == store->revision && active.user_revision == users.revision &&
+        active.appearance_revision == users.appearance.revision &&
+        active.activity_revision == users.activities.revision && active.dpi == dpi)
+        return &active.now;
+    active.built = true;
+    active.store_revision = store->revision;
+    active.user_revision = users.revision;
+    active.appearance_revision = users.appearance.revision;
+    active.activity_revision = users.activities.revision;
+    active.dpi = dpi;
+    static constexpr UiPresence kPresence[]{UiPresence::offline, UiPresence::online, UiPresence::idle,
+                                            UiPresence::busy};
+    u32 count = 0;
+    for (u32 i = 0; i < store->count && count < kNavigationActiveNowCards; ++i) {
+        const RelationshipRecord& record = store->records[i];
+        if (record.type != RelationshipType::friend_ || record.presence == RelationshipPresence::unknown ||
+            record.presence == RelationshipPresence::offline)
+            continue;
+        UiActivityStatus status{};
+        if (!ui_user_activity_status(users, record.user_id,
+                                     user_appearance_find_activity(users.appearance, record.user_id),
+                                     {active.lines[count], kAppearanceActivityBytes}, &status))
+            continue;
+        // A custom emoji has no Unicode form: its card shows its picture (touch_emoji_art), which is why a custom
+        // emoji alone is a card.
+        const Utf8View emoji = status.emoji_id ? Utf8View{} : status.emoji;
+        if (!emoji.bytes && !status.emoji_id && status.glyph == UiActivityGlyph::none && !status.text.bytes)
+            continue;
+        const bool art = touch_active_art(record.user_id, &active.art[count]) ||
+                         (status.emoji_id && touch_emoji_art(status.emoji_id, &active.art[count]));
+        active.cards[count] = {record.user_id, friend_name(record.user_id), status.text, emoji,
+                               art ? &active.art[count] : nullptr, static_cast<u8>(status.glyph),
+                               static_cast<u8>(kPresence[static_cast<u8>(record.presence)])};
+        ++count;
+    }
+    active.now.cards = active.cards;
+    active.now.measure = &g_app.account_ui->text_measure_cache;
+    active.now.count = count;
+    if (++active.now.revision == 0) ++active.now.revision;
+    return &active.now;
+}
+void application_friends_touch_active_scroll(float scroll) noexcept { g_touch_active.now.scroll = scroll; }
+bool application_friends_touch_active_art_current(const MediaAssetKey& key) noexcept {
+    if (!ui_scene_node(g_app.shell_scene, UiSemantic::active_now)) return false;
+    const NavigationActiveNow& now = g_touch_active.now;
+    for (u32 i = 0; i < now.count; ++i)
+        if (now.cards[i].art && media_asset_key_equal(now.cards[i].art->key, key)) return true;
+    return false;
+}
+#endif
+#if defined(MAICORD_ACCOUNT_IMAGE)
+bool application_friends_restore(ConstSlice<RelationshipRecord> records) noexcept {
+    auto* friends = records.count && records.count <= relationship_capacity ? ensure() : nullptr;
+    if (!friends || friends->ready || friends->snapshot_active ||
+        !friends_relationship_storage_candidate(&friends->storage, records.count) ||
+        !friends_relationship_storage_active(&friends->storage, records.count))
+        return false;
+    copy_bytes(friends->candidate, records.data, records.count * u32{sizeof(RelationshipRecord)});
+    const bool restored = relationship_store_replace(&friends->store, {friends->candidate, records.count}).ok();
+    stable_storage_shrink(&friends->storage.candidate, 0);
+    if (!restored) return false;
+    friends->ready = true;
+    ++friends->membership_epoch;
+    invalidate_sources(*friends);
+    g_app.account_ui->chat_state.relationships = application_friends_relationships();
+    return true;
+}
+#endif
 void application_friends_hide() noexcept {
     auto* friends = g_app.friends;if (!friends) return;
-    // The sidebar stops marking Message Requests once the page gives way to a conversation.
     if (friends->visible && ui_friends_tab_requests(friends->tab)) application_private_channel_set_requests_mode(false);
     application_text_form_cancel_owner(confirmation_valid);
     if (g_app.popup_owner_kind == PopupOwnerKind::friends) dismiss_popup();
@@ -1427,7 +1503,6 @@ bool application_friends_synchronize() noexcept {
         friends->incomplete ? UiFriendsPhase::error : UiFriendsPhase::ready;
     ui_friends_scene_set_focus_visible(&friends->scene, g_app.keyboard_focus_visible);
     project_active(*friends);
-    // The title and tabs sit in the shell header's free span (its title label, the header's height).
     const auto* bar = ui_scene_node(g_app.shell_scene, UiSemantic::title_bar);
     const auto* label = ui_scene_node(g_app.shell_scene, UiSemantic::title_label);
     const UiRect toolbar = bar && label ? UiRect{label->rectangle.left, bar->rectangle.top, label->rectangle.right,
@@ -1437,14 +1512,13 @@ bool application_friends_synchronize() noexcept {
         ui_scene_content_rectangle(g_app.shell_scene, UiSemantic::message_view), &friends->content,
         friends->tab == UiFriendsTab::pending ? &friends->sections : nullptr, requests_page ? nullptr : &friends->active_now,
         toolbar)) return false;
-    // The column's timers run while it shows them (it can reappear with a wider window).
     if (!friends->active_tick_at && active_timed(*friends))
         friends->active_tick_at = deadline_after(clock_monotonic_milliseconds(), 1000);
     // Row plates fade with the pointer (the shared hover motion; reduced motion snaps). The
     // renderer keys its presentation on the fade, so input revisions stay put while it runs.
     friends->scene.row_hover = &friends->row_hover;
     if (application_motion_hover_tick(&friends->row_hover, ui_friends_scene_hovered_row(friends->scene),
-                                      clock_monotonic_milliseconds(), kUiMotionRowHover))
+                                      application_motion_now_ms(), kUiMotionRowHover))
         application_request_frame();
     ui_friends_scene_name_hover(&friends->scene);
     bool changed = g_app.renderer.friends_scene != &friends->scene ||
@@ -1510,7 +1584,7 @@ bool application_friends_submit(u64 id, u64 now) noexcept {
         {request.username, request.username_bytes}, id, request.location);
     if (!result.ok()) {
         if (result.error == RestClientSubmitError::busy) { request.phase = FriendsRequestPhase::retry;request.retry_at = deadline_after(now, 100); }
-        else { request.phase = FriendsRequestPhase::failed;friends.status = utf8_literal("Something went wrong. Try again."); }
+        else { request.phase = FriendsRequestPhase::failed;friends.status = utf8_literal("That did not work. Try again."); }
         repaint();return false;
     }
     request.phase = FriendsRequestPhase::awaiting;request.request_id = id;request.membership_epoch = friends.membership_epoch;
@@ -1529,7 +1603,7 @@ bool application_friends_response(const RestClientResponse& response, Utf8View b
         }
         auto learned = *current;learned.stranger = true;learned.stranger_known = true;
         relationship_store_upsert(&friends->store, learned);invalidate_sources(*friends);
-        request.expected_stranger = true;request.expected_stranger_known = true;
+        request.seen.stranger = true;request.seen.stranger_known = true;
         request.phase = FriendsRequestPhase::failed;friends->stranger_confirmation = true;
         friends->status = utf8_literal("You may not know this person. Try again to confirm.");
         const bool painted = repaint();
@@ -1559,8 +1633,7 @@ bool application_friends_response(const RestClientResponse& response, Utf8View b
     if (ok && request.operation == RelationshipOperation::list) {
         if (friends->snapshot_active || request.membership_epoch != friends->membership_epoch) {
             request.phase = FriendsRequestPhase::idle;
-            const Utf8View status{};
-            if (friends->incomplete) recovery(*friends, nullptr, 0);else friends->status = status;
+            if (friends->incomplete) recovery(*friends, nullptr, 0);else friends->status = {};
             return repaint();
         }
         // The index of a list needs at most one entry for each two bytes, and as many again for the table of bracket
@@ -1583,10 +1656,8 @@ bool application_friends_response(const RestClientResponse& response, Utf8View b
             if (!hydrated.ok()) log_u64(LogLevel::warning, "friends", "user_hydration_error", static_cast<u64>(hydrated.error));
             friends->ready = true;friends->incomplete = false;++friends->membership_epoch;
             publish_dm_names();
-        } else
-            log_u64(LogLevel::warning, "friends", "list_decode_error", static_cast<u64>(decoded.error));
+        } else log_u64(LogLevel::warning, "friends", "list_decode_error", static_cast<u64>(decoded.error));
         if (structurals) pages_release(structurals, scratch_bytes);
-        // The list decoded into the candidate bank and the store copied it out. A later list commits it again.
         stable_storage_shrink(&friends->storage.candidate, 0);
     } else if (ok && request.user_id && request.membership_epoch == friends->membership_epoch) {
         if (request.operation == RelationshipOperation::remove) ok = relationship_store_remove(&friends->store, request.user_id).ok();
@@ -1613,7 +1684,7 @@ bool application_friends_response(const RestClientResponse& response, Utf8View b
     friends->status = ok ? Utf8View{} :
         captcha ? utf8_literal("Discord needs a CAPTCHA first. Send again to verify in your browser.") :
         api_rejection_requires_action(response.rejection) ? utf8_literal("Verify your account to continue.") :
-        utf8_literal("Something went wrong. Try again.");
+        utf8_literal("That did not work. Try again.");
     if (request.operation == RelationshipOperation::request && !captcha && !api_rejection_requires_action(response.rejection)) {
         // Add Friend reports under its field and stays ready for another name.
         // The request text is the username, then the note after a line feed.
@@ -1622,8 +1693,8 @@ bool application_friends_response(const RestClientResponse& response, Utf8View b
             if (name.data[i] == '\n') { name.bytes = i;break; }
         Utf8View first{}, last{};
         if (ok) {
-            first = utf8_literal("Success! Your friend request to ");
-            last = utf8_literal(" was sent.");
+            first = utf8_literal("Friend request sent to ");
+            last = utf8_literal(".");
             if (auto* model = friends_search_document(&friends->search, UiFriendsTab::add_friend))
                 message_composer_clear(model);
             message_composer_clear(&friends->search.note);
@@ -1635,8 +1706,7 @@ bool application_friends_response(const RestClientResponse& response, Utf8View b
                 ++at;
             const Utf8View text = name_list_at(kAddFailureTexts, kAddFailureText[at]);
             // Only a user not accepting requests is named, before the text.
-            if (at)
-                name = {};
+            if (at) name = {};
             (at ? first : last) = text;
         }
         add_result(*friends, ok ? UiFriendsTone::positive : UiFriendsTone::danger, first, name, last);
@@ -1659,7 +1729,7 @@ void application_friends_gateway(const GatewayClientEvent& event, ConstSlice<u8>
     if (kind == GatewayClientDispatchKind::relationship_state_incomplete) {
         friends = ensure();if (!friends) return;
         if (friends->snapshot_active) friends->snapshot_failed = true;
-        recovery(*friends, "Couldn't update your friends list. Try again.");
+        recovery(*friends, "The friends list did not update. Try again.");
         invalidate_sources(*friends);
         application_request_frame();return;
     }
@@ -1691,7 +1761,6 @@ void application_friends_gateway(const GatewayClientEvent& event, ConstSlice<u8>
         const auto committed = valid && friends_relationship_storage_active(&friends->storage, friends->snapshot.count) ? relationship_store_replace(&friends->store,
             {friends->candidate, friends->snapshot.count}) : RelationshipStoreResult{RelationshipStoreError::invalid_input, false};
         friends->snapshot_active = false;
-        // The store holds its own copy now. The next snapshot commits the bank again, as the first one did.
         stable_storage_shrink(&friends->storage.candidate, 0);
         invalidate_sources(*friends);
         if (committed.ok()) {
@@ -1699,7 +1768,7 @@ void application_friends_gateway(const GatewayClientEvent& event, ConstSlice<u8>
             publish_dm_names();
             if (!request_busy(*friends)) { reset_value(&friends->request);reset_value(&friends->status); }
         } else {
-            recovery(*friends, "Couldn't load your friends. Try again.");
+            recovery(*friends, "The friends list did not load. Try again.");
         }
         application_request_frame();return;
     }
@@ -1742,7 +1811,7 @@ void application_friends_gateway(const GatewayClientEvent& event, ConstSlice<u8>
         if (!hydrated.ok()) log_u64(LogLevel::warning, "friends", "user_hydration_error", static_cast<u64>(hydrated.error));
     }
     if (!valid && !snapshot) {
-        recovery(*friends, "Couldn't update your friends list. Try again.");
+        recovery(*friends, "The friends list did not update. Try again.");
         invalidate_sources(*friends);
         application_request_frame();
     }
@@ -1824,7 +1893,6 @@ bool application_friends_window_event(const WindowEvent& event) noexcept {
         return true;
     }
     const bool inside = ui_friends_scene_contains(scene, x, y);
-    // A second press anywhere but the search field is another press.
     const auto double_hit = input_double(event) && inside ? ui_friends_scene_hit_test(scene, x, y).action : UiFriendsAction::none;
     const bool search_double = double_hit == UiFriendsAction::search || double_hit == UiFriendsAction::note;
     const bool press = input_press(event) || (input_double(event) && !search_double);
@@ -1852,7 +1920,6 @@ bool application_friends_window_event(const WindowEvent& event) noexcept {
         }
         friends->pressed = ui_friends_scene_hit_test(scene, x, y);
         if (friends->pressed.action == UiFriendsAction::search || friends->pressed.action == UiFriendsAction::note) {
-            // The renderer measured the focused field: a press in the other one moves the focus there, caret last.
             const bool note = friends->pressed.action == UiFriendsAction::note, measured = note == friends->note_focused;
             search_focus(*friends, true, note);repaint();
             auto* model = edit_model(*friends);
@@ -1877,10 +1944,9 @@ bool application_friends_window_event(const WindowEvent& event) noexcept {
         if (ui_friends_target_equal(pressed, ui_friends_scene_hit_test(scene, x, y))) activate(pressed);
         return true;
     }
-    if (search_double)
-        return search_pointer(*friends, x, y, false, true);
+    if (search_double) return search_pointer(*friends, x, y, false, true);
     return inside && (event.type == EventType::pointer_move || input_press(event, PointerButton::right) ||
         input_release(event, PointerButton::right) ||
         (modal && (input_press(event, PointerButton::middle) || input_release(event, PointerButton::middle))));
 }
-} // namespace maicord::app_detail
+}

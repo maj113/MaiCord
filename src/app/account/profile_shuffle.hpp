@@ -25,4 +25,4 @@ inline void profile_editor_shuffle(u64 seed, ProfileEditorDraft* draft) noexcept
     draft->name_style = profile_name_style_with_effect({font, 0, 0, {}}, next(kProfileNameEffectCount));
 }
 
-} // namespace maicord::app_detail
+}

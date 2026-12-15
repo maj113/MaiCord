@@ -3,6 +3,7 @@
 #include "maicord/core/ascii.hpp"
 #include "maicord/core/memory.hpp"
 #include "maicord/core/win32_kernel.hpp"
+#include "maicord/protocol/http/client_user_agent.hpp"
 
 namespace maicord {
 namespace {
@@ -12,13 +13,11 @@ struct ExclusiveLock {
     explicit ExclusiveLock(const SrwLock& value) noexcept : lock(value) {
         AcquireSRWLockExclusive(lock.native());
     }
-    ~ExclusiveLock() noexcept {
-        ReleaseSRWLockExclusive(lock.native());
-    }
+    ~ExclusiveLock() noexcept { ReleaseSRWLockExclusive(lock.native()); }
 };
 
 inline Utf8View app_state(bool focused) noexcept {
-    return focused ? utf8_literal("focused") : utf8_literal("unfocused");
+    return focused ? utf8_literal(MAICORD_CLIENT_APP_STATE_FOCUSED) : utf8_literal(MAICORD_CLIENT_APP_STATE_UNFOCUSED);
 }
 
 GatewayUserProperties object_properties(const ClientSessionMetadata& metadata,
@@ -36,8 +35,7 @@ bool encode(ClientSessionMetadata* metadata) noexcept {
     const RestUserPropertiesResult written = write_rest_user_super_properties(
         object_properties(*metadata, metadata->heartbeat_id), {scratch, sizeof(scratch)},
         {metadata->super_properties, sizeof(metadata->super_properties)});
-    if (!written.ok())
-        return false;
+    if (!written.ok()) return false;
     metadata->super_properties_bytes = written.bytes;
     ++metadata->revision;
     return true;
@@ -53,23 +51,20 @@ inline const ClientHeartbeatSession* live_session(const ClientSessionMetadata& m
 }
 
 bool locale_valid(Utf8View locale) noexcept {
-    if (!locale.bytes || locale.bytes > kRestUserLocaleMaximumBytes)
-        return false;
+    if (!locale.bytes || locale.bytes > kRestUserLocaleMaximumBytes) return false;
     for (u32 index = 0; index < locale.bytes; ++index)
-        if (!ascii_is_alnum(locale.data[index]) && locale.data[index] != '-')
-            return false;
+        if (!ascii_is_alnum(locale.data[index]) && locale.data[index] != '-') return false;
     return true;
 }
 
-} // namespace
+}
 
 bool client_heartbeat_session_valid(const ClientHeartbeatSession& session) noexcept {
     if (!session.valid || session.created_ms == 0 || session.last_used_ms < session.created_ms)
         return false;
     for (u32 index = 0; index < kGatewayUserLaunchIdBytes; ++index) {
         const bool separator = index == 8 || index == 13 || index == 18 || index == 23;
-        if (separator ? session.uuid[index] != '-' : !ascii_is_hex_digit(session.uuid[index]))
-            return false;
+        if (separator ? session.uuid[index] != '-' : !ascii_is_hex_digit(session.uuid[index])) return false;
     }
     return true;
 }
@@ -77,16 +72,14 @@ bool client_heartbeat_session_valid(const ClientHeartbeatSession& session) noexc
 bool client_session_metadata_initialize(ClientSessionMetadata* metadata,
                                         const GatewayUserProperties& properties, Utf8View locale,
                                         const ClientHeartbeatSession* restored, bool focused) noexcept {
-    if (!locale_valid(locale))
-        return false;
+    if (!locale_valid(locale)) return false;
     reset_value(metadata);
     copy_bytes(metadata->locale, locale.data, locale.bytes);
     metadata->locale_bytes = locale.bytes;
     copy_value(&metadata->properties, properties);
     metadata->properties.client_heartbeat_session_id = {};
     metadata->properties.client_app_state = {};
-    if (restored && client_heartbeat_session_valid(*restored))
-        metadata->session = *restored;
+    if (restored && client_heartbeat_session_valid(*restored)) metadata->session = *restored;
     metadata->focused = focused;
     return encode(metadata);
 }
@@ -103,8 +96,7 @@ u32 client_session_metadata_request(ClientSessionMetadata* metadata, u64 now_ms,
                       !bytes_equal(metadata->heartbeat_id, session->uuid, kGatewayUserLaunchIdBytes)
                 : metadata->heartbeat_present) {
         metadata->heartbeat_present = session != nullptr;
-        if (session)
-            copy_bytes(metadata->heartbeat_id, session->uuid, kGatewayUserLaunchIdBytes);
+        if (session) copy_bytes(metadata->heartbeat_id, session->uuid, kGatewayUserLaunchIdBytes);
         changed = true;
     }
     if (!metadata->app_state_key || metadata->app_state_focused != metadata->focused) {
@@ -112,8 +104,7 @@ u32 client_session_metadata_request(ClientSessionMetadata* metadata, u64 now_ms,
         metadata->app_state_focused = metadata->focused;
         changed = true;
     }
-    if (changed && !encode(metadata))
-        return 0;
+    if (changed && !encode(metadata)) return 0;
     if (*revision != metadata->revision) {
         copy_bytes(super_properties.data, metadata->super_properties, metadata->super_properties_bytes);
         copy_bytes(locale.data, metadata->locale, metadata->locale_bytes);
@@ -124,11 +115,9 @@ u32 client_session_metadata_request(ClientSessionMetadata* metadata, u64 now_ms,
 }
 
 bool client_session_metadata_set_locale(ClientSessionMetadata* metadata, Utf8View locale) noexcept {
-    if (!metadata || !locale_valid(locale))
-        return false;
+    if (!metadata || !locale_valid(locale)) return false;
     ExclusiveLock guard(metadata->lock);
-    if (utf8_equal(locale, {metadata->locale, metadata->locale_bytes}))
-        return false;
+    if (utf8_equal(locale, {metadata->locale, metadata->locale_bytes})) return false;
     copy_bytes(metadata->locale, locale.data, locale.bytes);
     metadata->locale_bytes = locale.bytes;
     ++metadata->revision;
@@ -143,8 +132,7 @@ bool client_session_metadata_set_focus(ClientSessionMetadata* metadata, bool foc
 }
 
 bool client_session_metadata_focused(const ClientSessionMetadata* metadata) noexcept {
-    if (!metadata)
-        return false;
+    if (!metadata) return false;
     // One aligned flag: nothing to keep consistent with another field, so no lock.
     return *static_cast<const volatile bool*>(&metadata->focused);
 }
@@ -160,8 +148,7 @@ GatewayUserProperties client_session_metadata_properties(
 
 bool client_session_metadata_use_session(ClientSessionMetadata* metadata, bool active, u64 now_ms,
                                          ClientHeartbeatSession* output) noexcept {
-    if (!metadata)
-        return false;
+    if (!metadata) return false;
     ExclusiveLock guard(metadata->lock);
     ClientHeartbeatSession& session = metadata->session;
     bool started = false;
@@ -193,13 +180,12 @@ ClientHeartbeatSession client_session_metadata_session(const ClientSessionMetada
 }
 
 u64 client_session_metadata_refresh_due(const ClientSessionMetadata* metadata) noexcept {
-    const u64 refreshed = *static_cast<const volatile u64*>(&metadata->refreshed_at_ms); // one aligned word
+    const u64 refreshed = metadata->refreshed_at_ms;
     return refreshed ? refreshed + kClientHeartbeatIntervalMs : 0;
 }
 
 void client_session_metadata_refreshed(ClientSessionMetadata* metadata, u64 now_ms) noexcept {
-    ExclusiveLock guard(metadata->lock);
     metadata->refreshed_at_ms = now_ms;
 }
 
-} // namespace maicord
+}

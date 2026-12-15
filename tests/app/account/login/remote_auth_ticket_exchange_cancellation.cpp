@@ -1,4 +1,3 @@
-// Production ticket/CAPTCHA owners and real CNG, with a synchronous REST boundary and a scripted QR socket.
 #include "maicord/app/account/login/remote_auth_ticket_exchange.hpp"
 #include "maicord/core/memory.hpp"
 #include "maicord/protocol/encoding/base64.hpp"
@@ -6,7 +5,7 @@
 // Include the actual client owner so the quarantine regression can construct
 // an already-joined outer thread without opening any network connection.
 #include "../../../../src/app/account/login/remote_auth_client.cpp"
-#include "../../../support/test_output.hpp"
+#include "../../../support/test_check.hpp"
 #include "../../../support/test_pages.hpp"
 
 namespace maicord::remote_auth_cancellation_test {
@@ -23,10 +22,6 @@ struct Fixture {
     bool decoded_credential;
     bool limited_stop_receipt;
 } fixture{};
-u32 failures{};
-void check(bool value, const char* label) noexcept {
-    test_check(&failures, value, label);
-}
 bool erased(const SecureBuffer& value) noexcept {
     if (value.bytes) return false;
     for (u32 i = 0; i < value.capacity; ++i) if (value.data[i]) return false;
@@ -69,7 +64,7 @@ void event(void* context, const RemoteAuthTicketExchangeEvent& value) noexcept {
             const auto copied = remote_auth_ticket_exchange_copy_captcha_secret(
                 exchange, CaptchaChallengeSecretKind::sitekey, &solution);
             check(ready && value.status.captcha_provider == CaptchaProvider::recaptcha_enterprise &&
-                      copied.ok() && solution.locked && solution.bytes == expected.bytes &&
+                      copied.ok() && solution.data && solution.bytes == expected.bytes &&
                       bytes_equal(solution.data, expected.data, expected.bytes),
                   "remote auth: actual QR exchange decodes nullable enterprise sitekey into its protected "
                   "owner");
@@ -114,7 +109,6 @@ TlsStreamEvent tls_stream_start_duplex(TlsStream*, TlsStreamReadHandler reader, 
     remote_auth_cancellation_test::silent.context = context;
     return {0, TlsStreamEventKind::waiting, TlsStreamError::none};
 }
-// The one write is the opening request: the server answers it with the upgrade.
 TlsStreamEvent tls_stream_start_write(TlsStream*, ConstSlice<ConstSlice<u8>>, TlsStreamCommitHandler, void*) noexcept {
     constexpr auto upgrade = utf8_literal("HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\n"
                                           "Connection: Upgrade\r\nSec-WebSocket-Accept: ICX+Yqv66kxgM0FcWaLWlFLwTAI=\r\n\r\n");
@@ -130,7 +124,6 @@ bool tls_stream_drained(TlsStream*) noexcept { return true; }
 } // namespace maicord
 
 namespace maicord::remote_auth_cancellation_test {
-// No hello within the deadline ends the QR session with a timeout after one wait.
 void silent_server() noexcept {
     signed_out_claim_page_load(); // the login page loaded before: the worker requests nothing over REST
     RemoteAuthClient client{};
@@ -155,14 +148,14 @@ RestClientSubmitResult rest_client_submit_user_auth(
     RestClient*, const RestUserAuthRequest& request) noexcept {
     using namespace remote_auth_cancellation_test;
     ++fixture.submissions; fixture.request_id = request.request_id;
-    check(request.operation == UserAuthOperation::remote_auth_ticket && request.body && request.body->locked,
+    check(request.operation == UserAuthOperation::remote_auth_ticket && request.body && request.body->data,
           "remote auth: actual exchange submits bounded protected ticket body");
     if (fixture.submissions == 2) {
         constexpr auto solution = utf8_literal("synthetic-provider-solution");
         constexpr auto rqtoken = utf8_literal("synthetic-rqtoken");
         constexpr auto session = utf8_literal("synthetic-session-id");
         const auto exact = [](const SecureBuffer* value, Utf8View expected) noexcept {
-            return value && value->locked && value->bytes == expected.bytes &&
+            return value && value->data && value->bytes == expected.bytes &&
                 bytes_equal(value->data, expected.data, expected.bytes);
         };
         check(exact(request.captcha_key, solution) && exact(request.captcha_rqtoken, rqtoken) &&
@@ -335,8 +328,6 @@ void run() noexcept {
             !exchange.credential.data && !exchange.captcha_solution.data && !exchange.captcha.secrets.data,
             "remote auth: successful release retry frees all quarantined owners");
     }
-    // Exercise the actual enclosing client's stop path with an outer thread
-    // that has already exited and a nested REST worker whose join fails.
     RemoteAuthClient client{};
     auto* runtime = static_cast<RemoteAuthClientRuntime*>(VirtualAlloc(nullptr,
         sizeof(RemoteAuthClientRuntime), MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE));
@@ -345,11 +336,10 @@ void run() noexcept {
     if (owner_ready) {
         client.runtime = runtime;
         client.thread = reinterpret_cast<Thread*>(CreateThread(nullptr, 0, completed_outer_thread, nullptr, 0, nullptr));
-        client.ready_event = CreateEventW(nullptr, TRUE, FALSE, nullptr);
         client.notification_event = CreateEventW(nullptr, TRUE, FALSE, nullptr);
         client.cancel_event = CreateEventW(nullptr, TRUE, FALSE, nullptr);
         client.captcha_event = CreateEventW(nullptr, TRUE, FALSE, nullptr);
-        const bool handles_ready = client.thread && client.ready_event && client.notification_event &&
+        const bool handles_ready = client.thread && client.notification_event &&
             client.cancel_event && client.captcha_event && thread_wait(client.thread, 1000);
         check(handles_ready, "remote auth: synthetic outer client thread joins without network");
         if (handles_ready) {
@@ -391,5 +381,5 @@ void run() noexcept {
 extern "C" __declspec(noreturn) void WINAPI maicord_remote_auth_cancellation_entry() noexcept {
     maicord::remote_auth_cancellation_test::run();
     maicord::remote_auth_cancellation_test::silent_server();
-    maicord::test_process_exit(maicord::remote_auth_cancellation_test::failures ? 1 : 0);
+    maicord::test_process_exit(maicord::g_failures ? 1 : 0);
 }

@@ -5,6 +5,8 @@
 #include "activity.hpp"
 #include "../chat/messages/components.hpp"
 #include "../chat/private_channel.hpp"
+#include "../chat/private_preview.hpp"
+#include "../chat/for_later.hpp"
 #include "../voice/stage.hpp"
 #include "../chat/application_channel_memory.hpp"
 #include "../shell/startup_history.hpp"
@@ -38,6 +40,9 @@
 #include "../chat/threads/browser.hpp"
 #include "../shell/content_page.hpp"
 #include "../guild/hub.hpp"
+#if defined(__ANDROID__)
+#include "../android/stay_connected.hpp"
+#endif
 #include "../chat/threads/creation.hpp"
 #include "../chat/threads/forum_post.hpp"
 #include "../chat/messages/forward.hpp"
@@ -80,6 +85,9 @@
 #include "maicord/core/trace_record.hpp"
 
 #include "maicord/os/file.hpp"
+#if defined(MAICORD_ACCOUNT_IMAGE)
+#include "account_images.hpp"
+#endif
 
 namespace maicord::app_detail {
 namespace {
@@ -91,17 +99,22 @@ bool synchronize_member_subscription_impl(u64 now_ms) noexcept {
         return true;
     }
     auto& ui = *g_app.account_ui;
-    if (!message_event_pump_synchronize_thread_scope(&g_app.message_pump))
-        return false;
+    if (!message_event_pump_synchronize_thread_scope(&g_app.message_pump)) return false;
     const auto& state = ui.chat_state;
     const auto* selected = chat_state_store_find_channel(state, state.selected_channel_id);
     const auto& scene = g_app.member_list_scene;
     const auto* pane =
         ui_scene_node(g_app.shell_scene, UiSemantic::member_sidebar);
-    const bool visible = g_app.member_pane_visible && !g_app.login.visible &&
+    // The touch shell's members are the details page's: they do not follow the desktop's saved member pane switch (a
+    // phone has no control for it, and an old tap on the chat's name could have turned it off).
+    const bool visible = (kUiTouchShell || g_app.member_pane_visible) && !g_app.login.visible &&
                          !application_friends_active() && !renderer_settings_hides_shell(g_app.renderer) &&
                          selected &&
                          selected->guild_id && pane && ui_rect_has_area(pane->rectangle);
+    // The touch headers count the members online (the chat's "N Online", the server's line): a server channel's list
+    // is asked for at its top, as the official client does on selecting a channel, with the details page closed too.
+    const bool header = kUiTouchShell && !visible && !g_app.login.visible && !application_friends_active() &&
+                        !renderer_settings_hides_shell(g_app.renderer) && selected && selected->guild_id;
     const bool ordinary_thread = selected && (selected->type == 11 || selected->type == 12);
     const bool active_thread =
         ordinary_thread &&
@@ -120,12 +133,9 @@ bool synchronize_member_subscription_impl(u64 now_ms) noexcept {
         subscription.omit_channel_ranges = true;
         subscription.omit_features = !thread_command.thread_id;
         subscription.typing = subscription.activities = subscription.threads = true;
-        if (g_app.account.instance && account_module_guild_subscribe(g_app.account.instance, &subscription)) {
+        if (g_app.account.instance && account_module_guild_subscribe(g_app.account.instance, &subscription))
             thread_member_list_subscription_sent(&thread_pending, thread_command, now_ms);
-            log_u64(LogLevel::info, "gateway", "thread_member_subscription_thread_id",
-                    thread_command.thread_id);
-        } else
-            thread_member_list_subscription_fail(&thread_pending, now_ms);
+        else thread_member_list_subscription_fail(&thread_pending, now_ms);
     }
     if (ordinary_thread) {
         member_list_subscription_complete(&pending);
@@ -144,8 +154,7 @@ bool synchronize_member_subscription_impl(u64 now_ms) noexcept {
                              thread_pending.profile_count != scene.count))) {
             guild_member_store_clear_pins(&ui.guild_member_store);
             user_store_clear_pins(&ui.user_store);
-            if (pin_visible)
-                pin_resident_members(ui, scene, selected->guild_id);
+            if (pin_visible) pin_resident_members(ui, scene, selected->guild_id);
             thread_pending.visible_pins = pin_visible;
             thread_pending.member_pin_revision = ui.guild_member_store.revision;
             thread_pending.user_pin_revision = ui.user_store.revision;
@@ -164,15 +173,22 @@ bool synchronize_member_subscription_impl(u64 now_ms) noexcept {
                                   : 0;
     const u64 list_id =
         selected ? member_list_channel_cached_id(&g_app.member_list_identity, state, selected->id) : 0;
-    if (prior_list_id && prior_list_id != list_id)
-        member_list_subscription_refresh(&pending, now_ms);
+    if (prior_list_id && prior_list_id != list_id) member_list_subscription_refresh(&pending, now_ms);
     const bool same_source = selected && ui.member_list.guild_id == selected->guild_id &&
                              ui.member_list.list_id == list_id && ui.member_list.authoritative;
     const bool admitted_source = same_source && scene.active && scene.source == &ui.member_list &&
                                  scene.source_revision == ui.member_list.revision;
+#if defined(MAICORD_TOUCH_SHELL)
+    const float row_height = member_list_scene_row_height(scene);
+    const u32 visible_rows =
+        visible ? static_cast<u32>(ui_rect_height(pane->rectangle) / row_height) + 2 : static_cast<u32>(header);
+    const u32 first_visible =
+        same_source && visible ? static_cast<u32>(maximum(0.f, scene.scroll_dips - scene.lead) / row_height) : 0;
+#else
     const u32 visible_rows =
         visible ? static_cast<u32>(ui_rect_height(pane->rectangle) / member_list_row_height()) + 2 : 0;
     const u32 first_visible = same_source ? static_cast<u32>(scene.scroll_dips / member_list_row_height()) : 0;
+#endif
     const u32 logical_count = same_source ? member_list_view_count(ui.member_list) : 0;
     MemberListPinnedRange desired_visible{};
     if (visible && admitted_source && scene.count)
@@ -187,7 +203,7 @@ bool synchronize_member_subscription_impl(u64 now_ms) noexcept {
         pending, visible_interest_changed, ui.guild_member_store.revision, ui.user_store.revision);
     const bool planned = member_list_subscription_viewport(&pending, selected ? selected->guild_id : 0,
                                                            selected ? selected->id : 0, logical_count,
-                                                           first_visible, visible_rows, visible, now_ms);
+                                                           first_visible, visible_rows, visible || header, now_ms);
     if (visible_interest_changed) {
         guild_member_store_clear_visible_range(&ui.guild_member_store);
         if (desired_visible.guild_id &&
@@ -196,8 +212,7 @@ bool synchronize_member_subscription_impl(u64 now_ms) noexcept {
                                                           desired_visible.last))
             log_write(LogLevel::warning, "gateway", "member_visible_interest_exceeds_capacity");
     }
-    if (refresh_user_pins)
-        guild_member_store_refresh_visible_users(ui.guild_member_store, &ui.user_store);
+    if (refresh_user_pins) guild_member_store_refresh_visible_users(ui.guild_member_store, &ui.user_store);
     pending.member_pin_revision = ui.guild_member_store.revision;
     pending.user_pin_revision = ui.user_store.revision;
     if (!planned) {
@@ -223,11 +238,9 @@ bool synchronize_member_subscription_impl(u64 now_ms) noexcept {
         if (missing_profile && pending.sent_range_count && !pending.retry_at_ms)
             member_list_subscription_refresh(&pending, now_ms);
     }
-    if (!member_list_subscription_due(pending, now_ms))
-        return true;
+    if (!member_list_subscription_due(pending, now_ms)) return true;
     u64 channel_id = pending.channel_id;
-    if (selected && selected->type == 10 && selected->parent_id)
-        channel_id = selected->parent_id;
+    if (selected && selected->type == 10 && selected->parent_id) channel_id = selected->parent_id;
     // As in the official client: a remembered channel with unchanged ranges writes
     // nothing (its list kept its own rows); otherwise the frame carries all of
     // the guild's remembered channels. Restored if the frame is not admitted.
@@ -247,7 +260,6 @@ bool synchronize_member_subscription_impl(u64 now_ms) noexcept {
         log_u64(LogLevel::warning, "gateway", "guild_member_subscription_retry_at_ms", pending.retry_at_ms);
         return true;
     }
-    log_u64(LogLevel::info, "gateway", "guild_member_subscription_channel_id", subscription.channel_id);
     for (u32 i = 0; i < subscription.range_count; ++i) {
         TraceRecord trace("guild_member_subscription_range_queued");
         trace.field("channel_id", subscription.channel_id);
@@ -255,13 +267,11 @@ bool synchronize_member_subscription_impl(u64 now_ms) noexcept {
         trace.field("last", static_cast<u64>(subscription.ranges[i].last));
         trace.write("gateway");
     }
-    log_u64(LogLevel::info, "gateway", "guild_member_subscription_list_id",
-            member_list_channel_cached_id(&g_app.member_list_identity, state, pending.channel_id));
     member_list_subscription_sent(&pending);
     return true;
 }
 
-} // namespace
+}
 
 bool synchronize_member_subscription(u64 now_ms) noexcept {
     const bool result = synchronize_member_subscription_impl(now_ms);
@@ -272,18 +282,28 @@ bool synchronize_member_subscription(u64 now_ms) noexcept {
     return result;
 }
 
+#if defined(MAICORD_ACCOUNT_IMAGE)
+void application_member_list_park(GatewayParkedList* parked) noexcept {
+    reset_value(parked);
+    const AccountUiRuntime* ui = g_app.account_ui;
+    // Only a list the server synced has a known end; a thread's membership is no positional list.
+    if (ui && ui->member_list.authoritative && !ui->member_list.awaiting_sync && !ui->member_list.thread_mode)
+        member_list_channel_memory_park(g_app.member_list_channels, ui->chat_state, ui->member_list.guild_id,
+                                        ui->member_list.list_id, member_list_view_count(ui->member_list), parked);
+}
+#endif
+
 GatewayClientPopResult application_pop_account_gateway(void* source, GatewayClientEvent* event,
                                                        Slice<u8> payload_output) noexcept {
-    if (!application_notifications_can_pop(&g_app))
-        return {0, GatewayClientPopError::empty};
+    if (!application_notifications_can_pop(&g_app)) return {0, GatewayClientPopError::empty};
     const GatewayClientPopResult popped = account_module_gateway_pop(source, event, payload_output);
-    if (!popped.ok() || !event) {
-        return popped;
-    }
+    if (!popped.ok() || !event) return popped;
+#if defined(MAICORD_ACCOUNT_IMAGE)
+    application_account_images_observe(*event);
+#endif
     application_channel_overview_gateway(
         *event, {reinterpret_cast<const char*>(payload_output.data), popped.payload_bytes});
-    if (event->kind == GatewayClientEventKind::ready)
-        application_plugins_account_scope_invalidated();
+    if (event->kind == GatewayClientEventKind::ready) application_plugins_account_scope_invalidated();
     // Kept deletions and edits, and the plugin event feed, copy from the cached state before the pump applies the
     // event. An oversized guild record lives outside this buffer; its event goes without a name.
     application_plugins_pipeline_gateway(*event, popped.payload_bytes <= payload_output.count
@@ -294,6 +314,16 @@ GatewayClientPopResult application_pop_account_gateway(void* source, GatewayClie
     application_user_settings_gateway(*event, {payload_output.data, popped.payload_bytes});
     application_frecency_settings_gateway(*event, {payload_output.data, popped.payload_bytes});
     application_private_channel_gateway(*event);
+#if defined(MAICORD_TOUCH_SHELL)
+    // Before the pump: the touch DM list's previews see every conversation's messages, not only the shown one's.
+    application_private_preview_gateway(*event, popped.payload_bytes <= payload_output.count
+                                                    ? ConstSlice<u8>{payload_output.data, popped.payload_bytes}
+                                                    : ConstSlice<u8>{});
+    // For Later lists the saved messages on READY and follows SAVED_MESSAGE_CREATE and _DELETE.
+    application_for_later_gateway(*event, popped.payload_bytes <= payload_output.count
+                                              ? ConstSlice<u8>{payload_output.data, popped.payload_bytes}
+                                              : ConstSlice<u8>{});
+#endif
     application_stage_gateway(*event, {payload_output.data, popped.payload_bytes});
     application_voice_channels_gateway(*event, popped.payload_bytes <= payload_output.count
                                                    ? ConstSlice<u8>{payload_output.data, popped.payload_bytes}
@@ -319,8 +349,7 @@ GatewayClientPopResult application_pop_account_gateway(void* source, GatewayClie
             kind == GatewayClientDispatchKind::message_delete ||
             kind == GatewayClientDispatchKind::message_bulk_delete)
             application_pinned_messages_gateway(event->message.channel_id);
-        if (kind == GatewayClientDispatchKind::command_autocomplete)
-            application_commands_gateway(text);
+        if (kind == GatewayClientDispatchKind::command_autocomplete) application_commands_gateway(text);
         if (kind == GatewayClientDispatchKind::interaction_create ||
             kind == GatewayClientDispatchKind::interaction_success ||
             kind == GatewayClientDispatchKind::interaction_failure ||
@@ -376,11 +405,9 @@ GatewayClientPopResult application_pop_account_gateway(void* source, GatewayClie
         thread_member_list_subscription_refresh(&g_app.thread_member_list_subscription,
                                                 clock_monotonic_milliseconds());
     }
-    if (event->kind == GatewayClientEventKind::dispatch &&
-        event->dispatch_kind == GatewayClientDispatchKind::guild_emojis_update) {
-        const u64 values[] = {event->state.guild_id, event->state.emoji_count, event->state.emoji_role_count};
-        LogEvent("guild_emojis_update").fields("guild_id\0count\0role_ids", values).write(LogLevel::info, "gateway");
-    }
+#if defined(__ANDROID__)
+    application_android_stay_gateway(*event);
+#endif
     application_log_gateway_event(*event);
     return popped;
 }
@@ -430,12 +457,6 @@ void application_log_gateway_event(const GatewayClientEvent& event) noexcept {
     }
     default:
         if (event.kind == GatewayClientEventKind::dispatch &&
-            event.dispatch_kind == GatewayClientDispatchKind::guild_member_list_update) {
-            const u64 values[] = {event.member_list.record_count, event.member_list.member_record_count,
-                                  event.member_list.list_id};
-            LogEvent("member_list_update").fields("records\0members\0list_id", values).write(LogLevel::info, "gateway");
-        }
-        if (event.kind == GatewayClientEventKind::dispatch &&
             event.event_decode_error != GatewayEventDecodeError::none) {
             const u64 skipped[] = {static_cast<u64>(event.event_decode_error),
                                    static_cast<u64>(event.json_scan_error),
@@ -457,8 +478,7 @@ void application_log_gateway_event(const GatewayClientEvent& event) noexcept {
                 u32 used = 0;
                 for (u32 i = 0; i < event.event_name_bytes; ++i) {
                     const char c = event.event_name[i];
-                    if ((c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_')
-                        name[used++] = c;
+                    if ((c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_') name[used++] = c;
                 }
                 name[used] = 0;
                 line.field("event_name", name);
@@ -480,12 +500,10 @@ void application_log_account_observations(const AccountModuleStatus& status, u32
             .error("native_error", static_cast<u32>(status.native_error))
             .write(LogLevel::info, "account");
     }
-    if ((observations & account_host_observation_ready) != 0) {
+    if ((observations & account_host_observation_ready) != 0)
         log_u64(LogLevel::info, "account", "gateway_ready", status.running);
-    }
-    if ((observations & account_host_observation_session_saves) != 0) {
+    if ((observations & account_host_observation_session_saves) != 0)
         log_u64(LogLevel::info, "account", "session_saves", status.session_saves);
-    }
     if ((observations & account_host_observation_session_save_failures) != 0) {
         LogEvent("session_save_failed")
             .field("failures", status.session_save_failures)
@@ -503,13 +521,11 @@ void release_account_owners() noexcept {
     application_user_settings_release();
     application_account_settings_release();
 }
-} // namespace
+}
 
 void application_prepare_account_stop() noexcept {
     UiWidgetManager* const logout_focus =
         application_account_logout_blocked() && g_app.text_form ? g_app.context_focus : nullptr;
-    // The final startup shell records the account before teardown clears its
-    // status and folder layout.
     application_startup_shell_stop();
     // Retire queued intents and cancel the exact owned flight while its actor
     // and PRIMARY lane still exist. A failed stop retains that tombstone.
@@ -544,7 +560,6 @@ void application_prepare_account_stop() noexcept {
     g_app.member_list_scene.restore_channel_id = 0;
     member_list_subscription_complete(&g_app.member_list_subscription);
     thread_member_list_subscription_complete(&g_app.thread_member_list_subscription);
-    // The followed people and the pending member interest are this account's.
     application_author_hydration_reset();
     if (g_app.account_ui) {
         guild_member_store_clear_pins(&g_app.account_ui->guild_member_store);
@@ -574,9 +589,8 @@ void application_account_stop_observed(const AccountHostStopResult& stopped, boo
     application_log_account_observations(stopped.account_status, stopped.observations);
     if (had_account) {
         log_u64(LogLevel::info, "account", "session_save_skips", stopped.account_status.session_save_skips);
-        if (stopped.account_status.error == AccountModuleError::session_store) {
+        if (stopped.account_status.error == AccountModuleError::session_store)
             log_write(LogLevel::warning, "account", "final_session_save_failed");
-        }
     }
     if (!stopped.ok()) {
         LogEvent("host_stop_failed")
@@ -595,10 +609,8 @@ void application_account_stop_observed(const AccountHostStopResult& stopped, boo
 
 bool application_stop_account() noexcept {
     // The asynchronous owner must join before even reading the borrowed host.
-    if (application_account_logout_blocked() && !application_account_logout_shutdown())
-        return false;
-    if (!application_account_switch_shutdown())
-        return false;
+    if (application_account_logout_blocked() && !application_account_logout_shutdown()) return false;
+    if (!application_account_switch_shutdown()) return false;
     application_prepare_account_stop();
     AccountHost& host = g_app.account;
     if (!host.module) {
@@ -626,7 +638,6 @@ bool application_hide_account_scenes() noexcept {
 }
 
 namespace {
-// The sign-in form after an account ended: secrets cleared, the status notice set.
 void reset_login_form(LoginStatus status) noexcept {
     secure_edit_clear(&g_app.login.password);
     secure_edit_clear(&g_app.login.mfa);
@@ -636,23 +647,20 @@ void reset_login_form(LoginStatus status) noexcept {
 }
 // Shows the form and starts a fresh QR flow; `ready` is whether the scenes behind it were reset.
 bool present_login(bool ready) noexcept {
-    if (!ready || !application_refresh_login_view())
-        return false;
+    if (!ready || !application_refresh_login_view()) return false;
     if (!application_login_begin_remote_auth())
         log_write(LogLevel::warning, "auth", "remote_auth_restart_failed");
     application_request_frame();
     return true;
 }
-} // namespace
+}
 
 bool application_account_publish_logged_out(bool unconfirmed) noexcept {
     if (application_account_logout_host_owned() || g_app.account.instance || g_app.account.login_instance)
         return false;
     // With other saved accounts, logging out continues with the most recent one.
-    if (application_account_switch_after_logout())
-        return true;
-    if (g_app.account_ui)
-        application_release_account_ui(g_app);
+    if (application_account_switch_after_logout()) return true;
+    if (g_app.account_ui) application_release_account_ui(g_app);
     const bool shell_reset = application_hide_account_scenes();
     reset_login_form(unconfirmed ? LoginStatus::signed_out_unconfirmed : LoginStatus::signed_out);
     g_app.login.remote_active = false;
@@ -670,14 +678,11 @@ bool application_account_publish_logged_out(bool unconfirmed) noexcept {
 }
 
 bool application_account_return_to_login(bool rejected) noexcept {
-    if (application_account_logout_blocked())
-        return false;
+    if (application_account_logout_blocked()) return false;
     // Quiesce workers before releasing their views or removing resume data.
-    if (!application_stop_account())
-        return false;
+    if (!application_stop_account()) return false;
     application_release_account_ui(g_app);
-    if (!application_hide_account_scenes())
-        return false;
+    if (!application_hide_account_scenes()) return false;
     if (rejected) {
         AccountPaths paths;
         if (account_paths_resolve(&paths).ok()) {
@@ -695,8 +700,7 @@ bool application_account_return_to_login(bool rejected) noexcept {
 bool application_account_module_load() noexcept {
     // Before any worker sends a request or an IDENTIFY.
     installation_id_load();
-    if (!application_account_logout_prepare_startup())
-        return false;
+    if (!application_account_logout_prepare_startup()) return false;
     const i64 trace_start = clock_now();
     const AccountHostResult loaded = account_host_load(&g_app.account);
     if (!loaded.ok()) {
@@ -713,10 +717,8 @@ bool application_account_module_load() noexcept {
 }
 
 void application_account_module_release() noexcept {
-    if (application_account_logout_host_owned())
-        return;
-    if (!g_app.account.instance && !g_app.account.login_instance)
-        account_host_release(&g_app.account);
+    if (application_account_logout_host_owned()) return;
+    if (!g_app.account.instance && !g_app.account.login_instance) account_host_release(&g_app.account);
 }
 
 namespace {
@@ -759,19 +761,15 @@ void publish_started_account(const AccountPaths& paths, const AccountModuleStart
     g_app.login.visible = true;
     g_app.login.status = LoginStatus::restoring_session;
     g_app.login.focus = LoginControl::none;
-    if (!application_synchronize_login_view()) {
-        log_write(LogLevel::error, "ui", "login_view_hide_failed");
-    }
+    if (!application_synchronize_login_view()) log_write(LogLevel::error, "ui", "login_view_hide_failed");
     const u32 observations = account_host_observe(&host, started.status);
     application_log_account_observations(started.status, observations);
     AccountUiRuntime& ui = *g_app.account_ui;
     if (!message_draft_session_configure(ui.message_draft_session, ui.message_drafts, paths.drafts,
-                                         started.status.profile_id, clock_monotonic_milliseconds())) {
+                                         started.status.profile_id, clock_monotonic_milliseconds()))
         log_write(LogLevel::warning, "draft", "persistence_configuration_failed");
-    }
     application_channel_memory_start(started.status.profile_id);
     application_startup_history_attach();
-    // The previous session's shell replaces the restoring view until READY.
     if (application_startup_shell_apply()) {
         g_app.login.visible = false;
         g_app.login.status = LoginStatus::idle;
@@ -792,11 +790,10 @@ void publish_started_account(const AccountPaths& paths, const AccountModuleStart
             .write(LogLevel::warning, "account");
     }
 }
-} // namespace
+}
 
 void application_account_report_focus(bool focused) noexcept {
-    if (g_app.account.instance)
-        account_module_client_focus(g_app.account.instance, focused);
+    if (g_app.account.instance) account_module_client_focus(g_app.account.instance, focused);
 }
 
 bool application_account_restart() noexcept {
@@ -809,8 +806,7 @@ bool application_account_restart() noexcept {
         return false;
     application_plugins_account_scope_invalidated();
     const AccountModuleStartResult started = start_account_worker(paths);
-    if (!started.ok())
-        return false;
+    if (!started.ok()) return false;
     // The cached shell stays up and usable; READY (or RESUMED) replaces its state.
     application_log_account_observations(started.status, account_host_observe(&host, started.status));
     AccountUiRuntime& ui = *g_app.account_ui;
@@ -835,11 +831,9 @@ void application_account_prestart() noexcept {
     const AccountCredentialForgetResult forget = account_credential_forget_probe(early.paths);
     FileKind profile{};
     const bool profile_found = file_path_kind(early.paths.profile, &profile);
-    if (!forget.ok() || forget.pending || !profile_found || profile == FileKind::directory)
-        return;
+    if (!forget.ok() || forget.pending || !profile_found || profile == FileKind::directory) return;
     early.failed = true;
-    if (!application_account_module_load())
-        return;
+    if (!application_account_module_load()) return;
     early.started = start_account_worker(early.paths);
     if (!early.started.ok()) {
         application_account_module_release();
@@ -865,9 +859,7 @@ void application_account_prestart_cancel() noexcept {
     reset_value(&early);
 }
 
-bool application_account_prestart_pending() noexcept {
-    return g_early_start.instance != nullptr;
-}
+bool application_account_prestart_pending() noexcept { return g_early_start.instance != nullptr; }
 
 void application_account_attach_if_present() noexcept {
     AccountEarlyStart& early = g_early_start;
@@ -904,8 +896,7 @@ void application_account_attach_if_present() noexcept {
         application_account_logout_prepare_startup();
         return;
     }
-    if (!application_account_logout_prepare_startup(&paths))
-        return;
+    if (!application_account_logout_prepare_startup(&paths)) return;
     FileKind profile{};
     if (!file_path_kind(paths.profile, &profile)) {
         const u32 error = thread_last_error();
@@ -921,8 +912,7 @@ void application_account_attach_if_present() noexcept {
         return;
     }
 
-    if (!application_account_module_load())
-        return;
+    if (!application_account_module_load()) return;
     if (!application_initialize_account_ui(g_app)) {
         application_release_account_ui(g_app);
         log_u64(LogLevel::error, "account", "ui_runtime_allocation_bytes", sizeof(AccountUiRuntime));
@@ -944,4 +934,4 @@ void application_account_attach_if_present() noexcept {
     publish_started_account(paths, started);
 }
 
-} // namespace maicord::app_detail
+}

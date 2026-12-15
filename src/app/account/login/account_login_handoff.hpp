@@ -8,8 +8,6 @@
 #include "maicord/platform/crypto/random.hpp"
 #include "maicord/app/account/login/remote_auth_handshake.hpp"
 
-// Shared login orchestration, kept local to this translation unit for the account module
-// and native handoff tests. This adds no worker or other resource.
 namespace maicord {
 namespace {
 
@@ -93,29 +91,19 @@ AccountLoginPhase remote_login_phase(RemoteAuthClientPhase phase) noexcept {
     case RemoteAuthClientPhase::connecting:
     case RemoteAuthClientPhase::tls_handshake:
     case RemoteAuthClientPhase::websocket_opening:
-    case RemoteAuthClientPhase::awaiting_qr:
-        return AccountLoginPhase::remote_starting;
-    case RemoteAuthClientPhase::qr_ready:
-        return AccountLoginPhase::remote_qr_ready;
-    case RemoteAuthClientPhase::mobile_pending:
-        return AccountLoginPhase::remote_mobile_pending;
-    case RemoteAuthClientPhase::ticket_exchange:
-        return AccountLoginPhase::remote_ticket_exchange;
-    case RemoteAuthClientPhase::captcha_required:
-        return AccountLoginPhase::captcha_required;
-    case RemoteAuthClientPhase::authenticated:
-        return AccountLoginPhase::authenticated;
-    case RemoteAuthClientPhase::cancelled:
-        return AccountLoginPhase::rejected;
-    case RemoteAuthClientPhase::stopped:
-        return AccountLoginPhase::stopped;
-    case RemoteAuthClientPhase::failed:
-        return AccountLoginPhase::failed;
+    case RemoteAuthClientPhase::awaiting_qr: return AccountLoginPhase::remote_starting;
+    case RemoteAuthClientPhase::qr_ready: return AccountLoginPhase::remote_qr_ready;
+    case RemoteAuthClientPhase::mobile_pending: return AccountLoginPhase::remote_mobile_pending;
+    case RemoteAuthClientPhase::ticket_exchange: return AccountLoginPhase::remote_ticket_exchange;
+    case RemoteAuthClientPhase::captcha_required: return AccountLoginPhase::captcha_required;
+    case RemoteAuthClientPhase::authenticated: return AccountLoginPhase::authenticated;
+    case RemoteAuthClientPhase::cancelled: return AccountLoginPhase::rejected;
+    case RemoteAuthClientPhase::stopped: return AccountLoginPhase::stopped;
+    case RemoteAuthClientPhase::failed: return AccountLoginPhase::failed;
     case RemoteAuthClientPhase::empty:
     case RemoteAuthClientPhase::cancelling:
     case RemoteAuthClientPhase::stopping:
-    default:
-        return AccountLoginPhase::remote_starting;
+    default: return AccountLoginPhase::remote_starting;
     }
 }
 
@@ -128,24 +116,21 @@ AccountLoginStatus login_status(AccountLoginRuntime* runtime) noexcept {
     status.error_code = runtime->error_code;
     status.generation = coordinator.generation;
     status.request_id = coordinator.request_id;
-    status.coordinator_response_bytes = coordinator.response_bytes;
-    status.coordinator_decode_error_offset = coordinator.decode_error_offset;
+    status.response_decode_error_offset = coordinator.decode_error_offset;
     status.remote_ticket_error_code = runtime->remote_status.ticket_error_code;
     status.native_error = coordinator.native_error;
-    status.remote_ticket_response_bytes = runtime->remote_status.ticket_response_bytes;
     status.http_status = coordinator.http_status;
     status.mfa_capabilities = runtime->mfa_capabilities;
     status.account_suspended = runtime->account_suspended;
     status.coordinator_error = coordinator.error;
-    status.coordinator_decode_error = coordinator.decode_error;
-    status.coordinator_scan_error = coordinator.scan_error;
-    status.coordinator_read_error = coordinator.read_error;
+    status.response_decode_error = coordinator.decode_error;
+    status.response_scan_error = coordinator.scan_error;
+    status.response_read_error = coordinator.read_error;
     status.coordinator_transport_error = coordinator.transport_error;
     status.coordinator_transition_error = coordinator.transition_error;
-    status.coordinator_response_kind = coordinator.response_kind;
-    status.coordinator_content_type = coordinator.content_type;
-    status.coordinator_content_encoding = coordinator.content_encoding;
-    status.coordinator_body_kind = coordinator.body_kind;
+    status.response_content_type = coordinator.content_type;
+    status.response_content_encoding = coordinator.content_encoding;
+    status.response_body_kind = coordinator.body_kind;
     status.retry_at_ms = runtime->remote_mode ? runtime->remote_status.retry_at_ms : coordinator.retry_at_ms;
     status.event = runtime->last_event;
     status.remote_event = runtime->last_remote_event;
@@ -155,14 +140,6 @@ AccountLoginStatus login_status(AccountLoginRuntime* runtime) noexcept {
     status.remote_protocol_error = runtime->remote_status.protocol_error;
     status.remote_crypto_error = runtime->remote_status.crypto_error;
     status.remote_base64_error = runtime->remote_status.base64_error;
-    status.remote_ticket_response_kind = runtime->remote_status.ticket_response_kind;
-    status.remote_ticket_decode_error = runtime->remote_status.ticket_decode_error;
-    status.remote_ticket_decode_error_offset = runtime->remote_status.ticket_decode_error_offset;
-    status.remote_ticket_scan_error = runtime->remote_status.ticket_scan_error;
-    status.remote_ticket_read_error = runtime->remote_status.ticket_read_error;
-    status.remote_ticket_content_type = runtime->remote_status.ticket_content_type;
-    status.remote_ticket_content_encoding = runtime->remote_status.ticket_content_encoding;
-    status.remote_ticket_body_kind = runtime->remote_status.ticket_body_kind;
     const CaptchaChallengeSnapshot captcha =
         runtime->remote_mode ? CaptchaChallengeSnapshot{}
                              : user_auth_coordinator_captcha_snapshot(&runtime->coordinator);
@@ -175,12 +152,19 @@ AccountLoginStatus login_status(AccountLoginRuntime* runtime) noexcept {
                    : !runtime->coordinator_started ? AccountLoginPhase::idle
                                                    : login_phase(coordinator.phase);
     if (runtime->remote_mode) {
-        status.native_error = runtime->remote_status.native_error;
-        status.http_status = runtime->remote_status.http_status;
+        const RemoteAuthClientResult& remote = runtime->remote_status;
+        status.native_error = remote.native_error;
+        status.http_status = remote.http_status;
+        status.response_decode_error_offset = remote.ticket_decode_error_offset;
+        status.response_decode_error = remote.ticket_decode_error;
+        status.response_scan_error = remote.ticket_scan_error;
+        status.response_read_error = remote.ticket_read_error;
+        status.response_content_type = remote.ticket_content_type;
+        status.response_content_encoding = remote.ticket_content_encoding;
+        status.response_body_kind = remote.ticket_body_kind;
     }
-    if (runtime->error == AccountLoginError::profile || runtime->error == AccountLoginError::stop) {
+    if (runtime->error == AccountLoginError::profile || runtime->error == AccountLoginError::stop)
         status.native_error = runtime->profile_native_error;
-    }
     status.error = runtime->error != AccountLoginError::none ? runtime->error
                    : runtime->remote_mode && runtime->remote_status.error != RemoteAuthClientError::none &&
                            runtime->remote_status.error != RemoteAuthClientError::cancelled
@@ -220,5 +204,5 @@ AccountLoginStatus login_status(AccountLoginRuntime* runtime) noexcept {
     return status;
 }
 
-} // namespace
-} // namespace maicord
+}
+}

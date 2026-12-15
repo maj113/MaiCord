@@ -1,4 +1,4 @@
-#include "../../support/test_output.hpp"
+#include "../../support/test_check.hpp"
 
 // The client identity fixtures (tests/app/account/client_request_metadata.cpp and client_identity.cpp, which the Windows
 // suite runs inside its core test bundle): the startup configuration of the running host, the request-time super
@@ -8,13 +8,6 @@ namespace maicord {
 void test_client_request_metadata(void (*check)(bool, const char*) noexcept) noexcept;
 void test_client_identity(void (*check)(bool, const char*) noexcept) noexcept;
 
-namespace {
-u32 g_failures = 0;
-
-void check(bool valid, const char* label) noexcept {
-    test_check(&g_failures, valid, label);
-}
-} // namespace
 } // namespace maicord
 
 MAICORD_TEST_ENTRY(maicord_client_identity_entry) {

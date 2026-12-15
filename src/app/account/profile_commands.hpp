@@ -29,4 +29,4 @@ bool profile_commands_resolve(ProfileCommandSet* set, ProfileScene* scene, const
 inline bool profile_commands_insert(const ProfileCommandSet& set, u16 index) noexcept {
     return application_commands_insert(set.application, set.commands[index].id, set.commands[index].name);
 }
-} // namespace maicord::app_detail
+}

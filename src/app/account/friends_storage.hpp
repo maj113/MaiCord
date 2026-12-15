@@ -23,4 +23,4 @@ bool friends_relationship_storage_candidate(FriendsRelationshipStorage* storage,
 bool friends_relationship_storage_indices(FriendsRelationshipStorage* storage, u32 count) noexcept;
 bool friends_relationship_storage_upsert(FriendsRelationshipStorage* storage,
     const RelationshipStore& store, u64 user_id) noexcept;
-} // namespace maicord::app_detail
+}

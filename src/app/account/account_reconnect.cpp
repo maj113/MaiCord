@@ -13,11 +13,10 @@ inline u64 next_random(u64* state) noexcept {
     *state = x;
     return x;
 }
-} // namespace
+}
 
 AccountStopReason account_reconnect_classify(u8 coordinator_error, AccountRequirement required) noexcept {
-    if (required != AccountRequirement::none)
-        return AccountStopReason::requirement;
+    if (required != AccountRequirement::none) return AccountStopReason::requirement;
     const auto error = static_cast<UserAccountCoordinatorError>(coordinator_error);
     return error == UserAccountCoordinatorError::authentication_rejected ||
                    error == UserAccountCoordinatorError::credential
@@ -27,10 +26,8 @@ AccountStopReason account_reconnect_classify(u8 coordinator_error, AccountRequir
 
 u32 account_reconnect_delay(u32 attempt, u64* jitter) noexcept {
     u32 delay = kAccountReconnectBaseMs;
-    for (u32 i = 0; i < attempt && delay < kAccountReconnectCapMs; ++i)
-        delay *= 2;
-    if (delay > kAccountReconnectCapMs)
-        delay = kAccountReconnectCapMs;
+    for (u32 i = 0; i < attempt && delay < kAccountReconnectCapMs; ++i) delay *= 2;
+    if (delay > kAccountReconnectCapMs) delay = kAccountReconnectCapMs;
     const u32 half = delay / 2;
     return half + static_cast<u32>(next_random(jitter) % (u64{delay - half} + 1));
 }
@@ -40,8 +37,7 @@ void account_reconnect_stopped(AccountReconnect* r, AccountStopReason reason, u6
     r->gateway_down = false;
     // Only a session that stayed up starts the schedule over; READY followed
     // by another quick stop keeps backing off.
-    if (r->connected_at_ms && now_ms - r->connected_at_ms >= kAccountReconnectStableMs)
-        r->attempt = 0;
+    if (r->connected_at_ms && now_ms - r->connected_at_ms >= kAccountReconnectStableMs) r->attempt = 0;
     r->connected_at_ms = 0;
     if (reason != AccountStopReason::failure) {
         r->phase = AccountReconnectPhase::offline;
@@ -79,8 +75,7 @@ void account_reconnect_connected(AccountReconnect* r, u64 now_ms) noexcept {
 }
 
 void account_reconnect_gateway_lost(AccountReconnect* r) noexcept {
-    if (r->phase == AccountReconnectPhase::idle)
-        r->gateway_down = true;
+    if (r->phase == AccountReconnectPhase::idle) r->gateway_down = true;
 }
 
 void account_reconnect_manual(AccountReconnect* r, u64 now_ms) noexcept {
@@ -102,16 +97,12 @@ u64 account_reconnect_next_wake(const AccountReconnect& r) noexcept {
 
 AccountConnectionBanner account_reconnect_banner(const AccountReconnect& r) noexcept {
     switch (r.phase) {
-    case AccountReconnectPhase::waiting:
-        return AccountConnectionBanner::waiting;
-    case AccountReconnectPhase::connecting:
-        return AccountConnectionBanner::reconnecting;
-    case AccountReconnectPhase::offline:
-        return AccountConnectionBanner::offline;
-    case AccountReconnectPhase::idle:
-        break;
+    case AccountReconnectPhase::waiting: return AccountConnectionBanner::waiting;
+    case AccountReconnectPhase::connecting: return AccountConnectionBanner::reconnecting;
+    case AccountReconnectPhase::offline: return AccountConnectionBanner::offline;
+    case AccountReconnectPhase::idle: break;
     }
     return r.gateway_down ? AccountConnectionBanner::reconnecting : AccountConnectionBanner::none;
 }
 
-} // namespace maicord
+}

@@ -22,7 +22,6 @@ namespace maicord::app_detail {
 // false when it cannot.
 bool application_profile_editor_open(ProfileEditorTab tab, u64 guild_id = 0) noexcept;
 
-// Settings-modal host contract (see application_channel_overview).
 bool application_profile_editor_active() noexcept;
 void application_profile_editor_close(bool restore_focus = true) noexcept;
 void application_profile_editor_release() noexcept;
@@ -45,4 +44,4 @@ void application_profile_editor_frame_rejected(MediaAssetKey key) noexcept;
 // The preview card and the dialog while they show (media requests).
 ProfileScene* application_profile_editor_preview() noexcept;
 const UiProfileDialogScene* application_profile_editor_dialog() noexcept;
-} // namespace maicord::app_detail
+}

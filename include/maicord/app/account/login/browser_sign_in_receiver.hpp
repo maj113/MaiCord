@@ -35,7 +35,7 @@ BrowserSignInReceiverStatus browser_sign_in_receiver_start(BrowserSignInReceiver
     u64 generation, u32 timeout_ms) noexcept;
 BrowserSignInReceiverStatus browser_sign_in_receiver_status(const BrowserSignInReceiver* receiver) noexcept;
 HANDLE browser_sign_in_receiver_notification_handle(const BrowserSignInReceiver* receiver) noexcept;
-// Output must be initialized, locked, disjoint and caller-owned. UTF-8
+// Output must be initialized, disjoint and caller-owned. UTF-8
 // URL contains the random binding key; do not log it or offer arbitrary URLs.
 SecureBufferResult browser_sign_in_receiver_copy_url(const BrowserSignInReceiver* receiver,
     u64 expected_generation, SecureBuffer* output) noexcept;
@@ -58,4 +58,4 @@ BrowserSignInReceiverStatus browser_sign_in_receiver_finish_exchange(BrowserSign
 BrowserSignInReceiverStatus browser_sign_in_receiver_stop(BrowserSignInReceiver* receiver,
     u32 timeout_ms) noexcept;
 
-} // namespace maicord
+}

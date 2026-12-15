@@ -1,5 +1,3 @@
-// The profile card code the popout and the DM panel share: the seed, the Commands, the application icons and the
-// bio's spoilers and links.
 #include "profile.hpp"
 #include "account_presentation.hpp"
 #include "account_ui_runtime.hpp"
@@ -19,8 +17,7 @@ namespace {
 bool bio_hit(const ProfileScene& s, UiPoint point, MessageTextSemantic* hit) noexcept {
     const auto* text = g_app.renderer.content_text;
     const auto* bio = ui_widget_manager_layout_node(s.widgets, s.bio_widget);
-    if (!text || !bio || !ui_rect_contains(bio->rectangle, point.x, point.y))
-        return false;
+    if (!text || !bio || !ui_rect_contains(bio->rectangle, point.x, point.y)) return false;
     for (u32 i = text->content_hit_region_count; i > 0; --i) {
         const auto& r = text->content_hit_regions[i - 1];
         if (point.x < r.left || point.x >= r.right || point.y < r.top || point.y >= r.bottom ||
@@ -35,7 +32,7 @@ bool bio_hit(const ProfileScene& s, UiPoint point, MessageTextSemantic* hit) noe
     }
     return false;
 }
-} // namespace
+}
 
 void application_profile_seed(UserProfile* d, u64 user, u64 guild) noexcept {
     const auto assign = [](auto* to, Utf8View from) noexcept {
@@ -68,12 +65,10 @@ bool profile_commands_resolve(ProfileCommandSet* set, ProfileScene* scene, const
     const u64 channel = g_app.account_ui->chat_state.selected_channel_id;
     const u32 revision = application_commands_catalog_revision();
     const bool same_source = set->user == profile.user_id && set->loaded_at == loaded_at && set->channel == channel;
-    if (same_source && set->settled && set->revision == revision)
-        return false;
+    if (same_source && set->settled && set->revision == revision) return false;
     u64 before[kProfileCommandMaximum];
     const u32 before_count = same_source ? set->count : ~0u;
-    for (u32 i = 0; same_source && i < set->count; ++i)
-        before[i] = set->commands[i].id;
+    for (u32 i = 0; same_source && i < set->count; ++i) before[i] = set->commands[i].id;
     set->user = profile.user_id;
     set->loaded_at = loaded_at;
     set->channel = channel;
@@ -92,8 +87,7 @@ bool profile_commands_resolve(ProfileCommandSet* set, ProfileScene* scene, const
     for (u32 i = 0; i < profile.popular_command_count && set->count < kProfileCommandMaximum; ++i)
         for (u32 k = 0; k < found; ++k) {
             const auto& root = roots[k];
-            if (root.command_id != profile.popular_commands[i])
-                continue;
+            if (root.command_id != profile.popular_commands[i]) continue;
             if (!root.nsfw && !root.subcommands && root.name.bytes) {
                 const u32 n = set->count++;
                 auto& name = set->names[n];
@@ -109,19 +103,16 @@ bool profile_commands_resolve(ProfileCommandSet* set, ProfileScene* scene, const
     // Only a different list lays the surface out again (an index still on its
     // way asks each frame without moving anything).
     bool changed = set->count != before_count;
-    for (u32 i = 0; !changed && i < set->count; ++i)
-        changed = set->commands[i].id != before[i];
+    for (u32 i = 0; !changed && i < set->count; ++i) changed = set->commands[i].id != before[i];
     return changed;
 }
 void profile_application_remember(ProfileApplicationCache& cache, ProfileScene& scene, u64 id,
                                   const Utf8View& icon) noexcept {
     ProfileApplication* slot = nullptr;
     for (u32 i = 0; i < cache.count && !slot; ++i)
-        if (cache.entries[i].id == id)
-            slot = &cache.entries[i];
+        if (cache.entries[i].id == id) slot = &cache.entries[i];
     if (!slot) {
-        if (cache.count < kProfileApplicationCapacity)
-            slot = &cache.entries[cache.count++];
+        if (cache.count < kProfileApplicationCapacity) slot = &cache.entries[cache.count++];
         else {
             slot = &cache.entries[cache.next];
             cache.next = (cache.next + 1) % kProfileApplicationCapacity;
@@ -134,8 +125,7 @@ void profile_application_remember(ProfileApplicationCache& cache, ProfileScene& 
 }
 bool profile_application_missing(const ProfileApplicationCache& cache, const ProfileScene& scene) noexcept {
     for (u32 i = 0; i < scene.missing_icon_count; ++i)
-        if (!profile_application_known(cache, scene.missing_icons[i]))
-            return true;
+        if (!profile_application_known(cache, scene.missing_icons[i])) return true;
     return false;
 }
 RestClientSubmitResult profile_application_request(ProfileApplicationCache& cache, ProfileScene& scene, u64 user,
@@ -145,10 +135,8 @@ RestClientSubmitResult profile_application_request(ProfileApplicationCache& cach
     cache.asked_count = 0;
     for (u32 i = 0; i < scene.missing_icon_count; ++i) {
         const u64 id = scene.missing_icons[i];
-        if (profile_application_known(cache, id))
-            continue;
-        if (used)
-            ids[used++] = ',';
+        if (profile_application_known(cache, id)) continue;
+        if (used) ids[used++] = ',';
         used += decimal_write(ids + used, id);
         cache.asked[cache.asked_count++] = id;
     }
@@ -166,8 +154,7 @@ bool profile_application_answer(ProfileApplicationCache& cache, ProfileScene& sc
     const auto visit = [](void* context, u64 id, Utf8View icon) noexcept {
         auto& b = *static_cast<Batch*>(context);
         for (u32 i = 0; i < b.cache->asked_count; ++i)
-            if (b.cache->asked[i] == id)
-                profile_application_remember(*b.cache, *b.scene, id, icon);
+            if (b.cache->asked[i] == id) profile_application_remember(*b.cache, *b.scene, id, icon);
     };
     if (response.error == RestClientError::none && response.status_code == 200)
         user_activity_applications_decode(body, {g_app.account_ui->profile_decode.structurals, 16384}, visit, &batch);
@@ -184,29 +171,24 @@ bool application_profile_bio_pointer(ProfileScene* s, UiButtonPointerEvent event
         s->bio_pressed = 0;
         return false;
     }
-    if (event != UiButtonPointerEvent::press && event != UiButtonPointerEvent::release)
-        return false;
+    if (event != UiButtonPointerEvent::press && event != UiButtonPointerEvent::release) return false;
     MessageTextSemantic hit{};
     const bool over = bio_hit(*s, point, &hit);
     if (event == UiButtonPointerEvent::press) {
-        if (!over)
-            return false;
+        if (!over) return false;
         s->bio_pressed = hit.source_offset + 1;
         window_capture_pointer(g_app.window);
         return true;
     }
-    if (!s->bio_pressed)
-        return false;
+    if (!s->bio_pressed) return false;
     const u32 pressed = s->bio_pressed;
     s->bio_pressed = 0;
     application_release_capture();
-    if (!over || hit.source_offset + 1 != pressed)
-        return true;
+    if (!over || hit.source_offset + 1 != pressed) return true;
     if (hit.kind == MessageMarkdownSemanticKind::spoiler && s->bio_revealed_count < 64) {
         s->bio_revealed[s->bio_revealed_count++] = hit.source_offset;
         profile_scene_layout(s, application_viewport_dips(), true);
-        if (refresh_account_text(true) && g_app.window)
-            application_request_frame();
+        if (refresh_account_text(true) && g_app.window) application_request_frame();
     } else if (hit.kind == MessageMarkdownSemanticKind::link) {
         const auto source = s->profile->guild_bio.bytes ? s->profile->guild_bio.view() : s->profile->bio.view();
         if (hit.source_offset + hit.source_bytes <= source.bytes)
@@ -214,4 +196,4 @@ bool application_profile_bio_pointer(ProfileScene* s, UiButtonPointerEvent event
     }
     return true;
 }
-} // namespace maicord::app_detail
+}

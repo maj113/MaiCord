@@ -15,7 +15,7 @@ bool cleared(const SecureBuffer& value) noexcept {
 void test_login_continuations(void (*check)(bool, const char*) noexcept) noexcept {
     SecureBuffer token{};
     check(secure_buffer_initialize(&token, kLoginVerificationMaximumTokenBytes).ok(),
-          "verification link storage is locked");
+          "verification link storage is ready");
     if (!token.data) return;
     check(login_verification_link_candidate(utf8_literal("https://discord.com/verify?token=fake")) &&
               !login_verification_link_candidate(utf8_literal("user@example.invalid")) &&
@@ -25,7 +25,7 @@ void test_login_continuations(void (*check)(bool, const char*) noexcept) noexcep
         const auto result = login_verification_consume_link(link, &token);
         check(result.ok() && result.token_bytes == expected.bytes &&
                   utf8_equal({reinterpret_cast<const char*>(token.data), token.bytes}, expected),
-              "verification fragment/query link decodes directly into locked output");
+              "verification fragment/query link decodes directly into secure output");
     };
     inspect(utf8_literal("https://discord.com/verify?token=synthetic-query"), utf8_literal("synthetic-query"));
     inspect(utf8_literal("https://discord.com/verify?token=query#token=fragment"), utf8_literal("fragment"));

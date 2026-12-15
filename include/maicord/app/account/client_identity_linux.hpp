@@ -35,7 +35,6 @@ struct LinuxClientEnvironmentBuffer {
     char os_release[4096];
 };
 
-// Reads the running host: uname, the process environment and the two release files.
 LinuxClientEnvironment linux_client_environment_read(LinuxClientEnvironmentBuffer* buffer) noexcept;
 
 // The locale Chromium takes from the environment before the shipped locales narrow it (an input of
@@ -55,4 +54,4 @@ UserClientConfigurationResult linux_client_identity_build(const LinuxClientEnvir
                                                           UserClientConfigurationStorage* storage,
                                                           GatewayUserProperties* properties) noexcept;
 
-} // namespace maicord
+}

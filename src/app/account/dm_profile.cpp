@@ -24,6 +24,17 @@
 #include "../chat/messages/history_decode.hpp"
 #include "maicord/render/d3d11/renderer.hpp"
 #include "maicord/ui/theme/style_projection.hpp"
+#if defined(MAICORD_TOUCH_SHELL)
+#include "account_menu.hpp"
+#include "custom_status.hpp"
+#include "maicord/core/memory.hpp"
+#include "maicord/model/user/note_store.hpp"
+#include "self_status.hpp"
+#include "../settings/catalog.hpp"
+#include "../settings/settings.hpp"
+#include "../shell/touch_layout.hpp"
+#include "maicord/ui/shell/touch_stack.hpp"
+#endif
 
 namespace maicord::app_detail {
 namespace {
@@ -39,7 +50,6 @@ struct CachedProfile {
 struct DmProfilePanel {
     ProfileScene scene;
     CachedProfile cache[kCacheCapacity];
-    // The panel's applications cache and batch (profile.hpp).
     ProfileApplicationCache applications;
     // The shown user, the profile request in flight (zero: none) and when
     // the profile or the icons may next be asked for.
@@ -47,17 +57,20 @@ struct DmProfilePanel {
     bool fetch, icons_requested;
     // The game lookup's revision at the last layout (the Game Collection's icons).
     u32 games_revision;
-    // The Commands section (profile_commands.hpp).
     ProfileCommandSet commands;
+#if defined(MAICORD_TOUCH_SHELL)
+    // The You page: its Friends row's faces (read at the relationships' revision) and a copy of its note.
+    u64 friends[kProfilePageFriends];
+    u32 friend_count, friends_revision;
+    char note[kUserNoteMaximumBytes];
+    u32 note_bytes;
+#endif
 };
 DmProfilePanel* g_panel;
 // The panel as the shell's retained text last projected it.
 const ProfileScene* g_text_scene;
 u32 g_text_revision;
 
-u64 now_ms() noexcept {
-    return clock_monotonic_milliseconds();
-}
 // Takes over icons the popout already fetched; true when any was new.
 bool adopt_popout_icons() noexcept {
     auto& s = g_panel->scene;
@@ -77,12 +90,10 @@ bool icons_due(u64 now) noexcept {
     return g_panel->scene.active && !g_panel->requested && !g_panel->icons_requested &&
            g_panel->icons_retry_at <= now && profile_application_missing(g_panel->applications, g_panel->scene);
 }
-// The scheduler admits the fetch once due (shell/scheduler.cpp).
 void update_wake() noexcept {
     u64 wake = 0;
     if (g_panel && g_panel->scene.active && !g_panel->requested && !g_panel->icons_requested) {
-        if (g_panel->fetch)
-            wake = maximum<u64>(1, g_panel->retry_at);
+        if (g_panel->fetch) wake = maximum<u64>(1, g_panel->retry_at);
         else if (profile_application_missing(g_panel->applications, g_panel->scene))
             wake = maximum<u64>(1, g_panel->icons_retry_at);
     }
@@ -92,8 +103,7 @@ bool repaint() noexcept {
     return refresh_account_text(true) && (!g_app.window || application_request_frame() != FALSE);
 }
 u64 selected_peer() noexcept {
-    if (!g_app.account_ui)
-        return 0;
+    if (!g_app.account_ui) return 0;
     const auto& state = g_app.account_ui->chat_state;
     const auto* channel = chat_state_store_find_channel(state, state.selected_channel_id);
     u64 peer[2];
@@ -104,15 +114,13 @@ u64 selected_peer() noexcept {
 }
 CachedProfile* find(u64 user) noexcept {
     for (auto& entry : g_panel->cache)
-        if (entry.data.user_id == user)
-            return &entry;
+        if (entry.data.user_id == user) return &entry;
     return nullptr;
 }
 // The entry for user, reusing the least recently shown one (never the shown). Of kCacheCapacity entries only the
 // shown one is skipped, so one is always found.
 CachedProfile* claim(u64 user) noexcept {
-    if (auto* entry = find(user))
-        return entry;
+    if (auto* entry = find(user)) return entry;
     CachedProfile* oldest = nullptr;
     for (auto& entry : g_panel->cache)
         if ((!g_panel->shown || entry.data.user_id != g_panel->shown) && (!oldest || entry.used_ms < oldest->used_ms))
@@ -139,6 +147,10 @@ bool adopt_popout(CachedProfile* entry, u64 now) noexcept {
 // As the DM row and header show it (ui_user_presence): bots and other
 // non-friends report through the guild presences an open DM subscribes to.
 UiPresence presence_of(u64 user) noexcept {
+#if defined(MAICORD_TOUCH_SHELL)
+    // The You page: the status this session publishes.
+    if (user == g_app.account_ui->chat_state.self_user_id) return application_self_presence(user);
+#endif
     const auto* rows = application_private_channel_rows();
     return rows ? ui_user_presence(*rows, user) : UiPresence::unknown;
 }
@@ -146,6 +158,59 @@ UiRect slot_rectangle() noexcept {
     const auto* node = ui_scene_node(g_app.shell_scene, UiSemantic::member_sidebar);
     return node ? node->rectangle : UiRect{};
 }
+// The window the card lays out in: the touch shell's whole root, whose pages lie beside the screen, so the You page's
+// card keeps its text while the page slides in from there.
+__forceinline UiRect panel_viewport() noexcept {
+#if defined(MAICORD_TOUCH_SHELL)
+    const UiLayoutNode* root = ui_scene_node(g_app.shell_scene, UiSemantic::root);
+    if (root && (g_app.shell_scene.layout_flags & ui_shell_layout_touch))
+        return {0, 0, root->rectangle.right, root->rectangle.bottom};
+#endif
+    return application_viewport_dips();
+}
+#if defined(MAICORD_TOUCH_SHELL)
+// The You page: the touch page's body run up behind the status bar and down behind the navigation bar; beside Home
+// (a tablet) its centred card (ui_touch_you_card).
+UiRect you_page() noexcept {
+    const UiRect body = ui_scene_touch_page_body(g_app.shell_scene);
+    const UiLayoutNode* root = ui_scene_node(g_app.shell_scene, UiSemantic::root);
+    return root ? ui_touch_you_card({body.left, root->rectangle.top, body.right, root->rectangle.bottom},
+                                    ui_rect_width(application_viewport_dips()))
+                : UiRect{};
+}
+// The You page's inputs besides the profile: up to kProfilePageFriends friends (online ones first) and the note about
+// the account itself. True when either changed.
+bool refresh_you(ProfileScene& s, u64 self) noexcept {
+    bool changed = false;
+    const auto* relations = application_friends_relationships();
+    if (relations && relations->revision != g_panel->friends_revision) {
+        g_panel->friends_revision = relations->revision;
+        u64 ids[kProfilePageFriends];
+        u32 count = 0;
+        for (u32 pass = 0; pass < 2; ++pass)
+            for (u32 i = 0; i < relations->count && count < kProfilePageFriends; ++i) {
+                const auto& r = relations->records[i];
+                const bool online =
+                    r.presence != RelationshipPresence::offline && r.presence != RelationshipPresence::unknown;
+                if (r.type == RelationshipType::friend_ && online == (pass == 0)) ids[count++] = r.user_id;
+            }
+        changed = count != g_panel->friend_count || !bytes_equal(ids, g_panel->friends, count * sizeof(u64));
+        copy_bytes(g_panel->friends, ids, count * sizeof(u64));
+        g_panel->friend_count = count;
+    }
+    s.friends = {g_panel->friends, g_panel->friend_count};
+    bool loading = false;
+    const Utf8View note = application_user_note(self, &loading);
+    const u32 bytes = minimum<u32>(note.bytes, kUserNoteMaximumBytes);
+    if (bytes != g_panel->note_bytes || !bytes_equal(g_panel->note, note.data, bytes)) {
+        copy_bytes(g_panel->note, note.data, bytes);
+        g_panel->note_bytes = bytes;
+        changed = true;
+    }
+    s.note_text = {g_panel->note, g_panel->note_bytes};
+    return changed;
+}
+#endif
 void hide() noexcept {
     if (g_app.renderer.dm_profile_panel) {
         g_app.renderer.dm_profile_panel = nullptr;
@@ -155,18 +220,27 @@ void hide() noexcept {
         g_panel->scene.active = false;
         ++g_panel->scene.revision;
     }
-    if (g_panel)
-        g_panel->shown = 0;
+    if (g_panel) g_panel->shown = 0;
 }
 bool show(u64 user, UiRect slot) noexcept {
     if (!g_panel) {
         g_panel = static_cast<DmProfilePanel*>(
             commit_pages(sizeof(DmProfilePanel)));
-        if (!g_panel)
-            return false;
+        if (!g_panel) return false;
     }
     auto& s = g_panel->scene;
-    const u64 now = now_ms();
+#if defined(MAICORD_TOUCH_SHELL)
+    const bool you = user == g_app.account_ui->chat_state.self_user_id;
+    bool you_moved = false;
+    if (you) {
+        const UiRect body = ui_scene_touch_page_body(g_app.shell_scene);
+        const float top = body.top - slot.top, bottom = slot.bottom - body.bottom;
+        you_moved = refresh_you(s, user) || top != s.inset_top || bottom != s.inset_bottom;
+        s.inset_top = top;
+        s.inset_bottom = bottom;
+    }
+#endif
+    const u64 now = clock_monotonic_milliseconds();
     auto* entry = claim(user);
     entry->used_ms = now;
     const bool changed = g_panel->shown != user || !s.active;
@@ -181,11 +255,9 @@ bool show(u64 user, UiRect slot) noexcept {
     const auto* call = application_voice_call();
     const bool call_moved = s.connected_channel != (call ? call->channel_id : 0);
     s.connected_channel = call ? call->channel_id : 0;
-    // The Game Collection's games, asked for while the panel shows; a lookup that lands lays it out again.
     u64 games[kProfileWidgetGameMaximum];
     const u32 game_count = profile_widget_game_ids(entry->data, games, kProfileWidgetGameMaximum);
-    for (u32 i = 0; i < game_count; ++i)
-        game_lookup_want(games[i]);
+    for (u32 i = 0; i < game_count; ++i) game_lookup_want(games[i]);
     s.games = application_games();
     const bool games_changed = game_count && game_lookup_revision() != g_panel->games_revision;
     g_panel->games_revision = game_lookup_revision();
@@ -194,7 +266,12 @@ bool show(u64 user, UiRect slot) noexcept {
         // Fetched on showing when stale, never on a timer while shown.
         g_panel->fetch = !fresh(*entry, now) && !adopt_popout(entry, now);
         g_panel->retry_at = 0;
+#if defined(MAICORD_TOUCH_SHELL)
+        s.presentation = you ? ProfilePresentation::page : ProfilePresentation::panel;
+        s.touch_sheets = application_touch_layout();
+#else
         s.presentation = ProfilePresentation::panel;
+#endif
         s.phase = entry->loaded_at ? ProfilePhase::ready
                   : entry->failed_at ? ProfilePhase::failed
                                      : ProfilePhase::loading;
@@ -211,36 +288,34 @@ bool show(u64 user, UiRect slot) noexcept {
         const auto& state = g_app.account_ui->chat_state;
         profile_commands_resolve(&g_panel->commands, &s, entry->data, entry->loaded_at);
         if (!profile_scene_open(&s, &entry->data, &state, &g_app.account_ui->user_store, state.self_user_id, slot,
-                                application_viewport_dips()))
+                                panel_viewport()))
             return false;
     } else {
-        // Friend changes show in the header buttons and the presence dot; a
-        // landed command index in the Commands section.
         const bool commands = profile_commands_resolve(&g_panel->commands, &s, entry->data, entry->loaded_at);
         const u8 relation = application_friends_relation(user);
         const UiPresence presence = presence_of(user);
         const bool mobile = ui_presence_mobile(presence, user_store_client_status(g_app.account_ui->user_store, user));
-        const bool moved = commands || games_changed || call_moved || !ui_rect_equal(s.anchor, slot) ||
-                           relation != s.relation ||
-                           presence != s.presence || mobile != s.presence_mobile ||
-                           s.media_dpi != static_cast<u16>(g_app.renderer.dpi) ||
-                           s.hide_personal != application_streamer_hide_personal();
+        bool moved = commands || games_changed || call_moved || !ui_rect_equal(s.anchor, slot) ||
+                     relation != s.relation ||
+                     presence != s.presence || mobile != s.presence_mobile ||
+                     s.media_dpi != static_cast<u16>(g_app.renderer.dpi) ||
+                     s.hide_personal != application_streamer_hide_personal();
+#if defined(MAICORD_TOUCH_SHELL)
+        moved = moved || you_moved;
+#endif
         s.media_dpi = static_cast<u16>(g_app.renderer.dpi);
         s.hide_personal = application_streamer_hide_personal();
         s.anchor = slot;
         s.relation = relation;
         s.presence = presence;
         s.presence_mobile = mobile;
-        if (!profile_scene_layout(&s, application_viewport_dips(), moved))
-            return false;
+        if (!profile_scene_layout(&s, panel_viewport(), moved)) return false;
     }
-    // Inside the frame: the renderer picks the scene up as it presents.
     g_app.renderer.dm_profile_panel = &s;
     return true;
 }
 bool open_full(u64 user, const UiRect& anchor, ProfileTab tab = ProfileTab::widgets) noexcept {
-    if (!application_profile_open(user, anchor))
-        return false;
+    if (!application_profile_open(user, anchor)) return false;
     application_profile_expand(user, tab);
     return true;
 }
@@ -249,44 +324,80 @@ bool open_full(u64 user, const UiRect& anchor, ProfileTab tab = ProfileTab::widg
 bool tick_clock() noexcept {
     auto* s = g_panel && g_panel->scene.active ? &g_panel->scene : nullptr;
     g_app.dm_profile_clock_ms = 0;
-    if (!s || !s->activity_timed)
-        return false;
+    if (!s || !s->activity_timed) return false;
     const u64 unix_ms = clock_unix_milliseconds();
     const bool changed = profile_scene_tick(s, unix_ms);
-    g_app.dm_profile_clock_ms = now_ms() + (1000 - unix_ms % 1000);
+    g_app.dm_profile_clock_ms = clock_monotonic_milliseconds() + (1000 - unix_ms % 1000);
     return changed;
 }
 bool relayout() noexcept {
-    return profile_scene_layout(&g_panel->scene, application_viewport_dips(), true) && repaint();
+    return profile_scene_layout(&g_panel->scene, panel_viewport(), true) && repaint();
 }
+#if defined(MAICORD_TOUCH_SHELL)
+// The You page's own controls: true when the action is one of them (whether or not what it opens could open), false
+// for the parts it shares with the panel. Close, Settings and Friends move the touch stack
+// (application_you_page_route) before a tap reaches the page.
+bool activate_page(const ProfileScene& s, ProfileAction action) noexcept {
+    if (s.presentation != ProfilePresentation::page) return false;
+    const u64 user = s.profile->user_id;
+    const UiLayoutNode* bar = ui_scene_node(g_app.shell_scene, UiSemantic::channel_footer);
+    const UiWidgetHandle source = ui_scene_widget(g_app.shell_scene, UiSemantic::channel_footer);
+    switch (action) {
+    case ProfileAction::set_status:
+        if (bar) application_account_status_open(source, bar->rectangle);
+        return true;
+    case ProfileAction::account:
+        if (bar) application_account_menu_open(source, bar->rectangle);
+        return true;
+    case ProfileAction::custom_status:
+        application_custom_status_open();
+        return true;
+    case ProfileAction::edit:
+        application_profile_open_edit(user);
+        return true;
+    case ProfileAction::note:
+        application_user_note_open(user);
+        return true;
+    case ProfileAction::add_game:
+        application_settings_open_page({kSettingsNativeOwner, static_cast<u64>(SettingsPanel::registered_games) + 1});
+        return true;
+    case ProfileAction::widgets:
+    case ProfileAction::activity:
+        g_panel->scene.section = action == ProfileAction::activity ? ProfileTab::activity : ProfileTab::widgets;
+        g_panel->scene.scroll = 0;
+        relayout();
+        return true;
+    case ProfileAction::close:
+    case ProfileAction::settings:
+    case ProfileAction::friends: return true;
+    default: return false;
+    }
+}
+#endif
 bool activate(const ProfileScene& s, UiWidgetHandle target) noexcept {
     const auto* part = profile_scene_part(s, target);
-    if (!part)
-        return false;
+    if (!part) return false;
+#if defined(MAICORD_TOUCH_SHELL)
+    if (activate_page(s, part->action)) return true;
+#endif
     const u64 user = s.profile->user_id;
     const auto* node = ui_widget_manager_layout_node(s.widgets, target);
     const UiRect anchor = node ? node->rectangle : s.rectangle;
     switch (part->action) {
     case ProfileAction::expand:
     case ProfileAction::view_bio:
-    case ProfileAction::widgets:
-        return open_full(user, s.rectangle);
+    case ProfileAction::widgets: return open_full(user, s.rectangle);
     case ProfileAction::card:
     case ProfileAction::activity:
-    case ProfileAction::activity_button:
-        return open_full(user, s.rectangle, ProfileTab::activity);
-    // The mutuals row opens the full profile on its tab.
-    case ProfileAction::friends:
-        return open_full(user, s.rectangle, ProfileTab::friends);
-    case ProfileAction::servers:
-        return open_full(user, s.rectangle, ProfileTab::servers);
+    case ProfileAction::activity_button: return open_full(user, s.rectangle, ProfileTab::activity);
+    case ProfileAction::friends: return open_full(user, s.rectangle, ProfileTab::friends);
+    case ProfileAction::servers: return open_full(user, s.rectangle, ProfileTab::servers);
     case ProfileAction::command:
         if (part->source < g_panel->commands.count && !profile_commands_insert(g_panel->commands, part->source))
             log_u64(LogLevel::warning, "profile", "panel_command_insert_failed", part->source);
         return true;
     case ProfileAction::guild_tag:
-        if (part->target)
-            application_guild_card_open(part->target, anchor);
+        if (part->target) application_guild_card_open(part->target, anchor);
         return true;
     case ProfileAction::badge:
         if (part->source < s.profile->badge_count && s.profile->badges[part->source].link.bytes)
@@ -297,8 +408,7 @@ bool activate(const ProfileScene& s, UiWidgetHandle target) noexcept {
             char url[512];
             const auto& connection = s.profile->connections[part->source];
             const u32 bytes = profile_connection_url(connection, {url, sizeof(url)});
-            if (bytes)
-                application_link_open({url, bytes}, profile_connection_link_trusted(connection));
+            if (bytes) application_link_open({url, bytes}, profile_connection_link_trusted(connection));
         }
         return true;
     case ProfileAction::activity_watch:
@@ -312,8 +422,7 @@ bool activate(const ProfileScene& s, UiWidgetHandle target) noexcept {
             application_voice_join(channel ? channel->guild_id : 0, part->target);
         }
         return true;
-    case ProfileAction::voice_guild:
-        return !part->target || select_content_guild(part->target);
+    case ProfileAction::voice_guild: return !part->target || select_content_guild(part->target);
     case ProfileAction::activity_spotify: {
         // The track opens here; the album needs the activity's metadata, which
         // the full profile fetches.
@@ -322,8 +431,7 @@ bool activate(const ProfileScene& s, UiWidgetHandle target) noexcept {
                                   part->source < s.activity_set->count
                               ? user_activity_spotify_url(s.activity_set->items[part->source], {url, sizeof(url)})
                               : 0;
-        if (!bytes)
-            return open_full(user, s.rectangle);
+        if (!bytes) return open_full(user, s.rectangle);
         application_link_open({url, bytes}, true);
         return true;
     }
@@ -347,11 +455,10 @@ bool activate(const ProfileScene& s, UiWidgetHandle target) noexcept {
             update_wake();
         }
         return relayout();
-    default:
-        return false;
+    default: return false;
     }
 }
-} // namespace
+}
 
 UiSidePanelInput application_side_panel_input() noexcept {
     UiSidePanelInput in{};
@@ -363,8 +470,11 @@ UiSidePanelInput application_side_panel_input() noexcept {
     in.friends = application_friends_active();
     in.window_width = static_cast<float>(g_app.renderer.width) * 96.0f /
                       static_cast<float>(maximum<u32>(g_app.renderer.dpi, 1));
-    if (!g_app.account_ui)
-        return in;
+#if defined(MAICORD_TOUCH_SHELL)
+    // The touch shell's details page (the chat header's people icon) holds the slot as a page of its own.
+    in.page = ui_scene_touch_page(g_app.shell_scene) == UiTouchPage::details;
+#endif
+    if (!g_app.account_ui) return in;
     const auto& state = g_app.account_ui->chat_state;
     in.home = state.home_selected;
     const auto* channel = chat_state_store_find_channel(state, state.selected_channel_id);
@@ -372,15 +482,25 @@ UiSidePanelInput application_side_panel_input() noexcept {
     return in;
 }
 void application_dm_profile_synchronize(bool text_follows) noexcept {
+#if defined(MAICORD_TOUCH_SHELL)
+    // The touch shell's You page: the account's own profile (ProfilePresentation::page) fills the page, behind the
+    // system bars too, drawn with the shell as the DM panel is.
+    const bool you = g_app.account_ui && ui_scene_touch_page(g_app.shell_scene) == UiTouchPage::you;
+    const u64 user = you ? g_app.account_ui->chat_state.self_user_id : selected_peer();
+    const UiRect slot = you ? you_page() : slot_rectangle();
+    const bool shown = user && g_app.account_ui && !g_app.login.visible &&
+                       (you || (!application_search_active() &&
+                                ui_side_panel_plan(application_side_panel_input()).panel == UiSidePanel::profile)) &&
+                       ui_rect_width(slot) >= kUiDmProfilePanelWidth - 1 && ui_rect_height(slot) > 0;
+#else
     const u64 user = selected_peer();
     const UiRect slot = slot_rectangle();
     const bool shown = user && g_app.account_ui && !g_app.login.visible && !application_search_active() &&
                        ui_side_panel_plan(application_side_panel_input()).panel == UiSidePanel::profile &&
                        ui_rect_width(slot) >= kUiDmProfilePanelWidth - 1 && ui_rect_height(slot) > 0;
-    if (!shown || !show(user, slot))
-        hide();
-    else if (adopt_popout_icons())
-        relayout();
+#endif
+    if (!shown || !show(user, slot)) hide();
+    else if (adopt_popout_icons()) relayout();
     update_wake();
     const bool ticked = tick_clock();
     // The panel's text is part of the shell's retained text: it appears,
@@ -395,9 +515,7 @@ void application_dm_profile_synchronize(bool text_follows) noexcept {
     g_text_revision = revision;
 }
 void application_dm_profile_tick(u64 now) noexcept {
-    // A second boundary brings no frame of its own.
-    if (deadline_due(now, g_app.dm_profile_clock_ms) && tick_clock())
-        repaint();
+    if (deadline_due(now, g_app.dm_profile_clock_ms) && tick_clock()) repaint();
 }
 ProfileScene* application_dm_profile_scene() noexcept {
     return g_panel && g_panel->scene.active ? &g_panel->scene : nullptr;
@@ -408,8 +526,7 @@ bool application_dm_profile_pending(u64 now) noexcept {
             icons_due(now));
 }
 bool application_dm_profile_submit(u64 request_id, u64 now) noexcept {
-    if (!application_dm_profile_pending(now))
-        return false;
+    if (!application_dm_profile_pending(now)) return false;
     auto& host = g_app.account;
     const u64 user = g_panel->shown;
     if (!g_panel->fetch || g_panel->retry_at > now) {
@@ -451,27 +568,23 @@ namespace {
 bool icons_response(const RestClientResponse& response, Utf8View body) noexcept {
     g_panel->icons_requested = false;
     if (profile_application_answer(g_panel->applications, g_panel->scene, response, body))
-        g_panel->icons_retry_at = now_ms() + 5000;
+        g_panel->icons_retry_at = clock_monotonic_milliseconds() + 5000;
     const bool ok = !g_panel->scene.active || relayout();
     update_wake();
     return ok;
 }
-} // namespace
+}
 bool application_dm_profile_response(const RestClientResponse& response, Utf8View body) noexcept {
-    if (!g_panel || !g_app.account_ui)
-        return true;
-    if (g_panel->icons_requested)
-        return icons_response(response, body);
-    if (!g_panel->requested)
-        return true;
+    if (!g_panel || !g_app.account_ui) return true;
+    if (g_panel->icons_requested) return icons_response(response, body);
+    if (!g_panel->requested) return true;
     const u64 user = g_panel->requested;
     g_panel->requested = 0;
     // The shown user may have changed meanwhile: its own fetch is due now.
     update_wake();
     auto* entry = find(user);
-    if (!entry)
-        return true;
-    const u64 now = maximum<u64>(1, now_ms());
+    if (!entry) return true;
+    const u64 now = maximum<u64>(1, clock_monotonic_milliseconds());
     entry->status = response.status_code;
     const bool ok = response.error == RestClientError::none && response.status_code == 200;
     const bool parsed = ok && application_profile_decode_into(g_app.account_ui->profile_decode, body, user, 0, entry->data);
@@ -485,11 +598,9 @@ bool application_dm_profile_response(const RestClientResponse& response, Utf8Vie
         ++users.revision;
     } else {
         entry->failed_at = now;
-        if (ok)
-            log_u64(LogLevel::warning, "profile", "panel_decode_rejected_bytes", body.bytes);
+        if (ok) log_u64(LogLevel::warning, "profile", "panel_decode_rejected_bytes", body.bytes);
     }
-    if (g_panel->shown != user || !g_panel->scene.active)
-        return true;
+    if (g_panel->shown != user || !g_panel->scene.active) return true;
     auto& s = g_panel->scene;
     s.phase = parsed || entry->loaded_at ? ProfilePhase::ready : ProfilePhase::failed;
     s.http_status = response.status_code;
@@ -499,15 +610,14 @@ bool application_dm_profile_response(const RestClientResponse& response, Utf8Vie
 }
 bool application_dm_profile_hover(UiPoint point) noexcept {
     auto* s = application_dm_profile_scene();
-    if (!s)
-        return false;
+    if (!s) return false;
     const bool inside = ui_rect_contains(s->rectangle, point.x, point.y);
     const auto hit = inside ? profile_scene_hit_test(*s, point.x, point.y) : ui_widget_invalid_handle();
-    const bool hover_changed = ui_widget_manager_hover(&s->widgets, hit);
-    bool changed = hover_changed;
+    // ui_widget_manager_hover answers whether it took the handle, not whether the hover changed.
+    bool changed = !ui_widget_handle_equal(s->widgets.hovered, hit) && ui_widget_manager_hover(&s->widgets, hit);
     if (s->hovered != inside) {
         s->hovered = inside;
-        s->hover_changed_ms = now_ms();
+        s->hover_changed_ms = clock_monotonic_milliseconds();
         changed = true;
     }
     if (changed) {
@@ -520,22 +630,30 @@ bool application_dm_profile_pointer(UiButtonPointerEvent event, UiPoint point) n
     auto* s = application_dm_profile_scene();
     if (!s || (event == UiButtonPointerEvent::press && !ui_rect_contains(s->rectangle, point.x, point.y)))
         return false;
-    if (application_profile_bio_pointer(s, event, point))
-        return true;
-    if (event != UiButtonPointerEvent::press)
-        return false;
+    if (application_profile_bio_pointer(s, event, point)) return true;
+    if (event != UiButtonPointerEvent::press) return false;
     const auto hit = profile_scene_hit_test(*s, point.x, point.y);
-    if (hit.generation)
-        activate(*s, hit);
+    if (hit.generation) activate(*s, hit);
     return true;
 }
 void application_dm_profile_release() noexcept {
     g_app.renderer.dm_profile_panel = nullptr;
     g_app.dm_profile_wake_ms = g_app.dm_profile_clock_ms = 0;
-    if (!g_panel)
-        return;
+    if (!g_panel) return;
     profile_scene_release(&g_panel->scene);
     pages_release(g_panel);
     g_panel = nullptr;
 }
-} // namespace maicord::app_detail
+#if defined(MAICORD_TOUCH_SHELL)
+UiTouchPage application_you_page_route(float x, float y) noexcept {
+    const auto* s = application_dm_profile_scene();
+    if (!s || s->presentation != ProfilePresentation::page) return UiTouchPage::you;
+    switch (profile_scene_action(*s, profile_scene_hit_test(*s, x, y))) {
+    case ProfileAction::close: return UiTouchPage::root;
+    case ProfileAction::settings: return UiTouchPage::settings;
+    case ProfileAction::friends: return application_friends_show() ? UiTouchPage::chat : UiTouchPage::you;
+    default: return UiTouchPage::you;
+    }
+}
+#endif
+}

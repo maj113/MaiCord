@@ -46,10 +46,6 @@ enum class RemoteAuthHandshakeError : u8 {
     session_timeout,
 };
 
-// A categorical, secret-free location for handshake failures. This is exposed
-// to diagnostics so the caller can distinguish response shape, wire encoding,
-// RSA-OAEP, and plaintext policy without retaining response or credential
-// bytes.
 enum class RemoteAuthHandshakeStage : u8 {
     none,
     ticket_parse,
@@ -67,9 +63,7 @@ struct RemoteAuthHandshakeResult {
     Base64Error base64_error;
     RemoteAuthHandshakeStage stage;
 
-    constexpr bool ok() const noexcept {
-        return error == RemoteAuthHandshakeError::none;
-    }
+    constexpr bool ok() const noexcept { return error == RemoteAuthHandshakeError::none; }
 };
 
 struct RemoteAuthHandshakeEvent {
@@ -114,11 +108,11 @@ RemoteAuthHandshakeResult remote_auth_handshake_tick(RemoteAuthHandshake* handsh
                                                      RemoteAuthHandshakeEvent* event) noexcept;
 
 // Handles the unauthenticated ticket-exchange response and decrypts the token
-// directly into caller-owned locked storage. A valid ticket attempt clears
+// directly into caller-owned secure storage. A valid ticket attempt clears
 // that storage before parsing; every unsuccessful attempt leaves it empty.
 RemoteAuthHandshakeResult remote_auth_handshake_finish_ticket(RemoteAuthHandshake* handshake, Utf8View body,
                                                               Slice<u32> structural_scratch,
                                                               u32 maximum_depth,
                                                               SecureBuffer* token) noexcept;
 
-} // namespace maicord
+}

@@ -18,19 +18,16 @@ bool stop_browser_owner(LoginStatus terminal) noexcept {
         application_login_retain_auth_retry();
     }
     const bool stopped = !host.login_instance && !host.stop_failed;
-    if (stopped)
-        application_account_module_release();
+    if (stopped) application_account_module_release();
     login.status = !stopped || host.module ? LoginStatus::cancelling : terminal;
     login.focus = LoginControl::back;
     return application_refresh_login_view();
 }
-} // namespace
+}
 
 bool application_login_begin_browser_auth() noexcept {
-    if (application_account_logout_locked())
-        return false;
-    if (application_login_auth_cooldown_active())
-        return true;
+    if (application_account_logout_locked()) return false;
+    if (application_login_auth_cooldown_active()) return true;
     auto& login = g_app.login;
     auto& host = g_app.account;
     if (!login.visible || !login_browser_available(login.status, login.remote_status, login.reset_mode))
@@ -68,16 +65,14 @@ bool application_login_begin_browser_auth() noexcept {
         return application_refresh_login_view();
     }
     AccountPaths paths;
-    if (!application_login_prepare_owner(&paths))
-        return stop_browser_owner(LoginStatus::browser_failed);
+    if (!application_login_prepare_owner(&paths)) return stop_browser_owner(LoginStatus::browser_failed);
     host.login_status = account_host_login_start(&host, paths.profile);
     if (!host.login_instance || !host.login_status.ok())
         return stop_browser_owner(LoginStatus::browser_failed);
     host.login_status =
         account_module_login_start_browser(host.login_instance, login.application_auth_epoch, 120000);
     application_login_retain_auth_retry();
-    if (!host.login_status.ok())
-        return stop_browser_owner(LoginStatus::browser_failed);
+    if (!host.login_status.ok()) return stop_browser_owner(LoginStatus::browser_failed);
     // Retain explicit click authorization until the asynchronous listener is
     // ready. Cancellation/replacement invalidates this epoch before teardown.
     login.browser_launch_epoch = login.application_auth_epoch;
@@ -92,10 +87,8 @@ bool application_browser_auth_pump(bool* handled) noexcept {
     }
     auto& login = g_app.login;
     auto& host = g_app.account;
-    if (!host.login_status.browser_generation)
-        return true;
-    if (host.login_status.phase == AccountLoginPhase::authenticated)
-        return true;
+    if (!host.login_status.browser_generation) return true;
+    if (host.login_status.phase == AccountLoginPhase::authenticated) return true;
     *handled = true;
     if (host.login_status.phase == AccountLoginPhase::browser_expired)
         return stop_browser_owner(LoginStatus::browser_expired);
@@ -126,13 +119,11 @@ bool application_browser_auth_pump(bool* handled) noexcept {
             host.module != module || host.login_instance != instance || !login.visible ||
             login.status == LoginStatus::cancelling)
             return true;
-        if (!opened)
-            return stop_browser_owner(LoginStatus::browser_failed);
+        if (!opened) return stop_browser_owner(LoginStatus::browser_failed);
     }
-    if (login.status == status)
-        return true;
+    if (login.status == status) return true;
     login.status = status;
     login.focus = LoginControl::back;
     return application_refresh_login_view();
 }
-} // namespace maicord::app_detail
+}

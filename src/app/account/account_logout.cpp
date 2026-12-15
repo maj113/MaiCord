@@ -9,7 +9,7 @@ constexpr char kBody[] = "{\"provider\":null,\"voip_provider\":null}";
 bool equal(ConstSlice<u8> bytes, const char* text, u32 count) noexcept {
     return bytes.count == count && bytes_equal(bytes.data, text, count);
 }
-} // namespace
+}
 
 bool account_logout_request_valid(const RestClientRequest& request) noexcept {
     return request.request_id && request.route.route_id == kAccountLogoutRouteId &&
@@ -24,8 +24,7 @@ AccountLogoutResult account_logout(RestClient* primary, AccountLogoutOperation o
     switch (operation) {
     case AccountLogoutOperation::begin: {
         const auto prepared = rest_client_prepare_logout(primary, request_id);
-        if (!prepared.ok())
-            return {prepared.error, false, false};
+        if (!prepared.ok()) return {prepared.error, false, false};
         const RestClientRequest request{
             {reinterpret_cast<const u8*>(kTarget), sizeof(kTarget) - 1},
             {reinterpret_cast<const u8*>(kBody), sizeof(kBody) - 1},
@@ -42,14 +41,12 @@ AccountLogoutResult account_logout(RestClient* primary, AccountLogoutOperation o
     case AccountLogoutOperation::take: {
         RestClientResponse receipt{};
         const auto taken = rest_client_take_logout_response(primary, request_id, &receipt);
-        if (!taken.ok())
-            return {RestClientSubmitError::none, false, false};
+        if (!taken.ok()) return {RestClientSubmitError::none, false, false};
         *response = {receipt.request_id,  receipt.retry_at_ms, receipt.rejection,   receipt.native_error,
                      receipt.status_code, receipt.error,       receipt.rate_limited};
         return {RestClientSubmitError::none, false, true};
     }
-    default:
-        return {RestClientSubmitError::invalid_input, false, false};
+    default: return {RestClientSubmitError::invalid_input, false, false};
     }
 }
-} // namespace maicord
+}

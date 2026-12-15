@@ -18,16 +18,10 @@ struct AccountCredentialForgetResult {
     AccountCredentialForgetError error;
     bool pending;
 
-    constexpr bool ok() const noexcept {
-        return error == AccountCredentialForgetError::none;
-    }
+    constexpr bool ok() const noexcept { return error == AccountCredentialForgetError::none; }
 };
 
-enum class AccountCredentialForgetPresence : u8 {
-    missing,
-    present,
-    error
-};
+enum class AccountCredentialForgetPresence : u8 { missing, present, error };
 
 // The file operations, in account_credential_forget_io.cpp (tests link a replacement). Write replaces the file
 // atomically; remove succeeds when the file is gone, missing included.
@@ -49,4 +43,4 @@ AccountCredentialForgetResult account_credential_forget_begin(const AccountPaths
 // drafts/preferences are read.
 AccountCredentialForgetResult account_credential_forget_complete_after_join(const AccountPaths& paths) noexcept;
 
-} // namespace maicord
+}

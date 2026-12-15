@@ -11,7 +11,6 @@ namespace {
 constexpr const wchar_t* kNames[]{L"active.profile",     L"active.session", L"active.profile.new",
                                   L"active.session.new", L"active.logout",  L"active.logout.new",
                                   L"active.shell",       L"active.shell.new"};
-// Everything logout removes: the credentials and the startup shell.
 constexpr u32 kForgotten[]{0, 1, 2, 3, 6, 7};
 constexpr u8 kMarkerBit = 1u << 4, kMarkerNewBit = 1u << 5;
 constexpr u8 kSentinel[]{'s', 'y', 'n', 't', 'h', 'e', 't', 'i', 'c',
@@ -20,21 +19,17 @@ constexpr u8 kSentinel[]{'s', 'y', 'n', 't', 'h', 'e', 't', 'i', 'c',
 bool child(const wchar_t* directory, const wchar_t* name, wchar_t* output) noexcept {
     const u32 first = wide_length(directory, kAccountProfileMaximumPathCharacters);
     const u32 last = wide_length(name, kAccountProfileMaximumPathCharacters);
-    if (!first || first + last + 2 > kAccountProfileMaximumPathCharacters)
-        return false;
-    for (u32 i = 0; i < first; ++i)
-        output[i] = directory[i];
+    if (!first || first + last + 2 > kAccountProfileMaximumPathCharacters) return false;
+    for (u32 i = 0; i < first; ++i) output[i] = directory[i];
     output[first] = L'\\';
-    for (u32 i = 0; i <= last; ++i)
-        output[first + 1 + i] = name[i];
+    for (u32 i = 0; i <= last; ++i) output[first + 1 + i] = name[i];
     return true;
 }
 
 bool write_file(const wchar_t* path) noexcept {
     HANDLE file =
         CreateFileW(path, GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
-    if (file == INVALID_HANDLE_VALUE)
-        return false;
+    if (file == INVALID_HANDLE_VALUE) return false;
     DWORD written = 0;
     const bool ok = WriteFile(file, kSentinel, sizeof(kSentinel), &written, nullptr) &&
                     written == sizeof(kSentinel) && FlushFileBuffers(file);
@@ -45,8 +40,7 @@ bool write_file(const wchar_t* path) noexcept {
 bool sentinel_unchanged(const wchar_t* path) noexcept {
     HANDLE file = CreateFileW(path, GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING,
                               FILE_ATTRIBUTE_NORMAL, nullptr);
-    if (file == INVALID_HANDLE_VALUE)
-        return false;
+    if (file == INVALID_HANDLE_VALUE) return false;
     u8 bytes[sizeof(kSentinel) + 1]{};
     DWORD read = 0;
     const bool ok = ReadFile(file, bytes, sizeof(bytes), &read, nullptr) && read == sizeof(kSentinel) &&
@@ -58,8 +52,7 @@ bool sentinel_unchanged(const wchar_t* path) noexcept {
 bool marker_format(const wchar_t* path) noexcept {
     HANDLE file = CreateFileW(path, GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING,
                               FILE_ATTRIBUTE_NORMAL, nullptr);
-    if (file == INVALID_HANDLE_VALUE)
-        return false;
+    if (file == INVALID_HANDLE_VALUE) return false;
     constexpr u8 expected[]{'M', 'A', 'I', 'C', 'L', 'O', 'G', 'O', 1, 0, 0, 0};
     u8 bytes[sizeof(expected) + 1]{};
     DWORD read = 0;
@@ -92,8 +85,7 @@ struct Fixture {
     bool credentials() const noexcept {
         wchar_t path[kAccountProfileMaximumPathCharacters];
         for (const u32 index : kForgotten)
-            if (!target(index, path) || !write_file(path))
-                return false;
+            if (!target(index, path) || !write_file(path)) return false;
         return true;
     }
     bool protected_files() const noexcept {
@@ -109,12 +101,10 @@ struct Fixture {
         return true;
     }
     ~Fixture() noexcept {
-        if (!ready)
-            return;
+        if (!ready) return;
         wchar_t path[kAccountProfileMaximumPathCharacters];
         for (u32 index = 0; index < 8; ++index)
-            if (target(index, path))
-                DeleteFileW(path);
+            if (target(index, path)) DeleteFileW(path);
         DeleteFileW(paths.drafts);
         DeleteFileW(preferences);
         RemoveDirectoryW(paths.account_directory);
@@ -126,15 +116,12 @@ struct Fixture {
 bool suffix(const wchar_t* path, const wchar_t* name) noexcept {
     const u32 a = wide_length(path, kAccountProfileMaximumPathCharacters);
     const u32 b = wide_length(name, kAccountProfileMaximumPathCharacters);
-    if (a < b + 1 || path[a - b - 1] != L'\\')
-        return false;
+    if (a < b + 1 || path[a - b - 1] != L'\\') return false;
     for (u32 i = 0; i < b; ++i)
-        if (path[a - b + i] != name[i])
-            return false;
+        if (path[a - b + i] != name[i]) return false;
     return true;
 }
 
-// The faults armed for one call; none outside faulted().
 struct Faults {
     u32 calls;
     u32 removes;
@@ -151,8 +138,7 @@ Faults* g_faults;
 
 u32 target_index(const wchar_t* path) noexcept {
     for (u32 i = 0; i < 8; ++i)
-        if (suffix(path, kNames[i]))
-            return i;
+        if (suffix(path, kNames[i])) return i;
     return 8;
 }
 
@@ -171,12 +157,9 @@ AccountCredentialForgetPresence account_credential_forget_stat(const wchar_t* pa
     if (Faults* f = g_faults) {
         ++f->calls;
         const u32 i = target_index(path);
-        if (i >= 8 || (f->probe_errors & (1u << i)))
-            return AccountCredentialForgetPresence::error;
-        if (f->probe_present & (1u << i))
-            return AccountCredentialForgetPresence::present;
-        if (f->probe_missing & (1u << i))
-            return AccountCredentialForgetPresence::missing;
+        if (i >= 8 || (f->probe_errors & (1u << i))) return AccountCredentialForgetPresence::error;
+        if (f->probe_present & (1u << i)) return AccountCredentialForgetPresence::present;
+        if (f->probe_missing & (1u << i)) return AccountCredentialForgetPresence::missing;
     }
     if (GetFileAttributesW(path) != INVALID_FILE_ATTRIBUTES)
         return AccountCredentialForgetPresence::present;
@@ -187,8 +170,7 @@ AccountCredentialForgetPresence account_credential_forget_stat(const wchar_t* pa
 bool account_credential_forget_write(const wchar_t* path, u32 length, ConstSlice<u8> bytes) noexcept {
     if (Faults* f = g_faults) {
         ++f->calls;
-        if (f->write_fails)
-            return false;
+        if (f->write_fails) return false;
     }
     return file_persistence_write_atomic(path, length, bytes).ok();
 }
@@ -198,15 +180,11 @@ bool account_credential_forget_remove(const wchar_t* path) noexcept {
         ++f->calls;
         ++f->removes;
         const u32 i = target_index(path);
-        if (i >= 8)
-            return false;
+        if (i >= 8) return false;
         ++f->sequence;
-        if (i == 5)
-            f->marker_new_removed_at = f->sequence;
-        if (i == 4)
-            f->marker_removed_at = f->sequence;
-        if (f->remove_fails[i])
-            return false;
+        if (i == 5) f->marker_new_removed_at = f->sequence;
+        if (i == 4) f->marker_removed_at = f->sequence;
+        if (f->remove_fails[i]) return false;
     }
     return DeleteFileW(path) || win32_error_is_missing_file(thread_last_error());
 }
@@ -215,8 +193,7 @@ void test_account_credential_forget(void (*check)(bool, const char*) noexcept) n
     Fixture fixture{};
     const bool initialized = fixture.initialize();
     check(initialized, "credential forget creates an isolated real-file fixture");
-    if (!initialized)
-        return;
+    if (!initialized) return;
     const auto absent = account_credential_forget_probe(fixture.paths);
     check(absent.ok() && !absent.pending, "absent logout markers allow ordinary startup");
 
@@ -245,8 +222,7 @@ void test_account_credential_forget(void (*check)(bool, const char*) noexcept) n
               commit_blocked.pending && sentinel_unchanged(fixture.paths.profile),
           "real atomic replacement failure after a simulated probe race leaves credentials untouched and "
           "intent pending");
-    if (handle != INVALID_HANDLE_VALUE)
-        CloseHandle(handle);
+    if (handle != INVALID_HANDLE_VALUE) CloseHandle(handle);
     const auto complete =
         faulted(faults, [&]() noexcept { return account_credential_forget_complete_after_join(fixture.paths); });
     check(complete.ok() && !complete.pending && fixture.all_credentials_absent() &&
@@ -307,8 +283,7 @@ void test_account_credential_forget(void (*check)(bool, const char*) noexcept) n
               GetFileAttributesW(fixture.paths.session) == INVALID_FILE_ATTRIBUTES &&
               sentinel_unchanged(fixture.paths.profile) && fixture.protected_files(),
           "a real deny-delete handle retains durable intent while other credentials are cleared");
-    if (handle != INVALID_HANDLE_VALUE)
-        CloseHandle(handle);
+    if (handle != INVALID_HANDLE_VALUE) CloseHandle(handle);
     check(account_credential_forget_complete_after_join(fixture.paths).ok() &&
               fixture.all_credentials_absent() && !account_credential_forget_probe(fixture.paths).pending,
           "fresh retry after releasing the real lock completes partial cleanup");

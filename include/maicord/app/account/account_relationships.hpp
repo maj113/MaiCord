@@ -11,4 +11,4 @@ namespace maicord {
 RestClientSubmitResult account_relationship_submit(RestClient* rest,
     RelationshipOperation operation, u64 user_id, Utf8View username, u64 request_id,
     RelationshipLocation location = RelationshipLocation::none) noexcept;
-} // namespace maicord
+}

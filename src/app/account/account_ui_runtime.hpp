@@ -88,14 +88,13 @@ inline constexpr u32 kRendererHitRegionOffset =
 inline constexpr u32 kRendererTransientScratchBytes =
     kRendererHitRegionOffset + kRendererContentHitRegionCapacity * sizeof(TextHitRegion);
 
-// One ordinary Gateway record, or (between pops) the renderer's transient
-// text scratch. Oversized guild records use the pump's on-demand reservation.
-inline constexpr u32 kAccountUiEventScratchBytes =
-    ((kRendererTransientScratchBytes > kGatewayClientDispatchPayloadCapacity ? kRendererTransientScratchBytes
-                                                                              : kGatewayClientDispatchPayloadCapacity) +
-     4095u) & ~4095u;
-static_assert(kAccountUiEventScratchBytes >= kGatewayClientDispatchPayloadCapacity &&
-              kAccountUiEventScratchBytes >= kRendererTransientScratchBytes);
+// The renderer's transient text scratch, and the text a REST response decodes into (REST decoding completes before
+// presentation begins). Never a Gateway record: a record waits in event_payload from its pop to its apply, while the
+// presentation may measure text in this scratch.
+inline constexpr u32 kAccountUiTransientScratchBytes =
+    align_up(maximum(kRendererTransientScratchBytes, kGatewayClientDispatchPayloadCapacity), 4096u);
+static_assert(kAccountUiTransientScratchBytes >= kGatewayClientDispatchPayloadCapacity &&
+              kAccountUiTransientScratchBytes >= kRendererTransientScratchBytes);
 
 struct AccountProjectionScratch {
     MemberListSortKey member_list[kGuildMemberCapacity];
@@ -193,7 +192,10 @@ struct AccountUiRuntime {
     MessageTextSpoilerReveal message_text_spoiler_reveals[kMaximumMessageTextSpoilerReveals];
     MessageTextSemantic renderer_content_semantics[kRendererContentSemanticCapacity];
     TextHitRegion renderer_content_hit_regions[kRendererContentHitRegionCapacity];
-    alignas(8) u8 event_payload_scratch[kAccountUiEventScratchBytes];
+    alignas(8) u8 transient_scratch[kAccountUiTransientScratchBytes];
+    // One ordinary Gateway record, from its pop to its apply (the message pump's payload storage). Oversized guild
+    // records use the pump's on-demand reservation.
+    alignas(8) u8 event_payload[kGatewayClientDispatchPayloadCapacity];
     // READY guild IDs and bulk-delete IDs are alternative event payloads.
     union {
         u64 guild_id_scratch[kChatStateGuildCapacity];
@@ -273,4 +275,4 @@ struct AccountUiRuntime {
 // change it.
 inline constexpr usize kAccountUiFixedBytes = offsetof(AccountUiRuntime, channel_record_storage);
 
-} // namespace maicord::app_detail
+}

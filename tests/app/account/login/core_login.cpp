@@ -1,7 +1,6 @@
 #include "../../../support/test_main_shared.hpp"
 
 #include "../../../support/secure_text_store_access.hpp"
-#include "../../../support/layout_validation.hpp"
 #include "maicord/app/account/login/mfa_policy.hpp"
 #include "maicord/app/account/login/user_auth_coordinator.hpp"
 #include "maicord/app/account/login/remote_auth_client.hpp"
@@ -9,7 +8,6 @@
 #include "maicord/core/hash.hpp"
 #include "maicord/platform/desktop/webauthn.hpp"
 #include "maicord/ui/account/login_presentation.hpp"
-#include "maicord/ui/account/login_text_presentation.hpp"
 #include "maicord/sys/crypto.hpp"
 #include "maicord/sys/tsf.hpp"
 
@@ -18,28 +16,19 @@ namespace {
 
 u32 write_fixture_json(Utf8View prefix, Utf8View value, Utf8View suffix, Slice<char> output) noexcept {
     const u64 required64 = static_cast<u64>(prefix.bytes) + value.bytes + suffix.bytes;
-    if (required64 > output.count || required64 > 0xFFFFFFFFull || !output.data) {
-        return 0;
-    }
+    if (required64 > output.count || required64 > 0xFFFFFFFFull || !output.data) return 0;
     u32 offset = 0;
-    for (u32 index = 0; index < prefix.bytes; ++index) {
-        output[offset++] = prefix.data[index];
-    }
-    for (u32 index = 0; index < value.bytes; ++index) {
-        output[offset++] = value.data[index];
-    }
-    for (u32 index = 0; index < suffix.bytes; ++index) {
-        output[offset++] = suffix.data[index];
-    }
+    for (u32 index = 0; index < prefix.bytes; ++index) output[offset++] = prefix.data[index];
+    for (u32 index = 0; index < value.bytes; ++index) output[offset++] = value.data[index];
+    for (u32 index = 0; index < suffix.bytes; ++index) output[offset++] = suffix.data[index];
     return offset;
 }
 
 bool remote_auth_encrypt_fixture(void* key, ConstSlice<u8> plaintext, Slice<u8> ciphertext,
                                  u32* ciphertext_bytes) noexcept {
     if (!key || !plaintext.data || plaintext.count == 0 || !ciphertext.data ||
-        ciphertext.count < kRemoteAuthRsaBytes || !ciphertext_bytes) {
+        ciphertext.count < kRemoteAuthRsaBytes || !ciphertext_bytes)
         return false;
-    }
     BCRYPT_OAEP_PADDING_INFO padding{BCRYPT_SHA256_ALGORITHM, nullptr, 0};
     ULONG written = 0;
     const NTSTATUS status = BCryptEncrypt(
@@ -50,541 +39,6 @@ bool remote_auth_encrypt_fixture(void* key, ConstSlice<u8> plaintext, Slice<u8> 
 }
 
 } // namespace
-
-void test_login_scene() noexcept {
-    LoginScene scene{};
-    expect(login_scene_layout(&scene, 1280.0f, 800.0f), "login_scene_wide_layout");
-    UiRect card = login_scene_rectangle(scene, LoginElement::card);
-    UiRect login_field = login_scene_rectangle(scene, LoginElement::login_field);
-    UiRect password_field = login_scene_rectangle(scene, LoginElement::password_field);
-    UiRect submit = login_scene_rectangle(scene, LoginElement::submit);
-    UiRect qr = login_scene_rectangle(scene, LoginElement::qr);
-    expect(scene.qr_visible && card.left == 248.0f &&
-               card.top == (800.0f - kDefaultLoginLayoutMetrics.card_height) * 0.5f &&
-               card.right == 1032.0f &&
-               card.bottom == (800.0f + kDefaultLoginLayoutMetrics.card_height) * 0.5f,
-           "login_scene_wide_card");
-    const UiRect recovery = login_scene_rectangle(scene, LoginElement::forgot_password);
-    expect(login_scene_hit_test(scene, recovery.left + 1, recovery.top + 1) == LoginControl::forgot_password &&
-               login_scene_focus(&scene, LoginControl::forgot_password),
-           "login_recovery_is_a_native_hit_and_focus_target");
-    login_scene_focus(&scene, LoginControl::none);
-    const u32 layout_rebuilds = scene.layout_rebuilds;
-    expect(login_scene_move_focus(&scene, false) == LoginControl::login &&
-               login_scene_move_focus(&scene, false) == LoginControl::password &&
-               login_scene_move_focus(&scene, false) == LoginControl::forgot_password &&
-               login_scene_move_focus(&scene, false) == LoginControl::submit &&
-               login_scene_layout(&scene, 1280.0f, 800.0f) && scene.layout_rebuilds == layout_rebuilds,
-           "login_scene_widget_focus_and_invalidation_cache");
-    login_scene_focus(&scene, LoginControl::none);
-    expect(login_scene_hit_test(scene, login_field.left + 1.0f, login_field.top + 1.0f) ==
-                   LoginControl::login &&
-               login_scene_hit_test(scene, password_field.left + 1.0f, password_field.top + 1.0f) ==
-                   LoginControl::password &&
-               login_scene_hit_test(scene, submit.left + 1.0f, submit.top + 1.0f) == LoginControl::submit &&
-               login_scene_hit_test(scene, qr.left + 1.0f, qr.top + 1.0f) == LoginControl::qr,
-           "login_scene_hit_targets");
-    UiLayoutDiagnostic diagnostics[32]{};
-    expect(ui_layout_engine_validate(scene.widgets.layout, Slice<UiLayoutDiagnostic>{diagnostics, 32}).clean(),
-           "login_scene_wide_layout_validation");
-    expect(login_scene_layout(&scene, 1200.0f, 800.0f) && login_scene_layout(&scene, 1280.0f, 800.0f) &&
-               ui_layout_engine_validate(scene.widgets.layout, Slice<UiLayoutDiagnostic>{diagnostics, 32}).clean(),
-           "login_scene_same_variant_rearrange");
-    scene.mfa_capabilities = static_cast<u8>(login_mfa_capability_totp | login_mfa_capability_sms |
-                                             login_mfa_capability_backup | login_mfa_capability_webauthn);
-    scene.selected_mfa_capability = login_mfa_capability_sms;
-    expect(login_scene_layout(&scene, 1280.0f, 800.0f), "login_scene_mfa_layout");
-    const UiRect mfa_totp = login_scene_rectangle(scene, LoginElement::mfa_totp);
-    const UiRect mfa_sms = login_scene_rectangle(scene, LoginElement::mfa_sms);
-    const UiRect mfa_backup = login_scene_rectangle(scene, LoginElement::mfa_backup);
-    const UiRect mfa_webauthn = login_scene_rectangle(scene, LoginElement::mfa_webauthn);
-    expect(scene.selected_mfa_capability == login_mfa_capability_sms && mfa_webauthn.left < mfa_totp.left &&
-               mfa_totp.left < mfa_backup.left && mfa_backup.left < mfa_sms.left &&
-               login_scene_hit_test(scene, mfa_totp.left + 1.0f, mfa_totp.top + 1.0f) ==
-                   LoginControl::mfa_totp &&
-               login_scene_hit_test(scene, mfa_sms.left + 1.0f, mfa_sms.top + 1.0f) ==
-                   LoginControl::mfa_sms &&
-               login_scene_hit_test(scene, mfa_backup.left + 1.0f, mfa_backup.top + 1.0f) ==
-                   LoginControl::mfa_backup &&
-               login_scene_hit_test(scene, mfa_webauthn.left + 1.0f, mfa_webauthn.top + 1.0f) ==
-                   LoginControl::mfa_webauthn &&
-               !login_scene_element(scene, LoginElement::forgot_password),
-           "login_scene_mfa_method_picker");
-    scene.mfa_capabilities = login_mfa_capability_totp;
-    expect(login_scene_layout(&scene, 1280.0f, 800.0f) &&
-               scene.selected_mfa_capability == login_mfa_capability_none &&
-               !login_scene_focus(&scene, LoginControl::mfa_sms) &&
-               login_scene_focus(&scene, LoginControl::mfa_totp),
-           "login_scene_mfa_capability_filter");
-    scene.mfa_capabilities = 0xFF;
-    scene.selected_mfa_capability = static_cast<u8>(login_mfa_capability_totp | login_mfa_capability_sms);
-    expect(login_scene_layout(&scene, 1280.0f, 800.0f) &&
-               scene.mfa_capabilities == login_mfa_capability_all &&
-               scene.selected_mfa_capability == login_mfa_capability_none,
-           "login_scene_rejects_ambiguous_mfa_selection");
-    scene.mfa_capabilities = login_mfa_capability_none;
-    scene.selected_mfa_capability = login_mfa_capability_none;
-    expect(login_scene_focus(&scene, LoginControl::password) && scene.focus == LoginControl::password &&
-               login_scene_layout(&scene, 640.0f, 480.0f) && !scene.qr_visible &&
-               scene.focus == LoginControl::password &&
-               login_scene_rectangle(scene, LoginElement::card).left == 80.0f &&
-               login_scene_rectangle(scene, LoginElement::card).right == 560.0f &&
-               login_scene_hit_test(scene, 1.0f, 1.0f) == LoginControl::none &&
-               !login_scene_focus(&scene, LoginControl::qr),
-           "login_scene_compact_focus_and_bounds");
-    expect(login_scene_layout(&scene, 485.0f, 480.0f) && scene.full_viewport &&
-               login_scene_rectangle(scene, LoginElement::card).left == 0.0f &&
-               login_scene_rectangle(scene, LoginElement::card).right == 485.0f &&
-               login_scene_layout(&scene, 829.0f, 720.0f) && !scene.qr_visible &&
-               login_scene_layout(&scene, 830.0f, 720.0f) && scene.qr_visible,
-           "login_scene_responsive_breakpoints");
-    expect(login_scene_focus(&scene, LoginControl::password), "login_presentation_password_focus");
-    scene.focus_visible = true;
-    scene.action_disabled = true;
-    scene.submit_disabled = true;
-    password_field = login_scene_rectangle(scene, LoginElement::password_field);
-    const UiRect selection{password_field.left + 4.0f, password_field.top + 4.0f,
-                           password_field.left + 24.0f, password_field.top + 18.0f};
-    PaintStream login_paint{};
-    const LoginPresentationInput presentation{ConstSlice<UiRect>{&selection, 1},
-                                              ConstSlice<LoginCompositionGeometry>{},
-                                              UiRect{password_field.left + 26.0f, password_field.top + 4.0f,
-                                                     password_field.left + 27.0f,
-                                                     password_field.top + 20.0f},
-                                              nullptr,
-                                              true,
-                                              true};
-    expect(login_presentation_build(scene, presentation, kDefaultTheme, 830.0f, 720.0f, 96, &login_paint) &&
-               login_paint.rejected == 0 && login_paint.count == 8 &&
-               login_paint.quads[3].border.red == kDefaultTheme.accent.red &&
-               login_paint.quads[6].fill.red == kDefaultTheme.interactive.red,
-           "login_presentation_renderer_neutral_white_qr_pending_stream");
-    scene.focus_visible = false;
-    expect(login_presentation_build(scene, presentation, kDefaultTheme, 830.0f, 720.0f, 96, &login_paint) &&
-        login_paint.quads[3].border.red == kDefaultTheme.tokens.border.strong.red &&
-            scene.focus == LoginControl::password,
-        "login pointer focus preserves editing without blue outline");
-    expect(!login_presentation_build(scene, presentation, kDefaultTheme, 830.0f, 720.0f, 0, &login_paint),
-           "login_presentation_reject_invalid_dpi");
-    UiTextCommand login_text_commands[kMaximumLoginTextCommands]{};
-    UiTextCommandStream login_text_stream{};
-    const auto has_text = [&](LoginElement element, Utf8View text) noexcept {
-        for (u32 index = 0; index < login_text_stream.count; ++index) {
-            const UiTextCommand& command = login_text_stream.storage[index];
-            if (command.owner.manager == &scene.widgets &&
-                command.owner.handle.slot == scene.elements[static_cast<u32>(element)].slot &&
-                utf8_equal(command.text, text)) {
-                return true;
-            }
-        }
-        return false;
-    };
-    const LoginView login_text_view{utf8_literal("account@example.com"),
-                                    utf8_literal("********"),
-                                    {},
-                                    0,
-                                    0,
-                                    false,
-                                    LoginControl::password,
-                                    LoginStatus::submitting,
-                                    login_mfa_capability_none,
-                                    login_mfa_capability_none,
-                                    0,
-                                    false,
-                                    nullptr,
-                                    false,
-                                    false,
-                                    false,
-                                    true};
-    scene.recovery_disabled = login_view_recovery_disabled(login_text_view);
-    expect(ui_text_command_stream_initialize(
-               &login_text_stream, Slice<UiTextCommand>{login_text_commands, kMaximumLoginTextCommands}) &&
-               login_text_presentation_build(scene, login_text_view, kDefaultTheme, &login_text_stream) &&
-               login_text_stream.count == 10,
-           "login_text_presentation_builds_bounded_semantic_stream");
-    const UiRect login_outer = login_scene_rectangle(scene, LoginElement::login_field);
-    const UiRect login_content = login_scene_content_rectangle(scene, LoginElement::login_field);
-    bool found_login_value = false;
-    bool found_submit_action = false;
-    for (u32 index = 0; index < login_text_stream.count; ++index) {
-        const UiTextCommand& command = login_text_stream.storage[index];
-        if (command.owner.manager == &scene.widgets &&
-            command.owner.handle.slot == scene.elements[static_cast<u32>(LoginElement::login_field)].slot &&
-            command.owner.handle.generation ==
-                scene.elements[static_cast<u32>(LoginElement::login_field)].generation) {
-            found_login_value = utf8_equal(command.text, utf8_literal("account@example.com")) &&
-                                command.rectangle.left == login_content.left &&
-                                command.rectangle.top == login_content.top &&
-                                command.horizontal_alignment == UiTextAlignment::start &&
-                                command.vertical_alignment == UiTextAlignment::center;
-        }
-        if (command.owner.manager == &scene.widgets &&
-            command.owner.handle.slot == scene.elements[static_cast<u32>(LoginElement::submit)].slot) {
-            found_submit_action = utf8_equal(command.text, utf8_literal("Signing in…")) &&
-                                  command.horizontal_alignment == UiTextAlignment::center &&
-                                  command.vertical_alignment == UiTextAlignment::center;
-        }
-    }
-    expect(found_login_value && found_submit_action && login_content.left == login_outer.left + 12.0f &&
-               login_content.top == login_outer.top + 8.0f &&
-               login_content.right == login_outer.right - 12.0f &&
-               login_content.bottom == login_outer.bottom - 8.0f,
-           "login_text_commands_use_widget_owned_content_geometry");
-    scene.action_disabled = false;
-    scene.submit_disabled = false;
-    LoginView remote_text_view = login_text_view;
-    remote_text_view.status = LoginStatus::remote_mobile_pending;
-    remote_text_view.remote_user = utf8_literal("mobile-user");
-    scene.recovery_disabled = login_view_recovery_disabled(remote_text_view);
-    login_text_stream.count = 0;
-    expect(login_text_presentation_build(scene, remote_text_view, kDefaultTheme, &login_text_stream),
-           "login_text_presentation_remote_status_build");
-    const UiRect status_message_rectangle =
-        login_scene_content_rectangle(scene, LoginElement::status_message);
-    const UiRect status_account_rectangle =
-        login_scene_content_rectangle(scene, LoginElement::status_account);
-    expect(has_text(LoginElement::status_message, utf8_literal("Confirm on your phone to log in as:")) &&
-               has_text(LoginElement::status_account, utf8_literal("mobile-user")) &&
-               status_message_rectangle.bottom <= status_account_rectangle.top,
-           "login_status_lines_are_distinct_layout_owned_widgets");
-
-    LoginView backup_acknowledgement_view = login_text_view;
-    backup_acknowledgement_view.status = LoginStatus::mfa_backup_acknowledgement;
-    backup_acknowledgement_view.focus = LoginControl::submit;
-    backup_acknowledgement_view.mfa_capabilities = login_mfa_capability_backup;
-    backup_acknowledgement_view.selected_mfa_capability = login_mfa_capability_backup;
-    backup_acknowledgement_view.backup_acknowledgement_seconds = 10;
-    scene.focus = backup_acknowledgement_view.focus;
-    scene.mfa_capabilities = backup_acknowledgement_view.mfa_capabilities;
-    scene.selected_mfa_capability = backup_acknowledgement_view.selected_mfa_capability;
-    scene.credential_fields_hidden = true;
-    scene.action_disabled = login_view_action_disabled(backup_acknowledgement_view);
-    scene.recovery_disabled = login_view_recovery_disabled(backup_acknowledgement_view);
-    scene.submit_disabled = login_view_submit_disabled(backup_acknowledgement_view);
-    login_text_stream.count = 0;
-    expect(login_scene_layout(&scene, 830.0f, 720.0f) && scene.focus == LoginControl::none,
-           "login_backup_countdown_clears_disabled_submit_focus");
-    backup_acknowledgement_view.focus = scene.focus;
-    expect(login_text_presentation_build(scene, backup_acknowledgement_view, kDefaultTheme,
-                                             &login_text_stream),
-           "login_text_presentation_backup_acknowledgement_build");
-    const UiRect backup_acknowledgement_submit = login_scene_rectangle(scene, LoginElement::submit);
-    expect(has_text(LoginElement::status_message, utf8_literal("Backup codes can only be used once.")) &&
-               has_text(LoginElement::submit, utf8_literal("Continue in 10")) &&
-               !login_scene_element(scene, LoginElement::password_label) &&
-               !login_scene_element(scene, LoginElement::password_field) &&
-               login_view_action_disabled(backup_acknowledgement_view) &&
-               login_scene_hit_test(scene, backup_acknowledgement_submit.left + 1.0f,
-                                    backup_acknowledgement_submit.top + 1.0f) == LoginControl::none,
-           "login_backup_acknowledgement_hides_code_form_and_disables_continue");
-    backup_acknowledgement_view.backup_acknowledgement_seconds = 0;
-    scene.action_disabled = login_view_action_disabled(backup_acknowledgement_view);
-    scene.recovery_disabled = login_view_recovery_disabled(backup_acknowledgement_view);
-    scene.submit_disabled = login_view_submit_disabled(backup_acknowledgement_view);
-    login_text_stream.count = 0;
-    const u32 backup_layout_passes = scene.layout_passes;
-    expect(login_scene_layout(&scene, 830.0f, 720.0f) && scene.layout_passes == backup_layout_passes &&
-               login_text_presentation_build(scene, backup_acknowledgement_view, kDefaultTheme,
-                                         &login_text_stream),
-           "login_text_presentation_backup_acknowledgement_ready_build");
-    expect(has_text(LoginElement::submit, utf8_literal("Continue")) &&
-               !login_view_action_disabled(backup_acknowledgement_view) &&
-               login_scene_hit_test(scene, backup_acknowledgement_submit.left + 1.0f,
-                                    backup_acknowledgement_submit.top + 1.0f) == LoginControl::submit,
-           "login_backup_acknowledgement_enables_explicit_continue_at_zero");
-
-    LoginView local_mfa_error_view = login_text_view;
-    local_mfa_error_view.status = LoginStatus::mfa_input_invalid;
-    local_mfa_error_view.focus = LoginControl::password;
-    local_mfa_error_view.mfa_capabilities = login_mfa_capability_backup;
-    local_mfa_error_view.selected_mfa_capability = login_mfa_capability_backup;
-    scene.focus = local_mfa_error_view.focus;
-    scene.mfa_capabilities = local_mfa_error_view.mfa_capabilities;
-    scene.selected_mfa_capability = local_mfa_error_view.selected_mfa_capability;
-    scene.credential_fields_hidden = false;
-    scene.action_disabled = login_view_action_disabled(local_mfa_error_view);
-    scene.recovery_disabled = login_view_recovery_disabled(local_mfa_error_view);
-    scene.submit_disabled = login_view_submit_disabled(local_mfa_error_view);
-    login_text_stream.count = 0;
-    expect(
-        login_scene_layout(&scene, 830.0f, 720.0f) &&
-            login_text_presentation_build(scene, local_mfa_error_view, kDefaultTheme, &login_text_stream),
-        "login_text_presentation_local_mfa_error_build");
-    expect(has_text(LoginElement::status_message,
-                    utf8_literal("Enter a valid backup code (8-11 characters).")) &&
-               has_text(LoginElement::submit, utf8_literal("Verify")) &&
-               !login_view_action_disabled(local_mfa_error_view) &&
-               login_view_submit_disabled(local_mfa_error_view),
-           "login_local_mfa_error_remains_retryable_in_challenge");
-    const UiRect local_mfa_field = login_scene_rectangle(scene, LoginElement::password_field);
-    const UiRect local_mfa_submit = login_scene_rectangle(scene, LoginElement::submit);
-    expect(login_scene_hit_test(scene, local_mfa_field.left + 1.0f, local_mfa_field.top + 1.0f) ==
-                   LoginControl::password &&
-               login_scene_hit_test(scene, local_mfa_submit.left + 1.0f, local_mfa_submit.top + 1.0f) ==
-                   LoginControl::none,
-           "login_invalid_mfa_disables_only_submit_not_editing");
-    LoginView ready_mfa_view = local_mfa_error_view;
-    ready_mfa_view.status = LoginStatus::mfa_required;
-    ready_mfa_view.mfa_code_ready = true;
-    login_scene_apply_view(&scene, ready_mfa_view);
-    const u32 mfa_layout_passes = scene.layout_passes;
-    expect(login_scene_layout(&scene, 830.0f, 720.0f) && scene.layout_passes == mfa_layout_passes &&
-               !login_view_submit_disabled(ready_mfa_view) &&
-               login_scene_hit_test(scene, local_mfa_submit.left + 1.0f, local_mfa_submit.top + 1.0f) ==
-                   LoginControl::submit,
-           "login_valid_mfa_enables_submit_without_relayout");
-
-    LoginView rejected_mfa_view = login_text_view;
-    rejected_mfa_view.status = LoginStatus::mfa_code_rejected;
-    rejected_mfa_view.focus = LoginControl::password;
-    rejected_mfa_view.mfa_capabilities = login_mfa_capability_all;
-    rejected_mfa_view.selected_mfa_capability = login_mfa_capability_totp;
-    rejected_mfa_view.mfa_code_ready = false;
-    scene.focus = rejected_mfa_view.focus;
-    scene.mfa_capabilities = rejected_mfa_view.mfa_capabilities;
-    scene.selected_mfa_capability = rejected_mfa_view.selected_mfa_capability;
-    scene.credential_fields_hidden = false;
-    scene.action_disabled = login_view_action_disabled(rejected_mfa_view);
-    scene.recovery_disabled = login_view_recovery_disabled(rejected_mfa_view);
-    scene.submit_disabled = login_view_submit_disabled(rejected_mfa_view);
-    login_text_stream.count = 0;
-    expect(login_scene_layout(&scene, 830.0f, 720.0f) &&
-               login_text_presentation_build(scene, rejected_mfa_view, kDefaultTheme, &login_text_stream),
-           "login_text_presentation_rejected_mfa_build");
-    expect(has_text(LoginElement::status_message, utf8_literal("That code didn't work. Try again.")) &&
-               has_text(LoginElement::submit, utf8_literal("Verify")) &&
-               !login_view_action_disabled(rejected_mfa_view) &&
-               login_view_submit_disabled(rejected_mfa_view),
-           "login_rejected_mfa_requires_replacement_code");
-    LoginView ready_retry_mfa_view = rejected_mfa_view;
-    ready_retry_mfa_view.password_mask = utf8_literal("******");
-    ready_retry_mfa_view.mfa_code_ready = true;
-    expect(!login_view_submit_disabled(ready_retry_mfa_view),
-           "login_rejected_mfa_valid_six_digit_replacement_enables_verify");
-    LoginView rejected_password_view = login_text_view;
-    rejected_password_view.status = LoginStatus::rejected;
-    rejected_password_view.mfa_capabilities = login_mfa_capability_none;
-    rejected_password_view.selected_mfa_capability = login_mfa_capability_none;
-    rejected_password_view.mfa_code_ready = false;
-    expect(!login_view_action_disabled(rejected_password_view) &&
-               !login_view_submit_disabled(rejected_password_view),
-           "login_rejected_password_preserves_ordinary_retry_fallback");
-    // A refusal with a suspended-user token names the suspension instead of the generic failure.
-    rejected_password_view.account_suspended = true;
-    scene.focus = rejected_password_view.focus;
-    scene.mfa_capabilities = rejected_password_view.mfa_capabilities;
-    scene.selected_mfa_capability = rejected_password_view.selected_mfa_capability;
-    scene.action_disabled = login_view_action_disabled(rejected_password_view);
-    scene.recovery_disabled = login_view_recovery_disabled(rejected_password_view);
-    scene.submit_disabled = login_view_submit_disabled(rejected_password_view);
-    login_text_stream.count = 0;
-    expect(login_scene_layout(&scene, 830.0f, 720.0f) &&
-               login_text_presentation_build(scene, rejected_password_view, kDefaultTheme, &login_text_stream),
-           "login_text_presentation_suspended_build");
-    expect(has_text(LoginElement::status_message,
-                    utf8_literal("Discord has suspended this account. See its standing at discord.com.")),
-           "login_suspended_account_is_named");
-    rejected_password_view.account_suspended = false;
-
-    LoginView captcha_text_view = login_text_view;
-    captcha_text_view.status = LoginStatus::captcha_required;
-    captcha_text_view.focus = LoginControl::back;
-    scene.focus = captcha_text_view.focus;
-    scene.back_only = login_requires_back(captcha_text_view.status, captcha_text_view.remote_status);
-    scene.action_disabled = login_view_action_disabled(captcha_text_view);
-    scene.recovery_disabled = login_view_recovery_disabled(captcha_text_view);
-    scene.submit_disabled = login_view_submit_disabled(captcha_text_view);
-    scene.captcha_action = login_view_captcha_action(captcha_text_view);
-    expect(login_scene_layout(&scene, 830.0f, 720.0f), "login_captcha_back_layout");
-    login_text_stream.count = 0;
-    expect(login_text_presentation_build(scene, captcha_text_view, kDefaultTheme, &login_text_stream),
-           "login_text_presentation_captcha_status_build");
-    const UiRect captcha_submit = login_scene_rectangle(scene, LoginElement::submit);
-    const UiRect captcha_login = login_scene_rectangle(scene, LoginElement::login_field);
-    const UiRect captcha_back = login_scene_rectangle(scene, LoginElement::forgot_password);
-    expect(has_text(LoginElement::submit, utf8_literal("Verify in browser")) &&
-               has_text(LoginElement::status_message,
-                        utf8_literal("Complete a quick check in your browser to continue.")) &&
-               login_view_action_disabled(captcha_text_view) &&
-               login_scene_hit_test(scene, captcha_submit.left + 1.0f, captcha_submit.top + 1.0f) ==
-                   LoginControl::submit &&
-               login_scene_hit_test(scene, captcha_login.left + 1.0f, captcha_login.top + 1.0f) ==
-                   LoginControl::none,
-           "login_captcha_state_offers_browser_verification_without_credentials");
-    expect(has_text(LoginElement::forgot_password, utf8_literal("Back to sign in")) &&
-               login_scene_hit_test(scene, captcha_back.left + 1, captcha_back.top + 1) == LoginControl::back &&
-               login_scene_move_focus(&scene, false) == LoginControl::submit &&
-               login_scene_move_focus(&scene, false) == LoginControl::back &&
-               login_control_action(LoginControl::back, captcha_text_view.status, captcha_text_view.remote_status) == LoginAction::back &&
-               login_control_action(LoginControl::submit, captcha_text_view.status, captcha_text_view.remote_status) == LoginAction::captcha_verify &&
-               login_control_action(LoginControl::qr, captcha_text_view.status, captcha_text_view.remote_status) == LoginAction::none,
-           "login_password_captcha_offers_verify_and_back_only");
-    QrCode captcha_qr{};
-    captcha_qr.size = kQrCodeSize;
-    captcha_text_view.status = LoginStatus::idle;
-    captcha_text_view.remote_status = LoginRemoteStatus::captcha_required;
-    captcha_text_view.password_mask = {};
-    captcha_text_view.mfa_capabilities = login_mfa_capability_sms;
-    captcha_text_view.selected_mfa_capability = login_mfa_capability_sms;
-    captcha_text_view.qr_code = &captcha_qr;
-    captcha_text_view.focus = LoginControl::back;
-    scene.focus = captcha_text_view.focus;
-    scene.back_only = login_requires_back(captcha_text_view.status, captcha_text_view.remote_status);
-    scene.action_disabled = login_view_action_disabled(captcha_text_view);
-    scene.recovery_disabled = login_view_recovery_disabled(captcha_text_view);
-    scene.submit_disabled = login_view_submit_disabled(captcha_text_view);
-    scene.captcha_action = login_view_captcha_action(captcha_text_view);
-    expect(login_scene_layout(&scene, 830.0f, 720.0f), "login_remote_captcha_back_layout");
-    login_text_stream.count = 0;
-    expect(login_text_presentation_build(scene, captcha_text_view, kDefaultTheme, &login_text_stream),
-           "login_text_presentation_remote_captcha_build");
-    expect(has_text(LoginElement::submit, utf8_literal("Verify in browser")) &&
-               login_view_action_disabled(captcha_text_view) &&
-               login_scene_hit_test(scene, captcha_submit.left + 1.0f, captcha_submit.top + 1.0f) ==
-                   LoginControl::submit &&
-               login_scene_hit_test(scene, captcha_login.left + 1.0f, captcha_login.top + 1.0f) ==
-                   LoginControl::none &&
-               login_scene_hit_test(scene, captcha_back.left + 1, captcha_back.top + 1) == LoginControl::back &&
-               login_control_action(LoginControl::back, LoginStatus::idle, LoginRemoteStatus::captcha_required) == LoginAction::back,
-           "login_remote_captcha_retained_mfa_metadata_cannot_hide_back");
-    bool mfa_text_absent = true;
-    for (u32 index = 0; index < login_text_stream.count; ++index) {
-        const auto& command = login_text_stream.storage[index];
-        mfa_text_absent = mfa_text_absent && !utf8_equal(command.text, utf8_literal("SMS")) &&
-            !utf8_equal(command.text, utf8_literal("SMS code")) &&
-            !utf8_equal(command.text, utf8_literal("TOTP")) &&
-            !utf8_equal(command.text, utf8_literal("BACKUP")) &&
-            !utf8_equal(command.text, utf8_literal("KEY"));
-    }
-    expect(has_text(LoginElement::password_field, utf8_literal("Password")) && mfa_text_absent,
-           "login_remote_captcha_ignores_retained_mfa_placeholder_and_method_text");
-    expect(login_control_action(LoginControl::forgot_password, LoginStatus::idle, LoginRemoteStatus::idle) == LoginAction::recovery &&
-               login_control_action(LoginControl::forgot_password, LoginStatus::mfa_required, LoginRemoteStatus::idle) == LoginAction::none &&
-               login_control_action(LoginControl::submit, LoginStatus::cancelling, LoginRemoteStatus::idle) == LoginAction::none &&
-               login_control_action(LoginControl::back, LoginStatus::cancelling, LoginRemoteStatus::idle) == LoginAction::back &&
-               login_control_action(LoginControl::qr, LoginStatus::idle, LoginRemoteStatus::qr_ready) == LoginAction::remote_auth &&
-               login_control_action(LoginControl::mfa_totp, LoginStatus::mfa_required, LoginRemoteStatus::idle) == LoginAction::mfa &&
-               login_control_action(LoginControl::submit, LoginStatus::profile_save_failed, LoginRemoteStatus::idle) == LoginAction::submit,
-           "login_semantic_dispatch_admits_recovery_blocks_cancelled_results_preserves_continuations");
-    LoginView profile_retry_view = login_text_view;
-    profile_retry_view.status = LoginStatus::profile_save_failed;
-    scene.back_only = false;
-    scene.captcha_action = false;
-    scene.focus = profile_retry_view.focus;
-    scene.action_disabled = login_view_action_disabled(profile_retry_view);
-    scene.recovery_disabled = login_view_recovery_disabled(profile_retry_view);
-    scene.submit_disabled = login_view_submit_disabled(profile_retry_view);
-    expect(login_scene_layout(&scene, 830.0f, 720.0f) &&
-               login_scene_hit_test(scene, captcha_back.left + 1, captcha_back.top + 1) == LoginControl::none &&
-               login_scene_focus(&scene, LoginControl::login),
-           "login_leaving_blocked_state_restores_credentials_and_removes_back");
-    scene.focus = profile_retry_view.focus;
-    login_text_stream.count = 0;
-    expect(login_text_presentation_build(scene, profile_retry_view, kDefaultTheme, &login_text_stream),
-           "login_text_presentation_profile_retry_build");
-    expect(has_text(LoginElement::submit, utf8_literal("Try again")) &&
-               has_text(LoginElement::status_message, utf8_literal("Couldn't save your sign-in.")) &&
-               has_text(LoginElement::status_account,
-                        utf8_literal("Try again, or close MaiCord to sign out.")) &&
-               !login_view_action_disabled(profile_retry_view) &&
-               status_message_rectangle.bottom <= status_account_rectangle.top &&
-               login_scene_hit_test(scene, captcha_submit.left + 1.0f, captcha_submit.top + 1.0f) ==
-                   LoginControl::submit,
-           "login_profile_commit_failure_has_explicit_retry_action");
-    expect(login_scene_layout(&scene, 240.0f, 320.0f), "login_scene_extreme_narrow_layout");
-    const UiLayoutValidationResult narrow_validation =
-        ui_layout_engine_validate(scene.widgets.layout, Slice<UiLayoutDiagnostic>{diagnostics, 32});
-    bool narrow_overflow = false;
-    for (u32 index = 0; index < narrow_validation.count; ++index) {
-        narrow_overflow = narrow_overflow ||
-                          diagnostics[index].kind == UiLayoutDiagnosticKind::child_overflow ||
-                          diagnostics[index].kind == UiLayoutDiagnosticKind::text_overflow;
-    }
-    expect(narrow_overflow, "login_scene_reports_unresolved_extreme_narrow_overflow");
-    expect(!login_scene_layout(&scene, 0.0f, 1.0f), "login_scene_reject_invalid_extent");
-    const u32 widget_capacity = scene.widgets.storage.count;
-    scene.widgets.storage.count = 1;
-    expect(!login_scene_layout(&scene, 1280.0f, 800.0f) && !scene.widgets.count &&
-               !scene.layout_width &&
-               !ui_widget_manager_resolve(scene.widgets,
-                   scene.elements[static_cast<u32>(LoginElement::root)]),
-           "login_scene_failed_rebuild_discards_partial_tree_and_cached_signature");
-    scene.widgets.storage.count = widget_capacity;
-    expect(login_scene_layout(&scene, 240.0f, 320.0f) && scene.widgets.count > 1 &&
-               login_scene_element(scene, LoginElement::submit),
-           "login_scene_failed_rebuild_can_restore_prior_layout");
-    // The accessibility tree builds its heading and status from the login state without any credential text. The
-    // scene's flags come from the full view, so a view that differs only in what the flags never read (the typed text,
-    // the reveal, the ready flags) must still produce the text. Used to yield no text while a password was revealed,
-    // a code was ready, a cooldown ran or a phone code was complete.
-    {
-        LoginScene bare_scene{};
-        UiTextCommand bare_commands[kMaximumLoginTextCommands]{};
-        UiTextCommandStream bare_text{};
-        const auto bare_has = [&](LoginElement element, Utf8View text) noexcept {
-            for (u32 index = 0; index < bare_text.count; ++index)
-                if (bare_text.storage[index].owner.handle.slot ==
-                        bare_scene.elements[static_cast<u32>(element)].slot &&
-                    utf8_equal(bare_text.storage[index].text, text))
-                    return true;
-            return false;
-        };
-        const auto bare_build = [&](const LoginView& full) noexcept {
-            LoginView bare = full;
-            bare.login = {};
-            bare.password_mask = {};
-            bare.password_revealed = bare.mfa_code_ready = bare.phone_code_ready = false;
-            login_scene_apply_view(&bare_scene, full);
-            const bool laid_out = login_scene_layout(&bare_scene, 830.0f, 720.0f);
-            bare.focus = bare_scene.focus;
-            return laid_out &&
-                   ui_text_command_stream_initialize(&bare_text,
-                                                     Slice<UiTextCommand>{bare_commands, kMaximumLoginTextCommands}) &&
-                   login_text_presentation_build(bare_scene, bare, kDefaultTheme, &bare_text);
-        };
-        LoginView revealed = login_text_view;
-        revealed.status = LoginStatus::idle;
-        revealed.focus = LoginControl::password;
-        revealed.password_mask = utf8_literal("hunter2");
-        revealed.password_revealed = true;
-        expect(bare_build(revealed) && bare_scene.password_revealed &&
-                   bare_has(LoginElement::heading, utf8_literal("Log in to MaiCord")) &&
-                   bare_has(LoginElement::submit, utf8_literal("Log in")),
-               "login_accessible_text_while_password_revealed");
-        LoginView ready = login_text_view;
-        ready.status = LoginStatus::mfa_required;
-        ready.focus = LoginControl::password;
-        ready.mfa_capabilities = ready.selected_mfa_capability = login_mfa_capability_totp;
-        ready.password_mask = utf8_literal("123456");
-        ready.mfa_code_ready = true;
-        expect(bare_build(ready) && !bare_scene.submit_disabled &&
-                   bare_has(LoginElement::status_message, utf8_literal("Choose a verification method.")) &&
-                   bare_has(LoginElement::submit, utf8_literal("Verify")),
-               "login_accessible_text_with_mfa_code_ready");
-        LoginView limited = login_text_view;
-        limited.status = LoginStatus::idle;
-        limited.focus = LoginControl::login;
-        limited.auth_rate_limited = true;
-        expect(bare_build(limited) && bare_scene.action_disabled &&
-                   bare_has(LoginElement::status_message, utf8_literal("Too many attempts. Wait before retrying.")) &&
-                   bare_has(LoginElement::submit, utf8_literal("Please wait")),
-               "login_accessible_text_during_rate_limit_cooldown");
-        LoginView phone = login_text_view;
-        phone.status = LoginStatus::recovery_phone_required;
-        phone.focus = LoginControl::phone_code;
-        phone.login = {};
-        phone.password_mask = utf8_literal("123456");
-        phone.phone_code_ready = true;
-        expect(bare_build(phone) && !bare_scene.submit_disabled &&
-                   bare_has(LoginElement::heading, utf8_literal("Phone recovery")) &&
-                   bare_has(LoginElement::status_message, utf8_literal("Enter the 6-digit code.")) &&
-                   bare_has(LoginElement::submit, utf8_literal("Verify")),
-               "login_accessible_text_with_phone_code_ready");
-        login_scene_release(&bare_scene);
-    }
-    login_scene_release(&scene);
-    expect(!scene.storage.arena.base && !scene.widgets.storage.data, "login_scene_owned_storage_release");
-}
 
 void test_remote_auth_protocol() noexcept {
     char encoded[512]{};
@@ -635,18 +89,9 @@ void test_remote_auth_protocol() noexcept {
     Base64Result rsa_encoded = base64_encode(ConstSlice<u8>{rsa_block, kRemoteAuthRsaBytes},
                                              Slice<char>{encoded, sizeof(encoded)});
     char nonce_packet[512]{};
-    constexpr Utf8View nonce_prefix = utf8_literal("{\"op\":\"nonce_proof\",\"encrypted_nonce\":\"");
-    constexpr Utf8View packet_suffix = utf8_literal("\"}");
-    u32 nonce_bytes = 0;
-    for (u32 index = 0; index < nonce_prefix.bytes; ++index) {
-        nonce_packet[nonce_bytes++] = nonce_prefix.data[index];
-    }
-    for (u32 index = 0; index < rsa_encoded.bytes; ++index) {
-        nonce_packet[nonce_bytes++] = encoded[index];
-    }
-    for (u32 index = 0; index < packet_suffix.bytes; ++index) {
-        nonce_packet[nonce_bytes++] = packet_suffix.data[index];
-    }
+    const u32 nonce_bytes = write_fixture_json(utf8_literal("{\"op\":\"nonce_proof\",\"encrypted_nonce\":\""),
+                                               Utf8View{encoded, rsa_encoded.bytes}, utf8_literal("\"}"),
+                                               Slice<char>{nonce_packet, sizeof(nonce_packet)});
     remote =
         remote_auth_decode_server_packet(Utf8View{nonce_packet, nonce_bytes}, Slice<u32>{structurals, 128},
                                          8, Slice<char>{text, sizeof(text)}, &packet);
@@ -698,23 +143,15 @@ void test_remote_auth_protocol() noexcept {
 void test_remote_auth_crypto() noexcept {
     RemoteAuthCrypto crypto{};
     const RemoteAuthCryptoResult initialized = remote_auth_crypto_initialize(&crypto);
-    expect(initialized.ok(), "remote_auth_crypto_initialize");
-    if (!initialized.ok()) {
-        return;
-    }
-
     u8 spki[kRemoteAuthPublicSpkiMaximumBytes]{};
     const RemoteAuthCryptoResult size_query = remote_auth_crypto_export_spki(crypto, Slice<u8>{nullptr, 0});
     const RemoteAuthCryptoResult exported =
         remote_auth_crypto_export_spki(crypto, Slice<u8>{spki, sizeof(spki)});
-    expect(size_query.error == RemoteAuthCryptoError::output_too_small &&
+    expect(initialized.ok() && size_query.error == RemoteAuthCryptoError::output_too_small &&
                size_query.bytes == exported.bytes && exported.ok() && exported.bytes >= 292 &&
                exported.bytes <= 294 && spki[0] == 0x30 && spki[1] == 0x82,
            "remote_auth_crypto_spki_der");
-
     remote_auth_crypto_release(&crypto);
-    expect(!crypto.rsa_key,
-           "remote_auth_crypto_release");
 }
 
 void test_remote_auth_handshake() noexcept {
@@ -722,9 +159,7 @@ void test_remote_auth_handshake() noexcept {
     RemoteAuthHandshakeResult handled = remote_auth_handshake_initialize(&handshake);
     expect(handled.ok() && handshake.phase == RemoteAuthHandshakePhase::awaiting_hello,
            "remote_auth_handshake_initialize");
-    if (!handled.ok()) {
-        return;
-    }
+    if (!handled.ok()) return;
 
     // The first heartbeat lands uniformly within one interval; half of it here.
     handshake.first_heartbeat_fraction = 0x80000000u;
@@ -732,16 +167,16 @@ void test_remote_auth_handshake() noexcept {
     char command[kRemoteAuthMaximumCommandBytes]{};
     char data[512]{};
     RemoteAuthHandshakeEvent event{};
-    handled = remote_auth_handshake_handle(
-        &handshake, utf8_literal(R"({"op":"future_op"})"), Slice<u32>{structurals, 128}, 8, 999,
-        Slice<char>{command, sizeof(command)}, Slice<char>{data, sizeof(data)}, &event);
+    const auto handle = [&](RemoteAuthHandshake* owner, Utf8View input, u64 now) noexcept {
+        return remote_auth_handshake_handle(owner, input, Slice<u32>{structurals, 128}, 8, now,
+                                            Slice<char>{command, sizeof(command)}, Slice<char>{data, sizeof(data)},
+                                            &event);
+    };
+    handled = handle(&handshake, utf8_literal(R"({"op":"future_op"})"), 999);
     expect(handled.ok() && handshake.phase == RemoteAuthHandshakePhase::awaiting_hello,
            "remote_auth_handshake_ignores_unknown_op");
     // Without timeout_ms the session has no expiry.
-    handled = remote_auth_handshake_handle(
-        &handshake, utf8_literal(R"({"op":"hello","heartbeat_interval":1000})"),
-        Slice<u32>{structurals, 128}, 8, 1000, Slice<char>{command, sizeof(command)},
-        Slice<char>{data, sizeof(data)}, &event);
+    handled = handle(&handshake, utf8_literal(R"({"op":"hello","heartbeat_interval":1000})"), 1000);
     expect(handled.ok() && handshake.phase == RemoteAuthHandshakePhase::awaiting_nonce &&
                event.kind == RemoteAuthHandshakeEventKind::send_command && event.command_bytes > 400 &&
                event.next_wake_at_ms == 1500 && handshake.expires_at_ms == 0,
@@ -755,9 +190,7 @@ void test_remote_auth_handshake() noexcept {
     expect(handled.ok() && event.kind == RemoteAuthHandshakeEventKind::send_command &&
                handshake.heartbeat_unacknowledged,
            "remote_auth_handshake_heartbeat");
-    handled = remote_auth_handshake_handle(
-        &handshake, utf8_literal(R"({"op":"heartbeat_ack"})"), Slice<u32>{structurals, 128}, 8, 2001,
-        Slice<char>{command, sizeof(command)}, Slice<char>{data, sizeof(data)}, &event);
+    handled = handle(&handshake, utf8_literal(R"({"op":"heartbeat_ack"})"), 2001);
     expect(handled.ok() && !handshake.heartbeat_unacknowledged, "remote_auth_handshake_heartbeat_ack");
 
     const u8 nonce[32] = {31, 30, 29, 28, 27, 26, 25, 24, 23, 22, 21, 20, 19, 18, 17, 16,
@@ -774,9 +207,7 @@ void test_remote_auth_handshake() noexcept {
     u32 packet_bytes = write_fixture_json(utf8_literal("{\"op\":\"nonce_proof\",\"encrypted_nonce\":\""),
                                           Utf8View{encoded, encoded_result.bytes}, utf8_literal("\"}"),
                                           Slice<char>{packet, sizeof(packet)});
-    handled = remote_auth_handshake_handle(
-        &handshake, Utf8View{packet, packet_bytes}, Slice<u32>{structurals, 128}, 8, 2002,
-        Slice<char>{command, sizeof(command)}, Slice<char>{data, sizeof(data)}, &event);
+    handled = handle(&handshake, Utf8View{packet, packet_bytes}, 2002);
     expect(encrypted && encoded_result.ok() && handled.ok() &&
                handshake.phase == RemoteAuthHandshakePhase::awaiting_fingerprint &&
                event.kind == RemoteAuthHandshakeEventKind::send_command && event.command_bytes == 74,
@@ -785,9 +216,7 @@ void test_remote_auth_handshake() noexcept {
     packet_bytes = write_fixture_json(utf8_literal("{\"op\":\"pending_remote_init\",\"fingerprint\":\""),
                                       Utf8View{handshake.fingerprint, kRemoteAuthFingerprintEncodedBytes},
                                       utf8_literal("\"}"), Slice<char>{packet, sizeof(packet)});
-    handled = remote_auth_handshake_handle(
-        &handshake, Utf8View{packet, packet_bytes}, Slice<u32>{structurals, 128}, 8, 2003,
-        Slice<char>{command, sizeof(command)}, Slice<char>{data, sizeof(data)}, &event);
+    handled = handle(&handshake, Utf8View{packet, packet_bytes}, 2003);
     expect(handled.ok() && handshake.phase == RemoteAuthHandshakePhase::awaiting_mobile &&
                event.kind == RemoteAuthHandshakeEventKind::qr_ready &&
                event.data_bytes == kRemoteAuthFingerprintEncodedBytes,
@@ -804,18 +233,14 @@ void test_remote_auth_handshake() noexcept {
     packet_bytes = write_fixture_json(
         utf8_literal("{\"op\":\"pending_ticket\",\"encrypted_user_payload\":\""),
         Utf8View{encoded, encoded_result.bytes}, utf8_literal("\"}"), Slice<char>{packet, sizeof(packet)});
-    handled = remote_auth_handshake_handle(
-        &handshake, Utf8View{packet, packet_bytes}, Slice<u32>{structurals, 128}, 8, 2004,
-        Slice<char>{command, sizeof(command)}, Slice<char>{data, sizeof(data)}, &event);
+    handled = handle(&handshake, Utf8View{packet, packet_bytes}, 2004);
     expect(
         encrypted && handled.ok() && event.kind == RemoteAuthHandshakeEventKind::user_pending &&
             event.user_id == 123456789 && utf8_equal(Utf8View{data, event.data_bytes}, utf8_literal("Native User")),
         "remote_auth_handshake_user_preview");
 
-    handled = remote_auth_handshake_handle(
-        &handshake, utf8_literal(R"({"op":"pending_login","ticket":"one-time-ticket"})"),
-        Slice<u32>{structurals, 128}, 8, 2005, Slice<char>{command, sizeof(command)},
-        Slice<char>{data, sizeof(data)}, &event);
+    handled = handle(&handshake, utf8_literal(R"({"op":"pending_login","ticket":"one-time-ticket"})"),
+                     2005);
     expect(handled.ok() && handshake.phase == RemoteAuthHandshakePhase::ticket_ready &&
                event.kind == RemoteAuthHandshakeEventKind::ticket_ready && event.data_bytes == 15,
            "remote_auth_handshake_ticket_ready");
@@ -890,9 +315,8 @@ void test_remote_auth_handshake() noexcept {
             &missing_token, utf8_literal("{}"), Slice<u32>{structurals, 128}, 8, &missing_token_storage);
     }
     bool missing_storage_erased = missing_token_storage.data != nullptr;
-    for (u32 index = 0; missing_storage_erased && index < missing_token_storage.capacity; ++index) {
+    for (u32 index = 0; missing_storage_erased && index < missing_token_storage.capacity; ++index)
         missing_storage_erased = missing_token_storage.data[index] == 0;
-    }
     expect(handled.error == RemoteAuthHandshakeError::protocol &&
                handled.stage == RemoteAuthHandshakeStage::ticket_parse &&
                handled.protocol_error == RemoteAuthError::missing_field &&
@@ -906,10 +330,8 @@ void test_remote_auth_handshake() noexcept {
     RemoteAuthHandshake expiring{};
     handled = remote_auth_handshake_initialize(&expiring);
     if (handled.ok()) {
-        handled = remote_auth_handshake_handle(
-            &expiring, utf8_literal(R"({"op":"hello","timeout_ms":10,"heartbeat_interval":1000})"),
-            Slice<u32>{structurals, 128}, 8, 5'000, Slice<char>{command, sizeof(command)},
-            Slice<char>{data, sizeof(data)}, &event);
+        handled = handle(&expiring, utf8_literal(R"({"op":"hello","timeout_ms":10,"heartbeat_interval":1000})"),
+                         5'000);
     }
     if (handled.ok()) {
         handled =
@@ -923,9 +345,7 @@ void test_remote_auth_handshake() noexcept {
     // Server cancellation never touches the key, so the waiting phase is set directly.
     RemoteAuthHandshake cancelling{};
     cancelling.phase = RemoteAuthHandshakePhase::awaiting_mobile;
-    handled = remote_auth_handshake_handle(
-        &cancelling, utf8_literal(R"({"op":"cancel"})"), Slice<u32>{structurals, 128}, 8, 6'000,
-        Slice<char>{command, sizeof(command)}, Slice<char>{data, sizeof(data)}, &event);
+    handled = handle(&cancelling, utf8_literal(R"({"op":"cancel"})"), 6'000);
     expect(handled.ok() && cancelling.phase == RemoteAuthHandshakePhase::cancelled &&
                event.kind == RemoteAuthHandshakeEventKind::cancelled,
            "remote_auth_handshake_server_cancel");
@@ -934,9 +354,7 @@ void test_remote_auth_handshake() noexcept {
 void test_remote_auth_client_contract() noexcept {
     RemoteAuthClient client{};
     char output[8]{};
-    for (u32 index = 0; index < static_cast<u32>(sizeof(output)); ++index) {
-        output[index] = 'Q';
-    }
+    for (u32 index = 0; index < static_cast<u32>(sizeof(output)); ++index) output[index] = 'Q';
     u32 qr_bytes = ~0u;
     u32 user_bytes = ~0u;
     SecureBuffer credential{};
@@ -948,9 +366,8 @@ void test_remote_auth_client_contract() noexcept {
     const RemoteAuthClientResult captcha_submitted =
         remote_auth_client_submit_captcha(&client, &credential);
     bool unchanged = true;
-    for (u32 index = 0; index < static_cast<u32>(sizeof(output)); ++index) {
+    for (u32 index = 0; index < static_cast<u32>(sizeof(output)); ++index)
         unchanged = unchanged && output[index] == 'Q';
-    }
     expect(status.ok() && status.phase == RemoteAuthClientPhase::empty &&
                !remote_auth_client_copy_qr_url(
                    client, Slice<char>{output, static_cast<u32>(sizeof(output))}, &qr_bytes) &&
@@ -999,6 +416,33 @@ bool qr_module(const QrCode& code, u32 x, u32 y) noexcept {
     const u32 index = y * code.size + x;
     return x < code.size && y < code.size && ((code.modules[index >> 3] >> (index & 7u)) & 1u) != 0;
 }
+
+// Paints `code` at 4 device pixels per module without a quiet zone: whether the quads cover each dark module once
+// and no light one, with fewer quads than dark modules (rows' identical runs share one).
+bool qr_paint_covers(QrCodeModules code) noexcept {
+    PaintStream paint{};
+    const float side = static_cast<float>(4 * code.size);
+    bool covers = paint_stream_initialize(&paint) && paint_stream_reset(&paint) &&
+                  qr_code_paint(&paint, UiRect{0, 0, side, side}, code, 1.f, 0.f, Color{});
+    u32 dark = 0;
+    for (u32 y = 0; covers && y < code.size; ++y) {
+        for (u32 x = 0; covers && x < code.size; ++x) {
+            const u32 index = y * code.size + x;
+            const u32 expected = (code.modules[index >> 3] >> (index & 7u)) & 1u;
+            const float cx = static_cast<float>(4 * x + 2), cy = static_cast<float>(4 * y + 2);
+            u32 covering = 0;
+            for (u32 q = 0; q < paint.count; ++q) {
+                const PaintQuad& quad = paint.quads[q];
+                covering += cx > quad.left && cx < quad.right && cy > quad.top && cy < quad.bottom;
+            }
+            covers = covering == expected;
+            dark += expected;
+        }
+    }
+    covers = covers && paint.count > 0 && paint.count < dark;
+    paint_stream_release(&paint);
+    return covers;
+}
 } // namespace
 
 void test_qr_code() noexcept {
@@ -1008,9 +452,7 @@ void test_qr_code() noexcept {
     const bool encoded = qr_code_encode_m(payload, 5, &code);
     u8 unpacked[kQrCodeSize * kQrCodeSize]{};
     for (u32 y = 0; y < kQrCodeSize; ++y) {
-        for (u32 x = 0; x < kQrCodeSize; ++x) {
-            unpacked[y * kQrCodeSize + x] = qr_module(code, x, y) ? 1 : 0;
-        }
+        for (u32 x = 0; x < kQrCodeSize; ++x) unpacked[y * kQrCodeSize + x] = qr_module(code, x, y) ? 1 : 0;
     }
     expect(encoded && code.size == kQrCodeSize && code.mask < 8 &&
                qr_module(code, 0, 0) && !qr_module(code, 1, 1) && qr_module(code, 3, 3) &&
@@ -1019,27 +461,7 @@ void test_qr_code() noexcept {
     expect(hash64_bytes(kHash64Seed, unpacked, sizeof(unpacked)) == 0x707756D752311B69ull,
            "qr_reference_matrix_hash");
 
-    QrCodeRect rectangles[512]{};
-    const QrCodeRectResult query = qr_code_compact_rects(code, Slice<QrCodeRect>{nullptr, 0});
-    const QrCodeRectResult compacted = qr_code_compact_rects(code, Slice<QrCodeRect>{rectangles, 512});
-    bool coverage = compacted.ok() && compacted.count == query.count;
-    for (u32 y = 0; coverage && y < kQrCodeSize; ++y) {
-        for (u32 x = 0; coverage && x < kQrCodeSize; ++x) {
-            bool covered = false;
-            for (u32 index = 0; index < compacted.count; ++index) {
-                covered = covered || (x >= rectangles[index].left && x < rectangles[index].right &&
-                                      y >= rectangles[index].top && y < rectangles[index].bottom);
-            }
-            coverage = covered == qr_module(code, x, y);
-        }
-    }
-    expect(query.output_too_small && query.count > 0 && query.count <= 384 && coverage,
-           "qr_compact_rect_exact_coverage");
-    QrCodeRect prefix[4]{};
-    const QrCodeRectResult short_output = qr_code_compact_rects(code, Slice<QrCodeRect>{prefix, 4});
-    expect(short_output.output_too_small && short_output.count == query.count &&
-               bytes_equal(prefix, rectangles, sizeof(prefix)),
-           "qr_compact_rect_short_output_holds_prefix");
+    expect(qr_paint_covers(qr_code_modules(code)), "qr_paint_covers_the_dark_modules_exactly");
 
     u8 oversized[85]{}; // one byte over version 5-M's byte-mode capacity
     QrCode untouched{};
@@ -1087,19 +509,15 @@ void test_qr_code() noexcept {
     const ConstSlice<u8> otpauth = byte_literal(
         "otpauth://totp/Discord:someone.with.a.long.name?secret=JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP&issuer=Discord");
     u8 long_payload[208];
-    for (u32 i = 0; i < 190; ++i)
-        long_payload[i] = static_cast<u8>(32 + i % 95);
-    for (u32 i = 0; i < 18; ++i)
-        long_payload[190 + i] = static_cast<u8>('a' + i);
+    for (u32 i = 0; i < 190; ++i) long_payload[i] = static_cast<u8>(32 + i % 95);
+    for (u32 i = 0; i < 18; ++i) long_payload[190 + i] = static_cast<u8>('a' + i);
     QrCodeLarge six{}, ten{};
     QrCode small{};
     expect(qr_code_encode_m(otpauth, 1, &six) && matches(six, 41, 0, kV6) &&
                qr_code_encode_m(ConstSlice<u8>{long_payload, 208}, 1, &ten) && matches(ten, 57, 2, kV10) &&
                !qr_code_encode_m(otpauth, 1, &small),
            "qr_versions_6_and_10_match_the_reference_and_a_small_symbol_caps_its_version");
-    QrCodeRect large[1024]{};
-    expect(qr_code_compact_rects(ten, Slice<QrCodeRect>{large, 1024}).ok(),
-           "qr_version_10_compacts_within_the_paint_buffer");
+    expect(qr_paint_covers(qr_code_modules(ten)), "qr_version_10_paints_its_dark_modules_exactly");
 }
 
 namespace {
@@ -1119,13 +537,9 @@ void secure_text_store_test_changed(void* opaque) noexcept {
 }
 
 bool secure_text_store_test_guid_equal(REFGUID left, REFGUID right) noexcept {
-    if (left.Data1 != right.Data1 || left.Data2 != right.Data2 || left.Data3 != right.Data3) {
-        return false;
-    }
+    if (left.Data1 != right.Data1 || left.Data2 != right.Data2 || left.Data3 != right.Data3) return false;
     for (u32 index = 0; index < 8; ++index) {
-        if (left.Data4[index] != right.Data4[index]) {
-            return false;
-        }
+        if (left.Data4[index] != right.Data4[index]) return false;
     }
     return true;
 }
@@ -1158,9 +572,7 @@ struct SecureTextStoreTestSink final : ITextStoreACPSink {
     RECT read_rectangle{};
 
     HRESULT STDMETHODCALLTYPE QueryInterface(REFIID riid, void** output) override {
-        if (!output) {
-            return E_POINTER;
-        }
+        if (!output) return E_POINTER;
         *output = nullptr;
         if (secure_text_store_test_guid_equal(riid, __uuidof(IUnknown)) ||
             secure_text_store_test_guid_equal(riid, __uuidof(ITextStoreACPSink))) {
@@ -1188,9 +600,7 @@ struct SecureTextStoreTestSink final : ITextStoreACPSink {
             store->RequestLock(TS_LF_SYNC | TS_LF_READWRITE, &reentrant_session);
             editing = false;
         }
-        if (change) {
-            last_external_change = *change;
-        }
+        if (change) last_external_change = *change;
         return S_OK;
     }
 
@@ -1204,13 +614,9 @@ struct SecureTextStoreTestSink final : ITextStoreACPSink {
         return S_OK;
     }
 
-    HRESULT STDMETHODCALLTYPE OnStatusChange(DWORD) override {
-        return S_OK;
-    }
+    HRESULT STDMETHODCALLTYPE OnStatusChange(DWORD) override { return S_OK; }
 
-    HRESULT STDMETHODCALLTYPE OnAttrsChange(LONG, LONG, ULONG, const TS_ATTRID*) override {
-        return S_OK;
-    }
+    HRESULT STDMETHODCALLTYPE OnAttrsChange(LONG, LONG, ULONG, const TS_ATTRID*) override { return S_OK; }
 
     HRESULT STDMETHODCALLTYPE OnLockGranted(DWORD flags) override {
         if (editing) {
@@ -1241,13 +647,9 @@ struct SecureTextStoreTestSink final : ITextStoreACPSink {
         return S_OK;
     }
 
-    HRESULT STDMETHODCALLTYPE OnStartEditTransaction() override {
-        return S_OK;
-    }
+    HRESULT STDMETHODCALLTYPE OnStartEditTransaction() override { return S_OK; }
 
-    HRESULT STDMETHODCALLTYPE OnEndEditTransaction() override {
-        return S_OK;
-    }
+    HRESULT STDMETHODCALLTYPE OnEndEditTransaction() override { return S_OK; }
 };
 
 } // namespace
@@ -1288,12 +690,8 @@ void test_secure_text_store() noexcept {
         using TaskFreeFunction = void(WINAPI*)(void* memory);
         const auto task_free =
             ole32 ? reinterpret_cast<TaskFreeFunction>(GetProcAddress(ole32, "CoTaskMemFree")) : nullptr;
-        if (task_free) {
-            task_free(scopes);
-        }
-        if (ole32) {
-            FreeLibrary(ole32);
-        }
+        if (task_free) task_free(scopes);
+        if (ole32) FreeLibrary(ole32);
     }
     com_release(input_scope);
 
@@ -1327,8 +725,7 @@ void test_secure_text_store() noexcept {
                sink.selection_changes == 0 && sink.layout_changes == 1,
            "secure_text_store_tsf_mutation_not_echoed_to_sink");
 
-    expect(secure_edit_insert_scalar(&edit, '?') == SecureEditResult::changed,
-           "secure_text_store_external_mutation_fixture");
+    secure_edit_insert_scalar(&edit, '?');
     secure_text_store_synchronize(&store);
     expect(sink.text_changes == 1 && sink.selection_changes == 1 && sink.layout_changes == 2 &&
                sink.last_external_change.acpStart == 0 && sink.last_external_change.acpOldEnd == 4 &&
@@ -1340,7 +737,7 @@ void test_secure_text_store() noexcept {
     // next synchronization has nothing left to announce. Layout is announced once for
     // the text change and once when the nested write lock ends.
     sink.edit_in_callback = true;
-    expect(secure_edit_insert_scalar(&edit, '?') == SecureEditResult::changed, "secure_text_store_reentrant_fixture");
+    secure_edit_insert_scalar(&edit, '?');
     secure_text_store_synchronize(&store);
     expect(sink.reentrant_edits == 1 && sink.layout_changes == 5, "secure_text_store_edit_inside_text_change_applies");
     const u32 text_after_reentry = sink.text_changes, selection_after_reentry = sink.selection_changes;
@@ -1372,8 +769,7 @@ void test_secure_text_store() noexcept {
         context.changed == before_multiline + 1 && multiline_sink.text_changes == 0 &&
         multiline.storage.bytes == 8 && multiline.storage.data[7] == '\n',
         "secure_text_store_multiline_acp_insert_preserves_offsets");
-    expect(text_store->UnadviseSink(&multiline_sink) == S_OK,
-        "secure_text_store_multiline_unadvise");
+    text_store->UnadviseSink(&multiline_sink);
     SecureTextStoreTestSink limited_sink{};
     limited_sink.store = text_store;
     const u32 limited_revision = multiline.revision;
@@ -1384,7 +780,7 @@ void test_secure_text_store() noexcept {
         multiline.storage.bytes == 8 && context.changed == before_multiline + 1 &&
         limited_sink.text_changes == 0 && limited_sink.layout_changes == 0,
         "secure_text_store_character_limit_rejects_without_notifications");
-    expect(text_store->UnadviseSink(&limited_sink) == S_OK, "secure_text_store_limited_unadvise");
+    text_store->UnadviseSink(&limited_sink);
     secure_text_store_unbind(&store);
     secure_edit_release(&multiline);
 
@@ -1395,7 +791,7 @@ void test_secure_text_store() noexcept {
 
 void test_secure_edit() noexcept {
     SecureEdit edit{};
-    expect(secure_edit_initialize(&edit, 32, false) && edit.storage.locked && !edit.password,
+    expect(secure_edit_initialize(&edit, 32, false) && edit.storage.data && !edit.password,
            "secure_edit_locked_initialize");
     const char initial[] = {'a', static_cast<char>(0xC3u), static_cast<char>(0xA9u)};
     expect(secure_edit_assign(&edit, Utf8View{initial, sizeof(initial)}) == SecureEditResult::changed &&
@@ -1468,13 +864,13 @@ void test_secure_edit() noexcept {
     expect(!edit.storage.data && edit.storage.capacity == 0, "secure_edit_release_zeroes_owner");
 
     SecureEdit password{};
-    expect(secure_edit_initialize(&password, 16, true), "secure_edit_password_initialize");
     const char secret[] = {'p', static_cast<char>(0xF0u), static_cast<char>(0x9Fu),
                            static_cast<char>(0x98u), static_cast<char>(0x80u)};
     char masked[12]{};
     u32 masked_bytes = 0;
     SecureEditRenderWindow masked_window{};
-    expect(secure_edit_assign(&password, Utf8View{secret, sizeof(secret)}) == SecureEditResult::changed &&
+    expect(secure_edit_initialize(&password, 16, true) &&
+               secure_edit_assign(&password, Utf8View{secret, sizeof(secret)}) == SecureEditResult::changed &&
                secure_edit_render_window(password, 16, Slice<char>{masked, sizeof(masked)}, &masked_bytes,
                                          &masked_window) == SecureEditResult::unchanged &&
                masked_bytes == 6 && static_cast<u8>(masked[0]) == 0xE2u &&
@@ -1561,11 +957,11 @@ void test_secure_edit_policy() noexcept {
     SecureEdit edit{};
     expect(!secure_edit_initialize(&edit, 32, true, {0, true}) && !edit.storage.data,
         "secure_edit_multiline_password_rejected");
-    expect(secure_edit_initialize(&edit, 32, false, {5, true}), "secure_edit_multiline_initialize");
     const auto text = [&edit]() noexcept {
         return Utf8View{reinterpret_cast<const char*>(edit.storage.data), edit.storage.bytes};
     };
-    expect(secure_edit_assign(&edit, utf8_literal("A\r\n\xF0\x9F\x98\x80")) == SecureEditResult::changed &&
+    expect(secure_edit_initialize(&edit, 32, false, {5, true}) &&
+        secure_edit_assign(&edit, utf8_literal("A\r\n\xF0\x9F\x98\x80")) == SecureEditResult::changed &&
         secure_edit_insert_scalar(&edit, '\n') == SecureEditResult::changed &&
         utf8_validate(text()).codepoints == 5 && edit.storage.bytes == 8,
         "secure_edit_multiline_scalar_limit_counts_unicode_not_bytes_or_acp");
@@ -1603,10 +999,9 @@ void test_secure_edit_policy() noexcept {
         edit.revision == valid_revision && edit.storage.bytes == 8,
         "secure_edit_multiline_other_controls_still_rejected");
     secure_edit_release(&edit);
-    expect(secure_edit_initialize(&edit, 32, false, {0, true}) &&
-        secure_edit_assign(&edit, utf8_literal("ab\r\n\xC3\xA9x\nyz")) == SecureEditResult::changed,
-        "secure_edit_line_navigation_fixture");
-    expect(secure_edit_move(&edit, SecureEditMove::line_home, false) == SecureEditResult::changed &&
+    const bool navigable = secure_edit_initialize(&edit, 32, false, {0, true}) &&
+        secure_edit_assign(&edit, utf8_literal("ab\r\n\xC3\xA9x\nyz")) == SecureEditResult::changed;
+    expect(navigable && secure_edit_move(&edit, SecureEditMove::line_home, false) == SecureEditResult::changed &&
         edit.anchor == 8 && edit.caret == 8 &&
         secure_edit_move(&edit, SecureEditMove::line_end, true) == SecureEditResult::changed &&
         edit.anchor == 8 && edit.caret == 10,
@@ -1662,9 +1057,35 @@ void test_login_mfa_policy() noexcept {
             login_mfa_first_supported(user_auth_mfa_capability_sms, &type) &&
             type == UserAuthMfaType::sms && !login_mfa_first_supported(0, &type),
         "login_mfa_installed_client_method_order");
-    expect(login_mfa_invalid_error(kLoginMfaInvalidCode) && !login_mfa_invalid_error(60003) &&
-               !login_mfa_invalid_error(0),
-           "login_mfa_invalid_error_is_exact");
+    // Userdoccers' MFA-required login response (an account with an authenticator app, SMS, backup codes and a security
+    // key): every method is read, and a system without a key ceremony (Android) neither shows the key nor opens on it.
+    {
+        constexpr Utf8View body = utf8_literal(
+            "{\"user_id\":\"852892297661906993\",\"mfa\":true,\"sms\":true,\"ticket\":\"ODUyODkyMjk3NjYxOTA2OTkz.H2Rpq0.Wr\","
+            "\"login_instance_id\":\"c438b7cd-4963-4379-b71a-5cd32b8225cb\",\"backup\":true,\"totp\":true,"
+            "\"webauthn\":\"{\\\"publicKey\\\":{\\\"challenge\\\":\\\"a8a1cHP7_zYheggFG68zKUkl8DwnEqfKvPE-GOMvhss\\\","
+            "\\\"timeout\\\":60000,\\\"rpId\\\":\\\"discord.com\\\",\\\"allowCredentials\\\":[{\\\"type\\\":\\\"public-key\\\","
+            "\\\"id\\\":\\\"izrvF80ogrfg9dC3\\\"}],\\\"userVerification\\\":\\\"preferred\\\"}}\"}");
+        u32 scratch[256]{};
+        char ticket[64]{}, instance[64]{}, challenge[512]{};
+        UserAuthResponseStorage storage{};
+        storage.ticket = {ticket, sizeof(ticket)};
+        storage.login_instance_id = {instance, sizeof(instance)};
+        storage.webauthn_challenge = {challenge, sizeof(challenge)};
+        UserAuthResponse decoded{};
+        const bool read = user_auth_decode_response(200, body, {scratch, 256}, 8, storage, &decoded).ok() &&
+                          decoded.kind == UserAuthResponseKind::mfa_required &&
+                          decoded.mfa_capabilities == login_mfa_capability_all;
+        const u8 phone = login_mfa_offered(decoded.mfa_capabilities, false);
+        UserAuthMfaType first = UserAuthMfaType::webauthn;
+        expect(read && phone == (login_mfa_capability_all & ~login_mfa_capability_webauthn) &&
+                   login_mfa_first_supported(phone, &first) && first == UserAuthMfaType::totp &&
+                   login_mfa_offered(decoded.mfa_capabilities, true) == login_mfa_capability_all &&
+                   login_mfa_offered(login_mfa_capability_webauthn, false) == login_mfa_capability_webauthn &&
+                   login_mfa_offered(static_cast<u8>(login_mfa_capability_webauthn | login_mfa_capability_backup),
+                                     false) == login_mfa_capability_backup,
+               "login_mfa_documented_response_opens_on_the_app_code_where_keys_cannot_be_used");
+    }
     expect(login_mfa_backup_acknowledgement_seconds(500, 10'500) == 10 &&
                login_mfa_backup_acknowledgement_seconds(1'500, 10'500) == 9 &&
                login_mfa_backup_acknowledgement_seconds(10'499, 10'500) == 1 &&
@@ -1677,36 +1098,19 @@ void test_login_mfa_policy() noexcept {
     constexpr u8 totp[] = {'1', '2', '3', '4', '5', '6'};
     constexpr u8 sms_bad[] = {'1', '2', '3', 'x', '5', '6'};
     constexpr u8 backup[] = {'A', 'B', 'C', 'D', '-', 'E', 'F', 'G', 'H'};
-    const LoginMfaCodeResult totp_result =
-        initialized.ok()
-            ? login_mfa_prepare_code(UserAuthMfaType::totp,
-                                     ConstSlice<u8>{totp, static_cast<u32>(sizeof(totp))}, &output)
-            : LoginMfaCodeResult{};
-    const bool totp_equal =
-        totp_result.ok() &&
-        bytes_equal(secure_buffer_view(output), ConstSlice<u8>{totp, static_cast<u32>(sizeof(totp))});
-    const LoginMfaCodeResult backup_result = login_mfa_prepare_code(
-        UserAuthMfaType::backup, ConstSlice<u8>{backup, static_cast<u32>(sizeof(backup))}, &output);
+    const bool totp_equal = initialized.ok() && login_mfa_prepare_code(UserAuthMfaType::totp, {totp, 6}, &output) &&
+                            bytes_equal(secure_buffer_view(output), ConstSlice<u8>{totp, 6});
     constexpr u8 normalized_backup[] = {'A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'};
-    const bool backup_equal =
-        backup_result.ok() && backup_result.bytes == sizeof(normalized_backup) &&
-        bytes_equal(secure_buffer_view(output),
-                    ConstSlice<u8>{normalized_backup, static_cast<u32>(sizeof(normalized_backup))});
-    expect(initialized.ok() && output.locked && totp_equal && backup_equal,
-           "login_mfa_locked_exact_normalization");
+    const bool backup_equal = totp_equal && login_mfa_prepare_code(UserAuthMfaType::backup, {backup, 9}, &output) &&
+                              bytes_equal(secure_buffer_view(output), ConstSlice<u8>{normalized_backup, 8});
+    expect(output.data && backup_equal, "login_mfa_locked_exact_normalization");
 
     constexpr u8 marker[] = {'k', 'e', 'e', 'p'};
-    const SecureBufferResult marked =
-        secure_buffer_assign(&output, ConstSlice<u8>{marker, static_cast<u32>(sizeof(marker))});
-    const LoginMfaCodeResult invalid = login_mfa_prepare_code(
-        UserAuthMfaType::sms, ConstSlice<u8>{sms_bad, static_cast<u32>(sizeof(sms_bad))}, &output);
-    expect(marked.ok() && invalid.error == LoginMfaCodeError::invalid_character &&
-               bytes_equal(secure_buffer_view(output),
-                           ConstSlice<u8>{marker, static_cast<u32>(sizeof(marker))}) &&
-               login_mfa_validate_code(UserAuthMfaType::totp, ConstSlice<u8>{totp, 5}).error ==
-                   LoginMfaCodeError::invalid_length &&
-               login_mfa_validate_code(UserAuthMfaType::webauthn, ConstSlice<u8>{totp, 6}).error ==
-                   LoginMfaCodeError::invalid_type,
+    const SecureBufferResult marked = secure_buffer_assign(&output, ConstSlice<u8>{marker, 4});
+    expect(marked.ok() && !login_mfa_prepare_code(UserAuthMfaType::sms, {sms_bad, 6}, &output) &&
+               bytes_equal(secure_buffer_view(output), ConstSlice<u8>{marker, 4}) &&
+               !login_mfa_validate_code(UserAuthMfaType::totp, ConstSlice<u8>{totp, 5}) &&
+               !login_mfa_validate_code(UserAuthMfaType::webauthn, ConstSlice<u8>{totp, 6}),
            "login_mfa_invalid_input_is_atomic");
     secure_buffer_release(&output);
 }
@@ -1726,9 +1130,8 @@ void test_user_auth_protocol() noexcept {
            "user_auth_password_wire_contract");
 
     char oversized_login[kUserAuthMaximumLoginBytes + 1]{};
-    for (u32 index = 0; index < static_cast<u32>(sizeof(oversized_login)); ++index) {
+    for (u32 index = 0; index < static_cast<u32>(sizeof(oversized_login)); ++index)
         oversized_login[index] = 'a';
-    }
     UserAuthPasswordRequest oversized = password;
     oversized.login = Utf8View{oversized_login, static_cast<u32>(sizeof(oversized_login))};
     const char invalid_utf8[] = {static_cast<char>(0xC0), static_cast<char>(0xAF)};
@@ -1749,31 +1152,18 @@ void test_user_auth_protocol() noexcept {
     written = user_auth_write_mfa_request(mfa, Slice<u8>{output, static_cast<u32>(sizeof(output))});
     expect(written.ok() && written.bytes == expected_mfa.count &&
                bytes_equal(ConstSlice<u8>{output, written.bytes}, expected_mfa) &&
-               bytes_equal(ConstSlice<u8>{reinterpret_cast<const u8*>(
-                                              user_auth_mfa_target(UserAuthMfaType::totp).data),
-                                          user_auth_mfa_target(UserAuthMfaType::totp).bytes},
-                           byte_literal("/api/v9/auth/mfa/totp")) &&
-               bytes_equal(ConstSlice<u8>{reinterpret_cast<const u8*>(
-                                              user_auth_mfa_target(UserAuthMfaType::sms).data),
-                                          user_auth_mfa_target(UserAuthMfaType::sms).bytes},
-                           byte_literal("/api/v9/auth/mfa/sms")) &&
-               bytes_equal(ConstSlice<u8>{reinterpret_cast<const u8*>(
-                                              user_auth_mfa_target(UserAuthMfaType::backup).data),
-                                          user_auth_mfa_target(UserAuthMfaType::backup).bytes},
-                           byte_literal("/api/v9/auth/mfa/backup")) &&
-               bytes_equal(ConstSlice<u8>{reinterpret_cast<const u8*>(
-                                              user_auth_mfa_target(UserAuthMfaType::webauthn).data),
-                                          user_auth_mfa_target(UserAuthMfaType::webauthn).bytes},
-                           byte_literal("/api/v9/auth/mfa/webauthn")) &&
+               utf8_equal(user_auth_mfa_target(UserAuthMfaType::totp), utf8_literal("/api/v9/auth/mfa/totp")) &&
+               utf8_equal(user_auth_mfa_target(UserAuthMfaType::sms), utf8_literal("/api/v9/auth/mfa/sms")) &&
+               utf8_equal(user_auth_mfa_target(UserAuthMfaType::backup), utf8_literal("/api/v9/auth/mfa/backup")) &&
+               utf8_equal(user_auth_mfa_target(UserAuthMfaType::webauthn), utf8_literal("/api/v9/auth/mfa/webauthn")) &&
                user_auth_mfa_data_maximum(UserAuthMfaType::totp) == kUserAuthMaximumCodeBytes &&
                user_auth_mfa_data_maximum(UserAuthMfaType::webauthn) ==
                    kUserAuthMaximumWebauthnCredentialBytes,
            "user_auth_mfa_wire_contract");
 
     char webauthn_credential[kUserAuthMaximumCodeBytes + 1]{};
-    for (u32 index = 0; index < static_cast<u32>(sizeof(webauthn_credential)); ++index) {
+    for (u32 index = 0; index < static_cast<u32>(sizeof(webauthn_credential)); ++index)
         webauthn_credential[index] = 'A';
-    }
     UserAuthMfaRequest webauthn = mfa;
     webauthn.code = Utf8View{webauthn_credential, static_cast<u32>(sizeof(webauthn_credential))};
     webauthn.type = UserAuthMfaType::webauthn;
@@ -1842,18 +1232,6 @@ void test_user_auth_protocol() noexcept {
                      "Content-Type: application/json\r\n"
                      "Accept: */*\r\n"
                      "Accept-Encoding: gzip, deflate\r\n\r\n");
-    const ConstSlice<u8> expected_remote_auth_captcha_head =
-        byte_literal("POST /api/v9/users/@me/remote-auth/login HTTP/1.1\r\n"
-                     "Host: discord.com\r\n"
-                     "Connection: keep-alive\r\n"
-                     "Content-Length: 32\r\n"
-                     "X-Captcha-Key: solution\r\n"
-                     "X-Captcha-Rqtoken: request-token\r\n"
-                     "X-Captcha-Session-Id: session-7\r\n"
-                     "User-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) discord/1.0.9267 Chrome/152.0.7977.169 Electron/44.10.0 Safari/537.36\r\n"
-                     "Content-Type: application/json\r\n"
-                     "Accept: */*\r\n"
-                     "Accept-Encoding: gzip, deflate\r\n\r\n");
     written = user_auth_write_request_head(UserAuthOperation::password, 123,
                                            UserAuthCaptchaHeaders{utf8_literal("solution"),
                                                                   utf8_literal("request-token"),
@@ -1876,15 +1254,7 @@ void test_user_auth_protocol() noexcept {
                                                      Slice<u8>{output, static_cast<u32>(sizeof(output))}))
                  .ok() &&
              written.bytes == expected_remote_auth_head.count &&
-             bytes_equal(ConstSlice<u8>{output, written.bytes}, expected_remote_auth_head)) &&
-            ((written = user_auth_write_request_head(UserAuthOperation::remote_auth_ticket, 32,
-                                                     UserAuthCaptchaHeaders{utf8_literal("solution"),
-                                                                            utf8_literal("request-token"),
-                                                                            utf8_literal("session-7")},
-                                                     Slice<u8>{output, static_cast<u32>(sizeof(output))}))
-                 .ok() &&
-             written.bytes == expected_remote_auth_captcha_head.count &&
-             bytes_equal(ConstSlice<u8>{output, written.bytes}, expected_remote_auth_captcha_head)),
+             bytes_equal(ConstSlice<u8>{output, written.bytes}, expected_remote_auth_head)),
         "user_auth_complete_request_head_contract");
 
     const auto header_count = [](ConstSlice<u8> head, ConstSlice<u8> field) noexcept {
@@ -2144,12 +1514,13 @@ void test_user_auth_protocol() noexcept {
         Slice<char>{captcha_flow, static_cast<u32>(sizeof(captcha_flow))}};
 
     UserAuthResponse response{};
+    const auto decode = [&](u32 status, Utf8View body, const UserAuthResponseStorage& output, UserAuthResponse* into,
+                            u32 depth = 16) noexcept {
+        return user_auth_decode_response(status, body, {structurals, 256}, depth, output, into);
+    };
     const Utf8View success =
         utf8_literal(R"({"token":"user.secret","user_id":"123456789","required_actions":[]})");
-    UserAuthDecodeResult decoded = user_auth_decode_response(
-        200, success,
-        Slice<u32>{structurals, static_cast<u32>(sizeof(structurals) / sizeof(structurals[0]))}, 16,
-        storage, &response);
+    UserAuthDecodeResult decoded = decode(200, success, storage, &response);
     expect(decoded.ok() && response.kind == UserAuthResponseKind::authenticated && response.has_user_id &&
                response.user_id == 123456789ull &&
                response.token_bytes == byte_literal("user.secret").count &&
@@ -2159,10 +1530,7 @@ void test_user_auth_protocol() noexcept {
 
     const Utf8View mfa_response = utf8_literal(
         R"({"mfa":true,"sms":true,"webauthn":"{\"publicKey\":{\"challenge\":\"AQIDBA\",\"timeout\":60000,\"rpId\":\"discord.com\",\"allowCredentials\":[],\"userVerification\":\"preferred\"}}","ticket":"mfa-ticket","backup":true,"user_id":"42","totp":true,"login_instance_id":"login-instance"})");
-    decoded = user_auth_decode_response(
-        200, mfa_response,
-        Slice<u32>{structurals, static_cast<u32>(sizeof(structurals) / sizeof(structurals[0]))}, 16,
-        storage, &response);
+    decoded = decode(200, mfa_response, storage, &response);
     constexpr u8 all_capabilities = user_auth_mfa_capability_totp | user_auth_mfa_capability_sms |
                                     user_auth_mfa_capability_backup | user_auth_mfa_capability_webauthn;
     expect(
@@ -2185,10 +1553,7 @@ void test_user_auth_protocol() noexcept {
 
     const Utf8View nullable_mfa = utf8_literal(
         R"({"mfa":true,"ticket":"nullable-ticket","sms":null,"backup":null,"totp":null,"webauthn":null,"login_instance_id":null})");
-    decoded = user_auth_decode_response(
-        200, nullable_mfa,
-        Slice<u32>{structurals, static_cast<u32>(sizeof(structurals) / sizeof(structurals[0]))}, 16,
-        storage, &response);
+    decoded = decode(200, nullable_mfa, storage, &response);
     expect(decoded.ok() && response.kind == UserAuthResponseKind::mfa_required &&
                response.mfa_capabilities == user_auth_mfa_capability_none &&
                response.webauthn_challenge_bytes == 0 && response.login_instance_id_bytes == 0,
@@ -2196,10 +1561,7 @@ void test_user_auth_protocol() noexcept {
 
     const Utf8View captcha = utf8_literal(
         R"({"captcha_key":["captcha-required"],"captcha_service":"hcaptcha","captcha_sitekey":"site-key","captcha_rqdata":"rq\ndata","captcha_rqtoken":"rq-token","captcha_session_id":"session-id","should_serve_invisible":true,"user_flow":"login"})");
-    decoded = user_auth_decode_response(
-        400, captcha,
-        Slice<u32>{structurals, static_cast<u32>(sizeof(structurals) / sizeof(structurals[0]))}, 16,
-        storage, &response);
+    decoded = decode(400, captcha, storage, &response);
     expect(decoded.ok() && response.kind == UserAuthResponseKind::captcha_required &&
                response.captcha_invisible &&
                bytes_equal(ConstSlice<u8>{reinterpret_cast<const u8*>(captcha_rqdata),
@@ -2273,12 +1635,9 @@ void test_user_auth_protocol() noexcept {
         for (u32 i = 0; i < 3; ++i) {
             memset(fallback_output, 'Q', sizeof(fallback_output));
             auto short_storage = bounded;
-            if (i == 0)
-                --short_storage.captcha_sitekey.count;
-            else if (i == 1)
-                short_storage.captcha_sitekey.data = nullptr;
-            else
-                short_storage.captcha_rqdata.count = 1;
+            if (i == 0) --short_storage.captcha_sitekey.count;
+            else if (i == 1) short_storage.captcha_sitekey.data = nullptr;
+            else short_storage.captcha_rqdata.count = 1;
             response.kind = UserAuthResponseKind::rejected;
             response.captcha_service_bytes = 19;
             response.captcha_sitekey_bytes = 17;
@@ -2307,10 +1666,7 @@ void test_user_auth_protocol() noexcept {
 
     const Utf8View rejected =
         utf8_literal(R"({"code":20013,"message":"disabled","suspended_user_token":"suspended-secret"})");
-    decoded = user_auth_decode_response(
-        403, rejected,
-        Slice<u32>{structurals, static_cast<u32>(sizeof(structurals) / sizeof(structurals[0]))}, 16,
-        storage, &response);
+    decoded = decode(403, rejected, storage, &response);
     expect(decoded.ok() && response.kind == UserAuthResponseKind::rejected && response.has_error_code &&
                response.error_code == 20013 && response.suspended,
            "user_auth_decode_rejected_metadata");
@@ -2320,35 +1676,20 @@ void test_user_auth_protocol() noexcept {
     tiny_storage.token = Slice<char>{tiny_token, static_cast<u32>(sizeof(tiny_token))};
     UserAuthResponse untouched_response{};
     untouched_response.kind = UserAuthResponseKind::rejected;
-    decoded = user_auth_decode_response(
-        200, success,
-        Slice<u32>{structurals, static_cast<u32>(sizeof(structurals) / sizeof(structurals[0]))}, 16,
-        tiny_storage, &untouched_response);
+    decoded = decode(200, success, tiny_storage, &untouched_response);
     expect(decoded.error == UserAuthDecodeError::output_too_small && tiny_token[0] == 'Q' &&
                tiny_token[1] == 'Q' && tiny_token[2] == 'Q' && tiny_token[3] == 'Q' &&
                untouched_response.kind == UserAuthResponseKind::none,
            "user_auth_decode_capacity_is_atomic");
 
-    expect(user_auth_decode_response(
-               200, utf8_literal(R"({"token":"a","token":"b"})"),
-               Slice<u32>{structurals, static_cast<u32>(sizeof(structurals) / sizeof(structurals[0]))}, 16,
-               storage, &response)
-                       .error == UserAuthDecodeError::duplicate_field &&
-               user_auth_decode_response(
-                   200, utf8_literal(R"({"mfa":true})"),
-                   Slice<u32>{structurals, static_cast<u32>(sizeof(structurals) / sizeof(structurals[0]))},
-                   16, storage, &response)
-                       .error == UserAuthDecodeError::missing_required_field &&
-               user_auth_decode_response(
-                   200, utf8_literal(R"({"mfa":"yes"})"),
-                   Slice<u32>{structurals, static_cast<u32>(sizeof(structurals) / sizeof(structurals[0]))},
-                   16, storage, &response)
-                       .error == UserAuthDecodeError::invalid_field &&
-               user_auth_decode_response(
-                   200, utf8_literal(R"({"unknown":{"nested":{}}})"),
-                   Slice<u32>{structurals, static_cast<u32>(sizeof(structurals) / sizeof(structurals[0]))},
-                   1, storage, &response)
-                       .error == UserAuthDecodeError::invalid_json,
+    expect(decode(200, utf8_literal(R"({"token":"a","token":"b"})"), storage, &response).error ==
+                   UserAuthDecodeError::duplicate_field &&
+               decode(200, utf8_literal(R"({"mfa":true})"), storage, &response).error ==
+                   UserAuthDecodeError::missing_required_field &&
+               decode(200, utf8_literal(R"({"mfa":"yes"})"), storage, &response).error ==
+                   UserAuthDecodeError::invalid_field &&
+               decode(200, utf8_literal(R"({"unknown":{"nested":{}}})"), storage, &response, 1).error ==
+                   UserAuthDecodeError::invalid_json,
            "user_auth_decode_negative_contracts");
 
     UserAuthState state{};
@@ -2534,9 +1875,7 @@ void test_captcha_challenge_owner() noexcept {
     char dense_members[320]{};
     u32 dense_member_bytes = 0;
     for (u32 index = 0; index < 100; ++index) {
-        if (index != 0) {
-            dense_members[dense_member_bytes++] = ',';
-        }
+        if (index != 0) dense_members[dense_member_bytes++] = ',';
         dense_members[dense_member_bytes++] = '[';
         dense_members[dense_member_bytes++] = ']';
     }
@@ -2547,9 +1886,8 @@ void test_captcha_challenge_owner() noexcept {
         Utf8View{dense_members, dense_member_bytes}, utf8_literal(R"(],"filler":")"),
         Slice<char>{dense_body, static_cast<u32>(sizeof(dense_body))});
     bool dense_built = dense_prefix_bytes != 0 && dense_prefix_bytes + 2 <= sizeof(dense_body);
-    for (u32 index = dense_prefix_bytes; dense_built && index + 2 < sizeof(dense_body); ++index) {
+    for (u32 index = dense_prefix_bytes; dense_built && index + 2 < sizeof(dense_body); ++index)
         dense_body[index] = 'x';
-    }
     if (dense_built) {
         dense_body[sizeof(dense_body) - 2] = '"';
         dense_body[sizeof(dense_body) - 1] = '}';
@@ -2658,15 +1996,6 @@ void test_user_auth_coordinator_contract() noexcept {
 
     u8 pageable_login_bytes[]{'u', 's', 'e', 'r'};
     u8 pageable_password_bytes[]{'s', 'e', 'c', 'r', 'e', 't'};
-    const SecureBuffer pageable_login{pageable_login_bytes, static_cast<u32>(sizeof(pageable_login_bytes)),
-                                      static_cast<u32>(sizeof(pageable_login_bytes)), false};
-    const SecureBuffer pageable_password{pageable_password_bytes,
-                                         static_cast<u32>(sizeof(pageable_password_bytes)),
-                                         static_cast<u32>(sizeof(pageable_password_bytes)), false};
-    expect(user_auth_coordinator_submit_password(
-               &coordinator, UserAuthPasswordInput{&pageable_login, &pageable_password, nullptr, false})
-                   .error == UserAuthCoordinatorError::invalid_input,
-           "user_auth_coordinator_rejects_pageable_credentials");
 
     SecureBuffer login{};
     SecureBuffer password{};

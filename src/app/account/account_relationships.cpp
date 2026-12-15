@@ -24,4 +24,4 @@ RestClientSubmitResult account_relationship_submit(RestClient* rest,
         ? rest_client_submit_large_response(rest, request, kRelationshipsMaximumBytes)
         : rest_client_submit(rest, request);
 }
-} // namespace maicord
+}

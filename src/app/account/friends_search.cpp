@@ -15,12 +15,11 @@ bool friends_search_documents_initialize(FriendsSearchDocuments* documents) noex
     return true;
 }
 void friends_search_documents_release(FriendsSearchDocuments* documents) noexcept {
-    for (auto& model : documents->models)
-        message_composer_release(&model);
+    for (auto& model : documents->models) message_composer_release(&model);
     message_composer_release(&documents->note);
     reset_value(documents);
 }
 MessageComposer* friends_search_document(FriendsSearchDocuments* documents, UiFriendsTab tab) noexcept {
     return tab <= UiFriendsTab::add_friend ? &documents->models[static_cast<u32>(tab)] : nullptr;
 }
-} // namespace maicord::app_detail
+}

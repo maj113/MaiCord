@@ -12,19 +12,19 @@ void finish(AccountSwitch* machine, AccountSwitchOutcome outcome) noexcept {
 // Returns to the account the switch started from. Its profile is unchanged,
 // so the ordinary restore path brings it back.
 void revert(AccountSwitch* machine, AccountSwitchOutcome outcome) noexcept {
-    const bool restored = account_switch_select(machine->source_slot) && account_switch_attach();
+    account_switch_select(machine->source_slot);
+    const bool restored = account_switch_attach();
     finish(machine, restored ? outcome : AccountSwitchOutcome::failed);
 }
 
-} // namespace
+}
 
 bool account_switch_busy(const AccountSwitch& machine) noexcept {
     return machine.phase != AccountSwitchPhase::idle;
 }
 
 bool account_switch_begin(AccountSwitch* machine, AccountSwitchKind kind, u32 source_slot, u32 target_slot) noexcept {
-    if (account_switch_busy(*machine) || source_slot == target_slot)
-        return false;
+    if (account_switch_busy(*machine) || source_slot == target_slot) return false;
     if (!account_switch_stop_begin()) {
         machine->outcome = AccountSwitchOutcome::failed;
         return false;
@@ -42,11 +42,9 @@ bool account_switch_begin(AccountSwitch* machine, AccountSwitchKind kind, u32 so
 }
 
 bool account_switch_pump(AccountSwitch* machine) noexcept {
-    if (machine->phase != AccountSwitchPhase::stopping)
-        return false;
+    if (machine->phase != AccountSwitchPhase::stopping) return false;
     const AccountSwitchStop stop = account_switch_stop_poll();
-    if (stop == AccountSwitchStop::pending)
-        return false;
+    if (stop == AccountSwitchStop::pending) return false;
     if (stop == AccountSwitchStop::failed) {
         if (machine->stop_attempts < kAccountSwitchStopAttempts && account_switch_stop_begin()) {
             ++machine->stop_attempts;
@@ -55,10 +53,7 @@ bool account_switch_pump(AccountSwitch* machine) noexcept {
         finish(machine, AccountSwitchOutcome::failed);
         return true;
     }
-    if (!account_switch_select(machine->target_slot)) {
-        revert(machine, AccountSwitchOutcome::reverted);
-        return true;
-    }
+    account_switch_select(machine->target_slot);
     if (machine->kind == AccountSwitchKind::add_account) {
         if (account_switch_open_login()) {
             machine->phase = AccountSwitchPhase::login;
@@ -77,8 +72,7 @@ bool account_switch_pump(AccountSwitch* machine) noexcept {
 }
 
 bool account_switch_login_finished(AccountSwitch* machine, bool authenticated) noexcept {
-    if (machine->phase != AccountSwitchPhase::login)
-        return false;
+    if (machine->phase != AccountSwitchPhase::login) return false;
     if (authenticated) {
         account_switch_commit(machine->target_slot);
         finish(machine, AccountSwitchOutcome::added);
@@ -88,4 +82,4 @@ bool account_switch_login_finished(AccountSwitch* machine, bool authenticated) n
     return true;
 }
 
-} // namespace maicord
+}

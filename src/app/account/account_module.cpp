@@ -14,6 +14,11 @@
 #include "maicord/app/chat/polls/account_message_poll.hpp"
 #include "maicord/app/notifications/account_notification_settings.hpp"
 #include "maicord/app/chat/account_private_channel.hpp"
+#if defined(MAICORD_TOUCH_SHELL)
+#include "maicord/app/account/account_remote_auth.hpp"
+#include "maicord/app/chat/account_preload_messages.hpp"
+#include "maicord/app/chat/account_saved_messages.hpp"
+#endif
 #include "maicord/app/guild/account_guild_invite.hpp"
 #include "maicord/core/data_path.hpp"
 #include "maicord/core/decimal.hpp"
@@ -33,6 +38,7 @@
 #include "maicord/protocol/messages/edit.hpp"
 #include "maicord/protocol/messages/interaction.hpp"
 #include "maicord/protocol/messages/interaction_data.hpp"
+#include "../shell/owner.hpp"
 
 namespace maicord {
 namespace account_module_detail {
@@ -42,7 +48,7 @@ bool copy_path(const wchar_t* source, wchar_t* destination) noexcept {
     return source[0] && wide_append(destination, kAccountProfileMaximumPathCharacters, &length, source);
 }
 
-} // namespace account_module_detail
+}
 namespace {
 
 // The heartbeat session the session file keeps, or null.
@@ -54,7 +60,7 @@ bool snapshot_is_persistable(const GatewayUserSessionSnapshot& snapshot) noexcep
     return snapshot.profile_id != 0 && snapshot.has_resume && gateway_resume_validate(snapshot.resume);
 }
 
-} // namespace
+}
 namespace account_module_detail {
 
 bool save_snapshot(AccountModuleRuntime* runtime, const GatewayUserSessionSnapshot& snapshot,
@@ -64,9 +70,8 @@ bool save_snapshot(AccountModuleRuntime* runtime, const GatewayUserSessionSnapsh
     u32 cookie_revision = 0;
     const bool cookies = cookie_jar_has_persistent(&runtime->cookies, &cookie_revision);
     if (runtime->coordinator.state.error == UserAccountCoordinatorError::authentication_rejected ||
-        snapshot.profile_id == 0 || (!snapshot_is_persistable(snapshot) && !heartbeat && !cookies)) {
+        snapshot.profile_id == 0 || (!snapshot_is_persistable(snapshot) && !heartbeat && !cookies))
         return true;
-    }
     if (account_session_save_state_current(runtime->save_state, snapshot, heartbeat, cookie_revision,
                                            include_sequence)) {
         ++runtime->session_save_skips;
@@ -94,7 +99,6 @@ void persist_refreshed_credential(AccountModuleRuntime* runtime, bool retry) noe
     SecureBuffer taken{};
     const bool fresh = user_account_coordinator_take_refreshed_credential(&runtime->coordinator, &taken);
     if (fresh) {
-        // A newer token replaces one still waiting for its save.
         secure_buffer_release(&runtime->refreshed_credential);
         secure_buffer_transfer(&runtime->refreshed_credential, &taken);
     }
@@ -106,13 +110,14 @@ void persist_refreshed_credential(AccountModuleRuntime* runtime, bool retry) noe
         secure_buffer_release(&runtime->refreshed_credential);
 }
 
-} // namespace account_module_detail
+}
 namespace {
 
+// The session file follows the session at most every kSessionAutosaveIntervalMs, at the first pump after it: the
+// deadline wakes nothing. What the file keeps changes only with work that pumps (a READY or RESUMED, a REST response's
+// cookies, a refreshed token), and a live connection pumps at least with each heartbeat's ACK.
 void autosave_if_due(AccountModuleRuntime* runtime, u64 monotonic_now_ms) noexcept {
-    if (monotonic_now_ms < runtime->next_autosave_at_ms) {
-        return;
-    }
+    if (monotonic_now_ms < runtime->next_autosave_at_ms) return;
     GatewayUserSessionSnapshot snapshot;
     const bool captured = user_account_coordinator_snapshot_session(&runtime->coordinator, &snapshot);
     const bool saved = !captured || save_snapshot(runtime, snapshot, false);
@@ -121,7 +126,7 @@ void autosave_if_due(AccountModuleRuntime* runtime, u64 monotonic_now_ms) noexce
         deadline_after(monotonic_now_ms, saved ? kSessionAutosaveIntervalMs : kSessionAutosaveRetryMs);
 }
 
-} // namespace
+}
 namespace account_module_detail {
 
 AccountModuleStatus build_status(AccountModuleRuntime* runtime) noexcept {
@@ -147,11 +152,9 @@ AccountModuleStatus build_status(AccountModuleRuntime* runtime) noexcept {
     status.error = status.failed ? AccountModuleError::coordinator : AccountModuleError::none;
     if (coordinator.phase != UserAccountCoordinatorPhase::failed &&
         coordinator.phase != UserAccountCoordinatorPhase::stopping &&
-        coordinator.phase != UserAccountCoordinatorPhase::stopped) {
-        status.next_wake_at_ms = earliest_deadline(status.next_wake_at_ms, runtime->next_autosave_at_ms);
+        coordinator.phase != UserAccountCoordinatorPhase::stopped)
         status.next_wake_at_ms = earliest_deadline(status.next_wake_at_ms,
                                                    account_media_worker_next_wake_at_ms(&runtime->media));
-    }
     return status;
 }
 
@@ -162,26 +165,24 @@ AccountModuleStatus stop_failure(AccountModuleRuntime* runtime, AccountModuleErr
     return status;
 }
 
-} // namespace account_module_detail
+}
 namespace {
 
 // Drops a runtime whose start failed: stops the media worker and releases the profile when they
 // were started, and wipes the runtime before it is freed.
 __declspec(noinline) void discard_runtime(AccountModuleRuntime* runtime, AccountProfile* profile = nullptr,
                                           bool stop_media = false) noexcept {
-    if (stop_media)
-        account_media_worker_stop(&runtime->media, 5'000);
-    if (profile)
-        account_profile_release(profile);
-    SecureZeroMemory(runtime, sizeof(*runtime));
+    if (stop_media) account_media_worker_stop(&runtime->media, 5'000);
+    if (profile) account_profile_release(profile);
+    app_detail::owner_wipe_written(runtime, sizeof(*runtime));
     pages_release(runtime);
 }
-} // namespace
+}
 
 AccountModuleStartResult account_module_start(const wchar_t* profile_path, const wchar_t* session_path,
                                               u64 monotonic_now_ms) noexcept {
     AccountModuleStartResult result{};
-    auto* runtime = commit_pages<AccountModuleRuntime>();
+    auto* runtime = app_detail::owner_allocate<AccountModuleRuntime>();
     if (!runtime) {
         result.error = AccountModuleError::memory;
         result.native_error = thread_last_error();
@@ -218,9 +219,8 @@ AccountModuleStartResult account_module_start(const wchar_t* profile_path, const
         session.ok() ? persisted_heartbeat(restored_heartbeat) : nullptr;
     u32 cookie_revision = 0;
     const bool cookies = cookie_jar_has_persistent(&runtime->cookies, &cookie_revision);
-    if (session.ok() && (snapshot_is_persistable(restored) || heartbeat || cookies)) {
+    if (session.ok() && (snapshot_is_persistable(restored) || heartbeat || cookies))
         account_session_save_state_record(&runtime->save_state, restored, heartbeat, cookie_revision);
-    }
     // An account that just signed in continues with the login page's cookies,
     // which replace any saved ones; they are saved with its session.
     signed_out_adopt_cookies(profile.metadata.profile_id, &runtime->cookies);
@@ -243,7 +243,6 @@ AccountModuleStartResult account_module_start(const wchar_t* profile_path, const
     // Saved desired status arrives with READY; avoid a transient Online publish
     // while an account's Invisible preference is still unknown to this process.
     configuration.configuration.status = GatewayUserStatus::invisible;
-    // The client reports its focus once started (client_focus).
     if (!client_session_metadata_initialize(
             &runtime->client_metadata, configuration.configuration.properties,
             {configuration.discord_locale, configuration.discord_locale_bytes}, heartbeat, false)) {
@@ -286,9 +285,7 @@ AccountModuleStatus account_module_pump(void* instance, u64 monotonic_now_ms) no
                                                  &runtime->client_configuration.configuration,
                                                  monotonic_now_ms);
     }
-    if (!account_media_worker_healthy(&runtime->media)) {
-        return module_failure(AccountModuleError::media);
-    }
+    if (!account_media_worker_healthy(&runtime->media)) return module_failure(AccountModuleError::media);
     account_media_worker_expire_retries(&runtime->media, monotonic_now_ms);
     account_soundboard_pump(&runtime->soundboard, user_account_coordinator_gateway(&runtime->coordinator),
                             monotonic_now_ms);
@@ -301,9 +298,7 @@ u32 account_module_notification_handles(void* instance, HANDLE* output, u32 capa
     // The coordinator writes at most three handles, so the media, upload and download handles always fit.
     u32 count = user_account_coordinator_notification_handles(&runtime->coordinator, output);
     const HANDLE media = account_media_worker_notification_handle(&runtime->media);
-    if (media) {
-        output[count++] = media;
-    }
+    if (media) output[count++] = media;
     if (runtime->upload.notification && !runtime->upload.stop_requested)
         output[count++] = runtime->upload.notification;
     if (runtime->download && runtime->download->transfer.notification && !runtime->download->transfer.stop_requested)
@@ -314,9 +309,7 @@ u32 account_module_notification_handles(void* instance, HANDLE* output, u32 capa
     return count;
 }
 
-void* account_module_gateway_source(void* instance) noexcept {
-    return module_gateway(instance);
-}
+void* account_module_gateway_source(void* instance) noexcept { return module_gateway(instance); }
 
 GatewayClientPopResult account_module_gateway_pop(void* source, GatewayClientEvent* event,
                                                   Slice<u8> payload_output) noexcept {
@@ -332,17 +325,36 @@ GatewayStateRecoveryResult account_module_gateway_refresh(void* instance) noexce
     return gateway_client_request_fresh_state(module_gateway(instance));
 }
 
+#if defined(MAICORD_ACCOUNT_IMAGE)
+bool account_module_gateway_session(void* instance, GatewayUserSessionSnapshot* session) noexcept {
+    return user_account_coordinator_snapshot_session(&static_cast<AccountModuleRuntime*>(instance)->coordinator,
+                                                     session);
+}
+
+bool account_module_gateway_connect_now(void* instance) noexcept {
+    GatewayClient* gateway = module_gateway(instance);
+    return gateway && gateway_client_connect_now(gateway);
+}
+
+void account_module_gateway_background(void* instance, bool background, const GatewayParkedList& parked) noexcept {
+    if (GatewayClient* gateway = module_gateway(instance))
+        gateway_client_set_background(gateway, background, parked);
+}
+
+void account_module_gateway_park(void* instance) noexcept {
+    if (GatewayClient* gateway = module_gateway(instance)) gateway_client_park(gateway);
+}
+#endif
+
 RestClientSubmitResult account_module_private_conversation(void* instance,
                                                            PrivateConversationOperation operation,
                                                            u64 id, u64 request_id) noexcept {
     const RestClientSubmitResult invalid{RestClientSubmitError::invalid_input};
     auto* rest = module_rest(instance);
-    if (!rest || !request_id)
-        return invalid;
+    if (!rest || !request_id) return invalid;
     u8 target[96]{}, body[64]{};
     const auto written = private_conversation_write(operation, id, {target, 96}, {body, 64});
-    if (!written.ok)
-        return invalid;
+    if (!written.ok) return invalid;
     return rest_client_submit(rest, {target, written.target_bytes},
                               {body, written.body_bytes},
                               private_conversation_route(operation, id),
@@ -356,12 +368,10 @@ RestClientSubmitResult account_module_history_submit(void* instance, u64 channel
     // The restored channel's first page may go out before READY.
     RestClient* rest =
         user_account_coordinator_startup_rest(&static_cast<AccountModuleRuntime*>(instance)->coordinator);
-    if (!rest || request_id == 0)
-        return kInvalidSubmit;
+    if (!rest || request_id == 0) return kInvalidSubmit;
     u8 target[128];
     const auto written = write_message_history_target(channel_id, *query, {target, sizeof(target)});
-    if (!written.ok())
-        return kInvalidSubmit;
+    if (!written.ok()) return kInvalidSubmit;
     // A page of 25 long messages, each replying to one like it, passes the configured 256 KiB response. Discord's
     // limits allow about 80 KB a message, so a page may hold kRestClientMaximumResponseBytes.
     return rest_client_submit_large_response(
@@ -400,8 +410,7 @@ AccountUploadResult account_module_upload(void* instance, AccountUploadOperation
             // A failed start can leave a partially started transport. Reap
             // without blocking, keeping its ID until release joins it.
             result.released = https_file_upload_release(&runtime->upload, 0);
-            if (!result.released)
-                runtime->upload_id = id;
+            if (!result.released) runtime->upload_id = id;
         }
     } else {
         if (runtime->upload_id != id) {
@@ -413,8 +422,7 @@ AccountUploadResult account_module_upload(void* instance, AccountUploadOperation
                 result.submit_error = HttpsFileUploadError::worker;
         } else if (operation == AccountUploadOperation::release) {
             result.released = https_file_upload_release(&runtime->upload, 0);
-            if (result.released)
-                runtime->upload_id = 0;
+            if (result.released) runtime->upload_id = 0;
         } else if (operation != AccountUploadOperation::status) {
             result.submit_error = HttpsFileUploadError::invalid_input;
             return result;
@@ -480,8 +488,7 @@ AccountDownloadResult account_module_download(void* instance, AccountDownloadOpe
         }
     }
     auto& transfer = runtime->download->transfer;
-    if (transfer.notification)
-        event_reset(transfer.notification);
+    if (transfer.notification) event_reset(transfer.notification);
     result.transfer = https_file_download_status(&transfer);
     return result;
 }
@@ -490,14 +497,12 @@ RestClientSubmitResult account_module_attachment_upload(void* instance, u64 chan
                                                         Utf8View filename, u64 file_bytes,
                                                         u64 request_id) noexcept {
     RestClient* rest = module_rest(instance);
-    if (!rest || !request_id)
-        return {RestClientSubmitError::invalid_input};
+    if (!rest || !request_id) return {RestClientSubmitError::invalid_input};
     u8 target[96];
     u8* const body = g_request_body;
     const auto written = attachment_upload_write(channel_id, id, filename, file_bytes,
                                                  {target, sizeof(target)}, {body, 8 * 1024});
-    if (!written.ok)
-        return {RestClientSubmitError::invalid_input};
+    if (!written.ok) return {RestClientSubmitError::invalid_input};
     const auto result = rest_client_submit(rest, {target, written.target_bytes},
                                            {body, written.body_bytes},
                                            attachment_upload_route(channel_id),
@@ -536,9 +541,7 @@ account_module_message_submit(void* instance, u64 channel_id, Utf8View content, 
                               ConstSlice<UploadedAttachment> attachments, ConstSlice<u64> sticker_ids,
                               u64 request_id, bool mention_reply_author, u32 flags) noexcept {
     RestClient* rest = module_rest(instance);
-    if (!rest || channel_id == 0 || nonce == 0 || request_id == 0) {
-        return kInvalidSubmit;
-    }
+    if (!rest || channel_id == 0 || nonce == 0 || request_id == 0) return kInvalidSubmit;
     u8 target[96];
     const MessageCreateWriteResult target_written =
         write_message_create_target(channel_id, Slice<u8>{target, sizeof(target)});
@@ -570,8 +573,7 @@ RestClientSubmitResult account_module_message_forward(void* instance, u64 destin
 RestClientSubmitResult account_module_message_delete(void* instance, u64 channel_id, u64 message_id,
                                                      u64 request_id) noexcept {
     RestClient* rest = module_rest(instance);
-    if (!rest || channel_id == 0 || message_id == 0 || request_id == 0)
-        return kInvalidSubmit;
+    if (!rest || channel_id == 0 || message_id == 0 || request_id == 0) return kInvalidSubmit;
     u8 target[128];
     const auto written = write_message_delete_target(channel_id, message_id, {target, sizeof(target)});
     return submit_channel_target(rest, written.ok(), target, written.bytes, kMessageDeleteRouteId, channel_id,
@@ -581,9 +583,7 @@ RestClientSubmitResult account_module_message_delete(void* instance, u64 channel
 RestClientSubmitResult account_module_message_edit(void* instance, u64 channel_id, u64 message_id,
                                                    Utf8View content, u64 request_id) noexcept {
     RestClient* rest = module_rest(instance);
-    if (!rest || channel_id == 0 || message_id == 0 || request_id == 0) {
-        return kInvalidSubmit;
-    }
+    if (!rest || channel_id == 0 || message_id == 0 || request_id == 0) return kInvalidSubmit;
     u8 target[128];
     const auto target_written = write_message_delete_target(channel_id, message_id, {target, sizeof(target)});
     const MessageEditWriteResult body_written =
@@ -598,8 +598,7 @@ RestClientSubmitResult account_module_message_reaction(void* instance, u64 chann
                                                        MessageReactionType type, bool add,
                                                        u64 request_id) noexcept {
     RestClient* rest = module_rest(instance);
-    if (!rest || channel_id == 0 || message_id == 0 || request_id == 0)
-        return kInvalidSubmit;
+    if (!rest || channel_id == 0 || message_id == 0 || request_id == 0) return kInvalidSubmit;
     u8 target[kMessageReactionMaximumTargetBytes];
     const auto written = write_message_reaction_target(channel_id, message_id, emoji_id, emoji_name, type, add,
                                                        {target, sizeof(target)});
@@ -632,12 +631,10 @@ RestClientSubmitResult account_module_application_command(void* instance, u64 ch
     const RestClientSubmitResult invalid{RestClientSubmitError::invalid_input};
     auto* runtime = static_cast<AccountModuleRuntime*>(instance);
     auto* rest = user_account_coordinator_rest(&runtime->coordinator, true);
-    if (!rest || !request_id || operation > 8)
-        return invalid;
+    if (!rest || !request_id || operation > 8) return invalid;
     // 7/8: the built-in /nick (guild) and /thread (channel); data is the JSON body.
     if (operation >= app_detail::kBuiltinCommandNick) {
-        if (!data.bytes || !utf8_validate(data).valid)
-            return invalid;
+        if (!data.bytes || !utf8_validate(data).valid) return invalid;
         u8 target[96];
         const auto request = app_detail::builtin_command_request(
             operation, guild, channel, {reinterpret_cast<const u8*>(data.data), data.bytes}, request_id,
@@ -675,8 +672,7 @@ RestClientSubmitResult account_module_message_interaction(void* instance,
                                                           u64 request_id) noexcept {
     auto* runtime = static_cast<AccountModuleRuntime*>(instance);
     auto* rest = user_account_coordinator_rest(&runtime->coordinator, true);
-    if (!rest || !request_id)
-        return kInvalidSubmit;
+    if (!rest || !request_id) return kInvalidSubmit;
     return submit_interaction(
         runtime, rest,
         [](const void* context, Utf8View session_id, ProtocolWriter* body) noexcept {
@@ -690,8 +686,7 @@ RestClientSubmitResult account_module_profile_get(void* instance, u64 user, u64 
                                                   u8 operation, Utf8View value) noexcept {
     const RestClientSubmitResult invalid{RestClientSubmitError::invalid_input};
     auto* rest = module_rest(instance, true);
-    if (!rest || !user || !request_id)
-        return invalid;
+    if (!rest || !user || !request_id) return invalid;
     u8 target[256];
     u8* const body = g_request_body;
     ConstSlice<u8> path{target, 0}, payload{};
@@ -726,18 +721,15 @@ RestClientSubmitResult account_module_profile_get(void* instance, u64 user, u64 
             u64 ids[kUserActivityMaximum];
             u32 count = 0, begin = 0;
             for (u32 i = 0; i <= value.bytes; ++i) {
-                if (i < value.bytes && value.data[i] != ',')
-                    continue;
+                if (i < value.bytes && value.data[i] != ',') continue;
                 if (count == kUserActivityMaximum || !snowflake_parse({value.data + begin, i - begin}, &ids[count]))
                     return invalid;
                 ++count;
                 begin = i + 1;
             }
             bytes = user_activity_applications_target({ids, count}, {target, sizeof(target)});
-        } else
-            bytes = user_activity_metadata_target(user, value, guild, {target, sizeof(target)});
-        if (!bytes)
-            return invalid;
+        } else bytes = user_activity_metadata_target(user, value, guild, {target, sizeof(target)});
+        if (!bytes) return invalid;
         path.count = bytes;
         route = operation == 5 ? 0x41505053u : 0x414d4554u;
     } else {
@@ -785,7 +777,7 @@ AccountLoginStatus module_login_start_mode(void** instance, const wchar_t* profi
     return login_status(runtime);
 }
 
-} // namespace
+}
 AccountLoginStatus account_module_login_start(void** instance, const wchar_t* profile_path) noexcept {
     return module_login_start_mode(instance, profile_path, false);
 }
@@ -797,9 +789,7 @@ AccountLoginStatus account_module_login_start_reset(void** instance, const wchar
 namespace {
 
 bool ensure_user_auth_coordinator(AccountLoginRuntime* runtime) noexcept {
-    if (runtime->coordinator_started) {
-        return true;
-    }
+    if (runtime->coordinator_started) return true;
     const UserAuthCoordinatorResult started = runtime->reset_mode
                                                   ? user_auth_coordinator_start_reset(&runtime->coordinator)
                                                   : user_auth_coordinator_start(&runtime->coordinator);
@@ -811,37 +801,30 @@ bool ensure_user_auth_coordinator(AccountLoginRuntime* runtime) noexcept {
     return true;
 }
 
-} // namespace
+}
 AccountLoginStatus account_module_login_submit_password(void* instance, const SecureBuffer* login,
                                                         const SecureBuffer* password) noexcept {
     auto* runtime = static_cast<AccountLoginRuntime*>(instance);
     if (runtime->remote_mode || runtime->reset_mode ||
-        runtime->browser_mode) {
+        runtime->browser_mode)
         return account_login_invalid_input();
-    }
-    if (!ensure_user_auth_coordinator(runtime)) {
-        return login_status(runtime);
-    }
+    if (!ensure_user_auth_coordinator(runtime)) return login_status(runtime);
     runtime->last_event = UserAuthCoordinatorEventKind::none;
     runtime->error_code = 0;
     runtime->mfa_capabilities = 0;
     const UserAuthCoordinatorResult submitted = user_auth_coordinator_submit_password(
         &runtime->coordinator, UserAuthPasswordInput{login, password, nullptr, false});
-    if (submitted.ok())
-        runtime->recovery_mode = false;
-    else
-        runtime->error = AccountLoginError::coordinator;
+    if (submitted.ok()) runtime->recovery_mode = false;
+    else runtime->error = AccountLoginError::coordinator;
     return login_status(runtime);
 }
 
 AccountLoginStatus account_module_login_submit_recovery(void* instance, const SecureBuffer* login) noexcept {
     auto* runtime = static_cast<AccountLoginRuntime*>(instance);
     if (runtime->remote_mode || runtime->reset_mode || runtime->browser_mode ||
-        runtime->profile_saved || account_profile_promotion_has_credential(runtime->promotion)) {
+        runtime->profile_saved || account_profile_promotion_has_credential(runtime->promotion))
         return account_login_invalid_input();
-    }
-    if (!ensure_user_auth_coordinator(runtime))
-        return login_status(runtime);
+    if (!ensure_user_auth_coordinator(runtime)) return login_status(runtime);
     const auto submitted = user_auth_coordinator_submit_recovery(&runtime->coordinator, login);
     runtime->error = submitted.ok() ? AccountLoginError::none : AccountLoginError::coordinator;
     if (submitted.ok()) {
@@ -859,11 +842,9 @@ AccountLoginStatus account_module_login_start_browser(void* instance, u64 genera
     auto* runtime = static_cast<AccountLoginRuntime*>(instance);
     if (!generation || runtime->browser_mode || runtime->remote_mode || runtime->reset_mode ||
         runtime->coordinator_started || runtime->profile_saved || timeout_ms < 1000 ||
-        timeout_ms > 300000) {
+        timeout_ms > 300000)
         return account_login_invalid_input();
-    }
-    if (!ensure_user_auth_coordinator(runtime))
-        return login_status(runtime);
+    if (!ensure_user_auth_coordinator(runtime)) return login_status(runtime);
     runtime->browser_mode = true;
     if (!browser_login_start(&runtime->browser, generation, timeout_ms).ok())
         runtime->error = AccountLoginError::browser_auth;
@@ -883,8 +864,7 @@ AccountLoginStatus account_module_login_submit_verification(void* instance,
     auto* runtime = static_cast<AccountLoginRuntime*>(instance);
     if (runtime->remote_mode || runtime->reset_mode || runtime->browser_mode)
         return account_login_invalid_input();
-    if (!ensure_user_auth_coordinator(runtime))
-        return login_status(runtime);
+    if (!ensure_user_auth_coordinator(runtime)) return login_status(runtime);
     const UserAuthCoordinatorResult submitted =
         user_auth_coordinator_submit_verification(&runtime->coordinator, link_token);
     if (!submitted.ok()) {
@@ -916,18 +896,16 @@ AccountLoginStatus phone_submitted(AccountLoginRuntime* runtime, bool ok) noexce
     return login_status(runtime);
 }
 
-} // namespace
+}
 AccountLoginStatus account_module_login_submit_phone_verify(void* instance,
                                                             const SecureBuffer* code) noexcept {
     auto* runtime = static_cast<AccountLoginRuntime*>(instance);
-    if (!phone_recovery_ready(runtime))
-        return account_login_invalid_input();
+    if (!phone_recovery_ready(runtime)) return account_login_invalid_input();
     return phone_submitted(runtime, user_auth_coordinator_submit_phone_verify(&runtime->coordinator, code).ok());
 }
 AccountLoginStatus account_module_login_submit_phone_resend(void* instance) noexcept {
     auto* runtime = static_cast<AccountLoginRuntime*>(instance);
-    if (!phone_recovery_ready(runtime))
-        return account_login_invalid_input();
+    if (!phone_recovery_ready(runtime)) return account_login_invalid_input();
     return phone_submitted(runtime, user_auth_coordinator_submit_phone_resend(&runtime->coordinator).ok());
 }
 SecureBufferResult account_module_login_take_phone_reset_token(void* instance, u64 generation,
@@ -941,15 +919,12 @@ SecureBufferResult account_module_login_take_phone_reset_token(void* instance, u
 AccountLoginStatus account_module_login_submit_mfa(void* instance, const SecureBuffer* code,
                                                    UserAuthMfaType type) noexcept {
     auto* runtime = static_cast<AccountLoginRuntime*>(instance);
-    if (runtime->remote_mode || !runtime->coordinator_started)
-        return account_login_invalid_input();
+    if (runtime->remote_mode || !runtime->coordinator_started) return account_login_invalid_input();
     runtime->last_event = UserAuthCoordinatorEventKind::none;
     runtime->error_code = 0;
     const UserAuthCoordinatorResult submitted =
         user_auth_coordinator_submit_mfa(&runtime->coordinator, UserAuthMfaInput{code, nullptr, type});
-    if (!submitted.ok()) {
-        runtime->error = AccountLoginError::coordinator;
-    }
+    if (!submitted.ok()) runtime->error = AccountLoginError::coordinator;
     return login_status(runtime);
 }
 
@@ -957,11 +932,9 @@ AccountLoginStatus account_module_login_submit_reset(void* instance, const Secur
                                                      const SecureBuffer* password) noexcept {
     auto* runtime = static_cast<AccountLoginRuntime*>(instance);
     if (!runtime->reset_mode || runtime->remote_mode || runtime->profile_saved ||
-        account_profile_promotion_has_credential(runtime->promotion)) {
+        account_profile_promotion_has_credential(runtime->promotion))
         return account_login_invalid_input();
-    }
-    if (!ensure_user_auth_coordinator(runtime))
-        return login_status(runtime);
+    if (!ensure_user_auth_coordinator(runtime)) return login_status(runtime);
     const auto submitted = user_auth_coordinator_submit_reset(&runtime->coordinator, link_token, password);
     runtime->error = submitted.ok() ? AccountLoginError::none : AccountLoginError::coordinator;
     if (submitted.ok()) {
@@ -975,14 +948,11 @@ AccountLoginStatus account_module_login_submit_reset(void* instance, const Secur
 
 AccountLoginStatus account_module_login_send_sms(void* instance) noexcept {
     auto* runtime = static_cast<AccountLoginRuntime*>(instance);
-    if (runtime->remote_mode || !runtime->coordinator_started)
-        return account_login_invalid_input();
+    if (runtime->remote_mode || !runtime->coordinator_started) return account_login_invalid_input();
     runtime->last_event = UserAuthCoordinatorEventKind::none;
     const UserAuthCoordinatorResult submitted =
         user_auth_coordinator_submit_sms_send(&runtime->coordinator);
-    if (!submitted.ok()) {
-        runtime->error = AccountLoginError::coordinator;
-    }
+    if (!submitted.ok()) runtime->error = AccountLoginError::coordinator;
     return login_status(runtime);
 }
 
@@ -991,9 +961,8 @@ AccountLoginStatus account_module_login_start_remote_auth(void* instance) noexce
     if (runtime->remote_mode || runtime->reset_mode || runtime->browser_mode ||
         runtime->profile_saved ||
         (runtime->coordinator_started &&
-         user_auth_coordinator_status(&runtime->coordinator).phase != UserAuthCoordinatorPhase::idle)) {
+         user_auth_coordinator_status(&runtime->coordinator).phase != UserAuthCoordinatorPhase::idle))
         return account_login_invalid_input();
-    }
     if (runtime->coordinator_started) {
         const UserAuthCoordinatorResult stopped = user_auth_coordinator_stop(&runtime->coordinator, 5'000);
         if (!stopped.ok()) {
@@ -1011,9 +980,7 @@ AccountLoginStatus account_module_login_start_remote_auth(void* instance) noexce
     runtime->remote_status = remote_auth_client_start(&runtime->remote_auth);
     runtime->remote_mode = true;
     runtime->remote_active = runtime->remote_status.ok();
-    if (!runtime->remote_status.ok()) {
-        runtime->error = AccountLoginError::remote_auth;
-    }
+    if (!runtime->remote_status.ok()) runtime->error = AccountLoginError::remote_auth;
     return login_status(runtime);
 }
 
@@ -1031,8 +998,7 @@ bool account_module_login_copy_remote_auth_user(void* instance, Slice<char> outp
 
 AccountLoginStatus account_module_login_cancel_remote_auth(void* instance) noexcept {
     auto* runtime = static_cast<AccountLoginRuntime*>(instance);
-    if (!runtime->remote_mode || !runtime->remote_active)
-        return account_login_invalid_input();
+    if (!runtime->remote_mode || !runtime->remote_active) return account_login_invalid_input();
     runtime->remote_status = remote_auth_client_cancel(&runtime->remote_auth);
     return login_status(runtime);
 }
@@ -1069,6 +1035,11 @@ MAICORD_LANE_ENTRY(account_module_guild_community, account_guild_community_submi
 MAICORD_LANE_ENTRY(account_module_profile_edit, account_profile_edit_submit)
 MAICORD_LANE_ENTRY(account_module_guild_moderation, account_guild_moderation_submit)
 MAICORD_LANE_ENTRY(account_module_guild_automation, account_guild_automation_submit)
+#if defined(MAICORD_TOUCH_SHELL)
+MAICORD_LANE_ENTRY(account_module_preload_messages, account_preload_messages_submit)
+MAICORD_LANE_ENTRY(account_module_remote_auth, account_remote_auth_submit)
+MAICORD_LANE_ENTRY(account_module_saved_messages, account_saved_messages_submit)
+#endif
 #undef MAICORD_LANE_ENTRY
 
 RestClientSubmitResult account_module_relationships(void* instance, RelationshipOperation operation, u64 user_id,
@@ -1162,4 +1133,4 @@ AccountLoginStatus account_module_login_stop(void** instance, u32 timeout_ms) no
     return module_login_stop(instance, timeout_ms);
 }
 
-} // namespace maicord
+}

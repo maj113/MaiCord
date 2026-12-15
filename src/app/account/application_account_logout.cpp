@@ -30,7 +30,7 @@ constexpr u64 kLogoutDeadlineMilliseconds = 10'000;
 constexpr u64 kLogoutAdmissionRetryMilliseconds = 125;
 bool startup_blocked{};
 u64 startup_retry_due{};
-} // namespace
+}
 
 struct ApplicationAccountLogout {
     AccountPaths paths;
@@ -67,8 +67,7 @@ bool form_valid(TextFormOwnerKey key) noexcept {
 }
 void publish(ApplicationAccountLogout& owner, LogoutPhase phase, const char* text, u32 bytes) noexcept {
     const Utf8View status{text, bytes};
-    if (owner.phase == phase && utf8_equal(owner.status, status))
-        return;
+    if (owner.phase == phase && utf8_equal(owner.status, status)) return;
     owner.phase = phase;
     owner.status = status;
     ++owner.revision;
@@ -78,34 +77,29 @@ template <u32 N> void publish(ApplicationAccountLogout& owner, LogoutPhase phase
     publish(owner, phase, text, N - 1);
 }
 bool allocate_owner() noexcept {
-    if (g_app.account_logout)
-        return true;
+    if (g_app.account_logout) return true;
     g_app.account_logout = static_cast<ApplicationAccountLogout*>(
         commit_pages(sizeof(ApplicationAccountLogout)));
     return g_app.account_logout != nullptr;
 }
 void initialize_key(ApplicationAccountLogout& owner, u64 profile, u64 self) noexcept {
     ++g_app.account_logout_lifetime_serial;
-    if (!g_app.account_logout_lifetime_serial)
-        ++g_app.account_logout_lifetime_serial;
+    if (!g_app.account_logout_lifetime_serial) ++g_app.account_logout_lifetime_serial;
     owner.key = {g_app.account_logout_lifetime_serial, profile, self};
     owner.revision = 1;
 }
 bool resolve_paths(ApplicationAccountLogout& owner) noexcept {
-    if (owner.paths_valid)
-        return true;
+    if (owner.paths_valid) return true;
     owner.paths_valid = account_paths_resolve(&owner.paths).ok();
     return owner.paths_valid;
 }
 void cancel_server(ApplicationAccountLogout& owner) noexcept {
-    if (!owner.request_id || owner.cancelled)
-        return;
+    if (!owner.request_id || owner.cancelled) return;
     account_module_logout(owner.source_instance, AccountLogoutOperation::cancel, owner.request_id, nullptr);
     owner.cancelled = true;
 }
 void start_stop(ApplicationAccountLogout& owner) noexcept {
-    if (account_logout_stop_owned(owner.stop))
-        return;
+    if (account_logout_stop_owned(owner.stop)) return;
     owner.admission_due = owner.deadline = 0;
     // Move the entire host out on the UI thread. Any remaining UI reads
     // see a stable empty host; only the worker touches the private copy.
@@ -140,14 +134,11 @@ void cleanup(ApplicationAccountLogout& owner, bool publish_login) noexcept {
     // Release the form before its borrowed account UI storage. Its closed
     // callback observes only this terminal owner, never the stopped module.
     publish(owner, LogoutPhase::complete, nullptr, 0);
-    if (owner.form_bound)
-        application_text_form_cancel_owner(form_valid);
+    if (owner.form_bound) application_text_form_cancel_owner(form_valid);
     owner.committed = false;
     if (publish_login && !owner.login_published) {
         owner.login_published = application_account_publish_logged_out(owner.unconfirmed);
         if (!owner.login_published) {
-            // Credentials are already absent. Keep login blocked
-            // until the neutral login presentation can be rebuilt.
             owner.committed = true;
             owner.startup = true;
             g_app.login.visible = true;
@@ -160,10 +151,8 @@ void stopped(ApplicationAccountLogout& owner, const AccountHostStopResult& resul
              bool publish_login) noexcept {
     // This function is called only after the kernel join has completed.
     if (owner.host_transferred) {
-        if (!result.ok())
-            account_host_move(&g_app.account, &owner.stop_host);
-        else
-            clear_bytes(&owner.stop_host, sizeof(owner.stop_host));
+        if (!result.ok()) account_host_move(&g_app.account, &owner.stop_host);
+        else clear_bytes(&owner.stop_host, sizeof(owner.stop_host));
         owner.host_transferred = false;
     }
     application_account_stop_observed(result, owner.had_account);
@@ -177,11 +166,9 @@ void stopped(ApplicationAccountLogout& owner, const AccountHostStopResult& resul
 }
 bool save(TextFormOwnerKey key, Utf8View) noexcept {
     auto* owner = g_app.account_logout;
-    if (!owner || !owner_key(*owner, key))
-        return false;
+    if (!owner || !owner_key(*owner, key)) return false;
     if (owner->committed) {
-        if (account_logout_stop_owned(owner->stop))
-            return false;
+        if (account_logout_stop_owned(owner->stop)) return false;
         switch (owner->phase) {
         case LogoutPhase::stop_failed:
         case LogoutPhase::stop_start_failed:
@@ -191,8 +178,7 @@ bool save(TextFormOwnerKey key, Utf8View) noexcept {
         case LogoutPhase::startup_recovery:
             cleanup(*owner, true);
             break;
-        default:
-            break;
+        default: break;
         }
         return false;
     }
@@ -209,8 +195,7 @@ bool save(TextFormOwnerKey key, Utf8View) noexcept {
     owner->unconfirmed = true;
     owner->had_account = g_app.account.instance != nullptr;
     ++g_app.login.application_auth_epoch;
-    if (!g_app.login.application_auth_epoch)
-        ++g_app.login.application_auth_epoch;
+    if (!g_app.login.application_auth_epoch) ++g_app.login.application_auth_epoch;
     g_app.login.remote_restart_at_ms = 0;
     owner->request_id = application_next_request_id();
     const u64 now = clock_monotonic_milliseconds();
@@ -218,14 +203,11 @@ bool save(TextFormOwnerKey key, Utf8View) noexcept {
     owner->admission_due = maximum(u64{1}, now);
     publish(*owner, LogoutPhase::admission, "Logging out…");
     application_prepare_account_stop();
-    // Quiescence invalidates the old account scope. From here
-    // on, the accepted owner key is a pure value and no longer reads the source.
     return false;
 }
 ApplicationTextFormProgress progress(TextFormOwnerKey key) noexcept {
     const auto* owner = g_app.account_logout;
-    if (!owner || !owner_key(*owner, key))
-        return {{}, {}, 0, false, false, true, false, false};
+    if (!owner || !owner_key(*owner, key)) return {{}, {}, 0, false, false, true, false, false};
     const bool retry =
         owner->phase == LogoutPhase::marker_failed || owner->phase == LogoutPhase::stop_start_failed ||
         owner->phase == LogoutPhase::stop_failed || owner->phase == LogoutPhase::forget_failed ||
@@ -241,15 +223,12 @@ ApplicationTextFormProgress progress(TextFormOwnerKey key) noexcept {
 }
 void closed(TextFormOwnerKey key) noexcept {
     auto* owner = g_app.account_logout;
-    if (!owner || !owner_key(*owner, key))
-        return;
+    if (!owner || !owner_key(*owner, key)) return;
     owner->form_bound = false;
-    if (!owner->committed)
-        publish(*owner, LogoutPhase::complete, nullptr, 0);
+    if (!owner->committed) publish(*owner, LogoutPhase::complete, nullptr, 0);
 }
 bool open_form(ApplicationAccountLogout& owner) noexcept {
-    if (owner.form_bound)
-        return true;
+    if (owner.form_bound) return true;
     ApplicationTextFormRequest request{};
     request.title = owner.startup ? utf8_literal("Finish logging out") : utf8_literal("Log out?");
     request.context = utf8_literal("You will need to sign in again to use this account.");
@@ -271,11 +250,10 @@ bool open_form(ApplicationAccountLogout& owner) noexcept {
     owner.form_due = deadline_after(clock_monotonic_milliseconds(), 1000);
     return false;
 }
-} // namespace
+}
 
 bool application_account_logout_available() noexcept {
-    if (application_account_logout_locked())
-        return false;
+    if (application_account_logout_locked()) return false;
     return g_app.account_ui && !g_app.login.visible && g_app.account.instance &&
            !g_app.account.stop_failed && g_app.account.status.profile_id &&
            g_app.account_ui->chat_state.self_user_id;
@@ -285,11 +263,9 @@ bool application_account_logout_open() noexcept {
         auto* owner = g_app.account_logout;
         return owner && open_form(*owner);
     }
-    if (!application_account_logout_available() || !allocate_owner())
-        return false;
+    if (!application_account_logout_available() || !allocate_owner()) return false;
     auto& owner = *g_app.account_logout;
-    if (owner.form_bound)
-        return true;
+    if (owner.form_bound) return true;
     reset_value(&owner);
     initialize_key(owner, g_app.account.status.profile_id, g_app.account_ui->chat_state.self_user_id);
     owner.source_ui = g_app.account_ui;
@@ -309,10 +285,8 @@ HANDLE application_account_logout_notification() noexcept {
 }
 u64 application_account_logout_next_wake() noexcept {
     const auto* owner = g_app.account_logout;
-    if (!owner)
-        return startup_blocked ? startup_retry_due : 0;
-    if (account_logout_stop_owned(owner->stop))
-        return 0;
+    if (!owner) return startup_blocked ? startup_retry_due : 0;
+    if (account_logout_stop_owned(owner->stop)) return 0;
     if (owner->committed && !owner->form_bound && owner->phase != LogoutPhase::complete &&
         owner->phase != LogoutPhase::server && owner->phase != LogoutPhase::admission)
         return owner->form_due;
@@ -329,15 +303,12 @@ void application_account_logout_pump() noexcept {
     }
     if (account_logout_stop_owned(owner->stop)) {
         AccountHostStopResult result{};
-        if (account_logout_stop_take(&owner->stop, &result))
-            stopped(*owner, result, true);
+        if (account_logout_stop_take(&owner->stop, &result)) stopped(*owner, result, true);
         return;
     }
-    if (!owner->committed)
-        return;
+    if (!owner->committed) return;
     const u64 now = clock_monotonic_milliseconds();
-    if (!owner->form_bound && deadline_due(now, owner->form_due))
-        open_form(*owner);
+    if (!owner->form_bound && deadline_due(now, owner->form_due)) open_form(*owner);
     if (owner->phase == LogoutPhase::admission || owner->phase == LogoutPhase::server) {
         if (deadline_due(now, owner->deadline)) {
             cancel_server(*owner);
@@ -386,8 +357,7 @@ bool application_account_logout_prepare_startup(const AccountPaths* paths) noexc
     const bool valid = paths || account_paths_resolve(&resolved).ok();
     const auto probed = valid ? account_credential_forget_probe(paths ? *paths : resolved)
                               : AccountCredentialForgetResult{AccountCredentialForgetError::probe, true};
-    if (probed.ok() && !probed.pending && !startup_blocked)
-        return true;
+    if (probed.ok() && !probed.pending && !startup_blocked) return true;
     startup_blocked = true;
     if (!allocate_owner()) {
         startup_retry_due = deadline_after(clock_monotonic_milliseconds(), 1000);
@@ -411,10 +381,8 @@ bool application_account_logout_prepare_startup(const AccountPaths* paths) noexc
 }
 bool application_account_logout_shutdown() noexcept {
     auto* owner = g_app.account_logout;
-    if (!owner)
-        return !g_app.account.instance && !g_app.account.login_instance;
-    if (!owner->committed)
-        return true;
+    if (!owner) return !g_app.account.instance && !g_app.account.login_instance;
+    if (!owner->committed) return true;
     if (!account_logout_stop_owned(owner->stop) && !owner->cleanup_joined) {
         cancel_server(*owner);
         start_stop(*owner);
@@ -426,19 +394,16 @@ bool application_account_logout_shutdown() noexcept {
         stopped(*owner, result, false);
         return result.ok();
     }
-    if (!owner->cleanup_joined)
-        return false;
+    if (!owner->cleanup_joined) return false;
     cleanup(*owner, false);
     return true;
 }
 void application_account_logout_release() noexcept {
     auto* owner = g_app.account_logout;
-    if (!owner || account_logout_stop_owned(owner->stop))
-        return;
-    if (owner->committed)
-        return;
+    if (!owner || account_logout_stop_owned(owner->stop)) return;
+    if (owner->committed) return;
     application_text_form_cancel_owner(form_valid);
     g_app.account_logout = nullptr;
     pages_release(owner);
 }
-} // namespace maicord::app_detail
+}

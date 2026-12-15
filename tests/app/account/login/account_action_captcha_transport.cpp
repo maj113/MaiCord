@@ -6,14 +6,10 @@
 #include "../../../support/rest_client_probe.hpp"
 #include "maicord/protocol/encoding/base64.hpp"
 #include "maicord/protocol/guild/invite.hpp"
-#include "../../../support/test_output.hpp"
+#include "../../../support/test_check.hpp"
 
 namespace maicord {
 namespace action_captcha_transport {
-u32 failures;
-void check(bool pass, const char* label) noexcept {
-    test_check(&failures, pass, label);
-}
 struct Probe : RestClientProbe {
     // Drops the admitted command as if it had been sent, so another submit fits.
     void drain() noexcept {
@@ -128,10 +124,23 @@ void invite() noexcept {
     check(!guild_invite_write_context_header(request, {header, sizeof(header)}),
           "invite resolve: no context header");
 }
+// Phone verify and resend each have their own local rate-limit identity: a 429 on one of them does not hold back the
+// recovery, reset or MFA operations, and theirs do not hold back the phone flow.
+void rate_identities() noexcept {
+    const auto phone_verify = user_auth_route(UserAuthOperation::phone_verify);
+    const auto phone_resend = user_auth_route(UserAuthOperation::phone_resend);
+    check(phone_verify.route_id && phone_resend.route_id && phone_verify.route_id != phone_resend.route_id &&
+              phone_verify.route_id != user_auth_route(UserAuthOperation::mfa_sms).route_id &&
+              phone_resend.route_id != user_auth_route(UserAuthOperation::mfa_sms_send).route_id &&
+              phone_verify.route_id != user_auth_route(UserAuthOperation::recovery).route_id &&
+              phone_resend.route_id != user_auth_route(UserAuthOperation::reset_password).route_id,
+          "phone verify/resend keep distinct local rate identities from recovery/reset/MFA operations");
+}
 u32 run() noexcept {
     retry();
     invite();
-    return failures;
+    rate_identities();
+    return g_failures;
 }
 } // namespace action_captcha_transport
 } // namespace maicord

@@ -8,16 +8,14 @@ static_assert(kProfileEditMaximumTargetBytes <= kRestClientMaximumTargetBytes);
 namespace {
 // Avatar and banner uploads may need up to two minutes.
 constexpr u32 kLargeTimeoutMs = 120 * 1000;
-} // namespace
+}
 
 RestClientSubmitResult account_profile_edit_submit(RestClient* rest, const ProfileEditRequest* request,
                                                    u64 request_id) noexcept {
-    if (!profile_edit_request_valid(*request))
-        return {RestClientSubmitError::invalid_input};
+    if (!profile_edit_request_valid(*request)) return {RestClientSubmitError::invalid_input};
     u8 target[kProfileEditMaximumTargetBytes];
     const auto path = profile_edit_write_target(*request, {target, sizeof(target)});
-    if (!path.ok)
-        return {RestClientSubmitError::target_capacity};
+    if (!path.ok) return {RestClientSubmitError::target_capacity};
     const u32 capacity = profile_edit_body_capacity(*request);
     if (!capacity)
         return rest_client_submit(rest, {{target, path.bytes},
@@ -34,14 +32,12 @@ RestClientSubmitResult account_profile_edit_submit(RestClient* rest, const Profi
     if (md5_bytes) {
         header_bytes = rest_append_extra_header({headers, sizeof(headers)}, 0, utf8_literal("X-Discord-Original-MD5"),
                                                 {md5_value, md5_bytes});
-        if (header_bytes == ~0u)
-            return {RestClientSubmitError::invalid_input};
+        if (header_bytes == ~0u) return {RestClientSubmitError::invalid_input};
     }
     if (capacity > kRestClientMaximumLargeRequestBodyBytes + 6 * 1024)
         return {RestClientSubmitError::body_capacity};
     RequestBodyBank body{capacity};
-    if (!body.data)
-        return {RestClientSubmitError::memory};
+    if (!body.data) return {RestClientSubmitError::memory};
     const auto written = profile_edit_write_body(*request, body.all());
     body.used = written.ok ? written.bytes : 0;
     const bool large = written.ok && written.bytes > kRestClientMaximumRequestBodyBytes;
@@ -59,8 +55,7 @@ RestClientSubmitResult account_profile_edit_submit(RestClient* rest, const Profi
 }
 
 bool account_profile_image(ProfileImageRequest* request) noexcept {
-    if (!request->source.data || !request->source.count)
-        return false;
+    if (!request->source.data || !request->source.count) return false;
     request->data_uri_bytes = 0;
     if (!request->crop.width) {
         *request->info = profile_image_probe(request->source);
@@ -81,4 +76,4 @@ bool account_profile_image(ProfileImageRequest* request) noexcept {
     return ok;
 }
 
-} // namespace maicord
+}

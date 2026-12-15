@@ -30,15 +30,11 @@ void retain_decoded(UserAuthCoordinatorRuntime* runtime, const UserAuthResponse&
             runtime->active_operation != UserAuthOperation::mfa_sms_send) {
             clear_mfa(runtime);
         } else {
-            if (response.ticket_bytes != 0) {
-                runtime->ticket_bytes = response.ticket_bytes;
-            }
-            if (response.login_instance_id_bytes != 0) {
+            if (response.ticket_bytes != 0) runtime->ticket_bytes = response.ticket_bytes;
+            if (response.login_instance_id_bytes != 0)
                 runtime->login_instance_bytes = response.login_instance_id_bytes;
-            }
-            if (response.webauthn_challenge_bytes != 0) {
+            if (response.webauthn_challenge_bytes != 0)
                 runtime->webauthn_bytes = response.webauthn_challenge_bytes;
-            }
         }
         runtime->captcha_service_bytes = response.captcha_service_bytes;
         runtime->captcha_sitekey_bytes = response.captcha_sitekey_bytes;
@@ -61,18 +57,13 @@ void retain_decoded(UserAuthCoordinatorRuntime* runtime, const UserAuthResponse&
 
 UserAuthCoordinatorEventKind event_kind(UserAuthResponseKind kind) noexcept {
     switch (kind) {
-    case UserAuthResponseKind::authenticated:
-        return UserAuthCoordinatorEventKind::authenticated;
-    case UserAuthResponseKind::mfa_required:
-        return UserAuthCoordinatorEventKind::mfa_required;
-    case UserAuthResponseKind::captcha_required:
-        return UserAuthCoordinatorEventKind::captcha_required;
-    case UserAuthResponseKind::rejected:
-        return UserAuthCoordinatorEventKind::rejected;
+    case UserAuthResponseKind::authenticated: return UserAuthCoordinatorEventKind::authenticated;
+    case UserAuthResponseKind::mfa_required: return UserAuthCoordinatorEventKind::mfa_required;
+    case UserAuthResponseKind::captcha_required: return UserAuthCoordinatorEventKind::captcha_required;
+    case UserAuthResponseKind::rejected: return UserAuthCoordinatorEventKind::rejected;
     case UserAuthResponseKind::recovery_sent: return UserAuthCoordinatorEventKind::recovery_sent;
     case UserAuthResponseKind::recovery_phone_required: return UserAuthCoordinatorEventKind::recovery_phone_required;
-    default:
-        return UserAuthCoordinatorEventKind::protocol_error;
+    default: return UserAuthCoordinatorEventKind::protocol_error;
     }
 }
 
@@ -211,7 +202,7 @@ bool consume_reset_response(UserAuthCoordinator* coordinator, UserAuthCoordinato
     }
     if (decoded.kind == UserAuthResponseKind::rejected) {
         const bool retry_initial = !sms && !final && transport.status_code == 400;
-        const bool retry_mfa = final && decoded.has_error_code && login_mfa_invalid_error(decoded.error_code);
+        const bool retry_mfa = final && decoded.has_error_code && decoded.error_code == kLoginMfaInvalidCode;
         const bool retry_sms = sms && transport.status_code == 400;
         if (retry_initial) { preserve_reset_prefix(runtime); clear_retained(runtime); }
         else if (retry_mfa || retry_sms) { restore_reset_base(runtime); clear_captcha(runtime); }
@@ -292,7 +283,7 @@ bool consume_phone_response(UserAuthCoordinator* coordinator, UserAuthCoordinato
     return true;
 }
 
-} // namespace
+}
 namespace user_auth_coordinator_detail {
 
 bool consume_response(void* opaque, const RestClientResponse& transport_response,
@@ -364,12 +355,15 @@ bool consume_response(void* opaque, const RestClientResponse& transport_response
         runtime->flow.phase == UserAuthPhase::mfa_pending && runtime->ticket_bytes &&
         transport_response.status_code == 400) {
         // Classify before copying optional response fields into the retained
-        // ticket/challenge partitions. An invalid-code response cannot replace
-        // the original method context or identity with response-owned values.
+        // ticket/challenge partitions. A refused answer cannot replace the
+        // original method context or identity with response-owned values.
+        // Discord's client keeps the step for any refused answer (a wrong code,
+        // a refused security key, a malformed code): the ticket stays good for
+        // another method until Discord calls it invalid or the session over.
         decode = user_auth_classify_response(transport_response.status_code, response_body,
             {runtime->structurals, kStructuralCount}, 16, &decoded);
-        invalid_mfa_retry = decode.ok() && decoded.kind == UserAuthResponseKind::rejected &&
-            decoded.has_error_code && login_mfa_invalid_error(decoded.error_code) && !decoded.suspended;
+        invalid_mfa_retry = decode.ok() && decoded.kind == UserAuthResponseKind::rejected && !decoded.suspended &&
+            !(decoded.has_error_code && login_mfa_ticket_ended(decoded.error_code));
     }
     if (!invalid_mfa_retry)
         decode = decode_response(transport_response.status_code, response_body,
@@ -477,11 +471,9 @@ bool consume_response(void* opaque, const RestClientResponse& transport_response
         }
         return true;
     }
-    if (decoded.kind != UserAuthResponseKind::captcha_required) {
-        clear_request(runtime);
-    }
+    if (decoded.kind != UserAuthResponseKind::captcha_required) clear_request(runtime);
     return true;
 }
 
-} // namespace user_auth_coordinator_detail
-} // namespace maicord
+}
+}

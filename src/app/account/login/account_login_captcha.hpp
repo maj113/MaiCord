@@ -3,8 +3,6 @@
 #include "account_login_pump.hpp"
 #include "maicord/app/account/login/captcha_bridge.hpp"
 
-// CAPTCHA continuation for the TU-local login owner: secret copy, replay and
-// the loopback browser bridge. Shared by the account module and native tests.
 namespace maicord {
 namespace {
 
@@ -33,8 +31,7 @@ AccountLoginStatus module_login_submit_captcha(void* instance, const SecureBuffe
     auto* runtime = static_cast<AccountLoginRuntime*>(instance);
     if (runtime->remote_mode) {
         runtime->remote_status = remote_auth_client_submit_captcha(&runtime->remote_auth, solution);
-        if (!runtime->remote_status.ok())
-            runtime->error = AccountLoginError::remote_auth;
+        if (!runtime->remote_status.ok()) runtime->error = AccountLoginError::remote_auth;
     } else {
         const UserAuthCoordinatorResult submitted = user_auth_coordinator_submit_captcha(&runtime->coordinator, solution);
         if (!submitted.ok()) {
@@ -51,9 +48,8 @@ AccountLoginStatus module_login_submit_captcha(void* instance, const SecureBuffe
 AccountLoginStatus module_login_start_captcha_bridge(void* instance, u64 generation, u32 timeout_ms) noexcept {
     auto* runtime = static_cast<AccountLoginRuntime*>(instance);
     // The host (captcha_auth.cpp) gives a new nonzero epoch and kCaptchaBridgeDefaultTimeoutMs.
-    if (runtime->captcha_bridge.runtime || runtime->browser_mode || runtime->error == AccountLoginError::stop) {
+    if (runtime->captcha_bridge.runtime || runtime->browser_mode || runtime->error == AccountLoginError::stop)
         return account_login_invalid_input();
-    }
     const AccountLoginStatus current = login_status(runtime);
     if (current.phase != AccountLoginPhase::captcha_required) {
         AccountLoginStatus status = current;
@@ -134,5 +130,5 @@ HANDLE module_login_notification_handle_with_captcha(void* instance) noexcept {
     return module_login_notification_handle(instance);
 }
 
-} // namespace
-} // namespace maicord
+}
+}

@@ -6,11 +6,7 @@ namespace maicord {
 
 inline constexpr u64 kAccountLogoutRouteId = 0x415554484C4F474Full;
 
-enum class AccountLogoutOperation : u8 {
-    begin,
-    cancel,
-    take,
-};
+enum class AccountLogoutOperation : u8 { begin, cancel, take };
 
 // A response contains metadata only. No credential, URL, response
 // prose or challenge secret crosses the executable/module boundary.
@@ -47,4 +43,4 @@ bool account_logout_request_valid(const RestClientRequest& request) noexcept;
 static_assert(sizeof(AccountLogoutResponse) == 32);
 static_assert(sizeof(AccountLogoutResult) == 3);
 
-} // namespace maicord
+}

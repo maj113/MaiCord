@@ -13,45 +13,40 @@
 #include "maicord/core/memory.hpp"
 #include "maicord/core/os_text.hpp"
 #include "maicord/core/win32_kernel.hpp"
+#include "maicord/platform/desktop/webauthn.hpp"
 #include "maicord/platform/window/key.hpp"
 #include "maicord/platform/window/window.hpp"
+#if defined(MAICORD_TOUCH_SHELL)
+#include "maicord/ui/theme/styles.hpp"
+#endif
+#if defined(__ANDROID__)
+#include "../../shell/surface_motion.hpp"
+#include "maicord/ui/theme/touch_table.hpp"
+#endif
 
 namespace maicord::app_detail {
 
 namespace {
 
 inline SecureTextInputScope active_input_scope(const Application& application, const SecureEdit* edit) noexcept {
-    if (edit == &application.login.login) {
-        return SecureTextInputScope::login_name;
-    }
-    if (edit == &application.login.mfa) {
-        return SecureTextInputScope::digits;
-    }
+    if (edit == &application.login.login) return SecureTextInputScope::login_name;
+    if (edit == &application.login.mfa) return SecureTextInputScope::digits;
     return SecureTextInputScope::text;
-}
-
-inline bool mfa_edit_status(LoginStatus status) noexcept {
-    return status == LoginStatus::mfa_required || status == LoginStatus::mfa_input_invalid ||
-           status == LoginStatus::mfa_code_rejected;
 }
 
 bool text_store_geometry(void*, SecureTextStoreGeometry* geometry) noexcept {
     Application& application = g_app;
     const SecureEdit* edit = application_active_login_edit();
     if (!edit || !application.window || !application.renderer_ready ||
-        application.renderer.dpi == 0) {
+        application.renderer.dpi == 0)
         return false;
-    }
     const LoginElement element =
         edit == &application.login.login ? LoginElement::login_field : LoginElement::password_field;
     const UiRect logical = login_scene_content_rectangle(application.login_scene, element);
-    if (!ui_rect_has_area(logical)) {
-        return false;
-    }
+    if (!ui_rect_has_area(logical)) return false;
     const float scale = static_cast<float>(application.renderer.dpi) / 96.0f;
     const i32 caption = static_cast<i32>(application.renderer.caption_height);
     const WindowMetrics client = window_metrics(application.window);
-    // The text and the content area, below the caption's rows.
     geometry->text = {static_cast<i32>(logical.left * scale + 0.5f), caption + static_cast<i32>(logical.top * scale + 0.5f),
                       static_cast<i32>(logical.right * scale + 0.5f),
                       caption + static_cast<i32>(logical.bottom * scale + 0.5f)};
@@ -113,19 +108,15 @@ void text_store_changed(void*) noexcept {
     Application& application = g_app;
     const bool code_edit = application_active_login_edit() == &application.login.mfa;
     const bool phone = code_edit && login_phone_editable(application.login.status);
-    if (code_edit)
-        application_login_code_edited(&application.login.status);
+    if (code_edit) application_login_code_edited(&application.login.status);
     if (!application_refresh_login_view()) {
         log_write(LogLevel::error, "ui", "login_text_refresh_failed");
-        if (application.window) {
-            application_request_frame();
-        }
+        if (application.window) application_request_frame();
     }
-    if (phone)
-        application_login_post_phone_verify();
+    if (phone) application_login_post_phone_verify();
 }
 
-} // namespace
+}
 
 void application_login_post_phone_verify() noexcept {
     LoginRuntime& login = g_app.login;
@@ -141,14 +132,12 @@ void application_login_post_phone_verify() noexcept {
 
 namespace {
 bool g_login_view_suspended;
-} // namespace
+}
 
 bool application_login_view_suspend(bool suspended) noexcept {
-    if (g_login_view_suspended == suspended)
-        return true;
+    if (g_login_view_suspended == suspended) return true;
     g_login_view_suspended = suspended;
-    if (!suspended)
-        return application_synchronize_login_view();
+    if (!suspended) return application_synchronize_login_view();
     secure_text_store_set_window_focus(&g_app.login.text_store, false);
     return !g_app.renderer_ready ||
            renderer_set_login_view(&g_app.renderer, nullptr, LoginView{}, application_theme());
@@ -158,13 +147,21 @@ void application_login_view_state(LoginView* view) noexcept {
     const LoginRuntime& login = g_app.login;
     const bool phone = login_phone_mode(login.status);
     // The method list, its selection and the code field exist only on the multi-factor and security-key screens.
-    const bool mfa_presented = mfa_edit_status(login.status) || login.status == LoginStatus::mfa_backup_acknowledgement ||
+    const bool mfa_presented = application_login_mfa_edit_shown(login.status) || login.status == LoginStatus::mfa_backup_acknowledgement ||
                                login.status == LoginStatus::webauthn_required ||
                                login.status == LoginStatus::webauthn_failed;
     view->remote_user = phone ? Utf8View{} : Utf8View{login.remote_user, login.remote_user_bytes};
     view->focus = login.focus;
     view->status = login.status;
     view->mfa_capabilities = mfa_presented ? login.mfa_capabilities : static_cast<u8>(0);
+#if defined(__ANDROID__)
+    // The phone has no security-key ceremony: it shows a key only when it is the account's sole method.
+    view->mfa_capabilities = login_mfa_offered(view->mfa_capabilities, webauthn_platform_available());
+    view->mfa_list = mfa_presented && login.mfa_list;
+    view->mfa_choice = view->mfa_list ? login_mfa_capability(login.mfa_choice) : static_cast<u8>(0);
+    view->mfa_choice_from = view->mfa_list ? login.mfa_choice_from : static_cast<u8>(0);
+    view->mfa_choice_motion = login.mfa_choice_from ? login.mfa_choice_motion.value : 1.0f;
+#endif
     view->selected_mfa_capability = mfa_presented ? login_mfa_capability(login.mfa_type) : static_cast<u8>(0);
     view->backup_acknowledgement_seconds = phone ? static_cast<u8>(0) : login.backup_acknowledgement_seconds;
     view->sms_sending = !phone && login.sms_sending;
@@ -181,17 +178,14 @@ void application_login_view_state(LoginView* view) noexcept {
     view->caps_lock = application_active_login_edit() == &login.password && window_toggle_state(key::caps_lock);
 #if !defined(_WIN32)
     view->security_key = login.security_key;
-    // The key's PIN is typed in the code field: the key is the method on offer.
-    if (login.security_key_pin && !phone)
-        view->selected_mfa_capability = login_mfa_capability_webauthn;
+    if (login.security_key_pin && !phone) view->selected_mfa_capability = login_mfa_capability_webauthn;
 #endif
 }
 
 bool application_synchronize_login_view() noexcept {
     Application& application = g_app;
-    if (!application.login.initialized || !application.renderer_ready || g_login_view_suspended) {
+    if (!application.login.initialized || !application.renderer_ready || g_login_view_suspended)
         return true;
-    }
     if (application_login_auth_cooldown_active()) {
         const LoginRuntime& login = application.login;
         const bool resume = login_auth_retry_resume(login.status, login.captcha_status, login.auth_retry_time_unknown);
@@ -212,7 +206,7 @@ bool application_synchronize_login_view() noexcept {
     u32 secret_display_bytes = 0;
     SecureEditRenderWindow login_window{};
     SecureEditRenderWindow secret_window{};
-    const bool mfa_edit = mfa_edit_status(application.login.status);
+    const bool mfa_edit = application_login_mfa_edit_shown(application.login.status);
     LoginView view{};
     application_login_view_state(&view);
     // Reveal is an explicit per-field choice; any other state re-masks it.
@@ -246,8 +240,7 @@ bool application_synchronize_login_view() noexcept {
     view.edit_active = edit_active;
     view.qr_code = application.login.qr_ready && !phone ? &application.login.qr_code : nullptr;
     view.mfa_code_ready = mfa_edit && login_mfa_validate_code(application.login.mfa_type,
-                                                              secure_buffer_view(application.login.mfa.storage))
-                                          .ok();
+                                                              secure_buffer_view(application.login.mfa.storage)) != 0;
     view.phone_code_ready = phone && login_phone_editable(view.status) && login_phone_code_valid(view.password_mask);
 #if !defined(_WIN32)
     if (application.login.security_key_pin && !phone)
@@ -257,6 +250,15 @@ bool application_synchronize_login_view() noexcept {
     if (view.reset_mode && login_credential_fields_hidden(view.status, view.remote_status, true))
         reset_value(&view.password_mask);
     LoginScene& scene = application.login_scene;
+#if defined(MAICORD_TOUCH_SHELL)
+    // The device's font size, as the theme's body size over the default em: the form's rows grow with it.
+    const UiResolvedThemeStyles* styles = application_theme().styles;
+    scene.text_scale = styles && styles->ready ? styles->typography.body_size / 16.0f : 1.0f;
+#if defined(__ANDROID__)
+    // The phone (the desktop tests build the touch shell too, and keep the desktop's form).
+    scene.touch = true;
+#endif
+#endif
     login_scene_apply_view(&scene, view);
     const float width_dip = static_cast<float>(application.renderer.width) * 96.0f /
                             static_cast<float>(maximum<u32>(application.renderer.dpi, 1));
@@ -301,17 +303,12 @@ bool application_synchronize_login_view() noexcept {
                 if (secure_edit_codepoint_from_utf16(*focused_edit, native.spans[index].start, &start) !=
                         SecureEditResult::unchanged ||
                     secure_edit_codepoint_from_utf16(*focused_edit, native.spans[index].end, &end) !=
-                        SecureEditResult::unchanged) {
+                        SecureEditResult::unchanged)
                     continue;
-                }
                 start = maximum(start, window_first);
                 end = minimum(end, window_end);
-                if (end <= start) {
-                    continue;
-                }
-                if (visible_count == kTextCompositionSpanCapacity) {
-                    break;
-                }
+                if (end <= start) continue;
+                if (visible_count == kTextCompositionSpanCapacity) break;
                 TextCompositionSpan span = native.spans[index];
                 span.start = start - window_first;
                 span.end = end - window_first;
@@ -327,12 +324,9 @@ bool application_synchronize_login_view() noexcept {
     secure_clear_bytes(login_display, sizeof(login_display));
     secure_clear_bytes(secret_display, sizeof(secret_display));
     if (application.login.pointer_selection != LoginControl::none &&
-        (!application.login.visible || !scene.widgets.captured.generation)) {
+        (!application.login.visible || !scene.widgets.captured.generation))
         application_login_end_pointer_selection();
-    }
-    if (synchronized) {
-        application_reset_login_caret_timing(edit_active);
-    }
+    if (synchronized) application_reset_login_caret_timing(edit_active);
     return synchronized;
 }
 
@@ -347,26 +341,19 @@ SecureEdit* application_active_login_edit() noexcept {
         login_requires_back(login.status, login.remote_status) ||
         login.status == LoginStatus::mfa_backup_acknowledgement ||
         login.status == LoginStatus::webauthn_required ||
-        login.status == LoginStatus::webauthn_failed) {
+        login.status == LoginStatus::webauthn_failed)
         return nullptr;
-    }
-    if (login.focus == LoginControl::login && !login.reset_mode) {
-        return &login.login;
-    }
+    if (login.focus == LoginControl::login && !login.reset_mode) return &login.login;
     if (login_recovery_mode(login.status)) return nullptr;
-    const bool mfa_edit = mfa_edit_status(login.status);
+    const bool mfa_edit = application_login_mfa_edit_shown(login.status);
     return login.focus == LoginControl::password ? mfa_edit ? &login.mfa : &login.password : nullptr;
 }
 
 bool application_initialize_login_ui() noexcept {
     Application& application = g_app;
     LoginRuntime& login = application.login;
-    if (login.initialized) {
-        return true;
-    }
-    if (!secure_edit_initialize(&login.login, kUserAuthMaximumLoginBytes, false)) {
-        return false;
-    }
+    if (login.initialized) return true;
+    if (!secure_edit_initialize(&login.login, kUserAuthMaximumLoginBytes, false)) return false;
     if (!secure_edit_initialize(&login.password, kUserAuthMaximumPasswordBytes, true)) {
         secure_edit_release(&login.login);
         return false;
@@ -397,7 +384,6 @@ bool application_initialize_login_ui() noexcept {
         login.application_auth_epoch = epoch;
         return false;
     }
-    // The shared login UI: the backend field tells the Text Services Framework from Wayland's text-input-v3.
     LogEvent("text_store_ready")
         .field("backend", MAICORD_OS_TEXT("tsf", "text_input_v3").data)
         .write(LogLevel::info, "ui");
@@ -411,9 +397,7 @@ void application_release_login_ui() noexcept {
 #endif
     application_login_end_pointer_selection();
     login_scene_release(&application.login_scene);
-    if (!application.login.initialized) {
-        return;
-    }
+    if (!application.login.initialized) return;
     secure_text_store_release(&application.login.text_store);
     secure_edit_release(&application.login.mfa);
     secure_edit_release(&application.login.password);
@@ -436,12 +420,50 @@ void application_reset_login_caret_timing(bool edit_active) noexcept {
 
 bool application_refresh_login_view() noexcept {
     Application& application = g_app;
-    if (!application_synchronize_login_view()) {
-        return false;
-    }
+    if (!application_synchronize_login_view()) return false;
     secure_text_store_synchronize(&application.login.text_store);
     application_request_frame();
     return true;
 }
 
-} // namespace maicord::app_detail
+#if defined(__ANDROID__)
+void application_login_motion_synchronize(u64 now_ms) noexcept {
+    LoginRuntime& login = g_app.login;
+    if (!login.mfa_choice_from) return;
+    application_motion_tick(&login.mfa_choice_motion, login.mfa_choice_motion.scope, 1.0f, now_ms,
+                            kUiTouchSelectionMotion);
+    if (!login.mfa_choice_motion.active || !login.mfa_list || !login.visible) login.mfa_choice_from = 0;
+    if (login.visible && !application_synchronize_login_view())
+        log_write(LogLevel::error, "ui", "login_motion_refresh_failed");
+}
+#endif
+
+#if defined(MAICORD_TOUCH_SHELL)
+namespace {
+
+bool login_scroll_read(void*, u64, UiScrollRange* range) noexcept {
+    UiRect viewport;
+    float most, offset;
+    if (!g_app.login.visible || !login_scene_scroll_range(g_app.login_scene, &viewport, &most, &offset))
+        return false;
+    *range = {viewport, offset, most, kUiScrollLineDips, 1.0, 0.0, g_app.login_scene.layout_rebuilds};
+    return true;
+}
+
+bool login_scroll_write(void*, u64, double offset, bool* changed) noexcept {
+    *changed = true;
+    return login_scene_scroll_to(&g_app.login_scene, static_cast<float>(offset));
+}
+
+}
+
+UiScrollBinding application_login_scroll_list() noexcept {
+    UiScrollRange range;
+    return login_scroll_read(nullptr, 0, &range) && range.maximum > 0
+               ? UiScrollBinding{&g_app.login_scene, 0x4c4f47494e46524dull /* 'LOGINFRM' */, login_scroll_read,
+                                 login_scroll_write}
+               : UiScrollBinding{};
+}
+#endif
+
+}

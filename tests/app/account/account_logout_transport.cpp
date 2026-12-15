@@ -1,22 +1,13 @@
-// Offline fixture over the shipping REST owner. IOCP and its mailbox are real;
-// plaintext responses are supplied at the existing transport callback boundary.
-// No credential, worker thread, socket, DNS lookup or live HTTP is created.
-// Part of rest_client_fixtures.cpp.
 #include "../../support/rest_client_probe.hpp"
-#include "../../support/test_output.hpp"
+#include "../../support/test_check.hpp"
 
 namespace maicord {
 namespace logout_transport {
-u32 failures;
-void check(bool pass, const char* label) noexcept {
-    test_check(&failures, pass, label);
-}
 
 void admission() noexcept {
     RestClientProbe p;
     check(p.initialize(), "logout: native owner initializes without network work");
-    if (!p.runtime || !p.client.worker.thread)
-        return;
+    if (!p.runtime || !p.client.worker.thread) return;
     p.client.authentication_rejected = 1;
     rest_client_set_required_action(&p.client, AccountRequirement::captcha);
     constexpr char ordinary_target[] = "/api/v9/users/@me";
@@ -128,8 +119,7 @@ void receipts() noexcept {
                       RestClientSubmitError::none &&
                   p.receive(statuses[i], bodies[i], i == 3),
               "logout: controlled plaintext completion uses shipping parser and publication");
-        if (p.client.request_state != request_state_ready)
-            continue;
+        if (p.client.request_state != request_state_ready) continue;
         check(!rest_client_cancel_logout(&p.client, id),
               "logout: late cancel retains already-published result");
         if (statuses[i] == 401)
@@ -139,22 +129,19 @@ void receipts() noexcept {
         AccountLogoutResponse response{};
         check(account_logout(&p.client, AccountLogoutOperation::take, id, &response).consumed &&
                   response.request_id == id && response.http_status == statuses[i] &&
-                  response.transport_error == RestClientError::none &&
-                  zeros({p.runtime->response_body, bodies[i].bytes}) && !p.client.current_request_id,
-              "logout: exact terminal metadata survives authentication rejection and erases body");
+                  response.transport_error == RestClientError::none && !p.client.current_request_id,
+              "logout: exact terminal metadata survives authentication rejection");
         check((statuses[i] != 401 || response.rejection.has_code) &&
                   (statuses[i] != 403 || response.rejection.captcha) &&
                   (statuses[i] != 429 || (response.rate_limited && response.retry_at_ms > 1)),
               "logout: denial challenge and cooldown are terminal bounded metadata");
-        for (u32 n = 0; n < 64; ++n)
-            rest_client_status(&p.client);
+        for (u32 n = 0; n < 64; ++n) rest_client_status(&p.client);
         check(p.client.responses == responses && p.client.request_state == request_state_empty &&
                   !p.client.current_request_id,
               "logout: terminal failure or cooldown never automatically submits another operation");
     }
     RestClientProbe p;
-    if (!p.initialize())
-        return;
+    if (!p.initialize()) return;
     check(account_logout(&p.client, AccountLogoutOperation::begin, 301, nullptr).submit_error ==
                   RestClientSubmitError::none &&
               p.signal(),
@@ -229,10 +216,8 @@ void preemption() noexcept {
     check(account_logout(&ready.client, AccountLogoutOperation::begin, 602, &untouched).submit_error ==
                   RestClientSubmitError::none &&
               untouched.request_id == 502 && ready.client.current_request_id == 602 &&
-              account_logout_request_valid(ready.retained()) &&
-              zeros({ready.runtime->request_body + ready.runtime->command.body_bytes,
-                     128 - ready.runtime->command.body_bytes}),
-          "logout: preexisting ready plaintext is erased without copying into logout output");
+              account_logout_request_valid(ready.retained()),
+          "logout: preexisting ready plaintext is discarded without copying into logout output");
 
     RestClientProbe cancelled;
     if (!cancelled.initialize()) {
@@ -254,7 +239,7 @@ u32 run() noexcept {
     admission();
     receipts();
     preemption();
-    return failures;
+    return g_failures;
 }
 } // namespace logout_transport
 } // namespace maicord

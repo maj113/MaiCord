@@ -18,7 +18,6 @@ struct AccountProfile {
     AccountProfileMetadata metadata;
 };
 
-// The result of saving or loading one of the account's sealed files (the profile and the session).
 enum class AccountFileError : u8 {
     none,
     invalid_input,
@@ -40,9 +39,7 @@ struct AccountFileResult {
     u32 native_error;
     AccountFileError error;
 
-    constexpr bool ok() const noexcept {
-        return error == AccountFileError::none;
-    }
+    constexpr bool ok() const noexcept { return error == AccountFileError::none; }
 };
 
 // A sealed file is the format's header, then the plaintext sealed by secure_buffer_protect_user_bound under
@@ -69,4 +66,4 @@ AccountFileResult account_profile_save(const wchar_t* path, const AccountProfile
 AccountFileResult account_profile_load(const wchar_t* path, AccountProfile* profile) noexcept;
 void account_profile_release(AccountProfile* profile) noexcept;
 
-} // namespace maicord
+}

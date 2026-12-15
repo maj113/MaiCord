@@ -33,4 +33,4 @@ inline bool application_account_timestamp_refresh_eligible(u64 now_ms) noexcept 
            (!g_app.account_ui->text_rebuild_retry_at_ms ||
             now_ms >= g_app.account_ui->text_rebuild_retry_at_ms);
 }
-} // namespace maicord::app_detail
+}

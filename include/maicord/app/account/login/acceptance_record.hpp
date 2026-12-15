@@ -51,4 +51,4 @@ AcceptanceRecordResult acceptance_record_write(const wchar_t* path, u32 count,
 // checks it is a regular disk file (`file`, the handle then closed).
 AcceptanceRecordResult acceptance_record_lock(const wchar_t* path, u32 count, HANDLE* lock) noexcept;
 
-} // namespace maicord
+}

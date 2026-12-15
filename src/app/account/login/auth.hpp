@@ -21,6 +21,8 @@ void application_login_reset_attempt() noexcept;
 // `error` receives the path failure; it stays none when only the module failed to load.
 bool application_login_prepare_owner(AccountPaths* paths, AccountPathsError* error = nullptr) noexcept;
 void application_login_schedule_remote_restart(LoginRemoteStatus status) noexcept;
+// When the backup code's countdown ends (0: none runs): on its acknowledgement, or on a phone's code screen.
+u64 application_login_backup_deadline() noexcept;
 bool application_login_tick_backup_acknowledgement(u64 now_ms) noexcept;
 bool application_login_auth_cooldown_active() noexcept;
 void application_login_retain_auth_retry() noexcept;
@@ -51,7 +53,11 @@ bool application_login_submit_mfa() noexcept;
 bool application_login_pump() noexcept;
 bool application_login_begin_remote_auth() noexcept;
 bool application_login_cancel_blocked() noexcept;
+#if defined(MAICORD_TOUCH_SHELL)
+// The login screen has a page to leave with Escape (browser sign-in, captcha, recovery, a phone code, ...).
+bool application_login_back_available() noexcept;
+#endif
 bool application_login_handle_click(const WindowEvent& event) noexcept;
 bool application_login_handle_key(u32 key, bool repeated = false) noexcept;
 
-} // namespace maicord::app_detail
+}

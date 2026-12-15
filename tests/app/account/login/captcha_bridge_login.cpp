@@ -1,7 +1,4 @@
 #include "maicord/core/win32_exception.hpp"
-// Shipping coordinator and TU-local login owner with a synchronous fake REST
-// boundary; the real loopback bridge carries the solution. No browser, no
-// service request and no profile file is involved.
 #include "maicord/sys/winsock.hpp"
 #include "account/login/account_login_captcha.hpp"
 #include "../../../support/test_output.hpp"
@@ -102,7 +99,6 @@ RestClientResult rest_client_stop(RestClient* client, u32) noexcept {
     return result;
 }
 
-// QR owner boundary: only the CAPTCHA continuation is exercised here.
 RemoteAuthClientResult remote_auth_client_start(RemoteAuthClient*) noexcept { return fixture.remote; }
 RemoteAuthClientResult remote_auth_client_cancel(RemoteAuthClient*) noexcept { return fixture.remote; }
 RemoteAuthClientResult remote_auth_client_stop(RemoteAuthClient* client, u32) noexcept { *client = {}; return {}; }
@@ -157,9 +153,7 @@ bool wait_bridge(AccountLoginRuntime* owner, CaptchaBridgePhase phase) noexcept 
     }
     return true;
 }
-// Plays the browser: fetches the page, then posts the solution.
-bool solve(AccountLoginRuntime* owner, u64 generation, Utf8View solution, u16* used_port = nullptr,
-           bool enterprise = false) noexcept {
+bool solve(AccountLoginRuntime* owner, u64 generation, Utf8View solution, bool enterprise = false) noexcept {
     SecureBuffer url{};
     if (!secure_buffer_initialize(&url, kCaptchaBridgeMaximumUrlBytes).ok()) return false;
     bool okay = module_login_copy_captcha_bridge_url(owner, generation, &url).ok() && captcha_bridge_url_valid(&url);
@@ -170,7 +164,6 @@ bool solve(AccountLoginRuntime* owner, u64 generation, Utf8View solution, u16* u
         copy_bytes(state, url.data + cursor + 3, sizeof(state));
     }
     secure_buffer_release(&url);
-    if (used_port) *used_port = static_cast<u16>(port);
     for (u32 round = 0; okay && round < 2; ++round) {
         static u8 wire[8192];
         u32 bytes = 0;
@@ -244,10 +237,9 @@ void password_flow() noexcept {
               module_login_start_captcha_bridge(owner, 6, 60000).error == AccountLoginError::invalid_input,
           "captcha login: one bridge per challenge starts from the locked challenge");
     constexpr auto solution = utf8_literal("P1_synthetic.solution-0001");
-    u16 first_port = 0;
     const u32 submissions = fixture.submissions;
     check(
-        solve(owner, 5, solution, &first_port, true),
+        solve(owner, 5, solution, true),
         "captcha login: nullable enterprise key resolves and action reaches the score page before replay");
     status = module_login_pump_with_captcha(owner);
     check(status.phase == AccountLoginPhase::password_pending && fixture.submissions == submissions + 1 &&
@@ -258,14 +250,12 @@ void password_flow() noexcept {
               headers_contain(utf8_literal("X-Captcha-Session-Id: session-1\r\n")) &&
               module_login_captcha_bridge_status(owner).phase == CaptchaBridgePhase::complete,
           "captcha login: the retained password request replays once with the solution and replay headers; listener joined");
-    // An invalid solution yields a fresh challenge and a fresh single-use state.
     body(kChallenge); response(400);
     status = module_login_pump_with_captcha(owner);
     check(status.phase == AccountLoginPhase::captcha_required && status.event == UserAuthCoordinatorEventKind::captcha_required,
           "captcha login: a refused solution presents a fresh challenge");
-    u16 second_port = 0;
     check(module_login_start_captcha_bridge(owner, 7, 60000).ok() && wait_bridge(owner, CaptchaBridgePhase::waiting) &&
-              solve(owner, 7, utf8_literal("P1_synthetic.solution-0002"), &second_port),
+              solve(owner, 7, utf8_literal("P1_synthetic.solution-0002")),
           "captcha login: the retry restarts the bridge with a new state");
     status = module_login_pump_with_captcha(owner);
     check(status.phase == AccountLoginPhase::password_pending && headers_contain(utf8_literal("X-Captcha-Key: P1_synthetic.solution-0002\r\n")),
@@ -274,7 +264,6 @@ void password_flow() noexcept {
     response(200);
     status = module_login_pump_with_captcha(owner);
     check(status.phase == AccountLoginPhase::mfa_required, "captcha login: solved password challenge continues to MFA");
-    // MFA submit challenged.
     secure_buffer_assign(&credential, {reinterpret_cast<const u8*>("123456"), 6});
     check(user_auth_coordinator_submit_mfa(&owner->coordinator, {&credential, nullptr, UserAuthMfaType::totp}).ok() && body(kChallenge),
           "captcha login: MFA request admitted");
@@ -291,7 +280,6 @@ void password_flow() noexcept {
           "captcha login: the MFA request replays with the solution");
     body(utf8_literal(R"({"code":60008})")); response(400);
     check(module_login_pump_with_captcha(owner).phase == AccountLoginPhase::mfa_required, "captcha login: MFA context retained");
-    // SMS send challenged.
     check(user_auth_coordinator_submit_sms_send(&owner->coordinator).ok() && body(kChallenge), "captcha login: SMS request admitted");
     secure_buffer_assign(&original, secure_buffer_view(fixture.request));
     response(400);
@@ -303,7 +291,6 @@ void password_flow() noexcept {
     check(status.phase == AccountLoginPhase::mfa_pending && fixture.operation == UserAuthOperation::mfa_sms_send &&
               fixture.request.bytes == original.bytes && headers_contain(utf8_literal("X-Captcha-Key: P1_synthetic.solution-sms\r\n")),
           "captcha login: the SMS send replays with the solution");
-    // Cancel keeps the challenge; a stop tears the bridge down with the owner.
     body(kChallenge); response(400);
     check(module_login_pump_with_captcha(owner).phase == AccountLoginPhase::captcha_required &&
               module_login_start_captcha_bridge(owner, 10, 60000).ok() && wait_bridge(owner, CaptchaBridgePhase::waiting),
@@ -369,7 +356,7 @@ void test_captcha_bridge_runtime(void (*check)(bool, const char*) noexcept) noex
 namespace {
 maicord::u32 failures{};
 const char* volatile last_check = "none";
-// A failed check goes to stdout, which CTest shows.
+// A failed check goes to stdout, which the test run shows.
 void report(bool value, const char* label) noexcept {
     last_check = label;
     if (value) return;

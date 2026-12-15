@@ -52,6 +52,7 @@ struct GatewayClientVoiceSnapshot;
 struct GatewayClientVoiceVideoSnapshot;
 struct GatewayGuildMemberRequest;
 struct GatewayGuildSubscription;
+struct GatewayParkedList;
 struct GatewayLocalPresence;
 enum class GatewayStateRecoveryResult : u8;
 enum class GatewayUserStatus : u8;
@@ -78,6 +79,8 @@ struct MessageSearchQuery;
 struct PollCreate;
 struct PollRequest;
 struct PrivateChannelActionRequest;
+struct PreloadMessagesRequest;
+struct SavedMessagesRequest;
 enum class PrivateConversationOperation : u8;
 struct ProfileEditRequest;
 struct ProfileImageRequest;
@@ -120,12 +123,13 @@ struct VoiceAudioSettings;
 struct VoiceAudioStatus;
 struct VoiceMessageCommand;
 struct VoiceMessageStatus;
-} // namespace maicord
+}
 
 namespace maicord {
 
 // Every entry that takes an account or login instance needs a live one: the application checks its host's instance
 // (or holds state it made with that instance) before each call, and drops that state before the instance stops.
+// A REST entry given a null request (or no entries) cancels only its request ID, on the lane the request uses.
 
 inline constexpr u32 kAccountHistoryResponseBytes = 256 * 1024;
 
@@ -173,9 +177,7 @@ struct AccountModuleStartResult {
     AccountModuleError error;
     bool session_loaded;
 
-    constexpr bool ok() const noexcept {
-        return error == AccountModuleError::none && instance != nullptr;
-    }
+    constexpr bool ok() const noexcept { return error == AccountModuleError::none && instance != nullptr; }
 };
 
 enum class AccountLoginPhase : u8 {
@@ -234,10 +236,8 @@ struct AccountLoginStatus {
     u64 request_id;
     u64 remote_ticket_error_code;
     u32 native_error;
-    u32 remote_ticket_response_bytes;
-    u32 coordinator_response_bytes;
-    u32 remote_ticket_decode_error_offset;
-    u32 coordinator_decode_error_offset;
+    // response_*: the last auth response: the QR ticket's in the remote flow, else the coordinator's.
+    u32 response_decode_error_offset;
     u16 http_status;
     u8 mfa_capabilities;
     UserAuthCoordinatorError coordinator_error;
@@ -251,36 +251,26 @@ struct AccountLoginStatus {
     RemoteAuthError remote_protocol_error;
     RemoteAuthCryptoError remote_crypto_error;
     Base64Error remote_base64_error;
-    UserAuthResponseKind remote_ticket_response_kind;
-    UserAuthDecodeError remote_ticket_decode_error;
-    JsonScanError remote_ticket_scan_error;
-    JsonReadError remote_ticket_read_error;
-    RestContentType remote_ticket_content_type;
-    RestContentEncoding remote_ticket_content_encoding;
-    RestBodyKind remote_ticket_body_kind;
     CaptchaProvider captcha_provider;
     bool captcha_invisible;
     bool profile_saved;
     // The sign-in was refused because Discord suspended the account (a
     // suspended-user token instead of a session).
     bool account_suspended;
-    UserAuthDecodeError coordinator_decode_error;
-    JsonScanError coordinator_scan_error;
-    JsonReadError coordinator_read_error;
+    UserAuthDecodeError response_decode_error;
+    JsonScanError response_scan_error;
+    JsonReadError response_read_error;
     RestClientError coordinator_transport_error;
     UserAuthTransitionError coordinator_transition_error;
-    UserAuthResponseKind coordinator_response_kind;
-    RestContentType coordinator_content_type;
-    RestContentEncoding coordinator_content_encoding;
-    RestBodyKind coordinator_body_kind;
+    RestContentType response_content_type;
+    RestContentEncoding response_content_encoding;
+    RestBodyKind response_body_kind;
     u64 retry_at_ms;
 
     u64 browser_generation;
     u64 browser_deadline_ms;
 
-    constexpr bool ok() const noexcept {
-        return error == AccountLoginError::none;
-    }
+    constexpr bool ok() const noexcept { return error == AccountLoginError::none; }
 };
 
 // A login call refused before it reached the login.
@@ -292,10 +282,10 @@ inline AccountLoginStatus account_login_invalid_input() noexcept {
 
 static_assert(sizeof(AccountModuleStatus) == 56);
 static_assert(sizeof(AccountModuleStartResult) == 72);
-static_assert(sizeof(AccountLoginStatus) == 120);
+static_assert(sizeof(AccountLoginStatus) == 104);
 
 // The account module's entry points (src/app/account/account_module*.cpp), called by name. The module loads the DPAPI
-// profile itself and returns an opaque handle. Login copies caller-owned locked input into the module's locked arena;
+// profile itself and returns an opaque handle. Login copies caller-owned secure input into the module's secure arena;
 // neither plaintext nor internal worker pointers are retained across the boundary. The Gateway source is borrowed only
 // for immediate UI-thread mailbox drains. Completed REST bodies are copied into caller-owned output before stop. Decoded
 // media frames are borrowed until the next media request/pump and must be uploaded during the media_take call sequence
@@ -311,6 +301,20 @@ GatewayClientPopResult account_module_gateway_pop(void* source, GatewayClientEve
                                                   Slice<u8> payload_output) noexcept;
 bool account_module_guild_subscribe(void* instance, const GatewayGuildSubscription* subscription) noexcept;
 GatewayStateRecoveryResult account_module_gateway_refresh(void* instance) noexcept;
+#if defined(MAICORD_ACCOUNT_IMAGE)
+struct GatewayUserSessionSnapshot;
+// The Gateway session the account image records (account_image.hpp); false without one.
+bool account_module_gateway_session(void* instance, GatewayUserSessionSnapshot* session) noexcept;
+// The activity came back (onStart): reconnect at once a session the system cut, or check a live one.
+bool account_module_gateway_connect_now(void* instance) noexcept;
+// The activity is away (`background`) or shown: away, the Gateway empties the guilds it subscribed to, parks `parked`
+// past its end, and holds the member list and other guild subscriptions until the activity is shown again
+// (gateway_client_set_background).
+void account_module_gateway_background(void* instance, bool background, const GatewayParkedList& parked) noexcept;
+// The next stop is an account switch's: the Gateway closes resumably (4000), not as a sign-out (an empty close
+// frame, which ends the session), so a switch back within the image's window resumes it.
+void account_module_gateway_park(void* instance) noexcept;
+#endif
 RestClientSubmitResult account_module_private_conversation(void* instance, PrivateConversationOperation operation,
                                                            u64 id, u64 request_id) noexcept;
 RestClientSubmitResult account_module_attachment_upload(void* instance, u64 channel_id, u32 id, Utf8View filename,
@@ -415,7 +419,6 @@ RestClientSubmitResult account_module_channel_overview(void* instance, ChannelOv
                                                        u64 request_id) noexcept;
 // Null request cancels only an unsent batch; no wire message is emitted.
 bool account_module_guild_members_request(void*, const GatewayGuildMemberRequest*) noexcept;
-// A null request cancels this request ID on the shared DETAILS worker.
 RestClientSubmitResult account_module_pinned_messages(void* instance, const MessagePinsRequest* request,
                                                       u64 request_id) noexcept;
 RestClientSubmitResult account_module_message_forward(void* instance, u64 destination_channel_id, Utf8View caption,
@@ -423,16 +426,12 @@ RestClientSubmitResult account_module_message_forward(void* instance, u64 destin
                                                       u64 request_id) noexcept;
 AccountDownloadResult account_module_download(void*, AccountDownloadOperation, u64,
                                               const AccountDownloadRequest*) noexcept;
-// A null request cancels this request ID on the shared DETAILS worker.
 RestClientSubmitResult account_module_thread_action(void* instance, const ThreadActionRequest* request,
                                                     u64 request_id) noexcept;
-// A null request cancels this request ID on the shared DETAILS worker.
 RestClientSubmitResult account_module_thread_browser(void* instance, const ThreadBrowserRequest* request,
                                                      u64 request_id) noexcept;
-// A null request cancels this request ID on the shared DETAILS worker.
 RestClientSubmitResult account_module_thread_creation(void* instance, const ThreadCreationRequest* request,
                                                       u64 request_id) noexcept;
-// A null request cancels this request ID on the shared DETAILS worker.
 RestClientSubmitResult account_module_forum_post(void* instance, const ForumPostRequest* request,
                                                  u64 request_id) noexcept;
 AccountMediaRequestResult account_module_media_local_preview(void*, AccountLocalPreviewOperation,
@@ -440,12 +439,9 @@ AccountMediaRequestResult account_module_media_local_preview(void*, AccountLocal
                                                              u64 monotonic_now_ms, u64 unix_now_seconds) noexcept;
 AccountLogoutResult account_module_logout(void*, AccountLogoutOperation, u64 request_id,
                                           AccountLogoutResponse*) noexcept;
-// Null entries or a zero count cancels only this PRIMARY request ID.
 RestClientSubmitResult account_module_bulk_message_ack(void* instance, const BulkMessageAckEntry* entries, u32 count,
                                                        u64 request_id) noexcept;
-// Null request cancels only this DETAILS request ID.
 RestClientSubmitResult account_module_poll(void* instance, const PollRequest* request, u64 request_id) noexcept;
-// Null request cancels only this DETAILS request ID.
 RestClientSubmitResult account_module_guild_admin(void* instance, const GuildAdminRequest* request,
                                                   u64 request_id) noexcept;
 // Desired guild voice channel; a zero channel leaves. The worker serializes Opcode 4.
@@ -483,6 +479,18 @@ RestClientSubmitResult account_module_poll_create(void*, u64 channel_id, u64 non
 // safety warning acknowledgements; a null request cancels only this request ID.
 RestClientSubmitResult account_module_private_channel(void* instance, const PrivateChannelActionRequest* request,
                                                       u64 request_id) noexcept;
+#if defined(MAICORD_TOUCH_SHELL)
+// The touch DM list's last messages (POST /channels/preload-messages) on DETAILS; a null request cancels only this ID.
+RestClientSubmitResult account_module_preload_messages(void* instance, const PreloadMessagesRequest* request,
+                                                       u64 request_id) noexcept;
+// Scan QR Code's remote auth session, finish and cancel on DETAILS; a null request cancels only this ID.
+RestClientSubmitResult account_module_remote_auth(void* instance, const struct RemoteAuthMobileRequest* request,
+                                                  u64 request_id) noexcept;
+// For Later's list, bookmarks pages, saves and unsaves (protocol/messages/saved.hpp) on DETAILS; a null request cancels
+// only this ID.
+RestClientSubmitResult account_module_saved_messages(void* instance, const SavedMessagesRequest* request,
+                                                     u64 request_id) noexcept;
+#endif
 // Notification settings PATCH on DETAILS; a null patch cancels only this ID.
 RestClientSubmitResult account_module_guild_settings(void* instance, const UserGuildSettingsPatch* request,
                                                      u64 request_id) noexcept;
@@ -578,6 +586,15 @@ AccountMediaRequestResult account_module_collection_title(void*, const AccountMe
 // whether the main window is focused. Requests report it as the app
 // state, and the Gateway counts the client active while it is.
 void account_module_client_focus(void*, bool focused) noexcept;
+#if defined(__ANDROID__)
+// The processor is awake and the radio is up (Stay connected's alarm, or the default network became active): the
+// gateway's worker sends a heartbeat at least half an interval old now (gateway_client_beat_early) and looks at its
+// deadlines, which its wait does not count while the processor sleeps.
+void account_module_gateway_wake(void*) noexcept;
+#endif
+// The window has been hidden a while: the media lanes let the decoders of their looping videos go
+// (account_media_worker_release_videos).
+void account_module_media_release_videos(void*) noexcept;
 // an auto-reset event set after any remote video stream publishes a
 // new picture for voice_video_frame. Owned by the module; valid until stop.
 HANDLE account_module_voice_video_notification(void*) noexcept;
@@ -598,5 +615,20 @@ bool account_module_credential_replace(void*, const u8* token, u32 bytes) noexce
 bool account_module_go_live(void*, const GoLiveCommand*) noexcept;
 bool account_module_go_live_snapshot(void*, GoLiveSnapshot*) noexcept;
 bool account_module_go_live_preview(void*, VideoStreamFrame*) noexcept;
+#if defined(MAICORD_CAMERA_SEND)
+// The call's camera (app/voice/camera_send.hpp; MAICORD_CAMERA_SEND): on with a facing, off, or the other camera; its
+// state (kAccountCamera* bits) and its self-view picture (voice_video_frame's contract).
+enum class AccountCamera : u8 { front, back, off, flip };
+inline constexpr u8 kAccountCameraAvailable = 1, kAccountCameraOn = 2;
+bool account_module_camera(void*, AccountCamera command) noexcept;
+u8 account_module_camera_state(void*) noexcept;
+bool account_module_camera_preview(void*, VideoStreamFrame*) noexcept;
+// The camera's zoom: the factors it offers and the one in use (all 1 while off or without zoom); a ratio above zero
+// zooms to it first (platform/capture/camera_capture.hpp camera_set_zoom).
+struct AccountCameraZoom {
+    float min, max, ratio;
+};
+AccountCameraZoom account_module_camera_zoom(void*, float ratio) noexcept;
+#endif
 
-} // namespace maicord
+}

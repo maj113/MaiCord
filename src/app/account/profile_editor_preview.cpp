@@ -13,6 +13,9 @@
 #include "maicord/app/media/local_draft_preview.hpp"
 #include "maicord/core/deadline.hpp"
 #include "maicord/core/text_bank.hpp"
+#if defined(MAICORD_TOUCH_SHELL)
+#include "maicord/ui/theme/touch_table.hpp"
+#endif
 
 namespace maicord::app_detail {
 namespace {
@@ -26,15 +29,13 @@ static_assert(ui_settings_style_valid(kEditorStyle));
 // The Display Name Color row shows one swatch for each colour of a name style. The scene refuses a longer row.
 static_assert(kProfileNameStyleColors <= kUiSettingsColorsMaximum);
 
-} // namespace
+}
 namespace profile_editor_detail {
 
 Owner* owner;
 u64 lifetime_serial;
 
-ChatStateStore& state() noexcept {
-    return g_app.account_ui->chat_state;
-}
+ChatStateStore& state() noexcept { return g_app.account_ui->chat_state; }
 Slice<u32> json_scratch() noexcept {
     return {g_app.account_ui->message_history_page_structurals, 32 * 1024};
 }
@@ -44,37 +45,31 @@ bool scope_current() noexcept {
     if (!application_account_available() || owner->account_scope != g_app.plugin_account_scope_serial ||
         owner->profile_id != g_app.account.status.profile_id || state().self_user_id != owner->self_user_id)
         return false;
-    if (owner->tab != ProfileEditorTab::guild || !owner->guild_id)
-        return true;
+    if (owner->tab != ProfileEditorTab::guild || !owner->guild_id) return true;
     const auto* guild = chat_state_store_find_guild(state(), owner->guild_id);
     return guild && guild->generation == owner->guild_generation && !guild->unavailable;
 }
-bool busy() noexcept {
-    return owner->queued || owner->request_id;
-}
-bool saving() noexcept {
-    return owner->saving;
-}
+bool busy() noexcept { return owner->queued || owner->request_id; }
+bool saving() noexcept { return owner->saving; }
 bool editable() noexcept {
     return owner && owner->scene.active && owner->loaded && !saving() && owner->dialog_kind == Dialog::none;
 }
 
-} // namespace profile_editor_detail
+}
 namespace {
 
 bool nitro() noexcept {
     return (owner->loaded ? owner->saved.premium_type : state().self_premium_type) == kProfileEditorNitroPremiumType;
 }
 bool can_change_nickname() noexcept {
-    if (owner->tab != ProfileEditorTab::guild || !owner->guild_id)
-        return false;
+    if (owner->tab != ProfileEditorTab::guild || !owner->guild_id) return false;
     const auto& ui = *g_app.account_ui;
     return moderation_capabilities(ui.chat_state, ui.guild_member_store, owner->guild_id, owner->self_user_id,
                                    clock_unix_milliseconds() / 1000)
         .nickname_self;
 }
 
-} // namespace
+}
 namespace profile_editor_detail {
 
 ProfileEditorGate gate() noexcept {
@@ -82,15 +77,13 @@ ProfileEditorGate gate() noexcept {
                                can_change_nickname());
 }
 static ProfileEditorGate shown_gate() noexcept {
-    if (!owner->trying)
-        return gate();
+    if (!owner->trying) return gate();
     return profile_editor_gate(owner->tab, kProfileEditorNitroPremiumType, can_change_nickname());
 }
 
-} // namespace profile_editor_detail
+}
 namespace {
 
-// The drafted decoration or effect SKU, else the saved one.
 u64 current_sku(bool decoration) noexcept {
     const auto& d = owner->draft;
     const auto& b = owner->base;
@@ -98,7 +91,7 @@ u64 current_sku(bool decoration) noexcept {
                       : (d.effect_set ? d.effect_sku : b.effect_sku);
 }
 
-} // namespace
+}
 namespace profile_editor_detail {
 
 char* editor_buffer(u32 index) noexcept {
@@ -108,7 +101,7 @@ u32 editor_capacity(u32 index) noexcept {
     return index == editor_name ? kNameBytes : index == editor_pronouns ? kPronounsBytes : kBioBytes;
 }
 
-} // namespace profile_editor_detail
+}
 namespace {
 
 // The official client allows typing past the bio limit (the counter goes negative and
@@ -120,7 +113,7 @@ u32 editor_limit(u32 index) noexcept {
                                       : kProfileBioMaximumCodepoints;
 }
 
-} // namespace
+}
 namespace profile_editor_detail {
 
 void load_editor(u32 index, const Utf8View& text) noexcept {
@@ -128,14 +121,12 @@ void load_editor(u32 index, const Utf8View& text) noexcept {
     Editors::load(index, bytes, editor_limit(index), index == editor_bio);
 }
 
-} // namespace profile_editor_detail
+}
 namespace {
 
-Utf8View editor_text(u32 index) noexcept {
-    return message_composer_text(owner->models[index]);
-}
+Utf8View editor_text(u32 index) noexcept { return message_composer_text(owner->models[index]); }
 
-} // namespace
+}
 namespace profile_editor_detail {
 
 u32 editor_of(u64 control) noexcept {
@@ -145,7 +136,7 @@ u32 editor_of(u64 control) noexcept {
                                          : editor_count;
 }
 
-} // namespace profile_editor_detail
+}
 namespace {
 
 void release_uri(Picked& picked) noexcept {
@@ -169,7 +160,7 @@ void retire_preview(Picked& picked) noexcept {
         media_atlas_unpin(g_app.renderer.preview_media_atlas, picked.request.key);
 }
 
-} // namespace
+}
 namespace profile_editor_detail {
 
 void release_picked(Picked& picked) noexcept {
@@ -191,7 +182,7 @@ void release_picked(Picked& picked) noexcept {
     picked.admitted = picked.ready = picked.failed = false;
 }
 
-} // namespace profile_editor_detail
+}
 namespace {
 
 void move_picked(Picked& to, Picked& from) noexcept {
@@ -236,7 +227,7 @@ void build_base() noexcept {
     b.nameplate_sku = guild ? s.member_nameplate_sku : s.nameplate_sku;
 }
 
-} // namespace
+}
 namespace profile_editor_detail {
 
 ProfileEditorDraft current_draft() noexcept {
@@ -247,10 +238,8 @@ ProfileEditorDraft current_draft() noexcept {
     d.avatar_uri = {reinterpret_cast<const char*>(owner->avatar.uri), owner->avatar.uri_bytes};
     d.avatar_description = {owner->avatar.description, owner->avatar.description_bytes};
     d.banner_uri = {reinterpret_cast<const char*>(owner->banner.uri), owner->banner.uri_bytes};
-    if (owner->avatar.has_md5)
-        d.avatar_md5 = {owner->avatar.md5, 32};
-    if (owner->banner.has_md5)
-        d.banner_md5 = {owner->banner.md5, 32};
+    if (owner->avatar.has_md5) d.avatar_md5 = {owner->avatar.md5, 32};
+    if (owner->banner.has_md5) d.banner_md5 = {owner->banner.md5, 32};
     return d;
 }
 u16 changes() noexcept {
@@ -291,8 +280,7 @@ u32 effective_theme(u32* out) noexcept {
         out[1] = d.theme[1];
         return 2;
     }
-    if (d.theme_set && d.theme_reset)
-        return 0;
+    if (d.theme_set && d.theme_reset) return 0;
     if (b.has_theme) {
         out[0] = b.theme[0];
         out[1] = b.theme[1];
@@ -301,7 +289,7 @@ u32 effective_theme(u32* out) noexcept {
     return 0;
 }
 
-} // namespace profile_editor_detail
+}
 namespace {
 
 // The saved profile with every pending change applied, as the popout
@@ -332,16 +320,12 @@ void compose_preview() noexcept {
         if (const auto* user = user_store_find(g_app.account_ui->user_store, p.self_user_id))
             assign(&v.avatar, user_store_avatar_hash(*user));
     if (d.avatar == ProfileImageEdit::remove) {
-        if (guild)
-            reset_value(&v.guild_appearance.avatar);
-        else
-            reset_value(&v.avatar);
+        if (guild) reset_value(&v.guild_appearance.avatar);
+        else reset_value(&v.avatar);
     }
     if (d.banner == ProfileImageEdit::remove) {
-        if (guild)
-            reset_value(&v.guild_banner);
-        else
-            reset_value(&v.banner);
+        if (guild) reset_value(&v.guild_banner);
+        else reset_value(&v.banner);
     }
     u32 colors[2]{};
     const bool theme = effective_theme(colors) == 2;
@@ -350,8 +334,7 @@ void compose_preview() noexcept {
         v.guild_theme_colors[0] = colors[0];
         v.guild_theme_colors[1] = colors[1];
         // A drafted theme, or a drafted reset (the user's own theme shows), replaces a saved reset.
-        if (d.theme_set)
-            v.guild_theme_reset = false;
+        if (d.theme_set) v.guild_theme_reset = false;
     } else {
         v.has_theme = theme;
         v.theme_colors[0] = colors[0];
@@ -359,13 +342,10 @@ void compose_preview() noexcept {
         v.has_accent = d.accent_set || p.base.has_accent;
         v.accent_color = d.accent_set ? d.accent : p.base.accent;
     }
-    // The drafted decoration (asset of an owned item, or none).
     auto& appearance = guild ? v.guild_appearance : v.user_appearance;
     const bool decorated = d.decoration_set ? d.decoration_sku && p.decoration_asset.bytes : p.decoration_asset.bytes;
     appearance.decoration = decorated ? p.decoration_asset : ProfileString<64>{};
-    if (decorated)
-        appearance.fields |= appearance_decoration;
-    // The drafted display name style: the card draws the name in its font and effect at once.
+    if (decorated) appearance.fields |= appearance_decoration;
     const auto& style = d.name_style;
     reset_value(&appearance.name);
     appearance.fields &= ~static_cast<u32>(appearance_name);
@@ -373,34 +353,25 @@ void compose_preview() noexcept {
         appearance.name.font_id = style.font;
         appearance.name.effect_id = style.effect;
         appearance.name.color_count = style.color_count;
-        for (u32 i = 0; i < style.color_count; ++i)
-            appearance.name.colors[i] = style.colors[i];
+        for (u32 i = 0; i < style.color_count; ++i) appearance.name.colors[i] = style.colors[i];
         appearance.fields |= appearance_name;
     }
-    // The drafted nameplate (asset of an owned item, or none).
     const bool nameplated = d.nameplate_sku && p.nameplate_asset.bytes;
     appearance.nameplate = nameplated ? p.nameplate_asset : ProfileString<128>{};
     appearance.nameplate_sku = nameplated ? d.nameplate_sku : 0;
-    if (nameplated)
-        appearance.fields |= appearance_nameplate;
-    else
-        appearance.fields &= ~static_cast<u32>(appearance_nameplate);
+    if (nameplated) appearance.fields |= appearance_nameplate;
+    else appearance.fields &= ~static_cast<u32>(appearance_nameplate);
     const u64 effect = current_sku(false);
-    if (guild)
-        v.guild_effect_sku_id = effect;
-    else
-        v.effect_sku_id = effect;
+    if (guild) v.guild_effect_sku_id = effect;
+    else v.effect_sku_id = effect;
     p.effect_wanted = effect;
 }
-// The aside heading for the current tab.
 Utf8View preview_heading(TextBank& bank) noexcept {
-    if (owner->tab == ProfileEditorTab::main)
-        return utf8_literal("Preview");
+    if (owner->tab == ProfileEditorTab::main) return utf8_literal("Preview");
     const auto* guild = chat_state_store_find_guild(state(), owner->guild_id);
     const u32 start = bank.used;
     bank.add(utf8_literal("Preview For "));
-    if (guild)
-        bank.add(chat_state_store_guild_name(state(), *guild));
+    if (guild) bank.add(chat_state_store_guild_name(state(), *guild));
     return bank.since(start);
 }
 // Lays the card out at anchor. visible is the page area it may draw in (the
@@ -408,8 +379,7 @@ Utf8View preview_heading(TextBank& bank) noexcept {
 // while the aside is out of view.
 bool layout_preview(const UiRect& anchor, const UiRect& visible) noexcept {
     auto& p = *owner;
-    if (!p.loaded)
-        return false;
+    if (!p.loaded) return false;
     compose_preview();
     auto& s = p.preview;
     s.presentation = ProfilePresentation::preview;
@@ -425,6 +395,10 @@ bool layout_preview(const UiRect& anchor, const UiRect& visible) noexcept {
     s.media_dpi = static_cast<u16>(g_app.renderer.dpi);
     s.phase = ProfilePhase::ready;
     s.presence = UiPresence::online;
+#if defined(MAICORD_TOUCH_SHELL)
+    // Discord's touch preview: edit buttons on the banner and the avatar (application_profile_editor_window_event).
+    s.edit_buttons = touch_page();
+#endif
     const auto viewport = ui_rect_has_area(visible) ? visible : application_viewport_dips();
     if (!p.preview_open) {
         if (!profile_scene_open(&s, &p.preview_profile, &state(), &g_app.account_ui->user_store, p.self_user_id,
@@ -440,20 +414,15 @@ bool layout_preview(const UiRect& anchor, const UiRect& visible) noexcept {
 MediaAttachmentFormat format_of(GuildImageKind kind) noexcept {
     switch (kind) {
     case GuildImageKind::png:
-    case GuildImageKind::apng:
-        return MediaAttachmentFormat::png;
-    case GuildImageKind::gif:
-        return MediaAttachmentFormat::gif;
-    case GuildImageKind::jpeg:
-        return MediaAttachmentFormat::jpeg;
-    case GuildImageKind::webp:
-        return MediaAttachmentFormat::webp;
-    default:
-        return MediaAttachmentFormat::unknown;
+    case GuildImageKind::apng: return MediaAttachmentFormat::png;
+    case GuildImageKind::gif: return MediaAttachmentFormat::gif;
+    case GuildImageKind::jpeg: return MediaAttachmentFormat::jpeg;
+    case GuildImageKind::webp: return MediaAttachmentFormat::webp;
+    default: return MediaAttachmentFormat::unknown;
     }
 }
 
-} // namespace
+}
 namespace profile_editor_detail {
 
 bool request_preview(Picked& picked, const FileSnapshot& snapshot) noexcept {
@@ -472,31 +441,26 @@ bool request_preview(Picked& picked, const FileSnapshot& snapshot) noexcept {
     return media_asset_key_valid(key) && local_draft_preview_request_valid(picked.request);
 }
 Picked* picked_for(MediaAssetKey key) noexcept {
-    if (!owner || !media_asset_key_valid(key))
-        return nullptr;
+    if (!owner || !media_asset_key_valid(key)) return nullptr;
     Picked* candidates[] = {&owner->staged, &owner->avatar, &owner->banner};
     for (auto* picked : candidates)
-        if (picked->data && media_asset_key_equal(picked->request.key, key))
-            return picked;
+        if (picked->data && media_asset_key_equal(picked->request.key, key)) return picked;
     return nullptr;
 }
 // Its callers (application_profile_editor_synchronize, poll_picker) have an owner.
 bool pump_previews(u64 now) noexcept {
-    if (!g_app.account.instance)
-        return false;
+    if (!g_app.account.instance) return false;
     bool changed = false;
     Picked* candidates[] = {&owner->staged, &owner->avatar, &owner->banner};
     const u64 unix_now = clock_unix_milliseconds() / 1000;
     for (auto* picked : candidates) {
-        if (!picked->data || picked->failed || !media_asset_key_valid(picked->request.key))
-            continue;
+        if (!picked->data || picked->failed || !media_asset_key_valid(picked->request.key)) continue;
         if (picked->ready && g_app.renderer.preview_media_atlas &&
             !media_atlas_peek(g_app.renderer.preview_media_atlas, picked->request.key).ok()) {
             picked->ready = false;
             picked->poll_at = 0;
         }
-        if (picked->ready || now < picked->poll_at)
-            continue;
+        if (picked->ready || now < picked->poll_at) continue;
         picked->request.path = {picked->path, picked->path_units};
         const auto result = account_module_media_local_preview(
             picked->instance, AccountLocalPreviewOperation::request, &picked->request, now, unix_now);
@@ -513,7 +477,7 @@ bool pump_previews(u64 now) noexcept {
     return changed;
 }
 
-} // namespace profile_editor_detail
+}
 namespace {
 
 void item_media(UiProfileDialogItem* item, const Utf8View& url, bool png) noexcept {
@@ -533,7 +497,7 @@ u32 decoration_url(Utf8View asset, Slice<char> out) noexcept {
     return ok ? w.used : 0;
 }
 
-} // namespace
+}
 namespace profile_editor_detail {
 
 void build_items(Dialog kind) noexcept {
@@ -549,8 +513,7 @@ void build_items(Dialog kind) noexcept {
     const u64 current = kind == Dialog::nameplate ? owner->draft.nameplate_sku : current_sku(kind == Dialog::decoration);
     for (u32 i = 0; i < p.owned_count && p.item_count < kUiProfileDialogItemCapacity; ++i) {
         const auto& owned = p.owned[i];
-        if (owned.type != type)
-            continue;
+        if (owned.type != type) continue;
         auto& item = p.items[p.item_count];
         reset_value(&item);
         item.sku = owned.sku;
@@ -559,8 +522,7 @@ void build_items(Dialog kind) noexcept {
         if (type == ProfileCollectibleType::avatar_decoration) {
             char url[256];
             const u32 bytes = decoration_url(owned.asset.view(), {url, sizeof(url)});
-            if (!bytes)
-                continue;
+            if (!bytes) continue;
             item_media(&item, {url, bytes}, true);
         } else if (type == ProfileCollectibleType::nameplate) {
             // The nameplate's still, as member lists draw it at rest.
@@ -570,21 +532,18 @@ void build_items(Dialog kind) noexcept {
                 !protocol_writer_append_u64(&w, owned.sku) || !protocol_writer_append_literal(&w, "/static"))
                 continue;
             item_media(&item, {url, w.used}, true);
-        } else if (owned.asset.bytes)
-            item_media(&item, owned.asset.view(), false);
-        if (owned.sku == current)
-            p.item_selected = p.item_count;
+        } else if (owned.asset.bytes) item_media(&item, owned.asset.view(), false);
+        if (owned.sku == current) p.item_selected = p.item_count;
         ++p.item_count;
     }
 }
 
-} // namespace profile_editor_detail
+}
 namespace {
 
 const ProfileCollectible* owned_item(u64 sku, ProfileCollectibleType type) noexcept {
     for (u32 i = 0; i < owner->owned_count; ++i)
-        if (owner->owned[i].sku == sku && owner->owned[i].type == type)
-            return &owner->owned[i];
+        if (owner->owned[i].sku == sku && owner->owned[i].type == type) return &owner->owned[i];
     return nullptr;
 }
 
@@ -600,17 +559,20 @@ UiSettingsControl& row(u64 id, UiSettingsControlKind kind, bool enabled) noexcep
     control.enabled = enabled;
     return control;
 }
-// A row of buttons: the first changes the item, the second (with `second`) removes or resets it.
 UiSettingsControl& buttons(u64 id, bool enabled, Utf8View* pair, bool second) noexcept {
     auto& control = row(id, UiSettingsControlKind::buttons, enabled);
     control.choices = {pair, second ? 2u : 1u};
     control.selected_choice = kUiSettingsNoChoice;
+#if defined(MAICORD_TOUCH_SHELL)
+    // A touch page's item is a table row with a chevron: a tap changes it, or with `second` opens the sheet of
+    // both buttons (activate). Try It Out keeps its buttons.
+    if (touch_page() && id != control_try) control.kind = UiSettingsControlKind::choice;
+#endif
     return control;
 }
 void push_error(u64 id, ProfileEditErrorField field) noexcept {
     const auto& text = owner->errors.fields[static_cast<u32>(field)];
-    if (text.bytes)
-        row(id, UiSettingsControlKind::error, true).label = text.view();
+    if (text.bytes) row(id, UiSettingsControlKind::error, true).label = text.view();
 }
 Utf8View footer_status() noexcept {
     auto& p = *owner;
@@ -620,39 +582,35 @@ Utf8View footer_status() noexcept {
     if (p.failed)
         return p.status.bytes ? p.status
                : p.tab == ProfileEditorTab::main
-                   ? utf8_literal("There was a problem updating your profile")
-                   : utf8_literal("There was a problem updating your per-server profile...");
+                   ? utf8_literal("Your profile did not save")
+                   : utf8_literal("Your server profile did not save");
     if (p.trying && !profile_editor_changes_allowed(p.tab, p.base, current_draft(), gate()))
         return utf8_literal("Stop trying Nitro features to save.");
-    return utf8_literal("Careful \xE2\x80\x94 you have unsaved changes!");
+    return utf8_literal("You have changes that are not saved.");
 }
 
-} // namespace
+}
 namespace profile_editor_detail {
 
 bool palette_resolve(void*, u64 control, u32 choice, BackgroundTheme* out) noexcept {
-    if (!owner)
-        return false;
+    if (!owner) return false;
     u32 colors[2];
     u32 rgb = 0;
     if (control == control_theme) {
-        if (effective_theme(colors) == 2)
-            rgb = colors[choice ? 1 : 0];
-        else
-            rgb = 0x41434A;
+        if (effective_theme(colors) == 2) rgb = colors[choice ? 1 : 0];
+        else rgb = 0x41434A;
     } else if (control == control_accent)
         rgb = owner->draft.accent_set ? owner->draft.accent : owner->base.has_accent ? owner->base.accent : 0x41434A;
     else if (control == control_name_colors && choice < owner->draft.name_style.color_count)
         rgb = owner->draft.name_style.colors[choice];
-    else
-        return false;
+    else return false;
     reset_value(out);
     out->colors[0] = out->colors[1] = rgb;
     out->color_count = 2;
     return true;
 }
 
-} // namespace profile_editor_detail
+}
 namespace {
 
 void project_controls(TextBank& bank) noexcept {
@@ -662,33 +620,54 @@ void project_controls(TextBank& bank) noexcept {
     const bool edit = editable() && application_account_connected();
     const bool guild = p.tab == ProfileEditorTab::guild;
     const bool known = p.loaded && !p.load_failed;
-    p.tab_choices[0] = utf8_literal("Main Profile");
-    p.tab_choices[1] = utf8_literal("Per-server Profiles");
-    auto& tabs = row(control_tabs, UiSettingsControlKind::tabs, !saving());
-    tabs.label = utf8_literal("Profiles");
-    tabs.choices = {p.tab_choices, 2};
-    tabs.selected_choice = static_cast<u32>(p.tab);
+#if defined(MAICORD_TOUCH_SHELL)
+    if (touch_page()) {
+        // Discord's selector row under the preview: the profile being edited, a sheet of the profiles on a tap.
+        p.profile_choices[0] = utf8_literal("Main Profile");
+        u32 selected = 0;
+        for (u32 i = 0; i < p.guild_choice_count; ++i) {
+            p.profile_choices[i + 1] = p.guild_choices[i];
+            if (guild && p.guild_ids[i] == p.guild_id) selected = i + 1;
+        }
+        auto& profile = row(control_profile, UiSettingsControlKind::choice, !saving() && !changes());
+        profile.label = guild && !selected ? utf8_literal("Per-server Profiles") : p.profile_choices[selected];
+        profile.choices = {p.profile_choices, p.guild_choice_count + 1};
+        profile.selected_choice = kUiSettingsNoChoice;
+    } else {
+#endif
+        p.tab_choices[0] = utf8_literal("Main Profile");
+        p.tab_choices[1] = utf8_literal("Per-server Profiles");
+        auto& tabs = row(control_tabs, UiSettingsControlKind::tabs, !saving());
+        tabs.label = utf8_literal("Profiles");
+        tabs.choices = {p.tab_choices, 2};
+        tabs.selected_choice = static_cast<u32>(p.tab);
+#if defined(MAICORD_TOUCH_SHELL)
+    }
+#endif
     if (guild) {
         u32 selected = kUiSettingsNoChoice;
         for (u32 i = 0; i < p.guild_choice_count; ++i)
-            if (p.guild_ids[i] == p.guild_id)
-                selected = i;
+            if (p.guild_ids[i] == p.guild_id) selected = i;
         if (!p.guild_choice_count) {
             auto& none = row(control_guild, UiSettingsControlKind::notice, true);
-            none.label = utf8_literal("You don't belong to a server yet");
+            none.label = utf8_literal("You are not in any server");
             none.description = utf8_literal("Join servers to hang out with friends and explore new communities.");
-        } else {
+        } else
+#if defined(MAICORD_TOUCH_SHELL)
+            if (!touch_page())
+#endif
+        {
             auto& choose = row(control_guild, UiSettingsControlKind::choice, !saving() && !changes());
             choose.label = utf8_literal("Choose a Server");
-            choose.description = utf8_literal("Show who you are with different profiles for each of your servers.");
+            choose.description = utf8_literal("Use a different profile in each server.");
             choose.choices = {p.guild_choices, p.guild_choice_count};
             choose.selected_choice = selected;
         }
     }
     if (!known || (guild && !p.guild_id)) {
         auto& status = row(control_status, UiSettingsControlKind::notice, true);
-        status.label = p.load_failed ? (guild ? utf8_literal("Unable to load server profile")
-                                              : utf8_literal("Unable to load your profile"))
+        status.label = p.load_failed ? (guild ? utf8_literal("The server profile did not load")
+                                              : utf8_literal("Your profile did not load"))
                                      : utf8_literal("Loading\xE2\x80\xA6");
         if (p.load_failed) {
             status.action_label = utf8_literal("Try again");
@@ -702,7 +681,7 @@ void project_controls(TextBank& bank) noexcept {
         auto& offer = row(control_try, UiSettingsControlKind::notice, edit);
         offer.label = utf8_literal("Try out Nitro");
         offer.description = utf8_literal("Preview banners, themes and name styles.");
-        offer.action_label = utf8_literal("Try It Out");
+        offer.action_label = utf8_literal("Try it");
     } else if (!nitro()) {
         p.try_buttons[0] = utf8_literal("Shuffle");
         p.try_buttons[1] = utf8_literal("Stop Trying");
@@ -710,7 +689,6 @@ void project_controls(TextBank& bank) noexcept {
         trying.label = utf8_literal("Trying Nitro features");
         trying.description = utf8_literal("Changes that need Nitro show in the preview only and can't be saved.");
     }
-    // Display Name / Server Nickname.
     const bool name_allowed = (g.enabled & profile_editor_name) != 0;
     const auto& s = p.saved;
     const Utf8View account_name = s.global_name.bytes ? s.global_name.view() : s.username.view();
@@ -719,14 +697,11 @@ void project_controls(TextBank& bank) noexcept {
     name.description = profile_editor_gate_reason(p.tab, g, profile_editor_name);
     name.editor = Editors::view(editor_name, control_name, guild ? account_name : s.username.view(), edit && name_allowed);
     push_error(control_name_error, guild ? ProfileEditErrorField::nick : ProfileEditErrorField::global_name);
-    // Display Name Style (Nitro): the font and the effect (each a dropdown) and the effect's colours, which open
-    // the colour picker. Choosing either starts a style; Remove Style returns the plain name.
     const bool style_allowed = (g.enabled & profile_editor_name_style) != 0;
     const auto& style = p.draft.name_style;
     const bool styled = profile_name_style_set(style);
     NameList font_name{kProfileNameFontNames}, effect_name{kProfileNameEffectNames};
-    for (u32 i = 0; i < kProfileNameFontCount; ++i, font_name.next())
-        p.font_choices[i] = font_name.name();
+    for (u32 i = 0; i < kProfileNameFontCount; ++i, font_name.next()) p.font_choices[i] = font_name.name();
     for (u32 i = 0; i < kProfileNameEffectCount; ++i, effect_name.next())
         p.effect_choices[i] = effect_name.name();
     const u32 font = styled ? profile_name_font_index(style.font) : ~0u;
@@ -753,7 +728,6 @@ void project_controls(TextBank& bank) noexcept {
         name_colors.action_label = guild ? utf8_literal("Use Default") : utf8_literal("Remove Style");
     }
     push_error(control_name_style_error, ProfileEditErrorField::name_style);
-    // Pronouns: open to everyone.
     const Utf8View account_pronouns = s.pronouns.view();
     auto& pronouns = row(control_pronouns, UiSettingsControlKind::edit, edit);
     pronouns.label = utf8_literal("Pronouns");
@@ -761,11 +735,9 @@ void project_controls(TextBank& bank) noexcept {
                                     guild && account_pronouns.bytes ? account_pronouns : utf8_literal("Add your pronouns"),
                                     edit);
     push_error(control_pronouns_error, ProfileEditErrorField::pronouns);
-    // Per-server Nitro group explanation (no upsell).
     if (guild && !nitro())
         row(control_nitro_note, UiSettingsControlKind::notice, true).description =
             utf8_literal("Customize your profile for every server, from avatar decorations to bios. Only with Nitro.");
-    // Avatar.
     const bool avatar_allowed = (g.enabled & profile_editor_avatar) != 0;
     const bool has_avatar = p.draft.avatar == ProfileImageEdit::replace ||
                             (p.draft.avatar == ProfileImageEdit::keep && p.base.avatar);
@@ -776,7 +748,6 @@ void project_controls(TextBank& bank) noexcept {
     avatar.label = utf8_literal("Avatar");
     avatar.description = profile_editor_gate_reason(p.tab, g, profile_editor_avatar);
     push_error(control_avatar_error, ProfileEditErrorField::avatar);
-    // Avatar Decoration and Profile Effect: owned collectibles.
     const bool decoration_allowed = (g.enabled & profile_editor_decoration) != 0;
     const u64 decoration = current_sku(true);
     p.decoration_buttons[0] = utf8_literal("Change Decoration");
@@ -799,7 +770,6 @@ void project_controls(TextBank& bank) noexcept {
     nameplate.label = utf8_literal("Nameplate");
     nameplate.description = profile_editor_gate_reason(p.tab, g, profile_editor_nameplate);
     push_error(control_nameplate_error, ProfileEditErrorField::nameplate);
-    // Main profile without Nitro: the free Banner Color.
     if (!guild && !nitro()) {
         p.accent_choices[0] = utf8_literal("Banner Color");
         auto& accent = row(control_accent, UiSettingsControlKind::colors, edit);
@@ -807,7 +777,6 @@ void project_controls(TextBank& bank) noexcept {
         accent.choices = {p.accent_choices, 1};
         accent.selected_choice = kUiSettingsNoChoice;
     }
-    // Profile Banner (Nitro).
     const bool banner_allowed = (g.enabled & profile_editor_banner) != 0;
     const bool has_banner = p.draft.banner == ProfileImageEdit::replace ||
                             (p.draft.banner == ProfileImageEdit::keep && p.base.banner);
@@ -818,9 +787,8 @@ void project_controls(TextBank& bank) noexcept {
                            p.banner_buttons, has_banner);
     banner.label = utf8_literal("Profile Banner");
     banner.description = banner_reason.bytes ? banner_reason
-                         : utf8_literal("Upload a PNG, JPG, or GIF under 10MB. Images should be at least 680x240.");
+                         : utf8_literal("PNG, JPG or GIF, up to 10 MB. At least 680x240 looks best.");
     push_error(control_banner_error, ProfileEditErrorField::banner);
-    // Profile Theme (Nitro): Primary and Accent; servers can reset theirs.
     const bool theme_allowed = (g.enabled & profile_editor_theme) != 0;
     p.theme_choices[0] = utf8_literal("Primary");
     p.theme_choices[1] = utf8_literal("Accent");
@@ -831,38 +799,88 @@ void project_controls(TextBank& bank) noexcept {
     theme.description = profile_editor_gate_reason(p.tab, g, profile_editor_theme);
     theme.choices = {p.theme_choices, 2};
     theme.selected_choice = kUiSettingsNoChoice;
-    if (themed)
-        theme.action_label = utf8_literal("Reset Theme");
-    // Bio: markdown, the remaining-characters counter inside the field.
+    if (themed) theme.action_label = utf8_literal("Reset Theme");
     const bool bio_allowed = (g.enabled & profile_editor_bio) != 0;
     const i32 remaining = profile_editor_bio_remaining(editor_text(editor_bio));
     const u32 counter_start = bank.used;
-    if (remaining < 0)
-        bank.add("-");
+    if (remaining < 0) bank.add("-");
     bank.number(static_cast<u64>(remaining < 0 ? -i64{remaining} : remaining));
     const Utf8View bio_reason = profile_editor_gate_reason(p.tab, g, profile_editor_bio);
     auto& bio = row(control_bio, UiSettingsControlKind::multiline, edit && bio_allowed);
+#if defined(MAICORD_TOUCH_SHELL)
+    // Discord's mobile editor titles the bio About Me.
+    bio.label = touch_page() ? utf8_literal("About Me") : utf8_literal("Bio");
+#else
     bio.label = utf8_literal("Bio");
+#endif
     bio.description =
         bio_reason.bytes ? bio_reason : utf8_literal("You can use markdown and links if you\xE2\x80\x99" "d like.");
     bio.action_label = bank.since(counter_start);
     bio.editor = Editors::view(editor_bio, control_bio,
                                guild ? utf8_literal("Tell this server a bit about yourself") : Utf8View{},
                                edit && bio_allowed);
-    if (remaining < 0)
-        p.presentation[p.control_count - 1].variant = UiSettingsVariant::critical;
+    if (remaining < 0) p.presentation[p.control_count - 1].variant = UiSettingsVariant::critical;
     push_error(control_bio_error, ProfileEditErrorField::bio);
     push_error(control_misc_error, ProfileEditErrorField::misc);
     if (p.status.bytes && !p.failed)
         row(control_status_note, UiSettingsControlKind::error, true).label = p.status;
 }
+#if defined(MAICORD_TOUCH_SHELL)
+// A row's place on the touch page, Discord's mobile order: the profile and Try It Out, then name, pronouns, avatar,
+// banner, theme, the collectibles, the name style and About Me. A field's error follows its field.
+u32 touch_rank(u64 id) noexcept {
+    switch (id) {
+    case control_profile:
+    case control_guild:
+    case control_status: return 0;
+    case control_try: return 1;
+    case control_name:
+    case control_name_error: return 2;
+    case control_pronouns:
+    case control_pronouns_error: return 3;
+    case control_nitro_note: return 4;
+    case control_avatar:
+    case control_avatar_error: return 5;
+    case control_banner:
+    case control_banner_error: return 6;
+    case control_accent: return 7;
+    case control_theme: return 8;
+    case control_decoration: return 9;
+    case control_effect: return 10;
+    case control_nameplate:
+    case control_nameplate_error: return 11;
+    case control_name_style: return 12;
+    case control_name_effect: return 13;
+    case control_name_colors: return 14;
+    case control_name_style_error: return 15;
+    case control_bio:
+    case control_bio_error: return 16;
+    default: return 17;
+    }
+}
+// Puts the rows in touch_rank's order (a stable insertion sort; the page has at most 27 rows).
+void touch_order() noexcept {
+    auto& p = *owner;
+    for (u32 i = 1; i < p.control_count; ++i) {
+        const UiSettingsControl control = p.controls[i];
+        const UiSettingsControlPresentation look = p.presentation[i];
+        const u32 rank = touch_rank(control.id);
+        u32 j = i;
+        for (; j && touch_rank(p.controls[j - 1].id) > rank; --j) {
+            p.controls[j] = p.controls[j - 1];
+            p.presentation[j] = p.presentation[j - 1];
+        }
+        p.controls[j] = control;
+        p.presentation[j] = look;
+    }
+}
+#endif
 
-} // namespace
+}
 namespace profile_editor_detail {
 
 bool project() noexcept {
-    if (!owner || !owner->scene.active)
-        return true;
+    if (!owner || !owner->scene.active) return true;
     auto& p = *owner;
     p.bank_index ^= 1;
     TextBank bank{p.banks[p.bank_index], sizeof(p.banks[0]), 0};
@@ -876,22 +894,42 @@ bool project() noexcept {
                 changed && valid && application_account_connected() && !busy(),
                 saving(),
                 p.failed};
+#if defined(MAICORD_TOUCH_SHELL)
+    // A touch page, as Discord's: Save in the header, the rows in Discord's order and in cards, the preview the
+    // column's width above them (its width asks for the whole page, which the scene narrows to the column).
+    const float page = touch_page() ? p.scene.stack_width : 0.f;
+    if (page > 0) {
+        p.footer.save_label = utf8_literal("Save");
+        touch_order();
+    }
+#endif
     p.content.controls = {p.controls, p.control_count};
     p.content.presentation = p.presentation;
     p.content.footer = &p.footer;
+#if defined(MAICORD_TOUCH_SHELL)
+    p.content.sectioned = !(page > 0);
+    p.content.aside_row = page > 0 ? 0 : 1;
+    p.content.aside_label = page > 0 ? Utf8View{} : preview_heading(bank);
+    p.content.aside_width = page > 0 ? page : kPreviewWidth;
+#else
     p.content.sectioned = true;
     p.content.aside_row = 1;
     p.content.aside_label = preview_heading(bank);
     p.content.aside_width = kPreviewWidth;
-    // The preview card publishes its height; lay it out where the aside sits.
+#endif
     UiRect heading{}, card{}, clip{};
     const bool had_aside = ui_settings_scene_aside(p.scene, &heading, &card, &clip);
+#if defined(MAICORD_TOUCH_SHELL)
+    const UiRect anchor =
+        had_aside ? card : UiRect{0, 0, page > 0 ? page - 2 * kUiTouchCardMargin : kPreviewWidth, 400};
+#else
     const UiRect anchor = had_aside ? card : UiRect{0, 0, kPreviewWidth, 400};
+#endif
     const bool preview = layout_preview(anchor, had_aside ? clip : UiRect{});
     p.content.aside_height = preview ? maximum(1.f, p.preview.preview_height) : 0;
     ++p.content.revision;
     ui_settings_scene_set_focus_visible(&p.scene, g_app.keyboard_focus_visible);
-    if (!ui_settings_scene_update(&p.scene, &p.registry, application_viewport_dips()))
+    if (!ui_settings_scene_update(&p.scene, &p.registry, settings_modal_pages_viewport(p, true)))
         return false;
     if (preview && ui_settings_scene_aside(p.scene, &heading, &card, &clip) &&
         (!ui_rect_equal(card, anchor) || !ui_rect_equal(clip, p.preview.viewport)))
@@ -901,9 +939,7 @@ bool project() noexcept {
     g_app.renderer.settings_profile_dialog = p.dialog.active ? &p.dialog : nullptr;
     return true;
 }
-bool repaint() noexcept {
-    return settings_modal_present(project());
-}
+bool repaint() noexcept { return settings_modal_present(project()); }
 
 void queue(Op op) noexcept {
     owner->op = op;
@@ -963,7 +999,6 @@ bool dialog_update() noexcept {
                                             : utf8_literal("You don't own any profile effects yet."))
                              : Utf8View{};
         content.failed = p.collectibles_failed;
-        // The avatar the decoration previews on.
         const auto* self = user_store_find(g_app.account_ui->user_store, p.self_user_id);
         if (self) {
             const Utf8View hash = user_store_avatar_hash(*self);
@@ -972,21 +1007,18 @@ bool dialog_update() noexcept {
                 content.avatar.key = media_asset_user_avatar(p.self_user_id, variant, asset_hash_animated(hash));
         }
     }
-    if (!ui_profile_dialog_update(&p.dialog, content, viewport))
-        return false;
+    if (!ui_profile_dialog_update(&p.dialog, content, viewport)) return false;
     g_app.renderer.settings_profile_dialog = &p.dialog;
     g_app.context_focus = &p.dialog.widgets;
     return true;
 }
-// Rebuilds the dialog from its state and repaints the page.
 bool refresh_dialog() noexcept {
     dialog_update();
     return repaint();
 }
 void close_dialog() noexcept {
     auto& p = *owner;
-    if (p.dialog_kind == Dialog::crop)
-        release_picked(p.staged);
+    if (p.dialog_kind == Dialog::crop) release_picked(p.staged);
     p.dialog_kind = Dialog::none;
     p.crop_dragging = p.zoom_dragging = false;
     application_release_capture();
@@ -998,8 +1030,7 @@ void open_picker_dialog(Dialog kind) noexcept {
     auto& p = *owner;
     p.dialog_kind = kind;
     build_items(kind);
-    if (!p.collectibles_loaded && !busy())
-        queue(Op::collectibles);
+    if (!p.collectibles_loaded && !busy()) queue(Op::collectibles);
     dialog_update();
 }
 void apply_dialog() noexcept {
@@ -1010,23 +1041,20 @@ void apply_dialog() noexcept {
         const bool animated =
             (kind == GuildImageKind::gif || kind == GuildImageKind::webp) && p.staged.info.animated;
         if (p.staged_use == Pick::avatar && animated && !nitro()) {
-            p.status = utf8_literal("Upload GIFs to animate your avatars! Only with Nitro.");
+            p.status = utf8_literal("Animated avatars need Nitro.");
             close_dialog();
             return;
         }
         p.staged.crop = p.crop;
         Picked& target = p.staged_use == Pick::avatar ? p.avatar : p.banner;
         move_picked(target, p.staged);
-        if (p.staged_use == Pick::avatar)
-            p.draft.avatar = ProfileImageEdit::replace;
-        else
-            p.draft.banner = ProfileImageEdit::replace;
+        if (p.staged_use == Pick::avatar) p.draft.avatar = ProfileImageEdit::replace;
+        else p.draft.banner = ProfileImageEdit::replace;
         reset_value(&p.status);
         close_dialog();
         return;
     }
-    if (p.item_selected >= p.item_count)
-        return;
+    if (p.item_selected >= p.item_count) return;
     const auto& item = p.items[p.item_selected];
     if (p.dialog_kind == Dialog::decoration) {
         p.draft.decoration_set = true;
@@ -1047,10 +1075,10 @@ void apply_dialog() noexcept {
 
 Utf8View image_error(ProfileImageError error) noexcept {
     switch (error) {
-    case ProfileImageError::format: return utf8_literal("Unable to process image");
-    case ProfileImageError::too_large: return utf8_literal("Max file size is 10.00 MB please.");
-    case ProfileImageError::decode: return utf8_literal("Unable to process image");
-    default: return utf8_literal("Oops, something went wrong...");
+    case ProfileImageError::format: return utf8_literal("The image could not be read.");
+    case ProfileImageError::too_large: return utf8_literal("The image is larger than 10 MB.");
+    case ProfileImageError::decode: return utf8_literal("The image could not be read.");
+    default: return utf8_literal("The image could not be used. Try another one.");
     }
 }
 // The file name (without extension) describes the upload, like the official
@@ -1058,8 +1086,7 @@ Utf8View image_error(ProfileImageError error) noexcept {
 void describe(Picked& picked) noexcept {
     u32 start = 0, end = picked.path_units;
     for (u32 i = 0; i < picked.path_units; ++i)
-        if (picked.path[i] == L'\\' || picked.path[i] == L'/')
-            start = i + 1;
+        if (picked.path[i] == L'\\' || picked.path[i] == L'/') start = i + 1;
     for (u32 i = end; i > start; --i)
         if (picked.path[i - 1] == L'.') {
             end = i - 1;
@@ -1068,9 +1095,8 @@ void describe(Picked& picked) noexcept {
     const int bytes = utf16_to_utf8(picked.path + start, static_cast<int>(end - start),
                                     picked.description, sizeof(picked.description), false);
     picked.description_bytes = bytes > 0 ? static_cast<u32>(bytes) : 0;
-    if (!utf8_validate({picked.description, picked.description_bytes}).valid)
-        picked.description_bytes = 0;
+    if (!utf8_validate({picked.description, picked.description_bytes}).valid) picked.description_bytes = 0;
 }
 
-} // namespace profile_editor_detail
-} // namespace maicord::app_detail
+}
+}

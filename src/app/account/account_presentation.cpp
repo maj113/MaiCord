@@ -1,5 +1,6 @@
 #include "../guild/community.hpp"
 #include "../guild/hub.hpp"
+#include "../guild/guide.hpp"
 #include "maicord/ui/shell/notice_band.hpp"
 #include "../guild/banner.hpp"
 #include "../voice/call.hpp"
@@ -14,7 +15,6 @@
 #include "../chat/composer/input.hpp"
 #include "../chat/messages/feedback.hpp"
 #include "../chat/messages/interaction.hpp"
-#include "../chat/composer/composer.hpp"
 #include "../chat/composer/commands.hpp"
 #include "../chat/composer/attachments.hpp"
 #include "friends.hpp"
@@ -28,6 +28,11 @@
 #include "../chat/search/search.hpp"
 #include "login/ui.hpp"
 #include "../chat/composer/text_form.hpp"
+#include "../shell/touch_shell.hpp"
+#if defined(MAICORD_TOUCH_SHELL)
+#include "../shell/touch_layout.hpp"
+#endif
+#include "../chat/channel_details.hpp"
 #include "../chat/threads/forum_form.hpp"
 #include "../settings/theme_editor.hpp"
 #include "../chat/composer/text_input.hpp"
@@ -35,6 +40,7 @@
 #include "../voice/application_voice_message.hpp"
 #include "../plugins/plugins.hpp"
 #include "../chat/private_channel.hpp"
+#include "../chat/channel_follow.hpp"
 #include "../settings/user_settings.hpp"
 #include "../chat/messages/intro.hpp"
 
@@ -49,33 +55,26 @@
 #include "maicord/ui/theme/style_projection.hpp"
 #include "maicord/ui/plugins/slot_surfaces.hpp"
 
-#include "maicord/app/gateway/client.hpp"
-
 namespace maicord::app_detail {
 namespace {
 const UiLayoutNode* shell_node(UiSemantic semantic) noexcept {
     return ui_scene_node(g_app.shell_scene, semantic);
 }
-} // namespace
+}
 
 Utf8View application_account_notice() noexcept {
     const auto required = account_requirement_notice(g_app.account.status.required_action);
-    if (required.bytes)
-        return required;
+    if (required.bytes) return required;
     const auto mutation = application_message_mutation_notice_text();
-    if (mutation.bytes)
-        return mutation;
+    if (mutation.bytes) return mutation;
     if (g_app.account_ui && g_app.message_rejection_channel_id == g_app.account_ui->active_channel_id) {
         const auto rejection = api_rejection_notice(g_app.message_rejection);
-        if (rejection.bytes)
-            return rejection;
+        if (rejection.bytes) return rejection;
     }
     const auto sync = application_account_sync_notice();
-    if (sync.bytes)
-        return sync;
+    if (sync.bytes) return sync;
     const auto plugin = application_plugins_composer_notice();
-    if (plugin.bytes)
-        return plugin;
+    if (plugin.bytes) return plugin;
     return application_composer_status_notice();
 }
 
@@ -86,17 +85,19 @@ UiRect application_viewport_dips() noexcept {
 }
 
 bool synchronize_navigation_view() noexcept {
-    if (!g_app.account_ui) {
-        return true;
-    }
+    if (!g_app.account_ui) return true;
     AccountUiRuntime& ui = *g_app.account_ui;
     ui.navigation_view.voice_states = &ui.voice_states;
     ui.navigation_view.private_rows = application_private_channel_rows();
+#if defined(MAICORD_TOUCH_SHELL)
+    ui.navigation_view.touch_active_now = application_friends_touch_active_now();
+#endif
     const StageInstanceStore* stages = application_stage_instances();
     ui.navigation_view.stage_instances = stages;
     ui.navigation_view.voice_extras = &application_voice_channels_extras();
     application_guild_community_navigation(&ui.navigation_view);
     application_guild_hub_navigation(&ui.navigation_view);
+    application_guild_guide_navigation(&ui.navigation_view);
     application_private_channel_navigation(&ui.navigation_view);
     // The official Home badge: incoming friend requests plus message requests. Each store is
     // counted again only after its revision changed (a key is the revision plus 1, zero without a store).
@@ -120,7 +121,6 @@ bool synchronize_navigation_view() noexcept {
         ui.navigation_view.friends_mode = friends_mode;
         ++ui.navigation_view.requests_revision;
     }
-    // Built-in extras: voice names take role colours; hidden channels list locked.
     ui.navigation_view.role_colors = g_app.preferences.role_colors_everywhere;
     if (ui.navigation_view.show_hidden != g_app.preferences.show_hidden_channels) {
         ui.navigation_view.show_hidden = g_app.preferences.show_hidden_channels;
@@ -130,7 +130,10 @@ bool synchronize_navigation_view() noexcept {
                                ui.navigation_view.source_stage_revision == (stages ? stages->revision : 0u) &&
                                ui.navigation_view.source_extras_revision ==
                                    application_voice_channels_extras().revision;
-    if (ui.navigation_view.source_guild_mutations == ui.chat_state.guild_mutations &&
+    // A thread listed for its recent activity leaves the list when that ends (application_navigation_next_wake).
+    const u32 now = static_cast<u32>(clock_unix_milliseconds() / 1000);
+    const bool threads_current = !ui.navigation_view.thread_active_until || now < ui.navigation_view.thread_active_until;
+    if (threads_current && ui.navigation_view.source_guild_mutations == ui.chat_state.guild_mutations &&
         ui.navigation_view.source_channel_mutations == ui.chat_state.channel_mutations &&
         ui.navigation_view.source_selection_revision == ui.chat_state.selection_revision &&
         !ui.navigation_view.connected_voice_stale &&
@@ -140,6 +143,7 @@ bool synchronize_navigation_view() noexcept {
         return voice_current || !navigation_view_refresh_voice(&ui.navigation_view) ||
                synchronize_shell_widget_scenes();
     }
+    ui.navigation_view.now_seconds = now;
     const NavigationViewResult rebuilt =
         navigation_view_rebuild(&ui.navigation_view, ui.chat_state);
     if (!rebuilt.ok()) {
@@ -147,6 +151,14 @@ bool synchronize_navigation_view() noexcept {
         return false;
     }
     return synchronize_shell_widget_scenes();
+}
+
+u64 application_navigation_next_wake() noexcept {
+    const u32 until = g_app.account_ui ? g_app.account_ui->navigation_view.thread_active_until : 0;
+    if (!until) return 0;
+    const u64 unix_now = clock_unix_milliseconds();
+    const u64 end = u64{until} * 1000;
+    return clock_monotonic_milliseconds() + (end > unix_now ? end - unix_now : 0);
 }
 
 bool synchronize_shell_widget_scenes() noexcept {
@@ -222,8 +234,7 @@ bool synchronize_shell_widget_scenes() noexcept {
         !friends && g_app.account_ui ? g_app.account_ui->chat_state.selected_channel_id : 0,
         message_viewport, message_viewport);
     message_viewport.top = minimum(message_viewport.bottom, message_viewport.top + thread_height);
-    if (!selected_readable)
-        reset_value(&message_viewport);
+    if (!selected_readable) reset_value(&message_viewport);
     if (header_revision != g_app.thread_header.revision)
         content_text_retention_invalidate(&g_app.renderer.content_text_retention);
     char reply_label_storage[256];
@@ -238,14 +249,24 @@ bool synchronize_shell_widget_scenes() noexcept {
         reply_label = application_reply_draft_label({reply_label_storage, sizeof(reply_label_storage)});
         composer_context_message_id = application_reply_draft().message_id;
     }
-    // A server waiting for its rules shows why the composer is held.
     const Utf8View community_notice = !friends ? application_guild_community_composer_notice() : Utf8View{};
+    const MessageComposerFollow follow =
+        !friends && !community_notice.bytes ? application_channel_follow_mode() : MessageComposerFollow::none;
     MessageComposerProjectionContext composer_projection{
         g_app.account_ui ? &g_app.account_ui->user_store : nullptr,
         g_app.account_ui ? &g_app.account_ui->chat_state : nullptr,
-        g_app.account_ui ? g_app.account_ui->chat_state.selected_guild_id : 0, community_notice};
+        g_app.account_ui ? g_app.account_ui->chat_state.selected_guild_id : 0,
+        follow != MessageComposerFollow::none ? kChannelFollowNotice : community_notice};
     application_commands_composer(&composer_projection);
     composer_projection.games = g_app.renderer.game_store;
+#if defined(MAICORD_TOUCH_SHELL)
+    composer_projection.touch = (g_app.shell_scene.layout_flags & ui_shell_layout_touch) != 0;
+    composer_projection.reply_name_color =
+        composer_projection.touch && !friends && g_app.account_ui && !g_app.message_edit.editor_active
+            ? application_reply_draft_author_color()
+            : 0;
+#endif
+    composer_projection.follow = follow;
     char typing_label_storage[kMessageTypingLabelMaximumBytes];
     Utf8View typing_label{};
     MessageTypingName typing_names[3]{};
@@ -266,11 +287,9 @@ bool synchronize_shell_widget_scenes() noexcept {
     }
     bool voice_notice_error = false;
     const auto voice_notice = !friends ? application_voice_message_notice(&voice_notice_error) : Utf8View{};
-    if (voice_notice.bytes)
-        typing_label = voice_notice;
+    if (voice_notice.bytes) typing_label = voice_notice;
     const auto account_notice = application_account_notice();
-    if (account_notice.bytes)
-        typing_label = account_notice;
+    if (account_notice.bytes) typing_label = account_notice;
     auto composer_attachments = application_attachment_input();
     composer_attachments.retained_content = application_message_edit_retains_content();
     const auto* read_channel =
@@ -282,7 +301,6 @@ bool synchronize_shell_widget_scenes() noexcept {
     const bool show_unread = read_channel && read_channel->read_state_known &&
                              (read_channel->actions & channel_action_read_history) &&
                              read_channel->last_read_message_id < read_channel->last_message_id;
-    // Voice messages: the microphone, or the recording bar, for this channel.
     const auto* selected_row =
         navigation ? navigation_view_find_channel(*navigation, navigation->selected_channel_id) : nullptr;
     message_composer_scene_set_voice(
@@ -294,6 +312,11 @@ bool synchronize_shell_widget_scenes() noexcept {
             : nullptr);
     // The selected server's banner sets the channel list's top inset.
     application_guild_banner_project(clock_monotonic_milliseconds());
+#if defined(MAICORD_TOUCH_SHELL)
+    // The touch shell's rail holds Discord's 48-DIP tiles (rail_scene.cpp).
+    g_app.guild_rail_scene.touch_tile =
+        g_app.shell_scene.layout_flags & ui_shell_layout_touch ? kUiTouchGuildRailTile : 0.f;
+#endif
     u64 stage = 1;
     do {
 #define MAICORD_SHELL_SCENE_STEP(expression)                                                               \
@@ -330,7 +353,6 @@ bool synchronize_shell_widget_scenes() noexcept {
                     application_composer_status_notice_is_error() || voice_notice_error,
                 !reply.message_id || application_channel_readable(g_app, reply.channel_id))
                 .ok());
-        // Someone typing animates the dots; a notice in that row does not.
         g_app.message_composer_scene.typing_dots = typing_label.bytes && typing_label.data == typing_label_storage;
         // The typing names draw bold; only the dots row names anyone.
         auto& typing_scene = g_app.message_composer_scene;
@@ -339,9 +361,8 @@ bool synchronize_shell_widget_scenes() noexcept {
         for (u32 i = 0; i < typing_scene.typing_name_count; ++i)
             typing_scene.typing_names[i] = typing_names[i];
         if (g_app.message_composer_pointer_selection &&
-            !g_app.message_composer_scene.widgets.captured.generation) {
+            !g_app.message_composer_scene.widgets.captured.generation)
             end_message_composer_pointer_selection();
-        }
         g_app.member_list_scene.viewport_changed = []() noexcept {
             synchronize_member_subscription(clock_monotonic_milliseconds());
         };
@@ -354,11 +375,20 @@ bool synchronize_shell_widget_scenes() noexcept {
         g_app.member_list_scene.self_presence =
             g_app.account_ui ? &g_app.account_ui->navigation_view.self_presence : nullptr;
         UiRect member_viewport = !friends && members && !g_app.shell_scene.side_panel_profile ? members->rectangle : UiRect{};
+#if defined(MAICORD_TOUCH_SHELL)
+        member_viewport = application_channel_details_update(member_viewport);
+        const MemberListView* member_source =
+            application_channel_details_members(g_app.account_ui ? &g_app.account_ui->member_list : nullptr);
+#endif
         UiPluginSlotNode member_header;
         if (ui_rect_has_area(member_viewport) && ui_plugin_member_list_header(&member_header))
             member_viewport.top = minimum(member_viewport.bottom, member_viewport.top + kUiPluginMemberListHeaderHeight);
         const auto member_scene = member_list_scene_update(
+#if defined(MAICORD_TOUCH_SHELL)
+            &g_app.member_list_scene, member_source,
+#else
             &g_app.member_list_scene, g_app.account_ui ? &g_app.account_ui->member_list : nullptr,
+#endif
             g_app.account_ui ? &g_app.account_ui->guild_member_store : nullptr,
             g_app.account_ui ? &g_app.account_ui->user_store : nullptr,
             g_app.account_ui ? &g_app.account_ui->chat_state : nullptr, member_viewport,
@@ -374,9 +404,7 @@ bool synchronize_shell_widget_scenes() noexcept {
 }
 
 bool synchronize_shell_layout() noexcept {
-    if (!g_app.renderer_ready) {
-        return true;
-    }
+    if (!g_app.renderer_ready) return true;
     const auto* styles = application_theme().styles;
     const auto& theme_metrics = ui_theme_metrics(styles);
     message_composer_scene_bind_theme_styles(&g_app.message_composer_scene, styles);
@@ -389,7 +417,6 @@ bool synchronize_shell_layout() noexcept {
     UiShellLayoutMetrics metrics = friends ? ui_friends_shell_layout_metrics(theme_metrics)
                                            : ui_guild_channel_shell_layout_metrics(theme_metrics);
     metrics.navigation_footer_reserve = application_voice_panel_reserve();
-    // The app-wide notice band (shell/notice.cpp) takes the top of the window.
     metrics.notice_height = g_app.shell_scene.notice ? g_app.shell_scene.notice->height : 0.f;
     metrics.flags = static_cast<u16>(metrics.flags | shell_header_flags(friends));
     const UiShellView view = friends ? UiShellView::friends
@@ -404,7 +431,6 @@ bool synchronize_shell_layout() noexcept {
             : nullptr;
     const bool group_dm = home && selected && selected->type == 3;
     const bool empty_home = home && !g_app.account_ui->chat_state.selected_channel_id;
-    // A one-to-one DM's header identity is a focusable button as wide as the avatar and the name.
     if (home && !friends && selected && selected->type == 1)
         if (const auto* rows = application_private_channel_rows())
             metrics.private_identity_width = ui_private_header_identity_width(*rows, selected->id);
@@ -412,12 +438,9 @@ bool synchronize_shell_layout() noexcept {
         g_app.channel_pane_width > 0.0f ? g_app.channel_pane_width : metrics.navigation_width;
     metrics.member_sidebar_width =
         g_app.member_pane_width > 0.0f ? g_app.member_pane_width : metrics.member_sidebar_width;
-    if (!g_app.member_pane_visible || (home && !group_dm)) {
+    if (!g_app.member_pane_visible || (home && !group_dm))
         metrics.flags = static_cast<u16>(metrics.flags & ~static_cast<u16>(ui_shell_layout_members));
-    }
-    if (friends || (home && !group_dm))
-        metrics.member_sidebar_width = 0.0f;
-    // A one-to-one DM: the recipient's profile takes the slot (dm_profile_panel.hpp).
+    if (friends || (home && !group_dm)) metrics.member_sidebar_width = 0.0f;
     const UiSidePanelInput side_input = application_side_panel_input();
     const UiSidePanelPlan side = ui_side_panel_plan(side_input);
     g_app.shell_scene.side_panel_profile = !friends && home && side_input.channel_type == 1;
@@ -431,13 +454,13 @@ bool synchronize_shell_layout() noexcept {
         metrics.flags = static_cast<u16>(metrics.flags & ~static_cast<u16>(ui_shell_layout_composer));
     // Search results take the member-pane slot, so the chat column and its
     // composer stay whole beside the pane instead of running underneath it.
-    if (!friends && application_search_active()) {
+    // The touch shell shows search as a page of its own: its chat may lie in another pane space, right of the window
+    // (search over channel details), where no slot fits.
+    if (!friends && application_search_active() && !kUiTouchShell) {
         const float content_left = ui_scene_content_rectangle(g_app.shell_scene, UiSemantic::content).left;
         metrics.member_sidebar_width = ui_search_panel_width(width_dip - content_left);
         metrics.flags = static_cast<u16>(metrics.flags | ui_shell_layout_members);
     }
-    // Text in voice: the call view keeps the left of the content column and
-    // the channel chat takes the rest; the member list makes way.
     if (!friends) {
         const bool navigation = (metrics.flags & ui_shell_layout_navigation) != 0;
         const float content_left = metrics.guild_rail_width + metrics.content_gutter_before +
@@ -456,9 +479,13 @@ bool synchronize_shell_layout() noexcept {
         const bool context = application_reply_draft().message_id != 0 || g_app.message_edit.editor_active;
         const u8 attachment_row = application_attachment_row();
         composer_chrome = message_composer_scene_chrome_height(context, attachment_row, styles, command_bar);
-        metrics.composer_height =
-            message_composer_scene_cached_height(g_app.message_composer_scene, context, attachment_row,
-                                                 ui_scene_composer_width(metrics, width_dip), command_bar);
+        // The touch shell's chat page is the width beside Home.
+        const float composer_width =
+            kUiTouchShell ? maximum(0.f, width_dip - ui_touch_home(width_dip) - metrics.composer_margin.left -
+                                             metrics.composer_margin.right)
+                : ui_scene_composer_width(metrics, width_dip);
+        metrics.composer_height = message_composer_scene_cached_height(g_app.message_composer_scene, context,
+                                                                       attachment_row, composer_width, command_bar);
         // The typing strip is the composer's top row: it draws over the list's bottom space (see
         // composer_overlap).
         metrics.composer_overlap = message_composer_scene_chrome_height(false, 0, styles);
@@ -480,6 +507,22 @@ bool synchronize_shell_layout() noexcept {
                            ui_extent_units(metrics.private_identity_width) * 1'048'583u;
     };
     update_metrics_revision();
+#if defined(MAICORD_TOUCH_SHELL)
+    const auto lay_out = [&]() noexcept {
+        if constexpr (kUiTouchShell) {
+            UiTouchShellLayout touch{};
+            application_touch_shell_layout(width_dip, &touch);
+            // Context menus open as bottom sheets at every width, as Discord's tablets show them too (centred, at most
+            // kUiTouchSheetMaximumWidth wide).
+            g_app.popup_scene.sheets = true;
+            return ui_scene_layout_touch(&g_app.shell_scene, view, metrics, touch, width_dip, height_dip);
+        }
+        return ui_scene_layout_with_metrics(&g_app.shell_scene, view, metrics, width_dip, height_dip);
+    };
+#define MAICORD_SHELL_LAY_OUT() lay_out()
+#else
+#define MAICORD_SHELL_LAY_OUT() ui_scene_layout_with_metrics(&g_app.shell_scene, view, metrics, width_dip, height_dip)
+#endif
     u64 stage = 1;
     do {
 #define MAICORD_SHELL_LAYOUT_STEP(expression)                                                              \
@@ -488,8 +531,7 @@ bool synchronize_shell_layout() noexcept {
     }                                                                                                      \
     ++stage
 
-        MAICORD_SHELL_LAYOUT_STEP(
-            ui_scene_layout_with_metrics(&g_app.shell_scene, view, metrics, width_dip, height_dip));
+        MAICORD_SHELL_LAYOUT_STEP(MAICORD_SHELL_LAY_OUT());
         MAICORD_SHELL_LAYOUT_STEP(synchronize_shell_widget_scenes());
         if (g_app.message_composer_scene.active) {
             MAICORD_SHELL_LAYOUT_STEP(
@@ -498,21 +540,23 @@ bool synchronize_shell_layout() noexcept {
             MAICORD_SHELL_LAYOUT_STEP(renderer_measure_message_composer(&g_app.renderer, &measured));
             g_app.message_composer_scene.measured_row_height =
                 measured - composer_chrome -
-                message_composer_scene_toolbar_height(ui_rect_width(g_app.message_composer_scene.viewport),
-                                                      styles);
+                message_composer_scene_controls_rows_height(g_app.message_composer_scene,
+                                                            ui_rect_width(g_app.message_composer_scene.viewport));
             if (measured != metrics.composer_height) {
                 metrics.composer_height = measured;
                 update_metrics_revision();
-                MAICORD_SHELL_LAYOUT_STEP(
-                    ui_scene_layout_with_metrics(&g_app.shell_scene, view, metrics, width_dip, height_dip));
+                MAICORD_SHELL_LAYOUT_STEP(MAICORD_SHELL_LAY_OUT());
                 MAICORD_SHELL_LAYOUT_STEP(synchronize_shell_widget_scenes());
                 MAICORD_SHELL_LAYOUT_STEP(renderer_measure_message_composer(&g_app.renderer, &measured));
                 g_app.message_composer_scene.measured_row_height =
                     measured - composer_chrome -
-                    message_composer_scene_toolbar_height(
-                        ui_rect_width(g_app.message_composer_scene.viewport), styles);
+                    message_composer_scene_controls_rows_height(
+                        g_app.message_composer_scene, ui_rect_width(g_app.message_composer_scene.viewport));
             }
         }
+#if defined(MAICORD_TOUCH_SHELL)
+        application_reaction_viewer_touch();
+#endif
         MAICORD_SHELL_LAYOUT_STEP(
             !g_app.reaction_viewer.active ||
             reaction_viewer_layout(&g_app.reaction_viewer, application_viewport_dips()));
@@ -533,6 +577,7 @@ bool synchronize_shell_layout() noexcept {
         MAICORD_SHELL_LAYOUT_STEP(application_friends_synchronize());
 
 #undef MAICORD_SHELL_LAYOUT_STEP
+#undef MAICORD_SHELL_LAY_OUT
         return true;
     } while (false);
     log_u64(LogLevel::error, "ui", "shell_layout_stage_failed", stage);
@@ -540,27 +585,22 @@ bool synchronize_shell_layout() noexcept {
 }
 
 bool rebuild_account_text_cache(bool scroll_refresh, bool scroll_moving) noexcept {
-    if (!g_app.account_ui) {
-        return true;
-    }
+    if (!g_app.account_ui) return true;
     // Beneath the Settings modal the shell keeps converging (new messages,
     // a resize's wrapping); the modal's own text is restored afterwards.
     if (application_settings_active() && !renderer_theme_editor_visible(g_app.renderer) &&
         renderer_settings_hides_shell(g_app.renderer))
         return application_settings_synchronize();
-    if (application_friends_active())
-        return application_friends_synchronize();
+    if (application_friends_active()) return application_friends_synchronize();
     AccountUiRuntime& ui = *g_app.account_ui;
     // message_text_coordinator_converge sets the count and each pass that it counts.
     MessageTextCoordinatorTrace trace;
     ui.message_poll_binding.now_ms = clock_unix_milliseconds();
     ui.message_poll_binding.can_vote =
         g_app.account.status.running && g_app.account.status.required_action == AccountRequirement::none;
-    if (!application_poll_synchronize())
-        return false;
+    application_poll_synchronize();
     const bool reveal_spoilers = application_user_settings_reveal_spoilers(ui.active_channel_id);
-    if (ui.message_text.reveal_spoilers != reveal_spoilers)
-        ui.message_text.shift_layout_passes = 0;
+    if (ui.message_text.reveal_spoilers != reveal_spoilers) ui.message_text.shift_layout_passes = 0;
     ui.message_text.reveal_spoilers = reveal_spoilers;
     if (!g_app.message_scene.active) {
         message_action_bar_synchronize(&g_app.message_action_bar, g_app.message_scene);
@@ -582,8 +622,7 @@ bool rebuild_account_text_cache(bool scroll_refresh, bool scroll_moving) noexcep
     }
     MessageTextPresentation& text = ui.message_text;
     // A text that failed to measure logs once while it keeps failing. A build that measured every text ends that run.
-    if (coordinated.ok() && text.measure_failures == 0)
-        renderer_text_measure_failures_settled();
+    if (coordinated.ok() && text.measure_failures == 0) renderer_text_measure_failures_settled();
     // A message whose text failed to lay out draws without the failing part, and the build succeeds. The build queues
     // each message revision once, so the log names it once.
     for (u32 index = 0; index < text.degradation_count; ++index) {
@@ -680,8 +719,7 @@ bool application_refresh_theme_consumers(bool typography_changed, bool geometry_
     return application_request_frame();
 }
 bool application_synchronize_theme_consumers() noexcept {
-    if (!theme_consumers_pending || !g_app.renderer_ready)
-        return true;
+    if (!theme_consumers_pending || !g_app.renderer_ready) return true;
     theme_consumers_pending = false;
     const bool ready =
         synchronize_shell_layout() &&
@@ -689,9 +727,8 @@ bool application_synchronize_theme_consumers() noexcept {
         application_settings_synchronize() && application_theme_editor_synchronize() &&
         application_text_form_synchronize() && application_forum_form_synchronize() &&
         application_search_synchronize() && application_composer_text_input_synchronize();
-    if (!ready)
-        theme_consumers_pending = true;
+    if (!ready) theme_consumers_pending = true;
     return ready;
 }
 
-} // namespace maicord::app_detail
+}

@@ -22,6 +22,12 @@
 #include "maicord/core/memory.hpp"
 #include "account_ui_runtime.hpp"
 #include "maicord/os/file.hpp"
+#if defined(MAICORD_TOUCH_SHELL)
+#include "../shell/toast.hpp"
+#endif
+#if defined(__ANDROID__)
+#include "../notifications/notifications.hpp"
+#endif
 
 namespace maicord::app_detail {
 namespace {
@@ -50,16 +56,16 @@ struct SwitchOwner {
     char confirm_context[kConfirmContextBytes];
     bool confirm_failed;
     bool initialized, host_transferred, nothing_to_stop, publishing_login, add_mode, return_known;
+#if defined(MAICORD_TOUCH_SHELL)
+    // A switch ended on its account: its "Switched to" toast waits until the session names the user.
+    bool announce;
+#endif
 };
 SwitchOwner g_switch{};
 
-u32 selected() noexcept {
-    return account_paths_selected_slot();
-}
+u32 selected() noexcept { return account_paths_selected_slot(); }
 
-bool busy() noexcept {
-    return account_switch_busy(g_switch.machine);
-}
+bool busy() noexcept { return account_switch_busy(g_switch.machine); }
 
 void save_inventory() noexcept {
     ++g_switch.inventory_revision;
@@ -85,8 +91,7 @@ bool slot_profile_present(u32 slot) noexcept {
 // drafts of an unused slot go too, so a new account never inherits them.
 bool forget_slot(u32 slot, bool drafts) noexcept {
     AccountPaths paths;
-    if (!account_paths_resolve_slot(slot, &paths).ok())
-        return false;
+    if (!account_paths_resolve_slot(slot, &paths).ok()) return false;
     if (!file_path_kind(paths.account_directory, nullptr))
         return win32_error_is_missing_file(thread_last_error());
     const auto forgotten = account_credential_forget_complete_after_join(paths);
@@ -121,15 +126,13 @@ bool most_recent_saved(u32 excluded, u32* slot) noexcept {
 // Records the signed-in account in its slot. The same account saved in another
 // slot is an older sign-in: that copy is forgotten.
 bool record_account(u32 slot, u64 user) noexcept {
-    if (!user)
-        return false;
+    if (!user) return false;
     auto& inventory = g_switch.inventory;
     for (u32 i = 0; i < inventory.count;) {
         const auto& other = inventory.entries[i];
         if (other.user_id == user && other.slot != slot) {
             const u32 stale = other.slot;
-            if (!forget_slot(stale, true))
-                return false;
+            if (!forget_slot(stale, true)) return false;
             account_inventory_remove_slot(&inventory, stale);
             continue;
         }
@@ -151,22 +154,17 @@ void clear_login_hints() noexcept {
     g_switch.return_known = false;
 }
 
-// Stops a login owner (QR, password) of the visible sign-in screen and attaches
-// the selected slot through the ordinary restore path.
 bool attach_selected() noexcept {
     AccountHost& host = g_app.account;
-    if (host.instance)
-        return false;
+    if (host.instance) return false;
     if (host.login_instance) {
         application_login_retain_auth_retry();
         account_host_login_stop(&host, kAccountStopTimeoutMs);
         application_login_retain_auth_retry();
-        if (host.login_instance)
-            return false;
+        if (host.login_instance) return false;
     }
     application_account_module_release();
-    if (host.module)
-        return false;
+    if (host.module) return false;
     ++g_app.login.application_auth_epoch;
     g_app.login.webauthn_post_epoch = 0;
     g_app.login.browser_launch_epoch = 0;
@@ -180,8 +178,7 @@ bool attach_selected() noexcept {
     clear_login_hints();
     g_app.login_scene.switching_accounts = true;
     application_account_attach_if_present();
-    if (host.instance)
-        return true;
+    if (host.instance) return true;
     g_app.login_scene.switching_accounts = false;
     return false;
 }
@@ -194,62 +191,53 @@ bool show_login() noexcept {
 }
 
 void restore_transferred_host(const AccountHostStopResult& result) noexcept {
-    if (!g_switch.host_transferred)
-        return;
-    if (!result.ok())
-        account_host_move(&g_app.account, &g_switch.stop_host);
-    else
-        clear_bytes(&g_switch.stop_host, sizeof(g_switch.stop_host));
+    if (!g_switch.host_transferred) return;
+    if (!result.ok()) account_host_move(&g_app.account, &g_switch.stop_host);
+    else clear_bytes(&g_switch.stop_host, sizeof(g_switch.stop_host));
     g_switch.host_transferred = false;
 }
 
 void after_machine() noexcept {
     auto& machine = g_switch.machine;
-    if (machine.phase != AccountSwitchPhase::idle || machine.outcome == AccountSwitchOutcome::none)
-        return;
+    if (machine.phase != AccountSwitchPhase::idle || machine.outcome == AccountSwitchOutcome::none) return;
     const auto outcome = machine.outcome;
     machine.outcome = AccountSwitchOutcome::none;
     log_u64(LogLevel::info, "account", "switch_outcome", static_cast<u64>(outcome));
     if (outcome == AccountSwitchOutcome::failed) {
         clear_login_hints();
-        if (g_app.account.instance)
-            application_account_return_to_login(false);
+        if (g_app.account.instance) application_account_return_to_login(false);
         else if (!g_app.account.login_instance && !show_login())
             log_write(LogLevel::error, "account", "switch_login_unavailable");
     }
+#if defined(MAICORD_TOUCH_SHELL)
+    // Discord's mobile toasts: "Switched to {username}" once the account's session is up, or the failure's.
+    g_switch.announce = outcome == AccountSwitchOutcome::switched;
+    if (outcome == AccountSwitchOutcome::failed || outcome == AccountSwitchOutcome::reverted)
+        application_toast_show(UiToastKind::failure, utf8_literal("Could not switch accounts."));
+#endif
     application_request_frame();
 }
 
 bool begin(AccountSwitchKind kind, u32 target) noexcept {
-    if (!account_switch_begin(&g_switch.machine, kind, selected(), target))
-        return false;
+    if (!account_switch_begin(&g_switch.machine, kind, selected(), target)) return false;
     // A host-less stop completes at once; a worker stop wakes the loop by handle.
     application_account_switch_pump();
     return true;
 }
 
 bool begin_add(u32 slot) noexcept {
-    if (!application_account_switch_available())
-        return false;
+    if (!application_account_switch_available()) return false;
     const auto* existing = account_inventory_find_slot(g_switch.inventory, slot);
-    if (!existing && g_switch.inventory.count >= kAccountInventoryMaximumAccounts)
-        return false;
-    // Leftovers of an unused (or token-less) slot never reach the new sign-in.
-    if (!forget_slot(slot, !existing))
-        return false;
-    return begin(AccountSwitchKind::add_account, slot);
+    if (!existing && g_switch.inventory.count >= kAccountInventoryMaximumAccounts) return false;
+    return forget_slot(slot, !existing) && begin(AccountSwitchKind::add_account, slot);
 }
 
 bool begin_switch(u32 slot) noexcept {
-    if (!application_account_switch_available())
-        return false;
+    if (!application_account_switch_available()) return false;
     AccountPaths target;
-    if (!account_paths_resolve_slot(slot, &target).ok())
-        return false;
+    if (!account_paths_resolve_slot(slot, &target).ok()) return false;
     const auto probe = account_credential_forget_probe(target);
     if (!probe.ok() || probe.pending || !profile_present(target)) {
-        // An interrupted logout or a missing token: finish forgetting it and
-        // ask for that account's sign-in instead.
         if (auto* entry = entry_for(slot)) {
             entry->flags |= account_inventory_needs_login;
             save_inventory();
@@ -273,8 +261,7 @@ bool confirm_valid(TextFormOwnerKey key) noexcept {
 }
 
 bool confirm_save(TextFormOwnerKey key, Utf8View) noexcept {
-    if (!confirm_valid(key))
-        return false;
+    if (!confirm_valid(key)) return false;
     const u32 slot = static_cast<u32>(key.collection);
     if (!forget_slot(slot, false)) {
         g_switch.confirm_failed = true;
@@ -288,8 +275,7 @@ bool confirm_save(TextFormOwnerKey key, Utf8View) noexcept {
 }
 
 ApplicationTextFormProgress confirm_progress(TextFormOwnerKey key) noexcept {
-    if (key.scope != g_switch.confirm_serial)
-        return {{}, {}, 0, false, false, true, true, true};
+    if (key.scope != g_switch.confirm_serial) return {{}, {}, 0, false, false, true, true, true};
     return {g_switch.confirm_failed ? utf8_literal("Couldn't log out. Try again.") : Utf8View{},
             utf8_literal("Log out"),
             g_switch.confirm_revision,
@@ -303,7 +289,6 @@ ApplicationTextFormProgress confirm_progress(TextFormOwnerKey key) noexcept {
 constexpr Utf8View kTitleLead = utf8_literal("Log out of ");
 constexpr Utf8View kContextLead = utf8_literal("You'll have to log in to ");
 constexpr Utf8View kContextTail = utf8_literal(" again later.");
-// The longest name is a display name: a username and "this account" are shorter.
 static_assert(kAccountInventoryUsernameBytes <= kAccountInventoryDisplayNameBytes);
 static_assert(kTitleLead.bytes + kAccountInventoryDisplayNameBytes + 1 <= kConfirmTitleBytes);
 static_assert(kContextLead.bytes + kAccountInventoryDisplayNameBytes + kContextTail.bytes <= kConfirmContextBytes);
@@ -316,8 +301,7 @@ u32 append(char* output, u32 used, const Utf8View& text) noexcept {
 
 bool open_forget_confirmation(const AccountInventoryEntry& entry) noexcept {
     ++g_switch.confirm_serial;
-    if (!g_switch.confirm_serial)
-        ++g_switch.confirm_serial;
+    if (!g_switch.confirm_serial) ++g_switch.confirm_serial;
     g_switch.confirm_slot = entry.slot;
     g_switch.confirm_user = entry.user_id;
     g_switch.confirm_failed = false;
@@ -346,13 +330,23 @@ bool open_forget_confirmation(const AccountInventoryEntry& entry) noexcept {
 
 // Keeps the active slot's public identity current once READY names the user.
 void observe_running() noexcept {
-    if (!g_app.account.instance || !g_app.account_ui || g_app.account.stop_failed)
-        return;
+    if (!g_app.account.instance || !g_app.account_ui || g_app.account.stop_failed) return;
     const u64 self = g_app.account_ui->chat_state.self_user_id;
-    if (!self || self != g_app.account.status.profile_id)
-        return;
+    if (!self || self != g_app.account.status.profile_id) return;
     const auto& users = g_app.account_ui->user_store;
     const auto* user = user_store_find(users, self);
+#if defined(MAICORD_TOUCH_SHELL)
+    if (user && g_switch.announce) {
+        g_switch.announce = false;
+        constexpr Utf8View kLead = utf8_literal("Switched to ");
+        const Utf8View username = user_store_username(users, *user);
+        char text[kLead.bytes + kAccountInventoryUsernameBytes];
+        copy_bytes(text, kLead.data, kLead.bytes);
+        const u32 bytes = minimum<u32>(username.bytes, kAccountInventoryUsernameBytes);
+        copy_bytes(text + kLead.bytes, username.data, bytes);
+        application_toast_show(UiToastKind::message, {text, kLead.bytes + bytes});
+    }
+#endif
     const u32 slot = selected();
     if (!user || (g_switch.observed_user == self && g_switch.observed_slot == slot &&
                   g_switch.observed_revision == user->revision))
@@ -363,15 +357,12 @@ void observe_running() noexcept {
     bool changed = false;
     const auto* existing = account_inventory_find_slot(g_switch.inventory, slot);
     if (!existing || existing->user_id != self || (existing->flags & account_inventory_needs_login)) {
-        if (!record_account(slot, self))
-            return;
-        if (!existing)
-            account_inventory_touch(&g_switch.inventory, slot, clock_unix_milliseconds());
+        if (!record_account(slot, self)) return;
+        if (!existing) account_inventory_touch(&g_switch.inventory, slot, clock_unix_milliseconds());
         changed = true;
     }
     auto* entry = entry_for(slot);
-    if (!entry)
-        return;
+    if (!entry) return;
     changed = account_inventory_set_identity(entry, user_store_name(users, *user), user_store_username(users, *user),
                                              user_store_avatar_hash(*user)) ||
               changed;
@@ -379,8 +370,7 @@ void observe_running() noexcept {
         g_switch.inventory.active_slot = slot;
         changed = true;
     }
-    if (changed)
-        save_inventory();
+    if (changed) save_inventory();
 }
 
 bool login_escape_reserved() noexcept {
@@ -425,35 +415,28 @@ void observe_signed_out() noexcept {
 }
 
 void ensure_user_media(const AccountInventoryEntry& entry) noexcept {
-    if (!g_app.account_ui)
-        return;
+    if (!g_app.account_ui) return;
     auto& users = g_app.account_ui->user_store;
     const Utf8View display = account_inventory_display_name(entry);
     const Utf8View username = account_inventory_username(entry);
-    if (user_store_find(users, entry.user_id) || (!display.bytes && !username.bytes))
-        return;
-    // Another saved account's avatar loads through the same user media path.
+    if (user_store_find(users, entry.user_id) || (!display.bytes && !username.bytes)) return;
     if (user_store_upsert(&users, entry.user_id, display.bytes ? display : username, username).ok() &&
         entry.avatar_hash_bytes)
         user_store_set_avatar(&users, entry.user_id, account_inventory_avatar_hash(entry));
 }
 
-} // namespace
+}
 
 void application_account_switch_initialize() noexcept {
-    if (g_switch.initialized)
-        return;
+    if (g_switch.initialized) return;
     g_switch.initialized = true;
     AccountPaths root;
-    if (!account_paths_resolve_slot(0, &root).ok())
-        return;
-    const auto opened = account_inventory_open(root, &g_switch.inventory, clock_unix_milliseconds());
+    if (!account_paths_resolve_slot(0, &root).ok()) return;
+    const auto opened = account_inventory_open(root, &g_switch.inventory);
     if (!opened.ok()) {
         log_u64(LogLevel::warning, "account", "inventory_error", static_cast<u64>(opened.error));
         reset_value(&g_switch.inventory);
     }
-    if (opened.migrated)
-        log_write(LogLevel::info, "account", "inventory_migrated");
     u32 slot = 0;
     if (account_inventory_find_slot(g_switch.inventory, g_switch.inventory.active_slot)) {
         slot = g_switch.inventory.active_slot;
@@ -466,9 +449,7 @@ void application_account_switch_initialize() noexcept {
     log_u64(LogLevel::info, "account", "saved_accounts", g_switch.inventory.count);
 }
 
-bool application_account_switch_busy() noexcept {
-    return busy();
-}
+bool application_account_switch_busy() noexcept { return busy(); }
 
 bool application_account_switch_available() noexcept {
     return g_switch.initialized && !busy() && !application_account_logout_locked() && g_app.account.instance &&
@@ -507,32 +488,36 @@ bool application_account_switch_action(UiAccountSwitcherPanel panel, u32 action)
         return account_inventory_free_slot(g_switch.inventory, &slot) && begin_add(slot);
     }
     const u32 index = ui_account_switcher_account_index(action);
-    if (index >= g_switch.panel_count)
-        return false;
+    if (index >= g_switch.panel_count) return false;
     const u32 slot = g_switch.panel_slots[index];
     const auto* entry = account_inventory_find_slot(g_switch.inventory, slot);
-    if (!entry)
-        return false;
+    if (!entry) return false;
     if (panel == UiAccountSwitcherPanel::manage_accounts)
         return slot == selected() ? application_account_logout_open() : open_forget_confirmation(*entry);
-    if (slot == selected())
-        return true;
-    if (entry->flags & account_inventory_needs_login)
-        return begin_add(slot);
+    if (slot == selected()) return true;
+    if (entry->flags & account_inventory_needs_login) return begin_add(slot);
     return begin_switch(slot);
 }
+
+#if defined(MAICORD_TOUCH_SHELL)
+AccountSwitchEntry application_account_switch_to_user(u64 user_id) noexcept {
+    const auto* entry = user_id ? account_inventory_find_user(g_switch.inventory, user_id) : nullptr;
+    if (!entry || (entry->flags & account_inventory_needs_login)) return AccountSwitchEntry::unknown;
+    if (entry->slot == selected() && g_app.account.instance && !busy()) return AccountSwitchEntry::current;
+    if (!application_account_switch_available()) return AccountSwitchEntry::waiting;
+    return begin_switch(entry->slot) ? AccountSwitchEntry::started : AccountSwitchEntry::waiting;
+}
+#endif
 
 HANDLE application_account_switch_notification() noexcept {
     return account_logout_stop_owned(g_switch.stop) ? account_logout_stop_notification(g_switch.stop) : nullptr;
 }
 
 void application_account_switch_pump() noexcept {
-    if (!g_switch.initialized)
-        return;
+    if (!g_switch.initialized) return;
     auto& machine = g_switch.machine;
     if (machine.phase == AccountSwitchPhase::stopping) {
-        if (account_switch_pump(&machine))
-            after_machine();
+        if (account_switch_pump(&machine)) after_machine();
     } else if (machine.phase == AccountSwitchPhase::login && g_app.account.instance) {
         account_switch_login_finished(&machine, true);
         after_machine();
@@ -546,6 +531,19 @@ void application_account_switch_pump() noexcept {
         clear_login_hints();
 }
 
+#if defined(MAICORD_TOUCH_SHELL)
+// Whether application_account_switch_login_escape would act, without acting.
+bool application_account_switch_login_escape_available() noexcept {
+    if (!g_switch.initialized || !g_app.login.visible || application_account_logout_locked() ||
+        login_escape_reserved())
+        return false;
+    if (g_switch.machine.phase == AccountSwitchPhase::login) return true;
+    u32 slot = 0;
+    return !busy() && g_app.login_scene.account_return && !g_app.account.instance &&
+           most_recent_saved(selected(), &slot);
+}
+#endif
+
 bool application_account_switch_login_escape() noexcept {
     if (!g_switch.initialized || !g_app.login.visible || application_account_logout_locked() ||
         login_escape_reserved())
@@ -556,12 +554,11 @@ bool application_account_switch_login_escape() noexcept {
         after_machine();
         return true;
     }
-    if (busy() || !g_app.login_scene.account_return || g_app.account.instance)
-        return false;
+    if (busy() || !g_app.login_scene.account_return || g_app.account.instance) return false;
     const u32 current = selected();
     u32 slot = 0;
-    if (!most_recent_saved(current, &slot) || !account_paths_select_slot(slot))
-        return false;
+    if (!most_recent_saved(current, &slot)) return false;
+    account_paths_select_slot(slot);
     if (attach_selected()) {
         account_inventory_touch(&g_switch.inventory, slot, clock_unix_milliseconds());
         save_inventory();
@@ -574,16 +571,12 @@ bool application_account_switch_login_escape() noexcept {
 }
 
 bool application_account_switch_after_logout() noexcept {
-    if (!g_switch.initialized || g_switch.publishing_login || busy())
-        return false;
+    if (!g_switch.initialized || g_switch.publishing_login || busy()) return false;
     const u32 slot = selected();
-    if (slot_profile_present(slot))
-        return false;
-    if (account_inventory_remove_slot(&g_switch.inventory, slot))
-        save_inventory();
+    if (slot_profile_present(slot)) return false;
+    if (account_inventory_remove_slot(&g_switch.inventory, slot)) save_inventory();
     u32 next = 0;
-    if (!most_recent_saved(slot, &next))
-        return false;
+    if (!most_recent_saved(slot, &next)) return false;
     log_write(LogLevel::info, "account", "logout_continues_with_saved_account");
     account_paths_select_slot(next);
     account_switch_reset();
@@ -598,8 +591,7 @@ bool application_account_switch_after_logout() noexcept {
 }
 
 bool application_account_switch_shutdown() noexcept {
-    if (!account_logout_stop_owned(g_switch.stop))
-        return true;
+    if (!account_logout_stop_owned(g_switch.stop)) return true;
     AccountHostStopResult result{};
     if (!account_logout_stop_join_for_shutdown(&g_switch.stop, kAccountStopTimeoutMs, &result))
         return false;
@@ -609,7 +601,7 @@ bool application_account_switch_shutdown() noexcept {
     return true;
 }
 
-} // namespace maicord::app_detail
+}
 
 namespace maicord {
 using namespace app_detail;
@@ -621,12 +613,18 @@ bool account_switch_stop_begin() noexcept {
         return true;
     }
     // Quiesce owners while the host still exists; drafts are persisted here.
+#if defined(__ANDROID__)
+    application_notifications_keep_shown(&g_app);
+#endif
     application_prepare_account_stop();
+#if defined(MAICORD_ACCOUNT_IMAGE)
+    // The Gateway closes resumably (4000): switching back within the image's window resumes this session.
+    if (host.instance) account_module_gateway_park(host.instance);
+#endif
     account_host_move(&g_switch.stop_host, &host);
     g_switch.host_transferred = true;
     const auto started = account_logout_stop_start(&g_switch.stop, &g_switch.stop_host, kAccountStopTimeoutMs);
-    if (started.ok())
-        return true;
+    if (started.ok()) return true;
     account_host_move(&host, &g_switch.stop_host);
     g_switch.host_transferred = false;
     log_u64(LogLevel::warning, "account", "switch_stop_start_error", static_cast<u64>(started.error));
@@ -639,8 +637,7 @@ AccountSwitchStop account_switch_stop_poll() noexcept {
         return AccountSwitchStop::stopped;
     }
     AccountHostStopResult result{};
-    if (!account_logout_stop_take(&g_switch.stop, &result))
-        return AccountSwitchStop::pending;
+    if (!account_logout_stop_take(&g_switch.stop, &result)) return AccountSwitchStop::pending;
     restore_transferred_host(result);
     application_account_stop_observed(result, true);
     return result.ok() ? AccountSwitchStop::stopped : AccountSwitchStop::failed;
@@ -656,18 +653,13 @@ void account_switch_reset() noexcept {
     g_app.login.status = LoginStatus::restoring_session;
     g_app.login.focus = LoginControl::none;
     g_app.login.remote_restart_at_ms = 0;
-    if (!application_refresh_login_view())
-        log_write(LogLevel::warning, "ui", "switch_view_refresh_failed");
+    if (!application_refresh_login_view()) log_write(LogLevel::warning, "ui", "switch_view_refresh_failed");
     application_request_frame();
 }
 
-bool account_switch_select(u32 slot) noexcept {
-    return account_paths_select_slot(slot);
-}
+void account_switch_select(u32 slot) noexcept { account_paths_select_slot(slot); }
 
-bool account_switch_attach() noexcept {
-    return attach_selected();
-}
+bool account_switch_attach() noexcept { return attach_selected(); }
 
 bool account_switch_open_login() noexcept {
     // Set before the sign-in starts, so that its first request already comes from the add-account page.
@@ -698,4 +690,4 @@ void account_switch_commit(u32 slot) noexcept {
     signed_out_set_add_account(false);
 }
 
-} // namespace maicord
+}

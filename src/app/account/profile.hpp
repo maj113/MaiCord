@@ -9,25 +9,11 @@
 
 namespace maicord {
 struct RestClientResponse;
-} // namespace maicord
+}
 namespace maicord::app_detail {
-enum class ProfileAnchor : u8 {
-    point,
-    member,
-    account
-};
-enum class ProfileRoleChange : u8 {
-    none,
-    add,
-    remove
-};
-enum class ProfileRequest : u8 {
-    profile,
-    effect,
-    roles,
-    applications,
-    metadata
-};
+enum class ProfileAnchor : u8 { point, member, account };
+enum class ProfileRoleChange : u8 { none, add, remove };
+enum class ProfileRequest : u8 { profile, effect, roles, applications, metadata };
 inline constexpr u32 kProfileApplicationCapacity = 16;
 // Public applications whose icons stand in for missing activity art, fetched
 // once per session (oldest replaced first), and the batch in flight. One for the popout, one for the DM panel;
@@ -36,14 +22,11 @@ struct ProfileApplicationCache {
     ProfileApplication entries[kProfileApplicationCapacity];
     u32 count, next, asked_count;
     u64 asked[kUserActivityMaximum];
-    ConstSlice<ProfileApplication> view() const noexcept {
-        return {entries, count};
-    }
+    ConstSlice<ProfileApplication> view() const noexcept { return {entries, count}; }
 };
 inline bool profile_application_known(const ProfileApplicationCache& cache, u64 id) noexcept {
     for (u32 i = 0; i < cache.count; ++i)
-        if (cache.entries[i].id == id)
-            return true;
+        if (cache.entries[i].id == id) return true;
     return false;
 }
 // Stores the icon of an application (empty: it has none) and shows the cache to scene.
@@ -81,19 +64,16 @@ struct ApplicationProfile {
     ProfileRoleChange mutation;
     ProfileRequest submitted_request;
     bool pending;
-    // The applications the open card knows; the batch in flight.
     ProfileApplicationCache applications;
     // A custom activity button waiting for its URL (activity metadata).
     bool metadata_pending;
     u8 metadata_button;
     u64 metadata_user, metadata_application;
     ProfileString<64> metadata_session;
-    // The note field: its editor while editing and the text the card shows.
     MessageComposer note;
     u64 note_user;
     u32 note_text_revision;
     char note_display[kUserNoteMaximumBytes];
-    // A bot's Commands in the popout and the full profile.
     ProfileCommandSet commands;
     // The game cache's revision the card's games were last laid out with.
     u32 games_revision;
@@ -101,6 +81,10 @@ struct ApplicationProfile {
     UiMotionTransition stack_motion;
 };
 bool application_profile_open(u64 user, const UiRect& anchor, ProfileAnchor kind = ProfileAnchor::point) noexcept;
+#if defined(MAICORD_TOUCH_SHELL)
+// The profile that was open, as it was opened: the tag sheet of its tag, dismissed, gives the screen back to it.
+bool application_profile_restore() noexcept;
+#endif
 // Edit Profile for the signed-in user: the profile editor's Main Profile.
 bool application_profile_open_edit(u64 user) noexcept;
 // The open popout for user becomes the full profile on a tab (the first
@@ -110,7 +94,6 @@ bool application_profile_expand(u64 user, ProfileTab tab = ProfileTab::widgets) 
 // their full profile (a card for someone else, the DM panel's, opens theirs
 // first); it never reopens the popout. False when it cannot be shown.
 bool application_profile_view_full(u64 user, const UiRect& anchor) noexcept;
-// Popup rows of the profile card's menus.
 bool application_profile_menu_action(u32 action) noexcept;
 bool application_profile_menu_activate(u32 action) noexcept;
 bool application_profile_close() noexcept;
@@ -143,4 +126,4 @@ bool application_profile_edit_focused() noexcept;
 bool application_profile_insert_message_text(Utf8View text) noexcept;
 // A note load, save or USER_NOTE_UPDATE for the shown user.
 void application_profile_note_changed() noexcept;
-} // namespace maicord::app_detail
+}

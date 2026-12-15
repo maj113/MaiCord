@@ -68,7 +68,6 @@ struct DetectableBuild {
     Utf8View games_etag, exclusions_etag;
     u64 games_checked_ms, exclusions_checked_ms;
 };
-// Room for the larger JSON's structural index and for the rows, keys and text before they are packed.
 struct DetectableBuildScratch {
     Slice<u32> structurals;
     Slice<DetectableGameRow> rows;
@@ -206,8 +205,7 @@ void detectable_refresh_cancel() noexcept;
 // %LOCALAPPDATA%\MaiCord\games.bin; a missing file loads as empty.
 bool registered_games_load(RegisteredGames*) noexcept;
 bool registered_games_save(const RegisteredGames&) noexcept;
-// Record codec used by load/save (and tests); decodes the older added-programs-only record too. Decode clears
-// *output first and leaves what it read when it returns false.
+// Record codec of load/save. Decode clears *output first and leaves what it read when it returns false.
 u32 registered_games_encode(const RegisteredGames&, Slice<u8> output) noexcept;
 bool registered_games_decode(ConstSlice<u8> input, RegisteredGames*) noexcept;
-} // namespace maicord
+}

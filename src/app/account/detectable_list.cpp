@@ -24,18 +24,14 @@ constexpr u32 kExclusionTextBytes = 8 * 1024;
 // is empty or holds a control byte or one of the `refused` characters.
 u32 decode_lower(const JsonValue& value, char* output, u32 capacity, const char* refused, bool path) noexcept {
     JsonString string{};
-    if (!json_value_as_string(value, &string))
-        return 0;
+    if (!json_value_as_string(value, &string)) return 0;
     const auto decoded = json_string_decode_utf8(string, {output, capacity});
-    if (!decoded.ok() || !decoded.bytes)
-        return 0;
+    if (!decoded.ok() || !decoded.bytes) return 0;
     for (u32 i = 0; i < decoded.bytes; ++i) {
         char& c = output[i];
-        if (static_cast<u8>(c) < 0x20)
-            return 0;
+        if (static_cast<u8>(c) < 0x20) return 0;
         for (const char* r = refused; *r; ++r)
-            if (c == *r)
-                return 0;
+            if (c == *r) return 0;
         c = path && c == '\\' ? '/' : ascii_lower(c);
     }
     return decoded.bytes;
@@ -48,11 +44,9 @@ struct GamesParse {
     JsonIndexedDocument document;
     const DetectableBuildScratch* scratch;
     u32 rows, keys, text;
-    // The game being read.
     u64 id;
     JsonValue name, executables;
     u32 entries; // executables kept of it
-    // The executable being read.
     JsonValue exe_name, exe_arguments;
     bool launcher, overflow;
 };
@@ -67,12 +61,9 @@ bool append(GamesParse& p, const char* data, u32 bytes) noexcept {
 }
 bool executable_member(void* opaque, JsonString name, JsonValue value) noexcept {
     auto& p = *static_cast<GamesParse*>(opaque);
-    if (json_name_is(name, utf8_literal("name")))
-        p.exe_name = value;
-    else if (json_name_is(name, utf8_literal("arguments")))
-        p.exe_arguments = value;
-    else if (json_name_is(name, utf8_literal("is_launcher")))
-        json_value_to_bool(value, &p.launcher);
+    if (json_name_is(name, utf8_literal("name"))) p.exe_name = value;
+    else if (json_name_is(name, utf8_literal("arguments"))) p.exe_arguments = value;
+    else if (json_name_is(name, utf8_literal("is_launcher"))) json_value_to_bool(value, &p.launcher);
     return true;
 }
 bool executable_item(void* opaque, u32, JsonValue value) noexcept {
@@ -87,12 +78,10 @@ bool executable_item(void* opaque, u32, JsonValue value) noexcept {
     const u32 argument_bytes = p.exe_arguments.kind == JsonValueKind::string
                                    ? decode_lower(p.exe_arguments, arguments, sizeof(arguments), "|", false)
                                    : 0;
-    if (!name_bytes || (p.exe_arguments.kind == JsonValueKind::string && !argument_bytes))
-        return true;
+    if (!name_bytes || (p.exe_arguments.kind == JsonValueKind::string && !argument_bytes)) return true;
     const Utf8View file =
         game_detection_file(name[0] == '>' ? Utf8View{name + 1, name_bytes - 1} : Utf8View{name, name_bytes});
-    if (!file.bytes)
-        return true;
+    if (!file.bytes) return true;
     if (p.keys == p.scratch->keys.count) {
         p.overflow = true;
         return false;
@@ -108,8 +97,7 @@ bool game_member(void* opaque, JsonString name, JsonValue value) noexcept {
     auto& p = *static_cast<GamesParse*>(opaque);
     if (json_name_is(name, utf8_literal("id"))) {
         JsonString id{};
-        if (!json_value_as_string(value, &id) || !json_string_to_u64(id, &p.id))
-            p.id = 0;
+        if (!json_value_as_string(value, &id) || !json_string_to_u64(id, &p.id)) p.id = 0;
     } else if (json_name_is(name, utf8_literal("name"))) {
         p.name = value;
     } else if (json_name_is(name, utf8_literal("executables"))) {
@@ -146,7 +134,7 @@ bool game_item(void* opaque, u32, JsonValue value) noexcept {
     if (!json_visit_indexed_array(p.document, p.executables, kDepth, executable_item, &p).ok())
         return false;
     if (!p.entries || p.text - executables > 0xFFFF) {
-        p.text = text; // Nothing here can be detected.
+        p.text = text;
         p.keys = keys;
         return true;
     }
@@ -167,13 +155,10 @@ bool exclusion_item(void* opaque, u32, JsonValue value) noexcept {
     char* output = p.pattern ? p.patterns : p.executables;
     u32& used = p.pattern ? p.patterns_bytes : p.executables_bytes;
     const u32 at = used + (used ? 1 : 0);
-    if (at >= kExclusionTextBytes)
-        return true;
+    if (at >= kExclusionTextBytes) return true;
     const u32 bytes = decode_lower(value, output + at, kExclusionTextBytes - at, "|", !p.pattern);
-    if (!bytes || (p.pattern && !detectable_pattern_supported({output + at, bytes})))
-        return true;
-    if (used)
-        output[used] = '|';
+    if (!bytes || (p.pattern && !detectable_pattern_supported({output + at, bytes}))) return true;
+    if (used) output[used] = '|';
     used = at + bytes;
     return true;
 }
@@ -215,8 +200,7 @@ struct Fetched {
 // A gzip body replaced by its inflated bytes. The trailer's ISIZE (one member, as Discord sends) sizes the output;
 // gzip_inflate checks the header, the CRC-32 and ISIZE, and refuses a truncated or corrupt stream.
 inline bool gunzip(Body* body) noexcept {
-    if (body->used < 18)
-        return false;
+    if (body->used < 18) return false;
     const u32 size = byte_load_le32(body->bytes.base + body->used - 4);
     ReservedBytes inflated{};
     DeflateWorkspace* workspace = nullptr;
@@ -251,13 +235,12 @@ void fetch(const DetectableRefresh& r, Utf8View host, Utf8View target, Utf8View 
         fetched->fresh || (error == UpdateTransportError::none && fetched->response.status == 304 && etag.bytes);
     fetched->etag = fetched->fresh ? Utf8View{fetched->response.etag, fetched->response.etag_bytes} : etag;
 }
-} // namespace
+}
 
 bool detectable_list_view(ConstSlice<u8> image, DetectableList* list) noexcept {
     *list = {};
     using H = DetectableImageHeader;
-    if (image.count < sizeof(H) || (reinterpret_cast<usize>(image.data) & 7))
-        return false;
+    if (image.count < sizeof(H) || (reinterpret_cast<usize>(image.data) & 7)) return false;
     const auto& h = *reinterpret_cast<const H*>(image.data);
     const u64 bytes = sizeof(H) + static_cast<u64>(h.game_count) * sizeof(DetectableGameRow) +
                       static_cast<u64>(h.key_count) * sizeof(DetectableKey) + h.text_bytes;
@@ -316,8 +299,7 @@ u32 detectable_list_build(const DetectableBuild& build, const DetectableBuildScr
     } else if (previous.header) {
         const auto& h = *previous.header;
         const char* text = previous.text + h.games_text_bytes;
-        if (h.exclusions_bytes > kExclusionTextBytes || h.patterns_bytes > kExclusionTextBytes)
-            return 0;
+        if (h.exclusions_bytes > kExclusionTextBytes || h.patterns_bytes > kExclusionTextBytes) return 0;
         copy_bytes(exclusions.executables, text, h.exclusions_bytes);
         copy_bytes(exclusions.patterns, text + h.exclusions_bytes, h.patterns_bytes);
         exclusions.executables_bytes = h.exclusions_bytes;
@@ -336,8 +318,7 @@ u32 detectable_list_build(const DetectableBuild& build, const DetectableBuildScr
     const u32 text = games.text + exclusions.executables_bytes + exclusions.patterns_bytes;
     const u64 bytes = sizeof(H) + static_cast<u64>(games.rows) * sizeof(DetectableGameRow) +
                       static_cast<u64>(keys) * sizeof(DetectableKey) + text;
-    if (bytes > image.count)
-        return 0;
+    if (bytes > image.count) return 0;
     auto& h = *reinterpret_cast<H*>(image.data);
     reset_value(&h);
     copy_bytes(h.magic, kImageMagic, 4);
@@ -410,19 +391,17 @@ DetectableRefreshResult detectable_refresh_run(const DetectableRefresh& r) noexc
                 const u32 built = detectable_list_build(
                     build, {{structurals_at, structurals}, {rows_at, rows}, {keys_at, keys}, {text_at, text}},
                     {image, static_cast<u32>(image_bytes)});
-                // The image keeps exactly its bytes.
                 result.image = built ? static_cast<u8*>(commit_pages(built)) : nullptr;
                 if (result.image) {
                     copy_bytes(result.image, image, built);
                     result.bytes = built;
                 }
             }
-            if (image)
-                pages_release(image, image_bytes + scratch_bytes);
+            if (image) pages_release(image, image_bytes + scratch_bytes);
         }
     }
     reserved_bytes_release(&games.bytes);
     reserved_bytes_release(&exclusions.bytes);
     return result;
 }
-} // namespace maicord
+}

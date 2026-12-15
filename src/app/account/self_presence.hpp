@@ -14,11 +14,9 @@ inline UiPresence self_presence(const GatewayClientSelfStatusSnapshot& status, u
         (!status.authoritative && !status.available))
         return UiPresence::unknown;
     const GatewayUserStatus published = status.authoritative ? status.status : GatewayUserStatus::online;
-    if (published > GatewayUserStatus::invisible)
-        return UiPresence::unknown;
-    if (published == GatewayUserStatus::online && status.idle)
-        return UiPresence::idle;
+    if (published > GatewayUserStatus::invisible) return UiPresence::unknown;
+    if (published == GatewayUserStatus::online && status.idle) return UiPresence::idle;
     // Invisible reads as offline, as other users see it.
     return static_cast<UiPresence>(static_cast<u8>(published) + 1);
 }
-} // namespace maicord::app_detail
+}

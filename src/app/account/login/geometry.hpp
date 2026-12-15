@@ -11,13 +11,11 @@
 
 namespace maicord::app_detail {
 
-inline u64& application_phone_tsf_mutation_stamp() noexcept {
-    static u64 stamp{}; return stamp;
-}
+inline u64& application_phone_tsf_mutation_stamp() noexcept { static u64 stamp{}; return stamp; }
 
 inline bool application_phone_edit_ready(const SecureEdit* edit) noexcept {
     return edit && edit->storage.capacity >= kLoginPhoneCodeDigits && !edit->password &&
-        edit->storage.data && edit->storage.locked &&
+        edit->storage.data &&
         edit->anchor <= kLoginPhoneCodeDigits && edit->caret <= kLoginPhoneCodeDigits &&
         login_phone_cells_valid({reinterpret_cast<const char*>(edit->storage.data), edit->storage.bytes});
 }
@@ -58,8 +56,7 @@ inline SecureEditResult application_phone_replace(SecureEdit* edit, u32 first, u
     for (u32 i = first; i < last; ++i) cells[i] = ' ';
     for (u32 i = 0; i < input.count; ++i) cells[first + i] = static_cast<char>(input[i]);
     bool changed = false;
-    for (u32 i = 0; i < kLoginPhoneCodeDigits; ++i)
-        changed |= cells[i] != application_phone_cell(*edit, i);
+    for (u32 i = 0; i < kLoginPhoneCodeDigits; ++i) changed |= cells[i] != application_phone_cell(*edit, i);
     SecureEditResult result = SecureEditResult::unchanged;
     application_phone_fill(edit);
     if (changed) result = secure_edit_assign(edit, {cells, kLoginPhoneCodeDigits});
@@ -73,7 +70,6 @@ inline SecureEditResult application_phone_replace(SecureEdit* edit, u32 first, u
     return result;
 }
 
-// Ordinary MFA continues to bind the original SecureEdit operations.
 inline TextInputTarget application_phone_input_target(SecureEdit* edit) noexcept {
     static constexpr TextInputOperations operations{
         [](const TextInputTarget& t) noexcept {
@@ -153,10 +149,13 @@ inline SecureEditResult application_phone_erase(SecureEdit* edit, bool backward)
 inline SecureEditResult application_phone_backspace(SecureEdit* edit) noexcept { return application_phone_erase(edit, true); }
 inline SecureEditResult application_phone_delete_forward(SecureEdit* edit) noexcept { return application_phone_erase(edit, false); }
 
-// Editing a code field withdraws the error shown for its previous value.
+// The MFA step shows its code field (not the backup code's acknowledgement or a security key's failure).
+inline bool application_login_mfa_edit_shown(LoginStatus status) noexcept {
+    return status == LoginStatus::mfa_required || status == LoginStatus::mfa_input_invalid ||
+           status == LoginStatus::mfa_code_rejected;
+}
 inline void application_login_code_edited(LoginStatus* status) noexcept {
-    if (*status == LoginStatus::mfa_input_invalid)
-        *status = LoginStatus::mfa_required;
+    if (*status == LoginStatus::mfa_input_invalid) *status = LoginStatus::mfa_required;
     else if (*status == LoginStatus::recovery_phone_input_invalid ||
              *status == LoginStatus::recovery_phone_code_rejected)
         *status = LoginStatus::recovery_phone_required;
@@ -253,4 +252,4 @@ inline bool application_login_range_geometry(const SecureEdit& edit,
     return true;
 }
 
-} // namespace maicord::app_detail
+}

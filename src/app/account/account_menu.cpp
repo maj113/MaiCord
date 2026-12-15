@@ -30,7 +30,6 @@
 namespace maicord::app_detail {
 struct ApplicationAccountMenu {
     UiAccountMenuModel model;
-    // Switch accounts / Manage accounts panels replace the menu rows in place.
     UiAccountSwitcherModel switcher;
     u8 panel; // 0 menu, 1 + UiAccountSwitcherPanel
     // Emoji and text of the custom status row, joined for display.
@@ -42,9 +41,17 @@ struct ApplicationAccountMenu {
     u32 popup_opens, user_revision;
     u16 popup_generation;
     bool active;
+#if defined(MAICORD_TOUCH_SHELL)
+    // The touch sheet's "Set Status" form (application_account_status_open): statuses and custom status only.
+    bool status_only;
+#endif
 };
 static_assert(sizeof(ApplicationAccountMenu) <= 4096);
 namespace {
+#if defined(MAICORD_TOUCH_SHELL)
+// Set while application_account_status_open opens the menu.
+bool g_status_request;
+#endif
 bool surface_available() noexcept {
     return !application_account_logout_blocked() && g_app.account_ui && !g_app.login.visible &&
            !application_settings_active() && !application_friends_requests_active() &&
@@ -71,8 +78,7 @@ bool popup_current(const ApplicationAccountMenu& owner) noexcept {
            g_app.popup_scene.widgets.generation == owner.popup_generation;
 }
 void restore_source_focus(const ApplicationAccountMenu& owner) noexcept {
-    if (g_app.context_focus != &g_app.popup_scene.widgets)
-        return;
+    if (g_app.context_focus != &g_app.popup_scene.widgets) return;
     g_app.context_focus =
         source_current(owner) && ui_widget_manager_focus(&g_app.shell_scene.widgets, owner.source)
             ? &g_app.shell_scene.widgets
@@ -90,13 +96,10 @@ inline Utf8View custom_status_label(char* output, u32 capacity) noexcept {
         copy_bytes(output + used, data, bytes);
         used += bytes;
     };
-    if (!status.emoji_id)
-        put(status.emoji_name, status.emoji_name_bytes);
-    if (used && status.text_bytes)
-        put(" ", 1);
+    if (!status.emoji_id) put(status.emoji_name, status.emoji_name_bytes);
+    if (used && status.text_bytes) put(" ", 1);
     put(status.text, status.text_bytes);
-    if (!used && status.emoji_id)
-        put(status.emoji_name, status.emoji_name_bytes);
+    if (!used && status.emoji_id) put(status.emoji_name, status.emoji_name_bytes);
     return {output, used};
 }
 inline UiAccountMenuIdentity identity(u64 self_user, u32* revision, u64* status_revision) noexcept {
@@ -135,20 +138,37 @@ bool publish(ApplicationAccountMenu& owner, UiRect anchor, u32 selected_index = 
              u32 selected_action = 0) noexcept {
     u32 revision = 0;
     u64 status_revision = 0;
+#if defined(MAICORD_TOUCH_SHELL)
+    auto self = identity(owner.self_user, &revision, &status_revision);
+    self.sheet = popup_scene_sheet(g_app.popup_scene, PopupKind::popover);
+    self.status_only = owner.status_only;
+    if (self.sheet && !owner.panel && !owner.status_only && self.switch_available &&
+        application_account_switch_panel(&owner.switcher, owner.self_user, UiAccountSwitcherPanel::switch_accounts)) {
+        u32 accounts = 0;
+        while (accounts < owner.switcher.count && (owner.switcher.items[accounts].flags & popup_item_avatar))
+            ++accounts;
+        self.accounts = {owner.switcher.items, accounts};
+    }
+#else
     const auto self = identity(owner.self_user, &revision, &status_revision);
-    if (!ui_account_menu_build(&owner.model, self))
-        return false;
+#endif
+    if (!ui_account_menu_build(&owner.model, self)) return false;
     if (owner.panel && (!self.switch_available ||
                         !application_account_switch_panel(&owner.switcher, owner.self_user,
                                                           static_cast<UiAccountSwitcherPanel>(owner.panel - 1))))
         owner.panel = 0;
     PopupSceneResult opened{};
+#if defined(MAICORD_TOUCH_SHELL)
+    if (self.sheet)
+        g_app.popup_scene.sheet_title = owner.panel         ? utf8_literal("Manage Accounts")
+                                        : owner.status_only ? utf8_literal("Set Status")
+                                                            : utf8_literal("Account");
+#endif
     if (owner.panel) {
         opened = popup_scene_open(&g_app.popup_scene, PopupKind::popover, owner.self_user,
                                   ui_account_switcher_items(owner.switcher), anchor, application_viewport_dips(),
                                   kUiAccountMenuWidth, true);
-        if (opened.ok() && g_app.popup_scene.active)
-            popup_scene_set_gradient_panel(&g_app.popup_scene);
+        if (opened.ok() && g_app.popup_scene.active) popup_scene_set_gradient_panel(&g_app.popup_scene);
     } else {
         opened = ui_account_menu_open_popup(&g_app.popup_scene, owner.model, anchor, application_viewport_dips());
     }
@@ -184,10 +204,9 @@ bool publish(ApplicationAccountMenu& owner, UiRect anchor, u32 selected_index = 
                               g_app.keyboard_focus_visible ? g_app.context_focus : nullptr);
     return refresh_account_frame();
 }
-} // namespace
+}
 void application_account_menu_clear() noexcept {
-    if (!g_app.account_menu)
-        return;
+    if (!g_app.account_menu) return;
     if (popup_current(*g_app.account_menu)) {
         popup_scene_close(&g_app.popup_scene);
         set_popup_owner(PopupOwnerKind::none);
@@ -200,8 +219,7 @@ void application_account_menu_release() noexcept {
     application_account_menu_clear();
     auto* owner = g_app.account_menu;
     g_app.account_menu = nullptr;
-    if (owner)
-        pages_release(owner);
+    if (owner) pages_release(owner);
 }
 bool application_account_menu_open(UiWidgetHandle source, UiRect anchor) noexcept {
     if (!surface_available() || !application_account_scope() || !g_app.account_ui->chat_state.self_user_id ||
@@ -213,17 +231,18 @@ bool application_account_menu_open(UiWidgetHandle source, UiRect anchor) noexcep
     }
     if (!g_app.account_menu)
         g_app.account_menu = static_cast<ApplicationAccountMenu*>(commit_pages(sizeof(ApplicationAccountMenu)));
-    if (!g_app.account_menu)
-        return false;
+    if (!g_app.account_menu) return false;
     application_account_menu_clear();
     auto& owner = *g_app.account_menu;
     owner.panel = 0;
+#if defined(MAICORD_TOUCH_SHELL)
+    owner.status_only = g_status_request;
+#endif
     owner.source = source;
     owner.scope = application_account_scope();
     owner.profile_id = g_app.account.status.profile_id;
     owner.self_user = g_app.account_ui->chat_state.self_user_id;
-    if (!source_current(owner))
-        return false;
+    if (!source_current(owner)) return false;
     application_tooltip_clear();
     if (!dismiss_popup() || !publish(owner, anchor)) {
         application_account_menu_clear();
@@ -232,12 +251,10 @@ bool application_account_menu_open(UiWidgetHandle source, UiRect anchor) noexcep
     return true;
 }
 bool application_account_menu_synchronize() noexcept {
-    if (!g_app.account_menu || !g_app.account_menu->active)
-        return true;
+    if (!g_app.account_menu || !g_app.account_menu->active) return true;
     auto& owner = *g_app.account_menu;
     if (!popup_current(owner)) {
-        if (!g_app.popup_scene.active)
-            restore_source_focus(owner);
+        if (!g_app.popup_scene.active) restore_source_focus(owner);
         owner.active = false;
         return true;
     }
@@ -259,8 +276,7 @@ bool application_account_menu_synchronize() noexcept {
         return true;
     const auto selected_index = g_app.popup_scene.selected_index;
     const auto selected_action = popup_scene_selected_action(g_app.popup_scene);
-    if (publish(owner, anchor, selected_index, selected_action))
-        return true;
+    if (publish(owner, anchor, selected_index, selected_action)) return true;
     application_account_menu_clear();
     return false;
 }
@@ -275,13 +291,28 @@ bool application_account_menu_action(u32 value) noexcept {
     const auto user = owner->self_user;
     const auto anchor = owner->anchor;
     const bool manage = value == static_cast<u32>(UiAccountSwitcherAction::manage_accounts);
+#if defined(MAICORD_TOUCH_SHELL)
+    // The touch sheet: its Manage link shows the Manage accounts panel, whose Back returns to the sheet, and an account
+    // row switches to that account.
+    if (popup_scene_sheet(g_app.popup_scene, PopupKind::popover)) {
+        const bool back = owner->panel && value == static_cast<u32>(UiAccountSwitcherAction::back);
+        if ((!owner->panel && manage) || back) {
+            owner->panel = back ? u8{0} : static_cast<u8>(1 + static_cast<u8>(UiAccountSwitcherPanel::manage_accounts));
+            if (publish(*owner, anchor)) return true;
+            application_account_menu_clear();
+            return false;
+        }
+        if (!owner->panel && ui_account_switcher_account_index(value) != ~0u) {
+            application_account_menu_clear();
+            return application_account_switch_action(UiAccountSwitcherPanel::switch_accounts, value);
+        }
+    }
+#endif
     if ((!owner->panel && value == static_cast<u32>(UiAccountMenuAction::switch_accounts)) ||
         (owner->panel && (manage || value == static_cast<u32>(UiAccountSwitcherAction::back)))) {
-        // Panels replace the rows of the open popup; the menu stays open.
         owner->panel = static_cast<u8>(1 + static_cast<u8>(manage ? UiAccountSwitcherPanel::manage_accounts
                                                                   : UiAccountSwitcherPanel::switch_accounts));
-        if (publish(*owner, anchor))
-            return true;
+        if (publish(*owner, anchor)) return true;
         application_account_menu_clear();
         return false;
     }
@@ -305,10 +336,8 @@ bool application_account_menu_action(u32 value) noexcept {
         return refresh_account_frame() && requested;
     }
     application_account_menu_clear();
-    if (value == static_cast<u32>(UiAccountMenuAction::log_out))
-        return application_account_logout_open();
-    if (value == static_cast<u32>(UiAccountMenuAction::downloads))
-        return application_downloads_open();
+    if (value == static_cast<u32>(UiAccountMenuAction::log_out)) return application_account_logout_open();
+    if (value == static_cast<u32>(UiAccountMenuAction::downloads)) return application_downloads_open();
     if (value == static_cast<u32>(UiAccountMenuAction::custom_status))
         return application_custom_status_open();
     if (value == static_cast<u32>(UiAccountMenuAction::clear_custom_status))
@@ -340,8 +369,7 @@ bool application_account_menu_key(u32 key) noexcept {
     const auto source = g_app.shell_scene.widgets.focused;
     const auto* widget = ui_widget_manager_resolve(g_app.shell_scene.widgets, source);
     const auto* node = ui_widget_manager_layout_node(g_app.shell_scene.widgets, source);
-    if (!widget || widget->id != static_cast<u32>(UiSemantic::channel_footer) + 1 || !node)
-        return false;
+    if (!widget || widget->id != static_cast<u32>(UiSemantic::channel_footer) + 1 || !node) return false;
     if (!application_account_menu_open(source,
                                        ui_rect_intersection(node->rectangle, node->clip_rectangle))) {
         log_write(LogLevel::warning, "ui", "account_menu_keyboard_open_failed");
@@ -352,4 +380,12 @@ bool application_account_menu_key(u32 key) noexcept {
     g_app.composer_menu_held_key = key;
     return true;
 }
-} // namespace maicord::app_detail
+#if defined(MAICORD_TOUCH_SHELL)
+bool application_account_status_open(UiWidgetHandle source, UiRect anchor) noexcept {
+    g_status_request = true;
+    const bool opened = application_account_menu_open(source, anchor);
+    g_status_request = false;
+    return opened;
+}
+#endif
+}

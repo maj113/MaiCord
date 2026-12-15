@@ -77,7 +77,6 @@ struct RemoteAuthClientResult {
     u64 ticket_error_code;
     u64 retry_at_ms;
     u32 native_error;
-    u32 ticket_response_bytes;
     u32 ticket_decode_error_offset;
     u16 http_status;
     RemoteAuthHandshakeError handshake_error;
@@ -85,7 +84,6 @@ struct RemoteAuthClientResult {
     RemoteAuthError protocol_error;
     RemoteAuthCryptoError crypto_error;
     Base64Error base64_error;
-    UserAuthResponseKind ticket_response_kind;
     UserAuthDecodeError ticket_decode_error;
     JsonScanError ticket_scan_error;
     JsonReadError ticket_read_error;
@@ -97,9 +95,7 @@ struct RemoteAuthClientResult {
     RemoteAuthClientError error;
     RemoteAuthClientPhase phase;
 
-    constexpr bool ok() const noexcept {
-        return error == RemoteAuthClientError::none;
-    }
+    constexpr bool ok() const noexcept { return error == RemoteAuthClientError::none; }
 };
 
 // The client status as of the moment the worker published the event.
@@ -110,7 +106,6 @@ struct RemoteAuthClientEvent : RemoteAuthClientResult {
 struct RemoteAuthClient {
     void* runtime;
     Thread* thread;
-    HANDLE ready_event;
     HANDLE notification_event;
     HANDLE cancel_event;
     HANDLE captcha_event;
@@ -118,7 +113,6 @@ struct RemoteAuthClient {
     volatile LONG phase;
     volatile LONG error;
     volatile LONG native_error;
-    volatile LONG ticket_response_bytes;
     volatile LONG ticket_decode_error_offset;
     volatile LONG64 ticket_error_code;
     volatile LONG64 retry_at_ms;
@@ -128,7 +122,6 @@ struct RemoteAuthClient {
     volatile LONG protocol_error;
     volatile LONG crypto_error;
     volatile LONG base64_error;
-    volatile LONG ticket_response_kind;
     volatile LONG ticket_decode_error;
     volatile LONG ticket_scan_error;
     volatile LONG ticket_read_error;
@@ -138,7 +131,7 @@ struct RemoteAuthClient {
     volatile LONG captcha_provider;
     volatile LONG captcha_invisible;
     volatile LONG stop_requested;
-    volatile LONG token_taken;
+    bool token_taken; // the owner's thread alone reads and writes it
     volatile LONG64 next_wake_at_ms;
     // The user of the mobile preview, set before its mobile_pending event: the ID and the username.
     volatile LONG64 user_id;
@@ -149,9 +142,9 @@ struct RemoteAuthClient {
 };
 
 // Starts a credential-free Remote Auth v2 owner. The worker owns its ephemeral
-// key, Schannel/WebSocket session, one-time REST ticket exchange and locked
+// key, Schannel/WebSocket session, one-time REST ticket exchange and secure
 // final credential. No account token crosses this API except through the
-// locked, one-shot take_credential operation.
+// secure, one-shot take_credential operation.
 RemoteAuthClientResult remote_auth_client_start(RemoteAuthClient* client) noexcept;
 RemoteAuthClientResult remote_auth_client_cancel(RemoteAuthClient* client) noexcept;
 // Stop joins both the QR thread and its nested ticket worker. On a stop error,
@@ -177,4 +170,4 @@ RemoteAuthClientResult remote_auth_client_submit_captcha(RemoteAuthClient* clien
 HANDLE remote_auth_client_notification_handle(const RemoteAuthClient* client) noexcept;
 RemoteAuthClientResult remote_auth_client_status(const RemoteAuthClient* client) noexcept;
 
-} // namespace maicord
+}

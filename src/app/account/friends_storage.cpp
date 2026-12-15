@@ -6,17 +6,13 @@ namespace {
 bool admit(StableStorage* bank, u32 count) noexcept {
     return count <= kFriendsRelationshipCapacity && (!count || stable_storage_reserve(bank, count));
 }
-} // namespace
+}
 bool friends_relationship_storage_initialize(FriendsRelationshipStorage* storage) noexcept {
     constexpr usize record_bytes = sizeof(RelationshipRecord);
-    constexpr usize record_alignment = alignof(RelationshipRecord);
-    if (!stable_storage_initialize(&storage->active, kFriendsRelationshipCapacity, 0, record_bytes,
-                                   record_alignment) ||
-        !stable_storage_initialize(&storage->candidate, kFriendsRelationshipCapacity, 0, record_bytes,
-                                   record_alignment) ||
-        !stable_storage_initialize(&storage->indices, kFriendsRelationshipCapacity, 0, sizeof(u32), alignof(u32)) ||
-        !stable_storage_initialize(&storage->names, kFriendsRelationshipCapacity, 0, sizeof(Utf8View),
-                                   alignof(Utf8View))) {
+    if (!stable_storage_initialize(&storage->active, kFriendsRelationshipCapacity, 0, record_bytes) ||
+        !stable_storage_initialize(&storage->candidate, kFriendsRelationshipCapacity, 0, record_bytes) ||
+        !stable_storage_initialize(&storage->indices, kFriendsRelationshipCapacity, 0, sizeof(u32)) ||
+        !stable_storage_initialize(&storage->names, kFriendsRelationshipCapacity, 0, sizeof(Utf8View))) {
         friends_relationship_storage_release(storage);
         return false;
     }
@@ -39,9 +35,8 @@ bool friends_relationship_storage_indices(FriendsRelationshipStorage* storage, u
 }
 bool friends_relationship_storage_upsert(FriendsRelationshipStorage* storage,
                                          const RelationshipStore& store, u64 user_id) noexcept {
-    if (!user_id || store.count > kFriendsRelationshipCapacity)
-        return false;
+    if (!user_id || store.count > kFriendsRelationshipCapacity) return false;
     const bool existing = relationship_store_find(store, user_id) != nullptr;
     return friends_relationship_storage_active(storage, store.count + (existing ? 0u : 1u));
 }
-} // namespace maicord::app_detail
+}

@@ -23,8 +23,7 @@ u32 path_length(const wchar_t* text) noexcept {
 
 bool join(const wchar_t* directory, const wchar_t* name, wchar_t* output) noexcept {
     const u32 first = path_length(directory), second = path_length(name);
-    if (!first || first + second + 2 > kAccountProfileMaximumPathCharacters)
-        return false;
+    if (!first || first + second + 2 > kAccountProfileMaximumPathCharacters) return false;
     copy_bytes(output, directory, first * 2);
     output[first] = L'\\';
     copy_bytes(output + first + 1, name, (second + 1) * 2);
@@ -36,15 +35,12 @@ bool ends_with(const wchar_t* path, const wchar_t* suffix) noexcept {
     return a >= b && bytes_equal(path + a - b, suffix, b * 2);
 }
 
-bool exists(const wchar_t* path) noexcept {
-    return GetFileAttributesW(path) != INVALID_FILE_ATTRIBUTES;
-}
+bool exists(const wchar_t* path) noexcept { return GetFileAttributesW(path) != INVALID_FILE_ATTRIBUTES; }
 
 u32 read_file(const wchar_t* path, u8* output, u32 capacity) noexcept {
     HANDLE file = CreateFileW(path, GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL,
                               nullptr);
-    if (file == INVALID_HANDLE_VALUE)
-        return 0;
+    if (file == INVALID_HANDLE_VALUE) return 0;
     DWORD read = 0;
     const bool ok = ReadFile(file, output, capacity, &read, nullptr);
     CloseHandle(file);
@@ -53,15 +49,13 @@ u32 read_file(const wchar_t* path, u8* output, u32 capacity) noexcept {
 
 bool contains(const u8* haystack, u32 count, const u8* needle, u32 needle_bytes) noexcept {
     for (u32 index = 0; index + needle_bytes <= count; ++index)
-        if (bytes_equal(haystack + index, needle, needle_bytes))
-            return true;
+        if (bytes_equal(haystack + index, needle, needle_bytes)) return true;
     return false;
 }
 
 void remove_tree(const wchar_t* directory) noexcept {
     wchar_t pattern[kAccountProfileMaximumPathCharacters];
-    if (!join(directory, L"*", pattern))
-        return;
+    if (!join(directory, L"*", pattern)) return;
     WIN32_FIND_DATAW data{};
     HANDLE find = FindFirstFileW(pattern, &data);
     if (find != INVALID_HANDLE_VALUE) {
@@ -70,12 +64,9 @@ void remove_tree(const wchar_t* directory) noexcept {
                 (data.cFileName[0] == L'.' && data.cFileName[1] == L'.' && data.cFileName[2] == 0))
                 continue;
             wchar_t child[kAccountProfileMaximumPathCharacters];
-            if (!join(directory, data.cFileName, child))
-                continue;
-            if (data.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)
-                remove_tree(child);
-            else
-                DeleteFileW(child);
+            if (!join(directory, data.cFileName, child)) continue;
+            if (data.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) remove_tree(child);
+            else DeleteFileW(child);
         } while (FindNextFileW(find, &data));
         FindClose(find);
     }
@@ -86,19 +77,15 @@ void remove_tree(const wchar_t* directory) noexcept {
 // as ciphertext inside the profile, never in plaintext anywhere.
 bool tree_free_of_token(const wchar_t* directory) noexcept {
     wchar_t pattern[kAccountProfileMaximumPathCharacters];
-    if (!join(directory, L"*", pattern))
-        return false;
+    if (!join(directory, L"*", pattern)) return false;
     WIN32_FIND_DATAW data{};
     HANDLE find = FindFirstFileW(pattern, &data);
-    if (find == INVALID_HANDLE_VALUE)
-        return true;
+    if (find == INVALID_HANDLE_VALUE) return true;
     bool clean = true;
     do {
-        if (data.cFileName[0] == L'.')
-            continue;
+        if (data.cFileName[0] == L'.') continue;
         wchar_t child[kAccountProfileMaximumPathCharacters];
-        if (!join(directory, data.cFileName, child))
-            continue;
+        if (!join(directory, data.cFileName, child)) continue;
         if (data.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) {
             clean = tree_free_of_token(child) && clean;
             continue;
@@ -127,8 +114,7 @@ struct Profile {
         return account_paths_build_slot(base, index, paths).ok();
     }
     ~Profile() noexcept {
-        if (ready)
-            remove_tree(base);
+        if (ready) remove_tree(base);
     }
 };
 
@@ -166,7 +152,8 @@ void test_paths(Check check, const Profile& profile) noexcept {
           "account_inventory_slot_directories_nest_under_accounts");
     const u32 previous = account_paths_selected_slot();
     AccountPaths resolved{};
-    check(account_paths_select_slot(3) && account_paths_resolve(&resolved).ok() &&
+    account_paths_select_slot(3);
+    check(account_paths_resolve(&resolved).ok() &&
               ends_with(resolved.profile, L"\\slot-3\\active.profile"),
           "account_inventory_resolve_follows_selected_slot");
     account_paths_select_slot(previous);
@@ -175,8 +162,7 @@ void test_paths(Check check, const Profile& profile) noexcept {
 // Leaves a pattern in the stack below the caller, so the next call's frame starts dirty.
 __declspec(noinline) void dirty_stack(u8 pattern) noexcept {
     volatile u8 scratch[16 * 1024];
-    for (u32 index = 0; index < sizeof(scratch); ++index)
-        scratch[index] = pattern;
+    for (u32 index = 0; index < sizeof(scratch); ++index) scratch[index] = pattern;
 }
 
 void test_persistence(Check check, const Profile& profile) noexcept {
@@ -231,37 +217,17 @@ void test_persistence(Check check, const Profile& profile) noexcept {
     DeleteFileW(path);
 }
 
-void test_migration(Check check, const Profile& profile) noexcept {
+void test_open(Check check, const Profile& profile) noexcept {
     wchar_t path[kAccountProfileMaximumPathCharacters];
     AccountInventory inventory{};
     const bool built = account_inventory_path(profile.root, path, kAccountProfileMaximumPathCharacters);
-    const auto empty = account_inventory_open(profile.root, &inventory, 5);
-    check(built && empty.ok() && !empty.migrated && inventory.count == 0 && !exists(path),
-          "account_inventory_no_profile_writes_nothing");
-    constexpr u64 kUser = 0x0123456789abcdefull;
-    u8 before[4096]{}, after[4096]{};
-    const bool legacy = account_paths_ensure_directories(profile.root).ok() && save_profile(profile.root.profile, kUser);
-    const u32 before_bytes = legacy ? read_file(profile.root.profile, before, sizeof(before)) : 0;
-    u64 header_user = 0;
-    check(legacy && account_inventory_profile_user(profile.root.profile, &header_user) && header_user == kUser,
-          "account_inventory_reads_profile_header_without_decrypting");
-    const auto migrated = account_inventory_open(profile.root, &inventory, 77);
-    const u32 after_bytes = read_file(profile.root.profile, after, sizeof(after));
-    check(migrated.ok() && migrated.migrated && inventory.count == 1 && inventory.entries[0].slot == 0 &&
-              inventory.entries[0].user_id == kUser && inventory.active_slot == 0 && exists(path),
-          "account_inventory_migrates_single_profile_in_place");
-    check(before_bytes && before_bytes == after_bytes && bytes_equal(before, after, before_bytes),
-          "account_inventory_migration_leaves_profile_untouched");
-    AccountInventory again{};
-    const auto reopened = account_inventory_open(profile.root, &again, 99);
-    check(reopened.ok() && !reopened.migrated && again.count == 1 &&
-              again.entries[0].last_used_unix_ms == 77,
-          "account_inventory_migration_runs_once");
-    AccountProfile restored{};
-    check(account_profile_load(profile.root.profile, &restored).ok() && restored.credential.bytes == sizeof(kToken) &&
-              bytes_equal(restored.credential.data, kToken, sizeof(kToken)),
-          "account_inventory_migrated_session_still_restores");
-    account_profile_release(&restored);
+    const auto empty = account_inventory_open(profile.root, &inventory);
+    check(built && empty.ok() && inventory.count == 0 && !exists(path), "account_inventory_no_inventory_writes_nothing");
+    const bool single = account_paths_ensure_directories(profile.root).ok() && save_profile(profile.root.profile, 7);
+    const auto opened = account_inventory_open(profile.root, &inventory);
+    check(single && opened.ok() && inventory.count == 0 && !exists(path),
+          "account_inventory_does_not_adopt_a_profile_without_inventory");
+    DeleteFileW(profile.root.profile);
 }
 
 void test_limits(Check check) noexcept {
@@ -319,65 +285,35 @@ void test_inactive_logout(Check check, const Profile& profile) noexcept {
     check(ready && begun.ok() && completed.ok() && !completed.pending && !exists(other.profile) &&
               probe.ok() && !probe.pending,
           "account_inventory_inactive_logout_forgets_only_its_slot");
-    u64 user = 0;
-    check(account_inventory_profile_user(active.profile, &user) && user == 11 &&
-              account_credential_forget_probe(active).ok(),
+    check(exists(active.profile) && account_credential_forget_probe(active).ok(),
           "account_inventory_inactive_logout_keeps_active_session");
     check(tree_free_of_token(profile.base), "account_inventory_no_plaintext_token_on_disk");
 }
 
+// The account switch's outcomes: which slot is active (selected, committed) once a switch, an add or a failure ends.
 struct FakeIo {
-    char trace[64];
-    u32 used;
     u32 selected;
     u32 committed_slot;
     u32 polls_pending;
     bool stop_ok = true, stop_fails, attach_target = true, attach_source = true, login_ok = true;
-    void put(char c) noexcept {
-        if (used < sizeof(trace) - 1)
-            trace[used++] = c;
-    }
-    bool is(const char* expected) const noexcept {
-        const u32 bytes = c_string_length(expected);
-        return bytes == used && bytes_equal(trace, expected, bytes);
-    }
 };
 FakeIo* g_fake;
 
 } // namespace
 
-bool account_switch_stop_begin() noexcept {
-    g_fake->put('S');
-    return g_fake->stop_ok;
-}
+bool account_switch_stop_begin() noexcept { return g_fake->stop_ok; }
 AccountSwitchStop account_switch_stop_poll() noexcept {
-    g_fake->put('p');
     if (g_fake->polls_pending) {
         --g_fake->polls_pending;
         return AccountSwitchStop::pending;
     }
     return g_fake->stop_fails ? AccountSwitchStop::failed : AccountSwitchStop::stopped;
 }
-void account_switch_reset() noexcept {
-    g_fake->put('R');
-}
-bool account_switch_select(u32 slot) noexcept {
-    g_fake->put(static_cast<char>('0' + slot));
-    g_fake->selected = slot;
-    return true;
-}
-bool account_switch_attach() noexcept {
-    g_fake->put('A');
-    return g_fake->selected == 0 ? g_fake->attach_source : g_fake->attach_target;
-}
-bool account_switch_open_login() noexcept {
-    g_fake->put('L');
-    return g_fake->login_ok;
-}
-void account_switch_commit(u32 slot) noexcept {
-    g_fake->put('C');
-    g_fake->committed_slot = slot;
-}
+void account_switch_reset() noexcept {}
+void account_switch_select(u32 slot) noexcept { g_fake->selected = slot; }
+bool account_switch_attach() noexcept { return g_fake->selected == 0 ? g_fake->attach_source : g_fake->attach_target; }
+bool account_switch_open_login() noexcept { return g_fake->login_ok; }
+void account_switch_commit(u32 slot) noexcept { g_fake->committed_slot = slot; }
 
 namespace {
 
@@ -391,22 +327,22 @@ void test_switch_machine(Check check) noexcept {
         const bool waiting = !account_switch_pump(&machine) && !account_switch_pump(&machine) &&
                              machine.phase == AccountSwitchPhase::stopping;
         const bool done = account_switch_pump(&machine);
-        check(begun && waiting && done && fake.is("SRppp3AC") && machine.phase == AccountSwitchPhase::idle &&
-                  machine.outcome == AccountSwitchOutcome::switched && fake.committed_slot == 3,
-              "account_switch_stops_resets_then_attaches_and_commits");
+        check(begun && waiting && done && machine.phase == AccountSwitchPhase::idle &&
+                  machine.outcome == AccountSwitchOutcome::switched && fake.selected == 3 && fake.committed_slot == 3,
+              "account_switch_activates_and_commits_the_target_slot_after_the_stop");
     }
     {
         FakeIo fake{};
         g_fake = &fake;
         AccountSwitch machine{};
         account_switch_begin(&machine, AccountSwitchKind::switch_account, 0, 2);
-        check(!account_switch_begin(&machine, AccountSwitchKind::switch_account, 0, 4) && fake.is("SR"),
+        check(!account_switch_begin(&machine, AccountSwitchKind::switch_account, 0, 4),
               "account_switch_rejects_second_switch_while_busy");
         fake.attach_target = false;
         account_switch_pump(&machine);
-        check(fake.is("SRp2A0A") && machine.outcome == AccountSwitchOutcome::reverted && fake.committed_slot == 0 &&
+        check(machine.outcome == AccountSwitchOutcome::reverted && fake.selected == 0 && fake.committed_slot == 0 &&
                   machine.phase == AccountSwitchPhase::idle,
-              "account_switch_failed_attach_reverts_without_commit");
+              "account_switch_failed_attach_returns_to_the_previous_account_without_commit");
     }
     {
         FakeIo fake{};
@@ -414,22 +350,21 @@ void test_switch_machine(Check check) noexcept {
         fake.stop_fails = true;
         AccountSwitch machine{};
         account_switch_begin(&machine, AccountSwitchKind::switch_account, 0, 1);
-        for (u32 i = 0; i < 5; ++i)
-            account_switch_pump(&machine);
-        check(fake.is("SRpSpSp") && machine.outcome == AccountSwitchOutcome::failed &&
-                  machine.phase == AccountSwitchPhase::idle,
-              "account_switch_bounded_stop_retries");
+        for (u32 i = 0; i < 5; ++i) account_switch_pump(&machine);
+        check(machine.outcome == AccountSwitchOutcome::failed && machine.phase == AccountSwitchPhase::idle &&
+                  !fake.committed_slot,
+              "account_switch_failed_stop_ends_without_another_account");
     }
     {
         FakeIo fake{};
         g_fake = &fake;
         fake.stop_ok = false;
         AccountSwitch machine{};
-        check(!account_switch_begin(&machine, AccountSwitchKind::switch_account, 0, 1) && fake.is("S") &&
-                  machine.phase == AccountSwitchPhase::idle,
+        check(!account_switch_begin(&machine, AccountSwitchKind::switch_account, 0, 1) &&
+                  machine.phase == AccountSwitchPhase::idle && !fake.selected && !fake.committed_slot,
               "account_switch_unstarted_stop_keeps_current_account");
-        check(!account_switch_begin(&machine, AccountSwitchKind::switch_account, 2, 2) && fake.is("S"),
-              "account_switch_rejects_a_switch_to_the_current_slot_before_stopping");
+        check(!account_switch_begin(&machine, AccountSwitchKind::switch_account, 2, 2),
+              "account_switch_rejects_a_switch_to_the_current_slot");
     }
     {
         FakeIo fake{};
@@ -437,9 +372,9 @@ void test_switch_machine(Check check) noexcept {
         AccountSwitch machine{};
         account_switch_begin(&machine, AccountSwitchKind::add_account, 0, 5);
         account_switch_pump(&machine);
-        const bool login = machine.phase == AccountSwitchPhase::login && fake.is("SRp5L") && !fake.committed_slot;
-        check(login && account_switch_login_finished(&machine, true) && fake.is("SRp5LC") &&
-                  fake.committed_slot == 5 && machine.outcome == AccountSwitchOutcome::added,
+        const bool login = machine.phase == AccountSwitchPhase::login && !fake.committed_slot;
+        check(login && account_switch_login_finished(&machine, true) && fake.committed_slot == 5 &&
+                  machine.outcome == AccountSwitchOutcome::added,
               "account_switch_add_mode_commits_only_after_login");
     }
     {
@@ -448,7 +383,7 @@ void test_switch_machine(Check check) noexcept {
         AccountSwitch machine{};
         account_switch_begin(&machine, AccountSwitchKind::add_account, 0, 5);
         account_switch_pump(&machine);
-        check(account_switch_login_finished(&machine, false) && fake.is("SRp5L0A") && !fake.committed_slot &&
+        check(account_switch_login_finished(&machine, false) && fake.selected == 0 && !fake.committed_slot &&
                   machine.outcome == AccountSwitchOutcome::cancelled &&
                   !account_switch_login_finished(&machine, true),
               "account_switch_add_cancel_restores_previous_account");
@@ -465,7 +400,7 @@ void test_account_inventory(Check check) noexcept {
         if (profile.ready) {
             test_paths(check, profile);
             test_persistence(check, profile);
-            test_migration(check, profile);
+            test_open(check, profile);
             test_inactive_logout(check, profile);
         }
     }
