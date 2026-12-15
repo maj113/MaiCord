@@ -36,7 +36,7 @@
 # and traits) apply per compile; a system or --option tag (windows:, fork:) applies at once.
 format 2
 project MaiCord
-set project_version 0.8.5
+set project_version 0.9.0
 # With MAICORD_UPDATE_DEFLATE_CACHE=1 every generator runs (its input of that name is missing): the packs search the
 # streams that tools/deflate_cache.txt lacks.
 if MAICORD_UPDATE_DEFLATE_CACHE=1
