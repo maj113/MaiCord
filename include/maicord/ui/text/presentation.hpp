@@ -6,11 +6,7 @@
 #include "maicord/ui/core/widget_manager.hpp"
 
 namespace maicord {
-enum class UiTextAlignment : u8 {
-    start,
-    center,
-    end,
-};
+enum class UiTextAlignment : u8 { start, center, end };
 
 struct UiTextEffect {
     u32 colors[8];

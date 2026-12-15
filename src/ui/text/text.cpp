@@ -36,11 +36,9 @@ struct TextHitEndpoint {
 inline u32 ascii_prefix(Utf8View input, u32 from) noexcept {
     u32 ascii = from;
     for (; ascii + 8 <= input.bytes; ascii += 8) {
-        if (byte_load_le64(reinterpret_cast<const u8*>(input.data) + ascii) & 0x8080808080808080ull)
-            break;
+        if (byte_load_le64(reinterpret_cast<const u8*>(input.data) + ascii) & 0x8080808080808080ull) break;
     }
-    while (ascii < input.bytes && static_cast<u8>(input.data[ascii]) < 0x80u)
-        ++ascii;
+    while (ascii < input.bytes && static_cast<u8>(input.data[ascii]) < 0x80u) ++ascii;
     return ascii;
 }
 
@@ -49,18 +47,14 @@ TextShapeResult validate_text_input(const TextShapingView& view) noexcept {
     // ASCII, most UI text, is valid with one unit per byte. Validation decodes
     // only from the first non-ASCII byte, a scalar boundary.
     const u32 ascii = ascii_prefix(input, view.ascii);
-    if (ascii == input.bytes)
-        return shape_result(TextShapeError::none, ascii);
+    if (ascii == input.bytes) return shape_result(TextShapeError::none, ascii);
     const Utf8View rest{input.data + ascii, input.bytes - ascii};
     const Utf8Validation validation = utf8_validate(rest);
-    if (!validation.valid) {
-        return shape_result(TextShapeError::invalid_utf8);
-    }
+    if (!validation.valid) return shape_result(TextShapeError::invalid_utf8);
     // In valid UTF-8 only four-byte sequences need a second UTF-16 unit.
     u32 required = ascii + validation.codepoints;
-    for (u32 offset = 0; offset < rest.bytes; ++offset) {
+    for (u32 offset = 0; offset < rest.bytes; ++offset)
         required += static_cast<u8>(rest.data[offset]) >= 0xF0u;
-    }
     return shape_result(TextShapeError::none, required);
 }
 
@@ -70,9 +64,8 @@ bool resolve_text_hits(Utf8View input, ConstSlice<TextHitSpan> hits, TextHitRang
     for (u32 index = 0; index < hits.count; ++index) {
         const TextHitSpan& hit = hits[index];
         if (hit.byte_count == 0 || hit.byte_offset > input.bytes ||
-            hit.byte_count > input.bytes - hit.byte_offset) {
+            hit.byte_count > input.bytes - hit.byte_offset)
             return false;
-        }
         resolved[index] = TextHitRange{0, 0, hit.semantic_index, 0};
         endpoints[index * 2] = TextHitEndpoint{hit.byte_offset, static_cast<u16>(index), false};
         endpoints[index * 2 + 1] =
@@ -95,22 +88,17 @@ bool resolve_text_hits(Utf8View input, ConstSlice<TextHitSpan> hits, TextHitRang
         while (byte_offset < item.byte_offset) {
             const Utf8DecodeResult decoded =
                 utf8_decode_one(input.data + byte_offset, input.bytes - byte_offset);
-            if (!decoded.valid || decoded.width == 0 || decoded.width > item.byte_offset - byte_offset) {
+            if (!decoded.valid || decoded.width == 0 || decoded.width > item.byte_offset - byte_offset)
                 return false;
-            }
             byte_offset += decoded.width;
             utf16_offset += decoded.codepoint <= 0xFFFF ? 1u : 2u;
         }
-        if (byte_offset != item.byte_offset) {
-            return false;
-        }
+        if (byte_offset != item.byte_offset) return false;
         TextHitRange& hit = resolved[item.hit_index];
         if (!item.end) {
             hit.first_unit = utf16_offset;
         } else {
-            if (utf16_offset <= hit.first_unit) {
-                return false;
-            }
+            if (utf16_offset <= hit.first_unit) return false;
             hit.unit_count = utf16_offset - hit.first_unit;
         }
     }
@@ -122,9 +110,8 @@ bool resolve_text_hits(Utf8View input, ConstSlice<TextHitSpan> hits, TextHitRang
 bool shaped_text_initialize(ShapedText* text, Slice<TextGlyph> glyphs, Slice<TextRun> runs, Slice<u16> clusters,
                             Slice<TextDecoration> decorations, Slice<TextHitRegion> hit_regions) noexcept {
     if (!glyphs.data || glyphs.count == 0 || glyphs.count > 0xFFFFu || !runs.data ||
-        runs.count == 0 || !clusters.data || clusters.count == 0) {
+        runs.count == 0 || !clusters.data || clusters.count == 0)
         return false;
-    }
     reset_value<ShapedText>(text);
     text->glyphs = glyphs.data;
     text->runs = runs.data;
@@ -140,9 +127,7 @@ bool shaped_text_initialize(ShapedText* text, Slice<TextGlyph> glyphs, Slice<Tex
 }
 
 void shaped_text_reset(ShapedText* text) noexcept {
-    if (!text) {
-        return;
-    }
+    if (!text) return;
     for (u32 index = 0; index < text->run_count; ++index) {
         if(text->runs[index].native_font)native_font_run_release(native_font_session_runs(text->native_fonts()),text->runs[index].native_face);
         reset_value(&text->runs[index]);
@@ -187,9 +172,7 @@ void text_system_release(TextSystem* system) noexcept {
 }
 
 bool glyph_outline_initialize(GlyphOutline* outline, Slice<GlyphPathCommand> commands) noexcept {
-    if (!commands.data || commands.count == 0) {
-        return false;
-    }
+    if (!commands.data || commands.count == 0) return false;
     reset_value<GlyphOutline>(outline);
     outline->commands = commands.data;
     outline->capacity = commands.count;
@@ -199,14 +182,11 @@ bool glyph_outline_initialize(GlyphOutline* outline, Slice<GlyphPathCommand> com
 TextFoldedStyles text_fold_style_sizes(ConstSlice<TextStyleSpan> styles, Slice<TextStyleSpan> scratch) noexcept {
     bool sized = false;
     for (u32 i = 0; i < styles.count; ++i) {
-        if (styles[i].size >= text_size_count)
-            return {{}, false};
+        if (styles[i].size >= text_size_count) return {{}, false};
         sized = sized || styles[i].size != 0;
     }
-    if (!sized)
-        return {styles, true};
-    if (styles.count > scratch.count || !scratch.data)
-        return {{}, false};
+    if (!sized) return {styles, true};
+    if (styles.count > scratch.count || !scratch.data) return {{}, false};
     for (u32 i = 0; i < styles.count; ++i) {
         scratch[i] = styles[i];
         scratch[i].flags = text_style_fold_size(styles[i].flags, styles[i].size);
@@ -216,32 +196,26 @@ TextFoldedStyles text_fold_style_sizes(ConstSlice<TextStyleSpan> styles, Slice<T
 }
 
 TextShapingView::TextShapingView(Utf8View input) noexcept : text(input) {
-    if (!text_browser_invisibles() || !input.data)
-        return;
+    if (!text_browser_invisibles() || !input.data) return;
     // ASCII has no default-ignorable scalar. A hidden copy keeps the bytes before
     // its first hidden scalar, so the prefix holds for it too.
     ascii = ascii_prefix(input, 0);
-    if (ascii == input.bytes)
-        return;
+    if (ascii == input.bytes) return;
     Slice<char> storage{local_, sizeof(local_)};
     if (input.bytes > sizeof(local_)) {
         // Probe without output first: long text rarely hides anything, and
         // its punctuation/emoji lead bytes alone must not cost a heap copy.
-        if (text_hide_default_ignorables(input, {}) != ~0u)
-            return;
+        if (text_hide_default_ignorables(input, {}) != ~0u) return;
         heap_ = static_cast<char*>(heap_allocate(input.bytes));
-        if (!heap_)
-            return;
+        if (!heap_) return;
         storage = {heap_, input.bytes};
     }
     const u32 written = text_hide_default_ignorables(input, storage);
-    if (written && written != ~0u)
-        text = Utf8View{storage.data, written};
+    if (written && written != ~0u) text = Utf8View{storage.data, written};
 }
 
 TextShapingView::~TextShapingView() noexcept {
-    if (heap_)
-        heap_free(heap_);
+    if (heap_) heap_free(heap_);
 }
 
 // The fallback stages run only after a text failed to shape whole: compiled for size.
@@ -351,7 +325,6 @@ bool TextNativeFallback::build(const TextSystem& system,Utf8View input,u32 stage
         // stage is a new substitute only when it replaces a bracket.
         changed|=brackets?bracket!=nullptr:stage==0||everything?replace:false;at+=cp.width;
     }
-    // The first stage's text failed as a whole: bisect to the clusters that fail.
     chunk_probes_=0;
     if(stage>=1&&stage<=3&&narrow(system,out,0,input.bytes,stage!=2,stage==3)&&stage!=2)changed=true;
     text={out,input.bytes};
@@ -420,8 +393,7 @@ struct LayoutRequest {
 
 // The output-capacity flag only matters to shaping; measurement never sets it.
 __forceinline bool native_layout(const LayoutRequest& r) noexcept {
-    if (r.output)
-        (void)native_text_candidate_take_output_failure(*r.system);
+    if (r.output) (void)native_text_candidate_take_output_failure(*r.system);
     if (r.native.overflow == TextOverflow::ellipsis)
         return native_text_candidate_ellipsis(*r.system, r.native, r.output);
     return !r.native.styles.count && !r.native.hits.count
@@ -438,12 +410,9 @@ __declspec(noinline) TextShapeResult layout_fallback(const LayoutRequest& r) noe
     TextNativeFallback fallback;
     LayoutRequest attempt = r;
     for (u32 stage = 0; stage < TextNativeFallback::stages && !exhausted; ++stage) {
-        if (!fallback.build(*r.system, input, stage))
-            continue;
-        if (r.output)
-            shaped_text_reset(r.output);
-        else
-            reset_value(r.measure);
+        if (!fallback.build(*r.system, input, stage)) continue;
+        if (r.output) shaped_text_reset(r.output);
+        else reset_value(r.measure);
         attempt.native.text = fallback.text;
         if (native_layout(attempt)) {
             log_native_fallback(stage + 1, input.bytes);
@@ -463,8 +432,7 @@ struct FoldedSpans {
     TextStyleSpan local[kInlineFoldedSpans];
     TextStyleSpan* heap{};
     ~FoldedSpans() noexcept {
-        if (heap)
-            heap_free(heap);
+        if (heap) heap_free(heap);
     }
 };
 
@@ -481,13 +449,11 @@ __forceinline TextShapeResult text_layout_utf8(TextSystem* system, const TextLay
     Slice<TextStyleSpan> fold_scratch{folded.local, kInlineFoldedSpans};
     if (sized_styles.count > kInlineFoldedSpans && sized_styles.count <= kTextStyleSpanMaximum) {
         bool sized = false;
-        for (u32 i = 0; i < sized_styles.count && !sized; ++i)
-            sized = sized_styles[i].size != 0;
+        for (u32 i = 0; i < sized_styles.count && !sized; ++i) sized = sized_styles[i].size != 0;
         if (sized) {
             folded.heap = static_cast<TextStyleSpan*>(
                 heap_allocate(sized_styles.count * sizeof(TextStyleSpan)));
-            if (!folded.heap)
-                return shape_result(TextShapeError::unsupported);
+            if (!folded.heap) return shape_result(TextShapeError::unsupported);
             fold_scratch = {folded.heap, sized_styles.count};
         }
     }
@@ -495,24 +461,16 @@ __forceinline TextShapeResult text_layout_utf8(TextSystem* system, const TextLay
     const ConstSlice<TextStyleSpan> styles = folding.styles;
     if (!folding.valid || !usable_text_system(system) || !layout_extent_valid(request.maximum_width) ||
         !layout_extent_valid(request.maximum_height) || styles.count > kTextStyleSpanMaximum ||
-        (!hits.data && hits.count != 0) || hits.count > kTextHitSpanMaximum) {
+        (!hits.data && hits.count != 0) || hits.count > kTextHitSpanMaximum)
         return shape_result(TextShapeError::invalid_input);
-    }
-    if (output)
-        shaped_text_reset(output);
+    if (output) shaped_text_reset(output);
     const TextShapeResult validated = validate_text_input(shaping);
-    if (!validated.ok()) {
-        return validated;
-    }
+    if (!validated.ok()) return validated;
     const u32 utf16_units = validated.utf16_units;
-    if (!styles_valid(input, styles))
-        return shape_result(TextShapeError::invalid_input, utf16_units);
-    if (output && utf16_units > output->cluster_capacity) {
+    if (!styles_valid(input, styles)) return shape_result(TextShapeError::invalid_input, utf16_units);
+    if (output && utf16_units > output->cluster_capacity)
         return shape_result(TextShapeError::output_too_small, utf16_units);
-    }
-    if (utf16_units == 0) {
-        return shape_result(TextShapeError::none);
-    }
+    if (utf16_units == 0) return shape_result(TextShapeError::none);
     TextHitRange resolved_hits[kTextHitSpanMaximum];
     if (hits.count && !resolve_text_hits(input, hits, resolved_hits)) {
         shaped_text_reset(output);
@@ -525,8 +483,7 @@ __forceinline TextShapeResult text_layout_utf8(TextSystem* system, const TextLay
                                 hits.count ? ConstSlice<TextHitRange>{resolved_hits, hits.count}
                                            : ConstSlice<TextHitRange>{}},
                                output, measure, utf16_units};
-    if (native_layout(layout))
-        return shape_result(TextShapeError::none, utf16_units);
+    if (native_layout(layout)) return shape_result(TextShapeError::none, utf16_units);
     return layout_fallback(layout);
 }
 } // namespace

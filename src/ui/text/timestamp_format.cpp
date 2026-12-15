@@ -18,20 +18,14 @@ u32 g_format_revision;
 inline constexpr u64 kFileTimeTicksPerSecond = 10'000'000ull;
 
 bool append_ascii(Slice<char> output, u32* used, const char* value, u32 bytes) noexcept {
-    if (bytes > output.count - *used) {
-        return false;
-    }
-    for (u32 index = 0; index < bytes; ++index) {
-        output[*used + index] = value[index];
-    }
+    if (bytes > output.count - *used) return false;
+    for (u32 index = 0; index < bytes; ++index) output[*used + index] = value[index];
     *used += bytes;
     return true;
 }
 
 bool append_u64(Slice<char> output, u32* used, u64 value) noexcept {
-    if (decimal_digits(value) > output.count - *used) {
-        return false;
-    }
+    if (decimal_digits(value) > output.count - *used) return false;
     *used += decimal_write(output.data + *used, value);
     return true;
 }
@@ -39,13 +33,10 @@ bool append_u64(Slice<char> output, u32* used, u64 value) noexcept {
 bool append_wide_utf8(Slice<char> output, u32* used, const wchar_t* value, u32 units) noexcept {
     // Times and dates are mostly ASCII, and the narrowing is then exact.
     u32 ascii = 0;
-    while (ascii < units && value[ascii] < 0x80)
-        ++ascii;
+    while (ascii < units && value[ascii] < 0x80) ++ascii;
     if (ascii == units) {
-        if (units == 0 || units > output.count - *used)
-            return false;
-        for (u32 index = 0; index < units; ++index)
-            output[*used + index] = static_cast<char>(value[index]);
+        if (units == 0 || units > output.count - *used) return false;
+        for (u32 index = 0; index < units; ++index) output[*used + index] = static_cast<char>(value[index]);
         *used += units;
         return true;
     }
@@ -114,32 +105,35 @@ TimestampFormatResult format_relative(i64 timestamp, u64 now, Slice<char> output
 } // namespace
 
 bool timestamp_set_hour_cycle(HourCycle cycle) noexcept {
-    if (static_cast<u8>(cycle) > static_cast<u8>(HourCycle::h23) || cycle == g_hour_cycle)
-        return false;
+    if (static_cast<u8>(cycle) > static_cast<u8>(HourCycle::h23) || cycle == g_hour_cycle) return false;
     g_hour_cycle = cycle;
     ++g_format_revision;
     return true;
 }
-HourCycle timestamp_hour_cycle() noexcept {
-    return g_hour_cycle;
-}
-u32 timestamp_format_revision() noexcept {
-    return g_format_revision;
-}
-void timestamp_format_settings_changed() noexcept {
-    ++g_format_revision;
-}
+HourCycle timestamp_hour_cycle() noexcept { return g_hour_cycle; }
+u32 timestamp_format_revision() noexcept { return g_format_revision; }
+void timestamp_format_settings_changed() noexcept { ++g_format_revision; }
 
-TimestampFormatResult format_profile_date(u64 seconds, Slice<char> output) noexcept {
+namespace {
+// A date in the fixed en-US picture, in local time.
+TimestampFormatResult format_en_us_date(u64 seconds, Slice<char> output, const wchar_t* picture) noexcept {
     CalendarTime time{};
     wchar_t text[96]{};
     u32 used = 0;
-    if (!unix_to_local(seconds, &time))
-        return {};
-    const int count = format_date(L"en-US", 0, &time, L"MMM d, yyyy", text, 96);
+    if (!unix_to_local(seconds, &time)) return {};
+    const int count = format_date(L"en-US", 0, &time, picture, text, 96);
     const bool valid = count > 1 && append_wide_utf8(output, &used, text, static_cast<u32>(count - 1));
     return {0, valid ? used : 0, valid};
 }
+} // namespace
+TimestampFormatResult format_profile_date(u64 seconds, Slice<char> output) noexcept {
+    return format_en_us_date(seconds, output, L"MMM d, yyyy");
+}
+#if defined(MAICORD_TOUCH_SHELL)
+TimestampFormatResult format_long_date(u64 seconds, Slice<char> output) noexcept {
+    return format_en_us_date(seconds, output, L"MMMM d, yyyy");
+}
+#endif
 
 TimestampFormatResult format_timestamp_calendar(u64 unix_seconds, u64 now_unix_seconds,
                                                 Slice<char> output) noexcept {
@@ -183,17 +177,11 @@ TimestampFormatResult format_timestamp_calendar(u64 unix_seconds, u64 now_unix_s
 TimestampFormatResult format_timestamp_local(i64 unix_seconds, char style,
                                                             u64 now_unix_seconds,
                                                             Slice<char> output) noexcept {
-    if (!output.data || output.count == 0) {
-        return TimestampFormatResult{};
-    }
-    if (style == 'R') {
-        return format_relative(unix_seconds, now_unix_seconds, output);
-    }
+    if (!output.data || output.count == 0) return TimestampFormatResult{};
+    if (style == 'R') return format_relative(unix_seconds, now_unix_seconds, output);
     // local_time_from_unix refuses a time it cannot convert.
     CalendarTime local{};
-    if (!local_time_from_unix(unix_seconds, &local)) {
-        return TimestampFormatResult{};
-    }
+    if (!local_time_from_unix(unix_seconds, &local)) return TimestampFormatResult{};
     u32 used = 0;
     bool written = false;
     switch (style) {
@@ -226,14 +214,12 @@ TimestampClockShape timestamp_clock_shape() noexcept {
     constexpr u64 kSample = 1'700'000'000ull;
     char storage[kMessageMarkdownTimestampMaximumBytes]{};
     const auto formatted = format_timestamp_local(kSample, 't', kSample, Slice<char>{storage, sizeof(storage)});
-    if (!formatted.ok || formatted.bytes < 2)
-        return TimestampClockShape::meridiem;
+    if (!formatted.ok || formatted.bytes < 2) return TimestampClockShape::meridiem;
     const char* end = storage + formatted.bytes;
     if ((end[-1] == 'M' || end[-1] == 'm') && (end[-2] == 'A' || end[-2] == 'P' || end[-2] == 'a' || end[-2] == 'p'))
         return TimestampClockShape::meridiem;
     u32 characters = 0;
-    for (u32 i = 0; i < formatted.bytes; ++i)
-        characters += (static_cast<u8>(storage[i]) & 0xC0u) != 0x80u;
+    for (u32 i = 0; i < formatted.bytes; ++i) characters += (static_cast<u8>(storage[i]) & 0xC0u) != 0x80u;
     return characters <= 5 ? TimestampClockShape::short_time : TimestampClockShape::wide;
 }
 

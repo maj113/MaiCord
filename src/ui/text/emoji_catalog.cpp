@@ -1,6 +1,7 @@
 #include "maicord/ui/text/emoji_catalog.hpp"
 
 #include "maicord/core/ascii_search.hpp"
+#include "maicord/core/byte_order.hpp"
 #include "maicord/core/heap_sort.hpp"
 #include "maicord/core/intrinsics.hpp"
 #include "maicord/core/memory.hpp"
@@ -59,15 +60,9 @@ constexpr u32 kEntryRows = kAliasWords * 64;
 constexpr u32 kRowWords = (kAliasWords + kEntryWords + 3) / 4 * 4;
 alignas(32) u64 letter_rows[32][kRowWords];
 
-bool bit(const u8* bits, u32 index) noexcept {
-    return (bits[index >> 3] >> (index & 7) & 1) != 0;
-}
-bool bit(const u64* bits, u32 index) noexcept {
-    return (bits[index >> 6] >> (index & 63) & 1) != 0;
-}
-void set_bit(u64* bits, u32 index) noexcept {
-    bits[index >> 6] |= u64{1} << (index & 63);
-}
+bool bit(const u8* bits, u32 index) noexcept { return (bits[index >> 3] >> (index & 7) & 1) != 0; }
+bool bit(const u64* bits, u32 index) noexcept { return (bits[index >> 6] >> (index & 63) & 1) != 0; }
+void set_bit(u64* bits, u32 index) noexcept { bits[index >> 6] |= u64{1} << (index & 63); }
 
 // One bit per letter, four for the digits (by value mod 4), one for any other byte ('_' has none), and bit 31 in
 // every result. A row that is never a result (a skin-tone variant, an alias of one, a lone modifier) is in no
@@ -76,12 +71,9 @@ u32 search_letters(Utf8View text) noexcept {
     u32 letters = 1u << 31;
     for (u32 i = 0; i < text.bytes; ++i) {
         const u8 c = ascii_lower(static_cast<u8>(text.data[i]));
-        if (c >= 'a' && c <= 'z')
-            letters |= 1u << (c - 'a');
-        else if (c >= '0' && c <= '9')
-            letters |= 1u << (26 + (c - '0') % 4);
-        else if (c != '_')
-            letters |= 1u << 30;
+        if (c >= 'a' && c <= 'z') letters |= 1u << (c - 'a');
+        else if (c >= '0' && c <= '9') letters |= 1u << (26 + (c - '0') % 4);
+        else if (c != '_') letters |= 1u << 30;
     }
     return letters;
 }
@@ -118,9 +110,7 @@ u8 first_skin_tone(Utf8View v) noexcept;
 
 // Identical glyph bytes share one pool offset (the packer gives each distinct glyph one offset), so an
 // alias finds its entry by offset and length.
-constexpr u32 glyph_key(u16 offset, u8 bytes) noexcept {
-    return static_cast<u32>(offset) << 8 | bytes;
-}
+constexpr u32 glyph_key(u16 offset, u8 bytes) noexcept { return static_cast<u32>(offset) << 8 | bytes; }
 void index_pool(const u8* pool) noexcept {
     const auto* entries = reinterpret_cast<const EmojiCatalogEntry*>(pool + kEmojiPoolCatalogEntryOffset);
     const auto* aliases = reinterpret_cast<const EmojiAliasEntry*>(pool + kEmojiPoolAliasOffset);
@@ -129,8 +119,7 @@ void index_pool(const u8* pool) noexcept {
     u16* order = primary_rows;
     for (u32 i = 0; i < kEmojiPoolCatalogEntryCount; ++i) {
         order[i] = static_cast<u16>(i);
-        if (!first_skin_tone(entries[i].glyph()))
-            index_letters(kEntryRows + i, entries[i].name());
+        if (!first_skin_tone(entries[i].glyph())) index_letters(kEntryRows + i, entries[i].name());
     }
     // The sort is most of the first emoji lookup of a process, so its comparator is inline.
     heap_sort(order, kEmojiPoolCatalogEntryCount, [entries](u16 left, u16 right) noexcept {
@@ -163,16 +152,14 @@ void index_pool(const u8* pool) noexcept {
                 break;
             }
     }
-    for (u32 i = 0; i < kEmojiPoolCatalogEntryCount; ++i)
-        primary_rows[i] = kNoRow;
+    for (u32 i = 0; i < kEmojiPoolCatalogEntryCount; ++i) primary_rows[i] = kNoRow;
     // The packer guarantees at most one primary row per glyph, each a catalog glyph.
     for (u32 row = 0; row < kEmojiPoolAliasCount; ++row) {
         const u16 owner = alias_owner[row];
         const bool catalog = !(owner & kShortcodeOnly);
         if (catalog ? bit(letter_rows[31], kEntryRows + owner) : owner != kNoRow)
             index_letters(row, aliases[row].name());
-        if (bit(primary, row) && catalog)
-            primary_rows[owner] = static_cast<u16>(row);
+        if (bit(primary, row) && catalog) primary_rows[owner] = static_cast<u16>(row);
     }
 }
 
@@ -232,9 +219,8 @@ bool range_equal_folded_ascii(Utf8View candidate, u32 first, Utf8View query) noe
         const u8 difference = byte ^ static_cast<u8>(query.data[index]);
         // Only ASCII letters have an unequal byte that folds to the same value.
         if (difference && (difference != 0x20u ||
-            static_cast<u32>(byte | 0x20u) - static_cast<u32>('a') > 25u)) {
+            static_cast<u32>(byte | 0x20u) - static_cast<u32>('a') > 25u))
             return false;
-        }
     }
     return true;
 }
@@ -248,14 +234,12 @@ Utf8View EmojiAliasEntry::glyph() const noexcept {
     return {emoji_pool_detail::catalog_glyphs + glyph_offset, glyph_bytes};
 }
 ConstSlice<EmojiAliasEntry> emoji_shortcodes() noexcept {
-    if (!pool_ready())
-        return {};
+    if (!pool_ready()) return {};
     return {alias_rows(), kEmojiPoolAliasCount};
 }
 
 ConstSlice<EmojiCatalogEntry> unicode_emoji_catalog() noexcept {
-    if (!pool_ready())
-        return {};
+    if (!pool_ready()) return {};
     return ConstSlice<EmojiCatalogEntry>{catalog_rows(), kEmojiPoolCatalogEntryCount};
 }
 
@@ -281,8 +265,7 @@ u8 skin_tone_at(Utf8View v, u32 at) noexcept {
 }
 u8 first_skin_tone(Utf8View v) noexcept {
     for (u32 i = 0; i < v.bytes; ++i)
-        if (const u8 tone = skin_tone_at(v, i))
-            return tone;
+        if (const u8 tone = skin_tone_at(v, i)) return tone;
     return 0;
 }
 
@@ -296,20 +279,16 @@ bool glyph_equal(Utf8View a, Utf8View b, u8 tone = 0) noexcept {
             if (selector_at(a, i)) {
                 i += 3;
             } else if (const u8 found = tone ? skin_tone_at(a, i) : 0) {
-                if (found != tone)
-                    return false;
+                if (found != tone) return false;
                 i += 4;
                 ++tones;
             } else {
                 break;
             }
         }
-        while (selector_at(b, j))
-            j += 3;
-        if (i == a.bytes || j == b.bytes)
-            return i == a.bytes && j == b.bytes && (!tone || tones);
-        if (a.data[i++] != b.data[j++])
-            return false;
+        while (selector_at(b, j)) j += 3;
+        if (i == a.bytes || j == b.bytes) return i == a.bytes && j == b.bytes && (!tone || tones);
+        if (a.data[i++] != b.data[j++]) return false;
     }
 }
 
@@ -335,8 +314,7 @@ Utf8View alias_glyph(Utf8View name) noexcept {
 // Aliases first (gemoji names such as "cat" keep their usual emoji), then the
 // catalog's CLDR names, which the alias table does not repeat.
 Utf8View plain_shortcode_glyph(Utf8View name) noexcept {
-    if (const auto glyph = alias_glyph(name); glyph.bytes)
-        return glyph;
+    if (const auto glyph = alias_glyph(name); glyph.bytes) return glyph;
     const u32 index = emoji_catalog_find_name(name);
     return index == ~0u ? Utf8View{} : catalog_rows()[index].glyph();
 }
@@ -345,15 +323,12 @@ Utf8View plain_shortcode_glyph(Utf8View name) noexcept {
 // its untoned base, so the uniform variant is found before the next base.
 Utf8View skin_tone_variant(Utf8View base, u8 tone) noexcept {
     const u32 index = emoji_catalog_find_glyph(base);
-    if (index == ~0u || first_skin_tone(base))
-        return {};
+    if (index == ~0u || first_skin_tone(base)) return {};
     const EmojiCatalogEntry* entries = catalog_rows();
     for (u32 i = index + 1; i < kEmojiPoolCatalogEntryCount; ++i) {
         const auto candidate = entries[i].glyph();
-        if (!first_skin_tone(candidate))
-            break;
-        if (glyph_equal(candidate, base, tone))
-            return candidate;
+        if (!first_skin_tone(candidate)) break;
+        if (glyph_equal(candidate, base, tone)) return candidate;
     }
     return {};
 }
@@ -367,20 +342,16 @@ Utf8View primary_row(u32 index) noexcept {
 } // namespace
 
 Utf8View emoji_shortcode_glyph(Utf8View name) noexcept {
-    if (!name.data || !name.bytes || !pool_ready())
-        return {};
-    if (const auto glyph = plain_shortcode_glyph(name); glyph.bytes)
-        return glyph;
+    if (!name.data || !name.bytes || !pool_ready()) return {};
+    if (const auto glyph = plain_shortcode_glyph(name); glyph.bytes) return glyph;
     const u8 digit = static_cast<u8>(name.data[name.bytes - 1]);
-    if (digit < '1' || digit > '5')
-        return {};
+    if (digit < '1' || digit > '5') return {};
     u32 suffix = 0;
     if (name.bytes > 13 && range_equal_folded_ascii(name, name.bytes - 13, utf8_literal("::skin-tone-")))
         suffix = 13;
     else if (name.bytes > 6 && range_equal_folded_ascii(name, name.bytes - 6, utf8_literal("_tone")))
         suffix = 6;
-    if (!suffix)
-        return {};
+    if (!suffix) return {};
     const auto base = plain_shortcode_glyph({name.data, name.bytes - suffix});
     return base.bytes ? skin_tone_variant(base, static_cast<u8>(0xBA + digit - '0')) : Utf8View{};
 }
@@ -410,23 +381,25 @@ u32 emoji_catalog_find_glyph(Utf8View glyph) noexcept {
     const u8 lead = static_cast<u8>(glyph.data[0]);
     u32 prefix = lead < 0x80u ? 1u : lead >= 0xC0u && lead < 0xE0u ? 2u : lead >= 0xE0u && lead < 0xF0u ? 3u
                                     : lead >= 0xF0u && lead < 0xF8u ? 4u : 0u;
-    if (lead == 0xEFu || prefix > glyph.bytes)
-        prefix = 0;
+    if (lead == 0xEFu || prefix > glyph.bytes) prefix = 0;
+    // The scalar's bytes as the low bytes of one word. A glyph has at least three pool bytes after it (the entry
+    // rows follow the pool), so each candidate's first four bytes are one load. A shorter candidate that passes
+    // is not equal either: glyph_equal decides.
+    u32 key = 0;
+    for (u32 i = 0; i < prefix; ++i) key |= static_cast<u32>(static_cast<u8>(glyph.data[i])) << 8 * i;
+    const u32 mask = static_cast<u32>((u64{1} << 8 * prefix) - 1);
     const EmojiCatalogEntry* entries = catalog_rows();
     for (u32 i = 0; i < kEmojiPoolCatalogEntryCount; ++i) {
         const Utf8View candidate = entries[i].glyph();
-        if (prefix && (candidate.bytes < prefix || !bytes_equal(candidate.data, glyph.data, prefix)))
-            continue;
-        if (glyph_equal(candidate, glyph))
-            return i;
+        if ((byte_load_le32(reinterpret_cast<const u8*>(candidate.data)) & mask) != key) continue;
+        if (glyph_equal(candidate, glyph)) return i;
     }
     return ~0u;
 }
 
 u32 emoji_shortcode_key(Utf8View glyph, Slice<char> output) noexcept {
     const u32 index = output.data ? emoji_catalog_find_glyph(glyph) : ~0u;
-    if (index == ~0u)
-        return 0;
+    if (index == ~0u) return 0;
     const EmojiCatalogEntry* entries = catalog_rows();
     const auto entry = entries[index].glyph();
     const u8 tone = first_skin_tone(entry);
@@ -436,20 +409,16 @@ u32 emoji_shortcode_key(Utf8View glyph, Slice<char> output) noexcept {
         // The nearest preceding untoned entry is the base; other mixed tones
         // keep their catalog name.
         u32 base = index;
-        while (base && first_skin_tone(entries[base].glyph()))
-            --base;
+        while (base && first_skin_tone(entries[base].glyph())) --base;
         if (glyph_equal(entry, entries[base].glyph(), tone)) {
             name = primary_row(base);
-            if (!name.bytes)
-                name = entries[base].name();
+            if (!name.bytes) name = entries[base].name();
             suffix = static_cast<u8>('0' + tone - 0xBA);
         }
     }
-    if (!name.bytes)
-        name = entries[index].name();
+    if (!name.bytes) name = entries[index].name();
     const u32 bytes = name.bytes + (suffix ? 6 : 0);
-    if (bytes > output.count)
-        return 0;
+    if (bytes > output.count) return 0;
     copy_bytes(output.data, name.data, name.bytes);
     if (suffix) {
         copy_bytes(output.data + name.bytes, "_tone", 5);
@@ -464,15 +433,12 @@ bool emoji_catalog_name_starts_with(Utf8View name, Utf8View query) noexcept {
 }
 
 bool emoji_search_key(Utf8View query, Slice<char> output, u32* bytes) noexcept {
-    if (query.bytes && !query.data)
-        return false;
+    if (query.bytes && !query.data) return false;
     u32 used = 0;
     for (u32 i = 0; i < query.bytes; ++i) {
         const char c = query.data[i];
-        if (c == '_' || c == ' ')
-            continue;
-        if (used == output.count)
-            return false;
+        if (c == '_' || c == ' ') continue;
+        if (used == output.count) return false;
         output.data[used++] = static_cast<char>(ascii_lower(static_cast<u8>(c)));
     }
     *bytes = used;
@@ -480,10 +446,8 @@ bool emoji_search_key(Utf8View query, Slice<char> output, u32* bytes) noexcept {
 }
 
 MAICORD_HASWELL __attribute__((minsize)) bool emoji_search_name_matches(Utf8View name, Utf8View key) noexcept {
-    if (!key.bytes)
-        return true;
-    if (key.bytes > name.bytes)
-        return false;
+    if (!key.bytes) return true;
+    if (key.bytes > name.bytes) return false;
     // ascii_lead_mask finds the bytes where the key can start, 32 at a time. The key is lowercase. The function is
     // compiled for size: else the compiler makes a second copy of the loop for keys of one byte.
     const u8 lead = static_cast<u8>(key.data[0]);
@@ -493,24 +457,20 @@ MAICORD_HASWELL __attribute__((minsize)) bool emoji_search_name_matches(Utf8View
         u32 matched = 1;
         for (u32 at = start + 1; matched < key.bytes && at < name.bytes; ++at) {
             const u8 c = static_cast<u8>(name.data[at]);
-            if (c == '_')
-                continue;
-            if (ascii_lower(c) != static_cast<u8>(key.data[matched]))
-                break;
+            if (c == '_') continue;
+            if (ascii_lower(c) != static_cast<u8>(key.data[matched])) break;
             ++matched;
         }
         return matched == key.bytes;
     };
     for (u32 base = 0; base < starts; base += 32)
         for (u32 mask = ascii_lead_mask(name, base, starts, lead, fold); mask; mask &= mask - 1)
-            if (matches_at(base + lowest_set_bit(mask)))
-                return true;
+            if (matches_at(base + lowest_set_bit(mask))) return true;
     return false;
 }
 
 void emoji_catalog_search(Utf8View key, EmojiSearchVisit visit, void* context) noexcept {
-    if (!pool_ready())
-        return;
+    if (!pool_ready()) return;
     u64 found[kEntryWords]{};
     u64 shortcode_only[kAliasWords]{};
     u64 candidates[kRowWords];
@@ -529,8 +489,7 @@ void emoji_catalog_search(Utf8View key, EmojiSearchVisit visit, void* context) n
     for (u32 word = 0; word < kEntryWords; ++word)
         for (u64 rows = candidates[kAliasWords + word] | found[word]; rows; rows &= rows - 1) {
             const u32 i = word * 64 + lowest_set_bit(rows);
-            if (!bit(found, i) && !emoji_search_name_matches(entries[i].name(), key))
-                continue;
+            if (!bit(found, i) && !emoji_search_name_matches(entries[i].name(), key)) continue;
             const u16 primary = primary_rows[i];
             visit(context, {primary == kNoRow ? entries[i].name() : aliases[primary].name(), entries[i].glyph(), i});
         }

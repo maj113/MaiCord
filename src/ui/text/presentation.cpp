@@ -39,12 +39,9 @@ u64 append_signature(u64 signature, const UiTextCommand& command, u32 index) noe
 
 // The first check `command` fails, none when it is valid.
 UiTextRejectCheck command_check(const UiTextCommand& command) noexcept {
-    if (!command.owner.manager || !ui_widget_manager_resolve(*command.owner.manager, command.owner.handle))
-        return UiTextRejectCheck::owner;
-    if (!ui_rect_valid_or_empty(command.rectangle))
-        return UiTextRejectCheck::rectangle;
-    if (!ui_rect_valid_or_empty(command.clip))
-        return UiTextRejectCheck::clip;
+    if (!ui_widget_reference_resolve(command.owner)) return UiTextRejectCheck::owner;
+    if (!ui_rect_valid_or_empty(command.rectangle)) return UiTextRejectCheck::rectangle;
+    if (!ui_rect_valid_or_empty(command.clip)) return UiTextRejectCheck::clip;
     return (!command.styles.count || command.styles.data) && (!command.text.bytes || command.text.data) &&
                    command.horizontal_alignment <= UiTextAlignment::end &&
                    command.vertical_alignment <= UiTextAlignment::end &&
@@ -52,7 +49,6 @@ UiTextRejectCheck command_check(const UiTextCommand& command) noexcept {
                ? UiTextRejectCheck::none
                : UiTextRejectCheck::fields;
 }
-// Counts a rejection and keeps what failed for diagnostics.
 __declspec(noinline) bool reject(UiTextEmitter* emitter, const UiTextCommand& command,
                                  UiTextRejectCheck check) noexcept {
     saturating_increment(emitter->rejected);
@@ -77,8 +73,7 @@ bool command_visible(const UiTextCommand& command) noexcept {
 
 bool ui_text_command_stream_initialize(UiTextCommandStream* stream, const Slice<UiTextCommand>& storage,
                                        const Slice<char>& owned_text) noexcept {
-    if (!storage.data || storage.count == 0)
-        return false;
+    if (!storage.data || storage.count == 0) return false;
     stream->storage = storage;
     stream->owned_text = owned_text;
     stream->owned_bytes = 0;
@@ -96,8 +91,7 @@ void ui_text_command_stream_reset(UiTextCommandStream* stream) noexcept {
 }
 
 bool ui_text_command_stream_push_owned(UiTextCommandStream* stream, const UiTextCommand& command) noexcept {
-    if (!command_visible(command))
-        return ui_text_command_stream_push(stream, command);
+    if (!command_visible(command)) return ui_text_command_stream_push(stream, command);
     if (!command.text.data || command.text.bytes > stream->owned_text.count - stream->owned_bytes) {
         saturating_increment(stream->rejected);
         return false;
@@ -106,8 +100,7 @@ bool ui_text_command_stream_push_owned(UiTextCommandStream* stream, const UiText
     char* destination = stream->owned_text.data + stream->owned_bytes;
     copy_bytes(destination, command.text.data, command.text.bytes);
     retained.text.data = destination;
-    if (!ui_text_command_stream_push(stream, retained))
-        return false;
+    if (!ui_text_command_stream_push(stream, retained)) return false;
     stream->owned_bytes += command.text.bytes;
     return true;
 }
@@ -119,9 +112,7 @@ bool ui_text_command_stream_push(UiTextCommandStream* stream, const UiTextComman
     }
     // Overscan labels outside their clip are valid but consume no storage,
     // signature work or renderer reservation.
-    if (!command_visible(command)) {
-        return true;
-    }
+    if (!command_visible(command)) return true;
     if (stream->count == stream->storage.count) {
         saturating_increment(stream->rejected);
         return false;

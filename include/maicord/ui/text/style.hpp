@@ -43,15 +43,9 @@ constexpr UiTextFace ui_text_face_base(UiTextFace face) noexcept {
     return static_cast<UiTextFace>(static_cast<u8>(face) & ~kUiTextFaceChatBit);
 }
 
-enum class TextWrapping : u8 {
-    wrap,
-    no_wrap,
-};
+enum class TextWrapping : u8 { wrap, no_wrap };
 
-enum class TextOverflow : u8 {
-    clip,
-    ellipsis,
-};
+enum class TextOverflow : u8 { clip, ellipsis };
 
 // Em size of quick-reaction glyphs, the same in the 44-DIP context targets and
 // the 28-DIP hover targets. Independent of the target extent so layout, rather
@@ -108,9 +102,18 @@ enum TextStyleFlag : u32 {
 // Picker emoji plus one heading bit: the expression picker grid sizes.
 inline constexpr u32 text_style_picker_grid_emoji = text_style_picker_emoji | text_style_heading_1;
 inline constexpr u32 text_style_picker_large_emoji = text_style_picker_emoji | text_style_heading_2;
+#if defined(MAICORD_TOUCH_SHELL)
+// The expression keyboard's grid emoji on a phone: Discord Android's 26 SP Unicode glyph (its custom emoji art is
+// 32 DIP), which also keeps the band's colour glyphs a fraction of the colour atlas at a phone's density.
+inline constexpr float kPickerTouchEmojiEmSize = 26.0f;
+inline constexpr u32 text_style_picker_touch_emoji = text_style_picker_emoji | text_style_heading_3;
+#endif
 constexpr float text_style_picker_emoji_size(u32 flags) noexcept {
     return flags & text_style_heading_1   ? kPickerGridEmojiEmSize
            : flags & text_style_heading_2 ? kPickerLargeEmojiEmSize
+#if defined(MAICORD_TOUCH_SHELL)
+           : flags & text_style_heading_3 ? kPickerTouchEmojiEmSize
+#endif
                                           : kPickerEmojiEmSize;
 }
 
@@ -126,16 +129,11 @@ inline constexpr u32 kTextStyleSizeCodeXxl = kTextStyleHeadingMask;             
 // The rem ratio of a size code, or zero for flags without one.
 constexpr float text_style_size_code_ratio(u32 flags) noexcept {
     switch (flags & kTextStyleHeadingMask) {
-    case kTextStyleSizeCodeMd:
-        return 1.0f;
-    case kTextStyleSizeCodeSm:
-        return .875f;
-    case kTextStyleSizeCodeXs:
-        return .75f;
-    case kTextStyleSizeCodeXxl:
-        return 2.0f;
-    default:
-        return 0.0f;
+    case kTextStyleSizeCodeMd: return 1.0f;
+    case kTextStyleSizeCodeSm: return .875f;
+    case kTextStyleSizeCodeXs: return .75f;
+    case kTextStyleSizeCodeXxl: return 2.0f;
+    default: return 0.0f;
     }
 }
 inline constexpr u32 kTextStyleListDepthMask = text_style_list_depth_1 | text_style_list_depth_2;
@@ -176,13 +174,7 @@ constexpr bool text_span_framed_block(const TextStyleSpan& span) noexcept {
     return (span.reserved[2] & kTextSpanFramedBlock) != 0;
 }
 
-enum class TextDecorationKind : u8 {
-    background,
-    underline,
-    strikethrough,
-    quote_bar,
-    list_bullet,
-};
+enum class TextDecorationKind : u8 { background, underline, strikethrough, quote_bar, list_bullet };
 
 struct TextDecoration {
     float left;
@@ -203,20 +195,13 @@ inline constexpr u32 kTextStyleSpanMaximum = 1'024;
 constexpr u32 text_style_fold_size(u32 flags, u8 size) noexcept {
     const u32 rest = flags & ~kTextStyleHeadingMask;
     switch (size) {
-    case text_size_xs:
-        return rest | kTextStyleSizeCodeXs;
-    case text_size_sm:
-        return rest | kTextStyleSizeCodeSm;
-    case text_size_md:
-        return rest | kTextStyleSizeCodeMd;
-    case text_size_lg:
-        return rest | text_style_heading_2;
-    case text_size_xl:
-        return rest | text_style_heading_1;
-    case text_size_xxl:
-        return rest | kTextStyleSizeCodeXxl;
-    default:
-        return flags;
+    case text_size_xs: return rest | kTextStyleSizeCodeXs;
+    case text_size_sm: return rest | kTextStyleSizeCodeSm;
+    case text_size_md: return rest | kTextStyleSizeCodeMd;
+    case text_size_lg: return rest | text_style_heading_2;
+    case text_size_xl: return rest | text_style_heading_1;
+    case text_size_xxl: return rest | kTextStyleSizeCodeXxl;
+    default: return flags;
     }
 }
 

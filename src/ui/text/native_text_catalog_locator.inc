@@ -1,4 +1,4 @@
-inline bool system_file(NativeTextCatalogs& owner,const wchar_t* path,u32 index,const NativeTextFontQuery& query,bool exact,Arena& scratch,NativeSystemFontFile** output,bool* fresh) noexcept {
+inline bool system_file(NativeTextCatalogs& owner,const wchar_t* path,u32 index,const NativeTextFontQuery& query,bool exact,Arena& scratch,NativeSystemFontFile** output) noexcept {
     *output=nullptr;
     for(auto* file=owner.files;file;file=file->next){
         if(file->catalog.face_index==index&&ordinal_equal(path,-1,file->catalog.path,-1,true)){
@@ -16,7 +16,7 @@ inline bool system_file(NativeTextCatalogs& owner,const wchar_t* path,u32 index,
         if(result.error==NativeFontError::font||(result.error==NativeFontError::io&&result.native_error!=ERROR_RETRY)){++owner.failures;return true;}
         return result.ok()||catalog_failed(owner,0,result);
     }
-    file->next=owner.files;file->first_candidate=owner.next_candidate;owner.next_candidate+=file->catalog.count;owner.files=file;*output=file;*fresh=true;return true;
+    file->next=owner.files;file->first_candidate=owner.next_candidate;owner.next_candidate+=file->catalog.count;owner.files=file;*output=file;return true;
 }
 #if !defined(_WIN32)
 // The platform locator (fontconfig, else the directory scan) lives from the first system family build until release.
@@ -24,7 +24,8 @@ SystemFontLocator* system_locator(NativeTextCatalogs& owner) noexcept {
     if(!owner.locator)owner.locator=arena_allocate_zero<SystemFontLocator>(&owner.storage);
     return owner.locator;
 }
-// Fontconfig holds about 3 MB while it is open: close it when the entry point that needed it is done.
+// The entry point that needed the locator is done with it: fontconfig closes a few seconds later unless another
+// lookup comes first (system_font_locator_idle).
 struct LocatorIdle {
     NativeTextCatalogs* owner;
     ~LocatorIdle() noexcept {if(owner&&owner->locator)system_font_locator_idle(owner->locator);}
@@ -42,7 +43,7 @@ u32 fallback_locale_for_language() noexcept {
     if(length==5&&language[3]=='m'&&language[4]=='o')return 5;
     return 3;
 }
-bool system_family_file(NativeTextCatalogs& owner,const NativeTextFontQuery& query,Arena& scratch,const NativeFontCatalog** output,u32* base,bool* fresh) noexcept {
+bool system_family_file(NativeTextCatalogs& owner,const NativeTextFontQuery& query,Arena& scratch,const NativeFontCatalog** output,u32* base) noexcept {
     *output=nullptr;*base=0;
     for(auto* file=owner.files;file;file=file->next)if(contains_family(file->catalog,query,true)){
         *output=&file->catalog;*base=file->first_candidate;return true;
@@ -54,12 +55,12 @@ bool system_family_file(NativeTextCatalogs& owner,const NativeTextFontQuery& que
     // only face whose catalog family_order accepts, so the locator is asked for that family alone.
     SystemFontFile located;
     if(!system_font_locator_find(locator,{query.family,static_cast<u16>(query.properties.weight),query.properties.style!=0},&located))return true;
-    NativeSystemFontFile* file=nullptr;if(!system_file(owner,located.path,located.index,query,false,scratch,&file,fresh))return false;
+    NativeSystemFontFile* file=nullptr;if(!system_file(owner,located.path,located.index,query,false,scratch,&file))return false;
     if(file){*output=&file->catalog;*base=file->first_candidate;}
     return true;
 }
 #else
-bool system_family_file(NativeTextCatalogs& owner,const NativeTextFontQuery& query,Arena& scratch,const NativeFontCatalog** output,u32* base,bool* fresh) noexcept {
+bool system_family_file(NativeTextCatalogs& owner,const NativeTextFontQuery& query,Arena& scratch,const NativeFontCatalog** output,u32* base) noexcept {
     *output=nullptr;*base=0;
     for(auto* file=owner.files;file;file=file->next)if(contains_family(file->catalog,query,true)){
         *output=&file->catalog;*base=file->first_candidate;return true;
@@ -79,7 +80,7 @@ bool system_family_file(NativeTextCatalogs& owner,const NativeTextFontQuery& que
         description.lfWeight=query.properties.weight==600&&!exact?700:query.properties.weight;
         if(exact)copy_bytes(description.lfFaceName+query.family.count,suffix.data,suffix.count*2);else description.lfFaceName[query.family.count]=0;
         SystemFontLocator::File located;u32 index=0;if(!locator.find(description,located,&index,exact))continue;
-        NativeSystemFontFile* file=nullptr;if(!system_file(owner,located.path,index,query,exact&&query.properties.weight==600,scratch,&file,fresh))return false;
+        NativeSystemFontFile* file=nullptr;if(!system_file(owner,located.path,index,query,exact&&query.properties.weight==600,scratch,&file))return false;
         if(file){*output=&file->catalog;*base=file->first_candidate;return true;}
     }return true;
 }

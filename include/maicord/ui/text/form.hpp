@@ -123,6 +123,15 @@ struct TextFormContent {
     // The QR code element's symbol (size 0 for none) and the caption under it; borrowed like the strings.
     QrCodeModules qr{};
     Utf8View qr_caption;
+#if defined(MAICORD_TOUCH_SHELL)
+    // An editor as a touch page of its own (Discord Android's CreateThreadView): the panel is the whole viewport with no
+    // corner, its parts from its top, 16 padding, and 48-DIP field and buttons.
+    bool page = false;
+    // A password on a touch page (secret_page): an eye at the field's end shows or hides it (`revealed`: the host
+    // gives the text itself, else bullets), and the actions cross the page's bottom, above the keyboard: Accept a
+    // full-width button over Cancel as a text button.
+    bool secret_page = false, revealed = false;
+#endif
 };
 
 struct UiResolvedThemeStyles;
@@ -175,6 +184,11 @@ TextFormElement text_form_focused(const TextFormScene& scene) noexcept;
 bool text_form_focus(TextFormScene* scene, TextFormElement element) noexcept;
 bool text_form_move_focus(TextFormScene* scene, bool reverse) noexcept;
 bool text_form_scroll(TextFormScene* scene, float delta) noexcept;
+#if defined(MAICORD_TOUCH_SHELL)
+// A secret page's eye at the editor's end (TextFormContent::secret_page); empty on other forms. A tap there shows or
+// hides the text (the host's), before the editor takes it.
+UiRect text_form_reveal_box(const TextFormScene& scene) noexcept;
+#endif
 bool text_form_paint(const TextFormScene& scene, const TextFormEditGeometry& edit, const Theme& theme,
                      PaintStream* paint) noexcept;
 bool text_form_text_output(const TextFormScene& scene, const TextFormEditGeometry& edit, const Theme& theme,

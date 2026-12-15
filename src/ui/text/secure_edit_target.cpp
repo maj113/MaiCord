@@ -2,7 +2,7 @@
 namespace maicord {
 namespace {
 SecureEdit* edit(const TextInputTarget& t) noexcept { return static_cast<SecureEdit*>(t.context); }
-bool ready(const TextInputTarget& t) noexcept { const auto* e = edit(t); return e && e->storage.data && e->storage.locked && !e->password; }
+bool ready(const TextInputTarget& t) noexcept { const auto* e = edit(t); return e && e->storage.data && !e->password; }
 u32 revision(const TextInputTarget& t) noexcept { return edit(t)->revision; }
 TextInputResult length(const TextInputTarget& t, u32* n) noexcept { return secure_edit_utf16_length(*edit(t), n); }
 TextInputResult selection(const TextInputTarget& t, TextInputSelection* s) noexcept { return secure_edit_utf16_selection(*edit(t), s); }

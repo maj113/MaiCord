@@ -8,14 +8,7 @@ namespace maicord {
 
 using SecureEditResult = TextInputResult;
 
-enum class SecureEditMove : u8 {
-    previous,
-    next,
-    home,
-    end,
-    line_home,
-    line_end,
-};
+enum class SecureEditMove : u8 { previous, next, home, end, line_home, line_end };
 
 // Zero codepoints means the byte capacity alone bounds the field. Multiline
 // fields preserve CR, LF and CRLF exactly, including their UTF-16 ACP offsets.
@@ -51,7 +44,7 @@ TextInputTarget secure_edit_input_target(SecureEdit* edit) noexcept;
 bool secure_edit_initialize(SecureEdit* edit, u32 capacity, bool password,
                             SecureEditPolicy policy = {}) noexcept;
 void secure_edit_release(SecureEdit* edit) noexcept;
-// Optional locked, byte-bounded history for ordinary fields. Budget must hold
+// Optional secure, byte-bounded history for ordinary fields. Budget must hold
 // a full-field replacement (twice field capacity). Keeps at most 64 edits.
 // Assign/clear establish a new document and erase history; failed edits do not.
 bool secure_edit_enable_history(SecureEdit* edit, u32 byte_budget) noexcept;

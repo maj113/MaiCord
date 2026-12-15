@@ -9,13 +9,7 @@
 namespace maicord {
 struct NativeFontSession;
 
-enum class TextShapeError : u8 {
-    none,
-    invalid_input,
-    invalid_utf8,
-    output_too_small,
-    unsupported,
-};
+enum class TextShapeError : u8 { none, invalid_input, invalid_utf8, output_too_small, unsupported };
 
 // Returned in a register: the caller's ShapedText already holds the glyph and
 // run counts.
@@ -23,9 +17,7 @@ struct TextShapeResult {
     u32 utf16_units;
     TextShapeError error;
 
-    constexpr bool ok() const noexcept {
-        return error == TextShapeError::none;
-    }
+    constexpr bool ok() const noexcept { return error == TextShapeError::none; }
 };
 
 struct TextMeasureResult {
@@ -39,9 +31,7 @@ struct TextMeasureResult {
     // every maximum height at least height. Zero: only at the measured constraint.
     float reuse_limit;
 
-    constexpr bool ok() const noexcept {
-        return error == TextShapeError::none;
-    }
+    constexpr bool ok() const noexcept { return error == TextShapeError::none; }
 };
 
 struct TextGlyph {

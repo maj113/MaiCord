@@ -4,7 +4,6 @@
 #pragma clang attribute push(__attribute__((minsize)), apply_to = function)
 
 #include "maicord/core/memory.hpp"
-#include "maicord/core/test_hook.hpp"
 #include "maicord/platform/font/default_fonts.hpp"
 #include "maicord/os/ordinal.hpp"
 #include "native_text_span.hpp"
@@ -75,8 +74,8 @@ constexpr u32 binding_missing_family=0x10000000u;
 // Profiles borrow the same retained parent plan. Only the selected profile's
 // union member is active; emoji root storage belongs to the catalog arena.
 struct Binding {const NativeFormat* format;NativeRunPlanHandle plan;union {NativeArabicPlanHandle arabic;NativeEmojiPlan* emoji;};NativeFontRunHandle font;u32 key,font_flags;};
-constexpr usize plan_region_bytes=(sizeof(NativeRunPlanSlot)*maximum_bindings+4095u)&~usize{4095};
-constexpr usize arabic_region_bytes=(sizeof(NativeArabicPlanSlot)*capacity+4095u)&~usize{4095};
+constexpr usize plan_region_bytes=align_up(sizeof(NativeRunPlanSlot)*maximum_bindings,usize{4096});
+constexpr usize arabic_region_bytes=align_up(sizeof(NativeArabicPlanSlot)*capacity,usize{4096});
 // Coordinates are local to the frontend's bounded input, at most native_text_maximum_bytes.
 using StyledSpan=NativeStyledSpan<Binding>;
 struct AlphabeticProfile {AlphabeticProfile* next;NativeAlphabeticPlan plan;};
@@ -135,15 +134,15 @@ struct CatalogOperation {
     ~CatalogOperation() noexcept {if(owner)--owner->operation_depth;}
 };
 bool output_capacity_failure(NativeTextContext& owner) noexcept {owner.output_capacity_failed=true;return false;}
-constexpr usize binding_region_bytes=(sizeof(NativeTextContext)+sizeof(Binding)*maximum_bindings+4095u)&~usize{4095};
+constexpr usize binding_region_bytes=align_up(sizeof(NativeTextContext)+sizeof(Binding)*maximum_bindings,usize{4096});
 constexpr usize context_reserved_bytes=binding_region_bytes+plan_region_bytes+arabic_region_bytes;
 static_assert(sizeof(NativeTextContext)%alignof(Binding)==0);
-constexpr usize page_bytes(usize bytes) noexcept {return (bytes+4095u)&~usize{4095};}
-static_assert(sizeof(NativeTextCatalogScope)==112);
+constexpr usize page_bytes(usize bytes) noexcept {return align_up(bytes,usize{4096});}
+static_assert(sizeof(NativeTextCatalogScope)==120);
 #if defined(_WIN32)
 static_assert(sizeof(NativeTextContext)==2560);
 #endif
-static_assert(binding_region_bytes==16384&&context_reserved_bytes==40960);
+static_assert(binding_region_bytes==16384&&context_reserved_bytes==36864);
 static_assert(page_bytes(sizeof(NativeTextContext))==4096&&
     page_bytes(sizeof(NativeTextContext)+sizeof(Binding)*32)==4096&&
     page_bytes(sizeof(NativeTextContext)+sizeof(Binding)*64)==8192&&
@@ -254,29 +253,25 @@ SfntStatus arabic_line(NativeTextContext& owner,const Binding& binding,Utf8View 
     buffers.run.character_glyphs=storage.character_glyphs;buffers.run.placements=storage.placements;*output=line;return SfntStatus::ok;
 }
 const NativeFormat* format_at(const NativeTextContext&,u32) noexcept;
+#if defined(_WIN32)
+ConstSlice<u16> monospace_family() noexcept {static constexpr u16 mono[]{'C','o','n','s','o','l','a','s'};return {mono,8};}
+ConstSlice<u16> emoji_family() noexcept {static constexpr u16 emoji[]{'S','e','g','o','e',' ','U','I',' ','E','m','o','j','i'};return {emoji,14};}
+#else
+ConstSlice<u16> monospace_family() noexcept {return default_font_name(DefaultFont::monospace);}
+ConstSlice<u16> emoji_family() noexcept {return default_font_name(DefaultFont::emoji);}
+#endif
 NativeTextFontQuery font_query(const NativeTextContext& owner,const NativeFormat* format,u32 font_flags) noexcept {
     NativeTextFontQuery query{format->font.scope,format->font.family,format->font.properties};
     if(font_flags&text_style_bold)query.properties.weight=600;
     if(font_flags&text_style_italic)query.properties.style=2;
-#if defined(_WIN32)
-    static constexpr u16 mono[]{'C','o','n','s','o','l','a','s'};
     if(font_flags&text_style_monospace){
         const auto* code=owner.code_format?format_at(owner,owner.code_format):nullptr;
         if(code){query.scope=code->font.scope;query.family=code->font.family;}
-        else query.family={mono,8};
+        else query.family=monospace_family();
     }
-    static constexpr u16 emoji[]{'S','e','g','o','e',' ','U','I',' ','E','m','o','j','i'};
-    // Emoji spans use Segoe UI Emoji at regular weight and style; the requested stretch is kept.
-    if(font_flags==emoji_font_flag){query.scope=0;query.family={emoji,14};query.properties.weight=400;query.properties.style=0;}
-#else
-    if(font_flags&text_style_monospace){
-        const auto* code=owner.code_format?format_at(owner,owner.code_format):nullptr;
-        if(code){query.scope=code->font.scope;query.family=code->font.family;}
-        else query.family=default_font_name(DefaultFont::monospace);
-    }
-    // Emoji spans use the platform's emoji family (Noto Color Emoji) at regular weight and style; the requested stretch is kept.
-    if(font_flags==emoji_font_flag){query.scope=0;query.family=default_font_name(DefaultFont::emoji);query.properties.weight=400;query.properties.style=0;}
-#endif
+    // Emoji spans use the platform's emoji family (Segoe UI Emoji, Noto Color Emoji) at regular weight and style; the
+    // requested stretch is kept.
+    if(font_flags==emoji_font_flag){query.scope=0;query.family=emoji_family();query.properties.weight=400;query.properties.style=0;}
     return query;
 }
 bool acquire_plan_once(NativeTextContext& owner,const NativeFormat* format,u32 font_flags,NativeRunPlanHandle* output,NativeFontRunHandle* font,u32* key,const NativeTextFontRange* face,bool plain) noexcept {
@@ -341,6 +336,30 @@ Binding* binding_face(NativeTextContext& owner,const NativeFormat* format,u32 fl
         (!(slot.key&binding_default)||same_font(slot.format->font,format->font)))return slot.plan.slot?&slot:nullptr;}
     return new_binding(owner,format,flags,key,&face);
 }
+#if defined(MAICORD_TOUCH_SHELL)
+// Whether the face a binding draws with maps `scalar`.
+bool binding_covers(const NativeTextContext& owner,const Binding& binding,u32 scalar) noexcept {
+    const auto* instance=native_font_instance_get(*owner.store.instances,owner.store.slots[binding.plan.slot-1].instance);
+    const auto* font=instance?native_font_get(*owner.store.instances->fonts,instance->face):nullptr;u16 glyph=0;
+    return font&&sfnt_cmap_glyph(font->cmap,scalar,0,&glyph)==SfntStatus::ok&&glyph;
+}
+// The face of an emoji item: the emoji family's, unless its face lacks the item's first scalar and another face
+// does. Android splits its emoji: NotoColorEmojiFlags.ttf holds the regional indicators and the flags that
+// NotoColorEmoji.ttf lacks, and Minikin takes the family's next font for them, as this does through the system's
+// fallback. Only `create` (the counting pass of presentation_spans, before the spans take the scratch arena that
+// the catalog resets) asks the catalog and binds a new face; later passes find the face bound then.
+Binding* emoji_item_binding(NativeTextContext& owner,const NativeFormat* format,Binding& base,Utf8View item,bool create) noexcept {
+    const auto first=utf8_decode_one(item.data,item.bytes);
+    if(!first.valid||binding_covers(owner,base,first.codepoint))return &base;
+    for(u32 i=0;i<owner.binding_count;++i){auto& slot=owner.bindings[i];
+        if(slot.font_flags==emoji_font_flag&&!(slot.key&binding_default)&&slot.plan.slot&&binding_covers(owner,slot,first.codepoint))return &slot;}
+    NativeTextFontRange choice{};
+    if(!create||!native_text_catalog_range(&owner.catalogs,font_query(owner,format,emoji_font_flag),owner.fonts,&owner.scratch,item,&choice)||
+       choice.match.index==native_fallback_missing)return &base;
+    Binding* face=binding_face(owner,format,emoji_font_flag,choice);
+    return face?face:&base;
+}
+#endif
 bool emoji_profile(NativeTextContext& owner,Binding& selected) noexcept {
     if(selected.font_flags!=emoji_font_flag)return false;
     if(!(selected.key&binding_profile)){selected.key|=binding_profile;selected.emoji=nullptr;owner.last_valid=false;owner.prefer_multiline=false;
@@ -477,9 +496,6 @@ NativeAsciiLineStorage storage(Arena& arena,u32 source,u32 glyphs,bool arabic=fa
             c.take<u8>(glyphs*sizeof(SfntComponentGlyph)),c.take<SfntComponentUndo>(actions)};
         s.positioning={c.take<SfntGposExecutionFrame>(64),c.take<u32>(actions),c.take<u64>((glyphs+63)/64),c.take<double>(glyphs),c.take<SfntCursiveChainNode>(glyphs)};
         if(c.place)break;c={static_cast<u8*>(arena_allocate(&arena,c.offset,16)),0,true};
-#if defined(MAICORD_TEST_HOOKS) && !defined(_WIN32)
-        if(test_hook("MAICORD_TEST_SCRATCH_FULL"))c.base=nullptr; // the carve of a full scratch arena
-#endif
         if(!c.base){reset_value(&result);return result;}}
     if(arabic)out.mapped={},out.glyphs={},out.placements={},out.character_glyphs={};
     else{out.mapped={reinterpret_cast<SfntClusterGlyph*>(s.positions.data),source};out.glyphs={reinterpret_cast<u16*>(s.glyphs.data),glyphs};out.placements=s.placements;out.character_glyphs=s.character_glyphs;}
@@ -498,7 +514,6 @@ void release_fonts(ShapedText& output) noexcept {
     for(u32 i=0;i<output.run_count;++i)native_font_run_release(native_font_session_runs(fonts),output.runs[i].native_face);
     native_font_session_release(&fonts);
 }
-// Publishes count paragraph glyphs from first on.
 void publish_glyphs(TextGlyph* out,const NativeAsciiParagraphStorage& s,u32 first,u32 count) noexcept {
     for(u32 i=0;i<count;++i){const auto& p=s.placements[first+i];out[i]={p.advance,p.advance_offset,p.ascender_offset,s.glyphs[first+i],0};}
 }
@@ -751,7 +766,6 @@ bool paragraph(const TextSystem& system,const Binding& binding,const NativeForma
        owner.last_text.count==text.bytes&&bytes_equal(owner.last_text.data,text.data,text.bytes);
     if(same&&owner.last_paragraph){}
     else if(same){
-        // Reuse the shaped printable line; only cluster/run descriptors are appended.
         owner.last_valid=false;owner.prefer_multiline=false;const auto& line=owner.last_line;const auto& source=owner.last_storage;
         NativeAsciiParagraphStorage s{};s.glyphs=source.run.glyphs;s.placements=source.run.placements;s.source_glyphs=source.run.character_glyphs;
         s.clusters=take<NativeParagraphCluster>(owner.scratch,line.cluster_count);auto runs=take<NativeParagraphRun>(owner.scratch,line.run.source_units);if(!s.clusters.data||!runs.data)return false;
@@ -911,12 +925,11 @@ bool trim_single_line(const TextSystem& system,const Binding* binding,const Nati
     u32 tab_count=0;for(u32 i=0;i<shape.cluster_count;++i)tab_count+=(s.clusters[i].flags&native_paragraph_tab)!=0;
     auto tabs=take<float>(owner.scratch,tab_count);if(tab_count&&!tabs.data)return false;
     float pen=0;u32 tab_index=0;
-    const auto add=[](float a,float b) noexcept {return _mm_cvtss_f32(_mm_add_ss(_mm_set_ss(a),_mm_set_ss(b)));};
     for(u32 i=0;i<shape.cluster_count;++i){const auto& c=s.clusters[i];
         if(c.flags&native_paragraph_tab){const float q=pen/format->tab_stop;if(!(q>=0)||q>1000000)return false;
             const float next=static_cast<float>(static_cast<u32>(q)+1)*format->tab_stop;
-            tabs[tab_index++]=next-pen;pen=add(pen,tabs[tab_index-1]);}
-        else pen=add(pen,c.width);
+            tabs[tab_index++]=next-pen;pen+=tabs[tab_index-1];}
+        else pen+=c.width;
     }
     NativeLineTrimCut cut{};
     if(native_line_trim_cut({s.clusters.data,shape.cluster_count},complete.width,complete.extent,width,sign->width,false,{tabs.data,tabs.count},&cut)!=SfntStatus::ok)return false;
@@ -959,13 +972,13 @@ bool trim_single_line(const TextSystem& system,const Binding* binding,const Nati
         if(!written)for(u32 i=0;i<prefix.source_units;++i)output->clusters[i]=static_cast<u16>(s.source_glyphs[i]);
         for(u32 i=prefix.source_units;i<shape.source_units;++i)output->clusters[i]=0xffffu;
         const auto* last=placed.run_count?owner.paragraph_runs.data+placed.run_count-1:nullptr;
-        float x=last?add(last->x,last->width):0;
+        float x=last?last->x+last->width:0;
         if(directional&&cut.sign)x=directional->omission_x;
         u32 decoration_count=0,hit_count=0;
         if(decorations||hits.count){
             if(!owner.styled_lines.count)return false;owner.styled_lines[0].height=complete.height;
             for(u32 i=0;i<placed.run_count;++i)owner.paragraph_runs[i].baseline=baseline;
-            const NativeOmissionZero zero{prefix.source_units,shape.source_units,add(x,sign->width),0};
+            const NativeOmissionZero zero{prefix.source_units,shape.source_units,x+sign->width,0};
             const NativeStyledOmission omission{prefix.source_units,x,sign->width,complete.height,directional?directional->omission_visual:placed.run_count,
                 directional?ConstSlice<NativeOmissionZero>{directional->zeroes.data,directional->zeroes.count}:ConstSlice<NativeOmissionZero>{&zero,1}};
             if(decorations&&!native_styled_decorations(owner,placed,width,format->tab_stop,{output->decorations,output->decoration_capacity},&decoration_count,written?output:nullptr,cut.sign?&omission:nullptr))return false;
@@ -974,7 +987,7 @@ bool trim_single_line(const TextSystem& system,const Binding* binding,const Nati
         for(u32 i=0;i<placed.run_count;++i){const auto& r=owner.paragraph_runs[i];const auto* style=style_for(i);
             const float origin=written?output->runs[i].baseline_x:r.x;const u32 first=written?output->runs[i].first_glyph:r.glyph_first,count=written?output->runs[i].glyph_count:r.glyph_count;const u8 level=written?output->runs[i].bidi_level:0;
             output->runs[i]={binding?binding->font:style->binding()->font,origin,baseline,style?style->em:format->em,first,count,r.source_first,r.source_count,style?style->flags:0,level,true};}
-        const float y=add(add(baseline,-sign->baseline),sign->baseline);
+        const float y=baseline-sign->baseline+sign->baseline;
         if(cut.sign){output->runs[placed.run_count]={sign->font,x,y,format->em,published_glyphs,sign_glyphs,0,1,0,0,true};
             output->clusters[0]=static_cast<u16>(published_glyphs);}
         if(!retain_fonts(owner.fonts,output,placed.run_count+sign_runs))return false;
@@ -1019,8 +1032,8 @@ const NativeOmissionSign* prepare_trim_plan(const TextSystem& system,const Nativ
         float pen=0;u32 count=0;
         for(u32 c=first;c<end;++c){const auto& cluster=s.clusters[c];
             if(cluster.flags&native_paragraph_tab){const float q=pen/format->tab_stop;if(!(q>=0)||q>1000000)return nullptr;
-                const float next=static_cast<float>(static_cast<u32>(q)+1)*format->tab_stop;tabs[count++]=decoration_sub(next,pen);pen=next;}
-            else pen=decoration_add(pen,cluster.width);}
+                const float next=static_cast<float>(static_cast<u32>(q)+1)*format->tab_stop;tabs[count++]=next-pen;pen=next;}
+            else pen+=cluster.width;}
         const bool force=(line.flags&native_line_fit_force_sign)!=0;const bool trimmed=force||line.width>width;NativeLineTrimCut cut{};
         if(native_line_trim_cut({s.clusters.data+first,end-first},line.width,line.extent,width,sign->width,force,{tabs.data,count},&cut)!=SfntStatus::ok)return nullptr;
         line.visible_clusters=static_cast<u16>(cut.clusters);line.width=cut.width;line.extent=cut.extent;
@@ -1082,7 +1095,6 @@ bool native_text_candidate_line_once(const TextSystem& system,const NativeTextRe
     if(!format)return false;
     auto* selected=binding(owner,format);if(!selected)return false;
     const auto* profile=script?alphabetic_profile(owner,*selected,script,system.independent_letters):nullptr;if(script&&!profile)return false;
-    // Records the route once last_text holds this text.
     const auto routed=[&]() noexcept {owner.route_epoch=owner.text_epoch;owner.route_format=format;
         owner.route_flags=static_cast<u8>((arabic?1:0)|(controls?2:0)|(latin?4:0));owner.route_script=script;return true;};
     // Arabic text has no controls here (arabic_text admits none); preparing its profile can invalidate the cache.

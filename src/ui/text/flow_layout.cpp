@@ -6,21 +6,16 @@ namespace {
 
 // Every caller passes a flow of its own, never null.
 bool fail(UiTextFlowLayout* flow, UiTextFlowError error) noexcept {
-    if (flow->last_error == UiTextFlowError::none) {
-        flow->last_error = error;
-    }
+    if (flow->last_error == UiTextFlowError::none) flow->last_error = error;
     return false;
 }
 
 bool advance_cursor(UiTextFlowLayout* flow, float extent) noexcept {
-    if (!ui_extent_valid(extent)) {
-        return fail(flow, UiTextFlowError::invalid_item);
-    }
+    if (!ui_extent_valid(extent)) return fail(flow, UiTextFlowError::invalid_item);
     const float height = flow->required_height + extent;
     const float next = flow->content_rectangle.top + height;
-    if (!ui_coordinate_valid(next) || height < flow->required_height || next < flow->cursor_y) {
+    if (!ui_coordinate_valid(next) || height < flow->required_height || next < flow->cursor_y)
         return fail(flow, UiTextFlowError::coordinate_overflow);
-    }
     flow->required_height = height;
     flow->cursor_y = next;
     flow->overflow = flow->overflow || next > flow->content_rectangle.bottom + kUiTextFlowOverflowTolerance;
@@ -45,22 +40,15 @@ bool ui_text_flow_initialize(UiTextFlowLayout* flow, const UiRect& content_recta
 
 bool ui_text_flow_begin_item(UiTextFlowLayout* flow, float left_inset, float right_inset,
                              UiRect* rectangle) noexcept {
-    if (!flow->active) {
-        return fail(flow, UiTextFlowError::invalid_input);
-    }
-    if (flow->item_open) {
-        return fail(flow, UiTextFlowError::invalid_state);
-    }
-    if (!ui_extent_valid(left_inset) || !ui_extent_valid(right_inset)) {
+    if (!flow->active) return fail(flow, UiTextFlowError::invalid_input);
+    if (flow->item_open) return fail(flow, UiTextFlowError::invalid_state);
+    if (!ui_extent_valid(left_inset) || !ui_extent_valid(right_inset))
         return fail(flow, UiTextFlowError::invalid_item);
-    }
     const float left = flow->content_rectangle.left + left_inset;
     const float right = flow->content_rectangle.right - right_inset;
     const float bottom = minimum(kMaximumUiCoordinate, flow->cursor_y + kUiTextFlowItemLayoutHeight);
     const UiRect value{left, flow->cursor_y, right, bottom};
-    if (!ui_rect_valid(value)) {
-        return fail(flow, UiTextFlowError::invalid_item);
-    }
+    if (!ui_rect_valid(value)) return fail(flow, UiTextFlowError::invalid_item);
     *rectangle = value;
     flow->item_open = true;
     return true;
@@ -68,40 +56,27 @@ bool ui_text_flow_begin_item(UiTextFlowLayout* flow, float left_inset, float rig
 
 bool ui_text_flow_commit_item(UiTextFlowLayout* flow, float measured_height, float minimum_height,
                               float gap_after) noexcept {
-    if (!flow->active || !flow->item_open) {
-        return fail(flow, UiTextFlowError::invalid_state);
-    }
+    if (!flow->active || !flow->item_open) return fail(flow, UiTextFlowError::invalid_state);
     if (!ui_extent_valid(measured_height) || !ui_extent_valid(minimum_height) ||
-        !ui_extent_valid(gap_after)) {
+        !ui_extent_valid(gap_after))
         return fail(flow, UiTextFlowError::invalid_item);
-    }
-    if (!advance_cursor(flow, maximum(measured_height, minimum_height) + gap_after)) {
-        return false;
-    }
+    if (!advance_cursor(flow, maximum(measured_height, minimum_height) + gap_after)) return false;
     flow->item_open = false;
     return true;
 }
 
 bool ui_text_flow_advance(UiTextFlowLayout* flow, float extent) noexcept {
-    if (!flow->active || flow->item_open) {
-        return fail(flow, UiTextFlowError::invalid_state);
-    }
+    if (!flow->active || flow->item_open) return fail(flow, UiTextFlowError::invalid_state);
     return advance_cursor(flow, extent);
 }
 
 bool ui_text_flow_ensure_extent(UiTextFlowLayout* flow, float minimum_extent) noexcept {
-    if (!flow->active || flow->item_open) {
-        return fail(flow, UiTextFlowError::invalid_state);
-    }
-    if (!ui_extent_valid(minimum_extent)) {
-        return fail(flow, UiTextFlowError::invalid_item);
-    }
+    if (!flow->active || flow->item_open) return fail(flow, UiTextFlowError::invalid_state);
+    if (!ui_extent_valid(minimum_extent)) return fail(flow, UiTextFlowError::invalid_item);
     return flow->required_height >= minimum_extent || advance_cursor(flow, minimum_extent - flow->required_height);
 }
 
 // A flow that is not active never advanced, so its height is still 0.
-float ui_text_flow_required_height(const UiTextFlowLayout& flow) noexcept {
-    return flow.required_height;
-}
+float ui_text_flow_required_height(const UiTextFlowLayout& flow) noexcept { return flow.required_height; }
 
 } // namespace maicord

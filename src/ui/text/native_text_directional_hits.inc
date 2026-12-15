@@ -25,7 +25,7 @@ bool native_directional_hits(const NativeTextContext& owner,const NativeParagrap
             }
             if(first==hit||storage.clusters[first].source_first!=run.source_first||storage.clusters[hit-1].source_end!=limit)return false;
             float width=run.glyph_count?0:run.width;
-            for(u32 g=0;g<run.glyph_count;++g)width=decoration_add(width,owner.paragraph_storage.placements[run.glyph_first+g].advance);
+            for(u32 g=0;g<run.glyph_count;++g)width+=owner.paragraph_storage.placements[run.glyph_first+g].advance;
             storage.visual_runs[logical_run++]={static_cast<u16>(first),static_cast<u16>(hit-first),0,width,level};
             highest=maximum(highest,level);if(level&1)lowest=minimum(lowest,level);
         }
@@ -38,16 +38,16 @@ bool native_directional_hits(const NativeTextContext& owner,const NativeParagrap
             for(u32 a=begin,b=i-1;a<b;++a,--b){const auto value=storage.visual_runs[a];storage.visual_runs[a]=storage.visual_runs[b];storage.visual_runs[b]=value;}
         }
         float pen=0;
-        for(u32 i=first_run;i<logical_run;++i){auto& run=storage.visual_runs[i];run.left=pen;pen=decoration_add(pen,run.width);float prefix=0,point_pen=(run.bidi_level&1)?pen:run.left;
+        for(u32 i=first_run;i<logical_run;++i){auto& run=storage.visual_runs[i];run.left=pen;pen+=run.width;float prefix=0,point_pen=(run.bidi_level&1)?pen:run.left;
             const u32 limit=static_cast<u32>(run.first_cluster)+run.cluster_count;
             for(u32 c=run.first_cluster;c<limit;++c){auto& item=storage.clusters[c];
                 // In the directional view left stores the logical leading
                 // edge: the right edge for RTL. Queries derive physical boxes.
-                item.left=(run.bidi_level&1)?decoration_sub(pen,prefix):decoration_add(run.left,prefix);
+                item.left=(run.bidi_level&1)?pen-prefix:run.left+prefix;
                 item.style=(item.style&65535u)|(i<<16);
-                point_pen=(run.bidi_level&1)?decoration_sub(point_pen,item.width):decoration_add(point_pen,item.width);item.point_edge=point_pen;
+                point_pen=(run.bidi_level&1)?point_pen-item.width:point_pen+item.width;item.point_edge=point_pen;
                 ConstSlice<float> advances{};if(!native_paragraph_hit_advances(hits,c,&advances))return false;
-                for(u32 g=0;g<advances.count;++g)prefix=decoration_add(prefix,advances[g]);
+                for(u32 g=0;g<advances.count;++g)prefix+=advances[g];
             }
         }l.caret_end=pen;shape_first=shape_end;
     }

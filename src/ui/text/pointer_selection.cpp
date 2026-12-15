@@ -7,7 +7,7 @@ u8 ui_click_tracker_press(UiClickTracker* tracker, const void* owner, float x, f
     const float dx = x > tracker->x ? x - tracker->x : tracker->x - x;
     const float dy = y > tracker->y ? y - tracker->y : tracker->y - y;
     const bool triple = !system_double_click && tracker->count == 2 && tracker->owner == owner &&
-                        static_cast<u32>(time_ms - tracker->time_ms) <= policy.interval_ms &&
+                        time_ms - tracker->time_ms <= policy.interval_ms &&
                         dx <= policy.slop_x && dy <= policy.slop_y;
     tracker->count = system_double_click ? u8{2} : triple ? u8{3} : u8{1};
     tracker->owner = owner;
@@ -19,8 +19,7 @@ u8 ui_click_tracker_press(UiClickTracker* tracker, const void* owner, float x, f
 
 bool ui_text_pointer_press(const Utf8View& text, u32 position, u8 clicks, bool shift, u32 current_anchor,
                            bool composing, UiTextPointerSelection* state, u32* anchor, u32* caret) noexcept {
-    if (composing || position > text.bytes || current_anchor > text.bytes)
-        return false;
+    if (composing || position > text.bytes || current_anchor > text.bytes) return false;
     const auto unit = ui_text_selection_unit(clicks);
     if (unit == UiTextSelectionUnit::character) {
         const u32 origin = shift ? current_anchor : position;
@@ -58,8 +57,7 @@ bool ui_text_pointer_drag(const Utf8View& text, const UiTextPointerSelection& st
     const bool ranged = state.unit == UiTextSelectionUnit::word
                             ? utf8_word_range(text, position, &first, &last)
                             : utf8_line_range(text, position, &first, &last);
-    if (!ranged)
-        return false;
+    if (!ranged) return false;
     if (position < state.origin_first) {
         *anchor = state.origin_last;
         *caret = first < state.origin_first ? first : state.origin_first;

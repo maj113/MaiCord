@@ -42,19 +42,13 @@ struct UiTextMeasureRecord {
     UiTextFace face;
 };
 
-enum class UiTextMeasureError : u8 {
-    none,
-    invalid_input,
-    backend,
-};
+enum class UiTextMeasureError : u8 { none, invalid_input, backend };
 
 struct UiTextMeasureResult {
     UiTextMeasureError error;
     bool cached;
 
-    constexpr bool ok() const noexcept {
-        return error == UiTextMeasureError::none;
-    }
+    constexpr bool ok() const noexcept { return error == UiTextMeasureError::none; }
 };
 
 struct UiTextMeasureCache {

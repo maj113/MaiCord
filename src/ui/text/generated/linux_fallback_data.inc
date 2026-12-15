@@ -1,8 +1,7 @@
-// Linux system fallback policy (tools/font_reference/linux_fallback.py, removed in 5d2c32982), from Unicode 17.0.0
+// Linux system fallback policy, from Unicode 17.0.0
 // Scripts.txt and Blocks.txt. A written policy, not an observed one: native_system_fallback.inc consults
 // fontconfig first and appends these families to what it returns.
 // UCD archive SHA-256: 2066d1909b2ea93916ce092da1c0ee4808ea3ef8407c94b4f14f5b7eb263d28e
-// Generator SHA-256: 9555d0213dc7879e4cc2948043bfd9f08b7118a0422a1aba726e074f88b3bb4a
 constexpr u32 system_fallback_firsts[]{
     0x0,0x2ea,0x2ec,0x3e2,0x3f0,0x530,0x590,0x600,0x700,0x750,
     0x780,0x7c0,0x800,0x840,0x860,0x870,0x900,0x980,0xa00,0xa80,

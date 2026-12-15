@@ -22,13 +22,12 @@ struct SequenceSet {
 };
 consteval SequenceSet sequence_set() noexcept {
     SequenceSet set{};
-    for (const u16 sequence : sequences)
-        set.words[sequence >> 6] |= u64{1} << (sequence & 63);
+    for (const u16 sequence : sequences) set.words[sequence >> 6] |= u64{1} << (sequence & 63);
     return set;
 }
 constexpr SequenceSet kKnown = sequence_set();
 bool known(u16 sequence) noexcept {
-    return sequence <= 679 && (kKnown.words[sequence >> 6] >> (sequence & 63) & 1);
+    return kRegionalFlagArt && sequence <= 679 && (kKnown.words[sequence >> 6] >> (sequence & 63) & 1);
 }
 // The tag letters of England, Scotland and Wales (sequences 677..679).
 constexpr char subdivisions[3][3] = {{'e', 'n', 'g'}, {'s', 'c', 't'}, {'w', 'l', 's'}};

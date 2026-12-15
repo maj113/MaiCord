@@ -17,9 +17,7 @@
 
 namespace maicord {
 namespace {
-u32 index(TextFormElement element) noexcept {
-    return static_cast<u32>(element);
-}
+u32 index(TextFormElement element) noexcept { return static_cast<u32>(element); }
 constexpr u32 kChoiceFirst = static_cast<u32>(TextFormElement::choice_0);
 constexpr u32 kSelectFirst = static_cast<u32>(TextFormElement::select_0);
 Utf8View label(const TextFormContent& content, TextFormElement element) noexcept {
@@ -29,35 +27,22 @@ Utf8View label(const TextFormContent& content, TextFormElement element) noexcept
     if (text_form_select_index(element, &at))
         return at < content.select_options.count ? content.select_options[at] : Utf8View{};
     switch (element) {
-    case TextFormElement::choices_label:
-        return content.choices_label;
-    case TextFormElement::select_label:
-        return content.select_label;
+    case TextFormElement::choices_label: return content.choices_label;
+    case TextFormElement::select_label: return content.select_label;
     case TextFormElement::select:
         return content.select_selected < content.select_options.count ? content.select_options[content.select_selected]
                                                                       : Utf8View{};
-    case TextFormElement::title:
-        return content.title;
-    case TextFormElement::context:
-        return content.context;
-    case TextFormElement::qr_caption:
-        return content.qr_caption;
-    case TextFormElement::label:
-        return content.label;
-    case TextFormElement::detail:
-        return content.detail;
-    case TextFormElement::status:
-        return content.status;
-    case TextFormElement::option:
-        return content.option;
-    case TextFormElement::cancel:
-        return content.cancel;
-    case TextFormElement::accept:
-        return content.accept;
-    case TextFormElement::edit:
-        return content.text;
-    default:
-        return {};
+    case TextFormElement::title: return content.title;
+    case TextFormElement::context: return content.context;
+    case TextFormElement::qr_caption: return content.qr_caption;
+    case TextFormElement::label: return content.label;
+    case TextFormElement::detail: return content.detail;
+    case TextFormElement::status: return content.status;
+    case TextFormElement::option: return content.option;
+    case TextFormElement::cancel: return content.cancel;
+    case TextFormElement::accept: return content.accept;
+    case TextFormElement::edit: return content.text;
+    default: return {};
     }
 }
 // A radio row: a choice or an open dropdown's option.
@@ -65,7 +50,6 @@ bool radio(TextFormElement element) noexcept {
     u32 at = 0;
     return text_form_choice_index(element, &at) || text_form_select_index(element, &at);
 }
-// The colour picker's interactive parts.
 bool picker_part(TextFormElement element) noexcept {
     return element == TextFormElement::color_field || element == TextFormElement::color_hue ||
            element == TextFormElement::eyedropper || element == TextFormElement::color_swatches;
@@ -75,11 +59,9 @@ bool control(TextFormElement element) noexcept {
            element == TextFormElement::accept || element == TextFormElement::option ||
            element == TextFormElement::select || radio(element) || picker_part(element);
 }
-// Whether a form shows an element at all.
 bool present(const TextFormContent& content, TextFormElement element) noexcept {
     u32 at = 0;
-    if (text_form_choice_index(element, &at))
-        return at < content.choices.count;
+    if (text_form_choice_index(element, &at)) return at < content.choices.count;
     if (text_form_select_index(element, &at))
         return content.select_expanded && at < content.select_options.count;
     switch (element) {
@@ -87,39 +69,25 @@ bool present(const TextFormContent& content, TextFormElement element) noexcept {
         return content.label.bytes && !content.picker && (!content.confirmation_only || content.detail.bytes);
     case TextFormElement::color_field:
     case TextFormElement::color_hue:
-    case TextFormElement::color_row:
-        return content.picker;
-    case TextFormElement::eyedropper:
-        return content.picker && content.color.eyedropper;
-    case TextFormElement::color_swatches:
-        return content.picker && content.color.suggested.count;
-    case TextFormElement::detail:
-        return content.confirmation_only && content.detail.bytes;
-    case TextFormElement::edit:
-        return !content.confirmation_only;
-    case TextFormElement::cancel:
-        return !content.single_action;
-    case TextFormElement::option:
-        return content.option.bytes != 0;
-    case TextFormElement::qr:
-        return content.qr.size != 0;
-    case TextFormElement::qr_caption:
-        return content.qr.size != 0 && content.qr_caption.bytes;
-    case TextFormElement::choices_label:
-        return content.choices.count && content.choices_label.bytes;
-    case TextFormElement::select_label:
-        return content.select_options.count && content.select_label.bytes;
-    case TextFormElement::select:
-        return content.select_options.count != 0;
-    default:
-        return true;
+    case TextFormElement::color_row: return content.picker;
+    case TextFormElement::eyedropper: return content.picker && content.color.eyedropper;
+    case TextFormElement::color_swatches: return content.picker && content.color.suggested.count;
+    case TextFormElement::detail: return content.confirmation_only && content.detail.bytes;
+    case TextFormElement::edit: return !content.confirmation_only;
+    case TextFormElement::cancel: return !content.single_action;
+    case TextFormElement::option: return content.option.bytes != 0;
+    case TextFormElement::qr: return content.qr.size != 0;
+    case TextFormElement::qr_caption: return content.qr.size != 0 && content.qr_caption.bytes;
+    case TextFormElement::choices_label: return content.choices.count && content.choices_label.bytes;
+    case TextFormElement::select_label: return content.select_options.count && content.select_label.bytes;
+    case TextFormElement::select: return content.select_options.count != 0;
+    default: return true;
     }
 }
 u64 present_mask(const TextFormContent& content) noexcept {
     u64 mask = 0;
     for (u32 i = 0; i < kTextFormElements; ++i)
-        if (present(content, static_cast<TextFormElement>(i)))
-            mask |= 1ull << i;
+        if (present(content, static_cast<TextFormElement>(i))) mask |= 1ull << i;
     return mask;
 }
 bool built(const TextFormScene& scene, TextFormElement element) noexcept {
@@ -130,8 +98,7 @@ void format_value(char (&out)[40], const char* first, u32 a, const char* second,
                   const char* third = "") noexcept {
     u32 at = 0;
     const auto put = [&](const char* text) noexcept {
-        while (*text && at + 1 < sizeof(out))
-            out[at++] = *text++;
+        while (*text && at + 1 < sizeof(out)) out[at++] = *text++;
     };
     put(first);
     at += decimal_write(out + at, a);
@@ -154,17 +121,21 @@ constexpr float kOptionGap = 8.0f;
 constexpr float kQrSide = 192.0f;
 // The colour swatch square at the editor's end and the editor's end padding
 // that makes room for it.
-float swatch_side(const UiThemeMetrics& metrics) noexcept {
-    return metrics.control_height * .75f;
-}
+float swatch_side(const UiThemeMetrics& metrics) noexcept { return metrics.control_height * .75f; }
+#if defined(MAICORD_TOUCH_SHELL)
+// A secret page's eye: a square this wide at the editor's end (text_form_reveal_box), its glyph kRevealGlyph wide.
+constexpr float kRevealSide = 40.0f, kRevealGlyph = 20.0f;
+#endif
 float edit_end_padding(const TextFormContent& content, const UiThemeMetrics& metrics) noexcept {
+#if defined(MAICORD_TOUCH_SHELL)
+    if (content.page && content.secret_page) return kRevealSide;
+#endif
     return metrics.form_field_padding + (content.swatch ? swatch_side(metrics) + metrics.form_field_padding * .5f : 0);
 }
 bool action(TextFormElement element) noexcept {
     return element == TextFormElement::cancel || element == TextFormElement::accept;
 }
 u32 text_style(TextFormElement element) noexcept {
-    // Modal heading, then compact bold field labels above the controls.
     return element == TextFormElement::title ? text_style_heading_2 | text_style_bold
            : element == TextFormElement::label || element == TextFormElement::choices_label ||
                    element == TextFormElement::select_label
@@ -188,22 +159,21 @@ bool measure_text(TextFormScene* scene, TextFormElement element, UiSize constrai
 }
 bool measure_label(void* opaque, const UiLayoutMeasureRequest& request, UiSize* size) noexcept {
     auto* scene = static_cast<TextFormScene*>(opaque);
-    if (!scene->measure || request.key == 0 || request.key > kTextFormElements)
-        return false;
-    const auto element = static_cast<TextFormElement>(request.key - 1);
+    // Each element's widget ID is its index plus one (build).
+    const u32 id = scene->widgets.storage[request.node.slot].id;
+    if (!scene->measure || id == 0 || id > kTextFormElements) return false;
+    const auto element = static_cast<TextFormElement>(id - 1);
     const auto text = label(scene->content, element);
     if (!text.bytes) {
         reset_value(size);
         return true;
     }
     UiTextMeasureValue value{};
-    if (!measure_text(scene, element, request.constraint, &value))
-        return false;
+    if (!measure_text(scene, element, request.constraint, &value)) return false;
     *size = value.size;
     // Action widths are reserved from an unconstrained single-line measurement
     // before layout. Very narrow viewports clip/ellipsize the label instead.
-    if (action(element))
-        size->width = minimum(size->width, request.constraint.width);
+    if (action(element)) size->width = minimum(size->width, request.constraint.width);
     return true;
 }
 bool build(TextFormScene* scene) noexcept {
@@ -212,12 +182,9 @@ bool build(TextFormScene* scene) noexcept {
             !ui_widget_manager_initialize(&scene->widgets, scene->storage.widgets,
                                           scene->storage.layout_nodes))
             return false;
-    } else
-        ui_widget_manager_reset(&scene->widgets);
-    for (auto& element : scene->elements)
-        element = ui_widget_invalid_handle();
-    if (!ui_widget_manager_set_measure_callback(&scene->widgets, measure_label, scene))
-        return false;
+    } else ui_widget_manager_reset(&scene->widgets);
+    for (auto& element : scene->elements) element = ui_widget_invalid_handle();
+    if (!ui_widget_manager_set_measure_callback(&scene->widgets, measure_label, scene)) return false;
     static constexpr char names[] =
         "TextForm\0Panel\0Title\0Context\0Qr\0QrCaption\0Choices\0Choice1\0Choice2\0Choice3\0Choice4\0ColorField\0"
         "ColorHue\0Label\0"
@@ -238,8 +205,7 @@ bool build(TextFormScene* scene) noexcept {
     scene->built = present_mask(scene->content);
     for (u32 i = 0; i < kTextFormElements; ++i) {
         const auto element = static_cast<TextFormElement>(i);
-        if (!(scene->built >> i & 1))
-            continue;
+        if (!(scene->built >> i & 1)) continue;
         UiLayoutStyle style = ui_layout_style();
         style.width = ui_layout_fill();
         style.height = ui_layout_content();
@@ -266,7 +232,6 @@ bool build(TextFormScene* scene) noexcept {
             style.vertical_alignment = UiLayoutAlignment::center;
             style.gap = kColorPickerSwatchGap;
         } else if (element == TextFormElement::qr) {
-            // A fixed light square, centred, with room around it.
             kind = UiWidgetKind::container;
             style.width = ui_layout_fixed(kQrSide);
             style.height = ui_layout_fixed(kQrSide);
@@ -279,20 +244,17 @@ bool build(TextFormScene* scene) noexcept {
             style.height = ui_layout_fixed(element == TextFormElement::color_field ? kColorPickerFieldHeight
                                            : element == TextFormElement::color_hue ? kColorPickerHueHeight
                                                                                    : side);
-            if (element == TextFormElement::eyedropper)
-                style.width = ui_layout_fixed(side);
+            if (element == TextFormElement::eyedropper) style.width = ui_layout_fixed(side);
         } else if (element == TextFormElement::edit) {
             kind = UiWidgetKind::text_field;
             style.flags |= ui_layout_node_clip_children;
         } else if (element == TextFormElement::option || radio(element)) {
-            // A full-width checkbox or radio row: the marker, then the wrapped label.
             kind = UiWidgetKind::button;
             style.flags |= ui_layout_node_text_content;
             style.padding = {kOptionBox + kOptionGap, 0, 0, 0};
             style.minimum_size = {0, kOptionBox};
             style.margin.top = element == TextFormElement::option ? 4.f : 0.f;
         } else if (element == TextFormElement::select) {
-            // A field showing the chosen option, a chevron at its end.
             kind = UiWidgetKind::button;
             style.flags |= ui_layout_node_text_content;
             const float padding = ui_theme_metrics(scene->theme_styles).form_field_padding;
@@ -307,16 +269,13 @@ bool build(TextFormScene* scene) noexcept {
                 style.padding = {16, 8, 16, 8};
             }
         }
-        if (control(element))
-            flags = ui_widget_enabled | ui_widget_hit_test | ui_widget_focusable;
+        if (control(element)) flags = ui_widget_enabled | ui_widget_hit_test | ui_widget_focusable;
         const TextFormElement parent_element = parent_of(element);
         const UiWidgetHandle parent = parent_element == TextFormElement::count
                                           ? ui_widget_invalid_handle()
                                           : scene->elements[index(parent_element)];
         const UiWidgetResult added = widgets.widget(parent, {i + 1, name_list_at(names, i)}, kind, flags, style);
-        if (!added.ok()) {
-            return false;
-        }
+        if (!added.ok()) return false;
         scene->elements[i] = added.handle;
     }
     return true;
@@ -331,13 +290,11 @@ Color button_fill(const TextFormScene& scene, TextFormElement element, const The
     const bool accept = element == TextFormElement::accept;
     const Color fill = accept ? (scene.content.danger ? theme.tokens.accent.danger : theme.tokens.emphasis.fill)
                               : theme.interactive;
-    if (!button_enabled(scene, element))
-        return ui_theme_color_alpha(fill, .5f);
+    if (!button_enabled(scene, element)) return ui_theme_color_alpha(fill, .5f);
     const auto handle = scene.elements[index(element)];
     const bool hovered = ui_widget_handle_matches(scene.widgets.hovered, handle);
     const bool pressed = hovered && ui_widget_handle_matches(scene.widgets.captured, handle);
-    if (!accept)
-        return pressed || hovered ? theme.interactive_hover : fill;
+    if (!accept) return pressed || hovered ? theme.interactive_hover : fill;
     return pressed ? shade(fill, .82f) : hovered ? shade(fill, .9f) : fill;
 }
 bool fill(PaintStream* stream, const UiRect& rectangle, const Color& color) noexcept {
@@ -345,16 +302,14 @@ bool fill(PaintStream* stream, const UiRect& rectangle, const Color& color) noex
 }
 // The check/radio marker centred on the first label line (20 DIP for one line of body text).
 UiRect marker_box(const UiLayoutNode* node) noexcept {
-    if (!node)
-        return {};
+    if (!node) return {};
     const float line = minimum(ui_rect_height(node->rectangle), 20.0f);
     const float top = node->rectangle.top + (line - kOptionBox) * .5f;
     return {node->rectangle.left, top, node->rectangle.left + kOptionBox, top + kOptionBox};
 }
 bool group_index(TextFormElement element, u32 first, u32 count, u32* at) noexcept {
     const u32 value = index(element);
-    if (value < first || value >= first + count)
-        return false;
+    if (value < first || value >= first + count) return false;
     *at = value - first;
     return true;
 }
@@ -383,19 +338,14 @@ UiRect text_form_option_box(const TextFormScene& scene) noexcept {
 }
 
 bool text_form_bind_measure_revision(TextFormScene* scene, u16 revision) noexcept {
-    if (!revision || scene->measure_revision == revision)
-        return false;
+    if (!revision || scene->measure_revision == revision) return false;
     scene->measure_revision = revision;
     scene->layout_signature = 0;
     return true;
 }
 
 bool text_form_bind_theme_styles(TextFormScene* scene, const UiResolvedThemeStyles* styles) noexcept {
-    const u32 revision = styles && styles->ready ? styles->geometry_revision : 0;
-    if (scene->theme_styles == styles && scene->theme_geometry_revision == revision)
-        return false;
-    scene->theme_styles = styles;
-    scene->theme_geometry_revision = revision;
+    if (!ui_theme_styles_bind(&scene->theme_styles, &scene->theme_geometry_revision, styles)) return false;
     scene->layout_signature = 0;
     return true;
 }
@@ -418,13 +368,17 @@ bool text_form_update(TextFormScene* scene, const TextFormContent& content, cons
     signature = hash64_mix(signature, content.picker | content.color.eyedropper << 1);
     signature = hash64_mix(signature, content.color.suggested.count);
     signature = hash64_mix(signature, content.qr.size);
+#if defined(MAICORD_TOUCH_SHELL)
+    signature = hash64_mix(signature, content.page);
+    // A secret page's actions sit at its bottom; its eye shows whether the text shows.
+    signature = hash64_mix(signature, content.secret_page | content.revealed << 1);
+#endif
     for (u32 i = 0; i < kTextFormElements; ++i) {
         if (i == index(TextFormElement::edit) ||
             (i == index(TextFormElement::label) && !present(content, TextFormElement::label)))
             continue;
         const auto text = label(content, static_cast<TextFormElement>(i));
-        if (!utf8_validate(text).valid)
-            return false;
+        if (!utf8_validate(text).valid) return false;
         signature = hash64_words(signature, text.data, text.bytes);
     }
     if (!content.confirmation_only && (!utf8_validate(content.text).valid || !utf8_validate(content.placeholder).valid))
@@ -514,6 +468,11 @@ bool text_form_update(TextFormScene* scene, const TextFormContent& content, cons
                 collapsed             ? 0.f
                 : content.single_line ? maximum(metrics.control_height, metrics.form_single_height + 4)
                                       : maximum(metrics.form_multiline_height, metrics.control_height));
+#if defined(MAICORD_TOUCH_SHELL)
+            // A touch page's one-line field is Discord's 48-DIP input.
+            if (content.page && content.single_line && !collapsed)
+                edit_layout->spec.style.height = ui_layout_fixed(maximum(48.f, edit_layout->spec.style.height.value));
+#endif
         }
         auto* panel = ui_widget_manager_layout_node(&scene->widgets, scene->elements[index(TextFormElement::panel)]);
         panel->spec.style.gap = gap;
@@ -529,6 +488,16 @@ bool text_form_update(TextFormScene* scene, const TextFormContent& content, cons
                 ? UiInsets{8, 8, 8, 8}
                 : UiInsets{metrics.form_field_padding + 8, metrics.form_field_padding + 8,
                            metrics.form_field_padding + 8, metrics.form_field_padding + 8};
+#if defined(MAICORD_TOUCH_SHELL)
+        // A touch page: the whole viewport, its parts from the top, 16 from its edges.
+        panel->spec.style.vertical_alignment = content.page ? UiLayoutAlignment::start : UiLayoutAlignment::center;
+        if (content.page) {
+            panel->spec.style.width = ui_layout_fixed(ui_rect_width(viewport));
+            panel->spec.style.height = ui_layout_fixed(ui_rect_height(viewport));
+            panel->spec.style.maximum_size.height = ui_rect_height(viewport);
+            panel->spec.style.padding = UiInsets{16, 16, 16, 16};
+        } else panel->spec.style.height = ui_layout_content();
+#endif
         if (content.picker && content.color.suggested.count) {
             auto* swatches = ui_widget_manager_layout_node(&scene->widgets,
                                                            scene->elements[index(TextFormElement::color_swatches)]);
@@ -541,9 +510,12 @@ bool text_form_update(TextFormScene* scene, const TextFormContent& content, cons
         static constexpr TextFormElement buttons[] = {TextFormElement::cancel, TextFormElement::accept};
         UiTextMeasureValue labels[2]{};
         float button_height = metrics.control_height + 4;
+#if defined(MAICORD_TOUCH_SHELL)
+        // Discord's large (48) buttons on a touch page.
+        if (content.page) button_height = maximum(button_height, 48.f);
+#endif
         for (u32 i = 0; i < 2; ++i) {
-            if (!built(*scene, buttons[i]))
-                continue;
+            if (!built(*scene, buttons[i])) continue;
             if (!measure_text(scene, buttons[i], {kMaximumUiCoordinate, kMaximumUiCoordinate}, &labels[i]))
                 return false;
             button_height = maximum(button_height, labels[i].size.height + 16);
@@ -551,8 +523,7 @@ bool text_form_update(TextFormScene* scene, const TextFormContent& content, cons
         for (u32 i = 0; i < 2; ++i) {
             const auto element = buttons[i];
             auto* button = ui_widget_manager_layout_node(&scene->widgets, scene->elements[index(element)]);
-            if (!button)
-                continue;
+            if (!button) continue;
             // Padding plus one DIP: a label drawn at device pixels can end a fraction past its measured width, which
             // ellipsized "Cancel" in a button sized to it exactly.
             button->spec.style.minimum_size.width =
@@ -560,8 +531,36 @@ bool text_form_update(TextFormScene* scene, const TextFormContent& content, cons
             button->spec.style.maximum_size.width = button_width;
             button->spec.style.height = ui_layout_fixed(button_height);
         }
-        if (!ui_widget_manager_layout_rectangle(&scene->widgets, viewport).ok())
-            return false;
+#if defined(MAICORD_TOUCH_SHELL)
+        // A secret page: Accept across the page over Cancel (a text button), the pair at the page's bottom (below).
+        const bool secret = content.page && content.secret_page;
+        actions->spec.style.flow = secret ? UiLayoutFlow::overlay : UiLayoutFlow::horizontal_wrap;
+        actions->spec.style.height = secret ? ui_layout_fixed(2 * button_height + gap) : ui_layout_content();
+        for (u32 i = 0; i < 2; ++i)
+            if (auto* button = ui_widget_manager_layout_node(&scene->widgets, scene->elements[index(buttons[i])])) {
+                button->spec.style.width = secret ? ui_layout_fill() : ui_layout_content();
+                if (secret) button->spec.style.minimum_size.width = 0;
+                button->spec.style.vertical_alignment = !secret ? ui_layout_style().vertical_alignment
+                                                        : buttons[i] == TextFormElement::cancel
+                                                            ? UiLayoutAlignment::end
+                                                            : UiLayoutAlignment::start;
+            }
+#endif
+        if (!ui_widget_manager_layout_rectangle(&scene->widgets, viewport).ok()) return false;
+#if defined(MAICORD_TOUCH_SHELL)
+        // The pair moves down by the room the page leaves under it, to the page's bottom above the keyboard.
+        if (secret) {
+            const auto* placed = text_form_node(*scene, TextFormElement::panel);
+            const auto* pair = text_form_node(*scene, TextFormElement::actions);
+            const float room =
+                placed && pair ? placed->rectangle.bottom - panel->spec.style.padding.bottom - pair->rectangle.bottom
+                               : 0.f;
+            if (room > 0) {
+                actions->spec.style.margin.top += room;
+                if (!ui_widget_manager_layout_rectangle(&scene->widgets, viewport).ok()) return false;
+            }
+        }
+#endif
         scene->layout_signature = signature;
     }
     scene->viewport = viewport;
@@ -583,8 +582,7 @@ bool text_form_update(TextFormScene* scene, const TextFormContent& content, cons
     scene->composition_signature = composition_signature;
     scene->active = true;
     ui_widget_manager_reconcile_input(&scene->widgets);
-    if (changed)
-        ++scene->revision;
+    if (changed) ++scene->revision;
     if (!was_active || text_form_focused(*scene) == TextFormElement::count) {
         if (!content.confirmation_only && content.editable && !collapsed)
             return text_form_focus(scene, TextFormElement::edit);
@@ -592,8 +590,7 @@ bool text_form_update(TextFormScene* scene, const TextFormContent& content, cons
             return text_form_focus(scene, TextFormElement::choice_0);
         if (content.can_cancel && !content.single_action)
             return text_form_focus(scene, TextFormElement::cancel);
-        if (content.can_accept)
-            return text_form_focus(scene, TextFormElement::accept);
+        if (content.can_accept) return text_form_focus(scene, TextFormElement::accept);
     }
     return true;
 }
@@ -604,27 +601,35 @@ void text_form_release(TextFormScene* scene) noexcept {
 }
 UiRect text_form_swatch_box(const TextFormScene& scene) noexcept {
     const auto* node = text_form_node(scene, TextFormElement::edit);
-    if (!scene.active || !scene.content.swatch || !node || editor_collapsed(scene.content))
-        return {};
+    if (!scene.active || !scene.content.swatch || !node || editor_collapsed(scene.content)) return {};
     const auto& metrics = ui_theme_metrics(scene.theme_styles);
     const float side = swatch_side(metrics), right = node->rectangle.right - metrics.form_field_padding;
     const float top = scene.content.single_line ? (node->rectangle.top + node->rectangle.bottom - side) * .5f
                                                 : node->rectangle.top + metrics.form_field_padding;
     return {right - side, top, right, top + side};
 }
+#if defined(MAICORD_TOUCH_SHELL)
+UiRect text_form_reveal_box(const TextFormScene& scene) noexcept {
+    const auto* node = text_form_node(scene, TextFormElement::edit);
+    if (!scene.active || !scene.content.page || !scene.content.secret_page || !node ||
+        editor_collapsed(scene.content))
+        return {};
+    const UiRect& r = node->rectangle;
+    const float middle = (r.top + r.bottom) * .5f;
+    return {r.right - kRevealSide, middle - kRevealSide * .5f, r.right, middle + kRevealSide * .5f};
+}
+#endif
 namespace {
 TextFormElement element_of(const TextFormScene& scene, UiWidgetHandle handle) noexcept {
     for (u32 i = 0; i < kTextFormElements; ++i)
-        if (ui_widget_handle_matches(handle, scene.elements[i]))
-            return static_cast<TextFormElement>(i);
+        if (ui_widget_handle_matches(handle, scene.elements[i])) return static_cast<TextFormElement>(i);
     return TextFormElement::count;
 }
 // Scrolls the widget into view; a layout change bumps the scene revision.
 bool reveal(TextFormScene* scene, UiWidgetHandle handle) noexcept {
     const auto revision = scene->widgets.layout.revision;
     const bool valid = ui_widget_reveal(&scene->widgets, handle).ok();
-    if (scene->widgets.layout.revision != revision)
-        ++scene->revision;
+    if (scene->widgets.layout.revision != revision) ++scene->revision;
     return valid;
 }
 } // namespace
@@ -642,39 +647,36 @@ bool text_form_focus(TextFormScene* scene, TextFormElement element) noexcept {
            reveal(scene, scene->elements[index(element)]);
 }
 bool text_form_move_focus(TextFormScene* scene, bool reverse) noexcept {
-    if (!scene->active)
-        return false;
+    if (!scene->active) return false;
     const auto target = ui_widget_manager_move_focus(&scene->widgets, reverse);
     return target.generation && reveal(scene, target);
 }
 bool text_form_scroll(TextFormScene* scene, float delta) noexcept {
-    if (!scene->active || !ui_coordinate_valid(delta))
-        return false;
+    if (!scene->active || !ui_coordinate_valid(delta)) return false;
     UiWidgetScrollGeometry geometry{};
     const auto handle = scene->elements[index(TextFormElement::panel)];
-    if (!ui_widget_scroll_geometry(scene->widgets, handle, &geometry))
-        return false;
+    if (!ui_widget_scroll_geometry(scene->widgets, handle, &geometry)) return false;
     const float offset = minimum(maximum(0.0f, geometry.offset.y + delta), geometry.maximum.y);
-    if (offset == geometry.offset.y)
-        return true;
+    if (offset == geometry.offset.y) return true;
     const bool valid =
         ui_widget_manager_set_scroll(&scene->widgets, handle, {0, offset}) &&
         ui_widget_manager_layout_rectangle(&scene->widgets, scene->viewport).ok();
-    if (valid)
-        ++scene->revision;
+    if (valid) ++scene->revision;
     return valid;
 }
 
 bool text_form_paint(const TextFormScene& scene, const TextFormEditGeometry& edit, const Theme& theme,
                      PaintStream* paint) noexcept {
-    if (!scene.active)
-        return true;
+    if (!scene.active) return true;
     const auto* panel = text_form_node(scene, TextFormElement::panel);
-    if (!panel || !paint_stream_push_clip(paint, scene.viewport))
-        return false;
+    if (!panel || !paint_stream_push_clip(paint, scene.viewport)) return false;
     bool valid =
         fill(paint, scene.viewport, theme.tokens.overlay.scrim) &&
-        ui_surface_paint(paint, panel->rectangle, theme, UiElevation::dialog, theme.scale.radius_lg);
+        ui_surface_paint(paint, panel->rectangle, theme, UiElevation::dialog,
+#if defined(MAICORD_TOUCH_SHELL)
+                         scene.content.page ? 0.f :
+#endif
+                         theme.scale.radius_lg);
     if (valid && built(scene, TextFormElement::qr)) {
         // As the sign-in QR: light surface, dark modules, its 8 DIP padding the quiet zone; clipped to the panel.
         const auto* node = text_form_node(scene, TextFormElement::qr);
@@ -720,6 +722,12 @@ bool text_form_paint(const TextFormScene& scene, const TextFormEditGeometry& edi
                 const Color color = color_from_rgba(rgba);
                 valid = paint_stream_push_rounded_border(paint, swatch, color, theme.tokens.border.strong, theme.scale.radius_xs, 1);
             }
+#if defined(MAICORD_TOUCH_SHELL)
+            // A secret page's eye: open while the text hides (a tap shows it), struck through while it shows.
+            if (const UiRect eye = text_form_reveal_box(scene); valid && ui_rect_has_area(eye))
+                valid = ui_icon_paint(paint, scene.content.revealed ? UiIcon::eye_off : UiIcon::eye,
+                                      ui_rect_centered(eye, kRevealGlyph), theme.text_secondary);
+#endif
         } else if (element == TextFormElement::color_field || element == TextFormElement::color_hue) {
             const auto& color = scene.content.color;
             valid = element == TextFormElement::color_field
@@ -742,11 +750,9 @@ bool text_form_paint(const TextFormScene& scene, const TextFormEditGeometry& edi
                                   {cx - icon * .5f, cy - icon * .5f, cx + icon * .5f, cy + icon * .5f},
                                   picking ? theme.tokens.emphasis.text : ui_surface_foreground(theme, fill));
         } else if (radio(element)) {
-            // A radio circle with a dot when chosen.
             u32 at = 0;
             const bool choice = text_form_choice_index(element, &at);
-            if (!choice)
-                text_form_select_index(element, &at);
+            if (!choice) text_form_select_index(element, &at);
             const bool chosen = choice ? scene.content.choice_selected == at : scene.content.select_selected == at;
             const auto r = text_form_choice_marker(scene, element);
             const float radius = ui_rect_width(r) * .5f;
@@ -759,7 +765,6 @@ bool text_form_paint(const TextFormScene& scene, const TextFormEditGeometry& edi
                                                   r.bottom - inset, theme.tokens.emphasis.fill, radius - inset);
             }
         } else if (element == TextFormElement::select) {
-            // A field like the editor, its chevron pointing at the open state.
             const auto r = node->rectangle;
             const float icon = kOptionBox * .8f, cy = (r.top + r.bottom) * .5f;
             valid = paint_stream_push_rounded_border(paint, r, theme.base_lowest, outlined ? theme.tokens.border.focus : theme.interactive, metrics.compact_radius, outlined ? 2.0f : 1.0f) &&
@@ -768,7 +773,6 @@ bool text_form_paint(const TextFormScene& scene, const TextFormEditGeometry& edi
                                    r.right - metrics.form_field_padding, cy + icon * .5f},
                                   theme.text_secondary);
         } else if (element == TextFormElement::option) {
-            // The checkbox: an outlined square, filled with a check when set.
             const auto r = text_form_option_box(scene);
             const bool checked = scene.content.option_checked;
             const Color fill = checked ? theme.tokens.emphasis.fill : theme.base_lowest;
@@ -789,11 +793,23 @@ bool text_form_paint(const TextFormScene& scene, const TextFormEditGeometry& edi
             const auto r = node->rectangle;
             const Color fill = button_fill(scene, element, theme);
             const float ring = theme.scale.space_2 * .75f;
+#if defined(MAICORD_TOUCH_SHELL)
+            // A secret page's Cancel is a text button: a plate only while it is pressed.
+            const bool plate = !(scene.content.page && scene.content.secret_page &&
+                                 element == TextFormElement::cancel) ||
+                               ui_widget_handle_matches(scene.widgets.captured, scene.elements[slot]);
+            valid = (!plate || paint_stream_push_rounded(paint, r, fill, metrics.control_radius)) &&
+                    (!outlined || paint_stream_push_rounded_border(
+                                      paint, r.left - ring, r.top - ring, r.right + ring, r.bottom + ring,
+                                      ui_theme_color_alpha(fill, 0), theme.tokens.border.focus,
+                                      metrics.control_radius + ring, 2.0f));
+#else
             valid = paint_stream_push_rounded(paint, r, fill, metrics.control_radius) &&
                     (!outlined || paint_stream_push_rounded_border(
                                       paint, r.left - ring, r.top - ring, r.right + ring, r.bottom + ring,
                                       ui_theme_color_alpha(fill, 0), theme.tokens.border.focus,
                                       metrics.control_radius + ring, 2.0f));
+#endif
         }
         if (element == TextFormElement::edit) {
             const auto clip = ui_rect_overlap(node->content_rectangle, node->clip_rectangle);
@@ -816,8 +832,7 @@ bool text_form_paint(const TextFormScene& scene, const TextFormEditGeometry& edi
 }
 bool text_form_text_output(const TextFormScene& scene, const TextFormEditGeometry& edit, const Theme& theme,
                            UiTextOutput* stream) noexcept {
-    if (!scene.active)
-        return true;
+    if (!scene.active) return true;
     for (u32 i = 0; i < kTextFormElements; ++i) {
         const auto element = static_cast<TextFormElement>(i);
         if (!built(scene, element) || (element == TextFormElement::edit && editor_collapsed(scene.content)))
@@ -825,14 +840,11 @@ bool text_form_text_output(const TextFormScene& scene, const TextFormEditGeometr
         const bool hint = element == TextFormElement::edit && !scene.content.text.bytes &&
                           scene.content.placeholder.bytes && !scene.content.confirmation_only;
         const auto text = hint ? scene.content.placeholder : label(scene.content, element);
-        if (!text.bytes)
-            continue;
+        if (!text.bytes) continue;
         const auto* node = text_form_node(scene, element);
-        if (!node)
-            return false;
+        if (!node) return false;
         const auto clip = ui_rect_overlap(node->content_rectangle, node->clip_rectangle);
-        if (!ui_rect_has_area(clip))
-            continue;
+        if (!ui_rect_has_area(clip)) continue;
         const bool button = action(element);
         Color color = element == TextFormElement::label || element == TextFormElement::choices_label ||
                               element == TextFormElement::select_label || hint
@@ -846,8 +858,7 @@ bool text_form_text_output(const TextFormScene& scene, const TextFormEditGeometr
                             ui_theme_contrast_ratio(theme.tokens.emphasis.text, fill) >= 4.5f
                         ? theme.tokens.emphasis.text
                         : ui_surface_foreground(theme, fill);
-            if (!button_enabled(scene, element))
-                color.alpha *= .5f;
+            if (!button_enabled(scene, element)) color.alpha *= .5f;
         }
         if (!ui_text_output_push(
                 stream, {text,

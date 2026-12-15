@@ -6,8 +6,7 @@ namespace maicord {
 bool ui_edit_field_paint(PaintStream* paint, const UiRect& field, const UiRect& content, const UiEditView& view,
                          const UiEditGeometry* geometry, const Color& background, const Theme& theme, u32 dpi,
                          float radius) noexcept {
-    if (!view.active)
-        return true;
+    if (!view.active) return true;
     bool ok = ui_background_paint_surface(
         paint, field, theme, background, view.focused ? theme.tokens.border.focus : theme.tokens.border.strong, radius, 1, 1,
         UiBackgroundSurfaceMode::gradient, UiBackgroundTier::highest,
@@ -21,16 +20,13 @@ Color ui_edit_selection_color(const Theme& theme) noexcept {
 }
 bool ui_edit_field_paint_content(PaintStream* paint, const UiRect& content, const UiEditView& view,
                                  const UiEditGeometry* geometry, const Theme& theme, u32 dpi) noexcept {
-    if (!view.active || !view.focused || !geometry)
-        return true;
-    if (!paint_stream_push_clip(paint, content))
-        return false;
+    if (!view.active || !view.focused || !geometry) return true;
+    if (!paint_stream_push_clip(paint, content)) return false;
     const Color selection = ui_edit_selection_color(theme);
     bool ok = true;
     for (u32 i = 0; ok && i < geometry->selection_count; ++i) {
         const auto r = ui_rect_intersection(geometry->selections[i], content);
-        if (ui_rect_has_area(r))
-            ok = paint_stream_push(paint, r, selection);
+        if (ui_rect_has_area(r)) ok = paint_stream_push(paint, r, selection);
     }
     const auto caret = caret_pixel_rectangle(geometry->caret, content, dpi);
     if (ok && view.caret_visible && ui_rect_has_area(caret))
@@ -40,12 +36,10 @@ bool ui_edit_field_paint_content(PaintStream* paint, const UiRect& content, cons
 bool ui_edit_field_text_output(UiTextOutput* text, UiWidgetReference owner, const UiRect& content,
                                const UiEditView& view, const UiEditGeometry* geometry, const Utf8View& placeholder,
                                const Color& ink) noexcept {
-    if (!view.active)
-        return true;
+    if (!view.active) return true;
     const bool entered = view.text.bytes && geometry;
     auto color = ink;
-    if (!view.text.bytes)
-        color.alpha *= .6f;
+    if (!view.text.bytes) color.alpha *= .6f;
     return ui_text_output_push(text, {view.text.bytes ? view.text : placeholder, owner,
                                       entered ? geometry->text : content, content, color, 0,
                                       UiTextAlignment::start,

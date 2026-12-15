@@ -6,7 +6,6 @@
 #include "maicord/platform/window/win32.hpp"
 #include "maicord/sys/gdi.hpp"
 #include "maicord/sys/tsf.hpp"
-#include "maicord/sys/crt.hpp"
 
 namespace maicord {
 namespace {
@@ -25,33 +24,24 @@ inline constexpr GUID kDisplayAttributeProperty{0x34b45670,
 HRESULT edit_result_hresult(TextInputResult result) noexcept {
     switch (result) {
     case TextInputResult::unchanged:
-    case TextInputResult::changed:
-        return S_OK;
-    case TextInputResult::capacity:
-        return E_FAIL;
-    case TextInputResult::invalid_utf16:
-        return TS_E_INVALIDPOS;
-    default:
-        return E_INVALIDARG;
+    case TextInputResult::changed: return S_OK;
+    case TextInputResult::capacity: return E_FAIL;
+    case TextInputResult::invalid_utf16: return TS_E_INVALIDPOS;
+    default: return E_INVALIDARG;
     }
 }
 
 HRESULT no_string(BSTR* value) noexcept {
-    if (!value) {
-        return E_INVALIDARG;
-    }
+    if (!value) return E_INVALIDARG;
     *value = nullptr;
     return S_OK;
 }
 
 inline InputScope native_scope(SecureTextInputScope scope) noexcept {
     switch (scope) {
-    case SecureTextInputScope::login_name:
-        return IS_LOGINNAME;
-    case SecureTextInputScope::digits:
-        return IS_DIGITS;
-    default:
-        return IS_DEFAULT;
+    case SecureTextInputScope::login_name: return IS_LOGINNAME;
+    case SecureTextInputScope::digits: return IS_DIGITS;
+    default: return IS_DEFAULT;
     }
 }
 
@@ -62,35 +52,23 @@ inline RECT screen_rectangle(const SecureTextRect& rectangle, const POINT& origi
 
 inline TextCompositionLineStyle composition_line_style(TF_DA_LINESTYLE style) noexcept {
     switch (style) {
-    case TF_LS_SOLID:
-        return TextCompositionLineStyle::solid;
-    case TF_LS_DOT:
-        return TextCompositionLineStyle::dot;
-    case TF_LS_DASH:
-        return TextCompositionLineStyle::dash;
-    case TF_LS_SQUIGGLE:
-        return TextCompositionLineStyle::squiggle;
-    default:
-        return TextCompositionLineStyle::none;
+    case TF_LS_SOLID: return TextCompositionLineStyle::solid;
+    case TF_LS_DOT: return TextCompositionLineStyle::dot;
+    case TF_LS_DASH: return TextCompositionLineStyle::dash;
+    case TF_LS_SQUIGGLE: return TextCompositionLineStyle::squiggle;
+    default: return TextCompositionLineStyle::none;
     }
 }
 
 inline TextCompositionAttribute composition_attribute(TF_DA_ATTR_INFO attribute) noexcept {
     switch (attribute) {
-    case TF_ATTR_INPUT:
-        return TextCompositionAttribute::input;
-    case TF_ATTR_TARGET_CONVERTED:
-        return TextCompositionAttribute::target_converted;
-    case TF_ATTR_CONVERTED:
-        return TextCompositionAttribute::converted;
-    case TF_ATTR_TARGET_NOTCONVERTED:
-        return TextCompositionAttribute::target_not_converted;
-    case TF_ATTR_INPUT_ERROR:
-        return TextCompositionAttribute::input_error;
-    case TF_ATTR_FIXEDCONVERTED:
-        return TextCompositionAttribute::fixed_converted;
-    default:
-        return TextCompositionAttribute::other;
+    case TF_ATTR_INPUT: return TextCompositionAttribute::input;
+    case TF_ATTR_TARGET_CONVERTED: return TextCompositionAttribute::target_converted;
+    case TF_ATTR_CONVERTED: return TextCompositionAttribute::converted;
+    case TF_ATTR_TARGET_NOTCONVERTED: return TextCompositionAttribute::target_not_converted;
+    case TF_ATTR_INPUT_ERROR: return TextCompositionAttribute::input_error;
+    case TF_ATTR_FIXEDCONVERTED: return TextCompositionAttribute::fixed_converted;
+    default: return TextCompositionAttribute::other;
     }
 }
 
@@ -121,9 +99,7 @@ inline TextCompositionSpan default_composition_span(u32 start, u32 end) noexcept
 }
 
 // Composition revisions skip zero when they wrap.
-u32 next_revision(u32 revision) noexcept {
-    return revision == ~0u ? 1 : revision + 1;
-}
+u32 next_revision(u32 revision) noexcept { return revision == ~0u ? 1 : revision + 1; }
 
 class SecureTextStoreImplementation;
 SecureTextStoreImplementation* deferred_head = nullptr;
@@ -193,9 +169,7 @@ class SecureTextStoreImplementation final : public ITextStoreACP,
     };
 
     HRESULT STDMETHODCALLTYPE QueryInterface(REFIID riid, void** output) override {
-        if (!output) {
-            return E_POINTER;
-        }
+        if (!output) return E_POINTER;
         *output = nullptr;
         if (riid == __uuidof(IUnknown) || riid == __uuidof(ITextStoreACP)) {
             *output = static_cast<ITextStoreACP*>(this);
@@ -226,14 +200,10 @@ class SecureTextStoreImplementation final : public ITextStoreACP,
     }
 
     HRESULT STDMETHODCALLTYPE AdviseSink(REFIID riid, IUnknown* unknown, DWORD mask) override {
-        if (!unknown) {
-            return E_INVALIDARG;
-        }
+        if (!unknown) return E_INVALIDARG;
         IUnknown* identity = nullptr;
         HRESULT result = unknown->QueryInterface(__uuidof(IUnknown), reinterpret_cast<void**>(&identity));
-        if (FAILED(result)) {
-            return result;
-        }
+        if (FAILED(result)) return result;
         if (identity == sink_identity) {
             sink_mask = mask & TS_AS_ALL_SINKS;
             identity->Release();
@@ -260,35 +230,26 @@ class SecureTextStoreImplementation final : public ITextStoreACP,
     }
 
     HRESULT STDMETHODCALLTYPE UnadviseSink(IUnknown* unknown) override {
-        if (!unknown) {
-            return E_INVALIDARG;
-        }
+        if (!unknown) return E_INVALIDARG;
         IUnknown* identity = nullptr;
         const HRESULT result =
             unknown->QueryInterface(__uuidof(IUnknown), reinterpret_cast<void**>(&identity));
-        if (FAILED(result)) {
-            return result;
-        }
+        if (FAILED(result)) return result;
         const bool matches = identity == sink_identity;
         identity->Release();
-        if (!matches) {
-            return CONNECT_E_NOCONNECTION;
-        }
+        if (!matches) return CONNECT_E_NOCONNECTION;
         clear_sink();
         return S_OK;
     }
 
     HRESULT STDMETHODCALLTYPE RequestLock(DWORD requested, HRESULT* session) override {
         CallbackScope callback(this);
-        if (!session) {
-            return E_INVALIDARG;
-        }
+        if (!session) return E_INVALIDARG;
         *session = E_FAIL;
         const DWORD type = requested & TS_LF_READWRITE;
         if (!sink || deferred_operations || cleanup_active || (context && text_edit_sink_cookie == TF_INVALID_COOKIE) || (type != TS_LF_READ && type != TS_LF_READWRITE) ||
-            (requested & ~(TS_LF_SYNC | TS_LF_READWRITE)) != 0) {
+            (requested & ~(TS_LF_SYNC | TS_LF_READWRITE)) != 0)
             return E_INVALIDARG;
-        }
         if (lock_flags != 0) {
             if ((requested & TS_LF_SYNC) != 0) {
                 *session = TS_E_SYNCHRONOUS;
@@ -316,34 +277,24 @@ class SecureTextStoreImplementation final : public ITextStoreACP,
         flush_layout();
         if (application_change_pending) {
             application_change_pending = false;
-            if (config.changed) {
-                config.changed(config.context);
-            }
+            if (config.changed) config.changed(config.context);
         }
         return S_OK;
     }
 
     HRESULT STDMETHODCALLTYPE GetStatus(TS_STATUS* status) override {
-        if (!status) {
-            return E_INVALIDARG;
-        }
+        if (!status) return E_INVALIDARG;
         status->dwDynamicFlags = 0;
         status->dwStaticFlags = TS_SS_TRANSITORY;
-        if (!edit || text_input_ready(edit)) {
-            status->dwStaticFlags |= TS_SS_NOHIDDENTEXT;
-        }
+        if (!edit || text_input_ready(edit)) status->dwStaticFlags |= TS_SS_NOHIDDENTEXT;
         return S_OK;
     }
 
     HRESULT STDMETHODCALLTYPE QueryInsert(LONG start, LONG end, ULONG, LONG* result_start,
                                           LONG* result_end) override {
-        if (!result_start || !result_end || start < 0 || end < start) {
-            return E_INVALIDARG;
-        }
+        if (!result_start || !result_end || start < 0 || end < start) return E_INVALIDARG;
         u32 length = 0;
-        if (!document_length(&length) || static_cast<u32>(end) > length) {
-            return E_INVALIDARG;
-        }
+        if (!document_length(&length) || static_cast<u32>(end) > length) return E_INVALIDARG;
         *result_start = start;
         *result_end = end;
         return S_OK;
@@ -351,23 +302,13 @@ class SecureTextStoreImplementation final : public ITextStoreACP,
 
     HRESULT STDMETHODCALLTYPE GetSelection(ULONG index, ULONG count, TS_SELECTION_ACP* selection,
                                            ULONG* fetched) override {
-        if (!selection || !fetched || count == 0) {
-            return E_INVALIDARG;
-        }
+        if (!selection || !fetched || count == 0) return E_INVALIDARG;
         *fetched = 0;
-        if (!has_read_lock()) {
-            return TS_E_NOLOCK;
-        }
-        if (index == TS_DEFAULT_SELECTION) {
-            index = 0;
-        }
-        if (index != 0 || !edit) {
-            return index == 0 ? TS_E_NOSELECTION : E_INVALIDARG;
-        }
+        if (!has_read_lock()) return TS_E_NOLOCK;
+        if (index == TS_DEFAULT_SELECTION) index = 0;
+        if (index != 0 || !edit) return index == 0 ? TS_E_NOSELECTION : E_INVALIDARG;
         TextInputSelection value{};
-        if (text_input_selection(edit, &value) != TextInputResult::unchanged) {
-            return E_FAIL;
-        }
+        if (text_input_selection(edit, &value) != TextInputResult::unchanged) return E_FAIL;
         selection[0].acpStart = static_cast<LONG>(minimum(value.anchor, value.caret));
         selection[0].acpEnd = static_cast<LONG>(maximum(value.anchor, value.caret));
         selection[0].style.ase =
@@ -378,24 +319,17 @@ class SecureTextStoreImplementation final : public ITextStoreACP,
     }
 
     HRESULT STDMETHODCALLTYPE SetSelection(ULONG count, const TS_SELECTION_ACP* selection) override {
-        if (!selection || count != 1) {
-            return E_INVALIDARG;
-        }
-        if (!has_write_lock()) {
-            return TS_E_NOLOCK;
-        }
-        if (!edit || selection[0].acpStart < 0 || selection[0].acpEnd < selection[0].acpStart) {
+        if (!selection || count != 1) return E_INVALIDARG;
+        if (!has_write_lock()) return TS_E_NOLOCK;
+        if (!edit || selection[0].acpStart < 0 || selection[0].acpEnd < selection[0].acpStart)
             return TS_E_INVALIDPOS;
-        }
         const u32 start = static_cast<u32>(selection[0].acpStart);
         const u32 end = static_cast<u32>(selection[0].acpEnd);
         const TextInputSelection value = selection[0].style.ase == TS_AE_START
                                                    ? TextInputSelection{end, start}
                                                    : TextInputSelection{start, end};
         const TextInputResult result = text_input_select(edit, value);
-        if (result == TextInputResult::changed || result == TextInputResult::unchanged) {
-            observe();
-        }
+        if (result == TextInputResult::changed || result == TextInputResult::unchanged) observe();
         return edit_result_hresult(result);
     }
 
@@ -403,23 +337,17 @@ class SecureTextStoreImplementation final : public ITextStoreACP,
                                       ULONG* plain_count, TS_RUNINFO* runs, ULONG run_capacity,
                                       ULONG* run_count, LONG* next) override {
         if (!plain_count || !run_count || !next || (!plain && plain_capacity != 0) ||
-            (!runs && run_capacity != 0) || start < 0) {
+            (!runs && run_capacity != 0) || start < 0)
             return E_INVALIDARG;
-        }
         *plain_count = 0;
         *run_count = 0;
         *next = start;
-        if (!has_read_lock()) {
-            return TS_E_NOLOCK;
-        }
+        if (!has_read_lock()) return TS_E_NOLOCK;
         u32 length = 0;
-        if (!document_length(&length) || static_cast<u32>(start) > length) {
-            return TS_E_INVALIDPOS;
-        }
+        if (!document_length(&length) || static_cast<u32>(start) > length) return TS_E_INVALIDPOS;
         const u32 bounded_end = end == -1 ? length : static_cast<u32>(end);
-        if (end < -1 || bounded_end < static_cast<u32>(start) || bounded_end > length) {
+        if (end < -1 || bounded_end < static_cast<u32>(start) || bounded_end > length)
             return TS_E_INVALIDPOS;
-        }
         const u32 requested = bounded_end - static_cast<u32>(start);
         u32 returned = requested;
         if (plain_capacity != 0) {
@@ -428,9 +356,7 @@ class SecureTextStoreImplementation final : public ITextStoreACP,
             const TextInputResult result = text_input_copy(
                 edit, static_cast<u32>(start), bounded_end,
                 Slice<u16>{reinterpret_cast<u16*>(plain), plain_capacity}, &copied, &copied_next);
-            if (result != TextInputResult::unchanged) {
-                return edit_result_hresult(result);
-            }
+            if (result != TextInputResult::unchanged) return edit_result_hresult(result);
             *plain_count = copied;
             returned = copied_next - static_cast<u32>(start);
         } else if (plain) {
@@ -447,35 +373,25 @@ class SecureTextStoreImplementation final : public ITextStoreACP,
 
     HRESULT STDMETHODCALLTYPE SetText(DWORD, LONG start, LONG end, const WCHAR* text, ULONG count,
                                       TS_TEXTCHANGE* change) override {
-        if ((!text && count != 0) || !change || start < 0 || end < start) {
-            return E_INVALIDARG;
-        }
-        if (!has_write_lock()) {
-            return TS_E_NOLOCK;
-        }
+        if ((!text && count != 0) || !change || start < 0 || end < start) return E_INVALIDARG;
+        if (!has_write_lock()) return TS_E_NOLOCK;
         return replace(static_cast<u32>(start), static_cast<u32>(end), text, count, change);
     }
 
     HRESULT STDMETHODCALLTYPE GetFormattedText(LONG, LONG, IDataObject** output) override {
-        if (output) {
-            *output = nullptr;
-        }
+        if (output) *output = nullptr;
         return E_NOTIMPL;
     }
 
     HRESULT STDMETHODCALLTYPE GetEmbedded(LONG, REFGUID, REFIID, IUnknown** output) override {
-        if (!output) {
-            return E_INVALIDARG;
-        }
+        if (!output) return E_INVALIDARG;
         *output = nullptr;
         return TS_E_NOOBJECT;
     }
 
     HRESULT STDMETHODCALLTYPE QueryInsertEmbedded(const GUID*, const FORMATETC*,
                                                   BOOL* insertable) override {
-        if (!insertable) {
-            return E_INVALIDARG;
-        }
+        if (!insertable) return E_INVALIDARG;
         *insertable = FALSE;
         return S_OK;
     }
@@ -488,39 +404,24 @@ class SecureTextStoreImplementation final : public ITextStoreACP,
                                                     LONG* start, LONG* end,
                                                     TS_TEXTCHANGE* change) override {
         if ((!text && count != 0) || (flags & ~(TS_IAS_NOQUERY | TS_IAS_QUERYONLY)) != 0 ||
-            ((flags & TS_IAS_NOQUERY) != 0 && (flags & TS_IAS_QUERYONLY) != 0)) {
+            ((flags & TS_IAS_NOQUERY) != 0 && (flags & TS_IAS_QUERYONLY) != 0))
             return E_INVALIDARG;
-        }
-        if (!has_write_lock()) {
-            return TS_E_NOLOCK;
-        }
-        if (!edit) {
-            return E_FAIL;
-        }
+        if (!has_write_lock()) return TS_E_NOLOCK;
+        if (!edit) return E_FAIL;
         TextInputSelection selection{};
-        if (text_input_selection(edit, &selection) != TextInputResult::unchanged) {
-            return E_FAIL;
-        }
+        if (text_input_selection(edit, &selection) != TextInputResult::unchanged) return E_FAIL;
         const u32 begin = minimum(selection.anchor, selection.caret);
         const u32 finish = maximum(selection.anchor, selection.caret);
-        if (count > ~0u - begin) {
-            return E_INVALIDARG;
-        }
+        if (count > ~0u - begin) return E_INVALIDARG;
         const u32 inserted_end = begin + count;
         if ((flags & TS_IAS_QUERYONLY) != 0) {
-            if (!start || !end) {
-                return E_INVALIDARG;
-            }
+            if (!start || !end) return E_INVALIDARG;
             *start = static_cast<LONG>(begin);
             *end = static_cast<LONG>(inserted_end);
             return S_OK;
         }
-        if (!change) {
-            return E_INVALIDARG;
-        }
-        if ((flags & TS_IAS_NOQUERY) == 0 && (!start || !end)) {
-            return E_INVALIDARG;
-        }
+        if (!change) return E_INVALIDARG;
+        if ((flags & TS_IAS_NOQUERY) == 0 && (!start || !end)) return E_INVALIDARG;
         const HRESULT result = replace(begin, finish, text, count, change);
         if (SUCCEEDED(result) && (flags & TS_IAS_NOQUERY) == 0) {
             *start = static_cast<LONG>(begin);
@@ -550,9 +451,8 @@ class SecureTextStoreImplementation final : public ITextStoreACP,
 
     HRESULT STDMETHODCALLTYPE FindNextAttrTransition(LONG start, LONG halt, ULONG, const TS_ATTRID*, DWORD,
                                                      LONG* next, BOOL* found, LONG* found_offset) override {
-        if (!next || !found || !found_offset || !position_valid(start) || !position_valid(halt)) {
+        if (!next || !found || !found_offset || !position_valid(start) || !position_valid(halt))
             return E_INVALIDARG;
-        }
         *next = halt;
         *found = FALSE;
         *found_offset = 0;
@@ -560,80 +460,55 @@ class SecureTextStoreImplementation final : public ITextStoreACP,
     }
 
     HRESULT STDMETHODCALLTYPE RetrieveRequestedAttrs(ULONG, TS_ATTRVAL*, ULONG* fetched) override {
-        if (!fetched) {
-            return E_INVALIDARG;
-        }
+        if (!fetched) return E_INVALIDARG;
         *fetched = 0;
         return S_OK;
     }
 
     HRESULT STDMETHODCALLTYPE GetEndACP(LONG* end) override {
-        if (!end) {
-            return E_INVALIDARG;
-        }
-        if (!has_read_lock()) {
-            return TS_E_NOLOCK;
-        }
+        if (!end) return E_INVALIDARG;
+        if (!has_read_lock()) return TS_E_NOLOCK;
         u32 length = 0;
-        if (!document_length(&length)) {
-            return E_FAIL;
-        }
+        if (!document_length(&length)) return E_FAIL;
         *end = static_cast<LONG>(length);
         return S_OK;
     }
 
     HRESULT STDMETHODCALLTYPE GetActiveView(TsViewCookie* view) override {
-        if (!view) {
-            return E_INVALIDARG;
-        }
+        if (!view) return E_INVALIDARG;
         *view = kSecureTextView;
         return S_OK;
     }
 
     HRESULT STDMETHODCALLTYPE GetACPFromPoint(TsViewCookie view, const POINT* point, DWORD flags,
                                               LONG* position) override {
-        if (view != kSecureTextView || !point || !position) {
-            return E_INVALIDARG;
-        }
-        if (!has_read_lock()) {
-            return TS_E_NOLOCK;
-        }
+        if (view != kSecureTextView || !point || !position) return E_INVALIDARG;
+        if (!has_read_lock()) return TS_E_NOLOCK;
         SecureTextStoreGeometry geometry{};
-        if (!get_geometry(&geometry)) {
-            return TS_E_NOLAYOUT;
-        }
+        if (!get_geometry(&geometry)) return TS_E_NOLAYOUT;
         const POINT origin = client_origin();
         // TSF gives screen points; the store's callbacks work in client pixels.
         const SecureTextPoint client{point->x - origin.x, point->y - origin.y};
         const bool visible = client.x >= geometry.text.left && client.x < geometry.text.right &&
                              client.y >= geometry.text.top && client.y < geometry.text.bottom;
-        if (!visible && (flags & GXFPF_NEAREST) == 0) {
-            return TS_E_INVALIDPOINT;
-        }
+        if (!visible && (flags & GXFPF_NEAREST) == 0) return TS_E_INVALIDPOINT;
         u32 hit = 0;
         bool inside = false;
         if (!config.point || !config.point(config.context, client,
                 !visible || (flags & GXFPF_ROUND_NEAREST) != 0, &hit, &inside))
             return TS_E_NOLAYOUT;
-        if ((!inside || !visible) && (flags & GXFPF_NEAREST) == 0)
-            return TS_E_INVALIDPOINT;
-        if (hit > 0x7fffffffu || !position_valid(static_cast<LONG>(hit)))
-            return E_FAIL;
+        if ((!inside || !visible) && (flags & GXFPF_NEAREST) == 0) return TS_E_INVALIDPOINT;
+        if (hit > 0x7fffffffu || !position_valid(static_cast<LONG>(hit))) return E_FAIL;
         *position = static_cast<LONG>(hit);
         return S_OK;
     }
 
     HRESULT STDMETHODCALLTYPE GetTextExt(TsViewCookie view, LONG start, LONG end, RECT* rectangle,
                                          BOOL* clipped) override {
-        if (view != kSecureTextView || !rectangle || !clipped || start < 0 || end < start) {
+        if (view != kSecureTextView || !rectangle || !clipped || start < 0 || end < start)
             return E_INVALIDARG;
-        }
-        if (!has_read_lock()) {
-            return TS_E_NOLOCK;
-        }
-        if (!position_valid(end)) {
-            return TS_E_INVALIDPOS;
-        }
+        if (!has_read_lock()) return TS_E_NOLOCK;
+        if (!position_valid(end)) return TS_E_INVALIDPOS;
         const POINT origin = client_origin();
         if (config.range_geometry) {
             bool range_clipped = false;
@@ -645,9 +520,7 @@ class SecureTextStoreImplementation final : public ITextStoreACP,
             return S_OK;
         }
         SecureTextStoreGeometry geometry{};
-        if (!get_geometry(&geometry)) {
-            return TS_E_NOLAYOUT;
-        }
+        if (!get_geometry(&geometry)) return TS_E_NOLAYOUT;
         *rectangle = screen_rectangle(geometry.text, origin);
         *clipped = geometry.text.left < geometry.window.left || geometry.text.top < geometry.window.top ||
                            geometry.text.right > geometry.window.right || geometry.text.bottom > geometry.window.bottom
@@ -657,36 +530,26 @@ class SecureTextStoreImplementation final : public ITextStoreACP,
     }
 
     HRESULT STDMETHODCALLTYPE GetScreenExt(TsViewCookie view, RECT* rectangle) override {
-        if (view != kSecureTextView || !rectangle) {
-            return E_INVALIDARG;
-        }
+        if (view != kSecureTextView || !rectangle) return E_INVALIDARG;
         SecureTextStoreGeometry geometry{};
-        if (!get_geometry(&geometry)) {
-            return TS_E_NOLAYOUT;
-        }
+        if (!get_geometry(&geometry)) return TS_E_NOLAYOUT;
         const POINT origin = client_origin();
         *rectangle = screen_rectangle(geometry.window, origin);
         return S_OK;
     }
 
     HRESULT STDMETHODCALLTYPE GetWnd(TsViewCookie view, HWND* window) override {
-        if (view != kSecureTextView || !window) {
-            return E_INVALIDARG;
-        }
+        if (view != kSecureTextView || !window) return E_INVALIDARG;
         *window = win32_hwnd(config.window);
         return S_OK;
     }
 
     HRESULT STDMETHODCALLTYPE GetInputScopes(InputScope** scopes, UINT* count) override {
-        if (!scopes || !count) {
-            return E_INVALIDARG;
-        }
+        if (!scopes || !count) return E_INVALIDARG;
         *scopes = nullptr;
         *count = 0;
         auto* values = static_cast<InputScope*>(CoTaskMemAlloc(sizeof(InputScope)));
-        if (!values) {
-            return E_OUTOFMEMORY;
-        }
+        if (!values) return E_OUTOFMEMORY;
         values[0] = native_scope(scope);
         *scopes = values;
         *count = 1;
@@ -694,29 +557,23 @@ class SecureTextStoreImplementation final : public ITextStoreACP,
     }
 
     HRESULT STDMETHODCALLTYPE GetPhrase(BSTR** phrases, UINT* count) override {
-        if (!phrases || !count) {
-            return E_INVALIDARG;
-        }
+        if (!phrases || !count) return E_INVALIDARG;
         *phrases = nullptr;
         *count = 0;
         return S_OK;
     }
 
-    // No regular expression, SRGS grammar or XML describes the field.
     HRESULT STDMETHODCALLTYPE GetRegularExpression(BSTR* expression) override { return no_string(expression); }
     HRESULT STDMETHODCALLTYPE GetSRGS(BSTR* srgs) override { return no_string(srgs); }
     HRESULT STDMETHODCALLTYPE GetXML(BSTR* xml) override { return no_string(xml); }
 
     HRESULT STDMETHODCALLTYPE OnStartComposition(ITfCompositionView* view, BOOL* accepted) override {
         CallbackScope callback(this);
-        if (!accepted) {
-            return E_INVALIDARG;
-        }
+        if (!accepted) return E_INVALIDARG;
         *accepted = FALSE;
         if (!view || !edit || composition.active || composition_view || deferred_operations || cleanup_active ||
-            (context && text_edit_sink_cookie == TF_INVALID_COOKIE)) {
+            (context && text_edit_sink_cookie == TF_INVALID_COOKIE))
             return S_OK;
-        }
         ITfRange* range = nullptr;
         const HRESULT result = view->GetRange(&range);
         if (FAILED(result) || !range) {
@@ -743,22 +600,18 @@ class SecureTextStoreImplementation final : public ITextStoreACP,
         CallbackScope callback(this);
         if (!composition.active || !edit || deferred_operations || cleanup_active ||
             (context && text_edit_sink_cookie == TF_INVALID_COOKIE) || (!view && !new_range) ||
-            (view && view != composition_view)) {
+            (view && view != composition_view))
             return S_OK;
-        }
         ITfRange* owned_range = nullptr;
         ITfRange* range = new_range;
-        if (!range && SUCCEEDED(view->GetRange(&owned_range))) {
-            range = owned_range;
-        }
+        if (!range && SUCCEEDED(view->GetRange(&owned_range))) range = owned_range;
         bool changed = false;
         const bool updated = range && update_composition(range, edit_cookie, &changed);
         const u32 published_revision = composition.revision;
         com_release(owned_range);
         if (updated && changed && composition.active && composition.revision == published_revision &&
-            (!view || composition_view == view)) {
+            (!view || composition_view == view))
             notify_composition_change();
-        }
         return S_OK;
     }
 
@@ -840,9 +693,7 @@ class SecureTextStoreImplementation final : public ITextStoreACP,
     bool attach(bool draining = false) noexcept {
         if (!edit || !IsWindow(win32_hwnd(config.window))) return false;
         if (!draining && (unsafe_teardown() || deferred_queued)) { queue_deferred(deferred_reset | deferred_attach); return true; }
-        if (thread_manager) {
-            return true;
-        }
+        if (thread_manager) return true;
         CallbackScope cleanup(this, true);
         msctf_module = LoadLibraryExW(L"msctf.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
         if (!msctf_module) {
@@ -892,9 +743,8 @@ class SecureTextStoreImplementation final : public ITextStoreACP,
         if (focus_associated && thread_manager) {
             ITfDocumentMgr* replaced = nullptr;
             if (SUCCEEDED(
-                    thread_manager->AssociateFocus(win32_hwnd(config.window), previous_document_manager, &replaced))) {
+                    thread_manager->AssociateFocus(win32_hwnd(config.window), previous_document_manager, &replaced)))
                 com_release(replaced);
-            }
         }
         focus_associated = false;
         com_release(previous_document_manager);
@@ -902,9 +752,7 @@ class SecureTextStoreImplementation final : public ITextStoreACP,
         com_release(display_attribute_manager);
         com_release(category_manager);
         com_release(keystroke_manager);
-        if (manager_activated && thread_manager) {
-            thread_manager->Deactivate();
-        }
+        if (manager_activated && thread_manager) thread_manager->Deactivate();
         manager_activated = false;
         client_id = TF_CLIENTID_NULL;
         com_release(thread_manager);
@@ -917,18 +765,14 @@ class SecureTextStoreImplementation final : public ITextStoreACP,
     }
 
     bool bind(TextInputTarget next_edit, SecureTextInputScope next_scope) noexcept {
-        if (!text_input_ready(next_edit)) {
-            return false;
-        }
+        if (!text_input_ready(next_edit)) return false;
         if (edit == next_edit && scope == next_scope) {
             synchronize();
             return true;
         }
         const bool deferred = unsafe_teardown() || deferred_queued;
         if (deferred) queue_deferred(deferred_reset);
-        if (edit) {
-            text_input_cancel(edit);
-        }
+        if (edit) text_input_cancel(edit);
         clear_composition();
         edit = next_edit;
         scope = next_scope;
@@ -939,9 +783,7 @@ class SecureTextStoreImplementation final : public ITextStoreACP,
     }
 
     void unbind() noexcept {
-        if (!edit) {
-            return;
-        }
+        if (!edit) return;
         const bool deferred = unsafe_teardown() || deferred_queued;
         if (deferred) queue_deferred(deferred_reset);
         text_input_cancel(edit);
@@ -953,15 +795,12 @@ class SecureTextStoreImplementation final : public ITextStoreACP,
     }
 
     void synchronize() noexcept {
-        if (!edit || deferred_operations) {
-            return;
-        }
+        if (!edit || deferred_operations) return;
         u32 length = 0;
         TextInputSelection selection{};
         if (text_input_length(edit, &length) != TextInputResult::unchanged ||
-            text_input_selection(edit, &selection) != TextInputResult::unchanged) {
+            text_input_selection(edit, &selection) != TextInputResult::unchanged)
             return;
-        }
         const u32 revision = text_input_revision(edit);
         const bool text_changed = revision != observed_revision || length != observed_length;
         const bool selection_changed =
@@ -972,12 +811,8 @@ class SecureTextStoreImplementation final : public ITextStoreACP,
         observed_revision = revision;
         observed_length = length;
         observed_selection = selection;
-        if (text_changed) {
-            notify_text_change(change);
-        }
-        if (selection_changed) {
-            notify_selection_change();
-        }
+        if (text_changed) notify_text_change(change);
+        if (selection_changed) notify_selection_change();
     }
 
     void notify_layout() noexcept {
@@ -985,9 +820,8 @@ class SecureTextStoreImplementation final : public ITextStoreACP,
             pending_layout = true;
             return;
         }
-        if (sink && (sink_mask & TS_AS_LAYOUT_CHANGE) != 0) {
+        if (sink && (sink_mask & TS_AS_LAYOUT_CHANGE) != 0)
             sink->OnLayoutChange(TS_LC_CHANGE, kSecureTextView);
-        }
     }
 
   private:
@@ -1018,21 +852,16 @@ class SecureTextStoreImplementation final : public ITextStoreACP,
         if (FAILED(extent) || anchor < 0 || length < 0 ||
             edit != target || text_input_length(target, &document_end) != TextInputResult::unchanged ||
             static_cast<u32>(anchor) > document_end ||
-            static_cast<u32>(length) > document_end - static_cast<u32>(anchor)) {
+            static_cast<u32>(length) > document_end - static_cast<u32>(anchor))
             return false;
-        }
         *start = static_cast<u32>(anchor);
         *end = static_cast<u32>(anchor) + static_cast<u32>(length);
         return true;
     }
 
     bool ensure_display_attribute_managers() noexcept {
-        if (category_manager && display_attribute_manager) {
-            return true;
-        }
-        if (!msctf_module) {
-            return false;
-        }
+        if (category_manager && display_attribute_manager) return true;
+        if (!msctf_module) return false;
         const auto create_category = reinterpret_cast<TfCreateCategoryMgrFunction>(
             GetProcAddress(msctf_module, "TF_CreateCategoryMgr"));
         const auto create_display = reinterpret_cast<TfCreateDisplayAttributeMgrFunction>(
@@ -1053,9 +882,8 @@ class SecureTextStoreImplementation final : public ITextStoreACP,
                                  TextCompositionSpan* span, TfEditCookie read_cookie,
                                  const TextInputTarget& target) noexcept {
         VARIANT value{};
-        if (property->GetValue(read_cookie, range, &value) != S_OK || value.vt != VT_I4) {
+        if (property->GetValue(read_cookie, range, &value) != S_OK || value.vt != VT_I4)
             return value.vt == VT_EMPTY;
-        }
         if (edit != target || deferred_operations || !ensure_display_attribute_managers()) return false;
         GUID identifier{};
         ITfDisplayAttributeInfo* information = nullptr;
@@ -1067,29 +895,22 @@ class SecureTextStoreImplementation final : public ITextStoreACP,
         const HRESULT described =
             SUCCEEDED(fetched) && information ? information->GetAttributeInfo(&native) : E_FAIL;
         com_release(information);
-        if (FAILED(described)) {
-            return false;
-        }
+        if (FAILED(described)) return false;
         span->line_style = composition_line_style(native.lsStyle);
         span->attribute = composition_attribute(native.bAttr);
         span->bold_line = native.fBoldLine != FALSE;
-        if (composition_rgb(native.crText, &span->text_rgb)) {
+        if (composition_rgb(native.crText, &span->text_rgb))
             span->color_flags |= text_composition_color_text;
-        }
-        if (composition_rgb(native.crBk, &span->background_rgb)) {
+        if (composition_rgb(native.crBk, &span->background_rgb))
             span->color_flags |= text_composition_color_background;
-        }
-        if (composition_rgb(native.crLine, &span->line_rgb)) {
+        if (composition_rgb(native.crLine, &span->line_rgb))
             span->color_flags |= text_composition_color_line;
-        }
         return true;
     }
 
     bool collect_display_spans(ITfRange* composition_range, SecureTextComposition* next, TfEditCookie read_cookie,
                                const TextInputTarget& target) noexcept {
-        if (!context) {
-            return false;
-        }
+        if (!context) return false;
         ITfProperty* property = nullptr;
         IEnumTfRanges* ranges = nullptr;
         if (FAILED(context->GetProperty(kDisplayAttributeProperty, &property)) || !property ||
@@ -1105,9 +926,7 @@ class SecureTextStoreImplementation final : public ITextStoreACP,
             const HRESULT result = ranges->Next(1, &range, &fetched);
             if (result != S_OK || fetched != 1 || !range) {
                 com_release(range);
-                if (result != S_FALSE) {
-                    complete = false;
-                }
+                if (result != S_FALSE) complete = false;
                 break;
             }
             u32 start = 0;
@@ -1120,9 +939,8 @@ class SecureTextStoreImplementation final : public ITextStoreACP,
                         complete = false;
                     } else {
                         TextCompositionSpan span = default_composition_span(start, end);
-                        if (!apply_display_attribute(property, range, &span, read_cookie, target)) {
+                        if (!apply_display_attribute(property, range, &span, read_cookie, target))
                             complete = false;
-                        }
                         next->spans[next->span_count++] = span;
                     }
                 }
@@ -1154,9 +972,8 @@ class SecureTextStoreImplementation final : public ITextStoreACP,
         next->end = end;
         next->active = true;
         next->complete = collect_display_spans(range, next, read_cookie, target);
-        if (next->span_count == 0 && end > start) {
+        if (next->span_count == 0 && end > start)
             next->spans[next->span_count++] = default_composition_span(start, end);
-        }
         return true;
     }
 
@@ -1216,25 +1033,20 @@ class SecureTextStoreImplementation final : public ITextStoreACP,
     }
 
     bool position_valid(LONG position) const noexcept {
-        if (position < 0) {
-            return false;
-        }
+        if (position < 0) return false;
         u32 length = 0;
         return document_length(&length) && static_cast<u32>(position) <= length;
     }
 
     HRESULT replace(u32 start, u32 end, const WCHAR* text, ULONG count,
                     TS_TEXTCHANGE* text_change) noexcept {
-        if (!edit) {
-            return E_FAIL;
-        }
+        if (!edit) return E_FAIL;
         TextInputChange change{};
         const TextInputResult result = text_input_replace(
             edit, start, end, ConstSlice<u16>{reinterpret_cast<const u16*>(text), static_cast<u32>(count)},
             &change);
-        if (result != TextInputResult::changed && result != TextInputResult::unchanged) {
+        if (result != TextInputResult::changed && result != TextInputResult::unchanged)
             return edit_result_hresult(result);
-        }
         *text_change = TS_TEXTCHANGE{static_cast<LONG>(change.start), static_cast<LONG>(change.old_end),
                                      static_cast<LONG>(change.new_end)};
         observe();
@@ -1253,34 +1065,23 @@ class SecureTextStoreImplementation final : public ITextStoreACP,
             return;
         }
         observed_revision = text_input_revision(edit);
-        if (text_input_length(edit, &observed_length) != TextInputResult::unchanged) {
-            observed_length = 0;
-        }
-        if (text_input_selection(edit, &observed_selection) != TextInputResult::unchanged) {
+        if (text_input_length(edit, &observed_length) != TextInputResult::unchanged) observed_length = 0;
+        if (text_input_selection(edit, &observed_selection) != TextInputResult::unchanged)
             reset_value<TextInputSelection>(&observed_selection);
-        }
     }
 
     void notify_text_change(const TS_TEXTCHANGE& change) noexcept {
-        if (lock_flags != 0) {
-            return;
-        }
-        if (sink && (sink_mask & TS_AS_TEXT_CHANGE) != 0) {
-            sink->OnTextChange(0, &change);
-        }
+        if (lock_flags != 0) return;
+        if (sink && (sink_mask & TS_AS_TEXT_CHANGE) != 0) sink->OnTextChange(0, &change);
         notify_layout();
     }
 
     void notify_selection_change() noexcept {
-        if (lock_flags == 0 && sink && (sink_mask & TS_AS_SEL_CHANGE) != 0) {
-            sink->OnSelectionChange();
-        }
+        if (lock_flags == 0 && sink && (sink_mask & TS_AS_SEL_CHANGE) != 0) sink->OnSelectionChange();
     }
 
     void flush_layout() noexcept {
-        if (!pending_layout) {
-            return;
-        }
+        if (!pending_layout) return;
         pending_layout = false;
         notify_layout();
     }
@@ -1306,9 +1107,7 @@ class SecureTextStoreImplementation final : public ITextStoreACP,
     }
 
     bool create_context() noexcept {
-        if (!document_manager || context || client_id == TF_CLIENTID_NULL) {
-            return false;
-        }
+        if (!document_manager || context || client_id == TF_CLIENTID_NULL) return false;
         if (FAILED(document_manager->CreateContext(client_id, 0, static_cast<ITextStoreACP*>(this),
                                                    &context, &edit_cookie)) ||
             !context) {
@@ -1363,8 +1162,7 @@ class SecureTextStoreImplementation final : public ITextStoreACP,
 
     bool rebuild_context() noexcept {
         CallbackScope cleanup(this, true);
-        if (!destroy_context(true)) return false;
-        return deferred_operations || create_context();
+        return destroy_context(true) && (deferred_operations || create_context());
     }
 };
 
@@ -1401,13 +1199,9 @@ bool secure_text_store_process_deferred() noexcept {
 }
 
 bool secure_text_store_initialize(SecureTextStore* store, SecureTextStoreConfig config) noexcept {
-    if (store->implementation || !config.window) {
-        return false;
-    }
+    if (store->implementation || !config.window) return false;
     void* memory = heap_allocate(sizeof(SecureTextStoreImplementation));
-    if (!memory) {
-        return false;
-    }
+    if (!memory) return false;
     auto* value = new (memory) SecureTextStoreImplementation{};
     value->config = config;
     store->implementation = value;
@@ -1416,9 +1210,7 @@ bool secure_text_store_initialize(SecureTextStore* store, SecureTextStoreConfig 
 
 void secure_text_store_release(SecureTextStore* store) noexcept {
     auto* value = implementation(store);
-    if (!value) {
-        return;
-    }
+    if (!value) return;
     store->implementation = nullptr;
     value->unbind();
     if (value->key_depth) value->detach_after_key = true;
@@ -1449,38 +1241,29 @@ bool secure_text_store_bind_target(SecureTextStore* store, TextInputTarget targe
 
 void secure_text_store_unbind(SecureTextStore* store) noexcept {
     auto* value = implementation(store);
-    if (value) {
-        value->unbind();
-    }
+    if (value) value->unbind();
 }
 
 void secure_text_store_set_window_focus(SecureTextStore* store, bool focused) noexcept {
     auto* value = implementation(store);
-    if (value && value->thread_manager) {
+    if (value && value->thread_manager)
         value->thread_manager->SetFocus(focused ? value->document_manager : nullptr);
-    }
 }
 
 void secure_text_store_synchronize(SecureTextStore* store) noexcept {
     auto* value = implementation(store);
-    if (value) {
-        value->synchronize();
-    }
+    if (value) value->synchronize();
 }
 
 void secure_text_store_notify_layout(SecureTextStore* store) noexcept {
     auto* value = implementation(store);
-    if (value) {
-        value->notify_layout();
-    }
+    if (value) value->notify_layout();
 }
 
 bool secure_text_store_composition(const SecureTextStore& store,
                                    SecureTextComposition* composition) noexcept {
     const auto* value = implementation(store);
-    if (!value) {
-        return false;
-    }
+    if (!value) return false;
     copy_value(composition, value->composition);
     return true;
 }

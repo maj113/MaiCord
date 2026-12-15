@@ -19,9 +19,7 @@ struct SpellTokenizer {
     Utf8View text;
     u32 cursor;
 };
-constexpr SpellTokenizer spell_tokenizer(Utf8View text) noexcept {
-    return {text, 0};
-}
+constexpr SpellTokenizer spell_tokenizer(Utf8View text) noexcept { return {text, 0}; }
 // Iterates from the start of the text; code-fence state depends on it.
 bool spell_tokenizer_next(SpellTokenizer* tokenizer, SpellToken* token) noexcept;
 

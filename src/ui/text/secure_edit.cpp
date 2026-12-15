@@ -3,38 +3,27 @@
 
 #include "maicord/core/memory.hpp"
 
-
 namespace maicord {
 namespace {
 
 bool ready(const SecureEdit* edit) noexcept {
-    return edit && edit->storage.data && edit->storage.locked && edit->storage.capacity != 0 &&
+    return edit && edit->storage.data && edit->storage.capacity != 0 &&
            edit->anchor <= edit->storage.bytes && edit->caret <= edit->storage.bytes;
 }
 
-u32 selection_begin(const SecureEdit& edit) noexcept {
-    return minimum(edit.anchor, edit.caret);
-}
+u32 selection_begin(const SecureEdit& edit) noexcept { return minimum(edit.anchor, edit.caret); }
 
-u32 selection_end(const SecureEdit& edit) noexcept {
-    return maximum(edit.anchor, edit.caret);
-}
+u32 selection_end(const SecureEdit& edit) noexcept { return maximum(edit.anchor, edit.caret); }
 
 u32 previous_boundary(const SecureEdit& edit, u32 position) noexcept {
-    if (position == 0) {
-        return 0;
-    }
+    if (position == 0) return 0;
     u32 offset = position - 1;
-    while (offset != 0 && (edit.storage.data[offset] & 0xC0u) == 0x80u) {
-        --offset;
-    }
+    while (offset != 0 && (edit.storage.data[offset] & 0xC0u) == 0x80u) --offset;
     return offset;
 }
 
 u32 next_boundary(const SecureEdit& edit, u32 position) noexcept {
-    if (position >= edit.storage.bytes) {
-        return edit.storage.bytes;
-    }
+    if (position >= edit.storage.bytes) return edit.storage.bytes;
     const Utf8DecodeResult decoded = utf8_decode_one(
         reinterpret_cast<const char*>(edit.storage.data + position), edit.storage.bytes - position);
     return decoded.valid ? position + decoded.width : edit.storage.bytes;
@@ -58,21 +47,16 @@ SecureEditResult replace_selection(SecureEdit* edit, const char* inserted, u32 i
     const u32 old_bytes = edit->storage.bytes;
     const u32 retained = old_bytes - removed;
     if (inserted_bytes > edit->storage.capacity - retained ||
-        !codepoints_fit(*edit, begin, end, inserted_codepoints)) {
+        !codepoints_fit(*edit, begin, end, inserted_codepoints))
         return SecureEditResult::capacity;
-    }
-    if (removed == 0 && inserted_bytes == 0) {
-        return SecureEditResult::unchanged;
-    }
+    if (removed == 0 && inserted_bytes == 0) return SecureEditResult::unchanged;
     secure_edit_history_begin(edit, begin, removed, inserted_bytes,
         original_anchor == ~0u ? edit->anchor : original_anchor, edit->caret, input, time_ms);
     const u32 tail_bytes = old_bytes - end;
     copy_bytes(edit->storage.data + begin + inserted_bytes, edit->storage.data + end, tail_bytes);
     copy_bytes(edit->storage.data + begin, inserted, inserted_bytes);
     const u32 new_bytes = retained + inserted_bytes;
-    if (new_bytes < old_bytes) {
-        secure_clear_bytes(edit->storage.data + new_bytes, old_bytes - new_bytes);
-    }
+    if (new_bytes < old_bytes) secure_clear_bytes(edit->storage.data + new_bytes, old_bytes - new_bytes);
     edit->storage.bytes = new_bytes;
     edit->anchor = begin + inserted_bytes;
     edit->caret = edit->anchor;
@@ -122,9 +106,7 @@ u32 units_before(const SecureEdit& edit, u32 byte_position, bool utf16) noexcept
     while (offset < byte_position) {
         const Utf8DecodeResult decoded = utf8_decode_one(
             reinterpret_cast<const char*>(edit.storage.data + offset), edit.storage.bytes - offset);
-        if (!decoded.valid || offset + decoded.width > byte_position) {
-            return ~0u;
-        }
+        if (!decoded.valid || offset + decoded.width > byte_position) return ~0u;
         units += utf16 && decoded.codepoint > 0xFFFFu ? 2u : 1u;
         offset += decoded.width;
     }
@@ -138,13 +120,9 @@ u32 byte_for_units(const SecureEdit& edit, u32 target, bool utf16) noexcept {
     while (offset < edit.storage.bytes && units < target) {
         const Utf8DecodeResult decoded = utf8_decode_one(
             reinterpret_cast<const char*>(edit.storage.data + offset), edit.storage.bytes - offset);
-        if (!decoded.valid) {
-            return ~0u;
-        }
+        if (!decoded.valid) return ~0u;
         const u32 width = utf16 && decoded.codepoint > 0xFFFFu ? 2u : 1u;
-        if (units + width > target) {
-            return ~0u;
-        }
+        if (units + width > target) return ~0u;
         units += width;
         offset += decoded.width;
     }
@@ -152,25 +130,17 @@ u32 byte_for_units(const SecureEdit& edit, u32 target, bool utf16) noexcept {
 }
 
 bool decode_utf16_one(const ConstSlice<u16>& input, u32 offset, u32* codepoint, u32* width) noexcept {
-    if (offset >= input.count) {
-        return false;
-    }
+    if (offset >= input.count) return false;
     const u32 first = input[offset];
     if (first >= 0xD800u && first <= 0xDBFFu) {
-        if (offset + 1 >= input.count) {
-            return false;
-        }
+        if (offset + 1 >= input.count) return false;
         const u32 second = input[offset + 1];
-        if (second < 0xDC00u || second > 0xDFFFu) {
-            return false;
-        }
+        if (second < 0xDC00u || second > 0xDFFFu) return false;
         *codepoint = 0x10000u + ((first - 0xD800u) << 10) + (second - 0xDC00u);
         *width = 2;
         return true;
     }
-    if (first >= 0xDC00u && first <= 0xDFFFu) {
-        return false;
-    }
+    if (first >= 0xDC00u && first <= 0xDFFFu) return false;
     *codepoint = first;
     *width = 1;
     return true;
@@ -195,13 +165,9 @@ SecureEditResult select_range(SecureEdit* edit, u32 position,
 
 bool secure_edit_initialize(SecureEdit* edit, u32 capacity, bool password,
                             SecureEditPolicy policy) noexcept {
-    if (capacity == 0 || (password && policy.multiline)) {
-        return false;
-    }
+    if (capacity == 0 || (password && policy.multiline)) return false;
     reset_value<SecureEdit>(edit);
-    if (!secure_buffer_initialize(&edit->storage, capacity).ok()) {
-        return false;
-    }
+    if (!secure_buffer_initialize(&edit->storage, capacity).ok()) return false;
     edit->password = password;
     edit->multiline = policy.multiline;
     edit->maximum_codepoints = policy.maximum_codepoints;
@@ -215,18 +181,13 @@ void secure_edit_release(SecureEdit* edit) noexcept {
 }
 
 SecureEditResult secure_edit_assign(SecureEdit* edit, const Utf8View& text) noexcept {
-    if (!ready(edit) || (!text.data && text.bytes != 0)) {
-        return SecureEditResult::invalid_input;
-    }
+    if (!ready(edit) || (!text.data && text.bytes != 0)) return SecureEditResult::invalid_input;
     const auto validation = utf8_validate(text);
-    if (!validation.valid) {
-        return SecureEditResult::invalid_utf8;
-    }
+    if (!validation.valid) return SecureEditResult::invalid_utf8;
     if (!text_allowed(*edit, text)) return SecureEditResult::invalid_input;
     if (text.bytes > edit->storage.capacity ||
-        (edit->maximum_codepoints != 0 && validation.codepoints > edit->maximum_codepoints)) {
+        (edit->maximum_codepoints != 0 && validation.codepoints > edit->maximum_codepoints))
         return SecureEditResult::capacity;
-    }
     secure_edit_reset_history(edit);
     if (text.bytes == edit->storage.bytes && bytes_equal(edit->storage.data, text.data, text.bytes)) {
         edit->anchor = text.bytes;
@@ -236,9 +197,8 @@ SecureEditResult secure_edit_assign(SecureEdit* edit, const Utf8View& text) noex
     }
     if (!secure_buffer_assign(&edit->storage,
                               ConstSlice<u8>{reinterpret_cast<const u8*>(text.data), text.bytes})
-             .ok()) {
+             .ok())
         return SecureEditResult::invalid_input;
-    }
     edit->anchor = text.bytes;
     edit->caret = text.bytes;
     edit->pending_high_surrogate = 0;
@@ -247,9 +207,7 @@ SecureEditResult secure_edit_assign(SecureEdit* edit, const Utf8View& text) noex
 }
 
 SecureEditResult secure_edit_clear(SecureEdit* edit) noexcept {
-    if (!ready(edit)) {
-        return SecureEditResult::invalid_input;
-    }
+    if (!ready(edit)) return SecureEditResult::invalid_input;
     secure_edit_reset_history(edit);
     const bool text_changed = edit->storage.bytes != 0;
     const bool changed =
@@ -258,16 +216,12 @@ SecureEditResult secure_edit_clear(SecureEdit* edit) noexcept {
     edit->anchor = 0;
     edit->caret = 0;
     edit->pending_high_surrogate = 0;
-    if (text_changed) {
-        ++edit->revision;
-    }
+    if (text_changed) ++edit->revision;
     return changed ? SecureEditResult::changed : SecureEditResult::unchanged;
 }
 
 SecureEditResult secure_edit_insert_scalar(SecureEdit* edit, u32 codepoint, u64 time_ms) noexcept {
-    if (!ready(edit) || !scalar_allowed(*edit, codepoint)) {
-        return SecureEditResult::invalid_input;
-    }
+    if (!ready(edit) || !scalar_allowed(*edit, codepoint)) return SecureEditResult::invalid_input;
     char encoded[4]{};
     const u8 bytes = utf8_encode(codepoint, encoded);
     return bytes != 0 ? replace_selection(edit, encoded, bytes, 1, ~0u,
@@ -276,29 +230,21 @@ SecureEditResult secure_edit_insert_scalar(SecureEdit* edit, u32 codepoint, u64 
 }
 
 SecureEditResult secure_edit_insert_utf8(SecureEdit* edit, const Utf8View& text) noexcept {
-    if (!ready(edit) || (!text.data && text.bytes != 0)) {
-        return SecureEditResult::invalid_input;
-    }
+    if (!ready(edit) || (!text.data && text.bytes != 0)) return SecureEditResult::invalid_input;
     const Utf8Validation validation = utf8_validate(text);
-    if (!validation.valid) {
-        return SecureEditResult::invalid_utf8;
-    }
+    if (!validation.valid) return SecureEditResult::invalid_utf8;
     if (!text_allowed(*edit, text)) return SecureEditResult::invalid_input;
     return replace_selection(edit, text.data, text.bytes, validation.codepoints);
 }
 
 SecureEditResult secure_edit_insert_utf16(SecureEdit* edit, u16 code_unit, u64 time_ms) noexcept {
-    if (!ready(edit)) {
-        return SecureEditResult::invalid_input;
-    }
+    if (!ready(edit)) return SecureEditResult::invalid_input;
     if (code_unit >= 0xD800u && code_unit <= 0xDBFFu) {
         edit->pending_high_surrogate = code_unit;
         return SecureEditResult::pending_surrogate;
     }
     if (code_unit >= 0xDC00u && code_unit <= 0xDFFFu) {
-        if (edit->pending_high_surrogate == 0) {
-            return SecureEditResult::invalid_input;
-        }
+        if (edit->pending_high_surrogate == 0) return SecureEditResult::invalid_input;
         const u32 high = edit->pending_high_surrogate - 0xD800u;
         const u32 low = code_unit - 0xDC00u;
         edit->pending_high_surrogate = 0;
@@ -309,38 +255,24 @@ SecureEditResult secure_edit_insert_utf16(SecureEdit* edit, u16 code_unit, u64 t
 }
 
 SecureEditResult secure_edit_backspace(SecureEdit* edit, u64 time_ms) noexcept {
-    if (!ready(edit)) {
-        return SecureEditResult::invalid_input;
-    }
-    if (edit->anchor != edit->caret) {
-        return replace_selection(edit, nullptr, 0);
-    }
-    if (edit->caret == 0) {
-        return SecureEditResult::unchanged;
-    }
+    if (!ready(edit)) return SecureEditResult::invalid_input;
+    if (edit->anchor != edit->caret) return replace_selection(edit, nullptr, 0);
+    if (edit->caret == 0) return SecureEditResult::unchanged;
     edit->anchor = previous_boundary(*edit, edit->caret);
     return replace_selection(edit, nullptr, 0, 0, edit->caret, TextEditHistoryInput::backspace, time_ms);
 }
 
 SecureEditResult secure_edit_delete_forward(SecureEdit* edit, u64 time_ms) noexcept {
-    if (!ready(edit)) {
-        return SecureEditResult::invalid_input;
-    }
-    if (edit->anchor != edit->caret) {
-        return replace_selection(edit, nullptr, 0);
-    }
-    if (edit->caret == edit->storage.bytes) {
-        return SecureEditResult::unchanged;
-    }
+    if (!ready(edit)) return SecureEditResult::invalid_input;
+    if (edit->anchor != edit->caret) return replace_selection(edit, nullptr, 0);
+    if (edit->caret == edit->storage.bytes) return SecureEditResult::unchanged;
     edit->anchor = next_boundary(*edit, edit->caret);
     return replace_selection(edit, nullptr, 0, 0, edit->caret, TextEditHistoryInput::delete_forward, time_ms);
 }
 
 SecureEditResult secure_edit_move(SecureEdit* edit, SecureEditMove movement,
                                   bool extend_selection) noexcept {
-    if (!ready(edit)) {
-        return SecureEditResult::invalid_input;
-    }
+    if (!ready(edit)) return SecureEditResult::invalid_input;
     u32 position = edit->caret;
     if (movement == SecureEditMove::line_home || movement == SecureEditMove::line_end) {
         position = line_boundary(*edit, position, movement == SecureEditMove::line_home);
@@ -364,8 +296,7 @@ SecureEditResult secure_edit_move(SecureEdit* edit, SecureEditMove movement,
             position = edit->storage.bytes;
             break;
         case SecureEditMove::line_home:
-        case SecureEditMove::line_end:
-            break;
+        case SecureEditMove::line_end: break;
         }
     }
     return set_selection(edit, extend_selection ? edit->anchor : position, position);
@@ -373,20 +304,14 @@ SecureEditResult secure_edit_move(SecureEdit* edit, SecureEditMove movement,
 
 SecureEditResult secure_edit_set_codepoint(SecureEdit* edit, u32 codepoint,
                                            bool extend_selection) noexcept {
-    if (!ready(edit)) {
-        return SecureEditResult::invalid_input;
-    }
+    if (!ready(edit)) return SecureEditResult::invalid_input;
     const u32 position = byte_for_units(*edit, codepoint, false);
-    if (position == ~0u) {
-        return SecureEditResult::invalid_input;
-    }
+    if (position == ~0u) return SecureEditResult::invalid_input;
     return set_selection(edit, extend_selection ? edit->anchor : position, position);
 }
 
 SecureEditResult secure_edit_select_all(SecureEdit* edit) noexcept {
-    if (!ready(edit)) {
-        return SecureEditResult::invalid_input;
-    }
+    if (!ready(edit)) return SecureEditResult::invalid_input;
     return set_selection(edit, 0, edit->storage.bytes);
 }
 
@@ -399,9 +324,7 @@ SecureEditResult secure_edit_select_line(SecureEdit* edit, u32 position) noexcep
 }
 
 void secure_edit_cancel_composition(SecureEdit* edit) noexcept {
-    if (edit) {
-        edit->pending_high_surrogate = 0;
-    }
+    if (edit) edit->pending_high_surrogate = 0;
 }
 
 ConstSlice<u8> secure_edit_view(const SecureEdit& edit) noexcept {
@@ -409,58 +332,40 @@ ConstSlice<u8> secure_edit_view(const SecureEdit& edit) noexcept {
 }
 
 SecureEditResult secure_edit_utf16_length(const SecureEdit& edit, u32* units) noexcept {
-    if (!units || !ready(&edit)) {
-        return SecureEditResult::invalid_input;
-    }
+    if (!units || !ready(&edit)) return SecureEditResult::invalid_input;
     const u32 result = units_before(edit, edit.storage.bytes, true);
-    if (result == ~0u) {
-        return SecureEditResult::invalid_utf8;
-    }
+    if (result == ~0u) return SecureEditResult::invalid_utf8;
     *units = result;
     return SecureEditResult::unchanged;
 }
 
 SecureEditResult secure_edit_utf16_selection(const SecureEdit& edit,
                                              SecureEditUtf16Selection* selection) noexcept {
-    if (!selection || !ready(&edit)) {
-        return SecureEditResult::invalid_input;
-    }
+    if (!selection || !ready(&edit)) return SecureEditResult::invalid_input;
     const u32 anchor = units_before(edit, edit.anchor, true);
     const u32 caret = units_before(edit, edit.caret, true);
-    if (anchor == ~0u || caret == ~0u) {
-        return SecureEditResult::invalid_utf8;
-    }
+    if (anchor == ~0u || caret == ~0u) return SecureEditResult::invalid_utf8;
     *selection = SecureEditUtf16Selection{anchor, caret};
     return SecureEditResult::unchanged;
 }
 
 SecureEditResult secure_edit_codepoint_from_utf16(const SecureEdit& edit, u32 position,
                                                   u32* codepoint) noexcept {
-    if (!ready(&edit)) {
-        return SecureEditResult::invalid_input;
-    }
+    if (!ready(&edit)) return SecureEditResult::invalid_input;
     const u32 byte = byte_for_units(edit, position, true);
-    if (byte == ~0u) {
-        return SecureEditResult::invalid_utf16;
-    }
+    if (byte == ~0u) return SecureEditResult::invalid_utf16;
     const u32 value = units_before(edit, byte, false);
-    if (value == ~0u) {
-        return SecureEditResult::invalid_utf8;
-    }
+    if (value == ~0u) return SecureEditResult::invalid_utf8;
     *codepoint = value;
     return SecureEditResult::unchanged;
 }
 
 SecureEditResult secure_edit_set_utf16_selection(SecureEdit* edit,
                                                  SecureEditUtf16Selection selection) noexcept {
-    if (!ready(edit)) {
-        return SecureEditResult::invalid_input;
-    }
+    if (!ready(edit)) return SecureEditResult::invalid_input;
     const u32 anchor = byte_for_units(*edit, selection.anchor, true);
     const u32 caret = byte_for_units(*edit, selection.caret, true);
-    if (anchor == ~0u || caret == ~0u) {
-        return SecureEditResult::invalid_utf16;
-    }
+    if (anchor == ~0u || caret == ~0u) return SecureEditResult::invalid_utf16;
     return set_selection(edit, anchor, caret);
 }
 
@@ -473,31 +378,23 @@ SecureEditResult secure_edit_copy_utf16(const SecureEdit& edit, u32 start, u32 e
 }
 SecureEditResult secure_edit_replace_utf16(SecureEdit* edit, u32 start, u32 end, const ConstSlice<u16>& input,
                                            SecureEditUtf16Change* change) noexcept {
-    if ((!input.data && input.count != 0) || !ready(edit) || start > end) {
+    if ((!input.data && input.count != 0) || !ready(edit) || start > end)
         return SecureEditResult::invalid_input;
-    }
-    if (input.count > edit->storage.capacity * 2u) {
-        return SecureEditResult::capacity;
-    }
+    if (input.count > edit->storage.capacity * 2u) return SecureEditResult::capacity;
     const u32 begin_byte = byte_for_units(*edit, start, true);
     const u32 end_byte = byte_for_units(*edit, end, true);
-    if (begin_byte == ~0u || end_byte == ~0u) {
-        return SecureEditResult::invalid_utf16;
-    }
+    if (begin_byte == ~0u || end_byte == ~0u) return SecureEditResult::invalid_utf16;
     u32 input_offset = 0;
     u32 inserted_bytes = 0;
     u32 inserted_codepoints = 0;
     while (input_offset < input.count) {
         u32 codepoint = 0;
         u32 width = 0;
-        if (!decode_utf16_one(input, input_offset, &codepoint, &width) || !scalar_allowed(*edit, codepoint)) {
+        if (!decode_utf16_one(input, input_offset, &codepoint, &width) || !scalar_allowed(*edit, codepoint))
             return SecureEditResult::invalid_utf16;
-        }
         char encoded[4]{};
         const u8 bytes = utf8_encode(codepoint, encoded);
-        if (bytes == 0 || inserted_bytes > ~0u - bytes) {
-            return SecureEditResult::invalid_utf16;
-        }
+        if (bytes == 0 || inserted_bytes > ~0u - bytes) return SecureEditResult::invalid_utf16;
         inserted_bytes += bytes;
         ++inserted_codepoints;
         input_offset += width;
@@ -506,13 +403,10 @@ SecureEditResult secure_edit_replace_utf16(SecureEdit* edit, u32 start, u32 end,
     const u32 removed_bytes = end_byte - begin_byte;
     const u32 retained_bytes = old_bytes - removed_bytes;
     if (inserted_bytes > edit->storage.capacity - retained_bytes ||
-        !codepoints_fit(*edit, begin_byte, end_byte, inserted_codepoints)) {
+        !codepoints_fit(*edit, begin_byte, end_byte, inserted_codepoints))
         return SecureEditResult::capacity;
-    }
     *change = SecureEditUtf16Change{start, end, start + input.count};
-    if (removed_bytes == 0 && inserted_bytes == 0) {
-        return SecureEditResult::unchanged;
-    }
+    if (removed_bytes == 0 && inserted_bytes == 0) return SecureEditResult::unchanged;
     secure_edit_history_begin(edit, begin_byte, removed_bytes, inserted_bytes, edit->anchor, edit->caret);
     const u32 tail_bytes = old_bytes - end_byte;
     copy_bytes(edit->storage.data + begin_byte + inserted_bytes, edit->storage.data + end_byte, tail_bytes);
@@ -525,9 +419,7 @@ SecureEditResult secure_edit_replace_utf16(SecureEdit* edit, u32 start, u32 end,
         input_offset += width;
     }
     const u32 new_bytes = retained_bytes + inserted_bytes;
-    if (new_bytes < old_bytes) {
-        secure_clear_bytes(edit->storage.data + new_bytes, old_bytes - new_bytes);
-    }
+    if (new_bytes < old_bytes) secure_clear_bytes(edit->storage.data + new_bytes, old_bytes - new_bytes);
     edit->storage.bytes = new_bytes;
     edit->anchor = destination;
     edit->caret = destination;
@@ -541,19 +433,14 @@ SecureEditResult secure_edit_render_window(const SecureEdit& edit, u32 maximum_c
                                            const Slice<char>& output, u32* output_bytes,
                                            SecureEditRenderWindow* window) noexcept {
     if (maximum_codepoints == 0 || (!output.data && output.count != 0) ||
-        !ready(&edit)) {
+        !ready(&edit))
         return SecureEditResult::invalid_input;
-    }
     const Utf8Validation validation =
         utf8_validate(Utf8View{reinterpret_cast<const char*>(edit.storage.data), edit.storage.bytes});
-    if (!validation.valid) {
-        return SecureEditResult::invalid_utf8;
-    }
+    if (!validation.valid) return SecureEditResult::invalid_utf8;
     const u32 anchor = units_before(edit, edit.anchor, false);
     const u32 caret = units_before(edit, edit.caret, false);
-    if (anchor == ~0u || caret == ~0u) {
-        return SecureEditResult::invalid_utf8;
-    }
+    if (anchor == ~0u || caret == ~0u) return SecureEditResult::invalid_utf8;
     u32 first = 0;
     if (validation.codepoints > maximum_codepoints) {
         const u32 selection_first = minimum(anchor, caret);
@@ -562,21 +449,16 @@ SecureEditResult secure_edit_render_window(const SecureEdit& edit, u32 maximum_c
                     ? selection_last > maximum_codepoints ? selection_last - maximum_codepoints : 0
                 : caret > maximum_codepoints ? caret - maximum_codepoints
                                              : 0;
-        if (first + maximum_codepoints > validation.codepoints) {
+        if (first + maximum_codepoints > validation.codepoints)
             first = validation.codepoints - maximum_codepoints;
-        }
     }
     const u32 visible = minimum(maximum_codepoints, validation.codepoints - first);
     const u32 last = first + visible;
     const u32 begin_byte = byte_for_units(edit, first, false);
     const u32 end_byte = byte_for_units(edit, last, false);
-    if (begin_byte == ~0u || end_byte == ~0u) {
-        return SecureEditResult::invalid_utf8;
-    }
+    if (begin_byte == ~0u || end_byte == ~0u) return SecureEditResult::invalid_utf8;
     const u32 required = edit.password ? visible * 3u : end_byte - begin_byte;
-    if (required > output.count || (required != 0 && !output.data)) {
-        return SecureEditResult::capacity;
-    }
+    if (required > output.count || (required != 0 && !output.data)) return SecureEditResult::capacity;
     if (edit.password) {
         for (u32 index = 0; index < visible; ++index) {
             output.data[index * 3u] = static_cast<char>(0xE2u);

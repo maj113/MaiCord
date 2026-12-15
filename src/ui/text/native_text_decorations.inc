@@ -1,12 +1,8 @@
 namespace {
 constexpr u32 native_decoration_flags=text_style_underline|text_style_strikethrough|text_style_monospace|text_style_code_block|text_style_spoiler|text_style_mention|text_style_quote|text_style_list_bullet;
-float decoration_add(float a,float b) noexcept {return _mm_cvtss_f32(_mm_add_ss(_mm_set_ss(a),_mm_set_ss(b)));}
-float decoration_sub(float a,float b) noexcept {return _mm_cvtss_f32(_mm_sub_ss(_mm_set_ss(a),_mm_set_ss(b)));}
-float decoration_mul(float a,float b) noexcept {return _mm_cvtss_f32(_mm_mul_ss(_mm_set_ss(a),_mm_set_ss(b)));}
-float decoration_div(float a,float b) noexcept {return _mm_cvtss_f32(_mm_div_ss(_mm_set_ss(a),_mm_set_ss(b)));}
 float decoration_width(const NativeTextContext& owner,u32 run,const ShapedText* drawn) noexcept {
     if(!drawn||!drawn->runs[run].glyph_count)return owner.paragraph_runs[run].width;
-    const auto& r=drawn->runs[run];float width=0;for(u32 g=0;g<r.glyph_count;++g)width=decoration_add(width,drawn->glyphs[r.first_glyph+g].advance);return width;
+    const auto& r=drawn->runs[run];float width=0;for(u32 g=0;g<r.glyph_count;++g)width+=drawn->glyphs[r.first_glyph+g].advance;return width;
 }
 bool decoration_inverse_order(ShapedText& drawn,u32 first,u32 count) noexcept {
     // The line publisher stores logical->visual ordinals in unpublished source
@@ -119,8 +115,8 @@ __declspec(noinline) bool native_styled_range(const NativeTextContext& owner,con
                     const auto& r=drawn->runs[index];float offset=0;
                     if(r.glyph_count){const u32 glyph=drawn->clusters[first];if(glyph<r.first_glyph||glyph>r.first_glyph+r.glyph_count)return false;
                         const u32 begin=(r.bidi_level&1)?glyph:r.first_glyph,last=(r.bidi_level&1)?r.first_glyph+r.glyph_count:glyph;
-                        for(u32 g=begin;g<last;++g)offset=decoration_add(offset,drawn->glyphs[g].advance);}
-                    return visit(l,decoration_add(r.baseline_y,offset),0.f);
+                        for(u32 g=begin;g<last;++g)offset+=drawn->glyphs[g].advance;}
+                    return visit(l,r.baseline_y+offset,0.f);
                 }
                 if(line+1==layout.line_count)return visit(l,l.extent,0.f);
             }return true;
@@ -135,12 +131,12 @@ __declspec(noinline) bool native_styled_range(const NativeTextContext& owner,con
                     if(r.glyph_count&&begin!=origin.source_first)first_glyph=drawn->clusters[begin];
                     if(r.glyph_count&&last!=static_cast<u32>(origin.source_first)+origin.source_count)last_glyph=drawn->clusters[last];
                     if(first_glyph<r.first_glyph||last_glyph<first_glyph||last_glyph>r.first_glyph+r.glyph_count)return false;
-                    float advance=r.glyph_count?0:origin.width;for(u32 g=first_glyph;g<last_glyph;++g)advance=decoration_add(advance,drawn->glyphs[g].advance);
+                    float advance=r.glyph_count?0:origin.width;for(u32 g=first_glyph;g<last_glyph;++g)advance+=drawn->glyphs[g].advance;
                     const u32 offset_first=r.first_glyph,offset_end=first_glyph;
-                    float offset=0;for(u32 g=offset_first;g<offset_end;++g)offset=decoration_add(offset,drawn->glyphs[g].advance);
+                    float offset=0;for(u32 g=offset_first;g<offset_end;++g)offset+=drawn->glyphs[g].advance;
                     const bool partial=first_glyph!=r.first_glyph||last_glyph!=r.first_glyph+r.glyph_count;
-                    const float edge=(level&1)&&partial?decoration_sub(decoration_sub(r.baseline_x,offset),advance):decoration_add(r.baseline_y,offset);
-                    left=next==run?edge:minimum(left,edge);width=decoration_add(width,advance);++next;
+                    const float edge=(level&1)&&partial?r.baseline_x-offset-advance:r.baseline_y+offset;
+                    left=next==run?edge:minimum(left,edge);width+=advance;++next;
                 }while(next<limit&&(owner.paragraph_runs[next].source_first<end||(terminal_point&&(terminal_zero||(drawn->runs[next].bidi_level&1))&&owner.paragraph_runs[next].source_first==end))&&drawn->runs[next].bidi_level==level);
                 if(!visit(l,left,width))return false;run=next;}
             if(limit){const auto& last=owner.paragraph_runs[limit-1];const u32 line_end=static_cast<u32>(last.source_first)+last.source_count;
@@ -173,7 +169,7 @@ __declspec(noinline) bool native_collect_hit_regions(const NativeTextContext& ow
             auto& s=*static_cast<Sink*>(context);
             if(!(width>0)||!(line.height>0))return true;
             if(!s.output->hit_regions||s.count==s.output->hit_region_capacity)return false;
-            s.output->hit_regions[s.count++]={left,line.top,decoration_add(left,width),decoration_add(line.top,line.height),s.hit->semantic_index,0};return true;}},
+            s.output->hit_regions[s.count++]={left,line.top,left+width,line.top+line.height,s.hit->semantic_index,0};return true;}},
             grapheme?&boundaries:nullptr,drawn,omission,omissions))return false;
     }
     *count=sink.count;return true;
@@ -207,14 +203,14 @@ bool native_styled_decorations(const NativeTextContext& owner,const NativeParagr
                 if(active&&last!=visual&&last==active->visual_before)break;
                 if(index>=end||!(span.flags&text_style_underline))break;
                 const auto* m=native_run_plan_metrics(owner.store,span.binding()->plan);if(!m)return false;const float advance=decoration_width(owner,index,drawn);
-                const float position=decoration_div(decoration_mul(static_cast<float>(m->underline_position),span.em),static_cast<float>(m->units_per_em));
-                const float size=decoration_div(decoration_mul(static_cast<float>(m->underline_thickness),span.em),static_cast<float>(m->units_per_em));
-                offset=decoration_add(offset,-decoration_mul(position,advance));thickness=decoration_add(thickness,decoration_mul(size,advance));width=decoration_add(width,advance);baseline=maximum(baseline,r.baseline);++last;}
-            if(width>0){offset=decoration_div(offset,width);thickness=decoration_div(thickness,width);const float top=decoration_add(baseline,offset);
+                const float position=static_cast<float>(m->underline_position)*span.em/static_cast<float>(m->units_per_em);
+                const float size=static_cast<float>(m->underline_thickness)*span.em/static_cast<float>(m->units_per_em);
+                offset-=position*advance;thickness+=size*advance;width+=advance;baseline=maximum(baseline,r.baseline);++last;}
+            if(width>0){offset/=width;thickness/=width;const float top=baseline+offset;
                 for(u32 part=visual;part<last;){const u32 selected_run=run_at(part),selected=decoration_span(owner,owner.paragraph_runs[selected_run].source_first);
                     const float left=drawn?drawn->runs[selected_run].baseline_y:owner.paragraph_runs[selected_run].x;float extent=0;u32 next=part;
-                    do{extent=decoration_add(extent,decoration_width(owner,run_at(next),drawn));++next;}while(next<last&&(!drawn||((drawn->runs[run_at(next)].bidi_level^drawn->runs[selected_run].bidi_level)&1)==0)&&decoration_paint(owner,decoration_span(owner,owner.paragraph_runs[run_at(next)].source_first))==decoration_paint(owner,selected));
-                    const float right=decoration_add(left,extent),bottom=decoration_add(top,thickness);
+                    do{extent+=decoration_width(owner,run_at(next),drawn);++next;}while(next<last&&(!drawn||((drawn->runs[run_at(next)].bidi_level^drawn->runs[selected_run].bidi_level)&1)==0)&&decoration_paint(owner,decoration_span(owner,owner.paragraph_runs[run_at(next)].source_first))==decoration_paint(owner,selected));
+                    const float right=left+extent,bottom=top+thickness;
                     if(extent!=0&&!append(decoration_line(owner,selected,left,top,right,bottom,TextDecorationKind::underline)))return false;
                     part=next;}
             }visual=last;
@@ -223,10 +219,10 @@ bool native_styled_decorations(const NativeTextContext& owner,const NativeParagr
     for(u32 line=0;line<layout.line_count;++line){const auto& l=owner.styled_lines[line];const u32 end=decoration_line_end(owner,l);
     for(u32 run=l.first_run;run<end;++run){const auto& r=owner.paragraph_runs[run];const auto& span=owner.styled_spans[decoration_span(owner,r.source_first)];if(!(span.flags&text_style_strikethrough))continue;
         const float width=decoration_width(owner,run,drawn);if(!(width>0))continue;const auto* m=native_run_plan_metrics(owner.store,span.binding()->plan);if(!m)return false;
-        const float offset=decoration_div(decoration_mul(-static_cast<float>(m->strike_position),span.em),static_cast<float>(m->units_per_em));
-        const float thickness=decoration_div(decoration_mul(static_cast<float>(m->strike_thickness),span.em),static_cast<float>(m->units_per_em));const float top=decoration_add(r.baseline,offset);
+        const float offset=-static_cast<float>(m->strike_position)*span.em/static_cast<float>(m->units_per_em);
+        const float thickness=static_cast<float>(m->strike_thickness)*span.em/static_cast<float>(m->units_per_em);const float top=r.baseline+offset;
         const float left=drawn?drawn->runs[run].baseline_y:r.x;
-        if(!append(decoration_line(owner,decoration_span(owner,r.source_first),left,top,decoration_add(left,width),decoration_add(top,thickness),TextDecorationKind::strikethrough)))return false;
+        if(!append(decoration_line(owner,decoration_span(owner,r.source_first),left,top,left+width,top+thickness,TextDecorationKind::strikethrough)))return false;
     }
     }
     for(u32 span=0;span<owner.styled_spans.count;){const auto& s=owner.styled_spans[span];if(!(s.flags&text_style_code_block)){++span;continue;}
@@ -236,14 +232,14 @@ bool native_styled_decorations(const NativeTextContext& owner,const NativeParagr
         bool bounded=false,multiline=false;float left=0,top=0,right=0,bottom=0;
         if(!decoration_range(owner,layout,tab_stop,s.first_unit,owner.styled_spans[next-1].end_unit,[&](const NativeParagraphLine& l,float x,float width) noexcept {
             if(!(l.height>0))return true;
-            const float end=decoration_add(x,width),base=decoration_add(l.top,l.height);
+            const float end=x+width,base=l.top+l.height;
             if(!bounded){left=x;top=l.top;right=end;bottom=base;bounded=true;}
             else{multiline|=l.top!=top;left=minimum(left,x);top=minimum(top,l.top);right=maximum(right,end);bottom=maximum(bottom,base);}return true;},&boundaries,drawn,omission,omissions))return false;
         if(multiline){left=0;right=maximum_width;}
         if(!bounded){NativeDecorationPoint first{},last{};
             if(!native_decoration_point(owner,layout,tab_stop,s.first_unit,drawn,omissions,&first)||
                !native_decoration_point(owner,layout,tab_stop,owner.styled_spans[next-1].end_unit-1,drawn,omissions,&last))return false;
-            left=minimum(first.left,last.left);top=minimum(first.top,last.top);right=maximum(decoration_add(first.left,first.width),decoration_add(last.left,last.width));bottom=maximum(decoration_add(first.top,first.height),decoration_add(last.top,last.height));
+            left=minimum(first.left,last.left);top=minimum(first.top,last.top);right=maximum(first.left+first.width,last.left+last.width);bottom=maximum(first.top+first.height,last.top+last.height);
             if(last.top>first.top){left=0;right=maximum_width;}bounded=bottom>top;
         }
         if(bounded&&!append({maximum(0.f,left-4),top-2,minimum(maximum_width,right+4),bottom+2,text_style_monospace|text_style_code_block,TextDecorationKind::background,0,0,0}))return false;span=next;
@@ -260,7 +256,7 @@ bool native_styled_decorations(const NativeTextContext& owner,const NativeParagr
         NativeDecorationPoint first{},final{};
         if(!native_decoration_point(owner,layout,tab_stop,owner.styled_spans[quote_span].first_unit,drawn,omissions,&first)||
            !native_decoration_point(owner,layout,tab_stop,owner.styled_spans[last].end_unit-1,drawn,omissions,&final))return false;
-        const float bottom=maximum(decoration_add(first.top,first.height),decoration_add(final.top,final.height));
+        const float bottom=maximum(first.top+first.height,final.top+final.height);
         if(bottom>first.top&&!append({-16.f,first.top,-12.f,bottom,input.flags,TextDecorationKind::quote_bar,0,0,0}))return false;
         paint=next;}
     // Backgrounds and line markers belong to input paint ranges. Internal
@@ -280,7 +276,7 @@ bool native_styled_decorations(const NativeTextContext& owner,const NativeParagr
             if(ansi_background&&width>0&&!append(ansi_background_decoration(left,l.top,left+width,l.top+l.height,s.flags,ansi_background)))return false;
             // The bullet's centre is .75 space (a space is about .27 em) into the marker ahead of the item's text, which leaves
             // a gap before the text; each nested level moves it two spaces right.
-            if(begins_line&&!bullet&&width>0&&(s.flags&text_style_list_bullet)){const u32 depth=(s.flags&kTextStyleListDepthMask)>>kTextStyleListDepthShift;const float x=decoration_add(left,decoration_mul(decoration_mul(s.em,.27f),static_cast<float>(2*depth)+.75f));const float y=l.top+l.height*.5f;
+            if(begins_line&&!bullet&&width>0&&(s.flags&text_style_list_bullet)){const u32 depth=(s.flags&kTextStyleListDepthMask)>>kTextStyleListDepthShift;const float x=left+s.em*.27f*(static_cast<float>(2*depth)+.75f);const float y=l.top+l.height*.5f;
                 if(!append({x-2,y-2,x+2,y+2,s.flags,TextDecorationKind::list_bullet,0,0,0}))return false;bullet=true;}
             return (s.flags&text_style_code_block)||!(s.flags&background_flags)||!(width>0)||append({left-2,l.top-1,left+width+2,l.top+l.height+1,s.flags,TextDecorationKind::background,0,0,0});
         },&boundaries,drawn,omission,omissions))return false;

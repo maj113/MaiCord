@@ -1,4 +1,5 @@
 #include "maicord/ui/text/spell_tokenize.hpp"
+#include "maicord/core/ascii.hpp"
 #include "maicord/core/utf.hpp"
 #include "maicord/text/unicode/unicode.hpp"
 
@@ -12,81 +13,53 @@ struct Text {
     const char* data;
     u32 bytes;
 
-    u8 byte(u32 at) const noexcept {
-        return at < bytes ? static_cast<u8>(data[at]) : 0;
-    }
+    u8 byte(u32 at) const noexcept { return at < bytes ? static_cast<u8>(data[at]) : 0; }
     Scalar at(u32 offset) const noexcept {
-        if (offset >= bytes)
-            return {0, 0};
+        if (offset >= bytes) return {0, 0};
         const u8 lead = static_cast<u8>(data[offset]);
-        if (lead < 0x80)
-            return {lead, 1};
+        if (lead < 0x80) return {lead, 1};
         const auto decoded = utf8_decode_one(data + offset, bytes - offset);
         return decoded.valid ? Scalar{decoded.codepoint, decoded.width} : Scalar{0xFFFD, 1};
     }
 };
 
-// Every scalar here is at most U+10FFFF (decoded, U+FFFD, ASCII or zero), so a record exists.
-UnicodeGeneralCategory category(u32 cp) noexcept {
-    return unicode_properties(cp)->general_category();
-}
+// A scalar's word classes, from one property lookup (none for ASCII).
+constexpr u8 kLetter = 1, kDigit = 2, kMark = 4, kSpace = 8, kUnderscore = 16;
 // Scripts written without spaces between words are left to the IME/user.
 inline bool unspaced_script(u32 cp) noexcept {
     return (cp >= 0x0E00 && cp <= 0x0EFF) || (cp >= 0x1000 && cp <= 0x109F) || (cp >= 0x1780 && cp <= 0x17FF) ||
            (cp >= 0x2E80 && cp <= 0x9FFF) || (cp >= 0xF900 && cp <= 0xFAFF) || (cp >= 0xFF66 && cp <= 0xFF9F) ||
            cp >= 0x20000;
 }
-bool letter(u32 cp) noexcept {
-    if (cp < 0x80)
-        return (cp | 0x20) >= 'a' && (cp | 0x20) <= 'z';
-    if (unspaced_script(cp))
-        return false;
-    switch (category(cp)) {
-    case UnicodeGeneralCategory::lu:
-    case UnicodeGeneralCategory::ll:
-    case UnicodeGeneralCategory::lt:
-    case UnicodeGeneralCategory::lm:
-    case UnicodeGeneralCategory::lo:
-        return true;
-    default:
-        return false;
+// The general categories are in the order of their codes: L*, M*, N* and Z* are runs.
+static_assert(static_cast<u8>(UnicodeGeneralCategory::lu) - static_cast<u8>(UnicodeGeneralCategory::ll) == 4 &&
+              static_cast<u8>(UnicodeGeneralCategory::mn) - static_cast<u8>(UnicodeGeneralCategory::mc) == 2 &&
+              static_cast<u8>(UnicodeGeneralCategory::no) - static_cast<u8>(UnicodeGeneralCategory::nd) == 2 &&
+              static_cast<u8>(UnicodeGeneralCategory::zs) - static_cast<u8>(UnicodeGeneralCategory::zl) == 2);
+// Every scalar here is at most U+10FFFF (decoded, U+FFFD or a lone byte), so a record exists.
+u8 kind(u32 cp) noexcept {
+    using enum UnicodeGeneralCategory;
+    if (cp < 0x80) {
+        if ((cp | 0x20) - 'a' < 26) return kLetter;
+        if (cp - '0' < 10) return kDigit;
+        if (cp == ' ' || cp - '\t' < 5) return kSpace;
+        return cp == '_' ? kUnderscore : 0;
     }
+    if (cp == 0x200C || cp == 0x200D) return kMark;
+    const auto category = unicode_properties(cp)->general_category();
+    if (category >= ll && category <= lu) return unspaced_script(cp) ? 0 : kLetter;
+    if (category >= mc && category <= mn) return cp >= 0x300 ? kMark : 0;
+    if (category >= nd && category <= no) return kDigit;
+    return category >= zl && category <= zs ? kSpace : 0;
 }
-bool mark(u32 cp) noexcept {
-    if (cp < 0x300)
-        return false;
-    if (cp == 0x200C || cp == 0x200D)
-        return true;
-    const auto value = category(cp);
-    return value == UnicodeGeneralCategory::mn || value == UnicodeGeneralCategory::mc ||
-           value == UnicodeGeneralCategory::me;
-}
-bool digit(u32 cp) noexcept {
-    if (cp < 0x80)
-        return cp >= '0' && cp <= '9';
-    const auto value = category(cp);
-    return value == UnicodeGeneralCategory::nd || value == UnicodeGeneralCategory::nl ||
-           value == UnicodeGeneralCategory::no;
-}
-bool space(u32 cp) noexcept {
-    if (cp < 0x80)
-        return cp == ' ' || cp == '\t' || cp == '\n' || cp == '\r' || cp == '\f' || cp == '\v';
-    const auto value = category(cp);
-    return value == UnicodeGeneralCategory::zs || value == UnicodeGeneralCategory::zl ||
-           value == UnicodeGeneralCategory::zp;
-}
-bool apostrophe(u32 cp) noexcept {
-    return cp == '\'' || cp == 0x2019;
-}
-bool word_part(u32 cp) noexcept {
-    return letter(cp) || digit(cp) || mark(cp) || cp == '_';
-}
+inline bool letter(u32 cp) noexcept { return kind(cp) & kLetter; }
+inline bool word_part(u32 cp) noexcept { return kind(cp) & (kLetter | kDigit | kMark | kUnderscore); }
+inline bool apostrophe(u32 cp) noexcept { return cp == '\'' || cp == 0x2019; }
 
 u32 skip_to_space(const Text& t, u32 at) noexcept {
     while (at < t.bytes) {
         const auto s = t.at(at);
-        if (space(s.cp))
-            break;
+        if (kind(s.cp) & kSpace) break;
         at += s.width;
     }
     return at;
@@ -95,8 +68,7 @@ u32 skip_to_space(const Text& t, u32 at) noexcept {
 inline u32 skip_name(const Text& t, u32 at) noexcept {
     while (at < t.bytes) {
         const auto s = t.at(at);
-        if (!word_part(s.cp) && s.cp != '.' && s.cp != '-')
-            break;
+        if (!word_part(s.cp) && s.cp != '.' && s.cp != '-') break;
         at += s.width;
     }
     return at;
@@ -104,18 +76,15 @@ inline u32 skip_name(const Text& t, u32 at) noexcept {
 inline u32 skip_alphanumeric(const Text& t, u32 at) noexcept {
     while (at < t.bytes) {
         const auto s = t.at(at);
-        if (!word_part(s.cp) && !(apostrophe(s.cp) && letter(t.at(at + s.width).cp)))
-            break;
+        if (!word_part(s.cp) && !(apostrophe(s.cp) && letter(t.at(at + s.width).cp))) break;
         at += s.width;
     }
     return at;
 }
 inline u32 previous_scalar(const Text& t, u32 at) noexcept {
-    if (!at)
-        return 0;
+    if (!at) return 0;
     --at;
-    while (at && (t.byte(at) & 0xC0) == 0x80)
-        --at;
+    while (at && (t.byte(at) & 0xC0) == 0x80) --at;
     return at;
 }
 inline bool token_start(const Text& t, u32 at) noexcept {
@@ -123,20 +92,17 @@ inline bool token_start(const Text& t, u32 at) noexcept {
 }
 inline bool only_space_before(const Text& t, u32 at) noexcept {
     for (u32 i = 0; i < at; ++i)
-        if (!space(t.byte(i)))
-            return false;
+        if (!(kind(t.byte(i)) & kSpace)) return false;
     return true;
 }
 bool starts_with(const Text& t, u32 at, const char* literal) noexcept {
     for (u32 i = 0; literal[i]; ++i)
-        if (t.byte(at + i) != static_cast<u8>(literal[i]))
-            return false;
+        if (t.byte(at + i) != static_cast<u8>(literal[i])) return false;
     return true;
 }
 u32 backtick_run(const Text& t, u32 at) noexcept {
     u32 end = at;
-    while (t.byte(end) == '`')
-        ++end;
+    while (t.byte(end) == '`') ++end;
     return end - at;
 }
 // Fenced blocks run to the closing fence (or the end while still being typed);
@@ -149,8 +115,7 @@ inline u32 skip_code(const Text& t, u32 at) noexcept {
             continue;
         }
         const u32 closing = backtick_run(t, i);
-        if (run >= 3 ? closing >= 3 : closing == run)
-            return i + closing;
+        if (run >= 3 ? closing >= 3 : closing == run) return i + closing;
         i += closing;
     }
     return run >= 3 ? t.bytes : at + run;
@@ -163,30 +128,24 @@ inline bool angle_token(const Text& t, u32 at, u32* end) noexcept {
     bool link = false;
     while (close < t.bytes && close - at < kLimit) {
         const u8 c = t.byte(close);
-        if (c == '>' || c == '\n' || c == '<')
-            break;
+        if (c == '>' || c == '\n' || c == '<') break;
         link = link || starts_with(t, close, "://");
         ++close;
     }
-    if (t.byte(close) != '>' || close == at + 1)
-        return false;
+    if (t.byte(close) != '>' || close == at + 1) return false;
     const u8 first = t.byte(at + 1);
     const bool known = first == '@' || first == '#' || first == ':' || first == '/' || starts_with(t, at + 1, "a:") ||
                        starts_with(t, at + 1, "t:") || starts_with(t, at + 1, "id:") || link;
-    if (known)
-        *end = close + 1;
+    if (known) *end = close + 1;
     return known;
 }
 inline bool shortcode_part(u8 c) noexcept {
-    return ((c | 0x20) >= 'a' && (c | 0x20) <= 'z') || (c >= '0' && c <= '9') || c == '_' || c == '-' || c == '+' ||
-           c == '~';
+    return ascii_is_alnum(static_cast<char>(c)) || c == '_' || c == '-' || c == '+' || c == '~';
 }
 inline bool shortcode(const Text& t, u32 at, u32* end) noexcept {
     u32 i = at + 1;
-    while (i < t.bytes && i - at <= 64 && shortcode_part(t.byte(i)))
-        ++i;
-    if (i == at + 1 || t.byte(i) != ':')
-        return false;
+    while (i < t.bytes && i - at <= 64 && shortcode_part(t.byte(i))) ++i;
+    if (i == at + 1 || t.byte(i) != ':') return false;
     *end = i + 1;
     return true;
 }
@@ -219,11 +178,12 @@ bool spell_tokenizer_next(SpellTokenizer* tokenizer, SpellToken* token) noexcept
             continue;
         }
         const auto scalar = t.at(cursor);
-        if (digit(scalar.cp)) {
+        const u8 first_kind = kind(scalar.cp);
+        if (first_kind & kDigit) {
             cursor = skip_alphanumeric(t, cursor);
             continue;
         }
-        if (!letter(scalar.cp)) {
+        if (!(first_kind & kLetter)) {
             cursor += scalar.width;
             continue;
         }
@@ -232,12 +192,11 @@ bool spell_tokenizer_next(SpellTokenizer* tokenizer, SpellToken* token) noexcept
         bool rejected = false;
         while (cursor < t.bytes) {
             const auto s = t.at(cursor);
-            if (letter(s.cp))
-                ++letters;
-            else if (digit(s.cp) || (s.cp == '_' && word_part(t.at(cursor + 1).cp)))
+            const u8 k = kind(s.cp);
+            if (k & kLetter) ++letters;
+            else if ((k & kDigit) || (s.cp == '_' && word_part(t.at(cursor + 1).cp)))
                 rejected = true; // identifiers and words with digits; a trailing '_' is markdown
-            else if (!mark(s.cp) && !(apostrophe(s.cp) && letter(t.at(cursor + s.width).cp)))
-                break;
+            else if (!(k & kMark) && !(apostrophe(s.cp) && letter(t.at(cursor + s.width).cp))) break;
             cursor += s.width;
         }
         const u32 last = cursor;
@@ -249,8 +208,7 @@ bool spell_tokenizer_next(SpellTokenizer* tokenizer, SpellToken* token) noexcept
             cursor = skip_to_space(t, cursor);
             continue;
         }
-        if (rejected || letters < 2 || last - first > kSpellTokenMaximumBytes)
-            continue;
+        if (rejected || letters < 2 || last - first > kSpellTokenMaximumBytes) continue;
         tokenizer->cursor = cursor;
         *token = {first, last};
         return true;

@@ -3,22 +3,14 @@ namespace maicord {
 bool text_edit_command_enabled(TextEditCommand command, TextEditMenuState state) noexcept {
     const bool edit = state.editable && !state.composing;
     switch (command) {
-    case TextEditCommand::undo:
-        return edit && state.undo;
-    case TextEditCommand::redo:
-        return edit && state.redo;
-    case TextEditCommand::cut:
-        return edit && state.selection && state.copy_allowed;
-    case TextEditCommand::copy:
-        return state.selection && state.copy_allowed;
-    case TextEditCommand::paste:
-        return edit && state.clipboard;
-    case TextEditCommand::erase:
-        return edit && state.selection;
-    case TextEditCommand::select_all:
-        return state.text && !state.composing;
-    default:
-        return false;
+    case TextEditCommand::undo: return edit && state.undo;
+    case TextEditCommand::redo: return edit && state.redo;
+    case TextEditCommand::cut: return edit && state.selection && state.copy_allowed;
+    case TextEditCommand::copy: return state.selection && state.copy_allowed;
+    case TextEditCommand::paste: return edit && state.clipboard;
+    case TextEditCommand::erase: return edit && state.selection;
+    case TextEditCommand::select_all: return state.text && !state.composing;
+    default: return false;
     }
 }
 void text_edit_menu_build(TextEditMenuState state, Slice<PopupItem> items) noexcept {

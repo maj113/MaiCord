@@ -7,13 +7,7 @@ namespace maicord {
 inline constexpr float kUiTextFlowItemLayoutHeight = 4'096.0f;
 inline constexpr float kUiTextFlowOverflowTolerance = 1.0f / 64.0f;
 
-enum class UiTextFlowError : u8 {
-    none,
-    invalid_input,
-    invalid_state,
-    invalid_item,
-    coordinate_overflow,
-};
+enum class UiTextFlowError : u8 { none, invalid_input, invalid_state, invalid_item, coordinate_overflow };
 
 struct UiTextFlowLayout {
     UiRect content_rectangle;

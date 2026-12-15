@@ -23,7 +23,9 @@ struct SystemMapping {
     SfntStatus cover(u32 font,u32 cp,bool* output) noexcept;
 };
 static_assert(sizeof(SystemMapping)==40+sizeof(RoutingTargets));
+// A catalog whose face left the coverage cache keeps its coverage set (coverage_evicted): it answers without the file.
 SfntStatus system_coverage(SystemMapping& m,const NativeFontCatalog& catalog,u32 token,u32 cp,bool* output,u32 scope) noexcept {
+    if(catalog.coverage)return sfnt_cmap_covers(catalog.coverage,cp,output);
     *output=false;auto& cache=m.owner->coverage;
     // End the borrow before probing another face, which may evict it.
     if(!m.bound&&m.coverage.font&&m.coverage.candidate==token){
@@ -83,6 +85,28 @@ SfntStatus SystemMapping::route(u32 cp,u32* output) noexcept {
     *output=native_fallback_cascade_find(system_fallback_policy,cp);
     if(!bound){targets={};interval=*output;bound=true;}return SfntStatus::ok;
 }
+#if defined(__ANDROID__)
+// A route's families stand for its first scalar: the route of U+2300 (Miscellaneous Technical to Dingbats) holds the
+// circled Latin letters (U+24B6..U+24E9), which none of them may have. A scalar they all miss asks the system's
+// fallback chain for itself (system_font_locator_fallbacks keeps the answer across launches), and a family of the
+// answer joins the route, where the scalars after it find it.
+SfntStatus chain_fallback(SystemMapping& m,u32 cp,u32* output) noexcept {
+    auto& owner=*m.owner;auto* route=owner.routes[m.interval];auto* locator=system_locator(owner);
+    if(!locator||route->count>=fallback_route_limit)return SfntStatus::ok;
+    SystemFontName found[fallback_sorted_limit];
+    const u32 count=system_font_locator_fallbacks(locator,cp,found,fallback_sorted_limit);
+    for(u32 i=0;i<count&&route->count<fallback_route_limit;++i){const ConstSlice<u16> name{found[i].units,found[i].count};
+        bool listed=false;for(u32 j=0;j<route->count;++j)listed=listed||same_name(route->names[j],name);
+        if(listed)continue;
+        auto* units=arena_allocate<u16>(&owner.storage,name.count);
+        if(!units){catalog_failed(owner,0,{NativeFontError::capacity,SfntStatus::output_too_small,0});return SfntStatus::invalid_input;}
+        copy_bytes(units,name.data,name.count*2);
+        const u32 slot=route->count++;route->names[slot]={units,name.count};auto*& family=m.targets.values[slot];
+        if(!family_order(owner,{0,route->names[slot],m.properties},*m.scratch,&family))return SfntStatus::invalid_input;
+        const auto status=system_family(m,*family,cp,output);if(status!=SfntStatus::ok||*output!=native_fallback_missing)return status;
+    }return SfntStatus::ok;
+}
+#endif
 // The routed walker calls route before it asks for a font, so the mapping is bound. The route is never missing:
 // a fallback table starts at scalar 0.
 SfntStatus SystemMapping::fallback(u32 cp,u32* output) noexcept {
@@ -99,7 +123,12 @@ SfntStatus SystemMapping::fallback(u32 cp,u32* output) noexcept {
     for(u32 i=0;i<route->count;++i){auto*& family=m.targets.values[i];
         if(!family&&!family_order(*m.owner,{0,route->names[i],m.properties},*m.scratch,&family))return SfntStatus::invalid_input;
         const auto status=system_family(m,*family,cp,output);if(status!=SfntStatus::ok||*output!=native_fallback_missing)return status;
-    }return SfntStatus::ok;
+    }
+#if defined(__ANDROID__)
+    return chain_fallback(m,cp,output);
+#else
+    return SfntStatus::ok;
+#endif
 #endif
 }
 // Tokens come from system_family in this same query, so their scope and candidate exist.

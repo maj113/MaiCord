@@ -83,8 +83,7 @@ constexpr u16 ansi_decoration_background(const TextDecoration& decoration) noexc
 // reserved1 = 2 and that xterm index in reserved0; others keep the text's own
 // colour.
 constexpr void ansi_decoration_set_line_color(TextDecoration& decoration, u16 color) noexcept {
-    if (color == kAnsiColorNone)
-        return;
+    if (color == kAnsiColorNone) return;
     decoration.reserved0 = static_cast<u8>(color - 1u);
     decoration.reserved1 = 2;
 }

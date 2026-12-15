@@ -8,13 +8,7 @@ namespace maicord {
 // Renderer-neutral projection of a native text-service display attribute.
 // Positions are interpreted by the owner of the containing view: the native
 // store uses UTF-16 ACP units, while LoginView uses visible codepoint indices.
-enum class TextCompositionLineStyle : u8 {
-    none,
-    solid,
-    dot,
-    dash,
-    squiggle,
-};
+enum class TextCompositionLineStyle : u8 { none, solid, dot, dash, squiggle };
 
 enum class TextCompositionAttribute : u8 {
     input,

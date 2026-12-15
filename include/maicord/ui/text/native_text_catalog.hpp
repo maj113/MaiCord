@@ -18,7 +18,7 @@ struct NativeTextCatalogScopes {
     NativeTextCatalogScope& operator[](u32 index) noexcept {return *entries[index];}
     const NativeTextCatalogScope& operator[](u32 index) const noexcept {return *entries[index];}
 };
-static_assert(sizeof(NativeTextCatalogScopes)==368);
+static_assert(sizeof(NativeTextCatalogScopes)==376);
 struct NativeTextCatalogs {
     // One attempted-build bit per stable scope, including cached failures.
     Arena storage;NativeTextCatalogScopes scopes;u32 count,operation_depth,attempted;
@@ -62,6 +62,5 @@ struct NativeTextFontRange {NativeFontMatch match;u32 bytes,units,scope;};
 // can prepare cached family orders and reset scratch; warmed queries borrow
 // immutable catalog state. Unknown collections and IO/parser failures stay errors.
 bool native_text_catalog_range(NativeTextCatalogs*,const NativeTextFontQuery&,NativeFontSession*,Arena*,Utf8View,NativeTextFontRange*) noexcept;
-// Prepare an already selected catalog face with its simulation policy.
-bool native_text_catalog_select_face(NativeTextCatalogs*,u32 scope,u32 candidate,u32 simulations,NativeFontSession*,Arena*,NativeFontInstanceHandle*,NativeFontSelection*,bool refresh=false) noexcept;
+bool native_text_catalog_select_face(NativeTextCatalogs*,u32 scope,u32 candidate,u32 simulations,NativeFontSession*,Arena*,NativeFontInstanceHandle*,NativeFontSelection*) noexcept;
 }

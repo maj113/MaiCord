@@ -27,13 +27,7 @@ u32 g_checks = 0;
 u32 g_failures = 0;
 
 void check(bool condition, const char* name) noexcept {
-    ++g_checks;
-    if (!condition) {
-        ++g_failures;
-        test_write_text("FAIL ");
-        test_write_text(name);
-        test_write_text("\n");
-    }
+    test_check_counted(&g_checks, &g_failures, condition, name);
 }
 
 bool equal(const char* a, const char* b) noexcept {
@@ -60,6 +54,15 @@ struct Storage {
 
 Storage g_storage;
 
+// A shaped text over g_storage, with `decorations` when the test reads them.
+ShapedText storage_text(Slice<TextDecoration> decorations = {}) noexcept {
+    ShapedText shaped{};
+    check(shaped_text_initialize(&shaped, {g_storage.glyphs, kGlyphCapacity}, {g_storage.runs, kRunCapacity},
+                                 {g_storage.clusters, kGlyphCapacity}, decorations),
+          "shaped_text_initialize");
+    return shaped;
+}
+
 struct Sample {
     const char* name;
     const char* text;
@@ -70,21 +73,17 @@ struct Sample {
 // The family name the face of `run` reports (its OpenType family).
 bool run_family(TextSystem& system, const TextRun& run, SystemFontName* name, bool* has_cbdt, const NativeFontFace** face_out) noexcept {
     const NativeFontRun* record = native_font_run_get(*native_font_session_runs(system.native_fonts), run.native_face);
-    if (!record)
-        return false;
+    if (!record) return false;
     const NativeFontInstance* instance = native_font_instance_get(*native_font_session_instances(system.native_fonts), record->instance);
-    if (!instance)
-        return false;
+    if (!instance) return false;
     const NativeFontFace* face = native_font_get(*native_font_session_fonts(system.native_fonts), instance->face);
-    if (!face)
-        return false;
+    if (!face) return false;
     u16 units[512];
     NativeFontFamily family{};
     if (native_font_family(face->geometry.face, {units, 512}, &family) != SfntStatus::ok ||
         family.units > kSystemFontNameCapacity)
         return false;
-    for (u32 i = 0; i < family.units; ++i)
-        name->units[i] = units[i];
+    for (u32 i = 0; i < family.units; ++i) name->units[i] = units[i];
     name->count = family.units;
     ConstSlice<u8> table{};
     *has_cbdt = sfnt_table(face->geometry.face, sfnt_tag('C', 'B', 'D', 'T'), &table) == SfntStatus::ok;
@@ -94,24 +93,17 @@ bool run_family(TextSystem& system, const TextRun& run, SystemFontName* name, bo
 
 bool starts_with(const SystemFontName& name, const char* prefix) noexcept {
     u32 length = 0;
-    while (prefix[length])
-        ++length;
-    if (name.count < length)
-        return false;
+    while (prefix[length]) ++length;
+    if (name.count < length) return false;
     wchar_t wide[64];
-    for (u32 i = 0; i < length; ++i)
-        wide[i] = static_cast<u8>(prefix[i]);
+    for (u32 i = 0; i < length; ++i) wide[i] = static_cast<u8>(prefix[i]);
     return ordinal_equal(reinterpret_cast<const wchar_t*>(name.units), static_cast<int>(length), wide, static_cast<int>(length), true);
 }
 
 void shape(TextSystem& system, const Sample& sample, const char* expect_family) noexcept {
-    ShapedText shaped{};
-    check(shaped_text_initialize(&shaped, {g_storage.glyphs, kGlyphCapacity}, {g_storage.runs, kRunCapacity},
-                                 {g_storage.clusters, kGlyphCapacity}),
-          "shaped_text_initialize");
+    ShapedText shaped = storage_text();
     u32 bytes = 0;
-    while (sample.text[bytes])
-        ++bytes;
+    while (sample.text[bytes]) ++bytes;
     const TextShapeResult result =
         text_shape_utf8(&system, {{sample.text, bytes}, {}, 100000.0f, 100000.0f}, &shaped);
     if (!result.ok()) {
@@ -127,8 +119,7 @@ void shape(TextSystem& system, const Sample& sample, const char* expect_family) 
     }
     check(shaped.glyph_count > 0 && shaped.run_count > 0 && shaped.width > 0.0f && shaped.height > 0.0f, sample.name);
     bool glyphs_real = true;
-    for (u32 i = 0; i < shaped.glyph_count; ++i)
-        glyphs_real = glyphs_real && shaped.glyphs[i].index != 0;
+    for (u32 i = 0; i < shaped.glyph_count; ++i) glyphs_real = glyphs_real && shaped.glyphs[i].index != 0;
     check(glyphs_real, sample.name);
     bool covers = sample.scalar == 0;
     bool family_found = expect_family == nullptr;
@@ -143,8 +134,7 @@ void shape(TextSystem& system, const Sample& sample, const char* expect_family) 
             continue;
         }
         emoji_run_has_cbdt = emoji_run_has_cbdt || cbdt;
-        if (expect_family && starts_with(name, expect_family))
-            family_found = true;
+        if (expect_family && starts_with(name, expect_family)) family_found = true;
         if (sample.scalar) {
             u16 glyph = 0;
             // Some run's face draws the script (a space or a digit inside the text may use the interface font).
@@ -153,8 +143,7 @@ void shape(TextSystem& system, const Sample& sample, const char* expect_family) 
         }
     }
     check(covers, sample.name);
-    if (strict() && expect_family)
-        check(family_found, sample.name);
+    if (strict() && expect_family) check(family_found, sample.name);
     if (sample.scalar == 0x1F600 && strict())
         check(emoji_run_has_cbdt, "emoji_run_uses_a_colour_bitmap_font");
     shaped_text_reset(&shaped);
@@ -190,10 +179,7 @@ void message_bold_emoji_statistics(TextSystem& base) noexcept {
     TextMeasureResult measured{};
     const bool selectable =
         native_text_candidate_hits(system, {text, {styles, 7}, 1000.0f, 1000.0f}, retained, &measured);
-    ShapedText shaped{};
-    check(shaped_text_initialize(&shaped, {g_storage.glyphs, kGlyphCapacity}, {g_storage.runs, kRunCapacity},
-                                 {g_storage.clusters, kGlyphCapacity}),
-          "shaped_text_initialize");
+    ShapedText shaped = storage_text();
     const bool drawn =
         native_text_candidate_styled(system, {text, {styles, 7}, 1000.0f, 1000.0f, TextWrapping::wrap}, &shaped, nullptr);
     bool emoji_face = false, glyphs_real = drawn;
@@ -201,8 +187,7 @@ void message_bold_emoji_statistics(TextSystem& base) noexcept {
         SystemFontName name{};
         bool cbdt = false;
         const NativeFontFace* face = nullptr;
-        if (run_family(system, shaped.runs[r], &name, &cbdt, &face))
-            emoji_face = emoji_face || cbdt;
+        if (run_family(system, shaped.runs[r], &name, &cbdt, &face)) emoji_face = emoji_face || cbdt;
     }
     for (u32 i = 0; drawn && i < shaped.glyph_count; ++i)
         glyphs_real = glyphs_real && shaped.glyphs[i].index != 0;
@@ -243,10 +228,7 @@ LineProbe probe_line(const TextSystem& base, Utf8View text, u32 flags) noexcept 
     probe.height = measured.height;
     probe.baseline = geometry.style_count ? geometry.styles[geometry.lines[0].ascent_style].baseline
                                           : geometry.uniform.baseline;
-    ShapedText shaped{};
-    check(shaped_text_initialize(&shaped, {g_storage.glyphs, kGlyphCapacity}, {g_storage.runs, kRunCapacity},
-                                 {g_storage.clusters, kGlyphCapacity}, {g_decorations, 16}),
-          "shaped_text_initialize");
+    ShapedText shaped = storage_text({g_decorations, 16});
     if (native_text_candidate_styled(system, {text, spans, 1000.0f, 1000.0f, TextWrapping::wrap}, &shaped, nullptr)) {
         for (u32 i = 0; i < shaped.decoration_count; ++i)
             if (g_decorations[i].kind == TextDecorationKind::background && (g_decorations[i].style_flags & text_style_mention)) {
@@ -264,6 +246,43 @@ LineProbe probe_line(const TextSystem& base, Utf8View text, u32 flags) noexcept 
     }
     shaped_text_reset(&shaped);
     return probe;
+}
+
+// Regional indicator pairs as Android draws them (kRegionalFlagArt, ui/text/regional_flag.hpp): text in the system's
+// colour emoji font, through the same shaping as Linux. A pair the font has a flag for (JP) is the font's one flag
+// glyph; a pair it has none for (AA) stays its two regional indicator letters, real glyphs of the same face.
+void regional_flags(TextSystem& system) noexcept {
+    struct Flag {
+        const char* name;
+        const char* text;
+        u32 glyphs;
+    };
+    const Flag flags[] = {{"flag_with_a_glyph", "\xF0\x9F\x87\xAF\xF0\x9F\x87\xB5", 1},
+                          {"flag_without_a_glyph", "\xF0\x9F\x87\xA6\xF0\x9F\x87\xA6", 2}};
+    for (const Flag& flag : flags) {
+        ShapedText shaped = storage_text();
+        const TextShapeResult result = text_shape_utf8(&system, {{flag.text, 8}, {}, 100000.0f, 100000.0f}, &shaped);
+        if (!result.ok()) {
+            check(!strict(), flag.name);
+            shaped_text_reset(&shaped);
+            continue;
+        }
+        bool glyphs_real = shaped.glyph_count == flag.glyphs && shaped.width > 0.0f;
+        for (u32 i = 0; i < shaped.glyph_count; ++i)
+            glyphs_real = glyphs_real && shaped.glyphs[i].index != 0;
+        bool colour = shaped.run_count > 0;
+        for (u32 r = 0; r < shaped.run_count; ++r) {
+            SystemFontName name{};
+            bool cbdt = false;
+            const NativeFontFace* face = nullptr;
+            colour = colour && run_family(system, shaped.runs[r], &name, &cbdt, &face) && cbdt;
+        }
+        if (strict()) {
+            check(glyphs_real, flag.name);
+            check(colour, flag.name);
+        }
+        shaped_text_reset(&shaped);
+    }
 }
 
 bool within_a_pixel(float a, float b) noexcept {
@@ -292,10 +311,8 @@ void fallback_keeps_the_line_box(const TextSystem& system) noexcept {
     };
     for (const Pair& pair : pairs) {
         u32 ascii_bytes = 0, other_bytes = 0;
-        while (pair.ascii[ascii_bytes])
-            ++ascii_bytes;
-        while (pair.fallback[other_bytes])
-            ++other_bytes;
+        while (pair.ascii[ascii_bytes]) ++ascii_bytes;
+        while (pair.fallback[other_bytes]) ++other_bytes;
         const LineProbe ascii = probe_line(system, {pair.ascii, ascii_bytes}, pair.flags);
         const LineProbe other = probe_line(system, {pair.fallback, other_bytes}, pair.flags);
         if (!other.ok || !ascii.ok) {
@@ -307,8 +324,7 @@ void fallback_keeps_the_line_box(const TextSystem& system) noexcept {
         check(ascii.pill == other.pill && within_a_pixel(ascii.pill_height, other.pill_height), pair.name);
         if (pair.flags == text_style_mention)
             check(ascii.pill && ascii.pill_height > 0.0f, "mention_pill_is_drawn");
-        if (strict() && pair.symbol)
-            check(other.fallback_face, pair.name);
+        if (strict() && pair.symbol) check(other.fallback_face, pair.name);
     }
 }
 
@@ -330,8 +346,7 @@ void write_first_family(TextSystem& system, const ShapedText& shaped) noexcept {
 // `scalar` must not be the last-resort fixture (tests/fixtures/fonts/last_resort), whose glyphs are boxes too.
 bool full_width_glyphs(TextSystem& system, const ShapedText& shaped, u32 scalars, u32 scalar) noexcept {
     bool real = shaped.glyph_count >= scalars && shaped.width >= scalars * system.em_size * 0.8f;
-    for (u32 i = 0; real && i < shaped.glyph_count; ++i)
-        real = shaped.glyphs[i].index != 0;
+    for (u32 i = 0; real && i < shaped.glyph_count; ++i) real = shaped.glyphs[i].index != 0;
     bool covers = false;
     for (u32 r = 0; real && r < shaped.run_count; ++r) {
         SystemFontName name{};
@@ -368,8 +383,7 @@ void composer_cjk(TextSystem& system) noexcept {
     for (u32 order = 0; order < 2; ++order) {
         for (const Case& sample : cases) {
             u32 bytes = 0;
-            while (sample.text[bytes])
-                ++bytes;
+            while (sample.text[bytes]) ++bytes;
             const Utf8View text{sample.text, bytes};
             const float line = system.em_size * 1.5f;
             bool edit_ok = false, composer_ok = false, message_ok = false;
@@ -385,10 +399,7 @@ void composer_cjk(TextSystem& system) noexcept {
                 edit_ok = text_edit_layout_measure(&owner, input, system) && owner.geometry &&
                           owner.caret.left >= sample.scalars * system.em_size * 0.8f;
                 text_edit_layout_release(&owner);
-                ShapedText shaped{};
-                check(shaped_text_initialize(&shaped, {g_storage.glyphs, kGlyphCapacity}, {g_storage.runs, kRunCapacity},
-                                             {g_storage.clusters, kGlyphCapacity}),
-                      "shaped_text_initialize");
+                ShapedText shaped = storage_text();
                 composer_ok = text_shape_utf8(&system, {text, {}, 600.0f, line, TextWrapping::wrap, TextOverflow::clip},
                                               &shaped).ok() &&
                               full_width_glyphs(system, shaped, sample.scalars, sample.scalar);
@@ -408,10 +419,7 @@ void composer_cjk(TextSystem& system) noexcept {
                                                    &geometry,             {g_hit_parts, 256}, {g_hit_runs, 256}};
                 TextMeasureResult measured{};
                 const bool hits = native_text_candidate_hits(hit_system, {text, {}, 600.0f, 100000.0f}, retained, &measured);
-                ShapedText shaped{};
-                check(shaped_text_initialize(&shaped, {g_storage.glyphs, kGlyphCapacity}, {g_storage.runs, kRunCapacity},
-                                             {g_storage.clusters, kGlyphCapacity}),
-                      "shaped_text_initialize");
+                ShapedText shaped = storage_text();
                 message_ok = hits && text_shape_utf8(&system, {text, {}, 600.0f, 100000.0f}, &shaped).ok() &&
                              full_width_glyphs(system, shaped, sample.scalars, sample.scalar);
                 shaped_text_reset(&shaped);
@@ -445,8 +453,7 @@ void composer_cjk_primary_faces(TextSystem& base) noexcept {
     for (const char* family : families) {
         u16 units[64];
         u32 count = 0;
-        for (; family[count]; ++count)
-            units[count] = static_cast<u8>(family[count]);
+        for (; family[count]; ++count) units[count] = static_cast<u8>(family[count]);
         TextSystem system = base;
         if (!native_text_format_create(system.native_text,
                                        {{units, count}, 0, {400, 5, 0}, system.em_size, system.em_size * 4, true},
@@ -477,8 +484,7 @@ void refused_fallback_face(TextSystem& base) noexcept {
                                                   &system.native_format) &&
                         native_text_format_prepare(system.native_text, system.native_format);
     check(format, "refused_face_base_format");
-    if (!format)
-        return;
+    if (!format) return;
     // The interface face of this font set, for the log.
     const wchar_t* ui = default_font_family(DefaultFont::ui);
     test_write_text("  interface family: ");
@@ -491,10 +497,7 @@ void refused_fallback_face(TextSystem& base) noexcept {
     {
         const Utf8View latin = utf8_literal("Abc");
         const TextStyleSpan style{0, latin.bytes, static_cast<u32>(text_style_bold)};
-        ShapedText shaped{};
-        check(shaped_text_initialize(&shaped, {g_storage.glyphs, kGlyphCapacity}, {g_storage.runs, kRunCapacity},
-                                     {g_storage.clusters, kGlyphCapacity}),
-              "shaped_text_initialize");
+        ShapedText shaped = storage_text();
         check(native_text_candidate_styled(system, {latin, {&style, 1}, 1000.0f, 1000.0f}, &shaped, nullptr),
               "refused_face_bold_latin");
         shaped_text_reset(&shaped);
@@ -503,10 +506,7 @@ void refused_fallback_face(TextSystem& base) noexcept {
     for (u32 bold = 0; bold < 2; ++bold) {
         const TextStyleSpan style{0, text.bytes, bold ? static_cast<u32>(text_style_bold) : 0u};
         const ConstSlice<TextStyleSpan> styles{&style, bold};
-        ShapedText shaped{};
-        check(shaped_text_initialize(&shaped, {g_storage.glyphs, kGlyphCapacity}, {g_storage.runs, kRunCapacity},
-                                     {g_storage.clusters, kGlyphCapacity}),
-              "shaped_text_initialize");
+        ShapedText shaped = storage_text();
         const bool drawn = bold ? native_text_candidate_styled(system, {text, styles, 1000.0f, 1000.0f}, &shaped, nullptr)
                                 : native_text_candidate_line(system, {text, {}, 1000.0f, 1000.0f}, &shaped, nullptr);
         check(drawn && shaped.glyph_count >= 7 && shaped.glyphs[0].index != 0, bold ? "refused_face_bold" : "refused_face");
@@ -528,14 +528,46 @@ void refused_fallback_face(TextSystem& base) noexcept {
     }
 }
 
+// With tests/fixtures/fonts/split_emoji/fonts.conf the emoji family's face lacks the regional indicators, which a
+// second face holds, as Android splits NotoColorEmoji.ttf and NotoColorEmojiFlags.ttf. A flag in a reaction label
+// ("<emoji> <count>") takes the second face and its ligature: one glyph. Before, the emoji item stayed in the family's
+// face and drew its two indicators as two missing glyphs. A lone indicator takes the second face too, and an emoji
+// the family's face holds keeps that face.
+void split_emoji_family(TextSystem& system) noexcept {
+    struct Case {
+        const char* name;
+        const char* text;
+        const char* family;
+    };
+    const Case cases[] = {
+        {"split_emoji_flag", "\xF0\x9F\x87\xA8\xF0\x9F\x87\xBF 3", "Split Emoji Flags"},
+        {"split_emoji_face", "\xF0\x9F\x98\x80 3", "Noto Color Emoji"},
+        {"split_emoji_letter", "\xF0\x9F\x87\xA8 3", "Split Emoji Flags"},
+    };
+    for (const Case& sample : cases) {
+        u32 bytes = 0;
+        while (sample.text[bytes]) ++bytes;
+        ShapedText shaped = storage_text();
+        const bool shaped_ok = text_shape_utf8(&system, {{sample.text, bytes}, {}, 1000.0f, 1000.0f}, &shaped).ok();
+        SystemFontName family{};
+        bool cbdt = false;
+        const NativeFontFace* face = nullptr;
+        // The emoji, a space and the count: the emoji is one glyph of the first run.
+        check(shaped_ok && shaped.glyph_count == 3 && shaped.run_count >= 2 && shaped.runs[0].glyph_count == 1 &&
+                  shaped.glyphs[0].index != 0 && run_family(system, shaped.runs[0], &family, &cbdt, &face) &&
+                  starts_with(family, sample.family),
+              sample.name);
+        shaped_text_reset(&shaped);
+    }
+}
+
 bool run(const char* mode, const char* expected_family) noexcept {
     TextSystem system{};
     const wchar_t* ui = default_font_family(DefaultFont::ui);
     check(ui && ui[0], "default_ui_family");
     const TextShapeResult initialized = text_system_initialize(&system, ui, 16.0f);
     check(initialized.ok(), "text_system_initialize");
-    if (!initialized.ok())
-        return false;
+    if (!initialized.ok()) return false;
     struct Release {
         TextSystem& system;
         ~Release() noexcept { text_system_release(&system); }
@@ -550,6 +582,10 @@ bool run(const char* mode, const char* expected_family) noexcept {
     }
     if (equal(mode, "--refused-face")) {
         refused_fallback_face(system);
+        return g_failures == 0;
+    }
+    if (equal(mode, "--split-emoji")) {
+        split_emoji_family(system);
         return g_failures == 0;
     }
 
@@ -569,10 +605,10 @@ bool run(const char* mode, const char* expected_family) noexcept {
         {"emoji", "\xF0\x9F\x98\x80", 0x1F600, "Noto Color Emoji"},
         {"emoji_in_text", "Great job \xF0\x9F\x91\x8D!", 0, nullptr},
     };
-    for (const Sample& sample : samples)
-        shape(system, sample, sample.family_prefix);
+    for (const Sample& sample : samples) shape(system, sample, sample.family_prefix);
     message_bold_emoji_statistics(system);
     fallback_keeps_the_line_box(system);
+    regional_flags(system);
     composer_cjk(system);
     composer_cjk_primary_faces(system);
     return g_failures == 0;

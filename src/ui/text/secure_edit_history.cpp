@@ -4,7 +4,7 @@ namespace {
 inline TextEditHistoryState project(const SecureEdit& edit) noexcept {
     return {{edit.storage.data, edit.storage.capacity, edit.storage.bytes}, edit.anchor, edit.caret, edit.revision, edit.history};
 }
-bool valid(const SecureEdit* edit) noexcept { return edit && edit->storage.data && edit->storage.locked && !edit->password; }
+bool valid(const SecureEdit* edit) noexcept { return edit && edit->storage.data && !edit->password; }
 SecureEditResult replay(SecureEdit* edit, bool forward) noexcept {
     if (!valid(edit)) return SecureEditResult::invalid_input;
     edit->pending_high_surrogate = 0;

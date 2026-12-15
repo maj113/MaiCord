@@ -12,12 +12,9 @@ inline bool ascii_alpha(char value) noexcept {
     return (value >= 'a' && value <= 'z') || (value >= 'A' && value <= 'Z');
 }
 
-inline bool identifier_begin(char value) noexcept {
-    return ascii_alpha(value) || value == '_' || value == '$';
-}
-
+inline bool identifier_begin(char value) noexcept { return ascii_alpha(value) || value == '_' || value == '$'; }
 inline bool identifier_continue(char value) noexcept {
-    return identifier_begin(value) || ascii_is_digit(value);
+    return ascii_is_alnum(value) || value == '_' || value == '$';
 }
 
 // Language sets: one bit for each CodeLanguage.
@@ -45,21 +42,17 @@ template<usize N> struct PackedWords {
     consteval PackedWords(const char (&text)[N]) noexcept {
         usize source = 0, target = 0;
         while (source + 1 < N) {
-            while (text[source] == ' ')
-                ++source;
+            while (text[source] == ' ') ++source;
             const usize begin = source;
-            while (text[source] && text[source] != ' ')
-                ++source;
+            while (text[source] && text[source] != ' ') ++source;
             const usize bytes = source - begin;
-            if (!bytes)
-                break;
+            if (!bytes) break;
             if (bytes > 255) {
                 valid = false;
                 return;
             }
             data[target++] = static_cast<char>(bytes);
-            for (usize i = begin; i < source; ++i)
-                data[target++] = text[i];
+            for (usize i = begin; i < source; ++i) data[target++] = text[i];
         }
     }
 };
@@ -221,8 +214,7 @@ inline LanguageLexicon language_lexicon(CodeLanguage language) noexcept {
     case CodeLanguage::css:
         select(words_css_keywords.data, words_css_types.data, words_css_builtins.data);
         break;
-    default:
-        break;
+    default: break;
     }
     return LanguageLexicon{keywords, types, builtins,
                            language == CodeLanguage::powershell || language == CodeLanguage::sql ||
@@ -238,10 +230,8 @@ bool token_in_words(Utf8View token, const char* words, bool ignore_case) noexcep
         offset += bytes;
         if (bytes == token.bytes) {
             u32 index = 0;
-            while (index < bytes && fold(token.data[index]) == fold(words[begin + index]))
-                ++index;
-            if (index == bytes)
-                return true;
+            while (index < bytes && fold(token.data[index]) == fold(words[begin + index])) ++index;
+            if (index == bytes) return true;
         }
     }
     return false;
@@ -249,18 +239,11 @@ bool token_in_words(Utf8View token, const char* words, bool ignore_case) noexcep
 
 u32 keyword_style(const LanguageLexicon& lexicon, Utf8View token) noexcept {
     if (token_in_words(token, words_common.data,
-                       lexicon.ignore_case)) {
+                       lexicon.ignore_case))
         return text_style_syntax_builtin;
-    }
-    if (token_in_words(token, lexicon.keywords, lexicon.ignore_case)) {
-        return text_style_syntax_keyword;
-    }
-    if (token_in_words(token, lexicon.types, lexicon.ignore_case)) {
-        return text_style_syntax_type;
-    }
-    if (token_in_words(token, lexicon.builtins, lexicon.ignore_case)) {
-        return text_style_syntax_builtin;
-    }
+    if (token_in_words(token, lexicon.keywords, lexicon.ignore_case)) return text_style_syntax_keyword;
+    if (token_in_words(token, lexicon.types, lexicon.ignore_case)) return text_style_syntax_type;
+    if (token_in_words(token, lexicon.builtins, lexicon.ignore_case)) return text_style_syntax_builtin;
     return 0;
 }
 
@@ -275,9 +258,7 @@ struct Highlighter {
 };
 
 bool mark(Highlighter* highlighter, u32 begin, u32 end, u32 style) noexcept {
-    if (style == 0) {
-        return true;
-    }
+    if (style == 0) return true;
     if (highlighter->tokens >= highlighter->capacity) {
         highlighter->truncated = true;
         return false;
@@ -304,58 +285,41 @@ u32 quoted_end(Utf8View code, u32 begin, char quote) noexcept {
 
 u32 line_end(Utf8View code, u32 begin) noexcept {
     u32 offset = begin;
-    while (offset < code.bytes && code.data[offset] != '\n') {
-        ++offset;
-    }
+    while (offset < code.bytes && code.data[offset] != '\n') ++offset;
     return offset;
 }
 
 inline u32 block_end(Utf8View code, u32 begin, char first, char second) noexcept {
     u32 offset = begin;
-    while (offset + 1 < code.bytes && !(code.data[offset] == first && code.data[offset + 1] == second)) {
+    while (offset + 1 < code.bytes && !(code.data[offset] == first && code.data[offset + 1] == second))
         ++offset;
-    }
     return offset + 1 < code.bytes ? offset + 2 : code.bytes;
 }
 
 inline u32 number_end(Utf8View code, u32 begin) noexcept {
     u32 offset = begin;
-    if (offset < code.bytes && code.data[offset] == '.') {
-        ++offset;
-    }
+    if (offset < code.bytes && code.data[offset] == '.') ++offset;
     if (offset + 1 < code.bytes && code.data[offset] == '0' &&
         (code.data[offset + 1] == 'x' || code.data[offset + 1] == 'X' || code.data[offset + 1] == 'b' ||
          code.data[offset + 1] == 'B')) {
         offset += 2;
-        while (offset < code.bytes &&
-               (ascii_is_digit(code.data[offset]) ||
-                (ascii_lower(code.data[offset]) >= 'a' && ascii_lower(code.data[offset]) <= 'f') ||
-                code.data[offset] == '_')) {
-            ++offset;
-        }
+        while (offset < code.bytes && (ascii_is_hex_digit(code.data[offset]) || code.data[offset] == '_')) ++offset;
     } else {
-        while (offset < code.bytes && (ascii_is_digit(code.data[offset]) || code.data[offset] == '_')) {
+        while (offset < code.bytes && (ascii_is_digit(code.data[offset]) || code.data[offset] == '_'))
             ++offset;
-        }
         if (offset < code.bytes && code.data[offset] == '.') {
             ++offset;
-            while (offset < code.bytes && (ascii_is_digit(code.data[offset]) || code.data[offset] == '_')) {
+            while (offset < code.bytes && (ascii_is_digit(code.data[offset]) || code.data[offset] == '_'))
                 ++offset;
-            }
         }
         if (offset < code.bytes && (code.data[offset] == 'e' || code.data[offset] == 'E')) {
             ++offset;
-            if (offset < code.bytes && (code.data[offset] == '+' || code.data[offset] == '-')) {
+            if (offset < code.bytes && (code.data[offset] == '+' || code.data[offset] == '-')) ++offset;
+            while (offset < code.bytes && (ascii_is_digit(code.data[offset]) || code.data[offset] == '_'))
                 ++offset;
-            }
-            while (offset < code.bytes && (ascii_is_digit(code.data[offset]) || code.data[offset] == '_')) {
-                ++offset;
-            }
         }
     }
-    while (offset < code.bytes && ascii_alpha(code.data[offset])) {
-        ++offset;
-    }
+    while (offset < code.bytes && ascii_alpha(code.data[offset])) ++offset;
     return offset;
 }
 
@@ -375,28 +339,23 @@ inline CodeHighlightResult highlight_markup(Highlighter* highlighter) noexcept {
             code.data[offset + 2] == '-' && code.data[offset + 3] == '-') {
             end = offset + 4;
             while (end + 2 < code.bytes &&
-                   !(code.data[end] == '-' && code.data[end + 1] == '-' && code.data[end + 2] == '>')) {
+                   !(code.data[end] == '-' && code.data[end + 1] == '-' && code.data[end + 2] == '>'))
                 ++end;
-            }
             end = end + 2 < code.bytes ? end + 3 : code.bytes;
             style = text_style_syntax_comment;
         } else if (value == '"' || value == '\'') {
             end = quoted_end(code, offset, value);
             style = text_style_syntax_string;
         } else if (value == '<' || value == '>' || value == '/' || value == '=') {
-            // One-byte operator: end and style already hold.
         } else if (identifier_begin(value)) {
-            while (end < code.bytes && (identifier_continue(code.data[end]) || code.data[end] == '-')) {
+            while (end < code.bytes && (identifier_continue(code.data[end]) || code.data[end] == '-'))
                 ++end;
-            }
             style = keyword_style(highlighter->lexicon, Utf8View{code.data + offset, end - offset});
         } else {
             ++offset;
             continue;
         }
-        if (!mark(highlighter, offset, end, style)) {
-            break;
-        }
+        if (!mark(highlighter, offset, end, style)) break;
         offset = end;
     }
     return CodeHighlightResult{highlighter->tokens, highlighter->truncated};
@@ -405,12 +364,8 @@ inline CodeHighlightResult highlight_markup(Highlighter* highlighter) noexcept {
 } // namespace
 
 CodeLanguage code_language_from_tag(Utf8View tag) noexcept {
-    if ((!tag.data && tag.bytes != 0) || tag.bytes > 32) {
-        return CodeLanguage::none;
-    }
-    while (tag.bytes != 0 && tag.data[tag.bytes - 1] == '\r') {
-        --tag.bytes;
-    }
+    if ((!tag.data && tag.bytes != 0) || tag.bytes > 32) return CodeLanguage::none;
+    while (tag.bytes != 0 && tag.data[tag.bytes - 1] == '\r') --tag.bytes;
     // The tags, one name each, and their languages in the same order.
     static constexpr char names[] = "c\0cpp\0c++\0cc\0cxx\0cs\0csharp\0rs\0rust\0js\0javascript\0jsx\0ts\0typescript\0tsx\0"
                                     "java\0json\0jsonc\0py\0python\0ps1\0powershell\0sh\0bash\0zsh\0shell\0hlsl\0glsl\0"
@@ -425,8 +380,7 @@ CodeLanguage code_language_from_tag(Utf8View tag) noexcept {
     static_assert(name_list_count(names) == sizeof(languages));
     u32 index = 0;
     for (NameList list{names}; list; list.next(), ++index)
-        if (ascii_equal_ignore_case(tag, list.name()))
-            return languages[index];
+        if (ascii_equal_ignore_case(tag, list.name())) return languages[index];
     return CodeLanguage::none;
 }
 
@@ -444,13 +398,10 @@ CodeHighlightResult code_highlight_ranges(Utf8View code, CodeLanguage language,
                                           CodeHighlightRangeSink sink, void* context,
                                           u32 token_capacity) noexcept {
     if ((!code.data && code.bytes != 0) || !sink ||
-        language == CodeLanguage::none || language == CodeLanguage::ansi || token_capacity == 0) {
+        language == CodeLanguage::none || language == CodeLanguage::ansi || token_capacity == 0)
         return CodeHighlightResult{};
-    }
     Highlighter highlighter{code, sink, context, token_capacity, 0, false, language_lexicon(language)};
-    if (language == CodeLanguage::markup) {
-        return highlight_markup(&highlighter);
-    }
+    if (language == CodeLanguage::markup) return highlight_markup(&highlighter);
 
     u32 offset = 0;
     bool line_start = true;
@@ -495,22 +446,17 @@ CodeHighlightResult code_highlight_ranges(Utf8View code, CodeLanguage language,
             while (end < code.bytes &&
                    (identifier_continue(code.data[end]) ||
                     (code.data[end] == '-' &&
-                     (language == CodeLanguage::powershell || language == CodeLanguage::css)))) {
+                     (language == CodeLanguage::powershell || language == CodeLanguage::css))))
                 ++end;
-            }
             style = keyword_style(highlighter.lexicon, Utf8View{code.data + offset, end - offset});
         } else if (operator_character(value)) {
-            if (end < code.bytes && operator_character(code.data[end])) {
-                ++end;
-            }
+            if (end < code.bytes && operator_character(code.data[end])) ++end;
             style = text_style_syntax_operator;
         } else {
             ++offset;
             continue;
         }
-        if (!mark(&highlighter, offset, end, style)) {
-            break;
-        }
+        if (!mark(&highlighter, offset, end, style)) break;
         offset = end;
     }
     return CodeHighlightResult{highlighter.tokens, highlighter.truncated};

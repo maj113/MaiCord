@@ -14,16 +14,7 @@ inline constexpr u32 kUnicodeEmojiCatalogGlyphBytes = 36'326;
 inline constexpr u32 kUnicodeEmojiMaximumNameBytes = 76;
 inline constexpr u32 kUnicodeEmojiMaximumGlyphBytes = 35;
 
-enum class EmojiCategory : u8 {
-    people,
-    nature,
-    food,
-    activity,
-    travel,
-    objects,
-    symbols,
-    flags,
-};
+enum class EmojiCategory : u8 { people, nature, food, activity, travel, objects, symbols, flags };
 
 inline constexpr u32 kEmojiCategoryCount = 8;
 
@@ -48,9 +39,7 @@ struct EmojiCatalogEntry {
           name_length(name_bytes),
           glyph_bytes(glyph_bytes) {}
 
-    constexpr u32 name_offset() const noexcept {
-        return name_offset_low;
-    }
+    constexpr u32 name_offset() const noexcept { return name_offset_low; }
 
     Utf8View name() const noexcept {
         return Utf8View{emoji_pool_detail::catalog_names + name_offset(),
@@ -89,15 +78,12 @@ struct EmojiAliasEntry {
     constexpr EmojiAliasEntry(u32 name_offset, u16 glyph_offset, u8 name_bytes, u8 glyph_bytes) noexcept
         : name_offset_low(static_cast<u16>(name_offset)), glyph_offset(glyph_offset),
           name_packed(static_cast<u8>(name_bytes | ((name_offset >> 16u) << 7u))), glyph_bytes(glyph_bytes) {
-        if (name_offset >= (1u << 17u) || name_bytes >= (1u << 7u))
-            emoji_alias_entry_out_of_range();
+        if (name_offset >= (1u << 17u) || name_bytes >= (1u << 7u)) emoji_alias_entry_out_of_range();
     }
     constexpr u32 name_offset() const noexcept {
         return name_offset_low | (static_cast<u32>(name_packed >> 7u) << 16u);
     }
-    constexpr u32 name_bytes() const noexcept {
-        return name_packed & 0x7fu;
-    }
+    constexpr u32 name_bytes() const noexcept { return name_packed & 0x7fu; }
     Utf8View name() const noexcept;
     Utf8View glyph() const noexcept;
 };

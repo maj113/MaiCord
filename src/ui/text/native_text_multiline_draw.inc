@@ -61,11 +61,11 @@ bool native_text_candidate_trimmed_once(const TextSystem& system,const NativeTex
         }
         const u32 run_first=written_runs;written_runs+=placed.run_count;
         const bool omitted=(line.flags&native_line_fit_sign)!=0;
-        const float baseline=decoration_add(line.top,line.baseline);
+        const float baseline=line.top+line.baseline;
         if(!intact)for(u32 i=run_first;i<written_runs;++i){auto& r=owner.paragraph_runs[i];const float own=styled?owner.styled_parts[span_for(r.source_first)].baseline:line.baseline;
-            r.baseline=decoration_add(decoration_add(baseline,-own),own);}
+            r.baseline=baseline-own+own;}
         const auto* last=placed.run_count?owner.paragraph_runs.data+written_runs-1:nullptr;
-        float sign_x=last?decoration_add(last->x,last->width):0;
+        float sign_x=last?last->x+last->width:0;
         for(u32 i=controls;i<full_end;++i){auto control=owner.paragraph_runs[i];if(omitted)control.x=line.extent;owner.paragraph_runs[written_runs++]=control;}
         source_run=full_end;
         if(written_runs>output->run_capacity)return output_capacity_failure(owner);
@@ -91,14 +91,14 @@ bool native_text_candidate_trimmed_once(const TextSystem& system,const NativeTex
             for(u32 u=0;u<r.source_count;++u){const u32 glyph=s.source_glyphs[r.source_first+u];output->clusters[r.source_first+u]=glyph==0xffffffffu?0xffffu:static_cast<u16>(written_glyphs+glyph-r.glyph_first);}
             output->runs[i].first_glyph=written_glyphs;output->runs[i].glyph_count=r.glyph_count;output->runs[i].baseline_x=r.x;output->runs[i].bidi_level=0;written_glyphs+=r.glyph_count;
         }
-        if(omitted&&written_runs>run_first+placed.run_count){float edge=decoration_add(sign_x,sign->width);
-            if(directional)for(u32 i=run_first;i<run_first+placed.run_count;++i)edge=maximum(edge,decoration_add(output->runs[i].baseline_y,owner.paragraph_runs[i].width));
+        if(omitted&&written_runs>run_first+placed.run_count){float edge=sign_x+sign->width;
+            if(directional)for(u32 i=run_first;i<run_first+placed.run_count;++i)edge=maximum(edge,output->runs[i].baseline_y+owner.paragraph_runs[i].width);
             for(u32 i=run_first+placed.run_count;i<written_runs;++i){owner.paragraph_runs[i].x=edge;if(directional)output->runs[i].baseline_y=edge;}
         }
         if(geometry){const auto* last_run=written_runs>run_first?owner.paragraph_runs.data+written_runs-1:nullptr;
-            owner.styled_lines[line_index]={static_cast<u16>(run_first),static_cast<u16>(written_runs-run_first),line.top,line.height,last_run?decoration_add(last_run->x,last_run->width):0};
+            owner.styled_lines[line_index]={static_cast<u16>(run_first),static_cast<u16>(written_runs-run_first),line.top,line.height,last_run?last_run->x+last_run->width:0};
             if(omitted){ConstSlice<NativeOmissionZero> zeroes{rtl.zeroes.data,rtl.zeroes.count};
-                if(!directional){auto single=take<NativeOmissionZero>(owner.scratch,1);if(!single.data)return false;single[0]={prefix.source_units,newline_source,decoration_add(sign_x,sign->width),0};zeroes={single.data,1};}
+                if(!directional){auto single=take<NativeOmissionZero>(owner.scratch,1);if(!single.data)return false;single[0]={prefix.source_units,newline_source,sign_x+sign->width,0};zeroes={single.data,1};}
                 omissions[omission_count++]={prefix.source_units,sign_x,sign->width,line.height,directional?rtl.omission_visual:placed.run_count,zeroes,line_index,newline_source};}}
         if(omitted){++sign_count;line.width=sign_x;}
     }
@@ -112,8 +112,8 @@ bool native_text_candidate_trimmed_once(const TextSystem& system,const NativeTex
     for(u32 i=0;i<written_runs;++i){const auto& r=owner.paragraph_runs[i];const auto* style=styled?owner.styled_spans.data+span_for(r.source_first):nullptr;const auto previous=output->runs[i];
         output->runs[i]={style?style->binding()->font:plain->font,previous.baseline_x,r.baseline,style?style->em:format->em,previous.first_glyph,previous.glyph_count,r.source_first,r.source_count,style?style->flags:0,previous.bidi_level,true};}
     for(u32 i=0;i<layout.line_count;++i){const auto& line=fit[i];if(!(line.flags&native_line_fit_sign))continue;
-        copy_bytes(output->glyphs+written_glyphs,sign+1,sign->glyphs*sizeof(TextGlyph));const float baseline=decoration_add(line.top,line.baseline);
-        output->runs[written_runs]={sign->font,line.width,decoration_add(decoration_add(baseline,-sign->baseline),sign->baseline),format->em,written_glyphs,sign->glyphs,0,1,0,0,true};
+        copy_bytes(output->glyphs+written_glyphs,sign+1,sign->glyphs*sizeof(TextGlyph));const float baseline=line.top+line.baseline;
+        output->runs[written_runs]={sign->font,line.width,baseline-sign->baseline+sign->baseline,format->em,written_glyphs,sign->glyphs,0,1,0,0,true};
         output->clusters[0]=static_cast<u16>(written_glyphs);written_glyphs+=sign->glyphs;++written_runs;
     }
     if(!retain_fonts(owner.fonts,output,written_runs))return false;
