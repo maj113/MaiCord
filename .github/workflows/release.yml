@@ -59,8 +59,10 @@ jobs:
             { echo "::error::Release tags must point at a commit on master."; exit 1; }
           [ -n "$PUBLIC_KEY" ] ||
             { echo "::error::Set the MAICORD_UPDATE_PUBLIC_KEY repository variable (see tools/release/README.md)."; exit 1; }
-          [ -n "$CATALOG_PUBLIC_KEY" ] && [ -n "$CATALOG_NEXT_PUBLIC_KEY" ] ||
-            { echo "::error::Set the MAICORD_PLUGIN_CATALOG_PUBLIC_KEY and MAICORD_PLUGIN_CATALOG_NEXT_PUBLIC_KEY repository variables (see tools/release/README.md)."; exit 1; }
+          if [ -z "$CATALOG_PUBLIC_KEY" ] || [ -z "$CATALOG_NEXT_PUBLIC_KEY" ]; then
+            echo "::error::Set the MAICORD_PLUGIN_CATALOG_PUBLIC_KEY and MAICORD_PLUGIN_CATALOG_NEXT_PUBLIC_KEY repository variables (see tools/release/README.md)."
+            exit 1
+          fi
 
       - name: Check for an existing release
         id: existing
