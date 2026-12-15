@@ -19,6 +19,11 @@ enum UserGuildSettingsField : u16 {
     // The whole flags word: a guild's (channel opt-in OPT_IN_CHANNELS_ON 1 << 14
     // and friends) or a channel's (OPT_IN_ENABLED 1 << 12, FAVORITED 1 << 11).
     user_guild_settings_flags = 32,
+    // Guild scope only, the touch Notification Settings page's switches (written on the touch shell alone):
+    // Mobile Push Notifications, Suppress Highlights (notify_highlights) and Mute New Events (mute_scheduled_events).
+    user_guild_settings_mobile_push = 64,
+    user_guild_settings_highlights = 128,
+    user_guild_settings_mute_events = 256,
 };
 inline constexpr u32 kUserGuildOptInChannelsOn = 1u << 14;
 inline constexpr u32 kUserChannelOptInEnabled = 1u << 12;
@@ -49,6 +54,10 @@ struct UserGuildSettingsPatch {
     u8 batch_count;
     u64 batch_channels[kUserGuildSettingsBatch];
     u32 batch_flags[kUserGuildSettingsBatch];
+#if defined(MAICORD_TOUCH_SHELL)
+    bool mobile_push, mute_scheduled_events;
+    u8 notify_highlights; // MessageNotificationSetting::notify_highlights
+#endif
 };
 bool user_guild_settings_patch_valid(const UserGuildSettingsPatch&) noexcept;
 // Mute end for a submenu window: now + window, or 0 for -1.
@@ -77,8 +86,6 @@ struct MentionsQuery {
 };
 u32 write_mentions_target(const MentionsQuery&, Slice<u8> output) noexcept;
 // A full page means more may follow.
-constexpr bool mentions_has_more(u32 count, u8 limit) noexcept {
-    return limit && count >= limit;
-}
+constexpr bool mentions_has_more(u32 count, u8 limit) noexcept { return limit && count >= limit; }
 
 } // namespace maicord

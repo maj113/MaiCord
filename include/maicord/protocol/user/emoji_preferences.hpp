@@ -13,13 +13,7 @@ inline constexpr u32 kEmojiPreferencesMaximumKeyBytes = 96;
 inline constexpr u32 kEmojiPreferencesMaximumFavorites = 250;
 inline constexpr u32 kEmojiPreferencesMaximumFrecencyEntries = 100;
 
-enum class EmojiPreferencesError : u8 {
-    none,
-    input,
-    protobuf,
-    utf8,
-    capacity,
-};
+enum class EmojiPreferencesError : u8 { none, input, protobuf, utf8, capacity };
 
 struct EmojiPreferencesSnapshot {
     // Borrowed group bytes of the message. sticker_frecency (field 4,
@@ -74,9 +68,7 @@ struct EmojiPreferencesPatch {
 struct EmojiPreferencesWriteResult {
     u32 bytes;
     EmojiPreferencesError error;
-    constexpr bool ok() const noexcept {
-        return error == EmojiPreferencesError::none;
-    }
+    constexpr bool ok() const noexcept { return error == EmojiPreferencesError::none; }
 };
 // Writes the changed groups (framed top-level fields) into output when they fit; bytes is their size either way.
 // Adding past 250 favorites fails with capacity.

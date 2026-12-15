@@ -17,19 +17,18 @@ JsonValue field(const JsonIndexedDocument& doc, const JsonValue& object, const c
 
 Utf8View report_menu_name(ReportMenuName name) noexcept {
     switch (name) {
-    case ReportMenuName::message:
-        return utf8_literal("message");
-    case ReportMenuName::user:
-        return utf8_literal("user");
-    default:
-        return {};
+    case ReportMenuName::message: return utf8_literal("message");
+    case ReportMenuName::user: return utf8_literal("user");
+#if defined(MAICORD_TOUCH_SHELL)
+    case ReportMenuName::guild: return utf8_literal("guild");
+#endif
+    default: return {};
     }
 }
 } // namespace
 
 bool user_note_valid(const Utf8View& note) noexcept {
-    if (note.bytes > kUserNoteMaximumBytes)
-        return false;
+    if (note.bytes > kUserNoteMaximumBytes) return false;
     const auto validation = utf8_validate(note);
     return validation.valid && validation.codepoints <= kUserNoteMaximumCodepoints;
 }
@@ -37,14 +36,10 @@ bool user_note_valid(const Utf8View& note) noexcept {
 namespace {
 RestMethod user_social_method(UserSocialOperation operation) noexcept {
     switch (operation) {
-    case UserSocialOperation::note_put:
-        return RestMethod::put;
-    case UserSocialOperation::report_submit:
-        return RestMethod::post;
-    case UserSocialOperation::message_flags:
-        return RestMethod::patch;
-    default:
-        return RestMethod::get;
+    case UserSocialOperation::note_put: return RestMethod::put;
+    case UserSocialOperation::report_submit: return RestMethod::post;
+    case UserSocialOperation::message_flags: return RestMethod::patch;
+    default: return RestMethod::get;
     }
 }
 } // namespace
@@ -104,21 +99,17 @@ UserSocialWriteResult user_social_write_body(const UserSocialRequest& r, Slice<u
     bool ok = false;
     if (r.operation == UserSocialOperation::note_put)
         ok = protocol_write(&w, "{\"note\":", json_text(r.text), '}');
-    else
-        ok = protocol_write(&w, "{\"flags\":", r.flags, '}');
+    else ok = protocol_write(&w, "{\"flags\":", r.flags, '}');
     return protocol_writer_finish<UserSocialWriteResult>(w, ok);
 }
 
 bool user_note_decode(Utf8View body, Slice<u32> scratch, bool gateway, UserNoteRecord* output) noexcept {
-    if (!body.bytes)
-        return false;
+    if (!body.bytes) return false;
     const auto scan = json_scan_structurals_avx1(body, scratch);
-    if (!scan.ok())
-        return false;
+    if (!scan.ok()) return false;
     const JsonIndexedDocument doc{body, {scratch.data, scan.count}};
     const JsonValue root{body, 0, JsonValueKind::object};
-    if (body.data[0] != '{')
-        return false;
+    if (body.data[0] != '{') return false;
     UserNoteRecord record{};
     if (!json_value_to_u64_or_string(field(doc, root, gateway ? "id" : "note_user_id"), &record.user_id) ||
         !record.user_id)
@@ -127,11 +118,9 @@ bool user_note_decode(Utf8View body, Slice<u32> scratch, bool gateway, UserNoteR
     JsonString string{};
     if (json_value_as_string(note, &string)) {
         const auto decoded = json_string_decode_utf8(string, {record.text, sizeof(record.text)});
-        if (!decoded.ok() || !user_note_valid({record.text, decoded.bytes}))
-            return false;
+        if (!decoded.ok() || !user_note_valid({record.text, decoded.bytes})) return false;
         record.bytes = decoded.bytes;
-    } else if (note.source.bytes && note.kind != JsonValueKind::null_value)
-        return false;
+    } else if (note.source.bytes && note.kind != JsonValueKind::null_value) return false;
     copy_bytes(output, &record, static_cast<u32>(sizeof(record)));
     return true;
 }
@@ -195,8 +184,7 @@ bool option_item(void* p, u32, JsonValue value) noexcept {
     auto& c = *static_cast<ListContext*>(p);
     auto& d = *c.decoder;
     const Tuple t = tuple(*d.menu, value);
-    if (t.count < 2 || (c.element && c.element->option_count >= 64))
-        return true;
+    if (t.count < 2 || (c.element && c.element->option_count >= 64)) return true;
     if (d.options >= kReportMaximumOptions) {
         d.failed = true;
         return false;
@@ -206,8 +194,7 @@ bool option_item(void* p, u32, JsonValue value) noexcept {
         option.value = text(*d.menu, t.values[0]);
         option.label = text(*d.menu, t.values[1]);
         option.description = t.count > 2 ? text(*d.menu, t.values[2]) : Utf8View{};
-        if (!option.value.bytes)
-            return true;
+        if (!option.value.bytes) return true;
         ++c.element->option_count;
     }
     ++d.options;
@@ -215,8 +202,7 @@ bool option_item(void* p, u32, JsonValue value) noexcept {
 }
 ReportElementKind element_kind(JsonValue value) noexcept {
     JsonString s{};
-    if (!json_value_as_string(value, &s))
-        return ReportElementKind::unknown;
+    if (!json_value_as_string(value, &s)) return ReportElementKind::unknown;
     static constexpr ReportElementKind kinds[]{
         ReportElementKind::checkbox,        ReportElementKind::text,         ReportElementKind::free_text,
         ReportElementKind::external_link,   ReportElementKind::breadcrumbs,  ReportElementKind::message_preview,
@@ -228,8 +214,7 @@ ReportElementKind element_kind(JsonValue value) noexcept {
 bool element_item(void* p, u32, JsonValue value) noexcept {
     auto& c = *static_cast<ListContext*>(p);
     auto& d = *c.decoder;
-    if (value.kind != JsonValueKind::object)
-        return true;
+    if (value.kind != JsonValueKind::object) return true;
     if (d.elements >= kReportMaximumElements) {
         d.failed = true;
         return false;
@@ -244,17 +229,14 @@ bool element_item(void* p, u32, JsonValue value) noexcept {
         element->kind = kind;
         element->name = named(menu, value, "name");
         element->option_first = d.options;
-        if (data.kind == JsonValueKind::string)
-            element->body = text(menu, data);
+        if (data.kind == JsonValueKind::string) element->body = text(menu, data);
         else if (data.kind == JsonValueKind::object) {
             element->header = named(menu, data, "header");
             element->body = named(menu, data, "body");
             if (kind == ReportElementKind::external_link) {
                 element->url = named(menu, data, "url");
-                if (!element->header.bytes)
-                    element->header = named(menu, data, "link_text");
-                if (!element->body.bytes)
-                    element->body = named(menu, data, "link_description");
+                if (!element->header.bytes) element->header = named(menu, data, "link_text");
+                if (!element->body.bytes) element->body = named(menu, data, "link_description");
             }
         }
         ++c.node->element_count;
@@ -267,16 +249,14 @@ bool element_item(void* p, u32, JsonValue value) noexcept {
 }
 ReportButtonKind button_kind(ReportMenu& menu, JsonValue button) noexcept {
     JsonString s{};
-    if (!json_value_as_string(field(menu.document, button, "type"), &s))
-        return ReportButtonKind::none;
+    if (!json_value_as_string(field(menu.document, button, "type"), &s)) return ReportButtonKind::none;
     static constexpr ReportButtonKind kinds[]{ReportButtonKind::next, ReportButtonKind::submit, ReportButtonKind::done,
                                               ReportButtonKind::cancel, ReportButtonKind::none};
     return kinds[protocol_detail::member_index<"next", "submit", "done", "cancel">(s)];
 }
 bool node_member(void* p, JsonString, JsonValue value) noexcept {
     auto& d = *static_cast<Decoder*>(p);
-    if (value.kind != JsonValueKind::object)
-        return true;
+    if (value.kind != JsonValueKind::object) return true;
     if (d.nodes >= kReportMaximumNodes) {
         d.failed = true;
         return false;
@@ -332,11 +312,9 @@ void report_menu_release(ReportMenu* menu) noexcept {
 }
 
 bool report_menu_decode(Utf8View body, Slice<u32> scratch, ReportMenu* output) noexcept {
-    if (body.bytes < 2 || body.data[0] != '{')
-        return false;
+    if (body.bytes < 2 || body.data[0] != '{') return false;
     const auto scan = json_scan_structurals_avx1(body, scratch);
-    if (!scan.ok())
-        return false;
+    if (!scan.ok()) return false;
     ReportMenu menu{};
     if (!arena_initialize(&menu.storage, static_cast<usize>(body.bytes) * 3 + 256 * 1024, 0, 4096, ArenaTag::protocol))
         return false;
@@ -396,41 +374,41 @@ bool report_menu_decode(Utf8View body, Slice<u32> scratch, ReportMenu* output) n
 
 const ReportNode* report_menu_node(const ReportMenu& menu, u32 id) noexcept {
     for (u32 i = 0; i < menu.node_count; ++i)
-        if (menu.nodes[i].id == id)
-            return menu.nodes + i;
+        if (menu.nodes[i].id == id) return menu.nodes + i;
     return nullptr;
 }
 
 UserSocialWriteResult report_write_submit(const ReportMenu& menu, const ReportSubmission& s,
                                           Slice<u8> output) noexcept {
     const bool message = s.name == ReportMenuName::message;
+    // A guild report names the server instead of a user (guild_id is required for the guild menu).
+#if defined(MAICORD_TOUCH_SHELL)
+    const bool guild = s.name == ReportMenuName::guild;
+#else
+    constexpr bool guild = false;
+#endif
     if (s.name >= ReportMenuName::count || !s.breadcrumbs.count ||
         s.breadcrumbs.count > kReportMaximumBreadcrumbs || (!s.answers.data && s.answers.count) ||
-        (message ? !s.channel_id || !s.message_id : !s.user_id))
+        (message ? !s.channel_id || !s.message_id : guild ? !s.guild_id : !s.user_id))
         return {0, UserSocialWriteError::input};
     for (u32 i = 0; i < s.breadcrumbs.count; ++i)
-        if (!report_menu_node(menu, s.breadcrumbs[i]))
-            return {0, UserSocialWriteError::input};
+        if (!report_menu_node(menu, s.breadcrumbs[i])) return {0, UserSocialWriteError::input};
     protocol_detail::JsonBody b{output};
     b.begin_object();
     b.member_if(menu.version_json.bytes, "version", menu.version_json);
     b.member_if(menu.variant_json.bytes, "variant", menu.variant_json);
     b.member("language", json_text(menu.language.bytes ? menu.language : utf8_literal("en")));
     b.begin_array("breadcrumbs");
-    for (u32 i = 0; i < s.breadcrumbs.count; ++i)
-        b.element(s.breadcrumbs[i]);
+    for (u32 i = 0; i < s.breadcrumbs.count; ++i) b.element(s.breadcrumbs[i]);
     b.end_array();
     b.begin_object("elements");
     for (u32 i = 0; b.ok && i < s.answers.count; ++i) {
         const auto& answer = s.answers[i];
-        if (answer.element >= menu.element_count)
-            return {0, UserSocialWriteError::input};
+        if (answer.element >= menu.element_count) return {0, UserSocialWriteError::input};
         const auto& element = menu.elements[answer.element];
-        if (!element.name.bytes)
-            continue;
+        if (!element.name.bytes) continue;
         if (element.kind == ReportElementKind::checkbox) {
-            if (!answer.selected)
-                continue;
+            if (!answer.selected) continue;
             b.next();
             b.put(json_text(element.name), ':');
             b.begin_array();
@@ -439,8 +417,7 @@ UserSocialWriteResult report_write_submit(const ReportMenu& menu, const ReportSu
                     b.element(json_text(menu.options[element.option_first + o].value));
             b.end_array();
         } else if (element.kind == ReportElementKind::free_text) {
-            if (!answer.text.bytes)
-                continue;
+            if (!answer.text.bytes) continue;
             if (answer.text.bytes > kReportFreeTextMaximumBytes || !utf8_validate(answer.text).valid)
                 return {0, UserSocialWriteError::input};
             b.next();
@@ -453,7 +430,7 @@ UserSocialWriteResult report_write_submit(const ReportMenu& menu, const ReportSu
         b.member("message_id", snowflake_text(s.message_id));
     } else {
         b.member_if(s.guild_id, "guild_id", snowflake_text(s.guild_id));
-        b.member("user_id", snowflake_text(s.user_id));
+        if (!guild) b.member("user_id", snowflake_text(s.user_id));
     }
     b.member("name", json_text(report_menu_name(s.name)));
     b.end_object();

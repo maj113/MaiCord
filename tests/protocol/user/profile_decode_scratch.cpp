@@ -16,7 +16,6 @@ void test_profile_decode_scratch(void (*check)(bool, const char*) noexcept) noex
           retained.has_theme && retained.has_accent && retained.accent_color == 0 &&
           utf8_equal(retained.bio.view(), utf8_literal("kept bio")),
           "profile scratch commits complete decoded profile");
-    // Simulate the intervening history/navigation phase reusing the real union.
     for (auto& value : ui->message_history_page_structurals) value = 0xa5a5a5a5u;
     check(retained.user_id == 42 && retained.role_count == 2 && retained.roles[1] == 11 &&
           utf8_equal(retained.banner.view(), utf8_literal("a_banner")),
@@ -168,6 +167,27 @@ void test_profile_decode_scratch(void (*check)(bool, const char*) noexcept) noex
               utf8_equal(profile_connection_name(profile_connection_kind(utf8_literal("twitter"))), utf8_literal("X")) &&
               profile_connection_kind(utf8_literal("soundcloud")) == ProfileConnectionKind::unknown,
           "profile connections: each service's page URL is built from its ID or name; only a domain asks first");
+    // The layers of two type 1 items share the eight-entry table: the cap once counted each item's layers alone,
+    // so the second item wrote past the table (and the decode's stack frame).
+    ProfileEffect effect{};
+    check(profile_effect_decode(
+              utf8_literal(
+                  R"({"sku_id":"125","items":[{"type":1,"reducedMotionSrc":"","effects":[)"
+                  R"({"src":"https://cdn.discordapp.com/0.png","start":0,"duration":1,"loop":false,"zIndex":0},)"
+                  R"({"src":"https://cdn.discordapp.com/1.png","start":0,"duration":1,"loop":false,"zIndex":1},)"
+                  R"({"src":"https://cdn.discordapp.com/2.png","start":0,"duration":1,"loop":false,"zIndex":2},)"
+                  R"({"src":"https://cdn.discordapp.com/3.png","start":0,"duration":1,"loop":false,"zIndex":3},)"
+                  R"({"src":"https://cdn.discordapp.com/4.png","start":0,"duration":1,"loop":false,"zIndex":4}]},)"
+                  R"({"type":1,"reducedMotionSrc":"","effects":[)"
+                  R"({"src":"https://cdn.discordapp.com/5.png","start":0,"duration":1,"loop":false,"zIndex":5},)"
+                  R"({"src":"https://cdn.discordapp.com/6.png","start":0,"duration":1,"loop":false,"zIndex":6},)"
+                  R"({"src":"https://cdn.discordapp.com/7.png","start":0,"duration":1,"loop":false,"zIndex":7},)"
+                  R"({"src":"https://cdn.discordapp.com/8.png","start":0,"duration":1,"loop":false,"zIndex":8},)"
+                  R"({"src":"https://cdn.discordapp.com/9.png","start":0,"duration":1,"loop":false,"zIndex":9}]}]})"),
+              {ui->profile_decode.structurals, 16384}, 125, &effect) &&
+              effect.count == 8 &&
+              utf8_equal(effect.layers[7].source.view(), utf8_literal("https://cdn.discordapp.com/7.png")),
+          "profile effect: the layers of several items stop at the table");
     pages_release(ui);
 }
 }

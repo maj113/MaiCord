@@ -35,23 +35,19 @@ struct Wire {
     void string(u32 field, Utf8View text) noexcept {
         message(field, {reinterpret_cast<const u8*>(text.data), text.bytes});
     }
-    ConstSlice<u8> view() const noexcept {
-        return {bytes, used};
-    }
+    ConstSlice<u8> view() const noexcept { return {bytes, used}; }
 };
 
 u16 catalog_index(Utf8View name) noexcept {
     const auto catalog = unicode_emoji_catalog();
     for (u32 i = 0; i < catalog.count; ++i)
-        if (utf8_equal(catalog[i].name(), name))
-            return static_cast<u16>(i);
+        if (utf8_equal(catalog[i].name(), name)) return static_cast<u16>(i);
     return kReactionPreferenceInvalidCatalogIndex;
 }
 
 void frecency_entry(Wire& group, Utf8View key, u32 total, ConstSlice<u64> recent) noexcept {
     Wire packed{}, item{}, entry{};
-    for (u32 i = 0; i < recent.count; ++i)
-        packed.number(recent[i]);
+    for (u32 i = 0; i < recent.count; ++i) packed.number(recent[i]);
     item.scalar(1, total);
     item.message(2, packed.view());
     item.scalar(3, 77);
@@ -75,8 +71,7 @@ bool collect(void* context, Utf8View key) noexcept {
 }
 bool has(const Keys& keys, Utf8View key) noexcept {
     for (u32 i = 0; i < keys.count; ++i)
-        if (utf8_equal({keys.text[i], keys.bytes[i]}, key))
-            return true;
+        if (utf8_equal({keys.text[i], keys.bytes[i]}, key)) return true;
     return false;
 }
 struct Items {
@@ -85,8 +80,7 @@ struct Items {
 };
 bool collect_item(void* context, Utf8View key, const FrecencyItem& item) noexcept {
     auto& items = *static_cast<Items*>(context);
-    if (items.keys.count < 8)
-        items.items[items.keys.count] = item;
+    if (items.keys.count < 8) items.items[items.keys.count] = item;
     return collect(&items.keys, key);
 }
 u8 scratch[3 * (kEmojiPreferencesMaximumGroupBytes + 8) + 32];
@@ -112,8 +106,7 @@ void test_model(Check check) noexcept {
     const auto& table = store.tables[0];
     u32 custom_frecency = 0, thumbs_frecency = 0;
     for (const auto& usage : table.usage) {
-        if (usage.occupied && usage.emoji == custom)
-            custom_frecency = usage.frecency;
+        if (usage.occupied && usage.emoji == custom) custom_frecency = usage.frecency;
         if (usage.occupied && usage.emoji == reaction_emoji_unicode(thumbs))
             thumbs_frecency = usage.frecency;
     }
@@ -332,7 +325,6 @@ void test_protocol(Check check) noexcept {
     const auto written = emoji_preferences_write(patch, {scratch, sizeof(scratch)});
     check(written.ok() && written.bytes <= sizeof(scratch),
           "emoji preferences: the groups fit the output");
-    // Re-decode the written proto to prove what is (and is not) sent.
     EmojiPreferencesSnapshot sent{};
     const auto sent_result = emoji_preferences_decode({scratch, written.bytes}, &sent);
     Keys sent_favorites{};
@@ -355,7 +347,6 @@ void test_protocol(Check check) noexcept {
               sent_frecency.items[0].total_uses == 5 && sent_frecency.items[0].frecency == 360 &&
               unknown_group_field && sent_reaction.keys.count == 0,
           "emoji preferences: frecency updates represented entries in place and keeps unresolved ones");
-    // The favorite limit is enforced before a write.
     static Wire full{};
     full.used = 0;
     char name[16]{};

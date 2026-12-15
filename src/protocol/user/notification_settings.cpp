@@ -6,47 +6,72 @@
 namespace maicord {
 namespace {
 using E=NotificationSettingsDecodeError;
+// Userdoccers (resources/user-settings#user-guild-settings-object): an entry or a channel override needs only its
+// identity (guild_id, channel_id: a string or a number); a value of another type is ignored alone (counted), a null
+// value is absent, and unknown fields are skipped. A repeated key makes the object malformed.
 struct Parse {
     const JsonIndexedDocument* doc;
     MessageNotificationSetting setting;
     u64 guild,id,version;
     JsonValue overrides;
-    u32 seen;
+    u32 seen,ignored;
     bool guild_seen,id_seen,overrides_seen,version_known;
     E error;
 };
 bool mark(Parse&p,u32 bit) noexcept {if(p.seen&bit){p.error=E::duplicate;return false;}p.seen|=bit;return true;}
+bool identity(Parse&p,JsonValue v,u64*out) noexcept {
+    if(json_value_to_u64_or_string(v,out)&&*out)return true;p.error=E::field;return false;}
 bool mute_member(void*opaque,JsonString name,JsonValue v) noexcept {
     auto&p=*static_cast<Parse*>(opaque);
     if(!json_string_equals_ascii(name,utf8_literal("end_time")))return true;
-    if(!mark(p,1u<<20))return false;p.setting.fields|=notification_mute_end;
-    if(v.kind==JsonValueKind::null_value){p.setting.mute_end_ms=0;return true;}
-    if(!json_value_to_timestamp(v,&p.setting.mute_end_ms)){p.error=E::field;return false;}return true;
+    if(!mark(p,1u<<20))return false;
+    if(v.kind==JsonValueKind::null_value)p.setting.mute_end_ms=0;
+    else if(!json_value_to_timestamp(v,&p.setting.mute_end_ms)){++p.ignored;return true;}
+    p.setting.fields|=notification_mute_end;return true;
 }
 bool member(void*opaque,JsonString name,JsonValue v) noexcept {
-    auto&p=*static_cast<Parse*>(opaque);u32 bit=0;bool ok=true;bool*dest=nullptr;
+    auto&p=*static_cast<Parse*>(opaque);u32 bit=0;bool*dest=nullptr;u64 n=0;
+    const bool null=v.kind==JsonValueKind::null_value;
+#if defined(MAICORD_TOUCH_SHELL)
+    // The touch shell's Notification Settings page also shows the highlight level and the new events' mute.
+    switch(protocol_detail::member_index<"guild_id","channel_id","id","channel_overrides","version","message_notifications","flags","mute_config","muted","suppress_everyone","suppress_roles","mobile_push","hide_muted_channels","notify_highlights","mute_scheduled_events">(name)){
+#else
     switch(protocol_detail::member_index<"guild_id","channel_id","id","channel_overrides","version","message_notifications","flags","mute_config","muted","suppress_everyone","suppress_roles","mobile_push","hide_muted_channels">(name)){
-    case 0:bit=1u<<8;if(!mark(p,bit))return false;p.guild_seen=true;
-        ok=v.kind==JsonValueKind::null_value?(p.guild=0,true):json_value_to_snowflake(v,&p.guild);break;
-    case 1:case 2:bit=1u<<9;if(!mark(p,bit))return false;p.id_seen=true;ok=json_value_to_snowflake(v,&p.id)&&p.id;break;
-    case 3:bit=1u<<10;if(!mark(p,bit))return false;p.overrides_seen=true;p.overrides=v;ok=v.kind==JsonValueKind::array;break;
-    case 4:bit=1u<<12;if(!mark(p,bit))return false;ok=json_value_to_u64(v,&p.version);p.version_known=ok;break;
-    case 5:bit=notification_level;if(!mark(p,bit))return false;
-        if(v.kind==JsonValueKind::null_value)p.setting.level=MessageNotificationLevel::inherit;
-        else {u64 n=0;ok=json_value_to_u64(v,&n)&&n<=3;p.setting.level=static_cast<MessageNotificationLevel>(n);}p.setting.fields|=static_cast<u16>(bit);break;
-    case 6:{bit=notification_flags;if(!mark(p,bit))return false;u64 n=0;ok=json_value_to_u64(v,&n)&&n<=~u32{0};p.setting.flags=static_cast<u32>(n);p.setting.fields|=static_cast<u16>(bit);break;}
-    case 7:bit=1u<<11;if(!mark(p,bit))return false;
-        if(v.kind==JsonValueKind::null_value){p.setting.fields|=notification_mute_end;p.setting.mute_end_ms=0;}
-        else if(v.kind==JsonValueKind::object){const auto r=json_visit_indexed_object(*p.doc,v,64,mute_member,&p);ok=r.ok();}
-        else ok=false;break;
+#endif
+    case 0:if(!mark(p,1u<<8))return false;p.guild_seen=true;return null?(p.guild=0,true):identity(p,v,&p.guild);
+    case 1:case 2:if(!mark(p,1u<<9))return false;p.id_seen=true;return identity(p,v,&p.id);
+    case 3:if(!mark(p,1u<<10))return false;
+        if(v.kind==JsonValueKind::array){p.overrides_seen=true;p.overrides=v;}else p.ignored+=!null;return true;
+    case 4:if(!mark(p,1u<<12))return false;p.version_known=json_value_to_u64(v,&p.version);
+        p.ignored+=!null&&!p.version_known;return true;
+    case 5:if(!mark(p,notification_level))return false;
+        // A null level inherits (the documented NULL setting, 3).
+        if(null||(json_value_to_u64(v,&n)&&n<=3)){p.setting.level=null?MessageNotificationLevel::inherit:
+            static_cast<MessageNotificationLevel>(n);p.setting.fields|=notification_level;}else ++p.ignored;return true;
+    case 6:if(!mark(p,notification_flags))return false;
+        if(json_value_to_u64(v,&n)&&n<=~u32{0}){p.setting.flags=static_cast<u32>(n);p.setting.fields|=notification_flags;}
+        else p.ignored+=!null;return true;
+    case 7:if(!mark(p,1u<<11))return false;
+        if(null){p.setting.fields|=notification_mute_end;p.setting.mute_end_ms=0;return true;}
+        if(v.kind!=JsonValueKind::object){++p.ignored;return true;}
+        return json_visit_indexed_object(*p.doc,v,64,mute_member,&p).ok();
     case 8:bit=notification_muted;dest=&p.setting.muted;break;
     case 9:bit=notification_suppress_everyone;dest=&p.setting.suppress_everyone;break;
     case 10:bit=notification_suppress_roles;dest=&p.setting.suppress_roles;break;
     case 11:bit=notification_mobile_push;dest=&p.setting.mobile_push;break;
     case 12:bit=notification_hide_muted;dest=&p.setting.hide_muted_channels;break;
-    default:break;}
-    if(dest){if(!mark(p,bit))return false;ok=json_value_to_bool(v,dest);p.setting.fields|=static_cast<u16>(bit);}
-    if(!ok&&p.error==E::none)p.error=E::field;return ok;
+#if defined(MAICORD_TOUCH_SHELL)
+    // Their field bits share the seen bits of the identities: they mark bits of their own.
+    case 13:if(!mark(p,1u<<13))return false;
+        if(json_value_to_u64(v,&n)&&n<=2){p.setting.notify_highlights=static_cast<u8>(n);p.setting.fields|=notification_highlights;}
+        else p.ignored+=!null;return true;
+    case 14:if(!mark(p,1u<<14))return false;
+        if(json_value_to_bool(v,&p.setting.mute_scheduled_events))p.setting.fields|=notification_mute_events;
+        else p.ignored+=!null;return true;
+#endif
+    default:return true;}
+    if(!mark(p,bit))return false;
+    if(json_value_to_bool(v,dest))p.setting.fields|=static_cast<u16>(bit);else p.ignored+=!null;return true;
 }
 E parse(const JsonIndexedDocument&d,JsonValue v,Parse*out) noexcept {
     if(v.kind!=JsonValueKind::object)return E::field;Parse p{};p.doc=&d;
@@ -55,18 +80,20 @@ E parse(const JsonIndexedDocument&d,JsonValue v,Parse*out) noexcept {
 }
 struct Batch {const JsonIndexedDocument*doc;Slice<MessageNotificationGuildSetting>g;
     Slice<MessageNotificationOverride>o;NotificationSettingsPacket packet;u64 guild;E error;};
+// A malformed override (no channel, another server's, nested overrides, a repeated key or channel) is dropped alone.
 bool override_item(void*opaque,u32,JsonValue v) noexcept {
-    auto&b=*static_cast<Batch*>(opaque);Parse p{};b.error=parse(*b.doc,v,&p);if(b.error!=E::none)return false;
-    if(!p.id_seen||p.overrides_seen||(p.guild_seen&&p.guild!=b.guild)){b.error=E::field;return false;}
-    for(u32 i=0;i<b.packet.override_count;++i)if(b.o[i].guild_id==b.guild&&b.o[i].channel_id==p.id){b.error=E::duplicate;return false;}
+    auto&b=*static_cast<Batch*>(opaque);Parse p{};
+    bool keep=parse(*b.doc,v,&p)==E::none&&p.id_seen&&!p.overrides_seen&&(!p.guild_seen||p.guild==b.guild);
+    for(u32 i=0;keep&&i<b.packet.override_count;++i)keep=b.o[i].channel_id!=p.id;
+    if(!keep){++b.packet.dropped;return true;}
     if(b.packet.override_count==b.o.count){b.error=E::capacity;return false;}
-    b.o[b.packet.override_count++]={b.guild,p.id,p.setting};return true;
+    b.packet.ignored+=p.ignored;b.o[b.packet.override_count++]={b.guild,p.id,p.setting};return true;
 }
 bool guild_item(Batch&b,JsonValue v) noexcept {
     Parse p{};b.error=parse(*b.doc,v,&p);if(b.error!=E::none)return false;
     if(!p.guild_seen){b.error=E::field;return false;}
     if(!b.g.count){b.error=E::capacity;return false;}
-    b.g[0]={p.guild,p.setting};b.guild=p.guild;
+    b.g[0]={p.guild,p.setting};b.guild=p.guild;b.packet.ignored=p.ignored;
     if(p.version_known){b.packet.version=p.version;b.packet.version_known=true;}
     if(p.overrides_seen&&!json_visit_indexed_array(*b.doc,p.overrides,64,override_item,&b).ok()){
         if(b.error==E::none)b.error=E::json;return false;}return true;
@@ -89,6 +116,9 @@ bool proto(const Wire&w,u32 begin,u32 end,u32 context,MessageNotificationGlobal&
     // occurrences within one wire payload still merge into this decoded group.
     if(context==1&&!(g.fields&notification_quiet)){
         g.quiet=false;g.focus_expires_ms=0;g.fields|=notification_quiet|notification_focus_expiry;
+#if defined(MAICORD_TOUCH_SHELL)
+        g.reactions=MessageNotificationReactions::all;
+#endif
     }
     if(context==2&&!(g.fields&notification_status)){
         g.status=MessageNotificationStatus::unknown;g.status_expires_ms=0;g.fields|=notification_status|notification_status_expiry;
@@ -103,6 +133,11 @@ bool proto(const Wire&w,u32 begin,u32 end,u32 context,MessageNotificationGlobal&
         else if((context==1&&f==6)||(context==2&&f==4)){if(t!=1||end-pos<8)return false;const u64 n=proto_fixed64(w,pos);pos+=8;
             if(context==1){g.focus_expires_ms=n;g.fields|=notification_focus_expiry;}else{g.status_expires_ms=n;g.fields|=notification_status_expiry;}}
         else if(context==3&&f==1){u64 n=0;if(t!=0||!proto_varint(w,pos,end,n))return false;g.quiet=n!=0;}
+#if defined(MAICORD_TOUCH_SHELL)
+        // reaction_notifications (7): an enum of 0 to 2; an unknown value keeps the default.
+        else if(context==1&&f==7){u64 n=0;if(t!=0||!proto_varint(w,pos,end,n))return false;
+            if(n<=2)g.reactions=static_cast<MessageNotificationReactions>(n+1);}
+#endif
         else if(context==4&&f==1){u32 stop=0;if(t!=2||!proto_length(w,pos,end,stop)||!string_status(w,pos,stop,g.status))return false;pos=stop;}
         else if(!proto_skip(w,pos,end,t,f,depth))return false;
     }return true;

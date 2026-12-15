@@ -59,9 +59,15 @@ bool visit_user(void* opaque, JsonString name, JsonValue value) noexcept {
 bool visit_member(void* opaque, JsonString name, JsonValue value) noexcept {
     auto& parse = *static_cast<Parse*>(opaque);
     auto& record = parse.mutation.record;
+#if defined(MAICORD_TOUCH_SHELL)
+    const u32 index = protocol_detail::member_index<"id", "type", "nickname", "is_spam_request", "user_ignored",
+                                                    "is_stranger_request", "user", "since", "should_notify">(name);
+    if (index > 8) return true;
+#else
     const u32 index = protocol_detail::member_index<"id", "type", "nickname", "is_spam_request", "user_ignored",
                                                     "is_stranger_request", "user", "since">(name);
     if (index > 7) return true;
+#endif
     if (!mark(parse, &parse.seen, 1u << index)) return false;
     bool valid = true;
     switch (index) {
@@ -86,10 +92,15 @@ bool visit_member(void* opaque, JsonString name, JsonValue value) noexcept {
         valid = value.kind == JsonValueKind::object || value.kind == JsonValueKind::null_value;
         parse.user = value;
         break;
+#if defined(MAICORD_TOUCH_SHELL)
+    case 8:
+        // Only notifies: an unreadable value is no reason to drop the relationship.
+        if (!json_value_to_bool(value, &parse.mutation.should_notify)) parse.mutation.should_notify = false;
+        break;
+#endif
     default:
         // An unreadable date leaves it unknown rather than dropping the relationship.
-        if (!json_value_to_timestamp(value, &record.since_ms))
-            record.since_ms = 0;
+        if (!json_value_to_timestamp(value, &record.since_ms)) record.since_ms = 0;
         break;
     }
     if (!valid) parse.error = RelationshipsDecodeError::record;
@@ -252,15 +263,13 @@ RelationshipStoreResult relationship_apply_decoded(RelationshipStore* store,
             copy_bytes(record.nickname, old->nickname, sizeof(record.nickname));
         }
         // An update without `since` keeps the known date of the same relationship.
-        if (!record.since_ms && record.type == old->type)
-            record.since_ms = old->since_ms;
+        if (!record.since_ms && record.type == old->type) record.since_ms = old->since_ms;
     }
     return relationship_store_upsert(store, record);
 }
 RelationshipsDecodeResult relationships_replace(RelationshipStore* store, Utf8View input, Slice<u32> scratch,
     Slice<RelationshipRecord> candidate, RelationshipsAdmission admission, JsonIndexedDocument* indexed) noexcept {
-    if (!valid_input(input, scratch))
-        return failure(RelationshipsDecodeError::invalid_input);
+    if (!valid_input(input, scratch)) return failure(RelationshipsDecodeError::invalid_input);
     JsonIndexedDocument document{};
     if (!scan_document(input, scratch, &document)) return failure(RelationshipsDecodeError::scan);
     // The count visit writes the table of bracket ends when the scratch holds it. The record visits then step over

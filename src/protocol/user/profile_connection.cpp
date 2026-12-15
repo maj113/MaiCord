@@ -51,12 +51,8 @@ constexpr char kPageTexts[] =
     "https://www.tiktok.com/@\0\0"
     "https://www.instagram.com/\0\0"
     "https://letterboxd.com/\0/";
-Utf8View text_of(const char* text) noexcept {
-    return {text, c_string_length(text)};
-}
-bool is(const Utf8View& text, const Utf8View& literal) noexcept {
-    return utf8_equal(text, literal);
-}
+Utf8View text_of(const char* text) noexcept { return {text, c_string_length(text)}; }
+bool is(const Utf8View& text, const Utf8View& literal) noexcept { return utf8_equal(text, literal); }
 // encodeURIComponent; `keep_colon` leaves ':' as it is.
 void component(TextWriter& w, const Utf8View& value, bool keep_colon) noexcept {
     for (u32 i = 0; i < value.bytes; ++i) {
@@ -72,23 +68,19 @@ void component(TextWriter& w, const Utf8View& value, bool keep_colon) noexcept {
 }
 // A domain connection's ID is a host name; anything else would build another URL.
 bool host_name(const Utf8View& id) noexcept {
-    if (!id.bytes)
-        return false;
+    if (!id.bytes) return false;
     for (u32 i = 0; i < id.bytes; ++i) {
         const char c = id.data[i];
-        if (!ascii_is_alnum(c) && c != '-' && c != '.')
-            return false;
+        if (!ascii_is_alnum(c) && c != '-' && c != '.') return false;
     }
     return true;
 }
 // A Mastodon connection's ID is the account's URL: an https URL of printable ASCII without spaces.
 bool https_url(const Utf8View& id) noexcept {
     constexpr auto scheme = utf8_literal("https://");
-    if (id.bytes <= scheme.bytes || !utf8_equal({id.data, scheme.bytes}, scheme))
-        return false;
+    if (id.bytes <= scheme.bytes || !utf8_equal({id.data, scheme.bytes}, scheme)) return false;
     for (u32 i = 0; i < id.bytes; ++i)
-        if (static_cast<u8>(id.data[i]) <= ' ' || static_cast<u8>(id.data[i]) >= 0x7F)
-            return false;
+        if (static_cast<u8>(id.data[i]) <= ' ' || static_cast<u8>(id.data[i]) >= 0x7F) return false;
     return true;
 }
 } // namespace
@@ -96,8 +88,7 @@ ProfileConnectionKind profile_connection_kind(const Utf8View& type) noexcept {
     const char* at = kTypes;
     for (u32 i = 0; i < kPlatformCount; ++i) {
         const Utf8View candidate = text_of(at);
-        if (utf8_equal(candidate, type))
-            return static_cast<K>(i + 1);
+        if (utf8_equal(candidate, type)) return static_cast<K>(i + 1);
         at += candidate.bytes + 1;
     }
     return K::unknown;
@@ -112,12 +103,9 @@ Utf8View profile_connection_icon(ProfileConnectionKind kind) noexcept {
 }
 Utf8View profile_connection_chip_icon(ProfileConnectionChipIcon icon) noexcept {
     switch (icon) {
-    case ProfileConnectionChipIcon::dota_2:
-        return utf8_literal("44e2229fd99bc14e");
-    case ProfileConnectionChipIcon::team_fortress_2:
-        return utf8_literal("9eb53b4fa3cc12d5");
-    default:
-        return {};
+    case ProfileConnectionChipIcon::dota_2: return utf8_literal("44e2229fd99bc14e");
+    case ProfileConnectionChipIcon::team_fortress_2: return utf8_literal("9eb53b4fa3cc12d5");
+    default: return {};
     }
 }
 bool profile_connection_link_trusted(const ProfileConnection& connection) noexcept {
@@ -128,8 +116,7 @@ u32 profile_connection_url(const ProfileConnection& connection, Slice<char> outp
     const Utf8View id = connection.id.view();
     TextWriter w{output};
     if (kind == K::mastodon) {
-        if (https_url(id))
-            w.add(id);
+        if (https_url(id)) w.add(id);
     } else if (kind == K::domain) {
         if (host_name(id)) {
             w.add("https://");
@@ -139,8 +126,7 @@ u32 profile_connection_url(const ProfileConnection& connection, Slice<char> outp
     } else {
         for (u32 i = 0; i < sizeof(kPages) / sizeof(kPages[0]); ++i) {
             const Page& page = kPages[i];
-            if (page.kind != kind)
-                continue;
+            if (page.kind != kind) continue;
             // The page is built from the name or from the ID, which must then be there.
             const Utf8View value = page.by_id ? id : connection.name.view();
             if (value.bytes) {
@@ -191,8 +177,7 @@ ProfileConnectionField profile_connection_field(ProfileConnectionKind kind, cons
         return is(name, utf8_literal("watches"))                     ? slot(0)
                : is(name, utf8_literal("films_in_diary_this_year")) ? slot(1)
                                                                     : slot(none);
-    default:
-        return slot(none);
+    default: return slot(none);
     }
 }
 namespace {
@@ -202,8 +187,7 @@ struct ChipWriter {
     // "<figure><label>"; the figure is a grouped count (or a percentage in tenths), bold in the line.
     void add(const ProfileConnection& c, u32 slot, bool percent, const Utf8View& label,
              ProfileConnectionChipIcon icon = ProfileConnectionChipIcon::none) noexcept {
-        if (!(c.count_mask & (1u << slot)))
-            return;
+        if (!(c.count_mask & (1u << slot))) return;
         auto& chip = chips[count++];
         reset_value(&chip);
         char* at = chip.text.data;
@@ -215,8 +199,7 @@ struct ChipWriter {
                 *at++ = static_cast<char>('0' + value % 10);
             }
             *at++ = '%';
-        } else
-            at += decimal_write_grouped(at, value);
+        } else at += decimal_write_grouped(at, value);
         chip.figure_bytes = static_cast<u8>(at - chip.text.data);
         chip.text.bytes = static_cast<u16>(chip.figure_bytes);
         text(&chip, label);
@@ -227,8 +210,7 @@ struct ChipWriter {
         chip->text.bytes = static_cast<u16>(chip->text.bytes + label.bytes);
     }
     void mark(const ProfileConnection& c, u8 bit, const Utf8View& label) noexcept {
-        if (!(c.marks & bit))
-            return;
+        if (!(c.marks & bit)) return;
         auto& chip = chips[count++];
         reset_value(&chip);
         copy_bytes(chip.text.data, label.data, label.bytes);
@@ -263,8 +245,7 @@ u32 profile_connection_chips(const ProfileConnection& c, ProfileConnectionChip* 
         break;
     case K::ebay:
         // Zero says nothing: the official client lists the rating only above it.
-        if (c.count[0] > 0)
-            w.add(c, 0, true, utf8_literal(" Positive Ratings"));
+        if (c.count[0] > 0) w.add(c, 0, true, utf8_literal(" Positive Ratings"));
         w.mark(c, profile_connection_top_rated, utf8_literal("Top Rated Seller"));
         break;
     case K::paypal:
@@ -280,8 +261,7 @@ u32 profile_connection_chips(const ProfileConnection& c, ProfileConnectionChip* 
         w.add(c, 0, false, utf8_literal(" Films Watched"));
         w.add(c, 1, false, utf8_literal(" Films Logged This Year"));
         break;
-    default:
-        break;
+    default: break;
     }
     return w.count;
 }

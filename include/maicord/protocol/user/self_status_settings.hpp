@@ -3,13 +3,7 @@
 
 namespace maicord {
 inline constexpr u32 kSelfStatusSettingsMaximumGroupBytes = 16 * 1024;
-enum class SelfStatusSettingsError : u8 {
-    none,
-    input,
-    base64,
-    protobuf,
-    capacity
-};
+enum class SelfStatusSettingsError : u8 { none, input, base64, protobuf, capacity };
 struct SelfStatusSettingsProjection {
     u64 expires_at_ms, created_at_ms;
     u32 group_bytes;

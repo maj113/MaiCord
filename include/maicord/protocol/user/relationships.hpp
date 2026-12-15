@@ -48,11 +48,18 @@ struct RelationshipMutation {
     RelationshipRecord record;
     RelationshipUser user;
     bool preserve_nickname;
+#if defined(MAICORD_TOUCH_SHELL)
+    // RELATIONSHIP_ADD's should_notify: Android tells the user of the new relationship (a request, an accept).
+    bool should_notify;
+#endif
 };
 static_assert(sizeof(RelationshipMutation) == 464);
 static_assert(offsetof(RelationshipMutation, record) == 0);
 static_assert(offsetof(RelationshipMutation, user) == 152);
 static_assert(offsetof(RelationshipMutation, preserve_nickname) == 456);
+#if defined(MAICORD_TOUCH_SHELL)
+static_assert(offsetof(RelationshipMutation, should_notify) == 457);
+#endif
 enum class RelationshipsDecodeError : u8 { none, invalid_input, scan, json, record, capacity, duplicate, store };
 struct RelationshipsDecodeResult {
     RelationshipsDecodeError error;

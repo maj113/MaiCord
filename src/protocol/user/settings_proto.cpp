@@ -1,5 +1,6 @@
 #include "maicord/protocol/user/settings_proto.hpp"
 #include "maicord/protocol/encoding/base64.hpp"
+#include "maicord/core/byte_order.hpp"
 #include "maicord/core/json_reader.hpp"
 #include "maicord/core/json_scan.hpp"
 #include "maicord/core/memory.hpp"
@@ -19,11 +20,9 @@ struct Field {
 };
 bool next(const Wire& w, u32& p, u32 end, Field* f) noexcept {
     f->begin = p;
-    if (!proto_tag(w, p, end, f->number, f->type))
-        return false;
+    if (!proto_tag(w, p, end, f->number, f->type)) return false;
     if (f->type == 2) {
-        if (!proto_length(w, p, end, f->stop))
-            return false;
+        if (!proto_length(w, p, end, f->stop)) return false;
         f->body = p;
         p = f->stop;
         return true;
@@ -34,8 +33,7 @@ bool next(const Wire& w, u32& p, u32 end, Field* f) noexcept {
 bool valid(const Wire& w, u32 p, u32 end) noexcept {
     Field f{};
     while (p < end)
-        if (!next(w, p, end, &f))
-            return false;
+        if (!next(w, p, end, &f)) return false;
     return true;
 }
 bool wrapper_kind(K kind) noexcept {
@@ -44,29 +42,23 @@ bool wrapper_kind(K kind) noexcept {
 // Merges one occurrence of a leaf into value.
 bool read_leaf(const Wire& w, const Field& f, K kind, UserSettingsValue* value) noexcept {
     if (!wrapper_kind(kind)) {
-        if (f.type != 0)
-            return false;
+        if (f.type != 0) return false;
         u32 p = f.begin, number = 0, type = 0;
         u64 n = 0;
-        if (!proto_tag(w, p, w.size, number, type) || !proto_varint(w, p, w.size, n))
-            return false;
+        if (!proto_tag(w, p, w.size, number, type) || !proto_varint(w, p, w.size, n)) return false;
         value->number = kind == K::plain_bool ? (n != 0) : n;
         value->present = true;
         return true;
     }
-    if (f.type != 2)
-        return false;
+    if (f.type != 2) return false;
     value->present = true;
     u32 p = f.body;
     Field inner{};
     while (p < f.stop) {
-        if (!next(w, p, f.stop, &inner))
-            return false;
-        if (inner.number != 1)
-            continue;
+        if (!next(w, p, f.stop, &inner)) return false;
+        if (inner.number != 1) continue;
         if (kind == K::string) {
-            if (inner.type != 2 || inner.stop - inner.body > kUserSettingsTextBytes)
-                return false;
+            if (inner.type != 2 || inner.stop - inner.body > kUserSettingsTextBytes) return false;
             value->text_bytes = static_cast<u8>(inner.stop - inner.body);
             for (u32 i = 0; i < value->text_bytes; ++i)
                 value->text[i] = static_cast<char>(w.at(inner.body + i));
@@ -82,8 +74,7 @@ bool read_leaf(const Wire& w, const Field& f, K kind, UserSettingsValue* value) 
     return true;
 }
 void write_leaf(ProtoWriter& out, u32 field, K kind, const UserSettingsValue& value) noexcept {
-    if (!value.present)
-        return;
+    if (!value.present) return;
     if (!wrapper_kind(kind)) {
         if (!value.number)
             return; // proto3 default
@@ -120,17 +111,13 @@ bool visit_ids(const Wire& w, u32 number, Visit&& visit) noexcept {
     u32 p = 0;
     Field f{};
     while (p < w.size) {
-        if (!next(w, p, w.size, &f))
-            return false;
-        if (f.number != number)
-            continue;
+        if (!next(w, p, w.size, &f)) return false;
+        if (f.number != number) continue;
         if (f.type == 1) {
-            if (!visit(proto_fixed64(w, f.body)))
-                return false;
+            if (!visit(proto_fixed64(w, f.body))) return false;
         } else if (f.type == 2 && (f.stop - f.body) % 8 == 0) {
             for (u32 q = f.body; q < f.stop; q += 8)
-                if (!visit(proto_fixed64(w, q)))
-                    return false;
+                if (!visit(proto_fixed64(w, q))) return false;
         } else {
             return false;
         }
@@ -154,8 +141,7 @@ UserSettingsExtractResult extract(const Wire& w, u32 mask, Utf8View hash, Slice<
     }
     ProtoWriter out{output, 0, true};
     for (u32 group = 1; group < 32; ++group) {
-        if (!(mask & present & (1u << group)))
-            continue;
+        if (!(mask & present & (1u << group))) continue;
         const u32 bytes = totals[group];
         if (bytes > limit) {
             result.error = E::capacity;
@@ -166,8 +152,7 @@ UserSettingsExtractResult extract(const Wire& w, u32 mask, Utf8View hash, Slice<
         out.varint(bytes);
         u32 p = 0;
         while (p < w.size && next(w, p, w.size, &f))
-            if (f.number == group && f.type == 2)
-                out.copy(w, f.body, f.stop);
+            if (f.number == group && f.type == 2) out.copy(w, f.body, f.stop);
     }
     if (hash.bytes) {
         out.tag(kUserSettingsSessionHashField, 2);
@@ -189,8 +174,7 @@ u32 close_reserved_field(Slice<u8> output, u32 start, u32 field, u32 contents) n
     ProtoWriter head{{prefix, 5}, 0, true};
     head.tag(field, 2);
     head.varint(contents);
-    if (!head.ok)
-        return ~0u;
+    if (!head.ok) return ~0u;
     copy_bytes(output.data + start + head.at, output.data + start + 5, contents);
     copy_bytes(output.data + start, prefix, head.at);
     return start + head.at + contents;
@@ -200,8 +184,7 @@ u32 close_reserved_field(Slice<u8> output, u32 start, u32 field, u32 contents) n
 UserSettingsValue user_settings_text(Utf8View text) noexcept {
     UserSettingsValue value{0, {}, 0, true};
     const u32 bytes = minimum(text.bytes, kUserSettingsTextBytes);
-    if (text.data)
-        copy_bytes(value.text, text.data, bytes);
+    if (text.data) copy_bytes(value.text, text.data, bytes);
     value.text_bytes = static_cast<u8>(bytes);
     return value;
 }
@@ -212,24 +195,18 @@ bool user_settings_proto_read(const ConstSlice<u8>& group, UserSettingsField fie
     u32 p = 0;
     Field f{};
     while (p < w.size) {
-        if (!next(w, p, w.size, &f))
-            return false;
-        if (f.number != field.field)
-            continue;
+        if (!next(w, p, w.size, &f)) return false;
+        if (f.number != field.field) continue;
         if (!field.child) {
-            if (!read_leaf(w, f, field.kind, &result))
-                return false;
+            if (!read_leaf(w, f, field.kind, &result)) return false;
             continue;
         }
-        if (f.type != 2)
-            return false;
+        if (f.type != 2) return false;
         u32 q = f.body;
         Field inner{};
         while (q < f.stop) {
-            if (!next(w, q, f.stop, &inner))
-                return false;
-            if (inner.number == field.child && !read_leaf(w, inner, field.kind, &result))
-                return false;
+            if (!next(w, q, f.stop, &inner)) return false;
+            if (inner.number == field.child && !read_leaf(w, inner, field.kind, &result)) return false;
         }
     }
     *value = result;
@@ -237,8 +214,7 @@ bool user_settings_proto_read(const ConstSlice<u8>& group, UserSettingsField fie
 }
 
 bool user_settings_proto_contains(ConstSlice<u8> group, UserSettingsField field, u64 id) noexcept {
-    if (!id)
-        return false;
+    if (!id) return false;
     bool found = false;
     const bool walked = visit_ids(proto_source(group), field.field, [&](u64 n) noexcept {
         found = found || n == id;
@@ -250,21 +226,17 @@ bool user_settings_proto_contains(ConstSlice<u8> group, UserSettingsField field,
 u32 user_settings_proto_rewrite(ConstSlice<u8> group, UserSettingsField field, const UserSettingsValue& value,
                                 Slice<u8> output) noexcept {
     const Wire w = proto_source(group);
-    if (!valid(w, 0, w.size))
-        return ~0u;
+    if (!valid(w, 0, w.size)) return ~0u;
     ProtoWriter out{output, 0, true};
     u32 p = 0;
     Field f{};
     while (p < w.size) {
         next(w, p, w.size, &f);
-        if (f.number != field.field)
-            out.copy(w, f.begin, p);
-        else if (field.child && f.type != 2)
-            return ~0u;
+        if (f.number != field.field) out.copy(w, f.begin, p);
+        else if (field.child && f.type != 2) return ~0u;
     }
     if (field.kind == K::id_member) {
-        if (!value.number)
-            return ~0u;
+        if (!value.number) return ~0u;
         // One packed occurrence after the other fields; the tag and length are
         // written into five reserved bytes and the IDs shifted down after.
         const u32 start = out.at;
@@ -272,31 +244,26 @@ u32 user_settings_proto_rewrite(ConstSlice<u8> group, UserSettingsField field, c
         u32 count = 0;
         bool placed = false;
         const auto append = [&](u64 id) noexcept {
-            if (!out.ok)
-                return false;
+            if (!out.ok) return false;
             for (u32 i = 0; i < count; ++i) {
                 u64 seen = 0;
                 copy_bytes(&seen, output.data + start + 5 + i * 8, 8);
-                if (seen == id)
-                    return true;
+                if (seen == id) return true;
             }
             u8 bytes[8];
-            for (u32 i = 0; i < 8; ++i)
-                bytes[i] = static_cast<u8>(id >> (i * 8));
+            for (u32 i = 0; i < 8; ++i) bytes[i] = static_cast<u8>(id >> (i * 8));
             out.bytes(bytes, 8);
             ++count;
             return out.ok;
         };
         const bool walked = visit_ids(w, field.field, [&](u64 id) noexcept {
             if (id == value.number) {
-                if (!value.present || placed)
-                    return true;
+                if (!value.present || placed) return true;
                 placed = true;
             }
             return append(id);
         });
-        if (!walked || (value.present && !placed && !append(value.number)) || !out.ok)
-            return ~0u;
+        if (!walked || (value.present && !placed && !append(value.number)) || !out.ok) return ~0u;
         if (!count) {
             out.at = start;
             return out.at;
@@ -315,21 +282,17 @@ u32 user_settings_proto_rewrite(ConstSlice<u8> group, UserSettingsField field, c
     bool parent = false;
     while (p < w.size) {
         next(w, p, w.size, &f);
-        if (f.number != field.field)
-            continue;
+        if (f.number != field.field) continue;
         parent = true;
         u32 q = f.body;
         Field inner{};
         while (q < f.stop) {
-            if (!next(w, q, f.stop, &inner))
-                return ~0u;
-            if (inner.number != field.child)
-                out.copy(w, inner.begin, q);
+            if (!next(w, q, f.stop, &inner)) return ~0u;
+            if (inner.number != field.child) out.copy(w, inner.begin, q);
         }
     }
     write_leaf(out, field.child, field.kind, value);
-    if (!out.ok)
-        return ~0u;
+    if (!out.ok) return ~0u;
     const u32 contents = out.at - start - 5;
     if (!contents && !parent) {
         out.at = start;
@@ -358,8 +321,7 @@ ConstSlice<u8> user_settings_proto_group(ConstSlice<u8> extracted, u32 group) no
     u32 p = 0;
     Field f{};
     while (p < w.size && next(w, p, w.size, &f))
-        if (f.number == group && f.type == 2)
-            return {extracted.data + f.body, f.stop - f.body};
+        if (f.number == group && f.type == 2) return {extracted.data + f.body, f.stop - f.body};
     return {};
 }
 
@@ -368,20 +330,33 @@ u32 user_settings_proto_merge(ConstSlice<u8> base, ConstSlice<u8> update, u32 ma
     ProtoWriter out{output, 0, true};
     *present = 0;
     for (u32 group = 1; group < 32; ++group) {
-        if (!(mask & (1u << group)))
-            continue;
+        if (!(mask & (1u << group))) continue;
         // A group a message holds has a slice inside it (data is not null), even an empty one.
         ConstSlice<u8> source = user_settings_proto_group(update, group);
-        if (!source.data && partial)
-            source = user_settings_proto_group(base, group);
-        if (!source.data)
-            continue;
+        if (!source.data && partial) source = user_settings_proto_group(base, group);
+        if (!source.data) continue;
         *present |= 1u << group;
         out.tag(group, 2);
         out.varint(source.count);
         out.bytes(source.data, source.count);
     }
     return out.at;
+}
+
+u32 frecency_copy_encode(u64 user_id, ConstSlice<u8> message, Slice<u8> output) noexcept {
+    if (output.count < kFrecencyCopyHeaderBytes || message.count > output.count - kFrecencyCopyHeaderBytes) return 0;
+    output[0] = kFrecencyCopyVersion;
+    byte_store_le64(output.data + 1, user_id);
+    copy_bytes(output.data + kFrecencyCopyHeaderBytes, message.data, message.count);
+    return kFrecencyCopyHeaderBytes + message.count;
+}
+
+UserSettingsExtractResult frecency_copy_decode(ConstSlice<u8> file, u64 user_id, Slice<u8> output) noexcept {
+    if (file.count <= kFrecencyCopyHeaderBytes || file[0] != kFrecencyCopyVersion ||
+        byte_load_le64(file.data + 1) != user_id)
+        return {0, 0, E::input};
+    const ConstSlice<u8> message{file.data + kFrecencyCopyHeaderBytes, file.count - kFrecencyCopyHeaderBytes};
+    return extract(proto_source(message), kFrecencySettingsGroups, {}, output, ~0u);
 }
 
 bool user_settings_proto_partial(ConstSlice<u8> extracted) noexcept {
@@ -400,8 +375,7 @@ bool user_settings_proto_partial(ConstSlice<u8> extracted) noexcept {
 u32 user_settings_proto_write_patch_json(ConstSlice<u8> partial, u32 version, Slice<u8> output,
                                          bool required) noexcept {
     const u32 bytes = proto_settings_patch_bytes(partial.count, version, required);
-    if (output.count < bytes || !proto_write_settings_patch(partial, version, output, required))
-        return 0;
+    if (output.count < bytes || !proto_write_settings_patch(partial, version, output, required)) return 0;
     return bytes;
 }
 
@@ -413,12 +387,10 @@ struct Envelope {
 bool envelope_member(void* opaque, JsonString name, JsonValue value) noexcept {
     auto& e = *static_cast<Envelope*>(opaque);
     if (json_string_equals_ascii(name, utf8_literal("settings"))) {
-        if (e.settings_seen || !json_value_as_string(value, &e.settings))
-            return false;
+        if (e.settings_seen || !json_value_as_string(value, &e.settings)) return false;
         e.settings_seen = true;
     } else if (json_string_equals_ascii(name, utf8_literal("out_of_date"))) {
-        if (e.out_of_date_seen || !json_value_to_bool(value, &e.out_of_date))
-            return false;
+        if (e.out_of_date_seen || !json_value_to_bool(value, &e.out_of_date)) return false;
         e.out_of_date_seen = true;
     }
     return true;
@@ -428,8 +400,7 @@ bool envelope_member(void* opaque, JsonString name, JsonValue value) noexcept {
 UserSettingsResponse user_settings_proto_decode_response(const Utf8View& body, u32 mask, const Slice<u8>& output,
                                                          u32 group_limit) noexcept {
     UserSettingsResponse result{{0, 0, E::input}, false, false};
-    if (!body.bytes)
-        return result;
+    if (!body.bytes) return result;
     u32 indexes[64];
     const auto scanned = json_scan_structurals_avx1(body, {indexes, 64});
     Envelope envelope{};
@@ -439,8 +410,7 @@ UserSettingsResponse user_settings_proto_decode_response(const Utf8View& body, u
     }
     result.out_of_date = envelope.out_of_date;
     result.settings_present = envelope.settings_seen;
-    if (!envelope.settings_seen)
-        return result;
+    if (!envelope.settings_seen) return result;
     // A compliant server writes the base64 unescaped; an escaped string is refused.
     if (envelope.settings.has_escapes) {
         result.extracted.error = E::capacity;
@@ -471,8 +441,7 @@ ConstSlice<u8> user_settings_store_server_group(const UserSettingsStore& store, 
 ConstSlice<u8> user_settings_store_group(const UserSettingsStore& store, u32 group) noexcept {
     if ((store.dirty_groups | store.inflight_groups) & user_settings_group_bit(group))
         for (const auto& edit : store.group_edits)
-            if (edit.group == group)
-                return {edit.bytes, edit.count};
+            if (edit.group == group) return {edit.bytes, edit.count};
     return user_settings_store_server_group(store, group);
 }
 
@@ -484,8 +453,7 @@ bool user_settings_store_apply(UserSettingsStore* store, ConstSlice<u8> extracte
     const u32 bytes = user_settings_proto_merge({store->server, store->server_bytes}, extracted,
                                                 kUserSettingsStoredGroups, partial,
                                                 {store->scratch, kUserSettingsProtoArenaBytes}, &present);
-    if (bytes > kUserSettingsProtoArenaBytes)
-        return false;
+    if (bytes > kUserSettingsProtoArenaBytes) return false;
     copy_bytes(store->server, store->scratch, bytes);
     store->server_bytes = bytes;
     store->present_mask = present;
@@ -500,8 +468,7 @@ bool user_settings_store_apply(UserSettingsStore* store, ConstSlice<u8> extracte
         copy_bytes(store->session_hash, hash.data, hash.count);
         store->session_hash_bytes = static_cast<u8>(hash.count);
     }
-    if (!partial)
-        store->loaded = true;
+    if (!partial) store->loaded = true;
     ++store->revision;
     return true;
 }
@@ -518,8 +485,7 @@ bool edit_matches(const UserSettingsEdit& edit, UserSettingsField field, u64 key
 }
 const UserSettingsEdit* find(const UserSettingsEdit* edits, u32 count, UserSettingsField field, u64 key) noexcept {
     for (u32 i = count; i--;)
-        if (edit_matches(edits[i], field, key))
-            return &edits[i];
+        if (edit_matches(edits[i], field, key)) return &edits[i];
     return nullptr;
 }
 bool base_value(const UserSettingsStore& store, UserSettingsField field, u64 key, UserSettingsValue* value) noexcept {
@@ -537,8 +503,7 @@ bool base_value(const UserSettingsStore& store, UserSettingsField field, u64 key
 }
 // The edits are due at `at` (the earliest wins unless a 429 holds them); an edit made offline pins the data version.
 bool schedule(UserSettingsStore* store, u64 at) noexcept {
-    if (!store->due_ms || (at < store->due_ms && !store->rate_limited))
-        store->due_ms = at;
+    if (!store->due_ms || (at < store->due_ms && !store->rate_limited)) store->due_ms = at;
     if (!store->live && !store->offline_pinned) {
         store->offline_data_version = store->data_version;
         store->offline_pinned = true;
@@ -550,8 +515,7 @@ bool schedule(UserSettingsStore* store, u64 at) noexcept {
 
 bool user_settings_store_read(const UserSettingsStore& store, UserSettingsField field,
                               UserSettingsValue* value) noexcept {
-    if (field.kind == K::id_member)
-        return false;
+    if (field.kind == K::id_member) return false;
     if (const auto* edit = find(store.dirty, store.dirty_count, field, 0)) {
         *value = edit->value;
         return value->present;
@@ -560,42 +524,34 @@ bool user_settings_store_read(const UserSettingsStore& store, UserSettingsField 
 }
 
 bool user_settings_store_contains(const UserSettingsStore& store, UserSettingsField field, u64 id) noexcept {
-    if (!id || field.kind != K::id_member)
-        return false;
-    if (const auto* edit = find(store.dirty, store.dirty_count, field, id))
-        return edit->value.present;
+    if (!id || field.kind != K::id_member) return false;
+    if (const auto* edit = find(store.dirty, store.dirty_count, field, id)) return edit->value.present;
     UserSettingsValue value{};
     return base_value(store, field, id, &value);
 }
 
 bool user_settings_store_set(UserSettingsStore* store, UserSettingsField field, const UserSettingsValue& value,
                              u64 now_ms) noexcept {
-    if (!store->loaded || (field.kind == K::id_member && !value.number))
-        return false;
+    if (!store->loaded || (field.kind == K::id_member && !value.number)) return false;
     const u64 key = field.kind == K::id_member ? value.number : 0;
     u32 index = store->dirty_count;
     for (u32 i = 0; i < store->dirty_count; ++i)
-        if (edit_matches(store->dirty[i], field, key))
-            index = i;
+        if (edit_matches(store->dirty[i], field, key)) index = i;
     UserSettingsValue base{};
     base_value(*store, field, key, &base);
     const bool redundant = value_equal(base, value) ||
                            (!base.present && value.present && !value.number && !value.text_bytes &&
                             (field.kind == K::enumeration || field.kind == K::plain_bool));
     if (redundant) {
-        if (index == store->dirty_count)
-            return true;
-        for (u32 i = index + 1; i < store->dirty_count; ++i)
-            store->dirty[i - 1] = store->dirty[i];
+        if (index == store->dirty_count) return true;
+        for (u32 i = index + 1; i < store->dirty_count; ++i) store->dirty[i - 1] = store->dirty[i];
         reset_value(&store->dirty[--store->dirty_count]);
-        if (!store->dirty_count && !store->dirty_groups)
-            store->due_ms = 0;
+        if (!store->dirty_count && !store->dirty_groups) store->due_ms = 0;
         ++store->revision;
         return true;
     }
     if (index == store->dirty_count) {
-        if (store->dirty_count == kUserSettingsEditCapacity)
-            return false;
+        if (store->dirty_count == kUserSettingsEditCapacity) return false;
         ++store->dirty_count;
     }
     store->dirty[index] = {field, value};
@@ -613,8 +569,7 @@ bool user_settings_store_replace_group(UserSettingsStore* store, u32 group, Cons
         if (edit.group == group || (!slot && !((store->dirty_groups | store->inflight_groups) &
                                                user_settings_group_bit(edit.group))))
             slot = &edit;
-    if (!slot)
-        return false;
+    if (!slot) return false;
     copy_bytes(slot->bytes, bytes.data, bytes.count);
     slot->count = bytes.count;
     slot->group = static_cast<u8>(group);
@@ -628,26 +583,21 @@ bool user_settings_store_due(const UserSettingsStore& store, u64 now_ms) noexcep
 }
 
 u32 user_settings_store_begin(UserSettingsStore* store, Slice<u8> partial, u32* version, bool* required) noexcept {
-    if ((!store->dirty_count && !store->dirty_groups) || store->inflight_active)
-        return 0;
+    if ((!store->dirty_count && !store->dirty_groups) || store->inflight_active) return 0;
     u32 groups = store->dirty_groups;
-    for (u32 i = 0; i < store->dirty_count; ++i)
-        groups |= 1u << store->dirty[i].field.group;
+    for (u32 i = 0; i < store->dirty_count; ++i) groups |= 1u << store->dirty[i].field.group;
     constexpr u32 half = kUserSettingsProtoArenaBytes / 2;
     ProtoWriter out{partial, 0, true};
     for (u32 group = 2; group < 32; ++group) {
-        if (!(groups & (1u << group)))
-            continue;
+        if (!(groups & (1u << group))) continue;
         ConstSlice<u8> current = user_settings_store_group(*store, group);
         u32 which = 0;
         for (u32 i = 0; i < store->dirty_count; ++i) {
-            if (store->dirty[i].field.group != group)
-                continue;
+            if (store->dirty[i].field.group != group) continue;
             u8* target = store->scratch + which * half;
             const u32 bytes = user_settings_proto_rewrite(current, store->dirty[i].field, store->dirty[i].value,
                                                           {target, half});
-            if (bytes == ~0u)
-                return 0;
+            if (bytes == ~0u) return 0;
             current = {target, bytes};
             which ^= 1;
         }
@@ -655,8 +605,7 @@ u32 user_settings_store_begin(UserSettingsStore* store, Slice<u8> partial, u32* 
         out.varint(current.count);
         out.bytes(current.data, current.count);
     }
-    if (!out.ok || !out.at)
-        return 0;
+    if (!out.ok || !out.at) return 0;
     copy_bytes(store->inflight, store->dirty, store->dirty_count * static_cast<u32>(sizeof(UserSettingsEdit)));
     store->inflight_count = store->dirty_count;
     clear_bytes(store->dirty, sizeof(store->dirty));
@@ -677,8 +626,7 @@ UserSettingsCompletion user_settings_store_complete(UserSettingsStore* store, Us
                                                     const ConstSlice<u8>& response,
                                                     u64 retry_at_ms) noexcept {
     UserSettingsCompletion result{};
-    if (!store->inflight_active)
-        return result;
+    if (!store->inflight_active) return result;
     if (outcome == UserSettingsOutcome::rate_limited) {
         // Pending edits are newer; in-flight ones they replace are dropped.
         UserSettingsEdit merged[kUserSettingsEditCapacity]{};
@@ -701,8 +649,7 @@ UserSettingsCompletion user_settings_store_complete(UserSettingsStore* store, Us
         result.settled = store->inflight_groups & ~store->dirty_groups;
         store->refetch = outcome == UserSettingsOutcome::invalid_data ||
                          (outcome == UserSettingsOutcome::saved && !snapshot);
-        if ((store->dirty_count || store->dirty_groups) && !store->due_ms)
-            store->due_ms = 1;
+        if ((store->dirty_count || store->dirty_groups) && !store->due_ms) store->due_ms = 1;
     }
     clear_bytes(store->inflight, sizeof(store->inflight));
     store->inflight_count = 0;

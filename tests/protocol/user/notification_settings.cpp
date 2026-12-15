@@ -3,6 +3,9 @@
 #include "maicord/protocol/gateway/presence.hpp"
 #include "maicord/protocol/messages/history.hpp"
 #include "maicord/core/memory.hpp"
+#include "../../support/test_check.hpp"
+#include "maicord/protocol/user/notification_settings.hpp"
+#include "maicord/protocol/encoding/base64.hpp"
 
 namespace maicord {
 namespace {
@@ -55,6 +58,29 @@ void guild_settings_bodies(Check check) noexcept {
                   utf8_literal("{\"guilds\":{\"10\":{\"message_notifications\":2,\"suppress_everyone\":true,"
                                "\"suppress_roles\":false}}}")),
           "guild settings: level and suppression toggles serialize as numbers and booleans");
+    // The touch Notification Settings page's switches: Suppress Highlights (notify_highlights 1, DISABLED; 2 turns
+    // them back on), Mute New Events and Mobile Push Notifications.
+    UserGuildSettingsPatch page{10, 0, 0, 0,
+                                user_guild_settings_mobile_push | user_guild_settings_highlights |
+                                    user_guild_settings_mute_events};
+    page.notify_highlights = 1;
+    page.mute_scheduled_events = true;
+    check(request(write(page), utf8_literal("/api/v9/users/@me/guilds/settings"),
+                  utf8_literal("{\"guilds\":{\"10\":{\"mobile_push\":false,\"notify_highlights\":1,"
+                               "\"mute_scheduled_events\":true}}}")),
+          "guild settings: mobile push, highlights and new events serialize as booleans and the highlight level");
+    UserGuildSettingsPatch odd = page;
+    odd.notify_highlights = 3;
+    check(!write(odd).result.ok, "guild settings: highlight levels above 2 are rejected");
+    odd = page;
+    odd.channel_id = 20;
+    check(!write(odd).result.ok, "guild settings: mobile push, highlights and new events are server fields");
+    MessageNotificationSetting before{};
+    const auto switched = user_guild_settings_project(before, page);
+    check(!switched.mobile_push && switched.notify_highlights == 1 && switched.mute_scheduled_events &&
+              (switched.fields & notification_mobile_push) && (switched.fields & notification_highlights) &&
+              (switched.fields & notification_mute_events),
+          "guild settings: the page's switches project before the server confirms them");
     UserGuildSettingsPatch inherit{10, 20, 0, 0, user_guild_settings_level};
     inherit.level = MessageNotificationLevel::inherit;
     check(request(write(inherit), utf8_literal("/api/v9/users/@me/guilds/settings"),
@@ -146,11 +172,9 @@ void custom_status_codec(Check check) noexcept {
     u8 proto[1024]{};
     const auto written = self_status_settings_write_custom({group, sizeof(group)}, &next, {proto, sizeof(proto)});
     const u32 bytes = written.ok() ? written.bytes : 0;
-    // The kept fields, then the new custom status.
     const u8 expected_prefix[] = {0x0a, 5, 0x0a, 3, 'd', 'n', 'd', 0x1a, 2, 8, 1, 0x48, 7, 0x12};
     bool prefix = bytes > sizeof(expected_prefix);
-    for (u32 i = 0; prefix && i < sizeof(expected_prefix); ++i)
-        prefix = proto[i] == expected_prefix[i];
+    for (u32 i = 0; prefix && i < sizeof(expected_prefix); ++i) prefix = proto[i] == expected_prefix[i];
     SelfCustomStatus round{};
     check(prefix && self_status_settings_read_custom({proto, bytes}, &round) && self_custom_status_equal(round, next),
           "custom status: the group keeps status, game and unknown fields and replaces the custom status");
@@ -181,8 +205,7 @@ void custom_status_codec(Check check) noexcept {
               !built.present,
           "custom status: Don't clear has no expiry and an empty dialog clears");
     char long_text[kSelfCustomStatusTextCodepoints + 1];
-    for (auto& c : long_text)
-        c = 'a';
+    for (auto& c : long_text) c = 'a';
     check(!self_custom_status_build(utf8_literal("<:x:abc>"), {}, SelfCustomStatusClear::never, 1, 0, &built) &&
               !self_custom_status_build({}, {long_text, sizeof(long_text)}, SelfCustomStatusClear::never, 1, 0, &built) &&
               self_custom_status_build({}, {long_text, sizeof(long_text) - 1}, SelfCustomStatusClear::never, 1, 0, &built),
@@ -260,4 +283,105 @@ void test_notification_controls(Check check) noexcept {
     presence_activity(check);
     mentions(check);
 }
+
+namespace {
+NotificationSettingsDecodeError decode(Utf8View text,Slice<MessageNotificationGuildSetting>g,
+    Slice<MessageNotificationOverride>o,NotificationSettingsPacket*p) noexcept {
+    u32 scratch[512]{};const auto scan=json_scan_structurals_avx1(text,{scratch,512});
+    if(!scan.ok())return NotificationSettingsDecodeError::json;
+    const JsonIndexedDocument doc{text,{scratch,scan.count}};
+    return decode_notification_settings(doc,{text,0,JsonValueKind::object},g,o,p);
+}
+// The decoder reads base64 settings; encode raw protobuf fixtures first.
+NotificationSettingsDecodeError decode_global(ConstSlice<u8> bytes,MessageNotificationGlobal*out) noexcept {
+    char encoded[64]{};const auto base=base64_encode(bytes,{encoded,64});
+    return base.ok()?decode_notification_global_base64({encoded,base.bytes},out):NotificationSettingsDecodeError::input;
+}
+}
+void test_notification_settings_wire(void(*check)(bool,const char*)noexcept) noexcept {
+    using E=NotificationSettingsDecodeError;MessageNotificationGuildSetting g[3]{};MessageNotificationOverride o[4]{};NotificationSettingsPacket packet{};
+    check(decode(utf8_literal("{\"guild_id\":\"10\",\"muted\":true,\"mute_config\":{\"end_time\":\"1970-01-01T00:00:01.000Z\"},\"channel_overrides\":[{\"channel_id\":\"20\",\"message_notifications\":1,\"mute_config\":null}]}"),{g,3},{o,4},&packet)==E::none&&packet.override_count==1&&
+          g[0].setting.mute_end_ms==1000&&(o[0].setting.fields&notification_mute_end)&&o[0].setting.mute_end_ms==0,"mute timestamp and explicit null clear");
+    packet.override_count=99;
+    check(decode(utf8_literal("{\"guild_id\":\"10\",\"muted\":true,\"muted\":false}"),{g,3},{o,4},&packet)==E::duplicate&&packet.override_count==99,"duplicate field rejects without publishing header");
+    check(decode(utf8_literal("{\"guild_id\":\"10\",\"channel_overrides\":[{\"channel_id\":\"20\",\"muted\":true},{\"channel_id\":\"20\",\"muted\":false}]}"),{g,3},{o,4},&packet)==E::none&&
+          packet.override_count==1&&packet.dropped==1&&o[0].setting.muted,"a repeated override channel drops the repeat alone");
+    check(decode(utf8_literal("{\"guild_id\":\"10\",\"message_notifications\":4}"),{g,3},{o,4},&packet)==E::none&&
+          !(g[0].setting.fields&notification_level)&&packet.ignored==1,"an invalid setting enum is ignored alone");
+    // Userdoccers (resources/user-settings#user-guild-settings-object): nulls where values are expected, wrong value
+    // types, a numeric snowflake (its example's "guild_id": 373), unknown fields and malformed overrides drop only
+    // themselves; the entry and its other overrides stay.
+    check(decode(utf8_literal("{\"guild_id\":10,\"muted\":null,\"flags\":null,\"version\":null,\"suppress_everyone\":1,"
+                              "\"notify_highlights\":0,\"mute_scheduled_events\":false,\"message_notifications\":7,"
+                              "\"mute_config\":{\"end_time\":null,\"selected_time_window\":-1},\"channel_overrides\":["
+                              "{\"channel_id\":\"20\",\"muted\":true,\"mute_config\":null,\"collapsed\":true,\"flags\":4096},"
+                              "{\"muted\":true},{\"channel_id\":\"\",\"muted\":true},7,"
+                              "{\"channel_id\":21,\"muted\":true,\"mute_config\":{\"end_time\":\"soon\"}}]}"),{g,3},{o,4},&packet)==E::none&&
+          g[0].guild_id==10&&!(g[0].setting.fields&(notification_muted|notification_flags|notification_level|
+                                                    notification_suppress_everyone))&&
+          (g[0].setting.fields&notification_mute_end)&&!packet.version_known&&packet.override_count==2&&
+          o[0].channel_id==20&&o[0].setting.muted&&o[0].setting.flags==4096&&o[1].channel_id==21&&o[1].setting.muted&&
+          !(o[1].setting.fields&notification_mute_end)&&packet.dropped==3&&packet.ignored==3,
+          "tolerant entry: nulls, wrong types and malformed overrides drop alone");
+    check(decode(utf8_literal("{\"guild_id\":\"10\",\"channel_overrides\":[{\"channel_id\":\"20\"}]}"),{g,3},{nullptr,0},&packet)==E::capacity,"bounded override staging capacity");
+    check(decode(utf8_literal("{\"guild_id\":\"10\",\"message_notifications\":null,\"mute_config\":{}}"),{g,3},{o,4},&packet)==E::none&&g[0].setting.level==MessageNotificationLevel::inherit&&!(g[0].setting.fields&notification_mute_end),"null setting inherits and absent mute end preserves");
+    check(decode(utf8_literal("{\"guild_id\":\"10\",\"version\":17}"),{g,3},{o,4},&packet)==E::none&&packet.version_known&&packet.version==17,"full entry carries its update version");
+    check(decode(utf8_literal("{\"guild_id\":\"10\",\"hide_muted_channels\":true,\"flags\":16384,\"channel_overrides\":[{\"channel_id\":\"20\",\"flags\":4096}]}"),{g,3},{o,4},&packet)==E::none&&
+          (g[0].setting.fields&notification_hide_muted)&&g[0].setting.hide_muted_channels&&g[0].setting.flags==16384&&
+          (o[0].setting.fields&notification_flags)&&o[0].setting.flags==4096,
+          "USER_GUILD_SETTINGS_UPDATE carries hide_muted_channels, guild opt-in flags and channel opt-in flags");
+    check(decode(utf8_literal("{\"guild_id\":\"10\",\"hide_muted_channels\":true,\"hide_muted_channels\":false}"),{g,3},{o,4},&packet)==E::duplicate,
+          "duplicate hide_muted_channels rejected");
+    check(decode(utf8_literal("{\"guild_id\":\"10\",\"notify_highlights\":1,\"mute_scheduled_events\":true,\"mobile_push\":false}"),{g,3},{o,4},&packet)==E::none&&
+          (g[0].setting.fields&notification_highlights)&&g[0].setting.notify_highlights==1&&
+          (g[0].setting.fields&notification_mute_events)&&g[0].setting.mute_scheduled_events&&
+          (g[0].setting.fields&notification_mobile_push)&&!g[0].setting.mobile_push&&!packet.ignored,
+          "an entry carries its highlight level, new events mute and mobile push");
+    check(decode(utf8_literal("{\"guild_id\":\"10\",\"notify_highlights\":3}"),{g,3},{o,4},&packet)==E::none&&
+          !(g[0].setting.fields&notification_highlights)&&packet.ignored==1,
+          "an unknown highlight level is ignored alone");
+    // root notifications(7): quiet wrapper(5)->bool; expiry(6) fixed64.
+    // root status(11): status wrapper(1)->StringValue dnd.
+    const u8 bytes[]={0x3a,13,0x2a,2,8,1,0x31,0xe8,3,0,0,0,0,0,0,0x5a,7,0x0a,5,0x0a,3,'d','n','d'};
+    MessageNotificationGlobal global{};check(decode_global({bytes,sizeof(bytes)},&global)==E::none&&global.quiet&&global.focus_expires_ms==1000&&global.status==MessageNotificationStatus::dnd,"minimal nested protobuf subset");
+    const u8 empty_wrapper[]={0x3a,2,0x2a,0};check(decode_global({empty_wrapper,4},&global)==E::none&&(global.fields&notification_quiet)&&!global.quiet,"empty present wrapper carries protobuf default false");
+    const u8 empty_notifications[]={0x3a,0};
+    check(decode_global({empty_notifications,2},&global)==E::none&&global.fields==(notification_quiet|notification_focus_expiry)&&!global.quiet&&!global.focus_expires_ms&&
+          global.reactions==MessageNotificationReactions::all,
+        "present empty notifications group projects both replacement defaults");
+    // notifications(7): reaction_notifications(7) varint ONLY_DMS.
+    const u8 reactions_direct[]={0x3a,2,0x38,1};MessageNotificationGlobal direct{};
+    check(decode_global({reactions_direct,4},&direct)==E::none&&direct.reactions==MessageNotificationReactions::direct_only,
+        "reaction notifications setting decodes from the notifications group");
+    MessageNotificationGlobal retained{100,200,15,true,MessageNotificationStatus::dnd};
+    message_notifications_apply_global(&retained,global,true);
+    check(!retained.quiet&&!retained.focus_expires_ms&&retained.status==MessageNotificationStatus::dnd&&retained.status_expires_ms==200,
+        "partial notifications group resets its members and preserves omitted status group");
+    const u8 empty_status[]={0x5a,0};
+    check(decode_global({empty_status,2},&global)==E::none&&global.fields==(notification_status|notification_status_expiry)&&global.status==MessageNotificationStatus::unknown&&!global.status_expires_ms,
+        "present empty status group projects unknown status and zero expiry defaults");
+    retained={100,200,15,true,MessageNotificationStatus::dnd};message_notifications_apply_global(&retained,global,true);
+    check(retained.quiet&&retained.focus_expires_ms==100&&retained.status==MessageNotificationStatus::unknown&&!retained.status_expires_ms,
+        "partial status group replaces its members and preserves omitted notifications group");
+    const u8 status_only[]={0x5a,7,0x0a,5,0x0a,3,'d','n','d'};
+    check(decode_global({status_only,sizeof(status_only)},&global)==E::none&&global.fields==(notification_status|notification_status_expiry)&&global.status==MessageNotificationStatus::dnd&&!global.status_expires_ms,
+        "status group with omitted fixed64 expiry explicitly clears prior finite expiry");
+    retained={100,200,15,true,MessageNotificationStatus::dnd};
+    check(decode_global({},&global)==E::none&&!global.fields,"entire empty partial proto has no present groups");
+    message_notifications_apply_global(&retained,global,true);
+    check(retained.quiet&&retained.focus_expires_ms==100&&retained.status==MessageNotificationStatus::dnd&&retained.status_expires_ms==200,
+        "entire empty partial proto preserves both existing groups");
+    const u8 repeated_wrapper[]={0x3a,6,0x2a,2,8,1,0x2a,0};check(decode_global({repeated_wrapper,8},&global)==E::none&&global.quiet,"repeated protobuf message wrapper merges rather than clearing");
+    const u8 unknown[]={0x80,1,7,0x3a,4,0x2a,2,8,1};check(decode_global({unknown,sizeof(unknown)},&global)==E::none&&global.quiet,"unknown varint field skipped");
+    const u8 malformed[]={0x3a,10,0x2a,2,8,1};global.quiet=false;global.fields=99;
+    check(decode_global({malformed,sizeof(malformed)},&global)==E::protobuf&&global.fields==99,"truncated proto leaves output unchanged");
+    const u8 overflow[]={0x80,0x80,0x80,0x80,0x80,0x80,0x80,0x80,0x80,2};check(decode_global({overflow,10},&global)==E::protobuf,"overflow varint rejected");
+    check(decode_notification_global_base64(utf8_literal("AB=="),&global)==E::base64,"noncanonical base64 rejected before parsing");
+}
 } // namespace maicord
+
+MAICORD_TEST_ENTRY(maicord_notifications_tests_entry) {
+    maicord::test_notification_settings_wire(maicord::check);
+    maicord::test_notification_controls(maicord::check);
+    maicord::test_process_exit(maicord::g_failures ? 1 : 0);
+}

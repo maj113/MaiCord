@@ -1,9 +1,10 @@
 #include "maicord/protocol/user/gif_favorites.hpp"
 #include "maicord/core/ascii.hpp"
 #include "../encoding/proto_wire.hpp"
-#include "maicord/core/memory.hpp"
+#include "maicord/core/record_writer.hpp"
 
 #include "maicord/core/win32_kernel.hpp"
+#include "maicord/core/heap_sort.hpp"
 #include "maicord/core/utf.hpp"
 
 namespace maicord {
@@ -22,11 +23,9 @@ bool utf8(const ProtoSource& w, u32 begin, u32 end) noexcept {
         char scalar[4]{};
         scalar[0] = static_cast<char>(w.at(begin));
         const u32 available = static_cast<u8>(scalar[0]) < 0x80 ? 1 : minimum(4u, end - begin);
-        for (u32 i = 1; i < available; ++i)
-            scalar[i] = static_cast<char>(w.at(begin + i));
+        for (u32 i = 1; i < available; ++i) scalar[i] = static_cast<char>(w.at(begin + i));
         const auto decoded = utf8_decode_one(scalar, available);
-        if (!decoded.valid)
-            return false;
+        if (!decoded.valid) return false;
         begin += decoded.width;
     }
     return true;
@@ -35,36 +34,26 @@ E value(const ProtoSource& w, u32 p, u32 end, Entry& entry) noexcept {
     while (p < end) {
         u32 f = 0, t = 0;
         u64 n = 0;
-        if (!proto_tag(w, p, end, f, t))
-            return E::protobuf;
+        if (!proto_tag(w, p, end, f, t)) return E::protobuf;
         if (f == 2) {
             u32 stop = 0;
-            if (t != 2 || !proto_length(w, p, end, stop))
-                return E::protobuf;
-            if (!utf8(w, p, stop))
-                return E::utf8;
+            if (t != 2 || !proto_length(w, p, end, stop)) return E::protobuf;
+            if (!utf8(w, p, stop)) return E::utf8;
             entry.src_begin = p;
             entry.src_end = stop;
             p = stop;
         } else if (f == 1 || (f >= 3 && f <= 5)) {
-            if (t != 0 || !proto_varint(w, p, end, n))
-                return E::protobuf;
+            if (t != 0 || !proto_varint(w, p, end, n)) return E::protobuf;
             if (f == 1) {
-                if (n > ~u32{0} && n < 0xffffffff80000000ull)
-                    return E::protobuf;
+                if (n > ~u32{0} && n < 0xffffffff80000000ull) return E::protobuf;
                 entry.format = static_cast<GifFavoriteFormat>(static_cast<i32>(n));
             } else {
-                if (n > ~u32{0})
-                    return E::protobuf;
-                if (f == 3)
-                    entry.width = static_cast<u32>(n);
-                else if (f == 4)
-                    entry.height = static_cast<u32>(n);
-                else
-                    entry.order = static_cast<u32>(n);
+                if (n > ~u32{0}) return E::protobuf;
+                if (f == 3) entry.width = static_cast<u32>(n);
+                else if (f == 4) entry.height = static_cast<u32>(n);
+                else entry.order = static_cast<u32>(n);
             }
-        } else if (!proto_skip(w, p, end, t, f))
-            return E::protobuf;
+        } else if (!proto_skip(w, p, end, t, f)) return E::protobuf;
     }
     return E::none;
 }
@@ -74,75 +63,59 @@ E entry(const ProtoSource& w, u32 p, u32 end, Entry& result) noexcept {
     result.end = end;
     while (p < end) {
         u32 f = 0, t = 0;
-        if (!proto_tag(w, p, end, f, t))
-            return E::protobuf;
+        if (!proto_tag(w, p, end, f, t)) return E::protobuf;
         if (f == 1 || f == 2) {
             u32 stop = 0;
-            if (t != 2 || !proto_length(w, p, end, stop))
-                return E::protobuf;
+            if (t != 2 || !proto_length(w, p, end, stop)) return E::protobuf;
             if (f == 1) {
-                if (!utf8(w, p, stop))
-                    return E::utf8;
+                if (!utf8(w, p, stop)) return E::utf8;
                 result.key_begin = p;
                 result.key_end = stop;
             } else {
                 const E parsed = value(w, p, stop, result);
-                if (parsed != E::none)
-                    return parsed;
+                if (parsed != E::none) return parsed;
             }
             p = stop;
-        } else if (!proto_skip(w, p, end, t, f))
-            return E::protobuf;
+        } else if (!proto_skip(w, p, end, t, f)) return E::protobuf;
     }
     return E::none;
 }
 E favorites(const ProtoSource& w, u32 p, u32 end, GifFavoritesResult& result) noexcept {
     while (p < end) {
         u32 f = 0, t = 0;
-        if (!proto_tag(w, p, end, f, t))
-            return E::protobuf;
+        if (!proto_tag(w, p, end, f, t)) return E::protobuf;
         if (f == 1) {
             u32 stop = 0;
             Entry parsed;
-            if (t != 2 || !proto_length(w, p, end, stop))
-                return E::protobuf;
-            if (result.entry_count == kGifFavoritesMaximumEntries)
-                return E::capacity;
+            if (t != 2 || !proto_length(w, p, end, stop)) return E::protobuf;
+            if (result.entry_count == kGifFavoritesMaximumEntries) return E::capacity;
             const E error = entry(w, p, stop, parsed);
-            if (error != E::none)
-                return error;
+            if (error != E::none) return error;
             ++result.entry_count;
             p = stop;
         } else if (f == 2) {
             u64 n = 0;
-            if (t != 0 || !proto_varint(w, p, end, n))
-                return E::protobuf;
+            if (t != 0 || !proto_varint(w, p, end, n)) return E::protobuf;
             result.hide_tooltip = n != 0;
-        } else if (!proto_skip(w, p, end, t, f))
-            return E::protobuf;
+        } else if (!proto_skip(w, p, end, t, f)) return E::protobuf;
     }
     return E::none;
 }
 u32 hash(const ProtoSource& w, u32 begin, u32 end) noexcept {
     u32 n = 2166136261u;
-    while (begin < end)
-        n = (n ^ w.at(begin++)) * 16777619u;
+    while (begin < end) n = (n ^ w.at(begin++)) * 16777619u;
     return n;
 }
 bool equal(const ProtoSource& w, const Entry& a, const Entry& b) noexcept {
-    if (a.key_end - a.key_begin != b.key_end - b.key_begin)
-        return false;
+    if (a.key_end - a.key_begin != b.key_end - b.key_begin) return false;
     for (u32 i = 0; i < a.key_end - a.key_begin; ++i)
-        if (w.at(a.key_begin + i) != w.at(b.key_begin + i))
-            return false;
+        if (w.at(a.key_begin + i) != w.at(b.key_begin + i)) return false;
     return true;
 }
 bool equal(const ProtoSource& w, const Entry& a, Utf8View b) noexcept {
-    if (a.key_end - a.key_begin != b.bytes)
-        return false;
+    if (a.key_end - a.key_begin != b.bytes) return false;
     for (u32 i = 0; i < b.bytes; ++i)
-        if (w.at(a.key_begin + i) != static_cast<u8>(b.data[i]))
-            return false;
+        if (w.at(a.key_begin + i) != static_cast<u8>(b.data[i])) return false;
     return true;
 }
 struct Index {
@@ -153,9 +126,7 @@ struct Index {
         CopyMemory(&n, bytes + word * 4, 4);
         return n;
     }
-    void put(u32 word, u32 n) noexcept {
-        CopyMemory(bytes + word * 4, &n, 4);
-    }
+    void put(u32 word, u32 n) noexcept { CopyMemory(bytes + word * 4, &n, 4); }
 };
 Entry indexed_entry(const ProtoSource& group, u32 offset) noexcept {
     u32 p = offset;
@@ -168,8 +139,7 @@ Entry indexed_entry(const ProtoSource& group, u32 offset) noexcept {
 // First word records first insertion position; second records the winning
 // entry length-prefix offset. Full key equality resolves hash collisions.
 u32 index_group(const ProtoSource& group, Index index) noexcept {
-    if (!index.words)
-        return 0;
+    if (!index.words) return 0;
     ZeroMemory(index.bytes, index.words * 4);
     const u32 buckets = index.words / 2;
     u32 count = 0, p = 0;
@@ -193,8 +163,7 @@ u32 index_group(const ProtoSource& group, Index index) noexcept {
                 ++count;
                 break;
             }
-            if (equal(group, parsed, indexed_entry(group, previous - 1)))
-                break;
+            if (equal(group, parsed, indexed_entry(group, previous - 1))) break;
             bucket = (bucket + 1) & (buckets - 1);
         }
         index.put(bucket * 2 + 1, offset + 1);
@@ -213,37 +182,12 @@ GifFavoriteRecord record(const ProtoSource& group, const Entry& parsed, u32 firs
             parsed.format,
             first};
 }
-bool comes_before(const GifFavoriteRecord& a, const GifFavoriteRecord& b) noexcept {
+// Equal orders sort as a stable ascending sort reversed: the later entry first.
+constexpr auto comes_before = [](const GifFavoriteRecord& a, const GifFavoriteRecord& b) noexcept {
     return a.order > b.order || (a.order == b.order && a.first_entry_offset > b.first_entry_offset);
-}
-void sort_records(Slice<GifFavoriteRecord> records) noexcept {
-    // In-place heap sort bounds worst-case work. Equal orders sort as a stable
-    // ascending sort reversed: the later entry first.
-    const auto sift = [&](u32 root, u32 end) noexcept {
-        while (root < end / 2) {
-            u32 child = root * 2 + 1;
-            if (child + 1 < end && comes_before(records[child], records[child + 1]))
-                ++child;
-            if (!comes_before(records[root], records[child]))
-                break;
-            const auto tmp = records[root];
-            records[root] = records[child];
-            records[child] = tmp;
-            copy_value(&root, child);
-        }
-    };
-    for (u32 i = records.count / 2; i; --i)
-        sift(i - 1, records.count);
-    for (u32 end = records.count; end > 1; --end) {
-        const auto tmp = records[0];
-        records[0] = records[end - 1];
-        records[end - 1] = tmp;
-        sift(0, end - 1);
-    }
-}
+};
 void record_index(ConstSlice<GifFavoriteRecord> records, Index index) noexcept {
-    if (!index.words)
-        return;
+    if (!index.words) return;
     ZeroMemory(index.bytes, index.words * 4);
     const u32 buckets = index.words / 2;
     for (u32 i = 0; i < records.count; ++i) {
@@ -274,8 +218,7 @@ GifFavoritesResult gif_favorites_measure(ConstSlice<u8> group) noexcept {
 GifFavoritesResult gif_favorites_decode(ConstSlice<u8> input, Slice<u8> output, Slice<GifFavoriteRecord> records,
                                         Slice<u32> scratch) noexcept {
     auto result = gif_favorites_measure(input);
-    if (!result.ok())
-        return result;
+    if (!result.ok()) return result;
     if (output.count < result.group_bytes || records.count < result.entry_count ||
         scratch.count < result.index_words) {
         result.error = E::capacity;
@@ -289,27 +232,23 @@ GifFavoritesResult gif_favorites_decode(ConstSlice<u8> input, Slice<u8> output, 
     u32 written = 0;
     for (u32 bucket = 0; bucket < index.words / 2; ++bucket) {
         const u32 first = index.get(bucket * 2), last = index.get(bucket * 2 + 1);
-        if (last)
-            records[written++] = record(group, indexed_entry(group, last - 1), first - 1);
+        if (last) records[written++] = record(group, indexed_entry(group, last - 1), first - 1);
     }
-    sort_records({records.data, written});
+    heap_sort_shared(records.data, written, comes_before);
     record_index({records.data, written}, index);
     return result;
 }
 const GifFavoriteRecord* gif_favorites_find(ConstSlice<GifFavoriteRecord> records, ConstSlice<u32> scratch,
                                             Utf8View url) noexcept {
     // No favorites leave no index (gif_favorites_index_words(0) is 0).
-    if (!records.count)
-        return nullptr;
+    if (!records.count) return nullptr;
     ProtoSource w{{reinterpret_cast<const u8*>(url.data), url.bytes}, {}, url.bytes};
     const u32 buckets = scratch.count / 2;
     u32 bucket = hash(w, 0, w.size) & (buckets - 1);
     for (u32 probes = 0; probes < buckets; ++probes) {
         const u32 slot = scratch[bucket * 2];
-        if (!slot || slot > records.count)
-            return nullptr;
-        if (utf8_equal(records[slot - 1].url, url))
-            return records.data + slot - 1;
+        if (!slot || slot > records.count) return nullptr;
+        if (utf8_equal(records[slot - 1].url, url)) return records.data + slot - 1;
         bucket = (bucket + 1) & (buckets - 1);
     }
     return nullptr;
@@ -338,8 +277,7 @@ void changed_value(const ProtoSource& group, const Entry* observed, const GifFav
                 proto_tag(group, p, stop, vf, vt);
                 proto_skip(group, p, stop, vt, vf);
                 const bool replaced = vf >= 1 && vf <= 5;
-                if (!replaced)
-                    out.bytes(group.raw.data + begin, p - begin);
+                if (!replaced) out.bytes(group.raw.data + begin, p - begin);
             }
         }
     }
@@ -358,11 +296,9 @@ void changed_entry(const ProtoSource& group, const Entry* observed, const GifFav
             u32 f = 0, t = 0;
             proto_tag(group, p, observed->end, f, t);
             proto_skip(group, p, observed->end, t, f);
-            if (f != 2)
-                out.bytes(group.raw.data + begin, p - begin);
+            if (f != 2) out.bytes(group.raw.data + begin, p - begin);
         }
-    } else
-        out.string(1, mutation.url);
+    } else out.string(1, mutation.url);
     ProtoWriter inner{};
     changed_value(group, observed, mutation, order, inner);
     out.varint(18);
@@ -391,12 +327,10 @@ void write_group(const ProtoSource& group, const GifFavoriteMutation& mutation, 
                 out.varint(10);
                 out.varint(changed.at);
                 changed_entry(group, &observed, mutation, plan.order, out);
-            } else
-                out.bytes(group.raw.data + begin, p - begin);
+            } else out.bytes(group.raw.data + begin, p - begin);
         } else {
             proto_skip(group, p, group.size, t, f);
-            if (!(f == 2 && plan.set_hide_tooltip))
-                out.bytes(group.raw.data + begin, p - begin);
+            if (!(f == 2 && plan.set_hide_tooltip)) out.bytes(group.raw.data + begin, p - begin);
         }
     }
     if (!plan.found && mutation.kind == GifFavoriteMutationKind::add) {
@@ -406,8 +340,7 @@ void write_group(const ProtoSource& group, const GifFavoriteMutation& mutation, 
         out.varint(added.at);
         changed_entry(group, nullptr, mutation, plan.order, out);
     }
-    if (plan.set_hide_tooltip)
-        out.scalar(2, 1);
+    if (plan.set_hide_tooltip) out.scalar(2, 1);
 }
 } // namespace
 GifFavoritesWriteResult gif_favorites_write_group(ConstSlice<u8> observed, const GifFavoriteMutation& mutation,
@@ -424,19 +357,16 @@ GifFavoritesWriteResult gif_favorites_write_group(ConstSlice<u8> observed, const
     ProtoSource group{observed, {}, observed.count};
     GifFavoritesResult measured{};
     measured.error = favorites(group, 0, group.size, measured);
-    if (!measured.ok())
-        return fail(measured.error);
+    if (!measured.ok()) return fail(measured.error);
     measured.index_words = gif_favorites_index_words(measured.entry_count);
-    if (scratch.count < measured.index_words * 4)
-        return fail(E::capacity);
+    if (scratch.count < measured.index_words * 4) return fail(E::capacity);
     Index index{scratch.data, measured.index_words};
     MutationPlan plan{};
     plan.records = index_group(group, index);
     u32 maximum_order = 0;
     for (u32 bucket = 0; bucket < index.words / 2; ++bucket) {
         const u32 last = index.get(bucket * 2 + 1);
-        if (!last)
-            continue;
+        if (!last) continue;
         const auto existing = indexed_entry(group, last - 1);
         maximum_order = maximum(maximum_order, existing.order);
         if (equal(group, existing, mutation.url)) {
@@ -444,20 +374,16 @@ GifFavoritesWriteResult gif_favorites_write_group(ConstSlice<u8> observed, const
             plan.winning_offset = last - 1;
         }
     }
-    if (mutation.kind != GifFavoriteMutationKind::add && !plan.found)
-        return fail(E::missing);
+    if (mutation.kind != GifFavoriteMutationKind::add && !plan.found) return fail(E::missing);
     if (mutation.kind == GifFavoriteMutationKind::add) {
-        if (!plan.found && measured.entry_count == kGifFavoritesMaximumEntries)
-            return fail(E::capacity);
-        if (maximum_order == ~u32{0})
-            return fail(E::order_overflow);
+        if (!plan.found && measured.entry_count == kGifFavoritesMaximumEntries) return fail(E::capacity);
+        if (maximum_order == ~u32{0}) return fail(E::order_overflow);
         plan.order = maximum_order + 1;
         plan.set_hide_tooltip = !measured.hide_tooltip && plan.records + (plan.found ? 0 : 1) > 2;
     }
     ProtoWriter counted{};
     write_group(group, mutation, plan, counted);
-    if (counted.at > kGifFavoritesMaximumGroupBytes)
-        return fail(E::capacity);
+    if (counted.at > kGifFavoritesMaximumGroupBytes) return fail(E::capacity);
     ProtoWriter prefix{};
     prefix.varint(18);
     prefix.varint(counted.at);
@@ -479,8 +405,7 @@ bool url_parts(Utf8View url, UrlParts* out) noexcept {
     u32 at = 0;
     while (at + 2 < url.bytes && !(url.data[at] == ':' && url.data[at + 1] == '/' && url.data[at + 2] == '/'))
         ++at;
-    if (at + 2 >= url.bytes)
-        return false;
+    if (at + 2 >= url.bytes) return false;
     const u32 host_begin = at + 3;
     u32 host_end = host_begin;
     while (host_end < url.bytes && url.data[host_end] != '/' && url.data[host_end] != '?' &&
@@ -491,11 +416,9 @@ bool url_parts(Utf8View url, UrlParts* out) noexcept {
            url.data[path_begin] != '#')
         ++path_begin;
     u32 path_end = path_begin;
-    while (path_end < url.bytes && url.data[path_end] != '?' && url.data[path_end] != '#')
-        ++path_end;
+    while (path_end < url.bytes && url.data[path_end] != '?' && url.data[path_end] != '#') ++path_end;
     u32 query_end = path_end;
-    while (query_end < url.bytes && url.data[query_end] != '#')
-        ++query_end;
+    while (query_end < url.bytes && url.data[query_end] != '#') ++query_end;
     const bool query = path_end < query_end;
     *out = {{url.data, path_begin},
             {url.data + host_begin, host_end - host_begin},
@@ -517,20 +440,16 @@ bool starts_with(Utf8View text, Utf8View prefix) noexcept {
 bool discord_media_host(Utf8View host) noexcept {
     const Utf8View bases[]{utf8_literal("cdn.discordapp.com"), utf8_literal("media.discordapp.net")};
     for (const Utf8View base : bases) {
-        if (ascii_equal_ignore_case(host, base))
-            return true;
+        if (ascii_equal_ignore_case(host, base)) return true;
         if (host.bytes > base.bytes && ends_with(host, base) && host.data[host.bytes - base.bytes - 1] == '.')
             return true;
         u32 dot = 0;
-        while (base.data[dot] != '.')
-            ++dot;
+        while (base.data[dot] != '.') ++dot;
         const Utf8View domain{base.data + dot, base.bytes - dot};
-        if (host.bytes <= domain.bytes || !ends_with(host, domain))
-            continue;
+        if (host.bytes <= domain.bytes || !ends_with(host, domain)) continue;
         const Utf8View label{host.data, host.bytes - domain.bytes};
         bool single = true;
-        for (u32 i = 0; i < label.bytes; ++i)
-            single = single && label.data[i] != '.';
+        for (u32 i = 0; i < label.bytes; ++i) single = single && label.data[i] != '.';
         if (single && label.bytes > dot + 1 && starts_with(label, {base.data, dot}) && label.data[dot] == '-')
             return true;
     }
@@ -546,29 +465,14 @@ bool external_proxy(const UrlParts& url) noexcept {
             ascii_equal_ignore_case(url.host, utf8_literal("images-ext-2.discordapp.net"))) &&
            starts_with(url.path, utf8_literal("/external/"));
 }
-struct UrlWriter {
-    Slice<char> output;
-    u32 used = 0;
-    bool ok = true;
-    void put(Utf8View text) noexcept {
-        if (!ok || text.bytes > output.count - used) {
-            ok = false;
-            return;
-        }
-        copy_bytes(output.data + used, text.data, text.bytes);
-        used += text.bytes;
-    }
-};
 u32 copy_url(Utf8View url, Slice<char> output) noexcept {
-    UrlWriter w{output};
-    w.put(url);
-    return w.ok ? w.used : 0;
+    return copy_bytes(output.data, output.count, url.data, url.bytes) ? url.bytes : 0;
 }
 // Rewrites the query: parameters named in `drop` vanish, each of `set` (name=value)
 // replaces its first occurrence in place (later ones vanish) or is appended.
 u32 rewrite_query(const UrlParts& url, ConstSlice<Utf8View> drop, ConstSlice<Utf8View> set,
                   Slice<char> output) noexcept {
-    UrlWriter w{output};
+    auto w = text_writer(output);
     w.put(url.head);
     w.put(url.path);
     bool written[2]{};
@@ -580,32 +484,26 @@ u32 rewrite_query(const UrlParts& url, ConstSlice<Utf8View> drop, ConstSlice<Utf
     };
     for (u32 at = 0; at < url.query.bytes;) {
         u32 end = at;
-        while (end < url.query.bytes && url.query.data[end] != '&')
-            ++end;
+        while (end < url.query.bytes && url.query.data[end] != '&') ++end;
         const Utf8View parameter{url.query.data + at, end - at};
         u32 name_bytes = 0;
-        while (name_bytes < parameter.bytes && parameter.data[name_bytes] != '=')
-            ++name_bytes;
+        while (name_bytes < parameter.bytes && parameter.data[name_bytes] != '=') ++name_bytes;
         const Utf8View name{parameter.data, name_bytes};
         bool keep = parameter.bytes != 0;
-        for (u32 i = 0; keep && i < drop.count; ++i)
-            keep = !utf8_equal(name, drop[i]);
+        for (u32 i = 0; keep && i < drop.count; ++i) keep = !utf8_equal(name, drop[i]);
         for (u32 i = 0; keep && i < set.count && i < 2; ++i) {
             const Utf8View set_name{set[i].data, name_bytes};
             if (set[i].bytes > name_bytes && set[i].data[name_bytes] == '=' && utf8_equal(name, set_name)) {
-                if (!written[i])
-                    emit(set[i]);
+                if (!written[i]) emit(set[i]);
                 written[i] = true;
                 keep = false;
             }
         }
-        if (keep)
-            emit(parameter);
+        if (keep) emit(parameter);
         at = end + 1;
     }
     for (u32 i = 0; i < set.count && i < 2; ++i)
-        if (!written[i])
-            emit(set[i]);
+        if (!written[i]) emit(set[i]);
     w.put(url.fragment);
     return w.ok ? w.used : 0;
 }
@@ -613,8 +511,7 @@ u32 rewrite_query(const UrlParts& url, ConstSlice<Utf8View> drop, ConstSlice<Utf
 
 u32 gif_favorites_key(Utf8View url, Slice<char> output) noexcept {
     UrlParts parts{};
-    if (!url_parts(url, &parts) || !discord_attachment(parts))
-        return copy_url(url, output);
+    if (!url_parts(url, &parts) || !discord_attachment(parts)) return copy_url(url, output);
     const Utf8View drop[]{utf8_literal("ex"), utf8_literal("is"), utf8_literal("hm")};
     return rewrite_query(parts, {drop, 3}, {}, output);
 }

@@ -19,9 +19,7 @@ enum UserSettingsGroup : u8 {
     user_settings_appearance = 13,
     user_settings_clips = 19,
 };
-constexpr u32 user_settings_group_bit(u32 group) noexcept {
-    return group && group < 32 ? 1u << group : 0u;
-}
+constexpr u32 user_settings_group_bit(u32 group) noexcept { return group && group < 32 ? 1u << group : 0u; }
 // The status group (11) and guild folders (14) save whole-group edits; guild folders keep their own server copy.
 inline constexpr u32 kUserSettingsStoredGroups =
     user_settings_group_bit(user_settings_versions) | user_settings_group_bit(user_settings_voice_and_video) |
@@ -73,9 +71,7 @@ struct UserSettingsValue {
     u8 text_bytes;
     bool present;
 };
-constexpr UserSettingsValue user_settings_number(u64 n) noexcept {
-    return {n, {}, 0, true};
-}
+constexpr UserSettingsValue user_settings_number(u64 n) noexcept { return {n, {}, 0, true}; }
 // An id_member value: `id` in (member) or out of the list.
 constexpr UserSettingsValue user_settings_member(u64 id, bool member) noexcept {
     return {id, {}, 0, member};
@@ -115,6 +111,17 @@ ConstSlice<u8> user_settings_proto_group(ConstSlice<u8> extracted, u32 group) no
 // output. *present receives the groups it holds.
 u32 user_settings_proto_merge(ConstSlice<u8> base, ConstSlice<u8> update, u32 mask, bool partial, Slice<u8> output,
                               u32* present) noexcept;
+
+// The account's settings-proto/2 copy kept on disk (frecency_settings.hpp), so the features that read it show the
+// last session's copy before the session's GET answers, as Discord's cached UserSettingsProtoStore does: a version
+// byte (kFrecencyCopyVersion), the user's ID (8 bytes, little endian), then the extracted message.
+inline constexpr u8 kFrecencyCopyVersion = 1;
+inline constexpr u32 kFrecencyCopyHeaderBytes = 9;
+// Writes the file of `message` (not empty) for `user_id` and returns its bytes; 0 when it does not fit output.
+u32 frecency_copy_encode(u64 user_id, ConstSlice<u8> message, Slice<u8> output) noexcept;
+// The groups of kFrecencySettingsGroups in a file saved for `user_id` (not 0), extracted into output (at most the
+// file's size). Another version or user is refused with `input`, a message that does not parse with `protobuf`.
+UserSettingsExtractResult frecency_copy_decode(ConstSlice<u8> file, u64 user_id, Slice<u8> output) noexcept;
 
 // PATCH /users/@me/settings-proto/1 body: {"settings":"<base64>"} plus
 // "required_data_version" when nonzero or `required` (an edit made offline

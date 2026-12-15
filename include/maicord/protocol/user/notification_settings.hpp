@@ -4,7 +4,8 @@
 namespace maicord {
 inline constexpr u32 kNotificationSettingsMaximumBytes = 128 * 1024;
 enum class NotificationSettingsDecodeError : u8 { none, input, json, duplicate, field, capacity, protobuf, base64 };
-struct NotificationSettingsPacket { u32 override_count; u64 version; bool version_known; };
+// override_count overrides kept; dropped malformed overrides and ignored malformed values (counts for the log).
+struct NotificationSettingsPacket { u32 override_count, dropped, ignored; u64 version; bool version_known; };
 // Expects one USER_GUILD_SETTINGS_UPDATE entry. Output slices are caller
 // staging storage and may be dirty after failure; packet stays unpublished.
 NotificationSettingsDecodeError decode_notification_settings(const JsonIndexedDocument&, JsonValue,

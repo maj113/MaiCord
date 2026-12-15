@@ -12,8 +12,7 @@ struct FixtureWire {
         do {
             const u8 b = static_cast<u8>(n & 127);
             n >>= 7;
-            if (used < bytes.count)
-                bytes[used++] = b | (n ? 128 : 0);
+            if (used < bytes.count) bytes[used++] = b | (n ? 128 : 0);
         } while (n);
     }
     void scalar(u32 field, u64 n) noexcept {
@@ -31,9 +30,7 @@ struct FixtureWire {
     void string(u32 field, Utf8View input) noexcept {
         message(field, {reinterpret_cast<const u8*>(input.data), input.bytes});
     }
-    ConstSlice<u8> view() const noexcept {
-        return {bytes.data, used};
-    }
+    ConstSlice<u8> view() const noexcept { return {bytes.data, used}; }
 };
 constexpr auto key_a = utf8_literal("https://example.test/\xE9\x9B\xAA.gif?x=\xE2\x9C\x93");
 constexpr auto key_b = utf8_literal("https://example.test/legacy");
@@ -54,8 +51,7 @@ void favorite(FixtureWire& group, Utf8View key, Utf8View src, u32 order, u32 for
 }
 bool contains(ConstSlice<u8> bytes, ConstSlice<u8> needle) noexcept {
     for (u32 i = 0; i + needle.count <= bytes.count; ++i)
-        if (bytes_equal(bytes.data + i, needle.data, needle.count))
-            return true;
+        if (bytes_equal(bytes.data + i, needle.data, needle.count)) return true;
     return false;
 }
 // Snapshots arrive as base64; encode raw protobuf fixtures first. An encoding
@@ -72,8 +68,7 @@ GifFavoritesResult measure_text(Utf8View text, ConstSlice<u8>* group = nullptr) 
     const auto extracted =
         user_settings_proto_extract_base64(text, 1u << 2, {}, {g_extracted, sizeof(g_extracted)}, ~0u);
     const auto favorites = user_settings_proto_group({g_extracted, extracted.bytes}, 2);
-    if (group)
-        *group = favorites;
+    if (group) *group = favorites;
     return extracted.ok() ? gif_favorites_measure(favorites) : GifFavoritesResult{0, 0, 0, 0, GifFavoritesError::protobuf};
 }
 GifFavoritesResult decode_text(Utf8View text, Slice<u8> owned, Slice<GifFavoriteRecord> records,
@@ -82,9 +77,7 @@ GifFavoritesResult decode_text(Utf8View text, Slice<u8> owned, Slice<GifFavorite
     const auto measured = measure_text(text, &group);
     return measured.ok() ? gif_favorites_decode(group, owned, records, index) : measured;
 }
-GifFavoritesResult measure(ConstSlice<u8> proto) noexcept {
-    return measure_text(encode(proto));
-}
+GifFavoritesResult measure(ConstSlice<u8> proto) noexcept { return measure_text(encode(proto)); }
 GifFavoritesResult decode(ConstSlice<u8> proto, Slice<u8> owned, Slice<GifFavoriteRecord> records,
                           Slice<u32> index) noexcept {
     return decode_text(encode(proto), owned, records, index);
@@ -242,8 +235,7 @@ void test_gif_favorites(void (*check)(bool, const char*) noexcept) noexcept {
     Arena arena{};
     check(arena_initialize(&arena, 4 * 1024 * 1024, 0),
           "GIF favorites: large protocol-cap fixture allocates only on use");
-    if (!arena.base)
-        return;
+    if (!arena.base) return;
     auto* large_group = arena_allocate<u8>(&arena, kGifFavoritesMaximumGroupBytes);
     auto* large_scratch = arena_allocate<u8>(&arena, kGifFavoritesMaximumGroupBytes + 512);
     auto* large_json = arena_allocate<u8>(&arena, kGifFavoritesMaximumGroupBytes + 16);
@@ -255,8 +247,7 @@ void test_gif_favorites(void (*check)(bool, const char*) noexcept) noexcept {
     FixtureWire large{{large_group, kGifFavoritesMaximumGroupBytes}};
     large.number(29 * 8 + 2);
     large.number(kGifFavoritesMaximumGroupBytes - 5);
-    for (u32 i = large.used; i < kGifFavoritesMaximumGroupBytes; ++i)
-        large_group[i] = static_cast<u8>(i);
+    for (u32 i = large.used; i < kGifFavoritesMaximumGroupBytes; ++i) large_group[i] = static_cast<u8>(i);
     large.used = kGifFavoritesMaximumGroupBytes;
     const auto large_measured = gif_favorites_measure(large.view());
     check(large_measured.ok() && large_measured.group_bytes == kGifFavoritesMaximumGroupBytes,
@@ -270,8 +261,7 @@ void test_gif_favorites(void (*check)(bool, const char*) noexcept) noexcept {
     large.used = 0;
     large.number(29 * 8 + 2);
     large.number(70'000);
-    for (u32 i = 0; i < 70'000; ++i)
-        large.bytes[large.used++] = static_cast<u8>(i);
+    for (u32 i = 0; i < 70'000; ++i) large.bytes[large.used++] = static_cast<u8>(i);
     written = gif_favorites_write_group(large.view(), add, {large_scratch, kGifFavoritesMaximumGroupBytes + 512},
                                         {large_json, kGifFavoritesMaximumGroupBytes + 16});
     check(written.ok() && written.bytes > 64 * 1024,

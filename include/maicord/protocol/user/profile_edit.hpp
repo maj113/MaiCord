@@ -52,15 +52,11 @@ struct ProfileNameStyle {
     u8 color_count;
     u32 colors[kProfileNameStyleColors];
 };
-inline bool profile_name_style_set(const ProfileNameStyle& s) noexcept {
-    return s.font || s.effect;
-}
+inline bool profile_name_style_set(const ProfileNameStyle& s) noexcept { return s.font || s.effect; }
 inline bool profile_name_style_equal(const ProfileNameStyle& a, const ProfileNameStyle& b) noexcept {
-    if (a.font != b.font || a.effect != b.effect || a.color_count != b.color_count)
-        return false;
+    if (a.font != b.font || a.effect != b.effect || a.color_count != b.color_count) return false;
     for (u32 i = 0; i < a.color_count && i < kProfileNameStyleColors; ++i)
-        if (a.colors[i] != b.colors[i])
-            return false;
+        if (a.colors[i] != b.colors[i]) return false;
     return true;
 }
 
@@ -103,11 +99,7 @@ enum ProfilePatchField : u8 {
     profile_patch_collectibles = 1u << 5,
 };
 // theme_colors as [primary, accent], null, or (per-server reset) [null,null].
-enum class ProfileThemePatch : u8 {
-    colors,
-    none,
-    reset,
-};
+enum class ProfileThemePatch : u8 { colors, none, reset };
 struct ProfilePatch {
     u8 fields;
     ProfileThemePatch theme;

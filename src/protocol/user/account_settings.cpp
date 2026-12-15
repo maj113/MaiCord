@@ -18,8 +18,7 @@ using Op = AccountSettingsOperation;
 using W = AccountSettingsWriteError;
 
 bool hash_valid(ConstSlice<u8> hash) noexcept {
-    if (!hash.count || hash.count > kAccountSettingsHashBytes)
-        return false;
+    if (!hash.count || hash.count > kAccountSettingsHashBytes) return false;
     for (u32 i = 0; i < hash.count; ++i) {
         const u8 c = hash[i];
         if (!(ascii_is_alnum(c) || c == '+' ||
@@ -45,11 +44,9 @@ template <typename T> u8 copy_small(const JsonValue& value, T (&output)) noexcep
     return static_cast<u8>(copy_text(value, output, sizeof(output)));
 }
 bool scan(const Utf8View& body, const Slice<u32>& structurals, JsonIndexedDocument* document) noexcept {
-    if (!body.data || !body.bytes || !structurals.data)
-        return false;
+    if (!body.data || !body.bytes || !structurals.data) return false;
     const auto scanned = json_scan_structurals_avx1(body, structurals);
-    if (!scanned.ok())
-        return false;
+    if (!scanned.ok()) return false;
     *document = {body, {structurals.data, scanned.count}};
     return true;
 }
@@ -64,8 +61,7 @@ struct SessionContext {
 };
 bool client_info_member(void* opaque, JsonString name, JsonValue value) noexcept {
     auto& s = *static_cast<AccountSession*>(opaque);
-    if (value.kind != JsonValueKind::string)
-        return true;
+    if (value.kind != JsonValueKind::string) return true;
     switch (member_index<"os", "platform", "location">(name)) {
     case 0: s.os_bytes = copy_small(value, s.os); break;
     case 1: s.platform_bytes = copy_small(value, s.platform); break;
@@ -90,14 +86,11 @@ bool session_member(void* opaque, JsonString name, JsonValue value) noexcept {
 }
 bool session_item(void* opaque, u32, JsonValue value) noexcept {
     auto& c = *static_cast<SessionContext*>(opaque);
-    if (value.kind != JsonValueKind::object)
-        return false;
-    if (c.count >= c.output.count)
-        return true;
+    if (value.kind != JsonValueKind::object) return false;
+    if (c.count >= c.output.count) return true;
     AccountSession session{};
     c.current = &session;
-    if (!json_visit_indexed_object(c.document, value, 6, session_member, &c).ok())
-        return false;
+    if (!json_visit_indexed_object(c.document, value, 6, session_member, &c).ok()) return false;
     if (hash_valid({reinterpret_cast<const u8*>(session.id_hash), session.id_hash_bytes}))
         c.output[c.count++] = session;
     return true;
@@ -105,8 +98,7 @@ bool session_item(void* opaque, u32, JsonValue value) noexcept {
 bool sessions_root(void* opaque, JsonString name, JsonValue value) noexcept {
     auto& c = *static_cast<SessionContext*>(opaque);
     if (json_string_equals_ascii(name, utf8_literal("user_sessions"))) {
-        if (value.kind != JsonValueKind::array || c.sessions_seen)
-            return false;
+        if (value.kind != JsonValueKind::array || c.sessions_seen) return false;
         c.sessions = value;
         c.sessions_seen = true;
     }
@@ -122,8 +114,7 @@ bool scope_item(void* opaque, u32, JsonValue value) noexcept {
     char scope[48];
     const u32 bytes = copy_text(value, scope, sizeof(scope));
     const u32 separator = app.scopes_bytes ? 2 : 0;
-    if (!bytes || app.scopes_bytes + separator + bytes > sizeof(app.scopes))
-        return true;
+    if (!bytes || app.scopes_bytes + separator + bytes > sizeof(app.scopes)) return true;
     if (separator) {
         app.scopes[app.scopes_bytes++] = ',';
         app.scopes[app.scopes_bytes++] = ' ';
@@ -165,16 +156,13 @@ struct TokenList {
 };
 bool token_item(void* opaque, u32, JsonValue value) noexcept {
     auto& list = *static_cast<TokenList*>(opaque);
-    if (value.kind != JsonValueKind::object)
-        return false;
-    if (list.count >= list.output.count)
-        return true;
+    if (value.kind != JsonValueKind::object) return false;
+    if (list.count >= list.output.count) return true;
     AccountAuthorizedApp app{};
     list.context.current = &app;
     if (!json_visit_indexed_object(list.context.document, value, 8, token_member, &list.context).ok())
         return false;
-    if (app.token_id)
-        list.output[list.count++] = app;
+    if (app.token_id) list.output[list.count++] = app;
     return true;
 }
 
@@ -220,8 +208,7 @@ struct ProfileContext {
 };
 bool profile_text_member(void* opaque, JsonString name, JsonValue value) noexcept {
     auto& p = *static_cast<ProfileContext*>(opaque)->profile;
-    if (value.kind != JsonValueKind::string)
-        return true;
+    if (value.kind != JsonValueKind::string) return true;
     switch (member_index<"bio", "pronouns">(name)) {
     case 0: p.bio_bytes = static_cast<u16>(copy_text(value, p.bio, sizeof(p.bio))); break;
     case 1: p.pronouns_bytes = static_cast<u16>(copy_text(value, p.pronouns, sizeof(p.pronouns))); break;
@@ -314,8 +301,7 @@ const TextOperation* text_operation(Op operation) noexcept {
 Utf8View text_path(Op operation) noexcept {
     const Utf8View line = name_list_at(kTextLines, static_cast<u32>(operation) - kFirstTextOperation);
     u32 bytes = 0;
-    while (bytes < line.bytes && line.data[bytes] != ' ')
-        ++bytes;
+    while (bytes < line.bytes && line.data[bytes] != ' ') ++bytes;
     return {line.data, bytes};
 }
 // Its keys: '|' separated, ending at NUL; empty when its texts only name the path.
@@ -327,20 +313,16 @@ const char* text_keys(Op operation) noexcept {
 bool hashes_valid(ConstSlice<u8> hashes) noexcept {
     u32 start = 0, count = 0;
     for (u32 i = 0; i <= hashes.count; ++i) {
-        if (i < hashes.count && hashes[i] != ',')
-            continue;
-        if (!hash_valid({hashes.data + start, i - start}) || ++count > 64)
-            return false;
+        if (i < hashes.count && hashes[i] != ',') continue;
+        if (!hash_valid({hashes.data + start, i - start}) || ++count > 64) return false;
         start = i + 1;
     }
     return hashes.count != 0;
 }
 bool mfa_valid(const Utf8View& token) noexcept {
-    if (token.bytes > kAccountSettingsMfaTokenBytes)
-        return false;
+    if (token.bytes > kAccountSettingsMfaTokenBytes) return false;
     for (u32 i = 0; i < token.bytes; ++i)
-        if (static_cast<u8>(token.data[i]) <= 0x20 || static_cast<u8>(token.data[i]) >= 0x7F)
-            return false;
+        if (static_cast<u8>(token.data[i]) <= 0x20 || static_cast<u8>(token.data[i]) >= 0x7F) return false;
     return true;
 }
 bool text_request_valid(const AccountSettingsRequest& r, const TextOperation& spec) noexcept {
@@ -355,20 +337,15 @@ bool text_request_valid(const AccountSettingsRequest& r, const TextOperation& sp
             return false;
     }
     switch (spec.extra) {
-    case Extra::regenerate:
-        return !r.id && r.option <= 1;
-    case Extra::key_id:
-        return r.id && !r.option;
+    case Extra::regenerate: return !r.id && r.option <= 1;
+    case Extra::key_id: return r.id && !r.option;
     case Extra::connection:
         return r.operation == Op::connection_delete
                    ? !r.id && !r.option
                    : r.id <= 1 && r.option <= static_cast<u8>(AccountConnectionField::metadata_visibility);
-    case Extra::consent:
-        return r.id <= 1 && r.option <= static_cast<u8>(AccountConsent::personalization);
-    case Extra::harvest:
-        return !r.id && r.option && !(r.option & ~kHarvestAll);
-    default:
-        return !r.id && !r.option;
+    case Extra::consent: return r.id <= 1 && r.option <= static_cast<u8>(AccountConsent::personalization);
+    case Extra::harvest: return !r.id && r.option && !(r.option & ~kHarvestAll);
+    default: return !r.id && !r.option;
     }
 }
 
@@ -385,8 +362,7 @@ bool write_text_body(GuardedWriter& w, const AccountSettingsRequest& r, const Te
     const char* key = text_keys(r.operation);
     for (u32 i = 0; *key && i < r.texts.count; ++i) {
         u32 length = 0;
-        while (key[length] && key[length] != '|')
-            ++length;
+        while (key[length] && key[length] != '|') ++length;
         if (r.texts[i].bytes) {
             w.put_text(first ? "\"" : ",\"");
             w.put_bytes({key, length});
@@ -410,20 +386,16 @@ bool write_text_body(GuardedWriter& w, const AccountSettingsRequest& r, const Te
         member(field == AccountConnectionField::visibility      ? "visibility"
                : field == AccountConnectionField::show_activity ? "show_activity"
                                                                 : "metadata_visibility");
-        if (field == AccountConnectionField::show_activity)
-            w.put_text(json_bool(r.id != 0));
-        else
-            w.put_number(r.id);
+        if (field == AccountConnectionField::show_activity) w.put_text(json_bool(r.id != 0));
+        else w.put_number(r.id);
         break;
     }
     case Extra::consent: {
         const char* type = r.option ? "\"personalization\"" : "\"usage_statistics\"";
         w.put_text("\"grant\":[");
-        if (r.id)
-            w.put_text(type);
+        if (r.id) w.put_text(type);
         w.put_text("],\"revoke\":[");
-        if (!r.id)
-            w.put_text(type);
+        if (!r.id) w.put_text(type);
         w.put_byte(']');
         break;
     }
@@ -440,8 +412,7 @@ bool write_text_body(GuardedWriter& w, const AccountSettingsRequest& r, const Te
         w.put_byte(']');
         break;
     }
-    default:
-        break;
+    default: break;
     }
     w.put_byte('}');
     return w.ok;
@@ -463,19 +434,15 @@ bool account_settings_request_valid(const AccountSettingsRequest& r) noexcept {
         (r.required_data_version_present && r.operation != Op::settings_patch) ||
         static_cast<u8>(r.field) > static_cast<u8>(AccountProfileField::bio))
         return false;
-    if (const auto* spec = text_operation(r.operation))
-        return text_request_valid(r, *spec);
-    if (r.texts.count || r.option)
-        return false;
+    if (const auto* spec = text_operation(r.operation)) return text_request_valid(r, *spec);
+    if (r.texts.count || r.option) return false;
     switch (r.operation) {
     case Op::settings_patch:
         // user_settings.cpp and folders.cpp send only the messages that settings_proto.hpp describes.
         return !r.id;
-    case Op::session_logout:
-        return hashes_valid(r.payload) && !r.id && !r.required_data_version;
+    case Op::session_logout: return hashes_valid(r.payload) && !r.id && !r.required_data_version;
     case Op::token_revoke:
-    case Op::profile:
-        return r.id && !r.payload.count && !r.required_data_version;
+    case Op::profile: return r.id && !r.payload.count && !r.required_data_version;
     case Op::profile_patch:
     case Op::display_name:
         return !r.id && !r.required_data_version && r.payload.count <= text_limit(r) &&
@@ -483,18 +450,15 @@ bool account_settings_request_valid(const AccountSettingsRequest& r) noexcept {
     case Op::settings_fetch:
     case Op::self_user:
     case Op::sessions:
-    case Op::tokens:
-        return !r.id && !r.payload.count && !r.required_data_version;
-    default:
-        return false;
+    case Op::tokens: return !r.id && !r.payload.count && !r.required_data_version;
+    default: return false;
     }
 }
 
 AccountSettingsWriteResult account_settings_write_request(const AccountSettingsRequest& r, Slice<u8> target,
                                                           Slice<u8> body) noexcept {
     AccountSettingsWriteResult result{0, 0, 0, RestMethod::get, W::invalid_input};
-    if (!account_settings_request_valid(r))
-        return result;
+    if (!account_settings_request_valid(r)) return result;
     ProtocolWriter route{target, 0};
     using namespace protocol_detail;
     Utf8View path{};
@@ -506,17 +470,14 @@ AccountSettingsWriteResult account_settings_write_request(const AccountSettingsR
     if (const auto* spec = text_operation(r.operation)) {
         result.route_id = kAccountActionRouteId + static_cast<u64>(r.operation);
         result.method = spec->method;
-        if (!protocol_write(&route, "/api/v9", text_path(r.operation)))
-            return fail_capacity();
-        if (spec->extra == Extra::key_id && !protocol_write(&route, r.id))
-            return fail_capacity();
+        if (!protocol_write(&route, "/api/v9", text_path(r.operation))) return fail_capacity();
+        if (spec->extra == Extra::key_id && !protocol_write(&route, r.id)) return fail_capacity();
         if (spec->extra == Extra::connection &&
             !protocol_write(&route, percent_text(r.texts[0]), '/', percent_text(r.texts[1])))
             return fail_capacity();
         if (text_body(r, *spec)) {
             GuardedWriter w{body};
-            if (!write_text_body(w, r, *spec))
-                return fail_capacity();
+            if (!write_text_body(w, r, *spec)) return fail_capacity();
             at = w.finish();
         }
     } else
@@ -529,8 +490,7 @@ AccountSettingsWriteResult account_settings_write_request(const AccountSettingsR
             if (r.operation == Op::settings_patch) {
                 at = user_settings_proto_write_patch_json(r.payload, r.required_data_version, body,
                                                           r.required_data_version_present);
-                if (!at)
-                    return fail_capacity();
+                if (!at) return fail_capacity();
             }
             break;
         case Op::self_user:
@@ -548,14 +508,11 @@ AccountSettingsWriteResult account_settings_write_request(const AccountSettingsR
                 GuardedWriter w{body};
                 w.put_text("{\"session_id_hashes\":[\"");
                 for (u32 i = 0; i < r.payload.count; ++i)
-                    if (r.payload[i] == ',')
-                        w.put_text("\",\"");
-                    else
-                        w.put_byte(static_cast<char>(r.payload[i]));
+                    if (r.payload[i] == ',') w.put_text("\",\"");
+                    else w.put_byte(static_cast<char>(r.payload[i]));
                 w.put_text("\"]}");
                 at = w.finish();
-                if (!at)
-                    return fail_capacity();
+                if (!at) return fail_capacity();
             }
             break;
         }
@@ -564,15 +521,12 @@ AccountSettingsWriteResult account_settings_write_request(const AccountSettingsR
             result.route_id = kAccountTokensRouteId;
             if (r.operation == Op::token_revoke) {
                 result.method = RestMethod::delete_method;
-                if (!protocol_write(&route, "/api/v9/oauth2/tokens/", r.id))
-                    return fail_capacity();
-            } else
-                path = utf8_literal("/api/v9/oauth2/tokens");
+                if (!protocol_write(&route, "/api/v9/oauth2/tokens/", r.id)) return fail_capacity();
+            } else path = utf8_literal("/api/v9/oauth2/tokens");
             break;
         case Op::profile:
             result.route_id = kAccountProfileRouteId;
-            if (!protocol_write(&route, "/api/v9/users/", r.id, "/profile"))
-                return fail_capacity();
+            if (!protocol_write(&route, "/api/v9/users/", r.id, "/profile")) return fail_capacity();
             break;
         case Op::profile_patch:
         case Op::display_name: {
@@ -591,11 +545,9 @@ AccountSettingsWriteResult account_settings_write_request(const AccountSettingsR
             at = w.used;
             break;
         }
-        default:
-            return result;
+        default: return result;
         }
-    if (path.bytes && !protocol_write(&route, path))
-        return fail_capacity();
+    if (path.bytes && !protocol_write(&route, path)) return fail_capacity();
     result.target_bytes = route.used;
     result.body_bytes = at;
     result.error = W::none;
@@ -604,8 +556,7 @@ AccountSettingsWriteResult account_settings_write_request(const AccountSettingsR
 
 u32 account_settings_decode_sessions(Utf8View body, Slice<u32> structurals, Slice<AccountSession> output) noexcept {
     SessionContext c{};
-    if (!scan(body, structurals, &c.document))
-        return ~0u;
+    if (!scan(body, structurals, &c.document)) return ~0u;
     c.output = output;
     if (!json_visit_root_object(body, c.document.structurals, 8, sessions_root, &c).ok() || !c.sessions_seen ||
         !json_visit_indexed_array(c.document, c.sessions, 8, session_item, &c).ok())
@@ -616,8 +567,7 @@ u32 account_settings_decode_sessions(Utf8View body, Slice<u32> structurals, Slic
 u32 account_settings_decode_tokens(Utf8View body, Slice<u32> structurals,
                                    Slice<AccountAuthorizedApp> output) noexcept {
     TokenList list{};
-    if (!scan(body, structurals, &list.context.document))
-        return ~0u;
+    if (!scan(body, structurals, &list.context.document)) return ~0u;
     list.output = output;
     if (!json_visit_root_array(body, list.context.document.structurals, 10, token_item, &list).ok())
         return ~0u;
@@ -635,12 +585,10 @@ bool account_settings_decode_self(Utf8View body, Slice<u32> structurals, Account
 
 bool account_settings_decode_profile(Utf8View body, Slice<u32> structurals, AccountProfileText* profile) noexcept {
     ProfileContext c{};
-    if (!scan(body, structurals, &c.document))
-        return false;
+    if (!scan(body, structurals, &c.document)) return false;
     AccountProfileText decoded{};
     c.profile = &decoded;
-    if (!json_visit_root_object(body, c.document.structurals, 8, profile_root, &c).ok())
-        return false;
+    if (!json_visit_root_object(body, c.document.structurals, 8, profile_root, &c).ok()) return false;
     copy_value(profile, decoded);
     return true;
 }
@@ -669,33 +617,27 @@ struct ListDecode {
 };
 bool list_item(void* opaque, u32, JsonValue value) noexcept {
     auto& c = *static_cast<ListDecode*>(opaque);
-    if (value.kind != JsonValueKind::object)
-        return false;
-    if (c.count >= c.capacity)
-        return true;
+    if (value.kind != JsonValueKind::object) return false;
+    if (c.count >= c.capacity) return true;
     alignas(8) u8 item[sizeof(AccountConnection)];
     static_assert(sizeof(AccountConnection) >= sizeof(AccountSecurityKey) &&
                   sizeof(AccountConnection) >= sizeof(AccountBackupCode));
     clear_bytes(item, c.size);
-    if (!json_visit_indexed_object(c.document, value, 6, c.member, item).ok())
-        return false;
-    if (c.keep(item))
-        copy_bytes(c.output + c.size * c.count++, item, c.size);
+    if (!json_visit_indexed_object(c.document, value, 6, c.member, item).ok()) return false;
+    if (c.keep(item)) copy_bytes(c.output + c.size * c.count++, item, c.size);
     return true;
 }
 bool list_root(void* opaque, JsonString name, JsonValue value) noexcept {
     auto& c = *static_cast<ListDecode*>(opaque);
     if (json_string_equals_ascii(name, c.field)) {
-        if (value.kind != JsonValueKind::array || c.seen)
-            return false;
+        if (value.kind != JsonValueKind::array || c.seen) return false;
         c.array = value;
         c.seen = true;
     }
     return true;
 }
 u32 decode_list(Utf8View body, Slice<u32> structurals, ListDecode& c) noexcept {
-    if (!scan(body, structurals, &c.document))
-        return ~0u;
+    if (!scan(body, structurals, &c.document)) return ~0u;
     const bool ok = c.field.bytes ? json_visit_root_object(body, c.document.structurals, 8, list_root, &c).ok() &&
                                         c.seen &&
                                         json_visit_indexed_array(c.document, c.array, 8, list_item, &c).ok()
@@ -775,8 +717,7 @@ bool harvest_member(void* opaque, JsonString name, JsonValue value) noexcept {
     switch (member_index<"created_at", "status">(name)) {
     case 0: json_value_to_timestamp(value, &harvest.created_ms); break;
     case 1:
-        if (json_value_to_u64(value, &status) && status <= 4)
-            harvest.status = static_cast<u8>(status);
+        if (json_value_to_u64(value, &status) && status <= 4) harvest.status = static_cast<u8>(status);
         break;
     default: break;
     }
@@ -790,20 +731,26 @@ struct MfaContext {
     u32 webauthn_bytes;
     bool seen;
 };
+// A method of the challenge, once, in the order Discord lists them.
+void add_mfa_method(AccountMfaChallenge* challenge, u8 method) noexcept {
+    if (challenge->methods & method) return;
+    challenge->methods = static_cast<u8>(challenge->methods | method);
+    if (challenge->order_count < sizeof(challenge->order))
+        challenge->order[challenge->order_count++] = method;
+}
 bool mfa_method_member(void* opaque, JsonString name, JsonValue value) noexcept {
     auto& c = *static_cast<MfaContext*>(opaque);
     JsonString text{};
     if (json_string_equals_ascii(name, utf8_literal("type")) && json_value_as_string(value, &text)) {
         const u32 type = member_index<"password", "webauthn", "totp", "sms", "backup">(text);
-        if (type < 5)
-            c.challenge.methods = static_cast<u8>(c.challenge.methods | (1u << type));
+        if (type < 5) add_mfa_method(&c.challenge, static_cast<u8>(1u << type));
     } else if (json_string_equals_ascii(name, utf8_literal("challenge")) && json_value_as_string(value, &text)) {
         const auto decoded = json_string_decode_utf8(text, c.webauthn);
         c.webauthn_bytes = decoded.ok() ? decoded.bytes : 0;
     } else if (json_string_equals_ascii(name, utf8_literal("backup_codes_allowed"))) {
         bool allowed = false;
         if (json_value_to_bool(value, &allowed) && allowed)
-            c.challenge.methods = static_cast<u8>(c.challenge.methods | kAccountMfaMethodBackup);
+            add_mfa_method(&c.challenge, kAccountMfaMethodBackup);
     }
     return true;
 }
@@ -867,12 +814,10 @@ bool error_item(void* opaque, u32, JsonValue value) noexcept {
 }
 bool error_member(void* opaque, JsonString name, JsonValue value) noexcept {
     auto& c = *static_cast<MessageContext*>(opaque);
-    if (c.bytes || c.depth >= 6)
-        return true;
+    if (c.bytes || c.depth >= 6) return true;
     if (json_string_equals_ascii(name, utf8_literal("_errors")) && value.kind == JsonValueKind::array)
         return json_visit_indexed_array(c.document, value, 4, error_item, &c).ok();
-    if (value.kind != JsonValueKind::object)
-        return true;
+    if (value.kind != JsonValueKind::object) return true;
     ++c.depth;
     const bool ok = json_visit_indexed_object(c.document, value, 8, error_member, &c).ok();
     --c.depth;
@@ -959,40 +904,30 @@ u32 account_settings_error_message(Utf8View body, Slice<u32> structurals, Slice<
         !json_visit_root_object(body, c.document.structurals, 20, error_root, &c).ok())
         return 0;
     // No field error: the body's own message.
-    if (!c.bytes)
-        json_visit_root_object(body, c.document.structurals, 20, message_member, &c);
+    if (!c.bytes) json_visit_root_object(body, c.document.structurals, 20, message_member, &c);
     return c.bytes;
 }
 
 u32 account_settings_mask_email(Utf8View email, Slice<char> output) noexcept {
     u32 at_sign = email.bytes;
     for (u32 i = 0; i < email.bytes; ++i)
-        if (email.data[i] == '@')
-            at_sign = i;
-    if (!email.bytes || at_sign == email.bytes || !at_sign || output.count < email.bytes)
-        return 0;
+        if (email.data[i] == '@') at_sign = i;
+    if (!email.bytes || at_sign == email.bytes || !at_sign || output.count < email.bytes) return 0;
     // Keep the first character of the local part and the whole domain.
     u32 at = 0, first = 1;
-    while (first < at_sign && (static_cast<u8>(email.data[first]) & 0xC0) == 0x80)
-        ++first;
-    for (; at < first; ++at)
-        output[at] = email.data[at];
+    while (first < at_sign && (static_cast<u8>(email.data[first]) & 0xC0) == 0x80) ++first;
+    for (; at < first; ++at) output[at] = email.data[at];
     for (u32 i = first; i < at_sign; ++i) {
-        if ((static_cast<u8>(email.data[i]) & 0xC0) != 0x80)
-            output[at++] = '*';
+        if ((static_cast<u8>(email.data[i]) & 0xC0) != 0x80) output[at++] = '*';
     }
-    for (u32 i = at_sign; i < email.bytes; ++i)
-        output[at++] = email.data[i];
+    for (u32 i = at_sign; i < email.bytes; ++i) output[at++] = email.data[i];
     return at;
 }
 
 u32 account_settings_mask_phone(Utf8View phone, Slice<char> output) noexcept {
-    if (phone.bytes < 4 || output.count < phone.bytes)
-        return 0;
-    for (u32 i = 0; i + 4 < phone.bytes; ++i)
-        output[i] = '*';
-    for (u32 i = phone.bytes - 4; i < phone.bytes; ++i)
-        output[i] = phone.data[i];
+    if (phone.bytes < 4 || output.count < phone.bytes) return 0;
+    for (u32 i = 0; i + 4 < phone.bytes; ++i) output[i] = '*';
+    for (u32 i = phone.bytes - 4; i < phone.bytes; ++i) output[i] = phone.data[i];
     return phone.bytes;
 }
 

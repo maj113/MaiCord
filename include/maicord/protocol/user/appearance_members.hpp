@@ -23,23 +23,31 @@ struct UserAppearanceMembers {
     bool repeated;
 
     void take(u32 index, const JsonValue& member) noexcept {
-        if (value[index].source.data)
-            repeated = true;
-        else
-            value[index] = member;
+        if (value[index].source.data) repeated = true;
+        else value[index] = member;
     }
 };
 
-// user_appearance_decode for gathered members.
 bool user_appearance_decode(const JsonIndexedDocument& doc, const UserAppearanceMembers& members, u64 user_id,
                             u64 guild_id, UserAppearance* output) noexcept;
-// activity_decode and user_activities_decode for the `activities` member of a presence. A value without source text:
-// the presence does not hold the member. activity_decode and activity_decode_list take an appearance that holds no
-// activity text or status emoji (a cleared or freshly decoded one). user_activities_decode_list leaves the items past
-// the count as they were.
-bool activity_decode_list(const JsonIndexedDocument& doc, const JsonValue& activities,
-                          UserAppearance* output) noexcept;
-bool user_activities_decode_list(const JsonIndexedDocument& doc, const JsonValue& activities, u64 user_id,
-                                 UserActivitySet* output, bool* present) noexcept;
+// The member names of an activity object that the rich-presence decode reads, in the order user_activity_decode
+// takes them.
+#define MAICORD_USER_ACTIVITY_MEMBERS                                                                              \
+    "type", "name", "details", "state", "url", "application_id", "timestamps", "created_at", "party", "assets",     \
+        "buttons", "flags", "session_id", "platform", "status_display_type", "sync_id"
+inline constexpr u32 kUserActivityMemberCount = 16;
+// One activity object into the rich-presence set: `members` holds the first member of each name above (no source
+// text when absent), `type` the activity's decoded type. A custom status, an unknown type, an activity without a
+// name or a full set adds nothing. False when a nested member (assets, buttons, timestamps, party) is malformed.
+bool user_activity_decode(const JsonIndexedDocument& doc, const JsonValue* members, u64 type,
+                          UserActivitySet* output) noexcept;
+// The `activities` member of a presence (a value without source text: the presence does not hold it), in one visit
+// of each activity: the status line and custom status into *appearance, which holds no activity text or status
+// emoji yet, and with `rich` the rich-presence set of appearance->user_id (the items past its count keep their
+// bytes). False when the status line refuses the list (a malformed activity, or a repeated type, name, details,
+// state or emoji): the caller drops the activities. On success *rich_decoded (with `rich`) tells whether the set
+// decoded too.
+bool presence_activities_decode(const JsonIndexedDocument& doc, const JsonValue& activities,
+                                UserAppearance* appearance, UserActivitySet* rich, bool* rich_decoded) noexcept;
 
 } // namespace maicord

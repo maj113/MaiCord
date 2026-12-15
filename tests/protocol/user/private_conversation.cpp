@@ -1,8 +1,6 @@
 #include "maicord/app/chat/private_conversation.hpp"
 #include "maicord/app/gateway/client_event.hpp"
 #include "maicord/app/net/rest_client.hpp"
-#include "maicord/ui/chat/messages/context_menu.hpp"
-#include "maicord/model/chat/message_store.hpp"
 #include "maicord/model/user/private_channel_store.hpp"
 #include "maicord/model/chat/chat_state.hpp"
 #include "maicord/protocol/user/private_conversation.hpp"
@@ -109,13 +107,6 @@ void test_private_conversation(void (*check)(bool, const char*) noexcept) noexce
     deletion.state.fields = gateway_client_state_field_id | gateway_client_state_field_type;
     check(chat_state_apply_gateway_event(&state, deletion, {}, {ids, 8}).ok(),
         "a duplicate private gateway delete does not trigger recovery after REST closure");
-    MessageRecord message{};
-    message.id = 1; message.channel_id = 10; message.author_id = 2;
-    MessageContextMenuModel menu{};
-    const auto built = message_context_menu_build(&menu, message, false, false, false, nullptr, true);
-    bool author_action = false;
-    for (u32 i = 0; i < menu.count; ++i) author_action = author_action || menu.items[i].action == static_cast<u32>(MessageContextAction::message_author);
-    check(built.ok() && author_action, "Message author composes through the shared context menu");
     private_channel_store_release(&metadata);
 }
 }

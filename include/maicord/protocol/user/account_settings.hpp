@@ -169,6 +169,9 @@ struct AccountMfaChallenge {
     char ticket[512];
     u16 ticket_bytes;
     u8 methods;
+    // The methods' bits in the order Discord lists them (backup where backup_codes_allowed comes).
+    u8 order[5];
+    u8 order_count;
 };
 // Returns the number of decoded entries, or ~0u for malformed JSON.
 u32 account_settings_decode_sessions(Utf8View body, Slice<u32> structurals, Slice<AccountSession>) noexcept;

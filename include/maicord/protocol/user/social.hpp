@@ -21,7 +21,16 @@ enum class UserSocialOperation : u8 {
     message_flags, // PATCH /channels/{c}/messages/{m} {"flags":N}
     count
 };
-enum class ReportMenuName : u8 { message, user, count };
+// guild: Report Server, on the touch shell's server sheet (MAICORD_TOUCH_SHELL; the desktop menus have no such row).
+// https://docs.discord.food/topics/reports#report-menu-type
+enum class ReportMenuName : u8 {
+    message,
+    user,
+#if defined(MAICORD_TOUCH_SHELL)
+    guild,
+#endif
+    count
+};
 
 // Crosses the account module ABI (append-only).
 struct UserSocialRequest {
@@ -124,7 +133,7 @@ struct ReportAnswer {
 struct ReportSubmission {
     ReportMenuName name;
     u64 channel_id, message_id; // message reports
-    u64 user_id, guild_id;      // user reports; guild is the contextual server (optional)
+    u64 user_id, guild_id;      // user reports (guild is the contextual server, optional); guild reports: the server
     ConstSlice<u32> breadcrumbs;
     ConstSlice<ReportAnswer> answers;
 };

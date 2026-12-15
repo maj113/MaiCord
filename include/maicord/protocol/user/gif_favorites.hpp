@@ -7,20 +7,8 @@ inline constexpr u32 kGifFavoritesMaximumGroupBytes = 762'880;
 // Local cache limits. Exceeding either rejects the whole snapshot; no partial
 // result is kept or sent as a cloud write.
 inline constexpr u32 kGifFavoritesMaximumEntries = 65'536;
-enum class GifFavoriteFormat : i32 {
-    none = 0,
-    image = 1,
-    video = 2
-};
-enum class GifFavoritesError : u8 {
-    none,
-    input,
-    protobuf,
-    utf8,
-    capacity,
-    missing,
-    order_overflow
-};
+enum class GifFavoriteFormat : i32 { none = 0, image = 1, video = 2 };
+enum class GifFavoritesError : u8 { none, input, protobuf, utf8, capacity, missing, order_overflow };
 // URLs stay as the original UTF-8 strings. URL validation/normalization and UI
 // identifiers are handled by the callers, not by the protobuf codec.
 struct GifFavoriteRecord {
@@ -33,13 +21,10 @@ struct GifFavoritesResult {
     u32 group_bytes, entry_count, record_count, index_words;
     GifFavoritesError error;
     bool hide_tooltip;
-    constexpr bool ok() const noexcept {
-        return error == GifFavoritesError::none;
-    }
+    constexpr bool ok() const noexcept { return error == GifFavoritesError::none; }
 };
 constexpr u32 gif_favorites_index_words(u32 entries) noexcept {
-    if (!entries || entries > kGifFavoritesMaximumEntries)
-        return 0;
+    if (!entries || entries > kGifFavoritesMaximumEntries) return 0;
     // Two words for each bucket: the buckets are the smallest power of two at least twice the entries.
     return 4u << (31 - __builtin_clz(entries * 2 - 1));
 }
@@ -58,10 +43,7 @@ GifFavoritesResult gif_favorites_decode(ConstSlice<u8> group, Slice<u8> owned_gr
 // with its records. index.count must be the decode result's index_words, not the bank capacity.
 const GifFavoriteRecord* gif_favorites_find(ConstSlice<GifFavoriteRecord>, ConstSlice<u32> index,
                                             Utf8View url) noexcept;
-enum class GifFavoriteMutationKind : u8 {
-    add,
-    remove
-};
+enum class GifFavoriteMutationKind : u8 { add, remove };
 struct GifFavoriteMutation {
     Utf8View url, src;
     u32 width, height;
