@@ -669,4 +669,17 @@ const UiProfileDialogScene* application_profile_editor_dialog() noexcept {
     return application_profile_editor_active() && owner->dialog.active ? &owner->dialog : nullptr;
 }
 
+#if defined(MAICORD_TOUCH_SHELL)
+bool application_profile_editor_touch_drag(float x, float y) noexcept {
+    const auto* dialog = application_profile_editor_dialog();
+    if (!dialog) return false;
+    const auto action = ui_profile_dialog_action(*dialog, ui_profile_dialog_hit_test(*dialog, x, y));
+    return action == UiProfileDialogAction::pan || action == UiProfileDialogAction::zoom;
+}
+
+void application_profile_editor_touch_scroll(float delta) noexcept {
+    if (application_profile_editor_dialog() && ui_profile_dialog_scroll(&owner->dialog, delta)) repaint();
+}
+#endif
+
 }

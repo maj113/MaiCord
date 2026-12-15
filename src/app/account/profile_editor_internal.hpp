@@ -11,6 +11,9 @@
 #include "maicord/ui/account/profile_scene.hpp"
 #include "maicord/app/account/account_profile_edit.hpp"
 #include "maicord/app/media/local_draft_preview.hpp"
+#if defined(MAICORD_TOUCH_SHELL)
+#include "../shell/touch_layout.hpp"
+#endif
 
 namespace maicord::app_detail {
 namespace profile_editor_detail {}
@@ -180,6 +183,21 @@ extern u64 lifetime_serial;
 // The editor shows as a touch page (the Settings pages' stack): the touch rows and the header's Save.
 inline bool touch_page() noexcept { return owner && owner->scene.stack_width > 0; }
 #endif
+// Where the dialogs (the image editor, the decoration, effect and nameplate pickers) lay out: on a touch page the
+// window clear of the system bars, as a page of its own (UiProfileDialogContent::page); else the window.
+inline UiRect dialog_viewport() noexcept {
+#if defined(MAICORD_TOUCH_SHELL)
+    if (touch_page()) return application_touch_page_dips();
+#endif
+    return application_viewport_dips();
+}
+// The image editor's crop area in `viewport` (dialog_viewport).
+inline UiRect dialog_crop_editor(const UiRect& viewport) noexcept {
+#if defined(MAICORD_TOUCH_SHELL)
+    if (touch_page()) return ui_profile_dialog_crop_editor_page(viewport);
+#endif
+    return ui_profile_dialog_crop_editor(viewport);
+}
 ChatStateStore& state() noexcept;
 // The UI thread's transient JSON scratch (AccountUiRuntime::message_history_page_structurals): a response is decoded
 // and applied before its handler returns.

@@ -56,6 +56,11 @@ struct UiProfileDialogContent {
     Utf8View preview_label;
     Utf8View status;
     bool busy, failed, can_apply, can_reset;
+#if defined(MAICORD_TOUCH_SHELL)
+    // A touch page of its own, as Discord's mobile pickers and image editor: the whole viewport (the window clear of
+    // the system bars) with no scrim or corner, 48-DIP buttons, close and zoom slider a finger holds.
+    bool page;
+#endif
 };
 
 struct UiProfileDialogPart {
@@ -89,6 +94,10 @@ struct UiProfileDialogScene {
 // The crop editor area for a viewport: the host lays its ImageCropState out
 // in this size (image_crop_begin / image_crop_resize) before updating.
 UiRect ui_profile_dialog_crop_editor(const UiRect& viewport) noexcept;
+#if defined(MAICORD_TOUCH_SHELL)
+// The crop editor area of a touch page (UiProfileDialogContent::page) in `viewport`.
+UiRect ui_profile_dialog_crop_editor_page(const UiRect& viewport) noexcept;
+#endif
 // Opens (or refreshes) the dialog for `content`; strings and items are
 // borrowed until the next update.
 bool ui_profile_dialog_update(UiProfileDialogScene* scene, const UiProfileDialogContent& content,

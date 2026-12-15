@@ -960,9 +960,12 @@ bool dialog_update() noexcept {
         return true;
     }
     UiProfileDialogContent content{};
-    const auto viewport = application_viewport_dips();
+    const auto viewport = dialog_viewport();
+#if defined(MAICORD_TOUCH_SHELL)
+    content.page = touch_page();
+#endif
     if (p.dialog_kind == Dialog::crop) {
-        const auto editor = ui_profile_dialog_crop_editor(viewport);
+        const auto editor = dialog_crop_editor(viewport);
         image_crop_resize(&p.crop, ui_rect_width(editor), ui_rect_height(editor));
         content.kind = UiProfileDialogKind::crop;
         content.title = utf8_literal("Edit Image");

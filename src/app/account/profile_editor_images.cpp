@@ -64,7 +64,7 @@ bool read_image(Pick pick, ConstSlice<wchar_t> path, FileSnapshot snapshot, Utf8
     describe(staged);
     if (!request_preview(staged, snapshot)) staged.failed = true;
     p.staged_use = pick;
-    const auto editor = ui_profile_dialog_crop_editor(application_viewport_dips());
+    const auto editor = dialog_crop_editor(dialog_viewport());
     p.crop = image_crop_begin(pick == Pick::avatar ? ImageCropUse::avatar : ImageCropUse::banner, staged.info.width,
                               staged.info.height, ui_rect_width(editor), ui_rect_height(editor));
     p.dialog_kind = Dialog::crop;

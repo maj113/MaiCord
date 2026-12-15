@@ -44,4 +44,10 @@ void application_profile_editor_frame_rejected(MediaAssetKey key) noexcept;
 // The preview card and the dialog while they show (media requests).
 ProfileScene* application_profile_editor_preview() noexcept;
 const UiProfileDialogScene* application_profile_editor_dialog() noexcept;
+#if defined(MAICORD_TOUCH_SHELL)
+// A finger over the dialog (the touch shell gives it every gesture while it shows): whether a pan from a DIP point
+// drags the pointer (the image editor's picture or zoom slider), else the pan scrolls the picker by `delta` DIPs.
+bool application_profile_editor_touch_drag(float x, float y) noexcept;
+void application_profile_editor_touch_scroll(float delta) noexcept;
+#endif
 }

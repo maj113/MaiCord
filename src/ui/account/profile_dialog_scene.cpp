@@ -51,6 +51,20 @@ float crop_height(UiRect viewport) noexcept {
     return kTop + kTitleLine + kBodyGap * 2 + image_crop_editor_height(ui_rect_height(viewport)) + kToolsPad * 2 +
            kTool + kFooterButton + kFooterPad * 2;
 }
+#if defined(MAICORD_TOUCH_SHELL)
+// A touch page's sizes (UiProfileDialogContent::page): Discord's 48-DIP buttons, the close and the zoom slider's band a
+// touch target high, and the status on a line of its own. The desktop's dialog keeps its own code beside them.
+constexpr float kPageButton = 48, kPageTarget = 48, kPageStatusLine = 24;
+bool page(const UiProfileDialogScene& s) noexcept { return s.content.page; }
+float footer_button(const UiProfileDialogScene& s) noexcept { return page(s) ? kPageButton : kFooterButton; }
+UiRect crop_editor_page(const UiRect& viewport) noexcept {
+    const float top = viewport.top + kTop + kPageTarget + kBodyGap;
+    const float room = ui_rect_height(viewport) - (kTop + kPageTarget + kBodyGap * 2 + kToolsPad * 2 + kPageTarget +
+                                                   kPageButton + kFooterPad * 2);
+    return {viewport.left + kSide, top, viewport.right - kSide,
+            top + minimum(image_crop_editor_height(ui_rect_height(viewport)), maximum(room, 1.f))};
+}
+#endif
 // A part that cannot be added (no room or no area) marks the scene failed and
 // returns a stand-in; ui_profile_dialog_update reports it once.
 UiProfileDialogPart* add(UiProfileDialogScene* s, UiWidgetHandle parent, const UiRect& origin, const UiRect& r, Role role,
@@ -94,10 +108,15 @@ UiProfileDialogPart* add(UiProfileDialogScene* s, UiWidgetHandle parent, const U
 void add_frame(UiProfileDialogScene* s, UiWidgetHandle root, const UiRect& viewport, const UiRect& panel) noexcept {
     s->rectangle = panel;
     add(s, root, viewport, panel, role_panel);
-    add(s, root, viewport, {panel.left + kSide, panel.top + kTop, panel.right - kSide - kClose, panel.top + kTop + kTitleLine},
+#if defined(MAICORD_TOUCH_SHELL)
+    const float close = page(*s) ? kPageTarget : kClose, line = page(*s) ? kPageTarget : kTitleLine;
+#else
+    constexpr float close = kClose, line = kTitleLine;
+#endif
+    add(s, root, viewport, {panel.left + kSide, panel.top + kTop, panel.right - kSide - close, panel.top + kTop + line},
         role_title, UiProfileDialogAction::none, s->content.title, 0, text_style_heading_2 | text_style_bold);
     add(s, root, viewport,
-        {panel.right - kTop - kClose, panel.top + kTop - 2, panel.right - kTop, panel.top + kTop - 2 + kClose},
+        {panel.right - kTop - close, panel.top + kTop - 2, panel.right - kTop, panel.top + kTop - 2 + close},
         role_close, UiProfileDialogAction::close);
 }
 const UiLayoutNode* node(const UiProfileDialogScene& s, const UiProfileDialogPart& part) noexcept {
@@ -135,16 +154,31 @@ void add_buttons(UiProfileDialogScene* s, UiWidgetHandle root, const UiRect& vie
         t, UiSettingsButtonSize::regular, ui_settings_text_width(s->content.apply_label, kUiSettingsDescriptionEm) * 1.08f);
     const float cancel_w = ui_settings_button_width(
         t, UiSettingsButtonSize::regular, ui_settings_text_width(utf8_literal("Cancel"), kUiSettingsDescriptionEm) * 1.08f);
-    add(s, root, viewport, {right - apply_w, top, right, top + kFooterButton}, role_apply, UiProfileDialogAction::apply,
+#if defined(MAICORD_TOUCH_SHELL)
+    const float height = footer_button(*s);
+#else
+    constexpr float height = kFooterButton;
+#endif
+    add(s, root, viewport, {right - apply_w, top, right, top + height}, role_apply, UiProfileDialogAction::apply,
         s->content.apply_label, 0, text_style_subtext | text_style_bold);
-    add(s, root, viewport, {right - apply_w - kFooterGap - cancel_w, top, right - apply_w - kFooterGap, top + kFooterButton},
+    add(s, root, viewport, {right - apply_w - kFooterGap - cancel_w, top, right - apply_w - kFooterGap, top + height},
         role_cancel, UiProfileDialogAction::cancel, utf8_literal("Cancel"), 0, text_style_subtext | text_style_bold);
 }
 void build_crop(UiProfileDialogScene* s, UiWidgetHandle root, UiRect viewport) noexcept {
+#if defined(MAICORD_TOUCH_SHELL)
+    const auto panel = page(*s) ? viewport : panel_rect(UiProfileDialogKind::crop, viewport, crop_height(viewport));
+#else
     const auto panel = panel_rect(UiProfileDialogKind::crop, viewport, crop_height(viewport));
+#endif
     add_frame(s, root, viewport, panel);
     const float left = panel.left + kSide, right = panel.right - kSide;
+#if defined(MAICORD_TOUCH_SHELL)
+    s->crop_viewport = page(*s) ? crop_editor_page(viewport) : ui_profile_dialog_crop_editor(viewport);
+    const float slider_band = page(*s) ? kPageTarget : kSliderThumb;
+#else
     s->crop_viewport = ui_profile_dialog_crop_editor(viewport);
+    constexpr float slider_band = kSliderThumb;
+#endif
     const auto editor = s->crop_viewport;
     add(s, root, viewport, editor, role_editor, UiProfileDialogAction::pan);
     // Tools: centred zoom control (36 DIP inline padding balances the rotate
@@ -157,30 +191,51 @@ void build_crop(UiProfileDialogScene* s, UiWidgetHandle root, UiRect viewport) n
                        group_left + 16 + kSliderGap + kSliderWidth, middle + kSliderTrack * .5f};
     add(s, root, viewport, {group_left, middle - 8, group_left + 16, middle + 8}, role_small_icon);
     add(s, root, viewport,
-        {s->slider_track.left - kSliderThumb * .5f, middle - kSliderThumb * .5f,
-         s->slider_track.right + kSliderThumb * .5f, middle + kSliderThumb * .5f},
+        {s->slider_track.left - kSliderThumb * .5f, middle - slider_band * .5f,
+         s->slider_track.right + kSliderThumb * .5f, middle + slider_band * .5f},
         role_slider, UiProfileDialogAction::zoom);
     add(s, root, viewport,
         {s->slider_track.right + kSliderGap, tools_top, s->slider_track.right + kSliderGap + kTool, tools_top + kTool},
         role_large_icon);
     add(s, root, viewport, {editor.right - kRotateBox, middle - kRotateBox * .5f, editor.right, middle + kRotateBox * .5f},
         role_rotate, UiProfileDialogAction::rotate);
+#if defined(MAICORD_TOUCH_SHELL)
+    // A touch page keeps its buttons at its foot.
+    const float button = footer_button(*s);
+    const float top = page(*s) ? panel.bottom - kFooterPad - button : tools_top + kTool + kToolsPad + kFooterPad;
+#else
+    constexpr float button = kFooterButton;
     const float top = tools_top + kTool + kToolsPad + kFooterPad;
-    add(s, root, viewport, {left, top, left + 64, top + kFooterButton}, role_reset, UiProfileDialogAction::reset,
+#endif
+    add(s, root, viewport, {left, top, left + 64, top + button}, role_reset, UiProfileDialogAction::reset,
         utf8_literal("Reset"), 0, text_style_subtext | text_style_bold);
     add_buttons(s, root, viewport, right, top);
 }
 void build_picker(UiProfileDialogScene* s, UiWidgetHandle root, UiRect viewport) noexcept {
     const float height = minimum(kTop + kTitleLine + 16 + kPickerHeight + kFooterButton + kFooterPad * 2,
                                  maximum(240.f, ui_rect_height(viewport) - 32));
+#if defined(MAICORD_TOUCH_SHELL)
+    const auto panel = page(*s) ? viewport : panel_rect(s->content.kind, viewport, height);
+#else
     const auto panel = panel_rect(s->content.kind, viewport, height);
+#endif
     add_frame(s, root, viewport, panel);
     const float left = panel.left + kSide, right = panel.right - kSide;
+#if defined(MAICORD_TOUCH_SHELL)
+    const float body_top = panel.top + kTop + (page(*s) ? kPageTarget : kTitleLine) + 16;
+    const float footer_top = panel.bottom - kFooterPad - footer_button(*s);
+#else
     const float body_top = panel.top + kTop + kTitleLine + 16;
     const float footer_top = panel.bottom - kFooterPad - kFooterButton;
+#endif
     const bool side = ui_rect_width(panel) - kSide * 2 >= 3 * kTile + 2 * kTileGap + 16 + kPreviewPanel;
     const float grid_right = side ? right - kPreviewPanel - 16 : right;
     s->grid_viewport = {left, body_top, grid_right, footer_top - kFooterPad};
+#if defined(MAICORD_TOUCH_SHELL)
+    // A touch page is too narrow for the status beside the buttons: it takes a line of its own above them.
+    const bool status_line = page(*s) && s->content.status.bytes;
+    if (status_line) s->grid_viewport.bottom -= kPageStatusLine;
+#endif
     auto* grid = add(s, root, viewport, s->grid_viewport, role_grid, UiProfileDialogAction::none, {}, 0, 0, true);
     // One section: "Your Decorations" / "Your Effects" (owned and None).
     const u32 columns = grid_columns(ui_rect_width(s->grid_viewport));
@@ -224,9 +279,17 @@ void build_picker(UiProfileDialogScene* s, UiWidgetHandle root, UiRect viewport)
             }
         }
     }
+#if defined(MAICORD_TOUCH_SHELL)
+    if (s->content.status.bytes)
+        add(s, root, viewport,
+            status_line ? UiRect{left, s->grid_viewport.bottom, right, footer_top - kFooterPad}
+                        : UiRect{left, footer_top, right - 200, footer_top + footer_button(*s)},
+            role_status, UiProfileDialogAction::none, s->content.status, 0, text_style_subtext);
+#else
     if (s->content.status.bytes)
         add(s, root, viewport, {left, footer_top, right - 200, footer_top + kFooterButton}, role_status,
             UiProfileDialogAction::none, s->content.status, 0, text_style_subtext);
+#endif
     add_buttons(s, root, viewport, right, footer_top);
 }
 const UiProfileDialogPart* find(const UiProfileDialogScene& s, Role role, u32 source = 0) noexcept {
@@ -249,6 +312,9 @@ UiRect ui_profile_dialog_crop_editor(const UiRect& viewport) noexcept {
     const float top = panel.top + kTop + kTitleLine + kBodyGap * 2;
     return {panel.left + kSide + 1, top, panel.right - kSide - 1, top + image_crop_editor_height(ui_rect_height(viewport))};
 }
+#if defined(MAICORD_TOUCH_SHELL)
+UiRect ui_profile_dialog_crop_editor_page(const UiRect& viewport) noexcept { return crop_editor_page(viewport); }
+#endif
 
 bool ui_profile_dialog_update(UiProfileDialogScene* s, const UiProfileDialogContent& content, const UiRect& viewport) noexcept {
     if (content.kind == UiProfileDialogKind::none || !ui_rect_has_area(viewport)) return false;
@@ -425,8 +491,15 @@ bool ui_profile_dialog_paint(const UiProfileDialogScene& s, const Theme& theme, 
     if (!s.active) return true;
     const UiSettingsThemeTokens t(theme);
     UiPaint p{paint, theme};
+#if defined(MAICORD_TOUCH_SHELL)
+    // A touch page is the window's own page: no scrim around it and no corner.
+    (page(s) ? p : p.fill(s.viewport, theme.tokens.overlay.scrim))
+        .use<ui_surface_paint>(s.rectangle, theme, UiElevation::dialog, page(s) ? 0.f : theme.scale.radius_md, nullptr,
+                               nullptr);
+#else
     p.fill(s.viewport, theme.tokens.overlay.scrim)
         .use<ui_surface_paint>(s.rectangle, theme, UiElevation::dialog, theme.scale.radius_md, nullptr, nullptr);
+#endif
     for (u32 i = 0; p && i < s.part_count; ++i) {
         const auto& part = s.parts[i];
         const auto r = visible(s, part);

@@ -348,21 +348,26 @@ bool settings_back(bool go) noexcept {
     return g_touch_stack.top == UiTouchPage::section && application_settings_touch_back(go);
 }
 
-// A form over the pages (a colour picker, a name, a confirmation) takes every gesture, and none reaches the pages, the
-// stack or the lists under it: a tap is its click, a pan from its colour square or hue bar drags as the mouse does
-// (pointer down, moves, up), and any other pan scrolls the form. False while no form is open.
+// A form over the pages (a colour picker, a name, a confirmation) or the profile editor's dialog (the image editor, a
+// picker) takes every gesture, and none reaches the pages, the stack or the lists under it: a tap is its click, a pan
+// from what it drags (a colour square or hue bar, the picture or its zoom slider) drags as the mouse does (pointer
+// down, moves, up), and any other pan scrolls it. False while neither shows.
 bool g_form_drag;
 bool form_gesture(const UiGestureEvent& event) noexcept {
-    if (!g_app.text_form) return g_form_drag = false;
+    const bool form = g_app.text_form != nullptr;
+    if (!form && !application_profile_editor_dialog()) return g_form_drag = false;
     switch (event.kind) {
     case UiGestureKind::tap: click(event.x, event.y); break;
-    case UiGestureKind::pan_start:
-        g_form_drag = application_text_form_touch_drag(event.x - event.dx, event.y - event.dy);
-        if (g_form_drag) application_android_pointer(EventType::pointer_down, event.x - event.dx, event.y - event.dy);
+    case UiGestureKind::pan_start: {
+        const float x = event.x - event.dx, y = event.y - event.dy;
+        g_form_drag = form ? application_text_form_touch_drag(x, y) : application_profile_editor_touch_drag(x, y);
+        if (g_form_drag) application_android_pointer(EventType::pointer_down, x, y);
+    }
         [[fallthrough]];
     case UiGestureKind::pan:
         if (g_form_drag) application_android_pointer(EventType::pointer_move, event.x, event.y);
-        else application_text_form_touch_scroll(-event.dy);
+        else if (form) application_text_form_touch_scroll(-event.dy);
+        else application_profile_editor_touch_scroll(-event.dy);
         break;
     case UiGestureKind::pan_end:
     case UiGestureKind::cancel:
@@ -1030,7 +1035,7 @@ namespace {
 bool overlay() noexcept {
     return application_touch_qr_scanner_active() || application_touch_messages_sheet() ||
            application_media_picker_keyboard_shown() || application_call_touch_overlay() ||
-           d3d11_renderer_escape_open(g_app.renderer);
+           d3d11_renderer_escape_open(g_app.renderer) || application_profile_editor_dialog();
 }
 } // namespace
 
@@ -1065,7 +1070,7 @@ void application_touch_shell_back(u64 now_us) noexcept {
         follow_pages(now_us);
         return;
     }
-    if (g_app.login.visible || d3d11_renderer_escape_open(g_app.renderer)) {
+    if (g_app.login.visible || d3d11_renderer_escape_open(g_app.renderer) || application_profile_editor_dialog()) {
         // Back is the desktop's Escape: it closes the front-most overlay.
         application_android_press(key::escape);
     } else if (settings_shown() &&
