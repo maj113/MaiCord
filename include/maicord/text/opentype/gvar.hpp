@@ -11,6 +11,8 @@ struct SfntGvar {
 struct SfntGvarInstance {
     SfntGvar font;
     ConstSlice<double> coordinates,shared_scalars;
+    // Every coordinate is 0: a glyph whose tuples all have an active axis has no deltas.
+    bool at_default;
 };
 struct SfntGvarDelta {double x,y;};
 struct SfntGvarScratch {

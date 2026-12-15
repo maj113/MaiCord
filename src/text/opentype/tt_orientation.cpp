@@ -40,7 +40,6 @@ struct Ray {
         else{p.y+=direction==2?1:-1;q={p.x-1,direction==2?-32768.0:32767.0};}
         d={q.x-p.x,q.y-p.y};length=d.x*d.x+d.y*d.y;lx=minimum<double>(p.x,q.x);hx=maximum<double>(p.x,q.x);ly=minimum<double>(p.y,q.y);hy=maximum<double>(p.y,q.y);
     }
-    // Bold classification is rare: the ray helpers stay out of line to keep the probe code small.
     __declspec(noinline) double side(Point a) const noexcept {return d.x*(a.y-p.y)-d.y*(a.x-p.x);}
     // A probe starting on another contour does not cross that contour there.
     bool contains_projection(Point a) const noexcept {const double v=(a.x-p.x)*d.x+(a.y-p.y)*d.y;return v>0&&v<=length;}
@@ -72,7 +71,6 @@ struct Ray {
 };
 bool crossings(ConstSlice<SfntOutlinePoint> points,u32 first,u32 end,const Ray& ray,u32& work,u32* count) noexcept {
     if(end-first<2)return true;
-    // Reject whole contours before visiting their curves. No temporary paths.
     Point low=point(points[first]),high=low;
     for(u32 i=first+1;i<=end;++i){if(!spend(work))return false;const auto p=point(points[i]);low={minimum<double>(low.x,p.x),minimum<double>(low.y,p.y)};high={maximum<double>(high.x,p.x),maximum<double>(high.y,p.y)};}
     if(high.x<ray.lx||low.x>ray.hx||high.y<ray.ly||low.y>ray.hy)return true;

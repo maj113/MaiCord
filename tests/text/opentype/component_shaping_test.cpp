@@ -24,10 +24,10 @@ struct Reader {ConstSlice<u8> data;u32 at=0;
     bool word(u32* v) noexcept {if(at>data.count || data.count-at<4)return false;*v=byte_load_le32(data.data+at);at+=4;return true;}
     bool take(u32 n,ConstSlice<u8>* v) noexcept {if(at>data.count || n>data.count-at)return false;*v={data.data+at,n};at+=n;return true;}
 };
-SfntGsubExecutableLookup gsub_lookups[32];SfntGsubExecutableSubtable gsub_subtables[64];SfntCoverage coverages[256];SfntClassDef classes[64];
+SfntGsubExecutableLookup gsub_lookups[32]{};SfntGsubExecutableSubtable gsub_subtables[64];SfntCoverage coverages[256];SfntClassDef classes[64];
 SfntGsubExecutionFrame frames[32];u32 positions[256],rebased[256],consumed[64];SfntComponentGlyph glyphs[128],replacements[64];SfntComponentNode nodes[64];SfntComponentUndo journal[4096];
-SfntGposExecutableLookup gpos_lookups[32];SfntGposSubtable basic_storage[64];SfntGposAttachment attachment_storage[64];SfntContext context_storage[64];SfntCoverage gpos_coverages[256];SfntClassDef gpos_classes[64];
-SfntGposExecutableLookup shared_gpos_lookups[32];
+SfntGposExecutableLookup gpos_lookups[32]{};SfntGposSubtable basic_storage[64]{};SfntGposAttachment attachment_storage[64];SfntContext context_storage[64];SfntCoverage gpos_coverages[256];SfntClassDef gpos_classes[64];
+SfntGposExecutableLookup shared_gpos_lookups[32]{};
 SfntGposExecutionFrame gpos_frames[32];u32 gpos_positions[256];SfntCursiveChainNode cursive_chains[64];
 u64 gpos_operations=0;
 u64 shape_runs=0,glyph_checks=0,cluster_checks=0,flag_checks=0,placement_runs=0,float_checks=0,gsub_operations=0,component_export_work=0;u32 failures=0;

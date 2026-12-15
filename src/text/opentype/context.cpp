@@ -5,7 +5,7 @@
 #include "maicord/text/base.hpp"
 
 namespace maicord {namespace {
-using layout_read::WorkReport;using layout_read::r16;using layout_read::span;using layout_read::view;using layout_read::tail;
+using layout_read::WorkReport;using layout_read::r16;using layout_read::span;using layout_read::view;using layout_read::tail;using layout_read::coverage_open;
 // Opens, requirements and lookup visits run once per lookup of a cached plan:
 // compiled for size (minsize). Matching stays /O2.
 struct Header {u32 end,sets_at,back_at,input_at,look_at,actions_at;u16 format,sets,back,input,look,actions,classes;};
@@ -48,12 +48,17 @@ Pattern prepared_pattern(const u8* b,bool chained) noexcept {
 __attribute__((minsize)) SfntStatus actions_valid(ConstSlice<u8> a,u16 inputs,u16 lookups,u32* work) noexcept {
     if(!spend(work,a.count/4))return SfntStatus::resource_limit;for(u32 i=0;i<a.count;i+=4)if(r16(a,i)>=inputs || r16(a,i+2)>=lookups)return SfntStatus::malformed;return SfntStatus::ok;
 }
-__attribute__((minsize)) SfntStatus coverage_open(ConstSlice<u8> b,u32 at,u32 minimum,u32 limit,SfntCoverage* out,u32* work) noexcept {
+}
+__attribute__((minsize)) SfntStatus layout_read::coverage_open(ConstSlice<u8> b,u32 at,u32 minimum,u32 limit,SfntCoverage* out,u32* work) noexcept {
     ConstSlice<u8> data{};auto s=tail(b,at,minimum,&data);if(s!=SfntStatus::ok)return s;if(!span(data,0,4))return SfntStatus::truncated;if(!spend(work,r16(data,2)))return SfntStatus::resource_limit;return sfnt_coverage_open(data,limit,out);
 }
-__attribute__((minsize)) SfntStatus class_open(ConstSlice<u8> b,u32 at,u32 minimum,u32 limit,SfntClassDef* out,u32* work) noexcept {
-    reset_value(out);if(!at)return SfntStatus::ok;ConstSlice<u8> data{};auto s=tail(b,at,minimum,&data);if(s!=SfntStatus::ok)return s;if(!span(data,0,4))return SfntStatus::truncated;
+__attribute__((minsize)) SfntStatus layout_read::class_def_open(ConstSlice<u8> b,u32 at,u32 minimum,u32 limit,SfntClassDef* out,u32* work) noexcept {
+    ConstSlice<u8> data{};auto s=tail(b,at,minimum,&data);if(s!=SfntStatus::ok)return s;if(!span(data,0,4))return SfntStatus::truncated;
     const u16 format=r16(data,0);if(format==1 && !span(data,0,6))return SfntStatus::truncated;if(!spend(work,r16(data,format==1?4:2)))return SfntStatus::resource_limit;return sfnt_class_def_open(data,limit,out);
+}
+namespace {
+__attribute__((minsize)) SfntStatus class_open(ConstSlice<u8> b,u32 at,u32 minimum,u32 limit,SfntClassDef* out,u32* work) noexcept {
+    reset_value(out);return at?layout_read::class_def_open(b,at,minimum,limit,out,work):SfntStatus::ok;
 }
 // The iterators walk validated runs (context_lookups.hpp, context.hpp): no glyph needs a range or class check.
 SfntStatus step(const SfntGlyphView& glyphs,const SfntGdef& gdef,const SfntLookupFilter& filter,u32* at,u32 end,bool backward,bool* found,u32* work,u8 mask=0) noexcept {

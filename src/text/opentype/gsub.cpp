@@ -16,9 +16,8 @@ SfntStatus open(ConstSlice<u8> bytes,u16 type,u32 limit,SfntGsubSubtable* output
     reset_value(output);if(!bytes.data || !limit || limit>65536)return SfntStatus::invalid_input;if(type<1 || type>4)return SfntStatus::unsupported;
     if(!span(bytes,0,6))return SfntStatus::truncated;const u16 format=r16(bytes,0);if(format!=1 && !(type==1 && format==2))return SfntStatus::unsupported;
     const bool delta=type==1 && format==1;const u16 count=delta?0:r16(bytes,4);const u32 end=6+static_cast<u32>(count)*2;
-    if(!span(bytes,0,end))return SfntStatus::truncated;ConstSlice<u8> coverage_bytes{};auto s=tail(bytes,r16(bytes,2),end,&coverage_bytes);if(s!=SfntStatus::ok)return s;
-    if(!span(coverage_bytes,0,4))return SfntStatus::truncated;if(!spend(work,r16(coverage_bytes,2)))return SfntStatus::resource_limit;
-    SfntCoverage coverage{};s=sfnt_coverage_open(coverage_bytes,limit,&coverage);if(s!=SfntStatus::ok)return s;
+    if(!span(bytes,0,end))return SfntStatus::truncated;
+    SfntCoverage coverage{};auto s=layout_read::coverage_open(bytes,r16(bytes,2),end,limit,&coverage,work);if(s!=SfntStatus::ok)return s;
     if(!delta && coverage.covered_count!=count)return SfntStatus::malformed;
     SfntGsubSubtable result{bytes,coverage,limit,type,format};
     if(delta){

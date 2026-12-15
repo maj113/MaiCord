@@ -2,7 +2,7 @@
 #include "maicord/text/opentype/tt_interpreter.hpp"
 #include "maicord/text/opentype/truetype_outline.hpp"
 namespace maicord {
-struct FontGeometry;
+struct FontGeometryInstance;
 // Prepared arrays borrow caller-owned storage and are read-only after success.
 // The source font mapping and all arrays must outlive decoding contexts.
 // Prepared storage and every scratch buffer must be disjoint. Contexts are
@@ -12,6 +12,8 @@ struct TtOutlineInstance {
     Slice<i32> storage,cvt;
     Slice<TtFunction> functions;
     Slice<TtPoint> twilight;
+    // The instance's normalized axis coordinates (GETVARIATION), borrowed from its variation; empty when static.
+    ConstSlice<double> coordinates;
     TtGraphicsState graphics;
     u16 stack_capacity;
     i16 ascender,descender;
@@ -32,20 +34,21 @@ struct TtOutlineRequirements {u32 stack,storage,cvt,functions,twilight;};
 // preparation may use more supplied scratch, while glyph stack limits keep
 // the declaration. This query does not certify instruction compatibility.
 SfntStatus tt_outline_requirements(const SfntFace& face,TtOutlineRequirements* output) noexcept;
-// Normalized outlines. Active glyph instructions combined with gvar or vertical
-// metrics are unsupported: disabled instruction contexts keep raw/varied geometry,
-// and vertical fonts reject an active program when decoding that glyph. cvar is
-// unsupported because it can affect preparation before glyphs are disabled. A prep
-// call to an undefined function disables glyph programs, as Windows recovers; its
-// execution diagnostic and the instance's recovery flag stay separate from
-// instruction control. Other program errors, unsupported opcodes and resource
-// exhaustion still fail. Reuses geometry validated by font_geometry_open.
+// Normalized outlines. Active glyph programs of a variable font (gvar or cvar)
+// stay off: its varied outlines draw unhinted. Vertical fonts reject an active
+// program when decoding that glyph. A prep call to an undefined function disables
+// glyph programs, as Windows recovers; its execution diagnostic and the instance's
+// recovery flag stay separate from instruction control. Other program errors,
+// unsupported opcodes and resource exhaustion still fail. Reuses geometry validated
+// by font_geometry_open; GETVARIATION reads the instance's coordinates.
 // buffers is the preparation workspace and is consumed in place: its counts and
 // state change, and the caller must not reuse it.
-SfntStatus tt_outline_prepare(const FontGeometry& geometry,TtInterpreter* buffers,
+SfntStatus tt_outline_prepare(const FontGeometryInstance& instance,TtInterpreter* buffers,
     TtOutlineInstance* output,TtExecution* execution,u32 work_limit=1000000,u32* work_used=nullptr) noexcept;
-// Reset root-glyph mutable state; component programs share it until root end.
-SfntStatus tt_outline_begin(TtOutlineContext* context,const SfntTrueType& font,u32* work) noexcept;
+// Reset root-glyph mutable state; component programs share it until root end. The context's instance was prepared
+// from the geometry of the font being decoded, and its scratch arrays hold the instance's stack, storage, CVT and
+// twilight counts, apart from the instance's own arrays (native_glyph_outlines builds both so).
+SfntStatus tt_outline_begin(TtOutlineContext* context,u32* work) noexcept;
 SfntStatus tt_outline_apply(TtOutlineContext* context,u16 glyph,ConstSlice<u8> program,
     Slice<SfntOutlinePoint> points,ConstSlice<u32> contour_ends,u32 point_origin,
     float* metric_origin,float vertical_offset,u32* work) noexcept;

@@ -46,6 +46,25 @@ struct Tuples {
         return region(peak,start,end,instance.coordinates,scale,work);
     }
 };
+// At the default instance a tuple applies only when none of its axes takes part: an active axis
+// (nonzero peak inside a support that does not cross zero) gives a zero factor at coordinate 0.
+// This reads only the headers, without the point numbers, deltas or divisions. A header that
+// does not fit returns false, and the full path then reports it.
+bool inactive_at_default(const SfntGvarInstance& instance,u32 glyph) noexcept {
+    const auto& f=instance.font;const u32 first=location(f,glyph),end=location(f,glyph+1),bytes=static_cast<u32>(f.axis_count)*2;
+    if(first>end || end>f.table.count-f.data_offset)return false;if(first==end)return true;
+    const u8* const data=f.table.data+f.data_offset+first;if(end-first<4)return false;
+    const u32 count=be16(data)&0xfffu,limit=be16(data+2);if(limit<4 || limit>end-first)return false;
+    for(u32 t=0,at=4;t<count;++t){if(limit-at<4)return false;const u32 index=be16(data+at+2);at+=4;const u8* peak=data+at;
+        if(index&0x8000){if(limit-at<bytes)return false;at+=bytes;}
+        else{if((index&0xfff)>=f.shared_count)return false;if(!(index&0x4000)){if(instance.shared_scalars[index&0xfff]!=0)return false;continue;}peak=f.shared_tuples.data+(index&0xfff)*bytes;}
+        const u8* const start=data+at;if(index&0x4000){if(limit-at<bytes*2)return false;at+=bytes*2;}
+        bool active=false;
+        for(u32 i=0;i<bytes && !active;i+=2){const i32 p=static_cast<i16>(be16(peak+i));
+            if(!(index&0x4000)){active=p!=0;continue;}const i32 a=static_cast<i16>(be16(start+i)),b=static_cast<i16>(be16(start+bytes+i));active=p && a<=p && p<=b && (a>=0 || b<=0);}
+        if(!active)return false;
+    }return true;
+}
 struct PointList {ConstSlice<u32> indices;u32 count=0;bool all=true;};
 SfntStatus point_list(Reader& r,u32 total,Slice<u32> storage,PointList* out,u32& work) noexcept {
     u8 first=0;if(!r.byte(&first))return SfntStatus::truncated;u32 count=first;
@@ -58,13 +77,23 @@ SfntStatus point_list(Reader& r,u32 total,Slice<u32> storage,PointList* out,u32&
     *out={{storage.data,count},count,false};return SfntStatus::ok;
 }
 // clang-cl does not assume strict aliasing: the array pointers stay in locals, or each store would reload them.
-SfntStatus deltas(Reader& r,u32 count,Slice<i32> storage,u32& work) noexcept {
+// With out, an all-points tuple adds each scaled delta in place, without the scratch copy: the
+// scale is positive and no sum is -0, so a zero run adds nothing. Storage is checked either way.
+SfntStatus deltas(Reader& r,u32 count,Slice<i32> storage,SfntGvarDelta* out,double SfntGvarDelta::* axis,double scale,u32& work) noexcept {
     if(storage.count<count || (count && !storage.data))return SfntStatus::output_too_small;if(!spend(work,count))return SfntStatus::resource_limit;
     i32* const values=storage.data;
     u32 at=0;while(at<count){u8 control=0;if(!r.byte(&control))return SfntStatus::truncated;const u32 n=(control&63u)+1,width=control&128?0:control&64?2:1;if(n>count-at)return SfntStatus::malformed;ConstSlice<u8> data{};if(width && !r.take(n*width,&data))return SfntStatus::truncated;
         // Runs hold at most 64 values: the vectorized body and its alias checks only add size.
+        if(!out){
 #pragma clang loop vectorize(disable) interleave(disable) unroll(disable)
-        for(u32 i=0;i<n;++i)values[at++]=!width?0:width==2?static_cast<i16>(r16(data,i*2)):static_cast<signed char>(data[i]);}return SfntStatus::ok;
+            for(u32 i=0;i<n;++i)values[at++]=!width?0:width==2?static_cast<i16>(r16(data,i*2)):static_cast<signed char>(data[i]);continue;}
+        SfntGvarDelta* const run=out+at;at+=n;
+        if(width==2){
+#pragma clang loop vectorize(disable) interleave(disable) unroll(disable)
+            for(u32 i=0;i<n;++i)run[i].*axis+=static_cast<i16>(r16(data,i*2))*scale;}
+        else if(width){
+#pragma clang loop vectorize(disable) interleave(disable) unroll(disable)
+            for(u32 i=0;i<n;++i)run[i].*axis+=static_cast<signed char>(data[i])*scale;}}return SfntStatus::ok;
 }
 inline double inferred(double target,double a,double b,double da,double db) noexcept {
     if(a==b)return da==db?da:0;if(a>b){const double c=a;a=b;b=c;const double d=da;da=db;db=d;}
@@ -73,12 +102,6 @@ inline double inferred(double target,double a,double b,double da,double db) noex
 SfntStatus apply(const PointList& list,const ConstSlice<SfntOutlinePoint>& points,const ConstSlice<u32>& ends,bool composite,const SfntGvarScratch& scratch,const Slice<SfntGvarDelta>& output,double scale,u32& work,u32 origin) noexcept {
     if(!spend(work,list.count))return SfntStatus::resource_limit;
     SfntGvarDelta* const out=output.data;i32* const dx=scratch.x_deltas.data;i32* const dy=scratch.y_deltas.data;const u32 count=list.count;
-    if(list.all){
-        // A vector body with its alias checks adds about 190 bytes for 2% of a varied glyph's time.
-#pragma clang loop vectorize(disable) interleave(disable) unroll(disable)
-        for(u32 i=0;i<count;++i){out[i].x+=dx[i]*scale;out[i].y+=dy[i]*scale;}
-        return SfntStatus::ok;
-    }
     // Coalesce repeated point IDs cumulatively, as required by the packed-point
     // format. The separate shared list stays reusable by later tuples.
     const u32* const indices=list.indices.data;u32* const ids=scratch.private_points.data;
@@ -121,6 +144,7 @@ SfntStatus phantom_deltas(Reader& r,const PhantomPoints& points,double* sums,u32
     }return SfntStatus::ok;
 }
 SfntStatus phantoms(const SfntGvarInstance& instance,u16 glyph,u32 points,double* output,u32& work) noexcept {
+    if(instance.at_default && inactive_at_default(instance,glyph))return SfntStatus::ok;
     Tuples tuples{instance};auto status=tuples.open(glyph);if(status!=SfntStatus::ok)return status;
     PhantomPoints shared{points+4,{points,points+1},{points+1,points+2}};
     if(tuples.shared){status=phantom_points(tuples.serialized,points,&shared,work);if(status!=SfntStatus::ok)return status;}
@@ -176,7 +200,9 @@ __attribute__((minsize)) SfntStatus sfnt_gvar_instance_prepare(const SfntGvar& f
     if(storage.count<font.shared_count)return SfntStatus::output_too_small;
     if(!spend(work,coordinates.count))return SfntStatus::resource_limit;for(u32 i=0;i<coordinates.count;++i)if(!(coordinates[i]>=-1 && coordinates[i]<=1))return SfntStatus::invalid_input;
     for(u32 i=0;i<font.shared_count;++i){if(!spend(work))return SfntStatus::resource_limit;const auto s=region({font.shared_tuples.data+i*font.axis_count*2,static_cast<u32>(font.axis_count)*2},{},{},coordinates,storage.data+i,work);if(s!=SfntStatus::ok)return s;}
-    *output={font,coordinates,{storage.data,font.shared_count}};return SfntStatus::ok;
+    SfntGvarInstance result{font,coordinates,{storage.data,font.shared_count},true};
+    for(u32 i=0;i<coordinates.count;++i)result.at_default&=coordinates[i]==0;
+    *output=result;return SfntStatus::ok;
 }
 SfntStatus sfnt_gvar_design_advance(const SfntTrueType& font,const SfntGvarInstance& instance,u16 glyph,u16* output,u32 work,u32* used) noexcept {
     WorkReport report{work,work,used};*output=0;
@@ -195,7 +221,8 @@ SfntStatus sfnt_gvar_deltas(const SfntGvarInstance& instance,u16 glyph,const Con
     if(glyph>=font.glyph_count)return SfntStatus::glyph_out_of_range;const u32 total=points.count+4;
     if(output.count<total || !output.data)return SfntStatus::output_too_small;
     if(!spend(work,ends.count) || !spend(work,total))return SfntStatus::resource_limit;
-    for(u32 i=0;i<total;++i)reset_value(&output[i]);Tuples tuples{instance};auto status=tuples.open(glyph);if(status!=SfntStatus::ok)return status;
+    for(u32 i=0;i<total;++i)reset_value(&output[i]);if(instance.at_default && inactive_at_default(instance,glyph))return SfntStatus::ok;
+    Tuples tuples{instance};auto status=tuples.open(glyph);if(status!=SfntStatus::ok)return status;
     PointList shared{{},total,true};
     if(tuples.shared){const auto s=point_list(tuples.serialized,total,scratch.shared_points,&shared,work);if(s!=SfntStatus::ok)return s;}
     for(u32 i=0;i<tuples.count;++i){ConstSlice<u8> packed{};u16 index=0;double scale=0;
@@ -203,7 +230,9 @@ SfntStatus sfnt_gvar_deltas(const SfntGvarInstance& instance,u16 glyph,const Con
         if(scale==0)continue;Reader stream{packed};PointList list=shared;
         if(index&0x2000){const auto s=point_list(stream,total,scratch.private_points,&list,work);if(s!=SfntStatus::ok)return s;}
         if(!list.all && (scratch.private_points.count<list.count || !scratch.private_points.data))return SfntStatus::output_too_small;
-        auto s=deltas(stream,list.count,scratch.x_deltas,work);if(s!=SfntStatus::ok)return s;s=deltas(stream,list.count,scratch.y_deltas,work);if(s!=SfntStatus::ok)return s;
+        SfntGvarDelta* const add=list.all?output.data:nullptr;
+        auto s=deltas(stream,list.count,scratch.x_deltas,add,&SfntGvarDelta::x,scale,work);if(s!=SfntStatus::ok)return s;s=deltas(stream,list.count,scratch.y_deltas,add,&SfntGvarDelta::y,scale,work);if(s!=SfntStatus::ok)return s;
+        if(add){if(!spend(work,list.count))return SfntStatus::resource_limit;continue;}
         s=apply(list,points,ends,composite,scratch,output,scale,work,origin);if(s!=SfntStatus::ok)return s;
     }return SfntStatus::ok;
 }

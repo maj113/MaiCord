@@ -35,9 +35,7 @@ bool units() noexcept {
     p=fixture(10,24,256);byte_store_be32(p+12,0x10000);byte_store_be32(p+16,2);p16(p,20,1);p16(p,22,2);if(!verify())return false;
     p=fixture(4,46,256);p16(p,6,6);p16(p,14,'C');p16(p,16,'c');p16(p,18,65535);p16(p,22,'A');p16(p,24,'a');p16(p,26,65535);p16(p,28,static_cast<u16>(3-'A'));p16(p,30,2);p16(p,32,1);p16(p,36,4);p16(p,40,10);p16(p,42,0);p16(p,44,20);if(!verify())return false;
     // Delta wraparound must preserve glyph zero and reach the last valid glyph.
-    p=fixture(4,32,65535);p16(p,6,4);p16(p,14,'C');p16(p,16,65535);p16(p,20,'A');p16(p,22,65535);p16(p,24,static_cast<u16>(65534-'A'));p16(p,26,1);
-    // Skip the intermediate out-of-range glyph 65535 by using only A.
-    p16(p,14,'A');if(!verify())return false;
+    p=fixture(4,32,65535);p16(p,6,4);p16(p,14,'A');p16(p,16,65535);p16(p,20,'A');p16(p,22,65535);p16(p,24,static_cast<u16>(65534-'A'));p16(p,26,1);if(!verify())return false;
     for(u16 format=12;format<=13;++format){p=fixture(format,64,65535);byte_store_be32(p+12,4);const u32 groups[][3]{{0x280,0x381,63},{0xfffc,0xffff,1},{0x10000,0x10001,4},{0x1f600,0x1f601,6}};for(u32 i=0;i<4;++i)for(u32 j=0;j<3;++j)byte_store_be32(p+16+i*12+j*4,groups[i][j]);if(!verify())return false;}
     for(u16 format=12;format<=13;++format){const u32 scalars[]{0,31,32,63,64,65,127,128,0x2ff,0x300,0x36f,0x370,0xd7ff,0xe000,0xfffc,0xffff,0x10000};
         p=fixture(format,16+sizeof(scalars)*3,256);byte_store_be32(p+12,sizeof(scalars)/sizeof(scalars[0]));

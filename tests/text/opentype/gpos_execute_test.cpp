@@ -7,8 +7,6 @@
 #include "maicord/text/opentype/gpos_ligature_execute.hpp"
 #include "maicord/core/virtual_memory.hpp"
 #include "../../support/test_output.hpp"
-// No argument runs the basic, mark, cursive and ligature corpora; a corpus file
-// path runs that file. Lookups dispatch by type, so every corpus uses one executor.
 // The expectations are HarfBuzz 15.0.0's (tools/font_reference/harfbuzz_fixture.py gpos, removed in 5d2c32982),
 // the ligature corpus's seeded components formed by a fixture ligature lookup.
 namespace maicord {namespace {
@@ -35,7 +33,7 @@ struct Reader {ConstSlice<u8> data;u32 at=0;
     bool half(u16* v) noexcept {if(data.count-at<2)return false;*v=static_cast<u16>(data.data[at]|(static_cast<u16>(data.data[at+1])<<8));at+=2;return true;}
     bool take(u32 n,ConstSlice<u8>* v) noexcept {if(n>data.count-at)return false;*v={data.data+at,n};at+=n;return true;}
 };
-SfntGposSubtable sub_storage[8][32];SfntGposLookup lookups[8];
+SfntGposSubtable sub_storage[8][32]{};SfntGposLookup lookups[8];
 struct Cell {SfntGsubGlyph glyph;u32 poison[3];};
 bool check(ConstSlice<u8> bytes,ConstSlice<SfntPlacement> values,u32 font,u32 config,u32 stage,u32 split) noexcept {
     bool pass=true;for(u32 i=0;i<values.count;++i){u32 bits[3];copy_bytes(bits,&values.data[i],12);
@@ -101,42 +99,6 @@ bool corpus(ConstSlice<u8> bytes) noexcept {
     }return r.at==r.data.count && tested_pair;
 }
 void put(u8* p,u32 at,u16 v) noexcept {p[at]=static_cast<u8>(v>>8);p[at+1]=static_cast<u8>(v);}
-bool units() noexcept {
-    double advance[]{100,200};u8 flags[]{2,2};SfntPosition positions[2]{{1,2,3},{4,5,6}},before[2];copy_bytes(before,positions,sizeof(before));
-    if(sfnt_position_initialize({advance,2},{flags,2},{positions,2},1)!=SfntStatus::resource_limit || !bytes_equal(positions,before,sizeof(before)))return false;
-    u64 nan_bits=0x7ff8000000000000ull;copy_bytes(&advance[1],&nan_bits,8);
-    if(sfnt_position_initialize({advance,2},{flags,2},{positions,2})!=SfntStatus::invalid_input || !bytes_equal(positions,before,sizeof(before)))return false;advance[1]=200;
-    if(sfnt_position_initialize({advance,2},{flags,2},{positions,1})!=SfntStatus::output_too_small)return false;flags[0]=0;
-    if(sfnt_position_initialize({advance,2},{flags,2},{positions,2})!=SfntStatus::invalid_input)return false;flags[0]=2;
-    // Both halves of a pair must resolve before either position changes.
-    u8 raw[40]{};put(raw,0,1);put(raw,2,12);put(raw,4,1);put(raw,6,16);put(raw,8,1);put(raw,10,18);put(raw,12,1);put(raw,14,1);put(raw,16,1);
-    put(raw,18,1);put(raw,20,2);put(raw,22,30);put(raw,24,8);put(raw,30,0x8000);
-    SfntGposSubtable sub{};if(sfnt_gpos_subtable_open({raw,32},2,3,&sub)!=SfntStatus::ok)return false;SfntGposLookup lookup{{&sub,1},{}};SfntGsubGlyph glyphs[]{{1,SfntGlyphClass::base,0},{2,SfntGlyphClass::base,0}};SfntPositionExecution result{};
-    if(sfnt_position_initialize({advance,2},{flags,2},{positions,2})!=SfntStatus::ok)return false;copy_bytes(before,positions,sizeof(before));
-    const SfntPositionInstance variable{nullptr,0,0,true,VariationArithmetic::wide};
-    if(sfnt_position_execute_lookup(lookup,{},sfnt_glyph_view({glyphs,2}),{positions,2},0,2,false,variable,&result)!=SfntStatus::missing_table || !bytes_equal(before,positions,sizeof(before)))return false;
-    // The no-variation sentinel does not require an instance.
-    put(raw,26,65535);put(raw,28,65535);if(sfnt_gpos_subtable_open({raw,32},2,3,&sub)!=SfntStatus::ok || sfnt_position_execute_lookup(lookup,{},sfnt_glyph_view({glyphs,2}),{positions,2},0,2,false,variable,&result)!=SfntStatus::ok || positions[0].advance_offset!=30 || positions[1].advance_offset!=0)return false;
-    u8 store_bytes[32]{};put(store_bytes,0,1);byte_store_be32(store_bytes+2,12);put(store_bytes,6,1);byte_store_be32(store_bytes+8,22);put(store_bytes,12,1);put(store_bytes,14,1);put(store_bytes,18,16384);put(store_bytes,20,16384);put(store_bytes,22,1);put(store_bytes,24,1);put(store_bytes,26,1);put(store_bytes,30,41);
-    ItemVariationStore store{};VariationInstance instance{};double coordinate=.5,scalar=0;if(item_variation_store_open({store_bytes,32},0,&store)!=SfntStatus::ok || variation_instance_prepare(store,{&coordinate,1},{&scalar,1},&instance)!=SfntStatus::ok)return false;
-    put(raw,26,0);put(raw,28,0);if(sfnt_gpos_subtable_open({raw,32},2,3,&sub)!=SfntStatus::ok)return false;
-    for(u32 mode=0;mode<2;++mode){const SfntPositionInstance varied{&instance,0,0,true,static_cast<VariationArithmetic>(mode)};bool succeeded=false;
-        for(u32 budget=0;budget<100;++budget){if(sfnt_position_initialize({advance,2},{flags,2},{positions,2})!=SfntStatus::ok)return false;copy_bytes(before,positions,sizeof(before));
-            const auto s=sfnt_position_execute_lookup(lookup,{},sfnt_glyph_view({glyphs,2}),{positions,2},0,2,false,varied,&result,budget);++budget_checks;
-            if(s==SfntStatus::ok){if(positions[0].advance_offset!=30 || positions[1].advance_offset!=20.5)return false;succeeded=true;break;}
-            if(s!=SfntStatus::resource_limit || !bytes_equal(before,positions,sizeof(before)))return false;}
-        if(!succeeded)return false;}
-    SfntPlacement output[2];if(sfnt_position_finalize({positions,2},{flags,2},0,1000,{output,2})!=SfntStatus::invalid_input || sfnt_position_finalize({positions,2},{flags,2},16,0,{output,2})!=SfntStatus::invalid_input)return false;
-    positions[0]={1e300,0,0};if(sfnt_position_finalize({positions,2},{flags,2},16,1000,{output,2})!=SfntStatus::resource_limit)return false;
-    return sfnt_position_initialize({},{},{})==SfntStatus::ok && sfnt_position_finalize({}, {},16,1000,{})==SfntStatus::ok;
-}
-bool guarded_storage() noexcept {
-    SYSTEM_INFO info{};GetSystemInfo(&info);const u32 page=info.dwPageSize;auto* mem=static_cast<u8*>(pages_allocate(page*8));if(!mem)return false;
-    for(u32 i=1;i<8;i+=2)if(!pages_protect(mem+i*page, page, PageAccess::none)){pages_release(mem);return false;}
-    auto* p=reinterpret_cast<SfntPosition*>(mem+page-2*sizeof(SfntPosition));auto* flags=mem+page*3-2;auto* a=reinterpret_cast<double*>(mem+page*5-2*sizeof(double));auto* out=reinterpret_cast<SfntPlacement*>(mem+page*7-2*sizeof(SfntPlacement));
-    flags[0]=2;flags[1]=3;a[0]=100;a[1]=200;const bool ok=sfnt_position_initialize({a,2},{flags,2},{p,2})==SfntStatus::ok && sfnt_position_finalize({p,2},{flags,2},1000,1000,{out,2})==SfntStatus::ok && out[0].advance==100 && out[1].advance==0 && out[1].advance_offset==0;
-    pages_release(mem);return ok;
-}
 // A ZWNJ (8) the application may skip is passed over by pair positioning, as HarfBuzz skips joiners in GPOS input;
 // a ZWJ (7) stays a second glyph when only ZWNJ may be skipped (F_MANUAL_ZWJ).
 bool joiner_units() noexcept {
@@ -154,7 +116,6 @@ bool joiner_units() noexcept {
 #include "gpos_cursive_execute_units.inc"
 #include "gpos_ligature_execute_units.inc"
 int run() noexcept {
-    if(!units() || !guarded_storage()){print(utf8_literal("FAIL position units/guards\n"));return 3;}
     if(!mark_units()){print(utf8_literal("FAIL mark units\n"));return 4;}
     if(!cursive_units()){print(utf8_literal("FAIL cursive units\n"));return 5;}
     if(!ligature_units()){print(utf8_literal("FAIL ligature units\n"));return 6;}

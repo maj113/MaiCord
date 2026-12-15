@@ -5,7 +5,7 @@
 #include "maicord/text/base.hpp"
 
 namespace maicord {namespace {
-using layout_read::WorkReport;using layout_read::r16;using layout_read::tail;
+using layout_read::WorkReport;using layout_read::r16;using layout_read::tail;using layout_read::coverage_open;
 bool span(const ConstSlice<u8>& b,u32 at,u64 size) noexcept {return at<=b.count && size<=b.count-at && (!size || b.data);}
 SfntStatus device(ConstSlice<u8> parent,u16 offset,u32 minimum,SfntDevice* output,u32* work) noexcept {
     reset_value(output);if(!offset)return SfntStatus::ok;if(!spend(work))return SfntStatus::resource_limit;ConstSlice<u8> bytes{};auto s=tail(parent,offset,minimum,&bytes);return s==SfntStatus::ok?sfnt_device_open(bytes,output):s;
@@ -21,15 +21,6 @@ SfntStatus value_valid(ConstSlice<u8> parent,u32 offset,u16 format,u32 minimum,u
     return SfntStatus::ok;
 }
 inline SfntValueRecord value_view(ConstSlice<u8> parent,u32 offset,u8 format,u8 bytes) noexcept {return {parent,offset,format,bytes};}
-SfntStatus coverage(ConstSlice<u8> parent,u16 offset,u32 minimum,u32 limit,SfntCoverage* output,u32* work) noexcept {
-    ConstSlice<u8> bytes{};auto s=tail(parent,offset,minimum,&bytes);if(s!=SfntStatus::ok)return s;if(!span(bytes,0,4))return SfntStatus::truncated;
-    if(!spend(work,r16(bytes,2)))return SfntStatus::resource_limit;return sfnt_coverage_open(bytes,limit,output);
-}
-inline SfntStatus classes(ConstSlice<u8> parent,u16 offset,u32 minimum,u32 limit,SfntClassDef* output,u32* work) noexcept {
-    ConstSlice<u8> bytes{};auto s=tail(parent,offset,minimum,&bytes);if(s!=SfntStatus::ok)return s;if(!span(bytes,0,4))return SfntStatus::truncated;
-    if(r16(bytes,0)==1 && !span(bytes,0,6))return SfntStatus::truncated;const u32 count=r16(bytes,r16(bytes,0)==1?4:2);
-    if(!spend(work,count))return SfntStatus::resource_limit;return sfnt_class_def_open(bytes,limit,output);
-}
 SfntStatus validate_values(ConstSlice<u8> parent,u32 at,u32 count,u32 stride,u8 format,u32 minimum,u32* work) noexcept {
     // Every scalar bit pattern is valid; only device offsets require traversal.
     if(!(format&0xf0))return SfntStatus::ok;
@@ -44,11 +35,11 @@ SfntStatus open(ConstSlice<u8> bytes,u16 type,u32 limit,SfntGposSubtable* output
     u32 header=0;SfntStatus s;
     if(type==1){if(fmt==2 && !span(bytes,0,8))return SfntStatus::truncated;const u16 count=fmt==1?1:r16(bytes,6);const u32 at=fmt==1?6u:8u;
         header=at+static_cast<u32>(count)*b1;if(!span(bytes,0,header))return SfntStatus::truncated;
-        s=coverage(bytes,r16(bytes,2),header,limit,&result.coverage,work);if(s!=SfntStatus::ok)return s;
+        s=coverage_open(bytes,r16(bytes,2),header,limit,&result.coverage,work);if(s!=SfntStatus::ok)return s;
         if(fmt==2 && result.coverage.covered_count!=count)return SfntStatus::malformed;result.counts[0]=count;
         s=validate_values(bytes,at,count,b1,static_cast<u8>(vf1),header,work);if(s!=SfntStatus::ok)return s;
     } else if(fmt==1){const u16 count=r16(bytes,8);header=10+static_cast<u32>(count)*2;if(!span(bytes,0,header))return SfntStatus::truncated;
-        s=coverage(bytes,r16(bytes,2),header,limit,&result.coverage,work);if(s!=SfntStatus::ok)return s;if(result.coverage.covered_count!=count)return SfntStatus::malformed;
+        s=coverage_open(bytes,r16(bytes,2),header,limit,&result.coverage,work);if(s!=SfntStatus::ok)return s;if(result.coverage.covered_count!=count)return SfntStatus::malformed;
         if(!spend(work,count))return SfntStatus::resource_limit;result.counts[0]=count;
         for(u32 i=0;i<count;++i){ConstSlice<u8> set{};s=tail(bytes,r16(bytes,10+i*2),header,&set);if(s!=SfntStatus::ok)return s;
             const u32 pairs=r16(set,0),stride=2u+b1+b2,end=2+pairs*stride;if(!span(set,0,end))return SfntStatus::truncated;if(!spend(work,pairs))return SfntStatus::resource_limit;
@@ -58,8 +49,8 @@ SfntStatus open(ConstSlice<u8> bytes,u16 type,u32 limit,SfntGposSubtable* output
         }
     } else {if(!span(bytes,0,16))return SfntStatus::truncated;const u16 c1=r16(bytes,12),c2=r16(bytes,14);const u32 stride=static_cast<u32>(b1)+b2;
         const u64 cells=static_cast<u64>(c1)*c2,total=16+cells*stride;if(!span(bytes,0,total))return SfntStatus::truncated;header=static_cast<u32>(total);result.counts[0]=c1;result.counts[1]=c2;
-        s=coverage(bytes,r16(bytes,2),header,limit,&result.coverage,work);if(s!=SfntStatus::ok)return s;
-        for(u32 i=0;i<2;++i){s=classes(bytes,r16(bytes,8+i*2),header,limit,&result.classes[i],work);if(s!=SfntStatus::ok)return s;}
+        s=coverage_open(bytes,r16(bytes,2),header,limit,&result.coverage,work);if(s!=SfntStatus::ok)return s;
+        for(u32 i=0;i<2;++i){s=layout_read::class_def_open(bytes,r16(bytes,8+i*2),header,limit,&result.classes[i],work);if(s!=SfntStatus::ok)return s;}
         s=validate_values(bytes,16,static_cast<u32>(cells),stride,static_cast<u8>(vf1),header,work);if(s!=SfntStatus::ok)return s;
         s=validate_values(bytes,16+b1,static_cast<u32>(cells),stride,static_cast<u8>(vf2),header,work);if(s!=SfntStatus::ok)return s;
     }
@@ -98,7 +89,7 @@ SfntStatus sfnt_value_record_read(const SfntValueRecord& record,SfntPositionValu
     *output=result;return SfntStatus::ok;
 }
 SfntStatus sfnt_anchor_open(ConstSlice<u8> bytes,SfntAnchor* output,u32 work,u32* used) noexcept {
-    const WorkReport report{work,work,used};if(!output)return SfntStatus::invalid_input;reset_value(output);if(!bytes.data)return SfntStatus::invalid_input;if(!span(bytes,0,6))return SfntStatus::truncated;
+    const WorkReport report{work,work,used};reset_value(output);if(!bytes.data)return SfntStatus::invalid_input;if(!span(bytes,0,6))return SfntStatus::truncated;
     if(!spend(&work))return SfntStatus::resource_limit;const u16 fmt=r16(bytes,0);if(fmt<1 || fmt>3)return SfntStatus::unsupported;const u32 size=fmt==1?6u:fmt==2?8u:10u;if(!span(bytes,0,size))return SfntStatus::truncated;
     if(fmt==3)for(u32 i=0;i<2;++i){SfntDevice d{};const auto s=device(bytes,r16(bytes,6+i*2),size,&d,&work);if(s!=SfntStatus::ok)return s;}
     *output={bytes};return SfntStatus::ok;

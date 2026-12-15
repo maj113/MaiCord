@@ -14,13 +14,11 @@ __attribute__((minsize)) SfntStatus sfnt_open(ConstSlice<u8> bytes, u32 face_ind
     u32 offset = 0, faces = 1;
     if (r32(bytes, 0) == sfnt_tag('t', 't', 'c', 'f')) {
         const u32 version = r32(bytes, 4);
-        if (version != 0x00010000u && version != 0x00020000u)
-            return SfntStatus::unsupported;
+        if (version != 0x00010000u && version != 0x00020000u) return SfntStatus::unsupported;
         faces = r32(bytes, 8);
         if (!faces) return SfntStatus::malformed;
         if (faces > (bytes.count - 12u) / 4u) return SfntStatus::truncated;
-        if (version == 0x00020000u && !span(bytes, 12u + faces * 4u, 12))
-            return SfntStatus::truncated;
+        if (version == 0x00020000u && !span(bytes, 12u + faces * 4u, 12)) return SfntStatus::truncated;
         if (face_index >= faces) return SfntStatus::face_out_of_range;
         offset = r32(bytes, 12u + face_index * 4u);
         if (!span(bytes, offset, 12)) return SfntStatus::truncated;
@@ -41,8 +39,7 @@ __attribute__((minsize)) SfntStatus sfnt_open(ConstSlice<u8> bytes, u32 face_ind
         if (i && tag <= previous) return SfntStatus::malformed;
         previous = tag;
         // Collection offsets are absolute from the TTC file, not the face.
-        if (!span(bytes, r32(directory, at + 8), r32(directory, at + 12)))
-            return SfntStatus::truncated;
+        if (!span(bytes, r32(directory, at + 8), r32(directory, at + 12))) return SfntStatus::truncated;
     }
     *face = {bytes, directory, face_index, faces, version};
     return SfntStatus::ok;
@@ -100,8 +97,7 @@ __attribute__((minsize)) SfntStatus sfnt_horizontal_metrics_open(const SfntFace&
     const u16 units = r16(head, 18), longs = r16(hhea, 34);
     if (r32(head, 12) != 0x5f0f3cf5u || units < 16 || units > 16384 ||
         !longs || longs > glyphs || r16(hhea, 32) != 0) return SfntStatus::malformed;
-    if (hmtx.count < static_cast<u32>(longs) * 4u + (glyphs - longs) * 2u)
-        return SfntStatus::truncated;
+    if (hmtx.count < static_cast<u32>(longs) * 4u + (glyphs - longs) * 2u) return SfntStatus::truncated;
     *metrics = {hmtx, glyphs, longs, units, static_cast<i16>(r16(hhea, 4)),
                static_cast<i16>(r16(hhea, 6)), static_cast<i16>(r16(hhea, 8))};
     return SfntStatus::ok;

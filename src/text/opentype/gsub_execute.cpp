@@ -76,7 +76,6 @@ struct Executor {
     SfntStatus rebase(const SfntGlyphEdit& edit) noexcept {
         u32 total=0;
         for(u32 f=0;f<depth;++f){auto& frame=scratch.frames.data[f];u32 removed=0,out_count=0;bool member=false,emitted=false;
-            // Charge both scans, bounded output writes and the final copy.
             if(!spend(&work,static_cast<u64>(frame.count)*3+static_cast<u64>(edit.consumed.count)*2+static_cast<u64>(edit.replacement_count)*2))return SfntStatus::resource_limit;
             for(u32 i=0;i<frame.count && !member;++i){const u32 old=scratch.positions.data[frame.positions+i];
                 while(removed<edit.consumed.count && edit.consumed.data[removed]<old)++removed;
@@ -136,7 +135,6 @@ struct Executor {
         copy_bytes(scratch.positions.data,scratch.rebased.data,used*sizeof(u32));
         u32 end=0;s=sfnt_glyph_edit_boundary(edit,result.input_end,&end);if(s!=SfntStatus::ok)return s;result.input_end=end;
         ++result.edits;
-        // Resume after the entire consumed span, retaining skipped survivors.
         return sfnt_glyph_edit_boundary(edit,match.last_input+1,resume);
     }
     // view is the current buffer; it is unchanged until a matching edit
@@ -266,7 +264,7 @@ SfntStatus sfnt_gsub_lookup_requirements(const SfntLayout& layout,u16 index,Sfnt
 }
 SfntStatus sfnt_gsub_prepare_lookup(const SfntLayout& layout,u16 index,const SfntGdef& gdef,u32 limit,
     SfntGsubLookupStorage storage,SfntGsubExecutableLookup* output,u32 subwork,u32 budget) noexcept {
-    if(!output)return SfntStatus::invalid_input;reset_value(output);
+    reset_value(output);
     if(layout.kind!=SfntLayoutKind::substitution||!limit||limit>65536||(gdef.table.data&&gdef.glyph_limit!=limit)||
        !filled(storage.subtables)||!filled(storage.coverages)||!filled(storage.classes))return SfntStatus::invalid_input;
     if(!budget)return SfntStatus::resource_limit;

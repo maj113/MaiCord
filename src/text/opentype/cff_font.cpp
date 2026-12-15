@@ -51,8 +51,9 @@ SfntStatus real_number(ConstSlice<u8> data, u32* at, double* value) noexcept {
     return SfntStatus::truncated;
 }
 
-// The offset array and objects of an INDEX whose count was read; `at` is just past the count.
-SfntStatus index_entries(ConstSlice<u8> data, u32* at, u32 count, CffIndex* index) noexcept {
+// The offset array and objects of an INDEX whose count was read; `at` is just past the count. `checked`: cff_open
+// already read this INDEX whole, so only its last offset is read again.
+SfntStatus index_entries(ConstSlice<u8> data, u32* at, u32 count, CffIndex* index, bool checked) noexcept {
     if (!count) return SfntStatus::ok;
     if (!span(data, *at, 1)) return SfntStatus::truncated;
     const u8 size = data.data[(*at)++];
@@ -62,26 +63,28 @@ SfntStatus index_entries(ConstSlice<u8> data, u32* at, u32 count, CffIndex* inde
     const u8* offsets = data.data + *at; *at += offset_bytes;
     u32 previous = packed(offsets, size);
     if (previous != 1) return SfntStatus::malformed;
-    for (u32 i = 1; i <= count; ++i) {
+    if (checked) previous = packed(offsets + count * size, size);
+    else for (u32 i = 1; i <= count; ++i) {
         const u32 next = packed(offsets + i * size, size);
         if (next < previous) return SfntStatus::malformed;
         previous = next;
     }
     const u32 bytes = previous - 1;
     if (!span(data, *at, bytes)) return SfntStatus::truncated;
-    *index = {{offsets, offset_bytes}, {data.data + *at, bytes}, count, size};
+    *index = {{offsets, offset_bytes}, {data.data + *at, bytes}, count, size,
+              static_cast<u16>(count < 1240 ? 107 : count < 33900 ? 1131 : 32768)};
     *at += bytes;
     return SfntStatus::ok;
 }
 
 #if !defined(_WIN32)
 // A CFF2 INDEX: a 32-bit count. Glyph and subroutine numbers are 16-bit, so a larger count is refused.
-SfntStatus index2_open(ConstSlice<u8> data, u32* at, CffIndex* index) noexcept {
+SfntStatus index2_open(ConstSlice<u8> data, u32* at, CffIndex* index, bool checked = false) noexcept {
     reset_value(index);
     if (!span(data, *at, 4)) return SfntStatus::truncated;
     const u32 count = byte_load_be32(data.data + *at); *at += 4;
     if (count > 0x10000u) return SfntStatus::unsupported;
-    return index_entries(data, at, count, index);
+    return index_entries(data, at, count, index, checked);
 }
 
 // CFF2 tables start with major version 2; cff_open read the first byte of every table it accepted.
@@ -90,15 +93,14 @@ bool font_is_cff2(ConstSlice<u8> table) noexcept { return table.data[0] == 2; }
 
 } // namespace
 
-SfntStatus index_open(ConstSlice<u8> data, u32* at, CffIndex* index) noexcept {
+SfntStatus index_open(ConstSlice<u8> data, u32* at, CffIndex* index, bool checked) noexcept {
     reset_value(index);
     if (!span(data, *at, 2)) return SfntStatus::truncated;
     const u32 count = byte_load_be16(data.data + *at); *at += 2;
-    return index_entries(data, at, count, index);
+    return index_entries(data, at, count, index, checked);
 }
 
 ConstSlice<u8> index_object(const CffIndex& index, u32 object) noexcept {
-    if (object >= index.count) return {};
     const u8* p = index.offsets.data + object * index.offset_size;
     const u32 first = packed(p, index.offset_size) - 1;
     const u32 last = packed(p + index.offset_size, index.offset_size) - 1;
@@ -106,15 +108,14 @@ ConstSlice<u8> index_object(const CffIndex& index, u32 object) noexcept {
 }
 
 SfntStatus dictionary(ConstSlice<u8> bytes, Dictionary* out) noexcept {
-#if defined(_WIN32)
-    constexpr u32 limit = 48;
-    double stack[limit]{};
-#else
     // CFF2 allows 513 operands: a Private DICT blends each hint value with a delta for each region. Only the values
     // below `count` are read, so the array is not cleared.
+#if defined(_WIN32)
+    constexpr u32 limit = 48;
+#else
     constexpr u32 limit = 513;
-    double stack[limit];
 #endif
+    double stack[limit];
     u32 count = 0, at = 0;
     while (at < bytes.count) {
         const u8 byte = bytes.data[at++];
@@ -191,10 +192,10 @@ SfntStatus dictionary(ConstSlice<u8> bytes, Dictionary* out) noexcept {
 
 #if defined(_WIN32)
 SfntStatus private_subrs(ConstSlice<u8> table, const Dictionary& dict, CffIndex* subrs, u32* seed,
-                           double* nominal_width) noexcept {
+                           double* nominal_width, bool checked) noexcept {
 #else
 SfntStatus private_subrs(ConstSlice<u8> table, const Dictionary& dict, CffIndex* subrs, u32* seed,
-                           double* nominal_width, u32* vsindex) noexcept {
+                           double* nominal_width, u32* vsindex, bool checked) noexcept {
 #endif
     reset_value(subrs); *seed = 0;
     if (!span(table, dict.private_offset, dict.private_size)) return SfntStatus::truncated;
@@ -210,9 +211,9 @@ SfntStatus private_subrs(ConstSlice<u8> table, const Dictionary& dict, CffIndex*
     if (priv.subrs > table.count - dict.private_offset) return SfntStatus::truncated;
     u32 at = dict.private_offset + priv.subrs;
 #if !defined(_WIN32)
-    if (font_is_cff2(table)) return index2_open(table, &at, subrs);
+    if (font_is_cff2(table)) return index2_open(table, &at, subrs, checked);
 #endif
-    return index_open(table, &at, subrs);
+    return index_open(table, &at, subrs, checked);
 }
 
 #if defined(_WIN32)
@@ -258,9 +259,9 @@ SfntStatus select_dict(const CffFont& font, u16 glyph, CffIndex* subrs, double* 
     auto status = dictionary(index_object(font.font_dicts, fd), &dict);
     if (status != SfntStatus::ok) return status;
 #if defined(_WIN32)
-    status = private_subrs(font.table, dict, subrs, seed, nominal_width);
+    status = private_subrs(font.table, dict, subrs, seed, nominal_width, font.font_dicts_checked);
 #else
-    status = private_subrs(font.table, dict, subrs, seed, nominal_width, vsindex);
+    status = private_subrs(font.table, dict, subrs, seed, nominal_width, vsindex, font.font_dicts_checked);
 #endif
     if (status != SfntStatus::ok) return status;
     if (dict.has_matrix && !font.top_matrix) {
@@ -319,6 +320,25 @@ inline SfntStatus fd_select_open(ConstSlice<u8> table, u32 offset, u32 glyph_cou
     return SfntStatus::ok;
 }
 
+// Whether every Font DICT reads as select_dict reads it for a glyph (CffFont::font_dicts_checked). Once per face:
+// compiled for size.
+__attribute__((minsize)) bool font_dicts_read(const CffFont& font) noexcept {
+    for (u32 fd = 0; fd < font.font_dicts.count; ++fd) {
+        Dictionary dict{};
+        CffIndex subrs{};
+        u32 seed = 0;
+        double width = 0;
+        if (dictionary(index_object(font.font_dicts, fd), &dict) != SfntStatus::ok) return false;
+#if defined(_WIN32)
+        if (private_subrs(font.table, dict, &subrs, &seed, &width) != SfntStatus::ok) return false;
+#else
+        u32 vsindex = 0;
+        if (private_subrs(font.table, dict, &subrs, &seed, &width, &vsindex) != SfntStatus::ok) return false;
+#endif
+    }
+    return true;
+}
+
 } // namespace
 
 #if !defined(_WIN32)
@@ -365,6 +385,7 @@ SfntStatus cff2_open(const SfntFace& face, CffFont* font) noexcept {
         if (status != SfntStatus::ok) return status;
     }
     for (u32 i = 0; i < 6; ++i) result.matrix[i] = dict.matrix[i];
+    result.font_dicts_checked = font_dicts_read(result);
     copy_value(font, result);
     return SfntStatus::ok;
 }
@@ -423,6 +444,7 @@ SfntStatus cff_open(const SfntFace& face, CffFont* font) noexcept {
         if (!result.font_dicts.count || result.font_dicts.count > 256) return SfntStatus::malformed;
         status = cff_detail::fd_select_open(table, dict.fd_select, result.glyph_count, result.font_dicts.count, &result.fd_select);
         if (status != SfntStatus::ok) return status;
+        result.font_dicts_checked = cff_detail::font_dicts_read(result);
     }
     copy_value(font, result);
     return SfntStatus::ok;

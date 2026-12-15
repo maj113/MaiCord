@@ -77,6 +77,14 @@ SfntStatus sfnt_cmap_open(const SfntFace& face, SfntCmap* cmap) noexcept;
 // successful .notdef; unsupported_sequence is distinct from that result.
 SfntStatus sfnt_cmap_glyph(const SfntCmap& cmap, u32 scalar, u32 selector,
                             u16* glyph) noexcept;
+// A compact copy of the nominal map's coverage: which scalars map to a glyph other than .notdef, by pages of 256
+// scalars. sfnt_cmap_coverage builds it in `output` (8-byte aligned, sfnt_cmap_coverage_bound bytes) and returns its
+// size, the start of output.
+u32 sfnt_cmap_coverage_bound(const SfntCmap& cmap) noexcept;
+u32 sfnt_cmap_coverage(const SfntCmap& cmap, u8* output) noexcept;
+// sfnt_cmap_glyph(cmap, scalar, 0) != 0 from the coverage of that cmap, with its glyph_out_of_range for a glyph past
+// the font's glyph count. The scalar is a valid Unicode scalar.
+SfntStatus sfnt_cmap_covers(const u8* coverage, u32 scalar, bool* covered) noexcept;
 
 static_assert(sizeof(SfntFace) == 48);
 static_assert(sizeof(SfntCmap) == 40);

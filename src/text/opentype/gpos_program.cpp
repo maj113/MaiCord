@@ -34,7 +34,7 @@ SfntStatus sfnt_gpos_program_requirements(const SfntLayout& layout,SfntGposProgr
     *output=req;return SfntStatus::ok;
 }
 SfntStatus sfnt_gpos_program_prepare(const SfntLayout& layout,const SfntGdef& gdef,u32 limit,SfntGposProgramStorage storage,SfntGposProgram* output,u32 subwork,u32 budget,ConstSlice<u64> selected,const SfntGposProgram* inherited) noexcept {
-    if(!output)return SfntStatus::invalid_input;reset_value(output);
+    reset_value(output);
     if(layout.kind!=SfntLayoutKind::positioning)return SfntStatus::invalid_input;
     if(inherited&&(inherited->glyph_limit!=limit||inherited->gdef.table.data!=gdef.table.data||inherited->gdef.table.count!=gdef.table.count||
         inherited->lookups.count!=layout.lookup_count||(layout.lookup_count&&!inherited->lookups.data&&!inherited->entries)))return SfntStatus::invalid_input;

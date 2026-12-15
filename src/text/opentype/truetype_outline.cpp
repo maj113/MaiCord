@@ -36,13 +36,6 @@ struct Reader {
     }
 };
 
-void reset(GlyphOutline* out) noexcept {
-    auto* commands = out->commands;
-    const u32 capacity = out->capacity;
-    reset_value(out);
-    out->commands = commands; out->capacity = capacity; out->fill_rule = GlyphFillRule::winding;
-}
-
 // Raw design points are kept until composites and point attachments are
 // resolved; only the final glyph is normalized.
 struct Decoder {
@@ -135,8 +128,7 @@ struct Decoder {
         *metric_origin = 0;
         *metric_origin_y=0;
         if (id >= font.metrics.glyph_count) return SfntStatus::glyph_out_of_range;
-        if (depth >= scratch.active_glyphs.count || depth >= 64 || !work)
-            return SfntStatus::resource_limit;
+        if (depth >= scratch.active_glyphs.count || depth >= 64 || !work) return SfntStatus::resource_limit;
         --work;
         for (u32 i = 0; i < depth; ++i)
             if (scratch.active_glyphs.data[i] == id) return SfntStatus::malformed;
@@ -382,7 +374,6 @@ u32 sfnt_truetype_outline_capacity(const SfntTrueType& font,u16 glyph) noexcept 
     return static_cast<u32>(be16(data+10+(contours-1)*2))+1+static_cast<u32>(contours)*2;
 }
 
-// Once per face: compiled for size.
 __attribute__((minsize))
 SfntStatus sfnt_truetype_open(const SfntFace& face, SfntTrueType* font) noexcept {
     reset_value(font);
@@ -411,7 +402,6 @@ SfntStatus sfnt_truetype_open(const SfntFace& face, SfntTrueType* font) noexcept
     return SfntStatus::ok;
 }
 
-// Once per prepared instance: compiled for size.
 __attribute__((minsize))
 SfntStatus sfnt_truetype_has_instructions(const SfntTrueType& font,bool* present) noexcept {
     u32 work=1000000;*present=false;
@@ -430,7 +420,7 @@ SfntStatus sfnt_truetype_has_instructions(const SfntTrueType& font,bool* present
 }
 SfntStatus sfnt_truetype_outline(const SfntTrueType& font, u16 glyph,
                                   SfntOutlineScratch* scratch, GlyphOutline* output,SfntOutlineMode mode,const SfntOutlineVariation* variation,TtOutlineContext* instructions,bool oblique,bool bold) noexcept {
-    reset(output);
+    glyph_outline_reset(output);
     if (!scratch->points.data || !scratch->contour_ends.data || !scratch->active_glyphs.data ||
         !output->commands || !font.loca.data || !font.glyf.data || !font.metrics.units_per_em)
         return SfntStatus::invalid_input;
@@ -441,7 +431,7 @@ SfntStatus sfnt_truetype_outline(const SfntTrueType& font, u16 glyph,
     Decoder decoder{font, *scratch, scratch->work_limit,variation,0,instructions};
     decoder.bold=bold;
     float origin = 0,origin_y=0;
-    auto status=instructions?tt_outline_begin(instructions,font,&decoder.work):SfntStatus::ok;
+    auto status=instructions?tt_outline_begin(instructions,&decoder.work):SfntStatus::ok;
     if(status==SfntStatus::ok)status=decoder.glyph(glyph,0,&origin,0,&origin_y);
     SfntOutlinePoint* const points=scratch->points.data;const u32 point_count=scratch->point_count;
     if(status==SfntStatus::ok&&origin_y){
@@ -478,7 +468,7 @@ SfntStatus sfnt_truetype_outline(const SfntTrueType& font, u16 glyph,
         status = emit(*scratch, *output, origin, scale,color,mode==SfntOutlineMode::text);
     }
     if (status != SfntStatus::ok) {
-        reset(output); output->rejected = 1;
+        glyph_outline_reset(output); output->rejected = 1;
         scratch->point_count = scratch->contour_count = 0;
     }
     return status;

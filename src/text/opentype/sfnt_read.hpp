@@ -2,7 +2,6 @@
 #include "maicord/text/base.hpp"
 #include "maicord/core/byte_order.hpp"
 
-// Bounds checks, big-endian reads and work budgets shared by the table parsers.
 namespace maicord::sfnt_read {
 inline bool span(const ConstSlice<u8>& b, u32 at, u32 size) noexcept {
     return b.data && at <= b.count && size <= b.count - at;

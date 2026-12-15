@@ -1,7 +1,9 @@
 #pragma once
 #include "maicord/text/opentype/sfnt.hpp"
 namespace maicord {
-struct TtPoint {i32 x,y,original_x,original_y;u8 touched;u8 on_curve;u16 reserved;};
+// touched: bit 0 after a move along x, bit 1 along y. The machine never flips on-curve flags (FLIPPT, FLIPRGON and
+// FLIPRGOFF are unsupported), so the caller keeps them.
+struct TtPoint {i32 x,y,original_x,original_y;u32 touched;};
 struct TtFunction {ConstSlice<u8> code;bool defined;};
 struct TtCallFrame {ConstSlice<u8> code;u32 offset,remaining;};
 enum class TtRound : u8 {grid,half_grid,double_grid,down,up,off,super};
@@ -21,6 +23,8 @@ struct TtInterpreter {
     Slice<TtCallFrame> frames;
     Slice<TtPoint> glyph,twilight;
     ConstSlice<u32> contour_ends;
+    // The normalized axis coordinates of a variable instance, for GETVARIATION; empty for a static font.
+    ConstSlice<double> coordinates;
     TtGraphicsState graphics;
     u32 stack_count=0,units_per_em=0;
 };

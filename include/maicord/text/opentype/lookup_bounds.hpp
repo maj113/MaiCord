@@ -1,6 +1,5 @@
 #pragma once
 #include "maicord/text/opentype/context.hpp"
-#include "maicord/text/base.hpp"
 #include "maicord/core/byte_order.hpp"
 namespace maicord {
 // Two-level glyph sketch: bit (glyph mod 64) in low, bit ((glyph/64) mod 64)

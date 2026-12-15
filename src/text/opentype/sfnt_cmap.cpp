@@ -187,8 +187,7 @@ __declspec(noinline) SfntStatus variation(const SfntCmap& cmap, u32 scalar, u32 
         if (be24(p + 10 + middle * 11) < selector) low = middle + 1;
         else high = middle;
     }
-    if (low == count || be24(p + 10 + low * 11) != selector)
-        return SfntStatus::unsupported_sequence;
+    if (low == count || be24(p + 10 + low * 11) != selector) return SfntStatus::unsupported_sequence;
     const u8* record = p + 10 + low * 11;
     // A non-default mapping takes precedence. A default range opts
     // into the nominal cmap; an absent sequence must not.
@@ -216,6 +215,78 @@ __declspec(noinline) SfntStatus variation(const SfntCmap& cmap, u32 scalar, u32 
         }
     }
     return SfntStatus::unsupported_sequence;
+}
+
+// Builds sfnt_cmap_coverage's pages one at a time from scalars in increasing order. Compiled for size, as coverage_walk.
+struct CoverageBuilder {
+    u16 *pages, *entries;
+    u64* bits;
+    u32 count, quads, page, touched, next;
+    u64 words[8]; // the open page's bits: mapped to a glyph in range, then mapped past the font's glyph count
+    __attribute__((minsize)) void close() noexcept {
+        const bool errors = (words[4] | words[5] | words[6] | words[7]) != 0;
+        if (!errors && !(words[0] | words[1] | words[2] | words[3])) return;
+        const bool full = !errors && (words[0] & words[1] & words[2] & words[3]) == ~u64{0};
+        pages[count] = static_cast<u16>(page);
+        entries[count++] = full ? u16{0xffff} : static_cast<u16>(quads | (errors ? 0x8000u : 0u));
+        if (full) return;
+        copy_bytes(bits + quads * 4, words, errors ? 64u : 32u);
+        quads += errors ? 2u : 1u;
+    }
+    void open(u32 scalar) noexcept {
+        if (scalar >> 8 == page) return;
+        close();
+        clear_bytes(words, sizeof(words));
+        page = scalar >> 8;
+    }
+    // Scalars from..to map to glyphs in range (half 0) or past the glyph count (half 4).
+    __attribute__((minsize)) void mark(u32 from, u32 to, u32 half) noexcept {
+        for (;;) {
+            open(from);
+            const u32 end = minimum(to, from | 255u), low = from & 255u, high = end & 255u;
+            for (u32 word = low >> 6; word <= high >> 6; ++word) {
+                const u32 a = word == low >> 6 ? low & 63u : 0u, b = word == high >> 6 ? high & 63u : 63u;
+                words[half + word] |= (~u64{0} >> (63u - (b - a))) << a;
+            }
+            if (end == to) return;
+            from = end + 1;
+        }
+    }
+};
+
+// Walks the base map's segments or groups in increasing order (validate_base checked it). Without pages it counts the
+// pages they touch, at least the pages the coverage lists. With them it marks the scalars: nominal() decides each
+// scalar of formats 0, 4, 6 and 10; a format 12 or 13 group maps all its scalars to glyphs in range, but a format 12
+// group whose first glyph is zero maps its first scalar to .notdef and a format 13 one maps none.
+// Once per face that leaves a coverage cache: compiled for size.
+__attribute__((minsize)) void coverage_walk(const SfntCmap& cmap, CoverageBuilder& b) noexcept {
+    const u8* p = cmap.base.data;
+    const u32 format = cmap.format, groups = format >= 12, segments = format == 4 ? be16(p + 6) / 2u : 0u;
+    const u32 count = groups ? be32(p + 12) : segments ? segments : format == 0 ? 1u : format == 6 ? be16(p + 8) != 0 : be32(p + 16) != 0;
+    for (u32 i = 0; i < count; ++i) {
+        u32 first = 0, last = 255;
+        if (groups) first = be32(p + 16 + i * 12), last = be32(p + 20 + i * 12);
+        else if (segments) first = be16(p + 16 + segments * 2 + i * 2), last = be16(p + 14 + i * 2);
+        else if (format == 6) first = be16(p + 6), last = first + be16(p + 8) - 1;
+        else if (format == 10) first = be32(p + 12), last = first + be32(p + 16) - 1;
+        if (!b.pages) {
+            const u32 from = maximum(first >> 8, b.next), to = last >> 8;
+            if (from <= to) b.touched += to - from + 1, b.next = to + 1;
+            continue;
+        }
+        if (groups) {
+            const u32 glyph = be32(p + 24 + i * 12);
+            if (!glyph && format == 12) ++first;
+            if ((glyph || format == 12) && first <= last) b.mark(first, last, 0);
+            continue;
+        }
+        for (u32 scalar = first; scalar <= last; ++scalar) {
+            u16 glyph = 0;
+            if (nominal(cmap, scalar, &glyph) != SfntStatus::ok) b.mark(scalar, scalar, 4);
+            else if (glyph) b.mark(scalar, scalar, 0);
+        }
+    }
+    if (b.pages) b.close();
 }
 
 } // namespace
@@ -276,6 +347,62 @@ SfntStatus sfnt_cmap_glyph(const SfntCmap& cmap, u32 scalar, u32 selector,
         return SfntStatus::invalid_input;
     if (!selector) return nominal(cmap, scalar, glyph);
     return variation(cmap, scalar, selector, glyph);
+}
+
+// Layout: u32 page count, the sorted page numbers (u16), their entries (u16), then at an 8-byte offset the bit sets.
+// An entry is 0xffff for a page that maps all 256 scalars, else the index of its four-word bit set, with bit 15 when a
+// second bit set of scalars mapped past the glyph count follows it. The build lays the entries and bit sets out for
+// every touched page, then moves them down over the pages that map nothing.
+// Formats 12 and 13 map no glyph past the glyph count (validate_base); the others may, which takes a second bit set.
+__attribute__((minsize)) u32 sfnt_cmap_coverage_bound(const SfntCmap& cmap) noexcept {
+    CoverageBuilder sizes{};
+    coverage_walk(cmap, sizes);
+    return ((4 + sizes.touched * 4 + 7) & ~7u) + sizes.touched * (cmap.format >= 12 ? 32u : 64u);
+}
+
+__attribute__((minsize)) u32 sfnt_cmap_coverage(const SfntCmap& cmap, u8* output) noexcept {
+    CoverageBuilder b{};
+    coverage_walk(cmap, b);
+    const u32 touched = b.touched;
+    b.pages = reinterpret_cast<u16*>(output + 4);
+    b.entries = b.pages + touched;
+    b.bits = reinterpret_cast<u64*>(output + ((4 + touched * 4 + 7) & ~7u));
+    b.page = 0xffffffffu;
+    coverage_walk(cmap, b);
+    const u32 count = b.count, header = (4 + count * 4 + 7) & ~7u;
+    copy_bytes(output, &count, 4);
+    copy_bytes(b.pages + count, b.entries, count * 2);
+    clear_bytes(output + 4 + count * 4, header - (4 + count * 4)); // equal maps give equal bytes
+    copy_bytes(output + header, b.bits, b.quads * 32);
+    return header + b.quads * 32;
+}
+
+SfntStatus sfnt_cmap_covers(const u8* coverage, u32 scalar, bool* covered) noexcept {
+    u32 count = 0;
+    copy_bytes(&count, coverage, 4);
+    const u16* pages = reinterpret_cast<const u16*>(coverage + 4);
+    const u32 page = scalar >> 8;
+    // Lower bound of the page among the sorted page numbers.
+    const u16* at = pages;
+    for (u32 n = count; n > 1;) {
+        const u32 half = n / 2;
+        at = at[half] < page ? at + half : at;
+        n -= half;
+    }
+    *covered = false;
+    if (!count) return SfntStatus::ok;
+    at += *at < page;
+    if (at == pages + count || *at != page) return SfntStatus::ok;
+    const u32 entry = at[count];
+    if (entry == 0xffffu) {
+        *covered = true;
+        return SfntStatus::ok;
+    }
+    const u64* bits = reinterpret_cast<const u64*>(coverage + ((4 + count * 4 + 7) & ~7u)) + (entry & 0x7fffu) * 4;
+    const u32 word = (scalar & 255u) >> 6, bit = scalar & 63u;
+    if ((entry & 0x8000u) && (bits[4 + word] >> bit & 1u)) return SfntStatus::glyph_out_of_range;
+    *covered = (bits[word] >> bit & 1u) != 0;
+    return SfntStatus::ok;
 }
 
 } // namespace maicord

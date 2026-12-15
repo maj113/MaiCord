@@ -18,10 +18,13 @@ inline BoldPoint load(const GlyphPathCommand& c, u32 slot) noexcept {
     const float x = slot == 0 ? c.x1 : slot == 1 ? c.x2 : c.x3, y = slot == 0 ? c.y1 : slot == 1 ? c.y2 : c.y3;
     return {x, -static_cast<double>(y)};
 }
-float stored(double value) noexcept { const float result = static_cast<float>(value); return result == 0 ? 0.f : result; }
-void store(GlyphPathCommand& c, u32 slot, BoldPoint p) noexcept {
+// -0 + 0 is +0, and every other value adds zero unchanged.
+inline float stored(double value) noexcept { return static_cast<float>(value) + 0.f; }
+// Stores the point and gives its floats.
+inline cff_detail::FloatPair store(GlyphPathCommand& c, u32 slot, BoldPoint p) noexcept {
     const float x = stored(p.x), y = stored(-p.y);
     if (slot == 0) { c.x1 = x; c.y1 = y; } else if (slot == 1) { c.x2 = x; c.y2 = y; } else { c.x3 = x; c.y3 = y; }
+    return {x, y};
 }
 // A point of the contour whose commands run from `begin` to the one before `end`. step() goes to the next point, and
 // from the last point back to the first.
@@ -32,23 +35,23 @@ inline void step(const GlyphPathCommand* c, u32 begin, u32 end, Cursor& at) noex
     if (++at.command == end) at.command = begin;
 }
 // The command after the last of the contour that starts at `begin`, and the contour's point count.
-u32 contour_end(const GlyphPathCommand* c, u32 count, u32 begin, u32* points) noexcept {
+inline u32 contour_end(const GlyphPathCommand* c, u32 count, u32 begin, u32* points) noexcept {
     u32 end = begin + 1;
     *points = point_count(c[begin].kind);
     while (end < count && point_count(c[end].kind)) *points += point_count(c[end++].kind);
     return end;
 }
-double sign(double value) noexcept { return value > 0 ? 1 : value < 0 ? -1 : 0; }
+inline double sign(double value) noexcept { return value > 0 ? 1 : value < 0 ? -1 : 0; }
 // DirectWrite widens a CFF face by 1310/65536 em on both axes: 2% of an em, truncated to 16.16.
 constexpr double bold_strength = 1310.0 / 65536.0;
 // The corner of the pen square that the edge from `from` to `to` moves to: on each axis the side its outward normal
 // points to, or the middle when the normal has no part on that axis.
-BoldPoint pen(BoldPoint from, BoldPoint to, double orientation) noexcept {
+inline BoldPoint pen(BoldPoint from, BoldPoint to, double orientation) noexcept {
     constexpr double half = bold_strength / 2;
     return {half * (1 + orientation * sign(to.y - from.y)), half * (1 - orientation * sign(to.x - from.x))};
 }
 // A NaN from a degenerate meeting becomes 0.
-double clamped(double value) noexcept { return value > 0 ? (value < bold_strength ? value : bold_strength) : 0; }
+inline double clamped(double value) noexcept { return value > 0 ? (value < bold_strength ? value : bold_strength) : 0; }
 } // namespace
 
 void cff_bold(GlyphOutline* outline) noexcept {
@@ -71,6 +74,8 @@ void cff_bold(GlyphOutline* outline) noexcept {
         begin = end + 1;
     }
     const double orientation = area > 0 ? 1 : -1;
+    // The bounds of the moved points. The commands hold no negative zero (stored()).
+    cff_detail::Extent extent;
     for (u32 begin = 0, points = 0; begin < count;) {
         const u32 end = contour_end(c, count, begin, &points);
         // The points move in place. The wrap-around needs the original of the first point and of the first point
@@ -88,13 +93,13 @@ void cff_bold(GlyphOutline* outline) noexcept {
         const u32 contour = begin;
         begin = end + 1;
         // A contour of one repeated point does not move.
-        if (same(second, first)) continue;
+        if (same(second, first)) { extent.cover({c[contour].x1, c[contour].y1}); continue; }
         BoldPoint last = first, moved = first;
         at = {contour, 0};
         for (u32 i = 0; i < points; ++i, step(c, contour, end, at)) {
             const BoldPoint p = load(c[at.command], at.slot);
             // A repeated point moves with the point it repeats: both have the same neighbours.
-            if (i && same(p, last)) { store(c[at.command], at.slot, moved); continue; }
+            if (i && same(p, last)) { extent.cover(store(c[at.command], at.slot, moved)); continue; }
             if (i) previous = last;
             BoldPoint next = p;
             Cursor scan = at;
@@ -117,13 +122,12 @@ void cff_bold(GlyphOutline* outline) noexcept {
                 }
             }
             moved = {p.x + clamped(offset.x), p.y + clamped(offset.y)};
-            store(c[at.command], at.slot, moved);
+            extent.cover(store(c[at.command], at.slot, moved));
             last = p;
         }
     }
-    // The commands hold no negative zero (positive_zero, store()): their floats have the bounds of the points.
     outline->has_bounds = false;
-    cff_detail::outline_bounds(outline);
+    extent.store(outline);
 }
 #pragma float_control(pop)
 } // namespace maicord

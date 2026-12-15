@@ -1,4 +1,4 @@
-SfntGsubExecutableLookup direct_lookups[128];
+SfntGsubExecutableLookup direct_lookups[128]{};
 SfntGsubExecutableSubtable direct_subtables[1024];SfntCoverage direct_coverages[1024];SfntClassDef direct_classes[128];
 u64 direct_entries=0,direct_limits=0;
 bool direct_preparation(const SfntLayout& layout,const SfntGdef& gdef,u32 limit) noexcept {

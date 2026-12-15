@@ -7,19 +7,13 @@
 #include "maicord/text/fonts/family.hpp"
 #include "maicord/text/fonts/geometry.hpp"
 
-#include "../../support/test_output.hpp"
+#include "../../support/test_check.hpp"
 #include "../../support/text_seams.hpp"
 
 namespace maicord {
 namespace {
 
 #include "../../generated/cff2_collection_fixture.inc"
-
-u32 g_failures = 0;
-
-void check(bool valid, const char* label) noexcept {
-    test_check(&g_failures, valid, label);
-}
 
 GlyphPathCommand g_commands[64];
 
@@ -30,9 +24,7 @@ GlyphOutline outline() noexcept {
     return out;
 }
 
-bool near(float a, float b) noexcept {
-    return a >= b - 1.e-6f && a <= b + 1.e-6f;
-}
+bool near(float a, float b) noexcept { return a >= b - 1.e-6f && a <= b + 1.e-6f; }
 
 // The 300 by 50 box every fixture glyph draws, its first corner at (x, 100) in design units: a move, three lines and
 // the close.
@@ -81,11 +73,9 @@ void test_face(u32 index, const char* family) noexcept {
               candidates.count == 3,
           "family_candidates");
     u32 length = 0;
-    while (family[length])
-        ++length;
+    while (family[length]) ++length;
     bool same = resolved.units == length;
-    for (u32 i = 0; same && i < length; ++i)
-        same = name[i] == static_cast<u8>(family[i]);
+    for (u32 i = 0; same && i < length; ++i) same = name[i] == static_cast<u8>(family[i]);
     check(same, "family_name");
     NativeFontCandidate regular{};
     check(native_font_candidate(candidates, 1, &regular) == SfntStatus::ok && regular.properties.weight == 400,
@@ -127,7 +117,6 @@ void test_face(u32 index, const char* family) noexcept {
     }
 }
 
-// The fixture's bytes with one change, for the refusals.
 u8 g_copy[sizeof(cff2_collection_fixture)];
 
 ConstSlice<u8> cff2_table(SfntFace* face) noexcept {
@@ -142,8 +131,7 @@ ConstSlice<u8> cff2_table(SfntFace* face) noexcept {
 // The first occurrence of `pattern` in the CFF2 table, as a writable pointer into the copy.
 u8* find(ConstSlice<u8> table, const u8* pattern, u32 bytes) noexcept {
     for (u32 at = 0; at + bytes <= table.count; ++at)
-        if (bytes_equal(table.data + at, pattern, bytes))
-            return const_cast<u8*>(table.data + at);
+        if (bytes_equal(table.data + at, pattern, bytes)) return const_cast<u8*>(table.data + at);
     return nullptr;
 }
 
@@ -198,19 +186,16 @@ void test_bit_flips() noexcept {
             const ConstSlice<u8> table = cff2_table(&face);
             const_cast<u8*>(table.data)[at] ^= static_cast<u8>(1u << bit);
             FontGeometry geometry{};
-            if (font_geometry_open(face, &geometry) != SfntStatus::ok)
-                continue;
+            if (font_geometry_open(face, &geometry) != SfntStatus::ok) continue;
             ++opened;
             for (u32 settings = 0; settings < 2; ++settings) {
                 FontGeometryInstance instance{};
-                if (instance_at(geometry, {&heavy, settings}, &instance) != SfntStatus::ok)
-                    continue;
+                if (instance_at(geometry, {&heavy, settings}, &instance) != SfntStatus::ok) continue;
                 for (u16 glyph = 0; glyph < 4; ++glyph) {
                     auto out = outline();
                     if (font_geometry_outline(instance, glyph, nullptr, &out, 10000) == SfntStatus::ok)
                         ++drawn;
-                    else if (out.count || !out.rejected)
-                        ++bad;
+                    else if (out.count || !out.rejected) ++bad;
                 }
             }
         }

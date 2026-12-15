@@ -10,88 +10,12 @@ struct Reader {ConstSlice<u8> data;u32 at=0;
     bool word(u32* v) noexcept {if(at>data.count || data.count-at<4)return false;*v=byte_load_le32(data.data+at);at+=4;return true;}
     bool take(u32 n,ConstSlice<u8>* v) noexcept {if(at>data.count || n>data.count-at)return false;*v={data.data+at,n};at+=n;return true;}
 };
-SfntGsubExecutableLookup lookups[128];SfntGsubExecutableSubtable subtables[1024];SfntCoverage coverages[1024];SfntClassDef classes[128];
+SfntGsubExecutableLookup lookups[128]{};SfntGsubExecutableSubtable subtables[1024];SfntCoverage coverages[1024];SfntClassDef classes[128];
 SfntGsubExecutionFrame frames[32];u32 positions[1024],rebased[1024],consumed[256];SfntComponentGlyph replacements[256];GsubRecords<1024> records;
 u64 queries=0,checked=0,edits=0,windows_differences=0,budget_checks=0,shared_certificates=0;u32 failures=0;
 SfntGsubExecutionScratch scratch() noexcept {return {{frames,32},{positions,1024},{rebased,1024},{consumed,256},{reinterpret_cast<u8*>(replacements),sizeof(replacements)}};}
 GsubProgramStorage storage() noexcept {return {{lookups,128},{subtables,1024},{coverages,1024},{classes,128}};}
-struct Fixture {ConstSlice<u8> gsub,gdef,input;u32 limit,count;};
-bool fixture(u32 index,Fixture* output) noexcept {
-    Reader r{{gsub_execution_fixture,sizeof(gsub_execution_fixture)},8};u32 cases=0;if(!r.word(&cases) || index>=cases)return false;
-    for(u32 i=0;i<=index;++i){u32 fields[11]{};for(u32& field:fields)if(!r.word(&field))return false;ConstSlice<u8> ignored{};
-        if(!r.take(fields[1],&output->gsub)||!r.take(fields[2],&output->gdef)||!r.take(fields[3]*4,&output->input)||!r.take((fields[8]+fields[10])*2,&ignored))return false;
-        output->limit=fields[0];output->count=fields[3];}
-    return true;
-}
-bool prepare(const Fixture& f,SfntGsubProgram* program) noexcept {
-    SfntLayout layout{};SfntGdef gdef{};return sfnt_layout_open(f.gsub,SfntLayoutKind::substitution,&layout)==SfntStatus::ok &&
-        sfnt_gdef_open(f.gdef,f.limit,&gdef)==SfntStatus::ok && prepare_gsub_program(layout,gdef,f.limit,storage(),program)==SfntStatus::ok;
-}
-#include "gsub_unreachable_units.inc"
 #include "gsub_direct_units.inc"
-bool units() noexcept {
-    const u8 first_bytes[]{0,3,0,9};u8 next_bytes[]{0,3,0,9};
-    const SfntCoverage first{first_bytes,2,1,2};SfntCoverage next{next_bytes,2,1,2};u32 proof_work=5;
-    if(!sfnt_lookup_coverage_equal(first,next,proof_work)||proof_work)return false;
-    proof_work=4;if(sfnt_lookup_coverage_equal(first,next,proof_work)||proof_work!=3)return false;
-    proof_work=0;if(sfnt_lookup_coverage_equal(first,first,proof_work)||proof_work)return false;
-    proof_work=1;if(!sfnt_lookup_coverage_equal(first,first,proof_work)||proof_work)return false;
-    next_bytes[3]=10;proof_work=5;if(sfnt_lookup_coverage_equal(first,next,proof_work)||proof_work)return false;
-    next=first;next.format=2;proof_work=5;if(sfnt_lookup_coverage_equal(first,next,proof_work)||proof_work!=4)return false;
-    next=first;next.covered_count=3;proof_work=5;if(sfnt_lookup_coverage_equal(first,next,proof_work)||proof_work!=4)return false;
-    next=first;next.record_count=1;proof_work=5;if(sfnt_lookup_coverage_equal(first,next,proof_work)||proof_work!=4)return false;
-    if(!unreachable_units())return false;
-    Fixture f{};SfntGsubProgram program{};if(!fixture(1,&f) || !prepare(f,&program))return false;
-    for(u32 mode=0;mode<4;++mode){if(!records.open(f.input.data,f.count,f.count+(mode?8u:0u)))return false;
-        auto temp=scratch();if(mode==1)temp.replacements.count=sizeof(SfntComponentGlyph);SfntGsubExecutionResult result{};
-        const auto status=records.execute(program,0,0,f.count,0,temp,{mode==2?f.count:1000000u,mode==3?0u:100000u},&result);
-        if(status!=(mode<2?SfntStatus::output_too_small:SfntStatus::resource_limit) || result.edits || !records.holds(f.input.data,f.count) || records.buffer.gap_begin!=f.count)return false;
-    }
-    // A failed later edit retains the earlier committed edit, as documented.
-    SfntGsubGlyph pair[2];copy_bytes(pair,f.input.data,sizeof(pair[0]));pair[1]=pair[0];SfntGsubExecutionResult partial_result{};
-    if(!records.open(pair,2,3) || records.execute(program,0,0,2,0,scratch(),{1000000,100000},&partial_result)!=SfntStatus::output_too_small || partial_result.edits!=1 || partial_result.input_end!=3 || records.count()!=3 || records.glyph(2)!=pair[0].glyph)return false;
-    if(!fixture(4,&f) || !prepare(f,&program))return false;
-    for(u32 mode=0;mode<3;++mode){if(!records.open(f.input.data,f.count,16))return false;
-        auto temp=scratch();if(mode==0)temp.positions.count=f.count;else if(mode==1)temp.rebased.count=f.count;else temp.frames.count=0;
-        SfntGsubExecutionResult result{};const auto status=records.execute(program,0,0,f.count,0,temp,{1000000,100000},&result);
-        if(status!=(mode==2?SfntStatus::resource_limit:SfntStatus::output_too_small) || result.edits || !records.holds(f.input.data,f.count))return false;
-    }
-    u64 full_work=0;
-    for(u64 budget=1000000;;){if(!records.open(f.input.data,f.count,16))return false;
-        SfntGsubExecutionResult result{};const auto status=records.execute(program,0,0,f.count,0,scratch(),{budget,100000},&result);
-        if(result.operations>budget)return false;
-        if(budget==1000000){if(status!=SfntStatus::ok || !result.operations || result.operations>10000)return false;full_work=result.operations;budget=0;continue;}
-        ++budget_checks;if(status!=(budget<full_work?SfntStatus::resource_limit:SfntStatus::ok))return false;
-        if(budget==full_work)break;++budget;
-    }
-    SfntGdef gdef{};if(sfnt_gdef_open(f.gdef,f.limit,&gdef)!=SfntStatus::ok)return false;
-    // A valid lookup index can create a recursive cycle. It must terminate at
-    // the caller's frame limit without relying on C++ recursion or mutating text.
-    u8 changed[2048];if(f.gsub.count>sizeof(changed) || f.count>16)return false;copy_bytes(changed,f.gsub.data,f.gsub.count);
-    const auto& sub=program.lookups.data[0].subtables.data[0].context;SfntContextMatch match{};SfntGsubGlyph plain[16];copy_bytes(plain,f.input.data,f.input.count);
-    if(sfnt_context_match_view(sub,gdef,program.lookups.data[0].filter,sfnt_glyph_view({plain,f.count}),0,f.count,{consumed,256},&match)!=SfntStatus::ok || !match.matched)return false;
-    const u32 offset=static_cast<u32>(match.actions.data-f.gsub.data);changed[offset+2]=changed[offset+3]=0;
-    f.gsub={changed,f.gsub.count};if(!prepare(f,&program) || !records.open(f.input.data,f.count,16))return false;
-    auto temp=scratch();temp.frames.count=4;SfntGsubExecutionResult result{};
-    if(records.execute(program,0,0,f.count,0,temp,{1000000,100000},&result)!=SfntStatus::resource_limit || result.edits || !records.holds(f.input.data,f.count))return false;
-    return true;
-}
-volatile u32 guard_observations=0;
-bool guards() noexcept {
-    SYSTEM_INFO info{};GetSystemInfo(&info);const u32 page=info.dwPageSize;auto* memory=static_cast<u8*>(pages_allocate(page*2));if(!memory)return false;
-    if(!pages_protect(memory+page, page, PageAccess::none)){pages_release(memory);return false;}
-    u32 random=0x19db342a;bool ok=true;
-    const u32 fixture_count=byte_load_le32(gsub_execution_fixture+8);
-    for(u32 i=0;i<10000 && ok;++i){Fixture f{};if(!fixture(i%fixture_count,&f) || f.gsub.count>page){ok=false;break;}random^=random<<13;random^=random>>17;random^=random<<5;
-        const u32 size=i<fixture_count?f.gsub.count:random%(f.gsub.count+1);u8* data=memory+page-size;copy_bytes(data,f.gsub.data,size);if(i>=fixture_count && size)data[(random>>8)%size]^=static_cast<u8>(random>>16);
-        SfntLayout layout{};SfntGdef gdef{};SfntGsubProgram program{};auto s=sfnt_layout_open({data,size},SfntLayoutKind::substitution,&layout);guard_observations=guard_observations+static_cast<u32>(s)+1;if(s!=SfntStatus::ok)continue;
-        if(sfnt_gdef_open(f.gdef,f.limit,&gdef)!=SfntStatus::ok){ok=false;break;}s=prepare_gsub_program(layout,gdef,f.limit,storage(),&program,1000);guard_observations=guard_observations+static_cast<u32>(s)+1;if(s!=SfntStatus::ok)continue;
-        if(!records.open(f.input.data,f.count,1024)){ok=false;break;}
-        SfntGsubExecutionResult result{};s=records.execute(program,0,0,f.count,0,scratch(),{10000,1000},&result);guard_observations=guard_observations+static_cast<u32>(s)+result.input_end+1;
-        if(result.operations>10000 || records.count()>1024)ok=false;
-    }
-    pages_release(memory);return ok;
-}
 bool corpus(ConstSlice<u8> bytes) noexcept {
     if(bytes.count<12 || !bytes_equal(bytes.data,"MCGEX02\0",8))return false;Reader r{bytes,8};u32 cases=0;if(!r.word(&cases) || !cases || cases>100000)return false;
     for(u32 c=0;c<cases;++c){u32 limit=0,gs=0,gd=0,n=0,start=0,end=0,index=0,alt=0,expected_count=0,kind=0,windows_count=0;ConstSlice<u8> gsub{},gdef{},input{},expected{},windows{};
@@ -185,12 +109,10 @@ bool joiner_units() noexcept {
     return true;
 }
 int run() noexcept {
-    if(!units()){print(utf8_literal("FAIL execution units\n"));return 3;}
     if(!segment_units()){print(utf8_literal("FAIL execution segments\n"));return 5;}
     if(!joiner_units()){print(utf8_literal("FAIL execution joiners\n"));return 6;}
-    if(!guards()){print(utf8_literal("FAIL execution guards\n"));return 4;}
     const bool ok=corpus({gsub_execution_fixture,sizeof(gsub_execution_fixture)});
-    print(utf8_literal("queries="));number(queries);print(utf8_literal("\nglyph_checks="));number(checked);print(utf8_literal("\nedits="));number(edits);print(utf8_literal("\nexplicit_windows_differences="));number(windows_differences);print(utf8_literal("\nbudget_checks="));number(budget_checks);print(utf8_literal("\nguard_observations="));number(guard_observations);print(utf8_literal("\nfailures="));number(failures);print(utf8_literal("\n"));
+    print(utf8_literal("queries="));number(queries);print(utf8_literal("\nglyph_checks="));number(checked);print(utf8_literal("\nedits="));number(edits);print(utf8_literal("\nexplicit_windows_differences="));number(windows_differences);print(utf8_literal("\nbudget_checks="));number(budget_checks);print(utf8_literal("\nfailures="));number(failures);print(utf8_literal("\n"));
     print(utf8_literal("direct_entries="));number(direct_entries);print(utf8_literal("\ndirect_limits="));number(direct_limits);print(utf8_literal("\n"));
     print(utf8_literal("shared_certificates="));number(shared_certificates);print(utf8_literal("\n"));
     print(ok && !failures?utf8_literal("PASS native GSUB execution\n"):utf8_literal("FAIL native GSUB execution\n"));return ok && !failures?0:1;

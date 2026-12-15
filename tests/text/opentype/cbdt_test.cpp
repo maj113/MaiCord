@@ -1,31 +1,28 @@
-// CBLC/CBDT: the generated fixture (every index subtable format, every PNG image format, three strikes) for the exact
-// behaviour, and the installed Noto Color Emoji for the real thing (Linux: through the system font locator).
-// argv[1]: none runs both; "--fixture" only the fixture.
+// CBLC/CBDT and sbix: the generated fixtures (CBDT: every index subtable format, every PNG image format, three strikes;
+// sbix: PNG, 'dupe' and an unsupported graphic, two strikes) for the exact behaviour, and the installed Noto Color Emoji
+// (or MAICORD_TEST_EMOJI_FONT) for the real thing (Linux: through the system font locator).
+// argv[1]: none runs all; "--fixture" only the fixtures.
 #include "maicord/core/byte_order.hpp"
 #include "maicord/core/memory.hpp"
 #include "maicord/core/slice.hpp"
 #include "maicord/os/file.hpp"
 #include "maicord/platform/font/system_font_locator.hpp"
 #include "maicord/sys/linux/process.hpp"
+#include "maicord/text/fonts/geometry.hpp"
 #include "maicord/text/opentype/bitmap_color.hpp"
 
 #include "../../support/test_output.hpp"
 
 namespace maicord {
 #include "../../generated/cbdt_fixture.inc"
+#include "../../generated/sbix_fixture.inc"
 namespace {
 
 u32 g_checks = 0;
 u32 g_failures = 0;
 
 void check(bool condition, const char* name) noexcept {
-    ++g_checks;
-    if (!condition) {
-        ++g_failures;
-        test_write_text("FAIL ");
-        test_write_text(name);
-        test_write_text("\n");
-    }
+    test_check_counted(&g_checks, &g_failures, condition, name);
 }
 
 bool is_png(const CbdtGlyph& glyph) noexcept {
@@ -35,8 +32,7 @@ bool is_png(const CbdtGlyph& glyph) noexcept {
 
 u32 total_alpha(const BitmapColorGlyph& tile) noexcept {
     u32 sum = 0;
-    for (u32 i = 0; i < tile.width * tile.height; ++i)
-        sum += tile.pixels[i] >> 24;
+    for (u32 i = 0; i < tile.width * tile.height; ++i) sum += tile.pixels[i] >> 24;
     return sum;
 }
 
@@ -45,15 +41,12 @@ bool premultiplied(const BitmapColorGlyph& tile) noexcept {
     for (u32 i = 0; i < tile.width * tile.height; ++i) {
         const u32 p = tile.pixels[i];
         const u32 a = p >> 24;
-        if ((p & 0xFF) > a || ((p >> 8) & 0xFF) > a || ((p >> 16) & 0xFF) > a)
-            return false;
+        if ((p & 0xFF) > a || ((p >> 8) & 0xFF) > a || ((p >> 16) & 0xFF) > a) return false;
     }
     return true;
 }
 
-constexpr u32 pack(u32 r, u32 g, u32 b, u32 a) noexcept {
-    return r | g << 8 | b << 16 | a << 24;
-}
+constexpr u32 pack(u32 r, u32 g, u32 b, u32 a) noexcept { return r | g << 8 | b << 16 | a << 24; }
 
 struct Scratch {
     Arena arena{};
@@ -112,8 +105,8 @@ void test_fixture() noexcept {
     check(cbdt_glyph(font, 5, 1, &glyph) == SfntStatus::invalid_input, "strike_index_invalid");
 
     // Strike selection: the smallest strike at least the target size, else the largest, skipping strikes without
-    // the glyph. It returns the glyph's image in that strike.
-    u32 selected = 99;
+    // the glyph. It returns the strike and the glyph's image in it.
+    CbdtStrike selected{};
     const struct {
         float size;
         u16 glyph;
@@ -126,10 +119,11 @@ void test_fixture() noexcept {
         {40, 4, 0, "select_only_strike_with_glyph"}, {100, 2, 2, "select_100_glyph_2"},
     };
     for (const auto& test : selections) {
-        selected = 99;
+        selected = {};
         CbdtGlyph expected{};
         check(cbdt_select_strike(font, test.size, test.glyph, &selected, &glyph) == SfntStatus::ok &&
-                  selected == test.strike && cbdt_glyph(font, test.strike, test.glyph, &expected) == SfntStatus::ok &&
+                  cbdt_strike(font, test.strike, &strike) == SfntStatus::ok && selected.ppem_y == strike.ppem_y &&
+                  cbdt_glyph(font, test.strike, test.glyph, &expected) == SfntStatus::ok &&
                   glyph.png.data == expected.png.data && glyph.png.count == expected.png.count &&
                   glyph.width == expected.width && glyph.advance == expected.advance,
               test.name);
@@ -229,12 +223,107 @@ void test_fixture() noexcept {
     check(cbdt_glyph(broken_font, 0, 1, &glyph) == SfntStatus::truncated, "broken_offset_truncated");
 }
 
-// The installed Noto Color Emoji: the first strike, a few emoji at several sizes, then every glyph of the strike.
+// sbix: the generated fixture (tests/generated/sbix_fixture.inc describes it) through the same calls.
+void test_sbix_fixture() noexcept {
+    SfntFace face{};
+    CbdtFont font{};
+    check(sfnt_open({sbix_fixture, sizeof(sbix_fixture)}, 0, &face) == SfntStatus::ok &&
+              cbdt_open(face, &font) == SfntStatus::ok && font.sbix.data && font.strike_count == 2 &&
+              font.glyph_count == 5,
+          "sbix_open");
+    // The text engine draws it from its images, never from outlines.
+    FontGeometry geometry{};
+    check(font_geometry_open(face, &geometry) == SfntStatus::ok && geometry.kind == FontGeometryKind::bitmap,
+          "sbix_geometry_is_bitmap");
+    CbdtStrike strike{};
+    check(cbdt_strike(font, 0, &strike) == SfntStatus::ok && strike.ppem_y == 16 && strike.first_glyph == 0 &&
+              strike.last_glyph == 4,
+          "sbix_strike_16");
+    check(cbdt_strike(font, 1, &strike) == SfntStatus::ok && strike.ppem_y == 32, "sbix_strike_32");
+    check(cbdt_strike(font, 2, &strike) == SfntStatus::invalid_input, "sbix_strike_range");
+    // The bitmap's top above the baseline is its bottom's origin offset plus its height; the advance is hmtx's in the
+    // strike's pixels.
+    const struct {
+        u32 strike;
+        u16 glyph;
+        u16 width, height;
+        i16 bearing_x, bearing_y;
+        u16 advance;
+        const char* name;
+    } cases[] = {
+        {0, 1, 4, 4, 1, 3, 16, "sbix_png_16"},   {1, 1, 8, 8, 2, 6, 32, "sbix_png_32"},
+        {0, 2, 4, 4, 1, 3, 16, "sbix_dupe_16"},  {1, 3, 6, 6, -1, 3, 24, "sbix_png_32_advance_750"},
+    };
+    for (const auto& test : cases) {
+        CbdtGlyph glyph{};
+        check(cbdt_glyph(font, test.strike, test.glyph, &glyph) == SfntStatus::ok && is_png(glyph) &&
+                  glyph.width == test.width && glyph.height == test.height && glyph.bearing_x == test.bearing_x &&
+                  glyph.bearing_y == test.bearing_y && glyph.advance == test.advance,
+              test.name);
+    }
+    CbdtGlyph glyph{}, original{};
+    check(cbdt_glyph(font, 0, 2, &glyph) == SfntStatus::ok && cbdt_glyph(font, 0, 1, &original) == SfntStatus::ok &&
+              glyph.png.data == original.png.data,
+          "sbix_dupe_shares_the_graphic");
+    check(cbdt_glyph(font, 0, 3, &glyph) == SfntStatus::unsupported, "sbix_jpg_unsupported");
+    check(cbdt_glyph(font, 0, 4, &glyph) == SfntStatus::glyph_out_of_range, "sbix_no_graphic");
+    check(cbdt_glyph(font, 0, 0, &glyph) == SfntStatus::glyph_out_of_range, "sbix_notdef_no_graphic");
+    CbdtStrike selected{};
+    check(cbdt_select_strike(font, 16, 1, &selected, &glyph) == SfntStatus::ok && selected.ppem_y == 16,
+          "sbix_select_exact");
+    check(cbdt_select_strike(font, 20, 1, &selected, &glyph) == SfntStatus::ok && selected.ppem_y == 32,
+          "sbix_select_next_up");
+    check(cbdt_select_strike(font, 12, 3, &selected, &glyph) == SfntStatus::ok && selected.ppem_y == 32,
+          "sbix_select_skips_unsupported_graphic");
+    check(cbdt_select_strike(font, 16, 4, &selected, &glyph) == SfntStatus::glyph_out_of_range, "sbix_select_missing");
+
+    Scratch scratch;
+    BitmapColorGlyph tile{};
+    check(bitmap_color_glyph_build(font, 1, 16, &scratch.arena, &tile) == SfntStatus::ok && tile.width == 4 &&
+              tile.height == 4 && tile.left == 1 && tile.top == -3 && tile.advance == 16.0f,
+          "sbix_raster_geometry");
+    if (tile.pixels)
+        check(tile.pixels[0] == pack(255, 0, 0, 255) && tile.pixels[3] == 0 && tile.pixels[3 * 4 + 2] == pack(255, 0, 0, 255),
+              "sbix_raster_pixels");
+    scratch.arena.offset = 0;
+    check(bitmap_color_glyph_build(font, 3, 32, &scratch.arena, &tile) == SfntStatus::ok && tile.width == 6 &&
+              tile.left == -1 && tile.top == -3 && tile.pixels && tile.pixels[0] == pack(0, 0, 255, 255),
+          "sbix_raster_other_strike");
+    scratch.arena.offset = 0;
+
+    // A duplicate of a duplicate, and a strike whose offset array runs past the table, fail with a status.
+    u8 copy[sizeof(sbix_fixture)];
+    copy_bytes(copy, sbix_fixture, sizeof(sbix_fixture));
+    u32 dupe = 0;
+    while (dupe + 4 < sizeof(copy) && !bytes_equal(copy + dupe, "dupe", 4)) ++dupe;
+    copy[dupe + 4] = 0;
+    copy[dupe + 5] = 2; // glyph 2 names itself
+    SfntFace broken{};
+    CbdtFont broken_font{};
+    check(sfnt_open({copy, sizeof(copy)}, 0, &broken) == SfntStatus::ok && cbdt_open(broken, &broken_font) == SfntStatus::ok &&
+              cbdt_glyph(broken_font, 0, 2, &glyph) == SfntStatus::malformed,
+          "sbix_dupe_chain_refused");
+    ConstSlice<u8> table{};
+    check(sfnt_table(face, sfnt_tag('s', 'b', 'i', 'x'), &table) == SfntStatus::ok, "sbix_table");
+    copy_bytes(copy, sbix_fixture, sizeof(sbix_fixture));
+    const u32 sbix_at = static_cast<u32>(table.data - sbix_fixture);
+    copy[sbix_at + 12] = 0x7F; // the second strike's offset, far past the table
+    check(sfnt_open({copy, sizeof(copy)}, 0, &broken) == SfntStatus::ok &&
+              cbdt_open(broken, &broken_font) == SfntStatus::truncated,
+          "sbix_strike_past_table");
+}
+
+// The installed Noto Color Emoji (or MAICORD_TEST_EMOJI_FONT, a font file of either format, such as an Android
+// system image's): the first strike, a few emoji at several sizes, then every glyph of the strike.
 void test_noto(bool strict) noexcept {
     SystemFontLocator locator{};
     const u16 name[] = {'N', 'o', 't', 'o', ' ', 'C', 'o', 'l', 'o', 'r', ' ', 'E', 'm', 'o', 'j', 'i'};
     SystemFontFile located{};
-    const bool found = system_font_locator_find(&locator, {{name, 16}, 400, false}, &located);
+    const char* override_path = environment_get("MAICORD_TEST_EMOJI_FONT");
+    bool found = override_path && override_path[0];
+    for (u32 i = 0; found && i + 1 < kSystemFontPathCapacity && override_path[i]; ++i)
+        located.path[i] = static_cast<wchar_t>(override_path[i]);
+    if (!found) found = system_font_locator_find(&locator, {{name, 16}, 400, false}, &located);
     system_font_locator_release(&locator);
     if (!found) {
         check(!strict, "noto_color_emoji_installed");
@@ -243,14 +332,12 @@ void test_noto(bool strict) noexcept {
     }
     const FileHandle file = file_open(located.path, {FileAccess::read, FileCreate::existing, kFileShareRead, 0});
     check(file != INVALID_HANDLE_VALUE, "noto_open");
-    if (file == INVALID_HANDLE_VALUE)
-        return;
+    if (file == INVALID_HANDLE_VALUE) return;
     FileMap map{};
     const bool mapped = file_map(file, false, 0, &map);
     file_close(file);
     check(mapped, "noto_map");
-    if (!mapped)
-        return;
+    if (!mapped) return;
     SfntFace face{};
     SfntCmap cmap{};
     CbdtFont font{};
@@ -262,7 +349,7 @@ void test_noto(bool strict) noexcept {
     if (cbdt_status == SfntStatus::missing_table) {
         // A COLR build of the font (Fedora 43 and later): the COLRv1 path reads it, not this one.
         file_unmap(&map);
-        test_write_text("SKIP noto: this Noto Color Emoji has no CBDT\n");
+        test_write_text("SKIP noto: this Noto Color Emoji has no CBDT or sbix\n");
         return;
     }
     check(cbdt_status == SfntStatus::ok, "noto_cbdt_open");
@@ -271,27 +358,31 @@ void test_noto(bool strict) noexcept {
         return;
     }
 
+    // Some strike is large enough for a UI emoji without enlarging (sbix lists its strikes in any order).
     CbdtStrike strike{};
-    check(cbdt_strike(font, 0, &strike) == SfntStatus::ok && strike.ppem_y >= 64,
-          "noto_strike");
+    u32 largest = 0;
+    for (u32 i = 0; i < font.strike_count; ++i)
+        if (cbdt_strike(font, i, &strike) == SfntStatus::ok && strike.ppem_y > largest)
+            largest = strike.ppem_y;
+    check(cbdt_strike(font, 0, &strike) == SfntStatus::ok && largest >= 64, "noto_strike");
 
     Scratch scratch;
+    // The regional indicator is in Noto Color Emoji on Linux; Android keeps the flags in NotoColorEmojiFlags.ttf.
     const u32 scalars[] = {0x1F600, 0x2764, 0x1F44D, 0x1F680, 0x1F1E6};
     const float sizes[] = {12, 16, 20, 32, 48, 109, 160};
     for (u32 scalar : scalars) {
         u16 glyph = 0;
         if (sfnt_cmap_glyph(cmap, scalar, 0, &glyph) != SfntStatus::ok || glyph == 0) {
-            check(false, "noto_cmap_glyph");
+            check(scalar == 0x1F1E6 && font.sbix.data, "noto_cmap_glyph");
             continue;
         }
         CbdtGlyph image{};
-        u32 index = 0;
-        check(cbdt_select_strike(font, 109, glyph, &index, &image) == SfntStatus::ok && is_png(image) &&
+        CbdtStrike chosen{};
+        check(cbdt_select_strike(font, 109, glyph, &chosen, &image) == SfntStatus::ok && is_png(image) &&
                   image.width > 0 &&
                   image.height > 0 && image.advance > 0,
               "noto_glyph");
         u32 reference_mass = 0;
-        u32 reference_width = 0;
         for (float size : sizes) {
             scratch.arena.offset = 0;
             BitmapColorGlyph tile{};
@@ -313,13 +404,11 @@ void test_noto(bool strict) noexcept {
                 test_write_u64(static_cast<u64>(static_cast<i64>(tile.top)));
                 test_write_text("\n");
             }
-            if (!ok)
-                continue;
+            if (!ok) continue;
             const u32 mass = total_alpha(tile);
             check(mass > 0, "noto_alpha_present");
             if (size == 109) {
                 reference_mass = mass;
-                reference_width = tile.width;
                 // The first emoji's centre is opaque.
                 if (scalar == 0x1F600)
                     check((tile.pixels[(tile.height / 2) * tile.width + tile.width / 2] >> 24) == 255, "noto_centre_opaque");
@@ -331,7 +420,6 @@ void test_noto(bool strict) noexcept {
                 check(actual > expected * 0.9 && actual < expected * 1.1, "noto_alpha_mass_scales");
             }
         }
-        (void)reference_width;
     }
 
     // Every glyph the strike covers parses, and the ones it holds decode at a UI size.
@@ -342,8 +430,7 @@ void test_noto(bool strict) noexcept {
     for (u32 glyph = strike.first_glyph; glyph <= strike.last_glyph; ++glyph) {
         CbdtGlyph image{};
         const SfntStatus status = cbdt_glyph(font, 0, static_cast<u16>(glyph), &image);
-        if (status == SfntStatus::glyph_out_of_range)
-            continue;
+        if (status == SfntStatus::glyph_out_of_range) continue;
         if (status != SfntStatus::ok || !is_png(image)) {
             reader_ok = false;
             continue;
@@ -354,8 +441,7 @@ void test_noto(bool strict) noexcept {
         if (bitmap_color_glyph_build(font, static_cast<u16>(glyph), 20, &scratch.arena, &tile) == SfntStatus::ok &&
             premultiplied(tile))
             ++decoded;
-        else
-            decode_ok = false;
+        else decode_ok = false;
     }
     check(reader_ok, "noto_every_glyph_reads");
     check(decode_ok && decoded == present, "noto_every_glyph_decodes");
@@ -368,6 +454,7 @@ void test_noto(bool strict) noexcept {
 
 bool run(const char* mode) noexcept {
     test_fixture();
+    test_sbix_fixture();
     if (!c_string_equal(mode, "--fixture")) {
         const char* set = environment_get("MAICORD_TEST_FONT_SET");
         test_noto(set && c_string_equal(set, "ubuntu"));

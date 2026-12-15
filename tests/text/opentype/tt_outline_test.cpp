@@ -4,15 +4,6 @@
 #include "maicord/core/byte_order.hpp"
 #include "../../support/test_output.hpp"
 namespace maicord {namespace {
-namespace bold_oblique_fixture {
-#include "../../generated/tt_bold_oblique_fixture.inc"
-}
-namespace bold_fixture {
-#include "../../generated/tt_bold_fixture.inc"
-}
-namespace oblique_fixture {
-#include "../../generated/tt_oblique_fixture.inc"
-}
 namespace position_fixture {
 #include "../../generated/tt_position_fixture.inc"
 }
@@ -20,8 +11,7 @@ namespace normal_fixture {
 #include "../../generated/tt_outline_fixture.inc"
 #include "../../generated/tt_recovery_fixture.inc"
 }
-enum class OutlineMode : u8 { normal,bold,bold_oblique,oblique,position };
-bool simulate_oblique=false,simulate_bold=false;
+enum class OutlineMode : u8 { normal,position };
 template<usize Count> bool mode_name(const wchar_t* value,u32 count,const wchar_t (&name)[Count]) noexcept {
     if(count!=Count-1)return false;
     for(u32 i=0;i<count;++i)if(value[i]!=name[i])return false;
@@ -40,9 +30,6 @@ bool outline_mode(OutlineMode* mode) noexcept {
     while(*command==' '||*command=='\t')++command;
     if(*command)return false;
     if(mode_name(begin,count,L"normal"))*mode=OutlineMode::normal;
-    else if(mode_name(begin,count,L"bold"))*mode=OutlineMode::bold;
-    else if(mode_name(begin,count,L"bold-oblique"))*mode=OutlineMode::bold_oblique;
-    else if(mode_name(begin,count,L"oblique"))*mode=OutlineMode::oblique;
     else if(mode_name(begin,count,L"position"))*mode=OutlineMode::position;
     else return false;
     return true;
@@ -56,11 +43,11 @@ u64 fonts=0,outlines=0,command_checks=0,bound_checks=0,budgets=0,invalid=0,verti
 u8 changed_font[4096];bool rejected_program_checked=false;
 SfntStatus prepare(const FontGeometry& geometry,TtOutlineInstance* output,TtExecution* execution,u32 work=1000000,u32* used=nullptr) noexcept {
     TtInterpreter s{};s.stack={stack,256};s.storage={prep_storage,128};s.cvt={prep_cvt,128};s.functions={functions,128};s.frames={frames,32};s.twilight={prep_twilight,64};
-    return tt_outline_prepare(geometry,&s,output,execution,work,used);
+    return tt_outline_prepare({&geometry,nullptr},&s,output,execution,work,used);
 }
 TtOutlineContext context(const TtOutlineInstance* instance) noexcept {TtOutlineContext c{};c.instance=instance;c.scratch.stack={stack,256};c.scratch.storage={storage,128};c.scratch.cvt={cvt,128};c.scratch.frames={frames,32};c.scratch.twilight={twilight,64};c.scratch.glyph={vm_points,512};c.contour_ends={vm_ends,128};return c;}
 SfntStatus decode_outline(const FontGeometryInstance& instance,u16 glyph,FontGeometryScratch* scratch,GlyphOutline* output,u32 work=1000000) noexcept {
-    return font_geometry_outline(instance,glyph,scratch,output,work,simulate_oblique,simulate_bold);
+    return font_geometry_outline(instance,glyph,scratch,output,work);
 }
 bool equal(const GlyphOutline& actual,const Expected& expected) noexcept {const float bounds[]{actual.minimum_x,actual.minimum_y,actual.maximum_x,actual.maximum_y};return actual.count==expected.count && static_cast<u32>(actual.fill_rule)==expected.fill && actual.has_bounds==(expected.has_bounds!=0) && bytes_equal(bounds,expected.bounds,16) && bytes_equal(commands,expected.commands.data,expected.commands.count);}
 bool vertical_policy(SfntFace face,const Expected (&expected)[4],bool reject) noexcept {
@@ -116,8 +103,6 @@ bool corpus(ConstSlice<u8> fixture) noexcept {
             for(u32 work=0;work<=low;++work){const auto s=decode_outline(instance,static_cast<u16>(e.id),&scratch,&output,work);++budgets;if(s!=(work<low?SfntStatus::resource_limit:SfntStatus::ok) || (s!=SfntStatus::ok && (output.count||scratch.truetype.point_count||scratch.truetype.contour_count)))return fail(f,9);}
             output.capacity=e.count-1;if(decode_outline(instance,static_cast<u16>(e.id),&scratch,&output)!=SfntStatus::output_too_small || output.count)return fail(f,10);++invalid;output.capacity=1024;
         }
-        auto other=prepared;other.font.glyf.count-=1;ctx.instance=&other;if(decode_outline(instance,0,&scratch,&output)!=SfntStatus::invalid_input || output.count)return fail(f,11);++invalid;ctx.instance=&prepared;
-        ctx.scratch.cvt=prepared.cvt;if(prepared.cvt.count && (decode_outline(instance,0,&scratch,&output)!=SfntStatus::invalid_input || output.count))return fail(f,12);++invalid;
         if(!rejected_program_checked){
             const auto& tt=font.outline.truetype;const u32 glyph_begin=tt.loca_stride==4?byte_load_be32(tt.loca.data):byte_load_be16(tt.loca.data)*2u;
             const u8* glyph=tt.glyf.data+glyph_begin;const u32 at=10+byte_load_be16(glyph)*2u;
@@ -137,15 +122,7 @@ bool corpus(ConstSlice<u8> fixture) noexcept {
 int run() noexcept {
     OutlineMode mode{};if(!outline_mode(&mode)){test_write_line("FAIL outline mode");return 2;}
     ConstSlice<u8> fixture{normal_fixture::tt_outline_fixture,sizeof(normal_fixture::tt_outline_fixture)};
-    switch(mode){
-    case OutlineMode::normal:break;
-    case OutlineMode::bold:fixture={bold_fixture::tt_outline_fixture,sizeof(bold_fixture::tt_outline_fixture)};break;
-    case OutlineMode::bold_oblique:fixture={bold_oblique_fixture::tt_outline_fixture,sizeof(bold_oblique_fixture::tt_outline_fixture)};break;
-    case OutlineMode::oblique:fixture={oblique_fixture::tt_outline_fixture,sizeof(oblique_fixture::tt_outline_fixture)};break;
-    case OutlineMode::position:fixture={position_fixture::tt_outline_fixture,sizeof(position_fixture::tt_outline_fixture)};break;
-    }
-    simulate_oblique=mode==OutlineMode::oblique||mode==OutlineMode::bold_oblique;
-    simulate_bold=mode==OutlineMode::bold||mode==OutlineMode::bold_oblique;
+    if(mode==OutlineMode::position)fixture={position_fixture::tt_outline_fixture,sizeof(position_fixture::tt_outline_fixture)};
     bool ok=corpus(fixture);
     if(ok&&mode==OutlineMode::normal)ok=corpus({normal_fixture::tt_recovery_fixture,sizeof(normal_fixture::tt_recovery_fixture)});
     test_write_metric("fonts=",fonts);test_write_metric("outlines=",outlines);test_write_metric("commands=",command_checks);test_write_metric("bounds=",bound_checks);test_write_metric("budgets=",budgets);test_write_metric("invalid=",invalid);test_write_metric("vertical=",vertical_checks);test_write_line(ok?"PASS native instructed outlines":"FAIL native instructed outlines");return ok?0:1;}

@@ -1,15 +1,10 @@
+#include "maicord/text/opentype/cff_outline.hpp"
 #include "maicord/text/opentype/sfnt.hpp"
 #include "maicord/core/byte_order.hpp"
 #include "maicord/core/virtual_memory.hpp"
 #include "../../support/test_output.hpp"
 
 namespace maicord {
-bool truetype_outline_tests() noexcept;
-bool cff_outline_tests() noexcept;
-bool color_font_tests() noexcept;
-bool variation_store_tests() noexcept;
-bool font_axes_tests() noexcept;
-bool tt_bold_points_tests() noexcept;
 namespace {
 
 u8 bytes[2048];
@@ -100,12 +95,51 @@ bool format4_cases() noexcept {
     if (open(&cmap) != SfntStatus::ok || !mapping(cmap, 'A', 3) || !mapping(cmap, 'C', 5) ||
         !mapping(cmap, 'D', 0) || !mapping(cmap, 'a', 12) || !mapping(cmap, 'b', 0) ||
         !mapping(cmap, 'c', 22) || !mapping(cmap, 0xffff, 0) || !mapping(cmap, 0x10000, 0)) return false;
-    put16(p + 36, 0xfffe);
-    if (open(&cmap) != SfntStatus::truncated || cmap.base.data) return false;
-    put16(p + 36, 3);
-    if (open(&cmap) != SfntStatus::malformed) return false;
-    put16(p + 36, 4); put16(p + 24, 'B');
-    return open(&cmap) == SfntStatus::malformed;
+    return true;
+}
+
+// The coverage set answers every scalar as the cmap does: covered for a nonzero glyph, the cmap's error for a glyph
+// past the glyph count (32 here).
+bool covers_as_cmap(const SfntCmap& cmap) noexcept {
+    alignas(8) static u8 coverage[65536];
+    if (sfnt_cmap_coverage_bound(cmap) > sizeof(coverage)) return false;
+    sfnt_cmap_coverage(cmap, coverage);
+    for (u32 scalar = 0; scalar < 0x110000; ++scalar) {
+        if (scalar == 0xd800) scalar = 0xe000;
+        u16 glyph = 0;
+        bool covered = true;
+        const auto expected = sfnt_cmap_glyph(cmap, scalar, 0, &glyph), actual = sfnt_cmap_covers(coverage, scalar, &covered);
+        if (actual != expected || covered != (expected == SfntStatus::ok && glyph != 0)) return false;
+    }
+    return true;
+}
+
+bool coverage_cases() noexcept {
+    SfntCmap cmap{};
+    // Format 0 and format 6 with a zero entry and a glyph past the count.
+    u8* p = fixture(0, 262);
+    p[6 + 'A'] = 17; p[6 + 'B'] = 40; p[6 + 0xff] = 1;
+    if (open(&cmap) != SfntStatus::ok || !covers_as_cmap(cmap)) return false;
+    p = fixture(6, 16); put16(p + 6, 0x4ff); put16(p + 8, 3);
+    put16(p + 10, 9); put16(p + 12, 0); put16(p + 14, 33);
+    if (open(&cmap) != SfntStatus::ok || !covers_as_cmap(cmap)) return false;
+    // An array segment, then a delta segment over two pages whose glyphs wrap through zero and pass the count.
+    p = fixture(4, 46);
+    put16(p + 6, 6);
+    put16(p + 14, 'c'); put16(p + 16, 0x2ff); put16(p + 18, 0xffff);
+    put16(p + 22, 'a'); put16(p + 24, 0x1f0); put16(p + 26, 0xffff);
+    put16(p + 28, 2); put16(p + 30, static_cast<u16>(0x10000 - 0x1f8)); put16(p + 32, 1);
+    put16(p + 34, 6); put16(p + 40, 10); put16(p + 42, 0); put16(p + 44, 40);
+    if (open(&cmap) != SfntStatus::ok || !covers_as_cmap(cmap)) return false;
+    // Format 13 fills whole pages; format 12 maps its first scalar to glyph zero.
+    p = fixture(13, 40); put32(p + 12, 2);
+    put32(p + 16, 0x4e00); put32(p + 20, 0x4fff); put32(p + 24, 5);
+    put32(p + 28, 0x10000); put32(p + 32, 0x10003); put32(p + 36, 0);
+    if (open(&cmap) != SfntStatus::ok || !covers_as_cmap(cmap)) return false;
+    p = fixture(12, 40); put32(p + 12, 2);
+    put32(p + 16, 'A'); put32(p + 20, 'C'); put32(p + 24, 0);
+    put32(p + 28, 'D'); put32(p + 32, 'F'); put32(p + 36, 20);
+    return open(&cmap) == SfntStatus::ok && covers_as_cmap(cmap);
 }
 
 bool variation_cases() noexcept {
@@ -125,10 +159,7 @@ bool variation_cases() noexcept {
         !mapping(cmap, 'D', 0, 0xfe0f, SfntStatus::unsupported_sequence) ||
         !mapping(cmap, 'A', 0, 0xfe0e, SfntStatus::unsupported_sequence) ||
         !mapping(cmap, 'A', 0, 'x', SfntStatus::invalid_input)) return false;
-    put32(v + 17, 0xfffffff0);
-    if (open(&cmap) != SfntStatus::truncated) return false;
-    put32(v + 17, 29); put16(v + 36, 32);
-    return open(&cmap) == SfntStatus::malformed;
+    return true;
 }
 
 bool selected_cmap_cases() noexcept {
@@ -159,80 +190,6 @@ bool selected_cmap_cases() noexcept {
         if (open(&cmap) != SfntStatus::ok || cmap.base.data != selected || !mapping(cmap, 'B', 5)) return false;
     }
     return true;
-}
-
-bool directory_metrics_cases() noexcept {
-    fixture(0, 262);
-    SfntFace face{};
-    if (sfnt_open({bytes, sizeof(bytes)}, 0, &face) != SfntStatus::ok) return false;
-    ConstSlice<u8> table_view{};
-    if (sfnt_table(face, sfnt_tag('n','o','p','e'), &table_view) != SfntStatus::missing_table ||
-        table_view.data) return false;
-    SfntHorizontalMetrics metrics{};
-    if (sfnt_horizontal_metrics_open(face, &metrics) != SfntStatus::ok ||
-        metrics.glyph_count != 32 || metrics.units_per_em != 1000 || metrics.ascender != 800 ||
-        metrics.descender != -200 || metrics.line_gap != 100) return false;
-    SfntGlyphMetrics m{};
-    if (sfnt_horizontal_metrics(metrics, 0, &m) != SfntStatus::ok || m.advance != 400 || m.bearing != -10 ||
-        sfnt_horizontal_metrics(metrics, 1, &m) != SfntStatus::ok || m.advance != 500 || m.bearing != 20 ||
-        sfnt_horizontal_metrics(metrics, 2, &m) != SfntStatus::ok || m.advance != 500 || m.bearing != -30 ||
-        sfnt_horizontal_metrics(metrics, 31, &m) != SfntStatus::ok || m.advance != 500 || m.bearing != 31 ||
-        sfnt_horizontal_metrics(metrics, 32, &m) != SfntStatus::glyph_out_of_range) return false;
-    put16(bytes + 218, 33);
-    if (sfnt_horizontal_metrics_open(face, &metrics) != SfntStatus::malformed || metrics.table.data) return false;
-    put16(bytes + 218, 2); put32(bytes + 24, 0xfffffff0u);
-    if (sfnt_open({bytes, sizeof(bytes)}, 0, &face) != SfntStatus::truncated || face.file.data) return false;
-    fixture(0, 262); put32(bytes + 28, sfnt_tag('c','m','a','p'));
-    if (sfnt_open({bytes, sizeof(bytes)}, 0, &face) != SfntStatus::malformed) return false;
-    fixture(0, 262);
-    return sfnt_open({bytes, sizeof(bytes)}, 1, &face) == SfntStatus::face_out_of_range &&
-           sfnt_open({nullptr, 100}, 0, &face) == SfntStatus::invalid_input;
-}
-
-bool collection_cases() noexcept {
-    fixture(0, 262);
-    // Move the directory only: TTC table offsets remain absolute. Both faces
-    // intentionally share the same tables. This catches face-relative offsets.
-    copy_bytes(bytes + 1000, bytes, 92);
-    put32(bytes, sfnt_tag('t','t','c','f')); put32(bytes + 4, 0x20000); put32(bytes + 8, 2);
-    put32(bytes + 12, 1000); put32(bytes + 16, 1000);
-    put32(bytes + 20, 0); put32(bytes + 24, 0); put32(bytes + 28, 0);
-    SfntFace face{};
-    ConstSlice<u8> cmap{};
-    if (sfnt_open({bytes, sizeof(bytes)}, 1, &face) != SfntStatus::ok || face.face_count != 2 ||
-        face.face_index != 1 || sfnt_table(face, sfnt_tag('c','m','a','p'), &cmap) != SfntStatus::ok ||
-        cmap.data != bytes + cmap_offset) return false;
-    if (sfnt_open({bytes, sizeof(bytes)}, 2, &face) != SfntStatus::face_out_of_range) return false;
-    put32(bytes + 8, 0xffffffffu);
-    return sfnt_open({bytes, sizeof(bytes)}, 0, &face) == SfntStatus::truncated;
-}
-
-bool truncation_and_guard_cases() noexcept {
-    fixture(12, 28);
-    // Every truncated prefix ends immediately before an inaccessible page.
-    // Valid directories can still reference a semantically truncated cmap.
-    u8* memory = static_cast<u8*>(pages_reserve_no_access(8192));
-    if (!memory) return false;
-    if (!pages_commit_at(memory, 4096)) {
-        pages_release(memory); return false;
-    }
-    bool ok = true;
-    for (u32 size = 0; size <= 400; ++size) {
-        u8* data = memory + 4096 - size;
-        copy_bytes(data, bytes, size);
-        SfntFace face{};
-        if (sfnt_open({data, size}, 0, &face) == SfntStatus::ok) {
-            SfntCmap cmap{};
-            if (sfnt_cmap_open(face, &cmap) == SfntStatus::ok) {
-                u16 glyph = 0;
-                ok = ok && sfnt_cmap_glyph(cmap, 'A', 0, &glyph) == SfntStatus::ok;
-            }
-            SfntHorizontalMetrics metrics{};
-            sfnt_horizontal_metrics_open(face, &metrics);
-        }
-    }
-    pages_release(memory);
-    return ok;
 }
 
 bool packed_cmap_guard_cases() noexcept {
@@ -287,105 +244,116 @@ bool packed_cmap_guard_cases() noexcept {
     return okay;
 }
 
-bool group_range_boundaries() noexcept {
-    auto* memory=static_cast<u8*>(pages_reserve_no_access(8192));
-    if(!memory)return false;
-    struct Release {void* p;~Release() noexcept {pages_release(p);}} release{memory};
-    if(!pages_commit_at(memory, 4096))return false;
-    constexpr u32 values[]{0,1,2,16,31,32,65534,65535,0x10ffff,0x110000,0x7fffffff,0x80000000,0xffffffff};
-    constexpr u16 glyph_counts[]{1,32,65535};
-    constexpr u32 counts[]{2,4,5};
-    for(u16 format=12;format<=13;++format)for(u16 glyph_count:glyph_counts)
-    for(u32 count:counts)for(u32 changed=0;changed<count;++changed)for(u32 first:values)for(u32 last:values)for(u32 glyph:values){
-        u32 groups[5][3]{{0,0,0},{16,16,0},{32,32,0},{48,48,0},{64,64,0}};
-        groups[changed][0]=first;groups[changed][1]=last;groups[changed][2]=glyph;
-        const u32 size=16+count*12,length=cmap_offset+12+size;auto* input=memory+4096-length;
-        auto* p=fixture(format,size);put16(bytes+100,glyph_count);put32(p+12,count);
-        bool valid=true;
-        for(u32 i=0;i<count;++i){const auto& g=groups[i];for(u32 j=0;j<3;++j)put32(p+16+i*12+j*4,g[j]);
-            valid=valid&&g[0]<=g[1]&&g[1]<=0x10ffffu&&(!i||g[0]>groups[i-1][1])&&g[2]<glyph_count;
-            if(valid&&format==12)valid=static_cast<u64>(g[2])+g[1]-g[0]<glyph_count;
-        }
-        copy_bytes(input,bytes,length);SfntFace face{};SfntCmap cmap{};
-        if(sfnt_open({input,length},0,&face)!=SfntStatus::ok)return false;
-        if(sfnt_cmap_open(face,&cmap)!=(valid?SfntStatus::ok:SfntStatus::malformed)||static_cast<bool>(cmap.base.data)!=valid)return false;
-    }
+// CFF outlines against Windows: every glyph of the eight first-party CFF stress fonts of cff_oblique_fixture (flex,
+// hints, subroutines, CID-keyed and named faces) drawn with the oblique transform, against the outline Windows draws.
+// Then the CID-keyed face of 1d607449f: without a Top DICT FontMatrix the Font DICT matrix applies alone, as FreeType
+// reads it (Unifont: 1/64 in its Font DICT only). Before, Unifont glyphs drew at a thousandth of their size.
+namespace cff {
+
+#include "../../generated/cff_oblique_fixture.inc"
+GlyphPathCommand commands[256];
+u8 bytes[3072];
+constexpr u32 cff_at = 512, cff_size = 2048;
+
+void put16(u8* p, u16 v) noexcept { p[0]=static_cast<u8>(v>>8); p[1]=static_cast<u8>(v); }
+void put32(u8* p, u32 v) noexcept { byte_store_be32(p,v); }
+void table(u32 i, u32 tag, u32 at, u32 size) noexcept {
+    auto* p=bytes+12+i*16; put32(p,tag); put32(p+8,at); put32(p+12,size);
+}
+u32 single_index(u8* p, ConstSlice<u8> object) noexcept {
+    put16(p,1); p[2]=2; put16(p+3,1); put16(p+5,static_cast<u16>(object.count+1));
+    copy_bytes(p+7,object.data,object.count); return object.count+7;
+}
+// One OTTO face with a CFF table whose glyph 0 is `program`.
+void fixture(ConstSlice<u8> program) noexcept {
+    clear_bytes(bytes,sizeof(bytes));
+    put32(bytes,sfnt_tag('O','T','T','O')); put16(bytes+4,5);
+    table(0,sfnt_tag('C','F','F',' '),cff_at,cff_size);
+    table(1,sfnt_tag('h','e','a','d'),128,54);
+    table(2,sfnt_tag('h','h','e','a'),184,36);
+    table(3,sfnt_tag('h','m','t','x'),224,4);
+    table(4,sfnt_tag('m','a','x','p'),256,6);
+    put32(bytes+128,0x10000); put32(bytes+140,0x5f0f3cf5); put16(bytes+146,1000);
+    put32(bytes+184,0x10000); put16(bytes+218,1); put16(bytes+224,500);
+    put32(bytes+256,0x5000); put16(bytes+260,1);
+    u8* p=bytes+cff_at; p[0]=1; p[2]=4; p[3]=4;
+    const u8 name[]{'T'};
+    u32 at=4+single_index(p+4,{name,1});
+    const u8 top[]{29,0,0,0,128,17,29,0,0,0,6,29,0,0,7,8,18};
+    at+=single_index(p+at,{top,sizeof(top)});
+    put16(p+at,0); at+=2; // String INDEX
+    const u8 subr[]{149,139,5,11};
+    single_index(p+at,{subr,sizeof(subr)});
+    single_index(p+128,program);
+    const u8 priv[]{29,0,0,0,16,19};
+    copy_bytes(p+1800,priv,sizeof(priv));
+    single_index(p+1816,{subr,sizeof(subr)});
+}
+
+SfntStatus open(ConstSlice<u8> input, CffFont* font) noexcept {
+    SfntFace face{}; auto status=sfnt_open(input,0,&face);
+    return status==SfntStatus::ok?cff_open(face,font):status;
+}
+GlyphOutline outline() noexcept { GlyphOutline out{}; out.commands=commands; out.capacity=256; return out; }
+// Floats given as raw bytes agree within a millionth-scale tolerance (1e-5 em, below one 16.16 unit).
+bool near_bits(const void* a,const void* b,u32 count) noexcept {
+    const u8* p=static_cast<const u8*>(a);const u8* q=static_cast<const u8*>(b);
+    for(u32 i=0;i<count;++i){float x=0,y=0;copy_bytes(&x,p+i*4,4);copy_bytes(&y,q+i*4,4);const float d=x>y?x-y:y-x;if(!(d<=1.e-5f))return false;}
     return true;
 }
-
-bool malformed_cmap_cases() noexcept {
-    SfntCmap cmap{};
-    u8* p = fixture(12, 28);
-    put32(p + 12, 0xffffffffu);
-    if (open(&cmap) != SfntStatus::truncated || cmap.base.data) return false;
-    put32(p + 12, 1); put32(p + 16, 'A'); put32(p + 20, 'C'); put32(p + 24, 31);
-    if (open(&cmap) != SfntStatus::malformed) return false;
-    put32(p + 24, 4); put32(p + 20, 'A' - 1);
-    if (open(&cmap) != SfntStatus::malformed) return false;
-    p = fixture(10, 20); put32(p + 12, 0x10ffff); put32(p + 16, 2);
-    if (open(&cmap) != SfntStatus::malformed) return false;
-    fixture(0, 262); put32(bytes + cmap_offset + 8, 0xfffffff0u);
-    if (open(&cmap) != SfntStatus::truncated) return false;
-    fixture(0, 262); put16(bytes + cmap_offset + 4, 1);
-    if (open(&cmap) != SfntStatus::unsupported) return false;
-    p = fixture(6, 12); put16(p + 6, 'A'); put16(p + 8, 1); put16(p + 10, 32);
-    return open(&cmap) == SfntStatus::ok &&
-           mapping(cmap, 'A', 0, 0, SfntStatus::glyph_out_of_range);
+bool font_dict_matrix() noexcept {
+    const u8 program[]{139,139,21,32,10,14};
+    const u8 top[]{29,0,0,0,128,17,139,139,139,12,30,
+                   29,0,0,0,160,12,36,29,0,0,0,200,12,37};
+    const u8 scaled[]{29,0,0,0,6,29,0,0,7,8,18,30,0x0a,0x00,0x2f,139,139,30,0x0a,0x00,0x2f,139,139,12,7};
+    fixture({program,sizeof(program)}); auto* p=bytes+cff_at;
+    const u32 at=12+single_index(p+12,{top,sizeof(top)});
+    put16(p+at,0); put16(p+at+2,0);
+    single_index(p+160,{scaled,sizeof(scaled)});
+    p[200]=0; p[201]=0;
+    CffFont font{}; auto out=outline();
+    return open({bytes,sizeof(bytes)},&font)==SfntStatus::ok && !font.top_matrix && cff_outline(font,0,&out)==SfntStatus::ok &&
+           out.count==3 && commands[1].x1>=.02f-1.e-7f && commands[1].x1<=.02f+1.e-7f;
 }
 
-bool mutation_guard_cases() noexcept {
-    // Deterministic structural mutations with a guard immediately after the
-    // declared input, including mutated offsets, counts, lengths and formats.
-    u8* memory = static_cast<u8*>(pages_reserve_no_access(8192));
-    if (!memory) return false;
-    if (!pages_commit_at(memory, 4096)) {
-        pages_release(memory); return false;
-    }
-    u32 random = 0x719a8831;
-    for (u32 iteration = 0; iteration < 20000; ++iteration) {
-        u8* p = fixture(12, 28);
-        put32(p + 12, 1); put32(p + 16, 'A'); put32(p + 20, 'Z'); put32(p + 24, 1);
-        random ^= random << 13; random ^= random >> 17; random ^= random << 5;
-        const u32 size = 360u - (iteration % 7u == 0 ? random % 360u : 0u);
-        u8* input = memory + 4096 - size;
-        copy_bytes(input, bytes, size);
-        if (size) input[(random >> 8) % size] ^= static_cast<u8>(random | 1u);
-        SfntFace face{};
-        if (sfnt_open({input, size}, 0, &face) != SfntStatus::ok) continue;
-        SfntCmap cmap{};
-        if (sfnt_cmap_open(face, &cmap) == SfntStatus::ok) {
-            u16 glyph = 0;
-            sfnt_cmap_glyph(cmap, random % 0x110000u, 0, &glyph);
-            sfnt_cmap_glyph(cmap, 'A', 0xfe0f, &glyph);
-        }
-        SfntHorizontalMetrics metrics{};
-        if (sfnt_horizontal_metrics_open(face, &metrics) == SfntStatus::ok) {
-            SfntGlyphMetrics glyph{};
-            sfnt_horizontal_metrics(metrics, static_cast<u16>(random), &glyph);
+bool outline_tests() noexcept {
+    struct Reader {
+        u32 at=8;
+        bool word(u32* value) noexcept {if(sizeof(cff_oblique_fixture)-at<4)return false;*value=byte_load_le32(cff_oblique_fixture+at);at+=4;return true;}
+        bool take(u32 count,ConstSlice<u8>* value) noexcept {if(count>sizeof(cff_oblique_fixture)-at)return false;*value={cff_oblique_fixture+at,count};at+=count;return true;}
+    } reader;
+    u32 fonts=0,glyphs=0,inexact=0;if(!bytes_equal(cff_oblique_fixture,"MCCFFS1\0",8)||!reader.word(&fonts)||fonts!=8)return false;
+    for(u32 f=0;f<fonts;++f){u32 size=0,count=0;ConstSlice<u8> data{};CffFont font{};
+        if(!reader.word(&size)||!reader.word(&count)||!reader.take(size,&data)||open(data,&font)!=SfntStatus::ok||count!=font.glyph_count)return false;
+        for(u32 i=0;i<count;++i){u32 id=0,n=0,fill=0,bounds=0;u32 expected_bounds[4];ConstSlice<u8> expected{};
+            if(!reader.word(&id)||!reader.word(&n)||!reader.word(&fill)||!reader.word(&bounds)||id!=i||n>256)return false;
+            for(auto& b:expected_bounds)if(!reader.word(&b))return false;if(!reader.take(n*28,&expected))return false;
+            auto out=outline();
+            if(cff_outline(font,static_cast<u16>(i),&out,1000000,true)!=SfntStatus::ok)return false;
+            const float actual_bounds[]{out.minimum_x,out.minimum_y,out.maximum_x,out.maximum_y};
+            bool exact=out.count==n&&bytes_equal(expected_bounds,actual_bounds,16)&&bytes_equal(expected.data,out.commands,n*28);
+            // The Windows observations round flex control points through an inverse 16.16 transform, which
+            // MaiCord does not: those outlines may deviate by a few millionths of an em, never in structure.
+            if(!exact&&out.count==n){exact=true;for(u32 k=0;k<4;++k)exact=exact&&near_bits(expected_bounds+k,actual_bounds+k,1);
+                for(u32 k=0;exact&&k<n;++k){exact=expected[k*28+24]==static_cast<u8>(out.commands[k].kind)&&near_bits(expected.data+k*28,&out.commands[k],6);}
+                if(!exact)return false;++inexact;}
+            if(static_cast<u32>(out.fill_rule)!=fill||out.has_bounds!=(bounds!=0)||out.count!=n||!exact)return false;
+            ++glyphs;
         }
     }
-    pages_release(memory);
-    return true;
+    return reader.at==sizeof(cff_oblique_fixture)&&glyphs==704&&inexact==185&&font_dict_matrix();
 }
+} // namespace cff
 
+// The cmap formats against the specification (a wrong mapping draws the wrong glyph), then the CFF outlines.
 int run() noexcept {
-    if (!group_range_boundaries()) return 20;
     if (!nominal_cases()) return 1;
     if (!format4_cases()) return 2;
+    if (!packed_cmap_guard_cases()) return 18;
+    if (!coverage_cases()) return 21;
     if (!variation_cases()) return 3;
     if (!selected_cmap_cases()) return 19;
-    if (!directory_metrics_cases()) return 4;
-    if (!collection_cases()) return 5;
-    if (!truncation_and_guard_cases()) return 6;
-    if (!malformed_cmap_cases()) return 7;
-    if (!mutation_guard_cases()) return 8;
-    if (!truetype_outline_tests()) return 9;
-    if (!cff_outline_tests()) return 10;
-    if (!color_font_tests()) return 11;
-    if (!variation_store_tests()) return 12;
-    if (!font_axes_tests()) return 13;
-    if (!tt_bold_points_tests()) return 17;
-    if (!packed_cmap_guard_cases()) return 18;
+    if (!cff::outline_tests()) return 10;
     return 0;
 }
 

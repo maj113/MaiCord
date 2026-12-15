@@ -4,15 +4,14 @@
 #include "maicord/text/base.hpp"
 
 namespace maicord {namespace {
-using layout_read::WorkReport;using layout_read::r16;using layout_read::tail;
+using layout_read::WorkReport;using layout_read::r16;using layout_read::tail;using layout_read::rest;
 bool span(const ConstSlice<u8>& b,u32 at,u64 count) noexcept {return at<=b.count && count<=b.count-at && (!count || b.data);}
-inline ConstSlice<u8> slice(const ConstSlice<u8>& b,u32 at) noexcept {return {b.data+at,b.count-at};}
 // Subtable opens run once per lookup of a cached plan: compiled for size. The
 // anchor queries below stay /O2.
 #pragma clang attribute push(__attribute__((minsize)), apply_to = function)
 SfntStatus cover(ConstSlice<u8> parent,u16 at,u32 minimum,u32 limit,u32 count,SfntCoverage* out,u32* work) noexcept {
-    ConstSlice<u8> bytes{};auto s=tail(parent,at,minimum,&bytes);if(s!=SfntStatus::ok)return s;if(!span(bytes,0,4))return SfntStatus::truncated;
-    if(!spend(work,r16(bytes,2)))return SfntStatus::resource_limit;s=sfnt_coverage_open(bytes,limit,out);if(s!=SfntStatus::ok)return s;return out->covered_count==count?SfntStatus::ok:SfntStatus::malformed;
+    const auto s=layout_read::coverage_open(parent,at,minimum,limit,out,work);
+    return s!=SfntStatus::ok?s:out->covered_count==count?SfntStatus::ok:SfntStatus::malformed;
 }
 SfntStatus anchor(ConstSlice<u8> parent,u16 at,u32 minimum,bool nullable,u32* work) noexcept {
     if(!spend(work))return SfntStatus::resource_limit;if(!at)return nullable?SfntStatus::ok:SfntStatus::malformed;
@@ -43,7 +42,7 @@ SfntStatus open(ConstSlice<u8> bytes,u16 type,u32 limit,SfntGposAttachment* out,
     *out=result;return SfntStatus::ok;
 }
 #pragma clang attribute pop
-inline SfntAnchor anchor_view(const ConstSlice<u8>& parent,u32 field) noexcept {const u16 at=r16(parent,field);return at?SfntAnchor{slice(parent,at)}:SfntAnchor{};}
+inline SfntAnchor anchor_view(const ConstSlice<u8>& parent,u32 field) noexcept {const u16 at=r16(parent,field);return at?SfntAnchor{rest(parent,at)}:SfntAnchor{};}
 }
 __attribute__((minsize)) SfntStatus sfnt_gpos_attachment_open(ConstSlice<u8> bytes,u16 type,u32 limit,SfntGposAttachment* output,u32 work,u32* used) noexcept {
     const WorkReport report{work,work,used};return open(bytes,type,limit,output,&work);
@@ -62,7 +61,7 @@ SfntStatus sfnt_gpos_target_anchors(const SfntGposAttachment& sub,u16 glyph,Sfnt
     reset_value(output);if(sub.type<4 || sub.type>6)return SfntStatus::invalid_input;if(glyph>=sub.glyph_limit)return SfntStatus::glyph_out_of_range;
     const u32 index=sfnt_coverage_index(sub.coverage[1],glyph);if(index==sfnt_not_covered)return SfntStatus::ok;
     SfntGposTargetAnchors result{};result.parent=sub.arrays[1];result.class_count=sub.class_count;result.covered=true;
-    if(sub.type==5){result.parent=slice(result.parent,r16(result.parent,2+index*2));result.offset=2;result.component_count=r16(result.parent,0);}
+    if(sub.type==5){result.parent=rest(result.parent,r16(result.parent,2+index*2));result.offset=2;result.component_count=r16(result.parent,0);}
     else {result.offset=2+index*sub.class_count*2;result.component_count=1;}
     *output=result;return SfntStatus::ok;
 }

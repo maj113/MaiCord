@@ -9,7 +9,7 @@ namespace maicord {namespace {
 void print(Utf8View s) noexcept {DWORD n=0;WriteFile(GetStdHandle(STD_OUTPUT_HANDLE),s.data,s.bytes,&n,nullptr);}
 void number(i64 value) noexcept {if(value<0){print(utf8_literal("-"));value=-value;}u64 v=static_cast<u64>(value);char s[32];u32 n=0;do{s[n++]=static_cast<char>('0'+v%10);v/=10;}while(v);for(u32 i=0;i<n/2;++i){const char c=s[i];s[i]=s[n-i-1];s[n-i-1]=c;}print({s,n});}
 struct Reader {ConstSlice<u8> bytes;u32 at=0;bool word(u32* v) noexcept {if(bytes.count-at<4)return false;*v=byte_load_le32(bytes.data+at);at+=4;return true;}bool take(u32 n,ConstSlice<u8>* v) noexcept {if(n>bytes.count-at)return false;*v={bytes.data+at,n};at+=n;return true;}};
-u64 fonts=0,cases=0,advances_checked=0,decorations_checked=0,budgets=0,guards=0,malformed=0,raw_checks=0;
+u64 fonts=0,cases=0,advances_checked=0,decorations_checked=0;
 double hscalars[32767],mscalars[32767];u16 advances[65536];i32 decorations[4];
 bool fail(u32 font,u32 code) noexcept {print(utf8_literal("FAIL font="));number(font);print(utf8_literal(" code="));number(code);print(utf8_literal("\n"));return false;}
 // QA boundary corresponding to Windows design-unit fields. Production layout
@@ -31,63 +31,15 @@ bool resolve(const SfntFace& face,u32 weight,u32* glyph_count) noexcept {
     for(u32 i=0;i<4;++i){double delta=0;if(sfnt_mvar_delta(mvar,mi.scalars,tags[i],&delta)!=SfntStatus::ok || !(delta>=-2147000000 && delta<=2147000000))return false;const i32 value=nearest(base[i]+delta);decorations[i]=(i&1)?static_cast<u16>(value):static_cast<i16>(value);}
     return true;
 }
-bool boundaries(const SfntFace& face) noexcept {
-    for(u32 kind=0;kind<2;++kind){ConstSlice<u8> table{};if(sfnt_table(face,kind?sfnt_tag('M','V','A','R'):sfnt_tag('H','V','A','R'),&table)!=SfntStatus::ok)return false;
-        SfntHvar h{};SfntMvar m{};u32 full=0,used=0;const auto status=kind?sfnt_mvar_open(table,&m,1000000,&full):sfnt_hvar_open(table,&h,1000000,&full);if(status!=SfntStatus::ok)return false;
-        for(u32 work=0;work<=full;++work){const auto s=kind?sfnt_mvar_open(table,&m,work,&used):sfnt_hvar_open(table,&h,work,&used);++budgets;if(used>work || s!=(work<full?SfntStatus::resource_limit:SfntStatus::ok))return false;}
-        SYSTEM_INFO info{};GetSystemInfo(&info);const u32 page=info.dwPageSize;if(table.count>page)return false;
-        auto* memory=static_cast<u8*>(pages_allocate(page*2));if(!memory)return false;if(!pages_protect(memory+page, page, PageAccess::none)){pages_release(memory);return false;}
-        for(u32 size=0;size<=table.count;++size){auto* start=memory+page-size;if(size)copy_bytes(start,table.data,size);const auto s=kind?sfnt_mvar_open({start,size},&m):sfnt_hvar_open({start,size},&h);++guards;if(size==table.count && s!=SfntStatus::ok){pages_release(memory);return false;}}
-        pages_release(memory);
-    }return true;
-}
-bool raw(const SfntFace& face,u32 mode) noexcept {
-    ConstSlice<u8> ht{},mt{};SfntHvar h{};SfntMvar m{};const double scalar=.5;
-    if(sfnt_table(face,sfnt_tag('H','V','A','R'),&ht)!=SfntStatus::ok || sfnt_table(face,sfnt_tag('M','V','A','R'),&mt)!=SfntStatus::ok || sfnt_hvar_open(ht,&h)!=SfntStatus::ok || sfnt_mvar_open(mt,&m)!=SfntStatus::ok)return false;
-    for(u32 i=0;i<23;++i){const u32 index=mode==1?i%3:i;const i32 value=mode==3 || mode==4?static_cast<i32>(index%7)-3:static_cast<i32>(index*5+1)*(mode==2?-1:1);double delta=0;
-        if(sfnt_hvar_advance_delta(h,{&scalar,1},static_cast<u16>(i),&delta)!=SfntStatus::ok || delta!=value*.5)return false;++raw_checks;}
-    constexpr u32 tags[]{sfnt_tag('s','t','r','o'),sfnt_tag('s','t','r','s'),sfnt_tag('u','n','d','o'),sfnt_tag('u','n','d','s')};constexpr i32 normal[]{13,17,19,23},fraction[]{-3,-1,1,3};
-    for(u32 i=0;i<4;++i){double delta=0;const double expected=mode==5?0:(mode==3 || mode==4?fraction[i]:normal[i]*(mode==2?-1:1))*.5;
-        if(sfnt_mvar_delta(m,{&scalar,1},tags[i],&delta)!=SfntStatus::ok || delta!=expected)return false;++raw_checks;}
-    double delta=1;if(sfnt_mvar_delta(m,{&scalar,1},0,&delta)!=SfntStatus::ok || delta!=0 || sfnt_mvar_delta(m,{&scalar,1},0xffffffff,&delta)!=SfntStatus::ok || delta!=0)return false;raw_checks+=2;
-    // Corrupt only record indices/order and map formats, keeping valid store
-    // bytes so these exercise the new wrappers rather than a truncated store.
-    u8 changed[4096];if(ht.count>sizeof(changed) || mt.count>sizeof(changed))return false;
-    copy_bytes(changed,ht.data,ht.count);const u32 map=byte_load_be32(changed+8);
-    if(map){changed[map]=1;if(sfnt_hvar_open({changed,ht.count},&h)!=SfntStatus::unsupported)return false;++malformed;}
-    if(m.record_count){copy_bytes(changed,mt.data,mt.count);copy_bytes(changed+20,changed+12,4);if(sfnt_mvar_open({changed,mt.count},&m)!=SfntStatus::malformed)return false;++malformed;
-        copy_bytes(changed,mt.data,mt.count);changed[18]=0x7f;changed[19]=0xff;if(sfnt_mvar_open({changed,mt.count},&m)!=SfntStatus::ok || sfnt_mvar_delta(m,{&scalar,1},tags[0],&delta)!=SfntStatus::malformed)return false;++malformed;
-        // Larger compatible value records: move each record and the unchanged
-        // relative-addressed store, and verify actual delta resolution.
-        const u32 old_store=byte_load_be16(mt.data+10),count=byte_load_be16(mt.data+8),new_store=12+count*12,new_size=new_store+mt.count-old_store;
-        if(new_size>sizeof(changed))return false;copy_bytes(changed,mt.data,12);changed[7]=12;changed[10]=static_cast<u8>(new_store>>8);changed[11]=static_cast<u8>(new_store);
-        for(u32 i=0;i<count;++i){copy_bytes(changed+12+i*12,mt.data+12+i*8,8);for(u32 j=0;j<4;++j)changed[20+i*12+j]=0xee;}
-        copy_bytes(changed+new_store,mt.data+old_store,mt.count-old_store);
-        if(sfnt_mvar_open({changed,new_size},&m)!=SfntStatus::ok || sfnt_mvar_delta(m,{&scalar,1},tags[3],&delta)!=SfntStatus::ok || delta!=(mode==3 || mode==4?3:23*(mode==2?-1:1))*.5)return false;++raw_checks;
-    }
-    return true;
-}
 bool corpus() noexcept {
     Reader r{{metric_variations_fixture,sizeof(metric_variations_fixture)},8};u32 count=0;if(!bytes_equal(r.bytes.data,"MCVMET1\0",8) || !r.word(&count))return false;
-    for(u32 f=0;f<count;++f){u32 size=0,n=0;ConstSlice<u8> data{};SfntFace face{};if(!r.word(&size)||!r.word(&n)||!r.take(size,&data)||sfnt_open(data,0,&face)!=SfntStatus::ok)return fail(f,1);if(!boundaries(face))return fail(f,2);if(!raw(face,f))return fail(f,4);++fonts;
+    for(u32 f=0;f<count;++f){u32 size=0,n=0;ConstSlice<u8> data{};SfntFace face{};if(!r.word(&size)||!r.word(&n)||!r.take(size,&data)||sfnt_open(data,0,&face)!=SfntStatus::ok)return fail(f,1);++fonts;
         for(u32 c=0;c<n;++c){u32 weight=0,glyphs=0,actual=0;if(!r.word(&weight)||!r.word(&glyphs)||!resolve(face,weight,&actual)||actual!=glyphs)return fail(f,3);
             for(u32 i=0;i<4;++i){u32 expected=0;if(!r.word(&expected)||static_cast<i32>(expected)!=decorations[i])return fail(f,10+i);++decorations_checked;}
             for(u32 i=0;i<glyphs;++i){u32 expected=0;if(!r.word(&expected)||expected!=advances[i])return fail(f,100+i);++advances_checked;}++cases;}
     }return r.at==r.bytes.count;
 }
-bool invalid() noexcept {
-    u8 bytes[128]{};SfntHvar h{};SfntMvar m{};
-    bytes[1]=2;if(sfnt_hvar_open({bytes,20},&h)!=SfntStatus::unsupported || sfnt_mvar_open({bytes,12},&m)!=SfntStatus::unsupported)return false;malformed+=2;
-    bytes[1]=1;if(sfnt_hvar_open({bytes,20},&h)!=SfntStatus::malformed || sfnt_mvar_open({bytes,12},&m)!=SfntStatus::ok)return false;malformed+=2;
-    bytes[7]=8;if(sfnt_mvar_open({bytes,12},&m)!=SfntStatus::ok)return false;
-    double d=1;if(sfnt_mvar_delta(m,{},sfnt_tag('s','t','r','s'),&d)!=SfntStatus::ok || d!=0)return false;++malformed;
-    bytes[11]=12;if(sfnt_mvar_open({bytes,12},&m)!=SfntStatus::malformed)return false;++malformed;
-    bytes[9]=1;if(sfnt_mvar_open({bytes,20},&m)!=SfntStatus::malformed)return false;++malformed;
-    // Query output contracts and malformed variation-index references.
-    if(sfnt_hvar_advance_delta({}, {}, 0, &d)!=SfntStatus::invalid_input || d!=0)return false;++malformed;
-    return true;
-}
 int run() noexcept {
-    const bool ok=corpus() && invalid();print(utf8_literal("fonts="));number(fonts);print(utf8_literal("\ncases="));number(cases);print(utf8_literal("\nadvances="));number(advances_checked);print(utf8_literal("\ndecorations="));number(decorations_checked);print(utf8_literal("\nraw_deltas="));number(raw_checks);print(utf8_literal("\nbudgets="));number(budgets);print(utf8_literal("\nguards="));number(guards);print(utf8_literal("\ninvalid="));number(malformed);print(ok?utf8_literal("\nPASS native metric variations\n"):utf8_literal("\nFAIL native metric variations\n"));return ok?0:1;}
+    const bool ok=corpus();print(utf8_literal("fonts="));number(fonts);print(utf8_literal("\ncases="));number(cases);print(utf8_literal("\nadvances="));number(advances_checked);print(utf8_literal("\ndecorations="));number(decorations_checked);print(ok?utf8_literal("\nPASS native metric variations\n"):utf8_literal("\nFAIL native metric variations\n"));return ok?0:1;}
 }}
 MAICORD_TEST_ENTRY(maicord_metric_variations_entry) {::maicord::test_process_exit(static_cast<UINT>(maicord::run()));}

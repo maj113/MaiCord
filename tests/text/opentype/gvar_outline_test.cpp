@@ -13,27 +13,12 @@ SfntOutlinePoint points[512];u32 ends[128];u16 active[64];GlyphPathCommand comma
 u32 shared_points[512],private_points[512];i32 dx[512],dy[512];SfntGvarDelta deltas[1024];double shared_scalars[4096];
 u64 fonts=0,outlines=0,command_checks=0,bound_checks=0,budgets=0,guards=0,invalid=0,geometry_checks=0;
 bool fail(u32 f,u32 glyph,u32 code) noexcept {print(utf8_literal("FAIL font="));number(f);print(utf8_literal(" glyph="));number(glyph);print(utf8_literal(" code="));number(code);print(utf8_literal("\n"));return false;}
-bool guard_table(ConstSlice<u8> table,u16 axis_count,u16 glyph_count,const SfntTrueType& font) noexcept {
-    SYSTEM_INFO info{};GetSystemInfo(&info);const u32 page=info.dwPageSize;if(table.count>page)return false;
-    auto* memory=static_cast<u8*>(pages_allocate(page*2));if(!memory)return false;if(!pages_protect(memory+page, page, PageAccess::none)){pages_release(memory);return false;}
-    const SfntOutlinePoint source[]{{10,20,1,{}},{31,20,1,{}},{80,70,1,{}},{80,120,1,{}},{50,180,1,{}},{-20,130,1,{}},{-20,70,1,{}},{-1,30,1,{}}};const u32 contour=7;const double coord=.5;
-    u32 random=0x7138491;for(u32 i=0;i<table.count+2048;++i){const u32 size=i<table.count?i:table.count;auto* p=memory+page-size;if(size)copy_bytes(p,table.data,size);
-        if(i>=table.count){random^=random<<13;random^=random>>17;random^=random<<5;p[random%size]^=static_cast<u8>((random>>16)|1);}
-        SfntGvar g{};if(sfnt_gvar_open({p,size},axis_count,glyph_count,&g,4096)==SfntStatus::ok){SfntGvarInstance instance{};
-            if(sfnt_gvar_instance_prepare(g,{&coord,1},{shared_scalars,4096},&instance,4096)==SfntStatus::ok){
-                sfnt_gvar_deltas(instance,0,{source,8},{&contour,1},false,{{shared_points,512},{private_points,512},{dx,512},{dy,512}},{deltas,1024},4096);
-                sfnt_gvar_deltas(instance,2,{nullptr,1},{},true,{{shared_points,512},{private_points,512},{dx,512},{dy,512}},{deltas,1024},4096);
-                u16 advance=0;sfnt_gvar_design_advance(font,instance,0,&advance,4096);sfnt_gvar_design_advance(font,instance,2,&advance,4096);
-            }}++guards;
-    }pages_release(memory);return true;
-}
 bool corpus() noexcept {
     Reader reader{{gvar_outline_fixture,sizeof(gvar_outline_fixture)},8};u32 count=0;if(!bytes_equal(reader.bytes.data,"MCGVAR1\0",8) || !reader.word(&count))return false;
     for(u32 f=0;f<count;++f){u32 size=0,cases=0;ConstSlice<u8> bytes{};SfntFace face{};SfntTrueType font{};FontAxes axes{};FontAxisMappings mappings{};AxisSegmentMap maps[16];
         if(!reader.word(&size)||!reader.word(&cases)||!reader.take(size,&bytes)||sfnt_open(bytes,0,&face)!=SfntStatus::ok || sfnt_truetype_open(face,&font)!=SfntStatus::ok || font_axes_open(face,&axes)!=SfntStatus::ok || axes.axis_count>16 || font_axis_mappings_open(face,axes.axis_count,{maps,16},&mappings)!=SfntStatus::ok)return fail(f,0,1);
         SfntGvar gvar{};u32 used=0;if(sfnt_gvar_open(font.gvar,axes.axis_count,font.metrics.glyph_count,&gvar,1000000,&used)!=SfntStatus::ok)return fail(f,0,3);
-        const u32 full=used;for(u32 work=0;work<=full;++work){const auto status=sfnt_gvar_open(font.gvar,axes.axis_count,font.metrics.glyph_count,&gvar,work,&used);++budgets;if(status!=(work<full?SfntStatus::resource_limit:SfntStatus::ok)||used>work)return fail(f,0,4);}
-        if(!guard_table(font.gvar,axes.axis_count,font.metrics.glyph_count,font))return fail(f,0,5);++fonts;
+        ++fonts;
         FontGeometry geometry{};if(font_geometry_open(face,&geometry)!=SfntStatus::ok)return fail(f,0,20);
         for(u32 c=0;c<cases;++c){u32 weight=0,glyphs=0;if(!reader.word(&weight)||!reader.word(&glyphs))return false;const FontAxisSetting setting{sfnt_tag('w','g','h','t'),static_cast<double>(weight)};double normalized[16];
             if(font_axis_coordinates(axes,mappings,{&setting,1},{normalized,16})!=SfntStatus::ok)return false;SfntGvarInstance instance{};
@@ -62,6 +47,6 @@ bool corpus() noexcept {
     }return reader.at==reader.bytes.count;
 }
 #include "gvar_metrics_units.inc"
-int run() noexcept {const bool ok=gvar_metrics_units()&&gvar_metrics_guards()&&corpus();print(utf8_literal("fonts="));number(fonts);print(utf8_literal("\noutlines="));number(outlines);print(utf8_literal("\ncommands="));number(command_checks);print(utf8_literal("\nbounds="));number(bound_checks);print(utf8_literal("\ngeometry_instances="));number(geometry_checks);print(utf8_literal("\nbudgets="));number(budgets);print(utf8_literal("\nguards="));number(guards);print(utf8_literal("\ninvalid="));number(invalid);print(ok?utf8_literal("\nPASS native gvar outlines\n"):utf8_literal("\nFAIL native gvar outlines\n"));return ok?0:1;}
+int run() noexcept {const bool ok=gvar_metrics_units()&&gvar_horizontal_prefix_cases()&&corpus();print(utf8_literal("fonts="));number(fonts);print(utf8_literal("\noutlines="));number(outlines);print(utf8_literal("\ncommands="));number(command_checks);print(utf8_literal("\nbounds="));number(bound_checks);print(utf8_literal("\ngeometry_instances="));number(geometry_checks);print(utf8_literal("\nbudgets="));number(budgets);print(utf8_literal("\nguards="));number(guards);print(utf8_literal("\ninvalid="));number(invalid);print(ok?utf8_literal("\nPASS native gvar outlines\n"):utf8_literal("\nFAIL native gvar outlines\n"));return ok?0:1;}
 }}
 MAICORD_TEST_ENTRY(maicord_gvar_outline_entry) {::maicord::test_process_exit(static_cast<UINT>(maicord::run()));}

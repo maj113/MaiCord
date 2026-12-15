@@ -31,7 +31,6 @@ struct Tree {
         return set_parent(left,i) && set_parent(right,i);
     }
     static u32 child(const SfntComponentNode& n,bool right) noexcept {return right?n.right:n.left;}
-    // Sets i's children, naming the right child first when side is set.
     bool attach(u32 i,bool side,u32 a,u32 b) noexcept {return side?set(i,b,a):set(i,a,b);}
     u32 balance(u32 i) noexcept {
         if(status!=SfntStatus::ok)return nil;const auto n=get(i);

@@ -3,107 +3,90 @@
 // averages about 5 by 5 source pixels per target pixel), bilinear when enlarging.
 #include "maicord/core/memory.hpp"
 #include "maicord/media/image/png.hpp"
+#include "maicord/sys/simd_haswell.hpp"
 #include "maicord/text/opentype/bitmap_color.hpp"
 
 namespace maicord {
 namespace {
 
-float floor_float(float value) noexcept {
-    return __builtin_elementwise_floor(value) + 0.f;
-}
+// A pixel's four channels in the lanes of one vector; each lane is one channel's own sum.
+using Float4 = float __attribute__((ext_vector_type(4)));
+using Int4 = i32 __attribute__((ext_vector_type(4)));
+using Byte4 = u8 __attribute__((ext_vector_type(4)));
+// Source rows filtered together: they share each column's taps and weights.
+constexpr u32 kRowGroup = 4;
 
-float ceil_float(float value) noexcept {
-    return -floor_float(-value);
-}
+float floor_float(float value) noexcept { return __builtin_elementwise_floor(value) + 0.f; }
 
-float minimum(float a, float b) noexcept {
-    return a < b ? a : b;
-}
+float ceil_float(float value) noexcept { return -floor_float(-value); }
 
-float maximum(float a, float b) noexcept {
-    return a > b ? a : b;
-}
+float minimum(float a, float b) noexcept { return a < b ? a : b; }
+
+float maximum(float a, float b) noexcept { return a > b ? a : b; }
 
 // One sample of a packed or byte-aligned single-channel row at pixel `x`: 1, 2, 4, 8 or 16 bits.
-u32 single_sample(const u8* row, u32 x, u32 depth) noexcept {
-    if (depth == 16)
-        return static_cast<u32>(row[x * 2]) << 8 | row[x * 2 + 1];
-    if (depth == 8)
-        return row[x];
+__forceinline u32 single_sample(const u8* row, u32 x, u32 depth) noexcept {
+    if (depth == 16) return static_cast<u32>(row[x * 2]) << 8 | row[x * 2 + 1];
+    if (depth == 8) return row[x];
     const u32 bit = x * depth;
     return (row[bit >> 3] >> (8 - depth - (bit & 7))) & ((1u << depth) - 1);
 }
 
-// The straight-alpha RGBA pixels of a decoded PNG (red in the low byte), for every colour type and bit depth the
-// format allows, with tRNS palette alphas and colour keys. Sixteen-bit samples keep their high byte.
-bool expand(const PngImage& png, const u8* scanlines, u32* rgba) noexcept {
+// A pixel's colour and 255 (each 0..255), times its alpha over 255: what the filters below weigh, in output units.
+__forceinline Float4 premultiplied(u32 red, u32 green, u32 blue, u32 alpha) noexcept {
+    return Float4{static_cast<float>(red), static_cast<float>(green), static_cast<float>(blue), 255.0f} *
+           (static_cast<float>(alpha) * (1.0f / 255.0f));
+}
+
+// sum + value * weight in each lane, rounded once.
+MAICORD_HASWELL_FMA __forceinline Float4 multiply_add(Float4 value, float weight, Float4 sum) noexcept {
+    const __m128 weights = __builtin_bit_cast(__m128, Float4(weight));
+    return __builtin_bit_cast(Float4, _mm_fmadd_ps(__builtin_bit_cast(__m128, value), weights,
+                                                   __builtin_bit_cast(__m128, sum)));
+}
+
+// A decoded row's pixels, premultiplied, for every colour type and bit depth png_parse admits (gray of 1 to 16 bits,
+// palette of 1 to 8, the others of 8 or 16), with tRNS palette alphas and colour keys; sixteen-bit samples keep their
+// high byte. `palette` holds the palette's entries premultiplied; the decode checked every index against it.
+void premultiply_row(const PngImage& png, const Float4* palette, const u8* row, Float4* output) noexcept {
     const u32 depth = png.bit_depth;
-    if (depth != 1 && depth != 2 && depth != 4 && depth != 8 && depth != 16)
-        return false;
     const u32 step = depth == 16 ? 2 : 1;
-    for (u32 y = 0; y < png.height; ++y) {
-        const u8* row = scanlines + static_cast<u64>(y) * png.row_stride + 1;
+    const u32 bytes = png.bytes_per_pixel;
+    switch (png.color_type) {
+    case 0:
         for (u32 x = 0; x < png.width; ++x) {
-            u32 r = 0, g = 0, b = 0, a = 255;
-            switch (png.color_type) {
-            case 0: {
-                const u32 sample = single_sample(row, x, depth);
-                const u32 maximum_sample = (1u << depth) - 1;
-                r = g = b = depth == 16 ? sample >> 8 : sample * 255 / maximum_sample;
-                if (png.has_transparency && sample == png.transparent_gray)
-                    a = 0;
-                break;
-            }
-            case 2: {
-                const u8* p = row + x * png.bytes_per_pixel;
-                r = p[0];
-                g = p[step];
-                b = p[2 * step];
-                if (png.has_transparency) {
-                    const u32 raw_r = depth == 16 ? static_cast<u32>(p[0]) << 8 | p[1] : p[0];
-                    const u32 raw_g = depth == 16 ? static_cast<u32>(p[2]) << 8 | p[3] : p[1];
-                    const u32 raw_b = depth == 16 ? static_cast<u32>(p[4]) << 8 | p[5] : p[2];
-                    if (raw_r == png.transparent_red && raw_g == png.transparent_green && raw_b == png.transparent_blue)
-                        a = 0;
-                }
-                break;
-            }
-            case 3: {
-                const u32 index = single_sample(row, x, depth);
-                if (depth == 16 || index >= png.palette_count)
-                    return false;
-                const u32 color = png.palette_rgba[index];
-                r = color & 0xFF;
-                g = (color >> 8) & 0xFF;
-                b = (color >> 16) & 0xFF;
-                a = color >> 24;
-                break;
-            }
-            case 4: {
-                if (depth < 8)
-                    return false;
-                const u8* p = row + x * png.bytes_per_pixel;
-                r = g = b = p[0];
-                a = p[step];
-                break;
-            }
-            case 6: {
-                if (depth < 8)
-                    return false;
-                const u8* p = row + x * png.bytes_per_pixel;
-                r = p[0];
-                g = p[step];
-                b = p[2 * step];
-                a = p[3 * step];
-                break;
-            }
-            default:
-                return false;
-            }
-            rgba[static_cast<u64>(y) * png.width + x] = r | g << 8 | b << 16 | a << 24;
+            const u32 sample = single_sample(row, x, depth);
+            const u32 gray = depth == 16 ? sample >> 8 : sample * 255 / ((1u << depth) - 1);
+            const u32 alpha = png.has_transparency && sample == png.transparent_gray ? 0 : 255;
+            output[x] = premultiplied(gray, gray, gray, alpha);
+        }
+        return;
+    case 2:
+        for (u32 x = 0; x < png.width; ++x) {
+            const u8* p = row + x * bytes;
+            const u32 raw_r = depth == 16 ? static_cast<u32>(p[0]) << 8 | p[1] : p[0];
+            const u32 raw_g = depth == 16 ? static_cast<u32>(p[2]) << 8 | p[3] : p[1];
+            const u32 raw_b = depth == 16 ? static_cast<u32>(p[4]) << 8 | p[5] : p[2];
+            const bool keyed = png.has_transparency && raw_r == png.transparent_red &&
+                               raw_g == png.transparent_green && raw_b == png.transparent_blue;
+            output[x] = premultiplied(p[0], p[step], p[2 * step], keyed ? 0 : 255);
+        }
+        return;
+    case 3:
+        for (u32 x = 0; x < png.width; ++x) output[x] = palette[single_sample(row, x, depth)];
+        return;
+    case 4:
+        for (u32 x = 0; x < png.width; ++x) {
+            const u8* p = row + x * bytes;
+            output[x] = premultiplied(p[0], p[0], p[0], p[step]);
+        }
+        return;
+    default: // 6
+        for (u32 x = 0; x < png.width; ++x) {
+            const u8* p = row + x * bytes;
+            output[x] = premultiplied(p[0], p[step], p[2 * step], p[3 * step]);
         }
     }
-    return true;
 }
 
 // The source samples that make target index `index` of one axis, as (first, count) and a weight per sample. `origin`
@@ -114,19 +97,15 @@ struct Taps {
     u32 count;
 };
 
-Taps taps(u32 index, float origin, float scale, u32 extent, float* weights, u32 capacity) noexcept {
+Taps taps(u32 index, float origin, float scale, u32 extent, float* weights) noexcept {
     Taps result{0, 0};
     if (scale <= 1.0f) {
         const float low = maximum(0.0f, (static_cast<float>(index) - origin) / scale);
         const float high = minimum(static_cast<float>(extent), (static_cast<float>(index) + 1.0f - origin) / scale);
-        if (!(high > low))
-            return result;
+        if (!(high > low)) return result;
         const u32 first = static_cast<u32>(low);
         u32 last = static_cast<u32>(ceil_float(high));
-        if (last > extent)
-            last = extent;
-        if (last - first > capacity)
-            last = first + capacity;
+        if (last > extent) last = extent;
         for (u32 k = first; k < last; ++k) {
             const float overlap = minimum(static_cast<float>(k) + 1.0f, high) - maximum(static_cast<float>(k), low);
             weights[k - first] = overlap > 0.0f ? overlap * scale : 0.0f;
@@ -135,8 +114,7 @@ Taps taps(u32 index, float origin, float scale, u32 extent, float* weights, u32 
         return result;
     }
     const float centre = (static_cast<float>(index) + 0.5f - origin) / scale;
-    if (centre < 0.0f || centre > static_cast<float>(extent))
-        return result;
+    if (centre < 0.0f || centre > static_cast<float>(extent)) return result;
     const float position = centre - 0.5f;
     const float base = floor_float(position);
     const float t = position - base;
@@ -151,8 +129,7 @@ Taps taps(u32 index, float origin, float scale, u32 extent, float* weights, u32 
     }
     if (k1 >= static_cast<i32>(extent)) {
         k1 = static_cast<i32>(extent) - 1;
-        if (k0 > k1)
-            k0 = k1;
+        if (k0 > k1) k0 = k1;
     }
     if (k0 == k1) {
         weights[0] = 1.0f;
@@ -165,31 +142,20 @@ Taps taps(u32 index, float origin, float scale, u32 extent, float* weights, u32 
     return result;
 }
 
-u32 round_channel(float value, u32 limit) noexcept {
-    const i32 rounded = static_cast<i32>(value + 0.5f);
-    const u32 clamped = rounded < 0 ? 0u : static_cast<u32>(rounded);
-    return clamped > limit ? limit : clamped;
-}
-
 } // namespace
 
-SfntStatus bitmap_color_glyph_build(const CbdtFont& font, u16 glyph, float pixels_per_em, Arena* arena,
-                                    BitmapColorGlyph* output) noexcept {
+// Visible-only output: the multiply-adds fuse.
+MAICORD_HASWELL_FMA SfntStatus bitmap_color_glyph_build(const CbdtFont& font, u16 glyph, float pixels_per_em,
+                                                        Arena* arena, BitmapColorGlyph* output) noexcept {
+#pragma clang fp contract(off)
     reset_value(output);
     if (!arena->base || !(pixels_per_em > 0.0f) || pixels_per_em > 4096.0f)
         return SfntStatus::invalid_input;
-    // The selection already located the image; the strike gives its size.
-    u32 strike_index = 0;
-    CbdtGlyph image;
-    SfntStatus status = cbdt_select_strike(font, pixels_per_em, glyph, &strike_index, &image);
-    if (status != SfntStatus::ok)
-        return status;
     CbdtStrike strike;
-    status = cbdt_strike(font, strike_index, &strike);
-    if (status != SfntStatus::ok)
-        return status;
-    if (image.width == 0 || image.height == 0)
-        return SfntStatus::malformed;
+    CbdtGlyph image;
+    const SfntStatus status = cbdt_select_strike(font, pixels_per_em, glyph, &strike, &image);
+    if (status != SfntStatus::ok) return status;
+    if (image.width == 0 || image.height == 0) return SfntStatus::malformed;
 
     const float scale = pixels_per_em / static_cast<float>(strike.ppem_y);
     const float x0 = static_cast<float>(image.bearing_x) * scale;
@@ -212,8 +178,7 @@ SfntStatus bitmap_color_glyph_build(const CbdtFont& font, u16 glyph, float pixel
     // releases. A failure releases the tile too.
     const ArenaMark start{arena->offset};
     auto* pixels = arena_allocate<u32>(arena, width * height);
-    if (!pixels)
-        return SfntStatus::output_too_small;
+    if (!pixels) return SfntStatus::output_too_small;
     struct Rewind {
         Arena* arena;
         ArenaMark kept;
@@ -224,73 +189,64 @@ SfntStatus bitmap_color_glyph_build(const CbdtFont& font, u16 glyph, float pixel
 
     auto* png = arena_allocate<PngImage>(arena);
     auto* workspace = static_cast<DeflateWorkspace*>(arena_allocate(arena, sizeof(DeflateWorkspace), 64));
-    if (!png || !workspace)
-        return SfntStatus::output_too_small;
-    if (!png_parse(image.png, png).ok())
-        return SfntStatus::malformed;
-    if (png->width != image.width || png->height != image.height || png->interlace > 1)
-        return SfntStatus::malformed;
+    if (!png || !workspace) return SfntStatus::output_too_small;
+    if (!png_parse(image.png, png).ok()) return SfntStatus::malformed;
+    if (png->width != image.width || png->height != image.height) return SfntStatus::malformed;
+    // png_parse admits no interlace method above 1, and the dimension limits bound the decode buffer.
     const u32 buffer_bytes = png_decode_buffer_bytes(*png);
-    if (buffer_bytes == 0)
-        return SfntStatus::unsupported;
     auto* scanlines = static_cast<u8*>(arena_allocate(arena, buffer_bytes, 16));
-    auto* rgba = arena_allocate<u32>(arena, png->width * png->height);
-    if (!scanlines || !rgba)
-        return SfntStatus::output_too_small;
+    if (!scanlines) return SfntStatus::output_too_small;
     if (!png_decode_parsed_scanlines(png, workspace, {scanlines, buffer_bytes}).ok())
         return SfntStatus::malformed;
-    if (!expand(*png, scanlines, rgba))
-        return SfntStatus::unsupported;
 
-    // Horizontal pass: every source row to `width` premultiplied columns of four floats.
-    auto* rows = arena_allocate<float>(arena, png->height * width * 4);
-
-    if (!rows)
-        return SfntStatus::output_too_small;
-    // A box tap covers 1 / scale source pixels (at most 4096 / 1 for the sizes accepted); bilinear needs two.
-    constexpr u32 kTapCapacity = 4400;
-    auto* weights = arena_allocate<float>(arena, kTapCapacity);
-    if (!weights)
-        return SfntStatus::output_too_small;
-    for (u32 column = 0; column < width; ++column) {
-        const Taps span = taps(column, origin_x, scale, png->width, weights, kTapCapacity);
-        for (u32 y = 0; y < png->height; ++y) {
-            float sum[4] = {0, 0, 0, 0};
-            for (u32 k = 0; k < span.count; ++k) {
-                const u32 pixel = rgba[y * png->width + span.first + k];
-                const float a = static_cast<float>(pixel >> 24);
-                const float w = weights[k];
-                sum[0] += static_cast<float>(pixel & 0xFF) * a * w;
-                sum[1] += static_cast<float>((pixel >> 8) & 0xFF) * a * w;
-                sum[2] += static_cast<float>((pixel >> 16) & 0xFF) * a * w;
-                sum[3] += a * 255.0f * w;
-            }
-            float* cell = rows + (static_cast<u64>(y) * width + column) * 4;
-            cell[0] = sum[0];
-            cell[1] = sum[1];
-            cell[2] = sum[2];
-            cell[3] = sum[3];
+    // The column taps once for every row, their weights one after another: a column's box covers its own part of
+    // the source row and at most two pixels it shares, so they hold at most the source width plus two per column. A
+    // row's taps hold at most the source height.
+    auto* palette = arena_allocate<Float4>(arena, png->palette_count + 1u);
+    auto* columns = arena_allocate<Taps>(arena, width);
+    auto* column_weights = arena_allocate<float>(arena, png->width + 2 * width);
+    auto* weights = arena_allocate<float>(arena, png->height);
+    auto* source = arena_allocate<Float4>(arena, kRowGroup * png->width);
+    auto* rows = arena_allocate<Float4>(arena, png->height * width);
+    if (!palette || !columns || !column_weights || !weights || !source || !rows) return SfntStatus::output_too_small;
+    for (u32 index = 0; index < png->palette_count; ++index) {
+        const u32 entry = png->palette_rgba[index];
+        palette[index] = premultiplied(entry & 0xFF, (entry >> 8) & 0xFF, (entry >> 16) & 0xFF, entry >> 24);
+    }
+    for (u32 column = 0, used = 0; column < width; ++column) {
+        columns[column] = taps(column, origin_x, scale, png->width, column_weights + used);
+        used += columns[column].count;
+    }
+    // kRowGroup source rows at a time share each column's taps; past the last row the group repeats it, unstored.
+    for (u32 y = 0; y < png->height; y += kRowGroup) {
+        for (u32 i = 0; i < kRowGroup; ++i) {
+            const u32 line = y + i < png->height ? y + i : png->height - 1;
+            premultiply_row(*png, palette, scanlines + static_cast<u64>(line) * png->row_stride + 1,
+                            source + i * png->width);
+        }
+        const float* weight = column_weights;
+        for (u32 column = 0; column < width; ++column) {
+            const Taps span = columns[column];
+            Float4 sum[kRowGroup]{};
+            for (u32 k = 0; k < span.count; ++k)
+                for (u32 i = 0; i < kRowGroup; ++i)
+                    sum[i] = multiply_add(source[i * png->width + span.first + k], weight[k], sum[i]);
+            weight += span.count;
+            for (u32 i = 0; i < kRowGroup && y + i < png->height; ++i)
+                rows[static_cast<u64>(y + i) * width + column] = sum[i];
         }
     }
 
     for (u32 row = 0; row < height; ++row) {
-        const Taps span = taps(row, origin_y, scale, png->height, weights, kTapCapacity);
+        const Taps span = taps(row, origin_y, scale, png->height, weights);
         for (u32 column = 0; column < width; ++column) {
-            float sum[4] = {0, 0, 0, 0};
-            for (u32 k = 0; k < span.count; ++k) {
-                const float* cell = rows + (static_cast<u64>(span.first + k) * width + column) * 4;
-                const float w = weights[k];
-                sum[0] += cell[0] * w;
-                sum[1] += cell[1] * w;
-                sum[2] += cell[2] * w;
-                sum[3] += cell[3] * w;
-            }
-            // The sums are premultiplied by a * 255 (alpha in 0..255 times colour in 0..255): back to 0..255.
-            const u32 alpha = round_channel(sum[3] / 255.0f, 255);
-            const u32 red = round_channel(sum[0] / 255.0f, alpha);
-            const u32 green = round_channel(sum[1] / 255.0f, alpha);
-            const u32 blue = round_channel(sum[2] / 255.0f, alpha);
-            pixels[row * width + column] = red | green << 8 | blue << 16 | alpha << 24;
+            Float4 sum{};
+            for (u32 k = 0; k < span.count; ++k)
+                sum = multiply_add(rows[static_cast<u64>(span.first + k) * width + column], weights[k], sum);
+            // Rounded (none is negative), alpha at most 255 and the colour at most the alpha.
+            Int4 level = __builtin_convertvector(sum + 0.5f, Int4);
+            level = __builtin_elementwise_min(level, Int4(level.w < 255 ? level.w : 255));
+            pixels[row * width + column] = __builtin_bit_cast(u32, __builtin_convertvector(level, Byte4));
         }
     }
     output->pixels = pixels;
