@@ -1,8 +1,5 @@
 #pragma once
 
-// WebAuthn, declared as the SDK declares them; see
-// maicord/sys/sdk.hpp.
-
 #include "maicord/sys/sdk.hpp"
 #include "maicord/sys/com.hpp"
 

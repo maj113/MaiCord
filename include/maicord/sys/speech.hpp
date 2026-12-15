@@ -1,8 +1,5 @@
 #pragma once
 
-// SAPI text-to-speech, declared as the SDK declares them; see
-// maicord/sys/sdk.hpp.
-
 #include "maicord/sys/sdk.hpp"
 #include "maicord/sys/com.hpp"
 
@@ -31,11 +28,7 @@ struct __declspec(uuid("BE7A9CCE-5F9E-11D2-960F-00C04F8EE628")) __declspec(novta
     MAICORD_COM_UNUSED(GetEvents);
     MAICORD_COM_UNUSED(GetInfo);
 };
-enum SPEAKFLAGS {
-    SPF_ASYNC = (1L << 0),
-    SPF_PURGEBEFORESPEAK = (1L << 1),
-    SPF_IS_NOT_XML = (1L << 4),
-};
+enum SPEAKFLAGS { SPF_ASYNC = (1L << 0), SPF_PURGEBEFORESPEAK = (1L << 1), SPF_IS_NOT_XML = (1L << 4) };
 struct __declspec(uuid("6C44DF74-72B9-4992-A1EC-EF996E0422D4")) __declspec(novtable) ISpVoice : ISpEventSource {
     MAICORD_COM_UNUSED(SetOutput);
     MAICORD_COM_UNUSED(GetOutputObjectToken);

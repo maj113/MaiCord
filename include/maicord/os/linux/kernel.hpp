@@ -33,7 +33,11 @@
 #define CopyMemory RtlCopyMemory
 #define FillMemory RtlFillMemory
 #define ZeroMemory RtlZeroMemory
+#if defined(__x86_64__)
 #define YieldProcessor() __builtin_ia32_pause()
+#else
+#define YieldProcessor() __builtin_arm_yield()
+#endif
 #define SecureZeroMemory RtlSecureZeroMemory
 
 // The write the optimizer never removes as a dead store (memory.hpp's secure_clear_bytes).
@@ -43,9 +47,5 @@ inline PVOID RtlSecureZeroMemory(PVOID pointer, SIZE_T bytes) noexcept {
 }
 
 // <errhandlingapi.h>: the calling thread's last error (maicord/os/linux/error.hpp), under its Win32 names.
-inline DWORD GetLastError() noexcept {
-    return maicord::thread_last_error();
-}
-inline void SetLastError(DWORD error) noexcept {
-    maicord::set_thread_last_error(error);
-}
+inline DWORD GetLastError() noexcept { return maicord::thread_last_error(); }
+inline void SetLastError(DWORD error) noexcept { maicord::set_thread_last_error(error); }

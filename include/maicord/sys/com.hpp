@@ -54,18 +54,10 @@ typedef const GUID* LPCGUID;
 typedef GUID IID;
 typedef GUID CLSID;
 // <combaseapi.h>
-enum tagREGCLS {
-    REGCLS_MULTIPLEUSE = 1,
-};
-enum tagCOINITBASE {
-    COINITBASE_MULTITHREADED = 0x0
-};
+enum tagREGCLS { REGCLS_MULTIPLEUSE = 1 };
+enum tagCOINITBASE { COINITBASE_MULTITHREADED = 0x0 };
 // <wtypesbase.h>
-enum tagCLSCTX {
-    CLSCTX_INPROC_SERVER = 0x1,
-    CLSCTX_LOCAL_SERVER = 0x4,
-    CLSCTX_PS_DLL = 0x80000000
-};
+enum tagCLSCTX { CLSCTX_INPROC_SERVER = 0x1, CLSCTX_LOCAL_SERVER = 0x4, CLSCTX_PS_DLL = 0x80000000 };
 struct tagBLOB {
     ULONG cbSize;
     BYTE* pBlobData;
@@ -119,9 +111,7 @@ extern "C" __inline int IsEqualGUID(const GUID & rguid1, const GUID & rguid2)
 __inline bool operator==(const GUID& guidOne, const GUID& guidOther) {
     return !!IsEqualGUID(guidOne, guidOther);
 }
-__inline bool operator!=(const GUID& guidOne, const GUID& guidOther) {
-    return !(guidOne == guidOther);
-}
+__inline bool operator!=(const GUID& guidOne, const GUID& guidOther) { return !(guidOne == guidOther); }
 
 // <combaseapi.h>
 extern "C++" {

@@ -1,7 +1,7 @@
 #pragma once
 
-// Process information: PSAPI, the system process list and process queries, declared as the SDK declares them; see
-// maicord/sys/sdk.hpp.
+// Process information: PSAPI, the system process list and process queries, and winternl.h's file calls, declared as
+// the SDK declares them; see maicord/sys/sdk.hpp.
 
 #include "maicord/sys/sdk.hpp"
 #include "maicord/core/win32_kernel.hpp"
@@ -17,6 +17,16 @@
 
 // <winnt.h>
 #define PROCESS_QUERY_LIMITED_INFORMATION (0x1000)
+
+// <winternl.h>
+#define OBJ_INHERIT 0x00000002L
+#define OBJ_CASE_INSENSITIVE 0x00000040L
+#define FILE_OPEN 0x00000001
+#define FILE_OPEN_IF 0x00000003
+#define FILE_OVERWRITE_IF 0x00000005
+#define FILE_DIRECTORY_FILE 0x00000001
+#define FILE_SYNCHRONOUS_IO_NONALERT 0x00000020
+#define FILE_NON_DIRECTORY_FILE 0x00000040
 
 MAICORD_SYS_TYPES_BEGIN
 // <psapi.h>
@@ -109,12 +119,33 @@ struct _UNICODE_STRING {
     PWSTR Buffer;
 };
 typedef _UNICODE_STRING UNICODE_STRING;
+typedef UNICODE_STRING* PUNICODE_STRING;
+struct _OBJECT_ATTRIBUTES {
+    ULONG Length;
+    HANDLE RootDirectory;
+    PUNICODE_STRING ObjectName;
+    ULONG Attributes;
+    PVOID SecurityDescriptor;
+    PVOID SecurityQualityOfService;
+};
+typedef _OBJECT_ATTRIBUTES OBJECT_ATTRIBUTES;
+typedef OBJECT_ATTRIBUTES* POBJECT_ATTRIBUTES;
+struct _IO_STATUS_BLOCK {
+    union {
+        NTSTATUS Status;
+        PVOID Pointer;
+    };
+    ULONG_PTR Information;
+};
+typedef _IO_STATUS_BLOCK IO_STATUS_BLOCK;
+typedef _IO_STATUS_BLOCK* PIO_STATUS_BLOCK;
 enum _SYSTEM_INFORMATION_CLASS {
-    SystemProcessInformation = 5,
+    SystemBasicInformation = 0,
+    SystemPerformanceInformation = 2,
+    SystemProcessInformation = 5
 };
 typedef _SYSTEM_INFORMATION_CLASS SYSTEM_INFORMATION_CLASS;
-enum _PROCESSINFOCLASS {
-};
+enum _PROCESSINFOCLASS { ProcessBasicInformation = 0 };
 typedef _PROCESSINFOCLASS PROCESSINFOCLASS;
 MAICORD_SYS_TYPES_END
 
@@ -135,3 +166,9 @@ extern "C" NTSTATUS NTAPI NtQueryInformationProcess(HANDLE ProcessHandle, PROCES
     PVOID ProcessInformation, ULONG ProcessInformationLength, PULONG ReturnLength);
 extern "C" NTSTATUS NTAPI NtQuerySystemInformation(SYSTEM_INFORMATION_CLASS SystemInformationClass,
     PVOID SystemInformation, ULONG SystemInformationLength, PULONG ReturnLength);
+extern "C" NTSTATUS NTAPI NtClose(HANDLE Handle);
+extern "C" NTSTATUS NTAPI NtCreateFile(PHANDLE FileHandle, ACCESS_MASK DesiredAccess, POBJECT_ATTRIBUTES ObjectAttributes,
+    PIO_STATUS_BLOCK IoStatusBlock, PLARGE_INTEGER AllocationSize, ULONG FileAttributes, ULONG ShareAccess,
+    ULONG CreateDisposition, ULONG CreateOptions, PVOID EaBuffer, ULONG EaLength);
+extern "C" NTSTATUS NTAPI NtOpenFile(PHANDLE FileHandle, ACCESS_MASK DesiredAccess, POBJECT_ATTRIBUTES ObjectAttributes,
+    PIO_STATUS_BLOCK IoStatusBlock, ULONG ShareAccess, ULONG OpenOptions);

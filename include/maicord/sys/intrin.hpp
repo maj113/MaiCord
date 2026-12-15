@@ -22,7 +22,6 @@ extern "C" {
 // <intrin0.inl.h>
 unsigned char _BitScanForward(unsigned long* _Index, unsigned long _Mask);
 unsigned char _BitScanForward64(unsigned long* _Index, unsigned __int64 _Mask);
-unsigned char _BitScanReverse(unsigned long* _Index, unsigned long _Mask);
 unsigned char _BitScanReverse64(unsigned long* _Index, unsigned __int64 _Mask);
 long _InterlockedCompareExchange(long volatile* _Destination, long _Exchange, long _Comparand);
 __int64 _InterlockedCompareExchange64(__int64 volatile* _Destination, __int64 _Exchange, __int64 _Comparand);

@@ -16,12 +16,8 @@ public:
     constexpr initializer_list(const _Elem* _First_arg, const _Elem* _Last_arg) noexcept
         : _First(_First_arg), _Last(_Last_arg) {}
 
-    [[nodiscard]] constexpr const _Elem* begin() const noexcept {
-        return _First;
-    }
-    [[nodiscard]] constexpr const _Elem* end() const noexcept {
-        return _Last;
-    }
+    [[nodiscard]] constexpr const _Elem* begin() const noexcept { return _First; }
+    [[nodiscard]] constexpr const _Elem* end() const noexcept { return _Last; }
 
 private:
     const _Elem* _First;

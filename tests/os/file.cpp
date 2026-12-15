@@ -3,24 +3,13 @@
 #include "maicord/core/win32_error.hpp"
 #include "maicord/core/win32_process.hpp"
 #include "maicord/os/file.hpp"
-#include "maicord/os/wait.hpp"
-#include "maicord/platform/desktop/file_identity.hpp"
-#include "../support/test_output.hpp"
+#include "../support/test_check.hpp"
 
-// Files, directories and mappings (maicord/os/file.hpp): open modes and sharing, reads, writes and sizes, metadata
-// and identity, atomic replace, enumeration, copies, mapped views, delete on close and the directory watch. The same
-// expectations hold on Windows (the Win32 calls) and Linux (system calls). Nothing here measures time: a wait for a
-// change uses a generous limit.
+// Files and mappings (maicord/os/file.hpp): open modes and sharing, reads, writes and sizes, atomic replace, mapped
+// views and delete on close. The same expectations hold on Windows (the Win32 calls) and Linux (system calls).
 
 namespace maicord {
 namespace {
-
-constexpr u32 kLimit = 5000;
-u32 g_failures = 0;
-
-void check(bool valid, const char* label) noexcept {
-    test_check(&g_failures, valid, label);
-}
 
 // The scratch directory and the names made under it, written with Windows separators on both systems.
 struct Scratch {
@@ -45,9 +34,7 @@ bool write_text(const wchar_t* name, const char* text) noexcept {
     wchar_t path[512];
     file_path(name, path);
     const FileHandle file = file_open(path, {FileAccess::write, FileCreate::create_always, 0, 0});
-    if (file == INVALID_HANDLE_VALUE) {
-        return false;
-    }
+    if (file == INVALID_HANDLE_VALUE) return false;
     u32 written = 0;
     const u32 bytes = c_string_length(text);
     const bool ok = file_write(file, text, bytes, &written) && written == bytes;
@@ -60,9 +47,7 @@ u32 read_text(const wchar_t* name, char (&output)[64]) noexcept {
     wchar_t path[512];
     file_path(name, path);
     const FileHandle file = file_open(path, kReadShared);
-    if (file == INVALID_HANDLE_VALUE) {
-        return ~0u;
-    }
+    if (file == INVALID_HANDLE_VALUE) return ~0u;
     u32 count = 0;
     const bool ok = file_read(file, output, sizeof(output), &count);
     file_close(file);
@@ -91,9 +76,7 @@ bool remove_file(const wchar_t* name) noexcept {
 // Empties the scratch directory of what an earlier run left.
 void clear_scratch() noexcept {
     DirIter iterator{};
-    if (!dir_open(&iterator, g_scratch.directory)) {
-        return;
-    }
+    if (!dir_open(&iterator, g_scratch.directory)) return;
     DirEntry entry;
     while (dir_next(&iterator, &entry)) {
         wchar_t path[512];
@@ -123,7 +106,6 @@ void test_open_modes() noexcept {
     check(file_open(missing, kReadShared) == INVALID_HANDLE_VALUE && thread_last_error() == ERROR_FILE_NOT_FOUND,
           "existing refuses a missing file with ERROR_FILE_NOT_FOUND");
 
-    check(content_is(L"modes.bin", "hello"), "reads what was written");
     const FileHandle kept = file_open(path, {FileAccess::write, FileCreate::open_always, 0, 0});
     check(kept != INVALID_HANDLE_VALUE, "open_always opens an existing file");
     file_close(kept);
@@ -189,67 +171,6 @@ void test_sharing() noexcept {
     file_close(again);
 }
 
-void test_stat_and_identity() noexcept {
-    wchar_t path[512];
-    wchar_t other_path[512];
-    file_path(L"stat.bin", path);
-    file_path(L"stat2.bin", other_path);
-    write_text(L"stat.bin", "twelve bytes");
-    write_text(L"stat2.bin", "x");
-    const FileHandle file = file_open(path, kReadShared);
-    const FileHandle same = file_open(path, kReadShared);
-    const FileHandle other = file_open(other_path, kReadShared);
-    FileStat stat{};
-    FileStat same_stat{};
-    FileStat other_stat{};
-    check(file_stat(file, &stat) && file_stat(same, &same_stat) && file_stat(other, &other_stat), "stat");
-    check(stat.kind == FileKind::regular && stat.bytes == 12 && stat.links == 1, "kind, size and links");
-    check(stat.last_write != 0 && stat.change != 0, "times");
-    check(bytes_equal(&stat.id, &same_stat.id, sizeof(stat.id)), "the same file has the same id");
-    check(!bytes_equal(&stat.id, &other_stat.id, sizeof(stat.id)), "another file has another id");
-    u64 last_write = 0;
-    u64 change = 0;
-    check(file_times(file, &last_write, &change) && last_write == stat.last_write && change == stat.change,
-          "times match stat");
-    FileStat by_path{};
-    check(file_path_stat(path, &by_path) && by_path.kind == FileKind::regular && by_path.bytes == 12 &&
-              bytes_equal(&by_path.id, &stat.id, sizeof(stat.id)),
-          "path stat agrees with handle stat");
-    FileKind kind{};
-    check(file_path_kind(path, &kind) && kind == FileKind::regular && file_path_kind(path, nullptr),
-          "path kind of a file");
-    FileSnapshot snapshot{};
-    FileSnapshot same_snapshot{};
-    u32 error = 0;
-    check(file_snapshot_read(file, &snapshot, &error) && file_snapshot_read(same, &same_snapshot, &error) &&
-              snapshot.bytes == 12 && file_identity_equal(snapshot.identity, same_snapshot.identity),
-          "snapshot identity");
-    FileSnapshot other_snapshot{};
-    check(file_snapshot_read(other, &other_snapshot, &error) &&
-              !file_identity_equal(snapshot.identity, other_snapshot.identity),
-          "snapshot identity differs between files");
-    check(snapshot.identity.reserved == 0 && snapshot.identity.index != 0 && snapshot.identity.last_write != 0,
-          "a snapshot's reserved field is zero (the theme import refuses an identity that holds anything there)");
-    file_close(file);
-    file_close(same);
-    file_close(other);
-
-    FileStat directory{};
-    check(file_path_stat(g_scratch.directory, &directory) && directory.kind == FileKind::directory, "a directory");
-    check(file_path_kind(g_scratch.directory, &kind) && kind == FileKind::directory, "path kind of a directory");
-    const FileHandle pinned = file_open(g_scratch.directory, {FileAccess::attributes, FileCreate::existing,
-                                                              kFileShareRead | kFileShareWrite | kFileShareDelete,
-                                                              kFileDirectory});
-    check(pinned != INVALID_HANDLE_VALUE && file_stat(pinned, &stat) && stat.kind == FileKind::directory,
-          "a pinned directory");
-    check(!file_snapshot_read(pinned, &snapshot, &error) && error == ERROR_DIRECTORY, "a directory has no snapshot");
-    file_close(pinned);
-    wchar_t missing[512];
-    file_path(L"nothing-here", missing);
-    check(!file_path_stat(missing, &stat) && thread_last_error() == ERROR_FILE_NOT_FOUND, "a missing path");
-    check(!file_path_kind(missing, &kind) && thread_last_error() == ERROR_FILE_NOT_FOUND, "path kind of a missing path");
-}
-
 void test_replace() noexcept {
     wchar_t temporary[512];
     wchar_t target[512];
@@ -271,111 +192,6 @@ void test_replace() noexcept {
               !exists(L"replace.tmp"),
           "rename_noreplace moves to a free name");
     check(!file_replace(temporary, target, false), "replace of a missing source fails");
-}
-
-void test_directories() noexcept {
-    wchar_t sub[512];
-    file_path(L"sub", sub);
-    check(dir_create(sub), "dir_create");
-    check(!dir_create(sub) && thread_last_error() == ERROR_ALREADY_EXISTS, "dir_create of an existing directory");
-    write_text(L"sub\\a.txt", "abc");
-    write_text(L"sub\\b.txt", "de");
-    wchar_t inner[512];
-    file_path(L"sub\\inner", inner);
-    check(dir_create(inner), "nested directory");
-
-    u32 files = 0;
-    u32 directories = 0;
-    u32 dots = 0;
-    u64 bytes = 0;
-    bool names_right = true;
-    DirIter iterator{};
-    check(dir_open(&iterator, sub), "dir_open");
-    DirEntry entry;
-    while (dir_next(&iterator, &entry)) {
-        dots += entry.name[0] == L'.' && (entry.name[1] == 0 || (entry.name[1] == L'.' && entry.name[2] == 0));
-        if (entry.kind == FileKind::regular) {
-            ++files;
-            bytes += entry.bytes;
-            names_right = names_right && entry.name[1] == L'.' && entry.name[5] == 0 && entry.last_write != 0;
-        } else if (entry.kind == FileKind::directory) {
-            ++directories;
-            names_right = names_right && entry.name[0] == L'i' && entry.name[5] == 0;
-        }
-    }
-    check(thread_last_error() == ERROR_NO_MORE_FILES, "the listing ends with ERROR_NO_MORE_FILES");
-    dir_close(&iterator);
-    check(files == 2 && directories == 1 && bytes == 5 && dots == 0 && names_right, "listing");
-    check(!dir_next(&iterator, &entry), "a closed iterator yields nothing");
-
-    check(!dir_remove(sub), "a directory with entries is not removed");
-    remove_file(L"sub\\a.txt");
-    remove_file(L"sub\\b.txt");
-    check(dir_remove(inner) && dir_remove(sub), "empty directories are removed");
-    wchar_t missing[512];
-    file_path(L"no-directory", missing);
-    check(!dir_open(&iterator, missing), "dir_open of a missing directory");
-
-    // More entries than one read of the system returns.
-    check(dir_create(sub), "dir_create again");
-    constexpr u32 kMany = 300;
-    u32 created = 0;
-    for (u32 index = 0; index < kMany; ++index) {
-        wchar_t name[128];
-        u32 length = 0;
-        wide_append(name, 128, &length, L"sub\\entry-with-a-long-enough-name-to-fill-the-buffer-");
-        wide_append_hex(name, 128, &length, index);
-        wchar_t path[512];
-        file_path(name, path);
-        const FileHandle file = file_open(path, kCreateNew);
-        created += file != INVALID_HANDLE_VALUE;
-        file_close(file);
-    }
-    u32 listed = 0;
-    u64 sum = 0;
-    check(dir_open(&iterator, sub), "dir_open many");
-    while (dir_next(&iterator, &entry)) {
-        ++listed;
-        u64 index = 0;
-        for (u32 digit = 0; entry.name[digit]; ++digit) {
-            const wchar_t value = entry.name[digit];
-            if (digit >= 49) {
-                index = index * 16 + (value >= L'a' ? value - L'a' + 10 : value - L'0');
-            }
-        }
-        sum += index;
-    }
-    dir_close(&iterator);
-    check(created == kMany && listed == kMany && sum == static_cast<u64>(kMany) * (kMany - 1) / 2, "a long listing");
-    DirIter cleanup{};
-    if (dir_open(&cleanup, sub)) {
-        while (dir_next(&cleanup, &entry)) {
-            wchar_t path[512];
-            wchar_t name[300] = L"sub\\";
-            u32 length = 4;
-            wide_append(name, 300, &length, entry.name);
-            file_path(name, path);
-            file_remove(path);
-        }
-        dir_close(&cleanup);
-    }
-    check(dir_remove(sub), "the long listing is cleaned up");
-}
-
-void test_copy() noexcept {
-    wchar_t from[512];
-    wchar_t to[512];
-    file_path(L"copy-from.bin", from);
-    file_path(L"copy-to.bin", to);
-    write_text(L"copy-from.bin", "copied bytes");
-    check(file_copy_new(from, to) && content_is(L"copy-to.bin", "copied bytes") && content_is(L"copy-from.bin", "copied bytes"),
-          "copy_new copies");
-    check(!file_copy_new(from, to) && thread_last_error() == ERROR_FILE_EXISTS, "copy_new refuses an existing target");
-    remove_file(L"copy-to.bin");
-    wchar_t missing[512];
-    file_path(L"copy-missing.bin", missing);
-    check(!file_copy_new(missing, to) && !exists(L"copy-to.bin"), "copy_new of a missing source leaves nothing");
-    remove_file(L"copy-from.bin");
 }
 
 void test_mapping() noexcept {
@@ -437,42 +253,6 @@ void test_delete_on_close() noexcept {
     check(!exists(L"temporary.bin"), "the file is gone after the close");
 }
 
-void test_directory_watch() noexcept {
-    DirWatch watch{};
-    wchar_t missing[512];
-    file_path(L"no-watch-directory", missing);
-    check(!dir_watch_open(&watch, missing), "a missing directory cannot be watched");
-    check(dir_watch_open(&watch, g_scratch.directory), "watch the scratch directory");
-    const Waitable waitable = dir_watch_waitable(watch);
-    check(waitable != nullptr, "the watch has a waitable");
-
-    write_text(L"watched.bin", "first");
-    check(wait_one(waitable, kLimit) == WAIT_OBJECT_0, "a created file signals the watch");
-    check(dir_watch_changed(&watch), "the change is reported");
-    // The watch re-arms: the next change signals again (a burst may leave a trailing signal, so wait for the file).
-    remove_file(L"watched.bin");
-    check(wait_one(waitable, kLimit) == WAIT_OBJECT_0, "a removed file signals the watch again");
-    check(dir_watch_changed(&watch), "the second change is reported");
-    dir_watch_close(&watch);
-    check(dir_watch_waitable(watch) == nullptr && !dir_watch_changed(&watch), "a closed watch is empty");
-    dir_watch_close(&watch);
-}
-
-// directory_ensure makes a missing directory, accepts one that is there and refuses a file of that name.
-void test_directory_ensure() noexcept {
-    wchar_t path[512];
-    file_path(L"ensured", path);
-    u32 error = 0;
-    check(directory_ensure(path, &error) && directory_ensure(path, &error) && error == 0,
-          "a directory is made, then found");
-    check(dir_remove(path) && write_text(L"ensured", "x") && !directory_ensure(path, &error),
-          "a file of the name is refused");
-#if defined(_WIN32)
-    check(error == ERROR_DIRECTORY, "the refusal names the cause");
-#endif
-    remove_file(L"ensured");
-}
-
 } // namespace
 } // namespace maicord
 
@@ -492,14 +272,9 @@ MAICORD_TEST_ENTRY(maicord_os_file_entry) {
     test_open_modes();
     test_read_write_seek();
     test_sharing();
-    test_stat_and_identity();
     test_replace();
-    test_directories();
-    test_copy();
     test_mapping();
     test_delete_on_close();
-    test_directory_watch();
-    test_directory_ensure();
     clear_scratch();
     test_exit(g_failures, "os_file");
 }

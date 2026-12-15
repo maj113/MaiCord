@@ -27,9 +27,7 @@ bool fail_with(u32 error) noexcept {
 }
 
 bool utf8_path(const wchar_t* path, char (&text)[kPathCapacity]) noexcept {
-    if (path != nullptr && path_to_utf8(path, text, kPathCapacity) != 0) {
-        return true;
-    }
+    if (path != nullptr && path_to_utf8(path, text, kPathCapacity) != 0) return true;
     return fail_with(path != nullptr && path[0] != 0 ? ERROR_BAD_PATHNAME : ERROR_PATH_NOT_FOUND);
 }
 
@@ -39,14 +37,10 @@ u64 filetime_value(const StatxTimestamp& time) noexcept {
 
 FileKind kind_of(u16 mode) noexcept {
     switch (mode & kModeTypeMask) {
-    case kModeRegular:
-        return FileKind::regular;
-    case kModeDirectory:
-        return FileKind::directory;
-    case kModeLink:
-        return FileKind::link;
-    default:
-        return FileKind::other;
+    case kModeRegular: return FileKind::regular;
+    case kModeDirectory: return FileKind::directory;
+    case kModeLink: return FileKind::link;
+    default: return FileKind::other;
     }
 }
 
@@ -60,21 +54,13 @@ constexpr u32 kModeOwner = 0600;
 constexpr u32 kChunkLimit = 1u << 30;
 constexpr int kNotSupported = 95; // ENOTSUP / EOPNOTSUPP
 
-FileHandle make_handle(int fd) noexcept {
-    return reinterpret_cast<FileHandle>(static_cast<u64>(fd) + 1);
-}
+FileHandle make_handle(int fd) noexcept { return reinterpret_cast<FileHandle>(static_cast<u64>(fd) + 1); }
 
-bool valid(FileHandle file) noexcept {
-    return file != nullptr && file != INVALID_HANDLE_VALUE;
-}
+bool valid(FileHandle file) noexcept { return file != nullptr && file != INVALID_HANDLE_VALUE; }
 
-int descriptor(FileHandle file) noexcept {
-    return static_cast<int>(reinterpret_cast<u64>(file) - 1);
-}
+int descriptor(FileHandle file) noexcept { return static_cast<int>(reinterpret_cast<u64>(file) - 1); }
 
-bool invalid_handle() noexcept {
-    return fail_with(ERROR_INVALID_HANDLE);
-}
+bool invalid_handle() noexcept { return fail_with(ERROR_INVALID_HANDLE); }
 
 FileStat stat_from(const Statx& statx) noexcept {
     FileStat stat{};
@@ -84,9 +70,8 @@ FileStat stat_from(const Statx& statx) noexcept {
     stat.last_write = filetime_value(statx.modify);
     stat.change = filetime_value(statx.change);
     stat.id.VolumeSerialNumber = (static_cast<u64>(statx.device_major) << 32) | statx.device_minor;
-    for (u32 byte = 0; byte < 8; ++byte) {
+    for (u32 byte = 0; byte < 8; ++byte)
         stat.id.FileId.Identifier[byte] = static_cast<u8>(statx.inode >> (byte * 8));
-    }
     return stat;
 }
 
@@ -98,9 +83,7 @@ long statx_of(int fd, Statx* statx) noexcept {
 // fsync of the file at `path`, which no descriptor of ours has open.
 long sync_path(const char* path, int flags) noexcept {
     const long fd = sys_open(path, flags);
-    if (syscall_failed(fd)) {
-        return fd;
-    }
+    if (syscall_failed(fd)) return fd;
     const long result = sys_fsync(static_cast<int>(fd));
     sys_close(static_cast<int>(fd));
     return result;
@@ -110,12 +93,8 @@ long sync_path(const char* path, int flags) noexcept {
 long sync_parent(const char* path) noexcept {
     char parent[kPathCapacity];
     u32 length = 0;
-    while (path[length]) {
-        ++length;
-    }
-    while (length > 0 && path[length - 1] != '/') {
-        --length;
-    }
+    while (path[length]) ++length;
+    while (length > 0 && path[length - 1] != '/') --length;
     if (length == 0) {
         parent[0] = '.';
         parent[1] = 0;
@@ -129,30 +108,24 @@ long sync_parent(const char* path) noexcept {
     return result == -kErrorInvalid || result == -kNotSupported ? 0 : result;
 }
 
-// file_replace (`replace`) and file_rename_noreplace. `durable`: the new bytes reach the storage before the name
-// does, and the name before the call returns.
+// file_replace (`replace`) and file_rename_noreplace. `durable`: the name reaches the storage before the call returns;
+// the caller made the bytes durable first (file_flush), as MOVEFILE_WRITE_THROUGH on Windows expects.
 bool move_file(const wchar_t* from, const wchar_t* to, bool durable, bool replace) noexcept {
     char source[kPathCapacity];
     char target[kPathCapacity];
-    if (!utf8_path(from, source) || !utf8_path(to, target)) {
-        return false;
-    }
-    long moved = durable ? sync_path(source, kOpenReadOnly) : 0;
-    if (!syscall_failed(moved) && replace) {
+    if (!utf8_path(from, source) || !utf8_path(to, target)) return false;
+    long moved;
+    if (replace) {
         moved = sys_rename(source, target);
-    } else if (!syscall_failed(moved)) {
+    } else {
         moved = sys_renameat2(source, target, kRenameNoReplace);
         if (moved == -kErrorInvalid || moved == -kNotSupported) {
             // A file system without RENAME_NOREPLACE: link() refuses an existing name too.
             moved = sys_link(source, target);
-            if (!syscall_failed(moved)) {
-                moved = sys_unlink(source);
-            }
+            if (!syscall_failed(moved)) moved = sys_unlink(source);
         }
     }
-    if (!syscall_failed(moved) && durable) {
-        moved = sync_parent(target);
-    }
+    if (!syscall_failed(moved) && durable) moved = sync_parent(target);
     return !syscall_failed(moved) || fail(moved);
 }
 
@@ -164,14 +137,10 @@ bool locks(const FileOpen& options) noexcept {
 // Takes the lock a FileOpen's sharing asks for. False (with the sharing violation set) only when another
 // descriptor holds a conflicting lock; a file system without locks just gets none.
 bool take_share_lock(int fd, const FileOpen& options) noexcept {
-    if (!locks(options)) {
-        return true;
-    }
+    if (!locks(options)) return true;
     const bool writes = options.access != FileAccess::read;
     const long result = sys_flock(fd, (writes ? kLockExclusive : kLockShared) | kLockNonBlock);
-    if (result == -kErrorAgain) {
-        return fail_with(ERROR_SHARING_VIOLATION);
-    }
+    if (result == -kErrorAgain) return fail_with(ERROR_SHARING_VIOLATION);
     return true;
 }
 
@@ -179,9 +148,7 @@ bool take_share_lock(int fd, const FileOpen& options) noexcept {
 
 FileHandle file_open(const wchar_t* path, const FileOpen& options) noexcept {
     char text[kPathCapacity];
-    if (!utf8_path(path, text)) {
-        return INVALID_HANDLE_VALUE;
-    }
+    if (!utf8_path(path, text)) return INVALID_HANDLE_VALUE;
     int flags = 0;
     switch (options.access) {
     case FileAccess::read:
@@ -208,18 +175,11 @@ FileHandle file_open(const wchar_t* path, const FileOpen& options) noexcept {
     case FileCreate::open_always:
         flags |= kOpenCreate;
         break;
-    case FileCreate::existing:
-        break;
+    case FileCreate::existing: break;
     }
-    if (options.flags & kFileNoFollow) {
-        flags |= kOpenNoFollow;
-    }
-    if (options.flags & kFileDirectory) {
-        flags |= kOpenDirectory;
-    }
-    if (options.flags & kFileWriteThrough) {
-        flags |= kOpenDataSync;
-    }
+    if (options.flags & kFileNoFollow) flags |= kOpenNoFollow;
+    if (options.flags & kFileDirectory) flags |= kOpenDirectory;
+    if (options.flags & kFileWriteThrough) flags |= kOpenDataSync;
     const long opened = sys_open(text, flags, kModeOwner);
     if (syscall_failed(opened)) {
         // CreateFileW reports an existing file under create_new as ERROR_FILE_EXISTS, not ERROR_ALREADY_EXISTS.
@@ -254,9 +214,7 @@ FileHandle file_open(const wchar_t* path, const FileOpen& options) noexcept {
 }
 
 bool file_close(FileHandle file) noexcept {
-    if (!valid(file)) {
-        return true;
-    }
+    if (!valid(file)) return true;
     const long result = sys_close(descriptor(file));
     return syscall_failed(result) ? fail(result) : true;
 }
@@ -266,25 +224,19 @@ namespace {
 // file_read from the current position, or file_read_at from `offset` when `at` is set.
 bool read_all(FileHandle file, bool at, u64 offset, void* buffer, u32 bytes, u32* read) noexcept {
     *read = 0;
-    if (!valid(file)) {
-        return invalid_handle();
-    }
+    if (!valid(file)) return invalid_handle();
     auto* destination = static_cast<u8*>(buffer);
     u32 total = 0;
     while (total < bytes) {
         const u32 chunk = minimum(bytes - total, kChunkLimit);
         const long result = at ? sys_pread(descriptor(file), destination + total, chunk, offset + total)
                                : sys_read(descriptor(file), destination + total, chunk);
-        if (result == -kErrorInterrupted) {
-            continue;
-        }
+        if (result == -kErrorInterrupted) continue;
         if (syscall_failed(result)) {
             *read = total;
             return fail(result);
         }
-        if (result == 0) {
-            break;
-        }
+        if (result == 0) break;
         total += static_cast<u32>(result);
     }
     *read = total;
@@ -303,17 +255,13 @@ bool file_read_at(FileHandle file, u64 offset, void* buffer, u32 bytes, u32* rea
 
 bool file_write(FileHandle file, const void* buffer, u32 bytes, u32* written) noexcept {
     *written = 0;
-    if (!valid(file)) {
-        return invalid_handle();
-    }
+    if (!valid(file)) return invalid_handle();
     const auto* source = static_cast<const u8*>(buffer);
     u32 total = 0;
     while (total < bytes) {
         const u32 chunk = minimum(bytes - total, kChunkLimit);
         const long result = sys_write(descriptor(file), source + total, chunk);
-        if (result == -kErrorInterrupted) {
-            continue;
-        }
+        if (result == -kErrorInterrupted) continue;
         if (syscall_failed(result)) {
             *written = total;
             return fail(result);
@@ -329,86 +277,60 @@ bool file_write(FileHandle file, const void* buffer, u32 bytes, u32* written) no
 }
 
 bool file_seek(FileHandle file, u64 offset) noexcept {
-    if (!valid(file)) {
-        return invalid_handle();
-    }
+    if (!valid(file)) return invalid_handle();
     const long result = sys_seek(descriptor(file), static_cast<i64>(offset), kSeekSet);
     return !syscall_failed(result) || fail(result);
 }
 
 bool file_size(FileHandle file, u64* bytes) noexcept {
-    if (!valid(file)) {
-        return invalid_handle();
-    }
+    if (!valid(file)) return invalid_handle();
     Statx statx;
     const long result = statx_of(descriptor(file), &statx);
-    if (syscall_failed(result)) {
-        return fail(result);
-    }
+    if (syscall_failed(result)) return fail(result);
     *bytes = statx.size;
     return true;
 }
 
 bool file_flush(FileHandle file) noexcept {
-    if (!valid(file)) {
-        return invalid_handle();
-    }
+    if (!valid(file)) return invalid_handle();
     const long result = sys_fsync(descriptor(file));
     return !syscall_failed(result) || fail(result);
 }
 
 bool file_stat(FileHandle file, FileStat* stat) noexcept {
-    if (!valid(file)) {
-        return invalid_handle();
-    }
+    if (!valid(file)) return invalid_handle();
     Statx statx;
     const long result = statx_of(descriptor(file), &statx);
-    if (syscall_failed(result)) {
-        return fail(result);
-    }
+    if (syscall_failed(result)) return fail(result);
     *stat = stat_from(statx);
     return true;
 }
 
 bool file_path_stat(const wchar_t* path, FileStat* stat) noexcept {
     char text[kPathCapacity];
-    if (!utf8_path(path, text)) {
-        return false;
-    }
+    if (!utf8_path(path, text)) return false;
     Statx statx;
     const long result = sys_statx(kAtCurrentDirectory, text, kAtSymlinkNoFollow, kStatxBasicStats, &statx);
-    if (syscall_failed(result)) {
-        return fail(result);
-    }
+    if (syscall_failed(result)) return fail(result);
     *stat = stat_from(statx);
     return true;
 }
 
 bool file_path_kind(const wchar_t* path, FileKind* kind) noexcept {
     char text[kPathCapacity];
-    if (!utf8_path(path, text)) {
-        return false;
-    }
+    if (!utf8_path(path, text)) return false;
     Statx statx;
     const long result = sys_statx(kAtCurrentDirectory, text, kAtSymlinkNoFollow, kStatxType, &statx);
-    if (syscall_failed(result)) {
-        return fail(result);
-    }
-    if (kind) {
-        *kind = kind_of(statx.mode);
-    }
+    if (syscall_failed(result)) return fail(result);
+    if (kind) *kind = kind_of(statx.mode);
     return true;
 }
 
 bool file_times(FileHandle file, u64* last_write, u64* change) noexcept {
-    if (!valid(file)) {
-        return invalid_handle();
-    }
+    if (!valid(file)) return invalid_handle();
     Statx statx;
     const long result = sys_statx(descriptor(file), "", kAtEmptyPath, kStatxMtime | kStatxCtime, &statx);
-    if (syscall_failed(result)) {
-        return fail(result);
-    }
+    if (syscall_failed(result)) return fail(result);
     *last_write = filetime_value(statx.modify);
     *change = filetime_value(statx.change);
     return true;
@@ -424,9 +346,7 @@ bool file_rename_noreplace(const wchar_t* from, const wchar_t* to) noexcept {
 
 bool file_remove(const wchar_t* path) noexcept {
     char text[kPathCapacity];
-    if (!utf8_path(path, text)) {
-        return false;
-    }
+    if (!utf8_path(path, text)) return false;
     const long result = sys_unlink(text);
     if (result == -kErrorIsDirectory) {
         // DeleteFileW refuses a directory with an access error.
@@ -437,18 +357,14 @@ bool file_remove(const wchar_t* path) noexcept {
 
 bool dir_create(const wchar_t* path) noexcept {
     char text[kPathCapacity];
-    if (!utf8_path(path, text)) {
-        return false;
-    }
+    if (!utf8_path(path, text)) return false;
     const long result = sys_mkdir(text, 0700);
     return !syscall_failed(result) || fail(result);
 }
 
 bool dir_remove(const wchar_t* path) noexcept {
     char text[kPathCapacity];
-    if (!utf8_path(path, text)) {
-        return false;
-    }
+    if (!utf8_path(path, text)) return false;
     const long result = sys_remove_directory(text);
     return !syscall_failed(result) || fail(result);
 }
@@ -456,13 +372,9 @@ bool dir_remove(const wchar_t* path) noexcept {
 bool file_copy_new(const wchar_t* from, const wchar_t* to) noexcept {
     char source[kPathCapacity];
     char target[kPathCapacity];
-    if (!utf8_path(from, source) || !utf8_path(to, target)) {
-        return false;
-    }
+    if (!utf8_path(from, source) || !utf8_path(to, target)) return false;
     const long input = sys_open(source, kOpenReadOnly);
-    if (syscall_failed(input)) {
-        return fail(input);
-    }
+    if (syscall_failed(input)) return fail(input);
     Statx statx;
     long result = statx_of(static_cast<int>(input), &statx);
     long output = result;
@@ -492,8 +404,6 @@ bool file_copy_new(const wchar_t* from, const wchar_t* to) noexcept {
 }
 
 namespace {
-
-// "/proc/self/fd/<fd>" as a path string.
 void proc_fd_path(int fd, char (&path)[32]) noexcept {
     copy_bytes(path, "/proc/self/fd/", 14);
     path[14 + decimal_write(path + 14, static_cast<u32>(fd))] = 0;
@@ -502,100 +412,71 @@ void proc_fd_path(int fd, char (&path)[32]) noexcept {
 } // namespace
 
 bool file_mark_delete_on_close(FileHandle file) noexcept {
-    if (!valid(file)) {
-        return invalid_handle();
-    }
+    if (!valid(file)) return invalid_handle();
     // Unlinks the name the file has now, as the kernel reports it.
     char link[32];
     proc_fd_path(descriptor(file), link);
     char text[kPathCapacity];
     long result = sys_readlink(link, text, kPathCapacity - 1);
-    if (syscall_failed(result)) {
-        return fail(result);
-    }
+    if (syscall_failed(result)) return fail(result);
     text[result] = 0;
     result = sys_unlink(text);
     return !syscall_failed(result) || fail(result);
 }
 
 bool file_duplicate_sealed(FileHandle file, FileHandle* sealed) noexcept {
-    if (!valid(file)) {
-        return invalid_handle();
-    }
+    if (!valid(file)) return invalid_handle();
     // The descriptor's own magic link opens the same file, whatever its name is now.
     char link[32];
     proc_fd_path(descriptor(file), link);
     const long fd = sys_open(link, kOpenReadOnly);
-    if (syscall_failed(fd)) {
-        return fail(fd);
-    }
+    if (syscall_failed(fd)) return fail(fd);
     *sealed = make_handle(static_cast<int>(fd));
     return true;
 }
 
 bool file_map(FileHandle file, bool writable, u64 bytes, FileMap* map) noexcept {
-    if (!valid(file)) {
-        return invalid_handle();
-    }
+    if (!valid(file)) return invalid_handle();
     const int fd = descriptor(file);
     Statx statx;
     long result = statx_of(fd, &statx);
-    if (syscall_failed(result)) {
-        return fail(result);
-    }
+    if (syscall_failed(result)) return fail(result);
     const u64 length = bytes != 0 ? bytes : statx.size;
-    if (length == 0) {
-        return fail_with(ERROR_FILE_INVALID);
-    }
+    if (length == 0) return fail_with(ERROR_FILE_INVALID);
     if (length > statx.size) {
-        if (!writable) {
-            return fail_with(ERROR_INVALID_PARAMETER);
-        }
+        if (!writable) return fail_with(ERROR_INVALID_PARAMETER);
         result = sys_ftruncate(fd, length);
-        if (syscall_failed(result)) {
-            return fail(result);
-        }
+        if (syscall_failed(result)) return fail(result);
     }
     result = sys_mmap_file(fd, length, writable ? kProtectRead | kProtectWrite : kProtectRead,
                            writable ? kMapShared : kMapPrivate);
-    if (syscall_failed(result)) {
-        return fail(result);
-    }
+    if (syscall_failed(result)) return fail(result);
     *map = {reinterpret_cast<void*>(result), length};
     return true;
 }
 
 void file_unmap(FileMap* map) noexcept {
-    if (map->data != nullptr) {
-        sys_munmap(map->data, map->bytes);
-    }
+    if (map->data != nullptr) sys_munmap(map->data, map->bytes);
     *map = {};
 }
 
 // platform/desktop/file_identity.hpp: the identity of an open regular file.
 bool file_snapshot_read(HANDLE file, FileSnapshot* output, u32* native_error) noexcept {
-    if (native_error) {
-        *native_error = 0;
-    }
+    if (native_error) *native_error = 0;
     if (!output || !valid(file)) {
-        if (native_error) {
-            *native_error = ERROR_INVALID_PARAMETER;
-        }
+        if (native_error) *native_error = ERROR_INVALID_PARAMETER;
         return false;
     }
     Statx statx;
     const long result = statx_of(descriptor(file), &statx);
     if (syscall_failed(result)) {
-        if (native_error) {
-            *native_error = win32_error_from_result(result);
-        }
+        if (native_error) *native_error = win32_error_from_result(result);
         return false;
     }
     const FileKind kind = kind_of(statx.mode);
     if (kind != FileKind::regular) {
-        if (native_error) {
+        if (native_error)
             *native_error = kind == FileKind::directory ? ERROR_DIRECTORY : ERROR_FILE_INVALID;
-        }
         return false;
     }
     // The volume is the kernel's 32-bit device number (major in the top twelve bits, minor in the low twenty), and

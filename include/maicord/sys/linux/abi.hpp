@@ -1,7 +1,7 @@
 #pragma once
 
-// Linux x86-64 kernel ABI types and constants (the uapi headers' values), declared without libc; see
-// maicord/sys/linux/syscall.hpp. Add what you use.
+// Linux kernel ABI types and constants (the uapi headers' values) of x86-64 and, where they differ, of AArch64
+// (Android), declared without libc; see maicord/sys/linux/syscall.hpp. Add what you use.
 
 #include "maicord/core/base.hpp"
 
@@ -15,8 +15,13 @@ inline constexpr int kOpenCreate = 0x40;
 inline constexpr int kOpenExclusive = 0x80;
 inline constexpr int kOpenTruncate = 0x200;
 inline constexpr int kOpenAppend = 0x400;
+#if defined(__aarch64__)
+inline constexpr int kOpenDirectory = 0x4000; // <asm/fcntl.h> of arm64
+inline constexpr int kOpenNoFollow = 0x8000;
+#else
 inline constexpr int kOpenDirectory = 0x10000;
 inline constexpr int kOpenNoFollow = 0x20000;
+#endif
 inline constexpr int kOpenCloseOnExec = 0x80000;
 inline constexpr u32 kCloseRangeCloseOnExec = 4; // CLOSE_RANGE_CLOEXEC
 inline constexpr int kAtCurrentDirectory = -100; // AT_FDCWD
@@ -224,7 +229,7 @@ inline constexpr i64 kMagic9p = 0x01021997;
 inline constexpr i64 kMagicFuse = 0x65735546;
 inline constexpr i64 kMagicCifs = 0xFF534D42;
 inline constexpr i64 kMagicSmb2 = 0xFE534D42;
-// struct statfs of x86-64 (120 bytes): the type comes first. fstatfs(2) writes all of it when it succeeds.
+// struct statfs of x86-64 and AArch64 (120 bytes): the type comes first. fstatfs(2) writes all of it when it succeeds.
 struct StatFs {
     i64 type;
     u64 reserved[14];
@@ -275,6 +280,20 @@ struct alignas(8) SockAddrStorage {
     u8 bytes[kSocketAddressStorageBytes];
 };
 static_assert(sizeof(SockAddrIn) == 16 && sizeof(SockAddrIn6) == 28);
+#if defined(__ANDROID__)
+// struct addrinfo of Bionic (<netdb.h>): the BSD order, the canonical name before the address.
+// tools/check_android_abi.py compares it with the NDK's.
+struct AddrInfo {
+    int flags;
+    int family;
+    int type;
+    int protocol;
+    u32 address_length;
+    char* canonical_name;
+    void* address;
+    AddrInfo* next;
+};
+#else
 // struct addrinfo (x86-64): the hints and the list getaddrinfo(3) returns. glibc and musl declare the same fields in
 // this order and so the same layout; tools/check_libc_abi.py compares it with the installed C library's headers.
 struct AddrInfo {
@@ -290,8 +309,9 @@ struct AddrInfo {
 static_assert(sizeof(AddrInfo) == 48 && __builtin_offsetof(AddrInfo, address_length) == 16 &&
               __builtin_offsetof(AddrInfo, address) == 24 && __builtin_offsetof(AddrInfo, canonical_name) == 32 &&
               __builtin_offsetof(AddrInfo, next) == 40);
+#endif
 
-// <sys/epoll.h>: x86-64 packs the event, so its data member sits at offset 4.
+// <sys/epoll.h>: x86-64 packs the event, so its data member sits at offset 4; AArch64 does not (offset 8).
 inline constexpr int kEpollCloseOnExec = 0x80000;
 inline constexpr int kEpollAdd = 1;
 inline constexpr int kEpollModify = 3;
@@ -301,17 +321,25 @@ inline constexpr u32 kEpollError = 0x8;
 inline constexpr u32 kEpollHangUp = 0x10;
 inline constexpr u32 kEpollReadHangUp = 0x2000;
 inline constexpr u32 kEpollEdgeTriggered = 0x80000000u;
+#if defined(__x86_64__)
 struct __attribute__((packed)) EpollEvent {
     u32 events;
     u64 data;
 };
 static_assert(sizeof(EpollEvent) == 12);
+#else
+struct EpollEvent {
+    u32 events;
+    u64 data;
+};
+#endif
 
 // <linux/auxvec.h>: the (type, value) pairs after envp on the initial stack.
 inline constexpr u64 kAuxNull = 0;
 inline constexpr u64 kAuxPageSize = 6;
 inline constexpr u64 kAuxRandom = 25;
 inline constexpr u64 kAuxSystemInfoHeader = 33;
+inline constexpr u64 kAuxHardwareCapabilities = 16;
 struct AuxEntry {
     u64 type;
     u64 value;

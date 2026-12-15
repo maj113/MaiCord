@@ -1,8 +1,5 @@
 #pragma once
 
-// DXGI, declared as the SDK declares them; see
-// maicord/sys/sdk.hpp.
-
 #include "maicord/sys/sdk.hpp"
 #include "maicord/core/win32_kernel.hpp"
 #include "maicord/sys/com.hpp"
@@ -78,9 +75,7 @@ struct DXGI_ADAPTER_DESC {
     LUID AdapterLuid;
 };
 // <dxgitype.h>
-enum DXGI_MODE_ROTATION {
-    DXGI_MODE_ROTATION_IDENTITY = 1,
-};
+enum DXGI_MODE_ROTATION { DXGI_MODE_ROTATION_IDENTITY = 1 };
 // <dxgi.h>
 struct DXGI_OUTPUT_DESC {
     WCHAR DeviceName[32];
@@ -89,12 +84,8 @@ struct DXGI_OUTPUT_DESC {
     DXGI_MODE_ROTATION Rotation;
     HMONITOR Monitor;
 };
-enum DXGI_SWAP_EFFECT {
-    DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL = 3,
-};
-enum DXGI_SWAP_CHAIN_FLAG {
-    DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE_OBJECT = 64,
-};
+enum DXGI_SWAP_EFFECT { DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL = 3 };
+enum DXGI_SWAP_CHAIN_FLAG { DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE_OBJECT = 64 };
 struct DXGI_SWAP_CHAIN_DESC;
 struct __declspec(uuid("aec22fb8-76f3-4639-9be0-28eb43a67a2e")) __declspec(novtable) IDXGIObject : IUnknown {
     MAICORD_COM_UNUSED(SetPrivateData);
@@ -178,10 +169,7 @@ struct __declspec(uuid("77db970f-6276-48ba-ba28-070143b4392c")) __declspec(novta
     MAICORD_COM_UNUSED(GetMaximumFrameLatency);
 };
 // <dxgi1_2.h>
-enum DXGI_ALPHA_MODE {
-    DXGI_ALPHA_MODE_PREMULTIPLIED = 1,
-    DXGI_ALPHA_MODE_FORCE_DWORD = 0xffffffff
-};
+enum DXGI_ALPHA_MODE { DXGI_ALPHA_MODE_PREMULTIPLIED = 1, DXGI_ALPHA_MODE_FORCE_DWORD = 0xffffffff };
 struct __declspec(uuid("05008617-fbfd-4051-a790-144884b4f6a9")) __declspec(novtable) IDXGIDevice2 : IDXGIDevice1 {
     MAICORD_COM_UNUSED(OfferResources);
     MAICORD_COM_UNUSED(ReclaimResources);

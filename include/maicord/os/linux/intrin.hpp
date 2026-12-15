@@ -8,30 +8,17 @@
 // is what the callers declare.
 
 inline unsigned char _BitScanForward(unsigned long* index, unsigned int mask) noexcept {
-    if (mask == 0) {
-        return 0;
-    }
+    if (mask == 0) return 0;
     *index = static_cast<unsigned long>(__builtin_ctz(mask));
     return 1;
 }
 inline unsigned char _BitScanForward64(unsigned long* index, unsigned long long mask) noexcept {
-    if (mask == 0) {
-        return 0;
-    }
+    if (mask == 0) return 0;
     *index = static_cast<unsigned long>(__builtin_ctzll(mask));
     return 1;
 }
-inline unsigned char _BitScanReverse(unsigned long* index, unsigned int mask) noexcept {
-    if (mask == 0) {
-        return 0;
-    }
-    *index = static_cast<unsigned long>(31 - __builtin_clz(mask));
-    return 1;
-}
 inline unsigned char _BitScanReverse64(unsigned long* index, unsigned long long mask) noexcept {
-    if (mask == 0) {
-        return 0;
-    }
+    if (mask == 0) return 0;
     *index = static_cast<unsigned long>(63 - __builtin_clzll(mask));
     return 1;
 }

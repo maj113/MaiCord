@@ -1,10 +1,10 @@
 # Linux runtime, C library and ELF contract
 
 One freestanding x86-64 image per build: a dynamic PIE with its own `_start` (`start.cpp`), raw syscalls
-(`include/maicord/sys/linux`), `memcpy` and friends (`runtime.cpp`), no CRT, no exceptions, no STL. Everything else
-(Mesa, wayland, libpulse, OpenSSL, fontconfig, VA-API, ...) is `dlopen`ed by soname (`shared_library.cpp`). The libraries
-the image loads are built for the system's C library, so the image always runs on the system's dynamic loader and never
-bundles one.
+(`include/maicord/sys/linux`), `memcpy` and friends (`src/core/runtime_x64.cpp`), no CRT, no exceptions, no STL.
+Everything else (Mesa, wayland, libpulse, OpenSSL, fontconfig, VA-API, ...) is `dlopen`ed by soname
+(`shared_library.cpp`). The libraries the image loads are built for the system's C library, so the image always runs on
+the system's dynamic loader and never bundles one.
 
 ## C library: glibc and musl, one image
 
@@ -18,8 +18,8 @@ bundles one.
   `include/maicord/sys/linux/libc.hpp` (dlopen family, `pthread_create` family,
   `malloc`/`calloc`/`free`, `getaddrinfo`, `clock_gettime`); `malloc_trim` is glibc-only and a *weak* import.
 - The musl image is the same bytes with another interpreter: `python3 tools/retarget_libc.py --libc musl MaiCord
-  MaiCord-musl` rewrites PT_INTERP to `/lib/ld-musl-x86_64.so.1` and nothing else, and `tools/audit_image.py --libc musl`
-  audits it. It needs nothing more because musl's loader (`ldso/dynlink.c`, `load_library`) answers any needed `libc.*`
+  MaiCord-musl` rewrites PT_INTERP to `/lib/ld-musl-x86_64.so.1` and nothing else, so the glibc image's audit holds for
+  it. It needs nothing more because musl's loader (`ldso/dynlink.c`, `load_library`) answers any needed `libc.*`
   (and `libdl.*`, `libpthread.*`, `libm.*`, `librt.*`, `libutil.*`, `libxnet.*`) by itself whatever the version suffix, takes the
   imports from itself and ignores symbol versions. The tests of a glibc build therefore are the tests of the musl image
   (`tools/test_linux_distros.sh` retargets its bundle for Alpine, Void musl and Chimera).
@@ -56,19 +56,24 @@ bundles one.
 - Thread stacks default to 128 KiB (every MaiCord thread passes its own size, at least 128 KiB: `src/os/linux/thread.cpp`).
 - `getaddrinfo` reads `/etc/hosts` and `/etc/resolv.conf` only (no NSS).
 
-## runtime.cpp: memory functions
+## Memory functions
 
-Up to 128 bytes: overlapping 16-byte loads and stores. Above it, a forward copy and `memset` run a 4x32-byte AVX loop into a
-32-byte aligned destination (head and tail stored last); from 1 MiB they use non-temporal stores plus `sfence`. A copy
-whose destination overlaps the source from above runs downward in 16-byte steps. No `rep movsb`/`rep stosb`: the string
-instructions are byte-wise into write-combined memory (`glMapBufferRange` mappings of d3d12 and real GPU drivers: 1 MiB
-took 98 ms against 3 ms), and an AVX loop is faster up to the last-level cache. `tests/core/core_runtime.cpp` covers the
-sweep, the overlaps, the guard-page bounds and the streaming sizes.
+`memcpy`, `memmove`, `memset`, `memcmp` and `bcmp` are the Windows image's assembly (`src/core/runtime_x64.cpp`) on the
+System V argument registers: overlapping 16- and 32-byte loads and stores up to 192 bytes, mostly 32-byte aligned
+blocks above, and a copy whose destination overlaps the source from above runs downward. From 1 MiB a forward copy
+whose source is at least 32 bytes away and `memset` store their blocks with non-temporal stores plus `sfence`. No
+`rep movsb`/`rep stosb`: the string instructions are byte-wise into write-combined memory (`glMapBufferRange` mappings
+of d3d12 and real GPU drivers: 1 MiB took 98 ms against 3 ms), and the vector loops are faster up to the last-level
+cache. `memmove` and `memset` change only `rax` and the vector registers they name (`memcmp` also its argument
+registers and `rcx`), and interprocedural register allocation lets their callers keep values in the others.
+`tests/core/core_runtime.cpp` covers the sweep, the overlaps, the guard-page bounds, the streaming sizes and the
+registers.
 
 ## ELF audit
 
-`tools/audit_image.py` (after every link of the client, and by `tools/build_linux.sh` on every other image and on the musl
-form): x86-64 ET_DYN, the interpreter of its libc, exactly one needed library (`libc.so.6`), only the allowed imports under
-`GLIBC_` nodes of at most 2.34 (`malloc_trim` weak), no unwind or debug sections, no TEXTREL/RPATH/RUNPATH, `DT_RELR` absent
-(relative relocations are packed under the Android tags and applied by `start.cpp`: glibc's own `DT_RELR` needs 2.36 and a
-version node), full RELRO, a non-executable stack, no W+X segment.
+`tools/audit_image.py` (after every link of the client, and on the test programs a test run starts): exactly one
+needed library (`libc.so.6`) and no RPATH or RUNPATH, only the allowed imports under `GLIBC_` nodes of at most 2.34
+(`malloc_trim` weak), no unwind sections, no initializer, no W+X segment. The link options give the rest
+(`rules/linux.txt`): a PIE with the glibc interpreter, no debug sections or build id, full RELRO, a
+non-executable stack and, instead of `DT_RELR` (glibc's own needs 2.36 and a version node), relative relocations packed
+under the Android tags and applied by `start.cpp`; ld.lld refuses text relocations.

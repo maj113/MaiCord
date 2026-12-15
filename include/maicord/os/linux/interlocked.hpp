@@ -37,9 +37,6 @@ inline LONG64 InterlockedCompareExchange64(volatile LONG64* destination, LONG64 
 inline LONG64 InterlockedIncrement64(volatile LONG64* addend) noexcept {
     return __atomic_add_fetch(addend, 1, __ATOMIC_SEQ_CST);
 }
-inline LONG64 InterlockedExchangeAdd64(volatile LONG64* addend, LONG64 value) noexcept {
-    return __atomic_fetch_add(addend, value, __ATOMIC_SEQ_CST);
-}
 inline LONG64 InterlockedAdd64(volatile LONG64* addend, LONG64 value) noexcept {
     return __atomic_add_fetch(addend, value, __ATOMIC_SEQ_CST);
 }
@@ -50,12 +47,6 @@ inline PVOID InterlockedExchangePointer(PVOID volatile* target, PVOID value) noe
 
 // <winnt.h>: on x64 the SDK's acquire and release accesses are plain volatile ones, as they are here (x86-64 orders
 // them like the barrier-free Windows build).
-inline LONG ReadAcquire(const volatile LONG* source) noexcept {
-    return *source;
-}
-inline LONG64 ReadAcquire64(const volatile LONG64* source) noexcept {
-    return *source;
-}
-inline void WriteRelease(volatile LONG* destination, LONG value) noexcept {
-    *destination = value;
-}
+inline LONG ReadAcquire(const volatile LONG* source) noexcept { return *source; }
+inline LONG64 ReadAcquire64(const volatile LONG64* source) noexcept { return *source; }
+inline void WriteRelease(volatile LONG* destination, LONG value) noexcept { *destination = value; }

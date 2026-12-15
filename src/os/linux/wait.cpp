@@ -36,9 +36,7 @@ inline bool manual_reset(Waitable waitable) noexcept {
     return (reinterpret_cast<u64>(waitable) & kManual) != 0;
 }
 
-inline bool owned(Waitable waitable) noexcept {
-    return (reinterpret_cast<u64>(waitable) & kOwned) != 0;
-}
+inline bool owned(Waitable waitable) noexcept { return (reinterpret_cast<u64>(waitable) & kOwned) != 0; }
 
 // Reads the counter of an auto-reset waitable: true when it was signaled (and is now consumed).
 inline bool consume(Waitable waitable) noexcept {
@@ -52,8 +50,7 @@ inline bool consume(Waitable waitable) noexcept {
 // stays the same over most turns, so few turns make the system call. A shorter slack is inside the contract.
 inline void apply_tolerance(u32 tolerance_ms) noexcept {
     static __thread u32 applied;
-    if (tolerance_ms)
-        tolerance_ms = 1u << (31 - __builtin_clz(tolerance_ms));
+    if (tolerance_ms) tolerance_ms = 1u << (31 - __builtin_clz(tolerance_ms));
     if (applied != tolerance_ms) {
         sys_prctl(kPrctlSetTimerSlack, static_cast<unsigned long>(tolerance_ms) * 1'000'000ul);
         applied = tolerance_ms;
@@ -73,9 +70,7 @@ __attribute__((minsize)) Waitable event_create(bool manual, bool signaled) noexc
 }
 
 bool event_set(Waitable event) noexcept {
-    if (!valid(event)) {
-        return false;
-    }
+    if (!valid(event)) return false;
     const u64 one = 1;
     const long result = sys_write(descriptor(event), &one, sizeof(one));
     // A full counter (EAGAIN) is a set event all the same.
@@ -83,9 +78,7 @@ bool event_set(Waitable event) noexcept {
 }
 
 bool event_reset(Waitable event) noexcept {
-    if (!valid(event)) {
-        return false;
-    }
+    if (!valid(event)) return false;
     consume(event);
     return true;
 }
@@ -102,9 +95,7 @@ __attribute__((minsize)) Waitable timer_create_waitable(bool manual, bool high_r
 
 bool timer_arm(Waitable timer, u64 due_ms, u32 tolerance_ms) noexcept {
     (void)tolerance_ms; // timerfd expiry has no slack
-    if (!valid(timer)) {
-        return false;
-    }
+    if (!valid(timer)) return false;
     ITimerSpec setting{};
     // A zero value would disarm; "at once" is the nearest nanosecond.
     const u64 nanoseconds = due_ms == 0 ? 1 : due_ms * static_cast<u64>(kNanosecondsPerMillisecond);
@@ -119,28 +110,33 @@ bool timer_arm(Waitable timer, u64 due_ms, u32 tolerance_ms) noexcept {
 }
 
 bool timer_cancel(Waitable timer) noexcept {
-    if (!valid(timer)) {
-        return false;
-    }
+    if (!valid(timer)) return false;
     // Disarming a timerfd also drops an expiry nobody has consumed; whether CancelWaitableTimer leaves one signaled
     // is up to Windows (a manual-reset timer was seen to clear), so the contract says only that the timer is disarmed.
     const ITimerSpec disarmed{};
     return !syscall_failed(sys_timerfd_settime(descriptor(timer), 0, &disarmed, nullptr));
 }
 
+namespace {
+u32 g_closes;
+} // namespace
+
 void waitable_close(Waitable waitable) noexcept {
-    if (valid(waitable) && owned(waitable)) {
-        sys_close(descriptor(waitable));
-    }
+    if (valid(waitable) && owned(waitable)) waitable_close_fd(descriptor(waitable));
 }
 
-Waitable waitable_borrow_fd(int fd) noexcept {
-    return fd < 0 ? nullptr : make_waitable(fd, true, false);
+void waitable_close_fd(int fd) noexcept {
+    sys_close(fd);
+    __atomic_add_fetch(&g_closes, 1, __ATOMIC_RELEASE);
 }
 
-u32 wait_one(Waitable waitable, u32 timeout_ms) noexcept {
-    return wait_any(&waitable, 1, timeout_ms);
-}
+u32 waitable_closes() noexcept { return __atomic_load_n(&g_closes, __ATOMIC_ACQUIRE); }
+
+Waitable waitable_borrow_fd(int fd) noexcept { return fd < 0 ? nullptr : make_waitable(fd, true, false); }
+
+int waitable_descriptor(Waitable waitable) noexcept { return valid(waitable) ? descriptor(waitable) : -1; }
+
+u32 wait_one(Waitable waitable, u32 timeout_ms) noexcept { return wait_any(&waitable, 1, timeout_ms); }
 
 namespace {
 
@@ -179,9 +175,7 @@ WaitManyResult wait_set(const Waitable* waitables, u32 count, u32 timeout_ms, u3
     TimeSpec limit{timeout_ms / 1000, timeout_ms % 1000 * kNanosecondsPerMillisecond};
     for (;;) {
         const long ready = sys_ppoll(descriptors, count, timeout_ms == kInfinite ? nullptr : &limit);
-        if (ready == -kErrorInterrupted) {
-            continue;
-        }
+        if (ready == -kErrorInterrupted) continue;
         if (syscall_failed(ready)) {
             set_thread_last_error(win32_error_from_result(ready));
             result.failed = true;
@@ -193,9 +187,7 @@ WaitManyResult wait_set(const Waitable* waitables, u32 count, u32 timeout_ms, u3
         }
         for (u32 index = 0; index < count; ++index) {
             const i16 events = descriptors[index].revents;
-            if (events == 0) {
-                continue;
-            }
+            if (events == 0) continue;
             if ((events & kPollInvalid) != 0) {
                 set_thread_last_error(ERROR_INVALID_HANDLE);
                 result.ready_mask = 0;
@@ -204,14 +196,10 @@ WaitManyResult wait_set(const Waitable* waitables, u32 count, u32 timeout_ms, u3
             }
             if (manual_reset(waitables[index]) || consume(waitables[index])) {
                 result.ready_mask |= u64{1} << index;
-                if (first) {
-                    return result;
-                }
+                if (first) return result;
             }
         }
-        if (result.ready_mask != 0) {
-            return result;
-        }
+        if (result.ready_mask != 0) return result;
     }
 }
 
@@ -233,13 +221,10 @@ Waitable loop_wake_waitable() noexcept {
     Waitable existing = __atomic_load_n(&wake, __ATOMIC_ACQUIRE);
     if (existing == nullptr) {
         Waitable created = event_create(false, false);
-        if (created == nullptr) {
-            return nullptr;
-        }
+        if (created == nullptr) return nullptr;
         Waitable expected = nullptr;
-        if (__atomic_compare_exchange_n(&wake, &expected, created, false, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) {
+        if (__atomic_compare_exchange_n(&wake, &expected, created, false, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE))
             return created;
-        }
         waitable_close(created);
         existing = expected;
     }
@@ -248,9 +233,7 @@ Waitable loop_wake_waitable() noexcept {
 
 void loop_wake() noexcept {
     const Waitable wake = loop_wake_waitable();
-    if (wake != nullptr) {
-        event_set(wake);
-    }
+    if (wake != nullptr) event_set(wake);
 }
 
 } // namespace maicord

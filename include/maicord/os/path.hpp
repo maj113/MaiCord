@@ -33,8 +33,7 @@ inline constexpr u32 kPathRootUnc = 1u << 1;   // "\\server\share" (five charact
 // characters are the caller's checks. A null or empty path has none.
 inline PathRoot path_root(ConstSlice<wchar_t> path, u32 rules = 0) noexcept {
 #if defined(_WIN32)
-    if (!path.data)
-        return PathRoot::none;
+    if (!path.data) return PathRoot::none;
     if (path.count >= 3 && ((path[0] >= L'A' && path[0] <= L'Z') || (path[0] >= L'a' && path[0] <= L'z')) &&
         path[1] == L':' && (path[2] == L'\\' || ((rules & kPathRootSlash) && path[2] == L'/')))
         return PathRoot::drive;
@@ -62,8 +61,7 @@ inline constexpr bool path_separator(wchar_t value) noexcept {
 // The index where the last component starts: after the final separator, or 0 when there is none.
 inline u32 path_leaf_start(ConstSlice<wchar_t> path) noexcept {
     u32 start = path.count;
-    while (start && !path_separator(path[start - 1]))
-        --start;
+    while (start && !path_separator(path[start - 1])) --start;
     return start;
 }
 
@@ -72,11 +70,9 @@ inline u32 path_leaf_start(ConstSlice<wchar_t> path) noexcept {
 inline bool path_plain(ConstSlice<wchar_t> path) noexcept {
     for (u32 i = 0; i < path.count; ++i) {
         const wchar_t value = path[i];
-        if (value < 32)
-            return false;
+        if (value < 32) return false;
 #if !defined(_WIN32)
-        if (value == L'\\')
-            return false;
+        if (value == L'\\') return false;
 #endif
     }
     return true;
@@ -89,13 +85,11 @@ inline bool path_plain(ConstSlice<wchar_t> path) noexcept {
 inline bool path_reserved_device_name(ConstSlice<wchar_t> component) noexcept {
     const wchar_t* name = component.data;
     u32 stem = 0;
-    while (stem < component.count && name[stem] != L'.')
-        ++stem;
+    while (stem < component.count && name[stem] != L'.') ++stem;
     const auto is = [name](const char* word) noexcept {
         return ascii_lower(name[0]) == word[0] && ascii_lower(name[1]) == word[1] && ascii_lower(name[2]) == word[2];
     };
-    if (stem == 3)
-        return is("con") || is("prn") || is("aux") || is("nul");
+    if (stem == 3) return is("con") || is("prn") || is("aux") || is("nul");
     const wchar_t digit = stem == 4 ? name[3] : 0;
     return ((digit >= L'0' && digit <= L'9') || digit == 0xB9 || digit == 0xB2 || digit == 0xB3) &&
            (is("com") || is("lpt"));

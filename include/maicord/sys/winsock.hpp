@@ -1,8 +1,5 @@
 #pragma once
 
-// Winsock, declared as the SDK declares them; see
-// maicord/sys/sdk.hpp.
-
 #include "maicord/sys/sdk.hpp"
 #include "maicord/core/win32_kernel.hpp"
 #include "maicord/sys/com.hpp"

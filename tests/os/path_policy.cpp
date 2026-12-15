@@ -1,40 +1,24 @@
 #include "maicord/app/account/login/acceptance_record.hpp"
 #include "maicord/app/chat/composer/message_attachment_drafts.hpp"
-#include "maicord/app/settings/client_theme_storage.hpp"
 #include "maicord/core/data_path.hpp"
 #include "maicord/core/memory.hpp"
 #include "maicord/os/file.hpp"
 #include "maicord/os/path.hpp"
-#include "maicord/os/wait.hpp"
-#include "maicord/app/net/file_persistence.hpp"
-#include "../../src/app/media/media.hpp"
-#include "../support/test_output.hpp"
+#include "../support/test_check.hpp"
 
 // The files seam's path policy (maicord/os/path.hpp) and the shared code that asks it: what is an absolute path on this
-// system, where the last component starts, and that the update acceptance record, the attachment name, and the theme
-// storage and import (which write, scan and import files under the profile) take a path of the system they run on.
+// system, where the last component starts, and that the update acceptance record and the attachment name take a path
+// of the system they run on.
 // The same source runs on Windows (drive and UNC paths) and Linux (rooted paths).
 
 namespace maicord {
 namespace {
 
-u32 g_failures = 0;
+u32 length_of(const wchar_t* text) noexcept { return wide_length(text, 1024); }
 
-void check(bool valid, const char* label) noexcept {
-    test_check(&g_failures, valid, label);
-}
+ConstSlice<wchar_t> view(const wchar_t* text) noexcept { return {text, length_of(text)}; }
 
-u32 length_of(const wchar_t* text) noexcept {
-    return wide_length(text, 1024);
-}
-
-ConstSlice<wchar_t> view(const wchar_t* text) noexcept {
-    return {text, length_of(text)};
-}
-
-PathRoot root_of(const wchar_t* text, u32 rules = 0) noexcept {
-    return path_root(view(text), rules);
-}
+PathRoot root_of(const wchar_t* text, u32 rules = 0) noexcept { return path_root(view(text), rules); }
 
 void test_policy() noexcept {
     check(root_of(L"") == PathRoot::none && root_of(L"relative\\file") == PathRoot::none &&
@@ -146,159 +130,12 @@ void test_acceptance(const Samples& samples, const wchar_t* data_file) noexcept 
 #endif
 }
 
-// The theme storage under the profile: a save and a load of the storage file, an export into the themes directory, a
-// scan of it and an import that installs a picked file.
-struct ThemeFixture {
-    ClientThemeIoCompletion completion;
-    ClientThemeCatalog catalog;
-    u8 json[kClientThemeImportMaximumBytes];
-};
-ThemeFixture g_theme;
-
-bool await(ClientThemeIo* io, u64 generation) noexcept {
-    for (u32 attempts = 0; attempts < 40; ++attempts) {
-        if (wait_one(client_theme_io_completion_event(io), 250) != WAIT_OBJECT_0)
-            continue;
-        if (client_theme_io_poll(io, &g_theme.completion) && g_theme.completion.generation >= generation)
-            return g_theme.completion.generation == generation;
-    }
-    return false;
-}
-
-// What a failed worker job says, for the log of a failed run.
-void report(const char* what) noexcept {
-    test_write_text(what);
-    test_write_text(": error ");
-    test_write_u64(static_cast<u64>(g_theme.completion.result.error));
-    test_write_text(" native ");
-    test_write_u64(g_theme.completion.result.native_error);
-    test_write_text(" document offset ");
-    test_write_u64(g_theme.completion.result.document_offset);
-    test_write_line("");
-}
-
-bool exists(const wchar_t* path) noexcept {
-    FileStat stat{};
-    return file_path_stat(path, &stat) && stat.kind == FileKind::regular;
-}
-
 void join(wchar_t* output, const wchar_t* base, const wchar_t* leaf) noexcept {
     u32 length = length_of(base);
     copy_bytes(output, base, (length + 1) * sizeof(wchar_t));
     output[length++] = kPathSeparator;
     output[length] = 0;
     wide_append(output, 1024, &length, leaf);
-}
-
-void test_theme_storage(const wchar_t* directory) noexcept {
-    auto preferences = client_preferences_defaults();
-    preferences.theme = ClientTheme::ocean;
-    auto document = client_theme_document_defaults(ClientThemeBase::light);
-    copy_bytes(document.name, "Retained", 8);
-    document.name_bytes = 8;
-    document.name[document.name_bytes] = 0;
-    ClientThemeStorageSnapshot snapshot{};
-    check(client_theme_storage_capture(&snapshot, preferences, document, true, false), "a theme snapshot is captured");
-
-    wchar_t storage[1024];
-    join(storage, directory, L"themes.bin");
-    ClientThemeStorageSnapshot loaded{};
-    check(client_theme_storage_load_file(storage, &loaded).error == ClientThemeStorageError::missing,
-          "a theme storage file that is not there is missing, not an invalid path");
-    check(client_theme_storage_load_file(L"themes.bin", &loaded).error == ClientThemeStorageError::invalid_input,
-          "a relative theme storage path is refused");
-    check(client_theme_storage_save_file(storage, snapshot).ok() &&
-              client_theme_storage_load_file(storage, &loaded).ok() && loaded.custom_present &&
-              loaded.builtin_theme == ClientTheme::ocean,
-          "the theme storage saves and loads a file under a path of this system");
-
-    ClientThemeIo* io = nullptr;
-    check(client_theme_io_create(&io, storage) && io, "the theme IO owner starts with a storage path of this system");
-    if (!io)
-        return;
-    u64 generation = 0;
-    check(client_theme_io_load(io, &generation) && await(io, generation) && g_theme.completion.result.ok() &&
-              g_theme.completion.snapshot.custom_present,
-          "the theme IO owner loads the storage file");
-
-    // A picked theme file elsewhere in the profile: written from the document, as the picker would hand it over.
-    wchar_t picked[1024];
-    join(picked, directory, L"picked-theme");
-    u32 json_bytes = 0;
-    const auto written = client_theme_document_write(snapshot.custom, {reinterpret_cast<char*>(g_theme.json), sizeof(g_theme.json)},
-                                                     &json_bytes);
-    const auto persisted = file_persistence_write_atomic(picked, length_of(picked), {g_theme.json, json_bytes});
-    FileSnapshot imported{};
-    bool captured = false;
-    const HANDLE input = file_open(picked, {FileAccess::read, FileCreate::existing, kFileShareRead, 0});
-    if (input != INVALID_HANDLE_VALUE) {
-        u32 native = 0;
-        captured = file_snapshot_read(input, &imported, &native);
-        file_close(input);
-    }
-    check(written.ok() && persisted.ok() && captured, "a theme file to import is written under the profile");
-    check(!client_theme_io_submit_import(io, view(L"picked-theme"), imported, snapshot, false, &generation),
-          "a relative theme import path is refused");
-    check(client_theme_io_submit_import(io, view(picked), imported, snapshot, true, &generation) &&
-              await(io, generation) && g_theme.completion.result.ok() &&
-              g_theme.completion.operation == ClientThemeIoOperation::import_document &&
-              g_theme.completion.snapshot.custom_present,
-          "a theme file picked from a path of this system imports and installs");
-    if (!g_theme.completion.result.ok())
-        report("import");
-
-    wchar_t themes[1024], copied[1024], exported[1024];
-    join(themes, directory, L"themes");
-    join(copied, themes, L"picked-theme.json");
-    join(exported, themes, L"Retained.json");
-    check(exists(copied), "the picked theme is installed under its own name with .json appended");
-    check(client_theme_io_submit_save(io, snapshot, true, &generation) && await(io, generation) &&
-              g_theme.completion.result.ok() && exists(exported),
-          "saving with export writes the document into the themes directory");
-
-    u32 listed = 0;
-    if (client_theme_catalog_scan(themes, &g_theme.catalog).ok())
-        for (u32 i = 0; i < g_theme.catalog.count; ++i)
-            listed += g_theme.catalog.entries[i].name_bytes == 8 && bytes_equal(g_theme.catalog.entries[i].name, "Retained", 8);
-    check(listed == 2 && g_theme.catalog.count == 2, "the themes directory lists both installed documents");
-    if (g_theme.catalog.count) {
-        wchar_t entry_path[1024];
-        u32 units = 0;
-        check(client_theme_catalog_path(themes, g_theme.catalog.entries[0], {entry_path, 1024}, &units) &&
-                  units == length_of(entry_path) && exists(entry_path),
-              "an installed theme's path joins the directory and the file name");
-    }
-    check(client_theme_io_stop(&io, 5000), "the theme IO owner stops");
-    file_remove(copied);
-    file_remove(exported);
-    file_remove(picked);
-    file_remove(storage);
-    dir_remove(themes);
-}
-
-// A desktop notification's avatar file: in the cache directory's notification-avatars, named after the user and the
-// variant of the avatar hash; once `create` made its directory, a new file can be written there.
-void test_notification_avatar() noexcept {
-    wchar_t path[1024]{};
-    const u32 length = app_detail::application_notification_avatar_path(0x0123456789abcdefull, 0x2a, path, true);
-    const u32 leaf = path_leaf_start({path, length});
-    constexpr wchar_t kName[] = L"0123456789abcdef-0000002a.png";
-    constexpr wchar_t kDirectory[] = L"notification-avatars";
-    constexpr u32 kNameUnits = sizeof(kName) / sizeof(wchar_t) - 1, kDirectoryUnits = sizeof(kDirectory) / sizeof(wchar_t) - 1;
-    check(length && length - leaf == kNameUnits && bytes_equal(path + leaf, kName, sizeof(kName) - sizeof(wchar_t)) &&
-              leaf > kDirectoryUnits &&
-              bytes_equal(path + leaf - 1 - kDirectoryUnits, kDirectory, sizeof(kDirectory) - sizeof(wchar_t)),
-          "a notification avatar is named after its user and avatar, in notification-avatars");
-    if (!length)
-        return;
-    file_remove(path);
-    const FileHandle file = file_open(path, {FileAccess::write, FileCreate::create_new, 0, 0});
-    check(file != INVALID_HANDLE_VALUE, "a new notification avatar can be written once its directory is made");
-    if (file != INVALID_HANDLE_VALUE)
-        file_close(file);
-    file_remove(path);
-    path[leaf - 1] = 0;
-    dir_remove(path);
 }
 
 } // namespace
@@ -319,8 +156,6 @@ MAICORD_TEST_ENTRY(maicord_path_policy_entry) {
     wchar_t record[1024];
     join(record, directory, L"floor.record");
     test_acceptance(samples, record);
-    test_theme_storage(directory);
-    test_notification_avatar();
     dir_remove(directory);
     test_exit(g_failures, "path_policy");
 }

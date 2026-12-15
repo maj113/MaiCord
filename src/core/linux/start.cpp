@@ -61,9 +61,7 @@ MAICORD_ANY_PROCESSOR __attribute__((minsize)) void apply_packed_relocations() n
     const u64 headers = reinterpret_cast<u64>(__ehdr_start) + elf->program_offset;
     const u64 entry_size = elf->program_size;
     const u64 count = elf->program_count;
-    if (entry_size < sizeof(ProgramHeader)) {
-        return;
-    }
+    if (entry_size < sizeof(ProgramHeader)) return;
     u64 bias = 0;
     bool known = false;
     const ProgramHeader* dynamic = nullptr;
@@ -79,9 +77,7 @@ MAICORD_ANY_PROCESSOR __attribute__((minsize)) void apply_packed_relocations() n
             relro = header;
         }
     }
-    if (!known || !dynamic) {
-        return;
-    }
+    if (!known || !dynamic) return;
     u64 relr = 0, relr_bytes = 0;
     for (const auto* entry = reinterpret_cast<const DynamicEntry*>(bias + dynamic->address); entry->tag != 0; ++entry) {
         if (entry->tag == kDynamicRelr) {
@@ -102,9 +98,8 @@ MAICORD_ANY_PROCESSOR __attribute__((minsize)) void apply_packed_relocations() n
         if (end > start) {
             protected_start = reinterpret_cast<void*>(start);
             protected_bytes = static_cast<usize>(end - start);
-            if (syscall_failed(sys_mprotect(protected_start, protected_bytes, kProtectRead | kProtectWrite))) {
+            if (syscall_failed(sys_mprotect(protected_start, protected_bytes, kProtectRead | kProtectWrite)))
                 sys_exit_group(127);
-            }
         }
     }
     // An even entry is the address of a word to relocate; an odd one is a bitmap of the 63 words after the last.
@@ -117,26 +112,19 @@ MAICORD_ANY_PROCESSOR __attribute__((minsize)) void apply_packed_relocations() n
             *where++ += bias;
         } else {
             // Only the set bits name words: visit those (bsf, then clear the lowest bit).
-            for (u64 bits = word >> 1; bits != 0; bits &= bits - 1) {
-                where[__builtin_ctzll(bits)] += bias;
-            }
+            for (u64 bits = word >> 1; bits != 0; bits &= bits - 1) where[__builtin_ctzll(bits)] += bias;
             where += 63;
         }
     }
-    if (protected_start && syscall_failed(sys_mprotect(protected_start, protected_bytes, kProtectRead))) {
+    if (protected_start && syscall_failed(sys_mprotect(protected_start, protected_bytes, kProtectRead)))
         sys_exit_group(127);
-    }
 }
 } // namespace
 
-const ProcessStartup& process_startup() noexcept {
-    return g_startup;
-}
+const ProcessStartup& process_startup() noexcept { return g_startup; }
 
 const char* environment_get(const char* name) noexcept {
-    if (!g_startup.environment) {
-        return nullptr;
-    }
+    if (!g_startup.environment) return nullptr;
     for (char** entry = g_startup.environment; *entry; ++entry) {
         const char* text = *entry;
         const char* wanted = name;
@@ -144,9 +132,7 @@ const char* environment_get(const char* name) noexcept {
             ++text;
             ++wanted;
         }
-        if (*wanted == 0 && *text == '=') {
-            return text + 1;
-        }
+        if (*wanted == 0 && *text == '=') return text + 1;
     }
     return nullptr;
 }
@@ -154,17 +140,13 @@ const char* environment_get(const char* name) noexcept {
 MAICORD_ANY_PROCESSOR u64 auxiliary_value(u64 type) noexcept {
     if (g_startup.auxiliary) {
         for (const AuxEntry* entry = g_startup.auxiliary; entry->type != kAuxNull; ++entry) {
-            if (entry->type == type) {
-                return entry->value;
-            }
+            if (entry->type == type) return entry->value;
         }
     }
     return 0;
 }
 
-bool process_libc_is_musl() noexcept {
-    return g_libc_is_musl;
-}
+bool process_libc_is_musl() noexcept { return g_libc_is_musl; }
 
 } // namespace maicord
 
@@ -185,24 +167,19 @@ maicord_start(maicord::usize* stack) noexcept {
     char** argv = reinterpret_cast<char**>(stack + 1);
     char** environment = argv + argc + 1;
     char** end = environment;
-    while (*end) {
-        ++end;
-    }
+    while (*end) ++end;
     g_startup.argc = argc;
     g_startup.argv = argv;
     g_startup.environment = environment;
     g_startup.auxiliary = reinterpret_cast<const AuxEntry*>(end + 1);
     const u64 page_size = auxiliary_value(kAuxPageSize);
-    if (page_size != 0) {
-        g_startup.page_size = page_size;
-    }
+    if (page_size != 0) g_startup.page_size = page_size;
     apply_packed_relocations();
     g_libc_is_musl = !dlsym(nullptr, "gnu_get_libc_version");
     if (g_libc_is_musl) {
         using LibcStart = int (*)(int (*)(int, char**, char**), int, char**, void (*)(), void (*)(), void (*)());
-        if (const auto start = reinterpret_cast<LibcStart>(dlsym(nullptr, "__libc_start_main"))) {
+        if (const auto start = reinterpret_cast<LibcStart>(dlsym(nullptr, "__libc_start_main")))
             start(maicord_musl_main, argc, argv, nullptr, nullptr, nullptr);
-        }
     }
     maicord_program_entry();
 }

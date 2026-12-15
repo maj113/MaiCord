@@ -1,8 +1,5 @@
 #pragma once
 
-// DirectComposition, declared as the SDK declares them; see
-// maicord/sys/sdk.hpp.
-
 #include "maicord/sys/sdk.hpp"
 #include "maicord/sys/d2d1.hpp"
 #include "maicord/sys/dxgi.hpp"
@@ -50,4 +47,4 @@ struct __declspec(uuid("4d93059d-097b-4651-9a60-f0f25116e2f3")) __declspec(novta
 MAICORD_SYS_TYPES_END
 
 // <dcomp.h>
-extern "C" HRESULT WINAPI DCompositionCreateDevice(IDXGIDevice* dxgiDevice, const IID& iid, void** dcompositionDevice);
+extern "C" HRESULT WINAPI DCompositionCreateDevice2(IUnknown* renderingDevice, const IID& iid, void** dcompositionDevice);

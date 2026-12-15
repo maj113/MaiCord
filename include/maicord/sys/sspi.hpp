@@ -1,8 +1,5 @@
 #pragma once
 
-// SSPI and Schannel, declared as the SDK declares them; see
-// maicord/sys/sdk.hpp.
-
 #include "maicord/sys/sdk.hpp"
 #include "maicord/sys/crypto.hpp"
 
@@ -90,9 +87,7 @@ struct _SecPkgContext_StreamSizes {
     unsigned long cbBlockSize;
 };
 typedef _SecPkgContext_StreamSizes SecPkgContext_StreamSizes;
-enum _SEC_APPLICATION_PROTOCOL_NEGOTIATION_EXT {
-    SecApplicationProtocolNegotiationExt_ALPN = 2
-};
+enum _SEC_APPLICATION_PROTOCOL_NEGOTIATION_EXT { SecApplicationProtocolNegotiationExt_ALPN = 2 };
 typedef _SEC_APPLICATION_PROTOCOL_NEGOTIATION_EXT SEC_APPLICATION_PROTOCOL_NEGOTIATION_EXT;
 struct _SEC_APPLICATION_PROTOCOL_LIST {
     SEC_APPLICATION_PROTOCOL_NEGOTIATION_EXT ProtoNegoExt;

@@ -51,30 +51,12 @@ enum NavigateDirection {
     NavigateDirection_NextSibling = 1,
     NavigateDirection_FirstChild = 3,
 };
-enum ProviderOptions {
-    ProviderOptions_ServerSideProvider = 0x2,
-};
-enum ExpandCollapseState {
-    ExpandCollapseState_Collapsed = 0,
-    ExpandCollapseState_Expanded = 1,
-};
-enum ScrollAmount {
-    ScrollAmount_NoAmount = 2,
-    ScrollAmount_SmallIncrement = 4
-};
-enum ToggleState {
-    ToggleState_Off = 0,
-    ToggleState_On = 1,
-};
-enum TextUnit {
-    TextUnit_Character = 0,
-    TextUnit_Word = 2,
-    TextUnit_Line = 3,
-};
-enum TextPatternRangeEndpoint {
-    TextPatternRangeEndpoint_Start = 0,
-    TextPatternRangeEndpoint_End = 1
-};
+enum ProviderOptions { ProviderOptions_ServerSideProvider = 0x2 };
+enum ExpandCollapseState { ExpandCollapseState_Collapsed = 0, ExpandCollapseState_Expanded = 1 };
+enum ScrollAmount { ScrollAmount_NoAmount = 2, ScrollAmount_SmallIncrement = 4 };
+enum ToggleState { ToggleState_Off = 0, ToggleState_On = 1 };
+enum TextUnit { TextUnit_Character = 0, TextUnit_Word = 2, TextUnit_Line = 3 };
+enum TextPatternRangeEndpoint { TextPatternRangeEndpoint_Start = 0, TextPatternRangeEndpoint_End = 1 };
 struct UiaRect {
     double left;
     double top;
@@ -182,9 +164,7 @@ struct __declspec(uuid("3589c92c-63f3-4367-99bb-ada653b77cf2")) __declspec(novta
     virtual HRESULT __stdcall get_DocumentRange(ITextRangeProvider** pRetVal) = 0;
 };
 // <UIAutomationClient.h>
-enum TreeScope {
-    TreeScope_Descendants = 0x4,
-};
+enum TreeScope { TreeScope_Descendants = 0x4 };
 const long UIA_InvokePatternId = 10000;
 const long UIA_SelectionPatternId = 10001;
 const long UIA_ValuePatternId = 10002;

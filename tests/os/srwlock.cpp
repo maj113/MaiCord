@@ -2,7 +2,7 @@
 #include "maicord/core/win32_kernel.hpp"
 #include "maicord/os/thread.hpp"
 #include "maicord/os/wait.hpp"
-#include "../support/test_output.hpp"
+#include "../support/test_check.hpp"
 
 // SRW locks (AcquireSRWLock*, ReleaseSRWLock*): the Linux futex twin of the Win32 calls
 // (include/maicord/os/linux/srwlock.hpp) under contention; Windows has the system's own. Everything asserted is a
@@ -16,12 +16,6 @@ constexpr u32 kLimit = 10000;
 constexpr u32 kWriters = 3;
 constexpr u32 kReaders = 3;
 constexpr u32 kRounds = 5000;
-
-u32 g_failures = 0;
-
-void check(bool valid, const char* label) noexcept {
-    test_check(&g_failures, valid, label);
-}
 
 struct Shared {
     SRWLOCK lock;
@@ -46,9 +40,7 @@ u32 read_rounds(void* argument) noexcept {
     auto* shared = static_cast<Shared*>(argument);
     for (u32 round = 0; round < kRounds; ++round) {
         AcquireSRWLockShared(&shared->lock);
-        if (shared->first != shared->second) {
-            InterlockedExchange(&shared->torn, 1);
-        }
+        if (shared->first != shared->second) InterlockedExchange(&shared->torn, 1);
         ReleaseSRWLockShared(&shared->lock);
     }
     return 0;
@@ -65,9 +57,7 @@ void test_contention() noexcept {
     check(started, "contention: threads start");
     check(threads_wait_all(threads, kWriters + kReaders, kLimit), "contention: every thread finished");
     for (Thread* thread : threads) {
-        if (thread != nullptr) {
-            thread_close(thread);
-        }
+        if (thread != nullptr) thread_close(thread);
     }
     check(shared.first == u64{kWriters} * kRounds && shared.second == shared.first, "contention: no lost update");
     check(read_acquire(&shared.torn) == 0, "contention: a reader never saw a half-done update");

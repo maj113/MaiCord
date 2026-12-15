@@ -27,9 +27,7 @@ bool process_libc_is_musl() noexcept;
 const char* environment_get(const char* name) noexcept;
 
 // The process id, under the name of the Windows accessor in core/win32_process.hpp.
-inline u32 process_id() noexcept {
-    return static_cast<u32>(sys_getpid());
-}
+inline u32 process_id() noexcept { return static_cast<u32>(sys_getpid()); }
 
 // The auxiliary vector entry of this type, or 0 when the kernel gave none.
 u64 auxiliary_value(u64 type) noexcept;

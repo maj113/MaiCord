@@ -1,0 +1,273 @@
+# Every function and variable libmaicord.so imports, as "<library> <symbol>", or "<library> <symbol> data" for a
+# variable. rules/android.txt makes one stub library of each library from this list (the image links against
+# the stubs, so the link needs no NDK sysroot), and tools/check_android_abi.py compares MaiCord's declaration of each
+# name (include/maicord/sys/linux/libc.hpp, include/maicord/sys/android) with the NDK's. A name the image does not use
+# costs nothing: --as-needed and the dynamic symbol table keep only what it references.
+
+# Bionic's C library: the memory functions the compiler calls, the heap, threads, the clock, name resolution, the
+# environment, the auxiliary vector and the system properties (the time zone).
+libc.so memcpy
+libc.so memmove
+libc.so memset
+libc.so memcmp
+libc.so malloc
+libc.so calloc
+libc.so free
+libc.so pthread_create
+libc.so pthread_join
+libc.so pthread_detach
+libc.so pthread_attr_init
+libc.so pthread_attr_setstacksize
+libc.so pthread_attr_destroy
+libc.so pthread_key_create
+libc.so pthread_setspecific
+libc.so mallopt
+libc.so clock_gettime
+libc.so getaddrinfo
+libc.so freeaddrinfo
+libc.so getenv
+libc.so getauxval
+libc.so environ data
+libc.so __system_property_get
+libc.so android_get_device_api_level
+
+# The dynamic linker's interface (Bionic's libdl.so).
+libdl.so dlopen
+libdl.so dlsym
+libdl.so dlclose
+libdl.so dlerror
+
+# logcat.
+liblog.so __android_log_write
+
+# AAudio: voice, media and notification playback and voice capture (src/platform/audio/android).
+libaaudio.so AAudio_createStreamBuilder
+libaaudio.so AAudioStreamBuilder_setDirection
+libaaudio.so AAudioStreamBuilder_setFormat
+libaaudio.so AAudioStreamBuilder_setSampleRate
+libaaudio.so AAudioStreamBuilder_setChannelCount
+libaaudio.so AAudioStreamBuilder_setSharingMode
+libaaudio.so AAudioStreamBuilder_setPerformanceMode
+libaaudio.so AAudioStreamBuilder_setUsage
+libaaudio.so AAudioStreamBuilder_setContentType
+libaaudio.so AAudioStreamBuilder_setInputPreset
+libaaudio.so AAudioStreamBuilder_setSessionId
+libaaudio.so AAudioStreamBuilder_openStream
+libaaudio.so AAudioStreamBuilder_delete
+libaaudio.so AAudioStream_close
+libaaudio.so AAudioStream_requestStart
+libaaudio.so AAudioStream_requestPause
+libaaudio.so AAudioStream_getState
+libaaudio.so AAudioStream_getSessionId
+libaaudio.so AAudioStream_read
+libaaudio.so AAudioStream_write
+libaaudio.so AAudioStream_setBufferSizeInFrames
+libaaudio.so AAudioStream_getBufferSizeInFrames
+libaaudio.so AAudioStream_getFramesPerBurst
+libaaudio.so AAudioStream_getFramesWritten
+libaaudio.so AAudioStream_getFramesRead
+libaaudio.so AAudioStream_getTimestamp
+
+# The activity's window, input, looper, choreographer and configuration (include/maicord/sys/android/window.hpp).
+libandroid.so ALooper_forThread
+libandroid.so ALooper_addFd
+libandroid.so ALooper_removeFd
+libandroid.so AInputEvent_getType
+libandroid.so AInputEvent_getDeviceId
+libandroid.so AInputEvent_getSource
+libandroid.so AKeyEvent_getAction
+libandroid.so AKeyEvent_getKeyCode
+libandroid.so AKeyEvent_getMetaState
+libandroid.so AKeyEvent_getRepeatCount
+libandroid.so AKeyEvent_getEventTime
+libandroid.so AMotionEvent_getAction
+libandroid.so AMotionEvent_getMetaState
+libandroid.so AMotionEvent_getButtonState
+libandroid.so AMotionEvent_getEventTime
+libandroid.so AMotionEvent_getPointerCount
+libandroid.so AMotionEvent_getPointerId
+libandroid.so AMotionEvent_getX
+libandroid.so AMotionEvent_getY
+libandroid.so AMotionEvent_getAxisValue
+libandroid.so AMotionEvent_getHistorySize
+libandroid.so AMotionEvent_getHistoricalEventTime
+libandroid.so AMotionEvent_getHistoricalX
+libandroid.so AMotionEvent_getHistoricalY
+libandroid.so AInputQueue_attachLooper
+libandroid.so AInputQueue_detachLooper
+libandroid.so AInputQueue_getEvent
+libandroid.so AInputQueue_preDispatchEvent
+libandroid.so AInputQueue_finishEvent
+libnativewindow.so ANativeWindow_getWidth
+libnativewindow.so ANativeWindow_getHeight
+libnativewindow.so ANativeWindow_setFrameRate
+libandroid.so AChoreographer_getInstance
+libandroid.so AChoreographer_postFrameCallback64
+libandroid.so AAssetManager_fromJava
+libandroid.so AConfiguration_new
+libandroid.so AConfiguration_fromAssetManager
+libandroid.so AConfiguration_getDensity
+libandroid.so AConfiguration_getUiModeNight
+libandroid.so ATrace_isEnabled
+libandroid.so ATrace_beginSection
+libandroid.so ATrace_endSection
+libandroid.so ANativeActivity_setWindowFlags
+
+# The system font matcher: the face Android's own text draws a scalar with (include/maicord/sys/android/font.hpp,
+# src/platform/font/android).
+libandroid.so AFontMatcher_create
+libandroid.so AFontMatcher_setStyle
+libandroid.so AFontMatcher_setLocales
+libandroid.so AFontMatcher_match
+libandroid.so AFont_close
+libandroid.so AFont_getFontFilePath
+libandroid.so AFont_getCollectionIndex
+
+# The video decoders (include/maicord/sys/android/media.hpp, src/platform/decode/android): AMediaCodec rendering into an
+# AImageReader, and the hardware buffers of its images.
+libmediandk.so AMediaCodec_createCodecByName
+libmediandk.so AMediaCodec_createDecoderByType
+libmediandk.so AMediaCodec_getName
+libmediandk.so AMediaCodec_releaseName
+libmediandk.so AMediaCodec_configure
+libmediandk.so AMediaCodec_start
+libmediandk.so AMediaCodec_flush
+libmediandk.so AMediaCodec_delete
+libmediandk.so AMediaCodec_dequeueInputBuffer
+libmediandk.so AMediaCodec_getInputBuffer
+libmediandk.so AMediaCodec_queueInputBuffer
+libmediandk.so AMediaCodec_dequeueOutputBuffer
+libmediandk.so AMediaCodec_releaseOutputBuffer
+libmediandk.so AMediaCodec_getOutputFormat
+libmediandk.so AMediaFormat_new
+libmediandk.so AMediaFormat_delete
+libmediandk.so AMediaFormat_setInt32
+libmediandk.so AMediaFormat_setString
+libmediandk.so AMediaFormat_getInt32
+libmediandk.so AImageReader_newWithUsage
+libmediandk.so AImageReader_delete
+libmediandk.so AImageReader_getWindow
+libmediandk.so AImageReader_acquireNextImage
+libmediandk.so AImage_delete
+libmediandk.so AImage_deleteAsync
+libmediandk.so AImage_getCropRect
+libmediandk.so AImage_getHardwareBuffer
+libnativewindow.so AHardwareBuffer_describe
+libnativewindow.so AHardwareBuffer_getId
+libnativewindow.so AHardwareBuffer_allocate
+libnativewindow.so AHardwareBuffer_release
+
+# The video encoders (src/platform/encode/android): AMediaCodec reading its input window, which a virtual display or a
+# camera session draws into (the window's Java Surface for the framework's side); the encoder test draws into it with
+# the CPU.
+libmediandk.so AMediaCodec_createEncoderByType
+libmediandk.so AMediaCodec_getOutputBuffer
+libmediandk.so AMediaCodec_createInputSurface
+libmediandk.so AMediaCodec_setParameters
+libmediandk.so AMediaFormat_setInt64
+libmediandk.so AMediaFormat_setFloat
+libnativewindow.so ANativeWindow_release
+libandroid.so ANativeWindow_toSurface
+libnativewindow.so ANativeWindow_setBuffersGeometry
+libnativewindow.so ANativeWindow_lock
+libnativewindow.so ANativeWindow_unlockAndPost
+
+# The camera (include/maicord/sys/android/camera.hpp, src/platform/capture/android/camera.cpp): Camera2 sessions drawing
+# into the encoder's input window and an image reader for the self-view, whose latest image the renderer samples.
+libcamera2ndk.so ACameraManager_create
+libcamera2ndk.so ACameraManager_delete
+libcamera2ndk.so ACameraManager_getCameraIdList
+libcamera2ndk.so ACameraManager_deleteCameraIdList
+libcamera2ndk.so ACameraManager_getCameraCharacteristics
+libcamera2ndk.so ACameraManager_openCamera
+libcamera2ndk.so ACameraMetadata_getConstEntry
+libcamera2ndk.so ACameraMetadata_free
+libcamera2ndk.so ACameraDevice_close
+libcamera2ndk.so ACameraDevice_createCaptureRequest
+libcamera2ndk.so ACameraDevice_createCaptureSession
+libcamera2ndk.so ACaptureRequest_free
+libcamera2ndk.so ACaptureRequest_addTarget
+libcamera2ndk.so ACaptureRequest_setEntry_float
+libcamera2ndk.so ACameraOutputTarget_create
+libcamera2ndk.so ACameraOutputTarget_free
+libcamera2ndk.so ACaptureSessionOutputContainer_create
+libcamera2ndk.so ACaptureSessionOutputContainer_free
+libcamera2ndk.so ACaptureSessionOutputContainer_add
+libcamera2ndk.so ACaptureSessionOutput_create
+libcamera2ndk.so ACaptureSessionOutput_free
+libcamera2ndk.so ACameraCaptureSession_setRepeatingRequest
+libcamera2ndk.so ACameraCaptureSession_close
+libmediandk.so AImageReader_acquireLatestImage
+# Scan QR Code: the camera's luma pictures in a CPU-read image reader, handed over on its own thread.
+libmediandk.so AImageReader_setImageListener
+libmediandk.so AImage_getPlaneData
+libmediandk.so AImage_getPlaneRowStride
+
+# An uploaded photo's conversion (include/maicord/sys/android/graphics.hpp,
+# src/platform/desktop/android/upload_image.cpp): the image decoder, sampled to a size, and the bitmap's JPEG encoder.
+libjnigraphics.so AImageDecoder_createFromFd
+libjnigraphics.so AImageDecoder_delete
+libjnigraphics.so AImageDecoder_setDataSpace
+libjnigraphics.so AImageDecoder_getHeaderInfo
+libjnigraphics.so AImageDecoderHeaderInfo_getWidth
+libjnigraphics.so AImageDecoderHeaderInfo_getHeight
+libjnigraphics.so AImageDecoderHeaderInfo_getDataSpace
+libjnigraphics.so AImageDecoder_computeSampledSize
+libjnigraphics.so AImageDecoder_setTargetSize
+libjnigraphics.so AImageDecoder_getMinimumStride
+libjnigraphics.so AImageDecoder_decodeImage
+libjnigraphics.so AndroidBitmap_compress
+# The media sheet's thumbnails (src/app/android/media_sheet.cpp): a loaded Bitmap's pixels read in place.
+libjnigraphics.so AndroidBitmap_getInfo
+libjnigraphics.so AndroidBitmap_lockPixels
+libjnigraphics.so AndroidBitmap_unlockPixels
+
+# An uploaded video's transcode (include/maicord/sys/android/media.hpp, src/platform/desktop/android/upload_video.cpp):
+# the file's tracks read by an extractor, the pictures decoded and encoded in the codecs' byte buffers, and the new file
+# written by a muxer.
+libmediandk.so AMediaExtractor_new
+libmediandk.so AMediaExtractor_delete
+libmediandk.so AMediaExtractor_setDataSourceFd
+libmediandk.so AMediaExtractor_getTrackCount
+libmediandk.so AMediaExtractor_getTrackFormat
+libmediandk.so AMediaExtractor_selectTrack
+libmediandk.so AMediaExtractor_readSampleData
+libmediandk.so AMediaExtractor_getSampleTime
+libmediandk.so AMediaExtractor_getSampleFlags
+libmediandk.so AMediaExtractor_advance
+libmediandk.so AMediaFormat_getInt64
+libmediandk.so AMediaFormat_getFloat
+libmediandk.so AMediaFormat_getString
+libmediandk.so AMediaFormat_getBuffer
+libmediandk.so AMediaFormat_getRect
+libmediandk.so AMediaCodec_getInputFormat
+libmediandk.so AMediaMuxer_new
+libmediandk.so AMediaMuxer_delete
+libmediandk.so AMediaMuxer_setOrientationHint
+libmediandk.so AMediaMuxer_addTrack
+libmediandk.so AMediaMuxer_start
+libmediandk.so AMediaMuxer_stop
+libmediandk.so AMediaMuxer_writeSampleData
+
+# Thai line breaking through the system's ICU (include/maicord/sys/android/icu.hpp,
+# src/text/unicode/android/thai_word_break.cpp): one line break iterator, opened at the first Thai text and kept.
+libicu.so ubrk_open
+libicu.so ubrk_setText
+libicu.so ubrk_first
+libicu.so ubrk_next
+
+# The OpenGL ES surface's own presentation (src/gpu/gles/surface.cpp): its window buffers on a surface control.
+libandroid.so ASurfaceControl_createFromWindow
+libandroid.so ASurfaceControl_acquire
+libandroid.so ASurfaceControl_release
+libandroid.so ASurfaceTransaction_create
+libandroid.so ASurfaceTransaction_delete
+libandroid.so ASurfaceTransaction_apply
+libandroid.so ASurfaceTransactionStats_getPreviousReleaseFenceFd
+libandroid.so ASurfaceTransaction_setOnComplete
+libandroid.so ASurfaceTransaction_setOnCommit
+libandroid.so ASurfaceTransaction_reparent
+libandroid.so ASurfaceTransaction_setBuffer
+libandroid.so ASurfaceTransaction_setPosition
+libandroid.so ASurfaceTransaction_setBufferTransparency
+libandroid.so ASurfaceTransaction_setDamageRegion

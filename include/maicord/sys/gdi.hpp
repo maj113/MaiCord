@@ -1,8 +1,5 @@
 #pragma once
 
-// gdi32, declared as the SDK declares them; see
-// maicord/sys/sdk.hpp.
-
 #include "maicord/sys/sdk.hpp"
 #include "maicord/core/win32_types.hpp"
 

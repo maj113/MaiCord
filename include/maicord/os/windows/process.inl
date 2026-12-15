@@ -5,7 +5,6 @@
 
 namespace maicord {
 
-// The one caller (application_updates_relaunch) gives its path array and the address of its error.
 __forceinline bool process_launch_detached(const wchar_t* executable, u32* native_error) noexcept {
     u32 count = 0;
     while (executable[count] && count <= kProcessLaunchMaximumPathCharacters)

@@ -1,8 +1,5 @@
 #pragma once
 
-// The spell checking API, declared as the SDK declares them; see
-// maicord/sys/sdk.hpp.
-
 #include "maicord/sys/sdk.hpp"
 #include "maicord/sys/ole.hpp"
 
@@ -18,9 +15,7 @@ struct ISpellCheckerFactory;
 struct ISpellingError;
 
 // <spellcheck.h>
-enum CORRECTIVE_ACTION {
-    CORRECTIVE_ACTION_NONE = 0,
-};
+enum CORRECTIVE_ACTION { CORRECTIVE_ACTION_NONE = 0 };
 struct __declspec(uuid("B7C82D61-FBE8-4B47-9B27-6C0D2E0DE0A3")) __declspec(novtable) ISpellingError : IUnknown {
     MAICORD_COM_UNUSED(get_StartIndex);
     MAICORD_COM_UNUSED(get_Length);

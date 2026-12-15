@@ -62,15 +62,9 @@ struct tWAVEFORMATEX {
 #pragma pack(pop)
 typedef tWAVEFORMATEX WAVEFORMATEX;
 // <mmdeviceapi.h>
-enum __MIDL___MIDL_itf_mmdeviceapi_0000_0000_0001 {
-    eRender = 0,
-    eCapture = (eRender + 1),
-};
+enum __MIDL___MIDL_itf_mmdeviceapi_0000_0000_0001 { eRender = 0, eCapture = (eRender + 1) };
 typedef __MIDL___MIDL_itf_mmdeviceapi_0000_0000_0001 EDataFlow;
-enum __MIDL___MIDL_itf_mmdeviceapi_0000_0000_0002 {
-    eConsole = 0,
-    eCommunications = 2,
-};
+enum __MIDL___MIDL_itf_mmdeviceapi_0000_0000_0002 { eConsole = 0, eCommunications = 2 };
 typedef __MIDL___MIDL_itf_mmdeviceapi_0000_0000_0002 ERole;
 struct __declspec(uuid("7991EEC9-7E89-4D85-8390-6C703CEC60C0")) __declspec(novtable) IMMNotificationClient : IUnknown {
     virtual HRESULT __stdcall OnDeviceStateChanged(LPCWSTR pwstrDeviceId, DWORD dwNewState) = 0;
@@ -100,23 +94,13 @@ struct __declspec(uuid("A95664D2-9614-4F35-A746-DE8DB63617E6")) __declspec(novta
 };
 class __declspec(uuid("BCDE0395-E52F-467C-8E3D-C4579291692E")) MMDeviceEnumerator;
 // <AudioSessionTypes.h>
-enum _AUDCLNT_SHAREMODE {
-    AUDCLNT_SHAREMODE_SHARED,
-};
+enum _AUDCLNT_SHAREMODE { AUDCLNT_SHAREMODE_SHARED };
 typedef _AUDCLNT_SHAREMODE AUDCLNT_SHAREMODE;
-enum _AUDIO_STREAM_CATEGORY {
-    AudioCategory_Other = 0,
-    AudioCategory_Communications = 3,
-};
+enum _AUDIO_STREAM_CATEGORY { AudioCategory_Other = 0, AudioCategory_Communications = 3 };
 typedef _AUDIO_STREAM_CATEGORY AUDIO_STREAM_CATEGORY;
 // <audioclient.h>
-enum _AUDCLNT_BUFFERFLAGS {
-    AUDCLNT_BUFFERFLAGS_SILENT = 0x2,
-};
-enum AUDCLNT_STREAMOPTIONS {
-    AUDCLNT_STREAMOPTIONS_NONE = 0,
-    AUDCLNT_STREAMOPTIONS_RAW = 0x1,
-};
+enum _AUDCLNT_BUFFERFLAGS { AUDCLNT_BUFFERFLAGS_SILENT = 0x2 };
+enum AUDCLNT_STREAMOPTIONS { AUDCLNT_STREAMOPTIONS_NONE = 0, AUDCLNT_STREAMOPTIONS_RAW = 0x1 };
 struct AudioClientProperties {
     UINT32 cbSize;
     BOOL bIsOffload;

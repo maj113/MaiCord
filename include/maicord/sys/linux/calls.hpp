@@ -24,9 +24,7 @@ inline long sys_open(const char* path, int flags, u32 mode = 0) noexcept {
     return sys_openat(kAtCurrentDirectory, path, flags | kOpenCloseOnExec, mode);
 }
 
-inline long sys_close(int fd) noexcept {
-    return syscall1(kSysClose, fd);
-}
+inline long sys_close(int fd) noexcept { return syscall1(kSysClose, fd); }
 
 inline long sys_seek(int fd, i64 offset, int whence) noexcept {
     return syscall3(kSysLseek, fd, offset, whence);
@@ -59,9 +57,12 @@ inline long sys_link(const char* existing, const char* created) noexcept {
                     reinterpret_cast<long>(created), 0);
 }
 
-// chmod(2): sets the permission bits of the file at `path`.
 inline long sys_chmod(const char* path, u32 mode) noexcept {
+#if defined(__aarch64__)
+    return syscall3(kSysFchmodat, kAtCurrentDirectory, reinterpret_cast<long>(path), static_cast<long>(mode));
+#else
     return syscall2(kSysChmod, reinterpret_cast<long>(path), static_cast<long>(mode));
+#endif
 }
 
 // execve(2): replaces the process image; returns only as a negated errno.
@@ -74,13 +75,6 @@ inline long sys_execve(const char* path, char* const argv[], char* const environ
 // close-on-exec (Linux 5.9, 5.11).
 inline long sys_close_range(u32 first, u32 last, u32 flags) noexcept {
     return syscall3(kSysCloseRange, static_cast<long>(first), static_cast<long>(last), static_cast<long>(flags));
-}
-
-// Sets the modification time of the file at `path` (the access time stays), as utimensat(2) with UTIME_OMIT.
-inline long sys_set_modification_time(const char* path, i64 seconds, i64 nanoseconds) noexcept {
-    constexpr i64 kTimeOmit = (1 << 30) - 2;
-    const TimeSpec times[2]{{0, kTimeOmit}, {seconds, nanoseconds}};
-    return syscall4(kSysUtimensat, kAtCurrentDirectory, reinterpret_cast<long>(path), reinterpret_cast<long>(times), 0);
 }
 
 // access(2) as faccessat(AT_FDCWD, path, mode): 0 when the calling process may do `mode` (kAccessWrite) to `path`,
@@ -117,10 +111,7 @@ inline long sys_sendfile(int output, int input, usize bytes) noexcept {
     return syscall4(kSysSendfile, output, input, 0, static_cast<long>(bytes));
 }
 
-// The effective user id of the process.
-inline long sys_geteuid() noexcept {
-    return syscall0(kSysGeteuid);
-}
+inline long sys_geteuid() noexcept { return syscall0(kSysGeteuid); }
 
 // A new anonymous memory file (flags: kMemfd*), or a negated errno.
 inline long sys_memfd_create(const char* name, u32 flags) noexcept {
@@ -131,31 +122,20 @@ inline long sys_fcntl(int fd, int command, long argument) noexcept {
     return syscall3(kSysFcntl, fd, command, argument);
 }
 
-inline long sys_fsync(int fd) noexcept {
-    return syscall1(kSysFsync, fd);
-}
+inline long sys_fsync(int fd) noexcept { return syscall1(kSysFsync, fd); }
 
 inline long sys_ftruncate(int fd, u64 length) noexcept {
     return syscall2(kSysFtruncate, fd, static_cast<long>(length));
 }
 
-inline long sys_ioctl(int fd, unsigned long request, void* argument) noexcept {
-    return syscall3(kSysIoctl, fd, static_cast<long>(request), reinterpret_cast<long>(argument));
-}
+inline long sys_flock(int fd, int operation) noexcept { return syscall2(kSysFlock, fd, operation); }
 
-inline long sys_flock(int fd, int operation) noexcept {
-    return syscall2(kSysFlock, fd, operation);
-}
-
-inline long sys_fadvise(int fd, int advice) noexcept {
-    return syscall4(kSysFadvise64, fd, 0, 0, advice);
-}
+inline long sys_fadvise(int fd, int advice) noexcept { return syscall4(kSysFadvise64, fd, 0, 0, advice); }
 
 inline long sys_fstatfs(int fd, StatFs* output) noexcept {
     return syscall2(kSysFstatfs, fd, reinterpret_cast<long>(output));
 }
 
-// The kernel's name, release and machine (uname(2)).
 inline long sys_uname(Utsname* output) noexcept {
     return syscall1(kSysUname, reinterpret_cast<long>(output));
 }
@@ -165,9 +145,7 @@ inline long sys_getdents(int fd, void* buffer, usize bytes) noexcept {
     return syscall3(kSysGetdents64, fd, reinterpret_cast<long>(buffer), static_cast<long>(bytes));
 }
 
-inline long sys_inotify_init(int flags) noexcept {
-    return syscall1(kSysInotifyInit1, flags);
-}
+inline long sys_inotify_init(int flags) noexcept { return syscall1(kSysInotifyInit1, flags); }
 
 inline long sys_inotify_add_watch(int fd, const char* path, u32 mask) noexcept {
     return syscall3(kSysInotifyAddWatch, fd, reinterpret_cast<long>(path), static_cast<long>(mask));
@@ -185,9 +163,7 @@ inline long sys_bind(int fd, const void* address, u32 bytes) noexcept {
     return syscall3(kSysBind, fd, reinterpret_cast<long>(address), static_cast<long>(bytes));
 }
 
-inline long sys_listen(int fd, int backlog) noexcept {
-    return syscall2(kSysListen, fd, backlog);
-}
+inline long sys_listen(int fd, int backlog) noexcept { return syscall2(kSysListen, fd, backlog); }
 
 // The accepted descriptor; `address` and `bytes` (in: capacity, out: length) may be null.
 inline long sys_accept(int fd, void* address, u32* bytes, int flags) noexcept {
@@ -202,9 +178,7 @@ inline long sys_setsockopt(int fd, int level, int name, const void* value, u32 b
     return syscall5(kSysSetsockopt, fd, level, name, reinterpret_cast<long>(value), static_cast<long>(bytes));
 }
 
-inline long sys_shutdown(int fd, int how) noexcept {
-    return syscall2(kSysShutdown, fd, how);
-}
+inline long sys_shutdown(int fd, int how) noexcept { return syscall2(kSysShutdown, fd, how); }
 
 // send(2) and recv(2): sendto and recvfrom without an address.
 inline long sys_send(int fd, const void* buffer, usize bytes, int flags) noexcept {
@@ -215,21 +189,7 @@ inline long sys_recv(int fd, void* buffer, usize bytes, int flags) noexcept {
     return syscall6(kSysRecvfrom, fd, reinterpret_cast<long>(buffer), static_cast<long>(bytes), flags, 0, 0);
 }
 
-// recvfrom(2) and sendto(2) with an address.
-inline long sys_recv_from(int fd, void* buffer, usize bytes, int flags, void* address, u32* address_bytes) noexcept {
-    return syscall6(kSysRecvfrom, fd, reinterpret_cast<long>(buffer), static_cast<long>(bytes), flags,
-                    reinterpret_cast<long>(address), reinterpret_cast<long>(address_bytes));
-}
-
-inline long sys_send_to(int fd, const void* buffer, usize bytes, int flags, const void* address,
-                        u32 address_bytes) noexcept {
-    return syscall6(kSysSendto, fd, reinterpret_cast<long>(buffer), static_cast<long>(bytes), flags,
-                    reinterpret_cast<long>(address), static_cast<long>(address_bytes));
-}
-
-inline long sys_epoll_create(int flags) noexcept {
-    return syscall1(kSysEpollCreate1, flags);
-}
+inline long sys_epoll_create(int flags) noexcept { return syscall1(kSysEpollCreate1, flags); }
 
 inline long sys_epoll_ctl(int epoll, int operation, int fd, EpollEvent* event) noexcept {
     return syscall4(kSysEpollCtl, epoll, operation, fd, reinterpret_cast<long>(event));
@@ -237,7 +197,11 @@ inline long sys_epoll_ctl(int epoll, int operation, int fd, EpollEvent* event) n
 
 // The count of events written to `events`, 0 on timeout (milliseconds, -1 waits forever).
 inline long sys_epoll_wait(int epoll, EpollEvent* events, int capacity, int timeout_ms) noexcept {
+#if defined(__aarch64__)
+    return syscall6(kSysEpollPwait, epoll, reinterpret_cast<long>(events), capacity, timeout_ms, 0, 8);
+#else
     return syscall4(kSysEpollWait, epoll, reinterpret_cast<long>(events), capacity, timeout_ms);
+#endif
 }
 
 // The address of the new mapping, or a negated errno.
@@ -245,7 +209,6 @@ inline long sys_mmap(void* address, usize bytes, int protection, int flags) noex
     return syscall6(kSysMmap, reinterpret_cast<long>(address), static_cast<long>(bytes), protection, flags, -1, 0);
 }
 
-// Maps `bytes` of the file `fd` from offset 0.
 inline long sys_mmap_file(int fd, usize bytes, int protection, int flags) noexcept {
     return syscall6(kSysMmap, 0, static_cast<long>(bytes), protection, flags, fd, 0);
 }
@@ -262,21 +225,9 @@ inline long sys_madvise(void* address, usize bytes, int advice) noexcept {
     return syscall3(kSysMadvise, reinterpret_cast<long>(address), static_cast<long>(bytes), advice);
 }
 
-inline long sys_mlock(const void* address, usize bytes) noexcept {
-    return syscall2(kSysMlock, reinterpret_cast<long>(address), static_cast<long>(bytes));
-}
+inline long sys_getpid() noexcept { return syscall0(kSysGetpid); }
 
-inline long sys_gettid() noexcept {
-    return syscall0(kSysGettid);
-}
-
-inline long sys_getpid() noexcept {
-    return syscall0(kSysGetpid);
-}
-
-inline long sys_sched_yield() noexcept {
-    return syscall0(kSysSchedYield);
-}
+inline long sys_sched_yield() noexcept { return syscall0(kSysSchedYield); }
 
 // A private futex: sleeps while *address == expected, until woken or timeout (null waits forever).
 inline long sys_futex_wait(volatile u32* address, u32 expected, const TimeSpec* timeout) noexcept {
@@ -291,11 +242,6 @@ inline long sys_futex_wake(volatile u32* address, u32 waiters) noexcept {
 // An interrupted sleep writes the time that is left into `remaining` (it may be `request`).
 inline long sys_nanosleep(const TimeSpec* request, TimeSpec* remaining = nullptr) noexcept {
     return syscall2(kSysNanosleep, reinterpret_cast<long>(request), reinterpret_cast<long>(remaining));
-}
-
-inline long sys_sched_setaffinity(u32 thread, usize bytes, const void* mask) noexcept {
-    return syscall3(kSysSchedSetaffinity, static_cast<long>(thread), static_cast<long>(bytes),
-                    reinterpret_cast<long>(mask));
 }
 
 inline long sys_sched_getaffinity(u32 thread, usize bytes, void* mask) noexcept {
@@ -324,11 +270,6 @@ inline long sys_signalfd(int fd, const u64* mask, int flags) noexcept {
     return syscall4(kSysSignalfd4, fd, reinterpret_cast<long>(mask), 8, flags);
 }
 
-// kill(2): sends `signal` to the process `pid`.
-inline long sys_kill(int pid, int signal) noexcept {
-    return syscall2(kSysKill, pid, signal);
-}
-
 inline long sys_timerfd_create(int clock, int flags) noexcept {
     return syscall2(kSysTimerfdCreate, clock, flags);
 }
@@ -345,10 +286,18 @@ inline long sys_sched_setscheduler(u32 thread, int policy, const SchedParam* par
     return syscall3(kSysSchedSetscheduler, static_cast<long>(thread), policy, reinterpret_cast<long>(parameter));
 }
 
+inline long sys_chdir(const char* path) noexcept {
+    return syscall1(kSysChdir, reinterpret_cast<long>(path));
+}
+
+inline long sys_dup3(int from, int to, int flags) noexcept { return syscall3(kSysDup3, from, to, flags); }
+
+inline long sys_clock_gettime(int clock, TimeSpec* time) noexcept {
+    return syscall2(kSysClockGettime, clock, reinterpret_cast<long>(time));
+}
+
 [[noreturn]] inline void sys_exit_group(int status) noexcept {
-    for (;;) {
-        syscall1(kSysExitGroup, status);
-    }
+    for (;;) syscall1(kSysExitGroup, status);
 }
 
 } // namespace maicord

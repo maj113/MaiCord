@@ -66,9 +66,7 @@ void* thread_main(void* argument) noexcept {
     auto* record = static_cast<Thread*>(argument);
     record->procedure(record->argument);
     __atomic_store_n(&record->ended, 1u, __ATOMIC_SEQ_CST);
-    if (const Waitable done = __atomic_load_n(&record->done, __ATOMIC_SEQ_CST)) {
-        event_set(done);
-    }
+    if (const Waitable done = __atomic_load_n(&record->done, __ATOMIC_SEQ_CST)) event_set(done);
     u32 expected = kRunning;
     if (__atomic_compare_exchange_n(&record->state, &expected, kFinished, false, __ATOMIC_ACQ_REL,
                                     __ATOMIC_ACQUIRE)) {
@@ -88,16 +86,12 @@ inline bool finished(const Thread* thread) noexcept {
 // thread to return.
 bool wait_until(Thread* thread, i64 deadline) noexcept {
     for (;;) {
-        if (finished(thread)) {
-            return true;
-        }
+        if (finished(thread)) return true;
         TimeSpec timeout;
         const TimeSpec* limit = nullptr;
         if (deadline != 0) {
             const i64 remaining = deadline - clock_now();
-            if (remaining <= 0) {
-                return false;
-            }
+            if (remaining <= 0) return false;
             timeout = {static_cast<i64>(static_cast<u64>(remaining) / 1'000'000'000),
                        static_cast<i64>(static_cast<u64>(remaining) % 1'000'000'000)};
             limit = &timeout;
@@ -117,9 +111,7 @@ __attribute__((minsize)) Thread* thread_start(ThreadProc procedure, void* argume
                                               u32* native_error) noexcept {
     Thread* record = acquire_record();
     if (record == nullptr) {
-        if (native_error) {
-            *native_error = ERROR_NOT_ENOUGH_MEMORY;
-        }
+        if (native_error) *native_error = ERROR_NOT_ENOUGH_MEMORY;
         return nullptr;
     }
     record->procedure = procedure;
@@ -130,17 +122,13 @@ __attribute__((minsize)) Thread* thread_start(ThreadProc procedure, void* argume
     PthreadAttribute attribute;
     int error = pthread_attr_init(&attribute);
     if (error == 0) {
-        error = pthread_attr_setstacksize(&attribute, (stack + kPageBytes - 1) & ~(kPageBytes - 1));
-        if (error == 0) {
-            error = pthread_create(&record->id, &attribute, thread_main, record);
-        }
+        error = pthread_attr_setstacksize(&attribute, align_up(stack, kPageBytes));
+        if (error == 0) error = pthread_create(&record->id, &attribute, thread_main, record);
         pthread_attr_destroy(&attribute);
     }
     if (error != 0) {
         release_record(record);
-        if (native_error) {
-            *native_error = win32_error_from_errno(error);
-        }
+        if (native_error) *native_error = win32_error_from_errno(error);
         return nullptr;
     }
     return record;
@@ -151,14 +139,10 @@ bool thread_wait(Thread* thread, u32 timeout_ms) noexcept {
 }
 
 bool threads_wait_all(Thread* const* threads, u32 count, u32 timeout_ms) noexcept {
-    if (threads == nullptr || count == 0 || count > kRecordCount) {
-        return false;
-    }
+    if (threads == nullptr || count == 0 || count > kRecordCount) return false;
     const i64 deadline = deadline_after(timeout_ms);
     for (u32 index = 0; index < count; ++index) {
-        if (!wait_until(threads[index], deadline)) {
-            return false;
-        }
+        if (!wait_until(threads[index], deadline)) return false;
     }
     return true;
 }
@@ -189,18 +173,14 @@ Waitable thread_waitable(Thread* thread) noexcept {
             waitable_close(done); // Another caller made the event first.
             done = expected;
         }
-        if (done != nullptr && __atomic_load_n(&thread->ended, __ATOMIC_SEQ_CST)) {
-            event_set(done);
-        }
+        if (done != nullptr && __atomic_load_n(&thread->ended, __ATOMIC_SEQ_CST)) event_set(done);
     }
     return done;
 }
 
 void thread_cancel_synchronous_io(Thread*) noexcept {}
 
-bool thread_com_enter() noexcept {
-    return true;
-}
+bool thread_com_enter() noexcept { return true; }
 
 void thread_com_leave() noexcept {}
 
@@ -212,14 +192,10 @@ void thread_boost_realtime() noexcept {
 // MEMBARRIER_CMD_GLOBAL (1): every thread passes a full barrier before the call returns. It needs no registration and
 // waits for a scheduler grace period (milliseconds), which suits its rare callers. Linux 4.3 has it, inside the 6.1
 // floor.
-void thread_process_barrier() noexcept {
-    syscall3(kSysMembarrier, 1, 0, 0);
-}
+void thread_process_barrier() noexcept { syscall3(kSysMembarrier, 1, 0, 0); }
 
 void thread_sleep(u32 milliseconds) noexcept {
-    if (milliseconds == 0) {
-        return;
-    }
+    if (milliseconds == 0) return;
     // The kernel writes the time that is left into the request when a signal interrupts the sleep.
     TimeSpec request{milliseconds / 1000, milliseconds % 1000 * 1'000'000};
     while (sys_nanosleep(&request, &request) == -kErrorInterrupted) {
@@ -228,13 +204,9 @@ void thread_sleep(u32 milliseconds) noexcept {
 
 __attribute__((minsize)) u32 processor_count() noexcept {
     u64 mask[16]{};
-    if (syscall_failed(sys_sched_getaffinity(0, sizeof(mask), mask))) {
-        return 1;
-    }
+    if (syscall_failed(sys_sched_getaffinity(0, sizeof(mask), mask))) return 1;
     u32 count = 0;
-    for (const u64 word : mask) {
-        count += static_cast<u32>(__builtin_popcountll(word));
-    }
+    for (const u64 word : mask) count += static_cast<u32>(__builtin_popcountll(word));
     return count == 0 ? 1 : count;
 }
 

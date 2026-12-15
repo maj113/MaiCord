@@ -17,12 +17,9 @@ constexpr u8 kFocusedMessageAlert[] = {
 ConstSlice<u8> program_resource(HMODULE, u32 id) noexcept {
     // The ids of config/notification_sounds.rc.in.
     switch (id) {
-    case 20481:
-        return {kMessageAlert, sizeof(kMessageAlert)};
-    case 20482:
-        return {kFocusedMessageAlert, sizeof(kFocusedMessageAlert)};
-    default:
-        return {};
+    case 20481: return {kMessageAlert, sizeof(kMessageAlert)};
+    case 20482: return {kFocusedMessageAlert, sizeof(kFocusedMessageAlert)};
+    default: return {};
     }
 }
 

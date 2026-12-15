@@ -1,4 +1,4 @@
-/* The version script of the libc.so.6 stub the Linux image links against (cmake/build_contract.cmake). Linked against
+/* The version script of the libc.so.6 stub the Linux image links against (rules/generated.txt). Linked against
    the build machine's glibc, a reference binds to the newest version of the symbol and the image refuses to start on an
    older glibc. The stub defines each function under the oldest version that glibc 2.34's libc.so.6 exports as the
    default on x86-64 (objdump -T): dlopen and the pthread functions moved into libc.so.6 with GLIBC_2.34, except

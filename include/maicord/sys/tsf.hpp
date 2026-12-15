@@ -85,10 +85,7 @@ struct TS_TEXTCHANGE {
     LONG acpOldEnd;
     LONG acpNewEnd;
 };
-enum __MIDL___MIDL_itf_textstor_0000_0000_0001 {
-    TS_AE_START = 1,
-    TS_AE_END = 2
-};
+enum __MIDL___MIDL_itf_textstor_0000_0000_0001 { TS_AE_START = 1, TS_AE_END = 2 };
 typedef __MIDL___MIDL_itf_textstor_0000_0000_0001 TsActiveSelEnd;
 struct TS_SELECTIONSTYLE {
     TsActiveSelEnd ase;
@@ -105,13 +102,9 @@ struct TS_ATTRVAL {
     DWORD dwOverlapId;
     VARIANT varValue;
 };
-enum __MIDL___MIDL_itf_textstor_0000_0000_0002 {
-    TS_LC_CHANGE = 1,
-};
+enum __MIDL___MIDL_itf_textstor_0000_0000_0002 { TS_LC_CHANGE = 1 };
 typedef __MIDL___MIDL_itf_textstor_0000_0000_0002 TsLayoutCode;
-enum __MIDL___MIDL_itf_textstor_0000_0000_0003 {
-    TS_RT_PLAIN = 0,
-};
+enum __MIDL___MIDL_itf_textstor_0000_0000_0003 { TS_RT_PLAIN = 0 };
 typedef __MIDL___MIDL_itf_textstor_0000_0000_0003 TsRunType;
 struct TS_RUNINFO {
     ULONG uCount;
@@ -291,10 +284,7 @@ enum __MIDL___MIDL_itf_msctf_0000_0070_0001 {
     TF_LS_SQUIGGLE = 4
 };
 typedef __MIDL___MIDL_itf_msctf_0000_0070_0001 TF_DA_LINESTYLE;
-enum __MIDL___MIDL_itf_msctf_0000_0070_0002 {
-    TF_CT_SYSCOLOR = 1,
-    TF_CT_COLORREF = 2
-};
+enum __MIDL___MIDL_itf_msctf_0000_0070_0002 { TF_CT_SYSCOLOR = 1, TF_CT_COLORREF = 2 };
 typedef __MIDL___MIDL_itf_msctf_0000_0070_0002 TF_DA_COLORTYPE;
 struct TF_DA_COLOR {
     TF_DA_COLORTYPE type;
@@ -351,11 +341,7 @@ struct __declspec(uuid("4ea48a35-60ae-446f-8fd6-e6a8d82459f7")) __declspec(novta
     virtual HRESULT __stdcall UnadviseSink(DWORD dwCookie) = 0;
 };
 // <inputscope.h>
-enum __MIDL___MIDL_itf_inputscope_0000_0000_0001 {
-    IS_DEFAULT = 0,
-    IS_LOGINNAME = 6,
-    IS_DIGITS = 28
-};
+enum __MIDL___MIDL_itf_inputscope_0000_0000_0001 { IS_DEFAULT = 0, IS_LOGINNAME = 6, IS_DIGITS = 28 };
 typedef __MIDL___MIDL_itf_inputscope_0000_0000_0001 InputScope;
 struct __declspec(uuid("fde1eaee-6924-4cdf-91e7-da38cff5559d")) __declspec(novtable) ITfInputScope : IUnknown {
     virtual HRESULT __stdcall GetInputScopes(InputScope** pprgInputScopes, UINT* pcCount) = 0;

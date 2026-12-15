@@ -15,27 +15,17 @@ inline constexpr u32 kErrorNative = 0x40000000u;
 // The Win32 number for a positive errno.
 constexpr u32 win32_error_from_errno(int error) noexcept {
     switch (error) {
-    case 0:
-        return ERROR_SUCCESS;
+    case 0: return ERROR_SUCCESS;
     case kErrorPermission:
-    case kErrorAccess:
-        return ERROR_ACCESS_DENIED;
-    case kErrorBadDescriptor:
-        return ERROR_INVALID_HANDLE;
-    case kErrorNoEntry:
-        return ERROR_FILE_NOT_FOUND;
-    case kErrorNotDirectory:
-        return ERROR_PATH_NOT_FOUND;
-    case kErrorNoMemory:
-        return ERROR_NOT_ENOUGH_MEMORY;
-    case kErrorExists:
-        return ERROR_ALREADY_EXISTS;
-    case kErrorInvalid:
-        return ERROR_INVALID_PARAMETER;
-    case kErrorTimedOut:
-        return ERROR_TIMEOUT;
-    default:
-        return kErrorNative | static_cast<u32>(error);
+    case kErrorAccess: return ERROR_ACCESS_DENIED;
+    case kErrorBadDescriptor: return ERROR_INVALID_HANDLE;
+    case kErrorNoEntry: return ERROR_FILE_NOT_FOUND;
+    case kErrorNotDirectory: return ERROR_PATH_NOT_FOUND;
+    case kErrorNoMemory: return ERROR_NOT_ENOUGH_MEMORY;
+    case kErrorExists: return ERROR_ALREADY_EXISTS;
+    case kErrorInvalid: return ERROR_INVALID_PARAMETER;
+    case kErrorTimedOut: return ERROR_TIMEOUT;
+    default: return kErrorNative | static_cast<u32>(error);
     }
 }
 
@@ -51,12 +41,8 @@ inline u32& thread_last_error_slot() noexcept {
     return value;
 }
 
-inline u32 thread_last_error() noexcept {
-    return thread_last_error_slot();
-}
+inline u32 thread_last_error() noexcept { return thread_last_error_slot(); }
 
-inline void set_thread_last_error(u32 error) noexcept {
-    thread_last_error_slot() = error;
-}
+inline void set_thread_last_error(u32 error) noexcept { thread_last_error_slot() = error; }
 
 } // namespace maicord

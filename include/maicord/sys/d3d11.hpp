@@ -1,8 +1,5 @@
 #pragma once
 
-// Direct3D 11, declared as the SDK declares them; see
-// maicord/sys/sdk.hpp.
-
 #include "maicord/sys/sdk.hpp"
 #include "maicord/sys/dxgi.hpp"
 
@@ -56,14 +53,8 @@ struct ID3D11VideoDevice;
 struct ID3D11View;
 
 // <d3dcommon.h>
-enum D3D_DRIVER_TYPE {
-    D3D_DRIVER_TYPE_HARDWARE = 1,
-    D3D_DRIVER_TYPE_WARP = 5
-};
-enum D3D_FEATURE_LEVEL {
-    D3D_FEATURE_LEVEL_11_0 = 0xb000,
-    D3D_FEATURE_LEVEL_11_1 = 0xb100,
-};
+enum D3D_DRIVER_TYPE { D3D_DRIVER_TYPE_HARDWARE = 1, D3D_DRIVER_TYPE_WARP = 5 };
+enum D3D_FEATURE_LEVEL { D3D_FEATURE_LEVEL_11_0 = 0xb000, D3D_FEATURE_LEVEL_11_1 = 0xb100 };
 enum D3D_PRIMITIVE_TOPOLOGY {
     D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST = 4,
     D3D11_PRIMITIVE_TOPOLOGY_TRIANGLESTRIP = 5,
@@ -74,9 +65,7 @@ enum D3D_SRV_DIMENSION {
     D3D11_SRV_DIMENSION_BUFFEREX = 11
 };
 // <d3d11.h>
-enum D3D11_INPUT_CLASSIFICATION {
-    D3D11_INPUT_PER_INSTANCE_DATA = 1
-};
+enum D3D11_INPUT_CLASSIFICATION { D3D11_INPUT_PER_INSTANCE_DATA = 1 };
 struct D3D11_INPUT_ELEMENT_DESC {
     LPCSTR SemanticName;
     UINT SemanticIndex;
@@ -86,13 +75,9 @@ struct D3D11_INPUT_ELEMENT_DESC {
     D3D11_INPUT_CLASSIFICATION InputSlotClass;
     UINT InstanceDataStepRate;
 };
-enum D3D11_FILL_MODE {
-    D3D11_FILL_SOLID = 3
-};
+enum D3D11_FILL_MODE { D3D11_FILL_SOLID = 3 };
 typedef D3D_PRIMITIVE_TOPOLOGY D3D11_PRIMITIVE_TOPOLOGY;
-enum D3D11_CULL_MODE {
-    D3D11_CULL_NONE = 1,
-};
+enum D3D11_CULL_MODE { D3D11_CULL_NONE = 1 };
 struct D3D11_VIEWPORT {
     FLOAT TopLeftX;
     FLOAT TopLeftY;
@@ -102,9 +87,7 @@ struct D3D11_VIEWPORT {
     FLOAT MaxDepth;
 };
 typedef D3D_SRV_DIMENSION D3D11_SRV_DIMENSION;
-enum D3D11_UAV_DIMENSION {
-    D3D11_UAV_DIMENSION_BUFFER = 1,
-};
+enum D3D11_UAV_DIMENSION { D3D11_UAV_DIMENSION_BUFFER = 1 };
 enum D3D11_USAGE {
     D3D11_USAGE_DEFAULT = 0,
     D3D11_USAGE_IMMUTABLE = 1,
@@ -119,10 +102,7 @@ enum D3D11_BIND_FLAG {
     D3D11_BIND_UNORDERED_ACCESS = 0x80L,
     D3D11_BIND_DECODER = 0x200L,
 };
-enum D3D11_CPU_ACCESS_FLAG {
-    D3D11_CPU_ACCESS_WRITE = 0x10000L,
-    D3D11_CPU_ACCESS_READ = 0x20000L
-};
+enum D3D11_CPU_ACCESS_FLAG { D3D11_CPU_ACCESS_WRITE = 0x10000L, D3D11_CPU_ACCESS_READ = 0x20000L };
 enum D3D11_RESOURCE_MISC_FLAG {
     D3D11_RESOURCE_MISC_GENERATE_MIPS = 0x1L,
     D3D11_RESOURCE_MISC_BUFFER_ALLOW_RAW_VIEWS = 0x20L,
@@ -131,14 +111,8 @@ enum D3D11_RESOURCE_MISC_FLAG {
     D3D11_RESOURCE_MISC_TILED = 0x40000L,
     D3D11_RESOURCE_MISC_GDI_COMPATIBLE = 0x200L,
 };
-enum D3D11_MAP {
-    D3D11_MAP_READ = 1,
-    D3D11_MAP_WRITE_DISCARD = 4,
-    D3D11_MAP_WRITE_NO_OVERWRITE = 5
-};
-enum D3D11_MAP_FLAG {
-    D3D11_MAP_FLAG_DO_NOT_WAIT = 0x100000L
-};
+enum D3D11_MAP { D3D11_MAP_READ = 1, D3D11_MAP_WRITE_DISCARD = 4, D3D11_MAP_WRITE_NO_OVERWRITE = 5 };
+enum D3D11_MAP_FLAG { D3D11_MAP_FLAG_DO_NOT_WAIT = 0x100000L };
 typedef RECT D3D11_RECT;
 struct D3D11_BOX {
     UINT left;
@@ -166,12 +140,8 @@ enum D3D11_BLEND {
     D3D11_BLEND_BLEND_FACTOR = 14,
     D3D11_BLEND_SRC1_COLOR = 16,
 };
-enum D3D11_BLEND_OP {
-    D3D11_BLEND_OP_ADD = 1,
-};
-enum D3D11_COLOR_WRITE_ENABLE {
-    D3D11_COLOR_WRITE_ENABLE_ALL = 15
-};
+enum D3D11_BLEND_OP { D3D11_BLEND_OP_ADD = 1 };
+enum D3D11_COLOR_WRITE_ENABLE { D3D11_COLOR_WRITE_ENABLE_ALL = 15 };
 struct D3D11_RENDER_TARGET_BLEND_DESC {
     BOOL BlendEnable;
     D3D11_BLEND SrcBlend;
@@ -259,9 +229,7 @@ struct D3D11_BUFFER_SRV {
         UINT ElementWidth;
     };
 };
-enum D3D11_BUFFEREX_SRV_FLAG {
-    D3D11_BUFFEREX_SRV_FLAG_RAW = 0x1
-};
+enum D3D11_BUFFEREX_SRV_FLAG { D3D11_BUFFEREX_SRV_FLAG_RAW = 0x1 };
 struct D3D11_BUFFEREX_SRV {
     UINT FirstElement;
     UINT NumElements;
@@ -328,9 +296,7 @@ struct D3D11_SHADER_RESOURCE_VIEW_DESC {
 struct __declspec(uuid("b0e06fe0-8192-4e1a-b1ca-36d7414710b2")) __declspec(novtable) ID3D11ShaderResourceView : ID3D11View {
     virtual void __stdcall GetDesc(D3D11_SHADER_RESOURCE_VIEW_DESC* pDesc) = 0;
 };
-enum D3D11_RTV_DIMENSION {
-    D3D11_RTV_DIMENSION_TEXTURE2D = 4,
-};
+enum D3D11_RTV_DIMENSION { D3D11_RTV_DIMENSION_TEXTURE2D = 4 };
 struct D3D11_BUFFER_RTV {
     union {
         UINT FirstElement;
@@ -390,9 +356,7 @@ struct D3D11_DEPTH_STENCIL_VIEW_DESC;
 struct __declspec(uuid("9fdac92a-1876-48c3-afad-25b94f84a9b6")) __declspec(novtable) ID3D11DepthStencilView : ID3D11View {
     virtual void __stdcall GetDesc(D3D11_DEPTH_STENCIL_VIEW_DESC* pDesc) = 0;
 };
-enum D3D11_BUFFER_UAV_FLAG {
-    D3D11_BUFFER_UAV_FLAG_RAW = 0x1,
-};
+enum D3D11_BUFFER_UAV_FLAG { D3D11_BUFFER_UAV_FLAG_RAW = 0x1 };
 struct D3D11_BUFFER_UAV {
     UINT FirstElement;
     UINT NumElements;
@@ -442,14 +406,8 @@ struct __declspec(uuid("4f5b196e-c2bd-495e-bd01-1fded38e4969")) __declspec(novta
 };
 struct __declspec(uuid("e4819ddc-4cf0-4025-bd26-5de82a3e07b7")) __declspec(novtable) ID3D11InputLayout : public ID3D11DeviceChild {
 };
-enum D3D11_FILTER {
-    D3D11_FILTER_MIN_MAG_MIP_POINT = 0,
-    D3D11_FILTER_MIN_MAG_LINEAR_MIP_POINT = 0x14,
-};
-enum D3D11_TEXTURE_ADDRESS_MODE {
-    D3D11_TEXTURE_ADDRESS_WRAP = 1,
-    D3D11_TEXTURE_ADDRESS_CLAMP = 3,
-};
+enum D3D11_FILTER { D3D11_FILTER_MIN_MAG_MIP_POINT = 0, D3D11_FILTER_MIN_MAG_LINEAR_MIP_POINT = 0x14 };
+enum D3D11_TEXTURE_ADDRESS_MODE { D3D11_TEXTURE_ADDRESS_WRAP = 1, D3D11_TEXTURE_ADDRESS_CLAMP = 3 };
 struct D3D11_SAMPLER_DESC {
     D3D11_FILTER Filter;
     D3D11_TEXTURE_ADDRESS_MODE AddressU;
@@ -474,9 +432,7 @@ enum D3D11_FORMAT_SUPPORT {
 struct __declspec(uuid("4b35d0cd-1e15-4258-9c98-1b1333f6dd3b")) __declspec(novtable) ID3D11Asynchronous : ID3D11DeviceChild {
     MAICORD_COM_UNUSED(GetDataSize);
 };
-enum D3D11_ASYNC_GETDATA_FLAG {
-    D3D11_ASYNC_GETDATA_DONOTFLUSH = 0x1
-};
+enum D3D11_ASYNC_GETDATA_FLAG { D3D11_ASYNC_GETDATA_DONOTFLUSH = 0x1 };
 enum D3D11_QUERY {
     D3D11_QUERY_EVENT = 0,
     D3D11_QUERY_TIMESTAMP = 2,
@@ -512,10 +468,7 @@ struct __declspec(uuid("a6cd7faa-b0b7-4a2f-9436-8662a65797cb")) __declspec(novta
     MAICORD_COM_UNUSED(GetClassLinkage);
     virtual void __stdcall GetDesc(D3D11_CLASS_INSTANCE_DESC* pDesc) = 0;
 };
-enum D3D11_FEATURE {
-    D3D11_FEATURE_D3D11_OPTIONS = 5,
-    D3D11_FEATURE_D3D11_OPTIONS1 = 10,
-};
+enum D3D11_FEATURE { D3D11_FEATURE_D3D11_OPTIONS = 5, D3D11_FEATURE_D3D11_OPTIONS1 = 10 };
 struct D3D11_FEATURE_DATA_D3D11_OPTIONS {
     BOOL OutputMergerLogicOp;
     BOOL UAVOnlyRenderingForcedSampleCount;
@@ -532,9 +485,7 @@ struct D3D11_FEATURE_DATA_D3D11_OPTIONS {
     BOOL ExtendedDoublesShaderInstructions;
     BOOL ExtendedResourceSharing;
 };
-enum D3D11_TILED_RESOURCES_TIER {
-    D3D11_TILED_RESOURCES_TIER_1 = 1,
-};
+enum D3D11_TILED_RESOURCES_TIER { D3D11_TILED_RESOURCES_TIER_1 = 1 };
 struct D3D11_FEATURE_DATA_D3D11_OPTIONS1 {
     D3D11_TILED_RESOURCES_TIER TiledResourcesTier;
     BOOL MinMaxFiltering;
@@ -554,9 +505,7 @@ struct D3D11_TILE_REGION_SIZE {
     UINT16 Height;
     UINT16 Depth;
 };
-enum D3D11_TILE_RANGE_FLAG {
-    D3D11_TILE_RANGE_NULL = 0x1,
-};
+enum D3D11_TILE_RANGE_FLAG { D3D11_TILE_RANGE_NULL = 0x1 };
 struct __declspec(uuid("c0bfa96c-e089-44fb-8eaf-26f8796190da")) __declspec(novtable) ID3D11DeviceContext : ID3D11DeviceChild {
     virtual void __stdcall VSSetConstantBuffers(UINT StartSlot, UINT NumBuffers,
         ID3D11Buffer* const* ppConstantBuffers) = 0;
@@ -744,9 +693,7 @@ struct D3D11_VIDEO_DECODER_BUFFER_DESC {
 };
 struct __declspec(uuid("3C9C5B51-995D-48d1-9B8D-FA5CAEDED65C")) __declspec(novtable) ID3D11VideoDecoder : ID3D11DeviceChild {
 };
-enum D3D11_VDOV_DIMENSION {
-    D3D11_VDOV_DIMENSION_TEXTURE2D = 1
-};
+enum D3D11_VDOV_DIMENSION { D3D11_VDOV_DIMENSION_TEXTURE2D = 1 };
 struct D3D11_TEX2D_VDOV {
     UINT ArraySlice;
 };
@@ -881,9 +828,7 @@ struct __declspec(uuid("bb2c6faa-b5fb-4082-8e6b-388b8cfa90e1")) __declspec(novta
         UINT NumRects) = 0;
     MAICORD_COM_UNUSED(DiscardView1);
 };
-enum D3D11_VIDEO_DECODER_CAPS {
-    D3D11_VIDEO_DECODER_CAPS_UNSUPPORTED = 0x10
-};
+enum D3D11_VIDEO_DECODER_CAPS { D3D11_VIDEO_DECODER_CAPS_UNSUPPORTED = 0x10 };
 struct __declspec(uuid("29DA1D51-1321-4454-804B-F5FC9F861F0F")) __declspec(novtable) ID3D11VideoDevice1 : ID3D11VideoDevice {
     MAICORD_COM_UNUSED(GetCryptoSessionPrivateDataSize);
     virtual HRESULT __stdcall GetVideoDecoderCaps(const GUID* pDecoderProfile, UINT SampleWidth, UINT SampleHeight,
@@ -923,9 +868,7 @@ struct __declspec(uuid("9d06dffa-d1e5-4d07-83a8-1bb123f2f841")) __declspec(novta
     MAICORD_COM_UNUSED(CheckMultisampleQualityLevels1);
 };
 // <d3d11_3.h>
-enum D3D11_FENCE_FLAG {
-    D3D11_FENCE_FLAG_NONE = 0,
-};
+enum D3D11_FENCE_FLAG { D3D11_FENCE_FLAG_NONE = 0 };
 struct __declspec(uuid("b4e3c01d-e79e-4637-91b2-510e9f4c9b8f")) __declspec(novtable) ID3D11DeviceContext3 : ID3D11DeviceContext2 {
     MAICORD_COM_UNUSED(Flush1);
     MAICORD_COM_UNUSED(SetHardwareProtectionState);
@@ -977,9 +920,7 @@ enum D3D11_MESSAGE_SEVERITY {
     D3D11_MESSAGE_SEVERITY_INFO = 3,
     D3D11_MESSAGE_SEVERITY_MESSAGE = 4
 };
-enum D3D11_MESSAGE_ID {
-    D3D11_MESSAGE_ID_NULL_TILE_MAPPING_ACCESS_WARNING = 3146131
-};
+enum D3D11_MESSAGE_ID { D3D11_MESSAGE_ID_NULL_TILE_MAPPING_ACCESS_WARNING = 3146131 };
 struct D3D11_MESSAGE {
     D3D11_MESSAGE_CATEGORY Category;
     D3D11_MESSAGE_SEVERITY Severity;

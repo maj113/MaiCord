@@ -60,6 +60,14 @@ void waitable_close(Waitable waitable) noexcept;
 // A file descriptor someone else owns (the window system's, pulse's, an inotify's) as a manual-reset,
 // level-triggered waitable: it is signaled while the descriptor is readable and never consumed by a wait.
 Waitable waitable_borrow_fd(int fd) noexcept;
+// The descriptor behind a waitable, for a poller that watches it beside the waits (Android's looper); -1 for none.
+int waitable_descriptor(Waitable waitable) noexcept;
+// The owner's close of a descriptor it lends as a waitable (waitable_borrow_fd), counted as waitable_close counts.
+void waitable_close_fd(int fd) noexcept;
+// How many waitable descriptors the process closed. A poller that keeps descriptors registered between waits (Android's
+// looper) registers them again after a close: the number of a closed descriptor can come back for another waitable,
+// and the registration went with the closed one.
+u32 waitable_closes() noexcept;
 
 u32 wait_one(Waitable waitable, u32 timeout_ms) noexcept;
 // 1..kWaitMaximumCount waitables: WAIT_OBJECT_0 + the lowest signaled index, WAIT_TIMEOUT or WAIT_FAILED.

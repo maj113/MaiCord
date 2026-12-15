@@ -62,12 +62,8 @@ struct tagPROPVARIANT;
 struct tagVARIANT;
 
 // <wtypes.h>
-enum tagDVASPECT {
-    DVASPECT_CONTENT = 1,
-};
-enum tagSTATFLAG {
-    STATFLAG_NONAME = 1,
-};
+enum tagDVASPECT { DVASPECT_CONTENT = 1 };
+enum tagSTATFLAG { STATFLAG_NONAME = 1 };
 union tagCY {
     struct {
         ULONG Lo;
@@ -143,10 +139,7 @@ struct tagSTATSTG {
     DWORD reserved;
 };
 typedef tagSTATSTG STATSTG;
-enum tagSTREAM_SEEK {
-    STREAM_SEEK_SET = 0,
-    STREAM_SEEK_CUR = 1,
-};
+enum tagSTREAM_SEEK { STREAM_SEEK_SET = 0, STREAM_SEEK_CUR = 1 };
 struct __declspec(uuid("0000000c-0000-0000-C000-000000000046")) __declspec(novtable) IStream : ISequentialStream {
     virtual HRESULT __stdcall Seek(LARGE_INTEGER dlibMove, DWORD dwOrigin, ULARGE_INTEGER* plibNewPosition) = 0;
     MAICORD_COM_UNUSED(SetSize);
@@ -158,13 +151,6 @@ struct __declspec(uuid("0000000c-0000-0000-C000-000000000046")) __declspec(novta
     virtual HRESULT __stdcall Stat(STATSTG* pstatstg, DWORD grfStatFlag) = 0;
     virtual HRESULT __stdcall Clone(IStream** ppstm) = 0;
 };
-enum _APTTYPEQUALIFIER {
-};
-typedef _APTTYPEQUALIFIER APTTYPEQUALIFIER;
-enum _APTTYPE {
-    APTTYPE_MTA = 1,
-};
-typedef _APTTYPE APTTYPE;
 typedef struct tagDVTARGETDEVICE DVTARGETDEVICE;
 struct tagFORMATETC {
     CLIPFORMAT cfFormat;
@@ -187,10 +173,7 @@ struct __declspec(uuid("00000105-0000-0000-C000-000000000046")) __declspec(novta
     virtual HRESULT __stdcall Reset() = 0;
     virtual HRESULT __stdcall Clone(IEnumSTATDATA** ppenum) = 0;
 };
-enum tagTYMED {
-    TYMED_HGLOBAL = 1,
-    TYMED_ISTREAM = 4,
-};
+enum tagTYMED { TYMED_HGLOBAL = 1, TYMED_ISTREAM = 4 };
 struct tagSTGMEDIUM {
     DWORD tymed;
     union {
@@ -210,9 +193,7 @@ typedef STGMEDIUM* LPSTGMEDIUM;
 struct __declspec(uuid("0000010f-0000-0000-C000-000000000046")) __declspec(novtable) IAdviseSink : IUnknown {
 };
 typedef IDataObject* LPDATAOBJECT;
-enum tagDATADIR {
-    DATADIR_GET = 1,
-};
+enum tagDATADIR { DATADIR_GET = 1 };
 struct __declspec(uuid("0000010e-0000-0000-C000-000000000046")) __declspec(novtable) IDataObject : IUnknown {
     virtual HRESULT __stdcall GetData(FORMATETC* pformatetcIn, STGMEDIUM* pmedium) = 0;
     virtual HRESULT __stdcall GetDataHere(FORMATETC* pformatetc, STGMEDIUM* pmedium) = 0;
@@ -531,7 +512,6 @@ extern "C" __declspec(dllimport) void WINAPI ReleaseStgMedium(LPSTGMEDIUM);
 // <combaseapi.h>
 extern "C" __declspec(dllimport) HRESULT WINAPI CreateStreamOnHGlobal(HGLOBAL hGlobal, BOOL fDeleteOnRelease,
     LPSTREAM* ppstm);
-extern "C" __declspec(dllimport) HRESULT WINAPI CoGetApartmentType(APTTYPE* pAptType, APTTYPEQUALIFIER* pAptQualifier);
 extern "C" __declspec(dllimport) HRESULT WINAPI CoReleaseMarshalData(LPSTREAM pStm);
 extern "C" __declspec(dllimport) HRESULT WINAPI CoMarshalInterThreadInterfaceInStream(const IID& riid, LPUNKNOWN pUnk,
     LPSTREAM* ppStm);

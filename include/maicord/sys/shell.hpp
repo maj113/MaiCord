@@ -106,9 +106,7 @@ typedef _ITEMIDLIST ITEMIDLIST;
 typedef ITEMIDLIST __unaligned* LPITEMIDLIST;
 typedef const ITEMIDLIST __unaligned* LPCITEMIDLIST;
 // <shobjidl_core.h>
-enum _SIGDN {
-    SIGDN_FILESYSPATH = (int) 0x80058000
-};
+enum _SIGDN { SIGDN_FILESYSPATH = (int) 0x80058000 };
 typedef _SIGDN SIGDN;
 struct __declspec(uuid("43826d1e-e718-42ee-bc55-a1e261c37bfe")) __declspec(novtable) IShellItem : IUnknown {
     virtual HRESULT __stdcall BindToHandler(IBindCtx* pbc, const GUID& bhid, const IID& riid, void** ppv) = 0;
@@ -150,13 +148,8 @@ struct __declspec(uuid("ea1afb91-9e28-4b86-90e9-9e9f8a5eefaf")) __declspec(novta
 struct __declspec(uuid("b4db1657-70d7-485e-8e3e-6fcb5a5c1802")) __declspec(novtable) IModalWindow : IUnknown {
     virtual HRESULT __stdcall Show(HWND hwndOwner) = 0;
 };
-enum FDE_OVERWRITE_RESPONSE {
-    FDEOR_DEFAULT = 0,
-    FDEOR_REFUSE = 2
-};
-enum FDE_SHAREVIOLATION_RESPONSE {
-    FDESVR_DEFAULT = 0,
-};
+enum FDE_OVERWRITE_RESPONSE { FDEOR_DEFAULT = 0, FDEOR_REFUSE = 2 };
+enum FDE_SHAREVIOLATION_RESPONSE { FDESVR_DEFAULT = 0 };
 struct __declspec(uuid("973510db-7d7f-452b-8975-74a85828d354")) __declspec(novtable) IFileDialogEvents : IUnknown {
     virtual HRESULT __stdcall OnFileOk(IFileDialog* pfd) = 0;
     virtual HRESULT __stdcall OnFolderChanging(IFileDialog* pfd, IShellItem* psiFolder) = 0;
@@ -267,7 +260,6 @@ extern "C" __declspec(dllimport) HRESULT WINAPI SetCurrentProcessExplicitAppUser
 extern "C" const GUID BHID_DataObject;
 
 // <shlobj_core.h>
-extern "C" __declspec(dllimport) void WINAPI ILFree(LPITEMIDLIST pidl);
 extern "C" __declspec(dllimport) LPITEMIDLIST WINAPI ILCreateFromPathW(PCWSTR pszPath);
 extern "C" __declspec(dllimport) HRESULT WINAPI SHOpenFolderAndSelectItems(LPCITEMIDLIST pidlFolder, UINT cidl,
     LPCITEMIDLIST* apidl, DWORD dwFlags);

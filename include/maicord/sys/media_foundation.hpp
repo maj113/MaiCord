@@ -1,8 +1,5 @@
 #pragma once
 
-// Media Foundation, declared as the SDK declares them; see
-// maicord/sys/sdk.hpp.
-
 #include "maicord/sys/sdk.hpp"
 #include "maicord/sys/ole.hpp"
 
@@ -125,9 +122,7 @@ struct __declspec(uuid("901db4c7-31ce-41a2-85dc-8fa0bf41b8da")) __declspec(novta
     virtual HRESULT __stdcall SetValue(const GUID* Api, VARIANT* Value) = 0;
 };
 // <mftransform.h>
-enum _MFT_OUTPUT_STREAM_INFO_FLAGS {
-    MFT_OUTPUT_STREAM_PROVIDES_SAMPLES = 0x100,
-};
+enum _MFT_OUTPUT_STREAM_INFO_FLAGS { MFT_OUTPUT_STREAM_PROVIDES_SAMPLES = 0x100 };
 enum _MFT_MESSAGE_TYPE {
     MFT_MESSAGE_SET_D3D_MANAGER = 0x2,
     MFT_MESSAGE_NOTIFY_BEGIN_STREAMING = 0x10000000,

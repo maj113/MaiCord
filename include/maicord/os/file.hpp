@@ -29,7 +29,6 @@ namespace maicord {
 
 using FileHandle = HANDLE;
 
-// How a file is accessed.
 enum class FileAccess : u8 {
     read,
     write,
@@ -38,7 +37,6 @@ enum class FileAccess : u8 {
     attributes,
 };
 
-// What happens when the path does and does not exist.
 enum class FileCreate : u8 {
     // Fails when the file is missing.
     existing,
@@ -191,7 +189,8 @@ bool file_path_kind(const wchar_t* path, FileKind* kind) noexcept;
 bool file_times(FileHandle file, u64* last_write, u64* change) noexcept;
 
 // Moves `from` over `to`, replacing it atomically. `durable` makes the move reach the storage before the call
-// returns (MOVEFILE_WRITE_THROUGH; on Linux fsync of the file and then of the directory).
+// returns (MOVEFILE_WRITE_THROUGH; on Linux fsync of the directory). The file's bytes are the caller's: file_flush
+// them first when they must survive a power loss.
 bool file_replace(const wchar_t* from, const wchar_t* to, bool durable) noexcept;
 // Moves `from` to `to` durably (as file_replace with `durable`) and fails with ERROR_ALREADY_EXISTS when `to` exists.
 bool file_rename_noreplace(const wchar_t* from, const wchar_t* to) noexcept;
@@ -229,3 +228,15 @@ bool dir_watch_changed(DirWatch* watch) noexcept;
 void dir_watch_close(DirWatch* watch) noexcept;
 } // namespace maicord
 #endif
+
+namespace maicord {
+// Writes `bytes` of `data` as the whole file at `path`, made or truncated; true when every byte was written.
+inline bool file_write_new(const wchar_t* path, const void* data, u32 bytes) noexcept {
+    const FileHandle file = file_open(path, {FileAccess::write, FileCreate::create_always, 0, 0});
+    if (file == INVALID_HANDLE_VALUE) return false;
+    u32 written = 0;
+    const bool saved = file_write(file, data, bytes, &written) && written == bytes;
+    file_close(file);
+    return saved;
+}
+} // namespace maicord

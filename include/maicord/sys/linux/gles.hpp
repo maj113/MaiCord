@@ -27,8 +27,9 @@ inline constexpr Boolean kFalse = 0;
 inline constexpr Enum kZero = 0;
 inline constexpr Enum kOne = 1;
 inline constexpr Enum kNoError = 0;
+inline constexpr Enum kContextLost = 0x0507;
+inline constexpr Enum kGuiltyContextReset = 0x8253;
 
-// Capabilities and queries.
 inline constexpr Enum kVendor = 0x1F00;
 inline constexpr Enum kRenderer = 0x1F01;
 inline constexpr Enum kVersion = 0x1F02;
@@ -45,7 +46,6 @@ inline constexpr Enum kCullFace = 0x0B44;
 inline constexpr Enum kDither = 0x0BD0;
 inline constexpr Enum kDepthTest = 0x0B71;
 
-// Buffers.
 inline constexpr Enum kUniformBuffer = 0x8A11;
 inline constexpr Enum kShaderStorageBuffer = 0x90D2;
 inline constexpr Enum kCopyWriteBuffer = 0x8F37;
@@ -55,7 +55,6 @@ inline constexpr Bitfield kMapWriteBit = 0x0002;
 inline constexpr Bitfield kMapInvalidateBufferBit = 0x0008;
 inline constexpr Bitfield kMapUnsynchronizedBit = 0x0020;
 
-// Textures and images.
 inline constexpr Enum kTexture2d = 0x0DE1;
 inline constexpr Enum kTexture0 = 0x84C0;
 inline constexpr Enum kTextureMinFilter = 0x2801;
@@ -86,7 +85,6 @@ inline constexpr Enum kUnpackRowLength = 0x0CF2;
 inline constexpr Enum kPackAlignment = 0x0D05;
 inline constexpr Enum kPackRowLength = 0x0D02;
 
-// Framebuffers.
 inline constexpr Enum kFramebuffer = 0x8D40;
 inline constexpr Enum kReadFramebuffer = 0x8CA8;
 inline constexpr Enum kDrawFramebuffer = 0x8CA9;
@@ -101,10 +99,10 @@ inline constexpr Enum kVertexShader = 0x8B31;
 inline constexpr Enum kComputeShader = 0x91B9;
 inline constexpr Enum kCompileStatus = 0x8B81;
 inline constexpr Enum kLinkStatus = 0x8B82;
+inline constexpr Enum kActiveUniformBlocks = 0x8A36;
+inline constexpr Enum kUniformBlockDataSize = 0x8A40;
 inline constexpr Enum kTriangleStrip = 0x0005;
 
-// Blending.
-inline constexpr Enum kFuncAdd = 0x8006;
 inline constexpr Enum kSrcColor = 0x0300;
 inline constexpr Enum kOneMinusSrcColor = 0x0301;
 inline constexpr Enum kSrcAlpha = 0x0302;
@@ -113,7 +111,6 @@ inline constexpr Enum kConstantColor = 0x8001;
 inline constexpr Enum kConstantAlpha = 0x8003;
 inline constexpr Enum kSrc1Color = 0x88F9; // GL_SRC1_COLOR_EXT (EXT_blend_func_extended)
 
-// Barriers.
 inline constexpr Bitfield kAllBarrierBits = 0xFFFFFFFFu;
 
 // The functions the backend loads from libGLESv2.so.2 by name (ES 3.1; glCopyImageSubData is 3.2 or an
@@ -129,7 +126,6 @@ inline constexpr Bitfield kAllBarrierBits = 0xFFFFFFFFu;
     X(void, glFlush, ())                                                                                               \
     X(void, glPixelStorei, (Enum name, Int value))                                                                     \
     X(void, glBlendFuncSeparate, (Enum source, Enum destination, Enum source_alpha, Enum destination_alpha))           \
-    X(void, glBlendEquationSeparate, (Enum color, Enum alpha))                                                         \
     X(void, glBlendColor, (float red, float green, float blue, float alpha))                                           \
     X(void, glGenBuffers, (Sizei count, Uint * names))                                                                 \
     X(void, glDeleteBuffers, (Sizei count, const Uint* names))                                                         \
@@ -175,6 +171,7 @@ inline constexpr Bitfield kAllBarrierBits = 0xFFFFFFFFu;
     X(void, glDetachShader, (Uint program, Uint shader))                                                               \
     X(void, glLinkProgram, (Uint program))                                                                             \
     X(void, glGetProgramiv, (Uint program, Enum name, Int * value))                                                    \
+    X(void, glGetActiveUniformBlockiv, (Uint program, Uint block, Enum name, Int * value))                             \
     X(void, glGetProgramInfoLog, (Uint program, Sizei capacity, Sizei * length, char* log))                            \
     X(void, glUseProgram, (Uint program))                                                                              \
     X(void, glDeleteProgram, (Uint program))                                                                           \
@@ -208,6 +205,9 @@ struct Api {
     void (*glQueryCounterEXT)(Uint name, Enum target);
     void (*glGetQueryObjectuivEXT)(Uint name, Enum parameter, Uint* value);
     void (*glGetQueryObjectui64vEXT)(Uint name, Enum parameter, u64* value);
+    // Optional: ES 3.2, GL_KHR_robustness or GL_EXT_robustness, on a context that loses itself on a reset; null
+    // otherwise.
+    Enum (*glGetGraphicsResetStatus)();
 };
 
 } // namespace maicord::gl

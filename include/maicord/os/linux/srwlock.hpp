@@ -38,32 +38,28 @@ inline void AcquireSRWLockExclusive(PSRWLOCK lock) noexcept {
     auto* words = reinterpret_cast<maicord::SrwWords*>(lock);
     maicord::u32 expected = 0;
     if (!__atomic_compare_exchange_n(&words->state, &expected, maicord::kSrwWriter, false, __ATOMIC_ACQUIRE,
-                                     __ATOMIC_RELAXED)) {
+                                     __ATOMIC_RELAXED))
         maicord::srw_acquire_exclusive_slow(words);
-    }
 }
 
 inline void AcquireSRWLockShared(PSRWLOCK lock) noexcept {
     auto* words = reinterpret_cast<maicord::SrwWords*>(lock);
     maicord::u32 state = __atomic_load_n(&words->state, __ATOMIC_RELAXED);
     if ((state & maicord::kSrwWriter) != 0 || __atomic_load_n(&words->writers, __ATOMIC_RELAXED) != 0 ||
-        !__atomic_compare_exchange_n(&words->state, &state, state + 1, false, __ATOMIC_ACQUIRE, __ATOMIC_RELAXED)) {
+        !__atomic_compare_exchange_n(&words->state, &state, state + 1, false, __ATOMIC_ACQUIRE, __ATOMIC_RELAXED))
         maicord::srw_acquire_shared_slow(words);
-    }
 }
 
 inline void ReleaseSRWLockExclusive(PSRWLOCK lock) noexcept {
     auto* words = reinterpret_cast<maicord::SrwWords*>(lock);
-    if ((__atomic_exchange_n(&words->state, 0u, __ATOMIC_RELEASE) & maicord::kSrwSleepers) != 0) {
+    if ((__atomic_exchange_n(&words->state, 0u, __ATOMIC_RELEASE) & maicord::kSrwSleepers) != 0)
         maicord::srw_wake_sleepers(words);
-    }
 }
 
 inline void ReleaseSRWLockShared(PSRWLOCK lock) noexcept {
     auto* words = reinterpret_cast<maicord::SrwWords*>(lock);
     const maicord::u32 before = __atomic_fetch_sub(&words->state, 1u, __ATOMIC_RELEASE);
     // The last reader out wakes whoever waited for the lock to drain.
-    if ((before & maicord::kSrwSleepers) != 0 && (before & maicord::kSrwReaders) == 1) {
+    if ((before & maicord::kSrwSleepers) != 0 && (before & maicord::kSrwReaders) == 1)
         maicord::srw_wake_sleepers(words);
-    }
 }

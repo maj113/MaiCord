@@ -12,6 +12,7 @@
 // $TZDIR, /usr/share/zoneinfo, /usr/share/lib/zoneinfo, /usr/lib/zoneinfo, /etc/zoneinfo (NixOS) and
 // /run/current-system/sw/share/zoneinfo. The zone is read on first use and again, when it changed, at most every
 // fifteen seconds; every function is thread safe and none allocates, logs or fails (an unreadable zone is UTC).
+// On Android a zone name ($TZ or else the persist.sys.timezone property) is read from the system's one tzdata file.
 //
 // Windows code calls the Win32 time zone functions directly (every one passes the null zone, the user's), so there is
 // nothing here for Windows to forward to.
@@ -28,8 +29,7 @@ i32 local_utc_offset(i64 unix_seconds) noexcept;
 #if defined(_WIN32)
 inline bool local_time_from_unix(i64 unix_seconds, CalendarTime* output, i32* utc_offset = nullptr) noexcept {
     constexpr i64 kFrom1601 = 11'644'473'600, kYear9999 = 253'402'300'799;
-    if (unix_seconds < -kFrom1601 || unix_seconds > kYear9999)
-        return false;
+    if (unix_seconds < -kFrom1601 || unix_seconds > kYear9999) return false;
     const u64 ticks = static_cast<u64>(unix_seconds + kFrom1601) * 10'000'000u;
     const FILETIME utc_file{static_cast<DWORD>(ticks), static_cast<DWORD>(ticks >> 32)};
     SYSTEMTIME utc;
@@ -37,8 +37,7 @@ inline bool local_time_from_unix(i64 unix_seconds, CalendarTime* output, i32* ut
         return false;
     if (utc_offset) {
         FILETIME local_file;
-        if (!SystemTimeToFileTime(output, &local_file))
-            return false;
+        if (!SystemTimeToFileTime(output, &local_file)) return false;
         const u64 local_ticks = (static_cast<u64>(local_file.dwHighDateTime) << 32) | local_file.dwLowDateTime;
         *utc_offset = static_cast<i32>((static_cast<i64>(local_ticks) - static_cast<i64>(ticks)) / 10'000'000);
     }
@@ -61,10 +60,7 @@ inline bool local_time_to_unix(const CalendarTime& local, i64* unix_seconds) noe
     return true;
 }
 
-// The current local time (GetLocalTime).
-inline void local_time_now(CalendarTime* output) noexcept {
-    GetLocalTime(output);
-}
+inline void local_time_now(CalendarTime* output) noexcept { GetLocalTime(output); }
 #else
 bool local_time_to_unix(const CalendarTime& local, i64* unix_seconds) noexcept;
 

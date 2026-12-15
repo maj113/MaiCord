@@ -15,7 +15,6 @@ namespace {
 using SpawnFunction = int (*)(int* pid, const char* file, const void* actions, const void* attributes,
                               char* const argv[], char* const environment[]);
 
-constexpr long kCallRtSigaction = 13;
 constexpr int kSignalChild = 17;
 
 struct KernelSigaction {
@@ -32,19 +31,17 @@ bool g_children_ignored;
 int process_spawn_detached(const char* file, char* const argv[], bool search) noexcept {
     // glibc and musl both define the two; dlsym with RTLD_DEFAULT (null) looks in the libc already loaded.
     const auto spawn = reinterpret_cast<SpawnFunction>(dlsym(nullptr, search ? "posix_spawnp" : "posix_spawn"));
-    if (!spawn)
-        return kErrorInvalid;
+    if (!spawn) return kErrorInvalid;
     if (!g_children_ignored) {
         g_children_ignored = true;
         KernelSigaction action{};
         action.handler = 1; // SIG_IGN: the kernel reaps the child
-        syscall4(kCallRtSigaction, kSignalChild, reinterpret_cast<long>(&action), 0, 8);
+        syscall4(kSysRtSigaction, kSignalChild, reinterpret_cast<long>(&action), 0, 8);
     }
     int pid = 0;
     return spawn(&pid, file, nullptr, nullptr, argv, process_startup().environment);
 }
 
-// The one caller (application_updates_relaunch) gives its path array and the address of its error.
 bool process_launch_detached(const wchar_t* executable, u32* native_error) noexcept {
     char path[kProcessLaunchMaximumPathCharacters * 3 + 1];
     if (path_to_utf8(executable, path, sizeof(path)) == 0) {
@@ -75,7 +72,7 @@ bool process_replace(const ProcessCommand& command, u32* native_error) noexcept 
     sys_sigprocmask(kSignalSetMask, &none, nullptr);
     if (g_children_ignored) {
         KernelSigaction action{};
-        syscall4(kCallRtSigaction, kSignalChild, reinterpret_cast<long>(&action), 0, 8);
+        syscall4(kSysRtSigaction, kSignalChild, reinterpret_cast<long>(&action), 0, 8);
     }
     // Every other descriptor is marked close-on-exec (Linux 5.11): the process is leaving this image either way, and a
     // refused exec ends in the normal exit that follows.
