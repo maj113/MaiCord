@@ -22,8 +22,7 @@ bool name_valid(Utf8View text, u32 minimum_codepoints) noexcept {
     bool visible = false;
     for (u32 i = 0; i < text.bytes; ++i) {
         const u8 byte = static_cast<u8>(text.data[i]);
-        if (byte < 0x20)
-            return false;
+        if (byte < 0x20) return false;
         visible = visible || byte != ' ';
     }
     return visible;
@@ -32,9 +31,6 @@ void copy_name(Utf8View source, char* destination, u16* bytes) noexcept {
     const u32 count = minimum(source.bytes, kGuildAdminNameBytes);
     copy_bytes(destination, source.data, count);
     *bytes = static_cast<u16>(count);
-}
-bool same_bytes(const char* a, u32 a_bytes, const char* b, u32 b_bytes) noexcept {
-    return a_bytes == b_bytes && bytes_equal(a, b, a_bytes);
 }
 } // namespace
 
@@ -45,15 +41,13 @@ const u32 kGuildRoleColors[kGuildRoleColorCount]{
 GuildSettingsAccess guild_settings_access(const ChatStateStore& store, u64 guild_id) noexcept {
     GuildSettingsAccess access{};
     const auto* guild = chat_state_store_find_guild(store, guild_id);
-    if (!guild || guild->unavailable || !store.self_user_id || !guild->owner_id)
-        return access;
+    if (!guild || guild->unavailable || !store.self_user_id || !guild->owner_id) return access;
     access.guild_id = guild_id;
     access.self_user_id = store.self_user_id;
     access.owner_id = guild->owner_id;
     access.owner = guild->owner_id == store.self_user_id;
     access.resolved = guild->permissions_resolved && (access.owner || guild->member_roles_known);
-    if (!access.resolved)
-        return access;
+    if (!access.resolved) return access;
     u64 roles[kGuildRoleMaximum];
     const u32 count = chat_state_store_self_role_ids(store, guild_id, {roles, kGuildRoleMaximum});
     const PermissionMember self{store.self_user_id, {roles, count}, 0,
@@ -72,8 +66,7 @@ GuildSettingsAccess guild_settings_access(const ChatStateStore& store, u64 guild
 }
 
 u32 guild_settings_sections(PermissionSet p) noexcept {
-    if (!(p & kGuildSettingsOpenPermissions))
-        return 0;
+    if (!(p & kGuildSettingsOpenPermissions)) return 0;
     u32 sections = guild_settings_profile | guild_settings_engagement | guild_settings_boost_perks;
     if (permission_has(p, kPermissionManageGuild))
         sections |= guild_settings_invites | guild_settings_safety | guild_settings_automod | guild_settings_server_tag;
@@ -81,12 +74,9 @@ u32 guild_settings_sections(PermissionSet p) noexcept {
         sections |= guild_settings_integrations;
     if (permission_has(p, kPermissionManageExpressions) || permission_has(p, kPermissionCreateExpressions))
         sections |= guild_settings_expressions;
-    if (p & kGuildSettingsMemberPermissions)
-        sections |= guild_settings_members;
-    if (permission_has(p, kPermissionManageRoles))
-        sections |= guild_settings_roles;
-    if (permission_has(p, kPermissionViewAuditLog))
-        sections |= guild_settings_audit_log;
+    if (p & kGuildSettingsMemberPermissions) sections |= guild_settings_members;
+    if (permission_has(p, kPermissionManageRoles)) sections |= guild_settings_roles;
+    if (permission_has(p, kPermissionViewAuditLog)) sections |= guild_settings_audit_log;
     if (permission_has(p, kPermissionBanMembers) || permission_has(p, kPermissionViewAuditLog))
         sections |= guild_settings_bans;
     return sections;
@@ -127,16 +117,14 @@ bool guild_role_icons_available(u8 premium_tier, u64 features) noexcept {
 GuildEmojiCounts guild_emoji_counts(const ChatStateStore& store, u64 guild_id) noexcept {
     const auto run = chat_state_store_guild_emojis(store, guild_id);
     u32 animated = 0;
-    for (u32 i = 0; i < run.count; ++i)
-        animated += (run[i].flags & custom_emoji_animated) != 0;
+    for (u32 i = 0; i < run.count; ++i) animated += (run[i].flags & custom_emoji_animated) != 0;
     return {run.count - animated, animated};
 }
 
 u32 guild_emoji_name_from_filename(Utf8View filename, Slice<char> output) noexcept {
     u32 start = 0, end = filename.bytes;
     for (u32 i = 0; i < filename.bytes; ++i)
-        if (filename.data[i] == '\\' || filename.data[i] == '/')
-            start = i + 1;
+        if (filename.data[i] == '\\' || filename.data[i] == '/') start = i + 1;
     for (u32 i = end; i > start; --i)
         if (filename.data[i - 1] == '.') {
             end = i - 1;
@@ -147,12 +135,10 @@ u32 guild_emoji_name_from_filename(Utf8View filename, Slice<char> output) noexce
         const char c = filename.data[i];
         const bool keep = ascii_is_alnum(c) || c == '_';
         // A multi-byte character becomes one underscore.
-        if (!keep && (static_cast<u8>(c) & 0xC0) == 0x80)
-            continue;
+        if (!keep && (static_cast<u8>(c) & 0xC0) == 0x80) continue;
         output[bytes++] = keep ? c : '_';
     }
-    while (bytes < kGuildEmojiNameMinimum)
-        output[bytes++] = '_';
+    while (bytes < kGuildEmojiNameMinimum) output[bytes++] = '_';
     return bytes;
 }
 
@@ -173,8 +159,7 @@ bool guild_safety_equal(const GuildSafetyDraft& a, const GuildSafetyDraft& b) no
 
 bool guild_safety_patch(const GuildSafetyDraft& baseline, const GuildSafetyDraft& draft,
                         GuildSettingsPatch* patch) noexcept {
-    if (draft.verification_level > 4 || draft.explicit_content_filter > 2)
-        return false;
+    if (draft.verification_level > 4 || draft.explicit_content_filter > 2) return false;
     GuildSettingsPatch value{};
     if (baseline.verification_level != draft.verification_level) {
         value.fields |= guild_settings_patch_verification_level;
@@ -184,25 +169,21 @@ bool guild_safety_patch(const GuildSafetyDraft& baseline, const GuildSafetyDraft
         value.fields |= guild_settings_patch_explicit_content_filter;
         value.explicit_content_filter = draft.explicit_content_filter;
     }
-    if (!value.fields)
-        return false;
+    if (!value.fields) return false;
     *patch = value;
     return true;
 }
 
 bool guild_delete_confirmed(Utf8View typed, Utf8View name) noexcept {
     u32 start = 0, end = typed.bytes;
-    while (start < end && typed.data[start] == ' ')
-        ++start;
-    while (end > start && typed.data[end - 1] == ' ')
-        --end;
+    while (start < end && typed.data[start] == ' ') ++start;
+    while (end > start && typed.data[end - 1] == ' ') --end;
     return name.bytes && end - start == name.bytes && utf8_equal({typed.data + start, end - start}, name);
 }
 
 // Strictly below the account's highest role; the owner outranks every role.
 static bool guild_settings_role_below(const GuildSettingsAccess& access, const RoleRecord& role) noexcept {
-    if (!access.guild_id || role.guild_id != access.guild_id)
-        return false;
+    if (!access.guild_id || role.guild_id != access.guild_id) return false;
     return access.owner || (access.top_role_id && rank_above(access.top_position, access.top_role_id, role));
 }
 
@@ -211,18 +192,14 @@ bool guild_settings_role_editable(const GuildSettingsAccess& access, const RoleR
 }
 
 GuildRoleLock guild_settings_role_lock(const GuildSettingsAccess& access, const RoleRecord& role) noexcept {
-    if (!(access.sections & guild_settings_roles))
-        return GuildRoleLock::no_permission;
-    if (guild_settings_role_below(access, role))
-        return GuildRoleLock::none;
+    if (!(access.sections & guild_settings_roles)) return GuildRoleLock::no_permission;
+    if (guild_settings_role_below(access, role)) return GuildRoleLock::none;
     return role.id == access.top_role_id ? GuildRoleLock::highest : GuildRoleLock::above;
 }
 
 bool guild_settings_can_view_as_role(const GuildSettingsAccess& access, const RoleRecord& role) noexcept {
-    if (!access.resolved || role.guild_id != access.guild_id)
-        return false;
-    if (access.owner)
-        return true;
+    if (!access.resolved || role.guild_id != access.guild_id) return false;
+    if (access.owner) return true;
     return permission_has(access.permissions, kPermissionManageGuild) &&
            permission_has(access.permissions, kPermissionManageRoles) &&
            (role.id == access.guild_id || role.id == access.top_role_id || guild_settings_role_below(access, role));
@@ -231,8 +208,7 @@ bool guild_settings_can_view_as_role(const GuildSettingsAccess& access, const Ro
 static PermissionSet guild_settings_self_permissions_with(const ChatStateStore& store, const GuildSettingsAccess& access,
                                                           u64 role_id, PermissionSet role_permissions) noexcept {
     const auto* guild = chat_state_store_find_guild(store, access.guild_id);
-    if (!guild || !access.resolved)
-        return 0;
+    if (!guild || !access.resolved) return 0;
     u64 roles[kGuildRoleMaximum];
     const u32 count = chat_state_store_self_role_ids(store, access.guild_id, {roles, kGuildRoleMaximum});
     const auto permission_guild = chat_state_store_permission_guild(store, access.guild_id);
@@ -256,33 +232,27 @@ u32 guild_settings_sorted_roles(const ChatStateStore& store, u64 guild_id,
     u32 count = 0;
     const RoleRecord* everyone = nullptr;
     for (u32 i = 0; i < roles.count; ++i) {
-        if (roles[i].id == guild_id)
-            everyone = &roles[i];
-        else if (count < output.count)
-            output[count++] = &roles[i];
+        if (roles[i].id == guild_id) everyone = &roles[i];
+        else if (count < output.count) output[count++] = &roles[i];
     }
     heap_sort_shared(output.data, count, [](const RoleRecord* a, const RoleRecord* b) noexcept {
         return rank_above(a->position, a->id, *b);
     });
-    if (everyone && count < output.count)
-        output[count++] = everyone;
+    if (everyone && count < output.count) output[count++] = everyone;
     return count;
 }
 
 bool guild_settings_role_move(const GuildSettingsAccess& access, Slice<const RoleRecord*> order, u32 from,
                               u32 to) noexcept {
     u32 movable = order.count;
-    if (movable && order[movable - 1] && order[movable - 1]->id == access.guild_id)
-        --movable;
+    if (movable && order[movable - 1] && order[movable - 1]->id == access.guild_id) --movable;
     if (!(access.sections & guild_settings_roles) || from >= movable || to >= movable || from == to ||
         !order[from])
         return false;
     // Rows at or above the account's highest role form a fixed prefix.
     u32 first = 0;
-    while (first < movable && !guild_settings_role_below(access, *order[first]))
-        ++first;
-    if (from < first || to < first)
-        return false;
+    while (first < movable && !guild_settings_role_below(access, *order[first])) ++first;
+    if (from < first || to < first) return false;
     const auto* moving = order[from];
     if (from < to)
         for (u32 i = from; i < to; ++i)
@@ -301,18 +271,14 @@ u32 guild_settings_role_positions(ConstSlice<const RoleRecord*> order, u64 guild
     u32 slots[kGuildRoleMaximum];
     u32 count = 0;
     for (u32 i = 0; i < order.count && count < kGuildRoleMaximum; ++i)
-        if (order[i] && order[i]->id != guild_id)
-            slots[count++] = order[i]->position;
+        if (order[i] && order[i]->id != guild_id) slots[count++] = order[i]->position;
     heap_sort_shared(slots, count, [](u32 a, u32 b) noexcept { return a > b; });
     u32 used = 0, slot = 0;
     for (u32 i = 0; i < order.count && slot < count; ++i) {
-        if (!order[i] || order[i]->id == guild_id)
-            continue;
+        if (!order[i] || order[i]->id == guild_id) continue;
         const u32 position = slots[slot++];
-        if (order[i]->position == position)
-            continue;
-        if (used >= output.count)
-            return ~0u;
+        if (order[i]->position == position) continue;
+        if (used >= output.count) return ~0u;
         output[used++] = {order[i]->id, 0, position, 0};
     }
     return used;
@@ -328,8 +294,8 @@ bool traits_equal(const GuildAdminProfile& x, const GuildAdminProfile& y) noexce
     for (u32 i = 0; i < kGuildAdminProfileTraits; ++i) {
         const auto& a = x.traits[i];
         const auto& b = y.traits[i];
-        if (!same_bytes(a.label, a.label_bytes, b.label, b.label_bytes) || a.emoji_id != b.emoji_id ||
-            (!a.emoji_id && !same_bytes(a.emoji_name, a.emoji_name_bytes, b.emoji_name, b.emoji_name_bytes)))
+        if (!utf8_equal({a.label, a.label_bytes}, {b.label, b.label_bytes}) || a.emoji_id != b.emoji_id ||
+            (!a.emoji_id && !utf8_equal({a.emoji_name, a.emoji_name_bytes}, {b.emoji_name, b.emoji_name_bytes})))
             return false;
     }
     return true;
@@ -347,19 +313,17 @@ bool guild_server_profile_equal(const GuildServerProfileDraft& a, const GuildSer
     const auto& x = a.profile;
     const auto& y = b.profile;
     return a.icon == b.icon && a.custom_banner == b.custom_banner && x.name_known == y.name_known &&
-           same_bytes(x.name, x.name_bytes, y.name, y.name_bytes) &&
-           same_bytes(x.description, x.description_bytes, y.description, y.description_bytes) &&
+           utf8_equal({x.name, x.name_bytes}, {y.name, y.name_bytes}) &&
+           utf8_equal({x.description, x.description_bytes}, {y.description, y.description_bytes}) &&
            x.visibility_known == y.visibility_known && x.visibility == y.visibility &&
-           same_bytes(x.brand_color, x.brand_color_bytes, y.brand_color, y.brand_color_bytes) &&
+           utf8_equal({x.brand_color, x.brand_color_bytes}, {y.brand_color, y.brand_color_bytes}) &&
            x.custom_banner_known == y.custom_banner_known &&
-           same_bytes(x.custom_banner, x.custom_banner_bytes, y.custom_banner, y.custom_banner_bytes) &&
+           utf8_equal({x.custom_banner, x.custom_banner_bytes}, {y.custom_banner, y.custom_banner_bytes}) &&
            traits_equal(x, y) && x.game_count == y.game_count &&
            bytes_equal(x.game_application_ids, y.game_application_ids, x.game_count * sizeof(u64));
 }
 
-bool guild_server_name_valid(Utf8View text) noexcept {
-    return name_valid(text, 2);
-}
+bool guild_server_name_valid(Utf8View text) noexcept { return name_valid(text, 2); }
 
 bool guild_server_description_valid(Utf8View text) noexcept {
     const auto validation = utf8_validate(text);
@@ -383,10 +347,8 @@ void guild_server_profile_set_private(GuildServerProfileDraft* draft, const Guil
 
 u32 guild_server_profile_banner_choice(const GuildServerProfileDraft& draft) noexcept {
     const auto& p = draft.profile;
-    if (p.custom_banner_bytes || draft.custom_banner == GuildProfileImageEdit::replace)
-        return ~0u;
-    if (!p.brand_color_bytes)
-        return 0;
+    if (p.custom_banner_bytes || draft.custom_banner == GuildProfileImageEdit::replace) return ~0u;
+    if (!p.brand_color_bytes) return 0;
     for (u32 i = 0; i < kGuildProfileBannerColorCount; ++i)
         if (ascii_equal_ignore_case({p.brand_color, p.brand_color_bytes},
                                     {kGuildProfileBannerColors[i], kGuildProfileBannerColorBytes}))
@@ -395,8 +357,7 @@ u32 guild_server_profile_banner_choice(const GuildServerProfileDraft& draft) noe
 }
 
 void guild_server_profile_set_banner_choice(GuildServerProfileDraft* draft, u32 choice) noexcept {
-    if (choice > kGuildProfileBannerColorCount)
-        return;
+    if (choice > kGuildProfileBannerColorCount) return;
     auto& p = draft->profile;
     const Utf8View color =
         choice ? Utf8View{kGuildProfileBannerColors[choice - 1], kGuildProfileBannerColorBytes} : Utf8View{};
@@ -414,14 +375,12 @@ void guild_server_profile_set_custom_banner(GuildServerProfileDraft* draft) noex
 }
 
 bool guild_server_profile_set_trait_label(GuildServerProfileDraft* draft, u32 slot, Utf8View label) noexcept {
-    if (!utf8_validate(label).valid)
-        return false;
+    if (!utf8_validate(label).valid) return false;
     auto& t = draft->profile.traits[slot];
     u32 bytes = 0, codepoints = 0;
     while (bytes < label.bytes && codepoints < kGuildAdminProfileTraitCodepoints) {
         const auto scalar = utf8_decode_one(label.data + bytes, label.bytes - bytes);
-        if (!scalar.valid || bytes + scalar.width > kGuildAdminProfileTraitBytes)
-            break;
+        if (!scalar.valid || bytes + scalar.width > kGuildAdminProfileTraitBytes) break;
         bytes += scalar.width;
         ++codepoints;
     }
@@ -431,8 +390,7 @@ bool guild_server_profile_set_trait_label(GuildServerProfileDraft* draft, u32 sl
 }
 
 bool guild_server_profile_set_trait_emoji(GuildServerProfileDraft* draft, u32 slot, Utf8View name) noexcept {
-    if (name.bytes > kGuildAdminProfileEmojiNameBytes || !utf8_validate(name).valid)
-        return false;
+    if (name.bytes > kGuildAdminProfileEmojiNameBytes || !utf8_validate(name).valid) return false;
     auto& t = draft->profile.traits[slot];
     copy_bytes(t.emoji_name, name.data, name.bytes);
     t.emoji_name_bytes = static_cast<u8>(name.bytes);
@@ -447,25 +405,21 @@ void guild_server_profile_clear_trait(GuildServerProfileDraft* draft, u32 slot) 
 
 bool guild_server_profile_has_game(const GuildServerProfileDraft& draft, u64 application_id) noexcept {
     for (u32 i = 0; i < draft.profile.game_count; ++i)
-        if (draft.profile.game_application_ids[i] == application_id)
-            return true;
+        if (draft.profile.game_application_ids[i] == application_id) return true;
     return false;
 }
 
 bool guild_server_profile_toggle_game(GuildServerProfileDraft* draft, u64 application_id) noexcept {
-    if (!application_id)
-        return false;
+    if (!application_id) return false;
     auto& p = draft->profile;
     for (u32 i = 0; i < p.game_count; ++i) {
-        if (p.game_application_ids[i] != application_id)
-            continue;
+        if (p.game_application_ids[i] != application_id) continue;
         for (u32 j = i + 1; j < p.game_count; ++j)
             p.game_application_ids[j - 1] = p.game_application_ids[j];
         --p.game_count;
         return true;
     }
-    if (p.game_count >= kGuildAdminProfileGameMaximum)
-        return false;
+    if (p.game_count >= kGuildAdminProfileGameMaximum) return false;
     p.game_application_ids[p.game_count++] = application_id;
     return true;
 }
@@ -506,8 +460,7 @@ bool guild_server_profile_write(const GuildServerProfileDraft& draft, Utf8View i
     u32 count = 0;
     for (u32 i = 0; i < kGuildAdminProfileTraits; ++i) {
         const auto& t = p.traits[i];
-        if (!t.label_bytes)
-            continue;
+        if (!t.label_bytes) continue;
         GuildServerProfileTraitWrite trait{};
         trait.label = {t.label, t.label_bytes};
         trait.position = static_cast<u8>(i);
@@ -516,16 +469,14 @@ bool guild_server_profile_write(const GuildServerProfileDraft& draft, Utf8View i
         if (t.emoji_id) {
             for (u32 e = 0; e < guild_emojis.count; ++e) {
                 const auto& emoji = guild_emojis[e];
-                if (emoji.id != t.emoji_id)
-                    continue;
+                if (emoji.id != t.emoji_id) continue;
                 trait.emoji_id = emoji.id;
                 trait.emoji_name = {emoji.name, emoji.name_bytes};
                 trait.emoji_animated = (emoji.flags & custom_emoji_animated) != 0;
                 trait.emoji_animated_set = true;
                 break;
             }
-        } else if (t.emoji_name_bytes)
-            trait.emoji_name = {t.emoji_name, t.emoji_name_bytes};
+        } else if (t.emoji_name_bytes) trait.emoji_name = {t.emoji_name, t.emoji_name_bytes};
         traits[count++] = trait;
     }
     value.traits = {traits.data, count};
@@ -575,39 +526,41 @@ u32 guild_vanity_code_input(Utf8View typed, Slice<char> output) noexcept {
 
 Utf8View guild_vanity_error_text(u64 code) noexcept {
     switch (code) {
-    case 10'003:
-        return utf8_literal("You need to set a text channel that is accessible to all members before setting a "
-                            "Custom Invite Link.");
-    case 50'013: return utf8_literal("You do not have access to this feature.");
-    case 50'001: return utf8_literal("Your server does not have access to this feature.");
-    case 20'040: return utf8_literal("You cannot clear your custom invite URL while your server web page is published.");
-    case 20'044: return utf8_literal("Can't set vanity url for an internal employee only server");
-    case 20'045:
-        return utf8_literal("Custom Invite Link requires Server Boosting Level 3, or being a partnered, verified, "
-                            "HypeSquad event server");
+    case 10'003: return utf8_literal("Set a text channel that every member can see first.");
+    case 50'013: return utf8_literal("Your account cannot change the custom invite link.");
+    case 50'001:
+    case 20'044: return utf8_literal("This server cannot have a custom invite link.");
+    case 20'040: return utf8_literal("The link cannot be cleared while the server's web page is published.");
+    case 20'045: return utf8_literal("A custom invite link needs boost level 3, or a partnered or verified server.");
     default:
-        return utf8_literal("Custom Invite Link could not be changed because it contains invalid characters, was too "
-                            "short, or is already taken.\nCustom Invite Links can only contain letters, numbers, or "
-                            "dashes.");
+        return utf8_literal("The link did not change: it is taken, too short, or has characters other than letters, "
+                            "numbers and dashes.");
     }
 }
 
 bool guild_settings_channel_before(const ChatStateStore& state, GuildChannelPickerOrder order, const ChannelRecord& a,
                                    const ChannelRecord& b) noexcept {
-    if (order == GuildChannelPickerOrder::channel_list)
-        return channel_list_before(state, a, b);
+    if (order == GuildChannelPickerOrder::channel_list) return channel_list_before(state, a, b);
     const u32 x = channel_list_position(a.type, a.position), y = channel_list_position(b.type, b.position);
     return x != y ? x < y : a.id < b.id;
 }
 
-// Engagement ----------------------------------------------------------------
+u32 channel_follow_targets(const ChatStateStore& state, u64 guild_id, Slice<u64> output) noexcept {
+    u32 count = 0;
+    for (const auto* channel = chat_state_store_first_guild_channel(state, guild_id); channel;
+         channel = chat_state_store_next_guild_channel(state, *channel)) {
+        if (channel->guild_id == guild_id && channel->type == 0 && channel->permissions_resolved &&
+            permission_has(channel->effective_permissions, kPermissionViewChannel | kPermissionManageWebhooks))
+            count = channel_list_insert(state, *channel, output, count);
+    }
+    return count;
+}
 
 GuildEngagementDraft guild_engagement_from_state(const ChatStateStore& store, const GuildDetailStore& details,
                                                  u64 guild_id) noexcept {
     GuildEngagementDraft draft{};
     const auto* guild = chat_state_store_find_guild(store, guild_id);
-    if (!guild)
-        return draft;
+    if (!guild) return draft;
     draft.system_channel_id = guild->settings.system_channel_id;
     draft.afk_channel_id = guild->settings.afk_channel_id;
     draft.afk_timeout_seconds = guild->settings.afk_timeout_seconds ? guild->settings.afk_timeout_seconds : 300;
@@ -652,28 +605,24 @@ void guild_engagement_set_message(GuildEngagementDraft* draft, u32 suppress_bit,
 }
 
 void guild_engagement_add_feature(GuildEngagementDraft* draft, u64 bit) noexcept {
-    if ((draft->features & bit) || draft->appended_count >= 4)
-        return;
+    if ((draft->features & bit) || draft->appended_count >= 4) return;
     draft->features |= bit;
     draft->appended[draft->appended_count++] = bit;
 }
 
 void guild_engagement_remove_feature(GuildEngagementDraft* draft, u64 bit) noexcept {
-    if (!(draft->features & bit))
-        return;
+    if (!(draft->features & bit)) return;
     draft->features &= ~bit;
     u32 kept = 0;
     for (u32 i = 0; i < draft->appended_count; ++i)
-        if (draft->appended[i] != bit)
-            draft->appended[kept++] = draft->appended[i];
+        if (draft->appended[i] != bit) draft->appended[kept++] = draft->appended[i];
     draft->appended_count = static_cast<u8>(kept);
 }
 
 bool guild_engagement_activity_feed(const GuildEngagementDraft& draft, u32 member_count,
                                     bool member_count_known) noexcept {
     const bool enabled = draft.features & guild_feature_activity_feed_enabled;
-    if (enabled || (draft.features & guild_feature_activity_feed_disabled))
-        return enabled;
+    if (enabled || (draft.features & guild_feature_activity_feed_disabled)) return enabled;
     return member_count_known && member_count < kGuildActivityFeedDefaultMembers;
 }
 
@@ -688,10 +637,8 @@ bool guild_engagement_patch(const GuildEngagementDraft& baseline, const GuildEng
                             ConstSlice<u8> stored_names, u16 stored_count, Slice<u8> names,
                             GuildSettingsPatch* patch) noexcept {
     bool timeout = false;
-    for (const u32 value : kGuildAfkTimeouts)
-        timeout = timeout || value == draft.afk_timeout_seconds;
-    if (draft.default_notifications > 1 || !timeout)
-        return false;
+    for (const u32 value : kGuildAfkTimeouts) timeout = timeout || value == draft.afk_timeout_seconds;
+    if (draft.default_notifications > 1 || !timeout) return false;
     GuildSettingsPatch value{};
     value.fields = guild_settings_patch_afk_channel | guild_settings_patch_afk_timeout |
                    guild_settings_patch_system_channel | guild_settings_patch_default_notifications |
@@ -702,15 +649,13 @@ bool guild_engagement_patch(const GuildEngagementDraft& baseline, const GuildEng
     value.default_message_notifications = draft.default_notifications;
     value.system_channel_flags = draft.system_channel_flags;
     if (guild_engagement_features_changed(baseline, draft)) {
-        if (!stored_names.data || !names.data)
-            return false;
+        if (!stored_names.data || !names.data) return false;
         // Stored names keep their place unless removed or re-added; appended
         // names follow in the order they were added.
         u32 used = 0, count = 0, cursor = 0, stored = 0;
         Utf8View name{};
         const auto append = [&](Utf8View text) noexcept {
-            if (!text.bytes || text.bytes > 255 || 1 + text.bytes > names.count - used)
-                return false;
+            if (!text.bytes || text.bytes > 255 || 1 + text.bytes > names.count - used) return false;
             names[used] = static_cast<u8>(text.bytes);
             copy_bytes(names.data + used + 1, text.data, text.bytes);
             used += 1 + text.bytes;
@@ -721,18 +666,13 @@ bool guild_engagement_patch(const GuildEngagementDraft& baseline, const GuildEng
             ++stored;
             const u64 bit = guild_feature_bit(name);
             bool appended = false;
-            for (u32 i = 0; i < draft.appended_count; ++i)
-                appended = appended || draft.appended[i] == bit;
-            if (bit && (!(draft.features & bit) || appended))
-                continue;
-            if (!append(name))
-                return false;
+            for (u32 i = 0; i < draft.appended_count; ++i) appended = appended || draft.appended[i] == bit;
+            if (bit && (!(draft.features & bit) || appended)) continue;
+            if (!append(name)) return false;
         }
-        if (cursor != stored_names.count || stored != stored_count)
-            return false;
+        if (cursor != stored_names.count || stored != stored_count) return false;
         for (u32 i = 0; i < draft.appended_count; ++i)
-            if (!append(guild_feature_name(draft.appended[i])))
-                return false;
+            if (!append(guild_feature_name(draft.appended[i]))) return false;
         value.fields |= guild_settings_patch_features;
         value.feature_names = {names.data, used};
         value.feature_count = static_cast<u16>(count);
@@ -768,20 +708,16 @@ GuildRoleDraft guild_role_draft_from(const ChatStateStore& store, const RoleReco
 
 bool guild_role_draft_equal(const GuildRoleDraft& a, const GuildRoleDraft& b) noexcept {
     return a.role_id == b.role_id && a.permissions == b.permissions && a.color == b.color && a.hoist == b.hoist &&
-           a.mentionable == b.mentionable && same_bytes(a.name, a.name_bytes, b.name, b.name_bytes);
+           a.mentionable == b.mentionable && utf8_equal({a.name, a.name_bytes}, {b.name, b.name_bytes});
 }
 
-bool guild_role_name_valid(Utf8View text) noexcept {
-    return name_valid(text, 1);
-}
+bool guild_role_name_valid(Utf8View text) noexcept { return name_valid(text, 1); }
 
 bool guild_role_patch(const GuildRoleDraft& baseline, const GuildRoleDraft& draft, RolePatch* patch) noexcept {
-    if (baseline.role_id != draft.role_id || !draft.role_id)
-        return false;
+    if (baseline.role_id != draft.role_id || !draft.role_id) return false;
     RolePatch value{};
-    if (!same_bytes(baseline.name, baseline.name_bytes, draft.name, draft.name_bytes)) {
-        if (!guild_role_name_valid({draft.name, draft.name_bytes}))
-            return false;
+    if (!utf8_equal({baseline.name, baseline.name_bytes}, {draft.name, draft.name_bytes})) {
+        if (!guild_role_name_valid({draft.name, draft.name_bytes})) return false;
         value.fields |= role_patch_name;
         value.name = {draft.name, draft.name_bytes};
     }
@@ -801,8 +737,7 @@ bool guild_role_patch(const GuildRoleDraft& baseline, const GuildRoleDraft& draf
         value.fields |= role_patch_mentionable;
         value.mentionable = draft.mentionable;
     }
-    if (!value.fields)
-        return false;
+    if (!value.fields) return false;
     *patch = value;
     return true;
 }
@@ -810,18 +745,15 @@ bool guild_role_patch(const GuildRoleDraft& baseline, const GuildRoleDraft& draf
 bool guild_role_toggle(GuildRoleDraft* draft, const GuildSettingsAccess& access, PermissionSet bit,
                        bool enabled) noexcept {
     // Removing is always allowed on an editable role; granting needs the bit.
-    if (enabled && (guild_settings_grantable(access) & bit) != bit)
-        return false;
+    if (enabled && (guild_settings_grantable(access) & bit) != bit) return false;
     draft->permissions = enabled ? draft->permissions | bit : draft->permissions & ~bit;
     return true;
 }
 
 GuildPermissionLock guild_role_permission_lock(const ChatStateStore& store, const GuildSettingsAccess& access,
                                                const GuildRoleDraft& draft, PermissionSet bit) noexcept {
-    if ((access.permissions & bit) != bit)
-        return GuildPermissionLock::missing;
-    if ((draft.permissions & bit) != bit)
-        return GuildPermissionLock::none;
+    if ((access.permissions & bit) != bit) return GuildPermissionLock::missing;
+    if ((draft.permissions & bit) != bit) return GuildPermissionLock::none;
     const PermissionSet without =
         guild_settings_self_permissions_with(store, access, draft.role_id, draft.permissions & ~bit);
     return (without & bit) == bit ? GuildPermissionLock::none : GuildPermissionLock::self;
@@ -829,8 +761,7 @@ GuildPermissionLock guild_role_permission_lock(const ChatStateStore& store, cons
 
 bool guild_role_can_clear(const ChatStateStore& store, const GuildSettingsAccess& access,
                           const GuildRoleDraft& draft) noexcept {
-    if (!draft.permissions)
-        return false;
+    if (!draft.permissions) return false;
     const PermissionSet with = guild_settings_self_permissions_with(store, access, draft.role_id, draft.permissions);
     return guild_settings_self_permissions_with(store, access, draft.role_id, 0) == with;
 }
@@ -841,10 +772,8 @@ bool guild_settings_order_changed(const ChatStateStore& store, u64 guild_id, Con
     u32 seen = 0;
     for (u32 i = 0; i < order.count; ++i) {
         // Roles deleted since the draft drop out of it.
-        if (!chat_state_store_find_role(store, guild_id, order[i]))
-            continue;
-        if (seen >= count || stored[seen]->id != order[i])
-            return true;
+        if (!chat_state_store_find_role(store, guild_id, order[i])) continue;
+        if (seen >= count || stored[seen]->id != order[i]) return true;
         ++seen;
     }
     return seen != count;

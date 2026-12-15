@@ -29,8 +29,7 @@ void publish(const u8* data) noexcept {
         entry.group = static_cast<PermissionGroup>(in.byte());
         entry.scopes = static_cast<u8>(in.byte());
     }
-    for (auto& label : g_group_labels)
-        label = in.text();
+    for (auto& label : g_group_labels) label = in.text();
 }
 bool ready() noexcept {
     return g_block.state == 2 || inflated_block_load(g_block, kPermissionGridPacked, sizeof(kPermissionGridPacked),
@@ -51,16 +50,11 @@ u8 permission_grid_channel_scope(u8 type) noexcept {
     case 0:
     case 5:
     case 15:
-    case 16:
-        return permission_scope_text;
-    case 2:
-        return permission_scope_voice;
-    case 13:
-        return permission_scope_stage;
-    case 4:
-        return permission_scope_channels;
-    default:
-        return 0;
+    case 16: return permission_scope_text;
+    case 2: return permission_scope_voice;
+    case 13: return permission_scope_stage;
+    case 4: return permission_scope_channels;
+    default: return 0;
     }
 }
 
@@ -87,26 +81,21 @@ void permission_tri_set(PermissionSet* allow, PermissionSet* deny, PermissionSet
                         PermissionTriState state) noexcept {
     *allow &= ~bit;
     *deny &= ~bit;
-    if (state == PermissionTriState::allow)
-        *allow |= bit;
-    else if (state == PermissionTriState::deny)
-        *deny |= bit;
+    if (state == PermissionTriState::allow) *allow |= bit;
+    else if (state == PermissionTriState::deny) *deny |= bit;
 }
 
 bool permission_overwrite_draft_load(PermissionOverwriteDraft* draft,
                                      ConstSlice<PermissionOverwriteRecord> source) noexcept {
-    if (source.count > kPermissionOverwriteDraftMaximum)
-        return false;
-    for (u32 i = 0; i < source.count; ++i)
-        draft->entries[i] = source[i];
+    if (source.count > kPermissionOverwriteDraftMaximum) return false;
+    for (u32 i = 0; i < source.count; ++i) draft->entries[i] = source[i];
     draft->count = source.count;
     return true;
 }
 
 u32 permission_overwrite_draft_find(const PermissionOverwriteDraft& draft, u64 id) noexcept {
     for (u32 i = 0; i < draft.count; ++i)
-        if (draft.entries[i].id == id)
-            return i;
+        if (draft.entries[i].id == id) return i;
     return ~0u;
 }
 
@@ -120,8 +109,7 @@ bool permission_overwrite_draft_add(PermissionOverwriteDraft* draft, u64 id, u8 
 
 bool permission_overwrite_draft_remove(PermissionOverwriteDraft* draft, u64 id) noexcept {
     const u32 index = permission_overwrite_draft_find(*draft, id);
-    if (index == ~0u)
-        return false;
+    if (index == ~0u) return false;
     sorted_erase_gap(draft->entries, draft->count, index);
     --draft->count;
     return true;
@@ -130,8 +118,7 @@ bool permission_overwrite_draft_remove(PermissionOverwriteDraft* draft, u64 id) 
 bool permission_overwrite_draft_set(PermissionOverwriteDraft* draft, u64 id, PermissionSet bit,
                                     PermissionTriState state) noexcept {
     const u32 index = permission_overwrite_draft_find(*draft, id);
-    if (index == ~0u)
-        return false;
+    if (index == ~0u) return false;
     // Packed records are copied out and back to avoid unaligned references.
     auto entry = draft->entries[index];
     PermissionSet allow = entry.allow, deny = entry.deny;
@@ -144,12 +131,10 @@ bool permission_overwrite_draft_set(PermissionOverwriteDraft* draft, u64 id, Per
 
 bool permission_overwrite_draft_equal(const PermissionOverwriteDraft& draft,
                                       ConstSlice<PermissionOverwriteRecord> source) noexcept {
-    if (draft.count != source.count)
-        return false;
+    if (draft.count != source.count) return false;
     for (u32 i = 0; i < source.count; ++i) {
         const u32 index = permission_overwrite_draft_find(draft, source[i].id);
-        if (index == ~0u)
-            return false;
+        if (index == ~0u) return false;
         const auto entry = draft.entries[index];
         if (entry.allow != source[i].allow || entry.deny != source[i].deny || entry.type != source[i].type)
             return false;

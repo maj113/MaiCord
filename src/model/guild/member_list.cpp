@@ -8,6 +8,7 @@
 #include "maicord/protocol/gateway/client_status.hpp"
 #include "maicord/model/guild/member_store.hpp"
 #include "maicord/model/user/private_channel_store.hpp"
+#include "maicord/model/chat/sorted_search.hpp"
 
 namespace maicord {
 namespace {
@@ -21,9 +22,7 @@ inline bool offline(const GuildMemberRecord& member) noexcept {
 }
 
 inline u64 group_id(const GuildMemberRecord& member) noexcept {
-    if (offline(member)) {
-        return kMemberListOfflineGroup;
-    }
+    if (offline(member)) return kMemberListOfflineGroup;
     return member.group_role_id;
 }
 
@@ -32,18 +31,14 @@ inline int compare_text(Utf8View left, Utf8View right) noexcept {
     for (u32 index = 0; index < shared; ++index) {
         const int a = ascii_lower(static_cast<u8>(left.data[index]));
         const int b = ascii_lower(static_cast<u8>(right.data[index]));
-        if (a != b) {
-            return a < b ? -1 : 1;
-        }
+        if (a != b) return a < b ? -1 : 1;
     }
     return left.bytes == right.bytes ? 0 : left.bytes < right.bytes ? -1 : 1;
 }
 
 Utf8View member_name(const GuildMemberRecord& member, const UserStore& users) noexcept {
     const Utf8View nickname = guild_member_store_nickname(member);
-    if (nickname.bytes != 0) {
-        return nickname;
-    }
+    if (nickname.bytes != 0) return nickname;
     const UserRecord* user = user_store_find(users, member.user_id);
     return user ? user_store_name(users, *user) : Utf8View{};
 }
@@ -55,18 +50,10 @@ inline bool member_less(const GuildMemberStore& members, const MemberListSortKey
     const u64 left_group = group_id(left);
     const u64 right_group = group_id(right);
     if (left_group != right_group) {
-        if (left_group == kMemberListOfflineGroup) {
-            return false;
-        }
-        if (right_group == kMemberListOfflineGroup) {
-            return true;
-        }
-        if (left_group == kMemberListOnlineGroup) {
-            return false;
-        }
-        if (right_group == kMemberListOnlineGroup) {
-            return true;
-        }
+        if (left_group == kMemberListOfflineGroup) return false;
+        if (right_group == kMemberListOfflineGroup) return true;
+        if (left_group == kMemberListOnlineGroup) return false;
+        if (right_group == kMemberListOnlineGroup) return true;
         return role_rank_before(left.guild_id, left.group_position, left_group, right.group_position,
                                 right_group);
     }
@@ -110,18 +97,17 @@ MemberListViewResult member_list_view_rebuild(
             if (positions.scopes[at] != tag || positions.indexes[at] >= authoritative->logical_count)
                 continue;
             const auto* member = guild_member_store_find(members, guild_id, positions.user_ids[at]);
-            if (!member)
-                continue;
+            if (!member) continue;
             if (resident >= projection->rows.count) return fail(projection, MemberListViewError::capacity);
             projection->rows[resident++] = {member->user_id, group_id(*member), static_cast<u32>(member - members.records),
-                member->role_color, member->group_position, member->status, MemberListRowKind::member, member->generation,
+                member->role_color, member->status, MemberListRowKind::member, member->generation,
                 positions.indexes[at], 0};
             ++resident_members;
         }
         for (const auto& group : members.groups) {
             if (group.scope_slot != scope || !group.resident || group.index >= authoritative->logical_count) continue;
             if (resident >= projection->rows.count) return fail(projection, MemberListViewError::capacity);
-            projection->rows[resident++] = {0, group.id, ~0u, 0, 0, GuildMemberStatus::unknown,
+            projection->rows[resident++] = {0, group.id, ~0u, 0, GuildMemberStatus::unknown,
                 MemberListRowKind::group, 0, group.index, group.count};
         }
         heap_sort(projection->rows.data, resident, [](const auto& left, const auto& right) noexcept {
@@ -154,9 +140,8 @@ MemberListViewResult member_list_view_rebuild(
         // invalid list index must not remain visible in the new channel.
         if (members.records[slot].guild_id == guild_id && members.records[slot].list_id == list_id &&
             members.records[slot].list_index != ~0u) {
-            if (member_count >= projection->member_scratch.count) {
+            if (member_count >= projection->member_scratch.count)
                 return fail(projection, MemberListViewError::capacity);
-            }
             const Utf8View name = member_name(members.records[slot], users);
             projection->member_scratch[member_count++] = {name.data, name.bytes, slot};
         }
@@ -172,28 +157,14 @@ MemberListViewResult member_list_view_rebuild(
         const GuildMemberRecord& member = members.records[slot];
         const u64 current_group = group_id(member);
         if (index == 0 || current_group != previous_group) {
-            if (row_count >= projection->rows.count) {
-                return fail(projection, MemberListViewError::capacity);
-            }
-            projection->rows[row_count++] = MemberListRow{0,
-                                                                 current_group,
-                                                                 ~0u,
-                                                                 0,
-                                                                 member.group_position,
-                                                                 member.status,
-                                                                 MemberListRowKind::group};
+            if (row_count >= projection->rows.count) return fail(projection, MemberListViewError::capacity);
+            projection->rows[row_count++] = MemberListRow{0, current_group, ~0u, 0, member.status,
+                                                          MemberListRowKind::group};
             previous_group = current_group;
         }
-        if (row_count >= projection->rows.count) {
-            return fail(projection, MemberListViewError::capacity);
-        }
-        projection->rows[row_count++] = MemberListRow{member.user_id,
-                                                             current_group,
-                                                             slot,
-                                                             member.role_color,
-                                                             member.group_position,
-                                                             member.status,
-                                                             MemberListRowKind::member};
+        if (row_count >= projection->rows.count) return fail(projection, MemberListViewError::capacity);
+        projection->rows[row_count++] = MemberListRow{member.user_id, current_group, slot, member.role_color,
+                                                      member.status, MemberListRowKind::member};
     }
     projection->guild_id = guild_id;
     projection->list_id = list_id;
@@ -224,8 +195,6 @@ GuildMemberStatus platform_status(u8 packed) noexcept {
     }
     return dnd ? GuildMemberStatus::dnd : idle ? GuildMemberStatus::idle : GuildMemberStatus::offline;
 }
-// The caller's own status, then a relationship's presence, then the platforms
-// of the user's latest presence from any scope.
 GuildMemberStatus private_status(const MemberListPrivatePresence& presence, const UserStore& users,
                                  const ChatStateStore& state, u64 user_id) noexcept {
     if (user_id == state.self_user_id) return presence.self_status;
@@ -260,10 +229,10 @@ MemberListViewResult member_list_view_private(
     for (u32 i = 0; i < recipients.count; ++i) includes_self |= recipients[i] == state.self_user_id;
     const u32 count = recipients.count + (channel && !includes_self && state.self_user_id ? 1u : 0u);
     if (count + 1 > projection->rows.count) return fail(projection, MemberListViewError::capacity);
-    projection->rows[0] = {0, kMemberListPrivateGroup, ~0u, 0, 0, GuildMemberStatus::unknown, MemberListRowKind::group};
+    projection->rows[0] = {0, kMemberListPrivateGroup, ~0u, 0, GuildMemberStatus::unknown, MemberListRowKind::group};
     for (u32 i = 0; i < count; ++i) {
         const u64 user_id = i < recipients.count ? recipients[i] : state.self_user_id;
-        projection->rows[i + 1] = {user_id, channel_id, ~0u, 0, 0, private_status(presence, users, state, user_id),
+        projection->rows[i + 1] = {user_id, channel_id, ~0u, 0, private_status(presence, users, state, user_id),
                                    MemberListRowKind::member};
     }
     projection->guild_id = 0; projection->list_id = channel_id;
@@ -291,17 +260,14 @@ MemberListPresenceResult member_list_view_refresh_presence(
     MemberListView* projection, const GuildMemberStore& members,
     u32 visible_first, u32 visible_count) noexcept {
     MemberListPresenceResult result{};
-    if (projection->source_presence_revision == members.presence_revision)
-        return result;
+    if (projection->source_presence_revision == members.presence_revision) return result;
     projection->source_presence_revision = members.presence_revision;
-    if (projection->awaiting_sync || !projection->guild_id)
-        return result;
+    if (projection->awaiting_sync || !projection->guild_id) return result;
     const bool sorted = !projection->authoritative;
     const u32 resident = minimum(projection->resident_count, projection->rows.count);
     for (u32 index = 0; index < resident; ++index) {
         MemberListRow& row = projection->rows[index];
-        if (row.kind != MemberListRowKind::member || row.member_slot >= members.capacity)
-            continue;
+        if (row.kind != MemberListRowKind::member || row.member_slot >= members.capacity) continue;
         const GuildMemberRecord& member = members.records[row.member_slot];
         if (!member.occupied || member.user_id != row.user_id || member.guild_id != projection->guild_id ||
             (member.status == row.status && member.role_color == row.role_color))
@@ -325,17 +291,23 @@ MemberListPresenceResult member_list_view_refresh_presence(
         projection->presence_regroup = true;
         result.visible = true;
     }
-    if (result.visible)
-        saturating_increment(projection->revision);
+    if (result.visible) saturating_increment(projection->revision);
     return result;
 }
 
-u32 member_list_view_count(const MemberListView& projection) noexcept {
-    return projection.count;
-}
+u32 member_list_view_count(const MemberListView& projection) noexcept { return projection.count; }
 const MemberListRow* member_list_view_row(
     const MemberListView& projection, u32 logical_index) noexcept {
     if (!projection.rows.data || projection.awaiting_sync || logical_index >= projection.count) return nullptr;
+    // The list's own row names this member (the record's list_index may belong to another list); revision and
+    // generation keep it current.
+    const auto member_current = [&](const MemberListRow& row) noexcept {
+        const auto& store = *projection.source_members;
+        if (row.member_slot >= store.capacity) return false;
+        const auto& member = store.records[row.member_slot];
+        return member.occupied && member.generation == row.member_generation && member.user_id == row.user_id &&
+               member.guild_id == projection.guild_id;
+    };
     if (projection.thread_mode) {
         if (!projection.source_threads || !projection.source_members ||
             projection.source_thread_revision != projection.source_threads->revision ||
@@ -344,50 +316,29 @@ const MemberListRow* member_list_view_row(
             projection.source_member_revision != projection.source_members->revision ||
             logical_index >= projection.resident_count || logical_index >= projection.rows.count) return nullptr;
         const auto& row = projection.rows[logical_index];
-        if (row.kind == MemberListRowKind::member) {
-            if (!thread_member_store_contains(*projection.source_threads, row.user_id)) return nullptr;
-            if (row.member_slot != ~0u) {
-                const auto& store = *projection.source_members;
-                if (row.member_slot >= store.capacity) return nullptr;
-                const auto& member = store.records[row.member_slot];
-                if (!member.occupied || member.generation != row.member_generation || member.user_id != row.user_id || member.guild_id != projection.guild_id) return nullptr;
-            }
-        }
-        return &row;
+        return row.kind == MemberListRowKind::member &&
+                       (!thread_member_store_contains(*projection.source_threads, row.user_id) ||
+                        (row.member_slot != ~0u && !member_current(row)))
+                   ? nullptr
+                   : &row;
     }
     if (!projection.authoritative) return logical_index < projection.rows.count ? &projection.rows[logical_index] : nullptr;
     if (projection.source_members && projection.source_member_revision != projection.source_members->revision) return nullptr;
-    u32 first = 0, count = minimum(projection.resident_count, projection.rows.count);
-    while (count) {
-        const u32 step = count / 2, current = first + step;
-        if (projection.rows[current].logical_index < logical_index) { first = current + 1; count -= step + 1; }
-        else count = step;
-    }
-    if (first >= projection.resident_count || first >= projection.rows.count ||
-        projection.rows[first].logical_index != logical_index) return nullptr;
+    const u32 resident = minimum(projection.resident_count, projection.rows.count);
+    const u32 first = sorted_lower_bound(
+        resident, [&](u32 at) noexcept { return projection.rows[at].logical_index < logical_index; });
+    if (first >= resident || projection.rows[first].logical_index != logical_index) return nullptr;
     const auto& row = projection.rows[first];
-    if (row.kind == MemberListRowKind::member && projection.source_members) {
-        const auto& store = *projection.source_members;
-        if (row.member_slot >= store.capacity) return nullptr;
-        const auto& member = store.records[row.member_slot];
-        // The list's own row names this member (the record's list_index may
-        // belong to another list); revision and generation keep it current.
-        if (!member.occupied || member.generation != row.member_generation || member.user_id != row.user_id ||
-            member.guild_id != projection.guild_id) return nullptr;
-    }
-    return &row;
+    return row.kind == MemberListRowKind::member && projection.source_members && !member_current(row) ? nullptr
+                                                                                                     : &row;
 }
 
 Utf8View member_list_row_label(const MemberListRow& row, const GuildMemberStore& members, const UserStore& users,
                                const ChatStateStore& state, u64 guild_id) noexcept {
     if (row.kind == MemberListRowKind::group) {
         if (row.group_role_id == kMemberListPrivateGroup) return utf8_literal("Members");
-        if (row.group_role_id == kMemberListOfflineGroup) {
-            return utf8_literal("Offline");
-        }
-        if (row.group_role_id == kMemberListOnlineGroup) {
-            return utf8_literal("Online");
-        }
+        if (row.group_role_id == kMemberListOfflineGroup) return utf8_literal("Offline");
+        if (row.group_role_id == kMemberListOnlineGroup) return utf8_literal("Online");
         const auto* role = chat_state_store_find_role(state, guild_id, row.group_role_id);
         return role ? chat_state_store_role_name(state, *role) : Utf8View{};
     }

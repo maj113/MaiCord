@@ -31,6 +31,9 @@ ChannelSortGroup channel_sort_group(u8 type) noexcept;
 u32 channel_list_position(u8 type, u32 position) noexcept;
 // Whether guild channel `a` lists before `b` (categories included, threads not).
 bool channel_list_before(const ChatStateStore&, const ChannelRecord& a, const ChannelRecord& b) noexcept;
+// Inserts the channel into the first `count` IDs of `ids`, which are in channel list order, and returns the new count.
+// A full list drops the channel that sorts last.
+u32 channel_list_insert(const ChatStateStore&, const ChannelRecord& channel, Slice<u64> ids, u32 count) noexcept;
 
 // Whether a drop is meaningful (same guild, compatible groups, visible rows).
 // Permission checks belong to the caller.

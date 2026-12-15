@@ -23,11 +23,6 @@ bool permission_prefix_valid(const ChatStateStore& store) noexcept {
            (store.overwrites || store.overwrite_backed_count == 0);
 }
 
-u32 guild_role_count(const ChatStateStore& store, u64 guild_id) noexcept {
-    const RoleRun run = guild_role_run(store, guild_id);
-    return run.end - run.first;
-}
-
 u32 guild_overwrite_count(const ChatStateStore& store, u64 guild_id) noexcept {
     u32 count = 0;
     for (auto* channel = chat_state_store_first_guild_channel(store, guild_id); channel;
@@ -59,8 +54,7 @@ void self_permission_scope(const ChatStateStore& store, const GuildRecord& guild
         if (role.id != guild.id && (viewing ? role.viewing : role.self_assigned))
             scope->role_ids[count++] = role.id;
     }
-    if (viewing)
-        scope->guild.owner_id = 0;
+    if (viewing) scope->guild.owner_id = 0;
     scope->member = {store.self_user_id, {scope->role_ids, count}, 0,
                      guild_self_quarantined(guild.settings)};
     scope->options = {0, store.self_mfa == SelfMfaState::disabled};
@@ -80,51 +74,48 @@ constexpr u32 kGuildResourceChannelFlag = 1u << 7;
 // Discord's guild read state: a thread is unread only while joined and active;
 // voice text chat, resource channels, channels outside channel opt-in and muted
 // channels count only with a mention. Without an ACK a joined thread reads
-// from 5 s before the join, other channels from their creation.
+// from 5 s before the join, another server channel from the current member's
+// join (ReadState.getAckTimestamp), and a private channel from its creation.
 bool channel_activity_visible(const ChatStateStore& store,
                               const ChannelRecord& channel) noexcept {
-    if (!chat_state_store_channel_visible(store, channel))
-        return false;
+    if (!chat_state_store_channel_visible(store, channel)) return false;
     const bool thread = channel_is_thread(channel.type);
+    const GuildRecord* guild = nullptr;
     if (channel_is_private(channel.type)) {
-        if (channel.notification_muted)
-            return false;
+        if (channel.notification_muted) return false;
     } else if (thread) {
         if (!channel.thread_self_joined_known || !channel.thread_self_joined ||
             (channel.thread_archived_known && channel.thread_archived) || channel.notification_muted)
             return false;
-    } else if (!channel.mention_count) {
-        if (channel.notification_muted || channel_is_voice_chat(channel.type) ||
-            (channel.guild_id && (channel.flags & kGuildResourceChannelFlag)))
+    } else {
+        if (!channel.mention_count &&
+            (channel.notification_muted || channel_is_voice_chat(channel.type) ||
+             (channel.guild_id && (channel.flags & kGuildResourceChannelFlag))))
             return false;
-        if (channel.guild_id) {
-            const GuildRecord* guild = chat_state_store_find_guild(store, channel.guild_id);
-            if (guild && guild->channel_opt_in && !channel.opted_in)
-                return false;
-        }
+        guild = channel.guild_id ? chat_state_store_find_guild(store, channel.guild_id) : nullptr;
+        if (!channel.mention_count && guild && guild->channel_opt_in && !channel.opted_in) return false;
     }
-    if (!channel.last_message_id)
-        return false;
+    if (!channel.last_message_id) return false;
     const u64 cursor = channel.last_read_message_id;
     // Without a server read state the cursor is the channel's creation.
-    if (thread && channel.thread_join_seconds && !channel.read_state_known && (!cursor || cursor == channel.id)) {
-        const u64 baseline = u64{channel.thread_join_seconds} * 1000 - 5000;
-        return (channel.last_message_id >> 22) + kDiscordEpochMs > baseline;
-    }
+    const bool unacknowledged = !channel.read_state_known && (!cursor || cursor == channel.id);
+    const u64 sent_ms = (channel.last_message_id >> 22) + kDiscordEpochMs;
+    if (unacknowledged && thread && channel.thread_join_seconds)
+        return sent_ms > u64{channel.thread_join_seconds} * 1000 - 5000;
+    if (unacknowledged && guild && guild->joined_seconds && sent_ms <= u64{guild->joined_seconds} * 1000)
+        return false;
     return channel.last_message_id > (cursor ? cursor : channel.id);
 }
 
 void collect_channel_activity(const ChatStateStore& store, const ChannelRecord& channel,
                               u32* unread, u32* mentions) noexcept {
-    if (!chat_state_store_channel_visible(store, channel)) {
-        return;
-    }
+    if (!chat_state_store_channel_visible(store, channel)) return;
     saturating_increment_if(channel_activity_visible(store, channel), *unread);
     *mentions += minimum(channel.mention_count, ~0u - *mentions);
 }
+} // namespace
 
-// Recounts one guild after a guild-wide input of the unread predicate changed.
-void recount_guild_activity(ChatStateStore* store, GuildRecord* guild) noexcept {
+void chat_activity_detail::recount_guild_activity(ChatStateStore* store, GuildRecord* guild) noexcept {
     u32 unread = 0, mentions = 0;
     for (u16 link = guild->channel_list.head; link; link = store->channels[link - 1].guild_next)
         collect_channel_activity(*store, store->channels[link - 1], &unread, &mentions);
@@ -135,8 +126,6 @@ void recount_guild_activity(ChatStateStore* store, GuildRecord* guild) noexcept 
         ++store->activity_mutations;
     }
 }
-
-} // namespace
 
 // The one caller (account_permission_storage_initialize) binds a fresh store once, to its two reserved banks of
 // 65,535 rows each.
@@ -157,8 +146,7 @@ bool chat_state_store_prepare_permissions(ChatStateStore* store, u32 required_ro
     if (!store->roles && !store->overwrites)
         return !store->role_bank && !store->overwrite_bank && !store->role_count &&
                !store->overwrite_count && !store->role_backed_count && !store->overwrite_backed_count;
-    if (!store->roles || !store->overwrites || !permission_prefix_valid(*store))
-        return false;
+    if (!store->roles || !store->overwrites || !permission_prefix_valid(*store)) return false;
     required_roles = maximum(required_roles, store->role_count);
     required_overwrites = maximum(required_overwrites, store->overwrite_count);
     if (required_roles > store->role_capacity || required_overwrites > store->overwrite_capacity)
@@ -175,13 +163,9 @@ bool chat_state_store_prepare_permissions(ChatStateStore* store, u32 required_ro
 
 bool chat_state_store_channel_visible(const ChatStateStore& store,
                                          const ChannelRecord& channel) noexcept {
-    if (channel_is_private(channel.type))
-        return channel.occupied && channel.guild_id == 0;
-    if (channel_is_thread(channel.type))
-        return chat_state_store_thread_accessible(store, channel);
-    if (!store.roles || !store.overwrites) {
-        return true;
-    }
+    if (channel_is_private(channel.type)) return channel.occupied && channel.guild_id == 0;
+    if (channel_is_thread(channel.type)) return chat_state_store_thread_accessible(store, channel);
+    if (!store.roles || !store.overwrites) return true;
     return channel.permissions_resolved &&
            (channel.effective_permissions & kPermissionViewChannel) != 0;
 }
@@ -201,63 +185,32 @@ u32 channel_actions(u8 type, u64 permissions, bool resolved) noexcept {
                          channel_action_pin_messages
                    : 0;
     }
-    if (!resolved || (permissions & kPermissionViewChannel) == 0) {
-        return 0;
-    }
-    if (permissions == ~0ull) {
-        return (channel_action_pin_messages << 1) - 1u;
-    }
-    u32 actions = channel_action_view;
-    if ((permissions & kPermissionReadMessageHistory) != 0) {
-        actions |= channel_action_read_history;
-    }
+    if (!resolved || (permissions & kPermissionViewChannel) == 0) return 0;
+    if (permissions == ~0ull) return (channel_action_pin_messages << 1) - 1u;
     const bool send = channel_is_thread(type) ? (permissions & kPermissionSendMessagesInThreads) != 0
                                               : (permissions & kPermissionSendMessages) != 0;
-    if (send) {
-        actions |= channel_action_send_messages;
-        if ((permissions & kPermissionAttachFiles) != 0) {
-            actions |= channel_action_attach_files;
-        }
-        if ((permissions & kPermissionMentionEveryone) != 0) {
-            actions |= channel_action_mention_everyone;
-        }
-        if ((permissions & kPermissionSendVoiceMessages) != 0) {
-            actions |= channel_action_send_voice_messages;
-        }
-    }
-    if ((permissions & kPermissionAddReactions) != 0) {
-        actions |= channel_action_add_reactions;
-    }
-    if ((permissions & kPermissionManageMessages) != 0) {
-        actions |= channel_action_manage_messages;
-    }
-    if ((permissions & kPermissionPinMessages) != 0) {
-        actions |= channel_action_pin_messages;
-    }
-    if ((permissions & kPermissionManageChannels) != 0) {
-        actions |= channel_action_manage_channel;
-    }
-    if ((permissions & kPermissionManageThreads) != 0) {
-        actions |= channel_action_manage_threads;
-    }
-    if ((permissions & kPermissionCreatePublicThreads) != 0) {
-        actions |= channel_action_create_public_threads;
-    }
-    if ((permissions & kPermissionConnect) != 0) {
-        actions |= channel_action_connect;
-        if ((permissions & kPermissionStream) != 0) {
-            actions |= channel_action_stream;
-        }
-        if ((permissions & kPermissionMoveMembers) != 0) {
-            actions |= channel_action_move_members;
-        }
-    }
+    const bool connect = (permissions & kPermissionConnect) != 0;
+    const auto grant = [permissions](u64 permission, u32 action) noexcept {
+        return (permissions & permission) != 0 ? action : 0u;
+    };
+    u32 actions = channel_action_view | grant(kPermissionReadMessageHistory, channel_action_read_history) |
+                  grant(kPermissionAddReactions, channel_action_add_reactions) |
+                  grant(kPermissionManageMessages, channel_action_manage_messages) |
+                  grant(kPermissionPinMessages, channel_action_pin_messages) |
+                  grant(kPermissionManageChannels, channel_action_manage_channel) |
+                  grant(kPermissionManageThreads, channel_action_manage_threads) |
+                  grant(kPermissionCreatePublicThreads, channel_action_create_public_threads);
+    if (send)
+        actions |= channel_action_send_messages | grant(kPermissionAttachFiles, channel_action_attach_files) |
+                   grant(kPermissionMentionEveryone, channel_action_mention_everyone) |
+                   grant(kPermissionSendVoiceMessages, channel_action_send_voice_messages);
+    if (connect)
+        actions |= channel_action_connect | grant(kPermissionStream, channel_action_stream) |
+                   grant(kPermissionMoveMembers, channel_action_move_members);
     return actions;
 }
 
-bool channel_is_thread(u8 type) noexcept {
-    return type == 10 || type == 11 || type == 12;
-}
+bool channel_is_thread(u8 type) noexcept { return type == 10 || type == 11 || type == 12; }
 
 bool channel_is_thread_parent(u8 type) noexcept {
     return type == 0 || type == 5 || type == 15 || type == 16;
@@ -275,8 +228,7 @@ bool chat_state_store_thread_accessible(const ChatStateStore& store,
         !channel_is_thread_parent(parent->type) ||
         (parent->flags & kChannelObfuscatedFlag) != 0)
         return false;
-    if (channel.type != 12)
-        return chat_state_store_channel_visible(store, *parent);
+    if (channel.type != 12) return chat_state_store_channel_visible(store, *parent);
     // A private thread needs established membership or Manage Threads.
     return store.self_user_id != 0 && parent->permissions_resolved &&
            (parent->effective_permissions & kPermissionViewChannel) != 0 &&
@@ -286,8 +238,7 @@ bool chat_state_store_thread_accessible(const ChatStateStore& store,
 
 u32 chat_state_store_thread_actions(const ChatStateStore& store,
                                        const ChannelRecord& channel) noexcept {
-    if (!chat_state_store_thread_accessible(store, channel))
-        return 0;
+    if (!chat_state_store_thread_accessible(store, channel)) return 0;
     u32 actions =
         channel_actions(channel.type, channel.effective_permissions, channel.permissions_resolved);
     constexpr u32 send_actions = channel_action_send_messages | channel_action_attach_files |
@@ -331,12 +282,10 @@ bool chat_state_store_note_message(ChatStateStore* store, u64 channel_id, u64 me
                                       u64 author_id, bool current_member_mentioned, bool viewed,
                                       bool acknowledge_self, bool low_importance) noexcept {
     ChannelRecord* channel = mutable_channel(store, channel_id);
-    if (!channel || message_id == 0 || author_id == 0 || message_id <= channel->last_message_id) {
+    if (!channel || message_id == 0 || author_id == 0 || message_id <= channel->last_message_id)
         return false;
-    }
     GuildRecord* guild = mutable_guild(store, channel->guild_id);
-    if (!guild && !channel_is_private(channel->type))
-        return false;
+    if (!guild && !channel_is_private(channel->type)) return false;
     const ChannelActivity old = channel_activity(*store, *channel);
     channel->last_message_id = message_id;
     if (channel_is_private(channel->type))
@@ -351,10 +300,8 @@ bool chat_state_store_note_message(ChatStateStore* store, u64 channel_id, u64 me
         // Unknown bits survive local automation. A ping upgrades a channel
         // containing only low-importance badges; later ordinary badges cannot
         // downgrade an outstanding ping.
-        if (!low_importance)
-            channel->read_flags &= ~4u;
-        else if (channel->mention_count == 0)
-            channel->read_flags |= 4u;
+        if (!low_importance) channel->read_flags &= ~4u;
+        else if (channel->mention_count == 0) channel->read_flags |= 4u;
         saturating_increment(channel->mention_count);
     }
     const ChannelActivity now = channel_activity(*store, *channel);
@@ -384,8 +331,7 @@ bool chat_state_store_set_channel_mute(ChatStateStore* store, u64 channel_id, bo
 bool chat_state_store_restore_channel(ChatStateStore* store, u64 channel_id, u64 permissions,
                                       u64 last_message_id) noexcept {
     ChannelRecord* channel = mutable_channel(store, channel_id);
-    if (!channel)
-        return false;
+    if (!channel) return false;
     // Read through any message: nothing is unread until READY's read state.
     channel->last_read_message_id = ~0ull;
     if (channel_is_private(channel->type)) {
@@ -404,8 +350,7 @@ bool chat_state_store_restore_channel(ChatStateStore* store, u64 channel_id, u64
 
 bool chat_state_store_set_guild_mute(ChatStateStore* store, u64 guild_id, bool muted) noexcept {
     GuildRecord* guild = mutable_guild(store, guild_id);
-    if (!guild || guild->notification_muted == muted)
-        return false;
+    if (!guild || guild->notification_muted == muted) return false;
     guild->notification_muted = muted;
     saturating_increment(guild->revision);
     ++store->guild_mutations;
@@ -414,8 +359,7 @@ bool chat_state_store_set_guild_mute(ChatStateStore* store, u64 guild_id, bool m
 
 bool chat_state_store_set_guild_hide_muted(ChatStateStore* store, u64 guild_id, bool hide) noexcept {
     GuildRecord* guild = mutable_guild(store, guild_id);
-    if (!guild || guild->hide_muted_channels == hide)
-        return false;
+    if (!guild || guild->hide_muted_channels == hide) return false;
     guild->hide_muted_channels = hide;
     saturating_increment(guild->revision);
     ++store->guild_mutations;
@@ -425,8 +369,7 @@ bool chat_state_store_set_guild_hide_muted(ChatStateStore* store, u64 guild_id, 
 
 bool chat_state_store_set_guild_channel_opt_in(ChatStateStore* store, u64 guild_id, bool enabled) noexcept {
     GuildRecord* guild = mutable_guild(store, guild_id);
-    if (!guild || guild->channel_opt_in == enabled)
-        return false;
+    if (!guild || guild->channel_opt_in == enabled) return false;
     guild->channel_opt_in = enabled;
     recount_guild_activity(store, guild);
     saturating_increment(guild->revision);
@@ -437,8 +380,7 @@ bool chat_state_store_set_guild_channel_opt_in(ChatStateStore* store, u64 guild_
 
 bool chat_state_store_set_channel_opted_in(ChatStateStore* store, u64 channel_id, bool opted_in) noexcept {
     ChannelRecord* channel = mutable_channel(store, channel_id);
-    if (!channel || channel->opted_in == opted_in)
-        return false;
+    if (!channel || channel->opted_in == opted_in) return false;
     const ChannelActivity old = channel_activity(*store, *channel);
     channel->opted_in = opted_in;
     commit_channel_activity(store, *channel, old);
@@ -450,13 +392,10 @@ bool chat_state_store_set_channel_opted_in(ChatStateStore* store, u64 channel_id
 bool chat_state_store_note_history_latest(ChatStateStore* store, u64 channel_id,
                                              u64 latest_message_id) noexcept {
     auto* channel = mutable_channel(store, channel_id);
-    if (!channel || !latest_message_id)
-        return false;
+    if (!channel || !latest_message_id) return false;
     auto* guild = mutable_guild(store, channel->guild_id);
-    if (!guild && !channel_is_private(channel->type))
-        return false;
-    if (latest_message_id <= channel->last_message_id)
-        return true;
+    if (!guild && !channel_is_private(channel->type)) return false;
+    if (latest_message_id <= channel->last_message_id) return true;
     const bool old_unread = channel_activity_visible(*store, *channel);
     channel->last_message_id = latest_message_id;
     if (channel_is_private(channel->type))
@@ -478,10 +417,8 @@ bool chat_state_store_note_thread(ChatStateStore* store, u64 parent_id,
         !mutable_guild(store, parent->guild_id))
         return false;
     // The parent tracks creation IDs, never a reply's last_message_id.
-    if (!chat_state_store_note_history_latest(store, parent_id, thread_id))
-        return false;
-    if (!owner_id || owner_id != store->self_user_id || thread->thread_parent_creation_noted)
-        return true;
+    if (!chat_state_store_note_history_latest(store, parent_id, thread_id)) return false;
+    if (!owner_id || owner_id != store->self_user_id || thread->thread_parent_creation_noted) return true;
     if (thread_id > parent->last_read_message_id) {
         ReadStateEntry entry{};
         entry.channel_id = parent_id;
@@ -491,8 +428,7 @@ bool chat_state_store_note_thread(ChatStateStore* store, u64 parent_id,
         entry.fields = static_cast<u8>(read_state_cursor | read_state_mentions |
             (newer_posts && (entry.mention_count || parent->read_mentions_incomplete)
                 ? read_state_mentions_incomplete : 0));
-        if (!chat_state_store_apply_read_state(store, entry))
-            return false;
+        if (!chat_state_store_apply_read_state(store, entry)) return false;
     }
     // The retained thread is the shared HTTP/Gateway receipt. Metadata refreshes
     // must not replay the automation after a later manual backward ACK.
@@ -505,15 +441,12 @@ bool chat_state_store_note_thread(ChatStateStore* store, u64 parent_id,
 bool chat_state_store_apply_read_state(ChatStateStore* store,
                                           const ReadStateEntry& entry) noexcept {
     auto* channel = mutable_channel(store, entry.channel_id);
-    if (!channel)
-        return false;
+    if (!channel) return false;
     auto* guild = mutable_guild(store, channel->guild_id);
-    if (!guild && !channel_is_private(channel->type))
-        return false;
+    if (!guild && !channel_is_private(channel->type)) return false;
     const ChannelActivity old = channel_activity(*store, *channel);
     const ChannelRecord before = *channel;
-    if (!read_state_assign_record(channel, entry, store->selected_channel_id == channel->id))
-        return false;
+    if (!read_state_assign_record(channel, entry, store->selected_channel_id == channel->id)) return false;
     const ChannelActivity now = channel_activity(*store, *channel);
     adjust_guild_activity(guild, old.unread, old.mentions, now.unread, now.mentions);
     const bool changed =
@@ -537,12 +470,11 @@ ChatStateStoreError chat_state_store_guild_permission_admission(const ChatStateS
                                                                 u32 overwrite_count) noexcept {
     if (guild_id == 0 || role_count > kGuildRoleMaximum || !permission_prefix_valid(store))
         return ChatStateStoreError::invalid_input;
-    if (!store.roles || !store.overwrites)
-        return ChatStateStoreError::none;
-    const u32 old_roles = guild_role_count(store, guild_id);
+    if (!store.roles || !store.overwrites) return ChatStateStoreError::none;
+    const RoleRun roles = guild_role_run(store, guild_id);
+    const u32 old_roles = roles.end - roles.first;
     const u32 old_overwrites = guild_overwrite_count(store, guild_id);
-    if (old_overwrites > store.overwrite_count)
-        return ChatStateStoreError::invalid_input;
+    if (old_overwrites > store.overwrite_count) return ChatStateStoreError::invalid_input;
     if (role_count > store.role_capacity - (store.role_count - old_roles))
         return ChatStateStoreError::role_capacity;
     if (overwrite_count > store.overwrite_capacity - (store.overwrite_count - old_overwrites))
@@ -552,56 +484,38 @@ ChatStateStoreError chat_state_store_guild_permission_admission(const ChatStateS
 
 bool chat_state_store_can_replace_channel_overwrites(const ChatStateStore& store, u64 channel_id,
                                                         u32 overwrite_count) noexcept {
-    if (channel_id == 0 || overwrite_count > 0xFFFFu || !permission_prefix_valid(store)) {
-        return false;
-    }
+    if (channel_id == 0 || overwrite_count > 0xFFFFu || !permission_prefix_valid(store)) return false;
     const auto* owner = chat_state_store_find_channel(store, channel_id);
-    if (owner && channel_is_private(owner->type))
-        return false;
-    if (!store.overwrites) {
-        return true;
-    }
+    if (owner && channel_is_private(owner->type)) return false;
+    if (!store.overwrites) return true;
     const u32 old_count = owner ? owner->overwrite_count : 0;
-    if (old_count > store.overwrite_count)
-        return false;
+    if (old_count > store.overwrite_count) return false;
     return overwrite_count <= store.overwrite_capacity - (store.overwrite_count - old_count);
 }
 
 void chat_state_store_remove_guild_roles(ChatStateStore* store, u64 guild_id) noexcept {
-    if (guild_id == 0) {
-        return;
-    }
+    if (guild_id == 0) return;
     // A replacement role table cannot retain authority for assignments that
     // were removed with the old table. A complete self list restores it.
-    if (auto* guild = mutable_guild(store, guild_id))
-        guild->member_roles_known = false;
-    if (!store->roles)
-        return;
+    if (auto* guild = mutable_guild(store, guild_id)) guild->member_roles_known = false;
+    if (!store->roles) return;
     const RoleRun run = guild_role_run(*store, guild_id);
-    if (run.first == run.end)
-        return;
+    if (run.first == run.end) return;
     for (u32 index = run.first; index < run.end; ++index)
         store->name_wasted += store->roles[index].name_bytes;
     copy_bytes(store->roles + run.first, store->roles + run.end,
                (store->role_count - run.end) * static_cast<u32>(sizeof(RoleRecord)));
     const u32 output = store->role_count - (run.end - run.first);
-    for (u32 index = output; index < store->role_count; ++index) {
+    for (u32 index = output; index < store->role_count; ++index)
         reset_value<RoleRecord>(&store->roles[index]);
-    }
     store->role_count = output;
 }
 
 bool chat_state_store_remove_role(ChatStateStore* store, u64 guild_id, u64 role_id) noexcept {
-    if (guild_id == 0 || role_id == 0) {
-        return false;
-    }
-    if (!store->roles) {
-        return true;
-    }
+    if (guild_id == 0 || role_id == 0) return false;
+    if (!store->roles) return true;
     const RoleRecord* role = chat_state_store_find_role(*store, guild_id, role_id);
-    if (!role) {
-        return false;
-    }
+    if (!role) return false;
     const u32 index = static_cast<u32>(role - store->roles);
     store->name_wasted += role->name_bytes;
     sorted_erase_gap(store->roles, store->role_count, index);
@@ -615,13 +529,10 @@ bool chat_state_store_set_self_roles(ChatStateStore* store, u64 guild_id, u64 ow
                                         u64 self_user_id, ConstSlice<u64> role_ids) noexcept {
     if (guild_id == 0 || owner_id == 0 || self_user_id == 0 ||
         role_ids.count > kGuildRoleMaximum ||
-        (store->self_user_id != 0 && store->self_user_id != self_user_id)) {
+        (store->self_user_id != 0 && store->self_user_id != self_user_id))
         return false;
-    }
     GuildRecord* guild = mutable_guild(store, guild_id);
-    if (!guild) {
-        return false;
-    }
+    if (!guild) return false;
     if (!store->roles) {
         store->self_user_id = self_user_id;
         guild->owner_id = owner_id;
@@ -629,24 +540,17 @@ bool chat_state_store_set_self_roles(ChatStateStore* store, u64 guild_id, u64 ow
         return true;
     }
     for (u32 first = 0; first < role_ids.count; ++first) {
-        if (role_ids[first] == 0) {
-            return false;
-        }
-        if (!chat_state_store_find_role(*store, guild_id, role_ids[first])) {
-            return false;
-        }
+        if (role_ids[first] == 0) return false;
+        if (!chat_state_store_find_role(*store, guild_id, role_ids[first])) return false;
         for (u32 second = first + 1; second < role_ids.count; ++second) {
-            if (role_ids[first] == role_ids[second]) {
-                return false;
-            }
+            if (role_ids[first] == role_ids[second]) return false;
         }
     }
     store->self_user_id = self_user_id;
     guild->owner_id = owner_id;
     guild->member_roles_known = true;
     const RoleRun run = guild_role_run(*store, guild_id);
-    for (u32 index = run.first; index < run.end; ++index)
-        store->roles[index].self_assigned = false;
+    for (u32 index = run.first; index < run.end; ++index) store->roles[index].self_assigned = false;
     for (u32 member_role = 0; member_role < role_ids.count; ++member_role) {
         const auto* role = chat_state_store_find_role(*store, guild_id, role_ids[member_role]);
         store->roles[role - store->roles].self_assigned = true;
@@ -656,62 +560,45 @@ bool chat_state_store_set_self_roles(ChatStateStore* store, u64 guild_id, u64 ow
 
 void chat_state_store_clear_channel_overwrites(ChatStateStore* store, u64 channel_id) noexcept {
     ChannelRecord* channel = mutable_channel(store, channel_id);
-    if (!channel || !store->overwrites || channel->overwrite_count == 0) {
-        return;
-    }
+    if (!channel || !store->overwrites || channel->overwrite_count == 0) return;
     const u32 offset = channel->overwrite_offset;
     const u32 count = channel->overwrite_count;
-    for (u32 index = offset + count; index < store->overwrite_count; ++index) {
+    for (u32 index = offset + count; index < store->overwrite_count; ++index)
         store->overwrites[index - count] = store->overwrites[index];
-    }
-    for (u32 index = store->overwrite_count - count; index < store->overwrite_count; ++index) {
+    for (u32 index = store->overwrite_count - count; index < store->overwrite_count; ++index)
         reset_value<PermissionOverwriteRecord>(&store->overwrites[index]);
-    }
     store->overwrite_count -= count;
     for (u32 order = 0; order < store->channel_count; ++order) {
         ChannelRecord& other = store->channels[store->channel_order[order]];
-        if (other.id != channel_id && other.overwrite_count != 0 && other.overwrite_offset > offset) {
+        if (other.id != channel_id && other.overwrite_count != 0 && other.overwrite_offset > offset)
             other.overwrite_offset -= count;
-        }
     }
     channel->overwrite_offset = 0;
     channel->overwrite_count = 0;
 }
 
 bool chat_state_store_append_channel_overwrite(ChatStateStore* store, u64 channel_id,
-                                                  const PermissionOverwriteInput& input) noexcept {
-    if (channel_id == 0 || input.id == 0 || input.type > 1) {
-        return false;
-    }
+                                                  const PermissionOverwriteRecord& input) noexcept {
+    if (channel_id == 0 || input.id == 0 || input.type > 1) return false;
     ChannelRecord* channel = mutable_channel(store, channel_id);
-    if (channel && channel_is_private(channel->type))
-        return false;
-    if (!store->overwrites) {
-        return true;
-    }
+    if (channel && channel_is_private(channel->type)) return false;
+    if (!store->overwrites) return true;
     if (!channel || channel->overwrite_count == 0xFFFFu ||
         store->overwrite_count >= store->overwrite_capacity ||
-        !chat_state_store_prepare_permissions(store, store->role_count, store->overwrite_count + 1)) {
+        !chat_state_store_prepare_permissions(store, store->role_count, store->overwrite_count + 1))
         return false;
-    }
     u32 insert = store->overwrite_count;
-    if (channel->overwrite_count != 0) {
-        insert = channel->overwrite_offset + channel->overwrite_count;
-    }
+    if (channel->overwrite_count != 0) insert = channel->overwrite_offset + channel->overwrite_count;
     sorted_insert_gap(store->overwrites, store->overwrite_count, insert);
     if (insert != store->overwrite_count) {
         for (u32 order = 0; order < store->channel_count; ++order) {
             ChannelRecord& other = store->channels[store->channel_order[order]];
-            if (other.id != channel_id && other.overwrite_count != 0 && other.overwrite_offset >= insert) {
+            if (other.id != channel_id && other.overwrite_count != 0 && other.overwrite_offset >= insert)
                 ++other.overwrite_offset;
-            }
         }
     }
-    if (channel->overwrite_count == 0) {
-        channel->overwrite_offset = static_cast<u16>(insert);
-    }
-    store->overwrites[insert] =
-        PermissionOverwriteRecord{input.id, input.allow, input.deny, input.type};
+    if (channel->overwrite_count == 0) channel->overwrite_offset = static_cast<u16>(insert);
+    store->overwrites[insert] = input;
     ++channel->overwrite_count;
     ++store->overwrite_count;
     return true;
@@ -723,13 +610,11 @@ bool chat_state_store_viewing_as(const ChatStateStore& store, u64 guild_id) noex
 }
 
 u32 chat_state_store_view_roles(const ChatStateStore& store, u64 guild_id, Slice<u64> output) noexcept {
-    if (!chat_state_store_viewing_as(store, guild_id))
-        return 0;
+    if (!chat_state_store_viewing_as(store, guild_id)) return 0;
     const auto roles = chat_state_store_guild_roles(store, guild_id);
     u32 count = 0;
     for (u32 index = 0; index < roles.count && count < output.count; ++index)
-        if (roles[index].id != guild_id && roles[index].viewing)
-            output[count++] = roles[index].id;
+        if (roles[index].id != guild_id && roles[index].viewing) output[count++] = roles[index].id;
     return count;
 }
 
@@ -742,8 +627,7 @@ bool set_view(ChatStateStore* store, u64 guild_id, ConstSlice<u64> role_ids, boo
     for (u32 index = run.first; index < run.end; ++index) {
         RoleRecord& role = store->roles[index];
         bool viewed = active && role.id == guild_id;
-        for (u32 i = 0; active && !viewed && i < role_ids.count; ++i)
-            viewed = role_ids[i] == role.id;
+        for (u32 i = 0; active && !viewed && i < role_ids.count; ++i) viewed = role_ids[i] == role.id;
         role.viewing = viewed;
     }
     chat_state_store_recompute_guild_permissions(store, guild_id);
@@ -756,16 +640,12 @@ bool chat_state_store_view_as_roles(ChatStateStore* store, u64 guild_id, ConstSl
 }
 
 bool chat_state_store_end_view_as(ChatStateStore* store, u64 guild_id) noexcept {
-    if (!chat_state_store_viewing_as(*store, guild_id))
-        return false;
-    return set_view(store, guild_id, {}, false);
+    return chat_state_store_viewing_as(*store, guild_id) && set_view(store, guild_id, {}, false);
 }
 
 void chat_state_store_recompute_guild_permissions(ChatStateStore* store, u64 guild_id) noexcept {
     GuildRecord* guild = mutable_guild(store, guild_id);
-    if (!guild || !store->roles || !store->overwrites) {
-        return;
-    }
+    if (!guild || !store->roles || !store->overwrites) return;
     bool everyone_found = false;
     u64 base = 0;
     const RoleRun run = guild_role_run(*store, guild_id);
@@ -794,9 +674,7 @@ void chat_state_store_recompute_guild_permissions(ChatStateStore* store, u64 gui
     // A guild record's list holds only that guild's channels.
     for (u16 link = guild->channel_list.head; link; link = store->channels[link - 1].guild_next) {
         ChannelRecord& channel = store->channels[link - 1];
-        if (channel_is_thread(channel.type)) {
-            continue;
-        }
+        if (channel_is_thread(channel.type)) continue;
         const u64 effective = resolved ? channel_permissions(*store, scope, channel) : 0;
         const u32 actions = channel_actions(channel.type, effective, resolved);
         if (channel.permissions_resolved != resolved || channel.effective_permissions != effective ||
@@ -811,9 +689,7 @@ void chat_state_store_recompute_guild_permissions(ChatStateStore* store, u64 gui
     }
     for (u16 link = guild->channel_list.head; link; link = store->channels[link - 1].guild_next) {
         ChannelRecord& channel = store->channels[link - 1];
-        if (!channel_is_thread(channel.type)) {
-            continue;
-        }
+        if (!channel_is_thread(channel.type)) continue;
         if (inherit_thread_permissions(*store, &channel)) {
             saturating_increment(channel.revision);
             changed = true;
@@ -826,9 +702,7 @@ void chat_state_store_recompute_guild_permissions(ChatStateStore* store, u64 gui
         saturating_increment(guild->revision);
     }
     ++store->permission_mutations;
-    if (changed) {
-        ++store->channel_mutations;
-    }
+    if (changed) ++store->channel_mutations;
     chat_state_store_select_default(store);
 }
 

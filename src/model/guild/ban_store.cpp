@@ -2,7 +2,6 @@
 #include "maicord/core/memory.hpp"
 #include "maicord/model/chat/sorted_search.hpp"
 
-
 namespace maicord {
 namespace {
 
@@ -20,10 +19,8 @@ void assign(GuildBanRecord* record, u64 user_id, Utf8View name, Utf8View reason)
 }
 
 bool insert(GuildBanStore* store, u32 at, u64 user_id, Utf8View name, Utf8View reason) noexcept {
-    if (store->count >= store->capacity)
-        return false;
-    for (u32 i = store->count; i > at; --i)
-        copy_value(&store->records[i], store->records[i - 1]);
+    if (store->count >= store->capacity) return false;
+    for (u32 i = store->count; i > at; --i) copy_value(&store->records[i], store->records[i - 1]);
     assign(&store->records[at], user_id, name, reason);
     ++store->count;
     return true;
@@ -32,15 +29,12 @@ bool insert(GuildBanStore* store, u32 at, u64 user_id, Utf8View name, Utf8View r
 } // namespace
 
 bool guild_ban_store_bind(GuildBanStore* store, Slice<GuildBanRecord> records) noexcept {
-    if (!records.count)
-        return false;
+    if (!records.count) return false;
     *store = {records.data, records.count, 0, 0, 0, false};
     return true;
 }
 
 void guild_ban_store_reset(GuildBanStore* store, u64 guild_id) noexcept {
-    if (store->records && store->count)
-        secure_clear_bytes(store->records, store->count * sizeof(GuildBanRecord));
     store->count = 0;
     store->guild_id = guild_id;
     store->complete = false;
@@ -58,8 +52,7 @@ bool guild_ban_store_append_page(GuildBanStore* store, u64 guild_id, ConstSlice<
         return false;
     u64 previous = guild_ban_store_next_after(*store);
     for (u32 i = 0; i < page.count; ++i) {
-        if (!page[i].user.id || page[i].user.id <= previous)
-            return false;
+        if (!page[i].user.id || page[i].user.id <= previous) return false;
         previous = page[i].user.id;
     }
     for (u32 i = 0; i < page.count; ++i) {
@@ -74,37 +67,28 @@ bool guild_ban_store_append_page(GuildBanStore* store, u64 guild_id, ConstSlice<
 }
 
 bool guild_ban_store_apply_add(GuildBanStore* store, u64 guild_id, u64 user_id, Utf8View name) noexcept {
-    if (!store->records || !guild_id || guild_id != store->guild_id || !user_id)
-        return false;
+    if (!store->records || !guild_id || guild_id != store->guild_id || !user_id) return false;
     const u32 at = lower_bound(*store, user_id);
-    if (at < store->count && store->records[at].user_id == user_id)
-        return true;
+    if (at < store->count && store->records[at].user_id == user_id) return true;
     // Beyond the loaded prefix the next page will deliver it.
-    if (!store->complete && at == store->count)
-        return true;
-    if (!insert(store, at, user_id, name, {}))
-        return false;
+    if (!store->complete && at == store->count) return true;
+    if (!insert(store, at, user_id, name, {})) return false;
     saturating_increment(store->revision);
     return true;
 }
 
 bool guild_ban_store_apply_remove(GuildBanStore* store, u64 guild_id, u64 user_id) noexcept {
-    if (!store->records || !guild_id || guild_id != store->guild_id || !user_id)
-        return false;
+    if (!store->records || !guild_id || guild_id != store->guild_id || !user_id) return false;
     const u32 at = lower_bound(*store, user_id);
-    if (at >= store->count || store->records[at].user_id != user_id)
-        return true;
-    for (u32 i = at + 1; i < store->count; ++i)
-        copy_value(&store->records[i - 1], store->records[i]);
+    if (at >= store->count || store->records[at].user_id != user_id) return true;
+    for (u32 i = at + 1; i < store->count; ++i) copy_value(&store->records[i - 1], store->records[i]);
     --store->count;
-    secure_clear_bytes(&store->records[store->count], sizeof(GuildBanRecord));
     saturating_increment(store->revision);
     return true;
 }
 
 const GuildBanRecord* guild_ban_store_find(const GuildBanStore& store, u64 user_id) noexcept {
-    if (!store.records || !user_id)
-        return nullptr;
+    if (!store.records || !user_id) return nullptr;
     const u32 at = lower_bound(store, user_id);
     return at < store.count && store.records[at].user_id == user_id ? &store.records[at] : nullptr;
 }

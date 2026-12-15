@@ -17,13 +17,7 @@ inline constexpr u32 kGuildMemberRoleMaximum = 256;
 // A store holds at most this many records: role bank compaction sorts them.
 inline constexpr u32 kGuildMemberRoleBankMembers = 1'024;
 
-enum class GuildMemberStatus : u8 {
-    unknown,
-    online,
-    idle,
-    dnd,
-    offline,
-};
+enum class GuildMemberStatus : u8 { unknown, online, idle, dnd, offline };
 
 // The fields the store's scans and the list projection read come first, so a
 // record's first cache line answers them; the role IDs and the nickname follow.
@@ -35,7 +29,6 @@ struct GuildMemberRecord {
     u64 color_role_id;
     u32 list_index;
     u32 last_seen;
-    u32 revision;
     u32 role_color;
     u32 group_position;
     GuildMemberStatus status;
@@ -106,7 +99,6 @@ struct MemberListPositionTable {
     // The list's scope slot + 1; zero for a free entry.
     u8 scopes[kMemberListPositionCapacity];
     u32 count;
-    u32 evicted_lists;
 };
 struct MemberListPinnedRange {
     u64 guild_id;
@@ -140,13 +132,7 @@ struct GuildMemberStore {
     u32 free_hint;
 };
 
-enum class GuildMemberStoreError : u8 {
-    none,
-    invalid_input,
-    invalid_utf8,
-    nickname_too_large,
-    capacity,
-};
+enum class GuildMemberStoreError : u8 { none, invalid_input, invalid_utf8, nickname_too_large, capacity };
 
 struct GuildMemberStoreResult {
     const GuildMemberRecord* record;
@@ -155,9 +141,7 @@ struct GuildMemberStoreResult {
     bool changed;
     bool evicted;
 
-    constexpr bool ok() const noexcept {
-        return error == GuildMemberStoreError::none;
-    }
+    constexpr bool ok() const noexcept { return error == GuildMemberStoreError::none; }
 };
 
 // At most kGuildMemberRoleBankMembers records. `zeroed` is for a zero-filled (freshly committed) store and arrays: it
@@ -237,8 +221,7 @@ void guild_member_store_clear_pins(GuildMemberStore* store) noexcept;
 void guild_member_store_clear_user_pins(GuildMemberStore* store) noexcept;
 // Drops only the positional range pins; members' visible pins are kept.
 inline void guild_member_store_clear_range_pins(GuildMemberStore* store) noexcept {
-    if (store)
-        store->pin_count = 0;
+    if (store) store->pin_count = 0;
 }
 // Caller bounds admissions to its materialized viewport (128 native rows).
 bool guild_member_store_pin_user(GuildMemberStore* store, u64 guild_id,

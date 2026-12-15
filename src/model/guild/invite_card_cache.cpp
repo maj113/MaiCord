@@ -18,14 +18,12 @@ InviteCardEntry* find(InviteCardCache* cache, Utf8View code) noexcept {
 
 const InviteCardEntry* invite_card_cache_find(const InviteCardCache& cache, Utf8View code) noexcept {
     for (const auto& entry : cache.entries)
-        if (same_code(entry, code))
-            return &entry;
+        if (same_code(entry, code)) return &entry;
     return nullptr;
 }
 
 const InviteCardEntry* invite_card_cache_touch(InviteCardCache* cache, Utf8View code, u64 now_ms) noexcept {
-    if (!guild_invite_code_valid(code.data, code.bytes))
-        return nullptr;
+    if (!guild_invite_code_valid(code.data, code.bytes)) return nullptr;
     if (InviteCardEntry* entry = find(cache, code)) {
         entry->used_ms = now_ms;
         const bool stale = entry->state == InviteCardState::resolved && now_ms - entry->updated_ms >= kInviteCardFreshMs;
@@ -44,8 +42,7 @@ const InviteCardEntry* invite_card_cache_touch(InviteCardCache* cache, Utf8View 
         if (entry.state != InviteCardState::pending && (!slot || entry.used_ms < slot->used_ms))
             slot = &entry;
     }
-    if (!slot)
-        return nullptr;
+    if (!slot) return nullptr;
     reset_value<InviteCardEntry>(slot);
     copy_bytes(slot->code, code.data, code.bytes);
     slot->code_bytes = static_cast<u8>(code.bytes);
@@ -65,8 +62,7 @@ const InviteCardEntry* invite_card_cache_next(const InviteCardCache& cache) noex
 
 bool invite_card_cache_begin(InviteCardCache* cache, Utf8View code) noexcept {
     InviteCardEntry* entry = find(cache, code);
-    if (!entry || entry->state != InviteCardState::queued)
-        return false;
+    if (!entry || entry->state != InviteCardState::queued) return false;
     entry->state = InviteCardState::pending;
     return true;
 }
@@ -74,8 +70,7 @@ bool invite_card_cache_begin(InviteCardCache* cache, Utf8View code) noexcept {
 bool invite_card_cache_complete(InviteCardCache* cache, Utf8View code, GuildInviteOutcome outcome,
                                 const GuildInvite* invite, u64 now_ms) noexcept {
     InviteCardEntry* entry = find(cache, code);
-    if (!entry || entry->state != InviteCardState::pending)
-        return false;
+    if (!entry || entry->state != InviteCardState::pending) return false;
     entry->updated_ms = now_ms;
     switch (outcome) {
     case GuildInviteOutcome::resolved:
@@ -102,8 +97,7 @@ void invite_card_cache_clear(InviteCardCache* cache) noexcept {
 }
 
 bool invite_card_cache_set_joined(InviteCardCache* cache, u32 index, bool joined) noexcept {
-    if (index >= kInviteCardCacheEntries || cache->entries[index].joined == joined)
-        return false;
+    if (index >= kInviteCardCacheEntries || cache->entries[index].joined == joined) return false;
     cache->entries[index].joined = joined;
     ++cache->revision;
     return true;

@@ -19,36 +19,16 @@ static_assert(1ull << kPets == guild_feature_badge_pack_pets && 1ull << kFlex ==
               1ull << kPlant == guild_feature_badge_pack_plant &&
               1ull << kCrawlies == guild_feature_badge_pack_creepy_crawlies);
 const GuildTagBadge kGuildTagBadges[kGuildTagBadgeCount]{
-    {0x7fb134, 0, 6, 1, 0},
-    {0xffe361, 0xd1cdd5, 0, 2, 0},
-    {0xff7fc0, 0, 7, 1, 0},
-    {0xfd6214, 0, 8, 1, 0},
-    {0x0abbff, 0, 1, 1, 0},
-    {0x847d8b, 0, 2, 1, 0},
-    {0xb79cf8, 0, 4, 1, 0},
-    {0xffe361, 0, 5, 1, 0},
-    {0xff2c52, 0x47baff, 9, 2, 0},
-    {0xff2c52, 0xffe361, 3, 2, 0},
-    {0xd1cdd5, 0, 21, 1, kPets},
-    {0xf6a830, 0xffe880, 22, 2, kPets},
-    {0x6be473, 0xffe361, 23, 2, kPets},
-    {0xb88166, 0, 24, 1, kPets},
-    {0x74767f, 0, 25, 1, kPets},
-    {0x00bbff, 0, 26, 1, kFlex},
-    {0xffe361, 0xff7fc0, 27, 2, kFlex},
-    {0xffb84b, 0, 28, 1, kFlex},
-    {0xffe361, 0, 29, 1, kFlex},
-    {0x6be473, 0, 30, 1, kFlex},
-    {0x29bb21, 0, 31, 1, kPlant},
-    {0xff4cd2, 0, 32, 1, kPlant},
-    {0x027d46, 0xffae49, 33, 2, kPlant},
-    {0x730e17, 0, 34, 1, kPlant},
-    {0x800e6f, 0x2dc92d, 35, 2, kPlant},
-    {0x9af2ff, 0x5c0084, 36, 2, kCrawlies},
-    {0xc7531a, 0xe6d23b, 37, 2, kCrawlies},
-    {0x1daa5a, 0xe6cf1e, 38, 2, kCrawlies},
-    {0xda1846, 0x1f1f1f, 39, 2, kCrawlies},
-    {0xfae330, 0, 40, 1, kCrawlies},
+    {0x7fb134, 0, 6, 1, 0}, {0xffe361, 0xd1cdd5, 0, 2, 0}, {0xff7fc0, 0, 7, 1, 0}, {0xfd6214, 0, 8, 1, 0},
+    {0x0abbff, 0, 1, 1, 0}, {0x847d8b, 0, 2, 1, 0}, {0xb79cf8, 0, 4, 1, 0}, {0xffe361, 0, 5, 1, 0},
+    {0xff2c52, 0x47baff, 9, 2, 0}, {0xff2c52, 0xffe361, 3, 2, 0}, {0xd1cdd5, 0, 21, 1, kPets},
+    {0xf6a830, 0xffe880, 22, 2, kPets}, {0x6be473, 0xffe361, 23, 2, kPets}, {0xb88166, 0, 24, 1, kPets},
+    {0x74767f, 0, 25, 1, kPets}, {0x00bbff, 0, 26, 1, kFlex}, {0xffe361, 0xff7fc0, 27, 2, kFlex},
+    {0xffb84b, 0, 28, 1, kFlex}, {0xffe361, 0, 29, 1, kFlex}, {0x6be473, 0, 30, 1, kFlex},
+    {0x29bb21, 0, 31, 1, kPlant}, {0xff4cd2, 0, 32, 1, kPlant}, {0x027d46, 0xffae49, 33, 2, kPlant},
+    {0x730e17, 0, 34, 1, kPlant}, {0x800e6f, 0x2dc92d, 35, 2, kPlant}, {0x9af2ff, 0x5c0084, 36, 2, kCrawlies},
+    {0xc7531a, 0xe6d23b, 37, 2, kCrawlies}, {0x1daa5a, 0xe6cf1e, 38, 2, kCrawlies},
+    {0xda1846, 0x1f1f1f, 39, 2, kCrawlies}, {0xfae330, 0, 40, 1, kCrawlies},
 };
 
 const GuildTagPalette kGuildTagPalettes[kGuildTagPaletteCount]{
@@ -64,8 +44,7 @@ static_assert(name_list_count(kGuildTagPaletteNames) == kGuildTagPaletteCount);
 
 const GuildTagBadge* guild_tag_badge(u8 type) noexcept {
     for (const auto& badge : kGuildTagBadges)
-        if (badge.type == type)
-            return &badge;
+        if (badge.type == type) return &badge;
     return nullptr;
 }
 
@@ -82,8 +61,7 @@ bool read_color(const char* text, u8 bytes, u32* color) noexcept {
 
 void format_color(u32 color, char* output) noexcept {
     output[0] = '#';
-    for (u32 i = 0; i < 6; ++i)
-        output[1 + i] = ascii_hex_digit(color >> ((5 - i) * 4));
+    for (u32 i = 0; i < 6; ++i) output[1 + i] = ascii_hex_digit(color >> ((5 - i) * 4));
 }
 
 const GuildTagBadge& badge_of(const GuildTagDraft& draft) noexcept {
@@ -102,10 +80,8 @@ GuildTagDraft guild_tag_draft(const GuildAdminProfile& profile) noexcept {
     draft.primary_set = read_color(profile.badge_color_primary, profile.badge_color_primary_bytes, &draft.primary);
     draft.secondary_set =
         read_color(profile.badge_color_secondary, profile.badge_color_secondary_bytes, &draft.secondary);
-    if (!draft.primary_set)
-        draft.primary = 0;
-    if (!draft.secondary_set)
-        draft.secondary = 0;
+    if (!draft.primary_set) draft.primary = 0;
+    if (!draft.secondary_set) draft.secondary = 0;
     return draft;
 }
 
@@ -126,8 +102,7 @@ bool guild_tag_renamed(const GuildTagDraft& draft, const GuildAdminProfile& stor
 }
 
 u32 guild_tag_palette_choice(const GuildTagDraft& draft) noexcept {
-    if (!draft.primary_set && !draft.secondary_set)
-        return kGuildTagPaletteDefault;
+    if (!draft.primary_set && !draft.secondary_set) return kGuildTagPaletteDefault;
     for (u32 i = 0; i < kGuildTagPaletteCount; ++i)
         if (draft.primary_set && draft.secondary_set && draft.primary == kGuildTagPalettes[i].primary &&
             draft.secondary == kGuildTagPalettes[i].secondary)
@@ -136,8 +111,7 @@ u32 guild_tag_palette_choice(const GuildTagDraft& draft) noexcept {
 }
 
 void guild_tag_set_palette(GuildTagDraft* draft, u32 choice) noexcept {
-    if (choice > kGuildTagPaletteDefault)
-        return;
+    if (choice > kGuildTagPaletteDefault) return;
     const bool preset = choice < kGuildTagPaletteCount;
     draft->primary_set = draft->secondary_set = preset;
     draft->primary = preset ? kGuildTagPalettes[choice].primary : 0;
@@ -164,11 +138,9 @@ bool guild_tag_draft_valid(const GuildTagDraft& draft) noexcept {
 }
 
 bool guild_tag_write(const GuildTagDraft& draft, GuildTagColorText* colors, GuildTagWrite* write) noexcept {
-    if (!guild_tag_draft_valid(draft))
-        return false;
+    if (!guild_tag_draft_valid(draft)) return false;
     GuildTagWrite value{};
-    if (draft.enabled)
-        value.tag = {draft.tag, draft.tag_bytes};
+    if (draft.enabled) value.tag = {draft.tag, draft.tag_bytes};
     value.badge = draft.badge;
     if (draft.primary_set) {
         format_color(draft.primary, colors->primary);

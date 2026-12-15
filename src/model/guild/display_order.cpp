@@ -19,8 +19,7 @@ struct Placed {
             return before;
         }
         for (u32 i = 0; i < count; ++i)
-            if (output[i].guild_id == id)
-                return true;
+            if (output[i].guild_id == id) return true;
         return false;
     }
 };
@@ -28,19 +27,22 @@ bool append(Slice<GuildDisplayEntry> output, u32* count, const ChatStateStore& s
             u16 folder) noexcept {
     const GuildRecord* guild = id ? chat_state_store_find_guild(state, id) : nullptr;
     const u32 slot = guild ? static_cast<u32>(guild - state.guilds) : 0;
-    if (!guild || placed->mark(slot, output, *count, id))
-        return true;
-    if (*count >= output.count)
-        return false;
+    if (!guild || !guild_display_loaded(*guild) || placed->mark(slot, output, *count, id)) return true;
+    if (*count >= output.count) return false;
     output[(*count)++] = {id, folder, static_cast<u16>(slot)};
     return true;
 }
 } // namespace
 
+// A guild's data always holds its name (a GUILD_CREATE, GUILD_UPDATE or startup shell names it); one that goes
+// unavailable afterwards keeps it.
+bool guild_display_loaded(const GuildRecord& guild) noexcept {
+    return !guild.unavailable || guild.name_bytes != 0;
+}
+
 u32 guild_display_order_build(const GuildFolderSettings* settings, const ChatStateStore& state,
                               Slice<GuildDisplayEntry> output) noexcept {
-    if (!state.guilds || !state.guild_order)
-        return 0;
+    if (!state.guilds || !state.guild_order) return 0;
     u32 count = 0;
     Placed placed{};
     const bool folders = settings && settings->present && settings->folder_count;
@@ -63,7 +65,8 @@ u32 guild_display_order_build(const GuildFolderSettings* settings, const ChatSta
     for (u32 order = 0; order < state.guild_count; ++order) {
         const u32 slot = state.guild_order[order];
         const u64 id = state.guilds[slot].id;
-        if (placed.mark(slot, output, count, id) || count >= output.count)
+        if (!guild_display_loaded(state.guilds[slot]) || placed.mark(slot, output, count, id) ||
+            count >= output.count)
             continue;
         const bool listed = settings && settings->present && (folders || settings->position_count);
         if (!listed) {
@@ -78,8 +81,7 @@ u32 guild_display_order_build(const GuildFolderSettings* settings, const ChatSta
 }
 
 u64 guild_folder_row_key(const GuildFolderSettings& settings, u32 folder) noexcept {
-    if (folder >= settings.folder_count)
-        return 0;
+    if (folder >= settings.folder_count) return 0;
     const auto& record = settings.folders[folder];
     const u64 key = record.has_id && record.id ? record.id : 0x100000000ull + folder;
     return kGuildFolderRowMarker | (key & ~kGuildFolderRowMarker);
@@ -87,12 +89,10 @@ u64 guild_folder_row_key(const GuildFolderSettings& settings, u32 folder) noexce
 
 u32 guild_folder_display_name(const GuildFolderSettings& settings, u32 folder, const ChatStateStore& state,
                               Slice<char> output) noexcept {
-    if (folder >= settings.folder_count)
-        return 0;
+    if (folder >= settings.folder_count) return 0;
     const auto& record = settings.folders[folder];
     if (record.name_bytes) {
-        if (record.name_bytes > output.count)
-            return 0;
+        if (record.name_bytes > output.count) return 0;
         copy_bytes(output.data, record.name, record.name_bytes);
         return record.name_bytes;
     }
@@ -102,18 +102,15 @@ u32 guild_folder_display_name(const GuildFolderSettings& settings, u32 folder, c
     const u32 end = minimum<u32>(record.first_guild + record.guild_count, settings.guild_id_count);
     for (u32 g = record.first_guild; g < end; ++g) {
         const auto* guild = chat_state_store_find_guild(state, settings.guild_ids[g]);
-        if (!guild)
-            continue;
+        if (!guild) continue;
         const Utf8View name = chat_state_store_guild_name(state, *guild);
-        if (!name.bytes)
-            continue;
+        if (!name.bytes) continue;
         const u32 separator = used ? 2u : 0u;
         if (used + separator + name.bytes > kGuildFolderFallbackNameBytes) {
             truncated = true;
             break;
         }
-        if (separator)
-            copy_bytes(text + used, ", ", 2);
+        if (separator) copy_bytes(text + used, ", ", 2);
         copy_bytes(text + used + separator, name.data, name.bytes);
         used += separator + name.bytes;
     }
@@ -125,8 +122,7 @@ u32 guild_folder_display_name(const GuildFolderSettings& settings, u32 folder, c
         copy_bytes(text + used, ", ...", 5);
         used += 5;
     }
-    if (used > output.count)
-        return 0;
+    if (used > output.count) return 0;
     copy_bytes(output.data, text, used);
     return used;
 }

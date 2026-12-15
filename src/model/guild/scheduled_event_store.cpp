@@ -5,8 +5,7 @@ namespace maicord {
 namespace {
 ScheduledEvent* find(ScheduledEventStore* store, u64 id) noexcept {
     for (u32 i = 0; i < store->count; ++i)
-        if (store->entries[i].id == id)
-            return &store->entries[i];
+        if (store->entries[i].id == id) return &store->entries[i];
     return nullptr;
 }
 void erase(ScheduledEventStore* store, u32 index) noexcept {
@@ -19,17 +18,14 @@ void erase(ScheduledEventStore* store, u32 index) noexcept {
 u32 victim(const ScheduledEventStore& store) noexcept {
     u32 chosen = 0;
     for (u32 i = 0; i < store.count; ++i) {
-        if (!scheduled_event_listed(store.entries[i]))
-            return i;
-        if (store.entries[i].start_ms > store.entries[chosen].start_ms)
-            chosen = i;
+        if (!scheduled_event_listed(store.entries[i])) return i;
+        if (store.entries[i].start_ms > store.entries[chosen].start_ms) chosen = i;
     }
     return chosen;
 }
 bool earlier(const ScheduledEvent& a, const ScheduledEvent& b) noexcept {
     const bool live_a = a.status == ScheduledEventStatus::active, live_b = b.status == ScheduledEventStatus::active;
-    if (live_a != live_b)
-        return live_a;
+    if (live_a != live_b) return live_a;
     return a.start_ms != b.start_ms ? a.start_ms < b.start_ms : a.id < b.id;
 }
 void move_count(ScheduledEvent* event, bool added) noexcept {
@@ -47,12 +43,10 @@ const ScheduledEvent* scheduled_event_store_find(const ScheduledEventStore& stor
 }
 
 bool scheduled_event_store_upsert(ScheduledEventStore* store, const ScheduledEvent& event) noexcept {
-    if (!event.id || !event.guild_id)
-        return false;
+    if (!event.id || !event.guild_id) return false;
     ScheduledEvent* existing = find(store, event.id);
     if (!scheduled_event_listed(event)) {
-        if (!existing)
-            return false;
+        if (!existing) return false;
         erase(store, static_cast<u32>(existing - store->entries));
         return true;
     }
@@ -87,15 +81,13 @@ bool scheduled_event_store_upsert(ScheduledEventStore* store, const ScheduledEve
 
 bool scheduled_event_store_remove(ScheduledEventStore* store, u64 event_id) noexcept {
     ScheduledEvent* existing = find(store, event_id);
-    if (!existing)
-        return false;
+    if (!existing) return false;
     erase(store, static_cast<u32>(existing - store->entries));
     return true;
 }
 
 bool scheduled_event_store_clear_guild(ScheduledEventStore* store, u64 guild_id) noexcept {
-    if (!guild_id)
-        return false;
+    if (!guild_id) return false;
     bool changed = false;
     for (u32 i = store->count; i-- > 0;)
         if (store->entries[i].guild_id == guild_id) {
@@ -108,14 +100,11 @@ bool scheduled_event_store_clear_guild(ScheduledEventStore* store, u64 guild_id)
 bool scheduled_event_store_user(ScheduledEventStore* store, u64 event_id, u64 user_id, u64 self_user_id,
                                 bool added) noexcept {
     ScheduledEvent* event = find(store, event_id);
-    if (!event)
-        return false;
+    if (!event) return false;
     const bool self = user_id && user_id == self_user_id;
     // Our own confirmed change already moved the count.
-    if (self && event->interested_known && event->interested == added)
-        return false;
-    if (event->user_count_known)
-        move_count(event, added);
+    if (self && event->interested_known && event->interested == added) return false;
+    if (event->user_count_known) move_count(event, added);
     if (self) {
         event->interested = added;
         event->interested_known = true;
@@ -127,10 +116,8 @@ bool scheduled_event_store_user(ScheduledEventStore* store, u64 event_id, u64 us
 bool scheduled_event_store_set_interest(ScheduledEventStore* store, u64 event_id, bool interested,
                                         bool adjust_count) noexcept {
     ScheduledEvent* event = find(store, event_id);
-    if (!event || (event->interested_known && event->interested == interested))
-        return false;
-    if (adjust_count && event->user_count_known)
-        move_count(event, interested);
+    if (!event || (event->interested_known && event->interested == interested)) return false;
+    if (adjust_count && event->user_count_known) move_count(event, interested);
     event->interested = interested;
     event->interested_known = true;
     ++store->revision;
@@ -151,8 +138,7 @@ u32 scheduled_event_store_guild_events(const ScheduledEventStore& store, u64 gui
     u32 count = 0;
     for (u32 i = 0; i < store.count; ++i) {
         const auto& event = store.entries[i];
-        if (event.guild_id != guild_id || !scheduled_event_listed(event))
-            continue;
+        if (event.guild_id != guild_id || !scheduled_event_listed(event)) continue;
         if (count < output.count) {
             // Insertion sort: the store is small.
             u32 at = count;

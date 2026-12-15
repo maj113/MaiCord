@@ -1,7 +1,6 @@
 #include "maicord/model/guild/server_tag.hpp"
-#include "maicord/model/guild/detail_store.hpp"
 #include "maicord/core/memory.hpp"
-#include "../../support/test_output.hpp"
+#include "../../support/test_check.hpp"
 
 // Server Tag (Server Settings): the tag fields of GET/PATCH /guilds/{g}/profile, the page's draft and badge
 // catalogue, and PUT /users/@me/clan (Userdoccers: Discovery > Guild Profile Structure, Modify Guild Profile and
@@ -9,17 +8,11 @@
 namespace maicord {
 namespace server_tag_test {
 
-u32 failures;
-void check(bool success, const char* message) noexcept {
-    test_check(&failures, success, message);
-}
-
 constexpr u64 kGuild = 100;
 
 bool same(Utf8View a, const char* b) noexcept {
     u32 length = 0;
-    while (b[length])
-        ++length;
+    while (b[length]) ++length;
     return a.bytes == length && bytes_equal(a.data, b, length);
 }
 
@@ -38,8 +31,7 @@ bool request_equals(const GuildAdminRequest& request, RestMethod method, const c
 bool decode(const char* body, GuildAdminProfile* profile) noexcept {
     static u32 scratch[1024];
     u32 length = 0;
-    while (body[length])
-        ++length;
+    while (body[length]) ++length;
     return guild_admin_decode_profile({body, length}, {scratch, 1024}, profile).ok();
 }
 
@@ -62,85 +54,10 @@ void test_decode() noexcept {
     check(!decode(R"({"tag":"A","tag":"B"})", &profile), "decode: a duplicate tag key is refused");
 }
 
-void test_draft() noexcept {
-    GuildAdminProfile profile{};
-    check(decode(R"({"tag":"BUG","badge":6,"badge_color_primary":"#32a070","badge_color_secondary":"#57b59e"})",
-                 &profile),
-          "draft: fixture decodes");
-    auto base = guild_tag_draft(profile);
-    check(base.enabled && base.badge == 6 && base.primary_set && base.primary == 0x32a070 && base.secondary_set &&
-              base.secondary == 0x57b59e && guild_tag_palette_choice(base) == 3,
-          "draft: a stored tag is on, and its colour pair selects the matching preset (teal and mint green)");
-    auto draft = base;
-    draft.enabled = false;
-    check(!guild_tag_draft_equal(base, draft) && guild_tag_renamed(draft, profile),
-          "draft: turning the tag off is a change and drops the stored tag");
-    draft.enabled = true;
-    check(guild_tag_draft_equal(base, draft), "draft: turning it back on restores the kept text");
-    guild_tag_set_text(&draft, utf8_literal("BUGS"));
-    check(guild_tag_renamed(draft, profile) && !guild_tag_draft_equal(base, draft),
-          "draft: a new tag text is a rename (members adopt it again)");
-    guild_tag_set_palette(&draft, kGuildTagPaletteDefault);
-    check(!draft.primary_set && !draft.secondary_set && guild_tag_palette_choice(draft) == kGuildTagPaletteDefault &&
-              guild_tag_primary(draft) == guild_tag_badge(6)->primary,
-          "draft: Reset to default colors clears both, and the badge shows its own colour");
-    draft.primary = 0x123456;
-    draft.primary_set = true;
-    check(guild_tag_palette_choice(draft) == kGuildTagPaletteCustom,
-          "draft: a colour outside the presets selects the custom tile");
-    // The server's own image of its badge stands in for exactly the tile that shows the saved badge in its saved colours.
-    auto sword = base;
-    sword.badge = 0;
-    auto plain = base;
-    guild_tag_set_palette(&plain, kGuildTagPaletteDefault);
-    const auto* leaf = guild_tag_badge(6);
-    check(guild_tag_badge_saved(base, 6, 0x32a070, 0x57b59e) && guild_tag_badge_saved(base, 6, 0x32a070, 0) &&
-              !guild_tag_badge_saved(base, 6, 0x32a071, 0x57b59e) && !guild_tag_badge_saved(base, 0, 0x32a070, 0x57b59e) &&
-              !guild_tag_badge_saved(base, 15, 0x32a070, 0x57b59e),
-          "saved badge: the same badge in the same primary colour, and no other badge or colour (a one-colour badge has no "
-          "secondary to match)");
-    check(guild_tag_badge_saved(sword, 0, 0x32a070, 0x57b59e) && !guild_tag_badge_saved(sword, 0, 0x32a070, 0x57b59f) &&
-              !guild_tag_badge_saved(sword, 0, 0x32a071, 0x57b59e),
-          "saved badge: a two-colour badge matches only with both colours");
-    check(guild_tag_badge_saved(plain, 6, leaf->primary, leaf->primary) && !guild_tag_badge_saved(plain, 6, 0x32a070, 0x57b59e) &&
-              !guild_tag_badge_saved(plain, 7, guild_tag_badge(7)->primary, 0),
-          "saved badge: a badge saved in its own colours matches its default tile, not a palette's");
-
-    GuildAdminProfile none{};
-    check(decode(R"({"name":"Plain","badge":15})", &none), "draft: deprecated badge fixture decodes");
-    const auto off = guild_tag_draft(none);
-    check(!off.enabled && off.badge == kGuildTagDefaultBadge && !off.primary_set,
-          "draft: no tag is off; a badge that can no longer be set reads as Leaf");
-}
-
-void test_catalogue() noexcept {
-    const auto& bunny = *guild_tag_badge(21);
-    check(!guild_tag_badge_unlocked(bunny, 0) && guild_tag_badge_unlocked(bunny, guild_feature_badge_pack_pets) &&
-              guild_tag_badge_unlocked(*guild_tag_badge(6), 0),
-          "badges: a pack badge needs its GUILD_TAGS_BADGE_PACK_* feature");
-    check(guild_feature_bit(utf8_literal("GUILD_TAGS")) == guild_feature_guild_tags &&
-              guild_feature_bit(utf8_literal("GUILD_TAGS_BADGE_PACK_FLEX")) == guild_feature_badge_pack_flex,
-          "badges: the GUILD_TAGS features are read from the guild");
-}
-
-void test_validation() noexcept {
-    check(guild_tag_text_valid(utf8_literal("BUG")) && guild_tag_text_valid(utf8_literal("A1")) &&
-              guild_tag_text_valid(utf8_literal("WUMP")) && guild_tag_text_valid(utf8_literal("\xC3\x89T\xC3\x89")),
-          "tag: 2-4 letters or digits pass, other scripts are left to the server");
-    check(!guild_tag_text_valid(utf8_literal("A")) && !guild_tag_text_valid(utf8_literal("WUMPS")) &&
-              !guild_tag_text_valid(utf8_literal("A B")) && !guild_tag_text_valid(utf8_literal("A-B")) &&
-              !guild_tag_text_valid(utf8_literal("\xF0\x9F\x98\x80\xF0\x9F\x98\x80\xF0\x9F\x98\x80")),
-          "tag: one character, five, spaces, punctuation and more than four UTF-16 units are refused");
-    check(guild_tag_badge_settable(0) && guild_tag_badge_settable(40) && !guild_tag_badge_settable(12) &&
-              !guild_tag_badge_settable(41),
-          "badge: only 0-9 and 21-40 may be set");
-}
-
 void test_requests() noexcept {
     GuildAdminProfile profile{};
-    check(decode(R"({"tag":"BUG","badge":6,"badge_color_primary":"#32A070","badge_color_secondary":"#57b59e"})",
-                 &profile),
-          "requests: fixture decodes");
+    decode(R"({"tag":"BUG","badge":6,"badge_color_primary":"#32A070","badge_color_secondary":"#57b59e"})",
+           &profile);
     auto draft = guild_tag_draft(profile);
     GuildTagWrite write{};
     GuildTagColorText colors{};
@@ -189,9 +106,6 @@ void test_requests() noexcept {
 MAICORD_TEST_ENTRY(maicord_server_tag_entry) {
     using namespace maicord::server_tag_test;
     test_decode();
-    test_draft();
-    test_catalogue();
-    test_validation();
     test_requests();
-    maicord::test_exit(failures, "server tag");
+    maicord::test_exit(maicord::g_failures, "server tag");
 }

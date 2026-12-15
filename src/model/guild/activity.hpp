@@ -28,6 +28,9 @@ ChannelActivity channel_activity(const ChatStateStore& store, const ChannelRecor
 // Moves the guild aggregate from a channel's `old` contribution to its current one.
 void commit_channel_activity(ChatStateStore* store, const ChannelRecord& channel, ChannelActivity old) noexcept;
 
+// Recounts one guild after a guild-wide input of the unread predicate changed.
+void recount_guild_activity(ChatStateStore* store, GuildRecord* guild) noexcept;
+
 // Gives a thread its parent's permissions and the actions they allow. Returns whether one of them changed.
 bool inherit_thread_permissions(const ChatStateStore& store, ChannelRecord* thread) noexcept;
 

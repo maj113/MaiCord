@@ -7,16 +7,13 @@ namespace {
 
 // One line of 1..maximum code points, no control characters, not blank.
 bool line_valid(Utf8View text, u32 maximum) noexcept {
-    if (!text.bytes || text.bytes > maximum * 4)
-        return false;
+    if (!text.bytes || text.bytes > maximum * 4) return false;
     const auto checked = utf8_validate(text);
-    if (!checked.valid || checked.codepoints > maximum)
-        return false;
+    if (!checked.valid || checked.codepoints > maximum) return false;
     bool content = false;
     for (u32 i = 0; i < text.bytes; ++i) {
         const u8 c = static_cast<u8>(text.data[i]);
-        if (c < 32 || c == 127)
-            return false;
+        if (c < 32 || c == 127) return false;
         content = content || c != ' ';
     }
     return content;
@@ -39,15 +36,13 @@ bool question_equal(const GuildAccessQuestion& a, const GuildAccessQuestion& b) 
     return true;
 }
 bool rules_equal(const GuildAccessForm& a, const GuildAccessForm& b) noexcept {
-    if (a.rule_count != b.rule_count)
-        return false;
+    if (a.rule_count != b.rule_count) return false;
     for (u32 i = 0; i < a.rule_count; ++i)
-        if (!text_equal(a.rules[i], b.rules[i]))
-            return false;
+        if (!text_equal(a.rules[i], b.rules[i])) return false;
     return true;
 }
 
-constexpr auto kTermsLabel = utf8_literal("Read and agree to the server rules");
+constexpr auto kTermsLabel = utf8_literal("Agree to the server rules");
 constexpr auto kDefaultQuestion = utf8_literal("Why do you want to join our server?");
 
 } // namespace
@@ -57,8 +52,7 @@ bool guild_features_edit(ConstSlice<u8> stored_names, u16 stored_count, u64 remo
     u32 used = 0, count = 0, cursor = 0, stored = 0;
     u64 kept = 0;
     const auto append = [&](Utf8View text) noexcept {
-        if (!text.bytes || text.bytes > 255 || 1 + text.bytes > names.count - used)
-            return false;
+        if (!text.bytes || text.bytes > 255 || 1 + text.bytes > names.count - used) return false;
         names[used] = static_cast<u8>(text.bytes);
         copy_bytes(names.data + used + 1, text.data, text.bytes);
         used += 1 + text.bytes;
@@ -69,20 +63,15 @@ bool guild_features_edit(ConstSlice<u8> stored_names, u16 stored_count, u64 remo
     while (guild_feature_name_next(stored_names, &cursor, &name)) {
         ++stored;
         const u64 bit = guild_feature_bit(name);
-        if (bit & remove)
-            continue;
+        if (bit & remove) continue;
         kept |= bit;
-        if (!append(name))
-            return false;
+        if (!append(name)) return false;
     }
-    if (cursor != stored_names.count || stored != stored_count)
-        return false;
+    if (cursor != stored_names.count || stored != stored_count) return false;
     for (u32 i = 0; i < add.count; ++i) {
-        if (!add[i] || (kept & add[i]) || (remove & add[i]))
-            continue;
+        if (!add[i] || (kept & add[i]) || (remove & add[i])) continue;
         kept |= add[i];
-        if (!append(guild_feature_name(add[i])))
-            return false;
+        if (!append(guild_feature_name(add[i]))) return false;
     }
     patch->fields |= guild_settings_patch_features;
     patch->feature_names = {names.data, used};
@@ -90,11 +79,8 @@ bool guild_features_edit(ConstSlice<u8> stored_names, u16 stored_count, u64 remo
     return true;
 }
 
-// Access
-
 GuildJoinType guild_join_type(u64 features) noexcept {
-    if (features & guild_feature_discoverable)
-        return GuildJoinType::discoverable;
+    if (features & guild_feature_discoverable) return GuildJoinType::discoverable;
     constexpr u64 apply = guild_feature_verification_gate | guild_feature_manual_approval;
     return (features & apply) == apply ? GuildJoinType::apply : GuildJoinType::invite;
 }
@@ -116,8 +102,7 @@ void guild_access_form_read(const GuildVerificationForm* form, GuildAccessForm* 
     reset_value(output);
     output->terms_position = kGuildAccessNoTerms;
     set_text(&output->terms_label, kTermsLabel);
-    if (!form)
-        return;
+    if (!form) return;
     output->unsupported = form->truncated;
     for (u32 i = 0; i < form->field_count; ++i) {
         const auto& f = form->fields[i];
@@ -156,8 +141,7 @@ static bool guild_access_form_equal(const GuildAccessForm& a, const GuildAccessF
         !text_equal(a.terms_label, b.terms_label) || !rules_equal(a, b))
         return false;
     for (u32 i = 0; i < a.question_count; ++i)
-        if (!question_equal(a.questions[i], b.questions[i]))
-            return false;
+        if (!question_equal(a.questions[i], b.questions[i])) return false;
     return true;
 }
 
@@ -171,21 +155,17 @@ bool guild_access_set_rule(GuildAccessForm* form, u32 index, Utf8View text) noex
         return false;
     // The rules field takes a place of its own among the five.
     if (form->terms_position == kGuildAccessNoTerms) {
-        if (form->question_count >= kGuildVerificationEditFieldMaximum)
-            return false;
+        if (form->question_count >= kGuildVerificationEditFieldMaximum) return false;
         form->terms_position = 0;
     }
     set_text(&form->rules[index], text);
-    if (index == form->rule_count)
-        ++form->rule_count;
+    if (index == form->rule_count) ++form->rule_count;
     return true;
 }
 
 bool guild_access_remove_rule(GuildAccessForm* form, u32 index) noexcept {
-    if (index >= form->rule_count)
-        return false;
-    for (u32 i = index; i + 1 < form->rule_count; ++i)
-        copy_value(&form->rules[i], form->rules[i + 1]);
+    if (index >= form->rule_count) return false;
+    for (u32 i = index; i + 1 < form->rule_count; ++i) copy_value(&form->rules[i], form->rules[i + 1]);
     --form->rule_count;
     return true;
 }
@@ -200,8 +180,7 @@ bool guild_access_set_question(GuildAccessForm* form, u32 index, GuildVerificati
                 : choices.count != 0))
         return false;
     for (u32 i = 0; i < choices.count; ++i)
-        if (!line_valid(choices[i], kGuildVerificationChoiceCodepoints))
-            return false;
+        if (!line_valid(choices[i], kGuildVerificationChoiceCodepoints)) return false;
     if (index == form->question_count && guild_access_field_count(*form) >= kGuildVerificationEditFieldMaximum)
         return false;
     auto& q = form->questions[index];
@@ -219,19 +198,16 @@ bool guild_access_set_question(GuildAccessForm* form, u32 index, GuildVerificati
 }
 
 bool guild_access_remove_question(GuildAccessForm* form, u32 index) noexcept {
-    if (index >= form->question_count)
-        return false;
+    if (index >= form->question_count) return false;
     for (u32 i = index; i + 1 < form->question_count; ++i)
         copy_value(&form->questions[i], form->questions[i + 1]);
     --form->question_count;
-    if (form->terms_position != kGuildAccessNoTerms && form->terms_position > index)
-        --form->terms_position;
+    if (form->terms_position != kGuildAccessNoTerms && form->terms_position > index) --form->terms_position;
     return true;
 }
 
 void guild_access_apply_defaults(GuildAccessForm* form) noexcept {
-    if (form->question_count)
-        return;
+    if (form->question_count) return;
     guild_access_set_question(form, 0, GuildVerificationFieldType::text_input, kDefaultQuestion, {});
 }
 
@@ -245,8 +221,7 @@ bool guild_access_verification_dirty(u64 features, const GuildAccessForm& stored
                                      GuildJoinType type, bool require_rules) noexcept {
     const bool gate = features & guild_feature_verification_gate;
     const bool manual = features & guild_feature_manual_approval;
-    if (type == GuildJoinType::apply)
-        return !gate || !manual || !guild_access_form_equal(stored, draft);
+    if (type == GuildJoinType::apply) return !gate || !manual || !guild_access_form_equal(stored, draft);
     // The read's fields, the rules field counted even when it was empty.
     const u32 fields = stored.question_count + (stored.terms_position != kGuildAccessNoTerms ? 1u : 0u);
     return manual || gate != require_rules || fields > 1 || !rules_equal(stored, draft);
@@ -256,12 +231,9 @@ u32 guild_access_fields(const GuildAccessForm& form, GuildJoinType type, Slice<G
                         Slice<Utf8View> values) noexcept {
     u32 count = 0, used = 0;
     const auto terms = [&](Utf8View label) noexcept {
-        if (!form.rule_count)
-            return true;
-        if (count >= output.count || form.rule_count > values.count - used)
-            return false;
-        for (u32 i = 0; i < form.rule_count; ++i)
-            values[used + i] = guild_access_text(form.rules[i]);
+        if (!form.rule_count) return true;
+        if (count >= output.count || form.rule_count > values.count - used) return false;
+        for (u32 i = 0; i < form.rule_count; ++i) values[used + i] = guild_access_text(form.rules[i]);
         auto& f = output[count++];
         reset_value(&f);
         f.type = GuildVerificationFieldType::terms;
@@ -271,18 +243,13 @@ u32 guild_access_fields(const GuildAccessForm& form, GuildJoinType type, Slice<G
         used += form.rule_count;
         return true;
     };
-    if (type != GuildJoinType::apply)
-        return terms(kTermsLabel) ? count : ~0u;
+    if (type != GuildJoinType::apply) return terms(kTermsLabel) ? count : ~0u;
     for (u32 i = 0; i <= form.question_count; ++i) {
-        if (i == form.terms_position && !terms(guild_access_text(form.terms_label)))
-            return ~0u;
-        if (i == form.question_count)
-            break;
+        if (i == form.terms_position && !terms(guild_access_text(form.terms_label))) return ~0u;
+        if (i == form.question_count) break;
         const auto& q = form.questions[i];
-        if (count >= output.count || q.choice_count > values.count - used)
-            return ~0u;
-        for (u32 c = 0; c < q.choice_count; ++c)
-            values[used + c] = guild_access_choice(q, c);
+        if (count >= output.count || q.choice_count > values.count - used) return ~0u;
+        for (u32 c = 0; c < q.choice_count; ++c) values[used + c] = guild_access_choice(q, c);
         auto& f = output[count++];
         f.type = q.type;
         f.label = guild_access_text(q.label);
@@ -295,20 +262,16 @@ u32 guild_access_fields(const GuildAccessForm& form, GuildJoinType type, Slice<G
     return count;
 }
 
-// Enable Community and Community Overview
-
 bool guild_community_safety_met(u8 verification_level, u8 explicit_content_filter) noexcept {
     return verification_level > 0 && explicit_content_filter == 2;
 }
 
 bool guild_community_enable_patch(const GuildCommunitySetup& setup, ConstSlice<u8> stored_names, u16 stored_count,
                                   Slice<u8> names, GuildSettingsPatch* patch) noexcept {
-    if (!setup.public_updates_channel_id)
-        return false;
+    if (!setup.public_updates_channel_id) return false;
     GuildSettingsPatch value{};
     const u64 community = guild_feature_community;
-    if (!guild_features_edit(stored_names, stored_count, 0, {&community, 1}, names, &value))
-        return false;
+    if (!guild_features_edit(stored_names, stored_count, 0, {&community, 1}, names, &value)) return false;
     value.fields |= guild_settings_patch_rules_channel | guild_settings_patch_public_updates_channel;
     value.rules_channel_id = setup.rules_channel_id;
     value.public_updates_channel_id = setup.public_updates_channel_id;
@@ -358,8 +321,7 @@ bool guild_community_overview_patch(const GuildCommunityOverview& draft, ConstSl
     GuildSettingsPatch value{};
     const u64 remove =
         draft.community ? 0 : guild_feature_community | guild_feature_discoverable | guild_feature_preview_enabled;
-    if (!guild_features_edit(stored_names, stored_count, remove, {}, names, &value))
-        return false;
+    if (!guild_features_edit(stored_names, stored_count, remove, {}, names, &value)) return false;
     value.fields |= guild_settings_patch_rules_channel | guild_settings_patch_safety_alerts_channel |
                     guild_settings_patch_public_updates_channel | guild_settings_patch_description;
     value.rules_channel_id = draft.rules_channel_id;
@@ -417,8 +379,7 @@ constexpr LocaleOffsets kLocaleOffsets = [] {
     LocaleOffsets offsets{};
     u32 strings = 0;
     for (u32 i = 0; i + 1 < sizeof(kLocaleText); ++i)
-        if (!kLocaleText[i])
-            offsets.at[++strings] = static_cast<u16>(i + 1);
+        if (!kLocaleText[i]) offsets.at[++strings] = static_cast<u16>(i + 1);
     return strings == 2 * kGuildLocaleCount ? offsets : LocaleOffsets{};
 }();
 static_assert(kLocaleOffsets.at[2 * kGuildLocaleCount] == sizeof(kLocaleText) - 1,
@@ -433,8 +394,7 @@ GuildLocale guild_locale(u32 index) noexcept {
 
 u32 guild_locale_index(Utf8View code) noexcept {
     for (u32 i = 0; i < kGuildLocaleCount; ++i)
-        if (utf8_equal(code, guild_locale(i).code))
-            return i;
+        if (utf8_equal(code, guild_locale(i).code)) return i;
     return kGuildLocaleCount;
 }
 

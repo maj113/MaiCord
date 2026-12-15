@@ -4,13 +4,10 @@
 
 namespace maicord {
 namespace {
-u32 chunk_of(u32 offset, u32 chunk) noexcept {
-    return (offset ? offset - 1 : 0) / chunk;
-}
+u32 chunk_of(u32 offset, u32 chunk) noexcept { return (offset ? offset - 1 : 0) / chunk; }
 bool size_valid(u32 size) noexcept {
     for (const u32 allowed : kGuildMemberSearchPageSizes)
-        if (allowed == size)
-            return true;
+        if (allowed == size) return true;
     return false;
 }
 } // namespace
@@ -21,20 +18,16 @@ GuildMemberSearchMode guild_member_search_mode(u32 page, u32 previous_page, u32 
     const u32 previous = chunk_of(page_size * (page ? page - 1 : 0), chunk);
     const u32 current = chunk_of(page_size * page, chunk);
     const u32 next = chunk_of(page_size * (page + 1), chunk);
-    if (!cursors_known || (current == next && current == 0))
-        return GuildMemberSearchMode::first;
-    if (current == next && current == previous)
-        return GuildMemberSearchMode::repeat;
-    if (previous_page < page && current < next)
-        return GuildMemberSearchMode::after;
+    if (!cursors_known || (current == next && current == 0)) return GuildMemberSearchMode::first;
+    if (current == next && current == previous) return GuildMemberSearchMode::repeat;
+    if (previous_page < page && current < next) return GuildMemberSearchMode::after;
     if (previous_page > page && current >= previous)
         return current > 0 ? GuildMemberSearchMode::before : GuildMemberSearchMode::first;
     return GuildMemberSearchMode::repeat;
 }
 
 bool guild_member_search_bind(GuildMemberSearchStore* store, Slice<GuildSearchMember> members) noexcept {
-    if (!members.count)
-        return false;
+    if (!members.count) return false;
     reset_value(store);
     store->members = members.data;
     store->capacity = members.count;
@@ -72,8 +65,7 @@ void guild_member_search_plan(const GuildMemberSearchStore& store, GuildMemberSe
 
 bool guild_member_search_begin(GuildMemberSearchStore* store, const GuildMemberSearchQuery& planned, u64 body_hash,
                                u32 body_bytes) noexcept {
-    if (body_hash == store->last_body_hash && body_bytes == store->last_body_bytes)
-        return false;
+    if (body_hash == store->last_body_hash && body_bytes == store->last_body_bytes) return false;
     store->last_body_hash = body_hash;
     store->last_body_bytes = body_bytes;
     store->last_page = store->page;
@@ -88,11 +80,9 @@ void guild_member_search_apply(GuildMemberSearchStore* store, const GuildMemberS
     for (u32 i = 0; i < page.member_count; ++i) {
         const auto& member = page.members[i];
         u32 at = 0;
-        while (at < store->count && store->members[at].user_id != member.user_id)
-            ++at;
+        while (at < store->count && store->members[at].user_id != member.user_id) ++at;
         if (at == store->count) {
-            if (store->count == store->capacity)
-                continue;
+            if (store->count == store->capacity) continue;
             ++store->count;
         }
         copy_value(&store->members[at], member);
@@ -104,10 +94,8 @@ void guild_member_search_apply(GuildMemberSearchStore* store, const GuildMemberS
     if (page.member_count) {
         const auto& first = page.members[0];
         const auto& last = page.members[page.member_count - 1];
-        if (first.joined_at_ms)
-            store->before = {first.joined_at_ms, first.user_id};
-        if (last.joined_at_ms)
-            store->after = {last.joined_at_ms, last.user_id};
+        if (first.joined_at_ms) store->before = {first.joined_at_ms, first.user_id};
+        if (last.joined_at_ms) store->after = {last.joined_at_ms, last.user_id};
     }
     store->retries = 0;
     store->phase = GuildMemberSearchPhase::loaded;
@@ -130,10 +118,8 @@ void guild_member_search_failed(GuildMemberSearchStore* store) noexcept {
 
 u32 guild_member_search_page_rows(const GuildMemberSearchStore& store, u8 sort, Slice<u32> scratch,
                                   Slice<const GuildSearchMember*> output) noexcept {
-    if (!scratch.data || scratch.count < store.count || !output.data)
-        return 0;
-    for (u32 i = 0; i < store.count; ++i)
-        scratch[i] = i;
+    if (!scratch.data || scratch.count < store.count || !output.data) return 0;
+    for (u32 i = 0; i < store.count; ++i) scratch[i] = i;
     const auto* m = store.members;
     heap_sort(scratch.data, store.count, [m, sort](u32 a, u32 b) noexcept {
         const auto& x = m[a];
@@ -163,8 +149,7 @@ u32 guild_member_search_pages(const GuildMemberSearchStore& store) noexcept {
 }
 
 void guild_member_search_set_page_size(GuildMemberSearchStore* store, u32 page_size) noexcept {
-    if (!size_valid(page_size) || page_size == store->page_size)
-        return;
+    if (!size_valid(page_size) || page_size == store->page_size) return;
     // As the official store computes it: the old page scaled to the new size
     // when new size x old size members are held, else page 1.
     const u32 old_size = store->page_size;

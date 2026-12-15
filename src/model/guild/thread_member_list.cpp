@@ -66,12 +66,12 @@ MemberListViewResult member_list_view_thread(MemberListView* p,
         if ((new_group ? 2u : 1u) > p->rows.count - rows) { incomplete = true; break; }
         if (new_group) {
             group_row = rows;
-            p->rows[rows++] = {0, current, ~0u, 0, member ? member->group_position : 0, GuildMemberStatus::unknown, MemberListRowKind::group};
+            p->rows[rows++] = {0, current, ~0u, 0, GuildMemberStatus::unknown, MemberListRowKind::group};
             previous = current;
         }
         p->rows[rows] = {user.id, current,
             member ? static_cast<u32>(member - members.records) : ~0u, member ? member->role_color : 0,
-            member ? member->group_position : 0, member ? member->status : GuildMemberStatus::unknown,
+            member ? member->status : GuildMemberStatus::unknown,
             MemberListRowKind::member, member ? member->generation : static_cast<u16>(0), rows, 0};
         ++rows; ++p->rows[group_row].group_count;
     }

@@ -23,12 +23,10 @@ enum GuildDetailField : u16 {
     // The complete features array; every name is carried.
     guild_detail_features = 1u << 10,
     guild_detail_member_count = 1u << 11,
-    // The invite splash hash.
     guild_detail_splash = 1u << 12,
     // preferred_locale, and owner_configured_content_level with nsfw_level.
     guild_detail_preferred_locale = 1u << 13,
     guild_detail_content_level = 1u << 14,
-    // The Discovery banner hash.
     guild_detail_discovery_splash = 1u << 15,
     guild_detail_all = 0xFFFF,
 };
@@ -107,6 +105,38 @@ constexpr u32 guild_boost_goal(u64 features) noexcept {
     return (features & guild_feature_tier_3_override ? 0u : 14u) + 19u;
 }
 
+// The fixed part of one guild's details, as the Gateway decoder stores it ahead of its texts in the event payload
+// (gateway_client_event_guild_details) and the store reads it. `known` holds guild_detail_* bits.
+struct GuildDetails {
+    u64 rules_channel_id;
+    u64 public_updates_channel_id;
+    u64 safety_alerts_channel_id;
+    u32 system_channel_flags;
+    u32 premium_subscription_count;
+    u32 member_count;
+    u16 known;
+    u16 description_bytes;
+    u16 feature_names_bytes;
+    u16 feature_count;
+    u8 vanity_bytes;
+    u8 premium_tier;
+    bool premium_progress_bar_enabled;
+    // The invite splash hash; empty for none.
+    u8 splash_bytes;
+    char splash[kGuildDetailHashBytes];
+    // preferred_locale (en-US, es-419) and the content levels.
+    u8 preferred_locale_bytes;
+    u8 owner_configured_content_level;
+    u8 nsfw_level;
+    char preferred_locale[kGuildDetailLocaleBytes];
+    // The Discovery banner hash; empty for none.
+    u8 discovery_splash_bytes;
+    char discovery_splash[kGuildDetailHashBytes];
+    // The Server Hub's gate (GuildSpaceBit).
+    u8 space;
+};
+static_assert(sizeof(GuildDetails) == 136);
+
 struct GuildDetailRecord {
     u64 guild_id;
     u64 rules_channel_id;
@@ -147,37 +177,19 @@ struct GuildDetailStore {
     u32 count;
     u32 text_capacity;
     u32 text_used;
-    // Advances on every change.
     u32 revision;
 };
 
-// One guild's observation. Views are borrowed for the call. Feature names
-// replace the stored run only when keep_feature_names is set; otherwise the
-// stored run is dropped while the feature bits still update.
+// One guild's observation: the fields `details.known` names, and its texts. Views are borrowed for the call; the
+// byte counts of the texts in `details` are not read. Feature names replace the stored run only when
+// keep_feature_names is set; otherwise the stored run is dropped while the feature bits still update.
 struct GuildDetailInput {
     u64 guild_id;
-    u64 rules_channel_id;
-    u64 public_updates_channel_id;
-    u64 safety_alerts_channel_id;
+    GuildDetails details;
     Utf8View description;
     Utf8View vanity_url_code;
-    // Empty for none.
-    Utf8View splash;
     ConstSlice<u8> feature_names;
-    u32 system_channel_flags;
-    u32 premium_subscription_count;
-    u32 member_count;
-    u16 feature_count;
-    u16 known;
-    u8 premium_tier;
-    bool premium_progress_bar_enabled;
     bool keep_feature_names;
-    u8 owner_configured_content_level;
-    u8 nsfw_level;
-    Utf8View preferred_locale;
-    // Empty for none.
-    Utf8View discovery_splash;
-    u8 space; // GuildSpaceBit
 };
 
 bool guild_detail_store_bind(GuildDetailStore* store, Slice<GuildDetailRecord> records, Slice<char> text) noexcept;

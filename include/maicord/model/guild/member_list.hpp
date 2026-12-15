@@ -13,17 +13,13 @@ inline constexpr u64 kMemberListOnlineGroup = 0;
 inline constexpr u64 kMemberListOfflineGroup = ~0ull;
 inline constexpr u64 kMemberListPrivateGroup = ~0ull - 1;
 
-enum class MemberListRowKind : u8 {
-    group,
-    member,
-};
+enum class MemberListRowKind : u8 { group, member };
 
 struct MemberListRow {
     u64 user_id;
     u64 group_role_id;
     u32 member_slot;
     u32 role_color;
-    u32 group_position;
     GuildMemberStatus status;
     MemberListRowKind kind;
     u16 member_generation;
@@ -70,10 +66,7 @@ struct MemberListPresenceResult {
     bool regroup;
 };
 
-enum class MemberListViewError : u8 {
-    none,
-    capacity,
-};
+enum class MemberListViewError : u8 { none, capacity };
 
 struct MemberListViewResult {
     MemberListViewError error;
@@ -81,9 +74,7 @@ struct MemberListViewResult {
     u32 members;
     bool changed;
 
-    constexpr bool ok() const noexcept {
-        return error == MemberListViewError::none;
-    }
+    constexpr bool ok() const noexcept { return error == MemberListViewError::none; }
 };
 
 bool member_list_view_initialize(

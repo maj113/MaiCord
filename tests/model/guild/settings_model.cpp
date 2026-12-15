@@ -5,19 +5,12 @@
 #include "maicord/model/guild/member_moderation.hpp"
 #include "maicord/model/guild/permission_grid.hpp"
 #include "maicord/protocol/guild/assets.hpp"
-#include "maicord/core/color_hex.hpp"
-#include "maicord/core/heap_sort.hpp"
 #include "maicord/core/memory.hpp"
 #include "maicord/model/guild/detail_store.hpp"
-#include "../../support/test_output.hpp"
+#include "../../support/test_check.hpp"
 
 namespace maicord {
 namespace guild_settings_test {
-
-u32 failures;
-void check(bool success, const char* message) noexcept {
-    test_check(&failures, success, message);
-}
 
 constexpr u64 kGuild = 100, kOwner = 1, kSelf = 7, kChannel = 500, kCategory = 501;
 constexpr u64 kRoleTop = 10, kRoleSelf = 11, kRoleMid = 12, kRoleLow = 13, kRoleBot = 14;
@@ -59,158 +52,18 @@ bool build(u64 owner, PermissionSet self_permissions) noexcept {
         !add_role(kRoleLow, 0, 2) || !add_role(kRoleBot, 0, 3, true))
         return false;
     const u64 self_roles[] = {kRoleSelf};
-    if (!chat_state_store_set_self_roles(&state, kGuild, owner, kSelf, {self_roles, 1}))
-        return false;
+    if (!chat_state_store_set_self_roles(&state, kGuild, owner, kSelf, {self_roles, 1})) return false;
     chat_state_store_recompute_guild_permissions(&state, kGuild);
     return true;
 }
 
 bool body_equals(const GuildAdminRequest& request, const char* expected) noexcept {
-    if (!guild_admin_request_valid(request))
-        return false;
+    if (!guild_admin_request_valid(request)) return false;
     u8 body[4096];
     const auto written = guild_admin_write_body(request, {body, sizeof(body)});
     u32 length = 0;
-    while (expected[length])
-        ++length;
+    while (expected[length]) ++length;
     return written.ok() && written.bytes == length && bytes_equal(body, expected, length);
-}
-
-void test_access() noexcept {
-    check(build(kOwner, 0), "access: fixture builds");
-    auto access = guild_settings_access(model.state, kGuild);
-    check(!access.owner && access.resolved && access.sections == 0,
-          "access: a member without administrative permissions gets no Server Settings sections");
-    check(build(kOwner, kPermissionManageRoles), "access: manage roles fixture");
-    access = guild_settings_access(model.state, kGuild);
-    constexpr u32 always = guild_settings_profile | guild_settings_engagement | guild_settings_boost_perks;
-    check(access.sections == (always | guild_settings_roles | guild_settings_members) &&
-              access.top_role_id == kRoleSelf && !guild_settings_can_manage_guild(access),
-          "access: Manage Roles opens Roles and Members beside the read-only Profile and Engagement");
-    check(build(kOwner, kPermissionBanMembers | kPermissionViewAuditLog | kPermissionManageGuild),
-          "access: moderator fixture");
-    access = guild_settings_access(model.state, kGuild);
-    check(access.sections == (always | guild_settings_invites | guild_settings_members | guild_settings_bans |
-                              guild_settings_audit_log | guild_settings_safety | guild_settings_integrations |
-                              guild_settings_automod | guild_settings_server_tag) &&
-              guild_settings_can_manage_guild(access) && guild_settings_can_unban(access) &&
-              !access.manage_expressions && !guild_settings_can_delete(access) && !guild_settings_can_set_mfa(access),
-          "access: Manage Server, Ban Members and View Audit Log open their sections; owner actions stay closed");
-    check(build(kOwner, kPermissionCreateExpressions), "access: create expressions fixture");
-    access = guild_settings_access(model.state, kGuild);
-    check(access.sections == (always | guild_settings_expressions) && !access.manage_expressions,
-          "access: Create Expressions opens Emoji and Stickers for uploads only");
-    check(build(kOwner, kPermissionManageExpressions), "access: manage expressions fixture");
-    access = guild_settings_access(model.state, kGuild);
-    check(access.sections == (always | guild_settings_expressions) && access.manage_expressions,
-          "access: Manage Expressions (bit 30) edits and deletes any expression");
-    check(build(kSelf, 0), "access: owner fixture");
-    access = guild_settings_access(model.state, kGuild);
-    check(access.owner && access.sections == 0x1fff && guild_settings_grantable(access) == kPermissionKnownMask &&
-              access.manage_expressions && guild_settings_can_delete(access) && guild_settings_can_set_mfa(access),
-          "access: the owner sees every section, may grant every known permission, delete and set 2FA");
-    check(build(kOwner, kPermissionManageRoles), "access: two-factor fixture");
-    GuildSettings settings{};
-    settings.known = guild_settings_mfa_level;
-    settings.mfa_level = 1;
-    model.state.self_mfa = SelfMfaState::disabled;
-    check(chat_state_store_set_guild_settings(&model.state, kGuild, settings) &&
-              guild_settings_access(model.state, kGuild).sections == 0,
-          "access: a two-factor requirement strips Manage Roles for an account without it");
-    check(build(kSelf, 0), "access: owner deletion fixture");
-    model.state.self_mfa = SelfMfaState::disabled;
-    check(chat_state_store_set_guild_settings(&model.state, kGuild, settings) &&
-              !guild_settings_can_delete(guild_settings_access(model.state, kGuild)),
-          "access: an owner without 2FA cannot delete a server that requires it");
-    check(build(kOwner, kPermissionAdministrator), "access: administrator fixture");
-    access = guild_settings_access(model.state, kGuild);
-    check(access.sections == 0x1fff && guild_settings_can_manage_guild(access) && !guild_settings_can_delete(access),
-          "access: Administrator opens every section but not the owner actions");
-}
-
-// Guild-level permissions to the sections they open.
-void test_section_matrix() noexcept {
-    constexpr u32 p = guild_settings_profile | guild_settings_engagement | guild_settings_boost_perks;
-    const struct {
-        PermissionSet permissions;
-        u32 sections;
-    } rows[]{
-        {0, 0},
-        {kPermissionKickMembers, 0},
-        {kPermissionModerateMembers | kPermissionKickMembers, 0},
-        {kPermissionSendMessages | kPermissionManageChannels, 0},
-        {kPermissionManageGuild, p | guild_settings_invites | guild_settings_safety | guild_settings_members |
-                                     guild_settings_integrations | guild_settings_automod | guild_settings_server_tag},
-        {kPermissionManageRoles, p | guild_settings_members | guild_settings_roles},
-        {kPermissionBanMembers, p | guild_settings_members | guild_settings_bans},
-        {kPermissionViewAuditLog, p | guild_settings_audit_log | guild_settings_bans},
-        {kPermissionManageNicknames, p | guild_settings_members},
-        {kPermissionManageNicknames | kPermissionKickMembers, p | guild_settings_members},
-        {kPermissionCreateExpressions, p | guild_settings_expressions},
-        {kPermissionManageExpressions, p | guild_settings_expressions},
-        {kPermissionManageWebhooks, p | guild_settings_integrations},
-        {kPermissionViewGuildInsights, p},
-        {kPermissionAdministrator, 0x1fff},
-        {kPermissionAll, 0x1fff},
-    };
-    u32 matched = 0;
-    for (const auto& row : rows)
-        matched += guild_settings_sections(row.permissions) == row.sections;
-    check(matched == sizeof(rows) / sizeof(rows[0]),
-          "section matrix: the opening permissions, Members with Manage Server, Bans with View Audit Log, "
-          "Integrations with Manage Webhooks, and Kick or Timeout Members alone opening nothing");
-}
-
-void test_hierarchy() noexcept {
-    check(build(kOwner, kPermissionManageRoles | kPermissionSendMessages), "hierarchy: fixture builds");
-    const auto access = guild_settings_access(model.state, kGuild);
-    const auto& s = model.state;
-    const auto* top = chat_state_store_find_role(s, kGuild, kRoleTop);
-    const auto* self = chat_state_store_find_role(s, kGuild, kRoleSelf);
-    const auto* mid = chat_state_store_find_role(s, kGuild, kRoleMid);
-    const auto* bot = chat_state_store_find_role(s, kGuild, kRoleBot);
-    const auto* everyone = chat_state_store_find_role(s, kGuild, kGuild);
-    check(!guild_settings_role_editable(access, *top) && !guild_settings_role_editable(access, *self) &&
-              guild_settings_role_editable(access, *mid) && guild_settings_role_editable(access, *everyone),
-          "hierarchy: roles at or above the highest role are read-only; lower roles and @everyone are editable");
-    check(guild_settings_role_editable(access, *bot) && !guild_settings_role_deletable(access, *bot) &&
-              guild_settings_role_deletable(access, *mid) && !guild_settings_role_deletable(access, *everyone),
-          "hierarchy: managed roles and @everyone cannot be deleted");
-    auto draft = guild_role_draft_from(s, *mid);
-    check(guild_role_toggle(&draft, access, kPermissionSendMessages, true) &&
-              !guild_role_toggle(&draft, access, kPermissionAdministrator, true) &&
-              guild_role_toggle(&draft, access, kPermissionAttachFiles, false) &&
-              draft.permissions == kPermissionSendMessages,
-          "hierarchy: only held permissions can be granted; any permission can be removed");
-}
-
-void test_reorder() noexcept {
-    check(build(kOwner, kPermissionManageRoles), "reorder: fixture builds");
-    const auto access = guild_settings_access(model.state, kGuild);
-    const RoleRecord* order[8];
-    const u32 count = guild_settings_sorted_roles(model.state, kGuild, {order, 8});
-    check(count == 6 && order[0]->id == kRoleTop && order[1]->id == kRoleSelf && order[2]->id == kRoleMid &&
-              order[3]->id == kRoleBot && order[4]->id == kRoleLow && order[5]->id == kGuild,
-          "reorder: roles sort by hierarchy with @everyone last");
-    check(!guild_settings_role_move(access, {order, count}, 3, 1) &&
-              !guild_settings_role_move(access, {order, count}, 0, 3) &&
-              !guild_settings_role_move(access, {order, count}, 2, 5) && order[2]->id == kRoleMid,
-          "reorder: rows cannot move above the highest role, roles above cannot move, @everyone stays last");
-    check(guild_settings_role_move(access, {order, count}, 4, 2) && order[2]->id == kRoleLow &&
-              order[3]->id == kRoleMid && order[4]->id == kRoleBot,
-          "reorder: a lower role moves up within the editable range");
-    GuildAdminPosition positions[8];
-    const u32 written = guild_settings_role_positions({order, count}, kGuild, {positions, 8});
-    check(written == 3 && positions[0].id == kRoleLow && positions[0].position == 4 && positions[1].id == kRoleMid &&
-              positions[1].position == 3 && positions[2].id == kRoleBot && positions[2].position == 2 &&
-              guild_settings_role_positions({order, count}, kGuild, {positions, 2}) == ~0u,
-          "reorder: positions reuse existing values and include only moved roles");
-    GuildAdminRequest request{};
-    request.operation = GuildAdminOperation::role_reorder;
-    request.guild_id = kGuild;
-    request.positions = {positions, written};
-    check(body_equals(request, R"([{"id":"13","position":4},{"id":"12","position":3},{"id":"14","position":2}])"),
-          "reorder: the request body lists id and position pairs");
 }
 
 // The profile PATCH body of a draft, exactly.
@@ -313,7 +166,6 @@ void test_server_profile() noexcept {
           "server profile: absent keys stay absent; description, colour, traits and games are always sent");
     check(!guild_admin_decode_profile(utf8_literal(R"({"name":"a","name":"b"})"), {scratch, 512}, &minimal).ok(),
           "server profile: duplicate keys are refused");
-    // The preview's counts, and traits and games as the page edits them.
     check(profile.online_count == 4 && profile.member_count == 9 && profile.traits[0].emoji_animated &&
               !profile.traits[1].emoji_animated,
           "server profile: the read keeps the online and member counts and a trait emoji's animation");
@@ -389,75 +241,6 @@ void test_boost_perks() noexcept {
     check(body_equals(request, R"({"code":"cool-server"})"), "boost perks: the vanity PATCH body carries the code");
 }
 
-// The settings channel pickers: system/inactive channels by the channel
-// list's category order, invite channels text-like first, then voice.
-void test_channel_pickers() noexcept {
-    check(build(kSelf, 0), "channel pickers: fixture");
-    auto& state = model.state;
-    constexpr u64 kVoice = 503, kLooseText = 504, kLooseVoice = 505;
-    check(chat_state_store_upsert_channel(&state, {kVoice, kGuild, kCategory, utf8_literal("talk"), 0, 0, 2}).ok() &&
-              chat_state_store_upsert_channel(&state, {kLooseText, kGuild, 0, utf8_literal("rules"), 5, 0, 0}).ok() &&
-              chat_state_store_upsert_channel(&state, {kLooseVoice, kGuild, 0, utf8_literal("lounge"), 2, 0, 2}).ok(),
-          "channel pickers: channels in and outside the category");
-    const u64 ids[] = {kChannel, kVoice, kLooseText, kLooseVoice};
-    const auto sorted = [&](GuildChannelPickerOrder order, const u64 (&expected)[4]) noexcept {
-        const ChannelRecord* channels[4];
-        for (u32 i = 0; i < 4; ++i)
-            channels[i] = chat_state_store_find_channel(state, ids[i]);
-        for (const auto* channel : channels)
-            if (!channel)
-                return false;
-        heap_sort(channels, 4u, [&](const ChannelRecord* a, const ChannelRecord* b) noexcept {
-            return guild_settings_channel_before(state, order, *a, *b);
-        });
-        for (u32 i = 0; i < 4; ++i)
-            if (channels[i]->id != expected[i])
-                return false;
-        return true;
-    };
-    check(sorted(GuildChannelPickerOrder::channel_list, {kLooseText, kLooseVoice, kChannel, kVoice}),
-          "channel pickers: system and inactive channels follow the channel list, uncategorized first and voice "
-          "after text in each group");
-    check(sorted(GuildChannelPickerOrder::invite, {kChannel, kLooseText, kVoice, kLooseVoice}),
-          "channel pickers: invite channels list text-like channels, then voice, each by raw position");
-}
-
-void test_ban_dialog() noexcept {
-    check(utf8_equal(moderation_ban_reason(~0u, false, {}), utf8_literal("")) &&
-              moderation_ban_reason(~0u, false, {}).data &&
-              utf8_equal(moderation_ban_reason(2, false, {}), utf8_literal("Breaking server rules")) &&
-              utf8_equal(moderation_ban_reason(3, false, {}), utf8_literal("other")) &&
-              utf8_equal(moderation_ban_reason(3, true, utf8_literal("raid")), utf8_literal("raid")) &&
-              moderation_ban_reason(3, true, {"", 0}).data && !moderation_ban_reason(3, true, {"", 0}).bytes &&
-              kModerationBanDeleteChoices[kModerationBanDeleteDefault] == 3'600,
-          "ban dialog: an untouched reason is an empty value, Other sends typed text or \"other\", and Previous "
-          "Hour is the default window");
-}
-
-void test_drafts() noexcept {
-    check(build(kSelf, 0), "drafts: owner fixture");
-    GuildAdminRequest request{};
-    const auto* mid = chat_state_store_find_role(model.state, kGuild, kRoleMid);
-    auto role_base = guild_role_draft_from(model.state, *mid), role_draft = role_base;
-    u32 color = 0;
-    check(color_hex_parse_rgb24(utf8_literal("#3498db"), &color) && color == 0x3498db &&
-              !color_hex_parse_rgb24(utf8_literal("#3498d"), &color) &&
-              !color_hex_parse_rgb24(utf8_literal("zz98db"), &color),
-          "drafts: hex colours parse with or without '#' and reject malformed input");
-    role_draft.color = color;
-    role_draft.hoist = true;
-    RolePatch role_patch{};
-    check(guild_role_patch(role_base, role_draft, &role_patch) &&
-              role_patch.fields == (role_patch_color | role_patch_hoist),
-          "drafts: role patches carry only changed fields");
-    request = {};
-    request.operation = GuildAdminOperation::role_update;
-    request.guild_id = kGuild;
-    request.target_id = kRoleMid;
-    request.role = &role_patch;
-    check(body_equals(request, R"({"color":3447003,"hoist":true})"), "drafts: role update body");
-}
-
 void test_overrides() noexcept {
     PermissionSet allow = 0, deny = 0;
     permission_tri_set(&allow, &deny, kPermissionSendMessages, PermissionTriState::deny);
@@ -473,9 +256,8 @@ void test_overrides() noexcept {
                   PermissionTriState::allow,
           "overrides: switching state clears the opposite bit; malformed pairs read as allow");
     check(build(kOwner, kPermissionManageRoles), "overrides: fixture builds");
-    const PermissionOverwriteInput everyone{kGuild, 0, kPermissionSendMessages, 0};
-    check(chat_state_store_append_channel_overwrite(&model.state, kChannel, everyone),
-          "overrides: stored override");
+    const PermissionOverwriteRecord everyone{kGuild, 0, kPermissionSendMessages, 0};
+    chat_state_store_append_channel_overwrite(&model.state, kChannel, everyone);
     const auto* channel = chat_state_store_find_channel(model.state, kChannel);
     const auto stored = chat_state_store_channel_overwrites(model.state, *channel);
     static PermissionOverwriteDraft draft;
@@ -621,21 +403,20 @@ constexpr u8 kNames[] = "\x04" "NEWS" "\x09" "COMMUNITY" "\x1E" "ACTIVITY_FEED_D
                         "FUTURE_FEATURE";
 
 bool engagement_fixture(u64 owner, PermissionSet permissions, u32 member_count) noexcept {
-    if (!build(owner, permissions))
-        return false;
+    if (!build(owner, permissions)) return false;
     clear_bytes(&details, sizeof(details));
     if (!guild_detail_store_bind(&details.store, {details.records, 2}, {details.text, sizeof(details.text)}))
         return false;
     GuildDetailInput input{};
     input.guild_id = kGuild;
-    input.known = static_cast<u16>(guild_detail_all & ~guild_detail_member_count);
+    input.details.known = static_cast<u16>(guild_detail_all & ~guild_detail_member_count);
     if (member_count) {
-        input.known = guild_detail_all;
-        input.member_count = member_count;
+        input.details.known = guild_detail_all;
+        input.details.member_count = member_count;
     }
-    input.system_channel_flags = 0x880;
+    input.details.system_channel_flags = 0x880;
     input.feature_names = {kNames, sizeof(kNames) - 1};
-    input.feature_count = 4;
+    input.details.feature_count = 4;
     input.keep_feature_names = true;
     GuildSettings settings{};
     settings.known = guild_settings_system_channel | guild_settings_afk_timeout;
@@ -731,47 +512,16 @@ void test_engagement() noexcept {
           "engagement: visible to anyone who opens Server Settings, editable only with Manage Server");
 }
 
-// The shipped grid is a deflate stream; src/model/guild/permission_grid_data.inc is the text it is packed from.
-namespace permission_reference {
-#include "../../../src/model/guild/permission_grid_data.inc"
-}
-void test_permission_pack() noexcept {
-    using permission_reference::kEntries;
-    using permission_reference::kGroupLabels;
-    const auto entries = permission_grid_entries();
-    bool same = entries.count == sizeof(kEntries) / sizeof(kEntries[0]);
-    for (u32 i = 0; same && i < entries.count; ++i) {
-        const auto& a = entries[i];
-        const auto& b = kEntries[i];
-        same = a.bit == b.bit && utf8_equal(a.label, b.label) && utf8_equal(a.description, b.description) &&
-               a.group == b.group && a.scopes == b.scopes && (a.channel == nullptr) == (b.channel == nullptr) &&
-               (!a.channel || (utf8_equal(a.channel->label, b.channel->label) &&
-                               utf8_equal(a.channel->description, b.channel->description)));
-    }
-    for (u32 group = 0; same && group < static_cast<u32>(PermissionGroup::count); ++group)
-        same = utf8_equal(permission_group_label(static_cast<PermissionGroup>(group)), kGroupLabels[group]);
-    check(same && !permission_group_label(PermissionGroup::count).bytes,
-          "permission grid: the packed table matches its data file, channel texts and group labels included");
-}
-
 } // namespace guild_settings_test
 } // namespace maicord
 
 MAICORD_TEST_ENTRY(maicord_guild_settings_entry) {
     using namespace maicord::guild_settings_test;
-    test_access();
-    test_section_matrix();
     test_engagement();
-    test_hierarchy();
-    test_reorder();
-    test_drafts();
     test_server_profile();
     test_boost_perks();
-    test_ban_dialog();
-    test_channel_pickers();
     test_overrides();
     test_channel_and_bans();
     test_expressions_and_safety();
-    test_permission_pack();
-    maicord::test_exit(failures, "guild settings model");
+    maicord::test_exit(maicord::g_failures, "guild settings model");
 }

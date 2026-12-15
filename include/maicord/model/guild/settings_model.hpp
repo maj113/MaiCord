@@ -77,12 +77,7 @@ bool guild_settings_role_deletable(const GuildSettingsAccess&, const RoleRecord&
 PermissionSet guild_settings_grantable(const GuildSettingsAccess&) noexcept;
 // Why a role is read-only to this account: no Manage Roles, it is the
 // account's highest role, or it ranks above it.
-enum class GuildRoleLock : u8 {
-    none,
-    no_permission,
-    highest,
-    above,
-};
+enum class GuildRoleLock : u8 { none, no_permission, highest, above };
 GuildRoleLock guild_settings_role_lock(const GuildSettingsAccess&, const RoleRecord&) noexcept;
 // View Server as Role: Manage Server and Manage Roles (the owner and
 // administrators hold both), for a role below the account's highest role or
@@ -107,11 +102,7 @@ u32 guild_settings_role_positions(ConstSlice<const RoleRecord*> order, u64 guild
 // Server Profile page draft: the profile as GET /guilds/{g}/profile returned
 // it, with the page's edits applied in place. The icon keeps its stored hash
 // unless it is replaced (by the page's data URI) or removed.
-enum class GuildProfileImageEdit : u8 {
-    keep,
-    replace,
-    remove,
-};
+enum class GuildProfileImageEdit : u8 { keep, replace, remove };
 // custom_banner: replace while a new custom banner (Discoverable servers' upload tile) waits for the save.
 struct GuildServerProfileDraft {
     GuildAdminProfile profile;
@@ -189,12 +180,13 @@ inline constexpr u32 kGuildAfkTimeouts[]{60, 300, 900, 1'800, 3'600};
 // list channels as the channel list does (by category); the invite and
 // widget picker lists text-like channels, then voice and stage channels,
 // each by raw position. Equal keys fall back to ascending ID.
-enum class GuildChannelPickerOrder : u8 {
-    channel_list,
-    invite,
-};
+enum class GuildChannelPickerOrder : u8 { channel_list, invite };
 bool guild_settings_channel_before(const ChatStateStore&, GuildChannelPickerOrder, const ChannelRecord& a,
                                    const ChannelRecord& b) noexcept;
+// An announcement channel's Follow: the server's text channels its updates can post to, in channel list order. The
+// account needs View Channel and Manage Webhooks there, so a server with unresolved permissions offers none. Fills
+// at most output.count IDs (the first ones) and returns their count.
+u32 channel_follow_targets(const ChatStateStore&, u64 guild_id, Slice<u64> output) noexcept;
 
 // system_channel_flags bits; each suppresses one kind of system message.
 enum GuildSystemChannelFlag : u32 {
@@ -218,7 +210,6 @@ struct GuildEngagementDraft {
     u64 system_channel_id;
     u64 afk_channel_id;
     u64 widget_channel_id;
-    // GuildFeature bits as edited.
     u64 features;
     // Feature bits appended by edits, in the order they were added.
     u64 appended[4];
@@ -240,7 +231,6 @@ bool guild_engagement_features_changed(const GuildEngagementDraft& baseline,
 // A toggle shows "send" when its suppress bit is clear; other bits survive.
 bool guild_engagement_message_enabled(const GuildEngagementDraft&, u32 suppress_bit) noexcept;
 void guild_engagement_set_message(GuildEngagementDraft*, u32 suppress_bit, bool send) noexcept;
-// Set add/delete on one feature the page edits.
 void guild_engagement_add_feature(GuildEngagementDraft*, u64 bit) noexcept;
 void guild_engagement_remove_feature(GuildEngagementDraft*, u64 bit) noexcept;
 // Explicit choices win; otherwise on below 10,000 known members.
@@ -256,15 +246,10 @@ bool guild_engagement_patch(const GuildEngagementDraft& baseline, const GuildEng
 void guild_engagement_widget_patch(const GuildEngagementDraft& draft, GuildSettingsPatch* patch) noexcept;
 // Save order: the guild PATCH for any change (the widget included), then
 // the widget PATCH when it changed, whether or not the first one succeeded.
-enum class GuildEngagementStep : u8 {
-    none,
-    guild,
-    widget,
-};
+enum class GuildEngagementStep : u8 { none, guild, widget };
 GuildEngagementStep guild_engagement_next_step(const GuildEngagementDraft& baseline,
                                                const GuildEngagementDraft& draft, bool guild_sent) noexcept;
 
-// Role editor draft.
 struct GuildRoleDraft {
     u64 role_id;
     PermissionSet permissions;
@@ -281,11 +266,7 @@ bool guild_role_patch(const GuildRoleDraft& baseline, const GuildRoleDraft& draf
 bool guild_role_toggle(GuildRoleDraft*, const GuildSettingsAccess&, PermissionSet bit, bool enabled) noexcept;
 // Why one permission of a role draft cannot change: the account lacks it, or
 // clearing it would take it from the account (its own role or @everyone).
-enum class GuildPermissionLock : u8 {
-    none,
-    missing,
-    self,
-};
+enum class GuildPermissionLock : u8 { none, missing, self };
 GuildPermissionLock guild_role_permission_lock(const ChatStateStore&, const GuildSettingsAccess&,
                                                const GuildRoleDraft&, PermissionSet bit) noexcept;
 // Clear permissions: the draft grants something and clearing it all takes

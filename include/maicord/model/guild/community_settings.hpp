@@ -6,18 +6,12 @@
 #include "maicord/protocol/guild/community_admin.hpp"
 
 namespace maicord {
-
-// Server Settings' Access and Enable Community / Community Overview pages:
-// the drafts they edit and the requests their saves send.
-
 // The guild PATCH's complete features list: the stored names in their order
 // without the `remove` bits, then each `add` bit not already kept, in the
 // order given. Sets the features field of `patch`; false when the stored run
 // is malformed or `names` is too short.
 bool guild_features_edit(ConstSlice<u8> stored_names, u16 stored_count, u64 remove, ConstSlice<u64> add,
                          Slice<u8> names, GuildSettingsPatch* patch) noexcept;
-
-// Access -------------------------------------------------------------------
 
 enum class GuildJoinType : u8 { invite, apply, discoverable };
 // DISCOVERABLE; else Apply to Join with the gate and manual approval; else invite only.
@@ -54,9 +48,7 @@ struct GuildAccessForm {
     // The read held a field of a type the page cannot edit, or lost text.
     bool unsupported;
 };
-inline Utf8View guild_access_text(const GuildAccessText& text) noexcept {
-    return {text.text, text.bytes};
-}
+inline Utf8View guild_access_text(const GuildAccessText& text) noexcept { return {text.text, text.bytes}; }
 inline Utf8View guild_access_choice(const GuildAccessQuestion& question, u32 index) noexcept {
     return {question.choices[index], question.choice_bytes[index]};
 }
@@ -85,8 +77,6 @@ bool guild_access_verification_dirty(u64 features, const GuildAccessForm& stored
 // order. `values` holds the views the fields borrow. The count, or ~0u.
 u32 guild_access_fields(const GuildAccessForm& form, GuildJoinType type, Slice<GuildVerificationFieldWrite> output,
                         Slice<Utf8View> values) noexcept;
-
-// Enable Community and Community Overview ------------------------------------
 
 // What Enable Community takes from @everyone (the official list).
 inline constexpr PermissionSet kGuildCommunityRiskyPermissions =

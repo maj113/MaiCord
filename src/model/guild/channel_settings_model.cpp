@@ -24,15 +24,12 @@ struct Parse {
     u32 seen{};
     bool failed{};
 };
-bool voice_like(u8 type) noexcept {
-    return type == 2 || type == 13;
-}
+bool voice_like(u8 type) noexcept { return type == 2 || type == 13; }
 bool member(void* opaque, JsonString name, JsonValue value) noexcept {
     auto& parse = *static_cast<Parse*>(opaque);
     const u32 bit = protocol_detail::member_bit<"id", "guild_id", "type", "name", "parent_id", "bitrate", "user_limit",
                                                 "rate_limit_per_user", "nsfw">(name);
-    if (!bit)
-        return true;
+    if (!bit) return true;
     if (parse.seen & bit) {
         parse.failed = true;
         return false;
@@ -70,31 +67,23 @@ bool member(void* opaque, JsonString name, JsonValue value) noexcept {
         break;
     default:
         valid = json_value_to_u64(value, &number) && number <= 1'000'000;
-        if (bit == field_bitrate)
-            v.bitrate = static_cast<u32>(number);
-        else if (bit == field_user_limit)
-            v.user_limit = static_cast<u32>(number);
-        else
-            v.slowmode_seconds = static_cast<u32>(number);
+        if (bit == field_bitrate) v.bitrate = static_cast<u32>(number);
+        else if (bit == field_user_limit) v.user_limit = static_cast<u32>(number);
+        else v.slowmode_seconds = static_cast<u32>(number);
         break;
     }
-    if (!valid)
-        parse.failed = true;
+    if (!valid) parse.failed = true;
     return valid;
 }
 } // namespace
 
-bool channel_settings_supported(u8 type) noexcept {
-    return type == 2 || type == 4 || type == 13;
-}
+bool channel_settings_supported(u8 type) noexcept { return type == 2 || type == 4 || type == 13; }
 
 bool channel_settings_decode(Utf8View body, ChannelSettingsDraft* output) noexcept {
-    if (!body.bytes || body.bytes > 64 * 1024 || !utf8_validate(body).valid)
-        return false;
+    if (!body.bytes || body.bytes > 64 * 1024 || !utf8_validate(body).valid) return false;
     u32 offsets[4096];
     const auto scanned = json_scan_structurals_avx1(body, {offsets, 4096});
-    if (!scanned.ok())
-        return false;
+    if (!scanned.ok()) return false;
     Parse parse{};
     const auto parsed = json_visit_root_object(body, {offsets, scanned.count}, 32, member, &parse);
     constexpr u32 required = field_id | field_guild | field_type | field_name;
@@ -113,9 +102,7 @@ bool channel_settings_equal(const ChannelSettingsDraft& a, const ChannelSettings
 
 // A channel name follows the role name rule: 1 to kGuildAdminNameCodepoints code points, no control
 // characters, not blank.
-bool channel_settings_name_valid(Utf8View text) noexcept {
-    return guild_role_name_valid(text);
-}
+bool channel_settings_name_valid(Utf8View text) noexcept { return guild_role_name_valid(text); }
 
 bool channel_settings_patch(const ChannelSettingsDraft& baseline, const ChannelSettingsDraft& draft,
                             ChannelPatch* patch) noexcept {
@@ -124,15 +111,13 @@ bool channel_settings_patch(const ChannelSettingsDraft& baseline, const ChannelS
         return false;
     ChannelPatch value{};
     if (!utf8_equal({baseline.name, baseline.name_bytes}, {draft.name, draft.name_bytes})) {
-        if (!channel_settings_name_valid({draft.name, draft.name_bytes}))
-            return false;
+        if (!channel_settings_name_valid({draft.name, draft.name_bytes})) return false;
         value.fields |= channel_patch_name;
         value.name = {draft.name, draft.name_bytes};
     }
     if (voice_like(draft.type)) {
         if (baseline.bitrate != draft.bitrate) {
-            if (draft.bitrate < 8'000)
-                return false;
+            if (draft.bitrate < 8'000) return false;
             value.fields |= channel_patch_bitrate;
             value.bitrate = draft.bitrate;
         }
@@ -147,14 +132,12 @@ bool channel_settings_patch(const ChannelSettingsDraft& baseline, const ChannelS
             value.nsfw = draft.nsfw;
         }
         if (baseline.slowmode_seconds != draft.slowmode_seconds) {
-            if (draft.slowmode_seconds > 21'600)
-                return false;
+            if (draft.slowmode_seconds > 21'600) return false;
             value.fields |= channel_patch_slowmode;
             value.slowmode_seconds = draft.slowmode_seconds;
         }
     }
-    if (!value.fields)
-        return false;
+    if (!value.fields) return false;
     *patch = value;
     return true;
 }

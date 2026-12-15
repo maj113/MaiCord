@@ -9,8 +9,7 @@ inline bool role_rank_before(u64 guild_id, u32 position, u64 id, u32 other_posit
                              u64 other_id) noexcept {
     const bool everyone = id == guild_id;
     const bool other_everyone = other_id == guild_id;
-    if (everyone || other_everyone)
-        return other_everyone && !everyone;
+    if (everyone || other_everyone) return other_everyone && !everyone;
     return position != other_position ? position > other_position : id < other_id;
 }
 
@@ -44,21 +43,16 @@ struct MemberRoleDisplay {
 inline MemberRoleDisplay role_member_display(const ChatStateStore& state, u64 guild_id,
                                              ConstSlice<u64> role_ids) noexcept {
     MemberRoleDisplay display{};
-    if (!role_ids.data && role_ids.count)
-        return display;
+    if (!role_ids.data && role_ids.count) return display;
     const auto better = [](const RoleRecord* held, const RoleRecord& role) noexcept {
         return !held || role_before(role, *held);
     };
     for (u32 index = 0; index < role_ids.count; ++index) {
         const auto* role = chat_state_store_find_role(state, guild_id, role_ids[index]);
-        if (!role)
-            continue;
-        if (role->color && better(display.color, *role))
-            display.color = role;
-        if (role->has_icon && better(display.icon, *role))
-            display.icon = role;
-        if (role->hoist && better(display.hoist, *role))
-            display.hoist = role;
+        if (!role) continue;
+        if (role->color && better(display.color, *role)) display.color = role;
+        if (role->has_icon && better(display.icon, *role)) display.icon = role;
+        if (role->hoist && better(display.hoist, *role)) display.hoist = role;
     }
     return display;
 }
@@ -70,10 +64,8 @@ inline const RoleRecord* role_display_next(u64 guild_id, ConstSlice<RoleRecord> 
     const RoleRecord* next = nullptr;
     for (u32 index = 0; index < roles.count; ++index) {
         const auto& role = roles[index];
-        if (role.guild_id != guild_id || (previous && !role_before(*previous, role)))
-            continue;
-        if (!next || role_before(role, *next))
-            next = &role;
+        if (role.guild_id != guild_id || (previous && !role_before(*previous, role))) continue;
+        if (!next || role_before(role, *next)) next = &role;
     }
     return next;
 }
@@ -83,8 +75,7 @@ inline bool role_display_order(ConstSlice<RoleRecord> roles, Slice<u16> order) n
     if (roles.count > order.count || roles.count > 65'536 ||
         (roles.count != 0 && (!roles.data || !order.data)))
         return false;
-    for (u32 index = 0; index < roles.count; ++index)
-        order[index] = static_cast<u16>(index);
+    for (u32 index = 0; index < roles.count; ++index) order[index] = static_cast<u16>(index);
     heap_sort_shared(order.data, roles.count,
               [&](u16 left, u16 right) noexcept { return role_before(roles[left], roles[right]); });
     return true;
@@ -104,8 +95,7 @@ __declspec(noinline) inline RoleEditPolicy role_edit_policy(const ChatStateStore
     RoleEditPolicy policy{};
     policy.guild_id = guild_id;
     const auto* guild = chat_state_store_find_guild(state, guild_id);
-    if (!guild || !state.self_user_id)
-        return policy;
+    if (!guild || !state.self_user_id) return policy;
     if (guild->owner_id == state.self_user_id) {
         policy.allowed = policy.owner = true;
         return policy;
