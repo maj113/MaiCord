@@ -333,8 +333,10 @@ void application_android_pointer(EventType type, float x, float y, u8 flags) noe
     event.type = type;
     event.flags = flags;
     event.button = static_cast<u8>(PointerButton::left);
-    event.pointer = {x * scale, y * scale, type == EventType::pointer_down ? pointer_button_bit(PointerButton::left)
-                                                                           : u8{0}};
+    event.pointer = {x * scale, y * scale,
+                     type == EventType::pointer_down || type == EventType::pointer_move
+                         ? pointer_button_bit(PointerButton::left)
+                         : u8{0}};
     WindowEventResult result{};
     application_window_event(event, &result);
 }

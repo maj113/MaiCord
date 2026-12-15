@@ -320,7 +320,12 @@ a card jumps to its message in the chat.
 A text form that asks for text (Create Thread, Create Channel, a name, a colour) is a page of its own under the status
 bar and above the keyboard (`TextFormContent::page`), as Discord's Create Thread: its parts from the top, a 48 dp field
 and 48 dp buttons; a confirmation stays a centred alert. Create Channel (not a category) picks its type under the name:
-Text, Voice and Forum, and on a community server Announcement and Stage.
+Text, Voice and Forum, and on a community server Announcement and Stage. An open form takes every gesture: a tap is
+its click, and nothing reaches the pages, the stack or the lists under it (`form_gesture`). The colour picker (a
+theme's colours, the profile's colours, a role's) is such a page, as Discord's mobile colour sheet: a 220 dp
+saturation and brightness square and a 28 dp hue slider that a finger drags (a pan from them drags as a mouse; any
+other pan scrolls the page), the hex field, the suggested swatches, and Cancel and Apply. It opens on the square
+without the keyboard (a tap on the field brings it) and has no eyedropper (Android has no screen to pick from).
 
 A thread's chat has no bar of thread actions under its header, as Discord's thread page: a long press on the header's
 name opens the thread's sheet (Join, Leave, Unarchive and the channel rows), and a message sent joins the thread.

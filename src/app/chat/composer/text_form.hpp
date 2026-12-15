@@ -125,6 +125,12 @@ struct ApplicationColorPickerRequest {
 bool application_color_picker_open(const ApplicationColorPickerRequest& request) noexcept;
 // Screen readers set a colour picker's slider under `point` (the square's saturation in 0-100, the hue in 0-360).
 bool application_text_form_set_slider(UiPoint point, double value) noexcept;
+#if defined(MAICORD_TOUCH_SHELL)
+// A finger over the open form (the touch shell gives it every gesture): whether a pan from a DIP point drags the
+// pointer (a colour picker's square or hue bar), else the pan scrolls the form by `delta` DIPs.
+bool application_text_form_touch_drag(float x, float y) noexcept;
+void application_text_form_touch_scroll(float delta) noexcept;
+#endif
 // A modal form takes the input from the chat surface. Text input, drags, typing and the popup end, and the draft
 // loses the focus. Returns whether the draft had the focus.
 bool application_form_take_input() noexcept;

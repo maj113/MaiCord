@@ -210,7 +210,8 @@ bool project(ApplicationTextForm* form) noexcept {
         content.qr_caption = request.qr_caption;
         if (request.picker) {
             content.color = form->color;
-            content.color.eyedropper = !g_eyedropper_unavailable;
+            // Android has no screen to pick a colour from (screen_color_pick_start refuses): no eyedropper.
+            content.color.eyedropper = !kUiTouchShell && !g_eyedropper_unavailable;
             content.color.picking = form->color_picking;
         }
     }
@@ -785,6 +786,11 @@ bool application_text_form_open(const ApplicationTextFormRequest& request) noexc
             application_text_form_close();
             return false;
         }
+#if defined(MAICORD_TOUCH_SHELL)
+        // A touch page's colour picker opens on its square: the store stays attached (attach needs a bound field),
+        // and the keyboard waits for a tap on the hex field (focus_field binds it again).
+        if (request.picker && touch_page(form)) secure_text_store_unbind(&form->store);
+#endif
         secure_text_store_set_window_focus(&form->store, application_window_keyboard_focus());
     }
     reset_caret(form);
@@ -847,6 +853,20 @@ bool application_color_picker_open(const ApplicationColorPickerRequest& picker) 
     request.color_save = picker.save;
     return application_text_form_open(request);
 }
+
+#if defined(MAICORD_TOUCH_SHELL)
+bool application_text_form_touch_drag(float x, float y) noexcept {
+    const auto* form = current_form();
+    if (!form || !form->editable) return false;
+    const auto element = text_form_hit_test(form->scene, x, y);
+    return element == TextFormElement::color_field || element == TextFormElement::color_hue;
+}
+
+void application_text_form_touch_scroll(float delta) noexcept {
+    auto* form = current_form();
+    if (form && text_form_scroll(&form->scene, delta)) refresh(form);
+}
+#endif
 
 bool application_text_form_set_slider(UiPoint point, double value) noexcept {
     auto* form = g_app.text_form;

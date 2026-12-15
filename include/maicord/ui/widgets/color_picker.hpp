@@ -16,6 +16,10 @@ inline constexpr float kColorPickerFieldHeight = 150;
 inline constexpr float kColorPickerHueHeight = 12;
 inline constexpr float kColorPickerSwatch = 32;
 inline constexpr float kColorPickerSwatchGap = 12;
+// On a touch page (Discord's mobile colour sheet: a large saturation/value area and a hue slider a finger holds): the
+// square and the bar are taller, the bar's thumb with them.
+inline constexpr float kColorPickerTouchFieldHeight = 220;
+inline constexpr float kColorPickerTouchHueHeight = 28;
 
 u32 color_picker_rgb(ColorPickerHsv hsv) noexcept;
 // 0xRRGGBB as HSV. A grey keeps `previous`'s hue, so dragging through greys never makes the hue bar jump.

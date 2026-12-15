@@ -20,6 +20,7 @@
 #include "../chat/messages/interaction.hpp"
 #include "../chat/composer/input.hpp"
 #include "../chat/composer/composer.hpp"
+#include "../chat/composer/text_form.hpp"
 #include "../chat/messages/edit.hpp"
 #include "../voice/application_voice_message.hpp"
 #include "../chat/threads/browser.hpp"
@@ -339,6 +340,33 @@ void click(float x, float y) noexcept {
     if (g_app.message_composer_scene.active && !ui_widget_handle_equal(composer.hovered, ui_widget_invalid_handle()) &&
         ui_widget_manager_hover(&composer, ui_widget_invalid_handle()) && !refresh_message_composer_ui())
         log_write(LogLevel::warning, "ui", "touch_composer_hover_failed");
+}
+
+// A form over the pages (a colour picker, a name, a confirmation) takes every gesture, and none reaches the pages, the
+// stack or the lists under it: a tap is its click, a pan from its colour square or hue bar drags as the mouse does
+// (pointer down, moves, up), and any other pan scrolls the form. False while no form is open.
+bool g_form_drag;
+bool form_gesture(const UiGestureEvent& event) noexcept {
+    if (!g_app.text_form) return g_form_drag = false;
+    switch (event.kind) {
+    case UiGestureKind::tap: click(event.x, event.y); break;
+    case UiGestureKind::pan_start:
+        g_form_drag = application_text_form_touch_drag(event.x - event.dx, event.y - event.dy);
+        if (g_form_drag) application_android_pointer(EventType::pointer_down, event.x - event.dx, event.y - event.dy);
+        [[fallthrough]];
+    case UiGestureKind::pan:
+        if (g_form_drag) application_android_pointer(EventType::pointer_move, event.x, event.y);
+        else application_text_form_touch_scroll(-event.dy);
+        break;
+    case UiGestureKind::pan_end:
+    case UiGestureKind::cancel:
+        if (g_form_drag) application_android_pointer(EventType::pointer_up, event.x, event.y);
+        g_form_drag = false;
+        break;
+    default: break;
+    }
+    application_request_frame();
+    return true;
 }
 
 // A finger holds a settings slider: its horizontal drag is the mouse's (pointer down, moves, up).
@@ -724,7 +752,7 @@ void application_touch_shell_gesture(const UiGestureEvent& raw, u64 now_us) noex
     // Scan QR Code's page and a shown media viewer take every gesture; then the sheets and the messages' own gestures
     // come first (a tap on a sheet held lower moves onto its place).
     if (application_touch_qr_scanner_gesture(input, now_us) ||
-        (viewer_front() && application_touch_viewer_gesture(input, now_us)))
+        (viewer_front() && application_touch_viewer_gesture(input, now_us)) || form_gesture(input))
         return;
     // The login page covers the shell, which stays laid out beneath it (Settings opened from the login page stand over
     // both): its gestures are the page's clicks and context menus alone, so a tap on its lower controls never reaches

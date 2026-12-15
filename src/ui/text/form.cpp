@@ -241,8 +241,15 @@ bool build(TextFormScene* scene) noexcept {
             // eyedropper is a square button.
             kind = UiWidgetKind::button;
             const float side = ui_theme_metrics(scene->theme_styles).control_height;
-            style.height = ui_layout_fixed(element == TextFormElement::color_field ? kColorPickerFieldHeight
-                                           : element == TextFormElement::color_hue ? kColorPickerHueHeight
+#if defined(MAICORD_TOUCH_SHELL)
+            const bool page = scene->content.page;
+            const float field = page ? kColorPickerTouchFieldHeight : kColorPickerFieldHeight;
+            const float hue = page ? kColorPickerTouchHueHeight : kColorPickerHueHeight;
+#else
+            constexpr float field = kColorPickerFieldHeight, hue = kColorPickerHueHeight;
+#endif
+            style.height = ui_layout_fixed(element == TextFormElement::color_field ? field
+                                           : element == TextFormElement::color_hue ? hue
                                                                                    : side);
             if (element == TextFormElement::eyedropper) style.width = ui_layout_fixed(side);
         } else if (element == TextFormElement::edit) {
@@ -584,6 +591,11 @@ bool text_form_update(TextFormScene* scene, const TextFormContent& content, cons
     ui_widget_manager_reconcile_input(&scene->widgets);
     if (changed) ++scene->revision;
     if (!was_active || text_form_focused(*scene) == TextFormElement::count) {
+#if defined(MAICORD_TOUCH_SHELL)
+        // A touch page's colour picker opens on its square, without the keyboard: a tap on the field brings it.
+        if (content.page && content.picker && content.editable)
+            return text_form_focus(scene, TextFormElement::color_field);
+#endif
         if (!content.confirmation_only && content.editable && !collapsed)
             return text_form_focus(scene, TextFormElement::edit);
         if (content.choices.count && content.editable)

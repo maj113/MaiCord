@@ -62,7 +62,8 @@ void application_android_keyed() noexcept;
 // A key's press and release, as the window's: Back's Escape, the keyboard's action key and the password's Backspace.
 void application_android_press(Key key) noexcept;
 // A left-button pointer event at a DIP point as the window's, at its pixel: the touch shell's clicks, context menus and
-// slider drags, and a text field's taps (only pointer_down holds the button).
+// drags (a slider, a colour picker), and a text field's taps. pointer_down and pointer_move hold the button: a move
+// is sent only while a finger drags.
 void application_android_pointer(EventType type, float x, float y, u8 flags = 0) noexcept;
 // The focused field lets the focus go and the keyboard hides; it comes back only when the user taps a field. The
 // adapter calls it when the field's page leaves or a sheet covers it.
