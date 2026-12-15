@@ -72,8 +72,7 @@ TagSlot g_tags[kTagSlots];
 u8 current_tag() noexcept {
     const LONG thread = static_cast<LONG>(GetCurrentThreadId());
     for (TagSlot& slot : g_tags)
-        if (slot.thread == thread)
-            return static_cast<u8>(slot.tag);
+        if (slot.thread == thread) return static_cast<u8>(slot.tag);
     return 0;
 }
 
@@ -81,8 +80,7 @@ u32 owner_of(const void* address) noexcept {
     const u64 at = reinterpret_cast<u64>(address);
     const u32 count = static_cast<u32>(g_module_count);
     for (u32 i = 0; i < count; ++i)
-        if (at - g_modules[i].base < g_modules[i].size)
-            return i;
+        if (at - g_modules[i].base < g_modules[i].size) return i;
     return kOwnerNone;
 }
 
@@ -91,8 +89,7 @@ u32 live_slot(u64 address) noexcept {
 }
 
 void live_insert(void* address, usize bytes, u32 owner) noexcept {
-    if (!address || owner == kOwnerNone || !g_live)
-        return;
+    if (!address || owner == kOwnerNone || !g_live) return;
     const u64 key = reinterpret_cast<u64>(address);
     const u32 stored = static_cast<u32>(bytes > 0xFFFF'FFFFull ? 0xFFFF'FFFFull : bytes ? bytes : 1);
     AcquireSRWLockExclusive(&g_live_lock);
@@ -100,8 +97,7 @@ void live_insert(void* address, usize bytes, u32 owner) noexcept {
         ++g_live_dropped;
     } else {
         u32 slot = live_slot(key);
-        while (g_live[slot].bytes && g_live[slot].address != key)
-            slot = (slot + 1) & (kLiveCapacity - 1);
+        while (g_live[slot].bytes && g_live[slot].address != key) slot = (slot + 1) & (kLiveCapacity - 1);
         if (g_live[slot].bytes) {
             // A block freed through an unhooked path was reused.
             OwnerModule& previous = g_modules[g_live[slot].owner];
@@ -120,14 +116,12 @@ void live_insert(void* address, usize bytes, u32 owner) noexcept {
 
 // Removes a block and returns its owner (kOwnerNone when untracked).
 u32 live_remove(const void* address) noexcept {
-    if (!address || !g_live)
-        return kOwnerNone;
+    if (!address || !g_live) return kOwnerNone;
     const u64 key = reinterpret_cast<u64>(address);
     u32 owner = kOwnerNone;
     AcquireSRWLockExclusive(&g_live_lock);
     u32 slot = live_slot(key);
-    while (g_live[slot].bytes && g_live[slot].address != key)
-        slot = (slot + 1) & (kLiveCapacity - 1);
+    while (g_live[slot].bytes && g_live[slot].address != key) slot = (slot + 1) & (kLiveCapacity - 1);
     if (g_live[slot].bytes) {
         owner = g_live[slot].owner;
         InterlockedAdd64(&g_modules[owner].heap_live_bytes, -static_cast<LONG64>(g_live[slot].bytes));
@@ -154,13 +148,11 @@ u32 live_remove(const void* address) noexcept {
 void base_insert(OwnedBase* table, u32* count, u32 capacity, u64 base, u32 owner) noexcept {
     AcquireSRWLockExclusive(&g_base_lock);
     u32 at = 0;
-    while (at < *count && table[at].base < base)
-        ++at;
+    while (at < *count && table[at].base < base) ++at;
     if (at < *count && table[at].base == base) {
         table[at].owner = owner;
     } else if (*count < capacity) {
-        for (u32 i = *count; i > at; --i)
-            table[i] = table[i - 1];
+        for (u32 i = *count; i > at; --i) table[i] = table[i - 1];
         table[at] = {base, owner};
         ++*count;
     }
@@ -171,8 +163,7 @@ void base_remove(OwnedBase* table, u32* count, u64 base) noexcept {
     AcquireSRWLockExclusive(&g_base_lock);
     for (u32 at = 0; at < *count; ++at)
         if (table[at].base == base) {
-            for (u32 i = at + 1; i < *count; ++i)
-                table[i - 1] = table[i];
+            for (u32 i = at + 1; i < *count; ++i) table[i - 1] = table[i];
             --*count;
             break;
         }
@@ -183,21 +174,15 @@ u32 base_find(const OwnedBase* table, u32 count, u64 base) noexcept {
     u32 low = 0, high = count;
     while (low < high) {
         const u32 mid = (low + high) / 2;
-        if (table[mid].base < base)
-            low = mid + 1;
-        else
-            high = mid;
+        if (table[mid].base < base) low = mid + 1;
+        else high = mid;
     }
     return low < count && table[low].base == base ? table[low].owner : kOwnerNone;
 }
 
 // One hook per (export, provider): CRT pointers must return to the CRT that
 // allocated them, so msvcrt and ucrtbase each have their own set.
-enum class Provider : u8 {
-    any,
-    msvcrt,
-    ucrt
-};
+enum class Provider : u8 { any, msvcrt, ucrt };
 struct Hook {
     const char* name;
     void* replacement;
@@ -389,10 +374,8 @@ Hook g_hooks[] = {
 bool wide_has(const wchar_t* name, const wchar_t* needle) noexcept {
     for (const wchar_t* at = name; *at; ++at) {
         u32 k = 0;
-        while (needle[k] && at[k] && ((at[k] | 32) == (needle[k] | 32)))
-            ++k;
-        if (!needle[k])
-            return true;
+        while (needle[k] && at[k] && ((at[k] | 32) == (needle[k] | 32))) ++k;
+        if (!needle[k]) return true;
     }
     return false;
 }
@@ -400,8 +383,7 @@ bool wide_has(const wchar_t* name, const wchar_t* needle) noexcept {
 u32 module_named(const wchar_t* needle) noexcept {
     const u32 count = static_cast<u32>(g_module_count);
     for (u32 i = 0; i < count; ++i)
-        if (wide_has(g_modules[i].name, needle))
-            return i;
+        if (wide_has(g_modules[i].name, needle)) return i;
     return kOwnerNone;
 }
 
@@ -425,10 +407,8 @@ void patch_module(u32 index) noexcept {
                 (hook.provider == Provider::any && (slot_in(current, msvcrt) || slot_in(current, ucrt))))
                 return false;
             void** original = static_cast<void**>(hook.original);
-            if (!*original)
-                *original = reinterpret_cast<void*>(current);
-            if (*original != reinterpret_cast<void*>(current))
-                return true;
+            if (!*original) *original = reinterpret_cast<void*>(current);
+            if (*original != reinterpret_cast<void*>(current)) return true;
             DWORD old = 0;
             if (VirtualProtect(&slot->u1.Function, sizeof(u64), PAGE_READWRITE, &old)) {
                 slot->u1.Function = reinterpret_cast<u64>(hook.replacement);
@@ -440,36 +420,29 @@ void patch_module(u32 index) noexcept {
 }
 
 void scan_modules() noexcept {
-    if (InterlockedCompareExchange(&g_scanning, 1, 0) != 0)
-        return;
+    if (InterlockedCompareExchange(&g_scanning, 1, 0) != 0) return;
     InterlockedExchange(&g_pending, 0);
     AcquireSRWLockShared(&g_module_lock);
     const u32 count = static_cast<u32>(g_module_count);
     for (u32 i = 0; i < count; ++i) {
         OwnerModule& module = g_modules[i];
-        if (module.patched || module.excluded)
-            continue;
-        if (imports_bound(reinterpret_cast<u8*>(module.base)))
-            patch_module(i);
-        else
-            InterlockedExchange(&g_pending, 1);
+        if (module.patched || module.excluded) continue;
+        if (imports_bound(reinterpret_cast<u8*>(module.base))) patch_module(i);
+        else InterlockedExchange(&g_pending, 1);
     }
     ReleaseSRWLockShared(&g_module_lock);
     InterlockedExchange(&g_scanning, 0);
 }
 
 void scan_if_pending() noexcept {
-    if (g_pending)
-        scan_modules();
+    if (g_pending) scan_modules();
 }
 
 void add_module(void* base, u32 size, const wchar_t* name, u32 length) noexcept {
     const u32 count = static_cast<u32>(g_module_count);
     for (u32 i = 0; i < count; ++i)
-        if (g_modules[i].base == reinterpret_cast<u64>(base))
-            return;
-    if (count == kOwnerModuleCapacity)
-        return;
+        if (g_modules[i].base == reinterpret_cast<u64>(base)) return;
+    if (count == kOwnerModuleCapacity) return;
     OwnerModule& module = g_modules[count];
     module.base = reinterpret_cast<u64>(base);
     module.size = size;
@@ -491,8 +464,7 @@ bool owners_initialize(void* (*allocate)(u64 bytes), u64* range_begin, u64* rang
     const u64 region_bytes = (sizeof(OwnedBase) * kRegionCapacity + 4095) & ~4095ull;
     const u64 bytes = module_bytes + region_bytes + sizeof(LiveBlock) * u64{kLiveCapacity};
     auto* memory = static_cast<u8*>(allocate(bytes));
-    if (!memory)
-        return false;
+    if (!memory) return false;
     g_modules = reinterpret_cast<OwnerModule*>(memory);
     g_regions = reinterpret_cast<OwnedBase*>(memory + module_bytes);
     g_live = reinterpret_cast<LiveBlock*>(memory + module_bytes + region_bytes);
@@ -514,39 +486,32 @@ bool owners_initialize(void* (*allocate)(u64 bytes), u64* range_begin, u64* rang
 }
 
 void owners_module_loaded(void* base, u32 size, const wchar_t* name, u32 name_length) noexcept {
-    if (!g_modules)
-        return;
+    if (!g_modules) return;
     add_module(base, size, name, name_length);
     scan_modules();
 }
 
 void owners_module_unloaded(void* base) noexcept {
-    if (!g_modules)
-        return;
+    if (!g_modules) return;
     AcquireSRWLockExclusive(&g_module_lock);
     const u32 count = static_cast<u32>(g_module_count);
     for (u32 i = 0; i < count; ++i)
-        if (g_modules[i].base == reinterpret_cast<u64>(base))
-            g_modules[i].excluded = true;
+        if (g_modules[i].base == reinterpret_cast<u64>(base)) g_modules[i].excluded = true;
     ReleaseSRWLockExclusive(&g_module_lock);
 }
 
 void owners_scan() noexcept {
-    if (g_modules)
-        scan_modules();
+    if (g_modules) scan_modules();
 }
 
-u32 owners_module_count() noexcept {
-    return static_cast<u32>(g_module_count);
-}
+u32 owners_module_count() noexcept { return static_cast<u32>(g_module_count); }
 
 const OwnerModule* owners_module(u32 index) noexcept {
     return index < static_cast<u32>(g_module_count) ? &g_modules[index] : nullptr;
 }
 
 u32 owners_region_owner(u64 allocation_base) noexcept {
-    if (!g_regions)
-        return kOwnerNone;
+    if (!g_regions) return kOwnerNone;
     AcquireSRWLockShared(&g_base_lock);
     const u32 owner = base_find(g_regions, g_region_count, allocation_base);
     ReleaseSRWLockShared(&g_base_lock);
@@ -564,14 +529,11 @@ void owners_set_tag(u32 tag) noexcept {
     const LONG thread = static_cast<LONG>(GetCurrentThreadId());
     for (TagSlot& slot : g_tags)
         if (slot.thread == thread) {
-            if (tag)
-                slot.tag = static_cast<LONG>(tag);
-            else
-                InterlockedExchange(&slot.thread, 0);
+            if (tag) slot.tag = static_cast<LONG>(tag);
+            else InterlockedExchange(&slot.thread, 0);
             return;
         }
-    if (!tag)
-        return;
+    if (!tag) return;
     for (TagSlot& slot : g_tags)
         if (InterlockedCompareExchange(&slot.thread, thread, 0) == 0) {
             slot.tag = static_cast<LONG>(tag);
@@ -580,17 +542,14 @@ void owners_set_tag(u32 tag) noexcept {
 }
 
 void owners_block_totals(u32 owner, u64* bytes_by_tag, u64* bytes_by_size) noexcept {
-    if (!g_live)
-        return;
+    if (!g_live) return;
     AcquireSRWLockShared(&g_live_lock);
     for (u32 i = 0; i < kLiveCapacity; ++i) {
         const LiveBlock& block = g_live[i];
-        if (!block.bytes || block.owner != owner)
-            continue;
+        if (!block.bytes || block.owner != owner) continue;
         bytes_by_tag[block.tag & (kOwnerTagCount - 1)] += block.bytes;
         u32 bucket = 0;
-        for (u64 limit = 1024; bucket + 1 < kOwnerSizeBuckets && block.bytes >= limit; limit *= 4)
-            ++bucket;
+        for (u64 limit = 1024; bucket + 1 < kOwnerSizeBuckets && block.bytes >= limit; limit *= 4) ++bucket;
         bytes_by_size[bucket] += block.bytes;
     }
     ReleaseSRWLockShared(&g_live_lock);

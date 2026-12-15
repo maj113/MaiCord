@@ -12,7 +12,6 @@ import subprocess
 
 import optimal_deflate
 
-STAGES = {'vs': 0, 'ps': 1, 'cs': 2}
 STAGE_KIND = {'vs': 'vert', 'ps': 'frag', 'cs': 'comp'}
 # glsl_shader.hpp: the payload of one shader.
 ENTRY_STAGE = {'ps': 1, 'vs': 2}

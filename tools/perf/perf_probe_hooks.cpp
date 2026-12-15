@@ -76,10 +76,8 @@ void STDMETHODCALLTYPE hook_shader(ID3D11DeviceContext* c, Shader* s, ID3D11Clas
 HRESULT STDMETHODCALLTYPE hook_map(ID3D11DeviceContext* c, ID3D11Resource* r, UINT s, D3D11_MAP type, UINT flags,
                                    D3D11_MAPPED_SUBRESOURCE* mapped) noexcept {
     InterlockedIncrement64(&g_gpu_api.maps);
-    if (type == D3D11_MAP_WRITE_DISCARD)
-        InterlockedIncrement64(&g_gpu_api.map_discards);
-    else if (type == D3D11_MAP_WRITE_NO_OVERWRITE)
-        InterlockedIncrement64(&g_gpu_api.map_no_overwrites);
+    if (type == D3D11_MAP_WRITE_DISCARD) InterlockedIncrement64(&g_gpu_api.map_discards);
+    else if (type == D3D11_MAP_WRITE_NO_OVERWRITE) InterlockedIncrement64(&g_gpu_api.map_no_overwrites);
     owners_set_tag(kStartupTagMap);
     const HRESULT result =
         context_original<HRESULT(STDMETHODCALLTYPE*)(ID3D11DeviceContext*, ID3D11Resource*, UINT, D3D11_MAP, UINT,
@@ -222,8 +220,7 @@ namespace perf_probe_detail {
 
 // Patches one context vtable; a slot already holding a hook stays as is.
 u32 install_context_hooks(void* context, bool context1) noexcept {
-    if (!context)
-        return 0;
+    if (!context) return 0;
     struct Slot {
         u32 index;
         void* replacement;
@@ -259,11 +256,9 @@ u32 install_context_hooks(void* context, bool context1) noexcept {
     void** table = *static_cast<void***>(context);
     u32 installed = 0;
     for (const Slot& slot : slots) {
-        if ((slot.index >= 112 && !context1) || table[slot.index] == slot.replacement)
-            continue;
+        if ((slot.index >= 112 && !context1) || table[slot.index] == slot.replacement) continue;
         DWORD old = 0;
-        if (!VirtualProtect(&table[slot.index], sizeof(void*), PAGE_READWRITE, &old))
-            continue;
+        if (!VirtualProtect(&table[slot.index], sizeof(void*), PAGE_READWRITE, &old)) continue;
         g_context_original[slot.index] = table[slot.index];
         table[slot.index] = slot.replacement;
         VirtualProtect(&table[slot.index], sizeof(void*), old, &old);
@@ -281,10 +276,8 @@ namespace {
 bool gpu_replay_target(D3D11Renderer& renderer) noexcept {
     if (g_replay.target && g_replay.width == renderer.width && g_replay.height == renderer.height)
         return true;
-    if (g_replay.target)
-        g_replay.target->Release();
-    if (g_replay.texture)
-        g_replay.texture->Release();
+    if (g_replay.target) g_replay.target->Release();
+    if (g_replay.texture) g_replay.texture->Release();
     g_replay.target = nullptr;
     g_replay.texture = nullptr;
     ID3D11Resource* source = nullptr;
@@ -295,10 +288,8 @@ bool gpu_replay_target(D3D11Renderer& renderer) noexcept {
         back_buffer->GetDesc(&description);
         back_buffer->Release();
     }
-    if (source)
-        source->Release();
-    if (!description.Width)
-        return false;
+    if (source) source->Release();
+    if (!description.Width) return false;
     description.Width = renderer.width;
     description.Height = renderer.height;
     description.MipLevels = description.ArraySize = 1;
@@ -377,10 +368,8 @@ u32 tracked_lower_bound(u64 base) noexcept {
     u32 low = 0, high = g_tracked_count;
     while (low < high) {
         const u32 mid = (low + high) / 2;
-        if (g_tracked[mid].base < base)
-            low = mid + 1;
-        else
-            high = mid;
+        if (g_tracked[mid].base < base) low = mid + 1;
+        else high = mid;
     }
     return low;
 }
@@ -390,8 +379,7 @@ u32 tracked_lower_bound(u64 base) noexcept {
 namespace {
 
 void track_reserve(void* address, u64 bytes, void* const* frames) noexcept {
-    if (!g_tracked || !address)
-        return;
+    if (!g_tracked || !address) return;
     AcquireSRWLockExclusive(&g_tracked_lock);
     if (g_tracked_count == kTrackedCapacity) {
         ++g_tracked_overflow;
@@ -405,8 +393,7 @@ void track_reserve(void* address, u64 bytes, void* const* frames) noexcept {
             TrackedRegion& region = g_tracked[at];
             region.base = base;
             region.bytes = bytes;
-            for (u32 i = 0; i < kSiteFrames; ++i)
-                region.frames[i] = reinterpret_cast<u64>(frames[i]);
+            for (u32 i = 0; i < kSiteFrames; ++i) region.frames[i] = reinterpret_cast<u64>(frames[i]);
             ++g_tracked_count;
         }
     }
@@ -414,8 +401,7 @@ void track_reserve(void* address, u64 bytes, void* const* frames) noexcept {
 }
 
 void track_release(void* address) noexcept {
-    if (!g_tracked || !address)
-        return;
+    if (!g_tracked || !address) return;
     AcquireSRWLockExclusive(&g_tracked_lock);
     const u64 base = reinterpret_cast<u64>(address);
     const u32 at = tracked_lower_bound(base);
@@ -511,8 +497,7 @@ u32 install_import_hooks() noexcept {
         false, [&](u32 i, IMAGE_THUNK_DATA64* slot) noexcept {
             Hook& hook = hooks[i];
             DWORD old = 0;
-            if (!VirtualProtect(&slot->u1.Function, sizeof(u64), PAGE_READWRITE, &old))
-                return false;
+            if (!VirtualProtect(&slot->u1.Function, sizeof(u64), PAGE_READWRITE, &old)) return false;
             *hook.original = reinterpret_cast<void*>(slot->u1.Function);
             slot->u1.Function = reinterpret_cast<u64>(hook.replacement);
             VirtualProtect(&slot->u1.Function, sizeof(u64), old, &old);
@@ -575,13 +560,11 @@ bool sample_process(ProcessSample* out, bool phase_begin) noexcept {
                     out->user_100ns = static_cast<u64>(process->user_time.QuadPart);
                     out->kernel_100ns = static_cast<u64>(process->kernel_time.QuadPart);
                     const auto* threads = reinterpret_cast<const SpiThread*>(process + 1);
-                    if (phase_begin)
-                        g_phase_thread_count = 0;
+                    if (phase_begin) g_phase_thread_count = 0;
                     for (u32 t = 0; t < process->threads; ++t) {
                         const u64 id = reinterpret_cast<u64>(threads[t].thread_id);
                         const u32 switches = threads[t].context_switches;
-                        if (id == g_main_thread_id)
-                            out->main_context_switches = switches;
+                        if (id == g_main_thread_id) out->main_context_switches = switches;
                         if (phase_begin) {
                             if (g_phase_thread_count < kThreadCapacity)
                                 g_phase_threads[g_phase_thread_count++] = {id, switches};
@@ -599,8 +582,7 @@ bool sample_process(ProcessSample* out, bool phase_begin) noexcept {
                     }
                     break;
                 }
-                if (!process->next)
-                    break;
+                if (!process->next) break;
                 at += process->next;
             }
         }
@@ -622,20 +604,17 @@ void sample_thread_stack(HANDLE thread, ThreadRow& row) noexcept {
         ULONG_PTR affinity;
         LONG priority, base_priority;
     } basic{};
-    if (g_query_thread(thread, 0, &basic, sizeof(basic), nullptr) < 0 || !basic.teb)
-        return;
+    if (g_query_thread(thread, 0, &basic, sizeof(basic), nullptr) < 0 || !basic.teb) return;
     const u64 base = reinterpret_cast<u64>(static_cast<const NT_TIB*>(basic.teb)->StackBase);
     const u64 deallocation = *reinterpret_cast<const u64*>(static_cast<const u8*>(basic.teb) + 0x1478);
-    if (base <= deallocation)
-        return;
+    if (base <= deallocation) return;
     u64 committed = 0;
     for (u64 at = deallocation; at < base;) {
         MEMORY_BASIC_INFORMATION info{};
         if (!VirtualQuery(reinterpret_cast<const void*>(at), &info, sizeof(info)) || !info.RegionSize)
             break;
         const u64 end = minimum<u64>(base, reinterpret_cast<u64>(info.BaseAddress) + info.RegionSize);
-        if (info.State == MEM_COMMIT)
-            committed += end - at;
+        if (info.State == MEM_COMMIT) committed += end - at;
         at = end;
     }
     row.stack_reserved = base - deallocation;
@@ -650,11 +629,9 @@ ThreadRow g_threads[kThreadCapacity];
 u32 g_thread_count = 0;
 
 void collect_threads(bool idle_baseline) noexcept {
-    if (!g_query_system || !g_query_thread)
-        return;
+    if (!g_query_system || !g_query_thread) return;
     ULONG needed = 0;
-    if (g_query_system(5, g_spi_buffer, kSpiBytes, &needed) < 0)
-        return;
+    if (g_query_system(5, g_spi_buffer, kSpiBytes, &needed) < 0) return;
     const u64 self = GetCurrentProcessId();
     for (u8* at = g_spi_buffer;;) {
         const auto* process = reinterpret_cast<const SpiProcess*>(at);
@@ -663,11 +640,9 @@ void collect_threads(bool idle_baseline) noexcept {
             for (u32 t = 0; t < process->threads; ++t) {
                 const u64 id = reinterpret_cast<u64>(threads[t].thread_id);
                 u32 slot = 0;
-                while (slot < g_thread_count && g_threads[slot].id != id)
-                    ++slot;
+                while (slot < g_thread_count && g_threads[slot].id != id) ++slot;
                 if (slot == g_thread_count) {
-                    if (g_thread_count == kThreadCapacity)
-                        continue;
+                    if (g_thread_count == kThreadCapacity) continue;
                     g_threads[g_thread_count++] = {id};
                 }
                 ThreadRow& row = g_threads[slot];
@@ -691,21 +666,18 @@ void collect_threads(bool idle_baseline) noexcept {
                                                reinterpret_cast<LPCWSTR>(row.start), &module) &&
                             K32GetModuleBaseNameW(GetCurrentProcess(), module, path, MAX_PATH)) {
                             row.module_base = reinterpret_cast<u64>(module);
-                            for (u32 c = 0; c < 39 && path[c]; ++c)
-                                row.module[c] = path[c];
+                            for (u32 c = 0; c < 39 && path[c]; ++c) row.module[c] = path[c];
                         }
                     }
                     ULONG64 cycles = 0;
-                    if (QueryThreadCycleTime(thread, &cycles))
-                        row.cycles = cycles;
+                    if (QueryThreadCycleTime(thread, &cycles)) row.cycles = cycles;
                     sample_thread_stack(thread, row);
                     CloseHandle(thread);
                 }
             }
             break;
         }
-        if (!process->next)
-            break;
+        if (!process->next) break;
         at += process->next;
     }
 }

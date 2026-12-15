@@ -23,11 +23,9 @@ void* region_take(u64 bytes) noexcept {
         g_region.base = static_cast<u8*>(VirtualAlloc(nullptr, kRegionBytes, MEM_RESERVE, PAGE_READWRITE));
         g_region.reserved = g_region.base ? kRegionBytes : 0;
     }
-    if (!g_region.base || bytes > g_region.reserved - g_region.used)
-        return nullptr;
+    if (!g_region.base || bytes > g_region.reserved - g_region.used) return nullptr;
     u8* at = g_region.base + g_region.used;
-    if (!VirtualAlloc(at, bytes, MEM_COMMIT, PAGE_READWRITE))
-        return nullptr;
+    if (!VirtualAlloc(at, bytes, MEM_COMMIT, PAGE_READWRITE)) return nullptr;
     g_region.used += bytes;
     g_region.committed += bytes;
     return at;
@@ -54,8 +52,7 @@ u64 message_id(u64 channel, u32 index) noexcept {
 // Index of the newest message at or before `id` in this channel's timeline.
 u32 message_index_at(u64 id) noexcept {
     const u64 at = (id >> 22) + kSnowflakeEpochMs;
-    if (at >= kLatestMessageMs)
-        return kMessagesPerChannel - 1;
+    if (at >= kLatestMessageMs) return kMessagesPerChannel - 1;
     const u64 back = (kLatestMessageMs - at + kMessageSpacingMs - 1) / kMessageSpacingMs;
     return back >= kMessagesPerChannel ? 0 : kMessagesPerChannel - 1 - static_cast<u32>(back);
 }
@@ -97,8 +94,7 @@ void append_iso(Json& j, u64 unix_ms) noexcept {
     text[16] = ':';
     two(text + 17, day_ms / 1'000 % 60);
     const char* tail = ".000000+00:00";
-    for (u32 i = 0; tail[i]; ++i)
-        text[19 + i] = tail[i];
+    for (u32 i = 0; tail[i]; ++i) text[19 + i] = tail[i];
     j.s("\"").s(text).s("\"");
 }
 
@@ -111,8 +107,7 @@ u32 guild_channel_count(u32 guild) noexcept {
     return guild == 0 ? perf_lab_channel_count() : 1 + kPerfOtherTextChannels + 2;
 }
 u32 guild_channel_kind(u32 guild, u32 channel) noexcept {
-    if (guild == 0)
-        return lab_channel_kind(channel);
+    if (guild == 0) return lab_channel_kind(channel);
     return channel == 0 ? 0 : channel <= kPerfOtherTextChannels ? 1 : 2;
 }
 
@@ -126,11 +121,9 @@ void append_user(Json& j, u32 user) noexcept {
     static const char* first[] = {"Ada", "Linus", "Grace", "Ken", "Margaret", "Dennis", "Barbara", "Edsger",
                                   "Frances", "Niklaus", "Radia", "Bjarne", "Hedy", "Tim", "Sophie", "Anders"};
     j.s(first[user % 16]).s(" ").n(user);
-    if (user % 9 == 3)
-        j.s(" \\u2728");
+    if (user % 9 == 3) j.s(" \\u2728");
     j.s("\",\"discriminator\":\"0\",\"avatar\":\"");
-    if (user % 7 == 2)
-        j.s("a_");
+    if (user % 7 == 2) j.s("a_");
     j.hex(0x5a17'0000'0000ull + user * 0x9e37ull, 16).hex(user * 0x1234567ull, 16);
     j.s("\",\"public_flags\":").n(user % 5 == 0 ? 64 : 0).s(",\"bot\":").s(user % 97 == 13 ? "true" : "false");
     j.s("}");
@@ -154,10 +147,8 @@ void append_role(Json& j, u32 guild, u32 role) noexcept {
 void append_guild(Json& j, u32 guild) noexcept {
     const u64 gid = perf_guild_id(guild);
     j.s("{\"id\":").id(gid).s(",\"properties\":{\"id\":").id(gid).s(",\"name\":\"");
-    if (guild == 0)
-        j.s("Perf Lab");
-    else
-        j.s("Guild ").n(guild).s(guild % 3 == 0 ? " \\u2728" : "");
+    if (guild == 0) j.s("Perf Lab");
+    else j.s("Guild ").n(guild).s(guild % 3 == 0 ? " \\u2728" : "");
     j.s("\",\"owner_id\":").id(perf_user_id(guild % kPerfUsers));
     j.s(",\"icon\":\"").hex(0xc0ffee00ull + guild, 16).hex(guild * 0x77ull, 16).s("\"");
     j.s(",\"description\":null,\"verification_level\":1,\"default_message_notifications\":1,"
@@ -196,8 +187,7 @@ void append_guild(Json& j, u32 guild) noexcept {
             j.s(",\"last_message_id\":").id(message_id(cid, kMessagesPerChannel - 1))
                 .s(",\"topic\":\"Synthetic channel ").n(c).s(" topic with a **bold** word\",\"nsfw\":false,"
                 "\"rate_limit_per_user\":0");
-        else
-            j.s(",\"bitrate\":64000,\"user_limit\":0");
+        else j.s(",\"bitrate\":64000,\"user_limit\":0");
         j.s(",\"permission_overwrites\":[");
         if (guild != 0 && c % 7 == 6)
             j.s("{\"id\":").id(perf_role_id(guild, 2)).s(",\"type\":0,\"allow\":\"1024\",\"deny\":\"0\"}");
@@ -224,8 +214,7 @@ void append_private_channel(Json& j, u32 index) noexcept {
     j.s("\",\"icon\":null,\"owner_id\":").id(perf_user_id(index % kPerfUsers)).s(",\"last_message_id\":")
         .id(message_id(perf_private_id(index), kMessagesPerChannel - 1));
     j.s(",\"recipient_ids\":[");
-    for (u32 r = 0; r < 5; ++r)
-        j.c(r).id(perf_user_id((index * 3 + r) % kPerfUsers));
+    for (u32 r = 0; r < 5; ++r) j.c(r).id(perf_user_id((index * 3 + r) % kPerfUsers));
     j.s("]}");
 }
 
@@ -284,8 +273,7 @@ u32 build_ready(char* output, u32 capacity) noexcept {
     u32 entry = 0;
     for (u32 g = 0; g < kPerfGuilds; ++g)
         for (u32 c = 0; c < guild_channel_count(g); ++c) {
-            if (guild_channel_kind(g, c) != 1)
-                continue;
+            if (guild_channel_kind(g, c) != 1) continue;
             const u64 cid = perf_channel_id(g, c);
             const u32 unread = (g + c) % 5 == 0 ? 12 : 0;
             j.c(entry++).s("{\"id\":").id(cid).s(",\"last_message_id\":")
@@ -333,10 +321,8 @@ void append_message(Json& j, u64 guild, u64 channel, u32 index, bool reference_d
     j.s(",\"timestamp\":");
     append_iso(j, message_time(index));
     j.s(",\"edited_timestamp\":");
-    if (index % 17 == 5)
-        append_iso(j, message_time(index) + 30'000);
-    else
-        j.s("null");
+    if (index % 17 == 5) append_iso(j, message_time(index) + 30'000);
+    else j.s("null");
     j.s(",\"tts\":false,\"mention_everyone\":false,\"pinned\":false,\"flags\":0,\"mention_roles\":[],\"content\":\"");
     switch (shape) {
     case 0:
@@ -403,8 +389,7 @@ void append_message(Json& j, u64 guild, u64 channel, u32 index, bool reference_d
         j.s("{\"id\":").id(attachment).s(",\"filename\":\"").s(name).s("\",\"size\":").n(width * height);
         append_attachment_urls(j, channel, attachment, name);
         j.s(",\"width\":").n(width).s(",\"height\":").n(height).s(",\"content_type\":\"").s(type).s("\"");
-        if (shape != 2)
-            j.s(",\"flags\":0");
+        if (shape != 2) j.s(",\"flags\":0");
         j.s("}");
     }
     j.s("],\"embeds\":[");
@@ -437,8 +422,7 @@ void append_message(Json& j, u64 guild, u64 channel, u32 index, bool reference_d
     if (shape == 5 && !reference_depth && index > 0) {
         j.s(",\"message_reference\":{\"type\":0,\"message_id\":").id(message_id(channel, index - 1))
             .s(",\"channel_id\":").id(channel);
-        if (guild)
-            j.s(",\"guild_id\":").id(guild);
+        if (guild) j.s(",\"guild_id\":").id(guild);
         j.s("},\"referenced_message\":");
         append_message(j, guild, channel, index - 1, true);
     }

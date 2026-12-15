@@ -133,8 +133,7 @@ struct Module {
 Module* g_module = nullptr;
 
 bool enqueue_event_locked(Module& m, const GatewayClientEvent& event, ConstSlice<u8> payload) noexcept {
-    if (m.event_count == kEventCapacity || payload.count > kEventPayloadBytes - m.event_used)
-        return false;
+    if (m.event_count == kEventCapacity || payload.count > kEventPayloadBytes - m.event_used) return false;
     QueuedEvent& slot = m.events[m.event_count++];
     slot.event = event;
     slot.offset = m.event_used;
@@ -157,8 +156,7 @@ bool publish(void* context, const GatewayClientEvent& event, ConstSlice<u8> payl
         }
         ReleaseSRWLockExclusive(&m.lock);
         SetEvent(m.gateway_event);
-        if (WaitForSingleObject(m.stop_event, 2) == WAIT_OBJECT_0)
-            return false;
+        if (WaitForSingleObject(m.stop_event, 2) == WAIT_OBJECT_0) return false;
         AcquireSRWLockExclusive(&m.lock);
     }
     ReleaseSRWLockExclusive(&m.lock);
@@ -171,8 +169,7 @@ bool route_and_publish(Module& m, Scratch& scratch, const char* name, Utf8View d
     envelope.opcode = 0;
     envelope.has_event_name = true;
     u32 name_bytes = 0;
-    while (name[name_bytes])
-        ++name_bytes;
+    while (name[name_bytes]) ++name_bytes;
     envelope.event_name = {{name, name_bytes}, 0, false};
     envelope.data = {data, 0, JsonValueKind::object};
     envelope.sequence = ++m.sequence;
@@ -185,8 +182,7 @@ bool route_and_publish(Module& m, Scratch& scratch, const char* name, Utf8View d
         envelope, {scratch.structurals, kScratchStructurals}, 64,
         {scratch.route, kGatewayClientDispatchPayloadCapacity}, {bulk, kGatewayBulkDeleteMaximumIds},
         kPerfSelfUserId, &event, &payload, &message_scratch);
-    if (!routed.ok())
-        return false;
+    if (!routed.ok()) return false;
     event.timestamp_ms = GetTickCount64();
     return publish(&m, event, payload);
 }
@@ -196,8 +192,7 @@ DWORD WINAPI ready_thread(void* context) noexcept {
     Module& m = *static_cast<Module*>(context);
     const u32 bytes = build_ready(m.ready_json, 16 * 1024 * 1024);
     m.counters.ready_json_bytes = bytes;
-    if (!bytes)
-        return 1;
+    if (!bytes) return 1;
     GatewayReady ready{};
     const Utf8View json{m.ready_json, bytes};
     const auto scan = json_scan_structurals_avx1(json, {m.ready_structurals, kReadyStructurals});
@@ -212,8 +207,7 @@ DWORD WINAPI ready_thread(void* context) noexcept {
          {m.projection_payload, kGatewayClientDispatchPayloadCapacity},
          {m.header, 4096}},
         ++m.sequence, GetTickCount64(), publish, nullptr, &m);
-    if (!projected.ok())
-        return 3;
+    if (!projected.ok()) return 3;
     GatewayClientEvent complete{};
     complete.kind = GatewayClientEventKind::dispatch;
     complete.dispatch_kind = GatewayClientDispatchKind::supplemental_state_complete;
@@ -235,8 +229,7 @@ bool push_work(Module& m, const Work& work) noexcept {
         ++m.work_count;
     }
     ReleaseSRWLockExclusive(&m.lock);
-    if (ok)
-        SetEvent(m.work_event);
+    if (ok) SetEvent(m.work_event);
     return ok;
 }
 
@@ -263,8 +256,7 @@ bool push_rest(Module& m, u64 request_id, u16 status, ConstSlice<u8> body) noexc
         ++m.counters.rest_responses;
     }
     ReleaseSRWLockExclusive(&m.lock);
-    if (ok)
-        SetEvent(m.response_event);
+    if (ok) SetEvent(m.response_event);
     return ok;
 }
 
@@ -337,8 +329,7 @@ u32 media_extent(MediaAssetKey key, u32 requested_width, u32 requested_height, u
         width = requested_width ? requested_width : 320;
         *height = requested_height ? requested_height : 240;
         break;
-    default:
-        break;
+    default: break;
     }
     while (width * *height > kMediaSlotBytes / 4) {
         width = (width + 1) / 2;
@@ -347,9 +338,7 @@ u32 media_extent(MediaAssetKey key, u32 requested_width, u32 requested_height, u
     return width;
 }
 
-bool media_animated(MediaAssetKey key) noexcept {
-    return (key.flags & media_asset_flag_animated) != 0;
-}
+bool media_animated(MediaAssetKey key) noexcept { return (key.flags & media_asset_flag_animated) != 0; }
 
 void serve_media(Module& m, const Work& work) noexcept {
     u32 height = 0;
@@ -360,10 +349,8 @@ void serve_media(Module& m, const Work& work) noexcept {
         AcquireSRWLockExclusive(&m.lock);
         const bool room = m.media_count < kMediaSlots - 1;
         ReleaseSRWLockExclusive(&m.lock);
-        if (room)
-            break;
-        if (WaitForSingleObject(m.stop_event, 1) == WAIT_OBJECT_0)
-            return;
+        if (room) break;
+        if (WaitForSingleObject(m.stop_event, 1) == WAIT_OBJECT_0) return;
     }
     AcquireSRWLockExclusive(&m.lock);
     const u32 slot = (m.media_head + m.media_count) % kMediaSlots;
@@ -441,16 +428,13 @@ void list_groups(ListGroup* groups) noexcept {
     groups[4] = {0, kPerfLabMembers - kPerfLabOnline, "offline"};
 }
 void append_group_id(Json& j, const ListGroup& group) noexcept {
-    if (group.name)
-        j.s("\"").s(group.name).s("\"");
-    else
-        j.id(group.id);
+    if (group.name) j.s("\"").s(group.name).s("\"");
+    else j.id(group.id);
 }
 
 void serve_member_sync(Module& m, const Work& work) noexcept {
     const u64 guild = work.a;
-    if (guild != perf_guild_id(0))
-        return;
+    if (guild != perf_guild_id(0)) return;
     ListGroup groups[5];
     list_groups(groups);
     const u32 first = work.e;
@@ -475,14 +459,12 @@ void serve_member_sync(Module& m, const Work& work) noexcept {
         }
         ++position;
         for (u32 i = 0; i < groups[g].count && position <= last; ++i, ++position, ++member_ordinal) {
-            if (position < first)
-                continue;
+            if (position < first) continue;
             const u32 user = 10'000 + member_ordinal;
             j.c(written++).s("{\"member\":{\"user\":");
             append_user(j, user);
             j.s(",\"roles\":[");
-            if (g < 3)
-                j.id(groups[g].id);
+            if (g < 3) j.id(groups[g].id);
             j.s("],\"joined_at\":\"2025-02-01T00:00:00+00:00\",\"nick\":null,\"mute\":false,\"deaf\":false,"
                 "\"presence\":{\"user\":{\"id\":")
                 .id(perf_user_id(user)).s("},\"status\":\"").s(g == 4 ? "offline" : status[member_ordinal % 3])
@@ -511,8 +493,7 @@ void serve_member_chunk(Module& m, const Work& work) noexcept {
             .s("],\"joined_at\":\"2025-02-01T00:00:00+00:00\",\"nick\":null,\"mute\":false,\"deaf\":false}");
     }
     j.s("],\"chunk_index\":0,\"chunk_count\":1,\"not_found\":[],\"nonce\":\"").n(work.b).s("\"}");
-    if (j.ok)
-        route_and_publish(m, m.service, "GUILD_MEMBERS_CHUNK", {m.service.json, j.used()});
+    if (j.ok) route_and_publish(m, m.service, "GUILD_MEMBERS_CHUNK", {m.service.json, j.used()});
 }
 
 void churn_message(Module& m, Scratch& scratch, u64 channel, u64 guild, u64 tick) noexcept;
@@ -530,12 +511,10 @@ DWORD WINAPI work_thread(void* context) noexcept {
         }
         ReleaseSRWLockExclusive(&m.lock);
         if (work.kind == WorkKind::none) {
-            if (WaitForMultipleObjects(2, handles, FALSE, INFINITE) == WAIT_OBJECT_0)
-                return 0;
+            if (WaitForMultipleObjects(2, handles, FALSE, INFINITE) == WAIT_OBJECT_0) return 0;
             continue;
         }
-        if (WaitForSingleObject(m.stop_event, 0) == WAIT_OBJECT_0)
-            return 0;
+        if (WaitForSingleObject(m.stop_event, 0) == WAIT_OBJECT_0) return 0;
         switch (work.kind) {
         case WorkKind::history:
             serve_history(m, work);
@@ -556,8 +535,7 @@ DWORD WINAPI work_thread(void* context) noexcept {
         case WorkKind::churn_tick:
             churn_message(m, m.service, work.a, work.b, work.c);
             break;
-        default:
-            break;
+        default: break;
         }
     }
 }
@@ -571,8 +549,7 @@ void churn_typing(Module& m, Scratch& scratch, u64 tick) noexcept {
         .id(perf_user_id(user)).s(",\"timestamp\":1792994400,\"member\":{\"user\":");
     append_user(j, user);
     j.s(",\"roles\":[],\"joined_at\":\"2025-02-01T00:00:00+00:00\",\"nick\":null,\"mute\":false,\"deaf\":false}}");
-    if (j.ok)
-        route_and_publish(m, scratch, "TYPING_START", {text, j.used()});
+    if (j.ok) route_and_publish(m, scratch, "TYPING_START", {text, j.used()});
 }
 void churn_presence(Module& m, Scratch& scratch, u64 tick) noexcept {
     char text[2048];
@@ -583,8 +560,7 @@ void churn_presence(Module& m, Scratch& scratch, u64 tick) noexcept {
         .s(",\"status\":\"").s(status[tick % 4]).s("\",\"client_status\":{\"desktop\":\"online\"},");
     append_activity(j, static_cast<u32>(user + tick));
     j.s("}");
-    if (j.ok)
-        route_and_publish(m, scratch, "PRESENCE_UPDATE", {text, j.used()});
+    if (j.ok) route_and_publish(m, scratch, "PRESENCE_UPDATE", {text, j.used()});
 }
 void churn_message(Module& m, Scratch& scratch, u64 channel, u64 guild, u64 tick) noexcept {
     // A new message after the newest history message (fresh ID per tick).
@@ -593,23 +569,19 @@ void churn_message(Module& m, Scratch& scratch, u64 channel, u64 guild, u64 tick
     const u32 index = static_cast<u32>(tick % 12);
     // Reuse the history generator, then replace the ID with a strictly newer snowflake.
     append_message(j, guild, channel, kMessagesPerChannel - 12 + index, true);
-    if (!j.ok)
-        return;
+    if (!j.ok) return;
     const u64 fresh =
         ((kLatestMessageMs + 1'000 + tick * 500 - kSnowflakeEpochMs) << 22) | (tick & 0x3FFFFF);
     char digits[24];
     u32 count = 0;
-    for (u64 v = fresh; v; v /= 10)
-        digits[count++] = static_cast<char>('0' + v % 10);
+    for (u64 v = fresh; v; v /= 10) digits[count++] = static_cast<char>('0' + v % 10);
     // The message starts with {"id":"<20 digits>"; history IDs and fresh IDs have the same width.
-    for (u32 i = 0; i < count && 7 + i < j.used(); ++i)
-        text[7 + i] = digits[count - 1 - i];
+    for (u32 i = 0; i < count && 7 + i < j.used(); ++i) text[7 + i] = digits[count - 1 - i];
     // Append guild_id and member: rewrite the closing brace.
     j.writer.used -= 1;
     j.s(",\"guild_id\":").id(guild).s(",\"member\":{\"roles\":[],\"joined_at\":"
         "\"2025-02-01T00:00:00+00:00\",\"nick\":null,\"mute\":false,\"deaf\":false}}");
-    if (j.ok)
-        route_and_publish(m, scratch, "MESSAGE_CREATE", {text, j.used()});
+    if (j.ok) route_and_publish(m, scratch, "MESSAGE_CREATE", {text, j.used()});
 }
 
 DWORD WINAPI churn_thread(void* context) noexcept {
@@ -715,15 +687,12 @@ u32 WINAPI module_notification_handles(void* instance, HANDLE* output, u32 capac
     return count;
 }
 
-void* WINAPI module_gateway_source(void* instance) noexcept {
-    return instance;
-}
+void* WINAPI module_gateway_source(void* instance) noexcept { return instance; }
 
 GatewayClientPopResult WINAPI module_gateway_pop(void* source, GatewayClientEvent* event,
                                                  Slice<u8> output) noexcept {
     auto* m = static_cast<Module*>(source);
-    if (!m || !event)
-        return {0, GatewayClientPopError::invalid_input};
+    if (!m || !event) return {0, GatewayClientPopError::invalid_input};
     AcquireSRWLockExclusive(&m->lock);
     if (m->event_cursor == m->event_count) {
         m->event_cursor = m->event_count = 0;
@@ -747,8 +716,7 @@ GatewayClientPopResult WINAPI module_gateway_pop(void* source, GatewayClientEven
 
 bool WINAPI module_guild_subscribe(void* instance, const GatewayGuildSubscription* subscription) noexcept {
     auto* m = static_cast<Module*>(instance);
-    if (!m || !subscription)
-        return false;
+    if (!m || !subscription) return false;
     for (u32 r = 0; r < subscription->range_count; ++r) {
         Work work{};
         work.kind = WorkKind::member_sync;
@@ -763,10 +731,8 @@ bool WINAPI module_guild_subscribe(void* instance, const GatewayGuildSubscriptio
 
 bool WINAPI module_guild_members_request(void* instance, const GatewayGuildMemberRequest* request) noexcept {
     auto* m = static_cast<Module*>(instance);
-    if (!m)
-        return false;
-    if (!request || !request->user_count)
-        return true;
+    if (!m) return false;
+    if (!request || !request->user_count) return true;
     // The worker reads the user IDs from member_request_ids; one chunk in flight.
     AcquireSRWLockExclusive(&m->lock);
     copy_bytes(m->member_request_ids, request->user_ids, minimum<u32>(request->user_count, 100) * 8);
@@ -779,13 +745,9 @@ bool WINAPI module_guild_members_request(void* instance, const GatewayGuildMembe
     return push_work(*m, work);
 }
 
-GatewayStateRecoveryResult WINAPI module_gateway_refresh(void*) noexcept {
-    return {};
-}
+GatewayStateRecoveryResult WINAPI module_gateway_refresh(void*) noexcept { return {}; }
 
-RestClientSubmitResult submitted() noexcept {
-    return {};
-}
+RestClientSubmitResult submitted() noexcept { return {}; }
 RestClientSubmitResult rejected() noexcept {
     RestClientSubmitResult result{};
     result.error = RestClientSubmitError::invalid_input;
@@ -796,8 +758,7 @@ RestClientSubmitResult WINAPI module_history_submit(void* instance, u64 channel_
                                                     const MessageHistoryQuery* query,
                                                     u64 request_id) noexcept {
     auto* m = static_cast<Module*>(instance);
-    if (!m || !query || !request_id)
-        return rejected();
+    if (!m || !query || !request_id) return rejected();
     Work work{};
     work.kind = WorkKind::history;
     work.a = channel_id;
@@ -811,12 +772,10 @@ RestClientSubmitResult WINAPI module_history_submit(void* instance, u64 channel_
 RestClientTakeResult WINAPI module_rest_take(void* instance, RestClientResponse* response,
                                              Slice<u8> body) noexcept {
     auto* m = static_cast<Module*>(instance);
-    if (!m || !response)
-        return {0, RestClientTakeError::invalid_input};
+    if (!m || !response) return {0, RestClientTakeError::invalid_input};
     AcquireSRWLockExclusive(&m->lock);
     if (!m->rest_count) {
-        if (!m->media_count)
-            ResetEvent(m->response_event);
+        if (!m->media_count) ResetEvent(m->response_event);
         ReleaseSRWLockExclusive(&m->lock);
         return {0, RestClientTakeError::empty};
     }
@@ -830,8 +789,7 @@ RestClientTakeResult WINAPI module_rest_take(void* instance, RestClientResponse*
     const u32 bytes = entry.response.body_bytes;
     m->rest_head = (m->rest_head + 1) % kRestCapacity;
     --m->rest_count;
-    if (!m->rest_count && !m->media_count)
-        ResetEvent(m->response_event);
+    if (!m->rest_count && !m->media_count) ResetEvent(m->response_event);
     ReleaseSRWLockExclusive(&m->lock);
     return {bytes, RestClientTakeError::none};
 }
@@ -857,15 +815,13 @@ AccountMediaRequestResult WINAPI module_media_request(void* instance, MediaAsset
 AccountMediaRequestResult WINAPI module_media_guild_icon_request(void* instance,
                                                                  const AccountMediaGuildIconRequest* request,
                                                                  u64, u64) noexcept {
-    if (!request)
-        return {};
+    if (!request) return {};
     return queued_media(*static_cast<Module*>(instance), request->key, 0, 0, 0, 0, WorkKind::media, 0);
 }
 AccountMediaRequestResult WINAPI module_media_attachment_request(void* instance,
                                                                  const AccountMediaAttachmentRequest* request,
                                                                  u64, u64) noexcept {
-    if (!request)
-        return {};
+    if (!request) return {};
     return queued_media(*static_cast<Module*>(instance), request->key, request->source_message_id,
                         request->source_message_revision, request->proxy_width, request->proxy_height,
                         WorkKind::media, 0);
@@ -876,8 +832,7 @@ AccountMediaRequestResult WINAPI module_media_advance(void* instance, MediaAsset
 }
 bool WINAPI module_media_take(void* instance, AccountMediaFrame* frame) noexcept {
     auto* m = static_cast<Module*>(instance);
-    if (!m || !frame)
-        return false;
+    if (!m || !frame) return false;
     AcquireSRWLockExclusive(&m->lock);
     // The previously taken frame is released by this call.
     if (m->media_has_taken) {
@@ -886,8 +841,7 @@ bool WINAPI module_media_take(void* instance, AccountMediaFrame* frame) noexcept
         m->media_has_taken = false;
     }
     if (!m->media_count) {
-        if (!m->rest_count)
-            ResetEvent(m->response_event);
+        if (!m->rest_count) ResetEvent(m->response_event);
         ReleaseSRWLockExclusive(&m->lock);
         return false;
     }
@@ -903,15 +857,12 @@ void release_call_textures(SyntheticCall& call) noexcept;
 AccountModuleStatus WINAPI module_stop(void** instance, u32 timeout_ms) noexcept {
     AccountModuleStatus status{};
     auto* m = instance ? static_cast<Module*>(*instance) : nullptr;
-    if (!m)
-        return status;
+    if (!m) return status;
     stop_call(*m);
     release_call_textures(m->call);
     com_release(m->call.device);
-    if (m->call.stop)
-        CloseHandle(m->call.stop);
-    if (m->call.frame_event)
-        CloseHandle(m->call.frame_event);
+    if (m->call.stop) CloseHandle(m->call.stop);
+    if (m->call.frame_event) CloseHandle(m->call.frame_event);
     SetEvent(m->stop_event);
     SetEvent(m->churn_stop);
     HANDLE threads[3] = {m->ready_thread, m->work_thread, m->churn_thread};
@@ -922,8 +873,7 @@ AccountModuleStatus WINAPI module_stop(void** instance, u32 timeout_ms) noexcept
         }
     HANDLE events[5] = {m->gateway_event, m->response_event, m->work_event, m->stop_event, m->churn_stop};
     for (HANDLE handle : events)
-        if (handle)
-            CloseHandle(handle);
+        if (handle) CloseHandle(handle);
     g_module = nullptr;
     *instance = nullptr;
     status.coordinator_phase = static_cast<u8>(UserAccountCoordinatorPhase::stopped);
@@ -979,8 +929,7 @@ template <u32 Slot, typename R, typename... A> struct Stub<Slot, R (*)(A...) noe
 DWORD WINAPI call_video_thread(void* context) noexcept {
     SyntheticCall& call = static_cast<Module*>(context)->call;
     HANDLE timer = CreateWaitableTimerExW(nullptr, nullptr, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, TIMER_ALL_ACCESS);
-    if (!timer)
-        return 1;
+    if (!timer) return 1;
     LARGE_INTEGER frequency{}, now{};
     QueryPerformanceFrequency(&frequency);
     QueryPerformanceCounter(&now);
@@ -1015,23 +964,19 @@ void release_call_textures(SyntheticCall& call) noexcept {
 }
 
 bool ensure_call_textures(SyntheticCall& call) noexcept {
-    if (call.texture)
-        return true;
-    if (!call.device)
-        return false;
+    if (call.texture) return true;
+    if (!call.device) return false;
     constexpr u32 kWidth = kPerfCallVideoWidth, kHeight = kPerfCallVideoHeight;
     constexpr u32 kSliceBytes = kWidth * kHeight * 3 / 2;
     static u8* pixels = static_cast<u8*>(region_take(kSliceBytes * 2));
-    if (!pixels)
-        return false;
+    if (!pixels) return false;
     D3D11_SUBRESOURCE_DATA data[2]{};
     for (u32 slice = 0; slice < 2; ++slice) {
         u8* plane = pixels + slice * kSliceBytes;
         for (u32 y = 0; y < kHeight; ++y)
             for (u32 x = 0; x < kWidth; ++x)
                 plane[y * kWidth + x] = static_cast<u8>(32 + (x + y + slice * 64) % 192);
-        for (u32 i = kWidth * kHeight; i < kSliceBytes; ++i)
-            plane[i] = 128;
+        for (u32 i = kWidth * kHeight; i < kSliceBytes; ++i) plane[i] = 128;
         data[slice].pSysMem = plane;
         data[slice].SysMemPitch = kWidth;
     }
@@ -1057,28 +1002,22 @@ bool ensure_call_textures(SyntheticCall& call) noexcept {
         if (SUCCEEDED(status))
             status = call.device->CreateShaderResourceView(call.texture, &plane, &call.chroma[i]);
     }
-    if (FAILED(status))
-        release_call_textures(call);
+    if (FAILED(status)) release_call_textures(call);
     return SUCCEEDED(status);
 }
 
 bool start_call(Module& m, const PerfAccountControl& control) noexcept {
     SyntheticCall& call = m.call;
     InterlockedExchange(&call.fps, static_cast<LONG>(maximum<u32>(control.video_fps, 1)));
-    if (call.active)
-        return true;
+    if (call.active) return true;
     call.guild_id = control.guild_id;
     call.channel_id = control.channel_id;
-    if (!call.stop)
-        call.stop = CreateEventW(nullptr, TRUE, FALSE, nullptr);
-    if (!call.frame_event)
-        call.frame_event = CreateEventW(nullptr, FALSE, FALSE, nullptr);
-    if (!call.stop || !call.frame_event)
-        return false;
+    if (!call.stop) call.stop = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+    if (!call.frame_event) call.frame_event = CreateEventW(nullptr, FALSE, FALSE, nullptr);
+    if (!call.stop || !call.frame_event) return false;
     ResetEvent(call.stop);
     call.thread = CreateThread(nullptr, 64 * 1024, call_video_thread, &m, STACK_SIZE_PARAM_IS_A_RESERVATION, nullptr);
-    if (!call.thread)
-        return false;
+    if (!call.thread) return false;
     call.active = call.started = true;
     SetEvent(m.gateway_event); // The client reads the voice snapshot on its next pump.
     return true;
@@ -1100,11 +1039,9 @@ void stop_call(Module& m) noexcept {
 
 bool WINAPI module_voice_snapshot(void* instance, GatewayClientVoiceSnapshot* output) noexcept {
     auto* m = static_cast<Module*>(instance);
-    if (!m || !output || !m->call.started)
-        return false;
+    if (!m || !output || !m->call.started) return false;
     *output = {};
-    if (!m->call.active)
-        return true;
+    if (!m->call.active) return true;
     output->user_id = kPerfSelfUserId;
     output->guild_id = m->call.guild_id;
     output->channel_id = m->call.channel_id;
@@ -1121,8 +1058,7 @@ u32 WINAPI module_voice_revision(void* instance) noexcept {
 }
 bool WINAPI module_voice_video_snapshot(void* instance, GatewayClientVoiceVideoSnapshot* output) noexcept {
     auto* m = static_cast<Module*>(instance);
-    if (!m || !output || !m->call.active)
-        return false;
+    if (!m || !output || !m->call.active) return false;
     *output = {};
     output->generation = 1;
     output->count = kPerfCallCameras;
@@ -1138,17 +1074,13 @@ HANDLE WINAPI module_voice_video_notification(void* instance) noexcept {
     auto* m = static_cast<Module*>(instance);
     return m && m->call.active ? m->call.frame_event : nullptr;
 }
-bool WINAPI module_voice_video_wanted(void* instance, u64, bool) noexcept {
-    return instance != nullptr;
-}
+bool WINAPI module_voice_video_wanted(void* instance, u64, bool) noexcept { return instance != nullptr; }
 bool WINAPI module_voice_video_device(void* instance, ID3D11Device* device) noexcept {
     auto* m = static_cast<Module*>(instance);
-    if (!m)
-        return false;
+    if (!m) return false;
     release_call_textures(m->call);
     com_release(m->call.device);
-    if (device)
-        device->AddRef();
+    if (device) device->AddRef();
     m->call.device = device;
     return true;
 }
@@ -1311,26 +1243,22 @@ bool fill_api(AccountFake* api) noexcept {
 
 bool control(const PerfAccountControl* control) noexcept {
     Module* m = g_module;
-    if (!m || !control)
-        return false;
+    if (!m || !control) return false;
     switch (control->command) {
     case PerfAccountCommand::start_churn:
-        if (m->churn_thread)
-            return false;
+        if (m->churn_thread) return false;
         m->churn = *control;
         ResetEvent(m->churn_stop);
         m->churn_thread = CreateThread(nullptr, 256 * 1024, churn_thread, m, STACK_SIZE_PARAM_IS_A_RESERVATION, nullptr);
         return m->churn_thread != nullptr;
     case PerfAccountCommand::stop_churn:
-        if (!m->churn_thread)
-            return true;
+        if (!m->churn_thread) return true;
         SetEvent(m->churn_stop);
         WaitForSingleObject(m->churn_thread, INFINITE);
         CloseHandle(m->churn_thread);
         m->churn_thread = nullptr;
         return true;
-    case PerfAccountCommand::start_call:
-        return start_call(*m, *control);
+    case PerfAccountCommand::start_call: return start_call(*m, *control);
     case PerfAccountCommand::stop_call:
         stop_call(*m);
         return true;
@@ -1347,8 +1275,7 @@ bool control(const PerfAccountControl* control) noexcept {
 }
 
 bool counters(PerfAccountCounters* output) noexcept {
-    if (!output)
-        return false;
+    if (!output) return false;
     *output = g_module ? g_module->counters : PerfAccountCounters{};
     output->module_base = reinterpret_cast<u64>(g_region.base);
     output->module_reserved_bytes = g_region.reserved;
@@ -1368,8 +1295,7 @@ extern "C" bool WINAPI maicord_perf_account_counters(maicord::perf::PerfAccountC
     return maicord::perf::counters(output);
 }
 extern "C" BOOL WINAPI maicord_perf_account_entry(HINSTANCE instance, DWORD reason, void*) noexcept {
-    if (reason == DLL_PROCESS_ATTACH)
-        DisableThreadLibraryCalls(instance);
+    if (reason == DLL_PROCESS_ATTACH) DisableThreadLibraryCalls(instance);
     return TRUE;
 }
 

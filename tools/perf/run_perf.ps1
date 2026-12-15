@@ -1,7 +1,7 @@
 #requires -Version 5.1
-# Performance benchmarks. Without -Execute, tools/build.ps1 builds the offline
-# probe or the production startup probe in the single Release cache, calls back
-# here to run it, and removes the temporary outputs afterwards.
+# Performance benchmarks. Without -Execute, tools/build.cmd builds the offline
+# probe or the production startup probe in the single Release directory, this
+# script runs it, and removes the temporary outputs afterwards.
 [CmdletBinding()]
 param(
     [ValidateRange(1, 10)][int]$Runs = 2,
@@ -33,13 +33,27 @@ if ($ProductionStartup) {
     if (!$PSBoundParameters.ContainsKey('Runs')) { $Runs = 3 }
 }
 if (!$Execute) {
-    # build.ps1 calls back with -Execute, -Probe, -ProfileRoot and these options.
+    # The run with -Execute, -Probe, -ProfileRoot and these options, in a private profile under the build tree.
     $options = @{ Runs = $Runs }
     foreach ($name in $PSBoundParameters.Keys) {
         if ($name -ne 'ProductionStartup') { $options[$name] = $PSBoundParameters[$name] }
     }
-    $kind = if ($ProductionStartup) { @{ StartupProbe = $true } } else { @{ PerfProbe = $true; SkipClient = $true } }
-    & (Join-Path (Split-Path -Parent $PSScriptRoot) 'build.ps1') @kind -PerfArguments $options
+    $repository = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
+    $release = [IO.Path]::GetFullPath("$repository\..\MaiCord-build\Release")
+    $build = Join-Path $repository 'tools\build.cmd'
+    $outputs = 'MaiCordPerfProbe.exe', 'MaiCordPerfAccount.dll', 'MaiCordPerfProbe.map'
+    try {
+        if ($ProductionStartup) { & $build -StartupProbe } else { & $build -PerfProbe MaiCordPerfProbe MaiCordPerfAccount }
+        if ($LASTEXITCODE) { throw "tools\build.cmd failed ($LASTEXITCODE)." }
+        $root = Join-Path $release 'tree\perf-profile'
+        [void](New-Item -ItemType Directory -Force -Path "$root\Temp")
+        [IO.File]::WriteAllText((Join-Path $root '.maicord-test-profile'), $repository)
+        $probe = Join-Path $release $(if ($ProductionStartup) { 'MaiCord.exe' } else { $outputs[0] })
+        & $PSCommandPath -Execute -Probe $probe -ProfileRoot $root @options
+    } finally {
+        # Never leave the startup-measuring client as the normal one, nor the probe's outputs.
+        if ($ProductionStartup) { & $build } else { $outputs | ForEach-Object { Remove-Item -LiteralPath (Join-Path $release $_) -ErrorAction SilentlyContinue } }
+    }
     return
 }
 
@@ -386,19 +400,17 @@ foreach ($phase in @('history', 'idle_static', 'scroll', 'switch', 'member_list'
     Write-Host $line
 }
 Write-Host ''
-# GPU instance bytes uploaded per presented frame (paint quads, glyph quads),
-# member list rows resolved for media (cache misses) and shell segments
-# replayed instead of built (timeline-only rebuilds).
-Write-Host ('{0,-12}{1,11}{2,11}{3,11}{4,11}{5,11}' -f 'upload', 'paint B/f', 'text B/f', 'total KiB', 'member res', 'shell rep')
+# GPU instance bytes uploaded per presented frame (paint quads, glyph quads)
+# and shell segments replayed instead of built (timeline-only rebuilds).
+Write-Host ('{0,-12}{1,11}{2,11}{3,11}{4,11}' -f 'upload', 'paint B/f', 'text B/f', 'total KiB', 'shell rep')
 foreach ($phase in @('scroll', 'switch', 'member_list', 'churn', 'settings', 'idle_anim', 'idle_fx', 'theme')) {
     $rows = @($warm | ForEach-Object { $_.phases[$phase] } | Where-Object { $_ -and $_.up_paint_b -ne $null })
     if (!$rows.Count) { continue }
     $perFrame = { param($row, $key) [double]$row[$key] / [Math]::Max(1, [double]$row.frames) }
-    Write-Host ('{0,-12}{1,11}{2,11}{3,11}{4,11}{5,11}' -f $phase,
+    Write-Host ('{0,-12}{1,11}{2,11}{3,11}{4,11}' -f $phase,
         (Format-Number (Get-Median @($rows | ForEach-Object { & $perFrame $_ 'up_paint_b' }))),
         (Format-Number (Get-Median @($rows | ForEach-Object { & $perFrame $_ 'up_text_b' }))),
         (Format-Number (Get-Median @($rows | ForEach-Object { ([double]$_.up_paint_b + [double]$_.up_text_b) / 1024 }))),
-        (Format-Number (Get-Median @($rows | ForEach-Object { [double]$_.member_resolves }))),
         (Format-Number (Get-Median @($rows | ForEach-Object { [double]$_.shell_replays }))))
 }
 Write-Host ''

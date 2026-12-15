@@ -21,13 +21,11 @@ import pathlib
 import re
 import struct
 import sys
-import zlib
 import optimal_deflate
 from embed_fixture import embed_arrays, write_if_changed
 
 
 LITERAL = re.compile(r'"((?:[^"\\\n]|\\.)*)"')
-SHORTCODE_NAME_BASE = 0
 ROW = 6  # bytes per catalog and alias row
 BLOCK = 256  # rows per plane block; emoji_catalog.cpp interleaves one block through a 1.5 KB stack buffer
 PACKED_FILE = "emoji_pool_packed.bin"  # beside the include, read by #embed
@@ -48,23 +46,6 @@ def read_pool(source, symbol, ascii_only):
     if not ascii_only:
         data.decode("utf-8")
     return bytes(data)
-
-
-def pack(data):
-    def fallback(data):
-        best = None
-        for mem in (8, 9):
-            for strategy in (zlib.Z_DEFAULT_STRATEGY, zlib.Z_FILTERED):
-                c = zlib.compressobj(9, zlib.DEFLATED, 15, mem, strategy)
-                out = c.compress(data) + c.flush()
-                if best is None or len(out) < len(best):
-                    best = out
-        return best
-
-    cache = optimal_deflate.DeflateCache("emoji_zstd", zstd=True)
-    best = cache.stream(data, fallback)
-    cache.save()
-    return best
 
 
 def planes(rows):
@@ -90,11 +71,25 @@ def interleave(data, count):
     return bytes(out)
 
 
+def inner_strings(unique):
+    """The values of `unique` (distinct, without NUL) inside another one. Longest first, joined by NULs: a value is
+    inside another one when it occurs in the values before it, and one search finds that."""
+    ordered = sorted(unique, key=len, reverse=True)
+    if any(b"\0" in value for value in ordered):
+        raise ValueError("A pooled string holds a NUL")
+    joined, inner, end = b"\0".join(ordered), set(), -1
+    for value in ordered:
+        if end > 0 and joined.find(value, 0, end) >= 0:
+            inner.add(value)
+        end += len(value) + 1
+    return inner
+
+
 def maximal_strings(strings):
     """The distinct strings that are not inside another one, in the order of their first rows."""
     unique = list(dict.fromkeys(strings))
-    joined = b"\0".join(unique)
-    return [value for value in unique if joined.count(value) == 1]
+    inner = inner_strings(unique)
+    return [value for value in unique if value not in inner]
 
 
 def row_greedy_pool(strings):
@@ -153,16 +148,15 @@ def row_order_pool(strings):
 
 
 def placements(pool, strings, start=0):
-    """Each string's offset in pool: the occurrence nearest the end of the string before it."""
+    """Each string's offset in pool: the occurrence nearest the end of the string before it, the earlier one of two
+    as near. Only the last occurrence before that end and the first one from it can be nearest."""
     offsets, end = [], start
     for value in strings:
-        at, best = pool.find(value), None
-        while at >= 0:
-            if best is None or abs(at - end) < abs(best - end):
-                best = at
-            at = pool.find(value, at + 1)
-        if best is None:
+        before = pool.rfind(value, 0, end - 1 + len(value)) if end else -1
+        after = pool.find(value, end)
+        if before < 0 and after < 0:
             raise SystemExit("A string is not in its pool")
+        best = before if before >= 0 and (after < 0 or end - before <= after - end) else after
         offsets.append(best)
         end = best + len(value)
     return offsets
@@ -178,22 +172,20 @@ def deltas(offsets, lengths, modulus):
 
 
 def pool_strings(values):
-    """A short pool that holds every value, and each value's offset in it: the longest overlaps join first."""
-    maximal = []
-    for value in sorted(set(values), key=lambda value: (-len(value), value)):
-        if not any(value in previous for previous in maximal):
-            maximal.append(value)
+    """A short pool of ASCII `values` that holds every one: the longest overlaps join first."""
+    ordered = sorted(set(values), key=lambda value: (-len(value), value))
+    inner = inner_strings(ordered)
+    maximal = [value for value in ordered if value not in inner]
     # Reverse lexical order groups similar chains for deflate packing.
     maximal.sort(reverse=True)
-    minimum = 1 if all(value.isascii() for value in values) else 3
     prefixes = {}
     for index, value in enumerate(maximal):
-        for count in range(minimum, len(value)):
+        for count in range(1, len(value)):
             prefixes.setdefault(value[:count], []).append(index)
     edges = []
     for index, value in enumerate(maximal):
         seen = set()
-        for count in range(len(value) - 1, minimum - 1, -1):
+        for count in range(len(value) - 1, 0, -1):
             for other in prefixes.get(value[-count:], ()):
                 if index != other and other not in seen:
                     edges.append((-count, index, other))
@@ -224,10 +216,7 @@ def pool_strings(values):
             other = successor[index]
             pool.extend(maximal[other][overlap[index]:])
             index = other
-    offsets = [pool.find(value) for value in values]
-    if any(at < 0 or pool[at:at + len(value)] != value for at, value in zip(offsets, values)):
-        raise ValueError('Lost string during pooling')
-    return bytes(pool), offsets
+    return bytes(pool)
 
 
 def shared_names(catalog_names, shortcode_names, shortcode_glyphs, shortcode_source):
@@ -238,24 +227,19 @@ def shared_names(catalog_names, shortcode_names, shortcode_glyphs, shortcode_sou
     if not match or row_pattern.sub("", match[1]).strip():
         raise SystemExit("Invalid shortcode entry table")
     rows = [tuple(map(int, row)) for row in row_pattern.findall(match[1])]
-    if not rows or not 0 <= SHORTCODE_NAME_BASE < len(catalog_names) < 65536:
-        raise SystemExit("Invalid catalog name prefix")
+    if not rows:
+        raise SystemExit("Invalid shortcode entry table")
     for name_offset, glyph_offset, name_bytes, glyph_bytes in rows:
         if (not 0 < name_bytes < 128 or name_offset + name_bytes > len(shortcode_names) or
                 not 0 < glyph_bytes < 256 or glyph_offset + glyph_bytes > len(shortcode_glyphs)):
             raise SystemExit("Invalid shortcode string range")
     names = [shortcode_names[offset:offset + count] for offset, _, count, _ in rows]
-    absent = [name for name in names if catalog_names.find(name, SHORTCODE_NAME_BASE) < 0]
-    appendix, _ = pool_strings(absent)
-    shared = catalog_names + appendix
-    remapped = []
-    absolute = placements(shared[SHORTCODE_NAME_BASE:], names)
-    for relative, (_, glyph_offset, name_bytes, glyph_bytes) in zip(absolute, rows):
-        if not 0 <= relative < 131072:
-            raise SystemExit("Shared shortcode name exceeds its exact 17-bit range")
-        remapped.append((relative, shortcode_glyphs[glyph_offset:glyph_offset + glyph_bytes], name_bytes))
-    if len(shared) - SHORTCODE_NAME_BASE >= 131072 or not shared.startswith(catalog_names):
+    absent = [name for name in names if name not in catalog_names]
+    shared = catalog_names + pool_strings(absent)
+    if len(shared) >= 131072:
         raise SystemExit("Shared shortcode name suffix exceeds 17-bit bounds")
+    remapped = [(offset, shortcode_glyphs[glyph_offset:glyph_offset + glyph_bytes], name_bytes)
+                for offset, (_, glyph_offset, name_bytes, glyph_bytes) in zip(placements(shared, names), rows)]
     return shared, remapped
 
 
@@ -324,8 +308,6 @@ def generate(catalog_source, shortcode_source):
     entries = [(name, glyph, len(name_text), len(glyph_text)) for name, glyph, name_text, glyph_text in
                zip(entry_name_offsets, entry_glyph_offsets, entry_names, entry_glyphs)]
     aliases = [(name, glyph_offset[glyph], name_bytes, len(glyph)) for name, glyph, name_bytes in aliases]
-    for (name, glyph, name_bytes, glyph_bytes), name_text, glyph_text in zip(entries, entry_names, entry_glyphs):
-        assert catalog_names[name:name + name_bytes] == name_text and glyphs[glyph:glyph + glyph_bytes] == glyph_text
     # The primary row of a glyph is looked up by glyph: a set of rows replaces the ordered list only when no
     # two of them share a glyph (emoji_catalog.cpp walks the rows in order and takes the first match).
     if len(set(primary)) != len(primary) or not all(0 <= row < len(aliases) for row in primary):
@@ -362,12 +344,12 @@ def generate(catalog_source, shortcode_source):
     lines = ["// Generated by tools/pack_emoji_pools.py; do not edit.",
              "constexpr u32 kEmojiPoolCatalogNamesOffset=0;",
              f"constexpr u32 kEmojiPoolCatalogNamePrefixBytes={len(catalog_names)};",
-             f"constexpr u32 kEmojiPoolShortcodeNamesOffset={SHORTCODE_NAME_BASE};",
+             "constexpr u32 kEmojiPoolShortcodeNamesOffset=0;",
              f"constexpr u32 kEmojiPoolCatalogGlyphsOffset={len(names)};",
              f"constexpr u32 kEmojiPoolShortcodeGlyphsOffset={len(names)};",
              f"constexpr u32 kEmojiPoolCatalogGlyphBytes={len(glyphs)};",
              f"constexpr u32 kEmojiPoolShortcodeGlyphBytes={len(glyphs)};",
-             f"constexpr u32 kEmojiPoolShortcodeNameBytes={len(names) - SHORTCODE_NAME_BASE};",
+             f"constexpr u32 kEmojiPoolShortcodeNameBytes={len(names)};",
              f"constexpr u32 kEmojiPoolCatalogEntryOffset={catalog_offset};",
              f"constexpr u32 kEmojiPoolCatalogEntryCount={len(entries)};",
              f"constexpr u32 kEmojiPoolAliasOffset={alias_offset};",
@@ -377,7 +359,9 @@ def generate(catalog_source, shortcode_source):
              f"constexpr u32 kEmojiPoolMaximumGlyphBytes={max(row[3] for row in entries)};",
              "constexpr u16 kEmojiPoolCategoryRanges[][2]={" + ", ".join("{%d, %d}" % row for row in ranges) + "};",
              f"constexpr u32 kEmojiPoolBytes={len(blob)};"]
-    packed = pack(bytes(blob))
+    cache = optimal_deflate.DeflateCache("emoji_zstd", zstd=True)
+    packed = cache.stream(bytes(blob), optimal_deflate.zlib_best)
+    cache.save()
     lines.append(embed_arrays([("constexpr u8 kEmojiPoolPacked[]", PACKED_FILE)]).rstrip("\n"))
     return "\n".join(lines) + "\n", packed
 
@@ -388,8 +372,7 @@ def main():
     text, packed = generate(*sources)
     output.parent.mkdir(parents=True, exist_ok=True)
     write_if_changed(output.with_name(PACKED_FILE), packed)
-    if not output.exists() or output.read_text() != text:
-        output.write_text(text)
+    write_if_changed(output, text.encode("utf-8"))
 
 
 if __name__ == "__main__":

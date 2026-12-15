@@ -82,6 +82,20 @@ def rest(value, inside_poll=False):
     return value
 
 
+def page(rows: list, query: dict) -> list:
+    """The messages a GET /channels/{id}/messages answers with limit, after, before or around (oldest first)."""
+    limit = int(query.get("limit", 50))
+    if "after" in query:
+        return [r for r in rows if r["id"] > int(query["after"])][:limit]
+    if "before" in query:
+        return [r for r in rows if r["id"] < int(query["before"])][-limit:]
+    if "around" in query:
+        at = int(query["around"])
+        nearest = min(range(len(rows)), key=lambda i: abs(rows[i]["id"] - at)) if rows else 0
+        return rows[max(0, nearest - limit // 2):nearest + (limit + 1) // 2]
+    return rows[-limit:]
+
+
 KINDS = {".png": "image/png", ".webp": "image/webp", ".jpg": "image/jpeg", ".gif": "image/gif"}
 
 
@@ -402,18 +416,7 @@ class World:
         match = re.fullmatch(r"/channels/(\d+)/messages", path)
         if match and method == "GET":
             rows = self.messages.get(int(match.group(1)), [])
-            limit = int(query.get("limit", 50))
-            if "after" in query:
-                rows = [r for r in rows if r["id"] > int(query["after"])][:limit]
-            elif "before" in query:
-                rows = [r for r in rows if r["id"] < int(query["before"])][-limit:]
-            elif "around" in query:
-                at = int(query["around"])
-                nearest = min(range(len(rows)), key=lambda i: abs(rows[i]["id"] - at)) if rows else 0
-                rows = rows[max(0, nearest - limit // 2):nearest + (limit + 1) // 2]
-            else:
-                rows = rows[-limit:]
-            return 200, rest(list(reversed(rows)))
+            return 200, rest(list(reversed(page(rows, query))))
         if match and method == "POST":
             sent = json.loads(body or b"{}")
             channel = int(match.group(1))

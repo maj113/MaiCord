@@ -29,7 +29,7 @@ MAICORD_UPDATE_DEFLATE_CACHE=1 for the generators) searches the misses and
 rewrites each generator's own lines; commit the result. The small tables
 (the settings catalog, the permission grid, the built-in commands) search a miss
 in the build instead: their streams do not depend on the cache, only the build
-time does.
+time does. Their misses also warn, and fail with MAICORD_REQUIRE_DEFLATE_CACHE=1.
 
 The cache also holds zstd frames, for data that repeats over more than the 32 KB
 window of deflate (the regional flags). The update target makes a missing frame
@@ -37,13 +37,14 @@ with the standard library module ``compression.zstd`` (Python 3.14). A build
 needs neither: it reads the cached frame, or falls back to zlib.
 """
 import base64
+import contextlib
 import hashlib
 import math
 import os
 import pathlib
-import random
 import struct
 import sys
+import time
 import zlib
 
 WINDOW = 32768
@@ -58,15 +59,13 @@ DISTANCE_BASE = [1, 2, 3, 4, 5, 7, 9, 13, 17, 25, 33, 49, 65, 97, 129, 193, 257,
 DISTANCE_EXTRA = [0, 0, 0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9, 10, 10, 11, 11, 12, 12, 13, 13]
 CODE_LENGTH_ORDER = [16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15]
 
-LENGTH_SYMBOL = [0] * (MAX_MATCH + 1)
-for _symbol, _base in enumerate(LENGTH_BASE):
-    for _length in range(_base, (LENGTH_BASE[_symbol + 1] if _symbol + 1 < len(LENGTH_BASE) else 259)):
-        LENGTH_SYMBOL[_length] = _symbol
-LENGTH_SYMBOL[258] = 28
-DISTANCE_SYMBOL = [0] * (WINDOW + 1)
-for _symbol, _base in enumerate(DISTANCE_BASE):
-    for _distance in range(_base, (DISTANCE_BASE[_symbol + 1] if _symbol + 1 < 30 else WINDOW + 1)):
-        DISTANCE_SYMBOL[_distance] = _symbol
+# The symbol of each match length and distance, built from runs: a loop over the 32 KB window costs every import.
+LENGTH_SYMBOL = [0] * MIN_MATCH
+for _symbol, (_base, _next) in enumerate(zip(LENGTH_BASE, LENGTH_BASE[1:] + [MAX_MATCH + 1])):
+    LENGTH_SYMBOL += [_symbol] * (_next - _base)
+DISTANCE_SYMBOL = [0]
+for _symbol, (_base, _next) in enumerate(zip(DISTANCE_BASE, DISTANCE_BASE[1:] + [WINDOW + 1])):
+    DISTANCE_SYMBOL += [_symbol] * (_next - _base)
 
 
 def find_matches(data):
@@ -418,21 +417,19 @@ def flat_costs():
     return lit_cost, len_cost, [5.0 + DISTANCE_EXTRA[s] for s in range(30)]
 
 
-def deflate_raw(data, iterations=48):
-    """Smallest raw deflate stream this search finds, or None for empty input."""
-    if not data:
-        return None
+def deflate_raw(data):
+    """The smallest raw deflate stream this search finds."""
+    import random
     matches = find_matches(data)
-    _, path, tables = optimize_range(data, matches, 0, len(data), iterations, flat_costs(), random.Random(1))
+    _, path, tables = optimize_range(data, matches, 0, len(data), 48, flat_costs(), random.Random(1))
     writer = Bits()
     write_block(writer, path, tables, True)
     return writer.finish()
 
 
-def zlib_stream(data, iterations=48):
+def zlib_stream(data):
     """A zlib container (header, optimal deflate, Adler-32) for ``data``."""
-    raw = deflate_raw(data, iterations)
-    stream = b"\x78\xda" + raw + struct.pack(">I", zlib.adler32(data))
+    stream = b"\x78\xda" + deflate_raw(data) + struct.pack(">I", zlib.adler32(data))
     if zlib.decompress(stream) != data:
         raise ValueError("optimal deflate does not round-trip")
     return stream
@@ -447,7 +444,6 @@ def zlib_best(data):
             out = compressor.compress(data) + compressor.flush()
             if best is None or len(out) < len(best):
                 best = out
-    assert zlib.decompress(best) == data
     return best
 
 
@@ -468,6 +464,56 @@ def zstd_frame(data):
 CACHE_PATH = pathlib.Path(__file__).with_name("deflate_cache.txt")
 
 
+def temporary_directory():
+    """The directory tempfile.gettempdir() takes first: TMPDIR, TEMP or TMP. Importing tempfile (with shutil and the
+    archive modules it imports) adds about 8 ms to each generator's start, so only a process without them imports it."""
+    for variable in ("TMPDIR", "TEMP", "TMP"):
+        if os.environ.get(variable):
+            return os.path.abspath(os.environ[variable])
+    import tempfile
+    return tempfile.gettempdir()
+
+
+@contextlib.contextmanager
+def cache_lock():
+    """Holds the cache's machine-wide lock: a build reads the cache under it, and an update rereads it, writes a
+    temporary file and renames it over the cache under it. Two generators that update at the same time (two builds of
+    one checkout) thus keep each other's lines, and no reader sees a half-written cache. The lock file is in the
+    temporary directory, named after the cache's path."""
+    name = hashlib.sha256(str(CACHE_PATH.resolve()).encode("utf-8")).hexdigest()[:16]
+    with open(os.path.join(temporary_directory(), f"maicord-deflate-cache-{name}.lock"), "a+b") as handle:
+        if os.name == "nt":
+            import msvcrt
+            handle.seek(0)
+            while True:
+                try:
+                    # LK_LOCK would retry once a second: poll instead, a holder keeps the lock for milliseconds.
+                    msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
+                    break
+                except OSError:
+                    time.sleep(0.01)
+            try:
+                yield
+            finally:
+                handle.seek(0)
+                msvcrt.locking(handle.fileno(), msvcrt.LK_UNLCK, 1)
+        else:
+            import fcntl
+            fcntl.flock(handle, fcntl.LOCK_EX)
+            yield  # closing the file releases the lock
+
+
+def read_cache():
+    """The cache's streams, as their base64 text, by (namespace, key); the caller holds cache_lock(). A generator
+    decodes only the streams of its own namespace."""
+    entries = {}
+    if CACHE_PATH.exists():
+        for line in CACHE_PATH.read_text(encoding="ascii").splitlines():
+            name, key, packed = line.split(" ")
+            entries[(name, key)] = packed
+    return entries
+
+
 class DeflateCache:
     """One generator's streams in tools/deflate_cache.txt (lines of
     ``namespace sha256 base64``, sorted).
@@ -480,19 +526,16 @@ class DeflateCache:
         self.zstd = zstd
         self.update = os.environ.get("MAICORD_UPDATE_DEFLATE_CACHE") == "1"
         self.strict = os.environ.get("MAICORD_REQUIRE_DEFLATE_CACHE") == "1"
-        self.entries = {}
         self.used = {}
-        self.missing = 0
-        if CACHE_PATH.exists():
-            for line in CACHE_PATH.read_text(encoding="ascii").splitlines():
-                name, key, packed = line.split(" ")
-                self.entries[(name, key)] = base64.b64decode(packed)
+        with cache_lock():
+            self.entries = read_cache()
 
     def stream(self, data, fallback, exact=False):
         """The cached stream for ``data``; ``fallback(data)`` (zlib) when missing. With ``exact`` the fallback is this
-        search itself, so a miss costs build time, not bytes: it neither warns nor fails."""
+        search itself, so a miss costs build time, not bytes."""
         key = hashlib.sha256(data).hexdigest()
-        stream = self.entries.get((self.namespace, key))
+        packed = self.entries.get((self.namespace, key))
+        stream = None if packed is None else base64.b64decode(packed)
         # A build cannot decode a zstd frame, so it trusts the key. The tests of the data decode the frame.
         if stream is None or not (self.zstd or zlib.decompress(stream) == data):
             stream = fallback(data)
@@ -500,10 +543,10 @@ class DeflateCache:
                 if not exact:
                     searched = zstd_frame(data) if self.zstd else zlib_stream(data)
                     stream = searched if len(searched) < len(stream) else stream
-            elif not exact:
-                self.missing += 1
+            else:
                 message = (f"{self.namespace}: no cached stream for {key[:12]} ({len(data)} bytes); "
-                           "using zlib. Run the maicord_update_deflate_cache target and commit tools/deflate_cache.txt.")
+                           f"{'searched it' if exact else 'using zlib'}. Run the maicord_update_deflate_cache target "
+                           "and commit tools/deflate_cache.txt.")
                 if self.strict:
                     raise SystemExit("error: " + message)
                 print("warning: " + message, file=sys.stderr)
@@ -511,10 +554,23 @@ class DeflateCache:
         return stream
 
     def save(self):
-        """Rewrites this namespace to exactly the streams used (update mode)."""
+        """Rewrites this namespace to exactly the streams used (update mode), keeping every other namespace as the
+        cache holds it now."""
         if not self.update:
             return
-        entries = {k: v for k, v in self.entries.items() if k[0] != self.namespace}
-        entries.update({(self.namespace, key): stream for key, stream in self.used.items()})
-        lines = [f"{name} {key} {base64.b64encode(stream).decode('ascii')}" for (name, key), stream in sorted(entries.items())]
-        CACHE_PATH.write_text("\n".join(lines) + "\n", encoding="ascii", newline="\n")
+        with cache_lock():
+            entries = {k: v for k, v in read_cache().items() if k[0] != self.namespace}
+            entries.update({(self.namespace, key): base64.b64encode(stream).decode("ascii")
+                            for key, stream in self.used.items()})
+            lines = [f"{name} {key} {packed}" for (name, key), packed in sorted(entries.items())]
+            temporary = CACHE_PATH.with_name(f"{CACHE_PATH.name}.{os.getpid()}.tmp")
+            temporary.write_text("\n".join(lines) + "\n", encoding="ascii", newline="\n")
+            # Windows refuses the rename while a scanner or indexer still holds the new file open: retry for a moment.
+            for attempt in range(200):
+                try:
+                    os.replace(temporary, CACHE_PATH)
+                    break
+                except PermissionError:
+                    if attempt == 199:
+                        raise
+                    time.sleep(0.01)

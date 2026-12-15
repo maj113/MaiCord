@@ -12,14 +12,7 @@ pins what that translation is made with:
 Everything lives under $MAICORD_TOOLCHAIN_CACHE (default ~/.cache/maicord-toolchain), outside any build directory,
 so a second run does not fetch again. A step that is already done is skipped:
 the directories are named by the pin they hold and carry a .ready marker written last. Needs git, cmake, a C++17
-compiler (CXX, else c++) and, for the first run, network access. Stdlib only.
-
-A distribution that builds effects offline from its own packages names them instead of the pins, and nothing is fetched or
-built but mc_shadertool: MAICORD_DXC is the dxc executable and MAICORD_SPIRV_CROSS the prefix of an installed
-SPIRV-Cross (include/spirv_cross/spirv_glsl.hpp and lib/libspirv-cross-glsl.a, lib/libspirv-cross-core.a), both or
-neither. The translation then comes from those versions' output.
-
-  fetch_linux_shader_toolchain.py          make sure the toolchain exists and print its paths as JSON
+compiler (CXX, else c++) and, for the first run, network access. Stdlib only. mcfx_tool.py imports ensure_toolchain().
 """
 import fcntl
 import hashlib
@@ -145,24 +138,6 @@ def build_tool(identity, install, cache):
     return tool
 
 
-def external_toolchain():
-    """(dxc path, SPIRV-Cross prefix) named by MAICORD_DXC and MAICORD_SPIRV_CROSS, or None when neither is set."""
-    dxc, prefix = os.environ.get('MAICORD_DXC'), os.environ.get('MAICORD_SPIRV_CROSS')
-    if not dxc and not prefix:
-        return None
-    if not dxc or not prefix:
-        raise SystemExit('error: MAICORD_DXC and MAICORD_SPIRV_CROSS are set together or not at all')
-    dxc, prefix = pathlib.Path(dxc), pathlib.Path(prefix)
-    if not dxc.is_file() or not os.access(dxc, os.X_OK):
-        raise SystemExit('error: MAICORD_DXC=%s is not an executable' % dxc)
-    if not any((prefix / 'include').glob('spirv_cross*/spirv_glsl.hpp')):
-        raise SystemExit('error: MAICORD_SPIRV_CROSS=%s has no include/spirv_cross/spirv_glsl.hpp' % prefix)
-    for library in ('glsl', 'core'):
-        if not (prefix / 'lib' / ('libspirv-cross-%s.a' % library)).is_file():
-            raise SystemExit('error: MAICORD_SPIRV_CROSS=%s has no lib/libspirv-cross-%s.a' % (prefix, library))
-    return dxc, prefix
-
-
 def ensure_toolchain():
     """Returns (dxc path, mc_shadertool path), fetching and building what the cache lacks."""
     pins = json.loads(PINS.read_text())
@@ -170,21 +145,7 @@ def ensure_toolchain():
     cache.mkdir(parents=True, exist_ok=True)
     with open(cache / '.lock', 'w') as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
-        external = external_toolchain()
-        if external:
-            dxc, install = external
-            tool = build_tool('external ' + str(install), install, cache)
-            return dxc, tool
         dxc = fetch_dxc(pins, cache)
         install = build_spirv_cross(pins, cache)
         tool = build_tool(pins['spirv_cross']['commit'], install, cache)
     return dxc, tool
-
-
-def main():
-    dxc, tool = ensure_toolchain()
-    print(json.dumps({'dxc': str(dxc), 'mc_shadertool': str(tool)}))
-
-
-if __name__ == '__main__':
-    main()

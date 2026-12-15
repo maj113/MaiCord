@@ -3,11 +3,10 @@
 
     tools/wayland_pointer.py [--width W --height H]      reads one command per line:
         move X Y         absolute position in the output layout's logical pixels
-        press [BUTTON]   BUTTON is left (default), right or middle
-        release [BUTTON]
-        click [BUTTON]
+        press            the left button
+        release
+        click
         scroll DY        vertical wheel notches (positive down)
-        sleep SECONDS
         quit
 
 Unlike a one-shot `wlrctl pointer`, the device stays attached to the seat for the whole session, so a client that binds
@@ -21,7 +20,7 @@ import struct
 import sys
 import time
 
-BUTTONS = {"left": 0x110, "right": 0x111, "middle": 0x112}
+BUTTON_LEFT = 0x110
 
 
 class Wire:
@@ -118,14 +117,13 @@ def main():
                                               options.height))
             wire.send(pointer, 4)
         elif command in ("press", "release", "click"):
-            button = BUTTONS[arguments[0] if arguments else "left"]
             if command in ("press", "click"):
-                wire.send(pointer, 2, struct.pack("<III", now(), button, 1))
+                wire.send(pointer, 2, struct.pack("<III", now(), BUTTON_LEFT, 1))
                 wire.send(pointer, 4)
             if command == "click":
                 time.sleep(0.05)
             if command in ("release", "click"):
-                wire.send(pointer, 2, struct.pack("<III", now(), button, 0))
+                wire.send(pointer, 2, struct.pack("<III", now(), BUTTON_LEFT, 0))
                 wire.send(pointer, 4)
         elif command == "scroll":
             notches = int(arguments[0])
@@ -133,8 +131,6 @@ def main():
             wire.send(pointer, 3, struct.pack("<II", now(), 0) + fixed(15 * notches))
             wire.send(pointer, 7, struct.pack("<II", now(), 0) + fixed(15 * notches) + struct.pack("<i", notches))
             wire.send(pointer, 4)
-        elif command == "sleep":
-            time.sleep(float(arguments[0]))
         elif command == "quit":
             break
         else:

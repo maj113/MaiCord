@@ -33,30 +33,26 @@ class ParseError(Exception):
     pass
 
 
+# What strip_comments looks for: a literal (to its closing quote or the end, a backslash taking the next character), a
+# line comment, a block comment, or an unterminated one.
+COMMENT = re.compile(r'(?P<literal>"(?:[^"\\]|\\[\s\S]?)*"?|\'(?:[^\'\\]|\\[\s\S]?)*\'?)'
+                     r'|//[^\n]*|/\*(?P<block>[\s\S]*?)\*/|(?P<open>/\*)')
+
+
 def strip_comments(text):
+    """`text` without its comments; a block comment leaves its line breaks."""
     out = []
-    i = 0
-    n = len(text)
-    while i < n:
-        c = text[i]
-        if c == '"' or c == "'":
-            j = i + 1
-            while j < n and text[j] != c:
-                j += 2 if text[j] == '\\' else 1
-            out.append(text[i:j + 1])
-            i = j + 1
-        elif text.startswith('//', i):
-            j = text.find('\n', i)
-            i = n if j < 0 else j
-        elif text.startswith('/*', i):
-            j = text.find('*/', i + 2)
-            if j < 0:
-                raise ParseError('unterminated comment')
-            out.append('\n' * text.count('\n', i, j))
-            i = j + 2
-        else:
-            out.append(c)
-            i += 1
+    at = 0
+    for match in COMMENT.finditer(text):
+        out.append(text[at:match.start()])
+        at = match.end()
+        if match.group('literal') is not None:
+            out.append(match.group('literal'))
+        elif match.group('block') is not None:
+            out.append('\n' * match.group('block').count('\n'))
+        elif match.group('open') is not None:
+            raise ParseError('unterminated comment')
+    out.append(text[at:])
     return ''.join(out)
 
 

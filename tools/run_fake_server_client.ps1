@@ -1,5 +1,5 @@
 #requires -Version 5.1
-# Starts tools/fake_discord_server.py and a MaiCord client built with tools/build.ps1 -TestHooks, pointed at it with a private
+# Starts tools/fake_discord_server.py and a MaiCord client built with tools\build.cmd -TestHooks, pointed at it with a private
 # profile (MAICORD_TEST_SERVER, MAICORD_TEST_CA_FILE; include/maicord/platform/net/test_server.hpp), and returns success only
 # when the fake server has logged the client's first request. Nothing is installed and no certificate store is touched.
 #
@@ -42,7 +42,7 @@ $Executable = (Resolve-Path -LiteralPath $Executable).Path
 # The marker string every image with test hooks carries (include/maicord/core/test_hook.hpp; tools/audit_image.py).
 $image = [Text.Encoding]::GetEncoding(28591).GetString([IO.File]::ReadAllBytes($Executable))
 if (!$image.Contains('maicord-test-hooks-compiled-in')) {
-    throw "$Executable holds no test hooks (a shipping build): it would reach the real Discord. Build with tools\build.ps1 -TestHooks."
+    throw "$Executable holds no test hooks (a shipping build): it would reach the real Discord. Build with tools\build.cmd -TestHooks."
 }
 $image = $null
 

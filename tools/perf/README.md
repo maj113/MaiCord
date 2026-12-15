@@ -7,7 +7,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File tools\perf\run_perf.ps1 
 ```
 
 `run_perf.ps1` builds `MaiCordPerfProbe.exe` and `MaiCordPerfAccount.dll` through
-`tools\build.ps1 -PerfProbe -SkipClient` in the single Release cache, runs the probe
+`tools\build.cmd -PerfProbe MaiCordPerfProbe MaiCordPerfAccount` in the single Release directory, runs the probe
 against a temporary `LOCALAPPDATA`, prints a table, and removes the probe, its objects
 and the profiles. It never needs or touches a running client, a real account or the
 network.
@@ -52,7 +52,7 @@ The build time is separate from the timeout for each launch.
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File tools\perf\run_perf.ps1 -ProductionStartup -Runs 5
 ```
 
-It builds the client through `tools\build.ps1 -StartupProbe`.
+It builds the client through `tools\build.cmd -StartupProbe`, and the normal client again at the end.
 It builds the actual `MaiCord.exe` with `MAICORD_STARTUP_PROBE` and the real account backend.
 The build script refuses to overwrite a client that runs from the Release directory.
 The default is three fresh/warm pairs. `-Runs 5` requests five pairs, or ten launches.
@@ -131,8 +131,7 @@ focused window (it pauses media animations only after a real deactivation).
 - **Retained work:** Markdown parser runs against cache hits, content text streams
   built (and how many kept the shell's glyphs), paint streams built.
 - **Uploads:** paint and glyph instance bytes written to the GPU per
-  presented frame; member list rows resolved for media; shell segments replayed
-  instead of built.
+  presented frame; shell segments replayed instead of built.
 - **GPU:** immediate-context calls per painted frame, counted through the context's
   vtable (state binds, scissor rectangles and repeats of the bound one, buffer maps,
   copies, compute dispatches and binds; draws come from the renderer's own count).
@@ -192,9 +191,8 @@ test suite never asserts them.
 ## Probe windows
 
 Probes run while someone uses the same desktop, so every window they
-open stays out of the way (`probe_window.hpp`). MaiCordPerfProbe's client window,
-MaiCordUiProbe (including the GPU, resize-pacing and render probes it hosts) and the
-composer, logout and scoped-read UI probes are created with
+open stays out of the way (`probe_window.hpp`). MaiCordPerfProbe's client window and
+the window of the screenshot and effect preview probes (MaiCordShowcaseProbe) are created with
 `WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE` (no taskbar button, never activated by a
 click) and shown with `SetWindowPos(HWND_BOTTOM, SWP_NOACTIVATE | SWP_SHOWWINDOW)`
 instead of `ShowWindow`, so they never take focus and open behind every other

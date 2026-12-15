@@ -8,8 +8,7 @@ namespace perf_probe_detail {
 
 bool take_snapshot(u32 index) noexcept {
     MemorySnapshot* snapshot = g_snapshots[index];
-    if (!snapshot)
-        return false;
+    if (!snapshot) return false;
     *snapshot = {};
     owners_scan();
     startup_gpu_totals(&snapshot->gpu);
@@ -42,14 +41,12 @@ bool take_snapshot(u32 index) noexcept {
         com_release(dxgi);
     }
     PerfAccountCounters module{};
-    if (g_probe.counters)
-        g_probe.counters(&module);
+    if (g_probe.counters) g_probe.counters(&module);
     AcquireSRWLockShared(&g_tracked_lock);
     snapshot->app_regions = g_tracked_count;
     for (u32 i = 0; i < g_tracked_count; ++i) {
         snapshot->app_reserved += g_tracked[i].bytes;
-        if (g_tracked[i].bytes <= 16 * 1024)
-            ++snapshot->app_small_regions;
+        if (g_tracked[i].bytes <= 16 * 1024) ++snapshot->app_small_regions;
     }
     SYSTEM_INFO info{};
     GetSystemInfo(&info);
@@ -58,15 +55,12 @@ bool take_snapshot(u32 index) noexcept {
     u64 at = 0;
     while (at < limit) {
         MEMORY_BASIC_INFORMATION region{};
-        if (VirtualQuery(reinterpret_cast<void*>(at), &region, sizeof(region)) != sizeof(region))
-            break;
+        if (VirtualQuery(reinterpret_cast<void*>(at), &region, sizeof(region)) != sizeof(region)) break;
         const u64 begin = reinterpret_cast<u64>(region.BaseAddress);
         const u64 end = begin + region.RegionSize;
-        if (end <= at)
-            break;
+        if (end <= at) break;
         at = end;
-        if (region.State != MEM_COMMIT)
-            continue;
+        if (region.State != MEM_COMMIT) continue;
         MemoryCategory category = cat_other_private;
         u32 heap_range = ~0u;
         u32 module_slot = ~0u;
@@ -82,10 +76,8 @@ bool take_snapshot(u32 index) noexcept {
             if (module.module_base && begin >= module.module_base &&
                 begin < module.module_base + module.module_reserved_bytes)
                 category = cat_synthetic;
-            else if (in_ranges(g_probe_ranges, g_probe_range_count, begin))
-                category = cat_probe;
-            else if (in_ranges(g_stack_ranges, g_stack_range_count, begin))
-                category = cat_stack;
+            else if (in_ranges(g_probe_ranges, g_probe_range_count, begin)) category = cat_probe;
+            else if (in_ranges(g_stack_ranges, g_stack_range_count, begin)) category = cat_stack;
             else {
                 const u32 tracked = tracked_lower_bound(allocation);
                 if (tracked < g_tracked_count && g_tracked[tracked].base == allocation) {
@@ -101,12 +93,10 @@ bool take_snapshot(u32 index) noexcept {
                         site = static_cast<i32>(snapshot->site_count++);
                         copy_bytes(snapshot->sites[site].frames, owner.frames, sizeof(owner.frames));
                     }
-                    if (site >= 0 && begin == allocation)
-                        ++snapshot->sites[site].regions;
+                    if (site >= 0 && begin == allocation) ++snapshot->sites[site].regions;
                 } else if ((heap_range = range_index(g_heap_ranges, g_heap_range_count, begin)) != ~0u)
                     category = cat_heap;
-                else if (region.Protect & PAGE_WRITECOMBINE)
-                    category = cat_write_combined;
+                else if (region.Protect & PAGE_WRITECOMBINE) category = cat_write_combined;
             }
         }
         u64 resident = 0, private_resident = 0;
@@ -121,8 +111,7 @@ bool take_snapshot(u32 index) noexcept {
             for (u32 i = 0; i < count; ++i)
                 if (pages[i].VirtualAttributes.Valid) {
                     resident += 4096;
-                    if (!pages[i].VirtualAttributes.Shared)
-                        private_resident += 4096;
+                    if (!pages[i].VirtualAttributes.Shared) private_resident += 4096;
                 }
         }
         CategoryTotals& totals = snapshot->categories[category];
@@ -130,8 +119,7 @@ bool take_snapshot(u32 index) noexcept {
         totals.resident += resident;
         totals.private_resident += private_resident;
         ++totals.regions;
-        if (category == cat_stack)
-            snapshot->stack_committed += region.RegionSize;
+        if (category == cat_stack) snapshot->stack_committed += region.RegionSize;
         if (module_slot != ~0u) {
             snapshot->modules[module_slot].size += region.RegionSize;
             snapshot->modules[module_slot].resident += resident;
@@ -141,8 +129,7 @@ bool take_snapshot(u32 index) noexcept {
             snapshot->sites[site].committed += region.RegionSize;
             snapshot->sites[site].resident += private_resident;
         }
-        if (heap_range != ~0u)
-            snapshot->heaps[g_heap_range_heap[heap_range]].resident += private_resident;
+        if (heap_range != ~0u) snapshot->heaps[g_heap_range_heap[heap_range]].resident += private_resident;
         if (category == cat_other_private || category == cat_write_combined) {
             const u32 kind = category == cat_write_combined ? 1 : 0;
             const u32 owner = owners_region_owner(reinterpret_cast<u64>(region.AllocationBase));
@@ -152,15 +139,12 @@ bool take_snapshot(u32 index) noexcept {
             }
             // Keep the largest resident regions (insertion into a short list).
             u32 slot = snapshot->region_count;
-            while (slot > 0 && snapshot->regions[slot - 1].resident < private_resident)
-                --slot;
+            while (slot > 0 && snapshot->regions[slot - 1].resident < private_resident) --slot;
             if (slot < kRegionDetailCapacity) {
                 const u32 last = minimum<u32>(snapshot->region_count, kRegionDetailCapacity - 1);
-                for (u32 k = last; k > slot; --k)
-                    snapshot->regions[k] = snapshot->regions[k - 1];
+                for (u32 k = last; k > slot; --k) snapshot->regions[k] = snapshot->regions[k - 1];
                 snapshot->regions[slot] = {begin, region.RegionSize, private_resident, region.Protect, kind, owner};
-                if (snapshot->region_count < kRegionDetailCapacity)
-                    ++snapshot->region_count;
+                if (snapshot->region_count < kRegionDetailCapacity) ++snapshot->region_count;
             }
         }
     }
@@ -195,20 +179,16 @@ void sort_u64(u64* values, u32 count) noexcept {
         u32 root = start;
         while (root * 2 + 1 < end) {
             u32 child = root * 2 + 1;
-            if (child + 1 < end && values[child] < values[child + 1])
-                ++child;
-            if (values[root] >= values[child])
-                return;
+            if (child + 1 < end && values[child] < values[child + 1]) ++child;
+            if (values[root] >= values[child]) return;
             const u64 t = values[root];
             values[root] = values[child];
             values[child] = t;
             root = child;
         }
     };
-    if (count < 2)
-        return;
-    for (u32 start = count / 2; start-- > 0;)
-        sift(start, count);
+    if (count < 2) return;
+    for (u32 start = count / 2; start-- > 0;) sift(start, count);
     for (u32 end = count - 1; end > 0; --end) {
         const u64 t = values[0];
         values[0] = values[end];
@@ -217,8 +197,7 @@ void sort_u64(u64* values, u32 count) noexcept {
     }
 }
 u64 percentile(const u64* sorted, u32 count, u32 permille) noexcept {
-    if (!count)
-        return 0;
+    if (!count) return 0;
     const u32 index = minimum<u32>(count - 1, static_cast<u32>((static_cast<u64>(count) * permille + 999) / 1000) - 1);
     return sorted[index];
 }
@@ -229,8 +208,7 @@ namespace perf_probe_detail {
 
 void report_phase(Phase phase) noexcept {
     PhaseStats& stats = g_phases[static_cast<u32>(phase)];
-    if (!stats.measured)
-        return;
+    if (!stats.measured) return;
     Out& o = g_out;
     const double freq = static_cast<double>(g_probe.qpc_frequency);
     o.s("phase name=");
@@ -275,7 +253,6 @@ void report_phase(Phase phase) noexcept {
     o.kv("paint_builds", delta(stats.text_end.paint_builds, stats.text_begin.paint_builds));
     o.kv("up_paint_b", delta(stats.text_end.paint_upload_bytes, stats.text_begin.paint_upload_bytes));
     o.kv("up_text_b", delta(stats.text_end.text_upload_bytes, stats.text_begin.text_upload_bytes));
-    o.kv("member_resolves", delta(stats.text_end.member_media_resolves, stats.text_begin.member_media_resolves));
     o.kv("shell_replays", delta(stats.text_end.shell_replays, stats.text_begin.shell_replays));
     o.kv("anim_entries", stats.anim_entries);
     o.kv("anim_visible", stats.anim_visible);
@@ -344,8 +321,7 @@ void report_phase(Phase phase) noexcept {
 
 void report_snapshot(u32 index) noexcept {
     const MemorySnapshot* snapshot = g_snapshots[index];
-    if (!snapshot || !snapshot->valid)
-        return;
+    if (!snapshot || !snapshot->valid) return;
     Out& o = g_out;
     for (u32 c = 0; c < cat_count; ++c) {
         const CategoryTotals& totals = snapshot->categories[c];
@@ -375,8 +351,7 @@ void report_snapshot(u32 index) noexcept {
     o.kv("gpu_nonlocal_kb", snapshot->gpu_nonlocal / 1024);
     o.s("\n");
     for (u32 c = 0; c < gpu_class_count; ++c) {
-        if (!snapshot->gpu.created_count[c])
-            continue;
+        if (!snapshot->gpu.created_count[c]) continue;
         o.s("gpu snapshot=");
         o.s(kSnapshotNames[index]);
         o.s(" class=");
@@ -389,12 +364,9 @@ void report_snapshot(u32 index) noexcept {
     }
     const auto owner_name = [&](u32 owner) noexcept {
         const OwnerModule* module = owner < kOwnerModuleCapacity ? owners_module(owner) : nullptr;
-        if (owner == kProcessHeapCreator)
-            o.s("process_heap");
-        else if (module)
-            o.wide(module->name);
-        else
-            o.s("unknown");
+        if (owner == kProcessHeapCreator) o.s("process_heap");
+        else if (module) o.wide(module->name);
+        else o.s("unknown");
     };
     for (u32 h = 0; h < snapshot->heap_detail_count; ++h) {
         const HeapTotals& heap = snapshot->heaps[h];
@@ -412,8 +384,7 @@ void report_snapshot(u32 index) noexcept {
     }
     for (u32 m = 0; m < owners_module_count() && m < kOwnerModuleCapacity; ++m) {
         const OwnerTotals& owner = snapshot->owners[m];
-        if (!owner.heap_live && !owner.committed[0] && !owner.committed[1])
-            continue;
+        if (!owner.heap_live && !owner.committed[0] && !owner.committed[1]) continue;
         o.s("owner snapshot=");
         o.s(kSnapshotNames[index]);
         o.s(" module=");
@@ -427,13 +398,11 @@ void report_snapshot(u32 index) noexcept {
         o.s("\n");
     }
     for (u32 m = 0; m < owners_module_count() && m < kOwnerModuleCapacity; ++m) {
-        if (snapshot->owners[m].heap_live < 256 * 1024 || index != 2)
-            continue;
+        if (snapshot->owners[m].heap_live < 256 * 1024 || index != 2) continue;
         u64 tags[kOwnerTagCount]{}, sizes[kOwnerSizeBuckets]{};
         owners_block_totals(m, tags, sizes);
         for (u32 t = 0; t < kOwnerTagCount; ++t) {
-            if (tags[t] < 16 * 1024)
-                continue;
+            if (tags[t] < 16 * 1024) continue;
             o.s("owner_tag snapshot=");
             o.s(kSnapshotNames[index]);
             o.s(" module=");
@@ -498,8 +467,7 @@ void report_modules(const MemorySnapshot& snapshot) noexcept {
         for (u32 i = 0; i < snapshot.module_count; ++i)
             if (!used[i] && (best == ~0u || snapshot.modules[i].resident > snapshot.modules[best].resident))
                 best = i;
-        if (best == ~0u)
-            break;
+        if (best == ~0u) break;
         used[best] = true;
         const ModuleTotals& module = snapshot.modules[best];
         g_out.s("module name=");
@@ -520,14 +488,12 @@ void report_sites(const MemorySnapshot& snapshot) noexcept {
         for (u32 i = 0; i < snapshot.site_count; ++i)
             if (!used[i] && (best == ~0u || snapshot.sites[i].committed > snapshot.sites[best].committed))
                 best = i;
-        if (best == ~0u)
-            break;
+        if (best == ~0u) break;
         used[best] = true;
         const SiteTotals& site = snapshot.sites[best];
         g_out.s("site frames=");
         for (u32 f = 0; f < kSiteFrames; ++f) {
-            if (f)
-                g_out.s("/");
+            if (f) g_out.s("/");
             const u64 frame = site.frames[f];
             g_out.hex(frame >= g_image_base && frame < g_image_base + 0x10000000ull ? frame - g_image_base : 0);
         }
@@ -543,8 +509,7 @@ void report_call_sites() noexcept {
         const CallSite& site = g_call_sites[i];
         g_out.s("va_site frames=");
         for (u32 f = 0; f < kSiteFrames; ++f) {
-            if (f)
-                g_out.s("/");
+            if (f) g_out.s("/");
             const u64 frame = site.frames[f];
             g_out.hex(frame >= g_image_base && frame < g_image_base + 0x10000000ull ? frame - g_image_base : 0);
         }
@@ -552,10 +517,8 @@ void report_call_sites() noexcept {
         g_out.s(" phases=");
         bool first = true;
         for (u32 p = 0; p < static_cast<u32>(Phase::report); ++p) {
-            if (!site.calls[p])
-                continue;
-            if (!first)
-                g_out.s(",");
+            if (!site.calls[p]) continue;
+            if (!first) g_out.s(",");
             first = false;
             g_out.s(kPhaseNames[p]);
             g_out.s(":");
@@ -603,8 +566,7 @@ volatile LONG g_sampler_stop = 0;
 void profile_refresh_modules() noexcept {
     HMODULE modules[kProfileModuleCapacity];
     DWORD bytes = 0;
-    if (!K32EnumProcessModules(GetCurrentProcess(), modules, sizeof(modules), &bytes))
-        return;
+    if (!K32EnumProcessModules(GetCurrentProcess(), modules, sizeof(modules), &bytes)) return;
     u32 count = minimum<u32>(bytes / sizeof(HMODULE), kProfileModuleCapacity);
     ProfileModule fresh[kProfileModuleCapacity];
     u32 used = 0;
@@ -620,16 +582,14 @@ void profile_refresh_modules() noexcept {
         m.functions = reinterpret_cast<const RUNTIME_FUNCTION*>(base + pdata.VirtualAddress);
         m.function_count = pdata.Size / sizeof(RUNTIME_FUNCTION);
         u32 id = 0;
-        while (id < g_profile_name_count && g_profile_names[id].base != m.base)
-            ++id;
+        while (id < g_profile_name_count && g_profile_names[id].base != m.base) ++id;
         if (id == g_profile_name_count && id < kProfileNameCapacity) {
             ProfileName& name = g_profile_names[g_profile_name_count++];
             name = {};
             name.base = m.base;
             wchar_t path[MAX_PATH]{};
             K32GetModuleBaseNameW(GetCurrentProcess(), modules[i], path, MAX_PATH);
-            for (u32 c = 0; c < 31 && path[c]; ++c)
-                name.name[c] = path[c];
+            for (u32 c = 0; c < 31 && path[c]; ++c) name.name[c] = path[c];
         }
         m.stable_id = id;
     }
@@ -652,10 +612,8 @@ i32 profile_module_of(u64 address) noexcept {
     u32 low = 0, high = g_profile_module_count;
     while (low < high) {
         const u32 mid = (low + high) / 2;
-        if (g_profile_modules[mid].end <= address)
-            low = mid + 1;
-        else
-            high = mid;
+        if (g_profile_modules[mid].end <= address) low = mid + 1;
+        else high = mid;
     }
     return low < g_profile_module_count && address >= g_profile_modules[low].base ? static_cast<i32>(low) : -1;
 }
@@ -665,10 +623,8 @@ const RUNTIME_FUNCTION* profile_function_of(const ProfileModule& module, u64 add
     u32 low = 0, high = module.function_count;
     while (low < high) {
         const u32 mid = (low + high) / 2;
-        if (module.functions[mid].EndAddress <= rva)
-            low = mid + 1;
-        else
-            high = mid;
+        if (module.functions[mid].EndAddress <= rva) low = mid + 1;
+        else high = mid;
     }
     if (low < module.function_count && rva >= module.functions[low].BeginAddress)
         return &module.functions[low];
@@ -678,8 +634,7 @@ const RUNTIME_FUNCTION* profile_function_of(const ProfileModule& module, u64 add
 // The primary entry of a chained (split) function, for attribution.
 u32 profile_primary_begin(const ProfileModule& module, const RUNTIME_FUNCTION* function) noexcept {
     for (u32 depth = 0; depth < 8 && function; ++depth) {
-        if (function->UnwindData & 1)
-            return function->BeginAddress;
+        if (function->UnwindData & 1) return function->BeginAddress;
         const u8* info = reinterpret_cast<const u8*>(module.base + function->UnwindData);
         if (!((info[0] >> 3) & 0x4)) // UNW_FLAG_CHAININFO
             return function->BeginAddress;
@@ -716,10 +671,8 @@ void profile_sample() noexcept {
     // Startup is sampled by wall clock (waits included) to show where the
     // main thread blocks; every other phase is CPU weighted.
     const bool wall = g_probe.phase == Phase::startup;
-    if (ran < 200'000 && !wall)
-        return;
-    if (SuspendThread(g_main_thread) == static_cast<DWORD>(-1))
-        return;
+    if (ran < 200'000 && !wall) return;
+    if (SuspendThread(g_main_thread) == static_cast<DWORD>(-1)) return;
     CONTEXT context{};
     context.ContextFlags = CONTEXT_CONTROL | CONTEXT_INTEGER;
     u32 keys[24];
@@ -730,22 +683,19 @@ void profile_sample() noexcept {
         ++profile.samples;
         for (u32 depth = 0; depth < 24 && context.Rip; ++depth) {
             const i32 module_index = profile_module_of(context.Rip);
-            if (module_index < 0)
-                break;
+            if (module_index < 0) break;
             const ProfileModule& module = g_profile_modules[module_index];
             const RUNTIME_FUNCTION* function = profile_function_of(module, context.Rip);
             u32 key;
             if (module.base == g_image_base)
                 key = function ? profile_primary_begin(module, function) : static_cast<u32>(context.Rip - module.base);
-            else
-                key = 0x80000000u | module.stable_id;
+            else key = 0x80000000u | module.stable_id;
             if (depth == 0) {
                 // Parked right after a syscall: blocked in a wait or in the kernel.
                 const u8* code = reinterpret_cast<const u8*>(context.Rip);
                 if (code[-2] == 0x0F && code[-1] == 0x05) {
                     ++profile.in_syscall;
-                    if (!wall)
-                        break;
+                    if (!wall) break;
                 }
                 profile_count(profile, key, 1, 0, 0);
                 top_external = module.base != g_image_base;
@@ -754,10 +704,8 @@ void profile_sample() noexcept {
                 charged_caller = true;
             }
             bool seen = false;
-            for (u32 k = 0; k < key_count; ++k)
-                seen = seen || keys[k] == key;
-            if (!seen && key_count < 24)
-                keys[key_count++] = key;
+            for (u32 k = 0; k < key_count; ++k) seen = seen || keys[k] == key;
+            if (!seen && key_count < 24) keys[key_count++] = key;
             if (!function) {
                 // Leaf: the return address is at the stack pointer.
                 context.Rip = *reinterpret_cast<const u64*>(context.Rsp);
@@ -773,8 +721,7 @@ void profile_sample() noexcept {
         ++profile.unattributed;
     }
     ResumeThread(g_main_thread);
-    for (u32 k = 0; k < key_count; ++k)
-        profile_count(profile, keys[k], 0, 1, 0);
+    for (u32 k = 0; k < key_count; ++k) profile_count(profile, keys[k], 0, 1, 0);
 }
 
 } // namespace
@@ -783,18 +730,15 @@ namespace perf_probe_detail {
 
 DWORD WINAPI sampler_thread(void*) noexcept {
     HANDLE timer = CreateWaitableTimerExW(nullptr, nullptr, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, TIMER_ALL_ACCESS);
-    if (!timer)
-        return 1;
+    if (!timer) return 1;
     LARGE_INTEGER due{};
     due.QuadPart = -10'000;
     SetWaitableTimer(timer, &due, 1, nullptr, nullptr, FALSE);
     u32 ticks = 0;
     while (!g_sampler_stop) {
         WaitForSingleObject(timer, INFINITE);
-        if ((ticks++ & 255) == 0)
-            profile_refresh_modules();
-        if (g_probe.phase < Phase::report)
-            profile_sample();
+        if ((ticks++ & 255) == 0) profile_refresh_modules();
+        if (g_probe.phase < Phase::report) profile_sample();
     }
     CloseHandle(timer);
     return 0;
@@ -813,11 +757,9 @@ u32 profile_weight(const ProfileEntry& e, bool self) noexcept {
 namespace perf_probe_detail {
 
 void report_profile(Phase phase) noexcept {
-    if (!g_profiles)
-        return;
+    if (!g_profiles) return;
     const PhaseProfile& profile = g_profiles[static_cast<u32>(phase)];
-    if (!profile.samples)
-        return;
+    if (!profile.samples) return;
     Out& o = g_out;
     o.s("profile phase=");
     o.s(kPhaseNames[static_cast<u32>(phase)]);
@@ -831,13 +773,11 @@ void report_profile(Phase phase) noexcept {
             u32 best = ~0u;
             for (u32 i = 0; i < kProfileEntries; ++i) {
                 const ProfileEntry& e = profile.entries[i];
-                if (used[i] || !e.key || !profile_weight(e, pass == 0))
-                    continue;
+                if (used[i] || !e.key || !profile_weight(e, pass == 0)) continue;
                 if (best == ~0u || profile_weight(e, pass == 0) > profile_weight(profile.entries[best], pass == 0))
                     best = i;
             }
-            if (best == ~0u)
-                break;
+            if (best == ~0u) break;
             used[best] = true;
             const ProfileEntry& e = profile.entries[best];
             o.s("hot phase=");
@@ -892,9 +832,7 @@ Out g_fields;
 
 namespace perf_probe_detail {
 
-void report_account_ui_fields_text() noexcept {
-    g_out.s(g_fields.text);
-}
+void report_account_ui_fields_text() noexcept { g_out.s(g_fields.text); }
 
 } // namespace perf_probe_detail
 
@@ -961,7 +899,6 @@ const FieldSpan kAccountUiFields[] = {
     {"renderer_content_semantics", offsetof(app_detail::AccountUiRuntime, renderer_content_semantics), sizeof(app_detail::AccountUiRuntime::renderer_content_semantics)},
     {"renderer_content_hit_regions", offsetof(app_detail::AccountUiRuntime, renderer_content_hit_regions), sizeof(app_detail::AccountUiRuntime::renderer_content_hit_regions)},
     {"chat_state_name_storage", offsetof(app_detail::AccountUiRuntime, chat_state_name_storage), sizeof(app_detail::AccountUiRuntime::chat_state_name_storage)},
-    {"event_payload_scratch", offsetof(app_detail::AccountUiRuntime, event_payload_scratch), sizeof(app_detail::AccountUiRuntime::event_payload_scratch)},
     {"guild_id_scratch", offsetof(app_detail::AccountUiRuntime, guild_id_scratch), sizeof(app_detail::AccountUiRuntime::guild_id_scratch)},
     {"message_bulk_ids", offsetof(app_detail::AccountUiRuntime, message_bulk_ids), sizeof(app_detail::AccountUiRuntime::message_bulk_ids)},
     {"response_shape_scratch", offsetof(app_detail::AccountUiRuntime, response_shape_scratch), sizeof(app_detail::AccountUiRuntime::response_shape_scratch)},
@@ -1011,8 +948,7 @@ const FieldSpan kAccountUiFields[] = {
 namespace perf_probe_detail {
 
 void report_account_ui_fields() noexcept {
-    if (!g_app.account_ui)
-        return;
+    if (!g_app.account_ui) return;
     const u64 base = reinterpret_cast<u64>(g_app.account_ui);
     const u64 total = sizeof(app_detail::AccountUiRuntime);
     // Covers the demand tail too (tens of MiB reserved); pages past the table read as absent.
@@ -1020,13 +956,10 @@ void report_account_ui_fields() noexcept {
     static PSAPI_WORKING_SET_EX_INFORMATION info[kPageCapacity];
     const u32 pages = minimum<u32>(kPageCapacity, static_cast<u32>((total + 4095) / 4096 + 1));
     const u64 first = base & ~4095ull;
-    for (u32 i = 0; i < pages; ++i)
-        info[i].VirtualAddress = reinterpret_cast<void*>(first + u64{i} * 4096);
-    if (!K32QueryWorkingSetEx(GetCurrentProcess(), info, pages * sizeof(info[0])))
-        return;
+    for (u32 i = 0; i < pages; ++i) info[i].VirtualAddress = reinterpret_cast<void*>(first + u64{i} * 4096);
+    if (!K32QueryWorkingSetEx(GetCurrentProcess(), info, pages * sizeof(info[0]))) return;
     for (const FieldSpan& field : kAccountUiFields) {
-        if (field.bytes < 16 * 1024)
-            continue;
+        if (field.bytes < 16 * 1024) continue;
         u64 resident = 0;
         const u64 begin = base + field.offset, end = begin + field.bytes;
         for (u64 page = begin & ~4095ull; page < end; page += 4096) {
@@ -1049,8 +982,7 @@ void report_account_ui_fields() noexcept {
     u32 reaction_max = 0, attachment_max = 0, embed_max = 0, field_max = 0, component_max = 0;
     for (u32 slot = 0; rich.records && slot < rich.record_extent; ++slot) {
         const MessageRichRecord& record = rich.records[slot];
-        if (!record.occupied)
-            continue;
+        if (!record.occupied) continue;
         ++live;
         children += record.forwarded_snapshot_child;
         reactions += record.reaction_count;
@@ -1118,8 +1050,7 @@ void report_image_data_pages() noexcept {
                     flush();
                     continue;
                 }
-                if (!run_pages)
-                    run = reinterpret_cast<u64>(info[i].VirtualAddress);
+                if (!run_pages) run = reinterpret_cast<u64>(info[i].VirtualAddress);
                 ++run_pages;
             }
         }

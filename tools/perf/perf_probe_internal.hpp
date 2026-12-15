@@ -15,8 +15,7 @@ struct Out {
     char text[256 * 1024];
     u32 used;
     void s(const char* value) noexcept {
-        while (*value && used + 1 < sizeof(text))
-            text[used++] = *value++;
+        while (*value && used + 1 < sizeof(text)) text[used++] = *value++;
     }
     void n(u64 value) noexcept {
         char digits[24];
@@ -25,13 +24,11 @@ struct Out {
             digits[count++] = static_cast<char>('0' + value % 10);
             value /= 10;
         } while (value);
-        while (count && used + 1 < sizeof(text))
-            text[used++] = digits[--count];
+        while (count && used + 1 < sizeof(text)) text[used++] = digits[--count];
     }
     // Fixed point with one decimal.
     void f1(double value) noexcept {
-        if (value < 0)
-            value = 0;
+        if (value < 0) value = 0;
         const u64 scaled = static_cast<u64>(value * 10.0 + 0.5);
         n(scaled / 10);
         s(".");
@@ -57,8 +54,7 @@ struct Out {
             value >>= 4;
         } while (value);
         s("0x");
-        while (count && used + 1 < sizeof(text))
-            text[used++] = digits[--count];
+        while (count && used + 1 < sizeof(text)) text[used++] = digits[--count];
     }
     void wide(const wchar_t* value) noexcept {
         while (*value && used + 1 < sizeof(text)) {
@@ -302,11 +298,11 @@ extern u32 g_call_site_count;
 
 // Retained text and paint work: parser runs against cache hits, content text
 // streams rebuilt (and how many kept the shell's glyphs), paint streams rebuilt,
-// paint and glyph instance bytes uploaded, member rows resolved for media and shell
-// segments replayed instead of built.
+// paint and glyph instance bytes uploaded and shell segments replayed instead of
+// built.
 struct TextWork {
     u64 markdown_parses, markdown_hits, text_builds, shell_reuses, paint_builds;
-    u64 paint_upload_bytes, text_upload_bytes, member_media_resolves, shell_replays;
+    u64 paint_upload_bytes, text_upload_bytes, shell_replays;
 };
 // GPU work: immediate-context calls, replayed draw streams, renderer paint CPU time and texture traffic.
 struct GpuWork {

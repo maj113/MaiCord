@@ -41,12 +41,8 @@ u64 qpc() noexcept {
 u64 at_us(u64 at) noexcept {
     return g_clock.create_offset_us + (at - g_clock.qpc0) * 1'000'000ull / g_clock.frequency;
 }
-u64 span_us(u64 ticks) noexcept {
-    return ticks * 1'000'000ull / g_clock.frequency;
-}
-bool on_main() noexcept {
-    return GetCurrentThreadId() == g_clock.main_thread;
-}
+u64 span_us(u64 ticks) noexcept { return ticks * 1'000'000ull / g_clock.frequency; }
+bool on_main() noexcept { return GetCurrentThreadId() == g_clock.main_thread; }
 u64 thread_cycles() noexcept {
     ULONG64 cycles = 0;
     QueryThreadCycleTime(GetCurrentThread(), &cycles);
@@ -55,9 +51,7 @@ u64 thread_cycles() noexcept {
 
 // Attribution stops at the first presented frame.
 volatile LONG g_window_closed = 0;
-bool window_open() noexcept {
-    return g_window_closed == 0;
-}
+bool window_open() noexcept { return g_window_closed == 0; }
 
 struct Mark {
     const char* name;
@@ -84,8 +78,7 @@ struct ModuleName {
 };
 void copy_name(ModuleName* out, const wchar_t* text, u32 units) noexcept {
     u32 i = 0;
-    for (; i < units && i + 1 < 40; ++i)
-        out->text[i] = text[i];
+    for (; i < units && i + 1 < 40; ++i) out->text[i] = text[i];
     out->text[i] = 0;
 }
 struct DllEvent {
@@ -125,18 +118,15 @@ using LdrRegister = LONG(NTAPI*)(ULONG, LdrNotification, void*, void**);
 // Runs under the loader lock: no allocation, no loads.
 void CALLBACK dll_notification(ULONG reason, const LdrLoaded* data, void*) noexcept {
     if (reason == 2) {
-        if (data)
-            owners_module_unloaded(data->base);
+        if (data) owners_module_unloaded(data->base);
         InterlockedIncrement(&g_dll_unloads);
         return;
     }
-    if (reason != 1 || !data)
-        return;
+    if (reason != 1 || !data) return;
     if (data->base_name && data->base_name->buffer)
         owners_module_loaded(data->base, data->size, data->base_name->buffer, data->base_name->length / 2);
     const LONG slot = InterlockedIncrement(&g_dll_count) - 1;
-    if (slot >= static_cast<LONG>(kDllCapacity))
-        return;
+    if (slot >= static_cast<LONG>(kDllCapacity)) return;
     DllEvent& event = g_dlls[slot];
     event.at = qpc();
     event.kb = data->size / 1024;
@@ -176,7 +166,7 @@ enum class Api : u32 {
     count
 };
 const char* const kApiNames[] = {
-    "D3D11CreateDevice", "DCompositionCreateDevice", "RegisterClassExW", "CreateWindowExW", "ShowWindow",
+    "D3D11CreateDevice", "DCompositionCreateDevice2", "RegisterClassExW", "CreateWindowExW", "ShowWindow",
     "SetWindowPos", "LoadLibraryExW", "LoadLibraryW", "CoInitializeEx", "OleInitialize", "CoCreateInstance",
     "CoRegisterClassObject", "RoInitialize", "RoGetActivationFactory", "CreateThread", "CreateFileW", "ReadFile",
     "GetFontData", "RegOpenKeyExW", "RegQueryValueExW", "RegGetValueW", "BCryptOpenAlgorithmProvider",
@@ -249,11 +239,9 @@ void record(Api api, u64 start, void* caller, const wchar_t* name = nullptr) noe
             event.caller_rva = caller_rva(caller);
             if (name) {
                 u32 units = 0;
-                while (name[units] && units < 512)
-                    ++units;
+                while (name[units] && units < 512) ++units;
                 u32 begin = units;
-                while (begin && name[begin - 1] != L'\\' && name[begin - 1] != L'/')
-                    --begin;
+                while (begin && name[begin - 1] != L'\\' && name[begin - 1] != L'/') --begin;
                 copy_name(&event.name, name + begin, units - begin);
             }
         }
@@ -395,8 +383,7 @@ volatile LONG g_gpu_ignored = 0; // the probe's own resources
 constexpr GUID kGpuTrackerGuid = {0x6d2a0f3c, 0x51b4, 0x4a8e, {0x9a, 0x7e, 0x0c, 0x4f, 0x2b, 0x8d, 0x1e, 0x55}};
 
 HRESULT STDMETHODCALLTYPE tracker_query(GpuTracker* self, const IID& iid, void** out) noexcept {
-    if (!out)
-        return E_POINTER;
+    if (!out) return E_POINTER;
     if (iid == __uuidof(IUnknown)) {
         InterlockedIncrement(&self->references);
         *out = self;
@@ -425,18 +412,12 @@ const void* const kTrackerVtable[] = {reinterpret_cast<const void*>(&tracker_que
 
 u32 format_bits(u32 format) noexcept {
     switch (format) {
-    case DXGI_FORMAT_R16G16B16A16_FLOAT:
-        return 64;
-    case DXGI_FORMAT_R8G8_UNORM:
-        return 16;
-    case DXGI_FORMAT_R8_UNORM:
-        return 8;
-    case DXGI_FORMAT_NV12:
-        return 12;
-    case DXGI_FORMAT_P010:
-        return 24;
-    default:
-        return 32;
+    case DXGI_FORMAT_R16G16B16A16_FLOAT: return 64;
+    case DXGI_FORMAT_R8G8_UNORM: return 16;
+    case DXGI_FORMAT_R8_UNORM: return 8;
+    case DXGI_FORMAT_NV12: return 12;
+    case DXGI_FORMAT_P010: return 24;
+    default: return 32;
     }
 }
 
@@ -445,11 +426,9 @@ u32 format_bits(u32 format) noexcept {
 IUnknown* track_gpu(u32 klass, u64 bytes, u32 width, u32 height, u32 format, u32 bind, void* caller) noexcept {
     InterlockedAdd64(&g_gpu_created_bytes[klass], static_cast<LONG64>(bytes));
     InterlockedAdd64(&g_gpu_created_count[klass], 1);
-    if (!g_gpu)
-        return nullptr;
+    if (!g_gpu) return nullptr;
     const LONG index = InterlockedIncrement(&g_gpu_count) - 1;
-    if (index >= static_cast<LONG>(kGpuCapacity))
-        return nullptr;
+    if (index >= static_cast<LONG>(kGpuCapacity)) return nullptr;
     GpuRecord& record = g_gpu->records[index];
     record = {bytes, caller_rva(caller), klass, width, height, format, bind, 1};
     InterlockedAdd64(&g_gpu_live_bytes[klass], static_cast<LONG64>(bytes));
@@ -461,17 +440,14 @@ IUnknown* track_gpu(u32 klass, u64 bytes, u32 width, u32 height, u32 format, u32
 
 template <typename Object>
 void attach_tracker(Object* object, IUnknown* tracker) noexcept {
-    if (!tracker)
-        return;
+    if (!tracker) return;
     // Without the attachment the record never retires; it then stays live.
-    if (SUCCEEDED(object->SetPrivateDataInterface(kGpuTrackerGuid, tracker)))
-        tracker->Release();
+    if (SUCCEEDED(object->SetPrivateDataInterface(kGpuTrackerGuid, tracker))) tracker->Release();
 }
 
 template <Vt Slot>
 void track_created(void* description, void* out, void* caller) noexcept {
-    if (!description || !out || !*static_cast<void**>(out) || g_gpu_ignored)
-        return;
+    if (!description || !out || !*static_cast<void**>(out) || g_gpu_ignored) return;
     auto* resource = static_cast<ID3D11DeviceChild*>(*static_cast<void**>(out));
     if constexpr (Slot == Vt::create_buffer) {
         const auto* desc = static_cast<const D3D11_BUFFER_DESC*>(description);
@@ -488,8 +464,7 @@ void track_created(void* description, void* out, void* caller) noexcept {
                                                                  : gpu_texture_default;
         u64 bytes = static_cast<u64>(desc->Width) * desc->Height * format_bits(desc->Format) / 8 *
                     maximum<u32>(1, desc->ArraySize) * maximum<u32>(1, desc->SampleDesc.Count);
-        if (desc->MipLevels != 1)
-            bytes = bytes * 4 / 3;
+        if (desc->MipLevels != 1) bytes = bytes * 4 / 3;
         attach_tracker(resource, track_gpu(klass, bytes, desc->Width, desc->Height, static_cast<u32>(desc->Format),
                                            desc->BindFlags, caller));
     }
@@ -506,18 +481,15 @@ HRESULT STDMETHODCALLTYPE vt_stub(void* self, void* a, void* b, void* c, void* d
     owners_set_tag(0);
     record_vt(Slot, start);
     if constexpr (Slot == Vt::create_buffer || Slot == Vt::create_texture2d)
-        if (SUCCEEDED(result))
-            track_created<Slot>(a, c, _ReturnAddress());
+        if (SUCCEEDED(result)) track_created<Slot>(a, c, _ReturnAddress());
     return result;
 }
 
 bool patch_slot(void* object, u32 index, Vt slot, void* replacement) noexcept {
     void** table = *static_cast<void***>(object);
-    if (table[index] == replacement || g_vt_original[static_cast<u32>(slot)])
-        return false;
+    if (table[index] == replacement || g_vt_original[static_cast<u32>(slot)]) return false;
     DWORD old = 0;
-    if (!VirtualProtect(&table[index], sizeof(void*), PAGE_READWRITE, &old))
-        return false;
+    if (!VirtualProtect(&table[index], sizeof(void*), PAGE_READWRITE, &old)) return false;
     g_vt_original[static_cast<u32>(slot)] = table[index];
     table[index] = replacement;
     VirtualProtect(&table[index], sizeof(void*), old, &old);
@@ -592,12 +564,9 @@ void patch_device(ID3D11Device* device) noexcept {
         SUCCEEDED(adapter->GetParent(__uuidof(IDXGIFactory2), reinterpret_cast<void**>(&factory))))
         patch_slot(factory, 24, Vt::swap_chain_for_composition,
                    reinterpret_cast<void*>(&hook_swap_chain_for_composition));
-    if (factory)
-        factory->Release();
-    if (adapter)
-        adapter->Release();
-    if (dxgi)
-        dxgi->Release();
+    if (factory) factory->Release();
+    if (adapter) adapter->Release();
+    if (dxgi) dxgi->Release();
 }
 
 // Import hooks
@@ -689,18 +658,17 @@ HRESULT WINAPI hook_D3D11CreateDevice(IDXGIAdapter* adapter, D3D_DRIVER_TYPE typ
     owners_set_tag(0);
     record(Api::d3d11_create_device, start, _ReturnAddress());
     if (SUCCEEDED(result) && device && *device) {
-        if (!g_first_device)
-            g_first_device = *device;
+        if (!g_first_device) g_first_device = *device;
         patch_device(*device);
     }
     return result;
 }
-using DCompositionCreateDeviceType = HRESULT(WINAPI*)(IDXGIDevice*, REFIID, void**);
-DCompositionCreateDeviceType g_DCompositionCreateDevice = nullptr;
-HRESULT WINAPI hook_DCompositionCreateDevice(IDXGIDevice* device, REFIID iid, void** out) noexcept {
+using DCompositionCreateDevice2Type = HRESULT(WINAPI*)(IUnknown*, REFIID, void**);
+DCompositionCreateDevice2Type g_DCompositionCreateDevice2 = nullptr;
+HRESULT WINAPI hook_DCompositionCreateDevice2(IUnknown* device, REFIID iid, void** out) noexcept {
     const u64 start = qpc();
     owners_set_tag(kTagCreateComposition);
-    const HRESULT result = g_DCompositionCreateDevice(device, iid, out);
+    const HRESULT result = g_DCompositionCreateDevice2(device, iid, out);
     owners_set_tag(0);
     record(Api::dcomp_create_device, start, _ReturnAddress());
     if (SUCCEEDED(result) && out && *out) {
@@ -727,7 +695,7 @@ void install_hooks() noexcept {
     };
 #define MC_ENTRY(function)                                                                                        \
     {#function, reinterpret_cast<void*>(&hook_##function), reinterpret_cast<void**>(&g_##function)}
-    Hook hooks[] = {MC_ENTRY(D3D11CreateDevice),     MC_ENTRY(DCompositionCreateDevice),
+    Hook hooks[] = {MC_ENTRY(D3D11CreateDevice),     MC_ENTRY(DCompositionCreateDevice2),
                     MC_ENTRY(RegisterClassExW),      MC_ENTRY(CreateWindowExW),
                     MC_ENTRY(ShowWindow),            MC_ENTRY(SetWindowPos),
                     MC_ENTRY(LoadLibraryExW),        MC_ENTRY(LoadLibraryW),
@@ -751,10 +719,8 @@ void install_hooks() noexcept {
         [&](u32 i, IMAGE_THUNK_DATA64* slot) noexcept {
             Hook& hook = hooks[i];
             DWORD old = 0;
-            if (!VirtualProtect(&slot->u1.Function, sizeof(u64), PAGE_READWRITE, &old))
-                return false;
-            if (!*hook.original)
-                *hook.original = reinterpret_cast<void*>(slot->u1.Function);
+            if (!VirtualProtect(&slot->u1.Function, sizeof(u64), PAGE_READWRITE, &old)) return false;
+            if (!*hook.original) *hook.original = reinterpret_cast<void*>(slot->u1.Function);
             slot->u1.Function = reinterpret_cast<u64>(hook.replacement);
             VirtualProtect(&slot->u1.Function, sizeof(u64), old, &old);
             return true;
@@ -765,8 +731,7 @@ struct Line {
     char text[512];
     u32 used;
     void s(const char* value) noexcept {
-        while (*value && used + 1 < sizeof(text))
-            text[used++] = *value++;
+        while (*value && used + 1 < sizeof(text)) text[used++] = *value++;
     }
     void w(const wchar_t* value) noexcept {
         while (*value && used + 1 < sizeof(text)) {
@@ -781,8 +746,7 @@ struct Line {
             digits[count++] = static_cast<char>('0' + value % 10);
             value /= 10;
         } while (value);
-        while (count && used + 1 < sizeof(text))
-            text[used++] = digits[--count];
+        while (count && used + 1 < sizeof(text)) text[used++] = digits[--count];
     }
     void kv(const char* key, u64 value) noexcept {
         s(" ");
@@ -800,8 +764,7 @@ struct Line {
             digits[count++] = "0123456789abcdef"[value & 15];
             value >>= 4;
         } while (value);
-        while (count && used + 1 < sizeof(text))
-            text[used++] = digits[--count];
+        while (count && used + 1 < sizeof(text)) text[used++] = digits[--count];
     }
 };
 char g_report[64 * 1024];
@@ -809,8 +772,7 @@ u32 g_report_used = 0;
 void emit(Line& line) noexcept {
     line.s("\n");
     if (g_report_used + line.used <= sizeof(g_report)) {
-        for (u32 i = 0; i < line.used; ++i)
-            g_report[g_report_used + i] = line.text[i];
+        for (u32 i = 0; i < line.used; ++i) g_report[g_report_used + i] = line.text[i];
         g_report_used += line.used;
     }
     line.used = 0;
@@ -854,25 +816,21 @@ void startup_trace_initialize() noexcept {
     const auto register_notification = reinterpret_cast<LdrRegister>(
         GetProcAddress(GetModuleHandleW(L"ntdll.dll"), "LdrRegisterDllNotification"));
     void* cookie = nullptr;
-    if (register_notification)
-        register_notification(0, dll_notification, nullptr, &cookie);
+    if (register_notification) register_notification(0, dll_notification, nullptr, &cookie);
     install_hooks();
     g_clock.ready = true;
     startup_mark("entry");
 }
 
 void startup_mark(const char* name) noexcept {
-    if (!g_clock.ready || !window_open() || !on_main() || g_mark_count == kMarkCapacity)
-        return;
+    if (!g_clock.ready || !window_open() || !on_main() || g_mark_count == kMarkCapacity) return;
     for (u32 i = 0; i < g_mark_count; ++i)
-        if (g_marks[i].name == name || same_name(g_marks[i].name, name))
-            return;
+        if (g_marks[i].name == name || same_name(g_marks[i].name, name)) return;
     g_marks[g_mark_count++] = {name, qpc(), thread_cycles()};
 }
 
 void startup_first_present() noexcept {
-    if (!g_clock.ready || !window_open())
-        return;
+    if (!g_clock.ready || !window_open()) return;
     g_present_at = qpc();
     g_present_cycles = thread_cycles();
     ULONG64 process = 0;
@@ -890,8 +848,7 @@ void startup_first_present() noexcept {
         g_first_frame_memory.peak_working_set = memory.PeakWorkingSetSize;
     }
     DWORD handles = 0;
-    if (GetProcessHandleCount(GetCurrentProcess(), &handles))
-        g_first_frame_memory.handles = handles;
+    if (GetProcessHandleCount(GetCurrentProcess(), &handles)) g_first_frame_memory.handles = handles;
     HMODULE modules[256];
     DWORD needed = 0;
     if (K32EnumProcessModules(GetCurrentProcess(), modules, sizeof(modules), &needed))
@@ -909,18 +866,14 @@ void startup_first_present() noexcept {
         if (SUCCEEDED(adapter3->QueryVideoMemoryInfo(0, DXGI_MEMORY_SEGMENT_GROUP_NON_LOCAL, &nonlocal)))
             g_first_frame_memory.gpu_nonlocal = nonlocal.CurrentUsage;
     }
-    if (adapter3)
-        adapter3->Release();
-    if (adapter)
-        adapter->Release();
-    if (dxgi)
-        dxgi->Release();
+    if (adapter3) adapter3->Release();
+    if (adapter) adapter->Release();
+    if (dxgi) dxgi->Release();
     InterlockedExchange(&g_window_closed, 1);
 }
 
 void startup_trace_report() noexcept {
-    if (!g_clock.ready)
-        return;
+    if (!g_clock.ready) return;
     const u64 elapsed_us = span_us(qpc() - g_clock.qpc0);
     const double cycles_per_us =
         elapsed_us ? static_cast<double>(__rdtsc() - g_clock.tsc0) / static_cast<double>(elapsed_us) : 1.0;
@@ -950,8 +903,7 @@ void startup_trace_report() noexcept {
     line.kv("modules", g_first_frame_memory.modules);
     emit(line);
     for (u32 c = 0; c < gpu_class_count; ++c) {
-        if (!g_gpu_first_present.created_count[c])
-            continue;
+        if (!g_gpu_first_present.created_count[c]) continue;
         line.s("st_gpu class=");
         line.s(kGpuResourceClassNames[c]);
         line.kv("live_kb", g_gpu_first_present.live_bytes[c] / 1024);
@@ -993,8 +945,7 @@ void startup_trace_report() noexcept {
     emit(line);
     for (u32 i = 0; i < static_cast<u32>(Api::count); ++i) {
         const ApiStat& stat = g_api[i];
-        if (!stat.calls && !stat.later_calls)
-            continue;
+        if (!stat.calls && !stat.later_calls) continue;
         line.s("st_api name=");
         line.s(kApiNames[i]);
         line.kv("calls", static_cast<u64>(stat.calls));
@@ -1009,8 +960,7 @@ void startup_trace_report() noexcept {
     }
     for (u32 i = 0; i < static_cast<u32>(Vt::count); ++i) {
         const ApiStat& stat = g_vt[i];
-        if (!stat.calls && !stat.later_calls)
-            continue;
+        if (!stat.calls && !stat.later_calls) continue;
         line.s("st_d3d name=");
         line.s(kVtNames[i]);
         line.kv("calls", static_cast<u64>(stat.calls));
@@ -1069,52 +1019,37 @@ void startup_gpu_totals(GpuResourceTotals* totals) noexcept {
 }
 
 u32 startup_gpu_largest(GpuResourceInfo* resources, u32 capacity) noexcept {
-    if (!g_gpu)
-        return 0;
+    if (!g_gpu) return 0;
     const u32 count = minimum<u32>(static_cast<u32>(g_gpu_count), kGpuCapacity);
     u32 written = 0;
     for (u32 i = 0; i < count; ++i) {
         const GpuRecord& record = g_gpu->records[i];
-        if (!record.live)
-            continue;
+        if (!record.live) continue;
         // Insertion into the descending list.
         u32 at = written < capacity ? written : capacity;
-        while (at > 0 && resources[at - 1].bytes < record.bytes)
-            --at;
-        if (at >= capacity)
-            continue;
+        while (at > 0 && resources[at - 1].bytes < record.bytes) --at;
+        if (at >= capacity) continue;
         const u32 last = written < capacity ? written : capacity - 1;
-        for (u32 k = last; k > at; --k)
-            resources[k] = resources[k - 1];
+        for (u32 k = last; k > at; --k) resources[k] = resources[k - 1];
         resources[at] = {record.bytes, record.caller_rva, record.klass, record.width, record.height, record.format,
                          record.bind};
-        if (written < capacity)
-            ++written;
+        if (written < capacity) ++written;
     }
     return written;
 }
 
 const char* startup_tag_name(u32 tag) noexcept {
-    if (tag == 0)
-        return "other";
-    if (tag <= static_cast<u32>(Vt::count))
-        return kVtNames[tag - 1];
-    if (tag == kTagCreateDevice)
-        return "D3D11CreateDevice";
-    if (tag == kTagCreateComposition)
-        return "DCompositionCreateDevice";
-    if (tag == kStartupTagMap)
-        return "Map";
-    if (tag == kStartupTagUpdate)
-        return "UpdateSubresource";
-    if (tag == kStartupTagFlush)
-        return "Flush";
+    if (tag == 0) return "other";
+    if (tag <= static_cast<u32>(Vt::count)) return kVtNames[tag - 1];
+    if (tag == kTagCreateDevice) return "D3D11CreateDevice";
+    if (tag == kTagCreateComposition) return "DCompositionCreateDevice2";
+    if (tag == kStartupTagMap) return "Map";
+    if (tag == kStartupTagUpdate) return "UpdateSubresource";
+    if (tag == kStartupTagFlush) return "Flush";
     return "context";
 }
 
-void startup_gpu_ignore(bool ignore) noexcept {
-    InterlockedExchange(&g_gpu_ignored, ignore ? 1 : 0);
-}
+void startup_gpu_ignore(bool ignore) noexcept { InterlockedExchange(&g_gpu_ignored, ignore ? 1 : 0); }
 
 void startup_probe_range(u64* begin, u64* end) noexcept {
     *begin = reinterpret_cast<u64>(g_gpu);

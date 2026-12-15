@@ -32,8 +32,6 @@ RESERVED_ARGUMENTS = frozenset(["self", "data", "listener", "args", "proxy", "cr
 
 SIGNATURE_LETTER = {"int": "i", "uint": "u", "fixed": "f", "string": "s", "object": "o", "array": "a", "fd": "h",
                     "new_id": "n"}
-ARGUMENT_FIELD = {"int": "i", "uint": "u", "fixed": "f", "string": "s", "object": "o", "array": "a", "fd": "h",
-                  "new_id": "n"}
 
 # Every interface name of the inputs, filled by main(): a request wrapper must not take the name of an interface.
 INTERFACE_NAMES = set()
@@ -58,9 +56,6 @@ class Argument:
         self.nullable = element.get("allow-null") == "true"
         if self.type not in SIGNATURE_LETTER:
             fail("unknown argument type " + str(self.type))
-        if self.type == "new_id" and self.interface is None:
-            # wl_registry.bind: the interface name and version travel on the wire before the new id.
-            pass
 
     @property
     def untyped_new_id(self):
@@ -105,7 +100,6 @@ class Message:
 class Enum:
     def __init__(self, element):
         self.name = element.get("name")
-        self.bitfield = element.get("bitfield") == "true"
         self.entries = []
         for entry in element.findall("entry"):
             self.entries.append((entry.get("name"), int(entry.get("value"), 0)))
@@ -170,7 +164,7 @@ def emit_enums(out, interface):
         out.append("};\n")
 
 
-def request_parameters_and_body(interface, opcode, message):
+def request_parameters_and_body(interface, message):
     parameters = [interface.name + "* self"]
     wire = []  # lines assigning args[i]
     index = 0
@@ -186,7 +180,7 @@ def request_parameters_and_body(interface, opcode, message):
             result = "void*"
             constructor = ("interface", "version")
             continue
-        field = ARGUMENT_FIELD[a.type]
+        field = SIGNATURE_LETTER[a.type]
         if a.type == "new_id":
             wire.append("    args[%d].o = nullptr;" % index)
             result = a.interface + "*"
@@ -201,7 +195,7 @@ def request_parameters_and_body(interface, opcode, message):
 
 
 def emit_request(out, interface, opcode, message):
-    parameters, wire, count, result, constructor = request_parameters_and_body(interface, opcode, message)
+    parameters, wire, count, result, constructor = request_parameters_and_body(interface, message)
     function = interface.name + "_" + message.name
     if function in INTERFACE_NAMES:
         function += "_request"  # a request named like the interface it creates (wp_presentation.feedback)
@@ -211,8 +205,10 @@ def emit_request(out, interface, opcode, message):
         out.append("inline constexpr u32 %s_since = %d;\n" % (function, message.since))
     out.append("inline %s %s(%s) noexcept {\n" % (result, function, ", ".join(parameters)))
     out.append("    Proxy* proxy = reinterpret_cast<Proxy*>(self);\n")
+    # Each argument is written once: libwayland reads the member its signature letter names (32 bits of an integer,
+    # fixed or fd), so the other bytes of the union need no value.
     if count:
-        out.append("    Argument args[%d] = {};\n" % count)
+        out.append("    Argument args[%d];\n" % count)
     arguments = "args" if count else "nullptr"
     out.extend(line + "\n" for line in wire)
     flags = "kMarshalFlagDestroy" if message.destructor else "0"
@@ -283,36 +279,64 @@ def generate_header(protocols):
     return "".join(out)
 
 
+def type_arrays(protocols):
+    """The type arrays of every message, shared: libwayland reads a message's types only up to its own argument count,
+    so a message whose entries begin another message's array points at that array (one array of nulls serves every
+    message without an interface argument). The entries after the prefix must be null: an array names only the
+    interfaces of each message that points at it, so the linker still drops the interfaces that no linked code uses.
+    Returns the arrays (name, entries) and each message's array name."""
+    messages = []
+    for protocol in protocols:
+        for interface in protocol.interfaces:
+            for kind, members in (("request", interface.requests), ("event", interface.events)):
+                for message in members:
+                    entries = tuple(message.type_entries())
+                    if entries:
+                        messages.append(("%s_%s_%s_types" % (interface.name, kind, message.name), entries, message))
+    arrays = []
+    names = {}
+    for name, entries, message in sorted(messages, key=lambda m: -len(m[1])):
+        shared = next((kept for kept, kept_entries in arrays
+                       if kept_entries[:len(entries)] == entries and not any(kept_entries[len(entries):])), None)
+        if shared is None:
+            arrays.append((name, entries))
+            shared = name
+        names[id(message)] = shared
+    arrays.sort(key=lambda array: array[0])
+    return arrays, names
+
+
 def generate_source(protocols):
     defined = set(i.name for p in protocols for i in p.interfaces)
+    for protocol in protocols:
+        for interface in protocol.interfaces:
+            for message in interface.requests + interface.events:
+                for entry in message.type_entries():
+                    if entry is not None and entry not in defined:
+                        fail("%s.%s names the interface %s that no input file defines"
+                             % (interface.name, message.name, entry))
+    arrays, array_names = type_arrays(protocols)
     out = []
     out.append("// Generated by tools/generate_wayland_protocols.py from third_party/wayland/*.xml; do not edit.\n")
     out.append('#include "wayland_protocols.hpp"\n\n')
     out.append("namespace maicord::wayland {\n")
+    out.append("\n// The interfaces of the messages' arguments, shared between messages (type_arrays()).\n")
+    out.append("namespace {\n")
+    for name, entries in arrays:
+        items = ", ".join("&%s_interface" % e if e else "nullptr" for e in entries)
+        out.append("const Interface* const %s[%d] = {%s};\n" % (name, len(entries), items))
+    out.append("} // namespace\n")
     for protocol in protocols:
         out.append("\n// " + "-" * 116 + "\n")
         out.append(banner(protocol))
         for interface in protocol.interfaces:
             out.append("\nnamespace {\n")
             for kind, messages in (("request", interface.requests), ("event", interface.events)):
-                for message in messages:
-                    entries = message.type_entries()
-                    if not entries:
-                        continue
-                    for entry in entries:
-                        if entry is not None and entry not in defined:
-                            fail("%s.%s names the interface %s that no input file defines"
-                                 % (interface.name, message.name, entry))
-                    items = ", ".join("&%s_interface" % e if e else "nullptr" for e in entries)
-                    out.append("const Interface* const %s_%s_%s_types[%d] = {%s};\n"
-                               % (interface.name, kind, message.name, len(entries), items))
-            for kind, messages in (("request", interface.requests), ("event", interface.events)):
                 if not messages:
                     continue
                 out.append("const Message %s_%ss[%d] = {\n" % (interface.name, kind, len(messages)))
                 for message in messages:
-                    types = ("%s_%s_%s_types" % (interface.name, kind, message.name)) if message.type_entries() \
-                        else "nullptr"
+                    types = array_names.get(id(message), "nullptr")
                     out.append('    {"%s", "%s", %s},\n' % (message.name, message.signature(), types))
                 out.append("};\n")
             out.append("} // namespace\n")

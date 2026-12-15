@@ -1,21 +1,19 @@
 #!/usr/bin/env python3
 """A fake Discord for driving the Linux client signed in, with no account: REST and the user gateway over TLS.
 
-    tools/fake_discord_server.py --cert CERT.pem --key KEY.pem [--port 443] [--site DIR] [--prefix /MaiCord-plugins]
-                                 [--catalog-host maj113.github.io] [--log FILE]
+    tools/fake_discord_server.py --cert CERT.pem --key KEY.pem [--port 443] [--log FILE]
 
 tools/test_discord_wayland.sh points discord.com, gateway.discord.gg and the CDN names at 127.0.0.1 (a private /etc/hosts
 in a private network namespace), trusts CERT through SSL_CERT_FILE and runs this server. The client then signs in with
 any e-mail and password (POST /api/v9/auth/login answers with a token), opens the user gateway (wss://gateway.discord.gg,
-ETF, one zstd frame per message) and gets one account, one guild with one text channel and a few messages. With --site the
-plugin catalog is served on --catalog-host too, so the Plugins page works signed in.
+ETF, one zstd frame per message) and gets one account, one guild with one text channel and a few messages.
 The guild also has a voice channel and a stage; joining either answers the voice state and server updates, and the voice
 server (us-qa.discord.media: the voice gateway v9 and a UDP port its Ready names) accepts the stage's transport-only session
 (no DAVE, which the voice channel demands) and echoes the client's Opus packets back as another participant. Go Live (ops
 18-22) has its own stream server (us-qa-stream.discord.media: voice gateway v9 with DAVE, and its own UDP port) relaying a
 stream to its viewers. Both UDP ports are ephemeral (the client takes them from Ready), so several fakes run at once.
 With --port 0 the TCP port is ephemeral too: the server binds it and prints it in its ready line.
-On Windows a client built with tools/build.ps1 -TestHooks needs no hosts file: MAICORD_TEST_SERVER=127.0.0.1:PORT answers
+On Windows a client built with tools\build.cmd -TestHooks needs no hosts file: MAICORD_TEST_SERVER=127.0.0.1:PORT answers
 every name lookup with this server (--port PORT) and MAICORD_TEST_CA_FILE=CERT.pem is the only certificate trust (CERT must
 cover discord.com, gateway.discord.gg, cdn.discordapp.com and media.discordapp.net); see CONTRIBUTING.md.
 
@@ -42,6 +40,7 @@ import gzip
 import urllib.parse
 
 import fake_discord_world
+from fake_discord_world import CDN, EPOCH, iso, snowflake
 
 UID, OTHER = 100000000000000001, 100000000000000002
 GID, CID, MEDIA, CAT = 200000000000000001, 300000000000000001, 300000000000000002, 300000000000000003
@@ -49,25 +48,19 @@ EMOJI_ID = 400000000000000001
 VOICE_CHANNEL, STAGE_CHANNEL = 300000000000000004, 300000000000000005  # a voice channel (DAVE) and a stage (transport-only)
 VOICE_HOST = "us-qa.discord.media"  # the voice server's name; the harness points it at this server
 VOICE_UDP_PORT, VOICE_SSRC, VOICE_REMOTE_SSRC = 0, 4242, 4343  # the port is bound at start (main)
-EPOCH = 1420070400000
-CDN = "https://cdn.discordapp.com"
 # Discord's detectable lists as the client fetches them (game detection: src/app/account/detectable_list.cpp): the
-# CDN's games-v1.json and GET /games/detectable/exclusions, each answered with an ETag and 304 when it matches.
+# CDN's games-v1.json and GET /games/detectable/exclusions, each answered with an ETag and 304 when it matches. Lumen
+# Drift's java is listed for macOS alone, as Discord lists Minecraft's: a Linux client matches every system's entries.
 DETECTABLE_GAMES = json.dumps([
     {"id": "1402418696126992445", "name": "Starfall Tactics", "executables": [
         {"name": "starfall/starfall.exe", "os": "win32"}, {"name": "starfall", "os": "linux"},
         {"name": "starfall launcher.exe", "os": "win32", "is_launcher": True}]},
     {"id": "1402418696126992446", "name": "Lumen Drift", "executables": [
-        {"name": ">java", "os": "linux", "arguments": "lumen.main"}, {"name": "lumen.app", "os": "darwin"}]},
+        {"name": ">java", "os": "darwin", "arguments": "lumen.main"}, {"name": "lumen.app", "os": "darwin"}]},
 ], separators=(",", ":")).encode()
 DETECTABLE_EXCLUSIONS = json.dumps({"executables": ["launcher.exe", "unitycrashhandler64.exe"],
                                     "patterns": ["vcredist.*\\.exe$"]}, separators=(",", ":")).encode()
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-
-
-def snowflake(ms: int, low: int) -> int:
-    return ((ms - EPOCH) << 22) | low
-
 
 NOW = int(time.time() * 1000)
 START = time.time()
@@ -151,13 +144,6 @@ for _id, _game in GAMES.items():
     FILES[f"/app-icons/{_id}/{_game['cover']}.png"] = ("image/png", png(48, 64, lambda x, y, t=_game["tint"]: t))
 
 
-def game_object(game_id: int) -> dict:
-    """A game as GET /games returns it: the documented hashes and the newer media."""
-    game = GAMES[game_id]
-    return {"id": str(game_id), "name": game["name"], "icon_hash": game["cover"], "cover_image_hash": game["cover"],
-            "media": {"cover": {"type": "hash", "value": game["cover"]}}, "aliases": [], "executables": []}
-
-
 def game_route(command: str, path: str, raw_query: str):
     """The Server Profile's game reads, or None for any other request."""
     if command != "GET":
@@ -189,11 +175,14 @@ GAME_DETAILS = {
                                    "summary": "Supplemental summary.", "publisher_names": ["Other Publisher"]},
     },
 }
-_game_object = game_object
 
 
-def game_object(game_id: int) -> dict:  # noqa: F811 - the same game with its profile details
-    return dict(_game_object(game_id), **GAME_DETAILS.get(game_id, {}))
+def game_object(game_id: int) -> dict:
+    """A game as GET /games returns it: the documented hashes, the newer media and the profile's details."""
+    game = GAMES[game_id]
+    return {"id": str(game_id), "name": game["name"], "icon_hash": game["cover"], "cover_image_hash": game["cover"],
+            "media": {"cover": {"type": "hash", "value": game["cover"]}}, "aliases": [], "executables": [],
+            **GAME_DETAILS.get(game_id, {})}
 
 
 # MAICORD_FAKE_GAME_FRIEND=1: the other user is a friend playing Starfall Tactics (the game profile's Friends Who Play).
@@ -247,7 +236,7 @@ def seed() -> None:
                      "decorate names and add buttons to messages.", reactions=[reaction("👍", 3), reaction("blobwave", 1, True, EMOJI_ID)])
     post(MEDIA, OTHER, "A picture, a clip and a file in one message:", attachments=[
         attachment("sunset.png", "image/png", SUNSET, width=480, height=270),
-        attachment("clip.mp4", "video/mp4", open(MP4_PATH, "rb").read() if os.path.exists(MP4_PATH) else b"", width=64, height=48,
+        attachment("clip.mp4", "video/mp4", open(MP4_PATH, "rb").read() if os.path.exists(MP4_PATH) else b"", width=96, height=96,
                    duration_secs=1.0),
         attachment("notes.txt", "text/plain", b"Some notes in a file.\n")])
     post(MEDIA, OTHER, "A link with a preview:", embeds=[{
@@ -260,7 +249,7 @@ def seed() -> None:
          mentions=[{"id": OTHER}])
 
 
-NAMED_USERS = {}  # display name -> user id, for seed_extra's "author_name" and "mention_names"
+NAMED_USERS = {}  # display name -> user id: the Server Hub's players and the message request's stranger
 
 
 def named_user(name: str) -> int:
@@ -269,25 +258,11 @@ def named_user(name: str) -> int:
 
 def seed_extra() -> None:
     """MAICORD_FAKE_EXTRA_MESSAGES=FILE: a JSON list of {"channel": "general"|"media", "author": "me"|"other", "content": str,
-    "embeds": [...]} posted after the seed, for a run that needs one particular message (an embed with a given description).
-    Optional: "author_name" (a user with that display name writes it), "mention_names" (display names whose users the
-    message mentions: "{m0}", "{m1}"... in content become their <@id>) and "reply_to" (the index in this list of the
-    message it answers)."""
+    "embeds": [...]} posted after the seed, for a run that needs one particular message."""
     path = os.environ.get("MAICORD_FAKE_EXTRA_MESSAGES")
-    posted = []
     for item in json.load(open(path, encoding="utf-8")) if path else []:
-        mentioned = [named_user(name) for name in item.get("mention_names", [])]
-        content = item.get("content", "")
-        for number, user in enumerate(mentioned):
-            content = content.replace("{m%d}" % number, "<@%d>" % user)
-        author = named_user(item["author_name"]) if "author_name" in item else UID if item.get("author") == "me" else OTHER
-        extra = {"mentions": [{"id": user} for user in mentioned]}
-        channel = {"general": CID, "media": MEDIA}[item.get("channel", "media")]
-        if "reply_to" in item:
-            target = posted[item["reply_to"]]
-            extra.update(type=19, message_reference={"type": 0, "message_id": str(target["id"]), "channel_id": str(channel),
-                                                      "guild_id": str(GID)}, _reply_to=target)
-        posted.append(post(channel, author, content, embeds=item.get("embeds", []), **extra))
+        post({"general": CID, "media": MEDIA}[item.get("channel", "media")], UID if item.get("author") == "me" else OTHER,
+             item.get("content", ""), embeds=item.get("embeds", []))
 
 
 seed()
@@ -304,19 +279,6 @@ def broadcast(op, data=None, name=None) -> None:
 WORLD = fake_discord_world.load(lambda text: log_line(text))
 
 
-def mention(dispatch) -> None:
-    """A message in #general that mentions the account, as the gateway would deliver it."""
-    message = post(CID, OTHER, f"<@{UID}> are you there? This is the fake mention.", mentions=[{"id": UID}])
-    message["id"] = snowflake(int(time.time() * 1000), 900)
-    row = [r for r in message_rows(CID) if r["id"] == message["id"]][0]
-    dispatch(0, dict(row, guild_id=GID, member={"roles": [], "joined_at": iso(NOW - 86400000), "deaf": False, "mute": False,
-                                                  "flags": 0}), "MESSAGE_CREATE")
-
-
-def iso(ms: int) -> str:
-    return time.strftime("%Y-%m-%dT%H:%M:%S", time.gmtime(ms / 1000)) + ".000000+00:00"
-
-
 def user_object(user_id: int) -> dict:
     mine = user_id == UID
     named = {identifier: name for name, identifier in NAMED_USERS.items()}.get(user_id)
@@ -331,8 +293,6 @@ def message_row(m: dict) -> dict:
     row["author"] = user_object(m["_author_id"])
     row["timestamp"] = iso(((row["id"] >> 22) + EPOCH))
     row["mentions"] = [user_object(int(u["id"])) for u in m["mentions"]]
-    if "_reply_to" in m:
-        row["referenced_message"] = message_row(m["_reply_to"])
     return row
 
 
@@ -415,37 +375,31 @@ def quoted(value):
     return value
 
 
-def ready_payload() -> dict:
-    me = dict(user_object(UID), email="qa@example.invalid", verified=True, mfa_enabled=False, locale="en-US",
-              nsfw_allowed=True, purchased_flags=0, premium=False, phone=None, bio="", desktop=True, mobile=False)
-    return {"v": 9, "user": me, "users": [user_object(OTHER)], "guilds": [guild_state()], "private_channels": [],
-            "relationships": [], "merged_presences": {"guilds": [[]], "friends": []}, "merged_members": [[{"user_id": UID,
-            "roles": [], "nick": None, "avatar": None, "joined_at": iso(NOW - 86400000), "premium_since": None, "deaf": False,
-            "mute": False, "flags": 0, "pending": False, "communication_disabled_until": None}]],
-            "read_state": {"version": 1, "partial": False, "entries": []}, "user_guild_settings": {"version": 1,
-            "partial": False, "entries": [{"guild_id": GID, "message_notifications": 1, "muted": False, "mute_config": None,
-            "suppress_everyone": False, "suppress_roles": False, "mobile_push": True, "hide_muted_channels": False,
-            "notify_highlights": 0, "flags": 0, "version": 1, "channel_overrides": []}]},
-            "session_id": "qa-session-1", "session_type": "normal", "user_settings_proto": "mAYA",  # one unknown varint field
-            "resume_gateway_url": "wss://gateway.discord.gg", "analytics_token": "qa", "auth_session_id_hash": "qa",
-            "country_code": "US", "guild_join_requests": [], "connected_accounts": [], "consents": {"personalization":
-            {"consented": False}}, "tutorial": None, "notification_settings": {"flags": 0}, "geo_ordered_rtc_regions": [],
-            "game_relationships": [], "api_code_version": 1, "user_settings": {"locale": "en-US", "theme": "dark"},
-            "required_action": None, "_trace": ["[\"qa\",{\"micros\":0}]"]}
-
-
 # MAICORD_FAKE_MESSAGE_REQUEST=1: a stranger's DM waits as a message request (the Message Requests page); accepting it
 # (PUT /channels/{id}/recipients/@me) or ignoring it (DELETE) answers 204 and pushes the channel's new state.
 MESSAGE_REQUEST = bool(os.environ.get("MAICORD_FAKE_MESSAGE_REQUEST"))
 STRANGER = named_user("Pat Stranger") if MESSAGE_REQUEST else 0
 REQUEST_CHANNEL = 300000000000000077
 
-_ready_payload = ready_payload
 
-
-def ready_payload() -> dict:  # noqa: F811 - with MAICORD_FAKE_GAME_FRIEND, the other user plays Starfall Tactics
-    payload = _ready_payload()
-    if GAME_FRIEND:
+def ready_payload() -> dict:
+    me = dict(user_object(UID), email="qa@example.invalid", verified=True, mfa_enabled=False, locale="en-US",
+              nsfw_allowed=True, purchased_flags=0, premium=False, phone=None, bio="", desktop=True, mobile=False)
+    payload = {"v": 9, "user": me, "users": [user_object(OTHER)], "guilds": [guild_state()], "private_channels": [],
+               "relationships": [], "merged_presences": {"guilds": [[]], "friends": []}, "merged_members": [[{"user_id": UID,
+               "roles": [], "nick": None, "avatar": None, "joined_at": iso(NOW - 86400000), "premium_since": None, "deaf": False,
+               "mute": False, "flags": 0, "pending": False, "communication_disabled_until": None}]],
+               "read_state": {"version": 1, "partial": False, "entries": []}, "user_guild_settings": {"version": 1,
+               "partial": False, "entries": [{"guild_id": GID, "message_notifications": 1, "muted": False, "mute_config": None,
+               "suppress_everyone": False, "suppress_roles": False, "mobile_push": True, "hide_muted_channels": False,
+               "notify_highlights": 0, "flags": 0, "version": 1, "channel_overrides": []}]},
+               "session_id": "qa-session-1", "session_type": "normal", "user_settings_proto": "mAYA",  # one unknown varint field
+               "resume_gateway_url": "wss://gateway.discord.gg", "analytics_token": "qa", "auth_session_id_hash": "qa",
+               "country_code": "US", "guild_join_requests": [], "connected_accounts": [], "consents": {"personalization":
+               {"consented": False}}, "tutorial": None, "notification_settings": {"flags": 0}, "geo_ordered_rtc_regions": [],
+               "game_relationships": [], "api_code_version": 1, "user_settings": {"locale": "en-US", "theme": "dark"},
+               "required_action": None, "_trace": ["[\"qa\",{\"micros\":0}]"]}
+    if GAME_FRIEND:  # the other user plays Starfall Tactics
         payload["relationships"] = [{"id": OTHER, "type": 1, "nickname": None, "user_id": OTHER,
                                      "since": iso(NOW - 86400000 * 300)}]
         payload["merged_presences"]["friends"] = [{
@@ -506,8 +460,7 @@ def _term(value) -> bytes:
 
 
 def etf_decode(data: bytes):
-    if data[0] != 131:
-        raise ValueError("not ETF")
+    """A gateway frame of the client: the terms its encoder writes (src/protocol/gateway/etf.cpp)."""
     value, _ = _read(data, 1)
     return value
 
@@ -521,12 +474,10 @@ def _read(data: bytes, at: int):
         return struct.unpack_from(">i", data, at)[0], at + 4
     if tag == 70:
         return struct.unpack_from(">d", data, at)[0], at + 8
-    if tag in (100, 118):
-        n = struct.unpack_from(">H", data, at)[0]
-        return _atom_value(data[at + 2:at + 2 + n].decode()), at + 2 + n
-    if tag in (115, 119):
+    if tag == 115:
         n = data[at]
-        return _atom_value(data[at + 1:at + 1 + n].decode()), at + 1 + n
+        text = data[at + 1:at + 1 + n].decode()
+        return {"nil": None, "true": True, "false": False}.get(text, text), at + 1 + n
     if tag == 109:
         n = struct.unpack_from(">I", data, at)[0]
         return data[at + 4:at + 4 + n].decode("utf-8", "replace"), at + 4 + n
@@ -541,14 +492,6 @@ def _read(data: bytes, at: int):
             items.append(item)
         _, at = _read(data, at)  # tail
         return items, at
-    if tag in (104, 105):
-        n = data[at] if tag == 104 else struct.unpack_from(">I", data, at)[0]
-        at += 1 if tag == 104 else 4
-        items = []
-        for _ in range(n):
-            item, at = _read(data, at)
-            items.append(item)
-        return tuple(items), at
     if tag == 116:
         n = struct.unpack_from(">I", data, at)[0]
         at += 4
@@ -557,17 +500,11 @@ def _read(data: bytes, at: int):
             key, at = _read(data, at)
             result[key], at = _read(data, at)
         return result, at
-    if tag in (110, 111):
-        n = data[at] if tag == 110 else struct.unpack_from(">I", data, at)[0]
-        at += 1 if tag == 110 else 4
-        sign = data[at]
-        number = int.from_bytes(data[at + 1:at + 1 + n], "little")
-        return (-number if sign else number), at + 1 + n
+    if tag == 110:
+        n, sign = data[at], data[at + 1]
+        number = int.from_bytes(data[at + 2:at + 2 + n], "little")
+        return (-number if sign else number), at + 2 + n
     raise ValueError(f"ETF tag {tag}")
-
-
-def _atom_value(text: str):
-    return {"nil": None, "null": None, "true": True, "false": False}.get(text, text)
 
 
 def zstd_frame(data: bytes) -> bytes:
@@ -629,13 +566,17 @@ try:
     from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 except ImportError:
     AESGCM = None
-VOICE = {"key": None, "received": 0, "bad": 0, "sent": 0, "counter": 0, "sock": None}
+VOICE = {"key": None, "received": 0, "bad": 0, "sent": 0, "counter": 0}
 
 
 def log_line(text: str) -> None:
     if Handler.options.log:
         with Handler.lock, open(Handler.options.log, "a", encoding="utf-8") as handle:
             handle.write(f"{text}\n")
+
+
+def log_body(command: str, path: str, body: bytes) -> None:
+    log_line(f"body {command} {path} {body.decode('utf-8', 'replace')}")
 
 
 def voice_state(dispatch, request) -> None:
@@ -731,8 +672,8 @@ def voice_udp(sock) -> None:
 # 22) once everyone in it is ready (op 23). Standard library only. Log lines (--log): "stream create|delete|watch|
 # paused ...", "go live identify user U video V", "go live codec C", "go live video ssrc S active A", "go live dave
 # epoch N members M", "go live rtp video|audio packets N", "go live rtcp packets N". MAICORD_FAKE_STREAM_CODEC
-# (H264, H265 or AV1) picks the codec when the sender offers it; MAICORD_FAKE_STREAM_VIEWER_AFTER=SECONDS (default 2,
-# 0: never) adds the other user as a viewer of the account's own stream.
+# (H264, H265 or AV1) picks the codec when the sender offers it; two seconds after the account's own stream starts, the
+# other user joins it as a viewer.
 STREAM_HOST, STREAM_UDP_PORT, STREAM_SERVER_ID = "us-qa-stream.discord.media", 0, 500000000000000001  # port: main
 GO_LIVE = {"voice_state": None, "servers": {}, "lock": threading.RLock(), "paused": {}}
 
@@ -883,15 +824,13 @@ def stream_command(dispatch, op, data) -> None:
             dispatch(0, dict(state, self_stream=True), "VOICE_STATE_UPDATE")
         dispatch(0, created, "STREAM_CREATE")
         dispatch(0, server, "STREAM_SERVER_UPDATE")
-        after = float(os.environ.get("MAICORD_FAKE_STREAM_VIEWER_AFTER", "2"))
-        if after > 0:
-            def viewer():
-                if key in GO_LIVE["paused"]:
-                    dispatch(0, {"stream_key": key, "region": "us-qa", "viewer_ids": [OTHER],
-                                 "paused": GO_LIVE["paused"][key]}, "STREAM_UPDATE")
-            timer = threading.Timer(after, viewer)
-            timer.daemon = True
-            timer.start()
+        def viewer():
+            if key in GO_LIVE["paused"]:
+                dispatch(0, {"stream_key": key, "region": "us-qa", "viewer_ids": [OTHER],
+                             "paused": GO_LIVE["paused"][key]}, "STREAM_UPDATE")
+        timer = threading.Timer(2.0, viewer)
+        timer.daemon = True
+        timer.start()
     elif op == 19:
         GO_LIVE["paused"].pop(key, None)
         dispatch(0, {"stream_key": key, "reason": "user_requested", "unavailable": False}, "STREAM_DELETE")
@@ -1770,22 +1709,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         pass
 
     def note(self, status):
-        if self.options.log:
-            with self.lock, open(self.options.log, "a", encoding="utf-8") as handle:
-                handle.write(f"{status} {self.command} {self.path}\n")
-
-    # -- the catalog ------------------------------------------------------------------------------------------------
-    def serve_catalog(self):
-        prefix = self.options.prefix.rstrip("/")
-        path = self.path.split("?", 1)[0]
-        if not self.options.site or not path.startswith(prefix + "/"):
-            return self.reply(404, b"", "text/plain")
-        relative = os.path.normpath(path[len(prefix) + 1:])
-        target = os.path.join(self.options.site, relative)
-        if relative.startswith("..") or not os.path.isfile(target):
-            return self.reply(404, b"", "text/plain")
-        with open(target, "rb") as handle:
-            self.reply(200, handle.read(), "application/octet-stream")
+        log_line(f"{status} {self.command} {self.path}")
 
     def reply(self, status, body, kind="application/json", extra=None):
         self.note(status)
@@ -1817,53 +1741,42 @@ class Handler(http.server.BaseHTTPRequestHandler):
     def json(self, status, value):
         self.reply(status, json.dumps(quoted(value)).encode())
 
+    def answer(self, status, value, quote=False):
+        if value is None:
+            self.reply(status, b"")
+        elif quote:
+            self.json(status, value)
+        else:
+            self.reply(status, json.dumps(value).encode())
+
     # -- the API ------------------------------------------------------------------------------------------------------
     def api(self):
-        path = self.path.split("?", 1)[0]
+        path, _, raw_query = self.path.partition("?")
         path = re.sub(r"^/api/v\d+", "", path)
         if self.command == "GET" and path == "/games/detectable/exclusions":
             return self.detectable(DETECTABLE_EXCLUSIONS)
         length = int(self.headers.get("Content-Length") or 0)
         body = self.rfile.read(length) if length else b""
+        query = dict(part.split("=", 1) for part in raw_query.split("&") if "=" in part)
         if WORLD:
-            query = dict(part.split("=", 1) for part in (self.path.split("?", 1)[1:] or [""])[0].split("&") if "=" in part)
-            answer = WORLD.api(self.command, path, query, body, broadcast)
-            if answer:
-                status, value = answer
-                return self.reply(status, b"") if value is None else self.reply(status, json.dumps(value).encode())
+            served = WORLD.api(self.command, path, query, body, broadcast)
+            if served:
+                return self.answer(*served)
         if self.command == "POST" and path == "/auth/login":
             return self.json(200, {"user_id": str(WORLD.me["id"] if WORLD else UID), "token": "QA.fake.token",
                                    "user_settings": {"locale": "en-US", "theme": "dark"}})
         account = account_api(self.command, path, body, self.headers)
         if account:
-            if self.command != "GET" and self.options.log:
-                with self.lock, open(self.options.log, "a", encoding="utf-8") as handle:
-                    handle.write(f"body {self.command} {path} {body.decode('utf-8', 'replace')}\n")
-            status, value = account
-            return self.reply(status, b"") if value is None else self.json(status, value)
-        if self.command == "GET" and path == "/gateway":
-            return self.json(200, {"url": "wss://gateway.discord.gg"})
+            if self.command != "GET":
+                log_body(self.command, path, body)
+            return self.answer(*account, quote=True)
         match = re.fullmatch(r"/channels/(\d+)/messages", path)
         if self.command == "GET" and match:
-            query = dict(part.split("=", 1) for part in (self.path.split("?", 1)[1:] or [""])[0].split("&") if "=" in part)
             rows = message_rows(int(match.group(1))) if int(match.group(1)) in MESSAGES else []
-            limit = int(query.get("limit", 50))
-            if "after" in query:
-                rows = [r for r in rows if r["id"] > int(query["after"])][:limit]
-            elif "before" in query:
-                rows = [r for r in rows if r["id"] < int(query["before"])][-limit:]
-            elif "around" in query:
-                at = int(query["around"])
-                nearest = min(range(len(rows)), key=lambda i: abs(rows[i]["id"] - at)) if rows else 0
-                rows = rows[max(0, nearest - limit // 2):nearest + (limit + 1) // 2]
-            else:
-                rows = rows[-limit:]
-            return self.json(200, list(reversed(rows)))
+            return self.json(200, list(reversed(fake_discord_world.page(rows, query))))
         if self.command == "POST" and match:
             sent = json.loads(body or b"{}")
-            if self.options.log:
-                with self.lock, open(self.options.log, "a", encoding="utf-8") as handle:
-                    handle.write(f"sent {sent.get('content', '')!r}\n")
+            log_line(f"sent {sent.get('content', '')!r}")
             channel = int(match.group(1))
             message = post(channel, UID, sent.get("content", ""))
             message["id"] = snowflake(int(time.time() * 1000), len(MESSAGES[channel]) + 100)
@@ -1875,13 +1788,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self.json(200, row)
         if self.command == "POST" and re.fullmatch(r"/channels/\d+/messages/\d+/ack", path):
             return self.json(200, {"token": None})
-        if path in (f"/guilds/{GID}/profile", "/users/@me/clan") and self.command in ("PATCH", "PUT") and self.options.log:
-            with self.lock, open(self.options.log, "a", encoding="utf-8") as handle:
-                handle.write(f"body {self.command} {path} {body.decode('utf-8', 'replace')}\n")
+        if path in (f"/guilds/{GID}/profile", "/users/@me/clan") and self.command in ("PATCH", "PUT"):
+            log_body(self.command, path, body)
         hub = hub_route(self.command, path)
         if hub is not None:
             return self.json(*hub)
-        games = game_route(self.command, path, (self.path.split("?", 1)[1:] or [""])[0])
+        games = game_route(self.command, path, raw_query)
         if games is not None:
             return self.json(200, games)
         if path == f"/guilds/{GID}/profile" and self.command == "GET":
@@ -1912,9 +1824,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if path.startswith("/users/@me/relationships") and self.command in ("POST", "PUT", "PATCH", "DELETE"):
             return self.relationship(path, body)
         if path == f"/channels/{REQUEST_CHANNEL}/recipients/@me" and self.command in ("PUT", "DELETE"):
-            if self.options.log:
-                with self.lock, open(self.options.log, "a", encoding="utf-8") as handle:
-                    handle.write(f"body {self.command} {path} {body.decode('utf-8', 'replace')}\n")
+            log_body(self.command, path, body)
             accepted = self.command == "PUT"
             for push in list(GATEWAYS):
                 if accepted:
@@ -1927,9 +1837,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if path == "/users/@me/settings-proto/1" and self.command == "GET":
             return self.json(200, {"settings": "mAYA"})
         if path == "/users/@me/settings-proto/1" and self.command == "PATCH":
-            if self.options.log:
-                with self.lock, open(self.options.log, "a", encoding="utf-8") as handle:
-                    handle.write(f"body {self.command} {path} {body.decode('utf-8', 'replace')}\n")
+            log_body(self.command, path, body)
             return self.json(200, {"settings": json.loads(body or b"{}").get("settings", "")})
         # Application Test Mode: the team's application 1300000000000000001 (Starfall Tactics Dev) answers the
         # access check; any other application is refused as Discord refuses one the account cannot test.
@@ -1939,24 +1847,19 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return self.reply(204, b"")
             return self.json(403, {"message": "Missing Access", "code": 50001})
         if self.command == "GET" and path == "/applications/public":
-            query = (self.path.split("?", 1)[1:] or [""])[0]
-            ids = re.findall(r"application_ids=(\d+)", query)
+            ids = re.findall(r"application_ids=(\d+)", raw_query)
             return self.json(200, [{"id": i, "name": "Starfall Tactics Dev", "icon": None, "description": "",
                                     "flags": 0} for i in ids if i == "1300000000000000001"])
-        answer = automation_api(self.command, path, body) or access_api(self.command, path, body)
-        if answer:
-            if self.command != "GET" and self.options.log:
-                with self.lock, open(self.options.log, "a", encoding="utf-8") as handle:
-                    handle.write(f"body {self.command} {path} {body.decode('utf-8', 'replace')}\n")
-            status, value = answer
-            return self.reply(status, b"") if value is None else self.reply(status, json.dumps(value).encode())
+        served = automation_api(self.command, path, body) or access_api(self.command, path, body)
+        if served:
+            if self.command != "GET":
+                log_body(self.command, path, body)
+            return self.answer(*served)
         self.json(404, {"message": "404: Not Found", "code": 0})
 
     # -- relationships: Add Friend (POST by username) and a friend's nickname (PATCH) -------------------------------
     def relationship(self, path, body):
-        if self.options.log:
-            with self.lock, open(self.options.log, "a", encoding="utf-8") as handle:
-                handle.write(f"body {self.command} {path} {body.decode('utf-8', 'replace')}\n")
+        log_body(self.command, path, body)
         sent = json.loads(body or b"{}")
         if self.command == "POST" and path == "/users/@me/relationships":
             # "closed.account" refuses requests (80000); any other name but the fake's other user is unknown (80004).
@@ -1980,8 +1883,6 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
     def handle_any(self):
         host = (self.headers.get("Host") or "").split(":")[0]
-        if host == self.options.catalog_host:
-            return self.serve_catalog()
         if self.headers.get("Upgrade", "").lower() == "websocket":
             return self.gateway()
         if WORLD and (host == "www.youtube.com" or host == fake_discord_world.VIDEO_HOST):
@@ -2043,17 +1944,14 @@ class Handler(http.server.BaseHTTPRequestHandler):
             if received is None or received[0] == 8:
                 return
             opcode, payload = received
-            if opcode not in (1, 2):
+            if opcode != 2:
                 continue
-            try:
-                message = etf_decode(payload) if payload[:1] == b"\x83" else json.loads(payload)
-            except Exception as error:  # noqa: BLE001
-                self.note(f"bad-frame:{error}")
-                continue
+            message = etf_decode(payload)
             op = message.get("op")
-            if self.options.log:
-                with self.lock, open(self.options.log, "a", encoding="utf-8") as handle:
-                    handle.write(f"ws op {op} at {time.time() - START:.1f}s (ws opcode {opcode})\n")
+            log_line(f"ws op {op} at {time.time() - START:.1f}s (ws opcode {opcode})")
+            if op == 3:  # a presence update: the names of its activities (game detection's game)
+                activities = (message.get("d") or {}).get("activities") or []
+                log_line(f"presence activities {[a.get('name') for a in activities if isinstance(a, dict)]}")
             if WORLD and WORLD.gateway(op, message.get("d"), dispatch):
                 continue
             if op in (1, 40):  # the user gateway's heartbeat is op 40
@@ -2070,10 +1968,6 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 dispatch(0, ready_payload(), "READY")
                 dispatch(0, {"merged_members": [[]], "merged_presences": {"guilds": [[]], "friends": []}, "lazy_private_channels": [],
                              "guilds": [{"id": GID, "voice_states": []}]}, "READY_SUPPLEMENTAL")
-                if self.options.mention_after:
-                    timer = threading.Timer(self.options.mention_after, mention, (dispatch,))
-                    timer.daemon = True
-                    timer.start()
 
 
 def main():
@@ -2081,14 +1975,8 @@ def main():
     parser.add_argument("--cert", required=True)
     parser.add_argument("--key", required=True)
     parser.add_argument("--port", type=int, default=443)
-    parser.add_argument("--site")
-    parser.add_argument("--prefix", default="/MaiCord-plugins")
-    parser.add_argument("--catalog-host", default="maj113.github.io")
     parser.add_argument("--log")
-    parser.add_argument("--mention-after", type=float, default=0, help="seconds after sign-in until a message mentions the account")
     Handler.options = parser.parse_args()
-    if Handler.options.site:
-        Handler.options.site = os.path.abspath(Handler.options.site)
     server = http.server.ThreadingHTTPServer(("127.0.0.1", Handler.options.port), Handler)
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     context.load_cert_chain(Handler.options.cert, Handler.options.key)

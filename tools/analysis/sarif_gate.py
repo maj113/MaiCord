@@ -1,9 +1,8 @@
 """Gate releases on new static-analysis (CodeQL) SARIF findings.
 
-check: fails on gated findings that the baseline does not list. A finding is gated
-when its rule is in --rules or its security severity is at least --min-severity.
-Baseline entries are rule|path|message (no line numbers, which move with edits);
---write-baseline records the current gated findings.
+Fails on gated findings that the baseline does not list. A finding is gated when its
+security severity is at least --min-severity. Baseline entries are rule|path|message
+(no line numbers, which move with edits); --write-baseline records the current gated findings.
 """
 import argparse
 import json
@@ -12,10 +11,9 @@ from pathlib import Path
 from urllib.parse import unquote, urlparse
 
 
-def sarif_files(inputs):
-    for item in inputs:
-        path = Path(item)
-        yield from sorted(path.rglob('*.sarif')) if path.is_dir() else [path]
+def sarif_files(item):
+    path = Path(item)
+    return sorted(path.rglob('*.sarif')) if path.is_dir() else [path]
 
 
 def relative_uri(run, location, root):
@@ -42,23 +40,17 @@ def rule_table(run):
     return rules
 
 
-def findings(files, root, ignore):
-    """Yields (run, rules, result, path) for every kept result, deduplicated."""
-    seen = set()
+def findings(files, root):
+    """Yields (rules, result, path) for every result in the repository."""
     for file in files:
         for run in json.loads(file.read_text(encoding='utf-8-sig')).get('runs', []):
             rules = rule_table(run)
             for result in run.get('results', []):
-                if result.get('ruleId') in ignore or not result.get('locations'):
+                if not result.get('locations'):
                     continue
                 path = relative_uri(run, result['locations'][0], root)
-                if path is None:
-                    continue
-                region = result['locations'][0].get('physicalLocation', {}).get('region', {})
-                key = (result.get('ruleId'), path, region.get('startLine'), message(result))
-                if key not in seen:
-                    seen.add(key)
-                    yield run, rules, result, path
+                if path is not None:
+                    yield rules, result, path
 
 
 def message(result):
@@ -69,12 +61,11 @@ def fingerprint(result, path):
     return f"{result.get('ruleId')}|{path}|{message(result)}"
 
 
-def check(args, root):
+def check(args):
     gated = {}
-    for _, rules, result, path in findings(sarif_files(args.input), root, set(args.ignore)):
+    for rules, result, path in findings(sarif_files(args.input), Path.cwd().resolve()):
         severity = rules.get(result.get('ruleId'), {}).get('properties', {}).get('security-severity')
-        if result.get('ruleId') in args.rules or (
-                args.min_severity is not None and severity is not None and float(severity) >= args.min_severity):
+        if severity is not None and float(severity) >= args.min_severity:
             region = result['locations'][0].get('physicalLocation', {}).get('region', {})
             gated.setdefault(fingerprint(result, path), (path, region.get('startLine', 1), message(result)))
     baseline_path = Path(args.baseline)
@@ -93,17 +84,11 @@ def check(args, root):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    commands = parser.add_subparsers(dest='command', required=True)
-    gate = commands.add_parser('check')
-    gate.add_argument('--input', nargs='+', required=True)
-    gate.add_argument('--ignore', nargs='*', default=[])
-    gate.add_argument('--root', default='.')
-    gate.add_argument('--baseline', required=True)
-    gate.add_argument('--rules', nargs='*', default=[])
-    gate.add_argument('--min-severity', type=float)
-    gate.add_argument('--write-baseline', action='store_true')
-    args = parser.parse_args()
-    return check(args, Path(args.root).resolve())
+    parser.add_argument('--input', required=True, help='a SARIF file or a directory of them')
+    parser.add_argument('--baseline', required=True)
+    parser.add_argument('--min-severity', type=float, required=True)
+    parser.add_argument('--write-baseline', action='store_true')
+    return check(parser.parse_args())
 
 
 if __name__ == '__main__':

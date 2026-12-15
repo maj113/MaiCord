@@ -52,11 +52,9 @@ struct Row {
 
 std::vector<uint32_t> read_words(const char* path) {
     std::ifstream stream(path, std::ios::binary);
-    if (!stream)
-        fail(std::string("cannot read ") + path);
+    if (!stream) fail(std::string("cannot read ") + path);
     std::vector<char> bytes((std::istreambuf_iterator<char>(stream)), std::istreambuf_iterator<char>());
-    if (bytes.empty() || bytes.size() % 4 != 0)
-        fail("not a SPIR-V module");
+    if (bytes.empty() || bytes.size() % 4 != 0) fail("not a SPIR-V module");
     std::vector<uint32_t> words(bytes.size() / 4);
     std::copy(bytes.begin(), bytes.end(), reinterpret_cast<char*>(words.data()));
     return words;
@@ -72,11 +70,9 @@ uint32_t binding_of(const CompilerGLSL& compiler, ID id, uint32_t base, uint32_t
 } // namespace
 
 int main(int argc, char** argv) {
-    if (argc != 5)
-        fail("usage: mc_shadertool INPUT.spv vs|ps|cs OUTPUT.glsl OUTPUT.manifest");
+    if (argc != 5) fail("usage: mc_shadertool INPUT.spv vs|ps|cs OUTPUT.glsl OUTPUT.manifest");
     const std::string stage = argv[2];
-    if (stage != "vs" && stage != "ps" && stage != "cs")
-        fail("the stage is vs, ps or cs");
+    if (stage != "vs" && stage != "ps" && stage != "cs") fail("the stage is vs, ps or cs");
     try {
         CompilerGLSL compiler(read_words(argv[1]));
 
@@ -144,8 +140,7 @@ int main(int argc, char** argv) {
         std::vector<Storage> storage;
         for (const Resource& buffer : resources.storage_buffers) {
             const uint32_t raw = compiler.get_decoration(buffer.id, spv::DecorationBinding);
-            if (raw >= kUnorderedBase)
-                storage.push_back({buffer.id, kStorageUav, raw - kUnorderedBase});
+            if (raw >= kUnorderedBase) storage.push_back({buffer.id, kStorageUav, raw - kUnorderedBase});
             else
                 storage.push_back({buffer.id, kStorageSrv, binding_of(compiler, buffer.id, kTextureBase,
                                                                      kSamplerBase - kTextureBase, "a buffer")});

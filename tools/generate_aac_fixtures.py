@@ -24,9 +24,9 @@ interleaved reference samples.
 """
 
 import argparse
+import fractions
 import math
 import os
-import random
 import struct
 import subprocess
 import sys
@@ -202,18 +202,15 @@ def write_containers(name, rate, channels, asc, frames):
             packet = av.Packet(frame)
             packet.stream = stream
             packet.pts = packet.dts = i * 1024
-            packet.time_base = stream.time_base = __import__("fractions").Fraction(1, rate)
+            packet.time_base = stream.time_base = fractions.Fraction(1, rate)
             out.mux(packet)
 
 
 def main():
-    global OUTPUT
     parser = argparse.ArgumentParser()
     parser.add_argument("--fdk-aac-enc", help="the FDK example encoder, for the HE-AAC cases")
-    parser.add_argument("--output", default=OUTPUT, help="the directory to write (default tests/fixtures/aac)")
     parser.add_argument("cases", nargs="*")
     args = parser.parse_args()
-    OUTPUT = args.output
     os.makedirs(OUTPUT, exist_ok=True)
     for name, encoder, rate, channels, bitrate, kind, frames, extra in CASES:
         if args.cases and name not in args.cases:

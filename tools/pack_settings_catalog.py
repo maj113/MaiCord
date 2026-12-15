@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
 """Deflate-pack the settings catalog (src/app/settings/catalog_data.inc) into one generated include.
 
-Usage: pack_settings_catalog.py OUTPUT CATALOG_DATA CATALOG_HEADER SCENE_HEADER SCHEMA_HEADER ICON_MANIFEST
+Usage: pack_settings_catalog.py OUTPUT CATALOG_DATA CATALOG_HEADER SCENE_HEADER SCHEMA_HEADER ICON_MANIFEST [--android]
+
+--android leaves out the nodes flagged `desktop` (rows a phone never shows): their panels keep the rest.
 
 catalog_data.inc is C++ the catalog test compiles as constant data: choice lists, nodes built with node(...),
 sections and panels. This tool reads exactly that text (no C++ is compiled), resolves the enumerators it names
 from their headers and writes one zlib stream plus the sizes src/app/settings/catalog.cpp needs to inflate it
-on first use and to point its tables at the result. tests/app/settings/catalog_pack.cpp compiles the same file
-and compares every field of the catalog the shipped stream decodes to against it, so a construct this reader
-misreads fails the test instead of shipping.
+on first use and to point its tables at the result.
 
 Stream (little endian; a str is its bytes then a NUL, empty meaning no text):
     u8 sections, then a str header each
@@ -20,7 +20,6 @@ Stream (little endian; a str is its bytes then a NUL, empty meaning no text):
 import pathlib
 import re
 import sys
-import zlib
 import optimal_deflate
 from embed_fixture import embed_arrays, write_if_changed
 
@@ -211,11 +210,11 @@ class Catalog:
         self.tables = parse_statements(data)
         self.enums = {"SettingBinding": binding, "K": kind, "UiSettingsControlKind": kind,
                       "UiSettingsVariant": variant, "UiIcon": icon}
-        self.names = {"none": NO_CHOICE, "dynamic": flags["ui_settings_schema_dynamic"],
-                      "hidden": flags["ui_settings_schema_search_hidden"],
+        self.names = {"none": NO_CHOICE, "hidden": flags["ui_settings_schema_search_hidden"],
+                      "desktop": flags["ui_settings_schema_desktop"],
                       "ui_settings_schema_marks": flags["ui_settings_schema_marks"],
-                      "ui_settings_schema_dynamic": flags["ui_settings_schema_dynamic"],
                       "ui_settings_schema_search_hidden": flags["ui_settings_schema_search_hidden"]}
+        self.desktop = flags["ui_settings_schema_desktop"]
 
     def value(self, node):
         if node[0] == "number":
@@ -282,7 +281,7 @@ class Catalog:
             fail("a node field is out of range")
         return record
 
-    def build(self):
+    def build(self, android=False):
         sections = [self.text(item[1][0]) for item in self.tables["sections"][1]]
         panels, nodes = [], []
         for item in self.tables["panels"][1]:
@@ -296,6 +295,8 @@ class Catalog:
                 if self.count(size) != len(self.tables[array[1]][1]):
                     fail(f"panel {key!r} lists part of {array[1]}")
                 members = [self.node(call) for call in self.tables[array[1]][1]]
+                if android:
+                    members = [record for record in members if not record["numbers"][2] & self.desktop]
             summary = self.text(fields[6]) if len(fields) > 6 else b""
             panels.append((key, title, keywords, summary, icon, section, len(members)))
             nodes.extend(members)
@@ -338,20 +339,13 @@ def serialise(sections, panels, nodes):
 
 
 def search(data):
-    """The smallest zlib stream of `data`: the repository's size-optimal encoder (about two seconds for this
-    stream), or zlib's own when that is smaller."""
+    """The smaller of the repository's size-optimal encoder (about two seconds for this stream) and zlib's own."""
     best = optimal_deflate.zlib_stream(data)
-    for mem in (8, 9):
-        for strategy in (zlib.Z_DEFAULT_STRATEGY, zlib.Z_FILTERED):
-            compressor = zlib.compressobj(9, zlib.DEFLATED, 15, mem, strategy)
-            candidate = compressor.compress(data) + compressor.flush()
-            if len(candidate) < len(best):
-                best = candidate
-    assert zlib.decompress(best) == data
-    return best
+    candidate = optimal_deflate.zlib_best(data)
+    return candidate if len(candidate) < len(best) else best
 
 
-def pack(data, namespace="settings_catalog"):
+def pack(data, namespace):
     """search(data), from tools/deflate_cache.txt when the cache holds it."""
     cache = optimal_deflate.DeflateCache(namespace)
     stream = cache.stream(data, search, exact=True)
@@ -359,15 +353,15 @@ def pack(data, namespace="settings_catalog"):
     return stream
 
 
-def generate(data_path, binding_header, scene_header, schema_header, icon_manifest):
+def generate(data_path, binding_header, scene_header, schema_header, icon_manifest, android=False):
     catalog = Catalog(pathlib.Path(data_path).read_text(encoding="utf-8"),
                       enumerators(binding_header, "SettingBinding"),
                       enumerators(scene_header, "UiSettingsControlKind"),
                       enumerators(scene_header, "UiSettingsVariant"),
                       enumerators(schema_header, "UiSettingsSchemaFlag"), icons(icon_manifest))
-    sections, panels, nodes = catalog.build()
+    sections, panels, nodes = catalog.build(android)
     raw, choice_texts = serialise(sections, panels, nodes)
-    packed = pack(raw)
+    packed = pack(raw, "settings_catalog_android" if android else "settings_catalog")
     lines = ["// Generated by tools/pack_settings_catalog.py; do not edit.",
              f"constexpr u32 kSettingsCatalogSections={len(sections)};",
              f"constexpr u32 kSettingsCatalogPanels={len(panels)};",
@@ -380,11 +374,10 @@ def generate(data_path, binding_header, scene_header, schema_header, icon_manife
 
 def main():
     output = pathlib.Path(sys.argv[1])
-    text, packed = generate(*sys.argv[2:7])
+    text, packed = generate(*sys.argv[2:7], android=sys.argv[7:] == ["--android"])
     output.parent.mkdir(parents=True, exist_ok=True)
     write_if_changed(output.with_name(PACKED_FILE), packed)
-    if not output.exists() or output.read_text() != text:
-        output.write_text(text)
+    write_if_changed(output, text.encode("utf-8"))
 
 
 if __name__ == "__main__":

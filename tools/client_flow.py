@@ -1,8 +1,7 @@
 #!/usr/bin/env python3
-"""Drives the Linux client (MaiCord) on sway through a list of steps and takes screenshots along the way.
+"""Drives the Linux client (MaiCord) on headless sway through a list of steps and takes screenshots along the way.
 
-    tools/client_flow.py [--compositor headless|nested] [--scale S] [--binary PATH] [--gallium NAME] [--out DIR]
-                         [--client-arg ARG]... [--bar] STEP...
+    tools/client_flow.py [--binary PATH] [--out DIR] [--bar] STEP...
 
 Steps (one command-line argument each):
     wait:SECONDS          sleep
@@ -13,26 +12,18 @@ Steps (one command-line argument each):
     move:X,Y              move the pointer to layout pixel X,Y (hover)
     drag:X0,Y0,X1,Y1      press at X0,Y0, move to X1,Y1, release
     scroll:X,Y,DELTA      move to X,Y and scroll the wheel (positive down)
-    scrollrun:X,Y,SECONDS,HZ  scroll the wheel continuously at HZ notches a second (a sustained-scroll load)
     type:TEXT             type text with wtype
     key:NAME              press a key (wtype -k NAME, such as Return, Escape, Tab)
     keys:A,B,...          press several keys from one virtual keyboard (a menu walk: a new keyboard closes menus)
-    chord:MODS,KEY        press KEY with modifiers (ctrl, shift, alt, logo), such as chord:ctrl,a
-    sway:COMMAND          any swaymsg command (output scale, fullscreen, resize, floating, ...)
-    tree                  print the client's window rectangle in sway's tree
-    inhibit               print "idle inhibit: 1" when sway's tree says the client's window holds an idle inhibitor, else 0
-    metrics               CPU time, voluntary context switches, VmRSS of the client (since the previous metrics step)
-    audio:KINDS           capture and/or playback (comma separated): fail unless the sound server has that stream of the client open
-    alive                 fail unless the client still runs
     close                 swaymsg kill on the window, then expect a clean exit (status 0) within five seconds
-    log                   print the client's log lines that are not info
 
 The client runs with a private, empty profile under DIR/profile (data, state, cache, config), the Secret Service off, and
-headless sway (pixman) as its compositor; `nested` runs sway inside the running compositor (WSLg's Weston). The output is
-1280x800 (MAICORD_QA_OUTPUT=WxH for another size) at --scale. Exit status: nonzero when a step fails, the client dies or
-logs an error line.
+headless sway (pixman) as its compositor, with swaybar (the tray host) under --bar. The output is 1280x800
+(MAICORD_QA_OUTPUT=WxH for another size) at scale 1. Exit status: nonzero when a step fails, the client dies or logs an
+error line.
 """
 import argparse
+import json
 import os
 import shutil
 import signal
@@ -59,23 +50,17 @@ class Flow:
         self.env = dict(os.environ, XDG_RUNTIME_DIR=self.runtime, LANG=os.environ.get("LANG", "C.UTF-8"))
         self.env.pop("DISPLAY", None)
         self.failures = 0
-        self.last_metrics = None
 
     # -- compositor and client ------------------------------------------------------------------------------------
     def start_sway(self):
-        scale = self.options.scale
         config = os.path.join(self.out, "sway.conf")
         with open(config, "w") as handle:
-            handle.write(f"output * resolution {int(OUTPUT_WIDTH * scale)}x{int(OUTPUT_HEIGHT * scale)} scale {scale}\n"
+            handle.write(f"output * resolution {OUTPUT_WIDTH}x{OUTPUT_HEIGHT} scale 1\n"
                          "default_border none\ndefault_floating_border none\nfocus_follows_mouse no\nxwayland disable\n")
             if self.options.bar:  # swaybar hosts the StatusNotifier tray: the client's tray icon shows up in it
                 handle.write("bar {\n    swaybar_command swaybar\n    position top\n    tray_output *\n"
                              "    status_command while sleep 60; do echo MaiCord QA; done\n}\n")
-        env = dict(self.env, WLR_RENDERER="pixman")
-        if self.options.compositor == "headless":
-            env.update(WLR_BACKENDS="headless", WLR_LIBINPUT_NO_DEVICES="1")
-        else:
-            env.update(WLR_BACKENDS="wayland")
+        env = dict(self.env, WLR_RENDERER="pixman", WLR_BACKENDS="headless", WLR_LIBINPUT_NO_DEVICES="1")
         # -d: sway names its Wayland display in the log (a stale socket of an earlier run may have the next name, so
         # the directory cannot tell); its IPC socket is named after its pid.
         log_path = os.path.join(self.out, "sway.log")
@@ -109,12 +94,9 @@ class Flow:
         shutil.rmtree(profile, ignore_errors=True)
         env = dict(self.env, XDG_DATA_HOME=profile + "/data", XDG_STATE_HOME=profile + "/state",
                    XDG_CACHE_HOME=profile + "/cache", XDG_CONFIG_HOME=profile + "/config", MAICORD_SECRET_SERVICE="off")
-        if self.options.gallium:
-            env["GALLIUM_DRIVER"] = self.options.gallium
         self.state = profile + "/state/maicord/logs/maicord.log"
         log = open(os.path.join(self.out, "client.out"), "w")
-        self.client = subprocess.Popen([self.options.binary, *self.options.client_arg], env=env, stdout=log,
-                                       stderr=subprocess.STDOUT)
+        self.client = subprocess.Popen([self.options.binary], env=env, stdout=log, stderr=subprocess.STDOUT)
         for _ in range(100):
             if self.window():
                 break
@@ -147,7 +129,6 @@ class Flow:
         return result.stdout
 
     def window(self):
-        import json
         try:
             tree = json.loads(self.msg("-t", "get_tree", check=False))
         except ValueError:
@@ -179,7 +160,7 @@ class Flow:
         # composited frame from before the client's last commits, until something (a pointer move) makes the output
         # repaint. Applying the output's own scale again repaints it, changes nothing for the client and costs a few
         # milliseconds.
-        subprocess.run(["swaymsg", "output", "*", "scale", f"{self.options.scale:g}"], env=self.env, capture_output=True)
+        subprocess.run(["swaymsg", "output", "*", "scale", "1"], env=self.env, capture_output=True)
         time.sleep(0.3)
         self.step_grab(argument)
 
@@ -217,28 +198,6 @@ class Flow:
         self.pointer_command(f"scroll {delta}")
         time.sleep(0.3)
 
-    def step_scrollrun(self, argument):
-        """scrollrun:X,Y,SECONDS,HZ - scrolls the wheel at HZ notches a second for SECONDS, up and down in turn every 40
-        notches, with no pause after a command: the load of a sustained scroll, for `metrics` around it."""
-        x, y, seconds, hertz = (float(v) for v in argument.split(","))
-        self.pointer_command(f"move {int(x)} {int(y)}")
-        period = 1.0 / hertz
-        started = time.monotonic()
-        sent = 0
-        while time.monotonic() - started < seconds:
-            direction = 1 if (sent // 40) % 2 == 0 else -1
-            self.pointer.stdin.write(f"scroll {direction}\n")
-            self.pointer.stdin.flush()
-            if self.pointer.stdout.readline().strip() != "ok":
-                self.fail("the pointer helper refused a scroll")
-                return
-            sent += 1
-            delay = started + sent * period - time.monotonic()
-            if delay > 0:
-                time.sleep(delay)
-        node = self.window()
-        print(f"scrollrun: {sent} notches in {time.monotonic() - started:.1f} s, window title: {node.get('name') if node else None}")
-
     def step_drag(self, argument):
         x0, y0, x1, y1 = (int(v) for v in argument.split(","))
         self.move(x0, y0)
@@ -269,95 +228,6 @@ class Flow:
             arguments += ["-k", key]
         self.wtype(*arguments)
 
-    def step_chord(self, argument):
-        *mods, key = argument.split(",")
-        arguments = []
-        for mod in mods:
-            arguments += ["-M", mod]
-        arguments += ["-k", key]
-        for mod in reversed(mods):
-            arguments += ["-m", mod]
-        self.wtype(*arguments)
-
-    def step_sway(self, argument):
-        print(self.msg(*argument.split()).strip())
-        time.sleep(0.7)
-
-    def step_tree(self, _):
-        node = self.window()
-        if not node:
-            self.fail("no client window in sway's tree")
-            return
-        rect, inner = node["rect"], node["window_rect"]
-        print(f"window: rect {rect['width']}x{rect['height']} at {rect['x']},{rect['y']}, content "
-              f"{inner['width']}x{inner['height']}, floating={node.get('type') == 'floating_con'}, "
-              f"fullscreen={node.get('fullscreen_mode')}, focused={node.get('focused')}")
-
-    def step_inhibit(self, _):
-        node = self.window()
-        if not node:
-            self.fail("no client window in sway's tree")
-            return
-        print(f"idle inhibit: {1 if node.get('inhibit_idle') else 0}")
-
-    def sample(self):
-        pid = self.client.pid
-        with open(f"/proc/{pid}/stat") as handle:
-            fields = handle.read().rsplit(")", 1)[1].split()
-        ticks = int(fields[11]) + int(fields[12])
-        switches = 0
-        threads = {}
-        for task in os.listdir(f"/proc/{pid}/task"):
-            try:
-                with open(f"/proc/{pid}/task/{task}/status") as handle:
-                    for line in handle:
-                        if line.startswith("voluntary_ctxt_switches"):
-                            switches += int(line.split()[1])
-                with open(f"/proc/{pid}/task/{task}/stat") as handle:
-                    text = handle.read()
-                name = text[text.index("(") + 1:text.rindex(")")]
-                rest = text.rsplit(")", 1)[1].split()
-                threads[task] = (name, int(rest[11]) + int(rest[12]))
-            except (OSError, ValueError):
-                pass  # the thread ended
-        rss = 0
-        with open(f"/proc/{pid}/status") as handle:
-            for line in handle:
-                if line.startswith("VmRSS"):
-                    rss = int(line.split()[1])
-        return time.monotonic(), ticks, switches, rss, threads
-
-    def step_metrics(self, _):
-        now = self.sample()
-        if self.last_metrics:
-            seconds = now[0] - self.last_metrics[0]
-            hertz = os.sysconf("SC_CLK_TCK")
-            print(f"cpu {100 * (now[1] - self.last_metrics[1]) / hertz / seconds:.2f}%  wakeups "
-                  f"{(now[2] - self.last_metrics[2]) / seconds:.1f}/s  VmRSS {now[3]} kB  over {seconds:.1f} s")
-            busy = sorted(((ticks - self.last_metrics[4].get(task, ("", 0))[1], name, task)
-                           for task, (name, ticks) in now[4].items()), reverse=True)[:3]
-            for ticks, name, task in busy:
-                if ticks:
-                    print(f"  thread {task} ({name}): {100 * ticks / hertz / seconds:.1f}% cpu")
-        else:
-            print(f"VmRSS {now[3]} kB (the next metrics step reports the rates)")
-        self.last_metrics = now
-
-    def step_audio(self, argument):
-        """audio:capture,playback - fail unless the PulseAudio server ($PULSE_SERVER) has a recording stream and/or a
-        playback stream of the client open right now."""
-        listing = {"capture": "source-outputs", "playback": "sink-inputs"}
-        for kind in (argument or "capture,playback").split(","):
-            result = subprocess.run(["pactl", "list", "short", listing[kind]], env=self.env, capture_output=True, text=True)
-            streams = [line for line in result.stdout.splitlines() if line.strip()]
-            print(f"audio {kind}: {len(streams)} stream(s)")
-            if result.returncode != 0 or not streams:
-                self.fail(f"no {kind} stream is open on the sound server")
-
-    def step_alive(self, _):
-        if self.client.poll() is not None:
-            self.fail(f"the client exited with status {self.client.returncode}")
-
     def step_close(self, _):
         self.msg("[app_id=\"%s\"]" % APP_ID, "kill")
         try:
@@ -369,12 +239,6 @@ class Flow:
         if status != 0:
             self.fail(f"the client's exit status is {status}")
 
-    def step_log(self, _):
-        if os.path.exists(self.state):
-            for line in open(self.state, errors="replace"):
-                if "[I]" not in line:
-                    print(line.rstrip())
-
     def report_errors(self):
         if os.path.exists(self.state):
             for line in open(self.state, errors="replace"):
@@ -385,11 +249,7 @@ class Flow:
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--compositor", choices=("headless", "nested"), default="headless")
-    parser.add_argument("--scale", type=float, default=1.0)
     parser.add_argument("--binary", default=os.path.expanduser("~/mc-build/MaiCord"))
-    parser.add_argument("--gallium", default="")
-    parser.add_argument("--client-arg", action="append", default=[], help="an argument for the client (repeatable)")
     parser.add_argument("--bar", action="store_true", help="run swaybar (the tray host) in sway")
     parser.add_argument("--out", default=os.path.expanduser("~/mc-client-flow"))
     parser.add_argument("steps", nargs="*")

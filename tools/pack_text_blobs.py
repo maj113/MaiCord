@@ -21,11 +21,7 @@ def main():
     directory.mkdir(parents=True, exist_ok=True)
     for argument in sys.argv[2:]:
         name, _, file = argument.partition("=")
-        if not name.isidentifier() or not file:
-            raise SystemExit(f"expected NAME=FILE, got {argument!r}")
         data = pathlib.Path(file).read_bytes()
-        if not data:
-            raise SystemExit(f"{file}: empty")
         stem = re.sub(r"(?<!^)(?=[A-Z])", "_", name).lower()
         cache = optimal_deflate.DeflateCache(stem)
         write_if_changed(directory / f"{stem}_packed.bin", cache.stream(data, optimal_deflate.zlib_stream, exact=True))

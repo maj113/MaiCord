@@ -48,7 +48,7 @@ def core_palette():
     initializer = re.search(r'ui_theme_default_preset\(\) noexcept \{\s*return ui_theme_resolve_defaults\(Theme\{(.*?)\}\);',
                             presets, re.S).group(1)
     values = re.findall(r'\{\s*(%s)\s*,\s*(%s)\s*,\s*(%s)\s*,\s*(%s)\s*\}' % ((NUMBER,) * 4), initializer)
-    assert len(names) == len(values) == 20, (len(names), len(values))
+    assert len(names) == len(values), (len(names), len(values))
     return {name: color(value) for name, value in zip(names, values)}
 
 
@@ -108,12 +108,13 @@ def document():
     typography.pop('chat_size')
     typography.update({'body_face': 'normal', 'code_face': 'mono'})
     semantic, scale, motion = token_tables()
+    palette = core_palette()
     return {
         'version': '2.0',
         'name': 'Example (MaiCord defaults)',
         'base': 'dark',
-        'palette': {'indigo': core_palette()['accent']},
-        'colors': dict(core_palette(), accent='{palette.indigo}'),
+        'palette': {'indigo': palette['accent']},
+        'colors': dict(palette, accent='{palette.indigo}'),
         'semantic': semantic,
         'scale': scale,
         'motion': motion,

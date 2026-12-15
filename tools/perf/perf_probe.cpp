@@ -113,9 +113,7 @@ u64 qpc_now() noexcept {
 
 namespace {
 
-u64 elapsed_ms(u64 since_qpc) noexcept {
-    return (qpc_now() - since_qpc) * 1000 / g_probe.qpc_frequency;
-}
+u64 elapsed_ms(u64 since_qpc) noexcept { return (qpc_now() - since_qpc) * 1000 / g_probe.qpc_frequency; }
 void fail(const char* reason) noexcept {
     if (!g_probe.failed) {
         g_probe.failed = true;
@@ -127,10 +125,8 @@ void write_stdout(const char* text, u32 bytes) noexcept;
 void trace(const char* text) noexcept {
     char line[160];
     u32 used = 0;
-    for (const char* prefix = "trace "; *prefix; ++prefix)
-        line[used++] = *prefix;
-    while (*text && used < sizeof(line) - 2)
-        line[used++] = *text++;
+    for (const char* prefix = "trace "; *prefix; ++prefix) line[used++] = *prefix;
+    while (*text && used < sizeof(line) - 2) line[used++] = *text++;
     line[used++] = '\n';
     write_stdout(line, used);
 }
@@ -146,8 +142,6 @@ TextWork sample_text_work() noexcept {
     work.paint_builds = g_app.renderer.paint_stream_builds;
     work.paint_upload_bytes = g_app.renderer.paint_upload_bytes;
     work.text_upload_bytes = g_app.renderer.text_upload_bytes;
-    if (g_app.account_ui)
-        work.member_media_resolves = g_app.account_ui->member_media_cache.resolves;
     work.shell_replays = g_app.renderer.shell_segment.replays;
     return work;
 }
@@ -216,15 +210,11 @@ void next_phase(Phase phase) noexcept {
 }
 
 bool select_channel(u64 guild, u64 channel) noexcept {
-    if (!g_app.account_ui)
-        return false;
+    if (!g_app.account_ui) return false;
     auto& state = g_app.account_ui->chat_state;
-    if (!chat_state_store_find_channel(state, channel))
-        return false;
-    if (guild && !app_detail::select_content_guild(guild))
-        return false;
-    if (!chat_state_store_select_channel(&state, channel).ok())
-        return false;
+    if (!chat_state_store_find_channel(state, channel)) return false;
+    if (guild && !app_detail::select_content_guild(guild)) return false;
+    if (!chat_state_store_select_channel(&state, channel).ok()) return false;
     app_detail::application_friends_hide();
     if (!app_detail::synchronize_navigation_view() || !app_detail::synchronize_selected_channel() ||
         !app_detail::refresh_account_text())
@@ -262,8 +252,7 @@ float member_x() noexcept {
 }
 
 bool call_control(PerfAccountCommand command, u32 video_fps) noexcept {
-    if (!g_probe.control)
-        return false;
+    if (!g_probe.control) return false;
     PerfAccountControl control{};
     control.command = command;
     control.channel_id = perf_lab_voice_channel(0);
@@ -281,8 +270,7 @@ namespace perf_probe_detail {
 
 bool due(u64 interval_ms) noexcept {
     const u64 now = qpc_now();
-    if (now < g_probe.next_action_qpc)
-        return false;
+    if (now < g_probe.next_action_qpc) return false;
     g_probe.next_action_qpc = now + interval_ms * g_probe.qpc_frequency / (1000 * kPerfScenarioSpeed);
     ++g_probe.actions;
     return true;
@@ -324,8 +312,7 @@ u32 g_probe_range_count = 0;
 
 u32 range_index(const Range* ranges, u32 count, u64 address) noexcept {
     for (u32 i = 0; i < count; ++i)
-        if (address >= ranges[i].begin && address < ranges[i].end)
-            return i;
+        if (address >= ranges[i].begin && address < ranges[i].end) return i;
     return ~0u;
 }
 bool in_ranges(const Range* ranges, u32 count, u64 address) noexcept {
@@ -338,8 +325,7 @@ void collect_heaps(MemorySnapshot& snapshot) noexcept {
     const DWORD count = GetProcessHeaps(128, heaps);
     snapshot.heap_count = count;
     for (DWORD h = 0; h < count && h < 128; ++h) {
-        if (!HeapLock(heaps[h]))
-            continue;
+        if (!HeapLock(heaps[h])) continue;
         const u32 detail = h < kHeapDetailCapacity ? h : kHeapDetailCapacity - 1;
         HeapTotals& totals = snapshot.heaps[detail];
         if (h < kHeapDetailCapacity) {
@@ -383,11 +369,9 @@ void collect_heaps(MemorySnapshot& snapshot) noexcept {
 
 void collect_stacks(MemorySnapshot& snapshot) noexcept {
     g_stack_range_count = 0;
-    if (!g_query_system || !g_query_thread)
-        return;
+    if (!g_query_system || !g_query_thread) return;
     ULONG needed = 0;
-    if (g_query_system(5, g_spi_buffer, kSpiBytes, &needed) < 0)
-        return;
+    if (g_query_system(5, g_spi_buffer, kSpiBytes, &needed) < 0) return;
     const u64 self = GetCurrentProcessId();
     for (u8* at = g_spi_buffer;;) {
         const auto* process = reinterpret_cast<const SpiProcess*>(at);
@@ -396,8 +380,7 @@ void collect_stacks(MemorySnapshot& snapshot) noexcept {
             for (u32 t = 0; t < process->threads; ++t) {
                 HANDLE thread = OpenThread(THREAD_QUERY_INFORMATION, FALSE,
                                            static_cast<DWORD>(reinterpret_cast<u64>(threads[t].thread_id)));
-                if (!thread)
-                    continue;
+                if (!thread) continue;
                 struct {
                     LONG exit_status;
                     PVOID teb;
@@ -419,8 +402,7 @@ void collect_stacks(MemorySnapshot& snapshot) noexcept {
             }
             break;
         }
-        if (!process->next)
-            break;
+        if (!process->next) break;
         at += process->next;
     }
 }
@@ -433,25 +415,20 @@ u32 module_index(MemorySnapshot& snapshot, u64 allocation_base, MemoryCategory* 
             auto has = [&](const wchar_t* needle) noexcept {
                 for (const wchar_t* at = name; *at; ++at) {
                     u32 k = 0;
-                    while (needle[k] && at[k] && ((at[k] | 32) == (needle[k] | 32)))
-                        ++k;
-                    if (!needle[k])
-                        return true;
+                    while (needle[k] && at[k] && ((at[k] | 32) == (needle[k] | 32))) ++k;
+                    if (!needle[k]) return true;
                 }
                 return false;
             };
-            if (allocation_base == g_image_base)
-                *category = cat_image_exe;
-            else if (has(L"MaiCordPerfAccount"))
-                *category = cat_image_synthetic;
+            if (allocation_base == g_image_base) *category = cat_image_exe;
+            else if (has(L"MaiCordPerfAccount")) *category = cat_image_synthetic;
             else if (has(L"d3d") || has(L"dxgi") || has(L"dcomp") || has(L"nvw") || has(L"nvl") ||
                      has(L"amd") || has(L"atidx") || has(L"igd") || has(L"igc") || has(L"intel") ||
                      has(L"dxcore") || has(L"gdi32full") || has(L"nvapi") || has(L"nvgpu") || has(L"ati"))
                 *category = cat_image_graphics;
             return i;
         }
-    if (snapshot.module_count == kModuleCapacity)
-        return ~0u;
+    if (snapshot.module_count == kModuleCapacity) return ~0u;
     ModuleTotals& module = snapshot.modules[snapshot.module_count];
     module = {};
     module.base = allocation_base;
@@ -460,10 +437,8 @@ u32 module_index(MemorySnapshot& snapshot, u64 allocation_base, MemoryCategory* 
         K32GetMappedFileNameW(GetCurrentProcess(), reinterpret_cast<void*>(allocation_base), path, MAX_PATH);
     const wchar_t* file = path;
     for (const wchar_t* at = path; *at; ++at)
-        if (*at == L'\\' || *at == L'/')
-            file = at + 1;
-    for (u32 i = 0; i < 47 && file[i]; ++i)
-        module.name[i] = file[i];
+        if (*at == L'\\' || *at == L'/') file = at + 1;
+    for (u32 i = 0; i < 47 && file[i]; ++i) module.name[i] = file[i];
     ++snapshot.module_count;
     return module_index(snapshot, allocation_base, category);
 }
@@ -480,11 +455,9 @@ void write_stdout(const char* text, u32 bytes) noexcept {
 bool profile_isolated() noexcept {
     wchar_t local[1024]{};
     const DWORD count = GetEnvironmentVariableW(L"LOCALAPPDATA", local, 1000);
-    if (!count || count >= 1000)
-        return false;
+    if (!count || count >= 1000) return false;
     constexpr wchar_t marker[] = L"\\.maicord-test-profile";
-    for (u32 i = 0; marker[i]; ++i)
-        local[count + i] = marker[i];
+    for (u32 i = 0; marker[i]; ++i) local[count + i] = marker[i];
     const DWORD attributes = GetFileAttributesW(local);
     return attributes != INVALID_FILE_ATTRIBUTES && !(attributes & FILE_ATTRIBUTE_DIRECTORY);
 }
@@ -528,8 +501,7 @@ bool probe_initialize() noexcept {
     };
     for (Buffer& buffer : buffers) {
         *buffer.target = probe_alloc(buffer.bytes);
-        if (!*buffer.target)
-            return false;
+        if (!*buffer.target) return false;
         const u64 begin = reinterpret_cast<u64>(*buffer.target);
         g_probe_ranges[g_probe_range_count++] = {begin, begin + ((buffer.bytes + 65535) & ~65535ull)};
     }
@@ -539,12 +511,10 @@ bool probe_initialize() noexcept {
     {
         u64 begin = 0, end = 0;
         startup_probe_range(&begin, &end);
-        if (end)
-            g_probe_ranges[g_probe_range_count++] = {begin, end};
+        if (end) g_probe_ranges[g_probe_range_count++] = {begin, end};
         wchar_t owners_flag[2]{};
         if (GetEnvironmentVariableW(L"MAICORD_PERF_OWNERS", owners_flag, 2) == 1 && owners_flag[0] == L'1') {
-            if (!owners_initialize(probe_alloc, &begin, &end))
-                return false;
+            if (!owners_initialize(probe_alloc, &begin, &end)) return false;
             g_probe_ranges[g_probe_range_count++] = {begin, end};
         }
     }
@@ -563,20 +533,17 @@ bool probe_initialize() noexcept {
             profile_refresh_modules();
             g_sampler = CreateThread(nullptr, 64 * 1024, sampler_thread, nullptr, STACK_SIZE_PARAM_IS_A_RESERVATION,
                                      nullptr);
-            if (g_sampler)
-                SetThreadPriority(g_sampler, THREAD_PRIORITY_TIME_CRITICAL);
+            if (g_sampler) SetThreadPriority(g_sampler, THREAD_PRIORITY_TIME_CRITICAL);
             trace("profiler");
         }
     }
     // The synthetic account starts only when a saved profile file exists.
     AccountPaths paths{};
-    if (!account_paths_resolve(&paths).ok())
-        return false;
+    if (!account_paths_resolve(&paths).ok()) return false;
     CreateDirectoryW(paths.application_directory, nullptr);
     CreateDirectoryW(paths.account_directory, nullptr);
     HANDLE profile = CreateFileW(paths.profile, GENERIC_WRITE, 0, nullptr, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
-    if (profile == INVALID_HANDLE_VALUE)
-        return false;
+    if (profile == INVALID_HANDLE_VALUE) return false;
     CloseHandle(profile);
     g_probe.lab_guild = perf_guild_id(0);
     g_probe.media_channel = perf_lab_text_channel(0);
@@ -595,8 +562,7 @@ void dump_account_deadlines() noexcept {
     using namespace app_detail;
     const u64 now_ms = clock_monotonic_milliseconds();
     auto relative = [now_ms](u64 at) noexcept -> u64 { return at ? (at > now_ms ? at - now_ms : 0) + 1 : 0; };
-    if (!g_app.account_ui)
-        return;
+    if (!g_app.account_ui) return;
     static Out line;
     line.used = 0;
     line.s("trace deadlines");
@@ -691,8 +657,7 @@ void dump_spin_state() noexcept {
 }
 
 void probe_observe_wait(u32 timeout_ms, bool timeout, bool frame_signal, bool message, bool handle) noexcept {
-    if (!g_probe.initialized)
-        return;
+    if (!g_probe.initialized) return;
     PhaseStats& stats = g_phases[static_cast<u32>(g_probe.phase)];
     ++stats.wakes;
     if (timeout_ms == 0 && timeout) {
@@ -704,14 +669,10 @@ void probe_observe_wait(u32 timeout_ms, bool timeout, bool frame_signal, bool me
     } else {
         g_probe.zero_streak = 0;
     }
-    if (timeout)
-        ++stats.wake_timeouts;
-    else if (frame_signal)
-        ++stats.wake_frames;
-    else if (message)
-        ++stats.wake_messages;
-    else if (handle)
-        ++stats.wake_handles;
+    if (timeout) ++stats.wake_timeouts;
+    else if (frame_signal) ++stats.wake_frames;
+    else if (message) ++stats.wake_messages;
+    else if (handle) ++stats.wake_handles;
 }
 
 // The scenario advances only when the client's loop wakes. An idle client
@@ -746,14 +707,15 @@ u64 phase_deadline_qpc() noexcept {
     case Phase::call_video_5: return at(10'000);
     case Phase::idle_final: return at(4'000);
     case Phase::idle_hidden: return at(4'000);
+    // The report is written on the next wake: a minimized client with nothing due may not wake on its own.
+    case Phase::report: return start;
     default: return 0;
     }
 }
 
 void arm_phase_tick() noexcept {
     const u64 deadline = phase_deadline_qpc();
-    if (!g_tick_timer || !deadline)
-        return;
+    if (!g_tick_timer || !deadline) return;
     const u64 now = qpc_now();
     // Relative due time in 100 ns units, at least 1 ms past the deadline.
     const u64 delay_us = deadline > now ? (deadline - now) * 1'000'000 / g_probe.qpc_frequency : 0;
@@ -781,8 +743,7 @@ bool probe_step(int* exit_code) noexcept {
 }
 
 bool probe_step_phases(int* exit_code) noexcept {
-    if (!g_probe.initialized)
-        return false;
+    if (!g_probe.initialized) return false;
     ++g_probe.step_counter;
     // Presents since the last turn: record the main-thread cycles spent per frame.
     const u64 presents = static_cast<u64>(g_app.renderer.full_present_draws) + g_app.renderer.partial_present_draws;
@@ -807,8 +768,7 @@ bool probe_step_phases(int* exit_code) noexcept {
             u32 playing = 0;
             for (u32 i = 0; timeline.entries && i < timeline.capacity; ++i)
                 playing += (timeline.entries[i].flags & kPlaying) == kPlaying;
-            if (playing > stats.anim_visible_peak)
-                stats.anim_visible_peak = playing;
+            if (playing > stats.anim_visible_peak) stats.anim_visible_peak = playing;
         }
         stats.next_effect += g_app.renderer.text_effect_animated ||
                              profile_scene_animating(g_app.renderer.profile_scene, now_ms);
@@ -836,8 +796,7 @@ bool probe_step_phases(int* exit_code) noexcept {
         g_probe.context_hooks = install_context_hooks(g_app.renderer.graphics.context, false);
         if (static_cast<void*>(g_app.renderer.graphics.context1) == static_cast<void*>(g_app.renderer.graphics.context))
             g_probe.context_hooks += install_context_hooks(g_app.renderer.graphics.context1, true);
-        if (!g_probe.context_hooks)
-            g_probe.context_hooks = ~0u;
+        if (!g_probe.context_hooks) g_probe.context_hooks = ~0u;
     }
     if (!g_probe.control && g_app.account.module) {
         trace("module");
@@ -852,8 +811,7 @@ bool probe_step_phases(int* exit_code) noexcept {
     case Phase::startup:
         if (shell_ready() && g_probe.first_present_100ns) {
             g_probe.ready_100ns = now_100ns();
-            if (!select_channel(g_probe.lab_guild, g_probe.media_channel))
-                fail("select_media_channel");
+            if (!select_channel(g_probe.lab_guild, g_probe.media_channel)) fail("select_media_channel");
             next_phase(Phase::history_wait);
         } else if (phase_ms > kStartupTimeoutMs) {
             fail(g_probe.first_present_100ns ? "ready_timeout" : "first_present_timeout");
@@ -866,8 +824,7 @@ bool probe_step_phases(int* exit_code) noexcept {
             g_probe.history_100ns = now_100ns();
         if (g_probe.history_100ns && phase_ms > 1'500) {
             take_snapshot(0);
-            if (!select_channel(g_probe.lab_guild, g_probe.text_channel))
-                fail("select_text_channel");
+            if (!select_channel(g_probe.lab_guild, g_probe.text_channel)) fail("select_text_channel");
             next_phase(Phase::idle_static);
         } else if (phase_ms > 15'000) {
             fail("history_timeout");
@@ -894,8 +851,7 @@ bool probe_step_phases(int* exit_code) noexcept {
     case Phase::channel_switch:
         if (g_probe.actions < 24 && due(250)) {
             const u32 index = 2 + g_probe.actions % (kPerfLabCategories * kPerfLabTextPerCategory - 2);
-            if (!select_channel(g_probe.lab_guild, perf_lab_text_channel(index)))
-                fail("channel_switch");
+            if (!select_channel(g_probe.lab_guild, perf_lab_text_channel(index))) fail("channel_switch");
         }
         if (g_probe.actions >= 24 && phase_ms > 6'500) {
             if (!select_channel(g_probe.lab_guild, g_probe.media_channel))
@@ -916,8 +872,7 @@ bool probe_step_phases(int* exit_code) noexcept {
                 control.messages_per_second = 2 * kPerfScenarioSpeed;
                 control.channel_id = g_probe.media_channel;
                 control.guild_id = g_probe.lab_guild;
-                if (!g_probe.control(&control))
-                    fail("start_churn");
+                if (!g_probe.control(&control)) fail("start_churn");
             }
         }
         break;
@@ -929,8 +884,7 @@ bool probe_step_phases(int* exit_code) noexcept {
                 g_probe.control(&control);
             }
             next_phase(Phase::settings);
-            if (!app_detail::application_settings_open())
-                fail("settings_open");
+            if (!app_detail::application_settings_open()) fail("settings_open");
         }
         break;
     case Phase::settings: {
@@ -939,8 +893,7 @@ bool probe_step_phases(int* exit_code) noexcept {
         if (g_probe.actions < 6 && phase_ms > 600 && due(450)) {
             const char* key = pages[g_probe.actions - 1];
             u32 bytes = 0;
-            while (key[bytes])
-                ++bytes;
+            while (key[bytes]) ++bytes;
             app_detail::application_settings_open_key({key, bytes});
         }
         if (g_probe.actions >= 6 && phase_ms > 3'800) {
@@ -963,8 +916,7 @@ bool probe_step_phases(int* exit_code) noexcept {
         // Two playing animations, nothing else: the steady animation cost.
         // Animation frame rates are not scaled, so it runs a full second.
         if (phase_ms > 10'000) {
-            if (!select_channel(g_probe.lab_guild, g_probe.text_channel))
-                fail("select_text_channel_final");
+            if (!select_channel(g_probe.lab_guild, g_probe.text_channel)) fail("select_text_channel_final");
             // The text channel under the built-in Stars effect: the steady
             // cost of an animated backdrop (shell and title bar).
             g_probe.gradient = g_app.preferences.gradient;
@@ -1003,15 +955,13 @@ bool probe_step_phases(int* exit_code) noexcept {
         }
         break;
     case Phase::call_open:
-        if (phase_ms > 2'000)
-            next_phase(Phase::call_video_30);
+        if (phase_ms > 2'000) next_phase(Phase::call_video_30);
         break;
     // Steady call video at camera rates. Picture rates are not scaled, so
     // each runs a full second.
     case Phase::call_video_30:
         if (phase_ms > 10'000) {
-            if (!call_control(PerfAccountCommand::start_call, 5))
-                fail("call_rate");
+            if (!call_control(PerfAccountCommand::start_call, 5)) fail("call_rate");
             next_phase(Phase::call_video_5);
         }
         break;
@@ -1041,8 +991,7 @@ bool probe_step_phases(int* exit_code) noexcept {
         }
         break;
     case Phase::idle_hidden:
-        if (phase_ms > 4'000)
-            next_phase(Phase::report);
+        if (phase_ms > 4'000) next_phase(Phase::report);
         break;
     case Phase::report: {
         end_phase();
@@ -1058,21 +1007,18 @@ bool probe_step_phases(int* exit_code) noexcept {
             g_probe.final_channels = g_app.account_ui->chat_state.channel_count;
             g_probe.final_members = g_app.account_ui->member_list.count;
         }
-        if (g_probe.counters)
-            g_probe.counters(&g_probe.module_counters);
+        if (g_probe.counters) g_probe.counters(&g_probe.module_counters);
         g_probe.phase = Phase::done;
         *exit_code = g_probe.failed ? 90 : 0;
         return true;
     }
-    default:
-        return true;
+    default: return true;
     }
     return false;
 }
 
 void probe_finish(int exit_code) noexcept {
-    if (!g_probe.initialized)
-        return;
+    if (!g_probe.initialized) return;
     calibrate_cycles();
     Out& o = g_out;
     o.s("MAICORD_PERF v1");
@@ -1100,10 +1046,8 @@ void probe_finish(int exit_code) noexcept {
     o.kv("ready_ms", ms_since_create(g_probe.ready_100ns));
     o.kv("history_ms", ms_since_create(g_probe.history_100ns));
     o.s("\n");
-    for (u32 p = 0; p < static_cast<u32>(Phase::report); ++p)
-        report_phase(static_cast<Phase>(p));
-    for (u32 s = 0; s < 3; ++s)
-        report_snapshot(s);
+    for (u32 p = 0; p < static_cast<u32>(Phase::report); ++p) report_phase(static_cast<Phase>(p));
+    for (u32 s = 0; s < 3; ++s) report_snapshot(s);
     if (g_snapshots[2] && g_snapshots[2]->valid) {
         report_modules(*g_snapshots[2]);
         report_sites(*g_snapshots[2]);
@@ -1111,8 +1055,7 @@ void probe_finish(int exit_code) noexcept {
     report_call_sites();
     report_threads();
     report_account_ui_fields_text();
-    for (u32 p = 0; p < static_cast<u32>(Phase::report); ++p)
-        report_profile(static_cast<Phase>(p));
+    for (u32 p = 0; p < static_cast<u32>(Phase::report); ++p) report_profile(static_cast<Phase>(p));
     const PerfAccountCounters& m = g_probe.module_counters;
     o.s("synthetic");
     o.kv("ready_json_kb", m.ready_json_bytes / 1024);

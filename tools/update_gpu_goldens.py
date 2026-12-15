@@ -3,7 +3,7 @@
 
 Each scene has a Windows test (tests/gpu/ui_quads_windows.cpp, tests/gpu/glyphs_windows.cpp) that renders it and, with
 its capture variable set, writes raw bytes instead of comparing. This script takes those files (--captures), or runs a
-test executable that holds the tests (--exe, one built by tools/build.ps1 -KeepIntermediates -Test -TestNames
+test executable that holds the tests (--exe, one built by tools\build.cmd -KeepIntermediates -Test -TestNames
 maicord_gpu_ui_quads,maicord_gpu_glyphs) to make them, and writes the PNGs: 8-bit grayscale or RGBA, filters picked per
 row, the smallest of the zlib strategies. The OpenGL ES tests on Linux compare against these files within the
 tolerances in the scene headers, so run it only when a shader or a scene changed on purpose, and commit the PNGs with
@@ -21,6 +21,8 @@ import sys
 import tempfile
 import zlib
 
+from optimal_deflate import zlib_best
+
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 GOLDEN = ROOT / 'tests' / 'gpu' / 'golden'
 
@@ -36,16 +38,6 @@ SCENES = {
     'media': ('maicord_gpu_media_windows_entry', 'MAICORD_GPU_MEDIA_CAPTURE',
               [('.atlas', 'media_atlas.png', 96, 64, 4), ('.draw', 'media_draw.png', 160, 112, 4)]),
 }
-
-# The effects of tests/gpu/effects.cpp: (name, frames) in its table's order; every capture is <prefix>.<name>.<frame>
-# and the composite <prefix>.composite, 192 x 108 RGBA.
-EFFECT_FRAMES = [('ascii-rain', [11]), ('aurora', [11]), ('bokeh', [11]), ('day-night', [11]), ('film-grain', [11]),
-                 ('plasma', [11]), ('spark-ribbon', [1, 11, 23]), ('silk-waves', [1, 11, 23]), ('starfield', [11]),
-                 ('wave-lines', [11])]
-SCENES['effects'] = ('maicord_gpu_effects_entry', 'MAICORD_GPU_EFFECT_CAPTURE',
-                     [('.%s.%d' % (name, frame), 'effects/effect_%s_%d.png' % (name, frame), 192, 108, 4)
-                      for name, frames in EFFECT_FRAMES for frame in frames] +
-                     [('.composite', 'effects/effect_composite.png', 192, 108, 4)])
 
 
 def chunk(kind, body):
@@ -78,16 +70,9 @@ def filtered_rows(pixels, width, height, channels):
 
 def encode(pixels, width, height, channels):
     raw = b''.join(filtered_rows(pixels, width, height, channels))
-    best = None
-    for memory in (8, 9):
-        for strategy in (zlib.Z_DEFAULT_STRATEGY, zlib.Z_FILTERED):
-            compressor = zlib.compressobj(9, zlib.DEFLATED, 15, memory, strategy)
-            stream = compressor.compress(raw) + compressor.flush()
-            if best is None or len(stream) < len(best):
-                best = stream
     color_type = 6 if channels == 4 else 0
     header = struct.pack('>IIBBBBB', width, height, 8, color_type, 0, 0, 0)
-    return b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', header) + chunk(b'IDAT', best) + chunk(b'IEND', b'')
+    return b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', header) + chunk(b'IDAT', zlib_best(raw)) + chunk(b'IEND', b'')
 
 
 def write_scene(name, base):
