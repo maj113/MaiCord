@@ -20,6 +20,9 @@
 #include "maicord/ui/layout/widget_scroll.hpp"
 #include "maicord/ui/theme/style_projection.hpp"
 #include "maicord/platform/window/key.hpp"
+#if defined(MAICORD_TOUCH_SHELL)
+#include "maicord/ui/theme/background_color_math.hpp"
+#endif
 
 namespace maicord::app_detail {
 struct ApplicationThemeEditor {
@@ -593,4 +596,253 @@ bool application_theme_editor_window_event(const WindowEvent& event) noexcept {
     else if (pointer.activate && hit == pressed) action(*e, pressed);
     return true;
 }
+#if defined(MAICORD_TOUCH_SHELL)
+namespace {
+// The touch Customize Theme page's draft, as the desktop editor's scene holds it: the colours, the base and each
+// built-in effect's knobs. It belongs to one Settings lifetime; open starts it again from the theme in use. The
+// colour picker edits colour `picked`, which was `picked_rgb` when it opened: Cancel puts that back.
+struct ThemePage {
+    BackgroundTheme draft;
+    BackgroundEffectSettings profiles[kBackgroundEffectProfileCount];
+    u64 settings_lifetime, revision;
+    u32 picked, picked_rgb;
+    bool light, picker_saved;
+};
+ThemePage g_theme_page;
+constexpr Utf8View kThemePageCaptions[]{utf8_literal("Color 1"), utf8_literal("Color 2"), utf8_literal("Color 3"),
+                                        utf8_literal("Color 4"), utf8_literal("Color 5")};
+static_assert(sizeof(kThemePageCaptions) / sizeof(kThemePageCaptions[0]) == sizeof(BackgroundTheme::colors) /
+                                                                               sizeof(BackgroundTheme::colors[0]));
+
+void theme_page_start() noexcept {
+    auto& t = g_theme_page;
+    // As the desktop editor opens: an installed theme from its own look, else the theme in use.
+    const auto* document = application_custom_theme_document();
+    t.draft = document ? client_theme_document_swatch(*document) : application_theme().background;
+    if (!background_theme_valid(t.draft)) t.draft = g_app.preferences.gradient;
+    t.light = document ? document->base == ClientThemeBase::light
+                       : g_app.preferences.theme == ClientTheme::light ||
+                             g_app.preferences.theme == ClientTheme::custom_light_gradient;
+    copy_bytes(t.profiles, g_app.preferences.effect_profiles, sizeof(t.profiles));
+    t.settings_lifetime = application_settings_lifetime();
+    ++t.revision;
+}
+ThemePage& theme_page() noexcept {
+    if (g_theme_page.settings_lifetime != application_settings_lifetime()) theme_page_start();
+    return g_theme_page;
+}
+// The desktop editor's preview: the draft becomes the theme in use (an installed theme's own background, which forks it
+// on the first edit), or only its effect and knobs (`color_edit` false). The preferences apply at once.
+void theme_page_preview(const BackgroundTheme& next, bool color_edit) noexcept {
+    auto& t = g_theme_page;
+    if (!background_theme_valid(next)) return;
+    t.draft = next;
+    if (const u32 profile = background_effect_profile_index(next.effect); profile < kBackgroundEffectProfileCount)
+        t.profiles[profile] = background_effect_settings(next);
+    ++t.revision;
+    copy_bytes(g_app.preferences.effect_profiles, t.profiles, sizeof(t.profiles));
+    if (const auto* document = application_custom_theme_document()) {
+        BackgroundTheme background = color_edit ? next : document->theme.background;
+        if (!color_edit) {
+            background.effect = next.effect;
+            background.speed = next.speed;
+            background.strength = next.strength;
+            background.density = next.density;
+        }
+        if (!application_custom_theme_edit_background(background)) return;
+    } else {
+        auto& gradient = g_app.preferences.gradient;
+        if (color_edit) {
+            gradient = next;
+            g_app.preferences.theme = t.light ? ClientTheme::custom_light_gradient : ClientTheme::custom_gradient;
+        } else {
+            gradient.effect = next.effect;
+            gradient.speed = next.speed;
+            gradient.strength = next.strength;
+            gradient.density = next.density;
+        }
+        if (!application_custom_theme_preferences_changed(false, false)) {
+            application_theme_follow_preferences();
+            return;
+        }
+    }
+    application_preferences_apply();
+    application_request_frame();
+}
+bool theme_page_picker_valid(TextFormOwnerKey key) noexcept {
+    return key.scope == g_theme_page.settings_lifetime && key.scope == application_settings_lifetime() &&
+           application_settings_active() && key.item == g_theme_page.picked &&
+           key.item < g_theme_page.draft.color_count;
+}
+void theme_page_pick(TextFormOwnerKey key, u32 rgb) noexcept {
+    auto next = g_theme_page.draft;
+    next.colors[key.item] = rgb;
+    theme_page_preview(next, true);
+    application_settings_refresh_pages();
+}
+void theme_page_picker_preview(TextFormOwnerKey key, u32 rgb) noexcept {
+    if (theme_page_picker_valid(key)) theme_page_pick(key, rgb);
+}
+bool theme_page_picker_save(TextFormOwnerKey key, u32 rgb) noexcept {
+    if (!theme_page_picker_valid(key)) return false;
+    theme_page_pick(key, rgb);
+    g_theme_page.picker_saved = true;
+    return application_settings_commit_preferences();
+}
+void theme_page_picker_closed(TextFormOwnerKey key) noexcept {
+    if (theme_page_picker_valid(key) && !g_theme_page.picker_saved) theme_page_pick(key, g_theme_page.picked_rgb);
+}
+// The colour picker on colour `index`, the draft's other colours its suggestions.
+bool theme_page_edit_color(u32 index) noexcept {
+    auto& t = g_theme_page;
+    t.picked = index;
+    t.picked_rgb = t.draft.colors[index];
+    t.picker_saved = false;
+    ApplicationColorPickerRequest request{};
+    request.title = utf8_literal("Theme Color");
+    request.label = kThemePageCaptions[index];
+    request.owner = {t.settings_lifetime, 0, index};
+    request.valid = theme_page_picker_valid;
+    request.rgb = t.picked_rgb;
+    request.suggested = {t.draft.colors, t.draft.color_count};
+    request.preview = theme_page_picker_preview;
+    request.save = theme_page_picker_save;
+    request.closed = theme_page_picker_closed;
+    return application_color_picker_open(request);
+}
+}
+
+bool application_theme_page_open() noexcept {
+    if (!g_app.account_ui || g_app.login.visible || g_app.text_form || !application_settings_active()) return false;
+    theme_page_start();
+    return application_settings_open_page({kSettingsNativeOwner, static_cast<u64>(SettingsPanel::customize_theme) + 1});
+}
+
+bool application_theme_page_project(SettingBinding binding, UiSettingsControl* control) noexcept {
+    if (!g_app.account_ui) return false;
+    const auto& t = theme_page();
+    // An effect from the Effects page is in use: no built-in effect is chosen, and its knobs are the package's.
+    const bool package = application_effects_selected_index() >= 0;
+    switch (binding) {
+    case SettingBinding::theme_editor_base:
+        // An installed theme's base is its own.
+        control->selected_choice = t.light ? 1 : 0;
+        control->enabled = !application_custom_theme_document();
+        return true;
+    case SettingBinding::theme_editor_colors:
+        control->choices = {kThemePageCaptions, t.draft.color_count};
+        control->selected_choice = kUiSettingsNoChoice;
+        control->action_label = t.draft.color_count < sizeof(t.draft.colors) / sizeof(t.draft.colors[0])
+                                    ? utf8_literal("Add")
+                                    : Utf8View{};
+        return true;
+    case SettingBinding::theme_editor_direction:
+        control->selected_choice = t.draft.angle_degrees;
+        control->enabled = t.draft.color_count > 1;
+        return true;
+    case SettingBinding::theme_editor_intensity: control->selected_choice = t.draft.intensity; return true;
+    case SettingBinding::theme_editor_effect:
+        control->selected_choice = package ? kUiSettingsNoChoice : static_cast<u32>(t.draft.effect);
+        return true;
+    case SettingBinding::theme_editor_speed:
+    case SettingBinding::theme_editor_strength:
+    case SettingBinding::theme_editor_density:
+        if (package || t.draft.effect == BackgroundEffect::none) return false;
+        control->selected_choice = binding == SettingBinding::theme_editor_speed      ? t.draft.speed
+                                   : binding == SettingBinding::theme_editor_strength ? t.draft.strength
+                                                                                      : t.draft.density;
+        return true;
+    case SettingBinding::theme_editor_actions: return true;
+    default: return false;
+    }
+}
+
+bool application_theme_page_activate(SettingBinding binding, u32 choice, bool save) noexcept {
+    if (!g_app.account_ui || g_app.login.visible) return false;
+    auto& t = theme_page();
+    auto next = t.draft;
+    bool color_edit = true;
+    switch (binding) {
+    case SettingBinding::theme_editor_base: {
+        // As the editor's Dark and Light: a flat theme takes the other flat one, a gradient the other custom gradient.
+        const bool light = choice == 1;
+        if (choice > 1 || light == t.light || application_custom_theme_document()) return true;
+        const bool was_flat = flat_theme(g_app.preferences.theme);
+        t.light = light;
+        if (was_flat) g_app.preferences.theme = light ? ClientTheme::light : ClientTheme::dark;
+        color_edit = !was_flat;
+        break;
+    }
+    case SettingBinding::theme_editor_colors:
+        if (choice < next.color_count) return theme_page_edit_color(choice);
+        if (BackgroundTheme added{}; choice == next.color_count && background_theme_add_color(next, &added))
+            next = added;
+        else return false;
+        break;
+    case SettingBinding::theme_editor_direction:
+        if (choice > 360) return false;
+        next.angle_degrees = static_cast<u16>(choice);
+        break;
+    case SettingBinding::theme_editor_intensity:
+        if (choice > 100) return false;
+        next.intensity = static_cast<u8>(choice);
+        break;
+    case SettingBinding::theme_editor_effect: {
+        if (choice >= kBackgroundEffectCount) return false;
+        if (application_effects_selected_index() >= 0) application_effects_select_none();
+        // Each built-in effect keeps its own knobs: the one left keeps the draft's, the one chosen brings its own.
+        const auto effect = static_cast<BackgroundEffect>(choice);
+        if (const u32 previous = background_effect_profile_index(next.effect); previous < kBackgroundEffectProfileCount)
+            t.profiles[previous] = background_effect_settings(next);
+        const u32 profile = background_effect_profile_index(effect);
+        const auto knobs = profile < kBackgroundEffectProfileCount ? t.profiles[profile]
+                                                                   : background_effect_settings_defaults(effect);
+        next.effect = effect;
+        next.speed = knobs.speed;
+        next.strength = knobs.strength;
+        next.density = knobs.density;
+        color_edit = false;
+        break;
+    }
+    case SettingBinding::theme_editor_speed:
+    case SettingBinding::theme_editor_strength:
+    case SettingBinding::theme_editor_density:
+        if (choice > 100) return false;
+        (binding == SettingBinding::theme_editor_speed      ? next.speed
+         : binding == SettingBinding::theme_editor_strength ? next.strength
+                                                            : next.density) = static_cast<u8>(choice);
+        color_edit = false;
+        break;
+    case SettingBinding::theme_editor_actions:
+        if (choice == 0) {
+            if (BackgroundTheme randomized{};
+                background_theme_randomized(next, static_cast<u32>(clock_now()), &randomized))
+                next = randomized;
+        } else if (choice == 1) {
+            // Remove color takes the last colour; one stays.
+            if (next.color_count == 1) return true;
+            next.colors[--next.color_count] = 0;
+        } else if (choice == 2) {
+            next = background_theme_defaults();
+            for (u32 i = 0; i < kBackgroundEffectProfileCount; ++i)
+                t.profiles[i] = background_effect_settings_defaults(static_cast<BackgroundEffect>(i + 1));
+        } else return false;
+        break;
+    default: return false;
+    }
+    theme_page_preview(next, color_edit);
+    return !save || application_settings_commit_preferences();
+}
+
+bool application_theme_page_color(u32 choice, BackgroundTheme* output) noexcept {
+    const auto& t = g_theme_page;
+    if (choice >= t.draft.color_count) return false;
+    reset_value(output);
+    output->colors[0] = output->colors[1] = t.draft.colors[choice];
+    output->color_count = 2;
+    return true;
+}
+
+u64 application_theme_page_revision() noexcept { return g_theme_page.revision; }
+#endif
 }

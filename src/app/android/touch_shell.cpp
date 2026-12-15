@@ -342,6 +342,12 @@ void click(float x, float y) noexcept {
         log_write(LogLevel::warning, "ui", "touch_composer_hover_failed");
 }
 
+// Back on Settings' section when its page opens from another one (Customize Theme from Appearance): that page shows
+// again in place (application_settings_touch_back). The list's cross and back close Settings as before.
+bool settings_back(bool go) noexcept {
+    return g_touch_stack.top == UiTouchPage::section && application_settings_touch_back(go);
+}
+
 // A form over the pages (a colour picker, a name, a confirmation) takes every gesture, and none reaches the pages, the
 // stack or the lists under it: a tap is its click, a pan from its colour square or hue bar drags as the mouse does
 // (pointer down, moves, up), and any other pan scrolls the form. False while no form is open.
@@ -557,12 +563,13 @@ void tap(float x, float y, u64 now_us) noexcept {
     if (touch_page_settings(top)) {
         const UiSettingsScene* before = surface();
         const UiSettingsTarget target = before ? ui_settings_scene_hit_test(*before, x, y) : UiSettingsTarget{};
-        // A channel's permissions go back to its Channel Settings page, and the invite page's Link Settings to the
-        // invite page; a dialog over another settings surface (Settings, a server's or a channel's) closes alone
-        // through its cross; else the close (the section's back, or the list's cross, beside the section too) pops the
-        // page, and its surface closes with it (follow_pages).
+        // A channel's permissions go back to its Channel Settings page, the invite page's Link Settings to the
+        // invite page, and Customize Theme to Appearance; a dialog over another settings surface (Settings, a server's
+        // or a channel's) closes alone through its cross; else the close (the section's back, or the list's cross,
+        // beside the section too) pops the page, and its surface closes with it (follow_pages).
         if (target.kind == UiSettingsTargetKind::close &&
-            (application_channel_overview_touch_back(true) || application_guild_lifecycle_touch_back(true)))
+            (application_channel_overview_touch_back(true) || application_guild_lifecycle_touch_back(true) ||
+             settings_back(true)))
             return;
         if (target.kind == UiSettingsTargetKind::close && !over_surface(before)) {
             touch_stack_go(&g_touch_stack, touch_stack_below(g_touch_stack, top), now_us);
@@ -1062,8 +1069,10 @@ void application_touch_shell_back(u64 now_us) noexcept {
         // Back is the desktop's Escape: it closes the front-most overlay.
         application_android_press(key::escape);
     } else if (settings_shown() &&
-               (application_channel_overview_touch_back(true) || application_guild_lifecycle_touch_back(true))) {
-        // A channel's permissions go back to its Channel Settings page, Link Settings to the invite page, in place.
+               (application_channel_overview_touch_back(true) || application_guild_lifecycle_touch_back(true) ||
+                settings_back(true))) {
+        // A channel's permissions go back to its Channel Settings page, Link Settings to the invite page, Customize
+        // Theme to Appearance, in place.
     } else if (chat_page()) {
         close_content_page();
     } else if (g_touch_stack.top == UiTouchPage::notifications && !g_touch_stack.moving &&
@@ -1082,7 +1091,8 @@ void application_touch_shell_back_progress(float progress, u64 now_us) noexcept 
     if (viewer_front()) application_touch_viewer_back_progress(progress, now_us);
     else if (application_touch_messages_back_progress(progress, now_us) || application_call_touch_overlay()) {
     } else if (!overlay() && !application_channel_overview_touch_back(false) &&
-               !application_guild_lifecycle_touch_back(false) && !application_inbox_for_later_shown() &&
+               !application_guild_lifecycle_touch_back(false) && !settings_back(false) &&
+               !application_inbox_for_later_shown() &&
              (g_touch_stack.dragging ||
               (g_touch_stack.top != UiTouchPage::root &&
                touch_stack_drag(&g_touch_stack, touch_stack_below(g_touch_stack, g_touch_stack.top), now_us)))) {

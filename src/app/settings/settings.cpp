@@ -548,6 +548,18 @@ UiScrollBinding application_settings_scroll_binding(bool sidebar) noexcept {
 }
 
 #if defined(MAICORD_TOUCH_SHELL)
+bool application_settings_touch_back(bool go) noexcept {
+    auto* settings = g_app.settings;
+    if (!settings || !settings->scene.active || g_app.renderer.settings_scene != &settings->scene) return false;
+    const auto* selected = ui_page_registry_selected(settings->registry);
+    if (!selected || selected->key.owner_id != kSettingsNativeOwner || selected->key.page_id < 1 ||
+        selected->key.page_id > kSettingsPanelCount)
+        return false;
+    const SettingsPanel parent = settings_touch_parent(static_cast<SettingsPanel>(selected->key.page_id - 1));
+    if (parent == SettingsPanel::count) return false;
+    if (go) navigate(*settings, {kSettingsNativeOwner, static_cast<u64>(parent) + 1}, 0);
+    return true;
+}
 UiScrollBinding application_settings_touch_scroll_list(float x, float y) noexcept {
     // A host page (the store) draws and scrolls its own column: the finger holds that list, not the settings page,
     // which has no rows of its own there.
@@ -624,8 +636,12 @@ bool application_settings_synchronize() noexcept {
         animating = animating || running;
     }
     if (animating) application_request_frame();
-    const auto palette_revision =
+    auto palette_revision =
         hash64_counted_bytes(kHash64Seed, &g_app.preferences.gradient, sizeof(g_app.preferences.gradient));
+#if defined(MAICORD_TOUCH_SHELL)
+    // The Customize Theme page's colours row shows the editor's colours, an installed theme's too.
+    palette_revision = hash64_mix(palette_revision, application_theme_page_revision());
+#endif
     ui_settings_scene_bind_palette(&settings->scene, {settings, resolve_palette, palette_revision});
     if (settings->choice.active) {
         UiRect anchor{};

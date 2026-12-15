@@ -230,6 +230,18 @@ enum class SettingBinding : u16 {
 #if defined(MAICORD_TOUCH_SHELL)
     // Discord mobile's Web Browser (ClientPreferences::external_browser), on the touch Web Browser page.
     web_browser,
+    // The touch Customize Theme page (catalog.cpp kTouchCustomizeTheme, theme_editor.cpp): the theme's base, its
+    // colours, the gradient's angle and intensity, the background effect with its knobs, and Surprise me, Remove
+    // color and Reset.
+    theme_editor_base,
+    theme_editor_colors,
+    theme_editor_direction,
+    theme_editor_intensity,
+    theme_editor_effect,
+    theme_editor_speed,
+    theme_editor_strength,
+    theme_editor_density,
+    theme_editor_actions,
 #endif
     count
 };
@@ -278,6 +290,9 @@ enum class SettingsPanel : u8 {
     chat,
     // Discord's mobile Web Browser page: where a web link opens (catalog.cpp kTouchWebBrowser).
     web_browser,
+    // Appearance's Customize theme on a touch screen: the theme editor as a page (catalog.cpp kTouchCustomizeTheme),
+    // under Appearance (settings_touch_parent).
+    customize_theme,
 #endif
     count
 };
@@ -327,6 +342,15 @@ constexpr bool settings_panel_touch(SettingsPanel panel) noexcept {
 // The rows a touch screen shows: not the desktop's (ui_settings_schema_desktop, which Android's catalog leaves out) nor
 // Appearance's rows that the Chat page holds.
 bool settings_node_touch(const UiSettingsSchemaNode& node) noexcept;
+// The page that a touch page opens from and goes back to (Customize Theme: Appearance); SettingsPanel::count for a page
+// of the list.
+constexpr SettingsPanel settings_touch_parent(SettingsPanel panel) noexcept {
+    return panel == SettingsPanel::customize_theme ? SettingsPanel::appearance : SettingsPanel::count;
+}
+// The Customize Theme page's rows (theme_editor.cpp projects and activates them).
+constexpr bool settings_binding_theme_editor(SettingBinding binding) noexcept {
+    return binding >= SettingBinding::theme_editor_base && binding <= SettingBinding::theme_editor_actions;
+}
 // The values a touch list shows at the end of its rows, as Discord's: the voice input mode ("Voice Activity"), the
 // theme ("Dark"), the language ("English, US") and the build ("0.9.0"). Empty ones show none.
 struct SettingsTouchValues {

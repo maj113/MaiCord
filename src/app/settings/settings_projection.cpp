@@ -28,6 +28,7 @@
 #include "maicord/ui/text/timestamp_format.hpp"
 #if defined(MAICORD_TOUCH_SHELL)
 #include "../shell/touch_shell.hpp"
+#include "theme_editor.hpp"
 #endif
 
 namespace maicord::app_detail {
@@ -78,6 +79,9 @@ static SettingBinding binding_of(const UiSettingsSchemaNode& node) noexcept {
 
 bool theme_panel(const UiPageKey& page) noexcept {
     return page.owner_id == kSettingsNativeOwner && (page.page_id == static_cast<u64>(SettingsPanel::appearance) + 1 ||
+#if defined(MAICORD_TOUCH_SHELL)
+                                                     page.page_id == static_cast<u64>(SettingsPanel::customize_theme) + 1 ||
+#endif
                                                      page.page_id == static_cast<u64>(SettingsPanel::themes) + 1);
 }
 u32 installed_theme_at(u32 tile) noexcept {
@@ -199,6 +203,13 @@ static bool project_node(const ApplicationSettings& settings, u32 panel, u32 ind
 #if defined(MAICORD_TOUCH_SHELL)
     // A touch screen leaves the desktop's rows out (settings_node_touch), and their search hits.
     if (kUiTouchShell && !settings_node_touch(node)) return false;
+    // The Customize Theme page's rows are the theme editor's (theme_editor.cpp).
+    if (settings_binding_theme_editor(binding)) {
+        *control = {settings_control_id(panel, index), node.label(), node.description(), node.kind, true, false,
+                    node.choices(), 0, node.action_label(), nullptr};
+        *presentation = {UiSettingsVariant::standard, 0, kUiSettingsNoDefault};
+        return application_theme_page_project(binding, control);
+    }
 #endif
     const auto custom = application_custom_theme_view();
     const bool theme_idle = !custom.busy && !custom.previewing;

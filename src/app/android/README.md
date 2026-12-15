@@ -285,7 +285,12 @@ page selected before. Its Chat
 page is Discord's (`kTouchChat` in `catalog.cpp`): Appearance's rows for inline media, spoilers, embeds, reactions
 and the chat input move there, and the page adds Discord's mobile Gestures (Swipe right to left, Double tap to react)
 and Data Consumption (Data Saving Mode). Its Web Browser page is Discord's choice of the In-App Browser (a Custom Tab,
-the default) and the External Browser, a preference of the device. In the
+the default) and the External Browser, a preference of the device. Appearance's Customize theme opens the Customize
+Theme page in the section's place (`kTouchCustomizeTheme`, `application_theme_page_*` in `theme_editor.cpp`), not the
+desktop's theme editor: the base (Dark or Light), the colours (a tap opens the colour picker on one, Add makes
+another, up to five), the gradient's angle and intensity, the background effect and its speed, strength and density,
+and Surprise me, Remove color and Reset. Each change applies at once, as the editor's do; back returns to Appearance.
+In the
 Profiles editor a tap on the list's search field opens Settings with its search. Beside the section the list header's
 cross closes the surface, and back closes it too. From 840 dp
 (the desktop shell) an open settings surface takes the taps, the drags of its two lists and back, outside the stack.

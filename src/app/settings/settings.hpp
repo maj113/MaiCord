@@ -71,6 +71,9 @@ UiScrollBinding application_settings_scroll_binding(bool sidebar) noexcept;
 // The list a finger holds at a DIP point over the open Settings: the list of sections or the section's page; empty
 // elsewhere.
 UiScrollBinding application_settings_touch_scroll_list(float x, float y) noexcept;
+// Back on a page that another page opens (settings_touch_parent: Customize Theme from Appearance) while Settings is in
+// front: with `go` that page shows again in place. False on any other page.
+bool application_settings_touch_back(bool go) noexcept;
 // The touch list's row values (catalog.hpp SettingsTouchValues), from the preferences Settings projects: Voice &
 // Video's input mode, Appearance's theme, the language and the build.
 SettingsTouchValues application_settings_touch_values() noexcept;

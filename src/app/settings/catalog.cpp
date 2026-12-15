@@ -213,6 +213,46 @@ constexpr ChatStep kTouchWebBrowser[]{
              {kWebBrowserChoices, 2}),
 };
 constexpr u32 kTouchWebBrowserSteps = sizeof(kTouchWebBrowser) / sizeof(kTouchWebBrowser[0]);
+// Appearance's Customize theme on a touch screen: the desktop's theme editor (ui/settings/theme_editor.hpp) as a page
+// of Settings, as Discord's mobile custom theme editor: the base, up to five colours (a tap opens the colour picker,
+// Add makes another), the gradient's angle and the colours' intensity (Discord's "the gradient angle is 0-360", "the
+// colour intensity is 0-100"), the background effect and its knobs, and the editor's Surprise me, Remove color and
+// Reset. theme_editor.cpp projects and applies the rows; the colours row's captions are its own.
+constexpr Utf8View kThemeBaseChoices[]{utf8_literal("Dark"), utf8_literal("Light")};
+constexpr Utf8View kThemeEffectChoices[]{utf8_literal("None"), utf8_literal("Stars"), utf8_literal("Comets"),
+                                         utf8_literal("Stars and comets")};
+static_assert(sizeof(kThemeEffectChoices) / sizeof(kThemeEffectChoices[0]) == kBackgroundEffectCount);
+constexpr Utf8View kThemeActionChoices[]{utf8_literal("Surprise me"), utf8_literal("Remove color"),
+                                         utf8_literal("Reset")};
+constexpr ChatStep kTouchCustomizeTheme[]{
+    chat_own(utf8_literal("customize_theme.base"), UiSettingsControlKind::segments, utf8_literal("Theme"),
+             utf8_literal("The surfaces under your colors."), utf8_literal("dark light mode base"),
+             SettingBinding::theme_editor_base, {kThemeBaseChoices, 2}),
+    chat_own(utf8_literal("customize_theme.colors"), UiSettingsControlKind::colors, utf8_literal("Colors"),
+             utf8_literal("Up to five colors make the gradient. Tap a color to change it."),
+             utf8_literal("custom theme gradient colours color picker hex add"), SettingBinding::theme_editor_colors),
+    chat_own(utf8_literal("customize_theme.direction"), UiSettingsControlKind::slider, utf8_literal("Gradient Angle"),
+             {}, utf8_literal("gradient angle direction rotation degrees"), SettingBinding::theme_editor_direction,
+             {degree_labels.values, 361}),
+    chat_own(utf8_literal("customize_theme.intensity"), UiSettingsControlKind::slider, utf8_literal("Color Intensity"),
+             utf8_literal("How strongly the colors show behind content."),
+             utf8_literal("gradient intensity strength opacity"), SettingBinding::theme_editor_intensity,
+             {percent_labels.values, 101}),
+    chat_own(utf8_literal("customize_theme.effect"), UiSettingsControlKind::radio, utf8_literal("Background Effect"),
+             {}, utf8_literal("background effect stars comets animation"), SettingBinding::theme_editor_effect,
+             {kThemeEffectChoices, kBackgroundEffectCount}),
+    chat_own(utf8_literal("customize_theme.speed"), UiSettingsControlKind::slider, utf8_literal("Speed"), {},
+             utf8_literal("effect speed animation"), SettingBinding::theme_editor_speed, {percent_labels.values, 101}),
+    chat_own(utf8_literal("customize_theme.strength"), UiSettingsControlKind::slider, utf8_literal("Strength"), {},
+             utf8_literal("effect strength brightness"), SettingBinding::theme_editor_strength,
+             {percent_labels.values, 101}),
+    chat_own(utf8_literal("customize_theme.density"), UiSettingsControlKind::slider, utf8_literal("Density"), {},
+             utf8_literal("effect density amount"), SettingBinding::theme_editor_density, {percent_labels.values, 101}),
+    chat_own(utf8_literal("customize_theme.actions"), UiSettingsControlKind::buttons, {}, {},
+             utf8_literal("surprise random remove reset defaults"), SettingBinding::theme_editor_actions,
+             {kThemeActionChoices, 3}),
+};
+constexpr u32 kTouchCustomizeThemeSteps = sizeof(kTouchCustomizeTheme) / sizeof(kTouchCustomizeTheme[0]);
 #if defined(__ANDROID__)
 // Discord mobile's Voice Processing section, after its Noise Suppression switch (the catalog's voice processing row,
 // which kLinuxNodeText names so). Discord's Advanced Voice Activity has nothing behind it in MaiCord and is left out.
@@ -235,7 +275,8 @@ struct Tables {
     UiSettingsSchemaPanel panels[kSettingsPanelCount];
     UiSettingsSchemaNode nodes[kSettingsCatalogNodes];
 #if defined(MAICORD_TOUCH_SHELL)
-    UiSettingsSchemaNode chat[kTouchChatSteps], web_browser[kTouchWebBrowserSteps];
+    UiSettingsSchemaNode chat[kTouchChatSteps], web_browser[kTouchWebBrowserSteps],
+        customize_theme[kTouchCustomizeThemeSteps];
 #endif
 #if defined(__ANDROID__)
     UiSettingsSchemaNode voice[kTouchVoiceRows];
@@ -499,6 +540,15 @@ void publish(const u8* data) noexcept {
     browser.icon = UiIcon::globe;
     browser.section = 1;
     browser.nodes = {g.web_browser, touch_page_rows({kTouchWebBrowser, kTouchWebBrowserSteps}, g.web_browser)};
+    auto& customize = g.panels[static_cast<u32>(SettingsPanel::customize_theme)];
+    customize.key = utf8_literal("customize_theme");
+    customize.title = utf8_literal("Customize Theme");
+    customize.keywords = utf8_literal("custom theme editor colors gradient angle intensity effect");
+    customize.summary = utf8_literal("Edit the colors, gradient and background effect of the theme you're using.");
+    customize.icon = UiIcon::palette;
+    customize.section = 1;
+    customize.nodes = {g.customize_theme,
+                       touch_page_rows({kTouchCustomizeTheme, kTouchCustomizeThemeSteps}, g.customize_theme)};
 #endif
     g.schema = {{g.sections, kSettingsCatalogSections}, {g.panels, kSettingsPanelCount}};
     build_navigation(g.navigation, kNavigation, kNavigationCount);

@@ -196,6 +196,8 @@ void application_text_form_close(bool, bool) noexcept {
     form.active = false;
     if (form.request.closed) form.request.closed(form.request.owner);
 }
+// No colour picker opens here (the touch Customize Theme page's colours).
+bool application_color_picker_open(const ApplicationColorPickerRequest&) noexcept { return false; }
 void application_text_form_cancel_owner(TextFormOwnerValid validator) noexcept {
     if (text_form.request.valid == validator) application_text_form_close(false, false);
 }

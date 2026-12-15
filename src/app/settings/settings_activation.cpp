@@ -33,6 +33,9 @@ bool resolve_palette(void*, u64 control, u32 choice, BackgroundTheme* output) no
     }
     SettingBinding binding{};
     control_node(control, &binding);
+#if defined(MAICORD_TOUCH_SHELL)
+    if (binding == SettingBinding::theme_editor_colors) return application_theme_page_color(choice, output);
+#endif
     if (binding == SettingBinding::installed_themes) {
         const auto installed = application_custom_theme_installed();
         const u32 at = installed_theme_at(choice);
@@ -302,12 +305,26 @@ bool activate(const UiSettingsTarget& target, bool reverse, bool picker, u32 sel
                                                                         request.selected_choice));
     SettingBinding binding{};
     if (!control_node(target.control_id, &binding)) return false;
+#if defined(MAICORD_TOUCH_SHELL)
+    // The Customize Theme page applies each change at once, a slider's drag included; its release saves.
+    if (settings_binding_theme_editor(binding)) {
+        const bool result = application_theme_page_activate(binding, request.selected_choice, save);
+        if (save) return settled(*settings, result);
+        project(*settings);
+        return update_scene(*settings, settings->scene.viewport) && application_request_frame() && result;
+    }
+#endif
     if (bool result = false; binding != SettingBinding::game_detection &&
                              application_activity_settings_activate(binding, request.checked,
                                                                     request.selected_choice, &result))
         return settled_toggle(*settings, target, request, result);
     switch (binding) {
-    case SettingBinding::customize_theme: return application_theme_editor_open();
+    case SettingBinding::customize_theme:
+#if defined(MAICORD_TOUCH_SHELL)
+        // A touch screen edits the theme on a page of Settings, not in the desktop's editor.
+        if constexpr (kUiTouchShell) return application_theme_page_open();
+#endif
+        return application_theme_editor_open();
     case SettingBinding::browse_effects:
         return application_settings_select_page({kSettingsNativeOwner, kEffectsPage});
     case SettingBinding::import_theme:
