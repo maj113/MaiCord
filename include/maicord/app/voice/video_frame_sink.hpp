@@ -15,9 +15,10 @@ struct VideoFrameSink {
     // codec is the frame's payload type codec; a stream may switch codec at a
     // keyframe. intact is false when the RTP core lost data the frame depends
     // on (a reference since the last keyframe): the decoder applies its
-    // parameter sets but freezes on the last good picture and asks for a keyframe.
+    // parameter sets but freezes on the last good picture and asks for a keyframe. rotation is the frame's clockwise
+    // quarter turns to show it upright (VideoRtpFrame::rotation); the decoder side applies it to the frame's pictures.
     bool (*push_frame)(void* context, u32 ssrc, VoiceVideoCodec codec, ConstSlice<u8> frame, u32 rtp_timestamp,
-                       bool keyframe, bool intact) noexcept;
+                       bool keyframe, bool intact, u8 rotation) noexcept;
     // Optional: the SSRC stopped carrying this stream (sender left or was
     // remapped, call ended). Release per-stream decoder state.
     void (*end_stream)(void* context, u32 ssrc) noexcept;
@@ -38,4 +39,4 @@ struct VideoKeyframeRequester {
     void* context;
     VideoKeyframeRequest request_keyframe;
 };
-} // namespace maicord
+}

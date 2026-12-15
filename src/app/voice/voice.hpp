@@ -7,12 +7,10 @@ namespace maicord {
 struct GatewayClientVoiceSnapshot;
 }
 namespace maicord::app_detail {
-// Client side of voice calls: persisted voice preferences, pushing audio
-// settings to the account module, the voice card above the account panel,
-// mute/deafen, the voice user menu and the settings meter.
+enum class PopupOwnerKind : u8;
 void application_voice_pump() noexcept;
 u64 application_voice_next_wake() noexcept;
-// A volume change that waits for the pointer (maicord/app/voice/save_wait.hpp): the main loop calls the tick on each
+// A volume change that waits for the pointer (voice.cpp, kSaveLookMs): the main loop calls the tick on each
 // turn, and the wake is a loop deadline, not an account deadline.
 void application_voice_save_tick() noexcept;
 u64 application_voice_save_next_wake() noexcept;
@@ -58,20 +56,20 @@ bool application_voice_menu_action(u32 action) noexcept;
 bool application_voice_menu_activate(u32 action) noexcept;
 // Pointer on the open voice user menu's slider; true when consumed.
 bool application_voice_menu_pointer(float x, float y, bool press) noexcept;
-// Volume slider drag shared with the stream menu: a press on the slider starts
-// a drag, motion follows and release ends it; `moved` reports a new step in
-// *value. volume_menu_text builds the caller's "<subject> · <percent>%" label
-// (returning its length) and volume_menu_label shows it on the open menu.
+// Volume slider drag shared with the stream menu (a popup of `kind` for `owner` with a slider: volume_menu_open): a
+// press on the slider starts a drag, motion follows and release ends it; `moved` reports a new step in *value.
+// volume_menu_text builds the caller's "<subject> · <percent>%" label (returning its length) and volume_menu_label
+// also shows it on the open menu.
+bool volume_menu_open(u64 owner, PopupOwnerKind kind) noexcept;
 enum class VolumeMenuPointer : u8 { ignored, handled, moved };
 VolumeMenuPointer volume_menu_pointer(bool* dragging, float x, float y, bool press, u16 steps, u32* value) noexcept;
 u32 volume_menu_text(char (&label)[48], Utf8View subject, u32 percent) noexcept;
-void volume_menu_label(const char* text, u32 bytes) noexcept;
+u32 volume_menu_label(char (&label)[48], Utf8View subject, u32 percent) noexcept;
 
-// Voice & video settings.
 VoicePreferences& application_voice_preferences() noexcept;
 // Applies edited preferences to the account module; persist saves voice.bin.
 void application_voice_settings_changed(bool persist) noexcept;
 // Keeps the microphone open for the input meter while the page is visible.
 void application_voice_set_monitor(bool enabled) noexcept;
 VoiceAudioStatus application_voice_status() noexcept;
-} // namespace maicord::app_detail
+}

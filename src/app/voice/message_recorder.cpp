@@ -3,23 +3,19 @@
 #include "maicord/core/memory.hpp"
 #include "maicord/core/scratch_pages.hpp"
 
-
 namespace maicord {
 namespace {
 // The block holds the encoder, frame levels and the stream.
 struct Layout {
     u32 levels, stream, total;
 };
-constexpr u32 align(u32 value, u32 alignment) noexcept {
-    return (value + alignment - 1) & ~(alignment - 1);
-}
 inline Layout layout() noexcept {
     Layout l{};
-    l.levels = align(sizeof(OpusEncoder), 64);
-    l.stream = align(l.levels + kVoiceMessageMaximumFrames + kVoiceMessagePaddingFrames, 64);
+    l.levels = align_up<u32>(sizeof(OpusEncoder), 64);
+    l.stream = align_up<u32>(l.levels + kVoiceMessageMaximumFrames + kVoiceMessagePaddingFrames, 64);
     const u64 stream = ogg_opus_writer_capacity(kVoiceMessageMaximumFrames + kVoiceMessagePaddingFrames,
                                                 kVoiceMessagePacketBudget, kVoiceMessageVendor.bytes);
-    l.total = align(static_cast<u32>(l.stream + stream), 4096);
+    l.total = align_up<u32>(static_cast<u32>(l.stream + stream), 4096);
     return l;
 }
 // Encodes r->frame (silence when not audible) and records its level. False when the stream is full.
@@ -44,7 +40,7 @@ bool encode(VoiceMessageRecorder* r, bool audible) noexcept {
     ++r->frames;
     return true;
 }
-} // namespace
+}
 
 u8 voice_message_frame_level(ConstSlice<i16> pcm) noexcept {
     // 0..100 is -100..0 dBFS; the display spans the top 60 dB.
@@ -58,8 +54,7 @@ bool voice_message_recorder_begin(VoiceMessageRecorder* r, u32 serial, u32 gain_
     // Reserved and committed once for the longest recording; pages fault in
     // as the stream grows and nothing is allocated per frame.
     r->block = static_cast<u8*>(commit_pages(l.total));
-    if (!r->block)
-        return false;
+    if (!r->block) return false;
     r->block_bytes = l.total;
     r->frame_levels = r->block + l.levels;
     r->gain_q16 = (minimum<u32>(gain_percent, 200) << 16) / 100;
@@ -84,16 +79,14 @@ void voice_message_recorder_push(VoiceMessageRecorder* r, ConstSlice<i16> mono) 
         const i64 scaled = (static_cast<i64>(mono[i]) * r->gain_q16) >> 16;
         r->frame[r->frame_fill++] = static_cast<i16>(scaled > 32767 ? 32767 : scaled < -32768 ? -32768 : scaled);
         ++r->samples;
-        if (r->frame_fill < kVoiceMessageFrameSamples)
-            continue;
+        if (r->frame_fill < kVoiceMessageFrameSamples) continue;
         r->frame_fill = 0;
         if (!encode(r, true)) {
             // Keep what fits; the frame that did not is not audible.
             r->samples -= kVoiceMessageFrameSamples;
             r->limit_reached = true;
         }
-        if (r->frames >= kVoiceMessageMaximumFrames)
-            r->limit_reached = true;
+        if (r->frames >= kVoiceMessageMaximumFrames) r->limit_reached = true;
     }
 }
 
@@ -101,19 +94,16 @@ bool voice_message_recorder_finish(VoiceMessageRecorder* r) noexcept {
     if (r->frame_fill) {
         clear_bytes(r->frame + r->frame_fill, (kVoiceMessageFrameSamples - r->frame_fill) * sizeof(i16));
         r->frame_fill = 0;
-        if (!encode(r, true))
-            r->samples = u64{r->frames} * kVoiceMessageFrameSamples; // Drop the tail that did not fit.
+        if (!encode(r, true)) r->samples = u64{r->frames} * kVoiceMessageFrameSamples;
     }
-    if (!r->samples)
-        return false;
-    // Flush the encoder delay so every audible sample decodes.
+    if (!r->samples) return false;
     clear_bytes(r->frame, sizeof(r->frame));
     while (u64{r->frames} * kVoiceMessageFrameSamples < r->samples + r->pre_skip &&
            encode(r, false)) {
     }
     const u64 encoded = u64{r->frames} * kVoiceMessageFrameSamples;
     u64 granule = r->samples + r->pre_skip;
-    if (granule > encoded) { // The padding did not fit; trim the tail instead.
+    if (granule > encoded) {
         granule = encoded;
         r->samples = encoded - r->pre_skip;
     }
@@ -146,4 +136,4 @@ void voice_message_recorder_release(VoiceMessageRecorder* r) noexcept {
     }
     reset_value(r);
 }
-} // namespace maicord
+}

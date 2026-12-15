@@ -4,22 +4,18 @@
 
 namespace maicord {
 namespace {
-JsonString text(Utf8View value) noexcept {
-    return {value, 0, false};
-}
+JsonString text(Utf8View value) noexcept { return {value, 0, false}; }
 bool command_equal(const VoiceConnection& connection, Utf8View expected) noexcept {
     const auto bytes = secure_buffer_view(connection.command);
-    return connection.command.locked && bytes.count == expected.bytes &&
+    return connection.command.data && bytes.count == expected.bytes &&
            bytes_equal(bytes.data, expected.data, bytes.count);
 }
 bool poll(VoiceConnection* connection, VoiceConnectionSetup* setup, NetworkLoop* loop,
           u64 deadline) noexcept {
     const auto now = GetTickCount64();
-    if (now >= deadline)
-        return false;
+    if (now >= deadline) return false;
     const auto next = network_loop_poll(loop, static_cast<u32>(deadline - now));
-    if (next.state != NetworkPollState::completion)
-        return false;
+    if (next.state != NetworkPollState::completion) return false;
     voice_connection_completion(connection, *setup, loop, next.completion, GetTickCount64());
     return true;
 }
@@ -37,8 +33,7 @@ void test_voice_connection(void (*check)(bool, const char*) noexcept) noexcept {
     const SOCKET listener = loopback.handle;
     check(listening, "voice handoff loopback listener");
     if (!listening) {
-        if (listener != INVALID_SOCKET)
-            closesocket(listener);
+        if (listener != INVALID_SOCKET) closesocket(listener);
         network_loop_release(&loop);
         return;
     }
@@ -60,7 +55,7 @@ void test_voice_connection(void (*check)(bool, const char*) noexcept) noexcept {
                      "\"test-session\",\"token\":\"test-token-one\",\"user_id\":\"30\",\"max_dave_protocol_"
                      "version\":1,\"video\":true,\"streams\":[{\"type\":\"video\",\"rid\":\"100\",\"quality\":100}]}}");
     check(connection.socket.phase == VoiceSocketPhase::connecting && command_equal(connection, first),
-          "voice handoff builds the v9 Identify in locked storage before connecting");
+          "voice handoff builds the v9 Identify in secure storage before connecting");
     bool uuid = connection.rtc_connection_generation == setup.generation && connection.rtc_connection_id[14] == '4';
     for (u32 i = 0; i != kVoiceRtcConnectionIdBytes; ++i) {
         const char c = connection.rtc_connection_id[i];
@@ -69,8 +64,7 @@ void test_voice_connection(void (*check)(bool, const char*) noexcept) noexcept {
     check(uuid, "voice handoff generates a lowercase version-4 RTC connection id for the join");
     const auto previous = connection.command.data;
     const auto old_generation = connection.socket.setup_generation;
-    for (u32 i = 0; i < 16; ++i)
-        voice_connection_drive(&connection, setup, &loop, GetTickCount64());
+    for (u32 i = 0; i < 16; ++i) voice_connection_drive(&connection, setup, &loop, GetTickCount64());
     check(connection.command.data == previous && connection.attempted_generation == old_generation &&
               !connection.identify_submitted,
           "voice handoff repeated ticks preserve one pending command/attempt");
@@ -108,8 +102,7 @@ void test_voice_connection(void (*check)(bool, const char*) noexcept) noexcept {
           "voice handoff null endpoint immediately retires pending Identify");
     const u64 drain_deadline = GetTickCount64() + 5000;
     while (!voice_connection_drained(connection))
-        if (!poll(&connection, &setup, &loop, drain_deadline))
-            break;
+        if (!poll(&connection, &setup, &loop, drain_deadline)) break;
     check(voice_connection_drained(connection) && !connection.socket.storage.data,
           "voice handoff cancellation drains before packet storage release");
     if (voice_connection_drained(connection)) {
@@ -117,8 +110,7 @@ void test_voice_connection(void (*check)(bool, const char*) noexcept) noexcept {
         server.endpoint = text(utf8_literal("bad_endpoint"));
         voice_setup_server(&setup, server);
         voice_setup_state(&setup, state);
-        for (u32 i = 0; i < 16; ++i)
-            voice_connection_drive(&connection, setup, &loop, GetTickCount64());
+        for (u32 i = 0; i < 16; ++i) voice_connection_drive(&connection, setup, &loop, GetTickCount64());
         check(connection.error == VoiceConnectionError::endpoint && !connection.command.data &&
                   connection.attempted_generation == setup.generation &&
                   !voice_socket_deadline(connection.socket),
@@ -143,15 +135,13 @@ void test_voice_connection(void (*check)(bool, const char*) noexcept) noexcept {
         if (ioctlsocket(listener, FIONBIO, &nonblocking) == 0) {
             for (;;) {
                 const SOCKET peer = accept(listener, nullptr, nullptr);
-                if (peer == INVALID_SOCKET)
-                    break;
+                if (peer == INVALID_SOCKET) break;
                 closesocket(peer);
             }
         }
         const u64 failed_deadline = GetTickCount64() + 5000;
         while (!voice_connection_drained(connection))
-            if (!poll(&connection, &setup, &loop, failed_deadline))
-                break;
+            if (!poll(&connection, &setup, &loop, failed_deadline)) break;
         // As the official clients, a voice server that refuses the first connection is tried again.
         check(voice_connection_drained(connection) && connection.error == VoiceConnectionError::none &&
                   connection.reconnect_pending && connection.reconnect_action == VoiceCloseAction::reconnect_fresh &&
@@ -161,7 +151,6 @@ void test_voice_connection(void (*check)(bool, const char*) noexcept) noexcept {
     voice_setup_release(&setup);
     voice_connection_stop(&connection);
     closesocket(listener);
-    if (voice_connection_drained(connection))
-        network_loop_release(&loop);
+    if (voice_connection_drained(connection)) network_loop_release(&loop);
 }
 } // namespace maicord

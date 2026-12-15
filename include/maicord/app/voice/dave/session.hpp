@@ -11,12 +11,7 @@ inline constexpr u32 kDaveMaxMembers = 1024;
 inline constexpr u64 kDaveEpochGraceMs = 10'000;
 inline constexpr u64 kDavePassthroughForever = ~u64{0};
 
-enum class DaveTransitionKind : u8 {
-    none,
-    protocol,
-    commit,
-    welcome
-};
+enum class DaveTransitionKind : u8 { none, protocol, commit, welcome };
 struct DaveTransition {
     u16 id, version;
     DaveTransitionKind kind;
@@ -106,30 +101,21 @@ DaveSealResult dave_session_encrypt(DaveSession* session, ConstSlice<u8> opus, S
 // One encoded video frame (encoder output, before RTP); passthrough copies it
 // unchanged. Otherwise dave_frame_prepare into prepared (frame.count +
 // frame.count / 4 + 4 bytes), seal with its clear ranges into output
-// (prepared + 255 bytes) through scratch (as large as prepared); H.264/H.265
-// retry with the next nonce, as libdave does up to 10 times, while a start
-// code shows in the encrypted bytes. All four spans are disjoint.
+// (prepared + 255 bytes); H.264/H.265 retry with the next nonce, as libdave
+// does up to 10 times, while a start code shows in the encrypted bytes. All
+// three spans are disjoint.
 DaveSealResult dave_session_encrypt_video(DaveSession* session, DaveVideoCodec codec, ConstSlice<u8> frame,
-                                          Slice<u8> prepared, Slice<u8> scratch, Slice<u8> output) noexcept;
-enum class DaveMediaError : u8 {
-    none,
-    invalid_input,
-    not_ready,
-    unknown_sender,
-    rejected
-};
+                                          Slice<u8> prepared, Slice<u8> output) noexcept;
+enum class DaveMediaError : u8 { none, invalid_input, not_ready, unknown_sender, rejected };
 struct DaveMediaResult {
     DaveSenderOpenResult sender;
     u32 bytes;
     DaveMediaError error;
-    constexpr bool ok() const noexcept {
-        return error == DaveMediaError::none;
-    }
+    constexpr bool ok() const noexcept { return error == DaveMediaError::none; }
 };
 // Complete media frame from a mapped remote user (RTP/transport already
 // removed). Only a successful result may be played. Unmarked frames pass
 // through only within passthrough_until_ms; the Opus silence frame always does.
 DaveMediaResult dave_session_decrypt(DaveSession* session, u64 user_id, const ConstSlice<u8>& frame,
-                                     u64 now_ms, const Slice<u8>& scratch,
-                                     const Slice<u8>& output) noexcept;
-} // namespace maicord
+                                     u64 now_ms, const Slice<u8>& output) noexcept;
+}

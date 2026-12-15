@@ -9,17 +9,13 @@ namespace maicord {
 namespace {
 constexpr u32 kAccessDenied = 0x80070005u; // E_ACCESSDENIED: Windows microphone privacy.
 
-u64 no_wake(void*, u64) noexcept {
-    return 0;
-}
+u64 no_wake(void*, u64) noexcept { return 0; }
 void stop_capture(AccountVoiceMessage* v) noexcept {
-    if (v->capture_running)
-        voice_audio_capture_stop(&v->capture);
+    if (v->capture_running) voice_audio_capture_stop(&v->capture);
     v->capture_running = v->capturing = false;
 }
 void stop_preview(AccountVoiceMessage* v) noexcept {
-    if (voice_audio_output_running(v->preview))
-        voice_audio_output_stop(&v->preview);
+    if (voice_audio_output_running(v->preview)) voice_audio_output_stop(&v->preview);
     v->playing = false;
 }
 void rewind_preview(AccountVoiceMessage* v) noexcept {
@@ -30,8 +26,7 @@ void rewind_preview(AccountVoiceMessage* v) noexcept {
     v->played_frames = 0;
 }
 void free_preview(AccountVoiceMessage* v) noexcept {
-    if (!v->preview_state)
-        return;
+    if (!v->preview_state) return;
     pages_release(v->preview_state);
     v->preview_state = nullptr;
 }
@@ -59,13 +54,11 @@ void fail(AccountVoiceMessage* v, VoiceMessageFailure failure, u32 native_error 
 void sink(void* context, ConstSlice<i16> mono, u64) noexcept {
     auto* v = static_cast<AccountVoiceMessage*>(context);
     AcquireSRWLockExclusive(v->lock.native());
-    if (v->state == VoiceMessageState::recording)
-        voice_message_recorder_push(&v->recorder, mono);
+    if (v->state == VoiceMessageState::recording) voice_message_recorder_push(&v->recorder, mono);
     ReleaseSRWLockExclusive(v->lock.native());
 }
 bool start(AccountVoiceMessage* v) noexcept {
-    if (v->state == VoiceMessageState::recording || v->state == VoiceMessageState::finished)
-        return false;
+    if (v->state == VoiceMessageState::recording || v->state == VoiceMessageState::finished) return false;
     discard(v);
     if (!voice_message_recorder_begin(&v->recorder, ++v->serial ^ static_cast<u32>(clock_monotonic_milliseconds()),
                                       v->input_gain_percent)) {
@@ -74,13 +67,11 @@ bool start(AccountVoiceMessage* v) noexcept {
     }
     v->state = VoiceMessageState::recording;
     v->capture_running = voice_audio_capture_start(&v->capture, v->input_device, v->processing, sink, no_wake, v);
-    if (!v->capture_running)
-        fail(v, VoiceMessageFailure::microphone);
+    if (!v->capture_running) fail(v, VoiceMessageFailure::microphone);
     return true;
 }
 bool finish(AccountVoiceMessage* v) noexcept {
-    if (v->state != VoiceMessageState::recording)
-        return false;
+    if (v->state != VoiceMessageState::recording) return false;
     stop_capture(v); // Joins the capture thread: no sink runs after this.
     AcquireSRWLockExclusive(v->lock.native());
     const bool finished = voice_message_recorder_finish(&v->recorder);
@@ -91,21 +82,16 @@ bool finish(AccountVoiceMessage* v) noexcept {
         auto* p = v->preview_state;
         preview = p && ogg_opus_demux_initialize(&p->demux, voice_message_recorder_stream(v->recorder), {}) ==
                            OggOpusError::none;
-        if (preview)
-            opus_decoder_start(&p->decoder, 1);
-        if (!preview)
-            free_preview(v); // The recording still sends; it just cannot play.
+        if (preview) opus_decoder_start(&p->decoder, 1);
+        if (!preview) free_preview(v);
         v->played_frames = 0;
     }
     ReleaseSRWLockExclusive(v->lock.native());
-    if (!finished)
-        // Nothing reached the encoder: the microphone delivered no audio.
-        fail(v, VoiceMessageFailure::microphone);
+    if (!finished) fail(v, VoiceMessageFailure::microphone);
     return true;
 }
 bool play(AccountVoiceMessage* v, bool wanted) noexcept {
-    if (v->state != VoiceMessageState::finished || !v->preview_state)
-        return false;
+    if (v->state != VoiceMessageState::finished || !v->preview_state) return false;
     AcquireSRWLockExclusive(v->lock.native());
     if (wanted && !v->playing && v->played_frames >= v->preview_state->demux.total_frames)
         rewind_preview(v);
@@ -123,24 +109,20 @@ bool play(AccountVoiceMessage* v, bool wanted) noexcept {
 bool decode_next(VoiceMessagePreview* p) noexcept {
     for (;;) {
         const auto packet = ogg_opus_demux_next(&p->demux, {});
-        if (!packet.ok())
-            return false;
+        if (!packet.ok()) return false;
         // A packet the decoder rejects is concealed like a lost one.
         const Slice<i16> out{p->decoded, kOpusDecoderMaximumFrames};
         u32 frames = opus_decode(&p->decoder, packet.bytes, out);
-        if (!frames)
-            frames = opus_decode_lost(&p->decoder, {}, packet.duration_frames, out);
-        if (!frames)
-            return false;
+        if (!frames) frames = opus_decode_lost(&p->decoder, {}, packet.duration_frames, out);
+        if (!frames) return false;
         const u32 end = frames > packet.trim_back_frames ? frames - packet.trim_back_frames : 0;
-        if (packet.trim_front_frames >= end)
-            continue;
+        if (packet.trim_front_frames >= end) continue;
         p->decoded_offset = packet.trim_front_frames;
         p->decoded_frames = end;
         return true;
     }
 }
-} // namespace
+}
 
 void account_voice_message_initialize(AccountVoiceMessage* v) noexcept {
     v->lock = SRWLOCK_INIT;
@@ -169,7 +151,7 @@ void account_voice_message_render(void* context, Slice<i16> pcm, u64) noexcept {
     auto* p = v->preview_state;
     while (p && v->playing && written < frames) {
         if (p->decoded_offset >= p->decoded_frames && !decode_next(p)) {
-            v->playing = false; // The end: the next play starts over.
+            v->playing = false;
             v->played_frames = p->demux.total_frames;
             break;
         }
@@ -202,8 +184,7 @@ bool account_voice_message_command(AccountVoiceMessage* v, const VoiceMessageCom
     }
     if (command) {
         switch (command->operation) {
-        case VoiceMessageOperation::status:
-            break;
+        case VoiceMessageOperation::status: break;
         case VoiceMessageOperation::start:
             accepted = start(v);
             break;
@@ -221,8 +202,7 @@ bool account_voice_message_command(AccountVoiceMessage* v, const VoiceMessageCom
             const auto stream = voice_message_recorder_stream(v->recorder);
             accepted = v->state == VoiceMessageState::finished && stream.count && command->output.data &&
                        command->output.count >= stream.count;
-            if (accepted)
-                copy_bytes(command->output.data, stream.data, stream.count);
+            if (accepted) copy_bytes(command->output.data, stream.data, stream.count);
             break;
         }
         default:
@@ -250,7 +230,5 @@ bool account_voice_message_command(AccountVoiceMessage* v, const VoiceMessageCom
     return accepted;
 }
 
-void account_voice_message_release(AccountVoiceMessage* v) noexcept {
-    discard(v);
+void account_voice_message_release(AccountVoiceMessage* v) noexcept { discard(v); }
 }
-} // namespace maicord

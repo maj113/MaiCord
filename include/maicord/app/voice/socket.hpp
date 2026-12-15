@@ -5,37 +5,10 @@
 #include "maicord/core/stable_storage.hpp"
 
 namespace maicord {
-enum class VoiceSocketPhase : u8 {
-    empty,
-    connecting,
-    opening,
-    open,
-    closing,
-    closed
-};
-enum class VoiceSocketError : u8 {
-    none,
-    storage,
-    random,
-    transport,
-    protocol,
-    heartbeat,
-    timeout
-};
-enum class VoiceSocketSend : u8 {
-    accepted,
-    busy,
-    invalid,
-    failed
-};
-enum class VoiceSocketOutput : u8 {
-    none,
-    opening,
-    application,
-    heartbeat,
-    pong,
-    close
-};
+enum class VoiceSocketPhase : u8 { empty, connecting, opening, open, closing, closed };
+enum class VoiceSocketError : u8 { none, storage, random, transport, protocol, heartbeat, timeout };
+enum class VoiceSocketSend : u8 { accepted, busy, invalid, failed };
+enum class VoiceSocketOutput : u8 { none, opening, application, heartbeat, pong, close };
 // Callback views are worker-only and expire on return. Return false to stop;
 // do not invoke socket APIs from a callback. Queue owner actions for after step.
 using VoiceSocketHandler = bool (*)(void*, const VoiceSessionEvent&) noexcept;
@@ -84,4 +57,4 @@ bool voice_socket_close(VoiceSocket* socket, u16 code, u64 now_ms) noexcept;
 // Immediate cancellation, including during resolve/TLS/opening. Continue routing
 // completions until phase==closed before freeing the owner or worker loop.
 void voice_socket_stop(VoiceSocket* socket) noexcept;
-} // namespace maicord
+}

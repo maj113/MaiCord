@@ -3,15 +3,13 @@
 #include "maicord/core/memory.hpp"
 #include "maicord/sys/crypto.hpp"
 #include "../../../support/test_output.hpp"
-#include "maicord/protocol/auth/p256_signature.hpp"
+#include "maicord/platform/crypto/p256_signature.hpp"
 
 namespace maicord {
 namespace {
 using Check = void (*)(bool, const char*) noexcept;
 #include "../../../data/mls_signature_vectors.hpp"
-bool filled(const u8* p, u32 n, u8 v = 0xa5) noexcept {
-    return test_filled(p, n, v);
-}
+bool filled(const u8* p, u32 n, u8 v = 0xa5) noexcept { return test_filled(p, n, v); }
 void* aggregate(Check check) noexcept {
     void* hash = nullptr;
     check(BCryptCreateHash(BCRYPT_SHA256_ALG_HANDLE, &hash, nullptr, 0, nullptr, 0, 0) >= 0,
@@ -27,8 +25,7 @@ void finish(Check check, void* hash, const char* hex) noexcept {
 }
 void codec(Check check) noexcept {
     void* hash = aggregate(check);
-    if (!hash)
-        return;
+    if (!hash) return;
     constexpr u8 values[]{1, 127, 128, 255};
     for (u32 pos = 0; pos != 32; ++pos) {
         for (u32 j = 0; j != 4; ++j) {
@@ -41,8 +38,7 @@ void codec(Check check) noexcept {
             check(encoded.ok() && encoded.bytes >= 8 && encoded.bytes <= 72 &&
                       filled(der + encoded.bytes, 80 - encoded.bytes),
                   "DER significant lengths/sign padding/tails");
-            if (!encoded.ok())
-                continue;
+            if (!encoded.ok()) continue;
             check(BCryptHashData(hash, der, encoded.bytes, 0) >= 0, "DER independent corpus feed");
             check(p256_signature_from_der({der, encoded.bytes}, {decoded, 80}).ok() &&
                       bytes_equal(raw, decoded, 64) && filled(decoded + 64, 16),
@@ -87,8 +83,7 @@ void codec(Check check) noexcept {
     auto* allocation =
         static_cast<u8*>(VirtualAlloc(nullptr, page * 2, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE));
     check(allocation != nullptr, "DER input guard allocation");
-    if (!allocation)
-        return;
+    if (!allocation) return;
     DWORD old = 0;
     check(VirtualProtect(allocation + page, page, PAGE_NOACCESS, &old) != 0, "DER input guard protection");
     memset(raw, 0xff, 64);
@@ -103,8 +98,6 @@ void codec(Check check) noexcept {
               "DER exact input guard boundary");
         check(VirtualProtect(allocation, page, PAGE_READWRITE, &old) != 0, "DER restore input page");
     }
-    // Every single-byte mutation of the maximum encoding is either rejected
-    // atomically or re-encodes identically, including integer/sequence headers.
     auto* mutated = allocation + page - 72;
     copy_bytes(mutated, max_der, 72);
     for (u32 i = 0; i != 72; ++i) {
@@ -113,8 +106,7 @@ void codec(Check check) noexcept {
             mutated[i] = static_cast<u8>(v);
             memset(output, 0xa5, 80);
             const auto decoded = p256_signature_from_der({mutated, 72}, {output, 80});
-            if (!decoded.ok())
-                check(filled(output, 80), "DER mutation failure is atomic");
+            if (!decoded.ok()) check(filled(output, 80), "DER mutation failure is atomic");
             else {
                 u8 canonical[72];
                 const auto encoded = p256_signature_to_der({output, 64}, {canonical, 72});
@@ -174,7 +166,6 @@ void framed(Check check, KdfSha256Workspace& workspace, u8* label, u8* content) 
             !mls_verify_with_label(workspace, pub, {label, nl}, {content, nc}, {&wrong, 1}, {der, ns}).ok(),
             "MLS complete content is authenticated");
     }
-    // Full label/vector and SHA padding boundary corpus, independently hashed.
     for (u32 i = 0; i != 16384; ++i) {
         label[i] = static_cast<u8>(i * 7 + 9);
         content[i] = static_cast<u8>(i * 13 + 5);
@@ -234,8 +225,7 @@ void framed(Check check, KdfSha256Workspace& workspace, u8* label, u8* content) 
         DWORD old = 0;
         auto* input = guard + page - 64;
         auto* end = guard + page * 3;
-        for (u32 i = 0; i != 64; ++i)
-            input[i] = static_cast<u8>(i + 1);
+        for (u32 i = 0; i != 64; ++i) input[i] = static_cast<u8>(i + 1);
         check(VirtualProtect(guard, page, PAGE_READONLY, &old) &&
                   VirtualProtect(guard + page, page, PAGE_NOACCESS, &old) &&
                   VirtualProtect(end, page, PAGE_NOACCESS, &old),
@@ -263,10 +253,8 @@ void test_mls_signature(Check check) noexcept {
     auto* buffers =
         static_cast<u8*>(VirtualAlloc(nullptr, 32768, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE));
     check(buffers != nullptr, "MLS signature fixture buffers");
-    if (buffers && workspace.storage.data)
-        framed(check, workspace, buffers, buffers + 16384);
-    if (buffers)
-        VirtualFree(buffers, 0, MEM_RELEASE);
+    if (buffers && workspace.storage.data) framed(check, workspace, buffers, buffers + 16384);
+    if (buffers) VirtualFree(buffers, 0, MEM_RELEASE);
     kdf_sha256_release(&workspace);
     u8 length[4]{0xa5, 0xa5, 0xa5, 0xa5};
     check(mls_vector_length(0x40000000, length) == 0 && filled(length, 4),

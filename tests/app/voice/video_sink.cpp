@@ -4,9 +4,6 @@
 #include "../../support/dave_decrypt_fake.hpp"
 #include "../../support/voice_log_sink.hpp"
 
-// Call-video integration: video SSRC routing from voice receive into the RTP
-// core, per-frame DAVE, the decoder boundary, keyframe requests, op 15 wants,
-// the "video available" users list and stream/sink lifecycle.
 namespace maicord {
 namespace {
 using Check = void (*)(bool, const char*) noexcept;
@@ -18,9 +15,10 @@ struct Decoder {
     VoiceVideoCodec codec;
     bool keyframe, intact;
     bool decoded; // What the decoded callback answers.
+    u8 rotation;
 };
 bool push(void* context, u32 ssrc, VoiceVideoCodec codec, ConstSlice<u8> frame, u32 timestamp, bool keyframe,
-          bool intact) noexcept {
+          bool intact, u8 rotation) noexcept {
     auto& decoder = *static_cast<Decoder*>(context);
     ++decoder.frames;
     decoder.codec = codec;
@@ -30,6 +28,7 @@ bool push(void* context, u32 ssrc, VoiceVideoCodec codec, ConstSlice<u8> frame, 
     decoder.timestamp = timestamp;
     decoder.keyframe = keyframe;
     decoder.intact = intact;
+    decoder.rotation = rotation;
     return true;
 }
 void end(void* context, u32 ssrc) noexcept {
@@ -37,9 +36,7 @@ void end(void* context, u32 ssrc) noexcept {
     ++decoder.ended;
     decoder.ended_ssrc = ssrc;
 }
-bool decoded(void* context, u32) noexcept {
-    return static_cast<Decoder*>(context)->decoded;
-}
+bool decoded(void* context, u32) noexcept { return static_cast<Decoder*>(context)->decoded; }
 void stalled(void* context, u32 ssrc) noexcept {
     auto& decoder = *static_cast<Decoder*>(context);
     ++decoder.stalls;
@@ -71,9 +68,7 @@ DaveMediaResult open(Dave& dave, u64 user_id, u32 ssrc, ConstSlice<u8> frame, Sl
     return result;
 }
 u32 wakes;
-void wake(void*) noexcept {
-    ++wakes;
-}
+void wake(void*) noexcept { ++wakes; }
 u32 rtp(u8* out, u8 type, u32 ssrc, u16 sequence, u32 timestamp, bool marker, ConstSlice<u8> payload) noexcept {
     out[0] = 0x80;
     out[1] = static_cast<u8>(type | (marker ? 0x80 : 0));
@@ -99,6 +94,8 @@ bool announce(VoiceConnection& connection, u8 opcode, Utf8View json) noexcept {
                                     {scratch, 1024}, 16)
         .ok();
 }
+constexpr Utf8View kCamera = utf8_literal(R"({"user_id":"2","audio_ssrc":10,"video_ssrc":20,"streams":[
+    {"type":"video","rid":"100","ssrc":20,"rtx_ssrc":21,"active":true,"quality":100}]})");
 // SPS, PPS and an IDR slice (first_mb_in_slice 0) as single NAL packets.
 VoiceReceiveResult send_keyframe(VoiceReceive& receive, const VoiceConnection& connection, u16 sequence,
                                  u32 timestamp, u64 now_us, u32 ssrc = kVideo, u8 type = 101) noexcept {
@@ -109,16 +106,16 @@ VoiceReceiveResult send_keyframe(VoiceReceive& receive, const VoiceConnection& c
     for (u32 i = 0; i != 3; ++i) {
         const u32 bytes = rtp(plain, type, ssrc, static_cast<u16>(sequence + i), timestamp, i == 2, nals[i]);
         const auto value = voice_receive_packet(&receive, received(connection, {plain, bytes}), {plain, bytes}, now_us);
-        if (value != VoiceReceiveResult::video)
-            result = value;
+        if (value != VoiceReceiveResult::video) result = value;
     }
     return result;
 }
 constexpr u8 kAnnexB[]{0, 0, 0, 1, 0x67, 0x42, 0xc0, 0x1f, 0xda, 0, 0, 0, 1, 0x68, 0xce, 0x3c, 0x80,
                        0, 0, 0, 1, 0x65, 0x88, 0x84, 0x21, 0xa0};
-// Session Description after a Select Protocol that announced these codecs in this order (payload types 101, 103, 105).
-void describe(VoiceConnection& connection, VoiceVideoCodec first, VoiceVideoCodec second = VoiceVideoCodec::none,
-              VoiceVideoCodec third = VoiceVideoCodec::none) noexcept {
+// Session Description after a Select Protocol that announced these codecs in this order (payload types 101, 103, 105),
+// then the first sink pass.
+void negotiate(VoiceConnection& connection, VoiceReceive& receive, VoiceVideoCodec first,
+               VoiceVideoCodec second = VoiceVideoCodec::none, VoiceVideoCodec third = VoiceVideoCodec::none) noexcept {
     const VoiceVideoCodec order[]{first, second, third};
     auto& media = connection.media;
     media.has_description = true;
@@ -129,6 +126,8 @@ void describe(VoiceConnection& connection, VoiceVideoCodec first, VoiceVideoCode
             media.video_offer |= voice_video_codec_bit(codec);
             media.video_codecs[media.video_codec_count++] = static_cast<u8>(codec);
         }
+    media.ssrc = 7;
+    voice_video_sink_drive(&receive.video, &connection, false, 1000, 1'000'000);
 }
 
 struct Rig {
@@ -137,10 +136,9 @@ struct Rig {
     Decoder decoder;
     Dave dave;
 };
-// The one fixture, reset for the next test.
 Rig& fresh_rig() noexcept {
     static Rig rig;
-    g_dave_decrypt_fake.decrypt_frame = [](VoiceConnection*, u64 user_id, u32 ssrc, ConstSlice<u8> frame, Slice<u8>,
+    g_dave_decrypt_fake.decrypt_frame = [](VoiceConnection*, u64 user_id, u32 ssrc, ConstSlice<u8> frame,
                                            Slice<u8> output, u64) noexcept {
         return open(rig.dave, user_id, ssrc, frame, output);
     };
@@ -166,13 +164,10 @@ void routing(Check check) noexcept {
     receive.video.frames = {&decoder, push, end};
     receive.video.wake = wake;
 
-    // Before Session Description negotiates a codec nothing is allocated.
     check(send_keyframe(receive, connection, 100, 9000, 1'000'000) == VoiceReceiveResult::ignored &&
               !receive.video.rtp_ready && !receive.video.buffer && !dave.calls,
           "Video sink: video RTP before a negotiated codec is ignored without allocating buffers");
-    describe(connection, VoiceVideoCodec::h264);
-    connection.media.ssrc = 7;
-    voice_video_sink_drive(&receive.video, &connection, false, 1000, 1'000'000);
+    negotiate(connection, receive, VoiceVideoCodec::h264);
     check(send_keyframe(receive, connection, 100, 9000, 1'000'000) == VoiceReceiveResult::video &&
               receive.video.rtp_ready && receive.video.summary.packets == 3 && !decoder.frames,
           "Video sink: mapped camera RTP of the negotiated payload type routes to the RTP core");
@@ -183,7 +178,6 @@ void routing(Check check) noexcept {
               dave.calls == 1 && dave.user_id == kUser && dave.ssrc == kVideo && receive.video.buffer &&
               receive.video.summary.frames == 1,
           "Video sink: an assembled access unit is DAVE-opened for its sender and pushed as Annex B");
-    // Audio from the same participant never enters the video pipeline.
     u8 plain[64];
     const u8 opus[]{0xfc, 1, 2, 3};
     u32 bytes = rtp(plain, kVoiceOpusPayloadType, kAudio, 1, 960, false, {opus, 4});
@@ -200,13 +194,11 @@ void routing(Check check) noexcept {
               stream && stream->stats.rtx_packets == 1 && !video_rtp_find_stream(receive.video.rtp, kRtx) &&
               decoder.frames == 2 && !decoder.keyframe && decoder.intact && decoder.bytes == 7,
           "Video sink: RTX packets reach the primary camera stream and complete its next frame");
-    // Unknown payload types and an unannounced SSRC are ignored.
     bytes = rtp(plain, 96, kVideo, 104, 15000, true, {opus, 4});
     check(voice_receive_packet(&receive, received(connection, {plain, bytes}), {plain, bytes}, 1'040'000) ==
               VoiceReceiveResult::ignored,
           "Video sink: a video SSRC with an unnegotiated payload type is ignored");
 
-    // Decoder-thread keyframe request: queued, deduplicated, applied on drive.
     voice_video_sink_request_keyframe(&receive.video, kVideo);
     voice_video_sink_request_keyframe(&receive.video, kVideo);
     stream = video_rtp_find_stream(receive.video.rtp, kVideo);
@@ -253,13 +245,13 @@ void routing(Check check) noexcept {
           "Video sink: transport-wide feedback follows the RTP core's RTCP and is sent once");
 
     VoiceVideoUser users[4];
-    const u32 count = voice_video_users(connection, &receive.video, kSelf, {users, 4});
+    const u32 count = voice_video_users(connection, kSelf, {users, 4});
     check(count == 1 && users[0].user_id == kUser && users[0].ssrc == kVideo && users[0].quality == 100 &&
-              users[0].kind == VoiceSourceKind::video && users[0].frames >= 1,
+              users[0].kind == VoiceSourceKind::video,
           "Video available: active remote cameras list once at the highest quality; inactive and self excluded");
-    check(voice_video_users(connection, nullptr, 0, {users, 4}) == 2 && users[0].user_id == kUser &&
-              users[1].user_id == kSelf && !users[0].frames,
-          "Video available: the list is sorted by user and needs no media");
+    check(voice_video_users(connection, 0, {users, 4}) == 2 && users[0].user_id == kUser &&
+              users[1].user_id == kSelf,
+          "Video available: the list is sorted by user");
 
     // Op 15: stopping a user's video asks for quality 0 on its video SSRCs.
     receive.video.unwanted[0] = kUser; // as the gateway worker installs per-user wants
@@ -276,7 +268,6 @@ void routing(Check check) noexcept {
     check(connection.sink_wants_configured && !connection.sink_want_count && connection.sink_any_quality == 100,
           "Video sink: resuming restores the default wants");
 
-    // Leaving (op 13) ends the stream at the decoder and frees its window.
     check(announce(connection, 13, utf8_literal(R"({"user_id":"2"})")), "Video sink fixture: user leaves");
     voice_video_sink_drive(&receive.video, &connection, false, 1130, 1'130'000);
     check(!video_rtp_find_stream(receive.video.rtp, kVideo) && decoder.ended == 1 && decoder.ended_ssrc == kVideo,
@@ -287,16 +278,11 @@ void routing(Check check) noexcept {
     voice_participants_release(&connection.participants);
 }
 
-// An AV1-capable device offers AV1 first: payload type 101 carries AV1 OBUs.
 void av1_binding(Check check) noexcept {
     auto& [connection, receive, decoder, dave] = fresh_rig();
-    check(announce(connection, 12, utf8_literal(R"({"user_id":"2","audio_ssrc":10,"video_ssrc":20,"streams":[
-              {"type":"video","rid":"100","ssrc":20,"rtx_ssrc":21,"active":true,"quality":100}]})")),
-          "AV1 video fixture: camera announced");
+    check(announce(connection, 12, kCamera), "AV1 video fixture: camera announced");
     receive.video.frames = {&decoder, push, end};
-    describe(connection, VoiceVideoCodec::av1, VoiceVideoCodec::h264);
-    connection.media.ssrc = 7;
-    voice_video_sink_drive(&receive.video, &connection, false, 1000, 1'000'000);
+    negotiate(connection, receive, VoiceVideoCodec::av1, VoiceVideoCodec::h264);
     // N=1, W=2: a sequence header element, then a frame OBU to the end.
     const u8 unit[]{0x28, 0x03, 0x08, 0x00, 0x00, 0x30, 0x10, 0x20};
     u8 plain[64];
@@ -315,18 +301,54 @@ void av1_binding(Check check) noexcept {
     voice_participants_release(&connection.participants);
 }
 
+// A phone camera's video orientation (CVO, RTP header extension 4, urn:3gpp:video-orientation) reaches the decoder
+// side with its unit. Discord's libwebrtc senders put it on the unit's last packet, and omit it for 0 on most units.
+void orientation(Check check) noexcept {
+    auto& [connection, receive, decoder, dave] = fresh_rig();
+    check(announce(connection, 12, kCamera), "Video orientation fixture: camera announced");
+    receive.video.frames = {&decoder, push, end};
+    negotiate(connection, receive, VoiceVideoCodec::h264);
+    const u8 sps[]{0x67, 0x42, 0xc0, 0x1f, 0xda}, pps[]{0x68, 0xce, 0x3c, 0x80}, idr[]{0x65, 0x88, 0x84, 0x21, 0xa0};
+    const ConstSlice<u8> nals[]{{sps, 5}, {pps, 4}, {idr, 5}};
+    // The one-byte extension block: element 4, one byte (camera and flip bits set, rotation 1: one clockwise quarter
+    // turn), padding.
+    const u8 extension[]{0xBE, 0xDE, 0x00, 0x01, 0x40, 0x0D, 0x00, 0x00};
+    u8 plain[64], packet[64];
+    for (u32 i = 0; i != 3; ++i) {
+        u32 bytes = rtp(packet, 101, kVideo, static_cast<u16>(10 + i), 3000, i == 2, nals[i]);
+        if (i == 2) {
+            copy_bytes(plain, packet, 12);
+            plain[0] |= 0x10;
+            copy_bytes(plain + 12, extension, sizeof(extension));
+            copy_bytes(plain + 20, packet + 12, bytes - 12);
+            bytes += sizeof(extension);
+        } else {
+            copy_bytes(plain, packet, bytes);
+        }
+        voice_receive_packet(&receive, received(connection, {plain, bytes}), {plain, bytes}, 1'000'000);
+    }
+    voice_video_sink_drive(&receive.video, &connection, false, 1030, 1'030'000);
+    check(decoder.frames == 1 && decoder.keyframe && decoder.bytes == sizeof(kAnnexB) &&
+              bytes_equal(decoder.frame, kAnnexB, sizeof(kAnnexB)) && decoder.rotation == 1,
+          "Video sink: a unit with the video orientation extension reaches the decoder with its quarter turn");
+    const u8 inter[]{0x41, 0x9a, 0x02};
+    const u32 bytes = rtp(plain, 101, kVideo, 13, 6000, true, {inter, sizeof(inter)});
+    voice_receive_packet(&receive, received(connection, {plain, bytes}), {plain, bytes}, 1'040'000);
+    voice_video_sink_drive(&receive.video, &connection, false, 1070, 1'070'000);
+    check(decoder.frames == 2 && decoder.timestamp == 6000 && decoder.rotation == 0,
+          "Video sink: a unit without the extension is upright (no turn)");
+    voice_receive_stop(&receive);
+    voice_participants_release(&connection.participants);
+}
+
 // Linux announces hardware decoders first: with H.264 and H.265 on the GPU and AV1 only in dav1d, the order is H265,
 // H264, AV1. The receiver binds that order, not the codec bits' order (AV1, H265, H264), which would decode every
 // payload type as the wrong codec (issue 16).
 void announced_order(Check check) noexcept {
     auto& [connection, receive, decoder, dave] = fresh_rig();
-    check(announce(connection, 12, utf8_literal(R"({"user_id":"2","audio_ssrc":10,"video_ssrc":20,"streams":[
-              {"type":"video","rid":"100","ssrc":20,"rtx_ssrc":21,"active":true,"quality":100}]})")),
-          "Announced codec order fixture: camera announced");
+    check(announce(connection, 12, kCamera), "Announced codec order fixture: camera announced");
     receive.video.frames = {&decoder, push, end};
-    describe(connection, VoiceVideoCodec::h265, VoiceVideoCodec::h264, VoiceVideoCodec::av1);
-    connection.media.ssrc = 7;
-    voice_video_sink_drive(&receive.video, &connection, false, 1000, 1'000'000);
+    negotiate(connection, receive, VoiceVideoCodec::h265, VoiceVideoCodec::h264, VoiceVideoCodec::av1);
     const u8 vps[]{0x40, 0x01, 0x0c}, sps[]{0x42, 0x01, 0x01}, pps[]{0x44, 0x01, 0xc1}, idr[]{0x28, 0x01, 0xaf, 0x10};
     const ConstSlice<u8> nals[]{{vps, 3}, {sps, 3}, {pps, 3}, {idr, 4}};
     u8 plain[64];
@@ -355,17 +377,10 @@ void announced_order(Check check) noexcept {
 // The stall check reads the voice log: video_stalled records and the connection kind of the last one.
 u32 stall_records;
 u64 stall_stream;
-bool same_text(const char* text, const char* expected) noexcept {
-    while (*text && *text == *expected) {
-        ++text;
-        ++expected;
-    }
-    return *text == *expected;
-}
 void count_stalls(VoiceLogLevel level, const char* event, ConstSlice<VoiceLogField> fields) noexcept {
-    if (level == VoiceLogLevel::warning && same_text(event, "video_stalled")) {
+    if (level == VoiceLogLevel::warning && c_string_equal(event, "video_stalled")) {
         ++stall_records;
-        stall_stream = fields.count && same_text(fields[0].key, "stream") ? fields[0].value : ~u64{0};
+        stall_stream = fields.count && c_string_equal(fields[0].key, "stream") ? fields[0].value : ~u64{0};
     }
 }
 // A keyframe every half second from from_us through to_us, each followed by a drive. Returns the next sequence.
@@ -379,14 +394,10 @@ u16 keyframes_until(Rig& rig, u16 sequence, u64 from_us, u64 to_us) noexcept {
 }
 Rig& stall_rig(Check check, bool picture) noexcept {
     auto& rig = fresh_rig();
-    check(announce(rig.connection, 12, utf8_literal(R"({"user_id":"2","audio_ssrc":10,"video_ssrc":20,"streams":[
-              {"type":"video","rid":"100","ssrc":20,"rtx_ssrc":21,"active":true,"quality":100}]})")),
-          "Video stall fixture: camera announced");
+    check(announce(rig.connection, 12, kCamera), "Video stall fixture: camera announced");
     rig.receive.video.frames = {&rig.decoder, push, end, nullptr, decoded, stalled};
     rig.decoder.decoded = picture;
-    describe(rig.connection, VoiceVideoCodec::h264);
-    rig.connection.media.ssrc = 7;
-    voice_video_sink_drive(&rig.receive.video, &rig.connection, false, 1000, 1'000'000);
+    negotiate(rig.connection, rig.receive, VoiceVideoCodec::h264);
     return rig;
 }
 // A stream that receives packets for five seconds and shows no picture cannot be played: the sink logs it once and
@@ -423,23 +434,17 @@ void stall(Check check) noexcept {
 // once after the wait without a second open (which a replay window would refuse).
 void start_with_audio(Check check) noexcept {
     auto& [connection, receive, decoder, dave] = fresh_rig();
-    check(announce(connection, 11, utf8_literal(R"({"user_ids":["2"]})")) &&
-              announce(connection, 12, utf8_literal(R"({"user_id":"2","audio_ssrc":10,"video_ssrc":20,"streams":[
-                  {"type":"video","rid":"100","ssrc":20,"rtx_ssrc":21,"active":true,"quality":100}]})")),
+    check(announce(connection, 11, utf8_literal(R"({"user_ids":["2"]})")) && announce(connection, 12, kCamera),
           "Video sink start: the sender announces a camera");
     receive.video.frames = {&decoder, push, end};
     receive.video.wake = wake;
-    describe(connection, VoiceVideoCodec::h264);
-    connection.media.ssrc = 7;
-    voice_video_sink_drive(&receive.video, &connection, false, 1000, 1'000'000);
+    negotiate(connection, receive, VoiceVideoCodec::h264);
     const u64 buffers = 2 * u64{kVideoRtpFrameBytes};
     const auto committed = [&]() noexcept { return (receive.video.buffer ? buffers : 0) + receive.video.held_committed; };
     check(!committed(), "Video sink start: an idle sink commits no frame memory");
     send_keyframe(receive, connection, 100, 9000, 1'000'000);
-    check(dave.calls == 1 && !decoder.frames && !dave.replays,
-          "Video sink start: a whole first unit is DAVE-opened as it completes and held through the start wait");
-    check(committed() == buffers + 4096,
-          "Video sink start: a held unit commits only the pages it needs (one page here) beyond the two buffers");
+    check(dave.calls == 1 && !decoder.frames && !dave.replays && committed() == buffers + 4096,
+          "Video sink start: a first unit is DAVE-opened as it completes and held in one page beyond the two buffers");
     dave.audio_seen = true; // The sender's audio for this key is opened as it arrives, inside the wait.
     voice_video_sink_drive(&receive.video, &connection, false, 1010, 1'010'000);
     check(!decoder.frames, "Video sink start: the held unit stays back until the start wait is over");
@@ -447,11 +452,9 @@ void start_with_audio(Check check) noexcept {
     check(decoder.frames == 1 && decoder.keyframe && decoder.intact && decoder.bytes == sizeof(kAnnexB) &&
               bytes_equal(decoder.frame, kAnnexB, sizeof(kAnnexB)) && dave.calls == 1 && !dave.replays,
           "Video sink start: audio arriving during the wait causes no decrypt failure and the unit is emitted once");
-    check(committed() == buffers,
-          "Video sink start: the held unit's pages are decommitted once it is emitted");
+    check(committed() == buffers, "Video sink start: the held unit's pages are decommitted once it is emitted");
     voice_receive_stop(&receive);
-    check(!committed() && !receive.video.held,
-          "Video sink start: stopping frees the buffers and the reservation");
+    check(!committed() && !receive.video.held, "Video sink start: stopping frees the buffers and the reservation");
     voice_participants_release(&connection.participants);
 }
 // The sender's DAVE counters as a strict receiver window sees them: each unit carries its counter (the IDR unit 1,
@@ -468,8 +471,7 @@ bool counted_open(CountedDave& dave, u32 counter) noexcept {
     dave.newest = counter;
     return true;
 }
-DaveMediaResult open_counted(VoiceConnection*, u64, u32, ConstSlice<u8> frame, Slice<u8>, Slice<u8> output,
-                             u64) noexcept {
+DaveMediaResult open_counted(VoiceConnection*, u64, u32, ConstSlice<u8> frame, Slice<u8> output, u64) noexcept {
     auto& dave = counted;
     u32 counter = 3;
     for (u32 i = 4; i < frame.count; ++i)
@@ -481,8 +483,7 @@ DaveMediaResult open_counted(VoiceConnection*, u64, u32, ConstSlice<u8> frame, S
         result.error = DaveMediaError::rejected;
         return result;
     }
-    if (dave.opens < 4)
-        dave.opened[dave.opens] = counter;
+    if (dave.opens < 4) dave.opened[dave.opens] = counter;
     ++dave.opens;
     copy_bytes(output.data, frame.data, frame.count);
     result.bytes = frame.count;
@@ -493,16 +494,12 @@ DaveMediaResult open_counted(VoiceConnection*, u64, u32, ConstSlice<u8> frame, S
 void start_with_two_units(Check check) noexcept {
     auto& [connection, receive, decoder, dave] = fresh_rig();
     counted = {};
-    check(announce(connection, 11, utf8_literal(R"({"user_ids":["2"]})")) &&
-              announce(connection, 12, utf8_literal(R"({"user_id":"2","audio_ssrc":10,"video_ssrc":20,"streams":[
-                  {"type":"video","rid":"100","ssrc":20,"rtx_ssrc":21,"active":true,"quality":100}]})")),
+    check(announce(connection, 11, utf8_literal(R"({"user_ids":["2"]})")) && announce(connection, 12, kCamera),
           "Video sink start, two units: the sender announces a camera");
     g_dave_decrypt_fake.decrypt_frame = open_counted;
     receive.video.frames = {&decoder, push, end};
     receive.video.wake = wake;
-    describe(connection, VoiceVideoCodec::h264);
-    connection.media.ssrc = 7;
-    voice_video_sink_drive(&receive.video, &connection, false, 1000, 1'000'000);
+    negotiate(connection, receive, VoiceVideoCodec::h264);
     send_keyframe(receive, connection, 100, 9000, 1'000'000);
     const bool audio_2 = counted_open(counted, 2);
     const u8 slice[]{0x41, 0x9a, 0x02, 0x03};
@@ -529,6 +526,7 @@ void test_voice_video_sink(Check check) noexcept {
     start_with_audio(check);
     start_with_two_units(check);
     av1_binding(check);
+    orientation(check);
     announced_order(check);
     stall(check);
     g_dave_decrypt_fake = {};

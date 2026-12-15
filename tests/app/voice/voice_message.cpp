@@ -1,29 +1,22 @@
 #include "maicord/app/voice/account_voice_message.hpp"
-#include "maicord/app/chat/composer/message_attachment_drafts.hpp"
 #include "maicord/app/chat/composer/message_attachment_storage.hpp"
 #include "maicord/app/voice/voice_message.hpp"
 #include "maicord/core/memory.hpp"
 #include "maicord/media/containers/ogg_opus.hpp"
 #include "maicord/media/containers/ogg_opus_writer.hpp"
 #include "maicord/media/audio/opus_decoder.hpp"
-#include "maicord/model/chat/chat_state.hpp"
-#include "maicord/model/guild/permission_bits.hpp"
 #include "maicord/protocol/media/attachment_upload.hpp"
 #include "maicord/protocol/encoding/base64.hpp"
 #include "../../support/ogg_page_fixture.hpp"
 #include "maicord/protocol/http/https_upload.hpp"
 #include "maicord/protocol/messages/create.hpp"
 #include "../../fixtures/opus_voice_signal.hpp"
-#include "../../support/test_output.hpp"
+#include "../../support/test_check.hpp"
 #include "maicord/core/win32_kernel.hpp"
 #include "maicord/protocol/gateway/message_data.hpp"
 
 namespace maicord {
 namespace {
-u32 failures;
-void check(bool passed, const char* message) noexcept {
-    test_check(&failures, passed, message);
-}
 bool text_equal(ConstSlice<u8> bytes, const char* expected) noexcept {
     const u32 n = c_string_length(expected);
     return bytes.count == n && bytes_equal(bytes.data, expected, n);
@@ -34,42 +27,32 @@ bool text_equal(Utf8View text, const char* expected) noexcept {
 bool contains(ConstSlice<u8> bytes, const char* needle) noexcept {
     const u32 n = c_string_length(needle);
     for (u32 i = 0; n <= bytes.count && i <= bytes.count - n; ++i)
-        if (bytes_equal(bytes.data + i, needle, n))
-            return true;
+        if (bytes_equal(bytes.data + i, needle, n)) return true;
     return false;
 }
-u32 le32(const u8* p) noexcept {
-    return p[0] | (u32{p[1]} << 8) | (u32{p[2]} << 16) | (u32{p[3]} << 24);
-}
-u64 le64(const u8* p) noexcept {
-    return le32(p) | (u64{le32(p + 4)} << 32);
-}
+u32 le32(const u8* p) noexcept { return p[0] | (u32{p[1]} << 8) | (u32{p[2]} << 16) | (u32{p[3]} << 24); }
+u64 le64(const u8* p) noexcept { return le32(p) | (u64{le32(p + 4)} << 32); }
 struct PageWalk {
     u32 pages, packets, bos_pages, eos_pages, bad_crc, bad_sequence, bad_serial, decreasing_granule;
     u64 last_granule;
 };
-// Walks every page: header fields, checksum, sequence, serial and granules.
 PageWalk walk(ConstSlice<u8> stream) noexcept {
     PageWalk w{};
     u32 offset = 0, serial = 0;
     while (offset + 27 <= stream.count) {
         const u8* p = stream.data + offset;
-        if (!bytes_equal(p, "OggS", 4) || p[4] != 0)
-            break;
+        if (!bytes_equal(p, "OggS", 4) || p[4] != 0) break;
         const u32 segments = p[26];
         u32 body = 0;
         for (u32 i = 0; i < segments; ++i) {
             body += p[27 + i];
-            if (p[27 + i] < 255 && w.pages >= 2)
-                ++w.packets;
+            if (p[27 + i] < 255 && w.pages >= 2) ++w.packets;
         }
         const u32 bytes = 27 + segments + body;
-        if (offset + bytes > stream.count)
-            break;
+        if (offset + bytes > stream.count) break;
         w.bad_crc += ogg_page_crc(p, bytes) != le32(p + 22) || ogg_page_checksum({p, bytes}) != le32(p + 22);
         w.bad_sequence += le32(p + 18) != w.pages;
-        if (!w.pages)
-            serial = le32(p + 14);
+        if (!w.pages) serial = le32(p + 14);
         w.bad_serial += le32(p + 14) != serial;
         w.bos_pages += (p[5] & 2) != 0;
         w.eos_pages += (p[5] & 4) != 0;
@@ -100,8 +83,7 @@ void test_writer() noexcept {
           "writer: OpusTags page");
     // 120 packets, one of 300 bytes (two lacing values): three pages of audio.
     u8 packet[300];
-    for (u32 i = 0; i < sizeof(packet); ++i)
-        packet[i] = static_cast<u8>(i * 7);
+    for (u32 i = 0; i < sizeof(packet); ++i) packet[i] = static_cast<u8>(i * 7);
     bool ok = true;
     for (u32 i = 0; i < 120; ++i)
         ok = ok && ogg_opus_writer_packet(&w, {packet, i == 60 ? 300u : 80u}, 960);
@@ -121,8 +103,7 @@ void test_writer() noexcept {
     while (offset < stream.count && page < 5) {
         const u8* p = stream.data + offset;
         u32 body = 0;
-        for (u32 i = 0; i < p[26]; ++i)
-            body += p[27 + i];
+        for (u32 i = 0; i < p[26]; ++i) body += p[27 + i];
         granules[page++] = le64(p + 6);
         offset += 27 + p[26] + body;
     }
@@ -134,8 +115,7 @@ void test_writer() noexcept {
     OggOpusWriter s{};
     ogg_opus_writer_begin(&s, {little, sizeof(little)}, 7, 312, 48000, utf8_literal("MaiCord"));
     u32 accepted = 0;
-    while (ogg_opus_writer_packet(&s, {packet, 80}, 960))
-        ++accepted;
+    while (ogg_opus_writer_packet(&s, {packet, 80}, 960)) ++accepted;
     ogg_opus_writer_finish(&s, 312 + accepted * 960 - 960 + 1);
     check(accepted >= 2 && walk(ogg_opus_writer_stream(s)).eos_pages == 1 && !walk(ogg_opus_writer_stream(s)).bad_crc,
           "writer: capacity failure keeps a valid stream");
@@ -145,8 +125,7 @@ void test_writer() noexcept {
 struct Synthetic {
     OpusVoiceSignal signal;
     void fill(i16* pcm, u32 count, bool silent) noexcept {
-        for (u32 i = 0; i < count; ++i)
-            pcm[i] = silent ? 0 : opus_voice_speech_sample(&signal);
+        for (u32 i = 0; i < count; ++i) pcm[i] = silent ? 0 : opus_voice_speech_sample(&signal);
     }
 };
 
@@ -170,8 +149,7 @@ void test_recorder() noexcept {
     u8 levels[kVoiceMessageLiveLevels];
     const u32 level_count = voice_message_recorder_levels(r, {levels, kVoiceMessageLiveLevels});
     u8 loudest = 0;
-    for (u32 i = 0; i < 25 && i < level_count; ++i)
-        loudest = levels[i] > loudest ? levels[i] : loudest;
+    for (u32 i = 0; i < 25 && i < level_count; ++i) loudest = levels[i] > loudest ? levels[i] : loudest;
     check(level_count == 30 && loudest > 100 && levels[29] == 0, "recorder: live levels track speech and silence");
     check(voice_message_recorder_finish(&r), "recorder: finish");
     const auto stream = voice_message_recorder_stream(r);
@@ -184,14 +162,12 @@ void test_recorder() noexcept {
               stream.count > r.frames * kVoiceMessagePacketBytes / 4 &&
               u64{r.frames} * kVoiceMessageFrameSamples >= 144000u + r.pre_skip,
           "recorder: packets cover the encoder delay within the budget");
-    // The client's own demuxer accepts it and the audible span is exact.
     static u8 scratch[kOggOpusMaximumPacketBytes];
     OggOpusDemuxer demux{};
-    check(ogg_opus_demux_initialize(&demux, stream, {scratch, sizeof(scratch)}) == OggOpusError::none &&
+    check(ogg_opus_demux_initialize(&demux, stream, sizeof(scratch)) == OggOpusError::none &&
               demux.channels == 1 && demux.pre_skip == r.pre_skip && demux.total_frames == 144000 &&
               demux.packet_count == r.frames,
           "recorder: demuxer reads OpusHead/OpusTags and the span");
-    // Decoding the stream reproduces speech then silence.
     static OpusDecoder decoder;
     static i16 pcm[kOpusDecoderMaximumFrames];
     u64 loud = 0, quiet = 0, decoded = 0;
@@ -199,8 +175,7 @@ void test_recorder() noexcept {
     opus_decoder_start(&decoder, 1);
     for (;;) {
         const auto packet = ogg_opus_demux_next(&demux, {scratch, sizeof(scratch)});
-        if (!packet.ok())
-            break;
+        if (!packet.ok()) break;
         const u32 frames = opus_decode(&decoder, packet.bytes, {pcm, kOpusDecoderMaximumFrames});
         decodes = decodes && frames;
         for (u32 i = packet.trim_front_frames; i + packet.trim_back_frames < frames; ++i) {
@@ -214,8 +189,7 @@ void test_recorder() noexcept {
     u8 waveform[kVoiceMessageWaveformSamples];
     voice_message_recorder_waveform(r, waveform);
     u8 peak = 0;
-    for (u32 i = 0; i < 200; ++i)
-        peak = waveform[i] > peak ? waveform[i] : peak;
+    for (u32 i = 0; i < 200; ++i) peak = waveform[i] > peak ? waveform[i] : peak;
     check(peak > 100 && waveform[250] == 0, "recorder: waveform follows the recording");
     voice_message_recorder_release(&r);
     // Gain 0 records silence; an empty recording cannot finish.
@@ -225,8 +199,7 @@ void test_recorder() noexcept {
 
 void test_waveform() noexcept {
     u8 levels[512];
-    for (u32 i = 0; i < 512; ++i)
-        levels[i] = static_cast<u8>(i / 2);
+    for (u32 i = 0; i < 512; ++i) levels[i] = static_cast<u8>(i / 2);
     u8 waveform[kVoiceMessageWaveformSamples];
     voice_message_waveform({levels, 512}, waveform);
     check(waveform[0] == 0 && waveform[1] == 1 && waveform[255] == 255, "waveform: bucket maxima");
@@ -235,11 +208,9 @@ void test_waveform() noexcept {
           "waveform: short recordings repeat frames");
     voice_message_waveform({}, waveform);
     bool silent = true;
-    for (u8 v : waveform)
-        silent = silent && !v;
+    for (u8 v : waveform) silent = silent && !v;
     check(silent, "waveform: empty is silent");
-    for (u32 i = 0; i < kVoiceMessageWaveformSamples; ++i)
-        waveform[i] = static_cast<u8>(i);
+    for (u32 i = 0; i < kVoiceMessageWaveformSamples; ++i) waveform[i] = static_cast<u8>(i);
     char encoded[kVoiceMessageWaveformBase64Bytes];
     const u32 bytes = voice_message_waveform_base64(waveform, {encoded, sizeof(encoded)});
     u8 decoded[kVoiceMessageWaveformSamples];
@@ -248,8 +219,7 @@ void test_waveform() noexcept {
               bytes_equal(encoded, "AAECAwQF", 8) && gateway_message_waveform_valid({encoded, bytes}),
           "waveform: base64 of u8 samples");
     i16 full[960];
-    for (u32 i = 0; i < 960; ++i)
-        full[i] = i % 2 ? 32767 : -32767;
+    for (u32 i = 0; i < 960; ++i) full[i] = i % 2 ? 32767 : -32767;
     i16 quiet[960];
     for (u32 i = 0; i < 960; ++i)
         quiet[i] = i % 2 ? 30 : -30; // About -61 dBFS.
@@ -307,8 +277,7 @@ void test_requests() noexcept {
     char expected[1024];
     u32 used = 0;
     const auto append = [&](const char* text, u32 bytes = ~0u) noexcept {
-        if (bytes == ~0u)
-            bytes = c_string_length(text);
+        if (bytes == ~0u) bytes = c_string_length(text);
         copy_bytes(expected + used, text, bytes);
         used += bytes;
     };
@@ -318,7 +287,6 @@ void test_requests() noexcept {
     append(waveform, waveform_bytes);
     append("\"}],\"mobile_network_type\":\"unknown\",\"enforce_nonce\":true}");
     check(written.ok() && written.bytes == used && bytes_equal(message, expected, used), "message: voice body");
-    // Rejections: content, extra attachments, stickers, or a waveform without the flag.
     UploadedAttachment pair[2]{voice, voice};
     pair[1].id = 1;
     const u64 sticker = 5;
@@ -357,148 +325,6 @@ void test_requests() noexcept {
           "message: request bank keeps voice fields");
 }
 
-// Memory upload source standing in for the client's copied stream.
-struct Memory {
-    volatile LONG references;
-    u8 bytes[256];
-};
-void memory_retain(void* m) noexcept {
-    InterlockedIncrement(&static_cast<Memory*>(m)->references);
-}
-void memory_release(void* m) noexcept {
-    InterlockedDecrement(&static_cast<Memory*>(m)->references);
-}
-ConstSlice<u8> memory_read(void* m, u64 offset, Slice<u8> scratch) noexcept {
-    if (!scratch.data || !scratch.count || offset >= 256) return {};
-    return {static_cast<Memory*>(m)->bytes + offset, static_cast<u32>(minimum<u64>(256 - offset, scratch.count))};
-}
-constexpr UploadSourceOps kMemoryOps{memory_retain, memory_release, memory_read};
-
-void test_drafts() noexcept {
-    static MessageAttachmentDraftStore store;
-    static Memory memory;
-    memory.references = 1;
-    check(message_attachment_drafts_initialize(&store), "drafts: initialize");
-    u64 id = 0;
-    const char waveform[] = "AAECAw==";
-    check(message_attachment_drafts_add_voice(&store, 77, {kVoiceMessageFilenameWide, 17},
-                                              {&memory, &kMemoryOps, 256}, {waveform, 8}, 4480,
-                                              &id) == MessageAttachmentDraftError::none &&
-              memory.references == 2,
-          "drafts: voice draft retains its source");
-    const auto* record = message_attachment_drafts_get(&store, id);
-    check(record && record->voice && record->phase == MessageAttachmentDraftPhase::waiting_url &&
-              record->source.bytes == 256 && message_attachment_drafts_channel(&store, 77, {}) == 0 &&
-              !message_attachment_drafts_description(&store, id).bytes &&
-              text_equal(message_attachment_drafts_filename(&store, id), "voice-message.ogg"),
-          "drafts: voice drafts stay out of the file strip");
-    UploadedAttachment reference{};
-    check(!message_attachment_drafts_reference(&store, id, 0, &reference) &&
-              message_attachment_drafts_uploaded(&store, id, utf8_literal("up/voice-message.ogg")) &&
-              message_attachment_drafts_reference(&store, id, 0, &reference) && reference.duration_ms == 4480 &&
-              text_equal(reference.waveform, "AAECAw==") && !reference.description.bytes &&
-              text_equal(reference.uploaded_filename, "up/voice-message.ogg"),
-          "drafts: ready voice reference");
-    check(message_attachment_drafts_remove(&store, id) && memory.references == 1, "drafts: removal releases");
-    message_attachment_drafts_release(&store);
-}
-
-void test_gating() noexcept {
-    const u32 dm = channel_actions(1, 0, true);
-    const u64 text_permissions = kPermissionViewChannel | kPermissionSendMessages | kPermissionAttachFiles;
-    const u32 guild_without = channel_actions(0, text_permissions, true);
-    const u32 guild_with = channel_actions(0, text_permissions | kPermissionSendVoiceMessages, true);
-    const u32 no_attach = channel_actions(0, kPermissionViewChannel | kPermissionSendMessages |
-                                                 kPermissionSendVoiceMessages, true);
-    const auto gate = [](u32 actions) noexcept { return VoiceMessageGate{actions, true, false, false, false, false}; };
-    check(voice_message_available(gate(dm)) && voice_message_available(gate(guild_with)) &&
-              !voice_message_available(gate(guild_without)) && !voice_message_available(gate(no_attach)) &&
-              !voice_message_available(gate(channel_actions(0, kPermissionViewChannel |
-                                                                    kPermissionSendVoiceMessages | kPermissionAttachFiles,
-                                                                true))),
-          "gating: Send Messages, Attach Files and Send Voice Messages");
-    auto g = gate(dm);
-    g.draft_empty = false;
-    check(!voice_message_available(g), "gating: only with an empty draft");
-    g = gate(dm);
-    g.attachments_pending = true;
-    check(!voice_message_available(g), "gating: not with attachments");
-    g = gate(dm);
-    g.editing = true;
-    check(!voice_message_available(g), "gating: not while editing");
-    g = gate(dm);
-    g.slowmode_cooling = true;
-    check(!voice_message_available(g), "gating: not during a slowmode cooldown");
-    g = gate(dm);
-    g.sending_restricted = true;
-    check(!voice_message_available(g), "gating: not while sending is restricted");
-}
-
-void test_flow() noexcept {
-    VoiceMessageFlow f{};
-    check(voice_message_flow_apply(&f, VoiceMessageEvent::send, 0, 9) == VoiceMessageAction::none &&
-              voice_message_flow_apply(&f, VoiceMessageEvent::press, 0, 0) == VoiceMessageAction::none &&
-              f.phase == VoiceMessagePhase::idle,
-          "flow: idle ignores everything but a press on a channel");
-    // Hold to record, release over the button to send.
-    check(voice_message_flow_apply(&f, VoiceMessageEvent::press, 1000, 9) == VoiceMessageAction::start &&
-              f.phase == VoiceMessagePhase::recording && f.held && f.hold_inside && f.channel_id == 9,
-          "flow: press starts a held recording");
-    check(voice_message_flow_apply(&f, VoiceMessageEvent::release_inside, 3000) ==
-                  VoiceMessageAction::finish_and_send &&
-              f.phase == VoiceMessagePhase::sending && !f.held,
-          "flow: releasing a hold sends");
-    check(voice_message_flow_apply(&f, VoiceMessageEvent::upload_ready, 3100) == VoiceMessageAction::queue &&
-              voice_message_flow_apply(&f, VoiceMessageEvent::queued, 3100) == VoiceMessageAction::release &&
-              f.phase == VoiceMessagePhase::idle,
-          "flow: upload then queue");
-    // A tap locks; stop reviews; play toggles the preview; send sends.
-    voice_message_flow_apply(&f, VoiceMessageEvent::press, 5000, 9);
-    check(voice_message_flow_apply(&f, VoiceMessageEvent::release_inside, 5100) == VoiceMessageAction::none &&
-              f.phase == VoiceMessagePhase::recording && !f.held,
-          "flow: a tap records hands-free");
-    check(voice_message_flow_apply(&f, VoiceMessageEvent::release_outside, 5200) == VoiceMessageAction::none &&
-              voice_message_flow_apply(&f, VoiceMessageEvent::stop, 9000) == VoiceMessageAction::finish &&
-              f.phase == VoiceMessagePhase::review &&
-              voice_message_flow_apply(&f, VoiceMessageEvent::play, 9100) == VoiceMessageAction::toggle_preview &&
-              voice_message_flow_apply(&f, VoiceMessageEvent::send, 9200) == VoiceMessageAction::send &&
-              f.phase == VoiceMessagePhase::sending,
-          "flow: stop, preview, send");
-    check(voice_message_flow_apply(&f, VoiceMessageEvent::upload_failed, 9300) == VoiceMessageAction::none &&
-              f.phase == VoiceMessagePhase::failed && f.notice == VoiceMessageNotice::upload &&
-              voice_message_flow_apply(&f, VoiceMessageEvent::retry, 9400) == VoiceMessageAction::retry &&
-              f.phase == VoiceMessagePhase::sending &&
-              voice_message_flow_apply(&f, VoiceMessageEvent::cancel, 9500) == VoiceMessageAction::discard &&
-              f.phase == VoiceMessagePhase::idle,
-          "flow: failed upload retries or deletes");
-    // Releasing a hold elsewhere cancels; Escape cancels; changes stop it.
-    voice_message_flow_apply(&f, VoiceMessageEvent::press, 10000, 9);
-    check(voice_message_flow_apply(&f, VoiceMessageEvent::release_outside, 12000) == VoiceMessageAction::discard &&
-              f.phase == VoiceMessagePhase::idle,
-          "flow: release elsewhere cancels");
-    voice_message_flow_apply(&f, VoiceMessageEvent::toggle, 13000, 9);
-    check(!f.held && voice_message_flow_apply(&f, VoiceMessageEvent::deactivated, 14000) == VoiceMessageAction::finish &&
-              f.phase == VoiceMessagePhase::review && f.notice == VoiceMessageNotice::inactive,
-          "flow: deactivation stops into review");
-    check(voice_message_flow_apply(&f, VoiceMessageEvent::channel_changed, 15000) == VoiceMessageAction::discard &&
-              f.phase == VoiceMessagePhase::idle,
-          "flow: channel change discards");
-    voice_message_flow_apply(&f, VoiceMessageEvent::toggle, 16000, 9);
-    check(voice_message_flow_apply(&f, VoiceMessageEvent::limit_reached, 17000) == VoiceMessageAction::finish &&
-              f.notice == VoiceMessageNotice::limit,
-          "flow: the limit stops into review");
-    voice_message_flow_apply(&f, VoiceMessageEvent::cancel, 17100);
-    voice_message_flow_apply(&f, VoiceMessageEvent::toggle, 18000, 9);
-    check(voice_message_flow_apply(&f, VoiceMessageEvent::capture_failed, 18100) == VoiceMessageAction::discard &&
-              f.phase == VoiceMessagePhase::idle && f.notice == VoiceMessageNotice::microphone,
-          "flow: microphone failure");
-    voice_message_flow_apply(&f, VoiceMessageEvent::toggle, 19000, 9);
-    voice_message_flow_apply(&f, VoiceMessageEvent::send, 19100);
-    check(voice_message_flow_apply(&f, VoiceMessageEvent::channel_changed, 19200) == VoiceMessageAction::discard &&
-              f.phase == VoiceMessagePhase::idle,
-          "flow: channel change abandons an upload");
-}
-
 // Synthetic capture: the test thread plays the capture thread.
 struct FakeCapture {
     VoiceAudioCaptureSink sink;
@@ -507,15 +333,12 @@ struct FakeCapture {
     VoiceAudioCaptureStatus status;
     wchar_t device[kVoiceDeviceIdCharacters];
     bool processing;
-    u32 starts, stops;
 } capture;
 } // namespace
 // This test takes the place of src/platform/audio/voice_audio_capture.cpp.
 bool voice_audio_capture_start(VoiceAudioCapture*, const wchar_t* device, bool processing, VoiceAudioCaptureSink sink,
                                VoiceAudioCaptureTick, void* context) noexcept {
-    ++capture.starts;
-    if (capture.refuse)
-        return false;
+    if (capture.refuse) return false;
     capture.sink = sink;
     capture.context = context;
     capture.running = true;
@@ -524,10 +347,7 @@ bool voice_audio_capture_start(VoiceAudioCapture*, const wchar_t* device, bool p
     capture.status = {VoiceCaptureState::capturing, 0};
     return true;
 }
-void voice_audio_capture_stop(VoiceAudioCapture*) noexcept {
-    ++capture.stops;
-    capture.running = false;
-}
+void voice_audio_capture_stop(VoiceAudioCapture*) noexcept { capture.running = false; }
 bool voice_audio_capture_running(const VoiceAudioCapture&) noexcept { return capture.running; }
 VoiceAudioCaptureStatus voice_audio_capture_status(const VoiceAudioCapture&) noexcept { return capture.status; }
 u32 voice_audio_devices(bool, Slice<VoiceAudioDevice>) noexcept { return 0; }
@@ -564,8 +384,7 @@ void test_module_flow() noexcept {
     }
     u8 live_peak = 0;
     const bool polled = run(VoiceMessageOperation::status);
-    for (u32 i = 0; i < 20; ++i)
-        live_peak = status.levels[i] > live_peak ? status.levels[i] : live_peak;
+    for (u32 i = 0; i < 20; ++i) live_peak = status.levels[i] > live_peak ? status.levels[i] : live_peak;
     check(polled && status.duration_ms == 2000 && status.capturing && status.level_count == 20 && live_peak > 100 &&
               !status.bytes,
           "module: live duration and levels");
@@ -592,8 +411,7 @@ void test_module_flow() noexcept {
     check(energy > 0 && rendered[0] == rendered[1] && run(VoiceMessageOperation::status) && status.playing &&
               status.position_ms == 400,
           "module: preview renders the recording");
-    for (u32 i = 0; i < 200; ++i)
-        account_voice_message_render(&v, {rendered, 960 * 2}, 0);
+    for (u32 i = 0; i < 200; ++i) account_voice_message_render(&v, {rendered, 960 * 2}, 0);
     check(run(VoiceMessageOperation::status) && !status.playing && status.position_ms == 2000 && rendered[0] == 0,
           "module: preview stops at the end");
     check(run(VoiceMessageOperation::discard) && status.state == VoiceMessageState::idle && !status.bytes &&
@@ -629,9 +447,6 @@ extern "C" __declspec(noreturn) void WINAPI maicord_voice_message_tests_entry() 
     maicord::test_waveform();
     maicord::test_duration();
     maicord::test_requests();
-    maicord::test_drafts();
-    maicord::test_gating();
-    maicord::test_flow();
     maicord::test_module_flow();
-    maicord::test_process_exit(maicord::failures ? 1 : 0);
+    maicord::test_process_exit(maicord::g_failures ? 1 : 0);
 }

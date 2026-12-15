@@ -15,18 +15,14 @@ bool equal_hex(ConstSlice<u8> bytes, const char* hex) noexcept {
     const u32 count = test_unhex(hex, expected);
     return bytes.count == count && bytes_equal(bytes.data, expected, count);
 }
-template <u32 N> ConstSlice<u8> view(const u8 (&bytes)[N]) noexcept {
-    return {bytes, N};
-}
+template <u32 N> ConstSlice<u8> view(const u8 (&bytes)[N]) noexcept { return {bytes, N}; }
 // Finds an RTCP packet of type/FMT inside a compound; returns its offset+1.
 u32 find_rtcp(ConstSlice<u8> compound, u8 type, u8 format) noexcept {
     u32 offset = 0;
     while (compound.count - offset >= 4) {
         const u32 bytes = (u32{byte_load_be16(compound.data + offset + 2)} + 1) * 4;
-        if (bytes > compound.count - offset)
-            return 0;
-        if (compound[offset + 1] == type && (compound[offset] & 31) == format)
-            return offset + 1;
+        if (bytes > compound.count - offset) return 0;
+        if (compound[offset + 1] == type && (compound[offset] & 31) == format) return offset + 1;
         offset += bytes;
     }
     return 0;
@@ -174,14 +170,12 @@ void test_av1(Check check) noexcept {
     const u8 wrong_size[]{0x00, 0x04, 0x1a, 0x05, 0xc1, 0xc2, 0x02, 0x20, 0xd1};
     check(rtp_av1_push(&a, view(wrong_size)) == RtpDepacketize::damaged && a.damaged,
           "AV1 rejects an obu_size that disagrees with its element");
-    // A fragment continued by the next packet, followed by another OBU.
     rtp_video_assembly_begin(&a, {out, sizeof(out)});
     const u8 first[]{0x50, 0x30, 0xaa, 0xbb}, second[]{0xa0, 0x02, 0xcc, 0xdd, 0x18, 0xee};
     check(rtp_av1_push(&a, view(first)) == RtpDepacketize::appended && a.fu_active &&
               rtp_av1_push(&a, view(second)) == RtpDepacketize::appended && !a.fu_active &&
               equal_hex({out, a.bytes}, "3204aabbccdd" "18ee") && !a.damaged,
           "AV1 joins Z/Y fragments and sizes the joined OBU once the next begins");
-    // An OBU announced by a header-only packet and carried by the next one.
     rtp_video_assembly_begin(&a, {out, sizeof(out)});
     const u8 announce[]{0x50}, carried[]{0x90, 0x30, 0x77};
     check(rtp_av1_push(&a, view(announce)) == RtpDepacketize::appended &&
@@ -212,7 +206,6 @@ void test_av1(Check check) noexcept {
               rtp_av1_push(&a, view(bad_leb)) == RtpDepacketize::damaged &&
               rtp_av1_push(&a, view(forbidden)) == RtpDepacketize::damaged && !a.bytes,
           "AV1 rejects overlong element lengths, unterminated LEB128 and the forbidden bit");
-    // Extension headers stay in front of the inserted size; N marks a key unit.
     rtp_video_assembly_begin(&a, {out, sizeof(out)});
     const u8 extended[]{0x28, 0x03, 0x34, 0x20, 0xe1, 0x30, 0xe2};
     check(rtp_av1_push(&a, view(extended)) == RtpDepacketize::appended &&
@@ -261,44 +254,47 @@ void test_rtcp(Check check) noexcept {
 // Transport-wide CC feedback (RTPFB FMT 15) and RTP header extension lookup.
 // Expected bytes are derived by hand from draft-holmer-rmcat-transport-wide-
 // cc-extensions-01: 64 ms reference ticks, 250 us truncated deltas.
+// The writer reads arrivals from a ring indexed by the sequence, as the receiver's recorder keeps them.
+RtcpTransportFeedbackWrite write_feedback(Slice<u8> output, u32 sender_ssrc, u32 media_ssrc, u16 base, u8 count,
+                                          ConstSlice<u64> arrivals) noexcept {
+    u64 window[32]{};
+    for (u32 i = 0; i != arrivals.count; ++i) window[(base + i) & 31] = arrivals[i];
+    return rtcp_write_transport_feedback(output, 0, sender_ssrc, media_ssrc, base, count, {window, 32},
+                                         arrivals.count);
+}
 void test_transport_feedback(Check check) noexcept {
     u8 out[256];
     // Received, received, lost, +68.75 ms (large), -1 ms (negative), +0.1 ms
     // (rounds to 0): one two-bit vector chunk 01 01 00 10 10 01.
     const u64 mixed[]{6'401'000, 6'401'250, 0, 6'470'000, 6'469'000, 6'469'100};
-    auto written = rtcp_write_transport_feedback({out, sizeof(out)}, 0, kOracleLocalSsrc, kOracleSsrc, 0xfffe, 7,
-                                                 {mixed, 6});
+    auto written = write_feedback({out, sizeof(out)}, kOracleLocalSsrc, kOracleSsrc, 0xfffe, 7, {mixed, 6});
     check(written.packets == 6 && written.end == 32 &&
               equal_hex({out, written.end}, "8fcd000700c0ffee1234abcdfffe000600006407d4a404010113fffc00000000"),
           "Transport feedback: vector chunk with loss, large and negative deltas, zero padded");
     // Nine lost then eight received at 1 ms: two run-length chunks.
     u64 runs[17]{};
-    for (u32 i = 0; i != 8; ++i)
-        runs[9 + i] = 320'500 + i * 1000;
-    written = rtcp_write_transport_feedback({out, sizeof(out)}, 0, kOracleLocalSsrc, kOracleSsrc, 10, 0, {runs, 17});
+    for (u32 i = 0; i != 8; ++i) runs[9 + i] = 320'500 + i * 1000;
+    written = write_feedback({out, sizeof(out)}, kOracleLocalSsrc, kOracleSsrc, 10, 0, {runs, 17});
     check(written.packets == 17 &&
               equal_hex({out, written.end}, "8fcd000700c0ffee1234abcd000a0011000005000009200802040404" "04040404"),
           "Transport feedback: runs of seven or more statuses are run-length coded");
-    // The room left bounds the statuses; a lost run alone is never sent.
     u64 steady[20];
-    for (u32 i = 0; i != 20; ++i)
-        steady[i] = 640'000 + i * 1000;
+    for (u32 i = 0; i != 20; ++i) steady[i] = 640'000 + i * 1000;
     memset(out, 0xAA, sizeof(out));
-    written = rtcp_write_transport_feedback({out, 40}, 0, 1, 2, 3, 4, {steady, 20});
+    written = write_feedback({out, 40}, 1, 2, 3, 4, {steady, 20});
     check(written.packets == 18 && written.end == 40 && out[14] == 0 && out[15] == 18 && out[20] == 0x20 &&
               out[21] == 18,
           "Transport feedback: a short output reports the prefix that fits");
     memset(out, 0xAA, sizeof(out));
-    check(!rtcp_write_transport_feedback({out, 23}, 0, 1, 2, 3, 4, {steady, 20}).packets &&
-              !rtcp_write_transport_feedback({out, 24}, 0, 1, 2, 3, 4, {runs, 17}).packets &&
-              !rtcp_write_transport_feedback({out, sizeof(out)}, 0, 1, 2, 3, 4, {runs, 9}).packets &&
-              !rtcp_write_transport_feedback({out, sizeof(out)}, 0, 1, 2, 3, 4, {runs, 0}).packets && out[0] == 0xAA,
+    check(!write_feedback({out, 23}, 1, 2, 3, 4, {steady, 20}).packets &&
+              !write_feedback({out, 24}, 1, 2, 3, 4, {runs, 17}).packets &&
+              !write_feedback({out, sizeof(out)}, 1, 2, 3, 4, {runs, 9}).packets &&
+              !write_feedback({out, sizeof(out)}, 1, 2, 3, 4, {runs, 0}).packets && out[0] == 0xAA,
           "Transport feedback: no room for a received status, no received packet or no input writes nothing");
     const u64 far[]{1'000'000, 10'000'000};
-    written = rtcp_write_transport_feedback({out, sizeof(out)}, 0, 1, 2, 3, 4, {far, 2});
+    written = write_feedback({out, sizeof(out)}, 1, 2, 3, 4, {far, 2});
     check(written.packets == 1, "Transport feedback: a delta beyond 16 bits ends the packet before it");
 
-    // Recorder: sequence wrap, a loss, then a late packet rewinds the report.
     static RtcpTransportFeedbackState state;
     rtcp_transport_feedback_reset(&state);
     check(!rtcp_transport_feedback_deadline(state) &&
@@ -329,8 +325,6 @@ void test_transport_feedback(Check check) noexcept {
               state.feedback == 3 && !rtcp_transport_feedback_deadline(state),
           "Transport feedback recorder: a wide jump keeps one window and reports its tail in one packet");
 
-    // Header extensions: one-byte elements with padding, two-byte profile,
-    // truncated elements and the reserved ID 15.
     u8 packet[40];
     const auto layout_of = [&](const char* hex, MediaPacketLayout* layout) noexcept {
         const u32 bytes = test_unhex(hex, packet);
@@ -364,18 +358,19 @@ struct Collector {
     const u8* delivered;
     u32 delivered_count, count, keyframes, references_lost;
     u32 sizes[64];
+    u8 rotations[64];
     bool match;
 };
 void collect(void* context, const VideoRtpFrame& frame) noexcept {
     auto& c = *static_cast<Collector*>(context);
     if (frame.early)
         return; // Only the unit's turn counts.
-    if (c.count < 64)
+    if (c.count < 64) {
         c.sizes[c.count] = frame.annex_b.count;
-    if (frame.keyframe)
-        ++c.keyframes;
-    if (frame.references_lost)
-        ++c.references_lost;
+        c.rotations[c.count] = frame.rotation;
+    }
+    if (frame.keyframe) ++c.keyframes;
+    if (frame.references_lost) ++c.references_lost;
     if (c.frames) {
         if (c.count >= c.delivered_count || !equal_hex(frame.annex_b, c.frames[c.delivered[c.count]]) ||
             frame.keyframe != (c.delivered[c.count] == 0) || frame.ssrc != kOracleSsrc || frame.user_id != 77)
@@ -392,8 +387,7 @@ bool start_receiver(VideoRtpReceiver& r, Collector& c) noexcept {
 }
 VideoRtpPush feed(VideoRtpReceiver& r, ConstSlice<u8> packet, bool rtx, u64 now_us) noexcept {
     MediaPacketLayout layout{};
-    if (!media_packet_plaintext(packet, &layout))
-        return VideoRtpPush::invalid;
+    if (!media_packet_plaintext(packet, &layout)) return VideoRtpPush::invalid;
     return video_rtp_receive(&r, {77, kOracleSsrc, rtx}, layout, packet, now_us);
 }
 void run_scenarios(Check check, const RtpVideoScenario* scenarios, u32 count, const char* const* packets,
@@ -468,21 +462,57 @@ u32 make(u8 type, u16 sequence, u32 timestamp, bool marker, u32 ssrc, ConstSlice
     copy_bytes(wire + offset, payload.data, payload.count);
     return offset + payload.count;
 }
+VideoRtpPush receive_wire(VideoRtpReceiver& r, u32 bytes, bool rtx, u64 now, u32 ssrc = kOracleSsrc) noexcept {
+    MediaPacketLayout layout{};
+    if (!media_packet_plaintext({wire, bytes}, &layout)) return VideoRtpPush::invalid;
+    return video_rtp_receive(&r, {77, ssrc, rtx}, layout, {wire, bytes}, now);
+}
 VideoRtpPush send(VideoRtpReceiver& r, u16 sequence, u32 timestamp, ConstSlice<u8> payload, u64 now,
                   bool marker = true, u32 ssrc = kOracleSsrc) noexcept {
-    MediaPacketLayout layout{};
-    const u32 bytes = make(101, sequence, timestamp, marker, ssrc, payload);
-    if (!media_packet_plaintext({wire, bytes}, &layout))
-        return VideoRtpPush::invalid;
-    return video_rtp_receive(&r, {77, ssrc, false}, layout, {wire, bytes}, now);
+    return receive_wire(r, make(101, sequence, timestamp, marker, ssrc, payload), false, now, ssrc);
 }
 VideoRtpPush send_rtx(VideoRtpReceiver& r, u16 rtx_sequence, u16 original, u32 timestamp, ConstSlice<u8> payload,
                       u64 now) noexcept {
-    MediaPacketLayout layout{};
-    const u32 bytes = make(102, rtx_sequence, timestamp, true, kOracleRtxSsrc, payload, true, original);
-    if (!media_packet_plaintext({wire, bytes}, &layout))
-        return VideoRtpPush::invalid;
-    return video_rtp_receive(&r, {77, kOracleSsrc, true}, layout, {wire, bytes}, now);
+    return receive_wire(r, make(102, rtx_sequence, timestamp, true, kOracleRtxSsrc, payload, true, original), true,
+                        now);
+}
+// The packet make() left in `wire` (bytes long), given a one-byte header extension block with the video orientation
+// element (4) carrying `cvo` between its fixed header and its payload.
+u32 orient(u32 bytes, u8 cvo) noexcept {
+    u8 payload[64];
+    copy_bytes(payload, wire + 12, bytes - 12);
+    wire[0] |= 0x10;
+    const u8 extension[]{0xBE, 0xDE, 0x00, 0x01, static_cast<u8>(kRtpVideoOrientationExtensionId << 4), cvo, 0, 0};
+    copy_bytes(wire + 12, extension, sizeof(extension));
+    copy_bytes(wire + 12 + sizeof(extension), payload, bytes - 12);
+    return bytes + sizeof(extension);
+}
+
+// The video orientation (CVO, 3GPP TS 26.114 7.4.5; Discord's native extension 4) turns its unit: the rotation bits
+// of the element on any of the unit's packets, retransmissions included. The camera and flip bits are not turns. A
+// unit without the element is upright.
+void test_receiver_orientation(Check check) noexcept {
+    Collector c{};
+    auto& r = receiver_storage;
+    if (!start_receiver(r, c)) {
+        check(false, "video receiver initializes");
+        return;
+    }
+    const u8 sps[]{0x67, 0x42, 0xc0, 0x1f}, idr[]{0x65, 0x88, 1, 2}, inter[]{0x41, 0x9a, 3, 4};
+    u64 now = 5'000'000;
+    receive_wire(r, make(101, 200, 0, false, kOracleSsrc, view(sps)), false, now);
+    receive_wire(r, orient(make(101, 201, 0, true, kOracleSsrc, view(idr)), 0x01), false, now);
+    video_rtp_tick(&r, now += 30'000);
+    receive_wire(r, make(101, 202, 3000, true, kOracleSsrc, view(inter)), false, now += 1000);
+    receive_wire(r, orient(make(101, 203, 6000, true, kOracleSsrc, view(inter)), 0x0F), false, now += 1000);
+    check(c.count == 3 && c.rotations[0] == 1 && c.rotations[1] == 0 && c.rotations[2] == 3,
+          "video orientation: the last packet's element turns its unit (1, then none, then 3 with C and F set)");
+    receive_wire(r, make(101, 205, 12000, true, kOracleSsrc, view(inter)), false, now += 1000);
+    const u32 bytes = orient(make(102, 9000, 9000, true, kOracleRtxSsrc, view(inter), true, 204), 0x02);
+    check(receive_wire(r, bytes, true, now += 1000) == VideoRtpPush::recovered && c.count == 5 &&
+              c.rotations[3] == 2 && c.rotations[4] == 0,
+          "video orientation: a retransmission's element turns the unit it fills");
+    video_rtp_release(&r);
 }
 
 void test_receiver_feedback(Check check) noexcept {
@@ -564,21 +594,15 @@ void test_receiver_bounds(Check check) noexcept {
         return;
     }
     u64 now = 1'000'000;
-    for (u32 i = 0; i != sizeof(payload); ++i)
-        payload[i] = static_cast<u8>(i * 7 + 1);
+    for (u32 i = 0; i != sizeof(payload); ++i) payload[i] = static_cast<u8>(i * 7 + 1);
     payload[0] = 0x7c; // FU-A, IDR, first_mb_in_slice 0.
     payload[1] = 0x85;
     payload[2] = 0x80;
     check(send(r, 10, 0, {payload, kVideoRtpPacketBytes + 1}, now) == VideoRtpPush::ignored,
           "video payloads larger than a slot are refused");
-    MediaPacketLayout layout{};
-    u32 bytes = make(96, 11, 0, true, kOracleSsrc, {payload, 4});
-    media_packet_plaintext({wire, bytes}, &layout);
-    check(video_rtp_receive(&r, {77, kOracleSsrc, false}, layout, {wire, bytes}, now) == VideoRtpPush::ignored,
+    check(receive_wire(r, make(96, 11, 0, true, kOracleSsrc, {payload, 4}), false, now) == VideoRtpPush::ignored,
           "video packets with an unnegotiated payload type are ignored");
-    bytes = make(102, 1, 0, false, kOracleRtxSsrc, {payload, 1});
-    media_packet_plaintext({wire, bytes}, &layout);
-    check(video_rtp_receive(&r, {77, kOracleSsrc, true}, layout, {wire, bytes}, now) == VideoRtpPush::padding,
+    check(receive_wire(r, make(102, 1, 0, false, kOracleRtxSsrc, {payload, 1}), true, now) == VideoRtpPush::padding,
           "RTX probe padding without an original sequence is ignored");
     video_rtp_release(&r);
 
@@ -617,7 +641,6 @@ void test_receiver_bounds(Check check) noexcept {
           "video access units over the 2 MiB cap are dropped without overrunning the frame buffer");
     send(r, static_cast<u16>(60000 + fragments), 3000, view(idr), now += 1000);
     check(c.count == 1 && c.sizes[0] == 7, "the stream recovers with the next intact keyframe");
-    // An unterminated unit longer than the window is discarded from the front.
     payload[1] = 0x85;
     send(r, static_cast<u16>(62000), 6000, {payload, 1200}, now += 1000, false);
     payload[1] = 0x05;
@@ -626,21 +649,18 @@ void test_receiver_bounds(Check check) noexcept {
     check(c.count == 1 && stream->highest + 1 - stream->base <= kVideoRtpPacketSlots &&
               stream->keyframe_needed,
           "the reorder window stays bounded when a unit never ends");
-    // A sequence jump wider than the NACK range is skipped at once.
     send(r, static_cast<u16>(62000 + kVideoRtpPacketSlots + 100 + 300), 9000, view(idr), now += 1000);
     u8 rtcp[1500];
-    bytes = video_rtp_feedback(&r, now, {rtcp, sizeof(rtcp)});
+    u32 bytes = video_rtp_feedback(&r, now, {rtcp, sizeof(rtcp)});
     check(c.count == 2 && !stream->missing &&
               !find_rtcp({rtcp, bytes}, kRtcpTransportFeedback, kRtcpFormatGenericNack),
           "wide gaps are not NACKed and do not delay the next keyframe");
-    // A sender restart (sustained old sequence numbers) resynchronizes.
     const u16 restart = static_cast<u16>(static_cast<u16>(stream->highest) - 5000);
     for (u32 i = 0; i != 130; ++i)
         send(r, static_cast<u16>(restart + i), 12000 + i * 3000, view(idr), now += 1000);
     video_rtp_tick(&r, now += 30'000);
     check(static_cast<u16>(stream->highest) == restart + 129 && c.count >= 3,
           "sustained late packets restart the sequence space");
-    // Zero-payload packets advance the sequence without a gap.
     const u16 next = static_cast<u16>(stream->highest + 1);
     check(send(r, next, 0, {payload, 0}, now += 1000, false) == VideoRtpPush::padding &&
               send(r, static_cast<u16>(next + 1), 900000, view(idr), now += 1000) == VideoRtpPush::stored &&
@@ -648,7 +668,6 @@ void test_receiver_bounds(Check check) noexcept {
           "padding packets occupy sequence numbers without creating gaps");
     video_rtp_release(&r);
 
-    // Stream table capacity and idle eviction.
     c = {};
     start_receiver(r, c);
     bool accepted = true;
@@ -678,6 +697,7 @@ void test_video_rtp_receive(Check check) noexcept {
     run_scenarios(check, av1_scenarios, sizeof(av1_scenarios) / sizeof(av1_scenarios[0]), av1_packets, av1_frames,
                   106);
     test_receiver_feedback(check);
+    test_receiver_orientation(check);
     test_receiver_bounds(check);
 }
 } // namespace maicord

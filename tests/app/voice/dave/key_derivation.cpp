@@ -15,8 +15,7 @@ void* begin_hash(Check check) noexcept {
     return hash;
 }
 void feed_hash(Check check, void* hash, u8* bytes, u32 count) noexcept {
-    if (count)
-        check(BCryptHashData(hash, bytes, count, 0) >= 0, "KDF matrix digest update");
+    if (count) check(BCryptHashData(hash, bytes, count, 0) >= 0, "KDF matrix digest update");
 }
 void finish_hash(Check check, void* hash, const char* expected_hex) noexcept {
     u8 digest[32], expected[32];
@@ -77,14 +76,11 @@ void hkdf_matrix(Check check, KdfSha256Workspace& workspace) noexcept {
     constexpr u32 info_sizes[]{0, 1, 31, 32, 33, 63, 64, 65, 255, 1025};
     constexpr u32 key_sizes[]{16, 32, 80};
     u8 key[80], info[1025], output[33];
-    for (u32 i = 0; i != sizeof(info); ++i)
-        info[i] = static_cast<u8>(i * 17 + 5);
+    for (u32 i = 0; i != sizeof(info); ++i) info[i] = static_cast<u8>(i * 17 + 5);
     void* hash = begin_hash(check);
-    if (!hash)
-        return;
+    if (!hash) return;
     for (u32 key_size : key_sizes) {
-        for (u32 i = 0; i != key_size; ++i)
-            key[i] = static_cast<u8>(i * 13 + key_size);
+        for (u32 i = 0; i != key_size; ++i) key[i] = static_cast<u8>(i * 13 + key_size);
         for (u32 info_size : info_sizes) {
             const u32 split = info_size / 2;
             const ConstSlice<u8> parts[]{{info, split}, {}, {info + split, info_size - split}};
@@ -103,18 +99,14 @@ void hkdf_matrix(Check check, KdfSha256Workspace& workspace) noexcept {
 }
 void mls_matrix(Check check, KdfSha256Workspace& workspace) noexcept {
     u8 secret[32], labels[16377], context[16385], output[40];
-    for (u32 i = 0; i != 32; ++i)
-        secret[i] = static_cast<u8>(i);
-    for (u32 i = 0; i != sizeof(labels); ++i)
-        labels[i] = static_cast<u8>(97 + i % 26);
-    for (u32 i = 0; i != sizeof(context); ++i)
-        context[i] = static_cast<u8>(i * 29 + 7);
+    for (u32 i = 0; i != 32; ++i) secret[i] = static_cast<u8>(i);
+    for (u32 i = 0; i != sizeof(labels); ++i) labels[i] = static_cast<u8>(97 + i % 26);
+    for (u32 i = 0; i != sizeof(context); ++i) context[i] = static_cast<u8>(i * 29 + 7);
     constexpr u32 label_sizes[]{0, 1, 55, 56, 57, 16375, 16376, 16377};
     constexpr u32 context_sizes[]{0, 1, 63, 64, 65, 16383, 16384, 16385};
     constexpr u32 sizes[]{12, 16, 32};
     void* hash = begin_hash(check);
-    if (!hash)
-        return;
+    if (!hash) return;
     for (u32 label_size : label_sizes)
         for (u32 context_size : context_sizes)
             for (u32 size : sizes) {
@@ -131,11 +123,9 @@ void mls_matrix(Check check, KdfSha256Workspace& workspace) noexcept {
 void ratchet(Check check, KdfSha256Workspace& workspace) noexcept {
     u8 secret[48], key[32];
     memset(secret, 0xa5, sizeof(secret));
-    for (u32 i = 0; i != 16; ++i)
-        secret[i] = static_cast<u8>(i);
+    for (u32 i = 0; i != 16; ++i) secret[i] = static_cast<u8>(i);
     void* hash = begin_hash(check);
-    if (!hash)
-        return;
+    if (!hash) return;
     for (u32 generation = 0; generation != 257; ++generation) {
         memset(key, 0xa5, sizeof(key));
         const auto step =
@@ -151,7 +141,7 @@ void ratchet(Check check, KdfSha256Workspace& workspace) noexcept {
     check(aes_gcm_initialize(&frame_key, {key, 16}).ok(),
           "DAVE derived generation key imports into frame cipher");
     if (frame_key.storage.data) {
-        u8 wire[128], output[64], scratch[64];
+        u8 wire[128], output[64];
         const u32 wire_bytes = test_unhex(dave_derived_wire, wire);
         DaveClearRange ranges[kDaveMaximumClearRanges];
         DaveFrameView view{};
@@ -161,18 +151,16 @@ void ratchet(Check check, KdfSha256Workspace& workspace) noexcept {
                   dave_frame_counter(256, view.nonce, &counter) && counter.generation == 256 &&
                   counter.value == (u64{256} << 24) + 42 && dave_replay_can_accept(replay, counter.value),
               "DAVE derived-key frame parses");
-        const auto opened = dave_frame_open(view, frame_key, replay, counter.value, scratch, output);
+        const auto opened = dave_frame_open(view, frame_key, replay, counter.value, output);
         bool correct = opened == AeadError::none && view.body_bytes == 64;
-        for (u32 i = 0; i != 64 && correct; ++i)
-            correct = output[i] == static_cast<u8>(i * 11 + 3);
-        check(correct && replay.initialized && test_filled(scratch, 64, 0),
+        for (u32 i = 0; i != 64 && correct; ++i) correct = output[i] == static_cast<u8>(i * 11 + 3);
+        check(correct && replay.initialized,
               "DAVE protocol-derived key authenticates independent encrypted frame after generation-byte "
               "wrap");
     }
     aes_gcm_release(&frame_key);
     for (const auto& vector : dave_step_vectors) {
-        for (u32 i = 0; i != 32; ++i)
-            secret[i] = static_cast<u8>(i);
+        for (u32 i = 0; i != 32; ++i) secret[i] = static_cast<u8>(i);
         u8 next[32], expected_key[16], expected_next[32];
         test_unhex(vector.key, expected_key);
         test_unhex(vector.next, expected_next);
@@ -188,8 +176,7 @@ void guards(Check check, KdfSha256Workspace& workspace) noexcept {
     auto* pages = static_cast<u8*>(
         VirtualAlloc(nullptr, usable + info.dwPageSize, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE));
     check(pages != nullptr, "KDF guard allocation");
-    if (!pages)
-        return;
+    if (!pages) return;
     DWORD previous = 0;
     const bool protected_tail = VirtualProtect(pages + usable, info.dwPageSize, PAGE_NOACCESS, &previous);
     check(protected_tail, "KDF guard protection");
@@ -229,8 +216,7 @@ void guards(Check check, KdfSha256Workspace& workspace) noexcept {
 void test_dave_key_derivation(Check check) noexcept {
     KdfSha256Workspace workspace{};
     check(kdf_sha256_initialize(&workspace).ok(), "KDF locked workspace initialization");
-    if (!workspace.storage.data)
-        return;
+    if (!workspace.storage.data) return;
     rfc_vectors(check, workspace);
     hkdf_matrix(check, workspace);
     mls_matrix(check, workspace);

@@ -14,9 +14,7 @@ struct MlsSignatureResult {
     u32 bytes;
     i32 native_status;
     MlsSignatureError error;
-    constexpr bool ok() const noexcept {
-        return error == MlsSignatureError::none;
-    }
+    constexpr bool ok() const noexcept { return error == MlsSignatureError::none; }
 };
 // SHA-256 SignContent: canonical vector("MLS 1.0 " + label), vector(a||b).
 // Two borrowed content spans avoid a concatenation allocation. Full MLS vector
@@ -35,4 +33,4 @@ MlsSignatureResult mls_sign_with_label(KdfSha256Workspace& workspace, const P256
 MlsSignatureResult mls_verify_with_label(KdfSha256Workspace& workspace, const P256Key& key,
                                          const ConstSlice<u8>& label, const ConstSlice<u8>& a,
                                          const ConstSlice<u8>& b, const ConstSlice<u8>& signature) noexcept;
-} // namespace maicord
+}

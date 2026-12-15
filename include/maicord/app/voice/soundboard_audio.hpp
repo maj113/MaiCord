@@ -17,10 +17,10 @@ inline constexpr u32 kSoundboardVolumeMaximumPercent = 100;
 // A call render this recent owns the mixer; the preview output then stays silent.
 inline constexpr u64 kSoundboardCallRenderHoldUs = 200'000;
 
-// Parses only (no decoder); `scratch` needs kSoundboardProbeScratchBytes for
-// Ogg pages that continue packets.
+// The scratch of the Ogg packets that continue on a later page. The probe parses only (no decoder) and accepts the
+// packets that fit it.
 inline constexpr u32 kSoundboardProbeScratchBytes = 61'440;
-SoundboardFileInfo soundboard_probe_file(ConstSlice<u8> file, Slice<u8> scratch) noexcept;
+SoundboardFileInfo soundboard_probe_file(ConstSlice<u8> file) noexcept;
 
 // Immutable decoded PCM (interleaved stereo, 48 kHz). Reference counted: the
 // cache holds one reference and every playing voice another.
@@ -41,15 +41,13 @@ void soundboard_clip_release(SoundboardClip*) noexcept;
 struct SoundboardCache {
     SoundboardClip* entries[kSoundboardCacheEntries];
     u32 count;
-    u32 budget_bytes;
     u64 bytes;
     u64 tick;
 };
-void soundboard_cache_initialize(SoundboardCache*, u32 budget_bytes = kSoundboardCacheBudgetBytes) noexcept;
 // Borrowed (the cache keeps its reference); refreshes recency.
 SoundboardClip* soundboard_cache_find(SoundboardCache*, u64 sound_id) noexcept;
 // Takes over the caller's reference. Evicts least recently used clips until
-// the new one fits; false (and the clip released) when it alone exceeds the budget.
+// the new one fits; false for a null clip.
 bool soundboard_cache_insert(SoundboardCache*, SoundboardClip*) noexcept;
 void soundboard_cache_remove(SoundboardCache*, u64 sound_id) noexcept;
 void soundboard_cache_clear(SoundboardCache*) noexcept;
@@ -60,8 +58,8 @@ struct SoundboardVoice {
     u32 position;
     u32 gain_q16; // The sound's own volume (per-mille) in Q16.
 };
-// Shared by the module (play/stop/settings) and an audio thread (render);
-// play, stop and render take the one short lock. The volume is one word with no lock.
+// Shared by the module (play/stop/settings) and an audio thread (render); play takes the one short lock, render and
+// stop take it only while a voice plays. The volume, the count and the call render time are words read without it.
 // Zero-initialized is valid (empty, volume 100 %).
 struct SoundboardMixer {
     SrwLock lock;
@@ -81,4 +79,4 @@ void soundboard_mixer_set_volume(SoundboardMixer*, u32 percent) noexcept;
 void soundboard_mixer_stop(SoundboardMixer*, u64 user_id) noexcept;
 u32 soundboard_mixer_active(SoundboardMixer*) noexcept;
 bool soundboard_mixer_call_rendering(SoundboardMixer*, u64 now_us) noexcept;
-} // namespace maicord
+}

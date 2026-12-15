@@ -10,17 +10,12 @@ constexpr u32 kOffsetMask = (1u << kOffsetBits) - 1;
 constexpr u8 kSenderExternal = 2;
 constexpr u8 kContentProposal = 2;
 
-u32 entry_offset(const MlsProposalCacheEntry& entry) noexcept {
-    return entry.location & kOffsetMask;
-}
-u32 entry_bytes(const MlsProposalCacheEntry& entry) noexcept {
-    return (entry.location >> kOffsetBits) + 1;
-}
+u32 entry_offset(const MlsProposalCacheEntry& entry) noexcept { return entry.location & kOffsetMask; }
+u32 entry_bytes(const MlsProposalCacheEntry& entry) noexcept { return (entry.location >> kOffsetBits) + 1; }
 bool find(const MlsProposalCache& cache, const u8* reference, u32* index) noexcept {
     for (u32 i = 0; i != cache.entry_count; ++i)
         if (mls_equal(cache.entries[i].reference, reference, kMlsHashBytes)) {
-            if (index)
-                *index = i;
+            if (index) *index = i;
             return true;
         }
     return false;
@@ -49,8 +44,7 @@ inline MlsStatus insert(MlsProposalCache& cache, ConstSlice<u8> message, const M
     return MlsStatus::ok;
 }
 inline void remove(MlsProposalCache& cache, u32 index) noexcept {
-    for (u32 i = index; i + 1 < cache.entry_count; ++i)
-        cache.entries[i] = cache.entries[i + 1];
+    for (u32 i = index; i + 1 < cache.entry_count; ++i) cache.entries[i] = cache.entries[i + 1];
     --cache.entry_count;
     u32 used = 0;
     for (u32 i = 0; i != cache.entry_count; ++i)
@@ -69,12 +63,11 @@ MlsStatus parse_entry(KdfSha256Workspace& kdf, const MlsProposalCache& cache, u3
         status = MlsStatus::malformed;
     return status;
 }
-} // namespace
+}
 
 MlsStatus mls_proposal_parse(KdfSha256Workspace& kdf, ConstSlice<u8> input, const MlsExternalSender* sender,
                              MlsProposal* proposal, u32* consumed) noexcept {
-    if (!input.count || (sender && !sender->signature_key))
-        return MlsStatus::invalid_argument;
+    if (!input.count || (sender && !sender->signature_key)) return MlsStatus::invalid_argument;
     reset_value(proposal);
     *consumed = 0;
     input.count = minimum(input.count, kMlsMaxProposalBytes);
@@ -104,8 +97,7 @@ MlsStatus mls_proposal_parse(KdfSha256Workspace& kdf, ConstSlice<u8> input, cons
         reader.take(package_bytes);
     } else if (candidate.type == kMlsProposalRemove)
         candidate.removed_leaf = static_cast<u32>(reader.integer(4));
-    else
-        return MlsStatus::malformed;
+    else return MlsStatus::malformed;
     const u32 tbs_bytes = reader.used;
     const auto signature = reader.vector();
     if (reader.error != MlsWireError::none || signature.count < 8 || signature.count > kMlsSignatureMaximum)
@@ -143,10 +135,8 @@ MlsStatus mls_proposal_cache_apply(KdfSha256Workspace& kdf, MlsProposalCache* ca
     MlsReader reader{input};
     const auto revoke = reader.integer(1);
     const auto items = reader.vector();
-    if (!mls_done(reader) || revoke > 1)
-        return MlsStatus::malformed;
+    if (!mls_done(reader) || revoke > 1) return MlsStatus::malformed;
     if (revoke) {
-        // Every reference must be known and unique before anything is removed.
         MlsReader check{items};
         while (check.error == MlsWireError::none && check.used < items.count) {
             const auto reference = check.vector();
@@ -156,20 +146,16 @@ MlsStatus mls_proposal_cache_apply(KdfSha256Workspace& kdf, MlsProposalCache* ca
             MlsReader prior{{items.data, check.used - mls_varint_size(kMlsHashBytes) - kMlsHashBytes}};
             while (prior.used < prior.input.count) {
                 const auto earlier = prior.vector();
-                if (prior.error != MlsWireError::none)
-                    return MlsStatus::malformed;
-                if (mls_equal(earlier.data, reference.data, kMlsHashBytes))
-                    return MlsStatus::malformed;
+                if (prior.error != MlsWireError::none) return MlsStatus::malformed;
+                if (mls_equal(earlier.data, reference.data, kMlsHashBytes)) return MlsStatus::malformed;
             }
         }
-        if (check.error != MlsWireError::none)
-            return MlsStatus::malformed;
+        if (check.error != MlsWireError::none) return MlsStatus::malformed;
         MlsReader apply{items};
         while (apply.used < items.count) {
             const auto reference = apply.vector();
             u32 index = 0;
-            if (!find(*cache, reference.data, &index))
-                return MlsStatus::malformed;
+            if (!find(*cache, reference.data, &index)) return MlsStatus::malformed;
             remove(*cache, index);
         }
         return MlsStatus::ok;
@@ -181,8 +167,7 @@ MlsStatus mls_proposal_cache_apply(KdfSha256Workspace& kdf, MlsProposalCache* ca
         u32 consumed = 0;
         status = mls_proposal_parse(kdf, {items.data + offset, items.count - offset}, &sender, &proposal,
                                     &consumed);
-        if (status != MlsStatus::ok)
-            break;
+        if (status != MlsStatus::ok) break;
         if (proposal.type == kMlsProposalAdd && recognized.data) {
             bool known = false;
             for (u32 i = 0; i != recognized.count && !known; ++i)
@@ -214,8 +199,7 @@ MlsStatus mls_proposal_cache_resolve(KdfSha256Workspace& kdf, const MlsProposalC
         if (const auto status = mls_commit_reference_next(references, &offset, &reference, &has);
             status != MlsStatus::ok)
             return status;
-        if (!has)
-            break;
+        if (!has) break;
         ++required;
     }
     if (required > proposals.count) {
@@ -236,15 +220,11 @@ MlsStatus mls_proposal_cache_resolve(KdfSha256Workspace& kdf, const MlsProposalC
             break;
         }
         for (u32 i = 0; i != used; ++i)
-            if (mls_equal(proposals[i].reference, reference, kMlsHashBytes))
-                status = MlsStatus::malformed;
-        if (status == MlsStatus::ok)
-            status = parse_entry(kdf, cache, index, &proposals[used]);
-        if (status == MlsStatus::ok)
-            ++used;
+            if (mls_equal(proposals[i].reference, reference, kMlsHashBytes)) status = MlsStatus::malformed;
+        if (status == MlsStatus::ok) status = parse_entry(kdf, cache, index, &proposals[used]);
+        if (status == MlsStatus::ok) ++used;
     }
-    if (status != MlsStatus::ok)
-        return status;
+    if (status != MlsStatus::ok) return status;
     *count = used;
     return MlsStatus::ok;
 }
@@ -253,8 +233,7 @@ MlsStatus mls_proposal_cache_resolve_all(KdfSha256Workspace& kdf, const MlsPropo
     if (!cache.storage || !cache.entries || (!proposals.data && proposals.count))
         return MlsStatus::invalid_argument;
     *count = cache.entry_count;
-    if (proposals.count < cache.entry_count)
-        return MlsStatus::buffer_too_small;
+    if (proposals.count < cache.entry_count) return MlsStatus::buffer_too_small;
     *count = 0;
     for (u32 i = 0; i != cache.entry_count; ++i)
         if (const auto status = parse_entry(kdf, cache, i, &proposals[i]); status != MlsStatus::ok)
@@ -262,4 +241,4 @@ MlsStatus mls_proposal_cache_resolve_all(KdfSha256Workspace& kdf, const MlsPropo
     *count = cache.entry_count;
     return MlsStatus::ok;
 }
-} // namespace maicord
+}

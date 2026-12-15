@@ -5,6 +5,7 @@
 
 #include "maicord/sys/winsock.hpp"
 #include "../../support/dave_decrypt_fake.hpp"
+#include "../../support/voice_audio_output_fake.hpp"
 #include "../../support/net_address.hpp"
 
 namespace maicord {
@@ -22,8 +23,8 @@ struct Capture {
     bool fail;
 };
 Capture captured;
-DaveMediaResult capture(VoiceConnection*, const VoiceReceivedPacket&, ConstSlice<u8> frame, Slice<u8>,
-                        Slice<u8> output, u64) noexcept {
+DaveMediaResult capture(VoiceConnection*, const VoiceReceivedPacket&, ConstSlice<u8> frame, Slice<u8> output,
+                        u64) noexcept {
     ++captured.calls;
     DaveMediaResult result{};
     if (captured.fail || frame.count > sizeof(captured.frame)) {
@@ -45,19 +46,16 @@ u32 rtp(u8* out, u8 type, u16 sequence, u32 csrcs, u32 extension_words, ConstSli
     byte_store_be32(out + 4, sequence * 960u);
     byte_store_be32(out + 8, kSsrc);
     u32 at = 12;
-    for (u32 i = 0; i < csrcs; ++i, at += 4)
-        byte_store_be32(out + at, 0x11111111u * (i + 1));
+    for (u32 i = 0; i < csrcs; ++i, at += 4) byte_store_be32(out + at, 0x11111111u * (i + 1));
     if (extension_words) {
         out[at] = 0xbe, out[at + 1] = 0xde;
         store_be16(out + at + 2, static_cast<u16>(extension_words));
         at += 4;
-        for (u32 i = 0; i < extension_words * 4; ++i)
-            out[at++] = static_cast<u8>(0xe0 + i);
+        for (u32 i = 0; i < extension_words * 4; ++i) out[at++] = static_cast<u8>(0xe0 + i);
     }
     copy_bytes(out + at, payload.data, payload.count);
     at += payload.count;
-    for (u8 i = 0; i < padding; ++i)
-        out[at++] = i + 1 == padding ? padding : 0;
+    for (u8 i = 0; i < padding; ++i) out[at++] = i + 1 == padding ? padding : 0;
     return at;
 }
 VoiceReceivedPacket received(ConstSlice<u8> plain, VoiceSourceKind kind = VoiceSourceKind::audio) noexcept {
@@ -131,8 +129,6 @@ void test_rtp_vectors(Check check) noexcept {
           "Voice receive RTP: stopped playback ignores media");
     g_dave_decrypt_fake = {};
 }
-// Loopback UDP -> transport decrypt -> RTP strip -> DAVE passthrough ->
-// jitter -> Opus -> mixer, compared with direct playback of the same packets.
 struct Loopback {
     NetworkLoop loop;
     VoiceUdpDiscovery discovery;
@@ -154,11 +150,9 @@ bool dispatch(void* context, ConstSlice<u8> bytes, const VoicePacketResult& resu
 bool pump(Loopback& value, bool (*done)(const Loopback&) noexcept) noexcept {
     const u64 deadline = GetTickCount64() + 5000;
     while (!done(value)) {
-        if (GetTickCount64() >= deadline)
-            return false;
+        if (GetTickCount64() >= deadline) return false;
         const auto next = network_loop_poll(&value.loop, 100);
-        if (next.state == NetworkPollState::error)
-            return false;
+        if (next.state == NetworkPollState::error) return false;
         if (next.state == NetworkPollState::completion) {
             voice_udp_media_completion(&value.media, next.completion);
             voice_udp_completion(&value.discovery, next.completion, GetTickCount64());
@@ -175,8 +169,8 @@ void test_loopback(Check check) noexcept {
         return;
     }
     g_dave_decrypt_fake.decrypt = [](VoiceConnection*, const VoiceReceivedPacket& packet, ConstSlice<u8> frame,
-                                     Slice<u8> scratch, Slice<u8> output, u64 now_ms) noexcept {
-        return dave_session_decrypt(&value.dave, packet.source.user_id, frame, now_ms, scratch, output);
+                                     Slice<u8> output, u64 now_ms) noexcept {
+        return dave_session_decrypt(&value.dave, packet.source.user_id, frame, now_ms, output);
     };
     sockaddr_in address{};
     address.sin_family = AF_INET;
@@ -185,8 +179,7 @@ void test_loopback(Check check) noexcept {
     const SOCKET peer = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
     const DWORD timeout = 2000;
     u8 secret[32], wire[512], plain[256], opus[128];
-    for (u32 i = 0; i < 32; ++i)
-        secret[i] = static_cast<u8>(0x40 + i);
+    for (u32 i = 0; i < 32; ++i) secret[i] = static_cast<u8>(0x40 + i);
     sockaddr_in client{};
     i32 client_bytes = sizeof(client);
     bool ok = peer != INVALID_SOCKET && bind(peer, reinterpret_cast<const sockaddr*>(&address), address_bytes) == 0 &&
@@ -249,14 +242,44 @@ void test_loopback(Check check) noexcept {
     g_dave_decrypt_fake = {};
     voice_packet_release(&value.receiver);
     voice_packet_release(&value.sender);
-    if (peer != INVALID_SOCKET)
-        closesocket(peer);
-    if (drained)
-        network_loop_release(&value.loop);
+    if (peer != INVALID_SOCKET) closesocket(peer);
+    if (drained) network_loop_release(&value.loop);
+}
+// A watched stream (output_on_audio) on attached media: its output opens with the first audio packet.
+void test_stream_output(Check check) noexcept {
+    static VoiceReceive receive;
+    static VoiceConnection connection;
+    static const GatewayVoiceControl voice{};
+    connection.socket.phase = VoiceSocketPhase::open;
+    receive.media_revision = connection.ready_revision = 1;
+    captured = {};
+    g_dave_decrypt_fake.decrypt = capture;
+    check(voice_playback_initialize(&receive.playback), "Stream output: playback initializes");
+    const u32 starts = g_voice_audio_output_starts;
+    const u8 payload[]{0xfc, 1, 2, 3, 4, 5, 6, 7, 8, 9};
+    u8 plain[64];
+    u32 bytes = rtp(plain, kVoiceOpusPayloadType, 1, 0, 0, {payload, 10});
+    const u8 rtcp[]{0x80, 200, 0, 1, 0, 0, 0, 1};
+    voice_receive_packet(&receive, received({plain, bytes}, VoiceSourceKind::video), {plain, bytes}, 1000);
+    voice_receive_packet(&receive, received({rtcp, 8}), {rtcp, 8}, 1000);
+    for (u64 now_ms = 1; now_ms != 50; ++now_ms) voice_receive_drive(&receive, &connection, voice, now_ms, true);
+    check(!voice_audio_output_running(receive.output) && g_voice_audio_output_starts == starts,
+          "Stream output: a stream without audio opens no output");
+    bytes = rtp(plain, kVoiceOpusPayloadType, 2, 0, 0, {payload, 10});
+    check(voice_receive_packet(&receive, received({plain, bytes}), {plain, bytes}, 60'000) ==
+              VoiceReceiveResult::queued,
+          "Stream output: the first audio packet is queued");
+    voice_receive_drive(&receive, &connection, voice, 60, true);
+    voice_receive_drive(&receive, &connection, voice, 61, true);
+    check(voice_audio_output_running(receive.output) && g_voice_audio_output_starts == starts + 1,
+          "Stream output: the first audio packet opens the output once");
+    voice_receive_stop(&receive);
+    g_dave_decrypt_fake = {};
 }
 } // namespace
 void test_voice_receive(Check check) noexcept {
     test_rtp_vectors(check);
     test_loopback(check);
+    test_stream_output(check);
 }
 } // namespace maicord

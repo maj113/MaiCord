@@ -71,8 +71,9 @@ struct VoiceConnection {
     u64 reconnect_since_ms; // When the first of reconnect_attempts was planned.
     // DAVE E2EE for this call. Gateway callbacks may not send, so replies are
     // queued as complete WebSocket payloads and flushed by drive in order.
+    // They are public MLS messages and transition replies, each in pages of its own.
     DaveSession dave_session;
-    SecureBuffer dave_outbox[kVoiceDaveOutbox];
+    Slice<u8> dave_outbox[kVoiceDaveOutbox];
     bool dave_outbox_binary[kVoiceDaveOutbox];
     u64 dave_group_id, dave_user_id;
     u32 dave_outbox_head, dave_outbox_count, dave_external_sender_bytes;
@@ -194,14 +195,12 @@ void voice_connection_set_sink_wants(VoiceConnection* connection, u8 any_quality
 // be decoded. Unmarked frames pass only within the session's passthrough window.
 DaveMediaResult voice_connection_dave_decrypt(VoiceConnection* connection,
                                               const VoiceReceivedPacket& packet, ConstSlice<u8> frame,
-                                              Slice<u8> scratch, Slice<u8> output, u64 now_ms) noexcept;
+                                              Slice<u8> output, u64 now_ms) noexcept;
 // Video: one assembled frame (Annex B after RTP depacketization) from media
 // SSRC ssrc, which must still map to user_id's camera/screen source. Audio and
 // video of a sender share its DAVE epoch, ratchet and replay window.
 DaveMediaResult voice_connection_dave_decrypt_frame(VoiceConnection* connection, u64 user_id, u32 ssrc,
-                                                    ConstSlice<u8> frame, Slice<u8> scratch, Slice<u8> output,
-                                                    u64 now_ms) noexcept;
-// Gateway event handler of the voice socket (exposed for scripted tests).
+                                                    ConstSlice<u8> frame, Slice<u8> output, u64 now_ms) noexcept;
 bool voice_connection_event(VoiceConnection* connection, const VoiceSessionEvent& event) noexcept;
 // DAVE signaling steps run from the socket callback: they update the call's
 // session and queue replies (key package, commit/welcome, ready, invalid
@@ -222,4 +221,4 @@ bool voice_connection_dave_flush(VoiceConnection* connection, u64 now_ms) noexce
 void voice_connection_dave_reset(VoiceConnection* connection) noexcept;
 VoiceParticipantsResult voice_connection_participant(VoiceConnection* connection, u8 opcode, JsonValue data,
                                                      Slice<u32> scratch, u32 maximum_depth) noexcept;
-} // namespace maicord
+}

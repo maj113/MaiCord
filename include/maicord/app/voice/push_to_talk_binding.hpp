@@ -15,4 +15,4 @@ inline void voice_push_to_talk_binding_update(bool, VoiceInputMode, u8) noexcept
 void voice_push_to_talk_binding_update(bool in_call, VoiceInputMode mode, u8 key) noexcept;
 #endif
 
-} // namespace maicord
+}

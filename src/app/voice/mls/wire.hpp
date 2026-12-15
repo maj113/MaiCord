@@ -1,5 +1,4 @@
 #pragma once
-// Internal helpers shared by the DAVE MLS group implementation.
 #include "maicord/app/voice/dave/key_derivation.hpp"
 #include "maicord/app/voice/mls/tree.hpp"
 #include "maicord/core/byte_order.hpp"
@@ -9,15 +8,12 @@
 #include "../../shell/byte_views.hpp"
 
 namespace maicord {
-inline u32 mls_varint_size(u32 value) noexcept {
-    return value < 64 ? 1u : value < 16384 ? 2u : 4u;
-}
+inline u32 mls_varint_size(u32 value) noexcept { return value < 64 ? 1u : value < 16384 ? 2u : 4u; }
 __declspec(noinline) inline bool mls_equal(const void* left, const void* right, u32 bytes) noexcept {
     const volatile u8* a = static_cast<const u8*>(left);
     const volatile u8* b = static_cast<const u8*>(right);
     u32 difference = 0;
-    for (u32 i = 0; i != bytes; ++i)
-        difference |= a[i] ^ b[i];
+    for (u32 i = 0; i != bytes; ++i) difference |= a[i] ^ b[i];
     return difference == 0;
 }
 inline bool mls_done(const MlsReader& reader) noexcept {
@@ -26,25 +22,20 @@ inline bool mls_done(const MlsReader& reader) noexcept {
 // A P-256 SEC1 uncompressed point vector; null after any failure.
 __declspec(noinline) inline const u8* mls_read_point(MlsReader& reader) noexcept {
     const auto point = reader.vector();
-    if (reader.error != MlsWireError::none)
-        return nullptr;
+    if (reader.error != MlsWireError::none) return nullptr;
     if (point.count != kMlsPointBytes || point.data[0] != 4) {
-        reader.fail(MlsWireError::malformed, reader.used);
+        reader.fail(MlsWireError::malformed);
         return nullptr;
     }
     return point.data;
 }
-inline void mls_store_be64(u64 value, u8* output) noexcept {
-    byte_store_le64(output, byte_swap(value));
-}
+inline void mls_store_be64(u64 value, u8* output) noexcept { byte_store_le64(output, byte_swap(value)); }
 // Sorted big-endian u32 list membership (unmerged leaves).
 __declspec(noinline) inline bool mls_u32_list_contains(ConstSlice<u8> values, u32 target) noexcept {
     for (u32 i = 0; i + 4 <= values.count; i += 4) {
         const u32 value = byte_load_be32(values.data + i);
-        if (value == target)
-            return true;
-        if (value > target)
-            return false;
+        if (value == target) return true;
+        if (value > target) return false;
     }
     return false;
 }
@@ -57,12 +48,9 @@ struct MlsWriter {
     MlsWriter(const Slice<u8>& output) noexcept
         : data(output.data), capacity(output.count), used(0), status() {
     }
-    bool ok() const noexcept {
-        return status == MlsStatus::ok;
-    }
+    bool ok() const noexcept { return status == MlsStatus::ok; }
     __declspec(noinline) void bytes(const void* value, u32 count) noexcept {
-        if (status != MlsStatus::ok)
-            return;
+        if (status != MlsStatus::ok) return;
         if (count > capacity - used) {
             status = MlsStatus::buffer_too_small;
             return;
@@ -71,10 +59,8 @@ struct MlsWriter {
         used += count;
     }
     void skip(u32 count) noexcept {
-        if (status == MlsStatus::ok && count > capacity - used)
-            status = MlsStatus::buffer_too_small;
-        else if (status == MlsStatus::ok)
-            used += count;
+        if (status == MlsStatus::ok && count > capacity - used) status = MlsStatus::buffer_too_small;
+        else if (status == MlsStatus::ok) used += count;
     }
     __declspec(noinline) void integer(u64 value, u32 count) noexcept {
         // The low count bytes, big-endian: the tail of the swapped value.
@@ -85,8 +71,7 @@ struct MlsWriter {
     __declspec(noinline) void varint(u32 value) noexcept {
         u8 encoded[4];
         const u32 count = mls_vector_length(value, encoded);
-        if (!count && status == MlsStatus::ok)
-            status = MlsStatus::invalid_argument;
+        if (!count && status == MlsStatus::ok) status = MlsStatus::invalid_argument;
         bytes(encoded, count);
     }
     void vector(const void* value, u32 count) noexcept {
@@ -99,9 +84,7 @@ struct MlsWriter {
 struct MlsWipe {
     void* data;
     u32 bytes;
-    ~MlsWipe() {
-        secure_clear_bytes(data, bytes);
-    }
+    ~MlsWipe() { secure_clear_bytes(data, bytes); }
 };
 
 inline MlsStatus mls_status(const KdfResult& result) noexcept {
@@ -125,8 +108,7 @@ MlsStatus mls_derive_secret(KdfSha256Workspace& kdf, const u8* secret, const cha
     u8 derived[kMlsHashBytes];
     const auto status = mls_status(
         mls_expand_label(kdf, {secret, kMlsHashBytes}, text_bytes(label), {}, {derived, kMlsHashBytes}));
-    if (status == MlsStatus::ok)
-        copy_bytes(output, derived, kMlsHashBytes);
+    if (status == MlsStatus::ok) copy_bytes(output, derived, kMlsHashBytes);
     secure_clear_bytes(derived, sizeof(derived));
     return status;
 }
@@ -134,11 +116,9 @@ inline MlsStatus mls_hash(KdfSha256Workspace& kdf, const ConstSlice<ConstSlice<u
                           u8* output) noexcept {
     u8 digest[kMlsHashBytes];
     const auto status = mls_status(sha256(kdf, parts, {digest, kMlsHashBytes}));
-    if (status == MlsStatus::ok)
-        copy_bytes(output, digest, kMlsHashBytes);
+    if (status == MlsStatus::ok) copy_bytes(output, digest, kMlsHashBytes);
     return status;
 }
-// VerifyWithLabel against an encoded P-256 point, importing it for one call.
 MlsStatus mls_verify_point(KdfSha256Workspace& kdf, const u8* signature_key, const ConstSlice<u8>& label,
                            const ConstSlice<u8>& a, const ConstSlice<u8>& b,
                            const ConstSlice<u8>& signature) noexcept;
@@ -152,4 +132,4 @@ inline u32 mls_leaf_binding(const u8* group_id, u32 leaf_index, u8* output) noex
     byte_store_be32(output + 9, leaf_index);
     return 13;
 }
-} // namespace maicord
+}

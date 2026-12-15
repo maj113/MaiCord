@@ -3,7 +3,7 @@
 
 namespace maicord {
 // Candidate SHA-256 epoch material, not proof of an authenticated MLS state.
-// Keep these values in caller-owned locked storage and erase them when done.
+// Keep these values in caller-owned secure storage and erase them when done.
 // Only the outputs DAVE reads: no PrivateMessage (sender data, encryption),
 // external commits, resumption PSKs or epoch authenticator.
 struct MlsEpochSecrets {
@@ -32,4 +32,4 @@ KdfResult mls_epoch_from_joiner(KdfSha256Workspace& workspace, ConstSlice<u8> jo
 // is exactly 32 bytes; excess capacity preserved, input alias follows SHA contract.
 KdfResult mls_transcript_interim(KdfSha256Workspace& workspace, ConstSlice<u8> confirmed_hash,
                                  ConstSlice<u8> confirmation_tag, Slice<u8> output) noexcept;
-} // namespace maicord
+}

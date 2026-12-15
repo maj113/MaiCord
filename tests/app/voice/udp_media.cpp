@@ -12,15 +12,13 @@ namespace maicord {
 namespace {
 using Check = void (*)(bool, const char*) noexcept;
 #include "../../data/voice_packet_vectors.hpp"
-bool zero(const u8* bytes, u32 count) noexcept {
-    return test_filled(bytes, count, 0);
-}
+bool zero(const u8* bytes, u32 count) noexcept { return test_filled(bytes, count, 0); }
 struct Consumer {
     Check check;
     VoiceUdpMedia* media;
     ConstSlice<u8> expected;
     u32 calls;
-    bool stop, reject;
+    bool stop;
 };
 bool receive(void* context, ConstSlice<u8> packet, const VoicePacketResult& result) noexcept {
     auto& consumer = *static_cast<Consumer*>(context);
@@ -34,7 +32,7 @@ bool receive(void* context, ConstSlice<u8> packet, const VoicePacketResult& resu
                            bytes_equal(packet.data, consumer.expected.data, packet.count),
                        "UDP callback stop defers retirement until borrowed plaintext is returned");
     }
-    return !consumer.reject;
+    return true;
 }
 void deliver(VoiceUdpMedia& media, VoiceUdpDiscovery& discovery,
              const NetworkCompletion& completion) noexcept {
@@ -46,28 +44,21 @@ bool drain(VoiceUdpMedia& media, VoiceUdpDiscovery& discovery, NetworkLoop& loop
     voice_udp_close(&discovery);
     const auto deadline = GetTickCount64() + 5000;
     while (!voice_udp_drained(discovery) || !voice_udp_media_drained(media)) {
-        if (GetTickCount64() >= deadline)
-            return false;
+        if (GetTickCount64() >= deadline) return false;
         const auto next = network_loop_poll(&loop, 100);
-        if (next.state == NetworkPollState::error)
-            return false;
-        if (next.state == NetworkPollState::completion)
-            deliver(media, discovery, next.completion);
+        if (next.state == NetworkPollState::error) return false;
+        if (next.state == NetworkPollState::completion) deliver(media, discovery, next.completion);
     }
     return true;
 }
-// Waits for the consumer to see `receives` packets, for no send to be pending and for `rejected` drops.
 bool until(VoiceUdpMedia& media, VoiceUdpDiscovery& discovery, NetworkLoop& loop, const Consumer& consumer,
            u32 receives, u64 rejected) noexcept {
     const auto deadline = GetTickCount64() + 5000;
     while (consumer.calls < receives || media.send_bytes || media.rejected_packets < rejected) {
-        if (!media.discovery || media.stopping || GetTickCount64() >= deadline)
-            return false;
+        if (!media.discovery || media.stopping || GetTickCount64() >= deadline) return false;
         const auto next = network_loop_poll(&loop, 100);
-        if (next.state == NetworkPollState::error)
-            return false;
-        if (next.state == NetworkPollState::completion)
-            deliver(media, discovery, next.completion);
+        if (next.state == NetworkPollState::error) return false;
+        if (next.state == NetworkPollState::completion) deliver(media, discovery, next.completion);
     }
     return true;
 }
@@ -90,19 +81,8 @@ void loopback(Check check, u32 index, i32 family, u32 mode) noexcept {
         check(false, "UDP media loop startup");
         return;
     }
-    sockaddr_storage address{};
-    i32 address_bytes;
-    if (family == AF_INET) {
-        auto* a = reinterpret_cast<sockaddr_in*>(&address);
-        a->sin_family = AF_INET;
-        a->sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-        address_bytes = sizeof(*a);
-    } else {
-        auto* a = reinterpret_cast<sockaddr_in6*>(&address);
-        a->sin6_family = AF_INET6;
-        a->sin6_addr = in6addr_loopback;
-        address_bytes = sizeof(*a);
-    }
+    sockaddr_storage address;
+    i32 address_bytes = test_loopback_address(family, &address);
     SOCKET peer = socket(family, SOCK_DGRAM, IPPROTO_UDP);
     const DWORD timeout = 2000;
     bool ok = peer != INVALID_SOCKET &&
@@ -112,8 +92,7 @@ void loopback(Check check, u32 index, i32 family, u32 mode) noexcept {
                          sizeof(timeout)) == 0;
     check(ok, "UDP media IPv4/IPv6 peer binding");
     u8 secret[32], plain[128], wire[512], expected[256];
-    for (u32 i = 0; i != 32; ++i)
-        secret[i] = static_cast<u8>(i);
+    for (u32 i = 0; i != 32; ++i) secret[i] = static_cast<u8>(i);
     Consumer consumer{check, &media};
     sockaddr_storage client{};
     i32 client_bytes = sizeof(client);
@@ -199,12 +178,10 @@ void loopback(Check check, u32 index, i32 family, u32 mode) noexcept {
                 check(ok && consumer.calls == ordinal && zero(rx, wire_bytes) &&
                           discovery.socket.receive_pending && !discovery.socket.send_pending,
                       "UDP media dispatches then erases the used receive buffer and rearms without a timer");
-                if (!ok)
-                    break;
+                if (!ok) break;
             }
         }
         if (ok && slots > 1) {
-            // A burst arrives while several reads are posted; each slot rearms.
             const auto& vector = packet_vectors[0];
             const u32 wire_bytes =
                 test_unhex(mode == voice_transport_aes256_gcm_rtpsize ? vector.aes : vector.xchacha, expected);
@@ -299,10 +276,8 @@ void loopback(Check check, u32 index, i32 family, u32 mode) noexcept {
         }
     }
     voice_packet_release(&key);
-    if (peer != INVALID_SOCKET)
-        closesocket(peer);
-    if (voice_udp_drained(discovery) && voice_udp_media_drained(media))
-        network_loop_release(&loop);
+    if (peer != INVALID_SOCKET) closesocket(peer);
+    if (voice_udp_drained(discovery) && voice_udp_media_drained(media)) network_loop_release(&loop);
 }
 } // namespace
 void test_voice_udp_media(Check check) noexcept {

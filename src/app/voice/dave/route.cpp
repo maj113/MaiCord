@@ -5,8 +5,7 @@
 
 namespace maicord {
 VoiceDaveRoute voice_dave_route_binary(const VoiceGatewayBinary& frame) noexcept {
-    if (frame.opcode < 21 || frame.opcode > 31)
-        return VoiceDaveRoute::not_dave;
+    if (frame.opcode < 21 || frame.opcode > 31) return VoiceDaveRoute::not_dave;
     switch (static_cast<VoiceDaveOpcode>(frame.opcode)) {
     case VoiceDaveOpcode::mls_external_sender:
     case VoiceDaveOpcode::mls_proposals:
@@ -15,8 +14,7 @@ VoiceDaveRoute voice_dave_route_binary(const VoiceGatewayBinary& frame) noexcept
     case VoiceDaveOpcode::mls_welcome:
         // Both begin with a big-endian uint16 transition ID.
         return frame.data.count > 2 ? VoiceDaveRoute::deferred : VoiceDaveRoute::rejected;
-    default:
-        return VoiceDaveRoute::rejected;
+    default: return VoiceDaveRoute::rejected;
     }
 }
 
@@ -30,16 +28,12 @@ bool command_field(void* opaque, JsonString name, JsonValue value) noexcept {
     const Utf8View names[]{utf8_literal("transition_id"), utf8_literal("protocol_version"),
                            utf8_literal("epoch")};
     u32 index = 0;
-    while (index != 3 && !json_string_equals_ascii(name, names[index]))
-        ++index;
-    if (index == 3)
-        return true;
-    if (read.seen & (1u << index))
-        return false;
+    while (index != 3 && !json_string_equals_ascii(name, names[index])) ++index;
+    if (index == 3) return true;
+    if (read.seen & (1u << index)) return false;
     read.seen |= 1u << index;
     u64 number = 0;
-    if (!json_value_to_u64(value, &number) || (index != 2 && number > 65535))
-        return false;
+    if (!json_value_to_u64(value, &number) || (index != 2 && number > 65535)) return false;
     auto& command = read.command;
     if (index == 0) {
         command.transition_id = static_cast<u16>(number);
@@ -53,7 +47,7 @@ bool command_field(void* opaque, JsonString name, JsonValue value) noexcept {
     }
     return true;
 }
-} // namespace
+}
 GatewayEventDecodeResult voice_dave_decode_command(u8 opcode, JsonValue data, Slice<u32> scratch,
                                                    u32 maximum_depth, VoiceDaveCommand* output) noexcept {
     if (data.kind != JsonValueKind::object)
@@ -75,16 +69,14 @@ GatewayEventDecodeResult voice_dave_decode_command(u8 opcode, JsonValue data, Sl
                           : opcode == static_cast<u8>(VoiceDaveOpcode::prepare_epoch)
                               ? command.has_version && command.has_epoch
                               : false;
-    if (!complete)
-        return {data.source_offset, GatewayEventDecodeError::missing_required_field};
+    if (!complete) return {data.source_offset, GatewayEventDecodeError::missing_required_field};
     *output = command;
     return {};
 }
 u32 voice_dave_write_transition(VoiceDaveOpcode opcode, u16 transition_id, u8* output) noexcept {
     u32 used = 0;
     const auto append = [&](const char* value) noexcept {
-        while (*value)
-            output[used++] = static_cast<u8>(*value++);
+        while (*value) output[used++] = static_cast<u8>(*value++);
     };
     append(opcode == VoiceDaveOpcode::transition_ready ? "{\"op\":23,\"d\":{\"transition_id\":"
                                                        : "{\"op\":31,\"d\":{\"transition_id\":");
@@ -93,15 +85,12 @@ u32 voice_dave_write_transition(VoiceDaveOpcode opcode, u16 transition_id, u8* o
     return used;
 }
 VoiceDaveRoute voice_dave_route_json(u8 opcode) noexcept {
-    if (opcode < 21 || opcode > 31)
-        return VoiceDaveRoute::not_dave;
+    if (opcode < 21 || opcode > 31) return VoiceDaveRoute::not_dave;
     switch (static_cast<VoiceDaveOpcode>(opcode)) {
     case VoiceDaveOpcode::prepare_transition:
     case VoiceDaveOpcode::execute_transition:
-    case VoiceDaveOpcode::prepare_epoch:
-        return VoiceDaveRoute::deferred;
-    default:
-        return VoiceDaveRoute::rejected;
+    case VoiceDaveOpcode::prepare_epoch: return VoiceDaveRoute::deferred;
+    default: return VoiceDaveRoute::rejected;
     }
 }
-} // namespace maicord
+}

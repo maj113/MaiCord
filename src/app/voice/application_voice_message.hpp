@@ -25,6 +25,10 @@ bool application_voice_message_bar_click() noexcept;
 bool application_voice_message_input(UiInputKind kind, u32 code, bool repeated) noexcept;
 void application_voice_message_channel_changed(u64 channel_id) noexcept;
 void application_voice_message_deactivated() noexcept;
+#if defined(MAICORD_TOUCH_SHELL)
+// The chat page left the front (the touch shell's page change): a recording stops and a preview pauses.
+void application_voice_message_leave() noexcept;
+#endif
 bool application_voice_message_pump() noexcept;
 u32 application_voice_message_wait_timeout(u64 now_ms) noexcept;
 // A notice for the composer status row after the flow ends (microphone
@@ -32,4 +36,4 @@ u32 application_voice_message_wait_timeout(u64 now_ms) noexcept;
 Utf8View application_voice_message_notice(bool* error) noexcept;
 // Account teardown: drop the recording and any upload.
 void application_voice_message_release() noexcept;
-} // namespace maicord::app_detail
+}

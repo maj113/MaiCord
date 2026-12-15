@@ -39,4 +39,4 @@ KdfResult dave_ratchet_step(KdfSha256Workspace& workspace, ConstSlice<u8> seed, 
     return result;
 }
 #pragma clang attribute pop
-} // namespace maicord
+}

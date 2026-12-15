@@ -16,7 +16,7 @@
 #include "maicord/protocol/voice/dave_frame.hpp"
 #include "maicord/sys/d3d11.hpp"
 #include "../../support/hevc_stream_fixture.hpp"
-#include "../../support/test_output.hpp"
+#include "../../support/test_check.hpp"
 #include "../../support/voice_log_sink.hpp"
 
 namespace maicord {
@@ -37,17 +37,11 @@ u8 g_fps = 30;
 bool g_compact;
 h264_fixture::Sps g_sps{0, 66, 160 / 16, 96 / 16, 2, 1, false, 0, 0, 0};
 
-u32 g_failures;
-void check(bool value, const char* label) noexcept {
-    test_check(&g_failures, value, label);
-}
-
-// The synthetic encoder: what the session asked of it, and the units it emits.
 struct Producer {
     GoLiveMedia* media;
     GpuStreamCodec codec;
     bool encoding, keyframe, capturing, sounding, held;
-    u32 encoders, keyframe_requests, units, since_key, idr_pattern, holds, held_pictures;
+    u32 since_key, idr_pattern, holds, held_pictures;
 };
 struct Expected {
     u32 rtp_timestamp, bytes, pattern;
@@ -61,7 +55,7 @@ struct Decoded {
     ID3D11Device* device;
     ID3D11DeviceContext* context;
     ID3D11Texture2D* staging;
-    u32 frames, mismatches, pattern;
+    u32 frames, mismatches;
 };
 struct World {
     NetworkLoop loop;
@@ -82,7 +76,7 @@ struct World {
     u8 prepared_store[kStoreSlots][kPreparedBytes]; // The last kStoreSlots units' prepared forms.
     u32 prepared_bytes[kStoreSlots];
     u8 receive_buffer[kVoiceUdpMediaReceiveSlots * 2048], send_buffer[2048];
-    u8 audio_scratch[2048], audio_plain[2048];
+    u8 audio_plain[2048];
 };
 World* g;
 
@@ -115,7 +109,6 @@ bool go_live_producer_encoder(void* context, GoLiveMedia*, GpuStreamCodec codec,
     p.codec = codec;
     p.encoding = settings.width == g_width && settings.height == g_height;
     p.keyframe = true;
-    ++p.encoders;
     return p.encoding;
 }
 void go_live_producer_configure(void*, const GpuStreamEncoderSettings&) noexcept {}
@@ -123,26 +116,21 @@ void go_live_producer_bitrate(void*, u32) noexcept {}
 void go_live_producer_keyframe(void* context) noexcept {
     auto& p = *static_cast<Producer*>(context);
     p.keyframe = true;
-    ++p.keyframe_requests;
 }
 void go_live_producer_hold(void* context, bool hold) noexcept {
     auto& p = *static_cast<Producer*>(context);
     p.held = hold;
-    if (hold)
-        ++p.holds;
+    if (hold) ++p.holds;
     else
         p.keyframe = true; // A released encoder starts with a keyframe.
 }
 void go_live_producer_encoder_stop(void* context) noexcept {
     static_cast<Producer*>(context)->encoding = false;
 }
-bool go_live_producer_preview(void*, GpuVideoFrame*, u32*) noexcept {
-    return false;
-}
+bool go_live_producer_preview(void*, GpuVideoFrame*, u32*) noexcept { return false; }
 
 namespace {
 
-// One synthetic access unit of the negotiated codec into g->unit.
 u32 make_unit(bool key, u32 index, u32* pattern) noexcept {
     auto& p = g->producer;
     if (key) {
@@ -170,8 +158,7 @@ u32 make_unit(bool key, u32 index, u32* pattern) noexcept {
 }
 void produce(u32 index) noexcept {
     auto& p = g->producer;
-    if (!p.encoding || !p.media || g->expected_count == kExpected)
-        return;
+    if (!p.encoding || !p.media || g->expected_count == kExpected) return;
     if (p.held) {
         ++p.held_pictures;
         return;
@@ -181,7 +168,6 @@ void produce(u32 index) noexcept {
     u32 pattern = 0;
     const u32 bytes = make_unit(key, index, &pattern);
     const u32 rtp = index * 3000;
-    // What the viewer must assemble: DAVE's prepared form of the unit.
     DaveClearRange ranges[kDaveMaximumClearRanges];
     const auto plan = dave_frame_prepare(static_cast<DaveVideoCodec>(p.codec), {g->unit, bytes},
                                          {g->prepared, sizeof(g->prepared)}, {ranges, kDaveMaximumClearRanges});
@@ -201,10 +187,15 @@ void produce_audio(u32 index) noexcept {
         go_live_media_audio(g->producer.media, {stereo, 960 * 2});
 }
 
-// The viewer's decoder side: frames after RTP assembly and DAVE.
+// The viewer's decoder side: frames after RTP assembly and DAVE, on the decode thread. The pattern is that of the sent
+// frame with the picture's timestamp.
 void verify_picture(const GpuStreamFrame& frame) noexcept {
     auto& d = g->decoded;
     const GpuVideoFrame& gpu = *frame.gpu;
+    const u32 index = (frame.rtp_timestamp - g->live.video_timestamp_offset) / 3000;
+    u32 pattern = 0;
+    for (u32 i = 0; i != g->expected_count; ++i)
+        if (g->expected[i].rtp_timestamp == index * 3000) pattern = g->expected[i].pattern;
     D3D11_TEXTURE2D_DESC desc{};
     gpu.texture->GetDesc(&desc);
     if (!d.staging) {
@@ -232,7 +223,7 @@ void verify_picture(const GpuStreamFrame& frame) noexcept {
     u32 m = 0;
     for (; ok && m != total; ++m) {
         const u32 x = m % g_sps.width_mbs, y = m / g_sps.width_mbs;
-        const u8 expected = h264_fixture::pcm_luma(g_compact ? m / per * per : m, d.pattern);
+        const u8 expected = h264_fixture::pcm_luma(g_compact ? m / per * per : m, pattern);
         ok = luma[u64{y * 16u + 8u} * mapped.RowPitch + x * 16u + 3u] == expected && (!g_compact || expected > 16);
     }
     d.context->Unmap(d.staging, 0);
@@ -250,19 +241,16 @@ void verify_picture(const GpuStreamFrame& frame) noexcept {
     d.mismatches += ok ? 0 : 1;
     ++d.frames;
 }
-void decoded_frame(void*, u32, const GpuStreamFrame& frame) noexcept {
-    verify_picture(frame);
-}
+void decoded_frame(void*, u32, const GpuStreamFrame& frame) noexcept { verify_picture(frame); }
 void decoder_keyframe(void*, u32) noexcept {}
 
 bool push_frame(void*, u32 ssrc, VoiceVideoCodec codec, ConstSlice<u8> frame, u32 rtp_timestamp, bool key,
-                bool intact) noexcept {
+                bool intact, u8) noexcept {
     auto& r = g->received;
     const u32 index = (rtp_timestamp - g->live.video_timestamp_offset) / 3000;
     const Expected* expected = nullptr;
     for (u32 i = 0; i != g->expected_count && !expected; ++i)
-        if (g->expected[i].rtp_timestamp == index * 3000)
-            expected = &g->expected[i];
+        if (g->expected[i].rtp_timestamp == index * 3000) expected = &g->expected[i];
     const u32 slot = expected ? static_cast<u32>(expected - g->expected) % kStoreSlots : 0;
     const bool same = expected && intact && codec == g->codec && key == expected->keyframe &&
                       frame.count == expected->bytes && g->prepared_bytes[slot] == frame.count &&
@@ -280,10 +268,8 @@ bool push_frame(void*, u32 ssrc, VoiceVideoCodec codec, ConstSlice<u8> frame, u3
     r.mismatches += same ? 0 : 1;
     ++r.frames;
     r.keyframes += key ? 1 : 0;
-    if (g->decoder && codec == VoiceVideoCodec::h264 && expected) {
-        g->decoded.pattern = expected->pattern;
+    if (g->decoder && codec == VoiceVideoCodec::h264 && expected)
         gpu_stream_decoder_push(g->decoder, frame, rtp_timestamp, intact);
-    }
     (void)ssrc;
     return true;
 }
@@ -306,25 +292,23 @@ void note_counter(ConstSlice<u8> frame) noexcept {
 }
 // This test takes the place of src/app/voice/dave/connection_decrypt.cpp to read the DAVE counter of each frame that
 // reaches the viewer's session.
-DaveMediaResult open(VoiceConnection* connection, u64 user_id, ConstSlice<u8> frame, Slice<u8> scratch,
-                     Slice<u8> output, u64 now_ms) noexcept {
+DaveMediaResult open(VoiceConnection* connection, u64 user_id, ConstSlice<u8> frame, Slice<u8> output,
+                     u64 now_ms) noexcept {
     note_counter(frame);
     DaveMediaResult result{};
     result.error = DaveMediaError::not_ready;
     return connection->dave_session.initialized
-               ? dave_session_decrypt(&connection->dave_session, user_id, frame, now_ms, scratch, output)
+               ? dave_session_decrypt(&connection->dave_session, user_id, frame, now_ms, output)
                : result;
 }
 } // namespace
 DaveMediaResult voice_connection_dave_decrypt(VoiceConnection* connection, const VoiceReceivedPacket& packet,
-                                              ConstSlice<u8> frame, Slice<u8> scratch, Slice<u8> output,
-                                              u64 now_ms) noexcept {
-    return open(connection, packet.source.user_id, frame, scratch, output, now_ms);
+                                              ConstSlice<u8> frame, Slice<u8> output, u64 now_ms) noexcept {
+    return open(connection, packet.source.user_id, frame, output, now_ms);
 }
 DaveMediaResult voice_connection_dave_decrypt_frame(VoiceConnection* connection, u64 user_id, u32,
-                                                    ConstSlice<u8> frame, Slice<u8> scratch, Slice<u8> output,
-                                                    u64 now_ms) noexcept {
-    const auto opened = open(connection, user_id, frame, scratch, output, now_ms);
+                                                    ConstSlice<u8> frame, Slice<u8> output, u64 now_ms) noexcept {
+    const auto opened = open(connection, user_id, frame, output, now_ms);
     if (!opened.ok() && !g->received.video_failures++) {
         test_write_text("first video decrypt failure: error ");
         test_write_u64(static_cast<u64>(opened.error));
@@ -337,9 +321,7 @@ DaveMediaResult voice_connection_dave_decrypt_frame(VoiceConnection* connection,
     return opened;
 }
 namespace {
-u64 microseconds() noexcept {
-    return clock_microseconds(clock_initialize(), 0, clock_now());
-}
+u64 microseconds() noexcept { return clock_microseconds(clock_initialize(), 0, clock_now()); }
 bool viewer_receive(void*, ConstSlice<u8> packet, const VoiceReceivedPacket& received) noexcept {
     const auto& layout = received.transport.layout;
     if (layout.kind == MediaPacketKind::rtcp) {
@@ -353,8 +335,7 @@ bool viewer_receive(void*, ConstSlice<u8> packet, const VoiceReceivedPacket& rec
     if (layout.type == 120 && layout.payload_bytes && layout.payload_offset + layout.payload_bytes <= packet.count) {
         const auto opened = voice_connection_dave_decrypt(
             &g->viewer, received, {packet.data + layout.payload_offset, layout.payload_bytes},
-            {g->audio_scratch, sizeof(g->audio_scratch)}, {g->audio_plain, sizeof(g->audio_plain)},
-            clock_monotonic_milliseconds());
+            {g->audio_plain, sizeof(g->audio_plain)}, clock_monotonic_milliseconds());
         // A sealed frame ends with the 0xFAFA marker; one that opens without it passed through.
         const u8* end = packet.data + layout.payload_offset + layout.payload_bytes;
         const bool sealed = layout.payload_bytes >= 2 && end[-1] == 0xfa && end[-2] == 0xfa;
@@ -363,14 +344,11 @@ bool viewer_receive(void*, ConstSlice<u8> packet, const VoiceReceivedPacket& rec
     return true;
 }
 
-GatewayStreamKey stream_key() noexcept {
-    return gateway_stream_key_for(kGuild, kChannel, kSender);
-}
+GatewayStreamKey stream_key() noexcept { return gateway_stream_key_for(kGuild, kChannel, kSender); }
 // The main Gateway's answers (STREAM_CREATE, STREAM_SERVER_UPDATE), as the fake server sends them.
 void stream_ready(GatewayStreamControl* control) noexcept {
     GatewayStreamCommand command{};
-    while (gateway_stream_next(*control, &command))
-        gateway_stream_submitted(control, command);
+    while (gateway_stream_next(*control, &command)) gateway_stream_submitted(control, command);
     GatewayStreamCreate created{};
     created.key = stream_key();
     created.rtc_server_id = kStreamServer;
@@ -393,18 +371,15 @@ void viewer_joins(GatewayStreamControl* control) noexcept {
 VoiceVideoCodec codec_from_environment() noexcept {
     wchar_t text[8]{};
     const DWORD length = GetEnvironmentVariableW(L"MAICORD_LOOPBACK_CODEC", text, 8);
-    if (length == 4 && text[0] == L'h' && text[3] == L'5')
-        return VoiceVideoCodec::h265;
-    if (length == 3 && text[0] == L'a')
-        return VoiceVideoCodec::av1;
+    if (length == 4 && text[0] == L'h' && text[3] == L'5') return VoiceVideoCodec::h265;
+    if (length == 3 && text[0] == L'a') return VoiceVideoCodec::av1;
     return VoiceVideoCodec::h264;
 }
 // MAICORD_LOOPBACK_SIZE: 1440 (Go Live 1440p 60 fps) or 2160 (Source from a 4K window), H.264 level 5.1 in both.
 void size_from_environment() noexcept {
     wchar_t text[8]{};
     const DWORD length = GetEnvironmentVariableW(L"MAICORD_LOOPBACK_SIZE", text, 8);
-    if (length != 4 || (text[0] != L'1' && text[0] != L'2'))
-        return;
+    if (length != 4 || (text[0] != L'1' && text[0] != L'2')) return;
     const bool uhd = text[0] == L'2';
     g_width = uhd ? 3840 : 2560;
     g_height = uhd ? 2160 : 1440;
@@ -436,8 +411,7 @@ void drive_viewer(u64 now_ms) noexcept {
 int run() noexcept {
     g->codec = codec_from_environment();
     size_from_environment();
-    if (!network_loop_initialize(&g->loop).ok())
-        return 1;
+    if (!network_loop_initialize(&g->loop).ok()) return 1;
     auto& live = g->live;
     live.backend_context = &g->producer;
     live.decodable = decodable(nullptr);
@@ -445,7 +419,6 @@ int run() noexcept {
     g->voice.setup.phase = VoiceSetupPhase::credentials_ready;
     g->sink.frames = {nullptr, push_frame, end_stream, decodable};
     const char sender_session[] = "qa-sender-session", viewer_session[] = "qa-viewer-session";
-    // The sender: Go Live from the UI's command; the viewer: watching it.
     GoLiveCommand start{};
     start.kind = GoLiveCommandKind::start;
     start.guild_id = kGuild;
@@ -471,26 +444,20 @@ int run() noexcept {
     while (now < deadline) {
         const auto polled = network_loop_poll(&g->loop, 5);
         now = clock_monotonic_milliseconds();
-        if (polled.state == NetworkPollState::error)
-            return 2;
-        if (polled.state == NetworkPollState::completion)
-            route(polled.completion, now);
+        if (polled.state == NetworkPollState::error) return 2;
+        if (polled.state == NetworkPollState::completion) route(polled.completion, now);
         gateway_go_live_drive(&live, g->voice, &g->loop, now);
         drive_viewer(now);
-        for (; now >= next_unit; next_unit += 33)
-            produce(unit_index++);
-        // The stream starts unwatched (the encoder holds); the viewer is announced once pictures were held.
+        for (; now >= next_unit; next_unit += 33) produce(unit_index++);
         if (!viewer_announced && g->producer.held_pictures >= 10) {
             viewer_joins(&live.control);
             viewer_announced = true;
         }
-        for (; now >= next_audio; next_audio += 20)
-            produce_audio(audio_index++);
+        for (; now >= next_audio; next_audio += 20) produce_audio(audio_index++);
         if (g->received.frames >= kWantedFrames && g->received.keyframes && g->received.audio_frames >= 10 &&
             live.sender.bandwidth.acked_since_us)
             break;
-        if (live.state == GoLiveState::ended)
-            break;
+        if (live.state == GoLiveState::ended) break;
     }
     const auto& r = g->received;
     check(live.state == GoLiveState::live && live.dave_ready && g->viewer.dave_session.protocol_version == 1,
@@ -513,7 +480,9 @@ int run() noexcept {
           "Go Live loopback: the sender's DAVE counters (audio and video share one) arrive in increasing order");
     check(live.sender.bandwidth.acked_since_us != 0, "Go Live loopback: the viewer's transport feedback reaches the sender");
     if (g->decoder) {
-        // Decoding is synchronous: every pushed H.264 frame produced a picture.
+        // Every pushed H.264 frame produces a picture on the decode thread.
+        for (u32 wait = 0; wait < 400 && g->decoded.frames < kWantedFrames && !g->decoded.mismatches; ++wait)
+            Sleep(5);
         const bool shown = g->decoded.frames >= kWantedFrames && !g->decoded.mismatches;
         if (!shown) {
             test_write_text("decoded pictures ");
@@ -526,7 +495,6 @@ int run() noexcept {
         }
         check(shown, "Go Live loopback: the GPU decoder shows the sender's pictures (I_PCM samples exact)");
     }
-    // Stop: STREAM_DELETE is queued and both connections drain.
     GoLiveCommand stop{};
     stop.kind = GoLiveCommandKind::stop;
     gateway_go_live_command(&live, stop, kSender, {sender_session, sizeof(sender_session) - 1}, now);
@@ -550,8 +518,7 @@ int run() noexcept {
     check(drained, "Go Live loopback: both stream connections drain after stop");
     gateway_go_live_release(&live);
     gateway_stream_release(&g->viewer_control);
-    if (drained)
-        network_loop_release(&g->loop);
+    if (drained) network_loop_release(&g->loop);
     return 0;
 }
 } // namespace
@@ -577,8 +544,7 @@ extern "C" __declspec(noreturn) void WINAPI maicord_go_live_loopback_entry() noe
             }
     };
     g = static_cast<World*>(pages_allocate(sizeof(World)));
-    if (!g)
-        maicord::test_process_exit(1);
+    if (!g) maicord::test_process_exit(1);
     ID3D11Device* device = nullptr;
     ID3D11DeviceContext* context = nullptr;
     constexpr D3D_FEATURE_LEVEL levels[] = {D3D_FEATURE_LEVEL_11_1, D3D_FEATURE_LEVEL_11_0};
@@ -595,14 +561,11 @@ extern "C" __declspec(noreturn) void WINAPI maicord_go_live_loopback_entry() noe
     g->decoded.device = device;
     g->decoded.context = context;
     if (codec_from_environment() == VoiceVideoCodec::h264)
-        g->decoder = gpu_stream_decoder_create({device, 1, {nullptr, decoded_frame, decoder_keyframe},
-                                                GpuStreamCodec::h264, true});
+        g->decoder = gpu_stream_decoder_create({device, 1, {nullptr, decoded_frame, decoder_keyframe}, GpuStreamCodec::h264});
     const int result = run();
-    if (result)
-        check(false, "Go Live loopback: the network loop runs");
+    if (result) check(false, "Go Live loopback: the network loop runs");
     gpu_stream_decoder_destroy(g->decoder);
-    if (g->decoded.staging)
-        g->decoded.staging->Release();
+    if (g->decoded.staging) g->decoded.staging->Release();
     context->Release();
     device->Release();
     test_exit(g_failures, "go live loopback");

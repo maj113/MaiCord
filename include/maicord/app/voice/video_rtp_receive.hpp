@@ -24,12 +24,7 @@ inline constexpr u32 kVideoRtpMaxNackGap = 256;
 inline constexpr u32 kVideoRtpMaxNackItems = 64; // FCI entries per stream per RTCP packet.
 
 // DAVE passes F8 FF FE (Opus silence) unopened: no assembled frame of these codecs may be those bytes.
-enum class VideoRtpCodec : u8 {
-    none,
-    h264,
-    h265,
-    av1
-};
+enum class VideoRtpCodec : u8 { none, h264, h265, av1 };
 // From the negotiated codec list (opcode 1/4): media payload type, its RTX
 // payload type (0 when absent) and codec.
 struct VideoRtpCodecBinding {
@@ -63,6 +58,9 @@ struct VideoRtpFrame {
     // must keep the result and will get the same unit again (early false) when the wait is over. Nothing else about
     // the stream changes.
     bool early;
+    // Clockwise quarter turns that show the unit upright: the rotation bits of the video orientation element (CVO,
+    // kRtpVideoOrientationExtensionId) on its packets, else 0 (libwebrtc sends a zero turn only now and then).
+    u8 rotation;
 };
 // Called synchronously from video_rtp_receive/video_rtp_tick for complete,
 // intact access units in RTP order. The sink may call
@@ -74,7 +72,7 @@ struct VideoRtpConfig {
     u32 give_up_us;         // A missing packet older than this is declared lost.
     u32 start_grace_us;     // A new stream waits this long for packets reordered before its first.
     u32 keyframe_retry_us;  // Minimum interval between keyframe requests per stream.
-    u32 report_interval_us; // Receiver report period.
+    u32 report_interval_us;
     u32 idle_stream_us;     // Idle streams may be evicted for new SSRCs.
     u8 max_nacks;           // NACKs per missing packet.
 };
@@ -89,6 +87,7 @@ struct VideoRtpSlot {
     u16 bytes;
     u8 state, payload_type, nacks;
     bool marker;
+    u8 orientation; // The packet's video orientation extension: 4 | its rotation bits, 0 without one.
 };
 struct VideoRtpStream {
     VideoRtpSlot* slots; // One VirtualAlloc block of `capacity` slots then their payloads.
@@ -148,4 +147,4 @@ u32 video_rtp_feedback(VideoRtpReceiver* receiver, u64 now_us, Slice<u8> output)
 bool video_rtp_request_keyframe(VideoRtpReceiver* receiver, u32 media_ssrc) noexcept;
 void video_rtp_remove_stream(VideoRtpReceiver* receiver, u32 media_ssrc) noexcept;
 const VideoRtpStream* video_rtp_find_stream(const VideoRtpReceiver& receiver, u32 media_ssrc) noexcept;
-} // namespace maicord
+}

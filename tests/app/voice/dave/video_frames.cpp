@@ -3,16 +3,13 @@
 #include "../../../support/test_output.hpp"
 #include "maicord/core/win32_kernel.hpp"
 
-// DAVE receive for video: megabyte Annex B frames with codec clear ranges, the
-// GCM cost of a large frame, and one replay window shared by a sender's
-// interleaved audio and (later-assembled) video frames.
 namespace maicord {
 namespace {
 using Check = void (*)(bool, const char*) noexcept;
 #include "../../../data/dave_video_vectors.hpp"
 constexpr u32 kLargest = 4u << 20;
 struct Buffers {
-    u8 *body, *frame, *output, *scratch, *cipher;
+    u8 *body, *frame, *output, *cipher;
 };
 u32 uleb(u64 value, u8* output) noexcept {
     u32 count = 0;
@@ -22,10 +19,8 @@ u32 uleb(u64 value, u8* output) noexcept {
     } while (value);
     return count;
 }
-// The oracle's frame body: formula bytes with a start code at each NAL range.
 void annex_b(u8* body, u32 size, u8 seed, ConstSlice<DaveClearRange> ranges) noexcept {
-    for (u32 i = 0; i != size; ++i)
-        body[i] = static_cast<u8>(i * 73 + seed + (i >> 7));
+    for (u32 i = 0; i != size; ++i) body[i] = static_cast<u8>(i * 73 + seed + (i >> 7));
     for (u32 r = 0; r != ranges.count; ++r)
         if (const auto& range = ranges[r]; range.bytes >= 5) {
             body[range.offset] = body[range.offset + 1] = body[range.offset + 2] = 0;
@@ -49,9 +44,7 @@ u32 seal(const AesGcmKey& key, u32 nonce, ConstSlice<u8> body, ConstSlice<DaveCl
     }
     copy_bytes(cipher + cipher_bytes, body.data + at, body.count - at);
     cipher_bytes += body.count - at;
-    for (u32 i = 0; i != 4; ++i)
-        iv[8 + i] = static_cast<u8>(nonce >> (8 * i));
-    // In place over the gathered plaintext; the frame receives the result below.
+    for (u32 i = 0; i != 4; ++i) iv[8 + i] = static_cast<u8>(nonce >> (8 * i));
     if (!aes_gcm_encrypt(key, {iv, 12}, {aad, aad_bytes}, {cipher, cipher_bytes}, {cipher, cipher_bytes},
                          {tag_out, kDaveFrameTagBytes})
              .ok())
@@ -77,8 +70,7 @@ u32 seal(const AesGcmKey& key, u32 nonce, ConstSlice<u8> body, ConstSlice<DaveCl
         end += uleb(range.bytes, frame + end);
     }
     const u32 supplemental = end - metadata + kDaveFrameTagBytes + 3;
-    if (supplemental > 255)
-        return 0;
+    if (supplemental > 255) return 0;
     frame[end++] = static_cast<u8>(supplemental);
     frame[end++] = 0xfa;
     frame[end++] = 0xfa;
@@ -115,7 +107,7 @@ void oracle_frames(Check check, const Buffers& b) noexcept {
         DaveFrameCounter counter{};
         const bool counted = dave_frame_counter(vector.generation, view.nonce, &counter) &&
                              dave_replay_can_accept(replay, counter.value);
-        const auto opened = counted ? dave_frame_open(view, key, replay, counter.value, b.scratch, b.output)
+        const auto opened = counted ? dave_frame_open(view, key, replay, counter.value, b.output)
                                     : AeadError::invalid_input;
         check(opened == AeadError::none && view.body_bytes == vector.size &&
                   bytes_equal(b.output, b.body, vector.size) && b.output[vector.size] == 0xa5 &&
@@ -127,10 +119,10 @@ void oracle_frames(Check check, const Buffers& b) noexcept {
         const u32 middle = vector.size / 2 + 100; // Ciphertext in every fixture.
         DaveReplay fresh{};
         b.frame[middle] ^= 0x20;
-        const auto tampered = dave_frame_open(view, key, fresh, counter.value, b.scratch, b.output);
+        const auto tampered = dave_frame_open(view, key, fresh, counter.value, b.output);
         b.frame[middle] ^= 0x20;
         b.frame[ranges[0].offset + ranges[0].bytes - 1] ^= 1;
-        const auto header = dave_frame_open(view, key, fresh, counter.value, b.scratch, b.output);
+        const auto header = dave_frame_open(view, key, fresh, counter.value, b.output);
         b.frame[ranges[0].offset + ranges[0].bytes - 1] ^= 1;
         check(tampered == AeadError::authentication_failed && header == AeadError::authentication_failed &&
                   !fresh.initialized,
@@ -148,8 +140,7 @@ void interleaved(Check check, const Buffers& b) noexcept {
         return;
     }
     u8 seed[16], key_bytes[16], next[32];
-    for (u32 i = 0; i != 16; ++i)
-        seed[i] = static_cast<u8>(0x30 + i * 5);
+    for (u32 i = 0; i != 16; ++i) seed[i] = static_cast<u8>(0x30 + i * 5);
     DaveReceiveSender sender{};
     AesGcmKey key{};
     bool ready = dave_ratchet_step(workspace, {seed, 16}, 0, key_bytes, next).ok() &&
@@ -175,12 +166,9 @@ void interleaved(Check check, const Buffers& b) noexcept {
         const u32 size = seal(key, nonce, {b.body, bytes},
                               video ? ConstSlice<DaveClearRange>{video_ranges, 3} : ConstSlice<DaveClearRange>{},
                               b.frame, b.cipher, tag);
-        const auto result = dave_receive_sender_open(sender, workspace, {b.frame, size}, 1,
-                                                     {b.scratch, kLargest}, {b.output, kLargest});
+        const auto result = dave_receive_sender_open(sender, workspace, {b.frame, size}, 1, {b.output, kLargest});
         return result.ok() && result.bytes == bytes && bytes_equal(b.output, b.body, bytes);
     };
-    // Nonces 1..40 from the shared counter; every fifth frame is video and is
-    // delivered three audio frames late.
     bool all = true;
     u32 pending[8], pending_count = 0, audio_since = 0;
     for (u32 nonce = 1; nonce <= 40; ++nonce) {
@@ -193,18 +181,15 @@ void interleaved(Check check, const Buffers& b) noexcept {
         all &= open(nonce, false);
         if (pending_count && ++audio_since == 3) {
             all &= open(pending[0], true);
-            for (u32 i = 1; i != pending_count; ++i)
-                pending[i - 1] = pending[i];
+            for (u32 i = 1; i != pending_count; ++i) pending[i - 1] = pending[i];
             --pending_count;
             audio_since = 0;
         }
     }
-    while (pending_count)
-        all &= open(pending[--pending_count], true);
+    while (pending_count) all &= open(pending[--pending_count], true);
     check(all, "DAVE video interleave: late video frames authenticate within the sender's shared replay window");
     check(!open(15, true) && !open(7, false),
           "DAVE video interleave: a duplicated video or audio nonce is rejected by the shared window");
-    // Over 1000 newer gaps displace the withheld frame; recent gaps stay valid.
     all = open(2100, false) && open(1500, true);
     check(all && !open(40, true),
           "DAVE video interleave: a frame displaced by 1000 newer gaps is rejected; recent gaps remain eligible");
@@ -215,14 +200,13 @@ void interleaved(Check check, const Buffers& b) noexcept {
 } // namespace
 
 void test_dave_video_frames(Check check) noexcept {
-    // body, frame (+footer), output, scratch and gather storage.
     constexpr usize kSlot = kLargest + 4096;
-    auto* memory = static_cast<u8*>(VirtualAlloc(nullptr, kSlot * 5, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE));
+    auto* memory = static_cast<u8*>(VirtualAlloc(nullptr, kSlot * 4, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE));
     if (!memory) {
         check(false, "DAVE video frame buffers");
         return;
     }
-    const Buffers buffers{memory, memory + kSlot, memory + 2 * kSlot, memory + 3 * kSlot, memory + 4 * kSlot};
+    const Buffers buffers{memory, memory + kSlot, memory + 2 * kSlot, memory + 3 * kSlot};
     oracle_frames(check, buffers);
     interleaved(check, buffers);
     VirtualFree(memory, 0, MEM_RELEASE);

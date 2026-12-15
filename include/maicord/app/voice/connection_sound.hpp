@@ -26,10 +26,9 @@ constexpr VoiceConnectionSound voice_connection_sound_step(VoiceConnectionSoundT
     *tracker = {channel_id, generation, connected, stage};
     if (connected && (!last.connected || channel_id != last.channel_id))
         return stage ? VoiceConnectionSound::none : VoiceConnectionSound::join;
-    if (connected || !last.connected || last.stage)
-        return VoiceConnectionSound::none;
+    if (connected || !last.connected || last.stage) return VoiceConnectionSound::none;
     const bool dropped =
         state != UiVoicePanelState::hidden && channel_id == last.channel_id && generation == last.generation;
     return dropped ? VoiceConnectionSound::interrupted : VoiceConnectionSound::leave;
 }
-} // namespace maicord
+}

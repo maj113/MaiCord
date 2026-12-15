@@ -153,7 +153,7 @@ MlsStatus mls_treekem_update_prepare(KdfSha256Workspace& kdf, MlsTreeKemPrivate*
 MlsStatus mls_treekem_encap(KdfSha256Workspace& kdf, const MlsTreeKemPrivate& prepared,
                             const MlsRatchetTree& merged, const MlsUpdatePath& stub,
                             ConstSlice<u32> joiners, ConstSlice<u8> group_context, Slice<u8> scratch,
-                            Slice<u8> output, u32* written, MlsUpdatePath* path) noexcept;
+                            Slice<u8> output, u32* written) noexcept;
 MlsStatus mls_treekem_decap(KdfSha256Workspace& kdf, MlsTreeKemPrivate* next,
                             const MlsTreeKemPrivate& current, const MlsRatchetTree& merged,
                             const MlsUpdatePath& path, u32 committer, ConstSlice<u32> joiners,
@@ -187,7 +187,6 @@ struct MlsSuccessor {
     MlsTranscript transcript;
     u32 joiner_count;
 };
-// An own Commit just authored: its successor epoch plus what the Welcome needs.
 struct MlsLocalCommit {
     MlsSuccessor successor;
     u32 message_bytes;
@@ -218,11 +217,7 @@ MlsStatus mls_welcome_write(KdfSha256Workspace& kdf, const MlsLocalCommit& local
                             const P256Key& signing, Slice<u8> group_info_scratch, Slice<u8> output,
                             u32* written) noexcept;
 
-enum class MlsPending : u8 {
-    none,
-    local,
-    remote
-};
+enum class MlsPending : u8 { none, local, remote };
 // Group state machine. Tree/context/message arenas stay caller-owned; this
 // object owns compact secrets, views and transition bookkeeping. At most one
 // transition is pending, so a remote candidate shares `staged` with a local
@@ -275,4 +270,4 @@ MlsStatus mls_group_stage_commit(KdfSha256Workspace& kdf, MlsGroup* group, u16 t
                                  const MlsCommitBuffers& buffers) noexcept;
 MlsStatus mls_group_execute(MlsGroup* group, u16 transition_id) noexcept;
 const MlsSuccessor* mls_group_pending_successor(const MlsGroup& group) noexcept;
-} // namespace maicord
+}

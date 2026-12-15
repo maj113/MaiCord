@@ -30,7 +30,6 @@ struct AccountVoiceMessage {
     u32 serial;
     bool capture_running;
     bool capturing;
-    // Latest voice settings: input device, processing and gains.
     wchar_t input_device[kVoiceDeviceIdCharacters];
     wchar_t output_device[kVoiceDeviceIdCharacters];
     u16 input_gain_percent, output_gain_percent;
@@ -48,4 +47,4 @@ bool account_voice_message_command(AccountVoiceMessage*, const VoiceMessageComma
 void account_voice_message_release(AccountVoiceMessage*) noexcept;
 // The preview render callback (48 kHz stereo PCM16), exposed for tests.
 void account_voice_message_render(void* context, Slice<i16> pcm, u64 now_us) noexcept;
-} // namespace maicord
+}

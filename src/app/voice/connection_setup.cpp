@@ -23,11 +23,9 @@ bool measured(JsonString text, u32* bytes) noexcept {
 }
 
 bool reserve(SecureBuffer* buffer, u32 bytes) noexcept {
-    if (buffer->data && buffer->capacity >= bytes)
-        return true;
+    if (buffer->data && buffer->capacity >= bytes) return true;
     SecureBuffer replacement{};
-    if (!secure_buffer_initialize(&replacement, bytes).ok())
-        return false;
+    if (!secure_buffer_initialize(&replacement, bytes).ok()) return false;
     secure_buffer_release(buffer);
     *buffer = replacement;
     return true;
@@ -41,7 +39,7 @@ VoiceSetupResult evaluate(VoiceConnectionSetup* setup) noexcept {
     setup->phase = VoiceSetupPhase::awaiting_events;
     return VoiceSetupResult::updated;
 }
-} // namespace
+}
 
 void voice_setup_leave(VoiceConnectionSetup* setup) noexcept {
     ++setup->generation;
@@ -59,12 +57,10 @@ void voice_setup_release(VoiceConnectionSetup* setup) noexcept {
     voice_setup_leave(setup);
     secure_buffer_release(&setup->login_session);
     setup->user_id = 0;
-    // Preserve the generation across rebinding of this owner.
 }
 
 bool voice_setup_begin(VoiceConnectionSetup* setup, u64 guild_id, u64 channel_id, u64 now_ms) noexcept {
-    if (!setup->user_id || !setup->login_session.bytes || !channel_id)
-        return false;
+    if (!setup->user_id || !setup->login_session.bytes || !channel_id) return false;
     voice_setup_leave(setup);
     setup->guild_id = guild_id;
     setup->channel_id = channel_id;
@@ -76,8 +72,7 @@ bool voice_setup_begin(VoiceConnectionSetup* setup, u64 guild_id, u64 channel_id
 VoiceSetupResult voice_setup_bind_utf8(VoiceConnectionSetup* setup, u64 user_id,
                                        const Utf8View& session) noexcept {
     voice_setup_release(setup);
-    if (!user_id || !session.bytes || !utf8_validate(session).valid)
-        return VoiceSetupResult::invalid_input;
+    if (!user_id || !session.bytes || !utf8_validate(session).valid) return VoiceSetupResult::invalid_input;
     if (!reserve(&setup->login_session, session.bytes)) return VoiceSetupResult::storage_failed;
     if (!secure_buffer_assign(&setup->login_session,
             {reinterpret_cast<const u8*>(session.data), session.bytes}).ok()) {
@@ -97,8 +92,7 @@ VoiceSetupResult voice_setup_state(VoiceConnectionSetup* setup, const GatewayVoi
         voice_setup_leave(setup);
         return VoiceSetupResult::disconnected;
     }
-    if (event.channel_id != setup->channel_id)
-        return VoiceSetupResult::ignored;
+    if (event.channel_id != setup->channel_id) return VoiceSetupResult::ignored;
     setup->has_state = true;
     setup->state_deadline_ms = 0;
     setup->flags = (setup->flags & ~event.present_flags) | (event.flags & event.present_flags);
@@ -144,7 +138,7 @@ VoiceSetupResult assign_server(VoiceConnectionSetup* setup, JsonString token, Js
     setup->endpoint_bytes = endpoint_bytes;
     return evaluate(setup);
 }
-} // namespace
+}
 
 VoiceSetupResult voice_setup_server(VoiceConnectionSetup* setup, const GatewayVoiceServer& event) noexcept {
     if (setup->phase == VoiceSetupPhase::idle || setup->stream || event.guild_id != setup->guild_id ||
@@ -155,10 +149,8 @@ VoiceSetupResult voice_setup_server(VoiceConnectionSetup* setup, const GatewayVo
 }
 
 bool voice_setup_stream_begin(VoiceConnectionSetup* setup, u64 server_id, u64 channel_id, u64 now_ms) noexcept {
-    if (!setup->user_id || !setup->login_session.bytes || server_id < 2)
-        return false;
-    if (!channel_id)
-        channel_id = server_id - 1;
+    if (!setup->user_id || !setup->login_session.bytes || server_id < 2) return false;
+    if (!channel_id) channel_id = server_id - 1;
     if (setup->stream && setup->phase != VoiceSetupPhase::idle && setup->server_id == server_id &&
         setup->channel_id == channel_id)
         return true;
@@ -174,11 +166,9 @@ bool voice_setup_stream_begin(VoiceConnectionSetup* setup, u64 server_id, u64 ch
 
 VoiceSetupResult voice_setup_stream_server(VoiceConnectionSetup* setup, JsonString token, JsonString endpoint,
                                            bool unavailable) noexcept {
-    if (setup->phase == VoiceSetupPhase::idle || !setup->stream)
-        return VoiceSetupResult::ignored;
+    if (setup->phase == VoiceSetupPhase::idle || !setup->stream) return VoiceSetupResult::ignored;
     const auto result = assign_server(setup, token, endpoint, unavailable);
-    if (result == VoiceSetupResult::credentials_ready)
-        setup->state_deadline_ms = 0;
+    if (result == VoiceSetupResult::credentials_ready) setup->state_deadline_ms = 0;
     return result;
 }
 
@@ -188,8 +178,7 @@ bool voice_setup_current(const VoiceConnectionSetup& setup, u64 generation) noex
 }
 
 bool voice_setup_credentials(const VoiceConnectionSetup& setup, VoiceSetupCredentials* output) noexcept {
-    if (!voice_setup_current(setup, setup.generation))
-        return false;
+    if (!voice_setup_current(setup, setup.generation)) return false;
     *output = {setup.generation,
                setup.server_id ? setup.server_id : setup.guild_id ? setup.guild_id : setup.channel_id,
                setup.channel_id,
@@ -202,4 +191,4 @@ bool voice_setup_credentials(const VoiceConnectionSetup& setup, VoiceSetupCreden
     return true;
 }
 
-} // namespace maicord
+}

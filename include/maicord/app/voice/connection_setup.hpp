@@ -5,11 +5,7 @@
 
 namespace maicord {
 
-enum class VoiceSetupPhase : u8 {
-    idle,
-    awaiting_events,
-    credentials_ready
-};
+enum class VoiceSetupPhase : u8 { idle, awaiting_events, credentials_ready };
 enum class VoiceSetupResult : u8 {
     ignored,
     updated,
@@ -20,7 +16,7 @@ enum class VoiceSetupResult : u8 {
 };
 
 // One account worker owns this object. Do not copy it or send it to the UI.
-// The login session and server credentials live only in locked, erased memory.
+// The login session and server credentials live only in secure buffers, erased on release.
 struct VoiceConnectionSetup {
     SecureBuffer login_session;
     SecureBuffer server_credentials;
@@ -74,4 +70,4 @@ struct VoiceSetupCredentials {
 // async transport completions carry only generation, never borrowed pointers.
 bool voice_setup_credentials(const VoiceConnectionSetup& setup, VoiceSetupCredentials* output) noexcept;
 
-} // namespace maicord
+}

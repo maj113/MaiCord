@@ -9,20 +9,17 @@ using Check = void (*)(bool, const char*) noexcept;
 #include "../../../data/dave_sender_vectors.hpp"
 constexpr u64 user = 202;
 void seed(u32 epoch, u8* output) noexcept {
-    for (u32 i = 0; i != 16; ++i)
-        output[i] = static_cast<u8>(i + epoch * 31);
+    for (u32 i = 0; i != 16; ++i) output[i] = static_cast<u8>(i + epoch * 31);
 }
 u32 wire(Check check, u32 epoch, u32 counter, u8* output) noexcept {
     for (const auto& vector : sender_vectors)
-        if (vector.epoch == epoch && vector.counter == counter)
-            return test_unhex(vector.wire, output);
+        if (vector.epoch == epoch && vector.counter == counter) return test_unhex(vector.wire, output);
     check(false, "DAVE sender fixture exists");
     return 0;
 }
 void correct(Check check, const DaveSenderOpenResult& result, u32 epoch, const u8* output) noexcept {
     bool matched = result.ok() && result.bytes == 48 && result.epoch == DaveEpochError::none;
-    for (u32 i = 0; i != 48 && matched; ++i)
-        matched = output[i] == static_cast<u8>(i * 17 + epoch * 7 + 9);
+    for (u32 i = 0; i != 48 && matched; ++i) matched = output[i] == static_cast<u8>(i * 17 + epoch * 7 + 9);
     check(matched, "DAVE sender authenticates/reconstructs independent mixed-clear epoch fixture");
 }
 void transition(Check check, DaveReceiveSender& sender, u32 epoch, u64 revision, u64 now, u64 grace) noexcept {
@@ -34,15 +31,12 @@ void transition(Check check, DaveReceiveSender& sender, u32 epoch, u64 revision,
 }
 DaveSenderOpenResult open(Check check, DaveReceiveSender& sender, KdfSha256Workspace& workspace, u32 epoch,
                           u32 counter, u64 now) noexcept {
-    u8 frame[64], output[64], scratch[64];
+    u8 frame[64], output[64];
     const u32 size = wire(check, epoch, counter, frame);
     memset(output, 0xa5, sizeof(output));
-    memset(scratch, 0xa5, sizeof(scratch));
-    const auto result = dave_receive_sender_open(sender, workspace, {frame, size}, now, {scratch, 64}, {output, 64});
-    if (result.ok())
-        correct(check, result, epoch, output);
-    check(test_filled(output + 48, 16, 0xa5) && test_filled(scratch + 48, 16, 0xa5),
-          "DAVE sender attempts preserve output/scratch excess capacity");
+    const auto result = dave_receive_sender_open(sender, workspace, {frame, size}, now, {output, 64});
+    if (result.ok()) correct(check, result, epoch, output);
+    check(test_filled(output + 48, 16, 0xa5), "DAVE sender attempts preserve output excess capacity");
     return result;
 }
 void transitions(Check check, KdfSha256Workspace& workspace) noexcept {
@@ -98,7 +92,7 @@ void boundaries(Check check, KdfSha256Workspace& workspace) noexcept {
           "DAVE boundary sender init");
     transition(check, sender, 0, 65535, 0, 10);
     transition(check, sender, 1, 65536, 1, 10);
-    u8 frame[64], output[64], scratch[64], material[16];
+    u8 frame[64], output[64], material[16];
     seed(2, material);
     check(dave_receive_sender_collect(sender, 0) == DaveSenderError::invalid_time,
           "DAVE sender rejects rollback across epoch clocks");
@@ -112,18 +106,15 @@ void boundaries(Check check, KdfSha256Workspace& workspace) noexcept {
     transition(check, sender, 2, 65537, 13, 100);
     check(sender.count == 2, "DAVE next transition does not resurrect expired/collected old epoch");
     wire(check, 0, 2, frame);
-    check(
-        !dave_receive_sender_open(sender, workspace, {frame, 64}, 14, {scratch, 64}, {output, 64})
-             .ok(),
-        "DAVE no retained key can authenticate removed epoch");
+    check(!dave_receive_sender_open(sender, workspace, {frame, 64}, 14, {output, 64}).ok(),
+          "DAVE no retained key can authenticate removed epoch");
     dave_receive_sender_release(&sender);
 }
 void many_epochs(Check check, KdfSha256Workspace& workspace) noexcept {
     DaveReceiveSender sender{};
     check(dave_receive_sender_initialize(&sender, user, 0) == DaveSenderError::none,
           "DAVE many-epoch sender init");
-    for (u32 i = 0; i != 12; ++i)
-        transition(check, sender, i, i + 1, i, 100);
+    for (u32 i = 0; i != 12; ++i) transition(check, sender, i, i + 1, i, 100);
     const auto result = open(check, sender, workspace, 0, 1, 20);
     check(sender.count == 12 && result.ok(),
           "DAVE retained epochs do not inherit a reference implementation's unrelated eight "
@@ -135,7 +126,7 @@ void many_epochs(Check check, KdfSha256Workspace& workspace) noexcept {
 void guarded_retry(Check check, KdfSha256Workspace& workspace) noexcept {
     Win32SystemInfo info{};
     GetSystemInfo(info.native());
-    u8* pages[3]{};
+    u8* pages[2]{};
     bool ready = true;
     for (auto& page : pages) {
         page = static_cast<u8*>(
@@ -144,7 +135,7 @@ void guarded_retry(Check check, KdfSha256Workspace& workspace) noexcept {
         ready = ready && page &&
                 VirtualProtect(page + info.dwPageSize, info.dwPageSize, PAGE_NOACCESS, &previous);
     }
-    check(ready, "DAVE sender immutable source/exact output/scratch guard pages");
+    check(ready, "DAVE sender immutable source/exact output guard pages");
     DaveReceiveSender sender{};
     if (ready) {
         check(dave_receive_sender_initialize(&sender, user, 0) == DaveSenderError::none,
@@ -153,23 +144,20 @@ void guarded_retry(Check check, KdfSha256Workspace& workspace) noexcept {
         transition(check, sender, 1, 2, 1, 100);
         auto* input = pages[0] + info.dwPageSize - 64;
         auto* output = pages[1] + info.dwPageSize - 48;
-        auto* scratch = pages[2] + info.dwPageSize - 48;
         wire(check, 0, 1, input);
         u8 original[64];
         copy_bytes(original, input, 64);
         DWORD previous = 0;
         check(VirtualProtect(pages[0], info.dwPageSize, PAGE_READONLY, &previous) != 0,
               "DAVE sender source page is read-only");
-        const auto result = dave_receive_sender_open(sender, workspace, {input, 64}, 2,
-                                                     {scratch, 48}, {output, 48});
+        const auto result = dave_receive_sender_open(sender, workspace, {input, 64}, 2, {output, 48});
         correct(check, result, 0, output);
-        check(bytes_equal(original, input, 64) && test_filled(scratch, 48, 0),
+        check(bytes_equal(original, input, 64),
               "DAVE multi-epoch retry respects exact guarded buffers and immutable source");
     }
     dave_receive_sender_release(&sender);
     for (auto* page : pages)
-        if (page)
-            VirtualFree(page, 0, MEM_RELEASE);
+        if (page) VirtualFree(page, 0, MEM_RELEASE);
 }
 void expired_transition(Check check, KdfSha256Workspace& workspace) noexcept {
     DaveReceiveSender sender{};
@@ -187,23 +175,50 @@ void expired_transition(Check check, KdfSha256Workspace& workspace) noexcept {
     const auto result = open(check, sender, workspace, 1, 1, 3);
     check(result.ok(), "DAVE live previous epoch receives new grace after idle transition");
     u8 plain[3]{0xf8, 0xff, 0xfe}, output[3];
-    const auto rejected =
-        dave_receive_sender_open(sender, workspace, {plain, 3}, 3, {}, {output, 3});
+    const auto rejected = dave_receive_sender_open(sender, workspace, {plain, 3}, 3, {output, 3});
     check(rejected.error == DaveSenderError::invalid_frame,
           "DAVE encrypted sender API never silently treats plaintext/silence as authenticated");
     dave_receive_sender_release(&sender);
+}
+// The largest DAVE group: every remote member has an epoch and a key, and a transition gives each a second
+// epoch for the grace period.
+void largest_group(Check check, KdfSha256Workspace& workspace) noexcept {
+    constexpr u32 kSenders = 1023; // kDaveMaxMembers less our own leaf.
+    static DaveReceiveSender senders[kSenders];
+    u8 old_seed[16], new_seed[16], old_frame[64], new_frame[64], output[64];
+    seed(0, old_seed);
+    seed(1, new_seed);
+    const u32 old_bytes = wire(check, 0, 1, old_frame), new_bytes = wire(check, 1, 1, new_frame);
+    u32 keyed = 0, renewed = 0;
+    for (u32 i = 0; i != kSenders; ++i) {
+        auto& sender = senders[i];
+        dave_receive_sender_initialize(&sender, 1000 + i, 0);
+        const bool installed =
+            dave_receive_sender_transition(sender, 1, {old_seed, 16}, 0, 100) == DaveSenderError::none;
+        keyed += installed &&
+                 dave_receive_sender_open(sender, workspace, {old_frame, old_bytes}, 1, {output, 64}).ok();
+    }
+    for (auto& sender : senders) {
+        const bool installed =
+            dave_receive_sender_transition(sender, 2, {new_seed, 16}, 2, 100) == DaveSenderError::none;
+        renewed += installed && sender.count == 2 &&
+                   dave_receive_sender_open(sender, workspace, {new_frame, new_bytes}, 3, {output, 64}).ok();
+    }
+    check(keyed == kSenders && renewed == kSenders,
+          "DAVE keys every member of the largest group and keeps both epochs through a transition");
+    for (auto& sender : senders) dave_receive_sender_release(&sender);
 }
 } // namespace
 void test_dave_receive_sender(Check check) noexcept {
     KdfSha256Workspace workspace{};
     check(kdf_sha256_initialize(&workspace).ok(), "DAVE sender shared KDF workspace");
-    if (!workspace.storage.data)
-        return;
+    if (!workspace.storage.data) return;
     transitions(check, workspace);
     boundaries(check, workspace);
     many_epochs(check, workspace);
     guarded_retry(check, workspace);
     expired_transition(check, workspace);
+    largest_group(check, workspace);
     kdf_sha256_release(&workspace);
 }
 } // namespace maicord

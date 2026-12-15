@@ -10,25 +10,24 @@ namespace maicord {
 // verified and the plaintext is in output. The caller (dave_receive_epoch_open)
 // owns everything else and re-checking none of it is done here:
 // - the view came from dave_frame_parse for a live frame, and output (at least
-//   body_bytes) and scratch (body_bytes with clear ranges) are in bounds;
+//   body_bytes) is in bounds;
 // - the key is the one for counter's generation, and
 //   dave_replay_can_accept(replay, counter) held; this commits the counter
 //   after authentication;
-// - every span is disjoint from the key, the replay state, the view and the
-//   other spans.
+// - output is disjoint from the key, the replay state and the view.
 // There is no parsing, key lookup, epoch expiry or passthrough policy here. A
 // successful parse alone never permits plaintext playback.
 //
-// Only the body-sized output prefix is written. Mixed clear/cipher bodies need
-// body_bytes of scratch; wholly encrypted bodies need none (scratch may then be
-// null). Used scratch is wiped after every authentication attempt, including
-// on success.
+// Only the body-sized output prefix is written. A mixed clear/cipher body
+// stages its clear bytes (the AAD) in the output's first clear_bytes and the
+// ciphertext after them; the spread then puts every byte in its place.
 //
-// Failed authentication does not commit replay and, for wholly encrypted
-// bodies, wipes the attempted output prefix. Successful AEAD commits replay
-// before reconstruction, matching the native receive ordering.
+// Failed authentication does not commit replay and leaves no plaintext:
+// the output's cipher part (all of it for wholly encrypted bodies) is wiped.
+// Successful AEAD commits replay before the clear ranges are spread back,
+// matching the native receive ordering.
 AeadError dave_frame_open(const DaveFrameView& view, const AesGcmKey& key, DaveReplay& replay, u64 counter,
-                          u8* scratch, u8* output) noexcept;
+                          u8* output) noexcept;
 
 // Outbound per-sender frame cipher for one MLS epoch. The 32-bit truncated
 // nonce counts frames from 1; its high byte selects the ratchet generation,
@@ -60,20 +59,18 @@ enum class DaveSealError : u8 {
 struct DaveSealResult {
     u32 bytes;
     DaveSealError error;
-    constexpr bool ok() const noexcept {
-        return error == DaveSealError::none;
-    }
+    constexpr bool ok() const noexcept { return error == DaveSealError::none; }
 };
 // Seals one frame as ciphertext, 8-byte tag, ULEB128 nonce, the clear ranges,
 // supplemental size byte and 0xFAFA, with a sealer from
 // dave_frame_sealer_initialize. An Opus packet has no ranges: all of it is
-// encrypted and scratch may be null. A non-empty video frame has its ranges
-// from dave_frame_prepare: the clear ranges stay in place and are the AAD,
-// every other byte is encrypted where it stood, and the trailer lists the
-// ranges after the nonce (at most 255 supplemental bytes, else invalid_input).
-// scratch then holds frame.count bytes: after a seal only the clear bytes and
-// the ciphertext, and a failed seal wipes it. output (frame.count + 255 is
-// always enough) overlaps neither. Failure leaves the counter unchanged.
+// encrypted. A non-empty video frame has its ranges from dave_frame_prepare:
+// the clear ranges stay in place and are the AAD, every other byte is
+// encrypted where it stood, and the trailer lists the ranges after the nonce
+// (at most 255 supplemental bytes, else invalid_input). The output's first
+// clear bytes stage the AAD while the rest holds plaintext, only until the
+// seal ends; a failed seal wipes the plaintext. output (frame.count + 255 is
+// always enough) does not overlap frame. Failure leaves the counter unchanged.
 DaveSealResult dave_frame_seal(DaveFrameSealer& sealer, KdfSha256Workspace& workspace, ConstSlice<u8> frame,
-                               ConstSlice<DaveClearRange> ranges, u8* scratch, Slice<u8> output) noexcept;
-} // namespace maicord
+                               ConstSlice<DaveClearRange> ranges, Slice<u8> output) noexcept;
+}

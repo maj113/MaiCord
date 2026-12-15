@@ -82,7 +82,6 @@ void voice_send_drive(VoiceSend* send, VoiceConnection* connection, const Gatewa
 void voice_send_stop(VoiceSend* send) noexcept;
 // Worker needs drive calls (capture running or wanted).
 bool voice_send_active(const VoiceSend& send) noexcept;
-// The local user is transmitting voice right now.
 bool voice_send_speaking(const VoiceSend& send) noexcept;
 // Worker: `transmitting` of voice_send_status (the capture runs and the gate is open).
 bool voice_send_transmitting(const VoiceSend& send) noexcept;
@@ -95,4 +94,4 @@ bool voice_send_open(VoiceSend* send) noexcept;
 void voice_send_close(VoiceSend* send) noexcept;
 void voice_send_set_control(VoiceSend* send, const VoiceSendControl& control) noexcept;
 void voice_send_push(void* send, ConstSlice<i16> mono, u64 now_us) noexcept;
-} // namespace maicord
+}

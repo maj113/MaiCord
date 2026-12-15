@@ -26,25 +26,19 @@ struct VoicePlaybackStream {
     bool active, decoded; // decoded: the decoder has history, so concealment is meaningful.
     i16 pcm[kOpusDecoderMaximumFrames * 2];
 };
-struct VoicePlaybackStats {
-    u64 decoded, concealed, recovered;
-};
 // Shared by the network worker (push, settings) and the audio thread (render); every entry point takes the one short
 // lock. The UI thread never takes it: user volumes reach the worker first (gateway_client_voice_user_audio). Streams
-// (each with its decoder) and the mix accumulator live in one block reserved
+// (each with its decoder) and then the mix accumulator live in one block (streams points at its start) reserved
 // only between initialize and release; settings and the lock are always valid.
 // Streams [0, stream_count) are committed: a call commits one stream per
 // concurrent speaker, up to kVoicePlaybackStreams.
 struct VoicePlayback {
     SrwLock lock;
-    u8* block;
     VoicePlaybackStream* streams;
-    i32* mix;
     u32 stream_count;
     VoiceUserAudio users[kVoicePlaybackUsers];
     u32 user_count;
     i32 master_delta; // Output volume minus 100 %, so zero-initialized playback is at 100 %.
-    VoicePlaybackStats stats;
     // Soundboard effects mixed after the voices (module-owned, outlives calls).
     SoundboardMixer* effects;
     bool deafened;
@@ -77,4 +71,4 @@ void voice_playback_set_master(VoicePlayback* playback, u32 gain_percent) noexce
 // when the set next changes without new packets (0 when none speaks).
 u32 voice_playback_speaking(VoicePlayback* playback, u64 now_us, Slice<u64> users,
                             u64* next_change_us) noexcept;
-} // namespace maicord
+}

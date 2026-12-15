@@ -12,4 +12,4 @@ bool mls_leaf_check_dave(const MlsLeafView& leaf, u64* user_id) noexcept;
 // (unknown extension contents are ignored; DAVE members do not validate the
 // package lifetime).
 bool mls_key_package_extensions_dave(const MlsKeyPackageView& package) noexcept;
-} // namespace maicord
+}

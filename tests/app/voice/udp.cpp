@@ -22,11 +22,9 @@ bool drain(VoiceUdpDiscovery* discovery, NetworkLoop* loop) noexcept {
     const u64 deadline = GetTickCount64() + 5000;
     while (!voice_udp_drained(*discovery)) {
         const u64 now = GetTickCount64();
-        if (now >= deadline)
-            return false;
+        if (now >= deadline) return false;
         const auto next = network_loop_poll(loop, static_cast<u32>(deadline - now));
-        if (next.state != NetworkPollState::completion)
-            return false;
+        if (next.state != NetworkPollState::completion) return false;
         voice_udp_completion(discovery, next.completion, GetTickCount64());
     }
     return true;
@@ -45,19 +43,8 @@ void loopback(void (*check)(bool, const char*) noexcept, i32 family) noexcept {
     }
     SOCKET peer = socket(family, SOCK_DGRAM, IPPROTO_UDP);
     const SOCKET stranger = socket(family, SOCK_DGRAM, IPPROTO_UDP);
-    sockaddr_storage address{};
-    i32 address_bytes = 0;
-    if (family == AF_INET) {
-        auto* a = reinterpret_cast<sockaddr_in*>(&address);
-        a->sin_family = AF_INET;
-        a->sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-        address_bytes = sizeof(*a);
-    } else {
-        auto* a = reinterpret_cast<sockaddr_in6*>(&address);
-        a->sin6_family = AF_INET6;
-        a->sin6_addr = in6addr_loopback;
-        address_bytes = sizeof(*a);
-    }
+    sockaddr_storage address;
+    i32 address_bytes = test_loopback_address(family, &address);
     const DWORD timeout = 2000;
     bool ok = peer != INVALID_SOCKET && stranger != INVALID_SOCKET &&
               bind(peer, reinterpret_cast<const sockaddr*>(&address), address_bytes) == 0 &&
@@ -124,7 +111,6 @@ void loopback(void (*check)(bool, const char*) noexcept, i32 family) noexcept {
                       !discovery.socket.receive_pending && !discovery.deadline_ms,
                   "UDP discovery ignores empty/truncated/stale-SSRC/wrong-peer packets and retains its NAT "
                   "socket");
-            // A zero-byte SEND is valid too; its completion must not close UDP.
             if (discovery.phase == VoiceUdpPhase::ready) {
                 check(network_datagram_send(&discovery.socket, {}).ok(), "UDP supports zero-length send");
                 const int empty = recvfrom(peer, reinterpret_cast<char*>(received), sizeof(received), 0,
@@ -174,8 +160,7 @@ void loopback(void (*check)(bool, const char*) noexcept, i32 family) noexcept {
             const auto observed_deadline = GetTickCount64() + 2000;
             while (GetTickCount64() < observed_deadline && !observed) {
                 const auto next = network_loop_poll(&loop, 100);
-                if (next.state != NetworkPollState::completion)
-                    continue;
+                if (next.state != NetworkPollState::completion) continue;
                 observed = next.completion.kind == NetworkOperationKind::datagram_receive &&
                            next.completion.succeeded;
                 voice_udp_completion(&discovery, next.completion,
@@ -198,8 +183,7 @@ void loopback(void (*check)(bool, const char*) noexcept, i32 family) noexcept {
             const auto refused_deadline = GetTickCount64() + 2000;
             while (GetTickCount64() < refused_deadline && (!refused || discovery.socket.send_pending)) {
                 const auto next = network_loop_poll(&loop, 100);
-                if (next.state != NetworkPollState::completion)
-                    continue;
+                if (next.state != NetworkPollState::completion) continue;
                 refused |= next.completion.kind == NetworkOperationKind::datagram_receive &&
                            !next.completion.succeeded;
                 voice_udp_completion(&discovery, next.completion, start);
@@ -238,12 +222,9 @@ void loopback(void (*check)(bool, const char*) noexcept, i32 family) noexcept {
         }
     }
     voice_udp_close(&discovery);
-    if (peer != INVALID_SOCKET)
-        closesocket(peer);
-    if (stranger != INVALID_SOCKET)
-        closesocket(stranger);
-    if (drain(&discovery, &loop))
-        network_loop_release(&loop);
+    if (peer != INVALID_SOCKET) closesocket(peer);
+    if (stranger != INVALID_SOCKET) closesocket(stranger);
+    if (drain(&discovery, &loop)) network_loop_release(&loop);
 }
 } // namespace
 void test_voice_udp(void (*check)(bool, const char*) noexcept) noexcept {
@@ -259,8 +240,7 @@ void test_voice_udp(void (*check)(bool, const char*) noexcept) noexcept {
               output.address_bytes == 11,
           "UDP discovery response decodes big-endian port and owned address");
     for (u32 size = 0; size <= 100; ++size) {
-        if (size == 74)
-            continue;
+        if (size == 74) continue;
         output.port = 123;
         check(!voice_discovery_response({packet, size}, 0x01020304, &output) && output.port == 123,
               "UDP discovery requires exact datagram size and preserves output on error");

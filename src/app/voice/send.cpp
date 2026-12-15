@@ -11,9 +11,7 @@
 
 namespace maicord {
 namespace {
-bool key_down(u8 key) noexcept {
-    return key && global_key_down(key);
-}
+bool key_down(u8 key) noexcept { return key && global_key_down(key); }
 void wake_worker(const VoiceSend& send) noexcept {
     // The queue publication before this check is a full barrier (s.write is interlocked), so a
     // worker that has cleared `pending` is guaranteed to see the new packet.
@@ -24,8 +22,8 @@ void wake_worker(const VoiceSend& send) noexcept {
 // state machine and (for voice) the encoder, then into the queue.
 void process(VoiceSend& send, u64 now_us) noexcept {
     auto& s = *send.shared;
-    if (s.framer.count < kVoiceFrameSamples) { // Most wakes buffer no whole frame: skip the key probe.
-        s.wake_us = 0;                         // As voice_framer_pop: wait for audio.
+    if (s.framer.count < kVoiceFrameSamples) {
+        s.wake_us = 0;
         return;
     }
     const LONG64 word = read_acquire(&s.control);
@@ -34,9 +32,9 @@ void process(VoiceSend& send, u64 now_us) noexcept {
     const bool down = c.mode == VoiceInputMode::push_to_talk && key_down(c.key);
     bool queued = false;
     u64 index = 0;
-    while (voice_framer_pop(&s.framer, now_us, {s.frame, kVoiceFrameSamples}, &index, &s.wake_us)) {
-        voice_apply_gain({s.frame, kVoiceFrameSamples}, c.gain_percent);
-        const u32 level = voice_level({s.frame, kVoiceFrameSamples});
+    while (i16* frame = voice_framer_pop(&s.framer, now_us, &index, &s.wake_us)) {
+        voice_apply_gain({frame, kVoiceFrameSamples}, c.gain_percent);
+        const u32 level = voice_level({frame, kVoiceFrameSamples});
         const bool active = voice_activity_update(&s.activity, level, c.sensitivity, c.automatic);
         const bool held = voice_push_to_talk_update(&s.push_to_talk, down, now_us, c.release_ms);
         const bool want = c.send && (c.mode == VoiceInputMode::push_to_talk ? held : active);
@@ -45,15 +43,12 @@ void process(VoiceSend& send, u64 now_us) noexcept {
         write_release(&send.cells.threshold, s.activity.threshold);
         write_release(&send.cells.transmitting, s.transmitter.talking);
         write_release(&send.cells.announced, s.transmitter.announced);
-        if (action == VoiceTransmitAction::idle)
-            continue;
+        if (action == VoiceTransmitAction::idle) continue;
         const u32 write = static_cast<u32>(read_acquire(&s.write));
         if (write - static_cast<u32>(read_acquire(&s.read)) >= kVoiceSendQueue) {
             // Worker stalled: drop the frame, but never lose Speaking edges.
-            if (action == VoiceTransmitAction::start)
-                voice_transmit_reset(&s.transmitter);
-            else if (action == VoiceTransmitAction::tail_end)
-                InterlockedExchange(&s.end_lost, 1);
+            if (action == VoiceTransmitAction::start) voice_transmit_reset(&s.transmitter);
+            else if (action == VoiceTransmitAction::tail_end) write_release(&s.end_lost, 1);
             continue;
         }
         auto& packet = s.packets[write % kVoiceSendQueue];
@@ -61,7 +56,7 @@ void process(VoiceSend& send, u64 now_us) noexcept {
         packet.action = action;
         packet.bytes = 0;
         if (action == VoiceTransmitAction::start || action == VoiceTransmitAction::voice)
-            packet.bytes = static_cast<u16>(opus_encode(&s.encoder, s.frame, packet.opus));
+            packet.bytes = static_cast<u16>(opus_encode(&s.encoder, frame, packet.opus));
         if (!packet.bytes) {
             copy_bytes(packet.opus, kVoiceSilenceFrame, sizeof(kVoiceSilenceFrame));
             packet.bytes = sizeof(kVoiceSilenceFrame);
@@ -69,20 +64,16 @@ void process(VoiceSend& send, u64 now_us) noexcept {
         InterlockedExchange(&s.write, static_cast<LONG>(write + 1));
         queued = true;
     }
-    if (queued)
-        wake_worker(send);
+    if (queued) wake_worker(send);
 }
-inline void discard(VoiceSendShared& s) noexcept {
-    write_release(&s.read, read_acquire(&s.write));
-}
+inline void discard(VoiceSendShared& s) noexcept { write_release(&s.read, read_acquire(&s.write)); }
 void stop_capture(VoiceSend& send) noexcept {
     AcquireSRWLockExclusive(send.lock.native());
     send.capture_visible = false;
     ReleaseSRWLockExclusive(send.lock.native());
     voice_audio_capture_stop(&send.capture);
     // A wedged driver keeps the thread (and its view of the block) alive.
-    if (voice_audio_capture_running(send.capture))
-        return;
+    if (voice_audio_capture_running(send.capture)) return;
     voice_send_close(&send);
 }
 u64 tick(void* context, u64 now_us) noexcept {
@@ -91,10 +82,13 @@ u64 tick(void* context, u64 now_us) noexcept {
     return send.shared->wake_us;
 }
 inline bool start_capture(VoiceSend& send) noexcept {
-    if (!send.shared && !voice_send_open(&send))
-        return false;
+    if (!send.shared && !voice_send_open(&send)) return false;
     copy_bytes(send.capture_device, send.applied.input_device, sizeof(send.capture_device));
+#if defined(__ANDROID__)
+    send.capture_processing = voice_effects_input(send.applied, voice_audio_capture_effects_available());
+#else
     send.capture_processing = send.applied.voice_processing;
+#endif
     if (!voice_audio_capture_start(&send.capture, send.capture_device, send.capture_processing, voice_send_push, tick,
                                    &send)) {
         voice_send_close(&send);
@@ -119,32 +113,29 @@ VoiceUdpMediaSend connection_send(void* context, ConstSlice<u8> packet) noexcept
 VoiceSocketSend connection_speaking(void* context, u32 flags) noexcept {
     return voice_connection_speaking(static_cast<VoiceConnection*>(context), flags, clock_monotonic_milliseconds());
 }
-} // namespace
+}
 
 bool voice_send_open(VoiceSend* send) noexcept {
-    if (send->shared)
-        return false;
+    if (send->shared) return false;
     auto* shared = static_cast<VoiceSendShared*>(commit_pages(sizeof(VoiceSendShared)));
-    if (!shared)
-        return false;
+    if (!shared) return false;
     opus_encoder_start(&shared->encoder, {}); // mono, the profile's defaults
     send->shared = shared;
     return true;
 }
 
 void voice_send_close(VoiceSend* send) noexcept {
-    if (!send->shared)
-        return;
+    if (!send->shared) return;
     pages_release(send->shared);
     send->shared = nullptr;
-    InterlockedExchange(&send->cells.level, 0);
-    InterlockedExchange(&send->cells.transmitting, 0);
-    InterlockedExchange(&send->cells.announced, 0);
+    // The capture thread is gone (stop_capture closes only a joined capture): the UI's loads need no locked exchange.
+    write_release(&send->cells.level, 0);
+    write_release(&send->cells.transmitting, 0);
+    write_release(&send->cells.announced, 0);
 }
 
 void voice_send_set_control(VoiceSend* send, const VoiceSendControl& control) noexcept {
-    if (!send->shared)
-        return;
+    if (!send->shared) return;
     LONG64 word = 0;
     copy_bytes(&word, &control, sizeof(word));
     write_release(&send->shared->control, word);
@@ -198,8 +189,7 @@ void voice_send_flush(VoiceSend* send, const VoiceSendTransport& t) noexcept {
         send->speaking_off_pending = send->speaking_on;
     while (s) {
         const u32 read = static_cast<u32>(read_acquire(&s->read));
-        if (read == static_cast<u32>(read_acquire(&s->write)))
-            break;
+        if (read == static_cast<u32>(read_acquire(&s->write))) break;
         const auto& packet = s->packets[read % kVoiceSendQueue];
         if (t.ready(t.context)) {
             bool announce_ok = true;
@@ -207,8 +197,7 @@ void voice_send_flush(VoiceSend* send, const VoiceSendTransport& t) noexcept {
                 send->speaking_off_pending = false;
                 if (!send->speaking_on) {
                     const auto announced = t.speaking(t.context, kVoiceSpeakingMicrophone);
-                    if (announced == VoiceSocketSend::busy)
-                        return;
+                    if (announced == VoiceSocketSend::busy) return;
                     send->speaking_on = announce_ok = announced == VoiceSocketSend::accepted;
                 }
             }
@@ -220,22 +209,19 @@ void voice_send_flush(VoiceSend* send, const VoiceSendTransport& t) noexcept {
                                            {send->datagram + header, static_cast<u32>(sizeof(send->datagram) - header)});
                 const auto sent = sealed.ok() ? t.send(t.context, {send->datagram, header + sealed.bytes})
                                               : VoiceUdpMediaSend::invalid;
-                if (sent == VoiceUdpMediaSend::busy)
-                    return;
+                if (sent == VoiceUdpMediaSend::busy) return;
                 if (sent == VoiceUdpMediaSend::accepted) {
                     ++send->sequence;
                     increment_single_writer(&send->sent_packets); // worker only; the UI status read is lock-free
                 }
             }
         }
-        if (packet.action == VoiceTransmitAction::tail_end)
-            send->speaking_off_pending = send->speaking_on;
+        if (packet.action == VoiceTransmitAction::tail_end) send->speaking_off_pending = send->speaking_on;
         write_release(&s->read, static_cast<LONG>(read + 1));
     }
     if (send->speaking_off_pending) {
         const auto ended = t.speaking(t.context, 0);
-        if (ended != VoiceSocketSend::busy)
-            send->speaking_on = send->speaking_off_pending = false;
+        if (ended != VoiceSocketSend::busy) send->speaking_on = send->speaking_off_pending = false;
     }
 }
 
@@ -247,10 +233,8 @@ void voice_send_drive(VoiceSend* send, VoiceConnection* connection, const Gatewa
     // visible yet wakes the worker after it releases the lock, and that drive applies it.
     if (read_acquire(&send->revision) != send->applied_revision || !send->configured) {
         AcquireSRWLockExclusive(send->lock.native());
-        if (send->configured || send->revision)
-            copy_value(&send->applied, send->settings);
-        else
-            send->applied = voice_audio_settings_defaults();
+        if (send->configured || send->revision) copy_value(&send->applied, send->settings);
+        else send->applied = voice_audio_settings_defaults();
         send->applied_revision = send->revision;
         send->configured = true;
         ReleaseSRWLockExclusive(send->lock.native());
@@ -271,28 +255,33 @@ void voice_send_drive(VoiceSend* send, VoiceConnection* connection, const Gatewa
     const bool tail = media_ready && send->shared && read_acquire(&send->cells.announced);
     const bool want = sending || a.monitor || tail;
     const bool running = voice_audio_capture_running(send->capture);
-    if (running && (!want || send->capture_processing != a.voice_processing ||
+    if (running && (!want ||
+#if defined(__ANDROID__)
+                    send->capture_processing != voice_effects_input(a, voice_audio_capture_effects_available()) ||
+#else
+                    send->capture_processing != a.voice_processing ||
+#endif
                     !voice_device_id_equal(send->capture_device, a.input_device)))
         stop_capture(*send);
-    if (want && !voice_audio_capture_running(send->capture))
-        start_capture(*send);
+    if (want && !voice_audio_capture_running(send->capture)) start_capture(*send);
+#if defined(__ANDROID__)
+    if (voice_audio_capture_running(send->capture))
+        voice_audio_capture_set_effects(&send->capture, voice_effects_on(a, voice_audio_capture_effects_available()));
+#endif
     voice_send_set_control(send, {a.input_gain_percent, a.push_to_talk_release_ms, a.mode, a.sensitivity,
                                   a.push_to_talk_key, a.auto_sensitivity, sending});
     if (media_ready) {
         voice_send_flush(send, {connection, connection->ready_revision, connection->media.ssrc, connection_ready,
                                 connection_seal, connection_send, connection_speaking});
     } else {
-        if (send->shared)
-            discard(*send->shared);
+        if (send->shared) discard(*send->shared);
         send->speaking_on = send->speaking_off_pending = false;
     }
 }
 
 void voice_send_stop(VoiceSend* send) noexcept {
-    if (voice_audio_capture_running(send->capture))
-        stop_capture(*send);
-    else
-        voice_send_close(send);
+    if (voice_audio_capture_running(send->capture)) stop_capture(*send);
+    else voice_send_close(send);
     send->speaking_on = send->speaking_off_pending = false;
     send->session = 0;
 }
@@ -311,4 +300,4 @@ bool voice_send_transmitting(const VoiceSend& send) noexcept {
     return send.capture_visible && read_acquire(&send.cells.transmitting) &&
            voice_audio_capture_status(send.capture).state == VoiceCaptureState::capturing;
 }
-} // namespace maicord
+}

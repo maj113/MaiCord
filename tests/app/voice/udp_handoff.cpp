@@ -8,11 +8,9 @@ namespace {
 bool next(VoiceConnection* connection, VoiceConnectionSetup* setup, NetworkLoop* loop,
           u64 deadline) noexcept {
     const u64 now = GetTickCount64();
-    if (now >= deadline)
-        return false;
+    if (now >= deadline) return false;
     const auto result = network_loop_poll(loop, static_cast<u32>(deadline - now));
-    if (result.state != NetworkPollState::completion)
-        return false;
+    if (result.state != NetworkPollState::completion) return false;
     voice_connection_completion(connection, *setup, loop, result.completion, GetTickCount64());
     return true;
 }
@@ -99,8 +97,7 @@ void test_voice_udp_handoff(void (*check)(bool, const char*) noexcept) noexcept 
               "UDP replacement cannot reuse buffers while old datagrams own them");
         const u64 replacement_deadline = GetTickCount64() + 5000;
         while (connection.udp_revision != connection.ready_revision)
-            if (!next(&connection, &setup, &loop, replacement_deadline))
-                break;
+            if (!next(&connection, &setup, &loop, replacement_deadline)) break;
         check(connection.udp.phase == VoiceUdpPhase::discovering &&
                   connection.udp.socket.generation > original_generation,
               "UDP drain starts replacement discovery without dispatching old completion to new owner");
@@ -117,8 +114,7 @@ void test_voice_udp_handoff(void (*check)(bool, const char*) noexcept) noexcept 
               "UDP replacement response sent");
         const u64 discovery_deadline = GetTickCount64() + 5000;
         while (connection.udp.phase == VoiceUdpPhase::discovering)
-            if (!next(&connection, &setup, &loop, discovery_deadline))
-                break;
+            if (!next(&connection, &setup, &loop, discovery_deadline)) break;
         check(connection.udp.phase == VoiceUdpPhase::ready && connection.udp.external.port == 0x1234 &&
                   connection.protocol_deadline_ms && !connection.media.selected_mode,
               "UDP result waits under a negotiation deadline while WebSocket output is busy");
@@ -145,8 +141,7 @@ void test_voice_udp_handoff(void (*check)(bool, const char*) noexcept) noexcept 
               "UDP timeout stops signaling but combined shutdown waits for pending datagrams");
         const u64 drain_deadline = GetTickCount64() + 5000;
         while (!voice_connection_drained(connection))
-            if (!next(&connection, &setup, &loop, drain_deadline))
-                break;
+            if (!next(&connection, &setup, &loop, drain_deadline)) break;
         check(voice_connection_drained(connection) && !connection.media.has_ready &&
                   !connection.udp.external.address_bytes,
               "UDP and signaling teardown finish before account owner can be freed");
@@ -154,9 +149,7 @@ void test_voice_udp_handoff(void (*check)(bool, const char*) noexcept) noexcept 
     voice_setup_release(&setup);
     voice_connection_stop(&connection);
     for (SOCKET peer : servers)
-        if (peer != INVALID_SOCKET)
-            closesocket(peer);
-    if (voice_connection_drained(connection))
-        network_loop_release(&loop);
+        if (peer != INVALID_SOCKET) closesocket(peer);
+    if (voice_connection_drained(connection)) network_loop_release(&loop);
 }
 } // namespace maicord

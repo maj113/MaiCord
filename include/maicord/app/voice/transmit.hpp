@@ -3,9 +3,6 @@
 #include "maicord/core/slice.hpp"
 
 namespace maicord {
-// Send-side building blocks shared by the capture thread and tests: 20 ms
-// framing with pacing, level metering, voice activity, push-to-talk, the
-// speaking/silence-tail state machine and RTP headers. No I/O, no threads.
 inline constexpr u32 kVoiceFrameSamples = 960; // 20 ms of 48 kHz mono.
 inline constexpr u64 kVoiceFrameUs = 20'000;
 inline constexpr u32 kVoiceRtpHeaderBytes = 12;
@@ -34,9 +31,10 @@ struct VoiceFramer {
     u64 index, next_due_us;
 };
 void voice_framer_push(VoiceFramer* framer, ConstSlice<i16> mono) noexcept;
-// One frame when a whole frame is buffered and pacing allows it at now_us.
-// Otherwise false; *wake_us is when pacing next allows one (0 = wait for audio).
-bool voice_framer_pop(VoiceFramer* framer, u64 now_us, Slice<i16> frame, u64* index, u64* wake_us) noexcept;
+// One frame (kVoiceFrameSamples, in the ring) when a whole frame is buffered and pacing allows it at now_us; the
+// caller may change it, and it stays valid until the next push. Otherwise null; *wake_us is when pacing next allows
+// one (0 = wait for audio).
+i16* voice_framer_pop(VoiceFramer* framer, u64 now_us, u64* index, u64* wake_us) noexcept;
 
 // Energy-threshold voice activity with hangover on a voice_level result. Automatic mode follows the
 // noise floor (fast down, ~1.5 dB/s up) and keeps the threshold 18 dB above it.
@@ -59,13 +57,7 @@ bool voice_push_to_talk_update(VoicePushToTalk* ptt, bool key_down, u64 now_us, 
 // (Speaking on); after the wish ends five silence frames follow and the last
 // is tail_end (Speaking off afterwards). Wanting voice again during the tail
 // resumes without a new start.
-enum class VoiceTransmitAction : u8 {
-    idle,
-    start,
-    voice,
-    silence,
-    tail_end
-};
+enum class VoiceTransmitAction : u8 { idle, start, voice, silence, tail_end };
 struct VoiceTransmitter {
     u8 tail;
     bool talking, announced;
@@ -76,4 +68,4 @@ void voice_transmit_reset(VoiceTransmitter* transmitter) noexcept;
 
 // Writes the kVoiceRtpHeaderBytes of an Opus RTP header.
 void voice_rtp_header(u8* output, u16 sequence, u32 timestamp, u32 ssrc) noexcept;
-} // namespace maicord
+}

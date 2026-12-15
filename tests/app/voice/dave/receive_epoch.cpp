@@ -6,29 +6,24 @@ namespace maicord {
 namespace {
 using Check = void (*)(bool, const char*) noexcept;
 #include "../../../data/dave_epoch_vectors.hpp"
-u64 age(u32 generation) noexcept {
-    return ((u64{generation} * (u64{1} << 24) + 169) / 170) * 1000;
-}
+u64 age(u32 generation) noexcept { return ((u64{generation} * (u64{1} << 24) + 169) / 170) * 1000; }
 bool initialize(Check check, DaveReceiveEpoch& epoch) noexcept {
     u8 seed[16];
-    for (u32 i = 0; i != 16; ++i)
-        seed[i] = static_cast<u8>(i);
+    for (u32 i = 0; i != 16; ++i) seed[i] = static_cast<u8>(i);
     const bool initialized = dave_receive_epoch_initialize(&epoch, {seed, 16}, 0);
     check(initialized, "DAVE sender epoch initializes protected seed");
     return initialized;
 }
 struct Frame {
-    u8 wire[64], output[48], scratch[32];
+    u8 wire[64], output[48];
     DaveClearRange ranges[kDaveMaximumClearRanges];
     DaveFrameView view;
 };
 bool prepare(Check check, Frame& frame, u32 generation, u32 counter) noexcept {
     for (const auto& vector : epoch_vectors) {
-        if (vector.generation != generation || vector.counter != counter)
-            continue;
+        if (vector.generation != generation || vector.counter != counter) continue;
         const u32 size = test_unhex(vector.wire, frame.wire);
         memset(frame.output, 0xa5, sizeof(frame.output));
-        memset(frame.scratch, 0xa5, sizeof(frame.scratch));
         const bool parsed = dave_frame_parse({frame.wire, size}, frame.ranges, &frame.view);
         check(parsed, "DAVE epoch fixture parses");
         return parsed;
@@ -38,25 +33,21 @@ bool prepare(Check check, Frame& frame, u32 generation, u32 counter) noexcept {
 }
 struct Opened {
     DaveEpochError error;
-    bool ok() const noexcept {
-        return error == DaveEpochError::none;
-    }
+    bool ok() const noexcept { return error == DaveEpochError::none; }
 };
 Opened open(DaveReceiveEpoch& epoch, KdfSha256Workspace& workspace, Frame& frame, u64 now) noexcept {
-    return {dave_receive_epoch_open(epoch, workspace, frame.view, now, frame.scratch, frame.output)};
+    return {dave_receive_epoch_open(epoch, workspace, frame.view, now, frame.output)};
 }
 void correct(Check check, const Opened& result, const Frame& frame) noexcept {
     bool matched = result.ok();
-    for (u32 i = 0; i != 32 && matched; ++i)
-        matched = frame.output[i] == static_cast<u8>(i * 17 + 9);
+    for (u32 i = 0; i != 32 && matched; ++i) matched = frame.output[i] == static_cast<u8>(i * 17 + 9);
     check(matched && test_filled(frame.output + 32, 16, 0xa5),
           "DAVE sender key owner opens independent wire fixture and preserves output tail");
 }
 void lifecycle(Check check, KdfSha256Workspace& workspace) noexcept {
     DaveReceiveEpoch epoch{};
     Frame frame{};
-    if (!initialize(check, epoch))
-        return;
+    if (!initialize(check, epoch)) return;
     prepare(check, frame, 1, 1);
     check(open(epoch, workspace, frame, age(1) - 1).error == DaveEpochError::generation_lifetime,
           "DAVE lifetime guard rejects a future generation");
@@ -82,8 +73,7 @@ void lifecycle(Check check, KdfSha256Workspace& workspace) noexcept {
 void reordering(Check check, KdfSha256Workspace& workspace) noexcept {
     DaveReceiveEpoch epoch{};
     Frame frame{};
-    if (!initialize(check, epoch))
-        return;
+    if (!initialize(check, epoch)) return;
     prepare(check, frame, 0, 0xfffffd);
     correct(check, open(epoch, workspace, frame, age(1)), frame);
     prepare(check, frame, 1, 2);
@@ -101,8 +91,7 @@ void reordering(Check check, KdfSha256Workspace& workspace) noexcept {
 void gaps_and_wrap(Check check, KdfSha256Workspace& workspace) noexcept {
     DaveReceiveEpoch epoch{};
     Frame frame{};
-    if (!initialize(check, epoch))
-        return;
+    if (!initialize(check, epoch)) return;
     prepare(check, frame, 251, 1);
     check(open(epoch, workspace, frame, age(257)).error == DaveEpochError::generation_gap,
           "DAVE rejects generation gap 251");
@@ -112,8 +101,7 @@ void gaps_and_wrap(Check check, KdfSha256Workspace& workspace) noexcept {
         correct(check, open(epoch, workspace, frame, age(257) + u64{generation} * 11000), frame);
     }
     dave_receive_epoch_release(&epoch);
-    if (!initialize(check, epoch))
-        return;
+    if (!initialize(check, epoch)) return;
     // Synthetic checkpoint avoids billions of derivations while exercising the
     // real final derivation and wire generation/nonce guards.
     epoch.oldest_generation = epoch.newest_generation = ~u32{0};
@@ -130,8 +118,7 @@ void gaps_and_wrap(Check check, KdfSha256Workspace& workspace) noexcept {
 void growth_and_retry(Check check, KdfSha256Workspace& workspace) noexcept {
     DaveReceiveEpoch epoch{};
     Frame frame{};
-    if (!initialize(check, epoch))
-        return;
+    if (!initialize(check, epoch)) return;
     prepare(check, frame, 0, 1);
     correct(check, open(epoch, workspace, frame, age(250)), frame);
     prepare(check, frame, 5, 1);
@@ -151,8 +138,7 @@ void growth_and_retry(Check check, KdfSha256Workspace& workspace) noexcept {
 void failures(Check check, KdfSha256Workspace& workspace) noexcept {
     DaveReceiveEpoch epoch{};
     Frame frame{};
-    if (!initialize(check, epoch))
-        return;
+    if (!initialize(check, epoch)) return;
     prepare(check, frame, 0, 1);
     const u32 capacity = workspace.storage.capacity;
     workspace.storage.capacity = 1;
@@ -167,8 +153,7 @@ void failures(Check check, KdfSha256Workspace& workspace) noexcept {
 void test_dave_receive_epoch(Check check) noexcept {
     KdfSha256Workspace workspace{};
     check(kdf_sha256_initialize(&workspace).ok(), "DAVE epoch test KDF workspace");
-    if (!workspace.storage.data)
-        return;
+    if (!workspace.storage.data) return;
     lifecycle(check, workspace);
     reordering(check, workspace);
     gaps_and_wrap(check, workspace);

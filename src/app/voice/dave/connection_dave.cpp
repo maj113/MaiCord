@@ -2,15 +2,14 @@
 #include "maicord/core/byte_order.hpp"
 
 #include "maicord/core/memory.hpp"
+#include "maicord/core/scratch_pages.hpp"
 
 namespace maicord {
 namespace {
 constexpr auto kInfo = VoiceLogLevel::info;
 constexpr auto kWarning = VoiceLogLevel::warning;
 constexpr auto kError = VoiceLogLevel::error;
-u64 status_value(MlsStatus status) noexcept {
-    return static_cast<u64>(status);
-}
+u64 status_value(MlsStatus status) noexcept { return static_cast<u64>(status); }
 u64 active_epoch(const DaveSession& session) noexcept {
     return session.group.initialized ? session.group.active.context.epoch : 0;
 }
@@ -24,13 +23,14 @@ bool enqueue(VoiceConnection& connection, u8 opcode, const ConstSlice<u8>& paylo
     auto& buffer = connection.dave_outbox[index];
     const u32 prefix = opcode ? 1 : 0;
     const u32 bytes = payload.count + prefix;
-    if (!secure_buffer_initialize(&buffer, bytes).ok()) {
+    u8* data = commit_pages<u8>(bytes);
+    if (!data) {
         voice_log(kError, "dave_outbox_storage", "bytes", bytes);
         return false;
     }
-    buffer.data[0] = opcode;
-    copy_bytes(buffer.data + prefix, payload.data, payload.count);
-    buffer.bytes = bytes;
+    data[0] = opcode;
+    copy_bytes(data + prefix, payload.data, payload.count);
+    buffer = {data, bytes};
     connection.dave_outbox_binary[index] = prefix != 0;
     ++connection.dave_outbox_count;
     return true;
@@ -68,8 +68,7 @@ bool send_key_package(VoiceConnection& connection) noexcept {
         voice_log(kError, "dave_key_package_failed", "status", status_value(status));
         return false;
     }
-    if (!enqueue(connection, static_cast<u8>(VoiceDaveOpcode::mls_key_package), package))
-        return false;
+    if (!enqueue(connection, static_cast<u8>(VoiceDaveOpcode::mls_key_package), package)) return false;
     voice_log(kInfo, "dave_key_package_sent", "group_state",
               static_cast<u64>(connection.dave_session.group_state));
     return true;
@@ -82,7 +81,6 @@ bool prepare_group_key_package(VoiceConnection& connection) noexcept {
         const auto status = dave_session_set_external_sender(
             &connection.dave_session,
             {connection.dave_external_sender, connection.dave_external_sender_bytes});
-        secure_clear_bytes(connection.dave_external_sender, sizeof(connection.dave_external_sender));
         connection.dave_external_sender_bytes = 0;
         if (status != MlsStatus::ok)
             voice_log(kWarning, "dave_external_sender_rejected", "status", status_value(status));
@@ -92,8 +90,7 @@ bool prepare_group_key_package(VoiceConnection& connection) noexcept {
 // Unrecoverable DAVE state: close with the official client's code and
 // identify again on its MLS failure backoff. Later events are ignored.
 bool request_reconnect(VoiceConnection& connection, u16 close_code) noexcept {
-    if (connection.dave_reconnects != 0xff)
-        ++connection.dave_reconnects;
+    if (connection.dave_reconnects != 0xff) ++connection.dave_reconnects;
     connection.dave_reconnect_requested = true;
     connection.dave_close_code = close_code;
     voice_log(kWarning, "dave_reconnect_requested", "close_code", close_code, "attempt", connection.dave_reconnects);
@@ -129,8 +126,7 @@ bool flag_invalid(VoiceConnection& connection, u16 transition_id) noexcept {
         voice_log(kError, "dave_reinitialize_failed", "status", status_value(status));
         return false;
     }
-    if (!prepare_group_key_package(connection))
-        return false;
+    if (!prepare_group_key_package(connection)) return false;
     connection.dave_recovering = true;
     return true;
 }
@@ -166,8 +162,7 @@ bool acknowledge(VoiceConnection& connection, u16 transition_id, u64 now_ms) noe
 // Opcode 21 (or 24 with a transition).
 bool stage_and_acknowledge(VoiceConnection& connection, u16 transition_id, u16 version, u64 now_ms) noexcept {
     auto& session = connection.dave_session;
-    if (!version)
-        return refuse_downgrade(connection, DowngradeAt::transition, transition_id);
+    if (!version) return refuse_downgrade(connection, DowngradeAt::transition, transition_id);
     const auto status = dave_session_prepare_transition(&session, transition_id, version);
     if (status != MlsStatus::ok) {
         // Unready: the gateway times the transition out and the next one or
@@ -179,14 +174,14 @@ bool stage_and_acknowledge(VoiceConnection& connection, u16 transition_id, u16 v
     voice_log(kInfo, "dave_prepare_transition", "transition", transition_id, "version", version);
     return acknowledge(connection, transition_id, now_ms);
 }
-} // namespace
+}
 
 void voice_connection_dave_reset(VoiceConnection* connection) noexcept {
     dave_session_release(&connection->dave_session);
     for (auto& buffer : connection->dave_outbox)
-        secure_buffer_release(&buffer);
+        if (buffer.data) pages_release(buffer.data, buffer.count);
+    reset_value(&connection->dave_outbox);
     connection->dave_outbox_head = connection->dave_outbox_count = 0;
-    secure_clear_bytes(connection->dave_external_sender, sizeof(connection->dave_external_sender));
     connection->dave_external_sender_bytes = 0;
     connection->dave_recovering = false;
     connection->dave_invalid_streak = 0;
@@ -195,8 +190,7 @@ bool voice_connection_dave_description(VoiceConnection* connection) noexcept {
     const u16 version = connection->media.dave_protocol_version;
     voice_log(kInfo, "dave_session", "version", version, "stage", connection->dave_optional);
     dave_session_release(&connection->dave_session);
-    if (!version && !connection->dave_optional)
-        return refuse_downgrade(*connection, DowngradeAt::init, 0);
+    if (!version && !connection->dave_optional) return refuse_downgrade(*connection, DowngradeAt::init, 0);
     connection->dave_recovering = false;
     connection->dave_invalid_streak = 0;
     if (const auto status = dave_session_initialize(&connection->dave_session, connection->dave_group_id,
@@ -247,7 +241,7 @@ __declspec(noinline) bool welcome_message(VoiceConnection& connection, u16 trans
               "recognized", recognized.count);
     return flag_invalid(connection, transition_id);
 }
-} // namespace
+}
 bool voice_connection_dave_binary(VoiceConnection* connection, const VoiceGatewayBinary& frame,
                                   u64 now_ms) noexcept {
     auto& session = connection->dave_session;
@@ -272,8 +266,7 @@ bool voice_connection_dave_binary(VoiceConnection* connection, const VoiceGatewa
         voice_log(kInfo, "dave_binary_ignored", "opcode", frame.opcode, "version", session.protocol_version);
         return true;
     }
-    if (opcode == VoiceDaveOpcode::mls_proposals)
-        return proposals_message(*connection, frame.data);
+    if (opcode == VoiceDaveOpcode::mls_proposals) return proposals_message(*connection, frame.data);
     // The route defers only the commit (29) and the welcome (30) here, each with a transition ID and a message.
     const u16 transition_id = byte_load_be16(frame.data.data);
     const ConstSlice<u8> message{frame.data.data + 2, frame.data.count - 2};
@@ -310,8 +303,7 @@ bool voice_connection_dave_json(VoiceConnection* connection, u8 opcode, JsonValu
     switch (static_cast<VoiceDaveOpcode>(opcode)) {
     case VoiceDaveOpcode::prepare_transition:
         return stage_and_acknowledge(*connection, command.transition_id, command.protocol_version, now_ms);
-    case VoiceDaveOpcode::execute_transition:
-        return execute(*connection, command.transition_id, now_ms);
+    case VoiceDaveOpcode::execute_transition: return execute(*connection, command.transition_id, now_ms);
     default: // prepare_epoch
         voice_log(kInfo, "dave_prepare_epoch", "epoch", command.epoch, "version", command.protocol_version);
         if (!command.protocol_version)
@@ -338,17 +330,17 @@ bool voice_connection_dave_flush(VoiceConnection* connection, u64 now_ms) noexce
         const auto sent = voice_socket_send(&connection->socket,
                                             connection->dave_outbox_binary[index] ? WebSocketOpcode::binary
                                                                                   : WebSocketOpcode::text,
-                                            secure_buffer_view(buffer), now_ms);
-        if (sent == VoiceSocketSend::busy)
-            return true;
+                                            {buffer.data, buffer.count}, now_ms);
+        if (sent == VoiceSocketSend::busy) return true;
         if (sent != VoiceSocketSend::accepted) {
             voice_log(kError, "dave_flush_failed", "result", static_cast<u64>(sent));
             return false;
         }
-        secure_buffer_release(&buffer);
+        pages_release(buffer.data, buffer.count);
+        buffer = {};
         connection->dave_outbox_head = (index + 1) % kVoiceDaveOutbox;
         --connection->dave_outbox_count;
     }
     return true;
 }
-} // namespace maicord
+}

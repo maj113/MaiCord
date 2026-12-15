@@ -28,9 +28,7 @@ struct DaveSenderOpenResult {
     DaveEpochError epoch; // The last epoch tried.
     u32 bytes, epochs_tried, crypto_attempts;
     DaveSenderError error;
-    constexpr bool ok() const noexcept {
-        return error == DaveSenderError::none;
-    }
+    constexpr bool ok() const noexcept { return error == DaveSenderError::none; }
 };
 DaveSenderError dave_receive_sender_initialize(DaveReceiveSender* sender, u64 user_id, u64 now_ms) noexcept;
 void dave_receive_sender_release(DaveReceiveSender* sender) noexcept;
@@ -44,13 +42,13 @@ void dave_receive_sender_release(DaveReceiveSender* sender) noexcept;
 // never resurrected. Frame and transition times use the same monotonic clock.
 DaveSenderError dave_receive_sender_transition(DaveReceiveSender& sender, u64 revision, ConstSlice<u8> seed,
                                                u64 now_ms, u64 grace_ms) noexcept;
-// Derive the seed from a verified MLS exporter secret and the sender's user_id,
-// then install it atomically. Caller still verifies group/roster authorization.
-// Temporary seed is erased, and no exporter secret is retained by the receive
-// controller.
+// Derive the seed from the media secret of a verified MLS epoch
+// (dave_export_media_secret) and the sender's user_id, then install it
+// atomically. Caller still verifies group/roster authorization. Temporary seed
+// is erased, and no media secret is retained by the receive controller.
 DaveSenderError dave_receive_sender_transition_exporter(DaveReceiveSender& sender, u64 revision,
                                                         KdfSha256Workspace& workspace,
-                                                        ConstSlice<u8> exporter_secret, u64 now_ms,
+                                                        ConstSlice<u8> media_secret, u64 now_ms,
                                                         u64 grace_ms) noexcept;
 // Transition without a replacement key. Does not authorize plaintext. Expires
 // previous epochs after the grace period; the revision is kept.
@@ -64,14 +62,12 @@ DaveSenderError dave_receive_sender_collect(DaveReceiveSender& sender, u64 now_m
 // tries live epochs newest first. The caller picks the sender from current
 // mapped transport/participant state; revalidate deferred work before calling.
 // It does not establish MLS or SFU authorization.
-// The caller's output and scratch hold the whole frame (its body is shorter).
-// They are the caller's own buffers: outside every owned epoch and the KDF
-// workspace and not overlapping each other or the frame. The frame is only
-// read.
+// The caller's output holds the whole frame (its body is shorter). It is the
+// caller's own buffer: outside every owned epoch and the KDF workspace and not
+// overlapping the frame. The frame is only read.
 // Only outer success permits plaintext use. Failed attempts preserve ciphertext.
 // Plaintext passthrough and Opus silence are separate negotiated policy, not a
 // fallback from this function.
 DaveSenderOpenResult dave_receive_sender_open(DaveReceiveSender& sender, KdfSha256Workspace& workspace,
-                                              ConstSlice<u8> frame, u64 now_ms, Slice<u8> scratch,
-                                              Slice<u8> output) noexcept;
-} // namespace maicord
+                                              ConstSlice<u8> frame, u64 now_ms, Slice<u8> output) noexcept;
+}

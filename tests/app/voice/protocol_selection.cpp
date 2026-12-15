@@ -19,19 +19,16 @@ struct StopConsumer {
 bool stop_media(void* context, ConstSlice<u8>, const VoiceReceivedPacket&) noexcept {
     auto& consumer = *static_cast<StopConsumer*>(context);
     ++consumer.calls;
-    if (!consumer.reject)
-        voice_udp_media_stop(&consumer.connection->media_io);
+    if (!consumer.reject) voice_udp_media_stop(&consumer.connection->media_io);
     return !consumer.reject;
 }
 bool drain_connection(VoiceConnection& connection, const VoiceConnectionSetup& setup, NetworkLoop& loop,
                       u64 now) noexcept {
     const auto deadline = GetTickCount64() + 5000;
     while (!voice_connection_drained(connection)) {
-        if (GetTickCount64() >= deadline)
-            return false;
+        if (GetTickCount64() >= deadline) return false;
         const auto next = network_loop_poll(&loop, 100);
-        if (next.state == NetworkPollState::error)
-            return false;
+        if (next.state == NetworkPollState::error) return false;
         if (next.state == NetworkPollState::completion)
             voice_connection_completion(&connection, setup, &loop, next.completion, now);
     }
@@ -226,8 +223,7 @@ void test_voice_protocol_selection(Check check) noexcept {
         if (queued.state == NetworkPollState::completion)
             voice_connection_completion(&connection, setup, &loop, queued.completion, 2503);
         bool erased = true;
-        for (u8 byte : media_rx)
-            erased &= byte == 0;
+        for (u8 byte : media_rx) erased &= byte == 0;
         check(media_calls == 0 && erased && voice_udp_media_drained(connection.media_io) &&
                   connection.udp.socket.generation > old_socket_generation &&
                   connection.udp.phase == VoiceUdpPhase::discovering &&
@@ -326,9 +322,7 @@ void test_voice_protocol_selection(Check check) noexcept {
     }
     voice_setup_release(&setup);
     voice_connection_stop(&connection);
-    if (server != INVALID_SOCKET)
-        closesocket(server);
-    if (voice_connection_drained(connection))
-        network_loop_release(&loop);
+    if (server != INVALID_SOCKET) closesocket(server);
+    if (voice_connection_drained(connection)) network_loop_release(&loop);
 }
 } // namespace maicord

@@ -7,18 +7,9 @@ namespace maicord {
 struct VoiceSessionUpdate;
 enum class VoiceVideoCodec : u8;
 
-enum class VoiceMediaSetupError : u8 {
-    none,
-    decode,
-    endpoint,
-    order,
-    mode,
-    dave_version,
-    storage,
-    crypto
-};
+enum class VoiceMediaSetupError : u8 { none, decode, endpoint, order, mode, dave_version, storage, crypto };
 // UDP negotiation state, not an active media connection. Owned numeric address
-// survives the receive document; the transport key is locked and erased. No raw
+// survives the receive document; the transport key is secure and erased. No raw
 // key, token, SDP or Session Description is suitable for a UI snapshot/log.
 // `endpoint` is the media server's IP address and port (family 0 until Ready is decoded).
 struct VoiceMediaSetup {
@@ -48,4 +39,4 @@ VoiceMediaSetupError voice_media_description(VoiceMediaSetup* setup, JsonValue d
 // Fields absent from the update keep their values.
 void voice_media_session_update(VoiceMediaSetup* setup, const VoiceSessionUpdate& update) noexcept;
 void voice_media_clear(VoiceMediaSetup* setup) noexcept;
-} // namespace maicord
+}

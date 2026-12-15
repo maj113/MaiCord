@@ -24,7 +24,7 @@ struct StreamPreviewEntry {
     u64 wanted_ms;   // Last time a surface showed this stream.
     u32 serial;      // Fetch serial of the current URL (media identity); zero: none yet.
     u32 url_bytes;
-    u16 attempts;    // Consecutive failures.
+    u16 attempts;
     u16 status;      // Last HTTP status (0: transport failure or never fetched).
     char url[kGatewayStreamPreviewMaximumUrlBytes];
 };
@@ -51,10 +51,9 @@ void stream_preview_deferred(StreamPreviewCache* cache, const GatewayStreamKey& 
 const StreamPreviewEntry* stream_preview_complete(StreamPreviewCache* cache, u64 request_id, u16 status,
                                                   const Utf8View& url, u64 retry_at_ms,
                                                   u64 now_ms) noexcept;
-// Drops everything (sign-out).
 void stream_preview_clear(StreamPreviewCache* cache) noexcept;
 // Image identity of the entry's current URL: an embed-style key that changes
 // with every successful fetch, so a refreshed thumbnail is fetched anew.
 MediaAssetKey stream_preview_media_key(const StreamPreviewEntry& entry) noexcept;
 bool stream_preview_ready(const StreamPreviewEntry& entry) noexcept;
-} // namespace maicord
+}

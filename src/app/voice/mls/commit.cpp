@@ -38,10 +38,8 @@ MlsStatus check_proposals(ConstSlice<MlsProposal> proposals, u32 committer, u32 
     *path_required = proposals.count == 0;
     *receiver_removed = false;
     for (u32 i = 0; i != proposals.count; ++i) {
-        if (proposals[i].type != kMlsProposalRemove)
-            continue;
-        if (proposals[i].removed_leaf == committer)
-            return MlsStatus::malformed;
+        if (proposals[i].type != kMlsProposalRemove) continue;
+        if (proposals[i].removed_leaf == committer) return MlsStatus::malformed;
         *path_required = true;
         *receiver_removed = *receiver_removed || proposals[i].removed_leaf == receiver;
     }
@@ -85,8 +83,7 @@ MlsStatus author(KdfSha256Workspace& kdf, MlsLocalCommit* local, const MlsSucces
         const auto signed_result =
             mls_sign_with_label(kdf, signing, text_bytes("FramedContentTBS"), {message.data, content_end},
                                 context.serialized, {signature, sizeof(signature)});
-        if (!signed_result.ok())
-            return MlsStatus::crypto_failure;
+        if (!signed_result.ok()) return MlsStatus::crypto_failure;
         writer.vector(signature, signed_result.bytes);
     }
     const u32 signature_start = content_end, signature_end = writer.used;
@@ -117,24 +114,21 @@ MlsStatus author(KdfSha256Workspace& kdf, MlsLocalCommit* local, const MlsSucces
         writer.vector(membership, kMlsHashBytes);
         status = writer.status;
     }
-    if (status == MlsStatus::ok && writer.used > kMlsMaxCommitBytes)
-        status = MlsStatus::buffer_too_small;
+    if (status == MlsStatus::ok && writer.used > kMlsMaxCommitBytes) status = MlsStatus::buffer_too_small;
     if (status == MlsStatus::ok)
         status = mls_transcript_join(kdf, &next.transcript, confirmed, next.epoch.confirmation_tag);
-    if (status != MlsStatus::ok)
-        return status;
+    if (status != MlsStatus::ok) return status;
     local->message_bytes = writer.used;
     local->has_path = has_path;
     return MlsStatus::ok;
 }
-} // namespace
+}
 
 MlsStatus mls_commit_reference_next(ConstSlice<u8> references, u32* offset, const u8** reference,
                                     bool* has_reference) noexcept {
     *reference = nullptr;
     *has_reference = false;
-    if (*offset == references.count)
-        return MlsStatus::ok;
+    if (*offset == references.count) return MlsStatus::ok;
     MlsReader reader{{references.data + *offset, references.count - *offset}};
     const auto type = reader.integer(1);
     const auto value = reader.vector();
@@ -148,8 +142,7 @@ MlsStatus mls_commit_reference_next(ConstSlice<u8> references, u32* offset, cons
 }
 MlsStatus mls_commit_parse(KdfSha256Workspace& kdf, ConstSlice<u8> input, const MlsGroupContext& context,
                            const MlsMemberAuth& sender, MlsCommit* commit) noexcept {
-    if (!sender.signature_key)
-        return MlsStatus::invalid_argument;
+    if (!sender.signature_key) return MlsStatus::invalid_argument;
     reset_value(commit);
     MlsCommit candidate{};
     MlsReader reader{input};
@@ -196,15 +189,14 @@ MlsStatus mls_commit_parse(KdfSha256Workspace& kdf, ConstSlice<u8> input, const 
                                              {input.data, content_end}, context.serialized, signature);
         status != MlsStatus::ok)
         return status;
+    // The membership tag is public: the expected one equals the message's or is discarded.
     u8 expected[kMlsHashBytes];
-    MlsWipe wipe{expected, sizeof(expected)};
     const ConstSlice<u8> parts[]{
         {input.data, content_end}, context.serialized, {input.data + content_end, auth_end - content_end}};
     if (!hmac_sha256(kdf, {sender.membership_key, kMlsHashBytes}, {parts, 3}, {expected, kMlsHashBytes})
              .ok())
         return MlsStatus::crypto_failure;
-    if (!mls_equal(expected, membership.data, kMlsHashBytes))
-        return MlsStatus::crypto_failure;
+    if (!mls_equal(expected, membership.data, kMlsHashBytes)) return MlsStatus::crypto_failure;
     candidate.confirmation_tag = tag.data;
     candidate.confirmed_content = {input.data + 2, content_end - 2};
     candidate.confirmed_signature = {input.data + content_end, signature_end - content_end};
@@ -215,11 +207,9 @@ MlsStatus mls_commit_parse(KdfSha256Workspace& kdf, ConstSlice<u8> input, const 
 namespace {
 u32 scratch_bytes(const MlsRatchetTree& tree, ConstSlice<MlsProposal> proposals) noexcept {
     const u32 edit = mls_tree_edit_bytes(tree, proposals);
-    if (!edit)
-        return 0;
+    if (!edit) return 0;
     u32 adds = 0;
-    for (u32 i = 0; i != proposals.count; ++i)
-        adds += proposals[i].type == kMlsProposalAdd ? 1 : 0;
+    for (u32 i = 0; i != proposals.count; ++i) adds += proposals[i].type == kMlsProposalAdd ? 1 : 0;
     u32 leaves = 0, nodes = 0;
     if (mls_tree_full_leaf_count(tree.leaf_count + adds, &leaves) != MlsStatus::ok ||
         mls_tree_node_count(leaves, &nodes) != MlsStatus::ok)
@@ -229,7 +219,7 @@ u32 scratch_bytes(const MlsRatchetTree& tree, ConstSlice<MlsProposal> proposals)
         maximum(edit, maximum(mls_tree_validation_bytes(leaves, nodes), mls_treekem_scratch_bytes(shape)));
     return (bytes + 3) & ~3u;
 }
-} // namespace
+}
 
 MlsStatus mls_commit_create_local(KdfSha256Workspace& kdf, MlsLocalCommit* local,
                                   const MlsSuccessor& current, ConstSlice<MlsProposal> proposals,
@@ -238,8 +228,7 @@ MlsStatus mls_commit_create_local(KdfSha256Workspace& kdf, MlsLocalCommit* local
                                   Slice<u8> message) noexcept {
     reset_value(local);
     // A context at the last epoch cannot advance (the epoch is network input).
-    if (current.context.epoch == ~u64{0})
-        return MlsStatus::invalid_argument;
+    if (current.context.epoch == ~u64{0}) return MlsStatus::invalid_argument;
     const u32 core = scratch_bytes(current.tree, proposals);
     if (!core || buffers.scratch.count < core + kMaxStubPathBytes)
         return core ? MlsStatus::buffer_too_small : MlsStatus::malformed;
@@ -260,7 +249,7 @@ MlsStatus mls_commit_create_local(KdfSha256Workspace& kdf, MlsLocalCommit* local
     if (status == MlsStatus::ok)
         status = mls_ratchet_tree_parse(kdf, {buffers.proposal_tree.data, proposal_tree_bytes},
                                         current.context.group_id_bytes, false, &proposal_tree);
-    MlsUpdatePath stub_path{}, full_path{};
+    MlsUpdatePath stub_path{};
     const MlsRatchetTree* next_tree = nullptr;
     u8 next_root[kMlsHashBytes];
     if (status == MlsStatus::ok && has_path) {
@@ -283,23 +272,20 @@ MlsStatus mls_commit_create_local(KdfSha256Workspace& kdf, MlsLocalCommit* local
         status = mls_group_context_write(current.context.group_id, current.context.epoch + 1, next_root,
                                          current.transcript.confirmed, external_sender,
                                          buffers.next_context, &hpke_context);
-        if (status == MlsStatus::ok && offset > message.count)
-            status = MlsStatus::buffer_too_small;
+        if (status == MlsStatus::ok && offset > message.count) status = MlsStatus::buffer_too_small;
         if (status == MlsStatus::ok)
             status = mls_treekem_encap(kdf, next.tree_private, *next_tree, stub_path,
                                        {buffers.joiners.data, joiner_count}, hpke_context.serialized,
                                        scratch, {message.data + offset, message.count - offset},
-                                       &path_bytes, &full_path);
+                                       &path_bytes);
     }
     if (status == MlsStatus::ok)
         status = author(kdf, local, current, next_root,
                         has_path ? next.tree_private.update_secret : kZeroSecret, self, proposals,
                         has_path ? ConstSlice<u8>{message.data + offset, path_bytes} : ConstSlice<u8>{},
                         signing, external_sender, message, buffers.next_context);
-    if (status != MlsStatus::ok) {
-        secure_clear_bytes(local, sizeof(*local));
-        return status;
-    }
+    // On failure the caller (mls_group_create_local) wipes *local, which is its staged commit.
+    if (status != MlsStatus::ok) return status;
     // Views of the next epoch must not borrow the current context's buffer,
     // which the session recycles for later candidates.
     next.tree = *next_tree;
@@ -312,8 +298,7 @@ MlsStatus mls_commit_apply_remote(KdfSha256Workspace& kdf, MlsSuccessor* success
                                   ConstSlice<MlsProposal> proposals, ConstSlice<u8> external_sender,
                                   const MlsCommitBuffers& buffers) noexcept {
     reset_value(successor);
-    if (current.context.epoch == ~u64{0})
-        return MlsStatus::invalid_argument;
+    if (current.context.epoch == ~u64{0}) return MlsStatus::invalid_argument;
     const u32 required = scratch_bytes(current.tree, proposals);
     if (!required || buffers.scratch.count < required)
         return required ? MlsStatus::buffer_too_small : MlsStatus::malformed;
@@ -323,8 +308,7 @@ MlsStatus mls_commit_apply_remote(KdfSha256Workspace& kdf, MlsSuccessor* success
     bool path_required = false, receiver_removed = false;
     auto status = check_proposals(proposals, commit.sender_leaf, current.tree_private.leaf_index,
                                   &path_required, &receiver_removed);
-    if (status == MlsStatus::ok && path_required && !commit.has_path)
-        status = MlsStatus::malformed;
+    if (status == MlsStatus::ok && path_required && !commit.has_path) status = MlsStatus::malformed;
     u32 joiner_count = 0, proposal_tree_bytes = 0, merged_tree_bytes = 0;
     if (status == MlsStatus::ok)
         status = mls_tree_apply_proposals(current.tree, proposals, buffers.scratch, buffers.joiners,
@@ -344,8 +328,7 @@ MlsStatus mls_commit_apply_remote(KdfSha256Workspace& kdf, MlsSuccessor* success
         status = mls_tree_validate(kdf, proposal_tree, buffers.scratch, next_root);
         next_tree = &proposal_tree;
     }
-    if (status == MlsStatus::ok && receiver_removed)
-        status = MlsStatus::member_removed;
+    if (status == MlsStatus::ok && receiver_removed) status = MlsStatus::member_removed;
     const u8* commit_secret = kZeroSecret;
     if (status == MlsStatus::ok && commit.has_path) {
         // The provisional context lives in next_context until the final one overwrites it.
@@ -377,13 +360,11 @@ MlsStatus mls_commit_apply_remote(KdfSha256Workspace& kdf, MlsSuccessor* success
         status = MlsStatus::crypto_failure;
     if (status == MlsStatus::ok)
         status = mls_transcript_join(kdf, &candidate.transcript, confirmed, commit.confirmation_tag);
-    if (status != MlsStatus::ok) {
-        secure_clear_bytes(successor, sizeof(*successor));
-        return status;
-    }
+    // On failure the caller (mls_group_stage_commit) wipes *successor with its staged commit.
+    if (status != MlsStatus::ok) return status;
     candidate.tree = *next_tree;
     candidate.tree.group_id = candidate.context.group_id_bytes;
     candidate.joiner_count = joiner_count;
     return MlsStatus::ok;
 }
-} // namespace maicord
+}

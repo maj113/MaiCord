@@ -3,24 +3,18 @@
 #include "maicord/core/memory.hpp"
 #include "maicord/core/scratch_pages.hpp"
 
-
 namespace maicord {
 namespace {
 template <typename T> bool reserve(T*& data, u32& capacity, u32 count, u32 required) noexcept {
-    if (required <= capacity)
-        return true;
+    if (required <= capacity) return true;
     constexpr u32 maximum = ~u32{0} / sizeof(T);
-    if (required > maximum)
-        return false;
+    if (required > maximum) return false;
     u32 next = capacity ? capacity : 4096 / sizeof(T);
-    while (next < required)
-        next = next > maximum / 2 ? maximum : next * 2;
+    while (next < required) next = next > maximum / 2 ? maximum : next * 2;
     auto* replacement = static_cast<T*>(commit_pages(static_cast<usize>(next) * sizeof(T)));
-    if (!replacement)
-        return false;
+    if (!replacement) return false;
     copy_bytes(replacement, data, count * static_cast<u32>(sizeof(T)));
-    if (data)
-        pages_release(data);
+    if (data) pages_release(data);
     data = replacement;
     capacity = next;
     return true;
@@ -30,10 +24,8 @@ u32 position(const T* items, u32 count, Key T::*field, Key key) noexcept {
     u32 first = 0, end = count;
     while (first < end) {
         const u32 middle = first + (end - first) / 2;
-        if (items[middle].*field < key)
-            first = middle + 1;
-        else
-            end = middle;
+        if (items[middle].*field < key) first = middle + 1;
+        else end = middle;
     }
     return first;
 }
@@ -54,8 +46,7 @@ struct CountUsers {
 };
 bool count_user(void* context, u64 id) noexcept {
     auto& count = *static_cast<CountUsers*>(context);
-    if (!voice_participants_user(*count.participants, id).user_id)
-        ++count.missing;
+    if (!voice_participants_user(*count.participants, id).user_id) ++count.missing;
     return true;
 }
 bool connect_user(void* context, u64 id) noexcept {
@@ -69,13 +60,10 @@ struct StageSources {
 };
 bool add_source(StageSources& stage, u32 ssrc, u32 primary, VoiceSourceKind kind, bool active,
                 u8 quality = 100) noexcept {
-    if (!ssrc)
-        return true;
+    if (!ssrc) return true;
     for (u32 i = 0; i != stage.count; ++i) {
-        if (stage.sources[i].ssrc != ssrc)
-            continue;
-        if (stage.sources[i].kind != kind || stage.sources[i].primary_ssrc != primary)
-            return false;
+        if (stage.sources[i].ssrc != ssrc) continue;
+        if (stage.sources[i].kind != kind || stage.sources[i].primary_ssrc != primary) return false;
         stage.sources[i].active = active;
         stage.sources[i].quality = quality;
         return true;
@@ -95,8 +83,7 @@ bool same_source(const VoiceSsrcBinding& a, const VoiceSsrcBinding& b) noexcept 
 }
 VoiceParticipantsError update_sources(VoiceParticipants& participants,
                                       const VoiceParticipantEvent& event) noexcept {
-    if (event.stream_count > (~u32{0} - 3) / 2)
-        return VoiceParticipantsError::storage;
+    if (event.stream_count > (~u32{0} - 3) / 2) return VoiceParticipantsError::storage;
     const u32 maximum =
         (event.audio_ssrc ? 1u : 0u) +
         (event.opcode == 12 ? (event.stream_count ? event.stream_count * 2 : (event.video_ssrc ? 2u : 0u))
@@ -122,14 +109,10 @@ VoiceParticipantsError update_sources(VoiceParticipants& participants,
                     valid;
         }
     }
-    if (!valid) {
-        clear_bytes(stage.sources, stage.count * static_cast<u32>(sizeof(VoiceSsrcBinding)));
-        return VoiceParticipantsError::conflicting_sources;
-    }
+    if (!valid) return VoiceParticipantsError::conflicting_sources;
     for (u32 i = 0; i != stage.count; ++i) {
         const auto old = voice_participants_source(participants, stage.sources[i].ssrc);
-        if (same_source(old, stage.sources[i]))
-            stage.sources[i].revision = old.revision;
+        if (same_source(old, stage.sources[i])) stage.sources[i].revision = old.revision;
     }
     // Mark removals before compacting so lookups for RTX's old primary still
     // see the complete sorted old mapping. Use revision==0 temporarily as a
@@ -146,30 +129,24 @@ VoiceParticipantsError update_sources(VoiceParticipants& participants,
             remove =
                 old.ssrc == next.ssrc || (old.primary_ssrc == next.ssrc && !same_source(primary, next));
         }
-        if (remove)
-            old.revision = 0;
+        if (remove) old.revision = 0;
     }
     u32 keep = 0;
     const u32 before = participants.source_count;
     for (u32 i = 0; i != before; ++i)
-        if (participants.sources[i].revision)
-            participants.sources[keep++] = participants.sources[i];
+        if (participants.sources[i].revision) participants.sources[keep++] = participants.sources[i];
     for (u32 i = 0; i != stage.count; ++i) {
         auto next = stage.sources[i];
-        if (!next.revision)
-            next.revision = ++participants.source_revision;
+        if (!next.revision) next.revision = ++participants.source_revision;
         participants.sources[keep++] = next;
     }
-    if (before + stage.count != keep)
-        clear_bytes(participants.sources + keep,
-                    (before + stage.count - keep) * static_cast<u32>(sizeof(VoiceSsrcBinding)));
     participants.source_count = keep;
     heap_sort_shared(
         participants.sources, keep,
         [](const VoiceSsrcBinding& a, const VoiceSsrcBinding& b) noexcept { return a.ssrc < b.ssrc; });
     return VoiceParticipantsError::none;
 }
-} // namespace
+}
 VoiceParticipant voice_participants_user(const VoiceParticipants& participants, u64 id) noexcept {
     const u32 at = position(participants.users, participants.user_count, &VoiceParticipant::user_id, id);
     return at < participants.user_count && participants.users[at].user_id == id ? participants.users[at]
@@ -184,14 +161,12 @@ VoiceSsrcBinding voice_participants_source(const VoiceParticipants& participants
 VoiceParticipantsResult voice_participants_event(VoiceParticipants* participants, u64 generation, u8 opcode,
                                                  JsonValue data, Slice<u32> scratch,
                                                  u32 maximum_depth) noexcept {
-    if (!generation)
-        return {VoiceParticipantsError::invalid_input};
+    if (!generation) return {VoiceParticipantsError::invalid_input};
     if (participants->generation && participants->generation != generation)
         return {VoiceParticipantsError::stale_generation};
     VoiceParticipantEvent event{};
     const auto decoded = voice_decode_participant(opcode, data, scratch, maximum_depth, &event);
-    if (!decoded.ok())
-        return {VoiceParticipantsError::decode, decoded};
+    if (!decoded.ok()) return {VoiceParticipantsError::decode, decoded};
     CountUsers count{participants};
     if (opcode == 11 && !voice_visit_participant_users(event, count_user, &count))
         return {VoiceParticipantsError::decode};
@@ -205,9 +180,6 @@ VoiceParticipantsResult voice_participants_event(VoiceParticipants* participants
                  participants->user_count + extra))
         return {VoiceParticipantsError::storage};
     if (opcode == 11) {
-        // The complete immutable array has already validated; reserve for the
-        // missing IDs before publishing any membership changes. Duplicates need
-        // no temporary array and existing-only announcements need no growth.
         if (!voice_visit_participant_users(event, connect_user, participants))
             return {VoiceParticipantsError::decode};
     } else if (opcode == 13) {
@@ -216,41 +188,30 @@ VoiceParticipantsResult voice_participants_event(VoiceParticipants* participants
         if (at < participants->user_count && participants->users[at].user_id == event.user_id) {
             copy_bytes(participants->users + at, participants->users + at + 1,
                        (--participants->user_count - at) * static_cast<u32>(sizeof(VoiceParticipant)));
-            reset_value(&participants->users[participants->user_count]);
         }
         u32 keep = 0;
         for (u32 i = 0; i != participants->source_count; ++i)
             if (participants->sources[i].user_id != event.user_id)
                 participants->sources[keep++] = participants->sources[i];
-        if (participants->source_count != keep)
-            clear_bytes(participants->sources + keep,
-                        (participants->source_count - keep) * static_cast<u32>(sizeof(VoiceSsrcBinding)));
         participants->source_count = keep;
     } else if (event.user_id) {
         if (opcode == 5 || opcode == 12) {
             const auto error = update_sources(*participants, event);
-            if (error != VoiceParticipantsError::none)
-                return {error};
+            if (error != VoiceParticipantsError::none) return {error};
         }
         auto& member = ensure_user(*participants, event.user_id);
-        if (opcode == 5)
-            member.speaking = event.value;
+        if (opcode == 5) member.speaking = event.value;
     }
     participants->generation = generation;
     return {};
 }
 void voice_participants_clear_sources(VoiceParticipants* participants) noexcept {
-    clear_bytes(participants->sources,
-                participants->source_count * static_cast<u32>(sizeof(VoiceSsrcBinding)));
     participants->source_count = 0;
-    for (u32 i = 0; i != participants->user_count; ++i)
-        participants->users[i].speaking = 0;
+    for (u32 i = 0; i != participants->user_count; ++i) participants->users[i].speaking = 0;
 }
 void voice_participants_release(VoiceParticipants* participants) noexcept {
-    if (participants->users)
-        pages_release(participants->users);
-    if (participants->sources)
-        pages_release(participants->sources);
+    if (participants->users) pages_release(participants->users);
+    if (participants->sources) pages_release(participants->sources);
     reset_value(participants);
 }
-} // namespace maicord
+}

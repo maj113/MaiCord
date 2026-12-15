@@ -77,8 +77,7 @@ void stop_media_io(VoiceConnection* connection) noexcept {
 // Every stamped packet counts for transport-wide feedback, including probes
 // and sources not announced yet: unreported packets read as losses.
 void record_extensions(VoiceConnection& connection, ConstSlice<u8> bytes, const MediaPacketLayout& layout) noexcept {
-    if (!layout.extension_bytes)
-        return;
+    if (!layout.extension_bytes) return;
     const auto extensions = rtp_header_extensions(bytes, layout, kRtpTransportSequenceExtensionId);
     if ((extensions.ids | connection.rtp_extension_ids) != connection.rtp_extension_ids) {
         connection.rtp_extension_ids = static_cast<u16>(connection.rtp_extension_ids | extensions.ids);
@@ -126,8 +125,7 @@ bool dave_step_failed(VoiceConnection* connection, u8 opcode) noexcept {
 bool voice_connection_event(VoiceConnection* connection, const VoiceSessionEvent& value) noexcept {
     // A refused downgrade or repeated invalid MLS message is closing this
     // socket (4804/4803); nothing more from it is applied.
-    if (connection->dave_close_code && value.kind != VoiceSessionEventKind::closed)
-        return true;
+    if (connection->dave_close_code && value.kind != VoiceSessionEventKind::closed) return true;
     if (!value.ok()) {
         voice_log(kWarning, "gateway_session_error", "error", static_cast<u64>(value.error), "websocket",
                   static_cast<u64>(value.websocket_error));
@@ -155,10 +153,8 @@ bool voice_connection_event(VoiceConnection* connection, const VoiceSessionEvent
             return dave_step_failed(connection, value.binary.opcode);
         return true;
     }
-    case VoiceSessionEventKind::json:
-        break;
-    default:
-        return true;
+    case VoiceSessionEventKind::json: break;
+    default: return true;
     }
     const u8 opcode = value.envelope.opcode;
     if (opcode != 5)
@@ -177,8 +173,7 @@ bool voice_connection_event(VoiceConnection* connection, const VoiceSessionEvent
             return dave_step_failed(connection, opcode);
         return true;
     }
-    if (opcode == 9 && connection->resumed)
-        connection->reconnect_attempts = 0;
+    if (opcode == 9 && connection->resumed) connection->reconnect_attempts = 0;
     if ((opcode == 2 || opcode == 4) && !connection->identify_submitted) {
         connection->media_error = VoiceMediaSetupError::order;
         fail(connection, VoiceConnectionError::media, "media_setup_order", opcode);
@@ -192,8 +187,7 @@ bool voice_connection_event(VoiceConnection* connection, const VoiceSessionEvent
             voice_media_session_update(&connection->media, update);
             if (update.has_video_codec)
                 voice_log(kInfo, "session_update", "video_codec", static_cast<u64>(update.video));
-        } else
-            voice_log(kWarning, "session_update_malformed");
+        } else voice_log(kWarning, "session_update_malformed");
         return true;
     }
     if (opcode == 5 || opcode == 11 || opcode == 12 || opcode == 13 || opcode == 18 || opcode == 20) {
@@ -215,8 +209,7 @@ bool voice_connection_event(VoiceConnection* connection, const VoiceSessionEvent
         connection->media_error = voice_decode_ready(value.envelope.data, scratch, 64, &ready).ok()
                                       ? voice_connection_ready(connection, ready)
                                       : VoiceMediaSetupError::decode;
-        if (connection->media_error == VoiceMediaSetupError::none)
-            connection->reconnect_attempts = 0;
+        if (connection->media_error == VoiceMediaSetupError::none) connection->reconnect_attempts = 0;
     } else if (opcode == 4) {
         connection->media_error = voice_connection_description(connection, value.envelope.data, scratch, 64,
                                                                connection->socket.now_ms);
@@ -271,13 +264,12 @@ bool prepare(VoiceConnection* connection, const VoiceSetupCredentials& credentia
             fail(connection, VoiceConnectionError::storage, "rtc_connection_id_failed");
             return false;
         }
-        voice_rtc_connection_id(random, connection->rtc_connection_id);
+        uuid4_write(random, connection->rtc_connection_id);
         connection->rtc_connection_generation = credentials.generation;
     }
     connection->sink_wants_sent = false;
     // DAVE's MLS group id is the voice channel; a fresh Identify starts a new call state.
-    if (!resume)
-        voice_connection_dave_reset(connection);
+    if (!resume) voice_connection_dave_reset(connection);
     connection->dave_group_id = credentials.channel_id;
     connection->dave_user_id = credentials.user_id;
     connection->stream_context = credentials.stream;
@@ -372,8 +364,7 @@ bool can_select(const VoiceConnection& connection) noexcept {
 } // namespace
 VoiceProtocolCommand voice_connection_protocol_command(const VoiceConnection& connection,
                                                        Slice<u8> output) noexcept {
-    if (!can_select(connection))
-        return {};
+    if (!can_select(connection)) return {};
     const auto& external = connection.udp.external;
     VoiceProtocolCommand command{connection.ready_revision, offered_cipher(connection), {}};
     if (!external.address_bytes || external.address_bytes >= sizeof(external.address)) {
@@ -418,8 +409,7 @@ VoiceMediaSetupError voice_connection_description(VoiceConnection* connection, J
     // Must stay consistent with the actual Identify advertisement in prepare.
     const auto result = voice_media_description(&connection->media, data, scratch, maximum_depth,
                                                 kDaveProtocolVersion, connection->ready_revision);
-    if (result == VoiceMediaSetupError::none)
-        connection->protocol_deadline_ms = 0;
+    if (result == VoiceMediaSetupError::none) connection->protocol_deadline_ms = 0;
     return result;
 }
 bool voice_connection_owns(const VoiceConnection& connection,
@@ -436,8 +426,7 @@ bool voice_connection_owns(const VoiceConnection& connection,
 }
 VoiceParticipantsResult voice_connection_participant(VoiceConnection* connection, u8 opcode, JsonValue data,
                                                      Slice<u32> scratch, u32 maximum_depth) noexcept {
-    if (!socket_live(*connection))
-        return {VoiceParticipantsError::invalid_input};
+    if (!socket_live(*connection)) return {VoiceParticipantsError::invalid_input};
     return voice_participants_event(&connection->participants, connection->socket.setup_generation, opcode,
                                     data, scratch, maximum_depth);
 }
@@ -491,8 +480,7 @@ inline void plan_reconnect(VoiceConnection* connection, u64 now_ms) noexcept {
     connection->dave_reconnect_requested = false;
     const bool remote_end = socket.close_code || socket.peer_closed || socket.error == VoiceSocketError::transport ||
                             socket.error == VoiceSocketError::heartbeat || socket.error == VoiceSocketError::timeout;
-    if (connection->reconnect_pending || connection->socket_retired)
-        return;
+    if (connection->reconnect_pending || connection->socket_retired) return;
     voice_log(kWarning, "gateway_socket_ended", "close_code", socket.close_code, "socket_error",
               static_cast<u64>(socket.error), "peer_closed", socket.peer_closed);
     // Unrecoverable DAVE state (we closed with 4803/4804): a fresh session
@@ -522,8 +510,7 @@ inline void plan_reconnect(VoiceConnection* connection, u64 now_ms) noexcept {
             connection->reconnect_deadline_ms = deadline_after(now_ms, kVoiceServerMoveWaitMs);
         return;
     }
-    if (!connection->reconnect_attempts)
-        connection->reconnect_since_ms = now_ms;
+    if (!connection->reconnect_attempts) connection->reconnect_since_ms = now_ms;
     else if (now_ms - connection->reconnect_since_ms >= kVoiceReconnectLimitMs) {
         voice_log(kError, "reconnect_not_attempted", "attempts", connection->reconnect_attempts,
                   "socket_error", static_cast<u64>(socket.error));
@@ -547,8 +534,7 @@ void retire_socket(VoiceConnection* connection, u64 now_ms) noexcept {
     connection->identify_submitted = false;
     secure_buffer_release(&connection->command);
     // Resume keeps the negotiated UDP transport, cipher and participants.
-    if (resume_pending(*connection))
-        return;
+    if (resume_pending(*connection)) return;
     stop_media_io(connection);
     voice_media_clear(&connection->media);
     voice_participants_release(&connection->participants);
@@ -557,22 +543,18 @@ void retire_socket(VoiceConnection* connection, u64 now_ms) noexcept {
 }
 } // namespace
 VoiceSocketSend voice_connection_speaking(VoiceConnection* connection, u32 flags, u64 now_ms) noexcept {
-    if (!connection->identify_submitted || !connection->media.has_ready)
-        return VoiceSocketSend::invalid;
+    if (!connection->identify_submitted || !connection->media.has_ready) return VoiceSocketSend::invalid;
     u8 payload[96];
     const auto encoded = voice_gateway_write_speaking(flags, connection->media.ssrc, {payload, sizeof(payload)});
-    if (!encoded.ok())
-        return VoiceSocketSend::invalid;
+    if (!encoded.ok()) return VoiceSocketSend::invalid;
     return voice_socket_send(&connection->socket, WebSocketOpcode::text, {payload, encoded.bytes}, now_ms);
 }
 VoiceSocketSend voice_connection_video(VoiceConnection* connection, const VoiceVideoSendStream& stream,
                                        u64 now_ms) noexcept {
-    if (!connection->identify_submitted || !connection->media.has_ready)
-        return VoiceSocketSend::invalid;
+    if (!connection->identify_submitted || !connection->media.has_ready) return VoiceSocketSend::invalid;
     u8 payload[384];
     const auto encoded = voice_gateway_write_video({connection->media.ssrc, stream}, {payload, sizeof(payload)});
-    if (!encoded.ok())
-        return VoiceSocketSend::invalid;
+    if (!encoded.ok()) return VoiceSocketSend::invalid;
     return voice_socket_send(&connection->socket, WebSocketOpcode::text, {payload, encoded.bytes}, now_ms);
 }
 u8 voice_connection_video_payload_type(const VoiceConnection& connection, VoiceVideoCodec codec) noexcept {
@@ -583,16 +565,14 @@ u8 voice_connection_video_payload_type(const VoiceConnection& connection, VoiceV
 }
 void voice_connection_set_sink_wants(VoiceConnection* connection, u8 any_quality,
                                      ConstSlice<VoiceSinkWant> wants) noexcept {
-    if (wants.count > kVoiceSinkWantsMaximum)
-        return;
+    if (wants.count > kVoiceSinkWantsMaximum) return;
     // The video sink builds the same wants, in the same order, on each drive. Stored wants passed the checks.
     bool same = connection->sink_wants_configured && connection->sink_any_quality == any_quality &&
                 connection->sink_want_count == wants.count;
     for (u32 i = 0; same && i != wants.count; ++i)
         same = connection->sink_wants[i].ssrc == wants[i].ssrc &&
                connection->sink_wants[i].quality == wants[i].quality;
-    if (same || !voice_gateway_write_media_sink_wants(any_quality, wants, {}).bytes)
-        return;
+    if (same || !voice_gateway_write_media_sink_wants(any_quality, wants, {}).bytes) return;
     copy_bytes(connection->sink_wants, wants.data, wants.count * static_cast<u32>(sizeof(VoiceSinkWant)));
     connection->sink_want_count = wants.count;
     connection->sink_any_quality = any_quality;
@@ -610,11 +590,9 @@ bool flush_sink_wants(VoiceConnection* connection, u64 now_ms) noexcept {
     const auto encoded = voice_gateway_write_media_sink_wants(
         any, {connection->sink_wants, connection->sink_wants_configured ? connection->sink_want_count : 0},
         {payload, sizeof(payload)});
-    if (!encoded.ok())
-        return false;
+    if (!encoded.ok()) return false;
     const auto sent = voice_socket_send(&connection->socket, WebSocketOpcode::text, {payload, encoded.bytes}, now_ms);
-    if (sent == VoiceSocketSend::accepted)
-        connection->sink_wants_sent = true;
+    if (sent == VoiceSocketSend::accepted) connection->sink_wants_sent = true;
     return sent == VoiceSocketSend::accepted || sent == VoiceSocketSend::busy;
 }
 // Connection phase transitions and receive-side packet rejections.
@@ -634,8 +612,7 @@ void log_progress(VoiceConnection* connection, u64 now_ms) noexcept {
         voice_log(kInfo, connection->logged_description ? "transport_keyed" : "transport_cleared");
     }
     const u64 rejected = connection->media_io.rejected_packets;
-    if (rejected < connection->logged_rejected_packets)
-        connection->logged_rejected_packets = 0;
+    if (rejected < connection->logged_rejected_packets) connection->logged_rejected_packets = 0;
     u64 suppressed = 0;
     if (rejected != connection->logged_rejected_packets &&
         voice_log_limit(&connection->rejected_log, now_ms, &suppressed)) {
@@ -661,8 +638,7 @@ void voice_connection_drive(VoiceConnection* connection, const VoiceConnectionSe
     }
     if (connection->socket.setup_generation != credentials.generation) {
         voice_connection_stop(connection);
-        if (!voice_connection_drained(*connection))
-            return;
+        if (!voice_connection_drained(*connection)) return;
     }
     // An ended WebSocket leaves UDP alive only for a pending resume; otherwise
     // all transports drain before reuse.
@@ -670,12 +646,10 @@ void voice_connection_drive(VoiceConnection* connection, const VoiceConnectionSe
                               connection->socket.phase == VoiceSocketPhase::closing;
     if (socket_ended) {
         retire_socket(connection, now_ms);
-        if (!resume_pending(*connection) && !voice_udp_drained(connection->udp))
-            return;
+        if (!resume_pending(*connection) && !voice_udp_drained(connection->udp)) return;
     }
     if (resume_pending(*connection) && connection->socket.phase != VoiceSocketPhase::closing) {
-        if (!deadline_due(now_ms, connection->reconnect_deadline_ms))
-            return;
+        if (!deadline_due(now_ms, connection->reconnect_deadline_ms)) return;
         connection->reconnect_pending = false;
         connection->reconnect_deadline_ms = 0;
         GatewayEndpoint endpoint{};
@@ -696,8 +670,7 @@ void voice_connection_drive(VoiceConnection* connection, const VoiceConnectionSe
         connection->socket_retired = false;
     } else if (voice_connection_drained(*connection)) {
         if (connection->reconnect_pending) {
-            if (!deadline_due(now_ms, connection->reconnect_deadline_ms))
-                return;
+            if (!deadline_due(now_ms, connection->reconnect_deadline_ms)) return;
             // A fresh session re-identifies with the same credential generation.
             connection->reconnect_pending = false;
             connection->reconnect_deadline_ms = 0;
@@ -720,10 +693,8 @@ void voice_connection_drive(VoiceConnection* connection, const VoiceConnectionSe
         connection->media_error = VoiceMediaSetupError::none;
         reset_value(&connection->participant_error);
         GatewayEndpoint endpoint{};
-        if (!parse_endpoint(connection, credentials.endpoint, &endpoint))
-            return;
-        if (!prepare(connection, credentials, false))
-            return;
+        if (!parse_endpoint(connection, credentials.endpoint, &endpoint)) return;
+        if (!prepare(connection, credentials, false)) return;
         if (!voice_socket_begin(&connection->socket, loop, endpoint, credentials.generation, 128 * 1024,
                                 event, connection, now_ms)) {
             abort_call(connection, VoiceConnectionError::socket, "socket_begin_failed");
@@ -817,8 +788,7 @@ void voice_connection_drive(VoiceConnection* connection, const VoiceConnectionSe
 void voice_connection_completion(VoiceConnection* connection, const VoiceConnectionSetup& setup,
                                  NetworkLoop* loop, const NetworkCompletion& completion,
                                  u64 now_ms) noexcept {
-    if (!voice_connection_owns(*connection, completion))
-        return;
+    if (!voice_connection_owns(*connection, completion)) return;
     // A queued late response must not install a key before the next drive sees
     // the expired negotiation deadline. Retire first, then drain completion.
     if (deadline_due(now_ms, connection->protocol_deadline_ms))
@@ -826,8 +796,7 @@ void voice_connection_completion(VoiceConnection* connection, const VoiceConnect
     // Poll has already retired resolver.pending. Stop may therefore finish
     // synchronously; do not begin a new resolver in the same owner until this
     // old completion has been delivered/discarded.
-    if (!voice_setup_current(setup, connection->socket.setup_generation))
-        voice_connection_stop(connection);
+    if (!voice_setup_current(setup, connection->socket.setup_generation)) voice_connection_stop(connection);
     if (completion.kind == NetworkOperationKind::datagram_receive ||
         completion.kind == NetworkOperationKind::datagram_send) {
         // As with resolver replacement, consume the old completion before any
@@ -847,8 +816,7 @@ void voice_connection_completion(VoiceConnection* connection, const VoiceConnect
             voice_connection_stop(connection);
         }
         voice_udp_completion(&connection->udp, completion, now_ms);
-    } else
-        voice_socket_completion(&connection->socket, loop, completion, now_ms);
+    } else voice_socket_completion(&connection->socket, loop, completion, now_ms);
     voice_connection_drive(connection, setup, loop, now_ms);
     log_progress(connection, now_ms);
 }

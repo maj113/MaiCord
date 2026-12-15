@@ -13,8 +13,7 @@ void voice_message_waveform(ConstSlice<u8> levels, u8 (&waveform)[kVoiceMessageW
         last = minimum(last > first ? last : first + 1, frames);
         u8 peak = 0;
 #pragma clang loop vectorize(disable) unroll(disable)
-        for (u32 f = first; f < last; ++f)
-            peak = levels[f] > peak ? levels[f] : peak;
+        for (u32 f = first; f < last; ++f) peak = levels[f] > peak ? levels[f] : peak;
         waveform[i] = peak;
     }
 }
@@ -58,17 +57,14 @@ VoiceMessageAction voice_message_flow_apply(VoiceMessageFlow* flow, VoiceMessage
     case VoiceMessagePhase::recording:
         switch (event) {
         case VoiceMessageEvent::release_inside:
-            if (!f.held)
-                return VoiceMessageAction::none;
+            if (!f.held) return VoiceMessageAction::none;
             f.held = f.hold_inside = false;
             // A tap locks the recording hands-free; a hold sends on release.
-            if (now_ms - f.pressed_ms < kVoiceMessageHoldMs)
-                return VoiceMessageAction::none;
+            if (now_ms - f.pressed_ms < kVoiceMessageHoldMs) return VoiceMessageAction::none;
             f.phase = VoiceMessagePhase::sending;
             return VoiceMessageAction::finish_and_send;
         case VoiceMessageEvent::release_outside:
-            if (!f.held)
-                return VoiceMessageAction::none;
+            if (!f.held) return VoiceMessageAction::none;
             reset(VoiceMessageNotice::none);
             return VoiceMessageAction::discard;
         case VoiceMessageEvent::send:
@@ -87,8 +83,7 @@ VoiceMessageAction voice_message_flow_apply(VoiceMessageFlow* flow, VoiceMessage
         case VoiceMessageEvent::capture_failed:
             reset(VoiceMessageNotice::microphone);
             return VoiceMessageAction::discard;
-        default:
-            return VoiceMessageAction::none;
+        default: return VoiceMessageAction::none;
         }
     case VoiceMessagePhase::review:
         switch (event) {
@@ -96,15 +91,12 @@ VoiceMessageAction voice_message_flow_apply(VoiceMessageFlow* flow, VoiceMessage
             f.phase = VoiceMessagePhase::sending;
             f.notice = VoiceMessageNotice::none;
             return VoiceMessageAction::send;
-        case VoiceMessageEvent::play:
-            return VoiceMessageAction::toggle_preview;
-        default:
-            return VoiceMessageAction::none;
+        case VoiceMessageEvent::play: return VoiceMessageAction::toggle_preview;
+        default: return VoiceMessageAction::none;
         }
     case VoiceMessagePhase::sending:
         switch (event) {
-        case VoiceMessageEvent::upload_ready:
-            return VoiceMessageAction::queue;
+        case VoiceMessageEvent::upload_ready: return VoiceMessageAction::queue;
         case VoiceMessageEvent::queued:
             reset(VoiceMessageNotice::none);
             return VoiceMessageAction::release;
@@ -112,8 +104,7 @@ VoiceMessageAction voice_message_flow_apply(VoiceMessageFlow* flow, VoiceMessage
             f.phase = VoiceMessagePhase::failed;
             f.notice = VoiceMessageNotice::upload;
             return VoiceMessageAction::none;
-        default:
-            return VoiceMessageAction::none;
+        default: return VoiceMessageAction::none;
         }
     case VoiceMessagePhase::failed:
         switch (event) {
@@ -122,12 +113,10 @@ VoiceMessageAction voice_message_flow_apply(VoiceMessageFlow* flow, VoiceMessage
             f.phase = VoiceMessagePhase::sending;
             f.notice = VoiceMessageNotice::none;
             return VoiceMessageAction::retry;
-        case VoiceMessageEvent::play:
-            return VoiceMessageAction::toggle_preview;
-        default:
-            return VoiceMessageAction::none;
+        case VoiceMessageEvent::play: return VoiceMessageAction::toggle_preview;
+        default: return VoiceMessageAction::none;
         }
     }
     return VoiceMessageAction::none;
 }
-} // namespace maicord
+}

@@ -3,18 +3,12 @@
 #include "maicord/platform/crypto/aes_gcm.hpp"
 
 namespace maicord {
-enum class HpkeError : u8 {
-    none,
-    failure,
-    authentication_failed
-};
+enum class HpkeError : u8 { none, failure, authentication_failed };
 struct HpkeResult {
     u32 bytes;
     i32 native_status;
     HpkeError error;
-    constexpr bool ok() const noexcept {
-        return error == HpkeError::none;
-    }
+    constexpr bool ok() const noexcept { return error == HpkeError::none; }
 };
 // MLS ciphersuite 2 EncryptWithLabel/DecryptWithLabel over HPKE base mode, P-256/SHA256/AES128-GCM: one message
 // per HPKE context (sequence 0, empty AAD). Canonical EncryptContext framing is streamed into HPKE info. No
@@ -31,4 +25,4 @@ HpkeResult mls_encrypt_with_label(KdfSha256Workspace& workspace, ConstSlice<u8> 
 HpkeResult mls_decrypt_with_label(KdfSha256Workspace& workspace, const P256Key& recipient,
                                   ConstSlice<u8> label, ConstSlice<u8> context, ConstSlice<u8> encapsulated,
                                   ConstSlice<u8> ciphertext, Slice<u8> plaintext) noexcept;
-} // namespace maicord
+}

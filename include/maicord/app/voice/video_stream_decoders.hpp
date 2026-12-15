@@ -42,6 +42,12 @@ struct VideoStreamDecoders {
         VoiceVideoCodec codec;
         bool keyframe;
         bool gave_up; // Its decoder reported the stream unsupported (logged once: video_decode_unsupported).
+        // The units' turns (VideoFrameSink rotation) matched to the pictures by RTP timestamp: a new turn applies from
+        // the picture of the unit that brought it. The worker's push writes pushed_turn, next_turn and turn_from
+        // (shared lock); the decode thread's picture reads them and sets turn (exclusive lock).
+        u32 turn_from;
+        u8 pushed_turn, next_turn, turn;
+        bool turning;
     };
     SrwLock lock;
     GpuDevice* device; // Referenced; null until the renderer provides one.
@@ -74,4 +80,4 @@ bool video_stream_decoders_frame(VideoStreamDecoders* decoders, u32 ssrc, VideoS
 // Joins every decode thread and releases all GPU references.
 void video_stream_decoders_release(VideoStreamDecoders* decoders) noexcept;
 
-} // namespace maicord
+}

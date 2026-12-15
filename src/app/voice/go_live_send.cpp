@@ -16,14 +16,12 @@ constexpr u64 kRetransmitSpacingUs = 50'000; // One RTX of a packet per 50 ms.
 constexpr u64 kBurstUs = 5'000;              // The pacer's largest burst.
 constexpr u16 kPlayoutMaximum = 10;          // Playout-delay extension: 0 to 100 ms (10 ms units).
 
-// What the feedback visitor's calls reach.
 struct Feedback {
     GoLiveSender* sender;
     u64 now_us;
 };
 void report(GoLiveSender& s, u64 now_us) noexcept;
 
-// One completed packet group: delay variation into the trendline and detector.
 void group_done(GoLiveBandwidth& b) noexcept {
     if (b.has_previous) {
         const double variation = static_cast<double>((b.group_arrival_us - b.previous_arrival_us) -
@@ -40,14 +38,17 @@ void group_done(GoLiveBandwidth& b) noexcept {
     b.previous_arrival_us = b.group_arrival_us;
     b.has_previous = true;
 }
-void on_transport(void* context, ConstSlice<RtcpTransportArrival> arrivals) noexcept {
+void on_transport(void* context, const RtcpTransportFeedback& feedback) noexcept {
     auto& f = *static_cast<Feedback*>(context);
     auto& s = *f.sender;
-    for (u32 i = 0; i != arrivals.count; ++i) {
-        const auto& arrival = arrivals[i];
-        const auto& sent = s.transport_log[arrival.sequence & (kGoLiveTransportLog - 1)];
-        if (sent.valid && sent.sequence == arrival.sequence)
-            go_live_bandwidth_packet(&s.bandwidth, sent.send_us, arrival.arrival_us, sent.bytes, arrival.received);
+    for (u32 i = 0; i != feedback.ticks.count; ++i) {
+        const u16 sequence = static_cast<u16>(feedback.base + i);
+        const i32 ticks = feedback.ticks[i];
+        const auto& sent = s.transport_log[sequence & (kGoLiveTransportLog - 1)];
+        // A lost packet's arrival time is not read.
+        if (sent.valid && sent.sequence == sequence)
+            go_live_bandwidth_packet(&s.bandwidth, sent.send_us, feedback.reference_us + i64{ticks} * 250, sent.bytes,
+                                     ticks != kRtcpTransportLost);
     }
     go_live_bandwidth_update(&s.bandwidth, f.now_us);
 }
@@ -76,20 +77,28 @@ u32 video_extensions(u8* out, u16 transport) noexcept {
     out[11] = 0;
     return 12;
 }
+#if defined(MAICORD_CAMERA_SEND)
+// A camera's packets: the orientation element where the padding byte was, and a third word. The header's length.
+u32 orientation_extension(u8* out, const GoLiveSender& s) noexcept {
+    if (!s.oriented) return 12;
+    out[3] = 3;
+    out[11] = static_cast<u8>(kRtpVideoOrientationExtensionId << 4); // one byte of data
+    out[12] = static_cast<u8>(s.orientation & 3);
+    out[13] = out[14] = out[15] = 0;
+    return 16;
+}
+#endif
 // Sends the held datagram; true when the transport took it (or it failed for good).
 bool flush(GoLiveSender& s, const GoLiveSendLink& link, u64 now_us) noexcept {
-    if (!s.datagram_bytes)
-        return true;
+    if (!s.datagram_bytes) return true;
     const auto sent = link.send(link.context, {s.datagram, s.datagram_bytes});
-    if (sent == VoiceUdpMediaSend::busy)
-        return false;
+    if (sent == VoiceUdpMediaSend::busy) return false;
     if (sent == VoiceUdpMediaSend::accepted && s.datagram_transport) {
         const u16 transport = static_cast<u16>(s.datagram[17] << 8 | s.datagram[18]);
         s.transport_log[transport & (kGoLiveTransportLog - 1)] = {now_us, transport,
                                                                   static_cast<u16>(s.datagram_bytes), true};
     }
-    if (s.datagram_video)
-        s.budget_bytes -= s.datagram_bytes;
+    if (s.datagram_video) s.budget_bytes -= s.datagram_bytes;
     s.datagram_bytes = 0;
     return true;
 }
@@ -130,6 +139,9 @@ void hold_rtx(GoLiveSender& s, u64 now_us) noexcept {
     store_header(out, true, entry.marker, s.streams.rtx_payload_type, s.rtx_sequence++, entry.timestamp,
                  s.streams.rtx_ssrc);
     u32 at = 12 + video_extensions(out + 12, transport);
+#if defined(MAICORD_CAMERA_SEND)
+    at = 12 + orientation_extension(out + 12, s);
+#endif
     out[at++] = static_cast<u8>(sequence >> 8);
     out[at++] = static_cast<u8>(sequence);
     copy_bytes(out + at, entry.payload, entry.bytes);
@@ -138,7 +150,10 @@ void hold_rtx(GoLiveSender& s, u64 now_us) noexcept {
 void hold_video(GoLiveSender& s) noexcept {
     u8* out = s.datagram;
     const u16 transport = s.transport_sequence++;
-    const u32 header = 12 + video_extensions(out + 12, transport);
+    u32 header = 12 + video_extensions(out + 12, transport);
+#if defined(MAICORD_CAMERA_SEND)
+    header = 12 + orientation_extension(out + 12, s);
+#endif
     bool marker = false;
     const u32 bytes =
         rtp_packetizer_next(&s.packetizer, {out + header, kGoLiveDatagramBytes - header}, &marker);
@@ -159,11 +174,10 @@ void hold_video(GoLiveSender& s) noexcept {
     copy_bytes(entry.payload, out + header, bytes);
     s.video_octets += bytes;
     ++s.video_count;
-    if (marker)
-        s.frame_active = false;
+    if (marker) s.frame_active = false;
     hold(s, header + bytes, true, true);
 }
-} // namespace
+}
 
 void go_live_bandwidth_packet(GoLiveBandwidth* bandwidth, u64 send_us, i64 arrival_us, u32 bytes,
                               bool received) noexcept {
@@ -195,8 +209,7 @@ void go_live_bandwidth_packet(GoLiveBandwidth* bandwidth, u64 send_us, i64 arriv
         b.group_arrival_us = arrival_us > b.group_arrival_us ? arrival_us : b.group_arrival_us;
         return;
     }
-    if (b.has_group)
-        group_done(b);
+    if (b.has_group) group_done(b);
     b.group_send_us = send;
     b.group_arrival_us = arrival_us;
     b.has_group = true;
@@ -229,15 +242,13 @@ bool go_live_sender_audio(GoLiveSender* sender, ConstSlice<u8> packet, u32 rtp_t
 
 u64 go_live_sender_pump(GoLiveSender* sender, const GoLiveSendLink& link, u64 now_us) noexcept {
     auto& s = *sender;
-    if (!s.history)
-        return 0;
+    if (!s.history) return 0;
     // Pacing budget: 2.5x the target, at most a 5 ms burst (and room for one packet).
     const u64 rate = u64{s.bandwidth.target} * 5 / 2;
     if (now_us > s.pace_us) {
         s.budget_bytes += static_cast<i64>(rate * (now_us - s.pace_us) / 8'000'000);
         const i64 burst = static_cast<i64>(rate * kBurstUs / 8'000'000) + kGoLiveDatagramBytes;
-        if (s.budget_bytes > burst)
-            s.budget_bytes = burst;
+        if (s.budget_bytes > burst) s.budget_bytes = burst;
     }
     s.pace_us = now_us;
     for (;;) {
@@ -252,16 +263,13 @@ u64 go_live_sender_pump(GoLiveSender* sender, const GoLiveSendLink& link, u64 no
             report(s, now_us);
             continue;
         }
-        if (!s.rtx_count && !s.frame_active)
-            return s.video_count || s.audio_total ? s.next_report_us : 0;
+        if (!s.rtx_count && !s.frame_active) return s.video_count || s.audio_total ? s.next_report_us : 0;
         if (s.budget_bytes <= 0) {
             const u64 wait = rate ? (static_cast<u64>(-s.budget_bytes) + kGoLiveDatagramBytes) * 8'000'000 / rate : 1000;
             return now_us + (wait < 1000 ? 1000 : wait);
         }
-        if (s.rtx_count)
-            hold_rtx(s, now_us);
-        else
-            hold_video(s);
+        if (s.rtx_count) hold_rtx(s, now_us);
+        else hold_video(s);
     }
 }
 
@@ -271,13 +279,19 @@ bool go_live_sender_take_keyframe(GoLiveSender* sender) noexcept {
     return wanted;
 }
 
+#if defined(MAICORD_CAMERA_SEND)
+void go_live_sender_orient(GoLiveSender* sender, u8 quarters) noexcept {
+    sender->oriented = true;
+    sender->orientation = quarters;
+}
+#endif
+
 u64 go_live_keyframe_deadline(const GoLiveKeyframePacer& pacer) noexcept {
     return pacer.requested_ms + (pacer.pending ? kGoLiveKeyframeAnswerMs : kGoLiveKeyframeIntervalMs);
 }
 
 bool go_live_keyframe_due(GoLiveKeyframePacer* pacer, u64 now_ms) noexcept {
-    if (!pacer->wanted || now_ms < go_live_keyframe_deadline(*pacer))
-        return false;
+    if (!pacer->wanted || now_ms < go_live_keyframe_deadline(*pacer)) return false;
     pacer->requested_ms = now_ms;
     pacer->wanted = false;
     pacer->pending = true;
@@ -285,10 +299,8 @@ bool go_live_keyframe_due(GoLiveKeyframePacer* pacer, u64 now_ms) noexcept {
 }
 
 u32 go_live_unit_place(u32 head, u32 tail, u32 count, u32 bytes) noexcept {
-    if (!count)
-        return bytes <= kGoLiveUnitRingBytes ? 0 : kGoLiveNoRoom;
-    if (count >= kGoLiveUnitQueue)
-        return kGoLiveNoRoom;
+    if (!count) return bytes <= kGoLiveUnitRingBytes ? 0 : kGoLiveNoRoom;
+    if (count >= kGoLiveUnitQueue) return kGoLiveNoRoom;
     if (tail > head) // Not wrapped: after the newest, else from the start up to the oldest.
         return bytes <= kGoLiveUnitRingBytes - tail ? tail : bytes <= head ? 0 : kGoLiveNoRoom;
     return bytes <= head - tail ? tail : kGoLiveNoRoom; // Wrapped: the gap before the oldest.
@@ -300,10 +312,8 @@ u32 go_live_unit_place(u32 head, u32 tail, u32 count, u32 bytes) noexcept {
 namespace {
 u32 clamp_rate(const GoLiveBandwidth& b, u64 rate) noexcept {
     u64 high = b.bounds.maximum;
-    if (b.remb && b.remb < high)
-        high = b.remb;
-    if (high < b.bounds.minimum)
-        high = b.bounds.minimum;
+    if (b.remb && b.remb < high) high = b.remb;
+    if (high < b.bounds.minimum) high = b.bounds.minimum;
     return static_cast<u32>(rate < b.bounds.minimum ? b.bounds.minimum : rate > high ? high : rate);
 }
 enum : u64 { kCutOveruse = 1, kCutLoss = 2, kCutRemb = 3 };
@@ -313,7 +323,6 @@ void log_cut(GoLiveBandwidth& b, u32 from, u64 cause, u64 now_us) noexcept {
     if (b.target < from && voice_log_limit(&b.cut_log, now_us / 1000, &suppressed))
         voice_log(VoiceLogLevel::info, "send_rate_cut", "cause", cause, "from", from, "to", b.target);
 }
-// Least-squares slope of the delay trend.
 double slope(const GoLiveBandwidth& b) noexcept {
     double x = 0, y = 0;
     for (u32 i = 0; i != kGoLiveTrendWindow; ++i) {
@@ -333,8 +342,7 @@ double slope(const GoLiveBandwidth& b) noexcept {
 void loss_report(GoLiveBandwidth& b, u32 lost, u32 expected) noexcept {
     b.loss_lost += lost;
     b.loss_expected += expected;
-    if (b.loss_expected < kGoLiveLossMinimumPackets)
-        return;
+    if (b.loss_expected < kGoLiveLossMinimumPackets) return;
     const u64 fraction = u64{b.loss_lost} * 256 / b.loss_expected;
     b.loss_fraction = static_cast<u8>(fraction > 255 ? 255 : fraction);
     b.loss_lost = b.loss_expected = 0;
@@ -359,21 +367,16 @@ u64 loss_rate(GoLiveBandwidth& b, double elapsed_s, bool may_grow, u64 now_us) n
 
 void on_keyframe(void* context, u32 media) noexcept {
     auto& s = *static_cast<Feedback*>(context)->sender;
-    if (!media || media == s.streams.video_ssrc)
-        s.keyframe_wanted = true;
+    if (!media || media == s.streams.video_ssrc) s.keyframe_wanted = true;
 }
 void on_nack(void* context, u32 media, u16 sequence) noexcept {
     auto& s = *static_cast<Feedback*>(context)->sender;
-    if (media != s.streams.video_ssrc)
-        return;
+    if (media != s.streams.video_ssrc) return;
     const auto& entry = s.history[sequence & (kGoLiveHistoryPackets - 1)];
-    if (!entry.valid || entry.sequence != sequence)
-        return;
+    if (!entry.valid || entry.sequence != sequence) return;
     for (u32 i = 0; i != s.rtx_count; ++i)
-        if (s.rtx[i] == sequence)
-            return;
-    if (s.rtx_count != kGoLiveRtxQueue)
-        s.rtx[s.rtx_count++] = sequence;
+        if (s.rtx[i] == sequence) return;
+    if (s.rtx_count != kGoLiveRtxQueue) s.rtx[s.rtx_count++] = sequence;
 }
 void on_remb(void* context, u64 bitrate) noexcept {
     auto& f = *static_cast<Feedback*>(context);
@@ -386,8 +389,7 @@ void on_remb(void* context, u64 bitrate) noexcept {
 void on_report(void* context, const RtcpReportBlock& block) noexcept {
     auto& f = *static_cast<Feedback*>(context);
     auto& b = f.sender->bandwidth;
-    if (block.ssrc != f.sender->streams.video_ssrc)
-        return;
+    if (block.ssrc != f.sender->streams.video_ssrc) return;
     if (block.last_sender_report) {
         u32 seconds = 0, fraction = 0;
         rtcp_ntp_time(clock_unix_milliseconds() * 1000, &seconds, &fraction);
@@ -396,8 +398,7 @@ void on_report(void* context, const RtcpReportBlock& block) noexcept {
         if (rtt < 0x8000'0000u)
             b.rtt_us = static_cast<u32>(u64{rtt < 0x1'0000u ? rtt : 0x1'0000u} * 1'000'000 >> 16);
     }
-    if (b.transport_seen)
-        return;
+    if (b.transport_seen) return;
     const u32 expected = block.extended_highest_sequence - b.report_highest;
     const i32 lost = block.cumulative_lost - b.report_lost;
     if (b.has_report && expected && expected < 0x8000'0000u) {
@@ -425,7 +426,7 @@ void report(GoLiveSender& s, u64 now_us) noexcept {
                                        static_cast<u32>(now_us * 48 / 1000), s.audio_total, s.audio_octets});
     hold(s, at, false, false);
 }
-} // namespace
+}
 
 void go_live_bandwidth_reset(GoLiveBandwidth* bandwidth, StreamBitrate bounds, u64 now_us) noexcept {
     reset_value(bandwidth);
@@ -440,7 +441,6 @@ void go_live_bandwidth_update(GoLiveBandwidth* bandwidth, u64 now_us) noexcept {
     auto& b = *bandwidth;
     const double elapsed_s = static_cast<double>(now_us - b.last_update_us) / 1e6;
     b.last_update_us = now_us;
-    // Delay: the trend slope scaled by the group count, against the adaptive threshold.
     bool overuse = false, underuse = false;
     if (b.trend_count >= kGoLiveTrendWindow) {
         const double trend = slope(b) * static_cast<double>(b.groups < 60 ? b.groups : 60) * 4.0;
@@ -453,8 +453,7 @@ void go_live_bandwidth_update(GoLiveBandwidth* bandwidth, u64 now_us) noexcept {
             b.threshold = b.threshold < 6 ? 6 : b.threshold > 600 ? 600 : b.threshold;
         }
         if (trend > b.threshold) {
-            if (b.overuse_since_us < 0)
-                b.overuse_since_us = static_cast<i64>(now_us);
+            if (b.overuse_since_us < 0) b.overuse_since_us = static_cast<i64>(now_us);
             ++b.overuse_hits;
             overuse = b.overuse_hits >= 2 &&
                       static_cast<double>(static_cast<i64>(now_us) - b.overuse_since_us) / 1000.0 >= kOveruseTimeMs;
@@ -476,8 +475,7 @@ void go_live_bandwidth_update(GoLiveBandwidth* bandwidth, u64 now_us) noexcept {
         rate = loss_rate(b, elapsed_s, !underuse, now_us);
         // Growth never goes far beyond what actually got through (an estimate already above that is kept).
         const u64 cap = u64{b.acked_bps} * 3 / 2 + 10'000;
-        if (rate > b.target && b.acked_bps && rate > cap)
-            rate = b.target > cap ? b.target : cap;
+        if (rate > b.target && b.acked_bps && rate > cap) rate = b.target > cap ? b.target : cap;
     }
     const u32 from = b.target;
     b.target = clamp_rate(b, rate);
@@ -495,8 +493,7 @@ bool go_live_sender_start(GoLiveSender* sender, const GoLiveSendStreams& streams
     auto* block = static_cast<u8*>(pages_allocate(kHistoryBytes + kGoLiveFrameBytes));
     u32 random[2]{};
     if (!block || !secure_random_fill({reinterpret_cast<u8*>(random), sizeof(random)}).ok()) {
-        if (block)
-            pages_release(block);
+        if (block) pages_release(block);
         return false;
     }
     sender->history = reinterpret_cast<GoLiveHistoryEntry*>(block);
@@ -513,8 +510,7 @@ bool go_live_sender_start(GoLiveSender* sender, const GoLiveSendStreams& streams
 }
 
 void go_live_sender_stop(GoLiveSender* sender) noexcept {
-    if (sender->history)
-        pages_release(sender->history);
+    if (sender->history) pages_release(sender->history);
     reset_value(sender);
 }
 
@@ -523,4 +519,4 @@ void go_live_sender_rtcp(GoLiveSender* sender, ConstSlice<u8> compound, u64 now_
     rtcp_read_feedback(compound, {&context, on_keyframe, on_nack, on_remb, on_report, on_transport});
 }
 #pragma clang attribute pop
-} // namespace maicord
+}

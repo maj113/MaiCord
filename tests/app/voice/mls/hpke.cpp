@@ -55,8 +55,7 @@ void boundaries(Check check, KdfSha256Workspace& workspace, const P256Key& key, 
         label[i] = static_cast<u8>(i * 7 + 9);
         context[i] = static_cast<u8>(i * 13 + 5);
     }
-    for (u32 i = 0; i != 1024; ++i)
-        pt[i] = static_cast<u8>(i * 17 + 3);
+    for (u32 i = 0; i != 1024; ++i) pt[i] = static_cast<u8>(i * 17 + 3);
     for (const auto& v : mls_hpke_vectors) {
         test_unhex(v.enc, enc);
         const u32 nc = test_unhex(v.cipher, ct);
@@ -102,14 +101,12 @@ void guards(Check check, KdfSha256Workspace& workspace, const P256Key& key) noex
     const u32 page = system.dwPageSize;
     auto* mem = static_cast<u8*>(VirtualAlloc(nullptr, page * 4, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE));
     check(mem != nullptr, "MLS HPKE guard allocation");
-    if (!mem)
-        return;
+    if (!mem) return;
     u8 point[65], enc[65], pt[33], ct[49];
     test_unhex(mls_hpke_point, point);
     auto* input = mem + page - 33;
     auto* end = mem + page * 3;
-    for (u32 i = 0; i != 33; ++i)
-        input[i] = static_cast<u8>(i + 1);
+    for (u32 i = 0; i != 33; ++i) input[i] = static_cast<u8>(i + 1);
     copy_bytes(pt, input, 33);
     DWORD old = 0;
     check(VirtualProtect(mem, page, PAGE_READONLY, &old) &&
@@ -143,12 +140,10 @@ void test_mls_hpke(Check check) noexcept {
     check(buffers != nullptr, "MLS HPKE boundary buffers");
     if (workspace.storage.data && key.handle) {
         published(check, workspace, key);
-        if (buffers)
-            boundaries(check, workspace, key, buffers, buffers + 16384);
+        if (buffers) boundaries(check, workspace, key, buffers, buffers + 16384);
         guards(check, workspace, key);
     }
-    if (buffers)
-        VirtualFree(buffers, 0, MEM_RELEASE);
+    if (buffers) VirtualFree(buffers, 0, MEM_RELEASE);
     p256_release(&key);
     kdf_sha256_release(&workspace);
     secure_clear_bytes(scalar, 32);

@@ -10,7 +10,6 @@ using Check = void (*)(bool, const char*) noexcept;
 bool filled(const void* pointer, u32 n, u8 value = 0xa5) noexcept {
     return test_filled(static_cast<const u8*>(pointer), n, value);
 }
-// Base-mode key schedule over a two-segment info string.
 HpkeDerivationResult schedule_secrets(KdfSha256Workspace& workspace, ConstSlice<u8> shared, ConstSlice<u8> info_a,
                                       ConstSlice<u8> info_b, HpkeBaseSecrets* output) noexcept {
     u8 hash[32];
@@ -162,8 +161,7 @@ void guards(Check check, KdfSha256Workspace& workspace) noexcept {
     auto* allocation =
         static_cast<u8*>(VirtualAlloc(nullptr, page * 4, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE));
     check(allocation != nullptr, "HPKE guards allocation");
-    if (!allocation)
-        return;
+    if (!allocation) return;
     auto* input = allocation + page - 65;
     auto* end = allocation + page * 3;
     test_unhex(hpke_kems[0].recipient_point, input);
@@ -202,13 +200,11 @@ void guards(Check check, KdfSha256Workspace& workspace) noexcept {
 void test_hpke_derivation(Check check) noexcept {
     KdfSha256Workspace workspace{};
     check(kdf_sha256_initialize(&workspace).ok(), "HPKE workspace init");
-    if (!workspace.storage.data)
-        return;
+    if (!workspace.storage.data) return;
     auto* data = static_cast<u8*>(VirtualAlloc(nullptr, 4194305, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE));
     check(data != nullptr, "HPKE large info fixture buffer");
     if (data) {
-        for (u32 i = 0; i != 4194305; ++i)
-            data[i] = static_cast<u8>(i * 13 + 7);
+        for (u32 i = 0; i != 4194305; ++i) data[i] = static_cast<u8>(i * 13 + 7);
         for (const auto& v : hpke_pairs) {
             u8 ikm[32];
             const u32 n = test_unhex(v.ikm, ikm);

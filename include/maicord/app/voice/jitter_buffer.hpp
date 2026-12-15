@@ -25,13 +25,11 @@ enum class VoiceJitterPop : u8 {
 struct VoiceJitterFrame {
     VoiceJitterPop kind;
     u16 sequence;
-    u32 timestamp;
     ConstSlice<u8> packet, next; // Valid until the next push/pop/reset.
 };
+// A slot holds a packet while bytes is nonzero: every stored packet is non-empty.
 struct VoiceJitterSlot {
-    u32 timestamp;
     u16 sequence, bytes;
-    bool used;
     u8 data[kVoiceJitterPacketBytes];
 };
 // Per-SSRC adaptive buffer ordered by RTP sequence. Timestamps feed the
@@ -45,8 +43,9 @@ struct VoiceJitterBuffer {
     bool started, playing, has_last, has_played;
 };
 void voice_jitter_reset(VoiceJitterBuffer* buffer) noexcept;
+// packet is not empty (voice_playback_push refuses an empty one first).
 VoiceJitterPush voice_jitter_push(VoiceJitterBuffer* buffer, u16 sequence, u32 timestamp, ConstSlice<u8> packet,
                                   u64 arrival_us) noexcept;
 // Called once per frame by playout when it needs the next packet.
 VoiceJitterFrame voice_jitter_pop(VoiceJitterBuffer* buffer) noexcept;
-} // namespace maicord
+}

@@ -18,7 +18,6 @@ void frame(Framing& framing, ConstSlice<u8> label, ConstSlice<u8> context) noexc
     framing.parts[3] = {framing.context_length, nc};
     framing.parts[4] = context;
 }
-// One step's outcome, whichever result type reports it.
 struct Step {
     bool ok;
     i32 status;
@@ -26,10 +25,10 @@ struct Step {
 template <typename Result> Step step(const Result& result) noexcept {
     return {result.ok(), result.native_status};
 }
-// The key schedule of the framed info over `shared`, and the one AEAD operation of the message.
 HpkeResult crypt(KdfSha256Workspace& workspace, const Framing& framing, const u8* shared, ConstSlice<u8> input,
                  Slice<u8> output, bool seal) noexcept {
-    u8 info_hash[32];
+    // The one-message key schedule stays on the stack beside the key it expands, as the shared secret does.
+    u8 info_hash[32], schedule[aes_gcm_key_bytes(16)];
     HpkeBaseSecrets secrets;
     AesGcmKey cipher{};
     AeadResult aead{};
@@ -38,7 +37,7 @@ HpkeResult crypt(KdfSha256Workspace& workspace, const Framing& framing, const u8
     if (done.ok)
         done = step(hpke_base_key_schedule_hashed_info(workspace, {shared, 32}, {info_hash, 32}, &secrets));
     if (done.ok)
-        done = step(aes_gcm_initialize(&cipher, {secrets.key, 16}));
+        done = step(aes_gcm_initialize_in(&cipher, {schedule, sizeof(schedule)}, {secrets.key, 16}));
     if (done.ok) {
         aead = seal ? aes_gcm_encrypt(cipher, {secrets.base_nonce, 12}, {}, input, {output.data, payload},
                                       {output.data + payload, 16})
@@ -46,14 +45,13 @@ HpkeResult crypt(KdfSha256Workspace& workspace, const Framing& framing, const u8
                                       {input.data + payload, 16}, {output.data, payload});
         done = step(aead);
     }
-    aes_gcm_release(&cipher);
+    secure_clear_bytes(schedule, sizeof(schedule));
     hpke_base_secrets_clear(&secrets);
-    if (done.ok)
-        return {seal ? payload + 16 : payload, 0, HpkeError::none};
+    if (done.ok) return {seal ? payload + 16 : payload, 0, HpkeError::none};
     return {0, done.status,
             aead.error == AeadError::authentication_failed ? HpkeError::authentication_failed : HpkeError::failure};
 }
-} // namespace
+}
 HpkeResult mls_encrypt_with_label(KdfSha256Workspace& workspace, ConstSlice<u8> recipient,
                                   ConstSlice<u8> label, ConstSlice<u8> context, ConstSlice<u8> plaintext,
                                   Slice<u8> encapsulated, Slice<u8> ciphertext) noexcept {
@@ -63,14 +61,11 @@ HpkeResult mls_encrypt_with_label(KdfSha256Workspace& workspace, ConstSlice<u8> 
     u8 enc[65], shared[32];
     // A fresh ephemeral key for every encapsulation.
     auto done = step(p256_generate(&ephemeral, P256Kind::ecdh));
-    if (done.ok)
-        done = step(hpke_encap(workspace, ephemeral, recipient, {enc, 65}, {shared, 32}));
+    if (done.ok) done = step(hpke_encap(workspace, ephemeral, recipient, {enc, 65}, {shared, 32}));
     p256_release(&ephemeral);
     HpkeResult result{0, done.status, HpkeError::failure};
-    if (done.ok)
-        result = crypt(workspace, framing, shared, plaintext, ciphertext, true);
-    if (result.ok())
-        copy_bytes(encapsulated.data, enc, 65);
+    if (done.ok) result = crypt(workspace, framing, shared, plaintext, ciphertext, true);
+    if (result.ok()) copy_bytes(encapsulated.data, enc, 65);
     secure_clear_bytes(shared, 32);
     return result;
 }
@@ -88,4 +83,4 @@ HpkeResult mls_decrypt_with_label(KdfSha256Workspace& workspace, const P256Key& 
     secure_clear_bytes(shared, 32);
     return result;
 }
-} // namespace maicord
+}

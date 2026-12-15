@@ -2,6 +2,7 @@
 #include "maicord/app/voice/mls/exporter.hpp"
 #include "maicord/app/voice/connection.hpp"
 #include "maicord/core/memory.hpp"
+#include "maicord/core/virtual_memory.hpp"
 #include "maicord/sys/crypto.hpp"
 #include "../../../support/test_output.hpp"
 #include "../../../support/voice_log_sink.hpp"
@@ -42,8 +43,7 @@ void tree_math(Check check) noexcept {
         const bool leaf = mls_tree_is_leaf(v.node);
         relations = relations && (leaf ? v.left == kNone : mls_tree_left(v.node) == v.left) &&
                     (leaf ? v.right == kNone : mls_tree_right(v.node) == v.right);
-        if (v.parent == kNone)
-            relations = relations && v.node == v.root;
+        if (v.parent == kNone) relations = relations && v.node == v.root;
         else
             relations = relations && mls_tree_parent(v.node, &parent) == MlsStatus::ok &&
                         parent == v.parent && mls_tree_sibling(v.node, parent, &sibling) == MlsStatus::ok &&
@@ -80,20 +80,17 @@ void tree_math(Check check) noexcept {
 // byte for byte: same ratchet, nonce, tag truncation and frame suffix.
 void sealer(Check check, KdfSha256Workspace& kdf) noexcept {
     u8 seed[16], body[32], expected[96], output[96];
-    for (u32 i = 0; i != 16; ++i)
-        seed[i] = static_cast<u8>(i);
-    for (u32 i = 0; i != 32; ++i)
-        body[i] = static_cast<u8>((i * 17 + 9) & 255);
+    for (u32 i = 0; i != 16; ++i) seed[i] = static_cast<u8>(i);
+    for (u32 i = 0; i != 32; ++i) body[i] = static_cast<u8>((i * 17 + 9) & 255);
     bool matched = true;
     u32 checked = 0;
     for (const auto& vector : epoch_vectors) {
-        if (vector.generation > 255)
-            continue;
+        if (vector.generation > 255) continue;
         DaveFrameSealer frames{};
         dave_frame_sealer_initialize(&frames, seed);
         frames.truncated_nonce = (vector.generation << 24) + vector.counter - 1;
         const u32 size = test_unhex(vector.wire, expected);
-        const auto sealed = dave_frame_seal(frames, kdf, {body, 32}, {}, nullptr, {output, sizeof(output)});
+        const auto sealed = dave_frame_seal(frames, kdf, {body, 32}, {}, {output, sizeof(output)});
         matched = matched && sealed.ok() && sealed.bytes == size && bytes_equal(output, expected, size);
         dave_frame_sealer_release(&frames);
         ++checked;
@@ -101,16 +98,15 @@ void sealer(Check check, KdfSha256Workspace& kdf) noexcept {
     check(matched && checked >= 10, "DAVE sealer reproduces oracle frames across ratchet generations");
     DaveFrameSealer frames{};
     dave_frame_sealer_initialize(&frames, seed);
-    const auto first = dave_frame_seal(frames, kdf, {body, 32}, {}, nullptr, {output, sizeof(output)});
-    const auto small =
-        dave_frame_seal(frames, kdf, {body, 32}, {}, nullptr, {output, 32 + kDaveFrameTagBytes + 2});
-    const auto second = dave_frame_seal(frames, kdf, {body, 32}, {}, nullptr, {output, sizeof(output)});
+    const auto first = dave_frame_seal(frames, kdf, {body, 32}, {}, {output, sizeof(output)});
+    const auto small = dave_frame_seal(frames, kdf, {body, 32}, {}, {output, 32 + kDaveFrameTagBytes + 2});
+    const auto second = dave_frame_seal(frames, kdf, {body, 32}, {}, {output, sizeof(output)});
     test_unhex(epoch_vectors[1].wire, expected);
     check(first.ok() && small.error == DaveSealError::output_capacity && second.ok() &&
               bytes_equal(output, expected, second.bytes),
           "DAVE sealer capacity failure does not consume a nonce");
     frames.truncated_nonce = ~u32{0};
-    check(dave_frame_seal(frames, kdf, {body, 32}, {}, nullptr, {output, sizeof(output)}).error ==
+    check(dave_frame_seal(frames, kdf, {body, 32}, {}, {output, sizeof(output)}).error ==
               DaveSealError::exhausted,
           "DAVE sealer refuses to wrap its 32-bit nonce");
     dave_frame_sealer_release(&frames);
@@ -125,16 +121,12 @@ struct Out {
         used += count;
     }
     void integer(u64 value, u32 count) noexcept {
-        for (u32 i = 0; i != count; ++i)
-            data[used++] = static_cast<u8>(value >> (8 * (count - 1 - i)));
+        for (u32 i = 0; i != count; ++i) data[used++] = static_cast<u8>(value >> (8 * (count - 1 - i)));
     }
     void varint(u32 value) noexcept {
-        if (value < 64)
-            integer(value, 1);
-        else if (value < 16384)
-            integer(0x4000 | value, 2);
-        else
-            integer(0x80000000u | value, 4);
+        if (value < 64) integer(value, 1);
+        else if (value < 16384) integer(0x4000 | value, 2);
+        else integer(0x80000000u | value, 4);
     }
     void vector(const void* value, u32 count) noexcept {
         varint(count);
@@ -147,8 +139,7 @@ u32 proposal(KdfSha256Workspace& kdf, const P256Key& gateway, u64 group_id, u64 
              ConstSlice<u8> package, u32 removed, u8* output) noexcept {
     Out out{output, 0};
     u8 id[8], signature[72];
-    for (u32 i = 0; i != 8; ++i)
-        id[i] = static_cast<u8>(group_id >> (56 - 8 * i));
+    for (u32 i = 0; i != 8; ++i) id[i] = static_cast<u8>(group_id >> (56 - 8 * i));
     out.integer(1, 2);
     out.integer(1, 2);
     out.vector(id, 8);
@@ -167,8 +158,7 @@ u32 proposal(KdfSha256Workspace& kdf, const P256Key& gateway, u64 group_id, u64 
     const auto signed_result =
         mls_sign_with_label(kdf, gateway, {reinterpret_cast<const u8*>("FramedContentTBS"), 16},
                             {output, out.used}, {}, {signature, sizeof(signature)});
-    if (!signed_result.ok())
-        return 0;
+    if (!signed_result.ok()) return 0;
     out.vector(signature, signed_result.bytes);
     return out.used;
 }
@@ -180,7 +170,7 @@ struct Member {
 };
 struct Fixture {
     Member alice, bob, carol;
-    u8 es[256], batch[8192], saved[65536], frame[2048], output[2048], scratch[2048];
+    u8 es[256], batch[8192], saved[65536], frame[2048], output[2048];
     u32 es_bytes;
 };
 bool join(Member& member, const u8* es, u32 es_bytes, u64 group_id) noexcept {
@@ -197,23 +187,19 @@ bool join(Member& member, const u8* es, u32 es_bytes, u64 group_id) noexcept {
 }
 bool rekey(Member& member) noexcept {
     ConstSlice<u8> package{};
-    if (dave_session_key_package(&member.session, &package) != MlsStatus::ok)
-        return false;
+    if (dave_session_key_package(&member.session, &package) != MlsStatus::ok) return false;
     copy_bytes(member.key_package, package.data, package.count);
     member.key_package_bytes = package.count;
     return true;
 }
-// Encrypt an Opus-sized frame as one member and decrypt it as another.
 bool exchange(Fixture& f, Member& from, Member& to, u8 tag, u64 now) noexcept {
     u8 opus[160];
-    for (u32 i = 0; i != sizeof(opus); ++i)
-        opus[i] = static_cast<u8>(i * 31 + tag);
+    for (u32 i = 0; i != sizeof(opus); ++i) opus[i] = static_cast<u8>(i * 31 + tag);
     const auto sealed =
         dave_session_encrypt(&from.session, {opus, sizeof(opus)}, {f.frame, sizeof(f.frame)});
-    if (!sealed.ok())
-        return false;
+    if (!sealed.ok()) return false;
     const auto opened = dave_session_decrypt(&to.session, from.user_id, {f.frame, sealed.bytes}, now,
-                                             {f.scratch, sizeof(f.scratch)}, {f.output, sizeof(f.output)});
+                                             {f.output, sizeof(f.output)});
     return opened.ok() && opened.bytes == sizeof(opus) && bytes_equal(f.output, opus, sizeof(opus));
 }
 bool execute_all(Member** members, u32 count, u16 transition, u64 now) noexcept {
@@ -241,8 +227,7 @@ MlsStatus play(Fixture& f, const Round& round, ConstSlice<u8> proposals, u16 tra
         const auto status = dave_session_proposals(&round.members[i]->session, proposals, round.recognized,
                                                    &output, &commit_bytes);
         if (i == round.committer) {
-            if (status != MlsStatus::ok)
-                return status;
+            if (status != MlsStatus::ok) return status;
             saved = output.count;
             copy_bytes(f.saved, output.data, output.count);
         }
@@ -260,12 +245,10 @@ MlsStatus play(Fixture& f, const Round& round, ConstSlice<u8> proposals, u16 tra
 u32 batch_of(ConstSlice<ConstSlice<u8>> items, u8* output) noexcept {
     Out out{output, 0};
     u32 total = 0;
-    for (u32 i = 0; i != items.count; ++i)
-        total += items[i].count;
+    for (u32 i = 0; i != items.count; ++i) total += items[i].count;
     out.integer(0, 1);
     out.varint(total);
-    for (u32 i = 0; i != items.count; ++i)
-        out.bytes(items[i].data, items[i].count);
+    for (u32 i = 0; i != items.count; ++i) out.bytes(items[i].data, items[i].count);
     return out.used;
 }
 u32 batch(ConstSlice<u8> first, ConstSlice<u8> second, u8* output) noexcept {
@@ -277,20 +260,17 @@ MlsTreeNode node_at(const DaveSession& session, u32 index) noexcept {
     MlsTreeNode node{};
     bool has = false;
     while (mls_tree_next(iterator, &node, &has) == MlsStatus::ok && has)
-        if (node.index == index)
-            return node;
+        if (node.index == index) return node;
     return {};
 }
 u32 unmerged_at(const DaveSession& session, u32 index) noexcept {
     const auto node = node_at(session, index);
     return node.present && node.type == kMlsNodeParent ? node.parent.unmerged_count : 0;
 }
-// Each node key a member keeps belongs to a parent node of its active tree.
 bool keys_match_tree(const DaveSession& session) noexcept {
     const auto& state = session.group.active.tree_private;
     for (u32 i = 0; i != state.path_count; ++i)
-        if (!node_at(session, state.path_nodes[i]).present)
-            return false;
+        if (!node_at(session, state.path_nodes[i]).present) return false;
     return true;
 }
 
@@ -326,8 +306,7 @@ void unmerged(Check check, KdfSha256Workspace& kdf) noexcept {
     const u64 all[]{11, 12, 13, 14, 15};
     bool ready = true;
     Member* everyone[]{&a, &b, &c, &d};
-    for (auto* member : everyone)
-        ready = ready && join(*member, f->es, f->es_bytes, group);
+    for (auto* member : everyone) ready = ready && join(*member, f->es, f->es_bytes, group);
     ConstSlice<u8> adds[3];
     for (u32 i = 0; i != 3; ++i)
         adds[i] = {items[i], proposal(kdf, gateway, group, 0,
@@ -394,8 +373,7 @@ void unmerged(Check check, KdfSha256Workspace& kdf) noexcept {
               exchange(*f, c, a, 6, 501) && keys_match_tree(a.session) && keys_match_tree(c.session),
           "no member keeps the key of a node a Remove blanked");
     Member* members[]{&a, &b, &c, &d, &e};
-    for (auto* member : members)
-        dave_session_release(&member->session);
+    for (auto* member : members) dave_session_release(&member->session);
     p256_release(&gateway);
     VirtualFree(extra, 0, MEM_RELEASE);
     VirtualFree(f, 0, MEM_RELEASE);
@@ -431,7 +409,6 @@ void session(Check check, KdfSha256Workspace& kdf) noexcept {
               MlsStatus::state_conflict,
           "a different external sender cannot replace one bound into the pending group");
 
-    // Epoch 0 -> 1: both pending members race; the gateway picks Alice's.
     u8 proposal_a[1024], proposal_b[1024];
     const u32 add_bob =
         proposal(kdf, gateway, group, 0, {bob.key_package, bob.key_package_bytes}, 0, proposal_a);
@@ -492,7 +469,6 @@ void session(Check check, KdfSha256Workspace& kdf) noexcept {
     u8 opus[64]{};
     const auto old_sealed = dave_session_encrypt(&bob.session, {opus, 64}, {old_frame, sizeof(old_frame)});
 
-    // Epoch 1 -> 2: Carol is added; Bob's Commit wins over Alice's candidate.
     check(join(carol, f->es, f->es_bytes, group), "a third member prepares to join");
     const u32 add_carol =
         proposal(kdf, gateway, group, 1, {carol.key_package, carol.key_package_bytes}, 0, proposal_a);
@@ -521,7 +497,7 @@ void session(Check check, KdfSha256Workspace& kdf) noexcept {
               exchange(*f, bob, alice, 5, 2003),
           "every pair exchanges frames after an Add without an UpdatePath");
     auto opened = dave_session_decrypt(&alice.session, bob.user_id, {old_frame, old_sealed.bytes}, 2004,
-                                       {f->scratch, sizeof(f->scratch)}, {f->output, sizeof(f->output)});
+                                       {f->output, sizeof(f->output)});
     check(old_sealed.ok() && opened.ok() && opened.bytes == 64,
           "a frame from the previous epoch still opens during the transition grace period");
 
@@ -558,15 +534,12 @@ void session(Check check, KdfSha256Workspace& kdf) noexcept {
               exchange(*f, alice, bob, 7, 3001) && exchange(*f, bob, alice, 8, 3002),
           "after UpdatePath decryption both remaining members share epoch 3");
     opened = dave_session_decrypt(&bob.session, carol.user_id, {old_frame, carol_old.bytes}, 3003,
-                                  {f->scratch, sizeof(f->scratch)}, {f->output, sizeof(f->output)});
+                                  {f->output, sizeof(f->output)});
     const bool grace = carol_old.ok() && opened.ok();
     opened = dave_session_decrypt(&bob.session, carol.user_id, {old_frame, carol_old.bytes},
-                                  3000 + kDaveEpochGraceMs + 1, {f->scratch, sizeof(f->scratch)},
-                                  {f->output, sizeof(f->output)});
+                                  3000 + kDaveEpochGraceMs + 1, {f->output, sizeof(f->output)});
     check(grace && !opened.ok(), "a removed member's keys expire after the grace period");
 
-    // Invalid-commit recovery: Bob abandons the group and rejoins through a
-    // Remove(old leaf) + Add(new KeyPackage) cycle authored by Alice.
     check(dave_session_reinitialize(&bob.session, 1) == MlsStatus::ok && rekey(bob) &&
               bob.session.group_state == DaveGroupState::initial,
           "recovery reinitializes a pending group with a fresh KeyPackage");
@@ -596,27 +569,27 @@ void session(Check check, KdfSha256Workspace& kdf) noexcept {
     VirtualFree(f, 0, MEM_RELEASE);
 }
 
-const SecureBuffer& outbox(const VoiceConnection& connection, u32 index) noexcept {
+const Slice<u8>& outbox(const VoiceConnection& connection, u32 index) noexcept {
     return connection.dave_outbox[(connection.dave_outbox_head + index) % kVoiceDaveOutbox];
 }
 bool queued_json(const VoiceConnection& connection, u32 index, const char* expected) noexcept {
     u32 length = 0;
-    while (expected[length])
-        ++length;
+    while (expected[length]) ++length;
     const auto& buffer = outbox(connection, index);
     return index < connection.dave_outbox_count &&
            !connection.dave_outbox_binary[(connection.dave_outbox_head + index) % kVoiceDaveOutbox] &&
-           buffer.bytes == length && bytes_equal(buffer.data, expected, length);
+           buffer.count == length && bytes_equal(buffer.data, expected, length);
 }
 bool queued_binary(const VoiceConnection& connection, u32 index, u8 opcode) noexcept {
     return index < connection.dave_outbox_count &&
            connection.dave_outbox_binary[(connection.dave_outbox_head + index) % kVoiceDaveOutbox] &&
-           outbox(connection, index).bytes > 1 && outbox(connection, index).data[0] == opcode;
+           outbox(connection, index).count > 1 && outbox(connection, index).data[0] == opcode;
 }
 // Drops every queued reply, as a flush to the socket would.
 void drain(VoiceConnection& connection) noexcept {
     for (auto& buffer : connection.dave_outbox)
-        secure_buffer_release(&buffer);
+        if (buffer.data) pages_release(buffer.data, buffer.count);
+    reset_value(&connection.dave_outbox);
     connection.dave_outbox_head = connection.dave_outbox_count = 0;
 }
 struct LogCapture {
@@ -626,16 +599,14 @@ struct LogCapture {
 LogCapture g_log_capture;
 bool plain(const char* text) noexcept {
     for (; *text; ++text)
-        if (*text == '"' || *text == ':' || *text == '.')
-            return false;
+        if (*text == '"' || *text == ':' || *text == '.') return false;
     return true;
 }
 void capture_record(VoiceLogLevel, const char* event, ConstSlice<VoiceLogField> fields) noexcept {
     auto& capture = g_log_capture;
     ++capture.records;
     capture.clean = capture.clean && plain(event);
-    for (u32 i = 0; i != fields.count; ++i)
-        capture.clean = capture.clean && plain(fields[i].key);
+    for (u32 i = 0; i != fields.count; ++i) capture.clean = capture.clean && plain(fields[i].key);
 }
 // A scripted voice-gateway conversation through the socket event handler:
 // synthetic JSON and binary (sequence + opcode) frames, from being the sole
@@ -673,8 +644,7 @@ void voice_signaling(Check check, KdfSha256Workspace& kdf) noexcept {
     u16 sequence = 0;
     const auto json = [&](const char* text) noexcept {
         u32 length = 0;
-        while (text[length])
-            ++length;
+        while (text[length]) ++length;
         VoiceSessionEvent event{};
         event.kind = VoiceSessionEventKind::json;
         if (!voice_gateway_decode_json({text, length}, {scratch, 256}, 64, &event.envelope).ok())
@@ -729,7 +699,7 @@ void voice_signaling(Check check, KdfSha256Workspace& kdf) noexcept {
               queued_binary(*c, 0, 28),
           "sole member commits the joiner's Add: opcode 28 carries Commit and Welcome");
     u32 commit_bytes = c->dave_session.outbound_commit_bytes;
-    ConstSlice<u8> welcome{outbox(*c, 0).data + 1 + commit_bytes, outbox(*c, 0).bytes - 1 - commit_bytes};
+    ConstSlice<u8> welcome{outbox(*c, 0).data + 1 + commit_bytes, outbox(*c, 0).count - 1 - commit_bytes};
     check(announce(5, 0, commit_bytes) && queued_json(*c, 1, R"({"op":23,"d":{"transition_id":5}})"),
           "our announced Commit is acknowledged with ready_for_transition");
     const u64 both[]{1111, 2222};
@@ -743,22 +713,17 @@ void voice_signaling(Check check, KdfSha256Workspace& kdf) noexcept {
               bytes_equal(c->dave_session.group.active.epoch.exporter_secret,
                           bob->session.group.active.epoch.exporter_secret, 32),
           "execute_transition moves both members to epoch 1 and enables media");
-    u8 opus[40]{}, sealed[128], opened[128], work[128];
-    for (u32 i = 0; i != sizeof(opus); ++i)
-        opus[i] = static_cast<u8>(i + 1);
+    u8 opus[40]{}, sealed[128], opened[128];
+    for (u32 i = 0; i != sizeof(opus); ++i) opus[i] = static_cast<u8>(i + 1);
     auto frame = dave_session_encrypt(&c->dave_session, {opus, 40}, {sealed, sizeof(sealed)});
-    auto result = dave_session_decrypt(&bob->session, 1111, {sealed, frame.bytes}, 101, {work, sizeof(work)},
-                                       {opened, sizeof(opened)});
+    auto result = dave_session_decrypt(&bob->session, 1111, {sealed, frame.bytes}, 101, {opened, sizeof(opened)});
     check(frame.ok() && frame.bytes > 40 && result.ok() && result.bytes == 40 && bytes_equal(opened, opus, 40),
           "our sealed frames open for the joined member");
     frame = dave_session_encrypt(&bob->session, {opus, 40}, {sealed, sizeof(sealed)});
-    result = dave_session_decrypt(&c->dave_session, 2222, {sealed, frame.bytes}, 102, {work, sizeof(work)},
-                                  {opened, sizeof(opened)});
+    result = dave_session_decrypt(&c->dave_session, 2222, {sealed, frame.bytes}, 102, {opened, sizeof(opened)});
     const u8 silence[]{0xf8, 0xff, 0xfe};
-    const auto quiet = dave_session_decrypt(&c->dave_session, 2222, {silence, 3}, 103, {work, sizeof(work)},
-                                            {opened, sizeof(opened)});
-    const auto plain = dave_session_decrypt(&c->dave_session, 2222, {opus, 40}, 104, {work, sizeof(work)},
-                                            {opened, sizeof(opened)});
+    const auto quiet = dave_session_decrypt(&c->dave_session, 2222, {silence, 3}, 103, {opened, sizeof(opened)});
+    const auto plain = dave_session_decrypt(&c->dave_session, 2222, {opus, 40}, 104, {opened, sizeof(opened)});
     check(frame.ok() && result.ok() && result.bytes == 40 && quiet.ok() && quiet.bytes == 3 &&
               !plain.ok() && plain.error == DaveMediaError::rejected,
           "the member's frames open; silence passes through; other unencrypted frames are refused");
@@ -790,7 +755,6 @@ void voice_signaling(Check check, KdfSha256Workspace& kdf) noexcept {
     c->dave_close_code = 0;
     c->dave_reconnect_requested = false;
     c->dave_reconnects = 0;
-    // The member set changes again: the gateway announces a new group (epoch 1).
     check(json(R"({"op":13,"seq":16,"d":{"user_id":"3333"}})") &&
               !voice_participants_user(c->participants, 3333).user_id &&
               json(R"({"op":24,"seq":17,"d":{"protocol_version":1,"epoch":1}})") && c->dave_outbox_count == 1 &&
@@ -804,7 +768,7 @@ void voice_signaling(Check check, KdfSha256Workspace& kdf) noexcept {
     check(binary(VoiceDaveOpcode::mls_proposals, {batched, batch_bytes}) && queued_binary(*c, 0, 28),
           "we commit the member into the new group");
     commit_bytes = c->dave_session.outbound_commit_bytes;
-    welcome = {outbox(*c, 0).data + 1 + commit_bytes, outbox(*c, 0).bytes - 1 - commit_bytes};
+    welcome = {outbox(*c, 0).data + 1 + commit_bytes, outbox(*c, 0).count - 1 - commit_bytes};
     check(announce(7, 0, commit_bytes) && queued_json(*c, 1, R"({"op":23,"d":{"transition_id":7}})") &&
               dave_session_welcome(&bob->session, 7, welcome, {both, 2}) == MlsStatus::ok &&
               dave_session_execute_transition(&bob->session, 7, 1000) == MlsStatus::ok,
@@ -815,19 +779,15 @@ void voice_signaling(Check check, KdfSha256Workspace& kdf) noexcept {
               dave_session_can_encrypt(c->dave_session),
           "the new group executes with the member");
     frame = dave_session_encrypt(&c->dave_session, {opus, 40}, {sealed, sizeof(sealed)});
-    result = dave_session_decrypt(&bob->session, 1111, {sealed, frame.bytes}, 1001, {work, sizeof(work)},
-                                  {opened, sizeof(opened)});
-    const auto plain_again = dave_session_decrypt(&c->dave_session, 2222, {opus, 40}, 1002,
-                                                  {work, sizeof(work)}, {opened, sizeof(opened)});
+    result = dave_session_decrypt(&bob->session, 1111, {sealed, frame.bytes}, 1001, {opened, sizeof(opened)});
+    const auto plain_again =
+        dave_session_decrypt(&c->dave_session, 2222, {opus, 40}, 1002, {opened, sizeof(opened)});
     check(frame.ok() && frame.bytes > 40 && result.ok() && result.bytes == 40 && !plain_again.ok(),
           "the new epoch encrypts; no plaintext window exists without a version-0 phase");
 
-    // Invalid commit: opcode 31 and a fresh key package, then a failing
-    // Welcome while rejoining is reported again rather than ending the call.
     payload[0] = 0;
     payload[1] = 8;
-    for (u32 i = 2; i != 66; ++i)
-        payload[i] = static_cast<u8>(i * 7);
+    for (u32 i = 2; i != 66; ++i) payload[i] = static_cast<u8>(i * 7);
     check(binary(VoiceDaveOpcode::mls_announce_commit_transition, {payload, 66}) && c->dave_recovering &&
               queued_json(*c, 0, R"({"op":31,"d":{"transition_id":8}})") && queued_binary(*c, 1, 26) &&
               c->dave_session.group_state == DaveGroupState::initial && healthy(),
@@ -879,8 +839,7 @@ struct ReferenceMedia {
         for (u32 i = 0; ok && i != count; ++i)
             ok = !parts[i].count || BCryptHashData(hash, const_cast<u8*>(parts[i].data), parts[i].count, 0) >= 0;
         ok = ok && BCryptFinishHash(hash, output, 32, 0) >= 0;
-        if (hash)
-            BCryptDestroyHash(hash);
+        if (hash) BCryptDestroyHash(hash);
         return ok;
     }
     // RFC 9420 ExpandWithLabel with a single HKDF-Expand block (length <= 32).
@@ -899,15 +858,13 @@ struct ReferenceMedia {
         const u8 one = 1;
         const ConstSlice<u8> parts[]{{info, n}, context, {&one, 1}};
         u8 block[32];
-        if (!hmac(secret, parts, 3, block))
-            return false;
+        if (!hmac(secret, parts, 3, block)) return false;
         copy_bytes(output, block, length);
         return true;
     }
     bool base_secret(const u8* exporter_secret, u64 user_id, u8* output) noexcept {
         u8 derived[32], context[8], context_hash[32];
-        for (u32 i = 0; i != 8; ++i)
-            context[i] = static_cast<u8>(user_id >> (8 * i));
+        for (u32 i = 0; i != 8; ++i) context[i] = static_cast<u8>(user_id >> (8 * i));
         if (!expand({exporter_secret, 32}, "Discord Secure Frames v0", {}, 32, derived) ||
             BCryptHash(BCRYPT_SHA256_ALG_HANDLE, nullptr, 0, context, 8, context_hash, 32) < 0)
             return false;
@@ -920,11 +877,9 @@ struct ReferenceMedia {
         for (u32 current = 0;; ++current) {
             const u8 context[]{static_cast<u8>(current >> 24), static_cast<u8>(current >> 16),
                                static_cast<u8>(current >> 8), static_cast<u8>(current)};
-            if (current == generation)
-                return expand({secret, secret_bytes}, "key", {context, 4}, 16, key);
+            if (current == generation) return expand({secret, secret_bytes}, "key", {context, 4}, 16, key);
             u8 next[32];
-            if (!expand({secret, secret_bytes}, "secret", {context, 4}, 32, next))
-                return false;
+            if (!expand({secret, secret_bytes}, "secret", {context, 4}, 32, next)) return false;
             copy_bytes(secret, next, 32);
             secret_bytes = 32;
         }
@@ -971,10 +926,8 @@ struct ReferenceMedia {
     }
     static void frame_nonce(u32 truncated, u8* nonce) noexcept {
         clear_bytes(nonce, 12);
-        for (u32 i = 0; i != 4; ++i)
-            nonce[8 + i] = static_cast<u8>(truncated >> (8 * i));
+        for (u32 i = 0; i != 4; ++i) nonce[8 + i] = static_cast<u8>(truncated >> (8 * i));
     }
-    // The send side of the reference frame format for an Opus frame.
     u32 seal(const u8* base, u32 truncated, ConstSlice<u8> opus, u8* output) noexcept {
         u8 key[16], nonce[12], tag[16];
         frame_nonce(truncated, nonce);
@@ -986,8 +939,7 @@ struct ReferenceMedia {
         u32 nonce_bytes = 0;
         for (u32 value = truncated;; value >>= 7) {
             output[n + nonce_bytes++] = static_cast<u8>((value & 0x7f) | (value > 0x7f ? 0x80 : 0));
-            if (value <= 0x7f)
-                break;
+            if (value <= 0x7f) break;
         }
         n += nonce_bytes;
         output[n++] = static_cast<u8>(8 + nonce_bytes + 3);
@@ -997,11 +949,9 @@ struct ReferenceMedia {
     }
     // The receive side of the same format for an Opus frame (no clear ranges).
     u32 open(const u8* base, ConstSlice<u8> frame, u8* output) noexcept {
-        if (frame.count < 12 || frame[frame.count - 1] != 0xfa || frame[frame.count - 2] != 0xfa)
-            return 0;
+        if (frame.count < 12 || frame[frame.count - 1] != 0xfa || frame[frame.count - 2] != 0xfa) return 0;
         const u32 supplemental = frame[frame.count - 3];
-        if (supplemental < 12 || supplemental > frame.count)
-            return 0;
+        if (supplemental < 12 || supplemental > frame.count) return 0;
         const u32 body = frame.count - supplemental;
         u32 truncated = 0, shift = 0;
         for (u32 at = body + 8; at < frame.count - 3; ++at, shift += 7)
@@ -1014,10 +964,6 @@ struct ReferenceMedia {
         return body;
     }
 };
-// We are alone in the call; the bot's KeyPackage arrives in proposals, we
-// commit + Welcome, the bot joins from the Welcome, both derive the same
-// per-sender keys, and frames cross in both directions with the bot's media
-// side computed the reference way.
 void reference_interop(Check check, KdfSha256Workspace& kdf) noexcept {
     auto* c = static_cast<VoiceConnection*>(
         VirtualAlloc(nullptr, sizeof(VoiceConnection), MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE));
@@ -1056,12 +1002,11 @@ void reference_interop(Check check, KdfSha256Workspace& kdf) noexcept {
                              0xff, 0xff, 0xff, 0xff, 0x00};
     // version, suite, init key, encryption key, signature key (65-byte keys
     // carry a 2-byte MLS varint length), credential type 1, 8-byte identity.
-    bool layout = kp.bytes > 1 + 4 + 67 * 3 + 2 + 9 + sizeof(expected_tail) && kp.data[1] == 0 &&
+    bool layout = kp.count > 1 + 4 + 67 * 3 + 2 + 9 + sizeof(expected_tail) && kp.data[1] == 0 &&
                   kp.data[2] == 1 && kp.data[3] == 0 && kp.data[4] == 2 && kp.data[5] == 0x40 && kp.data[6] == 65;
     const u8* leaf = kp.data + 1 + 4 + 67;
     u8 identity_be[8];
-    for (u32 i = 0; i != 8; ++i)
-        identity_be[i] = static_cast<u8>(self >> (56 - 8 * i));
+    for (u32 i = 0; i != 8; ++i) identity_be[i] = static_cast<u8>(self >> (56 - 8 * i));
     layout = layout && leaf[134] == 0 && leaf[135] == 1 && leaf[136] == 8 && bytes_equal(leaf + 137, identity_be, 8) &&
              bytes_equal(leaf + 145, expected_tail, sizeof(expected_tail));
     check(layout, "Reference interop: KeyPackage leaf fields match the reference leaf writer byte for byte");
@@ -1073,7 +1018,7 @@ void reference_interop(Check check, KdfSha256Workspace& kdf) noexcept {
     check(voice_connection_dave_binary(c, {{batched, batch_bytes}, 1, 27}, 10) && queued_binary(*c, 0, 28),
           "Reference interop: we commit the bot's Add (opcode 28 = 1-byte opcode prefix, no sequence)");
     const u32 commit_bytes = c->dave_session.outbound_commit_bytes;
-    const ConstSlice<u8> welcome{outbox(*c, 0).data + 1 + commit_bytes, outbox(*c, 0).bytes - 1 - commit_bytes};
+    const ConstSlice<u8> welcome{outbox(*c, 0).data + 1 + commit_bytes, outbox(*c, 0).count - 1 - commit_bytes};
     payload[0] = 0x01; // Transition 0x0102, big-endian ahead of the commit.
     payload[1] = 0x02;
     copy_bytes(payload + 2, outbox(*c, 0).data + 1, commit_bytes);
@@ -1087,15 +1032,15 @@ void reference_interop(Check check, KdfSha256Workspace& kdf) noexcept {
     const u8* ours = c->dave_session.group.active.epoch.exporter_secret;
     const u8* theirs = bot->session.group.active.epoch.exporter_secret;
     ReferenceMedia reference{};
-    u8 our_base[16], bot_view_of_us[16], bot_base[16], our_seed[16];
+    u8 our_base[16], bot_view_of_us[16], bot_base[16], our_seed[16], media[32];
     check(bytes_equal(ours, theirs, 32) && reference.base_secret(theirs, self, bot_view_of_us) &&
               reference.base_secret(theirs, bot_id, bot_base) && reference.base_secret(ours, self, our_base) &&
-              dave_export_media_seed(kdf, {ours, 32}, self, {our_seed, 16}).ok() &&
+              dave_export_media_secret(kdf, {ours, 32}, media).ok() &&
+              dave_export_media_seed(kdf, {media, 32}, self, {our_seed, 16}).ok() &&
               bytes_equal(our_seed, bot_view_of_us, 16) && bytes_equal(our_base, our_seed, 16),
           "Reference interop: identical epoch exporter and per-sender base secrets on both sides");
-    u8 opus[120], sealed[256], opened[256], work[256];
-    for (u32 i = 0; i != sizeof(opus); ++i)
-        opus[i] = static_cast<u8>(i * 13 + 5);
+    u8 opus[120], sealed[256], opened[256];
+    for (u32 i = 0; i != sizeof(opus); ++i) opus[i] = static_cast<u8>(i * 13 + 5);
     bool forward = true;
     for (u32 i = 0; forward && i != 3; ++i) {
         const auto frame =
@@ -1110,8 +1055,8 @@ void reference_interop(Check check, KdfSha256Workspace& kdf) noexcept {
     const u32 nonces[]{1, 2, 300, 70000};
     for (u32 nonce : nonces) {
         const u32 bytes = reference.seal(bot_base, nonce, {opus, sizeof(opus)}, sealed);
-        const auto result = dave_session_decrypt(&c->dave_session, bot_id, {sealed, bytes}, 11, {work, sizeof(work)},
-                                                 {opened, sizeof(opened)});
+        const auto result =
+            dave_session_decrypt(&c->dave_session, bot_id, {sealed, bytes}, 11, {opened, sizeof(opened)});
         backward = backward && bytes && result.ok() && result.bytes == sizeof(opus) &&
                    bytes_equal(opened, opus, sizeof(opus));
     }

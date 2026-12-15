@@ -12,8 +12,7 @@ bool filled(const void* memory, u32 count, u8 value) noexcept {
 }
 bool expected(const DaveCryptoVector& vector, const u8* bytes) noexcept {
     for (u32 i = 0; i != vector.body_bytes; ++i)
-        if (bytes[i] != static_cast<u8>(i * 73 + vector.seed + (i >> 7)))
-            return false;
+        if (bytes[i] != static_cast<u8>(i * 73 + vector.seed + (i >> 7))) return false;
     return true;
 }
 // What dave_receive_epoch_open does around dave_frame_open: resolve the
@@ -24,15 +23,15 @@ struct Opened {
     u64 counter;
 };
 Opened open(const DaveFrameView& view, const AesGcmKey& key, u32 generation, DaveReplay& replay,
-            u8* scratch, u8* output) noexcept {
+            u8* output) noexcept {
     DaveFrameCounter counter{};
     if (!dave_frame_counter(generation, view.nonce, &counter) || counter.generation != generation ||
         !dave_replay_can_accept(replay, counter.value))
         return {true, false, AeadError::none, 0};
-    return {false, true, dave_frame_open(view, key, replay, counter.value, scratch, output), counter.value};
+    return {false, true, dave_frame_open(view, key, replay, counter.value, output), counter.value};
 }
 void fixtures(Check check) noexcept {
-    u8 frame[2304], original[2304], output[2304], scratch[2304], secret[16];
+    u8 frame[2304], original[2304], output[2304], secret[16];
     DaveClearRange ranges[kDaveMaximumClearRanges];
     for (const auto& vector : dave_crypto_vectors) {
         const u32 size = test_unhex(vector.wire, frame);
@@ -53,42 +52,36 @@ void fixtures(Check check) noexcept {
                   view.nonce == vector.nonce && view.body_bytes == vector.body_bytes,
               "DAVE parses independently encrypted frame metadata");
         const u64 counter = (u64{vector.generation} << 24) | (vector.nonce & 0xffffff);
-        const u32 needed = view.clear_bytes ? view.body_bytes : 0;
+        const u32 clear = view.clear_bytes;
         DaveReplay replay{};
         memset(output, 0xa5, sizeof(output));
-        memset(scratch, 0xa5, sizeof(scratch));
-        auto result = open(view, wrong, vector.generation, replay, scratch, output);
+        auto result = open(view, wrong, vector.generation, replay, output);
         check(result.error == AeadError::authentication_failed && result.attempted && !replay.initialized &&
                   !replay.count && !replay.largest && bytes_equal(frame, original, size) &&
-                  filled(scratch, needed, 0) && filled(scratch + needed, sizeof(scratch) - needed, 0xa5) &&
-                  filled(output, view.body_bytes, needed ? 0xa5 : 0),
-              "DAVE wrong epoch cannot consume replay or destroy the encrypted frame");
+                  filled(output + clear, view.body_bytes - clear, 0) &&
+                  filled(output + view.body_bytes, sizeof(output) - view.body_bytes, 0xa5),
+              "DAVE wrong epoch cannot consume replay or destroy the encrypted frame, and leaves no output");
         memset(output, 0xa5, sizeof(output));
-        memset(scratch, 0xa5, sizeof(scratch));
-        result = open(view, key, vector.generation, replay, scratch, output);
+        result = open(view, key, vector.generation, replay, output);
         check(result.error == AeadError::none && result.counter == counter && expected(vector, output) &&
                   filled(output + vector.body_bytes, sizeof(output) - vector.body_bytes, 0xa5) &&
-                  bytes_equal(frame, original, size) && filled(scratch, needed, 0) &&
-                  filled(scratch + needed, sizeof(scratch) - needed, 0xa5) && replay.initialized &&
-                  replay.largest == counter,
-              "DAVE authenticates OpenSSL fixture, reconstructs clear headers, wipes scratch and commits "
-              "full counter");
+                  bytes_equal(frame, original, size) && replay.initialized && replay.largest == counter,
+              "DAVE authenticates OpenSSL fixture, reconstructs clear headers, writes the body alone "
+              "and commits full counter");
         DaveReplay saved;
         copy_bytes(&saved, &replay, sizeof(replay));
         memset(output, 0xa5, sizeof(output));
-        memset(scratch, 0xa5, sizeof(scratch));
-        result = open(view, key, vector.generation, replay, scratch, output);
+        result = open(view, key, vector.generation, replay, output);
         check(result.replayed && !result.attempted && bytes_equal(&saved, &replay, sizeof(replay)) &&
-                  filled(output, sizeof(output), 0xa5) && filled(scratch, sizeof(scratch), 0xa5),
+                  filled(output, sizeof(output), 0xa5),
               "DAVE rejects replay before gathering or changing destinations");
         clear_bytes(&replay, sizeof(replay));
         memset(output, 0xa5, sizeof(output));
-        memset(scratch, 0xa5, sizeof(scratch));
         // Every body byte includes either clear AAD or encrypted data; changing
         // either, or any tag byte, must fail without committing this nonce.
         for (u32 at = 0; at != vector.body_bytes + 8; ++at) {
             frame[at] ^= 1;
-            result = open(view, key, vector.generation, replay, scratch, output);
+            result = open(view, key, vector.generation, replay, output);
             check(result.error == AeadError::authentication_failed && result.attempted &&
                       !replay.initialized && !replay.count && !replay.largest,
                   "DAVE authenticates every clear/cipher/tag byte before replay commit");
@@ -108,8 +101,7 @@ void ordering(Check check) noexcept {
     test_unhex(first.key, secret);
     AesGcmKey key{};
     check(aes_gcm_initialize(&key, {secret, 16}).ok(), "DAVE ordering key initialization");
-    if (!key.storage.data)
-        return;
+    if (!key.storage.data) return;
     DaveReplay replay{};
     DaveClearRange ranges[kDaveMaximumClearRanges];
     DaveFrameView view{};
@@ -118,9 +110,8 @@ void ordering(Check check) noexcept {
         const auto& vector = dave_crypto_vectors[order[i]];
         const u32 size = test_unhex(vector.wire, frame);
         check(dave_frame_parse({frame, size}, ranges, &view), "DAVE ordering frame parse");
-        if (i == 1)
-            frame[0] ^= 1;
-        const auto opened = open(view, key, 0, replay, nullptr, output);
+        if (i == 1) frame[0] ^= 1;
+        const auto opened = open(view, key, 0, replay, output);
         if (i == 1)
             check(opened.error == AeadError::authentication_failed && replay.largest == 5 && !replay.count,
                   "DAVE forged future counter cannot advance the epoch or create missing entries");
@@ -140,14 +131,13 @@ void guards(Check check) noexcept {
     auto* pages = static_cast<u8*>(
         VirtualAlloc(nullptr, info.dwPageSize * 2, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE));
     check(pages != nullptr, "DAVE receive guard allocation");
-    if (!pages)
-        return;
+    if (!pages) return;
     DWORD previous = 0;
     const bool guarded =
         VirtualProtect(pages + info.dwPageSize, info.dwPageSize, PAGE_NOACCESS, &previous) != 0;
     check(guarded, "DAVE receive guard protection");
     if (guarded) {
-        u8 original[2304], output[2304], scratch[2304], secret[16];
+        u8 original[2304], output[2304], secret[16];
         DaveClearRange ranges[kDaveMaximumClearRanges];
         for (u32 index = 10; index != 12; ++index) {
             const auto& vector = dave_crypto_vectors[index];
@@ -168,31 +158,28 @@ void guards(Check check) noexcept {
                     DaveReplay replay{};
                     check(dave_frame_parse({frame, size}, ranges, &view),
                           "DAVE parses a readonly frame ending at an inaccessible page");
-                    const auto rejected = open(view, wrong, vector.generation, replay, scratch, output);
+                    const auto rejected = open(view, wrong, vector.generation, replay, output);
                     check(rejected.error == AeadError::authentication_failed && !replay.initialized &&
                               bytes_equal(frame, original, size),
                           "DAVE wrong epoch never writes immutable ciphertext");
-                    check(open(view, key, vector.generation, replay, scratch, output).error ==
+                    check(open(view, key, vector.generation, replay, output).error ==
                                   AeadError::none &&
                               expected(vector, output) && bytes_equal(frame, original, size),
                           "DAVE opens immutable guarded ciphertext");
                 }
                 const bool writable =
                     VirtualProtect(pages, info.dwPageSize, PAGE_READWRITE, &previous) != 0;
-                check(writable, "DAVE restores writable scratch guard page");
+                check(writable, "DAVE restores writable output guard page");
                 if (writable) {
-                    // Reuse the guarded page for exact scratch: a frame with
-                    // clear ranges stages its whole body there.
-                    auto* temporary = pages + info.dwPageSize - vector.body_bytes;
+                    // Reuse the guarded page for an exact output: the body ends at the inaccessible page.
                     DaveFrameView view{};
                     DaveReplay replay{};
                     check(dave_frame_parse({original, size}, ranges, &view),
-                          "DAVE exact scratch fixture parse");
-                    check(!view.clear_bytes ||
-                              (open(view, key, vector.generation, replay, temporary, output).error ==
-                                   AeadError::none &&
-                               expected(vector, output) && filled(temporary, vector.body_bytes, 0)),
-                          "DAVE reconstruction and plaintext erasure respect exact guarded scratch capacity");
+                          "DAVE exact output fixture parse");
+                    auto* exact = pages + info.dwPageSize - view.body_bytes;
+                    check(open(view, key, vector.generation, replay, exact).error == AeadError::none &&
+                              expected(vector, exact),
+                          "DAVE reconstruction respects exact guarded output capacity");
                 }
             }
             aes_gcm_release(&key);

@@ -5,7 +5,7 @@
 #include "maicord/core/byte_order.hpp"
 #include "maicord/core/interlocked.hpp"
 #include "maicord/core/memory.hpp"
-#include "maicord/platform/window/null.hpp"
+#include "../../support/window_null.hpp"
 #include "../../../src/app/voice/send_shared.hpp"
 
 #include "maicord/sys/winsock.hpp"
@@ -37,7 +37,6 @@ void tone(Tone& t, i16* out, u32 count, i32 amplitude, u32 hz) noexcept {
         out[i] = static_cast<i16>(-amplitude * y / 1000);
     }
 }
-// Feeds `frames` 20 ms frames as two 10 ms device packets each, at real-time stamps.
 void feed(VoiceSend& send, Tone& t, u64* now, u32 frames, i32 amplitude) noexcept {
     i16 chunk[480];
     for (u32 i = 0; i < frames * 2; ++i) {
@@ -55,8 +54,7 @@ void test_blocks(Check check) noexcept {
           "Voice send RTP: version 2, Opus payload type 120, big-endian sequence/timestamp/SSRC");
 
     static i16 pcm[960];
-    for (u32 i = 0; i < 960; ++i)
-        pcm[i] = i & 1 ? 32767 : -32767;
+    for (u32 i = 0; i < 960; ++i) pcm[i] = i & 1 ? 32767 : -32767;
     const bool full = voice_level({pcm, 960}) == 100;
     for (u32 i = 0; i < 960; ++i)
         pcm[i] = i & 1 ? 3300 : -3300; // -19.9 dBFS
@@ -67,30 +65,29 @@ void test_blocks(Check check) noexcept {
 
     static VoiceFramer framer;
     clear_bytes(&framer, sizeof(framer));
-    static i16 burst[960 * 9], frame[960];
-    for (u32 i = 0; i < 960 * 9; ++i)
-        burst[i] = static_cast<i16>(i / 960);
+    static i16 burst[960 * 9];
+    for (u32 i = 0; i < 960 * 9; ++i) burst[i] = static_cast<i16>(i / 960);
     u64 index = 0, wake = 0;
     voice_framer_push(&framer, {burst, 1440});
-    bool ok = voice_framer_pop(&framer, kStart, {frame, 960}, &index, &wake) && index == 0 && frame[0] == 0 &&
-              !voice_framer_pop(&framer, kStart, {frame, 960}, &index, &wake) && wake == 0;
+    const i16* frame = voice_framer_pop(&framer, kStart, &index, &wake);
+    bool ok = frame && index == 0 && frame[0] == 0 && !voice_framer_pop(&framer, kStart, &index, &wake) && wake == 0;
     // A three-frame burst (one frame of backlog plus two) is spread 20 ms apart.
     voice_framer_push(&framer, {burst + 1440, 960 * 2 + 480});
-    ok = ok && voice_framer_pop(&framer, kStart + 20'000, {frame, 960}, &index, &wake) && index == 1 &&
-         !voice_framer_pop(&framer, kStart + 20'000, {frame, 960}, &index, &wake) && wake == kStart + 40'000 &&
-         voice_framer_pop(&framer, kStart + 39'000, {frame, 960}, &index, &wake) && index == 2 &&
-         !voice_framer_pop(&framer, kStart + 39'000, {frame, 960}, &index, &wake) &&
-         voice_framer_pop(&framer, kStart + 60'000, {frame, 960}, &index, &wake) && index == 3 && frame[0] == 3;
+    ok = ok && voice_framer_pop(&framer, kStart + 20'000, &index, &wake) && index == 1 &&
+         !voice_framer_pop(&framer, kStart + 20'000, &index, &wake) && wake == kStart + 40'000 &&
+         voice_framer_pop(&framer, kStart + 39'000, &index, &wake) && index == 2 &&
+         !voice_framer_pop(&framer, kStart + 39'000, &index, &wake);
+    frame = voice_framer_pop(&framer, kStart + 60'000, &index, &wake);
+    ok = ok && frame && index == 3 && frame[0] == 3;
     check(ok, "Voice send framing: 10 ms chunks become 20 ms frames released at most every 20 ms");
     // A device clock running ahead builds backlog; beyond two frames they leave at once.
     clear_bytes(&framer, sizeof(framer));
     voice_framer_push(&framer, {burst, 960 * 4});
     u32 released = 0;
-    while (voice_framer_pop(&framer, kStart, {frame, 960}, &index, &wake))
-        ++released;
+    while (voice_framer_pop(&framer, kStart, &index, &wake)) ++released;
     voice_framer_push(&framer, {burst, 960 * 9});
     u32 dropped_index = 0, first_after_stall = ~0u;
-    while (voice_framer_pop(&framer, kStart + 500'000, {frame, 960}, &index, &wake))
+    while (voice_framer_pop(&framer, kStart + 500'000, &index, &wake))
         first_after_stall = first_after_stall == ~0u ? static_cast<u32>(index) : first_after_stall,
         dropped_index = static_cast<u32>(index);
     check(released == 2 && first_after_stall == 5 && dropped_index == 10,
@@ -100,13 +97,11 @@ void test_blocks(Check check) noexcept {
     VoiceActivity activity{};
     bool vad = voice_activity_update(&activity, 60, 50, false);
     u32 held = 0;
-    for (u32 i = 0; i < 20 && voice_activity_update(&activity, 30, 50, false); ++i)
-        ++held;
+    for (u32 i = 0; i < 20 && voice_activity_update(&activity, 30, 50, false); ++i) ++held;
     check(vad && held == kVoiceActivityHangoverFrames && !activity.active && activity.threshold == 50,
           "Voice activity: speech above the threshold opens at once and holds 300 ms of hangover");
     activity = {};
-    for (u32 i = 0; i < 200; ++i)
-        voice_activity_update(&activity, 30, 50, true);
+    for (u32 i = 0; i < 200; ++i) voice_activity_update(&activity, 30, 50, true);
     const u8 floor_threshold = activity.threshold;
     vad = voice_activity_update(&activity, 45, 50, true);
     const bool loud = voice_activity_update(&activity, 60, 50, true);
@@ -133,13 +128,11 @@ void test_blocks(Check check) noexcept {
     const A expected_actions[]{A::start,   A::voice,    A::silence, A::silence, A::silence, A::silence,
                                A::tail_end, A::idle,    A::start,   A::silence, A::silence, A::voice};
     ok = true;
-    for (u32 i = 0; i < 12; ++i)
-        ok = ok && voice_transmit_next(&tx, wants[i]) == expected_actions[i];
+    for (u32 i = 0; i < 12; ++i) ok = ok && voice_transmit_next(&tx, wants[i]) == expected_actions[i];
     check(ok, "Voice transmit: start, voice, five silence frames ending the spurt; speech in the tail resumes "
               "without a new start");
 }
 
-// Fake transport: records Speaking and RTP packets; DAVE passthrough.
 struct Recorder {
     bool ready, busy_once;
     u32 packets, speaking_calls;
@@ -149,9 +142,7 @@ struct Recorder {
     u8 payloads[64][4];
     u32 count;
 };
-bool recorder_ready(void* c) noexcept {
-    return static_cast<Recorder*>(c)->ready;
-}
+bool recorder_ready(void* c) noexcept { return static_cast<Recorder*>(c)->ready; }
 DaveSealResult recorder_seal(void*, ConstSlice<u8> opus, Slice<u8> output) noexcept {
     copy_bytes(output.data, opus.data, opus.count);
     return {opus.count, DaveSealError::none};
@@ -175,8 +166,7 @@ VoiceUdpMediaSend recorder_send(void* c, ConstSlice<u8> packet) noexcept {
 VoiceSocketSend recorder_speaking(void* c, u32 flags) noexcept {
     auto& r = *static_cast<Recorder*>(c);
     ++r.speaking_calls;
-    if (r.count < 64)
-        r.order[r.count++] = 1000 + flags;
+    if (r.count < 64) r.order[r.count++] = 1000 + flags;
     return VoiceSocketSend::accepted;
 }
 
@@ -194,23 +184,20 @@ void test_pipeline(Check check) noexcept {
     // 10 loud frames, then 30 quiet (-58 dBFS) ones: start + 9 voice + 15 hangover, 5-frame tail.
     for (u32 i = 0; i < 40; ++i) {
         feed(send, t, &now, 1, i < 10 ? 12000 : 60);
-        if (i == 3)
-            rec.busy_once = true;
+        if (i == 3) rec.busy_once = true;
         voice_send_flush(&send, transport);
     }
     bool speaking_first = rec.order[0] == 1001 && rec.count > 2;
     u32 audio = 0, silence = 0, last_audio = 0;
     bool consecutive = true, paced = true, tail_ok = true;
     for (u32 i = 1; i < rec.count; ++i) {
-        if (rec.order[i] >= 1000)
-            continue;
+        if (rec.order[i] >= 1000) continue;
         const u32 at = audio + silence;
         if (at && (rec.sequences[i] != static_cast<u16>(rec.sequences[last_audio] + 1) ||
                    rec.timestamps[i] - rec.timestamps[last_audio] != 960))
             consecutive = paced = false;
         const bool is_silence = rec.order[i] == 3 && bytes_equal(rec.payloads[i], kVoiceSilenceFrame, 3);
-        if (is_silence)
-            ++silence;
+        if (is_silence) ++silence;
         else {
             ++audio;
             tail_ok = tail_ok && !silence;
@@ -224,7 +211,6 @@ void test_pipeline(Check check) noexcept {
               rec.speaking_calls == 2 && !voice_send_queued(send),
           "Voice send pipeline: five 0xF8 0xFF 0xFE silence frames end the spurt, then Speaking off");
 
-    // DAVE not ready (joining or recovering): frames are dropped, nothing is announced.
     const u32 before = rec.count;
     rec.ready = false;
     feed(send, t, &now, 3, 12000);
@@ -232,7 +218,6 @@ void test_pipeline(Check check) noexcept {
     check(rec.count == before && !voice_send_queued(send),
           "Voice send pipeline: frames are dropped while DAVE cannot encrypt");
 
-    // Muted (send off) mid-spurt: the tail still goes out.
     rec.ready = true;
     rec.count = 0;
     feed(send, t, &now, 2, 12000);
@@ -242,7 +227,6 @@ void test_pipeline(Check check) noexcept {
     check(rec.count >= 7 && rec.order[rec.count - 1] == 1000 && rec.order[rec.count - 2] == 3,
           "Voice send pipeline: muting mid-sentence finishes with the silence tail and Speaking off");
 
-    // Push-to-talk with a key of the headless window and the 20 ms release delay.
     constexpr Key kTalkKey = 0x56;
     voice_send_set_control(&send, {100, 20, VoiceInputMode::push_to_talk, 50, kTalkKey, false, true});
     rec.count = 0;
@@ -282,12 +266,10 @@ struct Loopback {
     u32 sent;
     i16 heard[960 * 2 * 12];
 };
-bool loop_ready(void*) noexcept {
-    return true;
-}
+bool loop_ready(void*) noexcept { return true; }
 DaveSealResult loop_seal(void* c, ConstSlice<u8> opus, Slice<u8> output) noexcept {
     auto& v = *static_cast<Loopback*>(c);
-    return v.synthetic_group ? dave_frame_seal(v.sealer, v.kdf, opus, {}, nullptr, output)
+    return v.synthetic_group ? dave_frame_seal(v.sealer, v.kdf, opus, {}, output)
                              : dave_session_encrypt(&v.passthrough, opus, output);
 }
 VoiceUdpMediaSend loop_send(void* c, ConstSlice<u8> packet) noexcept {
@@ -296,26 +278,21 @@ VoiceUdpMediaSend loop_send(void* c, ConstSlice<u8> packet) noexcept {
     v.sent += sent == VoiceUdpMediaSend::accepted;
     return sent;
 }
-VoiceSocketSend loop_speaking(void*, u32) noexcept {
-    return VoiceSocketSend::accepted;
-}
+VoiceSocketSend loop_speaking(void*, u32) noexcept { return VoiceSocketSend::accepted; }
 Loopback* looped;
-DaveMediaResult loop_open(VoiceConnection*, const VoiceReceivedPacket&, ConstSlice<u8> frame, Slice<u8> scratch,
-                          Slice<u8> output, u64) noexcept {
+DaveMediaResult loop_open(VoiceConnection*, const VoiceReceivedPacket&, ConstSlice<u8> frame, Slice<u8> output,
+                          u64) noexcept {
     auto& v = *looped;
     DaveMediaResult result{};
-    if (!v.synthetic_group)
-        return dave_session_decrypt(&v.passthrough, kUser, frame, 1, scratch, output);
-    const auto opened = dave_receive_sender_open(v.opener, v.kdf, frame, 1, scratch, output);
+    if (!v.synthetic_group) return dave_session_decrypt(&v.passthrough, kUser, frame, 1, output);
+    const auto opened = dave_receive_sender_open(v.opener, v.kdf, frame, 1, output);
     result.bytes = opened.bytes;
-    if (!opened.ok())
-        result.error = DaveMediaError::not_ready;
+    if (!opened.ok()) result.error = DaveMediaError::not_ready;
     return result;
 }
 bool deliver(Loopback& v, u32 timeout) noexcept {
     const auto next = network_loop_poll(&v.loop, timeout);
-    if (next.state == NetworkPollState::error)
-        return false;
+    if (next.state == NetworkPollState::error) return false;
     if (next.state == NetworkPollState::completion) {
         voice_udp_media_completion(&v.media, next.completion);
         voice_udp_completion(&v.discovery, next.completion, GetTickCount64());
@@ -323,14 +300,11 @@ bool deliver(Loopback& v, u32 timeout) noexcept {
     voice_udp_tick(&v.discovery, GetTickCount64());
     return true;
 }
-bool ignore(void*, ConstSlice<u8>, const VoicePacketResult&) noexcept {
-    return true;
-}
+bool ignore(void*, ConstSlice<u8>, const VoicePacketResult&) noexcept { return true; }
 // Zero crossings of the left channel: a 400 Hz tone crosses 800 times a second.
 u32 crossings(const i16* stereo, u32 frames) noexcept {
     u32 count = 0;
-    for (u32 i = 1; i < frames; ++i)
-        count += (stereo[(i - 1) * 2] < 0) != (stereo[i * 2] < 0);
+    for (u32 i = 1; i < frames; ++i) count += (stereo[(i - 1) * 2] < 0) != (stereo[i * 2] < 0);
     return count;
 }
 void loopback_case(Check check, bool synthetic_group) noexcept {
@@ -344,10 +318,8 @@ void loopback_case(Check check, bool synthetic_group) noexcept {
     g_dave_decrypt_fake.decrypt = loop_open;
     static u8 rx[2048], tx[2048], wire[2048], plain[2048];
     u8 secret[32], seed[16];
-    for (u32 i = 0; i < 32; ++i)
-        secret[i] = static_cast<u8>(0x60 + i);
-    for (u32 i = 0; i < 16; ++i)
-        seed[i] = static_cast<u8>(0xa0 + i);
+    for (u32 i = 0; i < 32; ++i) secret[i] = static_cast<u8>(0x60 + i);
+    for (u32 i = 0; i < 16; ++i) seed[i] = static_cast<u8>(0xa0 + i);
     sockaddr_in address{};
     address.sin_family = AF_INET;
     address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
@@ -404,15 +376,13 @@ void loopback_case(Check check, bool synthetic_group) noexcept {
             voice_send_flush(&v->send, transport);
             ok = deliver(*v, voice_send_queued(v->send) ? 5 : 0);
         }
-        // The peer is the voice server: open and hand the RTP to the receive path.
         while (ok && received < v->sent) {
             const i32 bytes = recv(peer, reinterpret_cast<char*>(wire), sizeof(wire), 0);
             const auto opened = bytes > 0 ? voice_packet_open(v->receiver, 9, {wire, static_cast<u32>(bytes)},
                                                               {plain, sizeof(plain)})
                                           : VoicePacketResult{};
             ok = bytes > 0 && opened.ok();
-            if (!ok)
-                break;
+            if (!ok) break;
             VoiceReceivedPacket packet{};
             packet.transport = opened;
             packet.source = {kUser, 1, kSsrc, kSsrc, VoiceSourceKind::audio, true};
@@ -448,8 +418,7 @@ void loopback_case(Check check, bool synthetic_group) noexcept {
     kdf_sha256_release(&v->kdf);
     voice_packet_release(&v->sender);
     voice_packet_release(&v->receiver);
-    if (peer != INVALID_SOCKET)
-        closesocket(peer);
+    if (peer != INVALID_SOCKET) closesocket(peer);
     if (drained) {
         network_loop_release(&v->loop);
         VirtualFree(v, 0, MEM_RELEASE);

@@ -7,8 +7,7 @@ MlsStatus mls_hpke_ciphertext_next(ConstSlice<u8> ciphertexts, u32* offset, MlsH
                                    bool* has_ciphertext) noexcept {
     *has_ciphertext = false;
     reset_value(ciphertext);
-    if (*offset == ciphertexts.count)
-        return MlsStatus::ok;
+    if (*offset == ciphertexts.count) return MlsStatus::ok;
     MlsReader reader{{ciphertexts.data + *offset, ciphertexts.count - *offset}};
     const u8* kem_output = mls_read_point(reader);
     const auto body = reader.vector();
@@ -24,14 +23,12 @@ MlsStatus mls_update_path_node_next(const ConstSlice<u8>& nodes_view, u32* offse
     const ConstSlice<u8> nodes = nodes_view; // *node and *offset are written below
     *has_node = false;
     reset_value(node);
-    if (*offset == nodes.count)
-        return MlsStatus::ok;
+    if (*offset == nodes.count) return MlsStatus::ok;
     MlsReader reader{{nodes.data + *offset, nodes.count - *offset}};
     MlsUpdatePathNode candidate{};
     candidate.public_key = mls_read_point(reader);
     candidate.ciphertexts = reader.vector();
-    if (reader.error != MlsWireError::none)
-        return MlsStatus::malformed;
+    if (reader.error != MlsWireError::none) return MlsStatus::malformed;
     u32 cursor = 0;
     for (;;) {
         MlsHpkeCiphertext ciphertext{};
@@ -39,8 +36,7 @@ MlsStatus mls_update_path_node_next(const ConstSlice<u8>& nodes_view, u32* offse
         if (const auto status = mls_hpke_ciphertext_next(candidate.ciphertexts, &cursor, &ciphertext, &has);
             status != MlsStatus::ok)
             return status;
-        if (!has)
-            break;
+        if (!has) break;
         ++candidate.ciphertext_count;
     }
     *node = candidate;
@@ -63,18 +59,15 @@ MlsStatus mls_update_path_parse(KdfSha256Workspace* kdf, ConstSlice<u8> input, c
     candidate.leaf_node = {input.data, leaf_bytes};
     MlsReader reader{{input.data + leaf_bytes, input.count - leaf_bytes}};
     candidate.nodes = reader.vector();
-    if (reader.error != MlsWireError::none)
-        return MlsStatus::malformed;
+    if (reader.error != MlsWireError::none) return MlsStatus::malformed;
     for (u32 offset = 0;;) {
         MlsUpdatePathNode node{};
         bool has_node = false;
         if (const auto status = mls_update_path_node_next(candidate.nodes, &offset, &node, &has_node);
             status != MlsStatus::ok)
             return status;
-        if (!has_node)
-            break;
-        if (candidate.node_count == kMlsMaxDirectPathNodes)
-            return MlsStatus::malformed;
+        if (!has_node) break;
+        if (candidate.node_count == kMlsMaxDirectPathNodes) return MlsStatus::malformed;
         ++candidate.node_count;
     }
     *path = candidate;
@@ -90,16 +83,12 @@ MlsStatus edit_shape(const MlsRatchetTree& tree, ConstSlice<MlsProposal> proposa
         return MlsStatus::invalid_argument;
     u32 adds = 0;
     for (u32 i = 0; i != proposals.count; ++i) {
-        if (proposals[i].type == kMlsProposalAdd)
-            ++adds;
-        else if (proposals[i].type != kMlsProposalRemove)
-            return MlsStatus::malformed;
+        if (proposals[i].type == kMlsProposalAdd) ++adds;
+        else if (proposals[i].type != kMlsProposalRemove) return MlsStatus::malformed;
     }
-    if (adds > 0x40000000u - tree.leaf_count)
-        return MlsStatus::malformed;
+    if (adds > 0x40000000u - tree.leaf_count) return MlsStatus::malformed;
     auto status = mls_tree_full_leaf_count(tree.leaf_count + adds, leaf_count);
-    if (status == MlsStatus::ok)
-        status = mls_tree_node_count(*leaf_count, node_count);
+    if (status == MlsStatus::ok) status = mls_tree_node_count(*leaf_count, node_count);
     *additions = adds;
     return status;
 }
@@ -115,16 +104,13 @@ inline bool same_add_key(const MlsKeyPackage& left, const MlsKeyPackage& right) 
 }
 u32 additions_below(ConstSlice<u32> joiners, u32 parent) noexcept {
     u32 count = 0;
-    for (u32 i = 0; i != joiners.count; ++i)
-        count += mls_tree_is_below(joiners[i] * 2, parent) ? 1 : 0;
+    for (u32 i = 0; i != joiners.count; ++i) count += mls_tree_is_below(joiners[i] * 2, parent) ? 1 : 0;
     return count;
 }
 inline const MlsKeyPackage* add_at(ConstSlice<MlsProposal> proposals, ConstSlice<u32> joiners, u32 leaf) noexcept {
     for (u32 i = 0, add = 0; i != proposals.count; ++i) {
-        if (proposals[i].type != kMlsProposalAdd)
-            continue;
-        if (joiners[add] == leaf)
-            return &proposals[i].added;
+        if (proposals[i].type != kMlsProposalAdd) continue;
+        if (joiners[add] == leaf) return &proposals[i].added;
         ++add;
     }
     return nullptr;
@@ -138,20 +124,15 @@ struct NodeWriter {
     explicit NodeWriter(const Slice<u8>& output) noexcept
         : writer({output.data, minimum(output.count, kMlsMaxRatchetTreeBytes)}), blanks(0) {
     }
-    void blank() noexcept {
-        ++blanks;
-    }
+    void blank() noexcept { ++blanks; }
     MlsWriter& node() noexcept {
-        for (; blanks; --blanks)
-            writer.integer(0, 1);
+        for (; blanks; --blanks) writer.integer(0, 1);
         return writer;
     }
     MlsStatus finish(u32* written) noexcept {
         const u32 body = writer.used, prefix = mls_varint_size(body);
-        if (!writer.ok())
-            return writer.status;
-        if (prefix > writer.capacity - body)
-            return MlsStatus::buffer_too_small;
+        if (!writer.ok()) return writer.status;
+        if (prefix > writer.capacity - body) return MlsStatus::buffer_too_small;
         copy_bytes(writer.data + prefix, writer.data, body);
         mls_vector_length(body, writer.data);
         *written = body + prefix;
@@ -169,8 +150,7 @@ inline void write_parent(MlsWriter& writer, const MlsParentNode& parent, ConstSl
     u32 existing = 0;
     for (u32 i = 0; i != joiners.count; ++i) {
         const u32 added = joiners[i];
-        if (!mls_tree_is_below(added * 2, node))
-            continue;
+        if (!mls_tree_is_below(added * 2, node)) continue;
         while (existing < parent.unmerged.count &&
                byte_load_be32(parent.unmerged.data + existing) < added) {
             writer.bytes(parent.unmerged.data + existing, 4);
@@ -185,7 +165,7 @@ inline void write_parent(MlsWriter& writer, const MlsParentNode& parent, ConstSl
     if (existing < parent.unmerged.count)
         writer.bytes(parent.unmerged.data + existing, parent.unmerged.count - existing);
 }
-} // namespace
+}
 
 u32 mls_tree_edit_bytes(const MlsRatchetTree& tree, ConstSlice<MlsProposal> proposals) noexcept {
     u32 leaf_count = 0, node_count = 0, additions = 0;
@@ -203,8 +183,7 @@ MlsStatus mls_tree_apply_proposals(const MlsRatchetTree& tree, ConstSlice<MlsPro
         status != MlsStatus::ok)
         return status;
     // The callers' scratch holds scratch_bytes (commit.cpp), at least this edit's bytes.
-    if (joiners.count < additions)
-        return MlsStatus::buffer_too_small;
+    if (joiners.count < additions) return MlsStatus::buffer_too_small;
     u8* occupancy = scratch.data;
     u8* blanked = occupancy + maximum_leaves;
     clear_bytes(occupancy, maximum_leaves + maximum_nodes);
@@ -215,29 +194,24 @@ MlsStatus mls_tree_apply_proposals(const MlsRatchetTree& tree, ConstSlice<MlsPro
         if (const auto status = mls_tree_logical_next(tree, iterator, index, &node);
             status != MlsStatus::ok)
             return status;
-        if (mls_tree_is_leaf(index) && node.present)
-            occupancy[index >> 1] = 1;
+        if (mls_tree_is_leaf(index) && node.present) occupancy[index >> 1] = 1;
     }
     for (u32 i = 0; i != proposals.count; ++i) {
-        if (proposals[i].type != kMlsProposalRemove)
-            continue;
+        if (proposals[i].type != kMlsProposalRemove) continue;
         if (proposals[i].removed_leaf >= tree.leaf_count || !occupancy[proposals[i].removed_leaf])
             return MlsStatus::malformed;
         occupancy[proposals[i].removed_leaf] = 0;
     }
     for (u32 i = 0, add = 0; i != proposals.count; ++i) {
-        if (proposals[i].type != kMlsProposalAdd)
-            continue;
+        if (proposals[i].type != kMlsProposalAdd) continue;
         const auto& added = proposals[i].added;
         if (!added.leaf_node.data || !added.leaf_node.count ||
             added.leaf_node.count > kMlsMaxLeafNodeBytes || !added.init_key || !added.leaf_encryption_key ||
             !added.signature_key || mls_equal(added.init_key, added.leaf_encryption_key, kMlsPointBytes))
             return MlsStatus::malformed;
         u32 leaf = 0;
-        while (leaf != maximum_leaves && occupancy[leaf])
-            ++leaf;
-        if (leaf == maximum_leaves)
-            return MlsStatus::malformed;
+        while (leaf != maximum_leaves && occupancy[leaf]) ++leaf;
+        if (leaf == maximum_leaves) return MlsStatus::malformed;
         occupancy[leaf] = 2;
         joiners.data[add++] = leaf;
     }
@@ -252,8 +226,7 @@ MlsStatus mls_tree_apply_proposals(const MlsRatchetTree& tree, ConstSlice<MlsPro
         if (const auto status = mls_tree_logical_next(tree, iterator, index, &node);
             status != MlsStatus::ok)
             return status;
-        if (!node.present || !mls_tree_is_leaf(index) || occupancy[index >> 1] != 1)
-            continue;
+        if (!node.present || !mls_tree_is_leaf(index) || occupancy[index >> 1] != 1) continue;
         for (u32 i = 0; i != proposals.count; ++i)
             if (proposals[i].type == kMlsProposalAdd && same_leaf_key(node.leaf, proposals[i].added))
                 return MlsStatus::malformed;
@@ -270,19 +243,16 @@ MlsStatus mls_tree_apply_proposals(const MlsRatchetTree& tree, ConstSlice<MlsPro
         mls_tree_node_count(final_leaves, &final_nodes) != MlsStatus::ok)
         return MlsStatus::malformed;
     for (u32 i = 0; i != proposals.count; ++i) {
-        if (proposals[i].type != kMlsProposalRemove)
-            continue;
+        if (proposals[i].type != kMlsProposalRemove) continue;
         const u32 leaf_node = proposals[i].removed_leaf * 2;
-        if (leaf_node < final_nodes)
-            blanked[leaf_node] = 1;
+        if (leaf_node < final_nodes) blanked[leaf_node] = 1;
         u32 path[kMlsTreeMaxDepth], path_count = 0;
         if (const auto status =
                 mls_tree_direct_path(leaf_node, tree.leaf_count, {path, kMlsTreeMaxDepth}, &path_count);
             status != MlsStatus::ok)
             return status;
         for (u32 p = 0; p != path_count; ++p)
-            if (path[p] < final_nodes)
-                blanked[path[p]] = 1;
+            if (path[p] < final_nodes) blanked[path[p]] = 1;
     }
     // occupancy 1 marks a present leaf of `tree` and 2 one placed by an Add.
     NodeWriter nodes{output};
@@ -299,16 +269,12 @@ MlsStatus mls_tree_apply_proposals(const MlsRatchetTree& tree, ConstSlice<MlsPro
                 writer.integer(1, 1);
                 writer.integer(kMlsNodeLeaf, 1);
                 writer.bytes(added->leaf_node.data, added->leaf_node.count);
-            } else if (state == 1)
-                nodes.node().bytes(node.serialized.data, node.serialized.count);
-            else
-                nodes.blank();
-        } else if (blanked[index] || !node.present)
-            nodes.blank();
+            } else if (state == 1) nodes.node().bytes(node.serialized.data, node.serialized.count);
+            else nodes.blank();
+        } else if (blanked[index] || !node.present) nodes.blank();
         else if (!additions_below(placed, index))
             nodes.node().bytes(node.serialized.data, node.serialized.count);
-        else
-            write_parent(nodes.node(), node.parent, placed, index);
+        else write_parent(nodes.node(), node.parent, placed, index);
     }
     *joiner_count = additions;
     return nodes.finish(written);
@@ -317,11 +283,10 @@ MlsStatus mls_tree_apply_proposals(const MlsRatchetTree& tree, ConstSlice<MlsPro
 namespace {
 i32 slot_of(const u32* values, u32 count, u32 target) noexcept {
     for (u32 i = 0; i != count; ++i)
-        if (values[i] == target)
-            return static_cast<i32>(i);
+        if (values[i] == target) return static_cast<i32>(i);
     return -1;
 }
-} // namespace
+}
 MlsStatus mls_tree_merge_update_path(KdfSha256Workspace& kdf, const MlsRatchetTree& tree,
                                      u32 committer_leaf, const MlsUpdatePath& path,
                                      const Slice<u8>& scratch, const Slice<u8>& output, u32* written,
@@ -338,29 +303,24 @@ MlsStatus mls_tree_merge_update_path(KdfSha256Workspace& kdf, const MlsRatchetTr
     if (status == MlsStatus::ok)
         status = mls_tree_direct_path(committer_leaf * 2, tree.leaf_count, {direct, kMlsTreeMaxDepth},
                                       &direct_count);
-    if (status == MlsStatus::ok && path.node_count != filtered_count)
-        status = MlsStatus::malformed;
+    if (status == MlsStatus::ok && path.node_count != filtered_count) status = MlsStatus::malformed;
     u32 offset = 0;
     for (u32 i = 0; status == MlsStatus::ok && i <= filtered_count; ++i) {
         MlsUpdatePathNode node{};
         bool has_node = false;
         status = mls_update_path_node_next(path.nodes, &offset, &node, &has_node);
-        if (status == MlsStatus::ok && has_node != (i < filtered_count))
-            status = MlsStatus::malformed;
-        if (status == MlsStatus::ok && has_node)
-            copy_bytes(keys[i], node.public_key, kMlsPointBytes);
+        if (status == MlsStatus::ok && has_node != (i < filtered_count)) status = MlsStatus::malformed;
+        if (status == MlsStatus::ok && has_node) copy_bytes(keys[i], node.public_key, kMlsPointBytes);
     }
     // The committer leaf's parent hash must bind the whole new path.
-    if (status == MlsStatus::ok && !filtered_count && path.leaf.parent_hash)
-        status = MlsStatus::malformed;
+    if (status == MlsStatus::ok && !filtered_count && path.leaf.parent_hash) status = MlsStatus::malformed;
     if (status == MlsStatus::ok && filtered_count) {
         status = mls_tree_parent_hash_chain(kdf, tree, committer_leaf, keys, filtered_count, hashes);
         if (status == MlsStatus::ok &&
             (!path.leaf.parent_hash || !mls_equal(path.leaf.parent_hash, hashes[0], kMlsHashBytes)))
             status = MlsStatus::crypto_failure;
     }
-    if (status != MlsStatus::ok)
-        return status;
+    if (status != MlsStatus::ok) return status;
     MlsTreeNode node{};
     NodeWriter nodes{output};
     auto iterator = mls_tree_iterate(tree);
@@ -369,8 +329,7 @@ MlsStatus mls_tree_merge_update_path(KdfSha256Workspace& kdf, const MlsRatchetTr
             return status;
         const i32 slot = slot_of(filtered, filtered_count, index);
         if (index == committer_leaf * 2) {
-            if (!node.present)
-                return MlsStatus::malformed;
+            if (!node.present) return MlsStatus::malformed;
             auto& writer = nodes.node();
             writer.integer(1, 1);
             writer.integer(kMlsNodeLeaf, 1);
@@ -384,18 +343,15 @@ MlsStatus mls_tree_merge_update_path(KdfSha256Workspace& kdf, const MlsRatchetTr
             writer.vector(next < filtered_count ? hashes[next] : nullptr,
                           next < filtered_count ? kMlsHashBytes : 0);
             writer.varint(0);
-        } else if (slot_of(direct, direct_count, index) >= 0 || !node.present)
-            nodes.blank();
-        else
-            nodes.node().bytes(node.serialized.data, node.serialized.count);
+        } else if (slot_of(direct, direct_count, index) >= 0 || !node.present) nodes.blank();
+        else nodes.node().bytes(node.serialized.data, node.serialized.count);
     }
     u32 required = 0;
     status = nodes.finish(&required);
     // The path leaf was verified at Commit parse or produced locally.
     if (status == MlsStatus::ok)
         status = mls_ratchet_tree_parse(kdf, {output.data, required}, tree.group_id, false, merged);
-    if (status == MlsStatus::ok)
-        status = mls_tree_validate(kdf, *merged, scratch, tree_hash);
+    if (status == MlsStatus::ok) status = mls_tree_validate(kdf, *merged, scratch, tree_hash);
     if (status != MlsStatus::ok) {
         reset_value(merged);
         return status;
@@ -403,4 +359,4 @@ MlsStatus mls_tree_merge_update_path(KdfSha256Workspace& kdf, const MlsRatchetTr
     *written = required;
     return MlsStatus::ok;
 }
-} // namespace maicord
+}

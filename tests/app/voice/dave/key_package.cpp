@@ -31,8 +31,7 @@ void guards(Check check, KdfSha256Workspace& workspace, ConstSlice<u8> scalar) n
     auto* memory =
         static_cast<u8*>(VirtualAlloc(nullptr, page * 4, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE));
     check(memory != nullptr, "DAVE package guard allocation");
-    if (!memory)
-        return;
+    if (!memory) return;
     auto* signing = reinterpret_cast<P256Key*>(memory + page - sizeof(P256Key));
     auto* package = reinterpret_cast<DaveKeyPackage*>(memory + page * 3 - sizeof(DaveKeyPackage));
     check(p256_import_private(signing, P256Kind::ecdsa, scalar).ok(), "DAVE guard signing key");
@@ -71,8 +70,7 @@ void test_dave_key_package(Check check) noexcept {
         const auto created = dave_key_package_create(workspace, signing, user, &output);
         check(created.ok() && output.bytes <= dave_key_package_capacity && output.user_id == user,
               "DAVE signed package creation");
-        if (!created.ok())
-            break;
+        if (!created.ok()) break;
         MlsKeyPackage checked{};
         MlsKeyPackageView view{};
         u32 consumed = 0;
@@ -80,7 +78,7 @@ void test_dave_key_package(Check check) noexcept {
             mls_key_package_parse(workspace, {output.wire, output.bytes}, true, &checked, &consumed) ==
                 MlsStatus::ok &&
             consumed == output.bytes && checked.user_id == user &&
-            mls_key_package_decode({output.wire, output.bytes}, &view).ok();
+            mls_key_package_decode_prefix({output.wire, output.bytes}, &view).bytes == output.bytes;
         check(verified && bytes_equal(checked.reference, output.reference, 32),
               "DAVE native package verifies both signatures and complete reference");
         if (!verified) {

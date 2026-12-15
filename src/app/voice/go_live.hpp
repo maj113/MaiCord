@@ -15,7 +15,6 @@ namespace maicord::app_detail {
 // the local user's own stream tile with its self-preview and viewers, and the errors that end a stream. The stream
 // itself is the account module's GoLiveSession (account_module_go_live*).
 
-// The call bar's and the voice card's screen-share button for a call in channel_id.
 UiCallShare application_go_live_share(u64 channel_id) noexcept;
 // The screen-share button: the dialog, or the stream menu while live, anchored at `anchor`.
 bool application_go_live_button(const UiRect& anchor) noexcept;
@@ -27,12 +26,11 @@ bool application_go_live_tile(u64 channel_id, UiCallParticipant* participant) no
 bool application_go_live_preview(VideoStreamFrame* frame) noexcept;
 // Your stream tile's viewer count: who is watching, anchored at `anchor`.
 bool application_go_live_viewers_open(const UiRect& anchor) noexcept;
-// "Stop Streaming".
 void application_go_live_stop() noexcept;
 
 // The dialog (a modal in the popup layer).
 void application_go_live_modal_close() noexcept;
-bool application_go_live_modal_synchronize() noexcept;
+void application_go_live_modal_synchronize() noexcept;
 bool application_go_live_modal_input(UiInputKind kind, u32 code, bool repeated) noexcept;
 bool application_go_live_modal_window_event(const WindowEvent& event) noexcept;
 
@@ -40,8 +38,7 @@ bool application_go_live_modal_window_event(const WindowEvent& event) noexcept;
 bool application_go_live_menu_action(u32 action) noexcept;
 bool application_go_live_menu_activate(u32 action) noexcept;
 
-// Session snapshot polling, thumbnail refreshes, error reports.
 void application_go_live_pump() noexcept;
 u64 application_go_live_next_wake() noexcept;
 void application_go_live_release() noexcept;
-} // namespace maicord::app_detail
+}

@@ -8,14 +8,7 @@ struct VoicePacketResult;
 
 inline constexpr u32 kVoiceUdpMediaReceiveSlots = kNetworkDatagramReceiveSlots;
 inline constexpr u32 kVoiceUdpMediaKernelReceiveBytes = 2u << 20;
-enum class VoiceUdpMediaError : u8 {
-    none,
-    receive,
-    send,
-    generation,
-    consumer,
-    crypto
-};
+enum class VoiceUdpMediaError : u8 { none, receive, send, generation, consumer, crypto };
 enum class VoiceUdpMediaSend : u8 {
     accepted,
     busy,
@@ -58,4 +51,4 @@ VoiceUdpMediaSend voice_udp_media_send(VoiceUdpMedia* media, u64 generation,
 void voice_udp_media_completion(VoiceUdpMedia* media, const NetworkCompletion& completion) noexcept;
 void voice_udp_media_stop(VoiceUdpMedia* media) noexcept;
 bool voice_udp_media_drained(const VoiceUdpMedia& media) noexcept;
-} // namespace maicord
+}

@@ -27,7 +27,6 @@ bool application_soundboard_menu_key(u32 key) noexcept;
 // call; empty when none. Borrowed until that user's label changes or expires.
 Utf8View application_soundboard_effect(u64 user_id) noexcept;
 
-// Settings → Soundboard page (Manage Expressions).
 struct SoundboardGuildView {
     const SoundboardSound* sounds;
     u32 count;
@@ -58,4 +57,4 @@ bool application_soundboard_response(const RestClientResponse& response, Utf8Vie
 // lane_idle: no DETAILS request is in flight. Also expires effect labels.
 u64 application_soundboard_next_wake(bool lane_idle) noexcept;
 void application_soundboard_release() noexcept;
-} // namespace maicord::app_detail
+}

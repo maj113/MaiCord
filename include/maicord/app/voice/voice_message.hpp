@@ -102,11 +102,11 @@ struct VoiceMessageStatus {
     VoiceMessageFailure failure;
     bool limit_reached;
     bool playing;
-    bool capturing;          // The microphone stream is open and delivering.
+    bool capturing;
     u8 reserved[3];
     u32 native_error;
     u32 duration_ms;         // Recorded so far, or the final audible duration.
-    u32 position_ms;         // Preview playback position.
+    u32 position_ms;
     u32 bytes;               // Finished Ogg stream size.
     u32 level_count;         // Total live levels; levels holds the newest.
     u8 levels[kVoiceMessageLiveLevels];
@@ -122,7 +122,7 @@ enum class VoiceMessageEvent : u8 {
     release_inside,  // Pointer up over it: send a hold, lock a tap.
     release_outside, // Pointer up elsewhere: cancel a hold.
     toggle,          // Keyboard activation: start hands-free.
-    stop,            // Stop a recording and keep it for review.
+    stop,
     cancel,          // Escape or the trash control.
     send,
     play,
@@ -139,11 +139,11 @@ enum class VoiceMessageAction : u8 {
     none,
     start,           // Begin capture (module start).
     finish,          // Stop capture, keep the recording (module finish).
-    discard,         // Drop the recording and any upload.
+    discard,
     finish_and_send, // Finish, then upload and send.
-    send,            // Upload and send the finished recording.
-    toggle_preview,  // Play or pause the preview.
-    retry,           // Upload again.
+    send,
+    toggle_preview,
+    retry,
     queue,           // Upload done: queue the message.
     release,         // Message queued: free the recording.
 };
@@ -176,4 +176,4 @@ struct VoiceMessageGate {
     bool slowmode_cooling;
 };
 bool voice_message_available(const VoiceMessageGate&) noexcept;
-} // namespace maicord
+}

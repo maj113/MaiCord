@@ -10,11 +10,12 @@
 namespace maicord {
 namespace {
 constexpr u32 kDefaultFrames = 960;
-constexpr usize align_up(usize value, usize alignment) noexcept {
-    return (value + alignment - 1) & ~(alignment - 1);
-}
 constexpr usize kMixOffset = align_up(sizeof(VoicePlaybackStream) * kVoicePlaybackStreams, 64);
 constexpr usize kMixBytes = usize{kVoiceRenderMaximumFrames} * kVoiceChannels * sizeof(i32);
+// The mix accumulator follows the streams in their block.
+inline i32* mix_of(const VoicePlayback& playback) noexcept {
+    return reinterpret_cast<i32*>(reinterpret_cast<u8*>(playback.streams) + kMixOffset);
+}
 bool silence(ConstSlice<u8> opus) noexcept {
     // DTX (TOC only) and the 0xF8 0xFF 0xFE comfort frame carry no speech.
     return opus.count <= 2 || (opus.count == 3 && opus[0] == 0xf8 && opus[1] == 0xff && opus[2] == 0xfe);
@@ -28,18 +29,15 @@ void restart(VoicePlaybackStream& stream) noexcept {
 }
 const VoiceUserAudio* find_user(const VoicePlayback& playback, u64 user_id) noexcept {
     for (u32 i = 0; i < playback.user_count; ++i)
-        if (playback.users[i].user_id == user_id)
-            return &playback.users[i];
+        if (playback.users[i].user_id == user_id) return &playback.users[i];
     return nullptr;
 }
 // Commits the next stream (its decoder is part of it); existing streams never move.
 VoicePlaybackStream* commit_stream(VoicePlayback& playback) noexcept {
-    if (playback.stream_count >= kVoicePlaybackStreams)
-        return nullptr;
+    if (playback.stream_count >= kVoicePlaybackStreams) return nullptr;
     const u32 index = playback.stream_count;
     auto* stream = playback.streams + index;
-    if (!pages_commit_at(stream, sizeof(*stream)))
-        return nullptr;
+    if (!pages_commit_at(stream, sizeof(*stream))) return nullptr;
     opus_decoder_start(&stream->decoder, kVoiceChannels);
     playback.stream_count = index + 1;
     return stream;
@@ -56,17 +54,14 @@ VoicePlaybackStream* stream_for(VoicePlayback& playback, u32 ssrc, u64 user_id, 
             }
             return &stream;
         }
-        if (!stream.active)
-            unused = unused ? unused : &stream;
+        if (!stream.active) unused = unused ? unused : &stream;
         else if (now_us > stream.last_packet_us + kVoiceStreamIdleUs &&
                  (!idle || stream.last_packet_us < idle->last_packet_us))
             idle = &stream;
     }
-    if (!unused)
-        unused = commit_stream(playback);
+    if (!unused) unused = commit_stream(playback);
     auto* spare = unused ? unused : idle;
-    if (!spare)
-        return nullptr;
+    if (!spare) return nullptr;
     restart(*spare);
     spare->active = true;
     spare->ssrc = ssrc;
@@ -75,79 +70,59 @@ VoicePlaybackStream* stream_for(VoicePlayback& playback, u32 ssrc, u64 user_id, 
     return spare;
 }
 // A lost frame from the decoder's history; silence when it has none.
-u32 conceal(VoicePlayback& playback, VoicePlaybackStream& stream, Slice<i16> pcm) noexcept {
-    if (stream.decoded && opus_decode_lost(&stream.decoder, {}, stream.last_frames, pcm)) {
-        ++playback.stats.concealed;
-        return stream.last_frames;
-    }
+u32 conceal(VoicePlaybackStream& stream, Slice<i16> pcm) noexcept {
+    if (stream.decoded && opus_decode_lost(&stream.decoder, {}, stream.last_frames, pcm)) return stream.last_frames;
     clear_bytes(pcm.data, stream.last_frames * kVoiceChannels * static_cast<u32>(sizeof(i16)));
     return stream.last_frames;
 }
 // Decodes the next jitter-buffer frame into the stream's PCM. False while buffering.
-bool refill(VoicePlayback& playback, VoicePlaybackStream& stream, u64 now_us) noexcept {
+bool refill(VoicePlaybackStream& stream, u64 now_us) noexcept {
     const auto frame = voice_jitter_pop(&stream.jitter);
-    if (frame.kind == VoiceJitterPop::buffering)
-        return false;
+    if (frame.kind == VoiceJitterPop::buffering) return false;
     const Slice<i16> pcm{stream.pcm, kOpusDecoderMaximumFrames * kVoiceChannels};
     u32 frames = 0;
     if (frame.kind == VoiceJitterPop::packet) {
         frames = opus_decode(&stream.decoder, frame.packet, pcm);
         if (frames) {
-            ++playback.stats.decoded;
             stream.decoded = true;
             stream.last_frames = frames;
             if (voice_pcm_level({stream.pcm, frames * kVoiceChannels}) >= kVoiceSpeakingLevel)
                 stream.last_loud_us = now_us;
         }
     } else if (frame.next.count && stream.decoded && opus_packet_has_fec(frame.next)) {
-        // One packet lost and its successor carries LBRR: recover it in band.
         frames = opus_decode_lost(&stream.decoder, frame.next, stream.last_frames, pcm);
-        if (frames)
-            ++playback.stats.recovered;
     }
     // A packet the decoder rejects is a lost one.
-    if (!frames)
-        frames = conceal(playback, stream, pcm);
+    if (!frames) frames = conceal(stream, pcm);
     stream.pcm_offset = 0;
     stream.pcm_frames = frames;
     return true;
 }
-} // namespace
-
-u64 voice_playback_now_us() noexcept {
-    return clock_now_microseconds();
 }
 
+u64 voice_playback_now_us() noexcept { return clock_now_microseconds(); }
+
 bool voice_playback_initialize(VoicePlayback* playback) noexcept {
-    if (playback->block)
-        return false;
-    // Streams commit per speaker (commit_stream); only the mix is committed now.
+    if (playback->streams) return false;
     auto* block = static_cast<u8*>(pages_reserve(kMixOffset + kMixBytes));
-    if (!block)
-        return false;
+    if (!block) return false;
     if (!pages_commit_at(block + kMixOffset, kMixBytes)) {
         pages_release(block);
         return false;
     }
     AcquireSRWLockExclusive(playback->lock.native());
-    playback->block = block;
     playback->streams = reinterpret_cast<VoicePlaybackStream*>(block);
-    playback->mix = reinterpret_cast<i32*>(block + kMixOffset);
-    reset_value(&playback->stats);
     ReleaseSRWLockExclusive(playback->lock.native());
     return true;
 }
 
 void voice_playback_release(VoicePlayback* playback) noexcept {
     AcquireSRWLockExclusive(playback->lock.native());
-    u8* block = playback->block;
-    playback->block = nullptr;
+    auto* streams = playback->streams;
     playback->streams = nullptr;
-    playback->mix = nullptr;
     playback->stream_count = 0;
     ReleaseSRWLockExclusive(playback->lock.native());
-    if (block)
-        pages_release(block);
+    if (streams) pages_release(streams);
 }
 
 void voice_playback_clear(VoicePlayback* playback) noexcept {
@@ -162,16 +137,14 @@ void voice_playback_clear(VoicePlayback* playback) noexcept {
 
 bool voice_playback_push(VoicePlayback* playback, u32 ssrc, u64 user_id, u32 speaking_flags, u16 sequence,
                          u32 timestamp, ConstSlice<u8> opus, u64 arrival_us) noexcept {
-    if (!opus.count)
-        return false;
+    if (!opus.count) return false;
     AcquireSRWLockExclusive(playback->lock.native());
     auto* stream = stream_for(*playback, ssrc, user_id, arrival_us);
     bool queued = false;
     if (stream) {
         stream->last_packet_us = arrival_us;
         stream->speaking_flags = speaking_flags;
-        if (!silence(opus))
-            stream->last_voice_us = arrival_us;
+        if (!silence(opus)) stream->last_voice_us = arrival_us;
         const auto pushed = playback->deafened
                                 ? VoiceJitterPush::rejected
                                 : voice_jitter_push(&stream->jitter, sequence, timestamp, opus, arrival_us);
@@ -186,21 +159,20 @@ void voice_playback_render(VoicePlayback* playback, Slice<i16> output, u64 now_u
     AcquireSRWLockExclusive(playback->lock.native());
     if (!playback->deafened) {
         const u32 samples = frames * kVoiceChannels;
-        clear_bytes(playback->mix, samples * static_cast<u32>(sizeof(i32)));
+        i32* mix = mix_of(*playback);
+        clear_bytes(mix, samples * static_cast<u32>(sizeof(i32)));
         for (u32 i = 0; i < playback->stream_count; ++i) {
             auto& stream = playback->streams[i];
-            if (!stream.active)
-                continue;
+            if (!stream.active) continue;
             const auto* user = find_user(*playback, stream.user_id);
             const u32 user_gain = !user ? kVoiceGainDefaultPercent : user->muted ? 0 : user->gain_percent;
             const u32 gain = minimum(user_gain * static_cast<u32>(100 + playback->master_delta) / 100,
                                      kVoiceGainMaximumPercent);
             // Muted streams keep decoding so their timeline and decoder history stay current.
             for (u32 produced = 0; produced < frames;) {
-                if (!stream.pcm_frames && !refill(*playback, stream, now_us))
-                    break;
+                if (!stream.pcm_frames && !refill(stream, now_us)) break;
                 const u32 take = minimum(frames - produced, stream.pcm_frames);
-                voice_mixer_accumulate({playback->mix + produced * kVoiceChannels, take * kVoiceChannels},
+                voice_mixer_accumulate({mix + produced * kVoiceChannels, take * kVoiceChannels},
                                        {stream.pcm + stream.pcm_offset * kVoiceChannels, take * kVoiceChannels},
                                        gain);
                 stream.pcm_offset += take;
@@ -209,9 +181,9 @@ void voice_playback_render(VoicePlayback* playback, Slice<i16> output, u64 now_u
             }
         }
         if (playback->effects)
-            soundboard_mixer_render(playback->effects, {playback->mix, samples},
-                                    static_cast<u32>(100 + playback->master_delta), true, now_us);
-        voice_mixer_finish({playback->mix, samples}, {output.data, samples});
+            soundboard_mixer_render(playback->effects, {mix, samples}, static_cast<u32>(100 + playback->master_delta),
+                                    true, now_us);
+        voice_mixer_finish({mix, samples}, {output.data, samples});
     } else {
         clear_bytes(output.data, output.count * static_cast<u32>(sizeof(i16)));
         if (playback->effects)
@@ -241,23 +213,20 @@ void voice_playback_set_effects(VoicePlayback* playback, SoundboardMixer* effect
 }
 
 SoundboardMixer* voice_playback_effects(VoicePlayback* playback) noexcept {
-    return *static_cast<SoundboardMixer* const volatile*>(&playback->effects); // one pointer: the lock added nothing
+    // The one caller (gateway_client_attach_soundboard) reads what only it writes, through voice_playback_set_effects.
+    return playback->effects;
 }
 
 bool voice_user_audio_set(VoiceUserAudio* users, u32* count, u64 user_id, u32 gain_percent, bool muted) noexcept {
-    if (!user_id || gain_percent > kVoiceGainMaximumPercent)
-        return false;
+    if (!user_id || gain_percent > kVoiceGainMaximumPercent) return false;
     u32 index = 0;
-    while (index < *count && users[index].user_id != user_id)
-        ++index;
+    while (index < *count && users[index].user_id != user_id) ++index;
     if (gain_percent == kVoiceGainDefaultPercent && !muted) {
-        if (index < *count)
-            users[index] = users[--*count];
+        if (index < *count) users[index] = users[--*count];
         return true;
     }
     if (index == *count) {
-        if (*count == kVoicePlaybackUsers)
-            return false;
+        if (*count == kVoicePlaybackUsers) return false;
         ++*count;
     }
     users[index] = {user_id, gain_percent, muted};
@@ -289,23 +258,18 @@ u32 voice_playback_speaking(VoicePlayback* playback, u64 now_us, Slice<u64> user
     for (u32 i = 0; playback->streams && i < playback->stream_count; ++i) {
         const auto& stream = playback->streams[i];
         const auto* user = find_user(*playback, stream.user_id);
-        if (!stream.active || (user && user->muted))
-            continue;
+        if (!stream.active || (user && user->muted)) continue;
         // Deafened playback decodes nothing: fall back to packet activity
         // gated by the sender's op 5 microphone/priority flags.
         const u64 last = !playback->deafened ? stream.last_loud_us
                          : !stream.speaking_flags || (stream.speaking_flags & 5) ? stream.last_voice_us
                                                                                  : 0;
-        if (!last || now_us >= last + kVoiceSpeakingHoldUs)
-            continue;
+        if (!last || now_us >= last + kVoiceSpeakingHoldUs) continue;
         next = next && next < last + kVoiceSpeakingHoldUs ? next : last + kVoiceSpeakingHoldUs;
         u32 at = 0;
-        while (at < count && users[at] < stream.user_id)
-            ++at;
-        if ((at < count && users[at] == stream.user_id) || count == users.count)
-            continue;
-        for (u32 k = count; k > at; --k)
-            users[k] = users[k - 1];
+        while (at < count && users[at] < stream.user_id) ++at;
+        if ((at < count && users[at] == stream.user_id) || count == users.count) continue;
+        for (u32 k = count; k > at; --k) users[k] = users[k - 1];
         users[at] = stream.user_id;
         ++count;
     }
@@ -313,4 +277,4 @@ u32 voice_playback_speaking(VoicePlayback* playback, u64 now_us, Slice<u64> user
     *next_change_us = next;
     return count;
 }
-} // namespace maicord
+}

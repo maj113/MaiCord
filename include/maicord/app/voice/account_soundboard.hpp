@@ -17,7 +17,6 @@ RestClientSubmitResult account_soundboard_submit(RestClient*, const SoundboardRe
 bool account_soundboard_probe(const SoundboardRequest*) noexcept;
 inline constexpr u32 kSoundboardLargeTimeoutMs = 60 * 1000;
 
-// Local soundboard playback (crosses the module ABI).
 enum class SoundboardAudioOperation : u8 {
     configure, // volume_percent and muted
     play,      // a received sound from user_id (dropped while muted)
@@ -73,4 +72,4 @@ void account_soundboard_pump(AccountSoundboard*, GatewayClient*, u64 now_ms) noe
 HANDLE account_soundboard_notification_handle(const AccountSoundboard*) noexcept;
 // Detaches from the gateway, stops outputs and the CDN client, frees clips.
 bool account_soundboard_stop(AccountSoundboard*, GatewayClient*, u32 timeout_ms) noexcept;
-} // namespace maicord
+}

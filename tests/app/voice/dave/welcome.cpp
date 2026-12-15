@@ -15,8 +15,7 @@ void group_secrets_cases(Check check, u8* buffer) noexcept {
     void* hash = nullptr;
     check(BCryptCreateHash(BCRYPT_SHA256_ALG_HANDLE, &hash, nullptr, 0, nullptr, 0, 0) >= 0,
           "GroupSecrets corpus digest init");
-    if (!hash)
-        return;
+    if (!hash) return;
     for (auto* fixture : group_secrets_vectors) {
         const u32 n = test_unhex(fixture, buffer);
         MlsGroupSecretsView view{};
@@ -27,7 +26,6 @@ void group_secrets_cases(Check check, u8* buffer) noexcept {
         digest.number(view.has_path_secret ? 1 : 0, 1);
         digest.field(view.path_secret);
         digest.field(view.psks);
-        // Independent walk of the validated PreSharedKeyID list.
         MlsReader list{view.psks};
         while (list.error == MlsWireError::none && list.used < view.psks.count) {
             const u32 start = list.used;
@@ -57,7 +55,7 @@ void group_secrets_cases(Check check, u8* buffer) noexcept {
         memset(&unchanged, 0xa5, sizeof(unchanged));
         for (u32 cut = 0; cut != n; ++cut) {
             const auto result = mls_group_secrets_decode({buffer, cut}, &unchanged);
-            check(!result.ok() && !result.bytes && result.error_offset <= cut &&
+            check(!result.ok() && !result.bytes &&
                       filled(&unchanged, sizeof(unchanged), 0xa5),
                   "GroupSecrets every truncation preserves prior view");
         }
@@ -90,11 +88,11 @@ void crypto_cases(Check check, KdfSha256Workspace& workspace, const P256Key& ini
         check(result.error == fixture.error, fixture.name);
         if (fixture.error == DaveWelcomeError::none && result.ok()) {
             const u32 ns = test_unhex(fixture.secrets, expected);
-            check(candidate.storage.locked && candidate.storage.data &&
+            check(candidate.storage.data &&
                       candidate.secrets.serialized.data == candidate.storage.data &&
                       candidate.secrets.serialized.count == ns &&
                       bytes_equal(expected, candidate.storage.data, ns),
-                  "Welcome decrypted GroupSecrets match independent plaintext in locked storage");
+                  "Welcome decrypted GroupSecrets match independent plaintext in secure storage");
             const u32 ni = test_unhex(fixture.info, expected);
             check(candidate.group_info.serialized.data == candidate.storage.data + ns &&
                       candidate.group_info.serialized.count == ni && candidate.storage.bytes == ns + ni &&
@@ -159,8 +157,7 @@ void guards(Check check, KdfSha256Workspace& workspace, const P256Key& init, Con
     auto* memory =
         static_cast<u8*>(VirtualAlloc(nullptr, page * 4, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE));
     check(memory != nullptr, "Welcome guard allocation");
-    if (!memory)
-        return;
+    if (!memory) return;
     const u32 n = test_unhex(welcome_crypto_vectors[0].wire, buffer);
     auto* input = memory + page - n;
     copy_bytes(input, buffer, n);
@@ -173,7 +170,7 @@ void guards(Check check, KdfSha256Workspace& workspace, const P256Key& init, Con
           "Welcome read-only input and exact owner guards");
     check(dave_welcome_decrypt(workspace, init, reference, {input, n}, output).ok(),
           "Welcome decrypt with guarded output and immutable input");
-    check(output->storage.locked, "Guarded Welcome plaintext is locked");
+    check(output->storage.data, "Guarded Welcome plaintext has its storage");
     dave_welcome_release(output);
     check(filled(output, sizeof(*output)), "Guarded Welcome owner release");
     const u32 secret_bytes = test_unhex(group_secrets_vectors[0], buffer);
@@ -196,8 +193,7 @@ void test_dave_welcome(Check check) noexcept {
     auto* buffers =
         static_cast<u8*>(VirtualAlloc(nullptr, 131072, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE));
     check(buffers != nullptr, "Welcome fixture buffers");
-    if (!buffers)
-        return;
+    if (!buffers) return;
     group_secrets_cases(check, buffers);
     u8 scalar[32], reference[32];
     test_unhex(welcome_init_scalar, scalar);

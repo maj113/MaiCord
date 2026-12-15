@@ -10,8 +10,7 @@ using Check = void (*)(bool, const char*) noexcept;
 #include "../../../data/mls_export_vectors.hpp"
 void hashing(Check check, KdfSha256Workspace& workspace) noexcept {
     u8 input[1025], expected[32], output[48];
-    for (u32 i = 0; i != sizeof(input); ++i)
-        input[i] = static_cast<u8>(i * 13 + 5);
+    for (u32 i = 0; i != sizeof(input); ++i) input[i] = static_cast<u8>(i * 13 + 5);
     for (const auto& vector : sha_vectors) {
         test_unhex(vector.digest, expected);
         for (u32 split = 0; split <= vector.bytes; ++split) {
@@ -31,20 +30,16 @@ void hashing(Check check, KdfSha256Workspace& workspace) noexcept {
 }
 void matrix(Check check, KdfSha256Workspace& workspace) noexcept {
     u8 secret[32], labels[100], context[1025], output[48];
-    for (u32 i = 0; i != 32; ++i)
-        secret[i] = static_cast<u8>(i);
-    for (u32 i = 0; i != 100; ++i)
-        labels[i] = static_cast<u8>(97 + i % 26);
-    for (u32 i = 0; i != 1025; ++i)
-        context[i] = static_cast<u8>(i * 13 + 5);
+    for (u32 i = 0; i != 32; ++i) secret[i] = static_cast<u8>(i);
+    for (u32 i = 0; i != 100; ++i) labels[i] = static_cast<u8>(97 + i % 26);
+    for (u32 i = 0; i != 1025; ++i) context[i] = static_cast<u8>(i * 13 + 5);
     constexpr u32 label_sizes[]{0, 1, 23, 24, 55, 56, 100};
     constexpr u32 context_sizes[]{0, 1, 8, 55, 56, 63, 64, 65, 1025};
     constexpr u32 sizes[]{0, 1, 16, 31, 32};
     void* hash = nullptr;
     check(BCryptCreateHash(BCRYPT_SHA256_ALG_HANDLE, &hash, nullptr, 0, nullptr, 0, 0) >= 0,
           "MLS export matrix independent aggregation");
-    if (!hash)
-        return;
+    if (!hash) return;
     for (auto label_size : label_sizes)
         for (auto context_size : context_sizes)
             for (auto size : sizes) {
@@ -69,23 +64,22 @@ void receive(Check check, KdfSha256Workspace& workspace) noexcept {
         if (!vector.epoch)
             check(dave_receive_sender_initialize(&sender, vector.user, 0) == DaveSenderError::none,
                   "MLS exporter sender init");
-        u8 secret[32], expected[16], seed[32];
-        for (u32 i = 0; i != 32; ++i)
-            secret[i] = static_cast<u8>(i + vector.epoch * 19);
+        u8 secret[32], media[32], expected[16], seed[32];
+        for (u32 i = 0; i != 32; ++i) secret[i] = static_cast<u8>(i + vector.epoch * 19);
         test_unhex(vector.seed, expected);
         memset(seed, 0xa5, sizeof(seed));
-        check(dave_export_media_seed(workspace, {secret, 32}, vector.user, {seed, 32}).ok() &&
+        check(dave_export_media_secret(workspace, {secret, 32}, media).ok() &&
+                  dave_export_media_seed(workspace, {media, 32}, vector.user, {seed, 32}).ok() &&
                   bytes_equal(seed, expected, 16) && test_filled(seed + 16, 16, 0xa5),
               "DAVE export label/little-endian full-width user ID match independent seed");
         const u64 now = vector.epoch * 10;
-        check(dave_receive_sender_transition_exporter(sender, vector.epoch + 1, workspace, {secret, 32},
+        check(dave_receive_sender_transition_exporter(sender, vector.epoch + 1, workspace, {media, 32},
                                                       now, 100) == DaveSenderError::none,
               "DAVE receive transition exports the checked sender identity's seed");
         u8 frame[64], output[48];
         u32 size = test_unhex(vector.first, frame);
         memset(output, 0xa5, sizeof(output));
-        const auto opened =
-            dave_receive_sender_open(sender, workspace, {frame, size}, now, {}, {output, 48});
+        const auto opened = dave_receive_sender_open(sender, workspace, {frame, size}, now, {output, 48});
         bool correct = opened.ok() && opened.bytes == 32;
         for (u32 i = 0; i != 32 && correct; ++i)
             correct = output[i] == static_cast<u8>(i * 7 + vector.epoch * 9);
@@ -96,8 +90,7 @@ void receive(Check check, KdfSha256Workspace& workspace) noexcept {
             // has not been consumed, so it can arrive after the new epoch.
             const auto& old = *(&vector - 1);
             size = test_unhex(old.second, frame);
-            const auto reordered =
-                dave_receive_sender_open(sender, workspace, {frame, size}, now, {}, {output, 48});
+            const auto reordered = dave_receive_sender_open(sender, workspace, {frame, size}, now, {output, 48});
             check(reordered.ok(), "MLS exporter-derived old epoch remains usable during transition grace");
             dave_receive_sender_release(&sender);
         }
@@ -152,8 +145,7 @@ void guards(Check check, KdfSha256Workspace& workspace) noexcept {
         constexpr u32 sizes[]{16, 32};
         for (u32 length : lengths) {
             auto* input = input_pages + usable - length;
-            for (u32 i = 0; i != length; ++i)
-                input[i] = static_cast<u8>(i * 13 + 5);
+            for (u32 i = 0; i != length; ++i) input[i] = static_cast<u8>(i * 13 + 5);
             check(VirtualProtect(input_pages, usable, PAGE_READONLY, &previous) != 0,
                   "MLS exporter input is immutable through hash/label expansion");
             const ConstSlice<u8> parts[]{{input, length / 2}, {input + length / 2, length - length / 2}};
@@ -171,21 +163,17 @@ void guards(Check check, KdfSha256Workspace& workspace) noexcept {
             }
             const bool writable = VirtualProtect(input_pages, usable, PAGE_READWRITE, &previous) != 0;
             check(writable, "MLS exporter guard input restore");
-            if (!writable)
-                break;
+            if (!writable) break;
         }
     }
-    if (input_pages)
-        VirtualFree(input_pages, 0, MEM_RELEASE);
-    if (output_pages)
-        VirtualFree(output_pages, 0, MEM_RELEASE);
+    if (input_pages) VirtualFree(input_pages, 0, MEM_RELEASE);
+    if (output_pages) VirtualFree(output_pages, 0, MEM_RELEASE);
 }
 } // namespace
 void test_mls_exporter(Check check) noexcept {
     KdfSha256Workspace workspace{};
     check(kdf_sha256_initialize(&workspace).ok(), "MLS exporter shared workspace init");
-    if (!workspace.storage.data)
-        return;
+    if (!workspace.storage.data) return;
     hashing(check, workspace);
     matrix(check, workspace);
     receive(check, workspace);

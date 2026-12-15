@@ -4,9 +4,7 @@
 
 namespace maicord {
 namespace {
-JsonString text(Utf8View value, bool escaped = false) noexcept {
-    return {value, 0, escaped};
-}
+JsonString text(Utf8View value, bool escaped = false) noexcept { return {value, 0, escaped}; }
 bool zero(const SecureBuffer& buffer) noexcept {
     return test_filled(buffer.data, buffer.capacity, 0) && !buffer.bytes;
 }
@@ -22,8 +20,8 @@ void test_voice_connection_setup(void (*check)(bool, const char*) noexcept) noex
     check(!voice_setup_begin(&setup, 10, 20, 1) && !voice_setup_credentials(setup, &credentials) &&
               credentials.generation == 91,
           "unbound setup cannot join or overwrite credential output");
-    check(voice_setup_bind_utf8(&setup, 30, session.encoded) == VoiceSetupResult::updated && setup.login_session.locked,
-          "local login session is held in locked memory");
+    check(voice_setup_bind_utf8(&setup, 30, session.encoded) == VoiceSetupResult::updated && setup.login_session.data,
+          "local login session is held in secure memory");
     check(voice_setup_begin(&setup, 10, 20, 100), "guild voice setup begins");
     const auto request_generation = setup.generation;
     check(voice_setup_server(&setup, server) == VoiceSetupResult::updated &&
@@ -169,7 +167,6 @@ void test_voice_connection_setup(void (*check)(bool, const char*) noexcept) noex
               !setup.login_session.data && !setup.user_id && setup.generation > generation,
           "invalid fresh binding cannot leave credentials from a previous login active");
 
-    // Repeated lifecycles exercise release/rebind and ensure generations never reset.
     for (u32 i = 0; i < 64; ++i) {
         generation = setup.generation;
         check(voice_setup_bind_utf8(&setup, 30, session.encoded) == VoiceSetupResult::updated &&

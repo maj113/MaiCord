@@ -28,8 +28,14 @@ inline constexpr u32 kGoLiveHistoryPackets = 1024;  // Power of two.
 inline constexpr u32 kGoLiveTransportLog = 4096;    // Power of two.
 inline constexpr u32 kGoLiveAudioQueue = 8;
 inline constexpr u32 kGoLiveRtxQueue = 64;
+#if defined(MAICORD_CAMERA_SEND)
+// A camera's packets also carry the video orientation element (kRtpVideoOrientationExtensionId, rtcp_feedback.hpp),
+// one more word of extensions (go_live_sender_orient).
+inline constexpr u32 kGoLiveDatagramBytes = 12 + 16 + 2 + kRtpVideoMaximumPayload;
+#else
 // RTP header, extensions, RTX original sequence and payload.
 inline constexpr u32 kGoLiveDatagramBytes = 12 + 12 + 2 + kRtpVideoMaximumPayload;
+#endif
 inline constexpr u32 kGoLiveFrameBytes = 2u << 20; // Largest sealed access unit (the receivers' cap).
 inline constexpr u64 kGoLiveReportIntervalUs = 1'000'000;
 
@@ -124,10 +130,14 @@ struct GoLiveSender {
     u64 next_report_us, pace_us;
     i64 budget_bytes;
     u32 audio_head, audio_count, rtx_count, datagram_bytes, frame_timestamp;
-    u32 video_octets, video_count, audio_octets, audio_total; // Sender report counters.
+    u32 video_octets, video_count, audio_octets, audio_total;
     u16 video_sequence, rtx_sequence, audio_sequence, transport_sequence;
     bool frame_active, datagram_video, datagram_transport;
     bool keyframe_wanted; // A PLI/FIR arrived; go_live_sender_take_keyframe consumes it.
+#if defined(MAICORD_CAMERA_SEND)
+    bool oriented; // a camera's: every video packet carries `orientation` (extension 4)
+    u8 orientation;
+#endif
 };
 // Allocates the history and frame buffer; sequences start at random values.
 bool go_live_sender_start(GoLiveSender* sender, const GoLiveSendStreams& streams, StreamBitrate bounds,
@@ -148,6 +158,10 @@ void go_live_sender_rtcp(GoLiveSender* sender, ConstSlice<u8> compound, u64 now_
 u64 go_live_sender_pump(GoLiveSender* sender, const GoLiveSendLink& link, u64 now_us) noexcept;
 // True once since the last call when a receiver asked for a keyframe.
 bool go_live_sender_take_keyframe(GoLiveSender* sender) noexcept;
+#if defined(MAICORD_CAMERA_SEND)
+// A camera's sender: video packets from now on carry the clockwise quarter turns (0-3) of the pictures.
+void go_live_sender_orient(GoLiveSender* sender, u8 quarters) noexcept;
+#endif
 
 // Forced keyframes, paced as libwebrtc paces them: at most one request per kGoLiveKeyframeIntervalMs, and none while
 // the encoder has yet to answer the last one with a keyframe (at most kGoLiveKeyframeAnswerMs, for a request a still
@@ -157,7 +171,7 @@ inline constexpr u64 kGoLiveKeyframeIntervalMs = 300;
 inline constexpr u64 kGoLiveKeyframeAnswerMs = 1'000;
 struct GoLiveKeyframePacer {
     u64 requested_ms; // Of the last request.
-    bool wanted;      // A keyframe is needed.
+    bool wanted;
     bool pending;     // The last request has not been answered yet.
 };
 // True when the encoder is to be asked for a keyframe now, which then counts as requested.
@@ -174,4 +188,4 @@ inline constexpr u32 kGoLiveNoRoom = 0xFFFF'FFFFu;
 // The ring offset of the next unit of `bytes` after `count` queued units, the oldest at `head` and the newest ending
 // at `tail`: after the newest, else (wrapping) at the start, short of the oldest; kGoLiveNoRoom when neither fits.
 u32 go_live_unit_place(u32 head, u32 tail, u32 count, u32 bytes) noexcept;
-} // namespace maicord
+}

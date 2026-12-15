@@ -7,19 +7,16 @@ constexpr u32 kDefaultFrameUs = 20'000;
 constexpr i64 kDiscontinuityUs = 250'000;
 // A packet this far behind the playout point is a restarted sequence, not a late arrival.
 constexpr i32 kResyncBehind = -static_cast<i32>(kVoiceJitterSlots * 4);
-i32 distance(u16 from, u16 to) noexcept {
-    return static_cast<i16>(static_cast<u16>(to - from));
-}
+i32 distance(u16 from, u16 to) noexcept { return static_cast<i16>(static_cast<u16>(to - from)); }
 VoiceJitterSlot& slot(VoiceJitterBuffer& buffer, u16 sequence) noexcept {
     return buffer.slots[sequence % kVoiceJitterSlots];
 }
 bool holds(const VoiceJitterBuffer& buffer, u16 sequence) noexcept {
     const auto& value = buffer.slots[sequence % kVoiceJitterSlots];
-    return value.used && value.sequence == sequence;
+    return value.bytes && value.sequence == sequence;
 }
 void clear(VoiceJitterBuffer& buffer) noexcept {
-    for (auto& value : buffer.slots)
-        value.used = false;
+    for (auto& value : buffer.slots) value.bytes = 0;
     buffer.count = 0;
     buffer.playing = false;
     buffer.underrun = 0;
@@ -66,14 +63,15 @@ inline bool oldest(const VoiceJitterBuffer& buffer, u16* sequence) noexcept {
 }
 VoiceJitterFrame take(VoiceJitterBuffer& buffer) noexcept {
     auto& value = slot(buffer, buffer.next_sequence);
-    value.used = false;
+    const u16 bytes = value.bytes;
+    value.bytes = 0;
     --buffer.count;
     buffer.last_played = buffer.next_sequence++;
     buffer.has_played = true;
     buffer.underrun = 0;
-    return {VoiceJitterPop::packet, value.sequence, value.timestamp, {value.data, value.bytes}, {}};
+    return {VoiceJitterPop::packet, value.sequence, {value.data, bytes}, {}};
 }
-} // namespace
+}
 
 void voice_jitter_reset(VoiceJitterBuffer* buffer) noexcept {
     clear(*buffer);
@@ -86,8 +84,7 @@ void voice_jitter_reset(VoiceJitterBuffer* buffer) noexcept {
 VoiceJitterPush voice_jitter_push(VoiceJitterBuffer* buffer, u16 sequence, u32 timestamp, ConstSlice<u8> packet,
                                   u64 arrival_us) noexcept {
     // voice_playback_push refuses an empty packet before this call.
-    if (packet.count > kVoiceJitterPacketBytes)
-        return VoiceJitterPush::rejected;
+    if (packet.count > kVoiceJitterPacketBytes) return VoiceJitterPush::rejected;
     if (!buffer->started) {
         buffer->started = true;
         buffer->next_sequence = sequence;
@@ -100,8 +97,7 @@ VoiceJitterPush voice_jitter_push(VoiceJitterBuffer* buffer, u16 sequence, u32 t
         const bool unplayed = !buffer->has_played || distance(buffer->last_played, sequence) > 0;
         const bool fits = !buffer->count || distance(sequence, buffer->last_sequence) <
                                                 static_cast<i32>(kVoiceJitterSlots);
-        if (buffer->playing || !unplayed || !fits)
-            return VoiceJitterPush::late;
+        if (buffer->playing || !unplayed || !fits) return VoiceJitterPush::late;
         buffer->next_sequence = sequence;
         ahead = 0;
     }
@@ -112,11 +108,8 @@ VoiceJitterPush voice_jitter_push(VoiceJitterBuffer* buffer, u16 sequence, u32 t
         result = VoiceJitterPush::resync;
     }
     auto& value = slot(*buffer, sequence);
-    if (value.used)
-        return VoiceJitterPush::duplicate;
-    value.used = true;
+    if (value.bytes) return VoiceJitterPush::duplicate;
     value.sequence = sequence;
-    value.timestamp = timestamp;
     value.bytes = static_cast<u16>(packet.count);
     copy_bytes(value.data, packet.data, packet.count);
     ++buffer->count;
@@ -128,8 +121,7 @@ VoiceJitterFrame voice_jitter_pop(VoiceJitterBuffer* buffer) noexcept {
     VoiceJitterFrame frame{VoiceJitterPop::buffering};
     if (!buffer->playing) {
         u16 first = 0;
-        if (buffer->count < buffer->target || !oldest(*buffer, &first))
-            return frame;
+        if (buffer->count < buffer->target || !oldest(*buffer, &first)) return frame;
         buffer->next_sequence = first;
         buffer->playing = true;
         buffer->underrun = 0;
@@ -138,11 +130,9 @@ VoiceJitterFrame voice_jitter_pop(VoiceJitterBuffer* buffer) noexcept {
     while (buffer->count > buffer->target + 2 && holds(*buffer, buffer->next_sequence) &&
            (slot(*buffer, buffer->next_sequence).bytes <= 3 || buffer->count > buffer->target + 4))
         take(*buffer);
-    if (holds(*buffer, buffer->next_sequence))
-        return take(*buffer);
+    if (holds(*buffer, buffer->next_sequence)) return take(*buffer);
     frame.sequence = buffer->next_sequence;
     if (buffer->count) {
-        // A later packet exists, so this one is lost rather than late.
         frame.kind = VoiceJitterPop::lost;
         const u16 following = static_cast<u16>(buffer->next_sequence + 1);
         if (holds(*buffer, following)) {
@@ -162,4 +152,4 @@ VoiceJitterFrame voice_jitter_pop(VoiceJitterBuffer* buffer) noexcept {
     frame.kind = VoiceJitterPop::lost;
     return frame;
 }
-} // namespace maicord
+}

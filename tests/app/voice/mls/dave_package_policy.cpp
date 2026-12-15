@@ -17,8 +17,7 @@ void guard(Check check, KdfSha256Workspace& workspace, ConstSlice<u8> input) noe
     auto* memory =
         static_cast<u8*>(VirtualAlloc(nullptr, page * 4, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE));
     check(memory != nullptr && input.count < page, "DAVE profile guard allocation");
-    if (!memory)
-        return;
+    if (!memory) return;
     auto* source = memory + page - input.count;
     copy_bytes(source, input.data, input.count);
     auto* output = reinterpret_cast<MlsKeyPackage*>(memory + page * 3 - sizeof(MlsKeyPackage));

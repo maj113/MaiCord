@@ -9,18 +9,14 @@ void voice_media_clear(VoiceMediaSetup* setup) noexcept {
     reset_value(setup);
 }
 VoiceMediaSetupError voice_media_ready(VoiceMediaSetup* setup, const VoiceReady& ready) noexcept {
-    if (!ready.ssrc || !ready.port)
-        return VoiceMediaSetupError::decode;
+    if (!ready.ssrc || !ready.port) return VoiceMediaSetupError::decode;
     char ip[64]{};
     const auto decoded = json_string_decode_utf8(ready.ip, {ip, sizeof(ip) - 1});
-    if (!decoded.ok() || !decoded.bytes)
-        return VoiceMediaSetupError::endpoint;
+    if (!decoded.ok() || !decoded.bytes) return VoiceMediaSetupError::endpoint;
     for (u32 i = 0; i < decoded.bytes; ++i)
-        if (!ip[i])
-            return VoiceMediaSetupError::endpoint;
+        if (!ip[i]) return VoiceMediaSetupError::endpoint;
     NetworkAddress endpoint{};
-    if (!network_address_parse(ip, ready.port, &endpoint))
-        return VoiceMediaSetupError::endpoint;
+    if (!network_address_parse(ip, ready.port, &endpoint)) return VoiceMediaSetupError::endpoint;
     voice_media_clear(setup);
     setup->endpoint = endpoint;
     setup->ssrc = ready.ssrc;
@@ -46,8 +42,7 @@ VoiceMediaSetupError voice_media_description(VoiceMediaSetup* setup, JsonValue d
         setup->packets.generation || !ready_generation)
         return VoiceMediaSetupError::order;
     SecureBuffer key{};
-    if (!secure_buffer_initialize(&key, 32).ok())
-        return VoiceMediaSetupError::storage;
+    if (!secure_buffer_initialize(&key, 32).ok()) return VoiceMediaSetupError::storage;
     VoiceSessionDescription description{};
     VoiceMediaSetupError error = VoiceMediaSetupError::none;
     if (!voice_decode_session_description(data, scratch, maximum_depth, &description, {key.data, 32}).ok())
@@ -74,11 +69,8 @@ VoiceMediaSetupError voice_media_description(VoiceMediaSetup* setup, JsonValue d
     return error;
 }
 void voice_media_session_update(VoiceMediaSetup* setup, const VoiceSessionUpdate& update) noexcept {
-    if (!setup->has_description)
-        return;
-    if (update.has_video_codec)
-        setup->video_codec = update.video;
-    if (update.has_keyframe_interval)
-        setup->keyframe_interval_ms = update.keyframe_interval_ms;
+    if (!setup->has_description) return;
+    if (update.has_video_codec) setup->video_codec = update.video;
+    if (update.has_keyframe_interval) setup->keyframe_interval_ms = update.keyframe_interval_ms;
 }
-} // namespace maicord
+}

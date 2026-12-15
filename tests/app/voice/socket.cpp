@@ -35,18 +35,14 @@ NetworkWorkerStep worker(void* context, NetworkLoop* loop, const NetworkWorkerEv
     }
     if (socket.tls.state == TlsStreamState::handshake && socket.tls.connection.receive_pending) {
         SetEvent(fixture->connected);
-        if (fixture->timeout)
-            voice_socket_tick(&socket, socket.connect_deadline_ms);
+        if (fixture->timeout) voice_socket_tick(&socket, socket.connect_deadline_ms);
     }
-    if (socket.phase == VoiceSocketPhase::closed)
-        return {INFINITE, true};
+    if (socket.phase == VoiceSocketPhase::closed) return {INFINITE, true};
     const u64 deadline = voice_socket_deadline(socket);
     return {deadline ? wait_milliseconds_until(update.now_ms, deadline) : INFINITE, false};
 }
 } // namespace
 void test_voice_socket(void (*check)(bool, const char*) noexcept) noexcept {
-    // Backpressure deadline test: a logical heartbeat becomes queued while a
-    // write owns the transport; no timed spin and no invented submission/ACK.
     VoiceSocket held{};
     held.phase = VoiceSocketPhase::open;
     held.sending = VoiceSocketOutput::application;
@@ -85,20 +81,17 @@ void test_voice_socket(void (*check)(bool, const char*) noexcept) noexcept {
             ResetEvent(fixture.connected);
             const auto started = network_worker_start_async(&owner, worker, &fixture);
             check(started.ok(), "voice socket real worker starts");
-            if (!started.ok())
-                break;
+            if (!started.ok()) break;
             check(WaitForSingleObject(fixture.connected, 5000) == WAIT_OBJECT_0,
                   "voice socket worker reaches TLS read on explicit port");
-            if (!fixture.timeout)
-                network_worker_request_stop(&owner);
+            if (!fixture.timeout) network_worker_request_stop(&owner);
             auto joined = network_worker_join(&owner, 5000);
             if (!joined.ok()) {
                 network_worker_request_stop(&owner);
                 joined = network_worker_join(&owner, 5000);
             }
             check(joined.ok(), "voice socket worker drains before exit");
-            if (!joined.ok())
-                break;
+            if (!joined.ok()) break;
             check(!fixture.failed && !fixture.events && fixture.socket.phase == VoiceSocketPhase::closed &&
                       !fixture.socket.storage.data && !fixture.socket.tls.outstanding_operations &&
                       !voice_socket_deadline(fixture.socket) &&
@@ -106,11 +99,9 @@ void test_voice_socket(void (*check)(bool, const char*) noexcept) noexcept {
                           (fixture.timeout ? VoiceSocketError::timeout : VoiceSocketError::none),
                   "voice socket cancellation/timeout releases storage without protocol callbacks");
         }
-        if (!owner.thread && fixture.connected)
-            CloseHandle(fixture.connected);
+        if (!owner.thread && fixture.connected) CloseHandle(fixture.connected);
     }
-    if (listener != INVALID_SOCKET)
-        closesocket(listener);
+    if (listener != INVALID_SOCKET) closesocket(listener);
     network_loop_release(&listener_loop);
 }
 } // namespace maicord

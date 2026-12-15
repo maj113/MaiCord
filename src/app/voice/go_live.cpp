@@ -1,5 +1,5 @@
 #include "go_live.hpp"
-#include "go_live_thumbnails.hpp"
+#include "maicord/media/core/asset.hpp"
 #include "../account/account_presentation.hpp"
 #include "../account/account_ui_runtime.hpp"
 #include "../chat/composer/composer.hpp"
@@ -40,7 +40,6 @@ constexpr u64 kThumbnailRefreshMs = 1'000;
 // Snapshot polling while a stream starts, runs or ends; nothing otherwise.
 constexpr u64 kStartingPollMs = 100, kLivePollMs = 500;
 constexpr u64 kMenuOwner = 0x474c'4956'4d45'4e55ull;
-// Menu actions (the stream menu's popup owner routes them here).
 enum : u32 {
     kActionBase = 0x7a11'0000,
     kPresetVideo = kActionBase + 1,
@@ -62,6 +61,73 @@ enum : u32 {
 };
 enum class Menu : u8 { none, options, manage, viewers };
 
+// The dialog's source thumbnails, one picture per source that is replaced in place every refresh. A refresh uploads
+// the new picture under a new key and the dialog's scene copies keys when it is synchronized, so the previous key
+// stays resident until thumbnails_synchronized: whatever key the scene holds is always drawable, and a source never
+// goes blank between two refreshes (a failed upload keeps the previous picture too). The pictures live where the
+// renderer routes their keys (the large preview atlas).
+constexpr u64 kThumbnailKeyBase = 0x474c'4956'0000'0000ull; // "GLIV"
+struct Thumbnail {
+    u64 handle;                 // The source; 0: the slot is free.
+    MediaAssetKey key, retired; // The latest picture; the one before it while the scene may still show it.
+    u16 width, height;
+};
+struct Thumbnails {
+    Thumbnail slots[kUiGoLiveMaximumSources];
+    u32 generation;
+};
+void thumbnail_forget(const MediaAssetKey& key) noexcept {
+    MediaAtlas* atlas =
+        g_app.renderer.preview_media_atlas ? g_app.renderer.preview_media_atlas : g_app.renderer.media_atlas;
+    if (media_asset_key_valid(key) && atlas) media_atlas_forget(atlas, key);
+}
+const Thumbnail* thumbnail_find(const Thumbnails& set, u64 handle) noexcept {
+    for (const auto& slot : set.slots)
+        if (handle && slot.handle == handle) return &slot;
+    return nullptr;
+}
+// A finished picture of `handle` in RGBA8 rows of width * 4 bytes (capture_thumbnail fits it in kThumbnailWidth x
+// kThumbnailHeight). False (the previous picture stays) when it did not fit a slot or the upload failed.
+bool thumbnail_publish(Thumbnails* set, u64 handle, u32 width, u32 height, const u8* rgba) noexcept {
+    if (!handle || !width || !height) return false;
+    Thumbnail* slot = nullptr;
+    for (auto& candidate : set->slots)
+        if (candidate.handle == handle) slot = &candidate;
+    for (auto& candidate : set->slots)
+        if (!slot && !candidate.handle) slot = &candidate;
+    if (!slot) return false;
+    const auto key = media_asset_local_draft_preview(kThumbnailKeyBase | static_cast<u64>(slot - set->slots),
+                                                     ++set->generation, MediaAttachmentFormat::png);
+    if (!media_asset_key_valid(key) ||
+        !renderer_upload_media_straight_rgba8(&g_app.renderer, key, static_cast<u16>(width), static_cast<u16>(height),
+                                              width * 4, {rgba, width * height * 4})
+             .ok())
+        return false;
+    // The scene shows the oldest key not yet retired; a picture that was never shown goes at once.
+    if (media_asset_key_valid(slot->retired)) thumbnail_forget(slot->key);
+    else slot->retired = slot->key;
+    *slot = {handle, key, slot->retired, static_cast<u16>(width), static_cast<u16>(height)};
+    return true;
+}
+// The scene took the keys of the latest pictures: the ones they replaced can go.
+void thumbnails_synchronized(Thumbnails* set) noexcept {
+    for (auto& slot : set->slots) {
+        thumbnail_forget(slot.retired);
+        slot.retired = {};
+    }
+}
+// Forgets the pictures of the sources not listed (all of them without a list).
+void thumbnails_prune(Thumbnails* set, const u64* listed, u32 count) noexcept {
+    for (auto& slot : set->slots) {
+        bool found = !slot.handle;
+        for (u32 i = 0; !found && i < count; ++i) found = listed[i] == slot.handle;
+        if (found) continue;
+        thumbnail_forget(slot.key);
+        thumbnail_forget(slot.retired);
+        reset_value(&slot);
+    }
+}
+
 struct ThumbnailJob {
     GpuDevice* device;
     Window window;
@@ -81,13 +147,12 @@ struct GoLiveDialog {
     CaptureSource capture[kUiGoLiveMaximumSources];
     u32 capture_count;
     UiGoLiveSource sources[kUiGoLiveMaximumSources];
-    GoLiveThumbnails thumbnails;
+    Thumbnails thumbnails;
 };
 struct GoLiveUi {
     GoLiveSnapshot snapshot;
     u64 polled_ms;
     bool snapshot_valid, start_pending, reported;
-    // The dialog.
     bool open, busy, change_source;
     u32 held_key, revision;
     UiGoLiveTab tab;
@@ -97,17 +162,16 @@ struct GoLiveUi {
     u64 next_refresh_ms;
     char summary[48], detail[96], notice[160];
     u32 summary_bytes, detail_bytes, notice_bytes;
-    // Menus.
     Menu menu;
     UiRect menu_anchor;
     char labels[3][64];
 };
 GoLiveUi ui{};
 GoLiveDialog* dialog; // Not null while ui.open.
+// Android opens no dialog (its share button asks the system's picker): the constant lets the dialog's code go.
+inline bool dialog_open() noexcept { return kUiGoLiveDialog && ui.open; }
 
-u64 now_ms() noexcept {
-    return clock_monotonic_milliseconds();
-}
+u64 now_ms() noexcept { return clock_monotonic_milliseconds(); }
 bool command(const GoLiveCommand& c) noexcept {
     auto& h = g_app.account;
     return h.instance && account_module_go_live(h.instance, &c);
@@ -116,19 +180,15 @@ bool streaming(const GoLiveSnapshot& s) noexcept {
     return s.state == GoLiveState::starting || s.state == GoLiveState::connecting || s.state == GoLiveState::live ||
            s.state == GoLiveState::reconnecting;
 }
-bool live() noexcept {
-    return ui.snapshot_valid && streaming(ui.snapshot);
-}
+bool live() noexcept { return ui.snapshot_valid && streaming(ui.snapshot); }
 // With "Unlock all qualities" every quality counts as allowed, as with Nitro and a level 3 server: Discord checks the
 // account's perks only in its client.
 u8 premium_type() noexcept {
-    if (application_voice_preferences().stream_unlocked)
-        return 2;
+    if (application_voice_preferences().stream_unlocked) return 2;
     return g_app.account_ui ? g_app.account_ui->chat_state.self_premium_type : 0;
 }
 u8 guild_tier() noexcept {
-    if (application_voice_preferences().stream_unlocked)
-        return 3;
+    if (application_voice_preferences().stream_unlocked) return 3;
     const auto* c = application_voice_call();
     const auto* record = c && c->guild_id && g_app.account_ui
                              ? guild_detail_store_find(g_app.account_ui->guild_details, c->guild_id)
@@ -147,46 +207,34 @@ inline bool can_capture() noexcept {
 inline bool allowed_in(u64 channel_id) noexcept {
     const auto* channel =
         g_app.account_ui ? chat_state_store_find_channel(g_app.account_ui->chat_state, channel_id) : nullptr;
-    if (!channel)
-        return false;
+    if (!channel) return false;
     // Calls have no permissions; a server channel needs Video (Stream).
     return channel_is_private(channel->type) ||
            (channel->permissions_resolved && (channel->actions & channel_action_stream));
 }
 
-// Settings.
-inline VoicePreferences& prefs() noexcept {
-    return application_voice_preferences();
-}
-StreamPreset preset() noexcept {
-    return static_cast<StreamPreset>(prefs().stream_preset);
-}
-StreamQuality custom() noexcept {
-    return {prefs().stream_resolution, prefs().stream_fps};
-}
+inline VoicePreferences& prefs() noexcept { return application_voice_preferences(); }
+StreamPreset preset() noexcept { return static_cast<StreamPreset>(prefs().stream_preset); }
+StreamQuality custom() noexcept { return {prefs().stream_resolution, prefs().stream_fps}; }
 StreamQuality resolved() noexcept {
     return stream_preset_quality(preset(), custom(), premium_type(), guild_tier());
 }
 // Sound sharing never carries MaiCord's own output: where the system cannot leave it out there is none, and the
 // toggles say why.
-bool audio_available() noexcept {
-    return stream_audio_available(stream_audio_method());
-}
+bool audio_available() noexcept { return stream_audio_available(stream_audio_method()); }
 inline Utf8View audio_unavailable_reason() noexcept {
     return stream_audio_method() == StreamAudioMethod::unavailable_windows_version
                ? MAICORD_OS_TEXT("Sound sharing needs Windows 10 version 2004 or later.",
                                  "Sound sharing needs a newer system.")
-               : utf8_literal("Sound sharing needs PipeWire.");
+               : MAICORD_OS_TEXT3("Sound sharing needs PipeWire.", "Sound sharing needs PipeWire.",
+                                  "Sound sharing isn't available on this device.");
 }
 inline GoLiveSettings settings() noexcept {
     const auto q = resolved();
     return {q.resolution, q.fps, preset(), !prefs().stream_muted && audio_available(), {}};
 }
 
-// Labels.
-template <u32 N> TextBank text(char (&buffer)[N]) noexcept {
-    return {buffer, N, 0};
-}
+template <u32 N> TextBank text(char (&buffer)[N]) noexcept { return {buffer, N, 0}; }
 void resolution(TextBank& t, u16 value) noexcept {
     if (value) {
         t.number(value);
@@ -201,22 +249,18 @@ Utf8View preset_name(StreamPreset p) noexcept {
                                      : utf8_literal("Custom");
 }
 
-// The footer's summary: Stream Mode, then what it streams at.
 void project_summary() noexcept {
     const auto q = resolved();
     auto s = text(ui.summary);
     ui.summary_bytes = s.add(preset_name(preset())).bytes;
     auto d = text(ui.detail);
-    if (preset() == StreamPreset::video)
-        d.add("Smoother video \xE2\x80\xA2 ");
-    else if (preset() == StreamPreset::text)
-        d.add("Clearer text \xE2\x80\xA2 ");
+    if (preset() == StreamPreset::video) d.add("Smoother video \xE2\x80\xA2 ");
+    else if (preset() == StreamPreset::text) d.add("Clearer text \xE2\x80\xA2 ");
     resolution(d, q.resolution);
     d.add(" ");
     d.number(q.fps);
     d.add("fps");
-    if (prefs().stream_muted && audio_available())
-        d.add(" \xE2\x80\xA2 Stream audio muted");
+    if (prefs().stream_muted && audio_available()) d.add(" \xE2\x80\xA2 Stream audio muted");
     ui.detail_bytes = d.used;
 }
 
@@ -226,7 +270,7 @@ u32 worker_main(void* argument) noexcept {
     for (u32 i = 0; i < job->count; ++i)
         job->ok[i] = capture_thumbnail(job->device, job->sources[i], kThumbnailWidth, kThumbnailHeight, job->pixels[i],
                                        &job->width[i], &job->height[i]);
-    InterlockedExchange(&job->done, 1);
+    write_release(&job->done, 1);
     window_wake(job->window); // refresh_sources starts no pass without a window
     return 0;
 }
@@ -237,55 +281,45 @@ void project_sources() noexcept {
     u32 count = 0;
     for (u32 i = 0; i < dialog->capture_count; ++i) {
         const auto& c = dialog->capture[i];
-        if (!tab_has(c))
-            continue;
-        const auto* t = go_live_thumbnail_find(dialog->thumbnails, c.handle);
+        if (!tab_has(c)) continue;
+        const auto* t = thumbnail_find(dialog->thumbnails, c.handle);
         dialog->sources[count++] = {c.handle, {c.name, c.name_bytes}, t ? t->key : MediaAssetKey{},
                                    t ? t->width : u16{}, t ? t->height : u16{}, c.kind == CaptureSourceKind::screen};
     }
     dialog->content.sources = {dialog->sources, count};
 }
-// Lists the sources and starts a thumbnail pass for the shown tab (one at a time, off the UI thread).
 void refresh_sources(u64 now) noexcept {
     ui.next_refresh_ms = now + kThumbnailRefreshMs;
     dialog->capture_count = capture_sources({dialog->capture, kUiGoLiveMaximumSources});
-    // Thumbnails of sources that left the list go.
     u64 listed[kUiGoLiveMaximumSources];
-    for (u32 i = 0; i < dialog->capture_count; ++i)
-        listed[i] = dialog->capture[i].handle;
-    go_live_thumbnails_prune(&dialog->thumbnails, listed, dialog->capture_count);
+    for (u32 i = 0; i < dialog->capture_count; ++i) listed[i] = dialog->capture[i].handle;
+    thumbnails_prune(&dialog->thumbnails, listed, dialog->capture_count);
     project_sources();
     ++ui.revision;
     if (ui.worker || !g_app.renderer.graphics.device || !g_app.window || application_window_minimized())
         return;
-    if (!ui.job)
-        ui.job = commit_pages<ThumbnailJob>();
-    if (!ui.job)
-        return;
+    if (!ui.job) ui.job = commit_pages<ThumbnailJob>();
+    if (!ui.job) return;
     ui.job->device = g_app.renderer.graphics.device;
     ui.job->window = g_app.window;
     ui.job->done = 0;
     ui.job->count = 0;
     for (u32 i = 0; i < dialog->capture_count; ++i)
-        if (tab_has(dialog->capture[i]))
-            ui.job->sources[ui.job->count++] = dialog->capture[i];
-    if (ui.job->count)
-        ui.worker = thread_start(worker_main, ui.job, 64 * 1024, nullptr);
+        if (tab_has(dialog->capture[i])) ui.job->sources[ui.job->count++] = dialog->capture[i];
+    if (ui.job->count) ui.worker = thread_start(worker_main, ui.job, 64 * 1024, nullptr);
 }
 // A finished pass: each picture replaces its source's previous one, which stays resident until the scene took the
 // new key (application_go_live_modal_synchronize), so no tile is ever drawn without its picture.
 void collect_thumbnails() noexcept {
     // `done` is the thread's last write to the job: the thread ends at once after it, so this wait is short.
-    if (!ui.worker || !read_acquire(&ui.job->done) || !thread_wait(ui.worker, INFINITE))
-        return;
+    if (!ui.worker || !read_acquire(&ui.job->done) || !thread_wait(ui.worker, INFINITE)) return;
     thread_close(ui.worker);
     ui.worker = nullptr;
-    if (!ui.open)
-        return;
+    if (!dialog_open()) return;
     for (u32 i = 0; i < ui.job->count; ++i)
         if (ui.job->ok[i])
-            go_live_thumbnail_publish(&dialog->thumbnails, ui.job->sources[i].handle, ui.job->width[i],
-                                      ui.job->height[i], ui.job->pixels[i]);
+            thumbnail_publish(&dialog->thumbnails, ui.job->sources[i].handle, ui.job->width[i], ui.job->height[i],
+                              ui.job->pixels[i]);
     project_sources();
     project_content();
     application_go_live_modal_synchronize();
@@ -301,8 +335,7 @@ void stop_worker() noexcept {
         pages_release(ui.job, sizeof(ThumbnailJob));
         ui.job = nullptr;
     }
-    if (dialog)
-        go_live_thumbnails_release(&dialog->thumbnails);
+    if (dialog) thumbnails_prune(&dialog->thumbnails, nullptr, 0);
 }
 
 // Why this computer cannot stream, or {} when it can.
@@ -310,9 +343,10 @@ Utf8View unavailable_reason() noexcept {
     if (no_encoder())
         return utf8_literal("Your graphics card has no hardware H.264 video encoder, which streaming needs.");
     if (!can_capture())
-        return MAICORD_OS_TEXT("Windows can't capture the screens and windows of this computer.",
-                               "Screen sharing needs the desktop portal's screen cast and PipeWire, which this "
-                               "computer doesn't have.");
+        return MAICORD_OS_TEXT3("Windows can't capture the screens and windows of this computer.",
+                                "Screen sharing needs the desktop portal's screen cast and PipeWire, which this "
+                                "computer doesn't have.",
+                                "Screen sharing isn't available on this device.");
     return {};
 }
 void project_content() noexcept {
@@ -355,21 +389,18 @@ PopupItem row(const Utf8View& label, u32 action, u16 flags, const Utf8View& deta
 u16 checked(bool on) noexcept {
     return static_cast<u16>(popup_item_enabled | (on ? popup_item_checked : 0));
 }
-// A quality choice of a menu: a checked row, or a disabled one asking for Nitro where the account's tier lacks it.
 PopupItem quality_row(const Utf8View& label, u32 action, StreamQuality quality, bool selected, u8 premium,
                       u8 tier) noexcept {
     return stream_quality_allowed(StreamPreset::custom, quality, premium, tier)
                ? row(label, action, checked(selected))
                : row(label, action, popup_item_none, utf8_literal("Nitro"));
 }
-// Without sound sharing the row stays, disabled, and says why.
 PopupItem audio_row(const Utf8View& label, u32 action, bool on) noexcept {
     return audio_available() ? row(label, action, checked(on))
                              : row(label, action, popup_item_none, audio_unavailable_reason());
 }
 constexpr Utf8View kResolutions[]{utf8_literal("480p"), utf8_literal("720p"), utf8_literal("1080p"),
                                   utf8_literal("1440p"), utf8_literal("Source")};
-// A preset's line in the Options menu: "Smoother video (720p, 30fps)".
 Utf8View preset_detail(char (&buffer)[64], const Utf8View& lead, StreamQuality q) noexcept {
     auto t = text(buffer);
     t.add(lead);
@@ -393,7 +424,6 @@ bool show_menu(Menu menu, const UiRect& anchor, ConstSlice<PopupItem> items) noe
     set_popup_owner(PopupOwnerKind::stream);
     return refresh_popup_text();
 }
-// The dialog's Options: Stream Mode, the custom quality, stream audio and the preview.
 bool open_options(const UiRect& anchor) noexcept {
     const u8 premium = premium_type(), tier = guild_tier();
     const auto q = resolved();
@@ -423,11 +453,12 @@ bool open_options(const UiRect& anchor) noexcept {
     mute.flags |= popup_item_separator_before;
     items[n++] = mute;
     items[n++] = row(utf8_literal("Hide stream preview"), kHidePreview, checked(prefs().stream_hide_preview),
-                     utf8_literal("Users will not be able to see a preview of your stream before joining."));
+                     utf8_literal("Nobody sees a preview of your stream before they join."));
     items[n++] = row(utf8_literal("Unlock all qualities"), kUnlockQuality, checked(prefs().stream_unlocked),
                      utf8_literal("Every resolution and frame rate, without Nitro or server boosts."));
     return show_menu(Menu::options, anchor, {items, n});
 }
+#if !defined(__ANDROID__)
 // While live: stop, change the source, stream audio and the quality, as the official client's stream menu.
 bool open_manage(const UiRect& anchor) noexcept {
     const u8 premium = premium_type(), tier = guild_tier();
@@ -457,16 +488,15 @@ bool open_manage(const UiRect& anchor) noexcept {
                                  s.resolution == kStreamResolutions[i], premium, tier);
     return show_menu(Menu::manage, anchor, {items, n});
 }
+#endif
 
 void set_notice(const Utf8View& message) noexcept {
     auto t = text(ui.notice);
     ui.notice_bytes = t.add(message).bytes;
 }
 void open_modal(bool change_source) noexcept {
-    if (!dialog && !(dialog = commit_pages<GoLiveDialog>()))
-        return;
-    if (g_app.popup_scene.active)
-        dismiss_popup();
+    if (!dialog && !(dialog = commit_pages<GoLiveDialog>())) return;
+    if (g_app.popup_scene.active) dismiss_popup();
     ui.open = true;
     ui.busy = false;
     ui.change_source = change_source;
@@ -483,18 +513,14 @@ void update_live(GoLiveSettings next) noexcept {
     GoLiveCommand c{};
     c.kind = GoLiveCommandKind::update;
     c.settings = next;
-    if (command(c))
-        application_repaint();
+    if (command(c)) application_repaint();
 }
-// Starts the stream (or changes the source of the live one) from the dialog.
 void start(const CaptureSource* source) noexcept {
     const auto* c = application_voice_call();
-    if (!c)
-        return;
+    if (!c) return;
     GoLiveCommand cmd{};
     const bool system = capture_support().system_picker;
-    if (source)
-        cmd.source = *source;
+    if (source) cmd.source = *source;
     cmd.system_picker = system;
     if (system)
         cmd.source.kind = ui.kind == UiGoLiveSystemKind::window ? CaptureSourceKind::window : CaptureSourceKind::screen;
@@ -507,7 +533,7 @@ void start(const CaptureSource* source) noexcept {
         cmd.settings = settings();
     }
     if (!command(cmd)) {
-        set_notice(utf8_literal("Stream failed to start :("));
+        set_notice(utf8_literal("The stream did not start"));
         project_content();
         return;
     }
@@ -522,27 +548,49 @@ void start(const CaptureSource* source) noexcept {
     }
     application_go_live_modal_close();
 }
+#if defined(__ANDROID__)
+// Discord's Android client asks the system at once: its own dialog picks the whole screen or one app, with no dialog
+// of the client's before it (the desktop one names windows and a Make Selection button). A failure is a toast.
+void start_system() noexcept {
+    const auto* c = application_voice_call();
+    if (!c) return;
+    if (const Utf8View reason = unavailable_reason(); reason.bytes) {
+        application_toast_show(UiToastKind::failure, reason);
+        return;
+    }
+    GoLiveCommand cmd{};
+    cmd.kind = GoLiveCommandKind::start;
+    cmd.system_picker = true;
+    cmd.source.kind = CaptureSourceKind::screen;
+    cmd.guild_id = c->guild_id;
+    cmd.channel_id = c->channel_id;
+    cmd.settings = settings();
+    if (!command(cmd)) {
+        application_toast_show(UiToastKind::failure, utf8_literal("The stream did not start"));
+        return;
+    }
+    ui.change_source = false;
+    ui.start_pending = true;
+    ui.reported = false;
+}
+#endif
 
 // A stream that ended for a reason the user should hear about (not a stop, a leave or a picker cancelled).
 inline Utf8View end_message(const GoLiveSnapshot& s, bool was_live) noexcept {
     switch (s.end) {
     case GoLiveEnd::no_hardware_encoder:
         return utf8_literal("Your graphics card has no hardware H.264 video encoder, which streaming needs.");
-    case GoLiveEnd::capture_unavailable:
-        return utf8_literal("Couldn't capture that screen or window.");
-    case GoLiveEnd::not_allowed:
-        return utf8_literal("You can\xE2\x80\x99t stream into this channel.");
-    case GoLiveEnd::stream_full:
-        return utf8_literal("Sorry, this stream has the max number of viewers.");
+    case GoLiveEnd::capture_unavailable: return utf8_literal("Couldn't capture that screen or window.");
+    case GoLiveEnd::not_allowed: return utf8_literal("You can\xE2\x80\x99t stream into this channel.");
+    case GoLiveEnd::stream_full: return utf8_literal("This stream is full.");
     case GoLiveEnd::connection_failed:
     case GoLiveEnd::timeout:
         return was_live ? utf8_literal("Stream ended due to a system error (connection)")
-                        : utf8_literal("Stream failed to start :(");
+                        : utf8_literal("The stream did not start");
     case GoLiveEnd::encoder_failed:
         return was_live ? utf8_literal("Stream ended due to a system error (encoder)")
-                        : utf8_literal("Stream failed to start :(");
-    default:
-        return {};
+                        : utf8_literal("The stream did not start");
+    default: return {};
     }
 }
 void observe(const GoLiveSnapshot& next) noexcept {
@@ -550,37 +598,30 @@ void observe(const GoLiveSnapshot& next) noexcept {
     const bool was_streaming = live();
     ui.snapshot = next;
     ui.snapshot_valid = true;
-    if (streaming(next) && next.state != GoLiveState::starting && ui.open && ui.busy)
-        application_go_live_modal_close(); // The system's picker returned a source.
+    if (streaming(next) && next.state != GoLiveState::starting && dialog_open() && ui.busy)
+        application_go_live_modal_close();
     if (next.state == GoLiveState::ended && (was_streaming || ui.start_pending) && !ui.reported) {
         ui.reported = true;
         ui.start_pending = false;
         if (next.end == GoLiveEnd::capture_denied) {
-            // The picker was cancelled: back to the dialog's choices.
             ui.busy = false;
         } else if (const Utf8View message = end_message(next, was_live); message.bytes) {
-            if (ui.open) {
+            if (dialog_open()) {
                 ui.busy = false;
                 set_notice(message);
-            } else
-                application_toast_show(UiToastKind::failure, message);
+            } else application_toast_show(UiToastKind::failure, message);
         }
     }
-    if (next.state == GoLiveState::live)
-        ui.start_pending = false;
-    if (ui.open)
-        project_content();
-    if (ui.menu == Menu::manage && !streaming(next))
-        close_menu();
+    if (next.state == GoLiveState::live) ui.start_pending = false;
+    if (dialog_open()) project_content();
+    if (ui.menu == Menu::manage && !streaming(next)) close_menu();
 }
 void poll(u64 now) noexcept {
     auto& h = g_app.account;
     GoLiveSnapshot next{};
     ui.polled_ms = now;
-    if (!h.instance || !account_module_go_live_snapshot(h.instance, &next))
-        return;
-    if (ui.snapshot_valid && next.generation == ui.snapshot.generation)
-        return;
+    if (!h.instance || !account_module_go_live_snapshot(h.instance, &next)) return;
+    if (ui.snapshot_valid && next.generation == ui.snapshot.generation) return;
     observe(next);
     application_repaint();
 }
@@ -590,13 +631,11 @@ u64 poll_interval() noexcept {
     switch (ui.snapshot_valid ? ui.snapshot.state : GoLiveState::idle) {
     case GoLiveState::starting:
     case GoLiveState::connecting:
-    case GoLiveState::reconnecting:
-        return kStartingPollMs;
-    case GoLiveState::live:
-        return kLivePollMs;
+    case GoLiveState::reconnecting: return kStartingPollMs;
+    case GoLiveState::live: return kLivePollMs;
     default:
         // Idle: only while something may change it (the dialog's capability line, a start in flight).
-        return ui.open || ui.start_pending ? kLivePollMs : 0;
+        return dialog_open() || ui.start_pending ? kLivePollMs : 0;
     }
 }
 
@@ -625,8 +664,7 @@ void activate_target(const UiGoLiveTarget& target) noexcept {
         project_content();
         break;
     case UiGoLiveAction::select:
-        if (ui.kind != UiGoLiveSystemKind::none && !ui.busy)
-            start(nullptr);
+        if (ui.kind != UiGoLiveSystemKind::none && !ui.busy) start(nullptr);
         break;
     case UiGoLiveAction::options:
         open_options(dialog->scene.options_rectangle);
@@ -634,30 +672,15 @@ void activate_target(const UiGoLiveTarget& target) noexcept {
     case UiGoLiveAction::nitro:
         desktop_open_target(g_app.window, L"https://discord.com/nitro");
         break;
-    default:
-        break;
+    default: break;
     }
     application_go_live_modal_synchronize();
     application_repaint();
 }
-} // namespace
-
-// Thumbnails live where the renderer routes their keys (the large preview atlas) and are forgotten when the dialog
-// closes or a source leaves the list (go_live_thumbnails.hpp).
-bool go_live_thumbnail_upload(const MediaAssetKey& key, u32 width, u32 height, const u8* rgba) noexcept {
-    return renderer_upload_media_straight_rgba8(&g_app.renderer, key, static_cast<u16>(width), static_cast<u16>(height),
-                                                width * 4, {rgba, width * height * 4})
-        .ok();
-}
-void go_live_thumbnail_drop(const MediaAssetKey& key) noexcept {
-    if (MediaAtlas* atlas =
-            g_app.renderer.preview_media_atlas ? g_app.renderer.preview_media_atlas : g_app.renderer.media_atlas)
-        media_atlas_forget(atlas, key);
 }
 
 UiCallShare application_go_live_share(u64 channel_id) noexcept {
-    if (live())
-        return UiCallShare::live;
+    if (live()) return UiCallShare::live;
     // A computer that cannot stream (no hardware H.264 encoder, nothing to capture) still opens the dialog, which says
     // why; the official client only disables the button.
     return allowed_in(channel_id) ? UiCallShare::available : UiCallShare::not_allowed;
@@ -665,22 +688,30 @@ UiCallShare application_go_live_share(u64 channel_id) noexcept {
 
 bool application_go_live_button(const UiRect& anchor) noexcept {
     const auto* c = application_voice_call();
-    if (!c || !g_app.account_ui)
-        return false;
-    if (live())
+    if (!c || !g_app.account_ui) return false;
+    if (live()) {
+#if defined(__ANDROID__)
+        // Discord's Android client has no stream menu: the share button stops the share, as it started it.
+        static_cast<void>(anchor);
+        application_go_live_stop();
+        return true;
+#else
         return open_manage(anchor);
-    if (application_go_live_share(c->channel_id) != UiCallShare::available)
-        return false;
+#endif
+    }
+    if (application_go_live_share(c->channel_id) != UiCallShare::available) return false;
+#if defined(__ANDROID__)
+    start_system();
+#else
     open_modal(false);
+#endif
     return true;
 }
 
 bool application_go_live_tile(u64 channel_id, UiCallParticipant* p) noexcept {
-    if (!live() || !g_app.account_ui)
-        return false;
+    if (!live() || !g_app.account_ui) return false;
     const auto& s = ui.snapshot;
-    if (s.key.channel_id != channel_id)
-        return false;
+    if (s.key.channel_id != channel_id) return false;
     const u64 self = g_app.account_ui->chat_state.self_user_id;
     *p = {};
     p->user_id = gateway_stream_video_user(self);
@@ -701,8 +732,7 @@ bool application_go_live_preview(VideoStreamFrame* frame) noexcept {
 }
 
 bool application_go_live_viewers_open(const UiRect& anchor) noexcept {
-    if (!live() || !g_app.account_ui || !ui.snapshot.viewer_count)
-        return false;
+    if (!live() || !g_app.account_ui || !ui.snapshot.viewer_count) return false;
     const auto& s = ui.snapshot;
     auto& users = g_app.account_ui->user_store;
     PopupItem items[1 + kGoLiveViewerIds];
@@ -726,8 +756,7 @@ void application_go_live_stop() noexcept {
     GoLiveCommand c{};
     c.kind = GoLiveCommandKind::stop;
     ui.start_pending = false;
-    if (command(c))
-        application_repaint();
+    if (command(c)) application_repaint();
 }
 
 bool application_go_live_menu_action(u32 action) noexcept {
@@ -761,7 +790,7 @@ bool application_go_live_menu_activate(u32 action) noexcept {
         persist = true;
     } else if (action == kStop) {
         application_go_live_stop();
-    } else if (action == kChangeSource) {
+    } else if (kUiGoLiveDialog && action == kChangeSource) {
         open_modal(true);
     } else if (action == kShareAudio && live()) {
         // As the official client's, the choice is also remembered for the next stream.
@@ -779,57 +808,46 @@ bool application_go_live_menu_activate(u32 action) noexcept {
     } else if (action >= kLiveResolutionFirst && action < kLiveResolutionFirst + 5 && live()) {
         auto next = ui.snapshot.settings;
         next.preset = StreamPreset::custom;
-        if (next.fps == 5)
-            next.fps = 30;
+        if (next.fps == 5) next.fps = 30;
         next.resolution = kStreamResolutions[action - kLiveResolutionFirst];
         update_live(next);
     }
     if (persist) {
         application_voice_settings_changed(true);
-        if (ui.open)
-            project_content();
+        if (dialog_open()) project_content();
     }
     // The dialog's options stay open while choosing, as the official client's popout does.
-    if (menu == Menu::options && ui.open && persist)
-        open_options(anchor);
+    if (menu == Menu::options && dialog_open() && persist) open_options(anchor);
     application_repaint();
     return true;
 }
 
 void application_go_live_modal_close() noexcept {
-    if (!ui.open)
-        return;
-    if (ui.menu == Menu::options)
-        close_menu();
+    if (!dialog_open()) return;
+    if (ui.menu == Menu::options) close_menu();
     ui.open = false;
     ui.busy = false;
     dialog->scene.active = false;
     stop_worker();
-    if (g_app.context_focus == &dialog->scene.widgets)
-        g_app.context_focus = nullptr;
+    if (g_app.context_focus == &dialog->scene.widgets) g_app.context_focus = nullptr;
     g_app.renderer.go_live_scene = nullptr;
     application_repaint();
 }
 
-bool application_go_live_modal_synchronize() noexcept {
-    if (!ui.open) {
+void application_go_live_modal_synchronize() noexcept {
+    if (!dialog_open()) {
         g_app.renderer.go_live_scene = nullptr;
-        return true;
+        return;
     }
-    // The call left or the account went away: the dialog has nothing to stream into.
-    if (!g_app.account_ui || g_app.login.visible || !application_voice_call()) {
+    if (!g_app.account_ui || g_app.login.visible || !application_voice_call() ||
+        !ui_go_live_scene_update(&dialog->scene, dialog->content, application_viewport_dips())) {
         application_go_live_modal_close();
-        return true;
-    }
-    if (!ui_go_live_scene_update(&dialog->scene, dialog->content, application_viewport_dips())) {
-        application_go_live_modal_close();
-        return true;
+        return;
     }
     // The scene holds the latest keys now: the pictures they replaced can go.
-    go_live_thumbnails_synchronized(&dialog->thumbnails);
+    thumbnails_synchronized(&dialog->thumbnails);
     g_app.renderer.go_live_scene = &dialog->scene;
     g_app.context_focus = &dialog->scene.widgets;
-    return true;
 }
 
 bool application_go_live_modal_input(UiInputKind kind, u32 code, bool repeated) noexcept {
@@ -844,12 +862,11 @@ bool application_go_live_modal_input(UiInputKind kind, u32 code, bool repeated) 
         ui.held_key = 0;
     }
     // Its options menu takes the keys while open.
-    if (!ui.open || (g_app.popup_scene.active && g_app.popup_scene.owner_id == kMenuOwner))
+    if (!dialog_open() || (g_app.popup_scene.active && g_app.popup_scene.owner_id == kMenuOwner))
         return false;
     if (kind != UiInputKind::key_down && kind != UiInputKind::system_key_down)
         return kind != UiInputKind::key_up;
-    if (kind == UiInputKind::system_key_down && code == key::f4)
-        return false;
+    if (kind == UiInputKind::system_key_down && code == key::f4) return false;
     bool moved = false;
     switch (code) {
     case key::escape:
@@ -880,16 +897,12 @@ bool application_go_live_modal_input(UiInputKind kind, u32 code, bool repeated) 
 }
 
 bool application_go_live_modal_window_event(const WindowEvent& event) noexcept {
-    if (!ui.open || !dialog->scene.active)
-        return false;
+    if (!dialog_open() || !dialog->scene.active) return false;
     // Its options menu sits over it and takes the pointer while open; a press outside the menu closes it.
     if (g_app.popup_scene.active && g_app.popup_scene.owner_id == kMenuOwner) {
-        if (event.type == EventType::pointer_move)
-            handle_popup_hover(event);
-        else if (input_down(event))
-            handle_popup_click(event);
-        else if (event.type == EventType::cursor_query)
-            application_set_cursor(UiCursor::arrow);
+        if (event.type == EventType::pointer_move) handle_popup_hover(event);
+        else if (input_down(event)) handle_popup_click(event);
+        else if (event.type == EventType::cursor_query) application_set_cursor(UiCursor::arrow);
         return input_pointer(event) || event.type == EventType::cursor_query || event.type == EventType::context_menu;
     }
     if (input_vertical_wheel(event)) {
@@ -900,14 +913,12 @@ bool application_go_live_modal_window_event(const WindowEvent& event) noexcept {
     if (event.type == EventType::pointer_move) {
         bool changed = false;
         ui_go_live_scene_set_hover(&dialog->scene, client_dip_x(event), client_dip_y(event), &changed);
-        if (changed)
-            application_repaint();
+        if (changed) application_repaint();
         return true;
     }
     if (event.type == EventType::cursor_query) {
         UiPoint point{};
-        if (!client_cursor_dip(event, &point))
-            return false;
+        if (!client_cursor_dip(event, &point)) return false;
         const auto target = ui_go_live_scene_hit_test(dialog->scene, point.x, point.y);
         application_set_cursor(ui_action_cursor(target.action != UiGoLiveAction::none &&
                                                 ui_rect_contains(dialog->scene.panel, point.x, point.y)));
@@ -922,7 +933,6 @@ bool application_go_live_modal_window_event(const WindowEvent& event) noexcept {
         activate_target(target);
         return true;
     }
-    // The other releases, the other buttons, tilts and the context menu are swallowed.
     return input_release(event) || input_other_button(event) || input_horizontal_wheel(event) ||
            event.type == EventType::context_menu;
 }
@@ -936,10 +946,8 @@ void application_go_live_pump() noexcept {
     }
     const u64 now = now_ms();
     const u64 interval = poll_interval();
-    if (!ui.snapshot_valid || (interval && now - ui.polled_ms >= interval))
-        poll(now);
-    if (!ui.open)
-        return;
+    if (!ui.snapshot_valid || (interval && now - ui.polled_ms >= interval)) poll(now);
+    if (!dialog_open()) return;
     collect_thumbnails();
     if (dialog->content.mode == UiGoLiveMode::picker && now >= ui.next_refresh_ms) {
         refresh_sources(now);
@@ -951,12 +959,10 @@ void application_go_live_pump() noexcept {
 u64 application_go_live_next_wake() noexcept {
     u64 wake = 0;
     const auto earliest = [&](u64 at) noexcept { wake = earliest_deadline(wake, at); };
-    if (const u64 interval = poll_interval())
-        earliest(ui.polled_ms + interval);
+    if (const u64 interval = poll_interval()) earliest(ui.polled_ms + interval);
     // The thumbnail thread wakes the loop when it ends: the wake is due only then, and the pump of that turn collects.
-    if (ui.open && ui.worker)
-        earliest(read_acquire(&ui.job->done) ? 1 : 0);
-    else if (ui.open && dialog->content.mode == UiGoLiveMode::picker)
+    if (dialog_open() && ui.worker) earliest(read_acquire(&ui.job->done) ? 1 : 0);
+    else if (dialog_open() && dialog->content.mode == UiGoLiveMode::picker)
         earliest(ui.next_refresh_ms ? ui.next_refresh_ms : 1);
     return wake;
 }
@@ -964,9 +970,8 @@ u64 application_go_live_next_wake() noexcept {
 void application_go_live_release() noexcept {
     application_go_live_modal_close();
     stop_worker();
-    if (dialog)
-        ui_go_live_scene_release(&dialog->scene);
+    if (dialog) ui_go_live_scene_release(&dialog->scene);
     ui.snapshot_valid = false;
     ui.menu = Menu::none;
 }
-} // namespace maicord::app_detail
+}

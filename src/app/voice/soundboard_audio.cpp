@@ -10,21 +10,15 @@
 
 namespace maicord {
 namespace {
-constexpr usize align_up(usize value, usize alignment) noexcept {
-    return (value + alignment - 1) & ~(alignment - 1);
-}
 inline void release(void* block) noexcept {
-    if (block)
-        pages_release(block);
+    if (block) pages_release(block);
 }
 SoundboardClip* allocate_clip(u64 sound_id, u32 frames) noexcept {
-    if (!frames || frames > kSoundboardClipMaximumFrames)
-        return nullptr;
+    if (!frames || frames > kSoundboardClipMaximumFrames) return nullptr;
     const usize header = align_up(sizeof(SoundboardClip), 64);
     const usize bytes = header + usize{frames} * 2 * sizeof(i16);
     auto* block = commit_pages<u8>(bytes);
-    if (!block)
-        return nullptr;
+    if (!block) return nullptr;
     auto* clip = reinterpret_cast<SoundboardClip*>(block);
     clip->references = 1;
     clip->frames = frames;
@@ -35,15 +29,11 @@ SoundboardClip* allocate_clip(u64 sound_id, u32 frames) noexcept {
 }
 i16 to_pcm16(float sample) noexcept {
     const float scaled = sample * 32767.0f;
-    if (scaled >= 32767.0f)
-        return 32767;
-    if (scaled <= -32768.0f)
-        return -32768;
+    if (scaled >= 32767.0f) return 32767;
+    if (scaled <= -32768.0f) return -32768;
     return static_cast<i16>(scaled < 0 ? scaled - 0.5f : scaled + 0.5f);
 }
 
-// Decoding and probing run once per clip or picked file, before any mixing: compiled for size. The cache and the
-// mixer below stay at full speed.
 #pragma clang attribute push(__attribute__((minsize)), apply_to = function)
 // MP3: decode every packet to float at the source rate, then resample
 // linearly to 48 kHz stereo.
@@ -60,8 +50,7 @@ SoundboardClip* decode_mp3(u64 sound_id, ConstSlice<u8> encoded) noexcept {
     const usize source_offset = packet_offset + packet_bytes;
     const usize total = source_offset + usize{source_capacity} * 2 * sizeof(float);
     auto* work = commit_pages<u8>(total);
-    if (!work)
-        return nullptr;
+    if (!work) return nullptr;
     auto* decoder = reinterpret_cast<Mp3DecoderState*>(work); // New: the pages are zeros.
     auto* packet_pcm = reinterpret_cast<float*>(work + packet_offset);
     auto* source = reinterpret_cast<float*>(work + source_offset);
@@ -69,12 +58,10 @@ SoundboardClip* decode_mp3(u64 sound_id, ConstSlice<u8> encoded) noexcept {
     bool ok = true;
     while (ok && produced < source_capacity) {
         const auto packet = mp3_stream_next(&stream);
-        if (packet.error == Mp3Error::end_of_stream)
-            break;
+        if (packet.error == Mp3Error::end_of_stream) break;
         const auto decoded = mp3_decoder_decode(decoder, packet, packet_pcm);
         const u32 frames = packet.duration_frames - packet.trim_front_frames - packet.trim_back_frames;
-        if (decoded.error == Mp3Error::need_preroll && !frames)
-            continue;
+        if (decoded.error == Mp3Error::need_preroll && !frames) continue;
         if (!decoded.ok()) {
             ok = false;
             break;
@@ -114,16 +101,15 @@ SoundboardClip* decode_mp3(u64 sound_id, ConstSlice<u8> encoded) noexcept {
 }
 
 SoundboardClip* decode_ogg(u64 sound_id, ConstSlice<u8> encoded) noexcept {
-    const usize pcm_offset = align_up(kSoundboardProbeScratchBytes, 64);
+    const usize pcm_offset = align_up<usize>(kSoundboardProbeScratchBytes, 64);
     const usize decoder_offset = pcm_offset + align_up(usize{kOpusDecoderMaximumFrames} * 2 * sizeof(i16), 64);
     auto* work = commit_pages<u8>(decoder_offset + sizeof(OpusDecoder));
-    if (!work)
-        return nullptr;
+    if (!work) return nullptr;
     const Slice<u8> scratch{work, kSoundboardProbeScratchBytes};
     auto* pcm = reinterpret_cast<i16*>(work + pcm_offset);
     OggOpusDemuxer demuxer{};
     SoundboardClip* clip = nullptr;
-    if (ogg_opus_demux_initialize(&demuxer, encoded, scratch) != OggOpusError::none ||
+    if (ogg_opus_demux_initialize(&demuxer, encoded, scratch.count) != OggOpusError::none ||
         (demuxer.channels != 1 && demuxer.channels != 2) || !demuxer.total_frames) {
         release(work);
         return nullptr;
@@ -136,8 +122,7 @@ SoundboardClip* decode_ogg(u64 sound_id, ConstSlice<u8> encoded) noexcept {
     u32 produced = 0;
     while (ok && produced < frames) {
         const auto packet = ogg_opus_demux_next(&demuxer, scratch);
-        if (packet.error == OggOpusError::end_of_stream)
-            break;
+        if (packet.error == OggOpusError::end_of_stream) break;
         if (!packet.ok() || packet.duration_frames > kOpusDecoderMaximumFrames ||
             packet.trim_front_frames > packet.duration_frames ||
             packet.trim_back_frames > packet.duration_frames - packet.trim_front_frames) {
@@ -147,8 +132,7 @@ SoundboardClip* decode_ogg(u64 sound_id, ConstSlice<u8> encoded) noexcept {
         // A packet the decoder rejects is concealed like a lost one; the clip keeps its length.
         const Slice<i16> out{pcm, kOpusDecoderMaximumFrames * 2};
         u32 decoded = opus_decode(decoder, packet.bytes, out);
-        if (!decoded)
-            decoded = opus_decode_lost(decoder, {}, packet.duration_frames, out);
+        if (!decoded) decoded = opus_decode_lost(decoder, {}, packet.duration_frames, out);
         if (decoded != packet.duration_frames) {
             ok = false;
             break;
@@ -164,8 +148,7 @@ SoundboardClip* decode_ogg(u64 sound_id, ConstSlice<u8> encoded) noexcept {
     }
     release(work);
     if (!ok || !produced) {
-        if (clip)
-            soundboard_clip_release(clip);
+        if (clip) soundboard_clip_release(clip);
         return nullptr;
     }
     clip->frames = produced;
@@ -176,16 +159,15 @@ SoundboardAudioFormat detect_format(ConstSlice<u8> file) noexcept {
         return SoundboardAudioFormat::unknown;
     if (file[0] == 'O' && file[1] == 'g' && file[2] == 'g' && file[3] == 'S')
         return SoundboardAudioFormat::ogg_opus;
-    if (file[0] == 'I' && file[1] == 'D' && file[2] == '3')
-        return SoundboardAudioFormat::mp3;
+    if (file[0] == 'I' && file[1] == 'D' && file[2] == '3') return SoundboardAudioFormat::mp3;
     // MPEG audio frame sync (11 set bits), Layer III.
     if (file[0] == 0xff && (file[1] & 0xe0) == 0xe0 && ((file[1] >> 1) & 3) == 1)
         return SoundboardAudioFormat::mp3;
     return SoundboardAudioFormat::unknown;
 }
-} // namespace
+}
 
-SoundboardFileInfo soundboard_probe_file(ConstSlice<u8> file, Slice<u8> scratch) noexcept {
+SoundboardFileInfo soundboard_probe_file(ConstSlice<u8> file) noexcept {
     SoundboardFileInfo info{};
     info.bytes = file.count;
     if (!file.count) {
@@ -209,7 +191,7 @@ SoundboardFileInfo soundboard_probe_file(ConstSlice<u8> file, Slice<u8> scratch)
         info.channels = stream.channels;
     } else if (info.format == SoundboardAudioFormat::ogg_opus) {
         OggOpusDemuxer demuxer{};
-        const auto error = ogg_opus_demux_initialize(&demuxer, file, scratch);
+        const auto error = ogg_opus_demux_initialize(&demuxer, file, kSoundboardProbeScratchBytes);
         if (error != OggOpusError::none) {
             info.error = error == OggOpusError::unsupported ? SoundboardFileError::format : SoundboardFileError::malformed;
             return info;
@@ -227,38 +209,26 @@ SoundboardFileInfo soundboard_probe_file(ConstSlice<u8> file, Slice<u8> scratch)
     }
     const u64 duration = (info.frames * 1000 + info.sample_rate - 1) / info.sample_rate;
     info.duration_ms = static_cast<u32>(minimum<u64>(duration, ~0u));
-    if (info.duration_ms > kSoundboardMaximumDurationMs)
-        info.error = SoundboardFileError::too_long;
+    if (info.duration_ms > kSoundboardMaximumDurationMs) info.error = SoundboardFileError::too_long;
     return info;
 }
 
 SoundboardClip* soundboard_clip_decode(u64 sound_id, ConstSlice<u8> encoded) noexcept {
-    if (!sound_id || !encoded.count)
-        return nullptr;
+    if (!sound_id || !encoded.count) return nullptr;
     switch (detect_format(encoded)) {
-    case SoundboardAudioFormat::mp3:
-        return decode_mp3(sound_id, encoded);
-    case SoundboardAudioFormat::ogg_opus:
-        return decode_ogg(sound_id, encoded);
-    default:
-        return nullptr;
+    case SoundboardAudioFormat::mp3: return decode_mp3(sound_id, encoded);
+    case SoundboardAudioFormat::ogg_opus: return decode_ogg(sound_id, encoded);
+    default: return nullptr;
     }
 }
 #pragma clang attribute pop
 
 void soundboard_clip_release(SoundboardClip* clip) noexcept {
-    if (clip && InterlockedDecrement(&clip->references) == 0)
-        pages_release(clip);
-}
-
-void soundboard_cache_initialize(SoundboardCache* cache, u32 budget_bytes) noexcept {
-    reset_value(cache);
-    cache->budget_bytes = budget_bytes;
+    if (clip && InterlockedDecrement(&clip->references) == 0) pages_release(clip);
 }
 
 SoundboardClip* soundboard_cache_find(SoundboardCache* cache, u64 sound_id) noexcept {
-    if (!sound_id)
-        return nullptr;
+    if (!sound_id) return nullptr;
     for (u32 i = 0; i < cache->count; ++i)
         if (cache->entries[i]->sound_id == sound_id) {
             cache->entries[i]->last_use = ++cache->tick;
@@ -275,23 +245,19 @@ void cache_drop(SoundboardCache* cache, u32 index) noexcept {
     cache->entries[cache->count] = nullptr;
     soundboard_clip_release(clip);
 }
-} // namespace
+}
 
-// Once per decoded sound: compiled for size.
 __attribute__((minsize)) bool soundboard_cache_insert(SoundboardCache* cache, SoundboardClip* clip) noexcept {
-    if (!clip)
-        return false;
-    if (clip->allocation_bytes > cache->budget_bytes) {
-        soundboard_clip_release(clip);
-        return false;
-    }
+    if (!clip) return false;
+    // A clip is at most kSoundboardClipMaximumFrames long, so it alone always fits the budget.
+    static_assert(((sizeof(SoundboardClip) + 63) & ~usize{63}) + usize{kSoundboardClipMaximumFrames} * 2 * sizeof(i16) <=
+                  kSoundboardCacheBudgetBytes);
     soundboard_cache_remove(cache, clip->sound_id);
     while (cache->count &&
-           (cache->count == kSoundboardCacheEntries || cache->bytes + clip->allocation_bytes > cache->budget_bytes)) {
+           (cache->count == kSoundboardCacheEntries || cache->bytes + clip->allocation_bytes > kSoundboardCacheBudgetBytes)) {
         u32 oldest = 0;
         for (u32 i = 1; i < cache->count; ++i)
-            if (cache->entries[i]->last_use < cache->entries[oldest]->last_use)
-                oldest = i;
+            if (cache->entries[i]->last_use < cache->entries[oldest]->last_use) oldest = i;
         cache_drop(cache, oldest);
     }
     clip->last_use = ++cache->tick;
@@ -309,13 +275,11 @@ void soundboard_cache_remove(SoundboardCache* cache, u64 sound_id) noexcept {
 }
 
 void soundboard_cache_clear(SoundboardCache* cache) noexcept {
-    while (cache->count)
-        cache_drop(cache, cache->count - 1);
+    while (cache->count) cache_drop(cache, cache->count - 1);
 }
 
 bool soundboard_mixer_play(SoundboardMixer* mixer, SoundboardClip* clip, u32 sound_per_mille, u64 user_id) noexcept {
-    if (!clip || !clip->frames)
-        return false;
+    if (!clip || !clip->frames) return false;
     InterlockedIncrement(&clip->references);
     SoundboardClip* replaced = nullptr;
     AcquireSRWLockExclusive(mixer->lock.native());
@@ -323,11 +287,9 @@ bool soundboard_mixer_play(SoundboardMixer* mixer, SoundboardClip* clip, u32 sou
     if (slot == kSoundboardVoices) {
         slot = 0;
         for (u32 i = 1; i < mixer->count; ++i)
-            if (mixer->voices[i].position > mixer->voices[slot].position)
-                slot = i;
+            if (mixer->voices[i].position > mixer->voices[slot].position) slot = i;
         replaced = mixer->voices[slot].clip;
-    } else
-        ++mixer->count;
+    } else ++mixer->count;
     mixer->voices[slot] = {clip, user_id, 0,
                            static_cast<u32>(u64{minimum(sound_per_mille, kSoundboardVolumeScale)} * 65536 /
                                             kSoundboardVolumeScale)};
@@ -355,21 +317,21 @@ MAICORD_HASWELL void accumulate(i32* out, const i16* source, u32 count, u32 gain
     for (; i < count; ++i)
         out[i] += static_cast<i32>((static_cast<i64>(source[i]) * static_cast<i64>(gain)) >> 16);
 }
-} // namespace
+}
 
 u32 soundboard_mixer_render(SoundboardMixer* mixer, Slice<i32> mix, u32 output_percent, bool call,
                             u64 now_us) noexcept {
     const u32 frames = mix.count / 2;
+    // The hold time and the voice count are aligned words read and written whole: an empty mixer (nearly every period
+    // of a call) renders without the lock. A play whose count this read misses starts in the next period.
+    auto* const last_call = static_cast<volatile u64*>(&mixer->last_call_render_us);
+    if (call) *last_call = now_us;
+    else if (const u64 last = *last_call; last && now_us < last + kSoundboardCallRenderHoldUs)
+        return soundboard_mixer_active(mixer);
+    if (!soundboard_mixer_active(mixer)) return 0;
     SoundboardClip* finished[kSoundboardVoices];
     u32 finished_count = 0;
     AcquireSRWLockExclusive(mixer->lock.native());
-    if (call)
-        mixer->last_call_render_us = now_us;
-    else if (mixer->last_call_render_us && now_us < mixer->last_call_render_us + kSoundboardCallRenderHoldUs) {
-        const u32 active = mixer->count;
-        ReleaseSRWLockExclusive(mixer->lock.native());
-        return active;
-    }
     // One read for the period: the UI thread writes the word without the lock (soundboard_mixer_set_volume).
     const u32 board = static_cast<u32>(100 + *static_cast<const volatile i32*>(&mixer->volume_delta));
     for (u32 v = 0; v < mixer->count;) {
@@ -377,20 +339,17 @@ u32 soundboard_mixer_render(SoundboardMixer* mixer, Slice<i32> mix, u32 output_p
         // At most 65536 * 100 * 200 / 10000 = 2^17.
         const u32 gain = static_cast<u32>(u64{voice.gain_q16} * board * output_percent / 10000);
         const u32 take = minimum(frames, voice.clip->frames - voice.position);
-        if (gain)
-            accumulate(mix.data, voice.clip->pcm + usize{voice.position} * 2, take * 2, gain);
+        if (gain) accumulate(mix.data, voice.clip->pcm + usize{voice.position} * 2, take * 2, gain);
         voice.position += take;
         if (voice.position >= voice.clip->frames) {
             finished[finished_count++] = voice.clip;
             mixer->voices[v] = mixer->voices[--mixer->count];
             reset_value(&mixer->voices[mixer->count]);
-        } else
-            ++v;
+        } else ++v;
     }
     const u32 active = mixer->count;
     ReleaseSRWLockExclusive(mixer->lock.native());
-    for (u32 i = 0; i < finished_count; ++i)
-        soundboard_clip_release(finished[i]);
+    for (u32 i = 0; i < finished_count; ++i) soundboard_clip_release(finished[i]);
     return active;
 }
 
@@ -401,8 +360,9 @@ void soundboard_mixer_set_volume(SoundboardMixer* mixer, u32 percent) noexcept {
 }
 
 void soundboard_mixer_stop(SoundboardMixer* mixer, u64 user_id) noexcept {
-    if (!mixer)
-        return;
+    // Plays come from the module thread, which also stops sounds on request: an empty count it reads is current. A
+    // deafening (worker) or a deafened period (audio thread) that misses a play still in flight stops it next period.
+    if (!mixer || !soundboard_mixer_active(mixer)) return;
     SoundboardClip* stopped[kSoundboardVoices];
     u32 count = 0;
     AcquireSRWLockExclusive(mixer->lock.native());
@@ -411,12 +371,10 @@ void soundboard_mixer_stop(SoundboardMixer* mixer, u64 user_id) noexcept {
             stopped[count++] = mixer->voices[v].clip;
             mixer->voices[v] = mixer->voices[--mixer->count];
             reset_value(&mixer->voices[mixer->count]);
-        } else
-            ++v;
+        } else ++v;
     }
     ReleaseSRWLockExclusive(mixer->lock.native());
-    for (u32 i = 0; i < count; ++i)
-        soundboard_clip_release(stopped[i]);
+    for (u32 i = 0; i < count; ++i) soundboard_clip_release(stopped[i]);
 }
 
 u32 soundboard_mixer_active(SoundboardMixer* mixer) noexcept {
@@ -427,4 +385,4 @@ bool soundboard_mixer_call_rendering(SoundboardMixer* mixer, u64 now_us) noexcep
     const u64 last = *static_cast<const volatile u64*>(&mixer->last_call_render_us); // read once, one aligned word
     return last && now_us < last + kSoundboardCallRenderHoldUs;
 }
-} // namespace maicord
+}

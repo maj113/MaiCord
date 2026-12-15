@@ -10,14 +10,9 @@
 #include "maicord/protocol/voice/dave_codec.hpp"
 #include "maicord/protocol/voice/media_events.hpp"
 #include "maicord/protocol/voice/video_signaling.hpp"
-#include "maicord/sys/crt.hpp"
 #include "../../support/hevc_stream_fixture.hpp"
 #include "../../support/test_output.hpp"
 
-// Go Live sending below the session: RTP packetization against the receive
-// path's depacketizers, DAVE's sender-side codec handling against its
-// receive side, the sender's RTX/PLI/REMB/transport-feedback handling and
-// bandwidth estimation, and the gateway/voice writers the sender adds.
 namespace maicord {
 namespace {
 using Check = void (*)(bool, const char*) noexcept;
@@ -25,8 +20,8 @@ using Check = void (*)(bool, const char*) noexcept;
 
 constexpr u32 kFrameBytes = 256 * 1024;
 u8 g_bits[160 * 1024], g_stream[kFrameBytes], g_prepared[kFrameBytes + kFrameBytes / 4 + 4];
-u8 g_sealed[kFrameBytes + kFrameBytes / 4 + 512], g_scratch[kFrameBytes + kFrameBytes / 4 + 4];
-u8 g_received[kFrameBytes + 1024], g_opened[kFrameBytes + 1024], g_open_scratch[kFrameBytes + 1024];
+u8 g_sealed[kFrameBytes + kFrameBytes / 4 + 512];
+u8 g_received[kFrameBytes + 1024], g_opened[kFrameBytes + 1024];
 u8 g_payload[kRtpVideoMaximumPayload];
 
 RtpDepacketize push(RtpVideoPacketCodec codec, RtpVideoAssembly* assembly, ConstSlice<u8> payload) noexcept {
@@ -43,15 +38,13 @@ Trip round_trip(RtpVideoPacketCodec codec, ConstSlice<u8> frame, bool keyframe,
                 u32 max_payload = kRtpVideoMaximumPayload) noexcept {
     Trip trip{0, 0, 0, true, false, false, false};
     RtpVideoPacketizer packetizer;
-    if (!rtp_packetizer_begin(&packetizer, codec, frame, keyframe, max_payload))
-        return trip;
+    if (!rtp_packetizer_begin(&packetizer, codec, frame, keyframe, max_payload)) return trip;
     RtpVideoAssembly assembly;
     rtp_video_assembly_begin(&assembly, {g_received, sizeof(g_received)});
     bool marker = false, ended = false;
     for (;;) {
         const u32 bytes = rtp_packetizer_next(&packetizer, {g_payload, sizeof(g_payload)}, &marker);
-        if (!bytes)
-            break;
+        if (!bytes) break;
         const ConstSlice<u8> payload{g_payload, bytes};
         if (!trip.packets)
             trip.starts = codec == RtpVideoPacketCodec::av1    ? rtp_av1_starts_temporal_unit(payload)
@@ -61,8 +54,7 @@ Trip round_trip(RtpVideoPacketCodec codec, ConstSlice<u8> frame, bool keyframe,
         ended = marker;
         ++trip.packets;
         trip.largest = bytes > trip.largest ? bytes : trip.largest;
-        if (push(codec, &assembly, payload) != RtpDepacketize::appended)
-            return trip;
+        if (push(codec, &assembly, payload) != RtpDepacketize::appended) return trip;
     }
     trip.markers_ok = trip.markers_ok && ended && !packetizer.failed;
     trip.bytes = rtp_video_assembly_finish(&assembly);
@@ -149,15 +141,13 @@ void packetization(Check check) noexcept {
     RtpVideoPacketizer packetizer;
     check(!rtp_packetizer_begin(&packetizer, RtpVideoPacketCodec::h264, {broken, 5}, false, 1100),
           "Go Live RTP: a NAL unit with the forbidden bit is refused before anything is sent");
-    // The shared Annex B scanner against a plain byte-by-byte search, on inputs of four distinct bytes.
     u32 state = 12345;
     const auto next = [&state]() noexcept { return (state = state * 1664525u + 1013904223u) >> 16; };
     bool scans = true;
     for (u32 round = 0; scans && round != 5000; ++round) {
         u8 bytes[24];
         const u32 count = next() % 24;
-        for (u32 i = 0; i != count; ++i)
-            bytes[i] = static_cast<u8>(next() % 4);
+        for (u32 i = 0; i != count; ++i) bytes[i] = static_cast<u8>(next() % 4);
         const u32 from = next() % (count + 1);
         u32 expected_start = count, expected_next = count;
         for (u32 i = from; i + 2 < count; ++i)
@@ -176,8 +166,7 @@ void packetization(Check check) noexcept {
         u8 bytes[5];
         const u32 length = leb128_write(bytes, value);
         u64 decoded = 0;
-        for (u32 i = 0; i != length; ++i)
-            decoded |= u64{bytes[i] & 0x7fu} << (7 * i);
+        for (u32 i = 0; i != length; ++i) decoded |= u64{bytes[i] & 0x7fu} << (7 * i);
         leb = leb && length == leb128_bytes(value) && decoded == value && !(bytes[length - 1] & 0x80);
     }
     check(leb, "Go Live RTP: LEB128 sizes are written in their shortest form");
@@ -185,12 +174,9 @@ void packetization(Check check) noexcept {
 
 bool start_code_in(ConstSlice<u8> bytes) noexcept {
     for (u32 i = 0; i + 2 < bytes.count; ++i)
-        if (!bytes[i] && !bytes[i + 1] && bytes[i + 2] == 1)
-            return true;
+        if (!bytes[i] && !bytes[i + 1] && bytes[i + 2] == 1) return true;
     return false;
 }
-// Seals a prepared frame as dave_session_encrypt_video does (retrying while a
-// start code shows), packetizes it and opens what the receive path rebuilds.
 bool dave_trip(Check check, DaveVideoCodec codec, ConstSlice<u8> frame, bool keyframe, const char* label,
                DaveFrameSealer& sealer, DaveReceiveSender& opener, KdfSha256Workspace& kdf) noexcept {
     static DaveClearRange ranges[kDaveMaximumClearRanges];
@@ -198,14 +184,14 @@ bool dave_trip(Check check, DaveVideoCodec codec, ConstSlice<u8> frame, bool key
     DaveSealResult sealed{};
     for (u32 attempt = 0; attempt != 10; ++attempt) {
         sealed = dave_frame_seal(sealer, kdf, {g_prepared, plan.bytes}, {ranges, plan.range_count},
-                                 g_scratch, {g_sealed, sizeof(g_sealed)});
+                                 {g_sealed, sizeof(g_sealed)});
         if (!sealed.ok() || codec == DaveVideoCodec::av1 ||
             dave_frame_start_code_free({g_sealed, sealed.bytes}, {ranges, plan.range_count}))
             break;
     }
     const Trip trip = round_trip(static_cast<RtpVideoPacketCodec>(codec), {g_sealed, sealed.bytes}, keyframe);
-    const auto opened = dave_receive_sender_open(opener, kdf, {g_received, trip.bytes}, 1,
-                                                 {g_open_scratch, sizeof(g_open_scratch)}, {g_opened, sizeof(g_opened)});
+    const auto opened =
+        dave_receive_sender_open(opener, kdf, {g_received, trip.bytes}, 1, {g_opened, sizeof(g_opened)});
     // Clear ranges (NAL headers, start codes, OBU headers) stay readable; nothing else does.
     bool clear_kept = true;
     for (u32 i = 0; i != plan.range_count; ++i)
@@ -229,8 +215,7 @@ void dave_video(Check check) noexcept {
     DaveFrameSealer sealer{};
     DaveReceiveSender opener{};
     u8 seed[16];
-    for (u32 i = 0; i != 16; ++i)
-        seed[i] = static_cast<u8>(0x31 + i * 7);
+    for (u32 i = 0; i != 16; ++i) seed[i] = static_cast<u8>(0x31 + i * 7);
     dave_frame_sealer_initialize(&sealer, seed);
     const bool ready = kdf_sha256_initialize(&kdf).ok() &&
                        dave_receive_sender_initialize(&opener, 4242, 0) == DaveSenderError::none &&
@@ -257,7 +242,6 @@ void dave_video(Check check) noexcept {
     kdf_sha256_release(&kdf);
 }
 
-// The sender against a recording transport.
 constexpr u32 kLinkPackets = 192;
 struct Link {
     u8 packets[kLinkPackets][kGoLiveDatagramBytes];
@@ -267,8 +251,7 @@ struct Link {
 };
 VoiceUdpMediaSend capture(void* context, ConstSlice<u8> packet) noexcept {
     auto& link = *static_cast<Link*>(context);
-    if (link.busy || link.count == kLinkPackets)
-        return VoiceUdpMediaSend::busy;
+    if (link.busy || link.count == kLinkPackets) return VoiceUdpMediaSend::busy;
     copy_bytes(link.packets[link.count], packet.data, packet.count);
     link.bytes[link.count++] = static_cast<u16>(packet.count);
     return VoiceUdpMediaSend::accepted;
@@ -294,7 +277,6 @@ void sender(Check check) noexcept {
     const GoLiveSendStreams streams{100, 200, 201, 103, 104, RtpVideoPacketCodec::h264};
     const StreamBitrate bounds{500'000, 3'500'000, 600'000};
     check(go_live_sender_start(&s, streams, bounds, 1'000'000), "Go Live sender: starts");
-    // One keyframe-sized access unit: paced, not all at once.
     const auto frame = h264_idr();
     auto buffer = go_live_sender_frame_buffer(&s);
     copy_bytes(buffer.data, frame.data, frame.count);
@@ -318,7 +300,6 @@ void sender(Check check) noexcept {
           "Go Live sender: video RTP carries the payload type, SSRC, timestamp, the transport sequence and "
           "playout-delay extensions, and the marker on the frame's last packet");
     const u16 lost = byte_load_be16(link.packets[3] + 2);
-    // NACK of one packet: retransmitted on the RTX stream with its original sequence.
     u8 rtcp[64];
     const u8 fci[4]{static_cast<u8>(lost >> 8), static_cast<u8>(lost), 0, 0};
     u32 bytes = rtcp_feedback(rtcp, kRtcpTransportFeedback, kRtcpFormatGenericNack, 200, {fci, 4});
@@ -330,7 +311,6 @@ void sender(Check check) noexcept {
               byte_load_be16(rtx + 24) == lost,
           "Go Live sender: a generic NACK retransmits the packet as RTX (payload type 104, SSRC 201, original "
           "sequence first)");
-    // PLI and FIR ask the encoder for a keyframe.
     bytes = rtcp_feedback(rtcp, kRtcpPayloadFeedback, kRtcpFormatPli, 200, {});
     go_live_sender_rtcp(&s, {rtcp, bytes}, now);
     const bool pli = go_live_sender_take_keyframe(&s) && !go_live_sender_take_keyframe(&s);
@@ -350,7 +330,6 @@ void sender(Check check) noexcept {
     go_live_sender_rtcp(&s, {rtcp, bytes}, now);
     check(s.bandwidth.remb == 1'200'000 && s.bandwidth.target == 1'200'000,
           "Go Live sender: REMB caps the send target");
-    // Audio: Opus with the SOUNDSHARE speaking extension.
     const u8 opus[]{0xfc, 1, 2, 3};
     link.count = 0;
     go_live_sender_audio(&s, {opus, 4}, 960);
@@ -359,7 +338,6 @@ void sender(Check check) noexcept {
     check(link.count >= 1 && (audio[1] & 0x7f) == 120 && byte_load_be32(audio + 8) == 100 &&
               (audio[16] >> 4) == kGoLiveSpeakingExtensionId && audio[17] == 4 && bytes_equal(audio + 20, opus, 4),
           "Go Live sender: stream audio is Opus on the audio SSRC with the speaking extension set to SOUNDSHARE");
-    // A sender report once a second.
     link.count = 0;
     go_live_sender_pump(&s, to, now + 2'000'000);
     bool report = false;
@@ -370,30 +348,32 @@ void sender(Check check) noexcept {
 }
 
 void transport_feedback(Check check) noexcept {
-    // Our feedback writer's packet read back by the sender's reader.
-    u64 arrivals[6]{1'000'000, 1'000'250, 0, 1'002'000, 1'002'250, 1'010'000};
+    // A ring of eight indexed by the sequence: 40000 is a multiple of eight, so arrival i is at i.
+    u64 arrivals[8]{1'000'000, 1'000'250, 0, 1'002'000, 1'002'250, 1'010'000};
     u8 packet[128];
-    const auto written = rtcp_write_transport_feedback({packet, sizeof(packet)}, 0, 9, 200, 40000, 3, {arrivals, 6});
+    const auto written =
+        rtcp_write_transport_feedback({packet, sizeof(packet)}, 0, 9, 200, 40000, 3, {arrivals, 8}, 6);
     struct Seen {
-        RtcpTransportArrival arrivals[16];
+        i64 arrival_us[16];
+        u16 base;
         u32 count;
     } seen{};
     RtcpFeedbackVisitor visitor{};
     visitor.context = &seen;
-    visitor.transport = +[](void* context, ConstSlice<RtcpTransportArrival> list) noexcept {
+    visitor.transport = +[](void* context, const RtcpTransportFeedback& feedback) noexcept {
         auto& s = *static_cast<Seen*>(context);
-        for (u32 i = 0; i != list.count && s.count != 16; ++i)
-            s.arrivals[s.count++] = list[i];
+        s.base = feedback.base;
+        for (u32 i = 0; i != feedback.ticks.count && s.count != 16; ++i)
+            s.arrival_us[s.count++] =
+                feedback.ticks[i] == kRtcpTransportLost ? -1 : feedback.reference_us + i64{feedback.ticks[i]} * 250;
     };
     rtcp_read_feedback({packet, written.end}, visitor);
-    bool ok = seen.count == 6;
+    bool ok = seen.count == 6 && seen.base == 40000;
     for (u32 i = 0; ok && i != 6; ++i)
-        ok = seen.arrivals[i].sequence == static_cast<u16>(40000 + i) && seen.arrivals[i].received == (arrivals[i] != 0) &&
-             (!arrivals[i] || seen.arrivals[i].arrival_us - seen.arrivals[0].arrival_us ==
-                                  static_cast<i64>(arrivals[i] - arrivals[0]));
+        ok = (seen.arrival_us[i] >= 0) == (arrivals[i] != 0) &&
+             (!arrivals[i] || seen.arrival_us[i] - seen.arrival_us[0] == static_cast<i64>(arrivals[i] - arrivals[0]));
     check(written.packets == 6 && ok,
           "Go Live RTCP: transport-wide feedback reads back every packet's arrival (and loss) at 250 us steps");
-    // Sender report fields.
     RtcpSenderInfo info[1];
     const u32 end = rtcp_write_sender_report({packet, sizeof(packet)}, 0, {200, 3'900'000'000u, 1u << 31, 90'000, 7, 7000});
     check(end == kRtcpSenderReportBytes && rtcp_read_sender_reports({packet, end}, {info, 1}) == 1 &&
@@ -404,31 +384,25 @@ void transport_feedback(Check check) noexcept {
 void bandwidth(Check check) noexcept {
     GoLiveBandwidth b;
     const StreamBitrate bounds{500'000, 9'000'000, 2'000'000};
-    // Steady delivery: the estimate grows.
-    go_live_bandwidth_reset(&b, bounds, 0);
-    u64 send = 0;
-    i64 arrival = 100'000;
-    for (u32 batch = 1; batch != 20; ++batch) {
-        for (u32 i = 0; i != 20; ++i, send += 2'000, arrival += 2'000)
-            go_live_bandwidth_packet(&b, send, arrival, 1200, true);
-        go_live_bandwidth_update(&b, batch * 100'000);
-    }
-    const u32 grown = b.target;
-    // Growing queueing delay (overuse): 1200 bytes delivered every 3 ms (3.2 Mb/s) while sent every 2 ms; the
-    // target backs off to 85 % of what got through.
-    go_live_bandwidth_reset(&b, bounds, 0);
-    send = 0;
-    arrival = 100'000;
-    for (u32 batch = 1; batch != 20; ++batch) {
-        for (u32 i = 0; i != 20; ++i, send += 2'000, arrival += 3'000)
-            go_live_bandwidth_packet(&b, send, arrival, 1200, true);
-        go_live_bandwidth_update(&b, batch * 100'000);
-    }
-    const u32 congested = b.target;
+    // 1200 bytes sent every 2 ms and delivered every arrival_step us, in 100 ms batches.
+    const auto delivered = [&](i64 arrival_step) noexcept {
+        go_live_bandwidth_reset(&b, bounds, 0);
+        u64 send = 0;
+        i64 arrival = 100'000;
+        for (u32 batch = 1; batch != 20; ++batch) {
+            for (u32 i = 0; i != 20; ++i, send += 2'000, arrival += arrival_step)
+                go_live_bandwidth_packet(&b, send, arrival, 1200, true);
+            go_live_bandwidth_update(&b, batch * 100'000);
+        }
+        return b.target;
+    };
+    const u32 grown = delivered(2'000);
+    // Growing queueing delay (overuse): delivered every 3 ms (3.2 Mb/s); the target backs off to 85 % of what got
+    // through.
+    const u32 congested = delivered(3'000);
     // Heavy loss over the 20 packets a loss fraction needs: halves with the loss fraction.
     go_live_bandwidth_reset(&b, bounds, 0);
-    for (u32 i = 0; i != 20; ++i)
-        go_live_bandwidth_packet(&b, i * 1000, 100'000 + i * 1000, 1200, i < 12);
+    for (u32 i = 0; i != 20; ++i) go_live_bandwidth_packet(&b, i * 1000, 100'000 + i * 1000, 1200, i < 12);
     go_live_bandwidth_update(&b, 50'000);
     check(grown > bounds.start && congested <= 3'200'000u * 85 / 100 && congested > 2'000'000 &&
               b.target < bounds.start && b.target >= bounds.minimum,
@@ -438,9 +412,8 @@ void bandwidth(Check check) noexcept {
     // screen moves again backs off from the rate delivered before the pause, not from that rate spread over
     // the pause (which made the 500 kb/s minimum).
     go_live_bandwidth_reset(&b, {500'000, 9'000'000, 9'000'000}, 0);
-    u64 now = 0;
-    send = 0;
-    arrival = 100'000;
+    u64 send = 0, now = 0;
+    i64 arrival = 100'000;
     for (u32 batch = 0; batch != 38; ++batch) {
         if (batch == 30) {
             send += 5'000'000;
@@ -492,7 +465,6 @@ void signaling(Check check) noexcept {
               offers[1].codec == VoiceVideoCodec::h265 && offers[1].encode &&
               offers[2].codec == VoiceVideoCodec::h264 && offers[2].encode,
           "Go Live voice: Select Protocol offers encoded and decoded codecs in AV1, H265, H264 order");
-    // Ready: the server's assigned send stream.
     const char ready[] =
         R"({"ssrc":5,"ip":"127.0.0.1","port":1,"modes":["aead_aes256_gcm_rtpsize"],"streams":[{"type":"video","ssrc":7,"rtx_ssrc":8,"rid":"50","quality":50,"active":false},{"type":"video","ssrc":9,"rid":"100","quality":100,"active":false}]})";
     u32 scratch[512];

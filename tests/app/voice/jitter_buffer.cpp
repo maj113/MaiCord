@@ -20,27 +20,21 @@ struct Case {
     Expected pops[12];
     u32 pop_count;
 };
-u8 payload(u16 sequence) noexcept {
-    return static_cast<u8>(sequence * 7 + 3);
-}
+u8 payload(u16 sequence) noexcept { return static_cast<u8>(sequence * 7 + 3); }
 VoiceJitterPush push(VoiceJitterBuffer& buffer, u16 sequence, u64 at_us) noexcept {
     const u8 bytes[4]{0xfc, payload(sequence), 1, 2};
     return voice_jitter_push(&buffer, sequence, static_cast<u32>(sequence) * 960u, {bytes, 4}, at_us);
 }
 bool matches(const VoiceJitterFrame& frame, const Expected& expected) noexcept {
-    if (frame.kind != expected.kind)
-        return false;
-    if (frame.kind == VoiceJitterPop::buffering)
-        return true;
-    if (frame.sequence != expected.sequence)
-        return false;
+    if (frame.kind != expected.kind) return false;
+    if (frame.kind == VoiceJitterPop::buffering) return true;
+    if (frame.sequence != expected.sequence) return false;
     if (frame.kind == VoiceJitterPop::packet)
         return frame.packet.count == 4 && frame.packet[1] == payload(expected.sequence) && !frame.next.count;
     return expected.next < 0 ? !frame.next.count
                              : frame.next.count == 4 && frame.next[1] == payload(static_cast<u16>(expected.next));
 }
 constexpr auto P = VoiceJitterPop::packet, L = VoiceJitterPop::lost, B = VoiceJitterPop::buffering;
-// Every arrival is queued before the pops run (the playout point starts after buffering).
 const Case kCases[]{
     {"Jitter: in-order packets play in sequence after the 40 ms target fills",
      {{100, 0}, {101, 20}, {102, 40}}, 3, {{P, 100, -1}, {P, 101, -1}, {P, 102, -1}}, 3},
@@ -96,7 +90,6 @@ void run_underrun(Check check) noexcept {
     push(buffer, 10, 0);
     push(buffer, 11, 20'000);
     bool ok = voice_jitter_pop(&buffer).kind == P && voice_jitter_pop(&buffer).kind == P;
-    // The next packet is merely late: conceal in place, then play it, not drop it.
     const auto first = voice_jitter_pop(&buffer);
     ok = ok && first.kind == L && first.sequence == 12 && push(buffer, 12, 70'000) == VoiceJitterPush::stored;
     const auto resumed = voice_jitter_pop(&buffer);
@@ -104,8 +97,7 @@ void run_underrun(Check check) noexcept {
           "Jitter: an empty buffer conceals without advancing, so a late packet still plays");
     u32 concealed = 0;
     VoiceJitterFrame frame{};
-    while ((frame = voice_jitter_pop(&buffer)).kind == L)
-        ++concealed;
+    while ((frame = voice_jitter_pop(&buffer)).kind == L) ++concealed;
     check(concealed == kVoiceJitterConcealFrames && frame.kind == B && !buffer.playing,
           "Jitter: talk-spurt end conceals a bounded run and then goes silent (DTX)");
     // The server continues the sequence after silence; the next spurt must not be late.
@@ -130,8 +122,7 @@ void run_adaptive(Check check) noexcept {
           "Jitter: RFC 3550 estimate keeps 40 ms for steady arrivals and grows to 80 ms under jitter");
     static VoiceJitterBuffer backlog;
     voice_jitter_reset(&backlog);
-    for (u16 i = 0; i < 12; ++i)
-        push(backlog, i, 0);
+    for (u16 i = 0; i < 12; ++i) push(backlog, i, 0);
     const auto played = voice_jitter_pop(&backlog);
     check(played.kind == P && played.sequence > 0 && backlog.count <= backlog.target + 4,
           "Jitter: a backlog beyond the target is trimmed to bound latency");

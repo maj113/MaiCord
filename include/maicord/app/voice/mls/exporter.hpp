@@ -11,8 +11,13 @@ namespace maicord {
 // This primitive does not authenticate MLS group state or authorize membership.
 KdfResult mls_export_secret(KdfSha256Workspace& workspace, ConstSlice<u8> exporter_secret,
                             ConstSlice<u8> label, ConstSlice<u8> context, Slice<u8> output) noexcept;
-// DAVE v1's fixed media label and eight-byte little-endian snowflake context.
-// Rejects user zero. Writes 16 bytes and preserves excess destination capacity.
-KdfResult dave_export_media_seed(KdfSha256Workspace& workspace, ConstSlice<u8> exporter_secret, u64 user_id,
+// mls_export_secret with DAVE v1's fixed media label and eight-byte little-endian
+// snowflake context, in two steps. The first depends only on the epoch: 32 bytes
+// of media secret from the exporter secret, which every sender's seed of the
+// epoch shares (the caller erases it). The second makes the 16-byte seed of one
+// user from it; it rejects user zero and preserves excess destination capacity.
+KdfResult dave_export_media_secret(KdfSha256Workspace& workspace, ConstSlice<u8> exporter_secret,
+                                   u8* media_secret) noexcept;
+KdfResult dave_export_media_seed(KdfSha256Workspace& workspace, ConstSlice<u8> media_secret, u64 user_id,
                                  Slice<u8> output) noexcept;
-} // namespace maicord
+}

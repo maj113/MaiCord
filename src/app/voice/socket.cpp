@@ -15,8 +15,7 @@ bool active(const VoiceSocket& socket) noexcept {
            socket.phase == VoiceSocketPhase::open;
 }
 void finish(VoiceSocket* socket) noexcept {
-    if (socket->phase != VoiceSocketPhase::closing || !tls_stream_drained(&socket->tls))
-        return;
+    if (socket->phase != VoiceSocketPhase::closing || !tls_stream_drained(&socket->tls)) return;
     auto heartbeat = socket->session.heartbeat;
     voice_heartbeat_disconnect(&heartbeat);
     voice_session_clear(&socket->session);
@@ -53,8 +52,7 @@ Slice<u32> grow_scratch(void* context, u32 required) noexcept {
     return {stable_storage_data<u32>(storage), storage.capacity};
 }
 void abort(VoiceSocket* socket, VoiceSocketError error) noexcept {
-    if (socket->error == VoiceSocketError::none)
-        socket->error = error;
+    if (socket->error == VoiceSocketError::none) socket->error = error;
     socket->phase = VoiceSocketPhase::closing;
     socket->connect_deadline_ms = socket->close_deadline_ms = 0;
     voice_heartbeat_disconnect(&socket->session.heartbeat);
@@ -91,8 +89,7 @@ bool parse(VoiceSocket* socket) noexcept {
                 socket->pending_pong = true;
             }
         }
-        if (socket->handler && !socket->handler(socket->context, event))
-            socket->stop_requested = true;
+        if (socket->handler && !socket->handler(socket->context, event)) socket->stop_requested = true;
     }
     return !socket->stop_requested;
 }
@@ -101,8 +98,7 @@ TlsStreamReadAction plaintext(void* context, ConstSlice<u8> bytes, bool closed) 
     if (closed) {
         socket->peer_closed = true;
         socket->stop_requested = true;
-        if (!socket->pending_close)
-            socket->error = VoiceSocketError::transport;
+        if (!socket->pending_close) socket->error = VoiceSocketError::transport;
         return TlsStreamReadAction::complete;
     }
     while (bytes.count && !socket->pending_close && !socket->stop_requested) {
@@ -114,8 +110,7 @@ TlsStreamReadAction plaintext(void* context, ConstSlice<u8> bytes, bool closed) 
         }
         bytes.data += count;
         bytes.count -= count;
-        if (!parse(socket))
-            break;
+        if (!parse(socket)) break;
     }
     // Keep the TLS reader alive until the enclosing API returns. It may post
     // another receive; the outer driver cancels and drains it before freeing.
@@ -175,7 +170,7 @@ void opening(VoiceSocket* socket) noexcept {
     }
     send_output(socket, VoiceSocketOutput::opening, request.bytes);
 }
-} // namespace
+}
 
 bool voice_socket_begin(VoiceSocket* socket, NetworkLoop* loop, const GatewayEndpoint& endpoint,
                         u64 setup_generation, u32 maximum_message_bytes, VoiceSocketHandler handler,
@@ -189,8 +184,7 @@ bool voice_socket_begin(VoiceSocket* socket, NetworkLoop* loop, const GatewayEnd
     // are incrementally consumed by plaintext(), not copied into another queue.
     const u64 packet_bytes = static_cast<u64>(maximum_message_bytes) + 14;
     const u64 total = kEncrypted + kHandshake + kRecord + packet_bytes * 2 + maximum_message_bytes;
-    if (total > ~u32{0})
-        return false;
+    if (total > ~u32{0}) return false;
     socket->error = VoiceSocketError::none;
     reset_value(&socket->tls_event);
     socket->stop_requested = socket->pending_pong = socket->pending_close = false;
@@ -219,8 +213,7 @@ bool voice_socket_begin(VoiceSocket* socket, NetworkLoop* loop, const GatewayEnd
     data += kEncrypted + kHandshake + kRecord;
     // At most one structural index per input byte. Reserve that address range,
     // but commit pages only as an actual JSON envelope exceeds the small index.
-    if (!stable_storage_initialize(&socket->json_storage, maximum_message_bytes, kScratch, sizeof(u32),
-                                   alignof(u32))) {
+    if (!stable_storage_initialize(&socket->json_storage, maximum_message_bytes, kScratch, sizeof(u32))) {
         abort(socket, VoiceSocketError::storage);
         return false;
     }
@@ -250,8 +243,7 @@ bool voice_socket_begin(VoiceSocket* socket, NetworkLoop* loop, const GatewayEnd
 
 void voice_socket_completion(VoiceSocket* socket, NetworkLoop* loop, const NetworkCompletion& completion,
                              u64 now_ms) noexcept {
-    if (socket->phase == VoiceSocketPhase::empty || socket->phase == VoiceSocketPhase::closed)
-        return;
+    if (socket->phase == VoiceSocketPhase::empty || socket->phase == VoiceSocketPhase::closed) return;
     socket->now_ms = now_ms;
     socket->tls_event = tls_stream_handle_completion(&socket->tls, loop, completion);
     if (socket->phase == VoiceSocketPhase::closing) {
@@ -297,8 +289,7 @@ void voice_socket_tick(VoiceSocket* socket, u64 now_ms) noexcept {
         abort(socket, VoiceSocketError::heartbeat);
         return;
     }
-    if (socket->phase != VoiceSocketPhase::open || socket->sending != VoiceSocketOutput::none)
-        return;
+    if (socket->phase != VoiceSocketPhase::open || socket->sending != VoiceSocketOutput::none) return;
     if (socket->pending_close || socket->pending_pong) {
         const bool close = socket->pending_close;
         if (frame(socket, close ? WebSocketOpcode::close : WebSocketOpcode::pong,
@@ -325,8 +316,7 @@ void voice_socket_tick(VoiceSocket* socket, u64 now_ms) noexcept {
 }
 
 u64 voice_socket_deadline(const VoiceSocket& socket) noexcept {
-    if (!active(socket))
-        return 0;
+    if (!active(socket)) return 0;
     return earliest_deadline(
         socket.connect_deadline_ms,
         earliest_deadline(socket.close_deadline_ms, voice_heartbeat_deadline(socket.session.heartbeat)));
@@ -338,10 +328,8 @@ VoiceSocketSend voice_socket_send(VoiceSocket* socket, WebSocketOpcode opcode, C
         !payload.count || payload.count > socket->session.maximum_message_bytes)
         return VoiceSocketSend::invalid;
     voice_socket_tick(socket, now_ms);
-    if (!active(*socket))
-        return VoiceSocketSend::failed;
-    if (socket->sending != VoiceSocketOutput::none)
-        return VoiceSocketSend::busy;
+    if (!active(*socket)) return VoiceSocketSend::failed;
+    if (socket->sending != VoiceSocketOutput::none) return VoiceSocketSend::busy;
     return frame(socket, opcode, payload, VoiceSocketOutput::application) ? VoiceSocketSend::accepted
                                                                           : VoiceSocketSend::failed;
 }
@@ -359,8 +347,7 @@ bool voice_socket_close(VoiceSocket* socket, u16 code, u64 now_ms) noexcept {
 }
 void voice_socket_stop(VoiceSocket* socket) noexcept {
     voice_heartbeat_stop(&socket->session.heartbeat);
-    if (socket->phase == VoiceSocketPhase::empty || socket->phase == VoiceSocketPhase::closed)
-        return;
+    if (socket->phase == VoiceSocketPhase::empty || socket->phase == VoiceSocketPhase::closed) return;
     abort(socket, VoiceSocketError::none);
 }
-} // namespace maicord
+}

@@ -9,7 +9,6 @@ namespace maicord::app_detail {
 // local user's role and actions, the call view's stage projection and the
 // stage REST requests (DETAILS lane, one at a time, in order).
 
-// Gateway mailbox observer: READY, stage instance snapshots, guild deletes.
 void application_stage_gateway(const GatewayClientEvent& event, ConstSlice<u8> payload) noexcept;
 // Null until the client first sees a live stage.
 const StageInstanceStore* application_stage_instances() noexcept;
@@ -21,7 +20,6 @@ UiCallStage application_stage_content(u64 channel_id) noexcept;
 // Stage control from the call view (user_id for per-row/per-tile controls).
 bool application_stage_activate(u64 channel_id, UiCallControl control, u64 user_id) noexcept;
 
-// Voice cadence: an invitation to speak opens the call view on its banner.
 void application_stage_pump() noexcept;
 
 // Queues PUT /channels/{id}/voice-status (a voice channel's status, empty
@@ -36,4 +34,4 @@ bool application_stage_response(const RestClientResponse& response, Utf8View bod
 // lane_idle: no DETAILS request is in flight (queued requests wake only then).
 u64 application_stage_next_wake(bool lane_idle) noexcept;
 void application_stage_release() noexcept;
-} // namespace maicord::app_detail
+}

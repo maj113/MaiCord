@@ -8,4 +8,4 @@ namespace maicord {
 // live endpoint list and are not handled here.
 bool voice_settings_read(const VoicePreferences& preferences, SettingBinding binding, SettingValue* value) noexcept;
 bool voice_settings_write(VoicePreferences* preferences, SettingBinding binding, SettingValue value) noexcept;
-} // namespace maicord
+}

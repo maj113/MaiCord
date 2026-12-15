@@ -27,8 +27,7 @@ u32 make_packet(Kind kind, u32 seed, u8* output) noexcept {
     // CELT FB 20 ms stereo (config 31), or SILK WB 20 ms mono (config 9) whose
     // first frame byte sets VAD and LBRR, i.e. in-band FEC for the previous packet.
     output[0] = kind == Kind::celt ? 0xfc : 0x48;
-    if (kind == Kind::silk_fec)
-        output[1] |= 0xc0;
+    if (kind == Kind::silk_fec) output[1] |= 0xc0;
     return bytes;
 }
 struct DecoderPair {
@@ -74,12 +73,10 @@ void test_concealment(Check check) noexcept {
     const u32 celt_bytes = make_packet(Kind::celt, 1, celt);
     const u32 decoded = opus_decode(&d, {celt, celt_bytes}, {pcm, 1920});
     i32 energy = 0;
-    for (u32 i = 0; i < 1920; ++i)
-        energy |= pcm[i];
+    for (u32 i = 0; i < 1920; ++i) energy |= pcm[i];
     const u32 concealed = opus_decode_lost(&d, {}, 960, {plc, 1920});
     i32 concealed_energy = 0;
-    for (u32 i = 0; i < 1920; ++i)
-        concealed_energy |= plc[i];
+    for (u32 i = 0; i < 1920; ++i) concealed_energy |= plc[i];
     check(decoded == 960 && energy && concealed == 960 && concealed_energy,
           "Opus PLC: a lost frame after real audio is synthesized from decoder history");
     const u32 silk_bytes = make_packet(Kind::silk_fec, 2, silk);
@@ -99,7 +96,6 @@ void test_concealment(Check check) noexcept {
     check(celt_fec == 960 && celt_plc == 960 && equal(fec, plc, 1920),
           "Opus FEC: without LBRR the FEC path falls back to identical concealment");
 }
-// Pushes `count` packets from `first` (skipping `skip`) and renders `frames`.
 struct Run {
     VoicePlayback* playback;
     u64 now_us;
@@ -108,8 +104,7 @@ void feed(Run& run, u32 ssrc, u64 user, Kind kind, u16 first, u16 count, i32 ski
     u8 packet[200];
     for (u16 i = 0; i < count; ++i) {
         const u16 sequence = static_cast<u16>(first + i);
-        if (static_cast<i32>(sequence) == skip)
-            continue;
+        if (static_cast<i32>(sequence) == skip) continue;
         const u32 bytes = make_packet(kind, sequence + ssrc * 1000, packet);
         voice_playback_push(run.playback, ssrc, user, flags, sequence, sequence * 960u, {packet, bytes},
                             run.now_us + i * kFrameUs);
@@ -124,6 +119,23 @@ u64 render(Run& run, i16* output, u32 frames) noexcept {
     }
     return level;
 }
+// What playback renders for one stream of ssrc 1 at 100 %: five 20 ms frames, frame `lost` concealed from the decoder's
+// history or (fec) rebuilt from the next packet's LBRR, every sample through the soft clipper.
+void expected_render(Kind kind, u16 lost, bool fec, i16* output) noexcept {
+    static OpusDecoder decoder;
+    static i16 pcm[1920];
+    opus_decoder_start(&decoder, 2);
+    u8 packet[200];
+    for (u16 sequence = 0; sequence != 5; ++sequence) {
+        const u32 bytes = make_packet(kind, sequence + (sequence == lost) + 1000, packet);
+        const u32 frames = sequence != lost ? opus_decode(&decoder, {packet, bytes}, {pcm, 1920})
+                                            : opus_decode_lost(&decoder, fec ? ConstSlice<u8>{packet, bytes}
+                                                                             : ConstSlice<u8>{},
+                                                               960, {pcm, 1920});
+        for (u32 i = 0; i != 1920; ++i)
+            output[sequence * 1920 + i] = frames == 960 ? voice_mixer_soft_clip(pcm[i]) : i16{0x5a5a};
+    }
+}
 // The worker's path: the user table rule, then the copy that the render reads.
 bool set_user(VoicePlayback& playback, u64 user_id, u32 gain_percent, bool muted) noexcept {
     static VoiceUserAudio table[kVoicePlaybackUsers];
@@ -134,7 +146,7 @@ bool set_user(VoicePlayback& playback, u64 user_id, u32 gain_percent, bool muted
 }
 void test_playback(Check check) noexcept {
     static VoicePlayback playback;
-    static i16 a[9600], b[9600], both[9600];
+    static i16 a[9600], b[9600], both[9600], plc[9600], fec[9600];
     check(voice_playback_initialize(&playback) && !voice_playback_initialize(&playback),
           "Voice playback: one bounded block for streams, decoders and mix");
     check(playback.stream_count == 0, "Voice playback: no stream or decoder is committed before a speaker");
@@ -160,8 +172,7 @@ void test_playback(Check check) noexcept {
     feed(run, 2, 22, Kind::celt, 0, 6);
     render(run, both, 4800);
     bool mixed = level_a > 0;
-    for (u32 i = 0; i < 9600; ++i)
-        mixed = mixed && both[i] == voice_mixer_soft_clip(i32{a[i]} + b[i]);
+    for (u32 i = 0; i < 9600; ++i) mixed = mixed && both[i] == voice_mixer_soft_clip(i32{a[i]} + b[i]);
     check(mixed, "Voice playback: two speakers mix sample-exactly through the soft clipper");
     set_user(playback, 22, 100, false);
     check(set_user(playback, 11, 200, false) && !set_user(playback, 11, 201, false),
@@ -184,15 +195,16 @@ void test_playback(Check check) noexcept {
           "Voice playback: default settings remove the user entry");
 
     voice_playback_clear(&playback);
-    const u64 concealed = playback.stats.concealed, recovered = playback.stats.recovered;
     feed(run, 1, 11, Kind::celt, 0, 6, 3);
     render(run, a, 4800);
-    check(playback.stats.concealed == concealed + 1 && playback.stats.recovered == recovered,
-          "Voice playback: a lost CELT packet is concealed");
+    expected_render(Kind::celt, 3, false, plc);
+    check(equal(a, plc, 9600), "Voice playback: a lost CELT packet is concealed");
     voice_playback_clear(&playback);
     feed(run, 1, 11, Kind::silk_fec, 0, 6, 3);
     render(run, a, 4800);
-    check(playback.stats.recovered == recovered + 1, "Voice playback: a lost packet is recovered from SILK LBRR");
+    expected_render(Kind::silk_fec, 3, true, fec);
+    expected_render(Kind::silk_fec, 3, false, plc);
+    check(equal(a, fec, 9600) && !equal(a, plc, 9600), "Voice playback: a lost packet is recovered from SILK LBRR");
 
     voice_playback_clear(&playback);
     feed(run, 1, 11, Kind::celt, 0, 4);
@@ -203,17 +215,15 @@ void test_playback(Check check) noexcept {
               !after,
           "Voice playback: decoded energy marks the user speaking until the hold expires");
 
-    const u64 decoded = playback.stats.decoded;
     voice_playback_set_deafened(&playback, true);
     feed(run, 1, 11, Kind::celt, 20, 4, -1, 1);
     feed(run, 2, 22, Kind::celt, 20, 4, -1, 2);
     bool deaf = true;
     render(run, a, 1920);
-    for (u32 i = 0; i < 3840; ++i)
-        deaf = deaf && !a[i];
+    for (u32 i = 0; i < 3840; ++i) deaf = deaf && !a[i];
     const u32 deaf_speaking = voice_playback_speaking(&playback, run.now_us, {users, 4}, &later);
-    check(deaf && playback.stats.decoded == decoded && deaf_speaking == 1 && users[0] == 11,
-          "Voice playback: deafen renders silence without decoding; speaking follows packets and op 5 flags");
+    check(deaf && deaf_speaking == 1 && users[0] == 11,
+          "Voice playback: deafen renders silence; speaking follows packets and op 5 flags");
     voice_playback_set_deafened(&playback, false);
 
     voice_playback_clear(&playback);
@@ -256,14 +266,11 @@ void test_speaking_marks(Check check) noexcept {
     check(voice_state_store_set_speaking(&store, 0, {}) && !voice_state_store_find(store, 0, 44)->flags,
           "Voice speaking marks: leaving clears every mark");
 }
-// Soundboard effects ride the call mix after the voices, scaled by the output
-// volume, and deafening ends them instead of queueing them.
 void test_soundboard_effects(Check check) noexcept {
     static VoicePlayback playback{};
     static SoundboardMixer mixer{};
     static i16 pcm[2 * 960], output[2 * 480];
-    for (auto& sample : pcm)
-        sample = 8000;
+    for (auto& sample : pcm) sample = 8000;
     auto* clip = soundboard_clip_from_pcm(42, {pcm, 2 * 960});
     const bool ready = clip && voice_playback_initialize(&playback);
     voice_playback_set_effects(&playback, &mixer);

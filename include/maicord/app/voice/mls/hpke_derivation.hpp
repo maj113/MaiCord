@@ -3,17 +3,12 @@
 #include "maicord/platform/crypto/p256.hpp"
 
 namespace maicord {
-enum class HpkeDerivationError : u8 {
-    none,
-    failed
-};
+enum class HpkeDerivationError : u8 { none, failed };
 struct HpkeDerivationResult {
     u32 bytes;
     i32 native_status;
     HpkeDerivationError error;
-    constexpr bool ok() const noexcept {
-        return error == HpkeDerivationError::none;
-    }
+    constexpr bool ok() const noexcept { return error == HpkeDerivationError::none; }
 };
 // DHKEM(P-256, HKDF-SHA256), KEM 0x0010. Keeps the derived key in CNG.
 // Output must be an empty object. Caller supplies IKM with sufficient entropy;
@@ -29,7 +24,7 @@ HpkeDerivationResult hpke_encap(KdfSha256Workspace& workspace, const P256Key& ep
 HpkeDerivationResult hpke_decap(KdfSha256Workspace& workspace, const P256Key& recipient,
                                 ConstSlice<u8> encapsulated, Slice<u8> shared_secret) noexcept;
 // Candidate material for HPKE Base mode (0), KDF 0x0001, AEAD 0x0001.
-// Keep these values in caller-owned locked storage; clear them when done.
+// Keep these values in caller-owned secure storage; clear them when done.
 // This is not an AEAD context and does not manage nonce sequencing or roles.
 struct HpkeBaseSecrets {
     u8 key[16], base_nonce[12];
@@ -45,4 +40,4 @@ HpkeDerivationResult hpke_base_key_schedule_hashed_info(KdfSha256Workspace& work
                                                         ConstSlice<u8> shared_secret,
                                                         ConstSlice<u8> info_hash,
                                                         HpkeBaseSecrets* output) noexcept;
-} // namespace maicord
+}

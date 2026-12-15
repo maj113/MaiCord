@@ -2,13 +2,11 @@
 #include "maicord/core/memory.hpp"
 #include "../../shell/byte_views.hpp"
 
-
 namespace maicord {
 namespace {
 constexpr u8 version[]{'H', 'P', 'K', 'E', '-', 'v', '1'};
 constexpr u8 kem_suite[]{'K', 'E', 'M', 0, 0x10};
 constexpr u8 hpke_suite[]{'H', 'P', 'K', 'E', 0, 0x10, 0, 1, 0, 1};
-// The KDF and key steps report through the same two fields.
 template <typename Result> HpkeDerivationResult from(const Result& result) noexcept {
     return {result.bytes, result.native_status,
             result.ok() ? HpkeDerivationError::none : HpkeDerivationError::failed};
@@ -39,7 +37,7 @@ inline HpkeDerivationResult kem_secret(KdfSha256Workspace& workspace, const Cons
     secure_clear_bytes(prk, sizeof(prk));
     return from(result);
 }
-} // namespace
+}
 HpkeDerivationResult hpke_derive_key_pair(KdfSha256Workspace& workspace, ConstSlice<u8> ikm,
                                           P256Key* output) noexcept {
     u8 prk[32], scalar[32];
@@ -53,8 +51,7 @@ HpkeDerivationResult hpke_derive_key_pair(KdfSha256Workspace& workspace, ConstSl
         result = i == 256 ? HpkeDerivationResult{0, 0, HpkeDerivationError::failed}
                           : from(expand(workspace, {kem_suite, sizeof(kem_suite)}, {prk, 32},
                                         text_bytes("candidate"), {&counter, 1}, {}, {scalar, 32}));
-        if (!result.ok())
-            break;
+        if (!result.ok()) break;
         const auto imported = p256_import_private(&candidate, P256Kind::ecdh, {scalar, 32});
         if (!imported.ok() && (imported.error != P256Error::invalid_key || imported.native_status))
             result = from(imported);
@@ -76,10 +73,8 @@ HpkeDerivationResult dh_kem(KdfSha256Workspace& workspace, const P256Key& own, C
     P256Key peer{};
     u8 dh[32];
     auto result = from(p256_import_public(&peer, P256Kind::ecdh, peer_point));
-    if (result.ok())
-        result = from(p256_export_public(own, own_point));
-    if (result.ok())
-        result = from(p256_ecdh(own, peer, {dh, 32}));
+    if (result.ok()) result = from(p256_export_public(own, own_point));
+    if (result.ok()) result = from(p256_ecdh(own, peer, {dh, 32}));
     if (result.ok()) {
         const ConstSlice<u8> mine{own_point.data, 65};
         result = kem_secret(workspace, {dh, 32}, own_ephemeral ? mine : peer_point, own_ephemeral ? peer_point : mine,
@@ -89,7 +84,7 @@ HpkeDerivationResult dh_kem(KdfSha256Workspace& workspace, const P256Key& own, C
     secure_clear_bytes(dh, 32);
     return result;
 }
-} // namespace
+}
 HpkeDerivationResult hpke_encap(KdfSha256Workspace& workspace, const P256Key& ephemeral,
                                 ConstSlice<u8> recipient_point, Slice<u8> encapsulated,
                                 Slice<u8> shared_secret) noexcept {
@@ -128,9 +123,8 @@ HpkeDerivationResult hpke_base_key_schedule_hashed_info(KdfSha256Workspace& work
     if (result.ok())
         result = from(expand(workspace, {hpke_suite, sizeof(hpke_suite)}, {secret, 32}, text_bytes("base_nonce"),
                              prefix, info_hash, {output->base_nonce, 12}));
-    if (!result.ok())
-        hpke_base_secrets_clear(output);
+    if (!result.ok()) hpke_base_secrets_clear(output);
     secure_clear_bytes(secret, sizeof(secret));
     return result;
 }
-} // namespace maicord
+}

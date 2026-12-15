@@ -37,4 +37,4 @@ GatewayEventDecodeResult voice_dave_decode_command(u8 opcode, JsonValue data, Sl
 // Client ready_for_transition (23) or, for any other opcode, invalid_commit_welcome (31); at most 37 bytes.
 // Returns the bytes written.
 u32 voice_dave_write_transition(VoiceDaveOpcode opcode, u16 transition_id, u8* output) noexcept;
-} // namespace maicord
+}

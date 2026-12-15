@@ -18,9 +18,7 @@ struct VoicePacketResult {
     MediaPacketLayout layout;
     AeadResult crypto;
     VoicePacketError error;
-    constexpr bool ok() const noexcept {
-        return error == VoicePacketError::none;
-    }
+    constexpr bool ok() const noexcept { return error == VoicePacketError::none; }
 };
 // Worker-owned, zero-initialize and never copy. All outbound RTP streams and
 // RTCP for a key share this one counter. Resume with the same secret must retain
@@ -48,4 +46,4 @@ VoicePacketResult voice_packet_open(VoicePacketCrypto& crypto, u64 generation, C
                                     Slice<u8> plaintext) noexcept;
 // Open authenticates, but does not implement replay policy or SSRC membership.
 // The receiver must apply those checks before dispatching media to DAVE/decoders.
-} // namespace maicord
+}

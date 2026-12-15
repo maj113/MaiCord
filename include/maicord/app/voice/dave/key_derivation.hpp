@@ -20,4 +20,4 @@ KdfResult mls_expand_label(KdfSha256Workspace& workspace, ConstSlice<u8> secret,
 // initial exported seed to its sender/MLS epoch.
 KdfResult dave_ratchet_step(KdfSha256Workspace& workspace, ConstSlice<u8> seed, u32 generation, u8* key,
                             u8* next_secret) noexcept;
-} // namespace maicord
+}

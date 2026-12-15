@@ -31,9 +31,7 @@ inline constexpr u8 kMlsNodeParent = 2;
 // Array-based binary tree arithmetic (RFC 9420 appendix C). Paths are ordered
 // from the node toward the root; a direct path includes the root.
 u32 mls_tree_level(u32 node) noexcept;
-constexpr bool mls_tree_is_leaf(u32 node) noexcept {
-    return (node & 1) == 0;
-}
+constexpr bool mls_tree_is_leaf(u32 node) noexcept { return (node & 1) == 0; }
 bool mls_tree_is_below(u32 node, u32 ancestor) noexcept;
 u32 mls_tree_left(u32 node) noexcept;
 u32 mls_tree_right(u32 node) noexcept;
@@ -167,4 +165,4 @@ MlsStatus mls_tree_merge_update_path(KdfSha256Workspace& kdf, const MlsRatchetTr
                                      u32 committer_leaf, const MlsUpdatePath& path,
                                      const Slice<u8>& scratch, const Slice<u8>& output, u32* written,
                                      MlsRatchetTree* merged, u8* tree_hash) noexcept;
-} // namespace maicord
+}

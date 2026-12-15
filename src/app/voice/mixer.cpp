@@ -7,8 +7,7 @@ namespace maicord {
 MAICORD_HASWELL void voice_mixer_accumulate(Slice<i32> mix, ConstSlice<i16> pcm, u32 gain_percent) noexcept {
     const i32 gain = static_cast<i32>(gain_percent);
     const u32 count = pcm.count;
-    if (!gain)
-        return;
+    if (!gain) return;
     i32* out = mix.data;
     const i16* in = pcm.data;
     u32 i = 0;
@@ -34,14 +33,12 @@ MAICORD_HASWELL void voice_mixer_accumulate(Slice<i32> mix, ConstSlice<i16> pcm,
         }
     }
 #pragma clang loop vectorize(disable) unroll(disable)
-    for (; i < count; ++i)
-        out[i] += in[i] * gain / 100;
+    for (; i < count; ++i) out[i] += in[i] * gain / 100;
 }
 
 i16 voice_mixer_soft_clip(i32 sample) noexcept {
     const i64 magnitude = sample < 0 ? -static_cast<i64>(sample) : sample;
-    if (magnitude <= kVoiceSoftClipKnee)
-        return static_cast<i16>(sample);
+    if (magnitude <= kVoiceSoftClipKnee) return static_cast<i16>(sample);
     // Rational knee: unit slope at the knee, asymptotic to 32767, monotonic.
     constexpr i64 range = 32767 - kVoiceSoftClipKnee;
     const i64 excess = magnitude - kVoiceSoftClipKnee;
@@ -71,7 +68,7 @@ MAICORD_HASWELL __m256i soft_clip(__m256i sample) noexcept {
         _mm256_add_epi32(_mm256_min_epi32(magnitude, knee), _mm256_set1_epi32(range - 2)), below);
     return _mm256_sign_epi32(bent, sample);
 }
-} // namespace
+}
 
 MAICORD_HASWELL void voice_mixer_finish(ConstSlice<i32> mix, Slice<i16> output) noexcept {
     const u32 count = minimum(mix.count, output.count);
@@ -90,8 +87,7 @@ MAICORD_HASWELL void voice_mixer_finish(ConstSlice<i32> mix, Slice<i16> output) 
             packed = _mm256_packs_epi32(soft_clip(low), soft_clip(high));
         _mm256_storeu_si256(reinterpret_cast<__m256i_u*>(out + i), _mm256_permute4x64_epi64(packed, 0xd8));
     }
-    for (; i < count; ++i)
-        out[i] = voice_mixer_soft_clip(in[i]);
+    for (; i < count; ++i) out[i] = voice_mixer_soft_clip(in[i]);
 }
 
 MAICORD_HASWELL u32 voice_pcm_level(ConstSlice<i16> pcm) noexcept {
@@ -108,8 +104,7 @@ MAICORD_HASWELL u32 voice_pcm_level(ConstSlice<i16> pcm) noexcept {
     const __v4du tops = static_cast<__v4du>(high), lanes = static_cast<__v4du>(bytes) + (tops << 8) - tops;
     u64 sum = lanes[0] + lanes[1] + lanes[2] + lanes[3];
 #pragma clang loop vectorize(disable) unroll(disable)
-    for (; i < pcm.count; ++i)
-        sum += static_cast<u32>(pcm[i] < 0 ? -static_cast<i32>(pcm[i]) : pcm[i]);
+    for (; i < pcm.count; ++i) sum += static_cast<u32>(pcm[i] < 0 ? -static_cast<i32>(pcm[i]) : pcm[i]);
     return static_cast<u32>(sum / pcm.count);
 }
-} // namespace maicord
+}

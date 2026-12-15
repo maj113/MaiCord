@@ -21,12 +21,10 @@ enum class DaveWelcomeError : u8 {
 };
 struct DaveWelcomeResult {
     DaveWelcomeError error;
-    constexpr bool ok() const noexcept {
-        return error == DaveWelcomeError::none;
-    }
+    constexpr bool ok() const noexcept { return error == DaveWelcomeError::none; }
 };
 // DECRYPTED, NOT GROUP-AUTHENTICATED. Zero initialize; worker-exclusive; no
-// copies. Both plaintext objects reside in one locked allocation held here.
+// copies. Both plaintext objects reside in one secure allocation held here.
 // Views borrow that allocation, never the input Welcome. Release erases it.
 // Do not use secrets for media or consume pending KeyPackage keys until the
 // ratchet tree, GroupInfo signer, confirmation and call/group policy are checked.
@@ -48,4 +46,4 @@ void dave_welcome_release(DaveWelcomeCandidate* candidate) noexcept;
 DaveWelcomeResult dave_welcome_decrypt(KdfSha256Workspace& workspace, const P256Key& init_key,
                                        ConstSlice<u8> reference, ConstSlice<u8> input,
                                        DaveWelcomeCandidate* output) noexcept;
-} // namespace maicord
+}

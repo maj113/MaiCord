@@ -21,18 +21,26 @@
 #include "maicord/core/text_bank.hpp"
 #include "maicord/ui/voice/channel_rows.hpp"
 #include "maicord/app/voice/push_to_talk_binding.hpp"
-#include "maicord/app/voice/save_wait.hpp"
 #include "maicord/app/voice/connection_sound.hpp"
 #include "../notifications/notifications.hpp"
 
 #include "maicord/platform/window/key.hpp"
 #include "maicord/app/voice/account_soundboard.hpp"
 #include "../account/account_ui_runtime.hpp"
+#if defined(__ANDROID__)
+#include "../android/call.hpp"
+#include "../android/permissions.hpp"
+#endif
 
 namespace maicord::app_detail {
 namespace {
 constexpr u32 kMenuMute = 0x7a00'0001;
 constexpr u16 kVolumeSteps = 201; // 0..200 %.
+// Preferences that wait for the pointer before the client writes them: a slider drag (save_drag) waits for the mouse
+// button, and a user volume (save_users) waits for its menu. No event tells the client either: the main loop looks on
+// each turn and asks for a turn each kSaveLookMs while a save waits. The look is not account work: the account pump
+// does not run for it.
+constexpr u64 kSaveLookMs = 250;
 struct VoiceUi {
     VoicePreferences preferences;
     UiVoicePanelView view;
@@ -41,8 +49,7 @@ struct VoiceUi {
     u64 pushed_user;
     u64 status_at_ms;
     u64 menu_user;
-    bool loaded, dirty, monitor, mute_before_deafen, menu_dragging;
-    VoiceSaveWait save_wait;
+    bool loaded, dirty, monitor, mute_before_deafen, menu_dragging, save_drag, save_users;
     VoiceConnectionSoundTracker sound;
     char menu_label[48];
     u32 menu_label_bytes;
@@ -53,8 +60,7 @@ const UiRect* footer() noexcept {
     static UiRect rectangle;
     const auto* node =
         ui_scene_node(g_app.shell_scene, UiSemantic::channel_footer);
-    if (!node || !g_app.account_ui || g_app.login.visible)
-        return nullptr;
+    if (!node || !g_app.account_ui || g_app.login.visible) return nullptr;
     rectangle = node->rectangle;
     return &rectangle;
 }
@@ -63,44 +69,31 @@ void save() noexcept {
         log_write(LogLevel::warning, "voice", "preferences_save_failed");
 }
 void ensure_loaded() noexcept {
-    if (voice.loaded)
-        return;
+    if (voice.loaded) return;
     voice.loaded = true;
     voice.preferences = voice_preferences_defaults();
     voice_preferences_load(&voice.preferences);
     voice.dirty = true;
 }
-// Desired self state for the current call (or the next join).
-bool request(u64 guild_id, u64 channel_id) noexcept {
+void request(u64 guild_id, u64 channel_id) noexcept {
     auto& h = g_app.account;
     // A stage connection may run without DAVE; the module needs the kind.
-    const auto* channel = g_app.account_ui && channel_id
-                              ? chat_state_store_find_channel(g_app.account_ui->chat_state, channel_id)
-                              : nullptr;
     const GatewayVoiceStateUpdate state{guild_id, channel_id, voice.preferences.self_mute,
-                                        voice.preferences.self_deaf, false,
-                                        channel && channel->guild_id && channel->type == 13};
-    if (!h.instance || !account_module_voice_request(h.instance, &state)) {
+                                        voice.preferences.self_deaf, false, application_stage_channel(channel_id)};
+    if (!h.instance || !account_module_voice_request(h.instance, &state))
         log_write(LogLevel::warning, "voice", channel_id ? "request_rejected" : "leave_rejected");
-        return false;
-    }
-    return true;
 }
 void apply_self_state() noexcept {
-    if (const auto* s = application_voice_call())
-        request(s->guild_id, s->channel_id);
+    if (const auto* s = application_voice_call()) request(s->guild_id, s->channel_id);
 }
 void push() noexcept {
     auto& h = g_app.account;
-    if (!h.instance)
-        return;
+    if (!h.instance) return;
     VoiceAudioSettings settings = voice.preferences.audio;
     settings.monitor = voice.monitor;
     const u64 user = g_app.account_ui ? g_app.account_ui->voice_session.user_id : 0;
-    if (!voice.dirty && h.instance == voice.pushed_instance && user == voice.pushed_user)
-        return;
-    if (!account_module_voice_audio_configure(h.instance, &settings))
-        return;
+    if (!voice.dirty && h.instance == voice.pushed_instance && user == voice.pushed_user) return;
+    if (!account_module_voice_audio_configure(h.instance, &settings)) return;
     SoundboardAudioCommand soundboard{};
     soundboard.operation = SoundboardAudioOperation::configure;
     soundboard.muted = voice.preferences.soundboard_muted;
@@ -143,7 +136,6 @@ void refresh_view() noexcept {
     next.self_deaf = voice.preferences.self_deaf;
     next.server_mute = joined && (s->flags & gateway_voice_mute);
     next.server_deaf = joined && (s->flags & gateway_voice_deaf);
-    // The worker publishes the speaker list and the microphone state with each change.
     next.speaking = joined && (gateway_voice_self_speaking(*s) || s->transmitting);
     const UiCallShare share = joined ? application_go_live_share(s->channel_id) : UiCallShare::unavailable;
     next.share_enabled = share == UiCallShare::available || share == UiCallShare::live;
@@ -155,18 +147,13 @@ void refresh_view() noexcept {
     // Stage channels play no connection sound, as in the official client. A sound needs a new state or channel, so
     // only then does the channel kind need a look.
     bool stage = voice.sound.stage;
-    if (next.state != voice.view.state || next.channel_id != voice.view.channel_id) {
-        const auto* channel = joined && g_app.account_ui
-                                  ? chat_state_store_find_channel(g_app.account_ui->chat_state, s->channel_id)
-                                  : nullptr;
-        stage = channel && channel->guild_id && channel->type == 13;
-    }
+    if (next.state != voice.view.state || next.channel_id != voice.view.channel_id)
+        stage = application_stage_channel(next.channel_id);
     const auto sound = voice_connection_sound_step(&voice.sound, next.channel_id, joined ? s->generation : 0, stage,
                                                    next.state);
     if (sound != VoiceConnectionSound::none)
         application_notifications_voice_sound(&g_app, sound, voice.preferences.connection_sound_volume);
     if (next.state != voice.view.state) {
-        // The panel's "Couldn't connect" state, with the worker's reasons.
         LogEvent line("panel_state");
         line.field("state", static_cast<u64>(next.state));
         const bool failed = next.state == UiVoicePanelState::failed;
@@ -181,27 +168,36 @@ void refresh_view() noexcept {
                         (next.state == UiVoicePanelState::hidden || voice.view.state == UiVoicePanelState::hidden);
     if (!same_view(next, voice.view)) {
         voice.view = next;
-        if (layout)
-            synchronize_shell_layout();
+#if defined(MAICORD_TOUCH_SHELL)
+        // The touch rail badges the server of the call you are in (presentation.cpp).
+        const u64 guild = next.state != UiVoicePanelState::hidden ? next.guild_id : 0;
+        if (g_app.guild_rail_scene.touch_voice_guild != guild) {
+            g_app.guild_rail_scene.touch_voice_guild = guild;
+            g_app.renderer.retained_presentation.valid = false;
+        }
+#endif
+        if (layout) synchronize_shell_layout();
         application_repaint();
     }
 }
 UiVoiceControl hit(float x, float y) noexcept {
+#if defined(__ANDROID__)
+    // A phone has no voice card or You Bar voice buttons: the call collapses to its floating tile (call.cpp).
+    static_cast<void>(x), static_cast<void>(y);
+    return UiVoiceControl::none;
+#else
     const UiRect* rectangle = footer();
     return rectangle ? ui_voice_hit(*rectangle, voice.view, x, y) : UiVoiceControl::none;
+#endif
 }
 void set_user(u64 user_id, u32 gain, bool muted) noexcept {
     auto& h = g_app.account;
     voice_preferences_set_user(&voice.preferences, user_id, gain, muted);
-    voice.save_wait.users = true;
-    if (h.instance)
-        account_module_voice_user_audio(h.instance, user_id, gain, muted);
+    voice.save_users = true;
+    if (h.instance) account_module_voice_user_audio(h.instance, user_id, gain, muted);
 }
-bool menu_open() noexcept {
-    return voice.menu_user && g_app.popup_scene.active && g_app.popup_scene.owner_id == voice.menu_user &&
-           g_app.popup_owner_kind == PopupOwnerKind::member && g_app.popup_scene.feedback.slider_count;
+bool menu_open() noexcept { return volume_menu_open(voice.menu_user, PopupOwnerKind::member); }
 }
-} // namespace
 
 const GatewayClientVoiceSnapshot* application_voice_call() noexcept {
     const auto* s = g_app.account_ui ? &g_app.account_ui->voice_session : nullptr;
@@ -211,8 +207,7 @@ const GatewayClientVoiceSnapshot* application_voice_call() noexcept {
 
 void application_voice_pump() noexcept {
     ensure_loaded();
-    if (g_app.account_ui)
-        g_app.account_ui->navigation_view.voice_panel = &voice.view;
+    if (g_app.account_ui) g_app.account_ui->navigation_view.voice_panel = &voice.view;
     push();
     application_notifications_voice_sounds(&g_app, voice.preferences.connection_sounds);
     auto& h = g_app.account;
@@ -221,11 +216,9 @@ void application_voice_pump() noexcept {
     // Only the microphone test polls the audio status (the level meter). A call reads the voice snapshot.
     if (h.instance && voice.monitor && now >= voice.status_at_ms) {
         VoiceAudioStatus status{};
-        if (account_module_voice_audio_status(h.instance, &status))
-            voice.status = status;
+        if (account_module_voice_audio_status(h.instance, &status)) voice.status = status;
         voice.status_at_ms = now + 30;
-    } else if (!voice.monitor)
-        reset_value(&voice.status);
+    } else if (!voice.monitor) reset_value(&voice.status);
     refresh_view();
     voice_push_to_talk_binding_update(call, voice.preferences.audio.mode, voice.preferences.audio.push_to_talk_key);
     application_voice_channels_pump();
@@ -233,6 +226,9 @@ void application_voice_pump() noexcept {
     application_call_voice_pump();
     application_stage_pump();
     application_go_live_pump();
+#if defined(__ANDROID__)
+    application_android_call_pump();
+#endif
 }
 
 u64 application_voice_next_wake() noexcept {
@@ -241,18 +237,23 @@ u64 application_voice_next_wake() noexcept {
 }
 
 void application_voice_save_tick() noexcept {
-    auto& wait = voice.save_wait;
-    if ((wait.drag || wait.users) &&
-        voice_save_look(&wait, window_key_down(key::lbutton), menu_open() || voice.menu_dragging))
-        save();
+    const bool drag = voice.save_drag && !window_key_down(key::lbutton);
+    const bool users = voice.save_users && !menu_open() && !voice.menu_dragging;
+    if (drag) voice.save_drag = false;
+    if (users) voice.save_users = false;
+    if (drag || users) save();
 }
 
 u64 application_voice_save_next_wake() noexcept {
-    return voice_save_next_look(voice.save_wait, clock_monotonic_milliseconds());
+    return voice.save_drag || voice.save_users ? clock_monotonic_milliseconds() + kSaveLookMs : 0;
 }
 
 float application_voice_panel_reserve() noexcept {
+#if defined(__ANDROID__)
+    return 0; // no voice card over a phone's You Bar (hit)
+#else
     return g_app.account_ui ? ui_voice_panel_reserve(&voice.view) : 0;
+#endif
 }
 
 bool application_voice_join(u64 guild_id, u64 channel_id) noexcept {
@@ -260,20 +261,18 @@ bool application_voice_join(u64 guild_id, u64 channel_id) noexcept {
     const auto* channel = g_app.account_ui && channel_id
                               ? chat_state_store_find_channel(g_app.account_ui->chat_state, channel_id)
                               : nullptr;
-    if (!channel_id || (!guild_id && !(channel && channel_is_private(channel->type))))
-        return false;
+    if (!channel_id || (!guild_id && !(channel && channel_is_private(channel->type)))) return false;
     // As in the official client, a voice channel opens its call view.
     const auto* s = application_voice_call();
     const bool joined = s && s->channel_id == channel_id;
     // As in the official client, a full channel opens this dialog and the client stays where it is.
     if (!joined && channel &&
         channel_voice_full(*channel, voice_state_store_channel(g_app.account_ui->voice_states, channel_id).count)) {
-        application_text_form_notice(utf8_literal("Channel is full"),
-                                     utf8_literal("Sorry, this channel has the max number of people!"));
+        application_text_form_notice(utf8_literal("The channel is full"),
+                                     utf8_literal("No one else can join this voice channel now."));
         return true;
     }
-    if (!joined)
-        request(guild_id, channel_id);
+    if (!joined) request(guild_id, channel_id);
     application_call_open(channel_id, 0);
     return true;
 }
@@ -282,8 +281,7 @@ bool application_voice_leave() noexcept {
     // Disconnecting returns to the text channel at once, as in the official client.
     application_call_close();
     const auto* s = application_voice_call();
-    if (!s)
-        return true;
+    if (!s) return true;
     request(s->guild_id, 0);
     return true;
 }
@@ -293,11 +291,15 @@ bool application_voice_toggle_mute() noexcept {
     auto& p = voice.preferences;
     if (p.self_deaf) // Unmuting while deafened also undeafens, as in the official client.
         p.self_deaf = p.self_mute = false;
-    else
-        p.self_mute = !p.self_mute;
+    else p.self_mute = !p.self_mute;
     save();
     apply_self_state();
     refresh_view();
+#if defined(__ANDROID__)
+    // An unmute in a call asks again for a microphone it may not use (Discord's handleToggleSelfMute).
+    if (!p.self_mute && application_voice_call())
+        application_android_permission(AndroidPermissionUse::call_microphone);
+#endif
     return true;
 }
 
@@ -317,23 +319,16 @@ bool application_voice_toggle_deafen() noexcept {
     return true;
 }
 
-UiVoicePanelView application_voice_view() noexcept {
-    return voice.view;
-}
+UiVoicePanelView application_voice_view() noexcept { return voice.view; }
 
 bool application_voice_shell_click(float x, float y) noexcept {
-    if (application_voice_channels_click(x, y))
-        return true;
+    if (application_voice_channels_click(x, y)) return true;
     switch (hit(x, y)) {
-    case UiVoiceControl::mute:
-        return application_voice_toggle_mute();
-    case UiVoiceControl::deafen:
-        return application_voice_toggle_deafen();
-    case UiVoiceControl::disconnect:
-        return application_voice_leave();
+    case UiVoiceControl::mute: return application_voice_toggle_mute();
+    case UiVoiceControl::deafen: return application_voice_toggle_deafen();
+    case UiVoiceControl::disconnect: return application_voice_leave();
     case UiVoiceControl::channel:
-        if (const auto* s = application_voice_call())
-            application_call_open(s->channel_id, 0); // The voice card opens the call view.
+        if (const auto* s = application_voice_call()) application_call_open(s->channel_id, 0);
         return true;
     case UiVoiceControl::screen_share: {
         // A disabled button still takes its click (its tooltip says why).
@@ -341,15 +336,13 @@ bool application_voice_shell_click(float x, float y) noexcept {
             application_go_live_button(ui_voice_panel_screen_share(ui_voice_panel_rectangle(*rectangle), voice.view));
         return true;
     }
-    default:
-        return false;
+    default: return false;
     }
 }
 
 const VoiceState* application_voice_participant_at(float x, float y, UiRect* row, UiRect* live) noexcept {
     const auto& scene = g_app.shell_navigation_scene;
-    if (!scene.active || !g_app.account_ui || !ui_rect_contains(scene.viewport, x, y))
-        return nullptr;
+    if (!scene.active || !g_app.account_ui || !ui_rect_contains(scene.viewport, x, y)) return nullptr;
     for (u32 i = 0; i < scene.count; ++i) {
         const auto& channel_row = scene.rows[i];
         const auto* layout = channel_row.view.voice_count ? shell_navigation_scene_layout_node(scene, channel_row) : nullptr;
@@ -357,14 +350,10 @@ const VoiceState* application_voice_participant_at(float x, float y, UiRect* row
         const UiVoiceParticipants users = ui_voice_participants(channel_row.view, g_app.account_ui->voice_states);
         for (u32 j = 0; layout && ui_voice_participant_row(channel_row.view, layout->rectangle, users, j, &user);
              ++j) {
-            // Rows scrolled under the list's edges are not hoverable.
             const UiRect visible = ui_rect_intersection(user.row, scene.viewport);
-            if (!ui_rect_contains(visible, x, y))
-                continue;
-            if (row)
-                *row = visible;
-            if (live)
-                *live = ui_rect_intersection(user.live, scene.viewport);
+            if (!ui_rect_contains(visible, x, y)) continue;
+            if (row) *row = visible;
+            if (live) *live = ui_rect_intersection(user.live, scene.viewport);
             return user.state;
         }
     }
@@ -372,8 +361,7 @@ const VoiceState* application_voice_participant_at(float x, float y, UiRect* row
 }
 
 bool application_voice_shell_hover(float x, float y) noexcept {
-    if (application_voice_channels_hover(x, y))
-        return true;
+    if (application_voice_channels_hover(x, y)) return true;
     const auto control = hit(x, y);
     if (control != voice.view.hovered) {
         voice.view.hovered = control;
@@ -415,7 +403,7 @@ Utf8View control_label(UiVoiceControl control, const UiRect& footer, UiRect* are
         return {};
     }
 }
-} // namespace
+}
 
 Utf8View application_voice_tooltip(float x, float y, UiRect* anchor, u32* identity) noexcept {
     const UiRect* rectangle = footer();
@@ -423,8 +411,7 @@ Utf8View application_voice_tooltip(float x, float y, UiRect* anchor, u32* identi
     const auto& v = voice.view;
     UiRect area{};
     const Utf8View label = rectangle ? control_label(control, *rectangle, &area) : Utf8View{};
-    if (!label.bytes)
-        return {};
+    if (!label.bytes) return {};
     *anchor = area;
     *identity = static_cast<u32>(control) * 4 + (v.self_mute ? 1 : 0) + (v.self_deaf ? 2 : 0) +
                 (control == UiVoiceControl::screen_share ? (v.share_live ? 64u : 0u) + (v.share_enabled ? 128u : 0u)
@@ -434,16 +421,14 @@ Utf8View application_voice_tooltip(float x, float y, UiRect* anchor, u32* identi
 
 u32 application_voice_card_controls(VoiceCardControl* output, u32 capacity) noexcept {
     const UiRect* rectangle = footer();
-    if (!rectangle || voice.view.state == UiVoicePanelState::hidden)
-        return 0;
+    if (!rectangle || voice.view.state == UiVoicePanelState::hidden) return 0;
     static constexpr UiVoiceControl kCard[]{UiVoiceControl::channel, UiVoiceControl::screen_share,
                                             UiVoiceControl::disconnect};
     u32 count = 0;
     for (const auto control : kCard) {
         UiRect area{};
         const Utf8View label = control_label(control, *rectangle, &area);
-        if (!label.bytes || !ui_rect_has_area(area) || count == capacity)
-            continue;
+        if (!label.bytes || !ui_rect_has_area(area) || count == capacity) continue;
         const bool share = control == UiVoiceControl::screen_share;
         output[count++] = {area, label, static_cast<u8>(control), !share || voice.view.share_enabled};
     }
@@ -452,13 +437,11 @@ u32 application_voice_card_controls(VoiceCardControl* output, u32 capacity) noex
 
 bool application_voice_context_at(float x, float y, UiRect anchor) noexcept {
     const auto* participant = application_voice_participant_at(x, y, nullptr, nullptr);
-    if (!participant)
-        return false;
+    if (!participant) return false;
     const u64 guild_id = participant->guild_id, user_id = participant->user_id;
     ensure_loaded();
     const bool self = user_id == g_app.account_ui->chat_state.self_user_id;
     const auto audio = voice_preferences_user(voice.preferences, user_id);
-    // Local mute and the volume slider lead the shared user menu.
     PopupItem mute{utf8_literal("Mute"), kMenuMute,
                    static_cast<u16>(popup_item_enabled | (audio.muted ? popup_item_checked : 0)), 0};
     voice.menu_label_bytes =
@@ -478,9 +461,7 @@ bool application_voice_context_at(float x, float y, UiRect anchor) noexcept {
     return true;
 }
 
-bool application_voice_menu_action(u32 action) noexcept {
-    return action == kMenuMute;
-}
+bool application_voice_menu_action(u32 action) noexcept { return action == kMenuMute; }
 
 bool application_voice_menu_activate(u32 action) noexcept {
     if (action == kMenuMute && menu_open()) {
@@ -521,10 +502,17 @@ u32 volume_menu_text(char (&label)[48], Utf8View subject, u32 percent) noexcept 
     return text.used;
 }
 
-void volume_menu_label(const char* text, u32 bytes) noexcept {
-    popup_scene_set_feedback(&g_app.popup_scene, {text, bytes});
+u32 volume_menu_label(char (&label)[48], Utf8View subject, u32 percent) noexcept {
+    const u32 bytes = volume_menu_text(label, subject, percent);
+    popup_scene_set_feedback(&g_app.popup_scene, {label, bytes});
     refresh_popup_text();
     application_repaint();
+    return bytes;
+}
+
+bool volume_menu_open(u64 owner, PopupOwnerKind kind) noexcept {
+    return owner && g_app.popup_scene.active && g_app.popup_scene.owner_id == owner && g_app.popup_owner_kind == kind &&
+           g_app.popup_scene.feedback.slider_count;
 }
 
 bool application_voice_menu_pointer(float x, float y, bool press) noexcept {
@@ -537,8 +525,7 @@ bool application_voice_menu_pointer(float x, float y, bool press) noexcept {
     if (result == VolumeMenuPointer::moved) {
         const auto audio = voice_preferences_user(voice.preferences, voice.menu_user);
         set_user(voice.menu_user, gain, audio.muted);
-        voice.menu_label_bytes = volume_menu_text(voice.menu_label, utf8_literal("User volume"), gain);
-        volume_menu_label(voice.menu_label, voice.menu_label_bytes);
+        voice.menu_label_bytes = volume_menu_label(voice.menu_label, utf8_literal("User volume"), gain);
     }
     return result != VolumeMenuPointer::ignored;
 }
@@ -551,21 +538,17 @@ VoicePreferences& application_voice_preferences() noexcept {
 void application_voice_settings_changed(bool persist) noexcept {
     voice.dirty = true;
     push();
-    voice.save_wait.drag = !persist; // Slider drag: saved once the button is released.
-    if (persist)
-        save();
+    voice.save_drag = !persist; // Slider drag: saved once the button is released.
+    if (persist) save();
 }
 
 void application_voice_set_monitor(bool enabled) noexcept {
-    if (voice.monitor == enabled)
-        return;
+    if (voice.monitor == enabled) return;
     voice.monitor = enabled;
     voice.dirty = true;
     voice.status_at_ms = 0;
     push();
 }
 
-VoiceAudioStatus application_voice_status() noexcept {
-    return voice.status;
+VoiceAudioStatus application_voice_status() noexcept { return voice.status; }
 }
-} // namespace maicord::app_detail

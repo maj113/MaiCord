@@ -15,18 +15,12 @@ DavePackageError produce(KdfSha256Workspace& workspace, const P256Key& signing, 
                          DaveKeyPackage& candidate) noexcept {
     u8 init[65], leaf[65], signature_key[65], identity[8];
     auto key = p256_generate(&candidate.init_key, P256Kind::ecdh);
-    if (key.ok())
-        key = p256_generate(&candidate.leaf_key, P256Kind::ecdh);
-    if (key.ok())
-        key = p256_export_public(candidate.init_key, {init, 65});
-    if (key.ok())
-        key = p256_export_public(candidate.leaf_key, {leaf, 65});
-    if (key.ok())
-        key = p256_export_public(signing, {signature_key, 65});
-    if (!key.ok())
-        return DavePackageError::key_failure;
-    if (bytes_equal(init, leaf, 65))
-        return DavePackageError::key_reuse;
+    if (key.ok()) key = p256_generate(&candidate.leaf_key, P256Kind::ecdh);
+    if (key.ok()) key = p256_export_public(candidate.init_key, {init, 65});
+    if (key.ok()) key = p256_export_public(candidate.leaf_key, {leaf, 65});
+    if (key.ok()) key = p256_export_public(signing, {signature_key, 65});
+    if (!key.ok()) return DavePackageError::key_failure;
+    if (bytes_equal(init, leaf, 65)) return DavePackageError::key_reuse;
     byte_store_le64(identity, byte_swap(user_id));
     static constexpr u8 one[]{0, 1}, two[]{0, 2};
     MlsKeyPackageView view{};
@@ -42,23 +36,17 @@ DavePackageError produce(KdfSha256Workspace& workspace, const P256Key& signing, 
     view.leaf.source = MlsLeafSource::key_package;
     view.leaf.not_after = ~u64{0};
     auto encoded = mls_encode_tbs(view.leaf, {candidate.wire, sizeof(candidate.wire)});
-    if (!encoded.ok())
-        return DavePackageError::encode_failure;
+    if (!encoded.ok()) return DavePackageError::encode_failure;
     u8 signature[72];
     auto signed_result = mls_sign_with_label(workspace, signing, text_bytes("LeafNodeTBS"),
                                              {candidate.wire, encoded.bytes}, {}, {signature, 72});
-    if (!signed_result.ok())
-        return signature_failure(signed_result.error);
+    if (!signed_result.ok()) return signature_failure(signed_result.error);
     view.leaf.signature = {signature, signed_result.bytes};
     encoded = mls_encode_tbs(view, {candidate.wire, sizeof(candidate.wire)});
-    if (!encoded.ok())
-        return DavePackageError::encode_failure;
-    // The leaf signature is already in the package TBS. Reuse its temporary
-    // buffer for the outer signature rather than retaining a second scratch.
+    if (!encoded.ok()) return DavePackageError::encode_failure;
     signed_result = mls_sign_with_label(workspace, signing, text_bytes("KeyPackageTBS"),
                                         {candidate.wire, encoded.bytes}, {}, {signature, 72});
-    if (!signed_result.ok())
-        return signature_failure(signed_result.error);
+    if (!signed_result.ok()) return signature_failure(signed_result.error);
     u8 prefix[4];
     const u32 prefix_bytes = mls_vector_length(signed_result.bytes, prefix);
     if (!prefix_bytes || encoded.bytes > sizeof(candidate.wire) ||
@@ -69,16 +57,16 @@ DavePackageError produce(KdfSha256Workspace& workspace, const P256Key& signing, 
     candidate.bytes = encoded.bytes + prefix_bytes + signed_result.bytes;
     const auto hashed = mls_reference_hash(workspace, text_bytes("MLS 1.0 KeyPackage Reference"),
                                            {candidate.wire, candidate.bytes}, {candidate.reference, 32});
-    if (!hashed.ok())
-        return DavePackageError::hash_failure;
+    if (!hashed.ok()) return DavePackageError::hash_failure;
     candidate.user_id = user_id;
     return DavePackageError::none;
 }
-} // namespace
+}
 void dave_key_package_release(DaveKeyPackage* package) noexcept {
     p256_release(&package->init_key);
     p256_release(&package->leaf_key);
-    secure_clear_bytes(package, sizeof(*package));
+    // The private keys stay in the system library; the rest is the public KeyPackage.
+    reset_value(package);
 }
 DavePackageResult dave_key_package_create(KdfSha256Workspace& workspace, const P256Key& signing,
                                           u64 user_id, DaveKeyPackage* output) noexcept {
@@ -87,12 +75,8 @@ DavePackageResult dave_key_package_create(KdfSha256Workspace& workspace, const P
     // else.
     DaveKeyPackage candidate{};
     const DavePackageResult result{produce(workspace, signing, user_id, candidate)};
-    if (result.ok()) {
-        copy_value(output, candidate);
-        // Transfer handles, then erase only the local descriptor/public bytes.
-        secure_clear_bytes(&candidate, sizeof(candidate));
-    } else
-        dave_key_package_release(&candidate);
+    if (result.ok()) copy_value(output, candidate);
+    else dave_key_package_release(&candidate);
     return result;
 }
-} // namespace maicord
+}

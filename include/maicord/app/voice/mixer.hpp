@@ -12,4 +12,4 @@ i16 voice_mixer_soft_clip(i32 sample) noexcept;
 void voice_mixer_finish(ConstSlice<i32> mix, Slice<i16> output) noexcept;
 // Mean absolute amplitude of a non-empty buffer, for speaking detection.
 u32 voice_pcm_level(ConstSlice<i16> pcm) noexcept;
-} // namespace maicord
+}

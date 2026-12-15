@@ -5,7 +5,7 @@
 namespace maicord {
 // One sender/MLS epoch, shared by its audio/video, owned exclusively by the
 // voice worker. Zero-initialize; never copy. Internal allocation contains the
-// next secret and retained generation keys in locked memory. Frame keys are
+// next secret and retained generation keys in secure memory. Frame keys are
 // expanded on demand, then reused. No per-frame allocation on a cache hit.
 // This owner is independent of RTP SSRC/transport reconnects. The caller binds
 // the MLS-exported seed to the authenticated sender and discards replaced epochs.
@@ -36,9 +36,9 @@ bool dave_receive_epoch_initialize(DaveReceiveEpoch* epoch, ConstSlice<u8> expor
                                    u64 now_ms) noexcept;
 void dave_receive_epoch_release(DaveReceiveEpoch* epoch) noexcept;
 // Monotonic non-decreasing milliseconds, same clock as initialization. The
-// parent (dave_receive_sender_open) owns epoch expiry: it parsed the frame, checked the capacity of output/scratch
-// (the caller's own buffers, distinct from this owner and the KDF workspace), and drops an
-// expired epoch before calling. Frame output/scratch rules follow
+// parent (dave_receive_sender_open) owns epoch expiry: it parsed the frame, checked the capacity of output
+// (the caller's own buffer, distinct from this owner and the KDF workspace), and drops an
+// expired epoch before calling. Frame output rules follow
 // dave_frame_open. Keys derived on a failed attempt may be kept;
 // only authentication advances newest_generation and replay or expires old keys.
 // A resource/provider failure may keep completed intermediate derivations so a
@@ -46,6 +46,5 @@ void dave_receive_epoch_release(DaveReceiveEpoch* epoch) noexcept;
 // usable unless the result is none. This does not choose epochs, allow
 // passthrough/silence, or implement MLS/exporter/signaling policy.
 DaveEpochError dave_receive_epoch_open(DaveReceiveEpoch& epoch, KdfSha256Workspace& workspace,
-                                       const DaveFrameView& frame, u64 now_ms, u8* scratch,
-                                       u8* output) noexcept;
-} // namespace maicord
+                                       const DaveFrameView& frame, u64 now_ms, u8* output) noexcept;
+}

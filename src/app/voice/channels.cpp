@@ -38,20 +38,13 @@ struct VoiceChannels {
 };
 VoiceChannels vc{};
 
-enum class Target : u8 {
-    none,
-    status,
-    invite,
-    invite_close
-};
+enum class Target : u8 { none, status, invite, invite_close };
 struct Hit {
     Target target;
     u64 channel_id;
 };
 
-ChatStateStore* chat() noexcept {
-    return g_app.account_ui ? &g_app.account_ui->chat_state : nullptr;
-}
+ChatStateStore* chat() noexcept { return g_app.account_ui ? &g_app.account_ui->chat_state : nullptr; }
 const ChannelRecord* voice_channel(u64 channel_id) noexcept {
     const auto* state = chat();
     const auto* channel = state && channel_id ? chat_state_store_find_channel(*state, channel_id) : nullptr;
@@ -70,7 +63,6 @@ void settle_info() noexcept {
         bump();
     }
 }
-// The invite row ended (dismissed or timed out).
 void hide_invite() noexcept {
     vc.extras.invite_channel_id = 0;
     vc.extras.invite_hovered = vc.extras.invite_close_hovered = false;
@@ -86,8 +78,7 @@ bool apply_entry(void* opaque, const VoiceChannelInfoEntry& entry) noexcept {
     return true;
 }
 void decode(VoiceChannelInfoEvent kind, const ConstSlice<u8>& payload) noexcept {
-    if (!payload.data || !payload.count || !g_app.account_ui)
-        return;
+    if (!payload.data || !payload.count || !g_app.account_ui) return;
     const Utf8View data{reinterpret_cast<const char*>(payload.data), payload.count};
     const Slice<u32> structurals{g_app.account_ui->message_history_page_structurals,
                                  kMessageHistoryPageStructuralCount};
@@ -112,16 +103,14 @@ void decode(VoiceChannelInfoEvent kind, const ConstSlice<u8>& payload) noexcept 
 inline void request_selected_guild() noexcept {
     const auto* state = chat();
     const u64 guild = state && !state->home_selected ? state->selected_guild_id : 0;
-    if (!guild || (guild == vc.asked_guild && vc.asked_session == vc.session))
-        return;
+    if (!guild || (guild == vc.asked_guild && vc.asked_session == vc.session)) return;
     // A guild without voice channels is looked at again after channel changes.
     if (guild == vc.skipped_guild && vc.skipped_session == vc.session &&
         vc.skipped_mutations == state->channel_mutations)
         return;
     auto& host = g_app.account;
     const auto* record = chat_state_store_find_guild(*state, guild);
-    if (!record || record->unavailable || !host.instance)
-        return;
+    if (!record || record->unavailable || !host.instance) return;
     bool voice = false;
     for (auto* channel = chat_state_store_first_guild_channel(*state, guild); channel && !voice;
          channel = chat_state_store_next_guild_channel(*state, *channel))
@@ -145,8 +134,7 @@ inline void follow_connection() noexcept {
     const u64 status = joined && can(*joined, kPermissionSetVoiceChannelStatus) ? joined->id : 0;
     const u64 invite =
         connected && can(*joined, kPermissionCreateInvite) ? ui_voice_invite_channel(vc.invite) : 0;
-    if (status == vc.extras.status_channel_id && invite == vc.extras.invite_channel_id)
-        return;
+    if (status == vc.extras.status_channel_id && invite == vc.extras.invite_channel_id) return;
     vc.extras.status_channel_id = status;
     vc.extras.invite_channel_id = invite;
     bump();
@@ -158,16 +146,13 @@ bool on_screen(const UiRect& rectangle) noexcept {
 
 Hit hit(float x, float y) noexcept {
     const auto& scene = g_app.shell_navigation_scene;
-    if (!scene.active || !g_app.account_ui || !ui_rect_contains(scene.viewport, x, y))
-        return {};
+    if (!scene.active || !g_app.account_ui || !ui_rect_contains(scene.viewport, x, y)) return {};
     for (u32 i = 0; i < scene.count; ++i) {
         const auto& row = scene.rows[i].view;
         const bool status = row.voice_subtitle && row.id == vc.extras.status_channel_id;
-        if (!status && !row.voice_invite)
-            continue;
+        if (!status && !row.voice_invite) continue;
         const auto* layout = shell_navigation_scene_layout_node(scene, scene.rows[i]);
-        if (!layout)
-            continue;
+        if (!layout) continue;
         if (status && ui_rect_contains(ui_voice_status_rectangle(row, layout->rectangle), x, y))
             return {Target::status, row.id};
         UiVoiceInviteRow invite{};
@@ -194,14 +179,12 @@ void form_notice(Utf8View text) noexcept {
 }
 bool form_save(TextFormOwnerKey key, Utf8View text) noexcept {
     auto& f = vc.form;
-    if (!form_valid(key) || f.sending)
-        return false;
+    if (!form_valid(key) || f.sending) return false;
     if (!stage_voice_status_valid(text)) {
         form_notice(utf8_literal("A status is one line of up to 500 characters."));
         return false;
     }
-    if (utf8_equal(text, current_status(f.channel_id)))
-        return true;
+    if (utf8_equal(text, current_status(f.channel_id))) return true;
     if (!application_stage_queue_voice_status(f.guild_id, f.channel_id, text)) {
         form_notice(utf8_literal("Couldn't set the status. Try again."));
         return false;
@@ -216,18 +199,15 @@ ApplicationTextFormProgress form_progress(TextFormOwnerKey key) noexcept {
     view.complete = vc.form.done || !form_valid(key);
     view.status = vc.form.status;
     view.editable = view.can_accept = !vc.form.sending;
-    if (vc.form.sending)
-        view.accept = utf8_literal("Saving");
+    if (vc.form.sending) view.accept = utf8_literal("Saving");
     return view;
 }
 void form_closed(TextFormOwnerKey key) noexcept {
-    if (key.scope == vc.form.serial)
-        reset_value(&vc.form);
+    if (key.scope == vc.form.serial) reset_value(&vc.form);
 }
 inline void open_status_form(u64 channel_id) noexcept {
     const auto* channel = voice_channel(channel_id);
-    if (!channel || g_app.text_form)
-        return;
+    if (!channel || g_app.text_form) return;
     reset_value(&vc.form);
     vc.form.serial = ++vc.form_serial;
     vc.form.channel_id = channel->id;
@@ -248,27 +228,23 @@ inline void open_status_form(u64 channel_id) noexcept {
     request.maximum_codepoints = kStageVoiceStatusMaximumCodepoints;
     request.maximum_bytes = kStageVoiceStatusMaximumBytes;
     request.single_line = true;
-    if (!application_text_form_open(request))
-        reset_value(&vc.form);
+    if (!application_text_form_open(request)) reset_value(&vc.form);
 }
-} // namespace
+}
 
 void application_voice_channels_gateway(const GatewayClientEvent& event, ConstSlice<u8> payload) noexcept {
     if (event.kind == GatewayClientEventKind::ready || event.kind == GatewayClientEventKind::resumed) {
-        ++vc.session; // The worker may ask every guild again.
+        ++vc.session;
         return;
     }
-    if (event.kind != GatewayClientEventKind::dispatch)
-        return;
+    if (event.kind != GatewayClientEventKind::dispatch) return;
     switch (event.dispatch_kind) {
     case GatewayClientDispatchKind::guild_create:
-        if (event.state.id == vc.asked_guild)
-            vc.asked_guild = 0;
+        if (event.state.id == vc.asked_guild) vc.asked_guild = 0;
         break;
     case GatewayClientDispatchKind::guild_delete:
         voice_channel_info_store_clear_guild(&vc.info, event.state.id);
-        if (event.state.id == vc.asked_guild)
-            vc.asked_guild = 0;
+        if (event.state.id == vc.asked_guild) vc.asked_guild = 0;
         break;
     case GatewayClientDispatchKind::channel_delete:
         voice_channel_info_store_remove(&vc.info, event.state.id);
@@ -282,15 +258,13 @@ void application_voice_channels_gateway(const GatewayClientEvent& event, ConstSl
     case GatewayClientDispatchKind::voice_channel_status_update:
         decode(VoiceChannelInfoEvent::status_update, payload);
         break;
-    default:
-        return;
+    default: return;
     }
     settle_info();
 }
 
 void application_voice_channels_pump() noexcept {
-    if (!g_app.account_ui)
-        return;
+    if (!g_app.account_ui) return;
     request_selected_guild();
     follow_connection();
     settle_info();
@@ -308,15 +282,13 @@ bool application_voice_channels_click(float x, float y) noexcept {
         open_status_form(target.channel_id);
         return true;
     case Target::invite_close:
-        if (ui_voice_invite_dismiss(&vc.invite))
-            hide_invite();
+        if (ui_voice_invite_dismiss(&vc.invite)) hide_invite();
         return true;
     case Target::invite:
         if (const auto* channel = voice_channel(target.channel_id))
             application_guild_lifecycle_open_invite(channel->guild_id, channel->id);
         return true;
-    default:
-        return false;
+    default: return false;
     }
 }
 
@@ -341,53 +313,45 @@ bool application_voice_channels_hand_cursor(float x, float y) noexcept {
 
 void application_voice_channels_status_result(u64 channel_id, bool ok, u32 status_code) noexcept {
     auto& f = vc.form;
-    if (!f.serial || !f.sending || f.channel_id != channel_id)
-        return;
+    if (!f.serial || !f.sending || f.channel_id != channel_id) return;
     f.sending = false;
     if (ok) {
         f.done = true;
         form_notice({});
         return;
     }
-    form_notice(status_code == 403   ? utf8_literal("You don't have permission to do this.")
+    form_notice(status_code == 403   ? utf8_literal("You are not allowed to do this.")
                 : status_code == 429 ? utf8_literal("Slow down. Try again in a moment.")
                                      : utf8_literal("Couldn't set the status. Try again."));
 }
 
-u64 application_voice_invite_next_wake() noexcept {
-    return ui_voice_invite_next_wake(vc.invite);
-}
+u64 application_voice_invite_next_wake() noexcept { return ui_voice_invite_next_wake(vc.invite); }
 
 void application_voice_invite_tick(u64 now_ms) noexcept {
-    // Runs every loop turn: without an invite row nothing can show.
-    if (!ui_voice_invite_channel(vc.invite))
-        return;
+    if (!ui_voice_invite_channel(vc.invite)) return;
     const bool shown = g_app.window && application_window_shown() &&
                        !renderer_settings_hides_shell(g_app.renderer);
     const auto& scene = g_app.shell_navigation_scene;
     bool invite = false;
     for (u32 i = 0; !invite && shown && scene.active && g_app.account_ui && i < scene.count; ++i) {
         const auto& row = scene.rows[i].view;
-        if (!row.voice_invite)
-            continue;
+        if (!row.voice_invite) continue;
         const auto* layout = shell_navigation_scene_layout_node(scene, scene.rows[i]);
-        if (!layout)
-            continue;
+        if (!layout) continue;
         UiVoiceInviteRow rows{};
         invite = ui_voice_invite_row(row, layout->rectangle, &rows) && on_screen(rows.row);
     }
     // Reduced motion keeps the row until it is dismissed, as in the official client.
     const bool running = invite && !vc.extras.invite_hovered && !application_reduced_motion();
-    if (ui_voice_invite_tick(&vc.invite, now_ms, running))
-        hide_invite();
+    if (ui_voice_invite_tick(&vc.invite, now_ms, running)) hide_invite();
 }
 
 void application_voice_channels_release() noexcept {
     const u64 serial = vc.form_serial;
     const u32 session = vc.session;
-    secure_clear_bytes(&vc, sizeof(vc));
+    clear_bytes(&vc, sizeof(vc));
     vc.form_serial = serial;
     vc.session = session + 1;
     vc.extras.info = &vc.info;
 }
-} // namespace maicord::app_detail
+}

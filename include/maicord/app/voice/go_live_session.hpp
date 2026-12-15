@@ -48,13 +48,13 @@ enum class GoLiveState : u8 {
     idle,
     starting,     // STREAM_CREATE sent; waiting for the stream server.
     connecting,   // The stream connection negotiates (DAVE included).
-    live,         // Media flows.
-    reconnecting, // The stream connection is reconnecting.
-    ended,        // See GoLiveEnd.
+    live,
+    reconnecting,
+    ended,
 };
 enum class GoLiveEnd : u8 {
     none,
-    stopped,             // Local stop.
+    stopped,
     no_hardware_encoder, // The GPU has no hardware encoder the stream accepts (no H.264: cannot stream).
     capture_unavailable, // Nothing can capture on this system, or the source could not be captured.
     capture_denied,      // The system picker was cancelled or capture was refused.
@@ -64,7 +64,7 @@ enum class GoLiveEnd : u8 {
     connection_failed,   // The stream server connection failed for good.
     timeout,             // No STREAM_CREATE / STREAM_SERVER_UPDATE in time.
     deleted,             // STREAM_DELETE for another reason (delete_reason).
-    left_channel,        // The call left the stream's channel.
+    left_channel,
     encoder_failed,      // The encoder or the GPU stopped working.
 };
 inline constexpr u32 kGoLiveViewerIds = 32;
@@ -83,4 +83,4 @@ struct GoLiveSnapshot {
     u8 reserved[4];
 };
 static_assert(sizeof(GoLiveSnapshot) == 320);
-} // namespace maicord
+}

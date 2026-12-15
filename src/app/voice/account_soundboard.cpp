@@ -4,8 +4,6 @@
 #include "maicord/app/voice/playback.hpp"
 #include "maicord/app/net/request_body_bank.hpp"
 #include "maicord/core/memory.hpp"
-#include "maicord/core/scratch_pages.hpp"
-
 
 namespace maicord {
 static_assert(kSoundboardMaximumTargetBytes <= kRestClientMaximumTargetBytes);
@@ -14,33 +12,20 @@ static_assert(kSoundboardCdnTargetBytes <= kCdnMaximumTargetBytes);
 
 namespace {
 SoundboardFileInfo check_file(const SoundboardRequest& request) noexcept {
-    auto* scratch = static_cast<u8*>(
-        commit_pages(kSoundboardProbeScratchBytes));
-    SoundboardFileInfo info{};
-    if (!scratch)
-        info.error = SoundboardFileError::memory;
-    else {
-        info = soundboard_probe_file(request.sound, {scratch, kSoundboardProbeScratchBytes});
-        pages_release(scratch);
-    }
-    if (request.info)
-        *request.info = info;
+    const SoundboardFileInfo info = soundboard_probe_file(request.sound);
+    if (request.info) *request.info = info;
     return info;
 }
 
 inline RestClientSubmitResult submit_create(RestClient* rest, const SoundboardRequest& request,
                                             ConstSlice<u8> target, ConstSlice<u8> reason, u64 request_id) noexcept {
     const auto info = check_file(request);
-    if (!info.ok() || info.format != request.format)
-        return {RestClientSubmitError::invalid_input};
+    if (!info.ok() || info.format != request.format) return {RestClientSubmitError::invalid_input};
     const u32 bytes = soundboard_body_bytes(request);
-    if (!bytes)
-        return {RestClientSubmitError::invalid_input};
-    if (bytes > kRestClientMaximumLargeRequestBodyBytes)
-        return {RestClientSubmitError::body_capacity};
+    if (!bytes) return {RestClientSubmitError::invalid_input};
+    if (bytes > kRestClientMaximumLargeRequestBodyBytes) return {RestClientSubmitError::body_capacity};
     RequestBodyBank body{bytes};
-    if (!body.data)
-        return {RestClientSubmitError::memory};
+    if (!body.data) return {RestClientSubmitError::memory};
     body.used = bytes;
     const auto written = soundboard_write_body(request, body.all());
     RestClientSubmitResult result{RestClientSubmitError::body_capacity};
@@ -57,7 +42,7 @@ inline RestClientSubmitResult submit_create(RestClient* rest, const SoundboardRe
     }
     return result;
 }
-} // namespace
+}
 
 bool account_soundboard_probe(const SoundboardRequest* request) noexcept {
     if (!request || request->operation != SoundboardOperation::probe || !soundboard_request_valid(*request))
@@ -72,8 +57,7 @@ RestClientSubmitResult account_soundboard_submit(RestClient* rest, const Soundbo
         return {RestClientSubmitError::invalid_input};
     u8 target[kSoundboardMaximumTargetBytes];
     const auto path = soundboard_write_target(*request, {target, sizeof(target)});
-    if (!path.ok())
-        return {RestClientSubmitError::target_capacity};
+    if (!path.ok()) return {RestClientSubmitError::target_capacity};
     u8 reason[kRestAuditReasonMaximumEncodedBytes];
     RestAuditReasonResult encoded{0, true};
     const auto method = soundboard_method(request->operation);
@@ -81,8 +65,7 @@ RestClientSubmitResult account_soundboard_submit(RestClient* rest, const Soundbo
         if (method == RestMethod::get || request->operation == SoundboardOperation::send)
             return {RestClientSubmitError::invalid_input};
         encoded = rest_encode_audit_reason(request->reason, {reason, sizeof(reason)});
-        if (!encoded.ok)
-            return {RestClientSubmitError::invalid_input};
+        if (!encoded.ok) return {RestClientSubmitError::invalid_input};
     }
     RestClientSubmitResult result{};
     if (request->operation == SoundboardOperation::create)
@@ -92,10 +75,7 @@ RestClientSubmitResult account_soundboard_submit(RestClient* rest, const Soundbo
         SoundboardWriteResult written{};
         if (soundboard_has_body(request->operation)) {
             written = soundboard_write_body(*request, {body, sizeof(body)});
-            if (!written.ok()) {
-                secure_clear_bytes(reason, encoded.bytes);
-                return {RestClientSubmitError::body_capacity};
-            }
+            if (!written.ok()) return {RestClientSubmitError::body_capacity};
         }
         result = rest_client_submit(rest, {{target, path.bytes},
                                            written.bytes ? ConstSlice<u8>{body, written.bytes}
@@ -105,9 +85,7 @@ RestClientSubmitResult account_soundboard_submit(RestClient* rest, const Soundbo
                                            kRestClientDefaultTimeoutMs,
                                            written.bytes != 0,
                                            {reason, encoded.bytes}});
-        secure_clear_bytes(body, written.bytes);
     }
-    secure_clear_bytes(reason, encoded.bytes);
     return result;
 }
 
@@ -127,21 +105,17 @@ void render_preview(void* context, Slice<i16> pcm, u64 now_us) noexcept {
 }
 
 inline bool start_cdn(AccountSoundboard* s) noexcept {
-    if (s->cdn_started)
-        return true;
-    if (!cdn_client_start(&s->cdn, kSoundboardCdnResponseBytes).ok())
-        return false;
+    if (s->cdn_started) return true;
+    if (!cdn_client_start(&s->cdn, kSoundboardCdnResponseBytes).ok()) return false;
     s->cdn_started = true;
     return true;
 }
 
 inline bool fetch(AccountSoundboard* s, u64 sound_id) noexcept {
-    if (!start_cdn(s))
-        return false;
+    if (!start_cdn(s)) return false;
     u8 target[kSoundboardCdnTargetBytes];
     const auto written = soundboard_write_cdn_target(sound_id, {target, sizeof(target)});
-    if (!written.ok())
-        return false;
+    if (!written.ok()) return false;
     const u64 request_id = ++s->next_request_id;
     CdnClientRequest request{};
     request.target = {target, written.bytes};
@@ -149,8 +123,7 @@ inline bool fetch(AccountSoundboard* s, u64 sound_id) noexcept {
     request.timeout_ms = kSoundboardCdnTimeoutMs;
     request.host = CdnHost::cdn;
     request.image_type = CdnImageType::soundboard_sound;
-    if (!cdn_client_submit(&s->cdn, request).ok())
-        return false;
+    if (!cdn_client_submit(&s->cdn, request).ok()) return false;
     s->fetch_sound_id = sound_id;
     s->fetch_request_id = request_id;
     return true;
@@ -189,8 +162,7 @@ void start_ready(AccountSoundboard* s, u64 now_ms) noexcept {
             continue;
         }
         if (auto* clip = soundboard_cache_find(&s->cache, play.sound_id)) {
-            if (play.preview || !s->call_audio)
-                ensure_preview(s, now_ms);
+            if (play.preview || !s->call_audio) ensure_preview(s, now_ms);
             soundboard_mixer_play(&s->mixer, clip, play.volume, play.user_id);
             drop_pending(s, i);
             continue;
@@ -199,25 +171,21 @@ void start_ready(AccountSoundboard* s, u64 now_ms) noexcept {
     }
     if (!s->fetch_request_id)
         for (u32 i = 0; i < s->pending_count; ++i)
-            if (fetch(s, s->pending[i].sound_id))
-                break;
+            if (fetch(s, s->pending[i].sound_id)) break;
 }
 
-} // namespace
+}
 
 void account_soundboard_initialize(AccountSoundboard* s) noexcept {
     clear_bytes(s, static_cast<u32>(sizeof(*s)));
-    soundboard_cache_initialize(&s->cache);
     s->output_gain_percent = 100;
     s->initialized = true;
 }
 
 void account_soundboard_output(AccountSoundboard* s, const VoiceAudioSettings& settings) noexcept {
-    if (!s->initialized)
-        return;
+    if (!s->initialized) return;
     s->output_gain_percent = minimum<u32>(settings.output_gain_percent, kVoiceGainMaximumPercent);
-    if (voice_device_id_equal(settings.output_device, s->output_device))
-        return;
+    if (voice_device_id_equal(settings.output_device, s->output_device)) return;
     copy_bytes(s->output_device, settings.output_device, sizeof(s->output_device));
     s->output_device[kVoiceDeviceIdCharacters - 1] = 0;
     if (voice_audio_output_running(s->preview)) {
@@ -228,8 +196,7 @@ void account_soundboard_output(AccountSoundboard* s, const VoiceAudioSettings& s
 
 bool account_soundboard_command(AccountSoundboard* s, GatewayClient* gateway, const SoundboardAudioCommand* command,
                                 u64 now_ms) noexcept {
-    if (!s->initialized)
-        return false;
+    if (!s->initialized) return false;
     s->call_audio = gateway_client_attach_soundboard(gateway, &s->mixer);
     switch (command->operation) {
     case SoundboardAudioOperation::configure:
@@ -239,10 +206,8 @@ bool account_soundboard_command(AccountSoundboard* s, GatewayClient* gateway, co
     case SoundboardAudioOperation::stop:
         soundboard_mixer_stop(&s->mixer, command->user_id);
         for (u32 i = 0; i < s->pending_count;)
-            if (!command->user_id || s->pending[i].user_id == command->user_id)
-                drop_pending(s, i);
-            else
-                ++i;
+            if (!command->user_id || s->pending[i].user_id == command->user_id) drop_pending(s, i);
+            else ++i;
         return true;
     case SoundboardAudioOperation::play:
     case SoundboardAudioOperation::preview: {
@@ -251,31 +216,26 @@ bool account_soundboard_command(AccountSoundboard* s, GatewayClient* gateway, co
         if (!command->sound_id || command->sound_volume > kSoundboardVolumeScale ||
             (!preview && (s->muted || !s->call_audio)))
             return false;
-        if (s->pending_count == kSoundboardPendingPlays)
-            drop_pending(s, 0);
+        if (s->pending_count == kSoundboardPendingPlays) drop_pending(s, 0);
         s->pending[s->pending_count++] = {command->sound_id, command->user_id, now_ms, command->sound_volume,
                                           preview};
-        if (command->sound_id == s->failed_sound_id && now_ms >= s->failed_until_ms)
-            s->failed_sound_id = 0;
+        if (command->sound_id == s->failed_sound_id && now_ms >= s->failed_until_ms) s->failed_sound_id = 0;
         start_ready(s, now_ms);
         return true;
     }
-    default:
-        return false;
+    default: return false;
     }
 }
 
 void account_soundboard_pump(AccountSoundboard* s, GatewayClient* gateway, u64 now_ms) noexcept {
-    if (!s->initialized)
-        return;
+    if (!s->initialized) return;
     s->call_audio = gateway_client_attach_soundboard(gateway, &s->mixer);
     const auto phase =
         s->cdn_started && s->fetch_request_id ? cdn_client_status(&s->cdn).phase : CdnClientPhase::empty;
     if (phase == CdnClientPhase::response_ready) {
         Consumed consumed{s, nullptr};
         cdn_client_consume_response(&s->cdn, consume, &consumed);
-        if (consumed.clip)
-            soundboard_cache_insert(&s->cache, consumed.clip);
+        if (consumed.clip) soundboard_cache_insert(&s->cache, consumed.clip);
         else {
             s->failed_sound_id = s->fetch_sound_id;
             s->failed_until_ms = now_ms + kSoundboardFailureHoldMs;
@@ -305,8 +265,7 @@ HANDLE account_soundboard_notification_handle(const AccountSoundboard* s) noexce
 }
 
 bool account_soundboard_stop(AccountSoundboard* s, GatewayClient* gateway, u32 timeout_ms) noexcept {
-    if (!s->initialized)
-        return true;
+    if (!s->initialized) return true;
     gateway_client_attach_soundboard(gateway, nullptr);
     voice_audio_output_stop(&s->preview);
     soundboard_mixer_stop(&s->mixer, 0);
@@ -321,4 +280,4 @@ bool account_soundboard_stop(AccountSoundboard* s, GatewayClient* gateway, u32 t
     s->fetch_request_id = 0;
     return true;
 }
-} // namespace maicord
+}

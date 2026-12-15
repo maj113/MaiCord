@@ -26,8 +26,7 @@ struct VoiceVideoSummary {
 // A remote participant announcing an active camera or screen stream (op 12).
 struct VoiceVideoUser {
     u64 user_id;
-    u32 ssrc;   // Highest-quality active video SSRC of the user.
-    u32 frames; // Frames assembled for it so far; zero until media arrives.
+    u32 ssrc; // Highest-quality active video SSRC of the user.
     VoiceSourceKind kind;
     u8 quality;
 };
@@ -38,7 +37,7 @@ struct VoiceVideoSink {
     // Optional worker wake-up after a cross-thread keyframe request.
     void (*wake)(void* context) noexcept;
     void* wake_context;
-    u8* buffer; // DAVE output then scratch, 2 * kVideoRtpFrameBytes.
+    u8* buffer; // DAVE output, kVideoRtpFrameBytes.
     LONG pending_keyframes[kVideoRtpMaxStreams]; // Interlocked only: SSRCs queued by decoders.
     u32 ended[kVideoRtpMaxStreams]; // Streams delivered to the decoder, for end_stream.
     u64 unwanted[kVoiceVideoUnwantedUsers]; // Users whose video is stopped (op 15 quality 0).
@@ -47,7 +46,7 @@ struct VoiceVideoSink {
     // The bound Select Protocol codec list (media.video_codecs) in its order: codec i is payload type 101 + 2i.
     u32 codec_count;
     u8 codecs[kVoiceVideoMaximumCodecs];
-    u64 keyframe_requests; // Decoder-requested keyframes applied, for the attachment summary.
+    u64 keyframe_requests;
     // Units DAVE-opened while their stream still waits out its start (VideoRtpFrame::early), in arrival order: the
     // plaintexts lie one after another in `held` (a reservation, committed only for the pages in use while any unit is
     // held) until the RTP core hands each unit over (same size) to emit.
@@ -59,8 +58,8 @@ struct VoiceVideoSink {
     // Per RTP core stream slot: since when the stream receives without a decoded picture (zero: not receiving), and
     // whether its check is over (a picture came, or the stall was reported).
     struct {
-        u32 ssrc;
         u64 since_us;
+        u32 ssrc;
         bool done;
     } stall[kVideoRtpMaxStreams];
     VoiceVideoSummary summary;
@@ -74,7 +73,6 @@ bool voice_video_source(const VoiceSsrcBinding& source) noexcept;
 // are DAVE-opened and pushed synchronously. False when ignored.
 bool voice_video_sink_packet(VoiceVideoSink* sink, const VoiceReceivedPacket& packet, ConstSlice<u8> plaintext,
                              u64 now_us) noexcept;
-// Transport-opened RTCP (sender reports for receiver-report timing).
 void voice_video_sink_rtcp(VoiceVideoSink* sink, ConstSlice<u8> plaintext, u64 now_us) noexcept;
 // After voice_connection_drive while media is attached (media_current): binds
 // the payload types of the announced codec order, applies keyframe requests, ends streams whose SSRC no
@@ -96,6 +94,5 @@ u64 voice_video_sink_deadline(const VoiceVideoSink& sink) noexcept;
 // The frame sink's decodable codecs (VideoFrameSink::decodable), 0 without one.
 u32 voice_video_sink_decodable(const VoiceVideoSink& sink) noexcept;
 // Remote users with an active video source, sorted by user ID (self excluded).
-u32 voice_video_users(const VoiceConnection& connection, const VoiceVideoSink* sink, u64 self_user_id,
-                      Slice<VoiceVideoUser> output) noexcept;
-} // namespace maicord
+u32 voice_video_users(const VoiceConnection& connection, u64 self_user_id, Slice<VoiceVideoUser> output) noexcept;
+}

@@ -10,7 +10,6 @@
 #endif
 #include "maicord/protocol/voice/video_signaling.hpp"
 #include "maicord/gpu/api.hpp"
-// Stream table and per-frame hand-off, not a byte loop: compiled for size.
 #pragma clang attribute push(__attribute__((minsize)), apply_to = function)
 
 namespace maicord {
@@ -63,11 +62,10 @@ void give_up(VideoStreamDecoders* decoders, u32 ssrc, VoiceVideoCodec codec, boo
     mark_undecodable(decoders, ssrc);
     // Only hardware decodes H.265. After its decoder gives up, the next connection offers only the other codecs, so
     // senders pick one that plays here. A new device (video_stream_decoders_set_device) probes again. Every writer of
-    // `decodable` holds the exclusive lock.
-    if (stream && codec == VoiceVideoCodec::h265) {
-        const LONG bits = read_acquire(&decoders->decodable);
-        InterlockedExchange(&decoders->decodable, bits & ~static_cast<LONG>(voice_video_codec_bit(codec)));
-    }
+    // `decodable` holds the exclusive lock, and its readers only load it: a release store is enough.
+    if (stream && codec == VoiceVideoCodec::h265)
+        write_release(&decoders->decodable,
+                      read_acquire(&decoders->decodable) & ~static_cast<LONG>(voice_video_codec_bit(codec)));
     ReleaseSRWLockExclusive(decoders->lock.native());
     if (first)
         voice_log(VoiceLogLevel::warning, "video_decode_unsupported", "codec", static_cast<u64>(codec), "decoder",
@@ -90,10 +88,18 @@ void on_frame(void* context, u32 ssrc, const GpuStreamFrame& frame) noexcept {
     if (stream) {
         retain_frame(*frame.gpu);
         release_frame(stream->latest);
+        // The turn of the picture's unit (video orientation) on top of the decoder's own, and the layout extent turns
+        // with it.
+        if (stream->turning && static_cast<i32>(frame.rtp_timestamp - stream->turn_from) >= 0) {
+            stream->turn = stream->next_turn;
+            stream->turning = false;
+        }
+        const bool turned = (stream->turn & 1u) != 0;
         stream->latest = *frame.gpu;
+        stream->latest.rotation = static_cast<u8>((frame.gpu->rotation + stream->turn) & 3u);
         stream->rtp_timestamp = frame.rtp_timestamp;
-        stream->display_width = frame.display_width;
-        stream->display_height = frame.display_height;
+        stream->display_width = turned ? frame.display_height : frame.display_width;
+        stream->display_height = turned ? frame.display_width : frame.display_height;
         stream->keyframe = frame.keyframe;
         ++stream->sequence;
         clear_undecodable(decoders, ssrc);
@@ -110,7 +116,6 @@ void on_keyframe(void* context, u32 ssrc) noexcept {
 // joining its thread while holding the lock could deadlock with on_frame.
 GpuStreamDecoder* detach(VideoStreamDecoders::Stream* stream) noexcept {
     GpuStreamDecoder* decoder = stream->decoder;
-    // Counts only, for checking real streams.
     const auto s = gpu_stream_decoder_stats(decoder);
     const VoiceLogField fields[]{{"codec", static_cast<u64>(stream->codec)},
                                  {"received", s.received},
@@ -143,12 +148,18 @@ inline bool decodable_codec(const VideoStreamDecoders& decoders, VoiceVideoCodec
 }
 
 bool push_frame(void* context, u32 ssrc, VoiceVideoCodec codec, ConstSlice<u8> frame, u32 rtp_timestamp,
-                bool keyframe, bool intact) noexcept {
+                bool keyframe, bool intact, u8 rotation) noexcept {
     auto* decoders = static_cast<VideoStreamDecoders*>(context);
     if (!ssrc || !frame.count) return false;
     AcquireSRWLockShared(decoders->lock.native());
     auto* stream = find(decoders, ssrc);
     const bool current = stream && stream->codec == codec;
+    if (current && rotation != stream->pushed_turn) {
+        // Only the worker pushes: the decode thread reads these under the exclusive lock.
+        stream->pushed_turn = stream->next_turn = rotation;
+        stream->turn_from = rtp_timestamp;
+        stream->turning = true;
+    }
     // push copies into the decoder queue; the worker is the only creator and
     // destroyer, so the decoder outlives this shared section.
     const bool pushed = current && gpu_stream_decoder_push(stream->decoder, frame, rtp_timestamp, intact);
@@ -164,7 +175,6 @@ bool push_frame(void* context, u32 ssrc, VoiceVideoCodec codec, ConstSlice<u8> f
     }
     GpuStreamCodec decoder_codec{};
     const bool supported = device && decodable_codec(*decoders, codec, &decoder_codec);
-    // A device without a decoder for the codec: nothing here plays the stream.
     const bool no_decoder = device && !supported;
     if (!supported || !keyframe) {
         // Decoding can only begin (or change codec) at a keyframe: ask for one
@@ -188,19 +198,20 @@ bool push_frame(void* context, u32 ssrc, VoiceVideoCodec codec, ConstSlice<u8> f
     for (u32 i = 0; i < kVideoStreamDecoderStreams; ++i)
         if (decoders->waiting_ssrc[i] == ssrc) { decoders->waiting_ssrc[i] = 0; decoders->waiting_ms[i] = 0; }
     GpuStreamDecoder* decoder =
-        gpu_stream_decoder_create({device, ssrc, {decoders, on_frame, on_keyframe}, decoder_codec, false});
+        gpu_stream_decoder_create({device, ssrc, {decoders, on_frame, on_keyframe}, decoder_codec});
     gpu_release(device); // The decoder keeps its own reference.
     if (!decoder) return false;
     GpuStreamDecoder* replaced = nullptr;
     AcquireSRWLockExclusive(decoders->lock.native());
     VideoStreamDecoders::Stream* slot = find(decoders, ssrc);
-    if (slot) replaced = detach(slot); // The stream switched codec at this keyframe.
+    if (slot) replaced = detach(slot);
     for (auto& candidate : decoders->streams)
         if (!slot && !candidate.decoder) slot = &candidate;
     if (slot) {
         slot->decoder = decoder;
         slot->ssrc = ssrc;
         slot->codec = codec;
+        slot->pushed_turn = slot->turn = rotation;
     }
     ReleaseSRWLockExclusive(decoders->lock.native());
     gpu_stream_decoder_destroy(replaced);
@@ -242,7 +253,7 @@ void stalled(void* context, u32 ssrc) noexcept {
     ReleaseSRWLockExclusive(decoders->lock.native());
 }
 
-} // namespace
+}
 
 void video_stream_decoders_initialize(VideoStreamDecoders* decoders) noexcept {
     reset_value(decoders);
@@ -265,7 +276,7 @@ void video_stream_decoders_set_device(VideoStreamDecoders* decoders, GpuDevice* 
     AcquireSRWLockExclusive(decoders->lock.native());
     GpuDevice* previous = decoders->device;
     decoders->device = device;
-    InterlockedExchange(&decoders->decodable, static_cast<LONG>(bits));
+    write_release(&decoders->decodable, static_cast<LONG>(bits));
     ReleaseSRWLockExclusive(decoders->lock.native());
     if (previous) gpu_release(previous);
 }
@@ -311,7 +322,7 @@ void video_stream_decoders_release(VideoStreamDecoders* decoders) noexcept {
     reset_value(&decoders->keyframes);
     GpuDevice* device = decoders->device;
     decoders->device = nullptr;
-    InterlockedExchange(&decoders->decodable, 0);
+    write_release(&decoders->decodable, 0);
     clear_bytes(decoders->undecodable, static_cast<u32>(sizeof(decoders->undecodable)));
     ReleaseSRWLockExclusive(decoders->lock.native());
     for (auto* decoder : detached) gpu_stream_decoder_destroy(decoder);
@@ -321,5 +332,5 @@ void video_stream_decoders_release(VideoStreamDecoders* decoders) noexcept {
     decoders->frame_event = nullptr;
 }
 
-} // namespace maicord
+}
 #pragma clang attribute pop

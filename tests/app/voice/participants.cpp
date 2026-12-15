@@ -5,9 +5,7 @@
 namespace maicord {
 namespace {
 using Check = void (*)(bool, const char*) noexcept;
-JsonValue object(Utf8View text) noexcept {
-    return {text, 0, JsonValueKind::object};
-}
+JsonValue object(Utf8View text) noexcept { return {text, 0, JsonValueKind::object}; }
 VoiceParticipantsResult apply(VoiceParticipants& participants, u8 opcode, Utf8View text,
                               u64 generation = 9) noexcept {
     u32 scratch[1024];
@@ -53,8 +51,6 @@ void decoding(Check check) noexcept {
                   event.user_id == 123 && event.value == 77,
               "participant decoder rejects malformed/duplicate/overflow fields without publishing output");
     }
-    // Null values (a member without video, platform or delay) announce the
-    // field with its default instead of discarding the event.
     const Invalid nulls[]{
         {5, utf8_literal(R"({"speaking":0,"ssrc":1,"delay":null})")},
         {12, utf8_literal(R"({"user_id":"2","audio_ssrc":1,"video_ssrc":null,"streams":null})")},
@@ -242,16 +238,11 @@ u32 decimal(char* output, u32 value) noexcept {
         reverse[count++] = static_cast<char>('0' + value % 10);
         value /= 10;
     } while (value);
-    for (u32 i = 0; i != count; ++i)
-        output[i] = reverse[count - i - 1];
+    for (u32 i = 0; i != count; ++i) output[i] = reverse[count - i - 1];
     return count;
 }
-bool ignore_socket(void*, const VoiceSessionEvent&) noexcept {
-    return true;
-}
-Slice<u32> no_growth(void*, u32) noexcept {
-    return {};
-}
+bool ignore_socket(void*, const VoiceSessionEvent&) noexcept { return true; }
+Slice<u32> no_growth(void*, u32) noexcept { return {}; }
 void large_session(Check check) noexcept {
     static VoiceSocket socket;
     static NetworkLoop loop;
@@ -262,8 +253,7 @@ void large_session(Check check) noexcept {
     u32 bytes = prefix.bytes;
     // Descending IDs exercise sorted insertion instead of only append order.
     for (u32 i = 1024; i; --i) {
-        if (i != 1024)
-            json[bytes++] = ',';
+        if (i != 1024) json[bytes++] = ',';
         json[bytes++] = '"';
         bytes += decimal(json + bytes, i);
         json[bytes++] = '"';
@@ -334,8 +324,7 @@ void large_session(Check check) noexcept {
     check(socket.phase == VoiceSocketPhase::closed && !socket.storage.data &&
               !socket.json_storage.arena.base,
           "voice socket drain releases packet and grown JSON storage together");
-    if (socket.phase == VoiceSocketPhase::closed)
-        network_loop_release(&loop);
+    if (socket.phase == VoiceSocketPhase::closed) network_loop_release(&loop);
 
     VoiceSession bounded{};
     static u8 input[16398], fragments[16384];

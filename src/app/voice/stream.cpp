@@ -32,10 +32,12 @@ constexpr u64 kHoverOpenMs = 300, kHoverCloseMs = 220;
 constexpr u64 kJoinGraceMs = 15'000;
 // "The stream has ended" stays briefly, then the tile leaves the grid.
 constexpr u64 kEndedLingerMs = 8'000;
+// An old snapshot of the same key that ended is ignored this long after a
+// new request (the worker answers within a frame or two).
+constexpr u64 kRequestGraceMs = 1'000;
 constexpr u32 kMenuFullscreen = 0x7a10'0001, kMenuStop = 0x7a10'0002;
 constexpr u16 kVolumeSteps = kGatewayStreamVolumeMaximum + 1; // 0..200 %.
 
-// The preview pictures that call tiles and the hover card want, and the scratch of their DETAILS answers.
 struct StreamPreviews {
     StreamPreviewCache cache;
     u32 scratch[512];
@@ -48,13 +50,11 @@ struct StreamUi {
     StreamWatchView view;
     GatewayStreamKey requested, pending;
     u64 requested_ms, pending_ms, ended_ms;
-    // Preview card.
     UiStreamCardScene card;
     GatewayStreamKey hover_key, card_key, press_key;
     UiRect hover_anchor;
     u64 hover_since_ms, leave_ms;
     bool card_pressed, captured;
-    // Volume menu.
     u64 menu_tile;
     bool menu_dragging;
     char menu_label[48];
@@ -65,9 +65,7 @@ struct StreamUi {
 // is reset with its scope before it ticks, so its stored style is unread.
 StreamUi stream{.card = {{.entrance = {.style = {0, UiMotionCurve::linear}}}}};
 
-u64 now_ms() noexcept {
-    return clock_monotonic_milliseconds();
-}
+u64 now_ms() noexcept { return clock_monotonic_milliseconds(); }
 bool in_channel(u64 channel_id) noexcept {
     const auto* s = application_voice_call();
     return s && s->channel_id == channel_id;
@@ -76,8 +74,60 @@ bool valid(const GatewayStreamKey& key) noexcept {
     return key.type != GatewayStreamType::none && gateway_stream_key_valid(key);
 }
 bool watching(const StreamWatchView& view) noexcept {
-    return view.state == StreamWatchState::connecting || view.state == StreamWatchState::live ||
-           view.state == StreamWatchState::reconnecting;
+    return view.state == UiCallStream::connecting || view.state == UiCallStream::live ||
+           view.state == UiCallStream::reconnecting;
+}
+// Local stops and leaving the channel end silently; the rest explain themselves.
+UiCallStreamNotice end_notice(GatewayStreamEnd end, GatewayStreamDeleteReason reason) noexcept {
+    switch (end) {
+    case GatewayStreamEnd::deleted:
+        switch (reason) {
+        case GatewayStreamDeleteReason::stream_full: return UiCallStreamNotice::full;
+        case GatewayStreamDeleteReason::unauthorized: return UiCallStreamNotice::not_allowed;
+        case GatewayStreamDeleteReason::safety_guild_rate_limited: return UiCallStreamNotice::limited;
+        default: return UiCallStreamNotice::ended;
+        }
+    case GatewayStreamEnd::timeout: return UiCallStreamNotice::timed_out;
+    case GatewayStreamEnd::failed:
+    case GatewayStreamEnd::invalid_event:
+    case GatewayStreamEnd::storage: return UiCallStreamNotice::failed;
+    case GatewayStreamEnd::session: return UiCallStreamNotice::interrupted;
+    default: // none, stopped, left_channel
+        return UiCallStreamNotice::none;
+    }
+}
+StreamWatchView watch_view(const GatewayStreamKey& requested, u64 now) noexcept {
+    const auto& snapshot = stream.snapshot;
+    StreamWatchView view{};
+    view.volume_percent = snapshot.volume_percent ? snapshot.volume_percent : 100;
+    if (!gateway_stream_key_valid(requested)) return view;
+    view.key = requested;
+    view.state = UiCallStream::connecting;
+    if (!(snapshot.key == requested))
+        return view; // The worker has not taken the request yet.
+    view.viewers = snapshot.viewer_count;
+    view.paused = snapshot.paused;
+    const bool fresh = now >= stream.requested_ms && now - stream.requested_ms < kRequestGraceMs;
+    switch (snapshot.phase) {
+    case GatewayStreamPhase::active:
+        view.state = UiCallStream::live;
+        view.video_ssrc = snapshot.video_ssrc;
+        break;
+    case GatewayStreamPhase::reconnecting:
+        view.state = UiCallStream::reconnecting;
+        view.video_ssrc = snapshot.video_ssrc;
+        break;
+    case GatewayStreamPhase::ended:
+        if (fresh) break;
+        view.notice = end_notice(snapshot.end, snapshot.delete_reason);
+        // A silent end (stopped elsewhere, left the channel) shows nothing.
+        view.state = view.notice == UiCallStreamNotice::none ? UiCallStream::none : UiCallStream::ended;
+        view.viewers = 0;
+        break;
+    default: // idle, requested, awaiting_server, connecting
+        break;
+    }
+    return view;
 }
 inline bool same_view(const StreamWatchView& a, const StreamWatchView& b) noexcept {
     return a.key == b.key && a.state == b.state && a.notice == b.notice && a.viewers == b.viewers &&
@@ -85,8 +135,7 @@ inline bool same_view(const StreamWatchView& a, const StreamWatchView& b) noexce
 }
 bool submit(const GatewayStreamKey& key) noexcept {
     auto& host = g_app.account;
-    if (!host.instance || !account_module_stream_watch(host.instance, &key))
-        return false;
+    if (!host.instance || !account_module_stream_watch(host.instance, &key)) return false;
     // Switching streams asks nothing (as in the official client): the worker replaces the old one.
     stream.requested = key;
     stream.requested_ms = now_ms();
@@ -95,7 +144,6 @@ bool submit(const GatewayStreamKey& key) noexcept {
     application_repaint();
     return true;
 }
-// Card blockers: sign-in, settings, popups and modal surfaces own the pointer.
 bool card_blocked() noexcept {
     return !g_app.account_ui || g_app.login.visible || g_app.popup_scene.active || g_app.text_form ||
            g_app.image_viewer.scene.active || application_settings_active() ||
@@ -114,12 +162,10 @@ void close_card(bool keep_hover = false) noexcept {
         ui_hover_card_close(&stream.card);
         application_repaint();
     }
-    if (g_app.renderer.stream_card_scene == &stream.card)
-        g_app.renderer.stream_card_scene = nullptr;
+    if (g_app.renderer.stream_card_scene == &stream.card) g_app.renderer.stream_card_scene = nullptr;
 }
 const VoiceState* live_state(const GatewayStreamKey& key) noexcept {
-    if (!g_app.account_ui || !valid(key))
-        return nullptr;
+    if (!g_app.account_ui || !valid(key)) return nullptr;
     const auto* state = voice_state_store_find(g_app.account_ui->voice_states, key.guild_id, key.owner_id);
     return state && state->channel_id == key.channel_id && voice_state_live(*state) ? state : nullptr;
 }
@@ -157,8 +203,7 @@ void project_card(u64 now) noexcept {
         return;
     }
     g_app.renderer.stream_card_scene = &stream.card;
-    if (revision != stream.card.revision)
-        application_repaint();
+    if (revision != stream.card.revision) application_repaint();
 }
 void card_pump(u64 now) noexcept {
     if (card_blocked()) {
@@ -169,20 +214,17 @@ void card_pump(u64 now) noexcept {
         stream.card_key = stream.hover_key;
         stream.leave_ms = 0;
     }
-    if (!stream.card.active && !valid(stream.card_key))
-        return;
+    if (!stream.card.active && !valid(stream.card_key)) return;
     if (stream.leave_ms && now >= stream.leave_ms + kHoverCloseMs && !stream.card_pressed) {
         close_card(true);
         return;
     }
-    if (valid(stream.card_key))
-        project_card(now);
-    if (stream.card.active && ui_stream_card_tick(&stream.card, now, application_reduced_motion()))
+    if (valid(stream.card_key)) project_card(now);
+    // A running entrance draws every display frame, also one its spring holds at the same value.
+    if (stream.card.active &&
+        (ui_stream_card_tick(&stream.card, application_motion_now_ms(), application_reduced_motion()) ||
+         ui_stream_card_next_wake(stream.card, application_reduced_motion())))
         application_repaint();
-}
-bool menu_open() noexcept {
-    return stream.menu_tile && g_app.popup_scene.active && g_app.popup_scene.owner_id == stream.menu_tile &&
-           g_app.popup_owner_kind == PopupOwnerKind::stream && g_app.popup_scene.feedback.slider_count;
 }
 void release_press() noexcept {
     stream.card_pressed = false;
@@ -203,14 +245,13 @@ inline bool live_at(float x, float y, GatewayStreamKey* key, UiRect* row, UiRect
     *key = gateway_stream_key_for(state->guild_id, state->channel_id, state->user_id);
     return valid(*key);
 }
-} // namespace
+}
 
 void application_stream_watch(const GatewayStreamKey& key) noexcept {
     if (!g_app.account_ui || !valid(key) || key.owner_id == g_app.account_ui->chat_state.self_user_id)
         return;
     if (in_channel(key.channel_id)) {
-        if (!submit(key))
-            return;
+        if (!submit(key)) return;
     } else {
         // Like the official client, watching from outside joins the channel.
         stream.pending = key;
@@ -221,43 +262,32 @@ void application_stream_watch(const GatewayStreamKey& key) noexcept {
         }
     }
     close_card();
-    application_call_open(key.channel_id, application_stream_tile(key.owner_id));
+    application_call_open(key.channel_id, gateway_stream_video_user(key.owner_id));
     application_stream_pump();
 }
 
 void application_stream_stop() noexcept {
     auto& host = g_app.account;
-    if (valid(stream.requested) && host.instance)
-        account_module_stream_watch(host.instance, nullptr);
+    if (valid(stream.requested) && host.instance) account_module_stream_watch(host.instance, nullptr);
     stream.requested = stream.pending = {};
     stream.ended_ms = 0;
     reset_value(&stream.view);
     application_repaint();
 }
 
-const StreamWatchView& application_stream_view() noexcept {
-    return stream.view;
-}
-
-u64 application_stream_tile(u64 owner_id) noexcept {
-    return gateway_stream_video_user(owner_id);
-}
+const StreamWatchView& application_stream_view() noexcept { return stream.view; }
 
 MediaAssetKey application_stream_preview(const GatewayStreamKey& key, bool* loading) noexcept {
-    if (loading)
-        *loading = false;
-    if (!stream.previews && !(stream.previews = commit_pages<StreamPreviews>()))
-        return {};
+    if (loading) *loading = false;
+    if (!stream.previews && !(stream.previews = commit_pages<StreamPreviews>())) return {};
     const auto* entry = stream_preview_want(&stream.previews->cache, key, now_ms());
-    if (!entry)
-        return {};
-    if (loading)
-        *loading = !stream_preview_ready(*entry) && !entry->attempts;
+    if (!entry) return {};
+    if (loading) *loading = !stream_preview_ready(*entry) && !entry->attempts;
     return stream_preview_ready(*entry) ? stream_preview_media_key(*entry) : MediaAssetKey{};
 }
 
 bool application_stream_menu_open(u64 tile_id, const UiRect& anchor, bool fullscreen) noexcept {
-    if (!watching(stream.view) || application_stream_tile(stream.view.key.owner_id) != tile_id)
+    if (!watching(stream.view) || gateway_stream_video_user(stream.view.key.owner_id) != tile_id)
         return false;
     const u32 volume = stream.volume ? stream.volume : stream.view.volume_percent;
     const PopupItem items[]{
@@ -291,15 +321,13 @@ bool application_stream_menu_activate(u32 action) noexcept {
     const u64 tile = stream.menu_tile;
     stream.menu_tile = 0;
     const bool dismissed = dismiss_popup();
-    if (action == kMenuFullscreen)
-        application_call_toggle_tile_fullscreen(tile);
-    else if (action == kMenuStop)
-        application_stream_stop();
+    if (action == kMenuFullscreen) application_call_toggle_tile_fullscreen(tile);
+    else if (action == kMenuStop) application_stream_stop();
     return dismissed;
 }
 
 bool application_stream_menu_pointer(float x, float y, bool press) noexcept {
-    if (!menu_open()) {
+    if (!volume_menu_open(stream.menu_tile, PopupOwnerKind::stream)) {
         stream.menu_dragging = false;
         return false;
     }
@@ -308,8 +336,7 @@ bool application_stream_menu_pointer(float x, float y, bool press) noexcept {
     if (result == VolumeMenuPointer::moved) {
         if (g_app.account.instance && account_module_stream_volume(g_app.account.instance, percent))
             stream.volume = percent;
-        stream.menu_label_bytes = volume_menu_text(stream.menu_label, utf8_literal("Stream volume"), percent);
-        volume_menu_label(stream.menu_label, stream.menu_label_bytes);
+        stream.menu_label_bytes = volume_menu_label(stream.menu_label, utf8_literal("Stream volume"), percent);
     }
     return result != VolumeMenuPointer::ignored;
 }
@@ -328,43 +355,35 @@ void application_stream_pump() noexcept {
         stream.snapshot = snapshot;
         stream.revision = revision;
     }
-    // A watch waiting for its join.
     if (valid(stream.pending)) {
-        if (in_channel(stream.pending.channel_id))
-            submit(stream.pending);
-        if (valid(stream.pending) && now - stream.pending_ms >= kJoinGraceMs)
-            reset_value(&stream.pending);
+        if (in_channel(stream.pending.channel_id)) submit(stream.pending);
+        if (valid(stream.pending) && now - stream.pending_ms >= kJoinGraceMs) reset_value(&stream.pending);
     }
     // Leaving (or moving out of) the channel stops watching; the worker has
     // already ended the stream there.
-    if (valid(stream.requested) && !in_channel(stream.requested.channel_id))
-        reset_value(&stream.requested);
-    auto view = stream_watch_view(stream.snapshot, stream.requested, stream.requested_ms, now);
+    if (valid(stream.requested) && !in_channel(stream.requested.channel_id)) reset_value(&stream.requested);
+    auto view = watch_view(stream.requested, now);
     if (!valid(stream.requested) && valid(stream.pending)) {
         view.key = stream.pending;
-        view.state = StreamWatchState::connecting;
+        view.state = UiCallStream::connecting;
     }
     const bool gone = owner_gone(stream.requested);
-    if (gone && view.state != StreamWatchState::ended) {
+    if (gone && view.state != UiCallStream::ended) {
         // The streamer left before STREAM_DELETE: stop watching, drop the tile.
-        if (host.instance)
-            account_module_stream_watch(host.instance, nullptr);
+        if (host.instance) account_module_stream_watch(host.instance, nullptr);
         reset_value(&stream.requested);
         stream.ended_ms = 0;
         reset_value(&view);
-    } else if (view.state == StreamWatchState::ended) {
-        if (!stream.ended_ms)
-            stream.ended_ms = now;
+    } else if (view.state == UiCallStream::ended) {
+        if (!stream.ended_ms) stream.ended_ms = now;
         // The streamer stopping is not an error: the tile leaves the grid. Any
         // other notice lingers too once its streamer has left the channel.
-        if ((gone || view.notice == StreamWatchNotice::ended) && now - stream.ended_ms >= kEndedLingerMs) {
+        if ((gone || view.notice == UiCallStreamNotice::ended) && now - stream.ended_ms >= kEndedLingerMs) {
             reset_value(&stream.requested);
             reset_value(&view);
         }
-    } else
-        stream.ended_ms = 0;
-    if (!stream.volume && stream.snapshot.volume_percent)
-        stream.volume = stream.snapshot.volume_percent;
+    } else stream.ended_ms = 0;
+    if (!stream.volume && stream.snapshot.volume_percent) stream.volume = stream.snapshot.volume_percent;
     if (!same_view(view, stream.view)) {
         stream.view = view;
         application_repaint();
@@ -377,21 +396,17 @@ u64 application_stream_next_wake() noexcept {
     const auto earliest = [&](u64 at) noexcept { wake = earliest_deadline(wake, at); };
     if (valid(stream.hover_key) && !(stream.hover_key == stream.card_key))
         earliest(stream.hover_since_ms + kHoverOpenMs);
-    if (stream.card.active && stream.leave_ms)
-        earliest(stream.leave_ms + kHoverCloseMs);
-    if (stream.card.active)
-        earliest(ui_stream_card_next_wake(stream.card, application_reduced_motion()));
-    if (stream.ended_ms && stream.view.notice == StreamWatchNotice::ended)
+    if (stream.card.active && stream.leave_ms) earliest(stream.leave_ms + kHoverCloseMs);
+    if (stream.card.active) earliest(ui_stream_card_next_wake(stream.card, application_reduced_motion()));
+    if (stream.ended_ms && stream.view.notice == UiCallStreamNotice::ended)
         earliest(stream.ended_ms + kEndedLingerMs);
-    if (valid(stream.pending))
-        earliest(stream.pending_ms + kJoinGraceMs);
+    if (valid(stream.pending)) earliest(stream.pending_ms + kJoinGraceMs);
     // Monotonic deadlines; the call pump compares them with the same clock.
     return wake;
 }
 
 bool application_stream_window_event(const WindowEvent& event) noexcept {
-    if (!g_app.account_ui)
-        return false;
+    if (!g_app.account_ui) return false;
     if (event.type == EventType::capture_lost || event.type == EventType::cancel_input || input_focus_lost(event)) {
         if (stream.captured && (event.type != EventType::capture_lost || event.focus.other != g_app.window)) {
             stream.captured = false;
@@ -401,41 +416,35 @@ bool application_stream_window_event(const WindowEvent& event) noexcept {
     }
     if (event.type == EventType::pointer_leave) {
         reset_value(&stream.hover_key);
-        if (stream.card.active && !stream.leave_ms)
-            stream.leave_ms = now_ms();
-        if (ui_stream_card_set_hover(&stream.card, -1e7f, -1e7f))
-            application_repaint();
+        if (stream.card.active && !stream.leave_ms) stream.leave_ms = now_ms();
+        if (ui_stream_card_set_hover(&stream.card, -1e7f, -1e7f)) application_repaint();
         return false;
     }
     if (input_vertical_wheel(event)) {
-        // The channel list scrolls under the card: its anchor is gone.
         close_card();
         return false;
     }
-    const bool move = event.type == EventType::pointer_move, cursor = event.type == EventType::cursor_query;
+    const bool move = event.type == EventType::pointer_move;
+    const bool cursor = window_event_sent(EventType::cursor_query) && event.type == EventType::cursor_query;
     const bool press = input_down(event), release = input_release(event);
     if (!move && !cursor && !press && !release && !input_press(event, PointerButton::right) &&
         !input_release(event, PointerButton::right))
         return false;
     if (card_blocked()) {
-        if (stream.card.active)
-            close_card();
+        if (stream.card.active) close_card();
         return false;
     }
     UiPoint point{};
     if (cursor) {
-        if (!client_cursor_dip(event, &point))
-            return false;
-    } else
-        point = {client_dip_x(event), client_dip_y(event)};
+        if (!client_cursor_dip(event, &point)) return false;
+    } else point = {client_dip_x(event), client_dip_y(event)};
     const bool over_card = ui_hover_card_contains(stream.card, point.x, point.y);
     GatewayStreamKey key{};
     UiRect row{}, badge{};
     const bool live = !over_card && live_at(point.x, point.y, &key, &row, &badge);
     if (move) {
         const u64 now = now_ms();
-        if (ui_stream_card_set_hover(&stream.card, point.x, point.y))
-            application_repaint();
+        if (ui_stream_card_set_hover(&stream.card, point.x, point.y)) application_repaint();
         if (over_card) {
             stream.leave_ms = 0;
             return true;
@@ -446,10 +455,8 @@ bool application_stream_window_event(const WindowEvent& event) noexcept {
                 stream.hover_since_ms = now;
             }
             stream.hover_anchor = row;
-            if (key == stream.card_key)
-                stream.leave_ms = 0;
-            else if (stream.card.active && !stream.leave_ms)
-                stream.leave_ms = now; // Another streamer: this card yields.
+            if (key == stream.card_key) stream.leave_ms = 0;
+            else if (stream.card.active && !stream.leave_ms) stream.leave_ms = now;
             application_request_frame();
         } else {
             reset_value(&stream.hover_key);
@@ -500,9 +507,8 @@ bool application_stream_window_event(const WindowEvent& event) noexcept {
                 const GatewayStreamKey target = stream.card_key;
                 if (stream.view.key == target && watching(stream.view)) {
                     close_card();
-                    application_call_open(target.channel_id, application_stream_tile(target.owner_id));
-                } else
-                    application_stream_watch(target);
+                    application_call_open(target.channel_id, gateway_stream_video_user(target.owner_id));
+                } else application_stream_watch(target);
             }
             application_repaint();
             return true;
@@ -530,16 +536,13 @@ bool application_stream_preview_pending(u64 now) noexcept {
 bool application_stream_preview_submit(u64 request_id, u64 now) noexcept {
     const auto* due = stream.previews ? stream_preview_next_due(stream.previews->cache, now) : nullptr;
     auto& host = g_app.account;
-    if (!due || !host.instance)
-        return false;
+    if (!due || !host.instance) return false;
     const GatewayStreamKey key = due->key;
     const auto submitted = account_module_stream_preview(host.instance, &key, request_id);
-    if (submitted.ok())
-        return stream_preview_submitted(&stream.previews->cache, key, request_id, now);
+    if (submitted.ok()) return stream_preview_submitted(&stream.previews->cache, key, request_id, now);
     if (submitted.error == RestClientSubmitError::busy)
         stream_preview_deferred(&stream.previews->cache, key, now + 250);
     else {
-        // Refused outright: back off like a failed fetch.
         stream_preview_submitted(&stream.previews->cache, key, request_id, now);
         stream_preview_complete(&stream.previews->cache, request_id, 0, {}, 0, now);
     }
@@ -558,8 +561,7 @@ bool application_stream_preview_response(const RestClientResponse& response, Utf
     const auto* entry = stream_preview_complete(&p.cache, response.request_id, status, {p.url, bytes},
                                                 response.retry_at_ms, now_ms());
     clear_bytes(p.url, sizeof(p.url));
-    if (entry)
-        application_repaint();
+    if (entry) application_repaint();
     return true;
 }
 
@@ -568,28 +570,21 @@ u64 application_stream_preview_next_wake() noexcept {
 }
 
 bool application_stream_preview_key_current(const MediaAssetKey& key) noexcept {
-    if (key.kind != MediaAssetKind::embed || !media_asset_key_valid(key))
-        return false;
-    if (stream.card.active && media_asset_key_equal(stream.card.preview, key))
-        return true;
+    if (key.kind != MediaAssetKind::embed || !media_asset_key_valid(key)) return false;
+    if (stream.card.active && media_asset_key_equal(stream.card.preview, key)) return true;
     if (const auto* call = g_app.renderer.call_scene; call && call->active)
-        for (u32 i = 0; i < call->tile_count; ++i) {
-            const auto& tile = call->tiles[i];
-            if (tile.participant < call->participant_count &&
-                media_asset_key_equal(call->participants[tile.participant].preview, key) &&
+        for (u32 i = 0; i < call->tile_count; ++i)
+            if (media_asset_key_equal(ui_call_tile_participant(*call, call->tiles[i])->preview, key) &&
                 ui_call_scene_tile_visible(*call, i))
                 return true;
-        }
     return false;
 }
 
 u32 application_stream_preview_media(StreamPreviewMedia* output, u32 capacity) noexcept {
     u32 count = 0;
-    if (!stream.previews)
-        return 0;
+    if (!stream.previews) return 0;
     for (const auto& entry : stream.previews->cache.entries) {
-        if (count == capacity || !stream_preview_ready(entry))
-            continue;
+        if (count == capacity || !stream_preview_ready(entry)) continue;
         const MediaAssetKey key = stream_preview_media_key(entry);
         if (application_stream_preview_key_current(key))
             output[count++] = {{entry.url, entry.url_bytes}, key};
@@ -600,13 +595,12 @@ u32 application_stream_preview_media(StreamPreviewMedia* output, u32 capacity) n
 void application_stream_release() noexcept {
     close_card();
     release_press();
-    if (stream.previews)
-        stream_preview_clear(&stream.previews->cache);
+    if (stream.previews) stream_preview_clear(&stream.previews->cache);
     reset_value(&stream.snapshot);
-    stream.revision = 0; // The next pump copies the snapshot again.
+    stream.revision = 0;
     reset_value(&stream.view);
     stream.requested = stream.pending = {};
     stream.menu_tile = 0;
     stream.volume = 0;
 }
-} // namespace maicord::app_detail
+}

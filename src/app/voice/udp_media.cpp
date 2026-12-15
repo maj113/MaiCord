@@ -39,14 +39,11 @@ Slice<u8> slot_buffer(const VoiceUdpMedia& media, u32 slot) noexcept {
 bool read(VoiceUdpMedia* media, u32 slot) noexcept {
     const auto result =
         network_datagram_receive_slot(&media->discovery->socket, slot, slot_buffer(*media, slot));
-    if (!result.ok())
-        fail(media, VoiceUdpMediaError::receive, static_cast<u32>(result.native_error));
+    if (!result.ok()) fail(media, VoiceUdpMediaError::receive, static_cast<u32>(result.native_error));
     return result.ok();
 }
-} // namespace
-bool voice_udp_media_drained(const VoiceUdpMedia& media) noexcept {
-    return !media.discovery;
 }
+bool voice_udp_media_drained(const VoiceUdpMedia& media) noexcept { return !media.discovery; }
 bool voice_udp_media_begin(VoiceUdpMedia* media, VoiceUdpDiscovery* discovery, VoicePacketCrypto* crypto,
                            u64 generation, Slice<u8> receive_buffer, Slice<u8> send_buffer,
                            VoiceUdpMediaReceive receive, void* context, u32 receive_slots) noexcept {
@@ -70,16 +67,13 @@ bool voice_udp_media_begin(VoiceUdpMedia* media, VoiceUdpDiscovery* discovery, V
     if (receive_slots > 1)
         network_datagram_set_receive_buffer(&discovery->socket, kVoiceUdpMediaKernelReceiveBytes);
     for (u32 slot = 0; slot != receive_slots; ++slot)
-        if (!read(media, slot))
-            return false;
+        if (!read(media, slot)) return false;
     return true;
 }
 VoiceUdpMediaSend voice_udp_media_send(VoiceUdpMedia* media, u64 generation,
                                        ConstSlice<u8> plaintext) noexcept {
-    if (!current(*media) || generation != media->generation)
-        return VoiceUdpMediaSend::invalid;
-    if (media->discovery->socket.send_pending)
-        return VoiceUdpMediaSend::busy;
+    if (!current(*media) || generation != media->generation) return VoiceUdpMediaSend::invalid;
+    if (media->discovery->socket.send_pending) return VoiceUdpMediaSend::busy;
     // The caller's packet is its own buffer, never the media's reads, owner or retained output.
     const auto sealed = voice_packet_seal(*media->crypto, generation, plaintext, media->send_buffer);
     if (sealed.error == VoicePacketError::crypto || sealed.error == VoicePacketError::nonce_exhausted ||
@@ -88,8 +82,7 @@ VoiceUdpMediaSend voice_udp_media_send(VoiceUdpMedia* media, u64 generation,
         fail(media, VoiceUdpMediaError::crypto, static_cast<u32>(sealed.crypto.native_status));
         return VoiceUdpMediaSend::failed;
     }
-    if (!sealed.ok())
-        return VoiceUdpMediaSend::invalid;
+    if (!sealed.ok()) return VoiceUdpMediaSend::invalid;
     media->send_bytes = sealed.bytes;
     const auto sent =
         network_datagram_send(&media->discovery->socket, {media->send_buffer.data, sealed.bytes});
@@ -102,8 +95,7 @@ VoiceUdpMediaSend voice_udp_media_send(VoiceUdpMedia* media, u64 generation,
     return VoiceUdpMediaSend::accepted;
 }
 void voice_udp_media_stop(VoiceUdpMedia* media) noexcept {
-    if (!media->discovery)
-        return;
+    if (!media->discovery) return;
     media->stopping = true;
     voice_udp_close(media->discovery);
     finish(media);
@@ -175,13 +167,9 @@ void voice_udp_media_completion(VoiceUdpMedia* media, const NetworkCompletion& c
         fail(media, VoiceUdpMediaError::crypto, static_cast<u32>(packet.crypto.native_status));
         return;
     }
-    if (!keep && !media->stopping)
-        fail(media, VoiceUdpMediaError::consumer);
-    else if (media->stopping)
-        finish(media);
-    else if (!current(*media))
-        fail(media, VoiceUdpMediaError::generation);
-    else
-        read(media, slot);
+    if (!keep && !media->stopping) fail(media, VoiceUdpMediaError::consumer);
+    else if (media->stopping) finish(media);
+    else if (!current(*media)) fail(media, VoiceUdpMediaError::generation);
+    else read(media, slot);
 }
-} // namespace maicord
+}

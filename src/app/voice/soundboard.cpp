@@ -109,8 +109,7 @@ struct DecodeScratch {
 };
 DecodeScratch* g_decode;
 DecodeScratch* decode_scratch() noexcept {
-    if (!g_decode)
-        g_decode = commit_pages<DecodeScratch>();
+    if (!g_decode) g_decode = commit_pages<DecodeScratch>();
     return g_decode;
 }
 // Empty when the commit failed; every decoder then reports failure.
@@ -126,16 +125,13 @@ ConstSlice<SoundboardSound> decoded_list(u32 count) noexcept {
     return g_decode ? ConstSlice<SoundboardSound>{g_decode->list, count} : ConstSlice<SoundboardSound>{};
 }
 
-u64 now_ms() noexcept {
-    return clock_monotonic_milliseconds();
-}
+u64 now_ms() noexcept { return clock_monotonic_milliseconds(); }
 void repaint() noexcept {
     ++board.revision;
     application_repaint();
 }
 const ChannelRecord* voice_channel(u64 channel_id) noexcept {
-    if (!g_app.account_ui || !channel_id)
-        return nullptr;
+    if (!g_app.account_ui || !channel_id) return nullptr;
     const auto* channel = chat_state_store_find_channel(g_app.account_ui->chat_state, channel_id);
     return channel && channel->guild_id ? channel : nullptr;
 }
@@ -151,15 +147,13 @@ void set_notice(u64 guild_id, const Utf8View& text) noexcept {
 
 SoundboardSound* find_sound(u64 sound_id) noexcept {
     for (u32 i = 0; i < board.sound_count; ++i)
-        if (board.sounds[i].sound_id == sound_id)
-            return &board.sounds[i];
+        if (board.sounds[i].sound_id == sound_id) return &board.sounds[i];
     return nullptr;
 }
 void remove_sound(u64 sound_id) noexcept {
     for (u32 i = 0; i < board.sound_count; ++i)
         if (board.sounds[i].sound_id == sound_id) {
-            for (u32 k = i + 1; k < board.sound_count; ++k)
-                board.sounds[k - 1] = board.sounds[k];
+            for (u32 k = i + 1; k < board.sound_count; ++k) board.sounds[k - 1] = board.sounds[k];
             --board.sound_count;
             return;
         }
@@ -171,8 +165,7 @@ void upsert_sound(const SoundboardSound& sound) noexcept {
     }
     if (board.sound_count == g_sound_storage.capacity &&
         ((!g_sound_storage.arena.base &&
-          !stable_storage_initialize(&g_sound_storage, kSoundCapacity, 0, sizeof(SoundboardSound),
-                                     alignof(SoundboardSound))) ||
+          !stable_storage_initialize(&g_sound_storage, kSoundCapacity, 0, sizeof(SoundboardSound))) ||
          !stable_storage_grow(&g_sound_storage, board.sound_count + 1)))
         return;
     board.sounds = stable_storage_data<SoundboardSound>(g_sound_storage);
@@ -181,8 +174,7 @@ void upsert_sound(const SoundboardSound& sound) noexcept {
 void clear_guild(u64 guild_id) noexcept {
     u32 kept = 0;
     for (u32 i = 0; i < board.sound_count; ++i)
-        if (board.sounds[i].guild_id != guild_id)
-            board.sounds[kept++] = board.sounds[i];
+        if (board.sounds[i].guild_id != guild_id) board.sounds[kept++] = board.sounds[i];
     board.sound_count = kept;
 }
 void replace_guild(u64 guild_id, ConstSlice<SoundboardSound> sounds) noexcept {
@@ -195,10 +187,8 @@ void replace_guild(u64 guild_id, ConstSlice<SoundboardSound> sounds) noexcept {
 }
 GuildLoad* load_of(u64 guild_id, bool create) noexcept {
     for (u32 i = 0; i < board.load_count; ++i)
-        if (board.loads[i].guild_id == guild_id)
-            return &board.loads[i];
-    if (!create || board.load_count == kLoadCapacity)
-        return nullptr;
+        if (board.loads[i].guild_id == guild_id) return &board.loads[i];
+    if (!create || board.load_count == kLoadCapacity) return nullptr;
     auto& load = board.loads[board.load_count++];
     load = {guild_id, 0, LoadState::none};
     return &load;
@@ -228,8 +218,7 @@ inline u32 effect_text(char* output, u32 capacity, Utf8View emoji, bool custom_e
     u32 bytes = 0;
     if (emoji.bytes && !custom_emoji) {
         bytes = utf8_copy_truncated(output, capacity, emoji);
-        if (name.bytes && bytes + 1 < capacity)
-            output[bytes++] = ' ';
+        if (name.bytes && bytes + 1 < capacity) output[bytes++] = ' ';
     }
     bytes += utf8_copy_truncated(output + bytes, capacity - bytes, name);
     return bytes;
@@ -242,8 +231,7 @@ void add_effect(u64 user_id, u64 channel_id, const Utf8View& emoji, bool custom_
             slot = i;
             break;
         }
-        if (board.effects[i].until_ms < board.effects[slot].until_ms)
-            slot = i;
+        if (board.effects[i].until_ms < board.effects[slot].until_ms) slot = i;
     }
     auto& effect = board.effects[slot];
     effect.bytes = effect_text(effect.text, sizeof(effect.text), emoji, custom_emoji, name);
@@ -259,8 +247,7 @@ void add_effect(u64 user_id, u64 channel_id, const Utf8View& emoji, bool custom_
 
 bool audio(SoundboardAudioOperation operation, u64 sound_id, u64 user_id, u16 volume) noexcept {
     auto& h = g_app.account;
-    if (!h.instance)
-        return false;
+    if (!h.instance) return false;
     SoundboardAudioCommand command{};
     command.operation = operation;
     command.sound_id = sound_id;
@@ -271,30 +258,24 @@ bool audio(SoundboardAudioOperation operation, u64 sound_id, u64 user_id, u16 vo
 
 void drop_head() noexcept {
     auto& slot = board.queue[board.head];
-    if (slot.file)
-        pages_release(slot.file);
-    reset_value(&slot);
+    if (slot.file) pages_release(slot.file);
     board.head = (board.head + 1) % kQueueCapacity;
     --board.count;
 }
 bool enqueue(SoundboardRequest request, ConstSlice<u8> file = {}) noexcept {
-    if (board.count == kQueueCapacity)
-        return false;
+    if (board.count == kQueueCapacity) return false;
     auto& slot = board.queue[(board.head + board.count) % kQueueCapacity];
     reset_value(&slot);
     request.name = {slot.name, utf8_copy_truncated(slot.name, sizeof(slot.name), request.name)};
     request.emoji_name = {slot.emoji, utf8_copy_truncated(slot.emoji, sizeof(slot.emoji), request.emoji_name)};
     if (file.count) {
         slot.file = commit_pages<u8>(file.count);
-        if (!slot.file)
-            return false;
+        if (!slot.file) return false;
         copy_bytes(slot.file, file.data, file.count);
         request.sound = {slot.file, file.count};
     }
     if (!soundboard_request_valid(request)) {
-        if (slot.file)
-            pages_release(slot.file);
-        reset_value(&slot);
+        if (slot.file) pages_release(slot.file);
         return false;
     }
     slot.request = request;
@@ -302,7 +283,6 @@ bool enqueue(SoundboardRequest request, ConstSlice<u8> file = {}) noexcept {
     ++board.count;
     return true;
 }
-// Next list to load when no write is queued: default sounds first.
 bool next_load(SoundboardRequest* request) noexcept {
     if (board.defaults == LoadState::wanted) {
         reset_value(request);
@@ -322,7 +302,6 @@ bool next_load(SoundboardRequest* request) noexcept {
 bool picker_open() noexcept {
     return g_app.popup_scene.active && g_app.popup_owner_kind == PopupOwnerKind::soundboard;
 }
-// The call's side of the send check, shared by every sound checked against it.
 SoundboardSendContext call_context() noexcept {
     SoundboardSendContext c{};
     const auto* s = application_voice_call();
@@ -372,16 +351,14 @@ void set_footer(const Utf8View& text) noexcept {
 }
 void default_footer(bool truncated) noexcept {
     auto& p = *g_picker;
-    if (p.error_until_ms && now_ms() < p.error_until_ms)
-        return;
+    if (p.error_until_ms && now_ms() < p.error_until_ms) return;
     p.error_until_ms = 0;
     u32 bytes = 0;
     const auto add = [&](Utf8View text) noexcept { bytes += utf8_copy_truncated(p.footer + bytes, static_cast<u32>(sizeof(p.footer)) - bytes, text); };
     if (p.query_bytes) {
         add(utf8_literal("Search: "));
         add({p.query, p.query_bytes});
-    } else
-        add(truncated ? utf8_literal("Type to search all sounds") : utf8_literal("Type to search"));
+    } else add(truncated ? utf8_literal("Type to search all sounds") : utf8_literal("Type to search"));
     add(utf8_literal(" · Shift-click to preview"));
     p.footer_bytes = bytes;
 }
@@ -433,15 +410,15 @@ bool build_picker() noexcept {
         p.sounds[sound_count++] = sound.sound_id;
         ++count;
     };
+    // The title before the first match; a full list stops the group (a title without room for a row marks it truncated).
     const auto group = [&](u64 guild_id, Utf8View title) noexcept {
-        u32 matches = 0;
-        for (u32 i = 0; i < board.sound_count; ++i)
-            matches += board.sounds[i].guild_id == guild_id && query_matches(board.sounds[i]);
-        if (!matches || !header(title))
-            return;
-        for (u32 i = 0; i < board.sound_count && count < kPickerItems; ++i)
-            if (board.sounds[i].guild_id == guild_id && query_matches(board.sounds[i]))
-                row(board.sounds[i]);
+        bool titled = false;
+        for (u32 i = 0; i < board.sound_count; ++i) {
+            const auto& sound = board.sounds[i];
+            if (sound.guild_id != guild_id || !query_matches(sound)) continue;
+            if ((!titled && !(titled = header(title))) || count == kPickerItems) return;
+            row(sound);
+        }
     };
     const auto& state = g_app.account_ui->chat_state;
     if (const auto* guild = chat_state_store_find_guild(state, p.guild_id))
@@ -457,7 +434,7 @@ bool build_picker() noexcept {
         const bool loading = board.defaults == LoadState::wanted || board.defaults == LoadState::in_flight;
         reset_value(&p.items[0]);
         p.items[0].label = loading && !p.query_bytes ? utf8_literal("Loading sounds…")
-                           : p.query_bytes           ? utf8_literal("No sounds match your search")
+                           : p.query_bytes           ? utf8_literal("No matching sounds")
                                                      : utf8_literal("No sounds yet");
         count = 1;
     }
@@ -465,24 +442,26 @@ bool build_picker() noexcept {
     const UiPopupFeedback feedback{{p.footer, p.footer_bytes},
                                    ui_popup_feedback_style(ui_theme_metrics(application_theme().styles)),
                                    p.error_until_ms != 0, 0, 0};
-    if (!popup_scene_open(&g_app.popup_scene, PopupKind::context_menu, p.channel_id, {p.items, count}, p.anchor,
-                          application_viewport_dips(), kPickerWidth, true, 0, 0, 0, &feedback)
-             .ok())
-        return false;
+    // An open picker rebuilds in place for a new query or footer.
+    g_app.popup_scene.content_update = picker_open();
+    const bool opened = popup_scene_open(&g_app.popup_scene, PopupKind::context_menu, p.channel_id, {p.items, count},
+                                         p.anchor, application_viewport_dips(), kPickerWidth, true, 0, 0, 0, &feedback)
+                            .ok();
+    g_app.popup_scene.content_update = false;
+    if (!opened) return false;
     set_popup_owner(PopupOwnerKind::soundboard);
     return refresh_popup_text();
 }
 void refresh_picker() noexcept {
-    if (picker_open())
-        build_picker();
+    if (picker_open()) build_picker();
 }
-bool send(const SoundboardSound& sound) noexcept {
+void send(const SoundboardSound& sound) noexcept {
     auto context = call_context();
     const auto block = send_check(&context, sound);
     if (block != SoundboardBlock::none) {
         set_footer(block_text(block));
         refresh_picker();
-        return true;
+        return;
     }
     SoundboardRequest request{};
     request.operation = SoundboardOperation::send;
@@ -494,7 +473,7 @@ bool send(const SoundboardSound& sound) noexcept {
     if (!enqueue(request)) {
         set_footer(block_text(SoundboardBlock::cooldown));
         refresh_picker();
-        return true;
+        return;
     }
     // Played locally at once, like the official client; the Gateway echo of
     // our own sound is not played again.
@@ -502,16 +481,13 @@ bool send(const SoundboardSound& sound) noexcept {
     add_effect(g_app.account_ui->chat_state.self_user_id, request.channel_id, {sound.emoji_name, sound.emoji_name_bytes},
                sound.emoji_id != 0, {sound.name, sound.name_bytes});
     application_request_frame();
-    return true;
 }
 
 void effect_gateway(Utf8View json) noexcept {
     GatewayVoiceChannelEffect effect{};
-    if (!soundboard_decode_effect(json, scratch(), &effect).ok())
-        return;
+    if (!soundboard_decode_effect(json, scratch(), &effect).ok()) return;
     const auto* s = application_voice_call();
-    if (!s || effect.channel_id != s->channel_id)
-        return;
+    if (!s || effect.channel_id != s->channel_id) return;
     const u64 self = g_app.account_ui->chat_state.self_user_id;
     const auto* sound = effect.sound_id ? find_sound(effect.sound_id) : nullptr;
     if (effect.sound_id && effect.user_id != self) {
@@ -526,29 +502,25 @@ void effect_gateway(Utf8View json) noexcept {
     add_effect(effect.user_id, effect.channel_id, {effect.emoji_name, effect.emoji_name_bytes}, effect.emoji_id != 0,
                sound ? Utf8View{sound->name, sound->name_bytes} : Utf8View{});
 }
-} // namespace
+}
 
 void application_soundboard_gateway(const GatewayClientEvent& event, ConstSlice<u8> payload) noexcept {
     if (event.kind == GatewayClientEventKind::ready) {
         // Server sounds belong to the account; default sounds are global.
         u32 kept = 0;
         for (u32 i = 0; i < board.sound_count; ++i)
-            if (!board.sounds[i].guild_id)
-                board.sounds[kept++] = board.sounds[i];
+            if (!board.sounds[i].guild_id) board.sounds[kept++] = board.sounds[i];
         board.sound_count = kept;
         board.load_count = 0;
-        for (auto& effect : board.effects)
-            reset_value(&effect);
+        for (auto& effect : board.effects) reset_value(&effect);
         return;
     }
-    if (event.kind != GatewayClientEventKind::dispatch || !g_app.account_ui)
-        return;
+    if (event.kind != GatewayClientEventKind::dispatch || !g_app.account_ui) return;
     const Utf8View json{reinterpret_cast<const char*>(payload.data), payload.count};
     switch (event.dispatch_kind) {
     case GatewayClientDispatchKind::guild_delete:
         clear_guild(event.state.id);
-        if (auto* load = load_of(event.state.id, false))
-            load->state = LoadState::none;
+        if (auto* load = load_of(event.state.id, false)) load->state = LoadState::none;
         refresh_picker();
         return;
     case GatewayClientDispatchKind::voice_channel_effect_send:
@@ -580,15 +552,13 @@ void application_soundboard_gateway(const GatewayClientEvent& event, ConstSlice<
             soundboard_decode_sound_list(json, 0, scratch(), list_buffer(), &guild_id);
         if (decoded.ok() && guild_id) {
             replace_guild(guild_id, decoded_list(decoded.count));
-            if (auto* load = load_of(guild_id, true))
-                load->state = LoadState::loaded;
+            if (auto* load = load_of(guild_id, true)) load->state = LoadState::loaded;
             refresh_picker();
             repaint();
         }
         return;
     }
-    default:
-        return;
+    default: return;
     }
 }
 
@@ -597,18 +567,13 @@ bool application_soundboard_available(u64 channel_id) noexcept {
     return s && s->channel_id == channel_id && voice_channel(channel_id);
 }
 
-bool application_soundboard_picker_open() noexcept {
-    return picker_open();
-}
+bool application_soundboard_picker_open() noexcept { return picker_open(); }
 
 bool application_soundboard_toggle(u64 channel_id, UiRect anchor) noexcept {
-    if (picker_open())
-        return dismiss_popup();
+    if (picker_open()) return dismiss_popup();
     const auto* channel = voice_channel(channel_id);
-    if (!channel || !application_soundboard_available(channel_id))
-        return false;
-    if (!g_picker && !(g_picker = commit_pages<Picker>()))
-        return false;
+    if (!channel || !application_soundboard_available(channel_id)) return false;
+    if (!g_picker && !(g_picker = commit_pages<Picker>())) return false;
     auto& p = *g_picker;
     p.channel_id = channel_id;
     p.guild_id = channel->guild_id;
@@ -637,44 +602,34 @@ bool application_soundboard_menu_action(u32 action) noexcept {
 }
 
 bool application_soundboard_menu_activate(u32 action, bool preview) noexcept {
-    if (!application_soundboard_menu_action(action))
-        return false;
+    if (!application_soundboard_menu_action(action)) return false;
     const auto* sound = find_sound(g_picker->sounds[action - kActionBase]);
-    if (!sound)
-        return true;
-    if (preview)
-        return audio(SoundboardAudioOperation::preview, sound->sound_id, 0, sound->volume) || true;
-    return send(*sound);
+    if (!sound) return true;
+    if (preview) audio(SoundboardAudioOperation::preview, sound->sound_id, 0, sound->volume);
+    else send(*sound);
+    return true;
 }
 
 bool application_soundboard_menu_key(u32 key) noexcept {
-    if (!picker_open() || window_key_down(key::ctrl) || window_key_down(key::alt))
-        return false;
+    if (!picker_open() || window_key_down(key::ctrl) || window_key_down(key::alt)) return false;
     auto& p = *g_picker;
     char typed = 0;
-    if (key >= 'A' && key <= 'Z')
-        typed = static_cast<char>(window_key_down(key::shift) ? key : key + 32);
-    else if (key >= '0' && key <= '9' && !window_key_down(key::shift))
-        typed = static_cast<char>(key);
-    else if (key == key::space && p.query_bytes)
-        typed = ' ';
+    if (key >= 'A' && key <= 'Z') typed = static_cast<char>(window_key_down(key::shift) ? key : key + 32);
+    else if (key >= '0' && key <= '9' && !window_key_down(key::shift)) typed = static_cast<char>(key);
+    else if (key == key::space && p.query_bytes) typed = ' ';
     else if (key == key::backspace) {
-        if (!p.query_bytes)
-            return true;
+        if (!p.query_bytes) return true;
         --p.query_bytes;
         return build_picker() || true;
-    } else
-        return false;
-    if (p.query_bytes + 1 >= kQueryBytes)
-        return true;
+    } else return false;
+    if (p.query_bytes + 1 >= kQueryBytes) return true;
     p.query[p.query_bytes++] = typed;
     return build_picker() || true;
 }
 
 Utf8View application_soundboard_effect(u64 user_id) noexcept {
     const auto* s = application_voice_call();
-    if (!s || !user_id)
-        return {};
+    if (!s || !user_id) return {};
     const u64 now = now_ms();
     for (const auto& effect : board.effects)
         if (effect.user_id == user_id && effect.channel_id == s->channel_id && now < effect.until_ms)
@@ -692,8 +647,7 @@ SoundboardGuildView application_soundboard_guild(u64 guild_id) noexcept {
     for (u32 i = 0; i < board.sound_count; ++i)
         if (board.sounds[i].guild_id == guild_id) {
             const auto sound = board.sounds[i];
-            for (u32 k = i; k > count; --k)
-                board.sounds[k] = board.sounds[k - 1];
+            for (u32 k = i; k > count; --k) board.sounds[k] = board.sounds[k - 1];
             board.sounds[count++] = sound;
         }
     view.sounds = count ? board.sounds : nullptr;
@@ -710,20 +664,15 @@ SoundboardGuildView application_soundboard_guild(u64 guild_id) noexcept {
     return view;
 }
 
-u32 application_soundboard_revision() noexcept {
-    return board.revision;
-}
+u32 application_soundboard_revision() noexcept { return board.revision; }
 
 void application_soundboard_request_guild(u64 guild_id) noexcept {
-    if (!guild_id)
-        return;
+    if (!guild_id) return;
     want_guild(guild_id);
     application_request_frame();
 }
 
-const SoundboardSound* application_soundboard_find(u64 sound_id) noexcept {
-    return find_sound(sound_id);
-}
+const SoundboardSound* application_soundboard_find(u64 sound_id) noexcept { return find_sound(sound_id); }
 
 bool application_soundboard_probe(ConstSlice<u8> file, SoundboardFileInfo* info, Utf8View* error) noexcept {
     reset_value(info);
@@ -747,8 +696,7 @@ bool application_soundboard_probe(ConstSlice<u8> file, SoundboardFileInfo* info,
 bool application_soundboard_create(u64 guild_id, Utf8View name, Utf8View emoji, u16 volume,
                                    ConstSlice<u8> file) noexcept {
     SoundboardFileInfo info{};
-    if (!application_soundboard_probe(file, &info, nullptr))
-        return false;
+    if (!application_soundboard_probe(file, &info, nullptr)) return false;
     SoundboardRequest request{};
     request.operation = SoundboardOperation::create;
     request.guild_id = guild_id;
@@ -802,17 +750,14 @@ bool application_soundboard_pending(u64 now) noexcept {
 }
 
 bool application_soundboard_submit(u64 request_id, u64 now) noexcept {
-    if (!application_soundboard_pending(now))
-        return false;
+    if (!application_soundboard_pending(now)) return false;
     auto& h = g_app.account;
     SoundboardRequest load{};
     const bool write = board.count != 0;
-    if (!write)
-        next_load(&load);
+    if (!write) next_load(&load);
     const SoundboardRequest& request = write ? board.queue[board.head].request : load;
     const auto submitted = account_module_soundboard(h.instance, &request, request_id);
-    if (submit_busy(submitted, board.retry_at_ms, now, kBusyRetryMs))
-        return false;
+    if (submit_busy(submitted, board.retry_at_ms, now, kBusyRetryMs)) return false;
     board.retry_at_ms = 0;
     if (!submitted.ok()) {
         log_u64(LogLevel::warning, "soundboard", "request_refused", static_cast<u64>(submitted.error));
@@ -830,20 +775,16 @@ bool application_soundboard_submit(u64 request_id, u64 now) noexcept {
     board.in_flight = request.operation;
     board.in_flight_guild = request.guild_id;
     board.in_flight_sound = request.sound_id;
-    if (request.operation == SoundboardOperation::default_list)
-        board.defaults = LoadState::in_flight;
+    if (request.operation == SoundboardOperation::default_list) board.defaults = LoadState::in_flight;
     else if (request.operation == SoundboardOperation::guild_list) {
-        if (auto* l = load_of(request.guild_id, false))
-            l->state = LoadState::in_flight;
+        if (auto* l = load_of(request.guild_id, false)) l->state = LoadState::in_flight;
     }
-    if (write)
-        drop_head();
+    if (write) drop_head();
     return true;
 }
 
 bool application_soundboard_response(const RestClientResponse& response, Utf8View body) noexcept {
-    if (!board.in_flight_request || response.request_id != board.in_flight_request)
-        return true;
+    if (!board.in_flight_request || response.request_id != board.in_flight_request) return true;
     board.in_flight_request = 0;
     const auto operation = board.in_flight;
     const u64 guild_id = board.in_flight_guild;
@@ -858,10 +799,8 @@ bool application_soundboard_response(const RestClientResponse& response, Utf8Vie
         auto* load = operation == SoundboardOperation::guild_list ? load_of(guild_id, false) : nullptr;
         if (decoded.ok()) {
             replace_guild(guild_id, decoded_list(decoded.count));
-            if (operation == SoundboardOperation::default_list)
-                board.defaults = LoadState::loaded;
-            else if (load)
-                load->state = LoadState::loaded;
+            if (operation == SoundboardOperation::default_list) board.defaults = LoadState::loaded;
+            else if (load) load->state = LoadState::loaded;
         } else {
             log_u64(LogLevel::warning, "soundboard", "list_failed", response.status_code);
             list_failed(operation == SoundboardOperation::default_list, load, now);
@@ -880,7 +819,6 @@ bool application_soundboard_response(const RestClientResponse& response, Utf8Vie
             set_footer(limited ? block_text(SoundboardBlock::cooldown)
                                : response.status_code == 403 ? block_text(SoundboardBlock::permission)
                                                              : utf8_literal("Couldn't play that sound."));
-            refresh_picker();
         }
         break;
     case SoundboardOperation::create:
@@ -892,8 +830,7 @@ bool application_soundboard_response(const RestClientResponse& response, Utf8Vie
             board.notice_bytes = 0;
         } else {
             u64 code = 0;
-            if (body.bytes)
-                code = guild_asset_error_code(body, scratch());
+            if (body.bytes) code = guild_asset_error_code(body, scratch());
             set_notice(guild_id, code == kMaximumSounds ? utf8_literal("This server has no free sound slots.")
                                  : response.status_code == 429
                                      ? utf8_literal("You're making changes too fast. Try again shortly.")
@@ -904,13 +841,10 @@ bool application_soundboard_response(const RestClientResponse& response, Utf8Vie
         }
         break;
     case SoundboardOperation::remove:
-        if (ok)
-            remove_sound(board.in_flight_sound);
-        else
-            set_notice(guild_id, utf8_literal("Couldn't delete that sound."));
+        if (ok) remove_sound(board.in_flight_sound);
+        else set_notice(guild_id, utf8_literal("Couldn't delete that sound."));
         break;
-    default:
-        break;
+    default: break;
     }
     refresh_picker();
     repaint();
@@ -923,28 +857,23 @@ u64 application_soundboard_next_wake(bool lane_idle) noexcept {
     const auto earliest = [&](u64 at) noexcept { wake = earliest_deadline(wake, at); };
     bool expired = false;
     for (auto& effect : board.effects) {
-        if (!effect.user_id)
-            continue;
+        if (!effect.user_id) continue;
         if (now >= effect.until_ms) {
             reset_value(&effect);
             expired = true;
-        } else
-            earliest(effect.until_ms);
+        } else earliest(effect.until_ms);
     }
     if (board.notice_bytes && now >= board.notice_until_ms) {
         board.notice_bytes = 0;
         expired = true;
-    } else if (board.notice_bytes)
-        earliest(board.notice_until_ms);
+    } else if (board.notice_bytes) earliest(board.notice_until_ms);
     if (g_picker && g_picker->error_until_ms) {
         if (now >= g_picker->error_until_ms) {
             g_picker->error_until_ms = 0;
             refresh_picker();
-        } else
-            earliest(g_picker->error_until_ms);
+        } else earliest(g_picker->error_until_ms);
     }
-    if (expired)
-        repaint();
+    if (expired) repaint();
     SoundboardRequest load{};
     if (lane_idle && !board.in_flight_request && (board.count || next_load(&load)))
         earliest(board.retry_at_ms > now ? board.retry_at_ms : now + 1);
@@ -952,11 +881,8 @@ u64 application_soundboard_next_wake(bool lane_idle) noexcept {
 }
 
 void application_soundboard_release() noexcept {
-    while (board.count)
-        drop_head();
-    // In place: the state is too large for a temporary.
-    secure_clear_bytes(&board, sizeof(board));
-    if (g_picker)
-        secure_clear_bytes(g_picker, sizeof(Picker));
+    while (board.count) drop_head();
+    reset_value(&board);
+    if (g_picker) reset_value(g_picker);
 }
-} // namespace maicord::app_detail
+}

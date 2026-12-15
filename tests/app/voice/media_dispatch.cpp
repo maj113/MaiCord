@@ -37,8 +37,7 @@ bool deliver(VoiceConnection& connection, const VoiceConnectionSetup& setup, Net
         const u8 extension[]{0xbe, 0xde, 0, 1, 0x51, static_cast<u8>(transport_sequence >> 8),
                              static_cast<u8>(transport_sequence), 0, 0xf8, 0xff, 0xfe};
         plain[0] = 0x90;
-        for (u32 i = 0; i != sizeof(extension); ++i)
-            plain[12 + i] = extension[i];
+        for (u32 i = 0; i != sizeof(extension); ++i) plain[12 + i] = extension[i];
         plain_bytes = 23;
     }
     if (rtcp) {
@@ -46,13 +45,11 @@ bool deliver(VoiceConnection& connection, const VoiceConnectionSetup& setup, Net
         plain[2] = 0;
         plain[3] = 1;
         byte_store_be32(plain + 4, ssrc);
-    } else
-        byte_store_be32(plain + 8, ssrc);
+    } else byte_store_be32(plain + 8, ssrc);
     u8 wire[64];
     const auto sealed =
         voice_packet_seal(remote, remote.generation, {plain, plain_bytes}, {wire, sizeof(wire)});
-    if (sealed.ok() && corrupt)
-        wire[sealed.bytes - 5] ^= 1;
+    if (sealed.ok() && corrupt) wire[sealed.bytes - 5] ^= 1;
     sockaddr_in address{};
     int address_bytes = sizeof(address);
     if (!sealed.ok() ||
@@ -141,8 +138,7 @@ void test_voice_media_dispatch(Check check) noexcept {
                 "15,"
                 "16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31],\"dave_protocol_version\":0}");
             u8 secret[32];
-            for (u32 i = 0; i != 32; ++i)
-                secret[i] = static_cast<u8>(i);
+            for (u32 i = 0; i != 32; ++i) secret[i] = static_cast<u8>(i);
             // Only acceptance is simulated. Subsequent encrypted datagrams and
             // controller IOCP delivery below use actual connected UDP sockets.
             ok = voice_connection_protocol_submitted(&connection, command, 1001) &&
@@ -216,9 +212,7 @@ void test_voice_media_dispatch(Check check) noexcept {
           "mapped consumer detaches before cancellation completes");
     voice_packet_release(&remote);
     voice_setup_release(&setup);
-    if (peer != INVALID_SOCKET)
-        closesocket(peer);
-    if (voice_connection_drained(connection))
-        network_loop_release(&loop);
+    if (peer != INVALID_SOCKET) closesocket(peer);
+    if (voice_connection_drained(connection)) network_loop_release(&loop);
 }
 } // namespace maicord

@@ -5,15 +5,14 @@
 namespace maicord {
 namespace {
 void append(char* line, u32 capacity, u32* used, const char* text) noexcept {
-    while (*text && *used + 1 < capacity)
-        line[(*used)++] = *text++;
+    while (*text && *used + 1 < capacity) line[(*used)++] = *text++;
 }
 inline void append_number(char* line, u32 capacity, u32* used, u64 value) noexcept {
     char digits[21];
     digits[decimal_write(digits, value)] = 0;
     append(line, capacity, used, digits);
 }
-} // namespace
+}
 
 void voice_log_fields(VoiceLogLevel level, const char* event, ConstSlice<VoiceLogField> fields) noexcept {
     char line[256];
@@ -32,4 +31,4 @@ void voice_log_fields(VoiceLogLevel level, const char* event, ConstSlice<VoiceLo
                                                 : LogLevel::info,
               "voice", line);
 }
-} // namespace maicord
+}

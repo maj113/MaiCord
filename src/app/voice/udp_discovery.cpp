@@ -7,8 +7,7 @@
 namespace maicord {
 namespace {
 void finish(VoiceUdpDiscovery* discovery) noexcept {
-    if (discovery->phase != VoiceUdpPhase::closing || !network_datagram_idle(discovery->socket))
-        return;
+    if (discovery->phase != VoiceUdpPhase::closing || !network_datagram_idle(discovery->socket)) return;
     SecureZeroMemory(discovery->request, sizeof(discovery->request));
     SecureZeroMemory(discovery->response, sizeof(discovery->response));
     reset_value(&discovery->external);
@@ -29,8 +28,7 @@ void ready(VoiceUdpDiscovery* discovery) noexcept {
 bool receive(VoiceUdpDiscovery* discovery) noexcept {
     const auto result =
         network_datagram_receive(&discovery->socket, {discovery->response, sizeof(discovery->response)});
-    if (!result.ok())
-        fail(discovery, VoiceUdpError::receive, static_cast<u32>(result.native_error));
+    if (!result.ok()) fail(discovery, VoiceUdpError::receive, static_cast<u32>(result.native_error));
     return result.ok();
 }
 // UDP may lose the request or the answer: each request schedules the next one, 200 ms doubling.
@@ -47,7 +45,7 @@ bool request(VoiceUdpDiscovery* discovery, u64 now_ms) noexcept {
     discovery->deadline_ms = minimum(deadline_after(now_ms, resend), discovery->expiry_ms);
     return true;
 }
-} // namespace
+}
 bool voice_udp_drained(const VoiceUdpDiscovery& discovery) noexcept {
     return !discovery.socket.open && network_datagram_idle(discovery.socket);
 }
@@ -59,8 +57,7 @@ void voice_udp_close(VoiceUdpDiscovery* discovery) noexcept {
 }
 bool voice_udp_begin(VoiceUdpDiscovery* discovery, NetworkLoop* loop, const NetworkAddress& peer, u32 ssrc,
                      u64 now_ms) noexcept {
-    if (!voice_udp_drained(*discovery) || !ssrc)
-        return false;
+    if (!voice_udp_drained(*discovery) || !ssrc) return false;
     const auto opened = network_datagram_open(loop, &discovery->socket, peer);
     if (!opened.ok()) {
         fail(discovery, VoiceUdpError::open, static_cast<u32>(opened.native_error));
@@ -88,10 +85,8 @@ void voice_udp_completion(VoiceUdpDiscovery* discovery, const NetworkCompletion&
         finish(discovery);
         return;
     }
-    if (discovery->phase != VoiceUdpPhase::discovering)
-        return;
-    if (completion.stale)
-        return;
+    if (discovery->phase != VoiceUdpPhase::discovering) return;
+    if (completion.stale) return;
     if (completion.kind == NetworkOperationKind::datagram_send) {
         if (!completion.succeeded || completion.transferred != kVoiceDiscoveryBytes) {
             fail(discovery, VoiceUdpError::send, static_cast<u32>(completion.native_error));
@@ -122,15 +117,12 @@ void voice_udp_completion(VoiceUdpDiscovery* discovery, const NetworkCompletion&
         receive(discovery); // Ignore unrelated/control/malformed packets without extending timeout.
 }
 void voice_udp_tick(VoiceUdpDiscovery* discovery, u64 now_ms) noexcept {
-    if (discovery->phase != VoiceUdpPhase::discovering)
-        finish(discovery);
+    if (discovery->phase != VoiceUdpPhase::discovering) finish(discovery);
     else if (deadline_due(now_ms, discovery->expiry_ms))
         fail(discovery, VoiceUdpError::timeout, WAIT_TIMEOUT);
-    else if (!deadline_due(now_ms, discovery->deadline_ms))
-        return;
+    else if (!deadline_due(now_ms, discovery->deadline_ms)) return;
     else if (discovery->socket.send_pending) // Rare for UDP: the next request waits instead of waking at once.
         discovery->deadline_ms = minimum(deadline_after(now_ms, kVoiceUdpDiscoveryResendMs), discovery->expiry_ms);
-    else
-        request(discovery, now_ms);
+    else request(discovery, now_ms);
 }
-} // namespace maicord
+}
