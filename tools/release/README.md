@@ -120,11 +120,13 @@ a dev build's package from the preview feed beside its manifest. These are plain
 static files and download redirects, so the GitHub API and its rate limits are
 not involved.
 
-- **Stable** (`release.yml`, on a `vX.Y.Z` tag): the release is created as a
-  draft and every asset is uploaded while static analysis (`analysis.yml`:
-  CodeQL) runs beside the build. If analysis finds a
-  gated finding missing from its baseline in `tools/analysis`, the draft is
-  deleted and the tag stays for a rerun; otherwise it is published as latest. Then
+- **Stable** (`release.yml`, on a `vX.Y.Z` tag): `prepare` checks the tag, then
+  the Windows, Linux and Android packages build side by side while static
+  analysis (`analysis.yml`: CodeQL) runs beside them. Each build job uploads its
+  packages as an artifact of the run. Only when every enabled build passed and
+  analysis found no gated finding missing from its baseline in `tools/analysis`
+  does `draft` create the draft with all the packages; after a failure nothing is
+  drafted and the tag stays for a rerun. `publish` publishes the draft as latest. Then
   `changelogs` writes the stable changelog from the published release notes and
   the preview changelog from the commits since the previous release, and
   `update_channels.ps1` installs them with the manifests attached to the
@@ -152,7 +154,7 @@ not involved.
   client reads its own manifests, `updates/p2/linux/maicord-stable.manifest.json[.sig]` and `updates/p2/linux/preview/maicord-preview.manifest.json[.sig]`,
   signed with the same key, whose `arch` is `linux-x64` and whose `artifact` is the release
   tarball `maicord-<X.Y.Z>-linux-x86_64.tar.gz` that `packaging/build_tarball.py` made (the
-  `linux` job of `release.yml` attaches it to the draft). The `publish` job signs them from
+  `linux` job of `release.yml` builds it and `draft` attaches it). The `publish` job signs them from
   the *published* tarball (`maicord_release.py linux`, which first checks the tarball the
   way the client's reader does: one gzip member of a tar with the program, an x86-64 ELF,
   and flat `fonts/` and `licenses/` in the version's directory) and `update_channels.ps1`
@@ -182,8 +184,8 @@ not involved.
   `updates/p2/android/maicord-stable.manifest.json[.sig]` and `updates/p2/android/preview/maicord-preview.manifest.json[.sig]`,
   signed with the same key, whose `arch` is `android-arm64` and whose `artifact` is the `.apk.zst`. The `android` job of
   `release.yml` builds the APK, signs it with the release key (`sign_android.ps1`, below), compresses it and signs its
-  manifests (`maicord_release.py android --tag`), and attaches the APK, the `.apk.zst` and the manifests to the draft;
-  the release is published only if that job passed. The `publish` job downloads those manifests with the Windows ones and
+  manifests (`maicord_release.py android --tag`); `draft` attaches the APK, the `.apk.zst` and the manifests to the
+  draft, which is made only if that job passed. The `publish` job downloads those manifests with the Windows ones and
   `update_channels.ps1` (with the variable in its environment) installs, verifies and re-signs them. The
   preview feed: the `android` job of `ci.yml` builds every commit's APK with a debug key, and on master the `preview`
   job signs it with the release key and compresses it (`maicord_release.py android --preview`) into

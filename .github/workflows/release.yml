@@ -3,10 +3,11 @@ name: Release
 # Push a vMAJOR.MINOR.PATCH tag to publish a stable release; it advances the
 # stable and preview channels. Preview builds come from master (ci.yml).
 # Releases are immutable once published, so every asset goes onto a draft.
-# Static analysis (analysis.yml) runs beside the build; the draft is published
-# only if it passes and is deleted (the tag stays) if it fails. The channel
-# manifests and changelogs clients poll live outside releases, on GitHub Pages
-# (https://<owner>.github.io/<repo>/updates/), deployed from the
+# The Windows, Linux and Android builds and the static analysis (analysis.yml)
+# run side by side once the tag is checked; the draft is made only from the
+# builds that all passed, and it is published only if the analysis passed too.
+# The channel manifests and changelogs clients poll live outside releases, on
+# GitHub Pages (https://<owner>.github.io/<repo>/updates/), deployed from the
 # update-channels branch. See tools/release/README.md.
 on:
   push:
@@ -27,19 +28,18 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  release:
-    name: Build, sign and draft
-    runs-on: windows-2025
-    timeout-minutes: 120
-    environment: release
-    permissions:
-      contents: write     # draft and assets
-      id-token: write     # Sigstore identity for build provenance
-      attestations: write
+  # The tag, the version it names and the repository's keys, checked once before any build starts. A published release
+  # cannot change: a rerun after publishing builds nothing, and publish still updates the channels from the published
+  # release.
+  prepare:
+    name: Check the tag
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
     outputs:
       published: ${{ steps.existing.outputs.published }}
       number: ${{ steps.version.outputs.number }}
       semver: ${{ steps.version.outputs.semver }}
+      artifact: ${{ steps.version.outputs.artifact }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -48,22 +48,50 @@ jobs:
 
       - name: Validate tag
         id: version
-        shell: powershell
-        run: |
-          $ErrorActionPreference = 'Stop'
-          python -B tools/release/maicord_release.py version $env:TAG --check-project .
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          git merge-base --is-ancestor $env:GITHUB_SHA origin/master
-          if ($LASTEXITCODE) { throw "Release tags must point at a commit on master." }
-          if (!$env:PUBLIC_KEY) { throw "Set the MAICORD_UPDATE_PUBLIC_KEY repository variable (see tools/release/README.md)." }
-          if (!$env:CATALOG_PUBLIC_KEY -or !$env:CATALOG_NEXT_PUBLIC_KEY) {
-            throw "Set the MAICORD_PLUGIN_CATALOG_PUBLIC_KEY and MAICORD_PLUGIN_CATALOG_NEXT_PUBLIC_KEY repository variables (see tools/release/README.md)."
-          }
-          [IO.File]::AppendAllText($env:GITHUB_ENV, "DIST=$env:RUNNER_TEMP\dist`n")
         env:
           PUBLIC_KEY: ${{ vars.MAICORD_UPDATE_PUBLIC_KEY }}
           CATALOG_PUBLIC_KEY: ${{ vars.MAICORD_PLUGIN_CATALOG_PUBLIC_KEY }}
           CATALOG_NEXT_PUBLIC_KEY: ${{ vars.MAICORD_PLUGIN_CATALOG_NEXT_PUBLIC_KEY }}
+        run: |
+          set -eu
+          python3 -B tools/release/maicord_release.py version "$TAG" --check-project .
+          git merge-base --is-ancestor "$GITHUB_SHA" origin/master ||
+            { echo "::error::Release tags must point at a commit on master."; exit 1; }
+          [ -n "$PUBLIC_KEY" ] ||
+            { echo "::error::Set the MAICORD_UPDATE_PUBLIC_KEY repository variable (see tools/release/README.md)."; exit 1; }
+          [ -n "$CATALOG_PUBLIC_KEY" ] && [ -n "$CATALOG_NEXT_PUBLIC_KEY" ] ||
+            { echo "::error::Set the MAICORD_PLUGIN_CATALOG_PUBLIC_KEY and MAICORD_PLUGIN_CATALOG_NEXT_PUBLIC_KEY repository variables (see tools/release/README.md)."; exit 1; }
+
+      - name: Check for an existing release
+        id: existing
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ "$(gh release view "$TAG" --json isDraft --jq .isDraft 2>/dev/null)" = "false" ]; then
+            echo "::warning::$TAG is already published; its assets stay as they are."
+            echo "published=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "published=false" >> "$GITHUB_OUTPUT"
+          fi
+
+  windows:
+    name: Windows package
+    needs: prepare
+    if: needs.prepare.outputs.published != 'true'
+    runs-on: windows-2025
+    timeout-minutes: 120
+    environment: release
+    permissions:
+      contents: read
+      id-token: write     # Sigstore identity for build provenance
+      attestations: write
+    env:
+      SEMVER: ${{ needs.prepare.outputs.semver }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
 
       - uses: ./.github/actions/setup-toolchain
 
@@ -79,7 +107,7 @@ jobs:
         env:
           MAICORD_UPDATE_REPOSITORY: ${{ github.repository }}
           MAICORD_UPDATE_PUBLIC_KEY: ${{ vars.MAICORD_UPDATE_PUBLIC_KEY }}
-          MAICORD_UPDATE_VERSION: ${{ steps.version.outputs.semver }}
+          MAICORD_UPDATE_VERSION: ${{ needs.prepare.outputs.semver }}
           MAICORD_UPDATE_COMMIT: ${{ github.sha }}
           MAICORD_PLUGIN_CATALOG_PUBLIC_KEY: ${{ vars.MAICORD_PLUGIN_CATALOG_PUBLIC_KEY }}
           MAICORD_PLUGIN_CATALOG_NEXT_PUBLIC_KEY: ${{ vars.MAICORD_PLUGIN_CATALOG_NEXT_PUBLIC_KEY }}
@@ -92,106 +120,64 @@ jobs:
         env:
           MAICORD_UPDATE_SIGNING_KEY: ${{ secrets.MAICORD_UPDATE_SIGNING_KEY }}
           PUBLIC_KEY: ${{ vars.MAICORD_UPDATE_PUBLIC_KEY }}
-          SEMVER: ${{ steps.version.outputs.semver }}
         run: |
           $ErrorActionPreference = 'Stop'
           if (!$env:MAICORD_UPDATE_SIGNING_KEY) { throw 'The MAICORD_UPDATE_SIGNING_KEY secret is not available to this job.' }
+          $dist = "$env:RUNNER_TEMP\windows-dist"
           $build = Join-Path (Split-Path -Parent $env:GITHUB_WORKSPACE) 'MaiCord-build\Release'
           python -B tools/release/maicord_release.py release --tag $env:TAG --binaries $build `
-            --output-dir $env:DIST --public-key $env:PUBLIC_KEY
+            --output-dir $dist --public-key $env:PUBLIC_KEY
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           python -B tools/release/maicord_release.py portable --binaries $build `
-            --output "$env:DIST\MaiCord-$env:SEMVER-windows-x64.zip" --repository .
+            --output "$dist\MaiCord-$env:SEMVER-windows-x64.zip" --repository .
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          python -B tools/release/maicord_release.py checksums $env:DIST
+          python -B tools/release/maicord_release.py checksums $dist
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          python -B tools/release/maicord_release.py notes --tag $env:TAG --repository $env:GH_REPO `
-            --output "$env:RUNNER_TEMP\notes.md"
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          Get-ChildItem $env:DIST | Format-Table Name, Length -AutoSize
+          Get-ChildItem $dist | Format-Table Name, Length -AutoSize
 
       - name: Verify signed manifests against the published key
         shell: powershell
         env:
           PUBLIC_KEY: ${{ vars.MAICORD_UPDATE_PUBLIC_KEY }}
-          ARTIFACT: ${{ steps.version.outputs.artifact }}
+          ARTIFACT: ${{ needs.prepare.outputs.artifact }}
         run: |
           $ErrorActionPreference = 'Stop'
-          foreach ($manifest in Get-ChildItem "$env:DIST\maicord-*.manifest.json") {
+          $dist = "$env:RUNNER_TEMP\windows-dist"
+          foreach ($manifest in Get-ChildItem "$dist\maicord-*.manifest.json") {
             python -B tools/release/maicord_release.py verify --manifest $manifest.FullName `
               --signature "$($manifest.FullName).sig" --public-key $env:PUBLIC_KEY `
-              --artifact "$env:DIST\$env:ARTIFACT" --check-time
+              --artifact "$dist\$env:ARTIFACT" --check-time
             if ($LASTEXITCODE) { exit $LASTEXITCODE }
           }
 
+      - name: Attest build provenance
+        if: env.PUBLIC_REPOSITORY == 'true'
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-checksums: ${{ runner.temp }}/windows-dist/SHA256SUMS.txt
+
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: MaiCord-${{ steps.version.outputs.semver }}-release
-          path: ${{ env.DIST }}
+          name: release-windows
+          path: ${{ runner.temp }}/windows-dist
           if-no-files-found: error
           retention-days: 30
 
-      # A published release cannot change. A rerun after publishing skips the
-      # draft; publish still updates the channels from the published release.
-      - name: Check for an existing release
-        id: existing
-        shell: powershell
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          # No stderr redirection: Windows PowerShell turns native stderr into errors.
-          $draft = gh release view $env:TAG --json isDraft --jq .isDraft
-          $published = $LASTEXITCODE -eq 0 -and $draft -eq 'false'
-          if ($published) { Write-Host "::warning::$env:TAG is already published; its assets stay as they are." }
-          [IO.File]::AppendAllText($env:GITHUB_OUTPUT, "published=$($published.ToString().ToLower())`n")
-          exit 0
-
-      - name: Attest build provenance
-        if: steps.existing.outputs.published != 'true' && env.PUBLIC_REPOSITORY == 'true'
-        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
-        with:
-          subject-checksums: ${{ env.DIST }}/SHA256SUMS.txt
-
-      - name: Draft GitHub Release
-        if: steps.existing.outputs.published != 'true'
-        shell: powershell
-        env:
-          GH_TOKEN: ${{ github.token }}
-          SEMVER: ${{ steps.version.outputs.semver }}
-        run: |
-          $ErrorActionPreference = 'Stop'
-          # A draft left by a failed run is replaced; the tag stays.
-          gh release view $env:TAG --json isDraft | Out-Null
-          if ($LASTEXITCODE -eq 0) { gh release delete $env:TAG --yes; if ($LASTEXITCODE) { exit $LASTEXITCODE } }
-          $assets = @(Get-ChildItem $env:DIST -File | ForEach-Object FullName)
-          gh release create $env:TAG --draft --verify-tag --title "MaiCord $env:SEMVER" `
-            --notes-file "$env:RUNNER_TEMP\notes.md"
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          gh release upload $env:TAG @assets
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-
-      - name: Private repository notice
-        if: env.PUBLIC_REPOSITORY != 'true'
-        shell: powershell
-        run: |
-          Write-Host "::warning::Private repository: skipped provenance attestations and the Pages update channels. Updates reach no one until the repository is public."
-
-  # The Linux assets (packaging/README.md) go onto the same draft as the Windows ones, and the release is published only if
-  # they built too: the tarballs (glibc, and the musl retarget of the same program), the AppImage with its zsync file, the
-  # .deb, .rpm and Arch package, the one-line installer and their checksums. Off until the repository variable MAICORD_LINUX_RELEASES is
-  # 'true'; when it is off this job is skipped and the Windows release is unchanged. When it is on, the publish job also
-  # signs the tarball's and the AppImage's own manifests (maicord_release.py linux [--appimage]) and puts them on the update
-  # channels (update_channels.ps1, with MAICORD_LINUX_RELEASES), and the client built here is told that they exist, so
-  # those installs may update itself from them. Everything shipped comes from the build without --test (the tests' build
-  # has test-only switches).
+  # The Linux assets (packaging/README.md): the tarballs (glibc, and the musl retarget of the same program), the AppImage
+  # with its zsync file, the .deb, .rpm and Arch package, the one-line installer and their checksums. Off until the
+  # repository variable MAICORD_LINUX_RELEASES is 'true'; when it is off this job is skipped and the release has the
+  # Windows assets alone. When it is on, the publish job also signs the tarball's and the AppImage's own manifests
+  # (maicord_release.py linux [--appimage]) and puts them on the update channels (update_channels.ps1, with
+  # MAICORD_LINUX_RELEASES), and the client built here is told that they exist, so those installs may update itself from
+  # them. Everything shipped comes from the build without --test (the tests' build has test-only switches).
   linux:
     name: Linux packages
-    needs: release
-    if: needs.release.outputs.published != 'true' && vars.MAICORD_LINUX_RELEASES == 'true'
+    needs: prepare
+    if: needs.prepare.outputs.published != 'true' && vars.MAICORD_LINUX_RELEASES == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     permissions:
-      contents: write     # the draft's assets
+      contents: read
       id-token: write     # Sigstore identity for build provenance
       attestations: write
     env:
@@ -199,11 +185,13 @@ jobs:
       # commit, as in the Windows job; the tarball's updater enables itself only in a build told that the channels carry it.
       MAICORD_UPDATE_REPOSITORY: ${{ github.repository }}
       MAICORD_UPDATE_PUBLIC_KEY: ${{ vars.MAICORD_UPDATE_PUBLIC_KEY }}
+      MAICORD_UPDATE_VERSION: ${{ needs.prepare.outputs.semver }}
       MAICORD_UPDATE_COMMIT: ${{ github.sha }}
       MAICORD_PLUGIN_CATALOG_PUBLIC_KEY: ${{ vars.MAICORD_PLUGIN_CATALOG_PUBLIC_KEY }}
       MAICORD_PLUGIN_CATALOG_NEXT_PUBLIC_KEY: ${{ vars.MAICORD_PLUGIN_CATALOG_NEXT_PUBLIC_KEY }}
       MAICORD_LINUX_RELEASES: ${{ vars.MAICORD_LINUX_RELEASES }}
       MAICORD_REQUIRE_DEFLATE_CACHE: "1"
+      SEMVER: ${{ needs.prepare.outputs.semver }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -219,15 +207,11 @@ jobs:
       # The client that ships: a build without the tests (no test-only environment switches); the build audits it
       # (tools/audit_image.py, without test hooks), and build_tarball.py audits it again.
       - name: Build and audit
-        env:
-          MAICORD_UPDATE_VERSION: ${{ needs.release.outputs.semver }}
         run: sh tools/build.sh
 
       # The suite ci.yml runs. As in ci.yml's linux-client job, --skip-client keeps the client above: the tests that run
       # the client run that one, and the packages take it.
       - name: Test
-        env:
-          MAICORD_UPDATE_VERSION: ${{ needs.release.outputs.semver }}
         run: sh tools/build.sh --test --skip-client --test-timeout-scale 3
 
       - name: Install the packaging tools
@@ -239,7 +223,6 @@ jobs:
 
       - name: Package
         env:
-          SEMVER: ${{ needs.release.outputs.semver }}
           PUBLIC_KEY: ${{ vars.MAICORD_UPDATE_PUBLIC_KEY }}
         run: |
           set -eu
@@ -260,30 +243,34 @@ jobs:
         if: env.PUBLIC_REPOSITORY == 'true'
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
-          subject-checksums: ${{ runner.temp }}/linux-dist/maicord-${{ needs.release.outputs.semver }}-linux-SHA256SUMS.txt
+          subject-checksums: ${{ runner.temp }}/linux-dist/maicord-${{ needs.prepare.outputs.semver }}-linux-SHA256SUMS.txt
 
-      - name: Attach to the draft release
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: gh release upload "$TAG" "$RUNNER_TEMP"/linux-dist/*
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-linux
+          path: ${{ runner.temp }}/linux-dist
+          if-no-files-found: error
+          retention-days: 30
 
-  # The Android APK goes onto the same draft, built as ci.yml's android job builds it, and the release is published only
-  # if it built too: MaiCord-<v>-android-arm64.apk signed with the release key (tools/release/sign_android.ps1 takes the
-  # keystore from the secrets and refuses a certificate other than MAICORD_ANDROID_CERTIFICATE_SHA256), the same APK as one
-  # zstd frame, MaiCord-<v>-android-arm64.apk.zst, which the Android updater downloads, and its signed stable and preview
-  # manifests (maicord_release.py android, with the image's zstd), which the publish job puts on the channels. Off until the
-  # repository variable MAICORD_ANDROID_RELEASES is 'true'; when it is off this job is skipped and the release is unchanged.
+  # The Android APK (experimental), built as ci.yml's android job builds it: MaiCord-<v>-android-arm64.apk signed with the
+  # release key (tools/release/sign_android.ps1 takes the keystore from the secrets and refuses a certificate other than
+  # MAICORD_ANDROID_CERTIFICATE_SHA256), the same APK as one zstd frame, MaiCord-<v>-android-arm64.apk.zst, which the
+  # Android updater downloads, and its signed stable and preview manifests (maicord_release.py android, with the image's
+  # zstd), which the publish job puts on the channels. Off until the repository variable MAICORD_ANDROID_RELEASES is
+  # 'true'; when it is off this job is skipped and the release has no Android assets.
   android:
     name: Android package
-    needs: release
-    if: needs.release.outputs.published != 'true' && vars.MAICORD_ANDROID_RELEASES == 'true'
+    needs: prepare
+    if: needs.prepare.outputs.published != 'true' && vars.MAICORD_ANDROID_RELEASES == 'true'
     runs-on: windows-2025
     timeout-minutes: 45
     environment: release
     permissions:
-      contents: write     # the draft's assets
+      contents: read
       id-token: write     # Sigstore identity for build provenance
       attestations: write
+    env:
+      SEMVER: ${{ needs.prepare.outputs.semver }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -297,7 +284,7 @@ jobs:
         env:
           MAICORD_UPDATE_REPOSITORY: ${{ github.repository }}
           MAICORD_UPDATE_PUBLIC_KEY: ${{ vars.MAICORD_UPDATE_PUBLIC_KEY }}
-          MAICORD_UPDATE_VERSION: ${{ needs.release.outputs.semver }}
+          MAICORD_UPDATE_VERSION: ${{ needs.prepare.outputs.semver }}
           MAICORD_UPDATE_COMMIT: ${{ github.sha }}
           MAICORD_PLUGIN_CATALOG_PUBLIC_KEY: ${{ vars.MAICORD_PLUGIN_CATALOG_PUBLIC_KEY }}
           MAICORD_PLUGIN_CATALOG_NEXT_PUBLIC_KEY: ${{ vars.MAICORD_PLUGIN_CATALOG_NEXT_PUBLIC_KEY }}
@@ -315,7 +302,6 @@ jobs:
       - name: Sign and package
         shell: powershell
         env:
-          SEMVER: ${{ needs.release.outputs.semver }}
           MAICORD_ANDROID_KEYSTORE: ${{ secrets.MAICORD_ANDROID_KEYSTORE }}
           MAICORD_ANDROID_KEYSTORE_PASSWORD: ${{ secrets.MAICORD_ANDROID_KEYSTORE_PASSWORD }}
           MAICORD_ANDROID_CERTIFICATE_SHA256: ${{ vars.MAICORD_ANDROID_CERTIFICATE_SHA256 }}
@@ -339,29 +325,80 @@ jobs:
         with:
           subject-path: ${{ runner.temp }}/android-dist/MaiCord-*-android-arm64.apk*
 
-      - name: Attach to the draft release
-        shell: powershell
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          gh release upload $env:TAG @(Get-ChildItem "$env:RUNNER_TEMP\android-dist" -File | ForEach-Object FullName)
-          exit $LASTEXITCODE
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-android
+          path: ${{ runner.temp }}/android-dist
+          if-no-files-found: error
+          retention-days: 30
 
   analysis:
     name: Static analysis
+    needs: prepare
+    if: needs.prepare.outputs.published != 'true'
     permissions:
       contents: read
       security-events: write
     uses: ./.github/workflows/analysis.yml
 
-  publish:
-    name: Publish
-    needs: [release, analysis, linux, android]
-    # The Linux and Android jobs are skipped unless their releases are enabled; when they ran they must have succeeded.
+  # The draft: every package the enabled builds made, under the release notes. It is made only when every enabled build
+  # and the analysis passed, so nothing half-checked is ever drafted; the tag stays for a rerun after a failure. A draft
+  # left by an earlier failed run is replaced.
+  draft:
+    name: Draft
+    needs: [prepare, windows, linux, android, analysis]
     if: >-
-      ${{ !cancelled() && needs.release.result == 'success' && needs.analysis.result == 'success' &&
+      ${{ !cancelled() && needs.prepare.outputs.published != 'true' && needs.windows.result == 'success' &&
+      needs.analysis.result == 'success' &&
       (needs.linux.result == 'success' || needs.linux.result == 'skipped') &&
       (needs.android.result == 'success' || needs.android.result == 'skipped') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write     # the draft and its assets
+      actions: read       # the build jobs' artifacts from this run
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Collect the packages
+        env:
+          GH_TOKEN: ${{ github.token }}
+          LINUX: ${{ needs.linux.result }}
+          ANDROID: ${{ needs.android.result }}
+        run: |
+          set -eu
+          dist="$RUNNER_TEMP/dist"
+          gh run download "$GITHUB_RUN_ID" --name release-windows --dir "$dist"
+          if [ "$LINUX" = success ]; then gh run download "$GITHUB_RUN_ID" --name release-linux --dir "$dist"; fi
+          if [ "$ANDROID" = success ]; then gh run download "$GITHUB_RUN_ID" --name release-android --dir "$dist"; fi
+          ls -l "$dist"
+
+      - name: Draft GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SEMVER: ${{ needs.prepare.outputs.semver }}
+        run: |
+          set -eu
+          python3 -B tools/release/maicord_release.py notes --tag "$TAG" --repository "$GH_REPO" --output "$RUNNER_TEMP/notes.md"
+          if gh release view "$TAG" --json isDraft >/dev/null 2>&1; then gh release delete "$TAG" --yes; fi
+          gh release create "$TAG" --draft --verify-tag --title "MaiCord $SEMVER" --notes-file "$RUNNER_TEMP/notes.md"
+          gh release upload "$TAG" "$RUNNER_TEMP"/dist/*
+
+      - name: Private repository notice
+        if: env.PUBLIC_REPOSITORY != 'true'
+        run: |
+          echo "::warning::Private repository: skipped provenance attestations and the Pages update channels. Updates reach no one until the repository is public."
+
+  publish:
+    name: Publish
+    needs: [prepare, draft]
+    # A rerun after publishing skips the builds and the draft and only updates the channels.
+    if: >-
+      ${{ !cancelled() && needs.prepare.result == 'success' &&
+      (needs.draft.result == 'success' || needs.prepare.outputs.published == 'true') }}
     runs-on: windows-2025
     timeout-minutes: 30
     environment: release
@@ -376,7 +413,7 @@ jobs:
           persist-credentials: false
 
       - name: Publish GitHub Release
-        if: needs.release.outputs.published != 'true'
+        if: needs.prepare.outputs.published != 'true'
         shell: powershell
         env:
           GH_TOKEN: ${{ github.token }}
@@ -442,29 +479,6 @@ jobs:
           ./tools/release/update_channels.ps1 -Site "$env:RUNNER_TEMP\update-channels" -Publish $published `
             -Message "Publish $env:TAG to the update channels" -AlwaysDeploy
 
-  # Failed analysis: the draft is deleted so nothing half-checked ships; the tag
-  # stays for a rerun once the findings are fixed or accepted into a baseline.
-  discard:
-    name: Discard the draft
-    needs: [release, analysis, linux, android]
-    if: >-
-      always() && needs.release.result == 'success' && needs.release.outputs.published != 'true' &&
-      (needs.analysis.result != 'success' || needs.linux.result == 'failure' || needs.android.result == 'failure')
-    runs-on: ubuntu-slim
-    timeout-minutes: 5
-    permissions:
-      contents: write
-    steps:
-      - name: Delete the draft release
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          if [ "$(gh release view "$TAG" --json isDraft --jq .isDraft)" = "true" ]; then
-            gh release delete "$TAG" --yes
-          fi
-          echo "::error::A required job (static analysis, the Linux packages or the Android package) failed; the $TAG draft was discarded."
-          exit 1
-
   # The signed apt, dnf and pacman repositories of the release's .deb, .rpm and Arch package (packaging/repo), added to the Pages
   # site of the update-channels branch beside the update channels. Off until the repository variable MAICORD_LINUX_REPOSITORY is
   # 'true' and the MAICORD_REPO_SIGNING_KEY secret (the armored secret key of the repository, packaging/README.md) is set.
@@ -507,7 +521,7 @@ jobs:
   # The deployment fails unless the live stable manifests carry this release's update number.
   pages:
     name: Pages
-    needs: [release, publish, repository]
+    needs: [prepare, publish, repository]
     if: ${{ !cancelled() && needs.publish.result == 'success' && (needs.publish.outputs.deploy == 'true' || needs.repository.outputs.deploy == 'true') }}
     permissions:
       contents: read
@@ -515,4 +529,4 @@ jobs:
       id-token: write
     uses: ./.github/workflows/deploy-pages.yml
     with:
-      stable-version: ${{ needs.release.outputs.number }}
+      stable-version: ${{ needs.prepare.outputs.number }}

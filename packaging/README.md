@@ -288,8 +288,8 @@ Only the first two rows need no human after the one-time setup (the repositories
 `release.yml`'s `linux` job (gated by the repository variable `MAICORD_LINUX_RELEASES` = `true`; off, the Windows release is exactly what
 it was) builds the shipping client without the tests, runs the suite against it (`--skip-client`), and packages: the glibc and musl
 tarballs, the two AppImages with their `.zsync`, the `.deb`, `.rpm` and Arch package, `install.sh` and a `SHA256SUMS` file; `check_artifacts.sh`
-checks them, the provenance of the sums is attested, and everything goes onto the draft; the release is published only if the job
-succeeded. `publish` signs the glibc tarball's manifests onto the update channels. With `MAICORD_LINUX_REPOSITORY` = `true` and the
+checks them, the provenance of the sums is attested, and the `draft` job puts everything onto the draft, which is made only if this
+job succeeded. `publish` signs the glibc tarball's manifests onto the update channels. With `MAICORD_LINUX_REPOSITORY` = `true` and the
 signing secret, the `repository` job downloads the three packages from the published release, adds them to the signed apt, dnf and
 pacman repositories and `pages` deploys them.
 
