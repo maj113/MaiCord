@@ -226,9 +226,7 @@ constexpr CatalogEntry kCatalog[]{
 };
 constexpr u32 kCatalogCount = sizeof(kCatalog) / sizeof(kCatalog[0]);
 
-Utf8View text(const char* s) noexcept {
-    return {s, c_string_length(s)};
-}
+Utf8View text(const char* s) noexcept { return {s, c_string_length(s)}; }
 
 StoreModel g_model;
 StorePageState g_page;
@@ -243,11 +241,9 @@ u32 hex_digit(char c) noexcept {
 }
 // The SHA-256 of the preview of the item in `slot` (its index + 1).
 bool preview_sha(u32 slot, u8 (&sha)[32], const char** hex) noexcept {
-    if (!slot || slot > g_model.count)
-        return false;
+    if (!slot || slot > g_model.count) return false;
     const char* preview = kCatalog[g_model.items[slot - 1].item].preview;
-    if (c_string_length(preview) != 64)
-        return false;
+    if (c_string_length(preview) != 64) return false;
     for (u32 i = 0; i < 32; ++i)
         sha[i] = static_cast<u8>(hex_digit(preview[i * 2]) << 4 | hex_digit(preview[i * 2 + 1]));
     *hex = preview;
@@ -256,8 +252,7 @@ bool preview_sha(u32 slot, u8 (&sha)[32], const char** hex) noexcept {
 bool preview_key(const void*, u32 slot, const UiRect& rect, MediaAssetKey* key, u8* domain) noexcept {
     u8 sha[32];
     const char* hex = nullptr;
-    if (!g_previews[0] || !preview_sha(slot, sha, &hex))
-        return false;
+    if (!g_previews[0] || !preview_sha(slot, sha, &hex)) return false;
     *key = store_preview_key(sha, store_preview_pixels(ui_rect_width(rect), g_dpi), false);
     *domain = 1;
     return true;
@@ -274,19 +269,15 @@ bool upload_previews(D3D11Renderer& r) noexcept {
             continue;
         wchar_t path[600];
         u32 n = 0;
-        for (; g_previews[n] && n < 500; ++n)
-            path[n] = g_previews[n];
+        for (; g_previews[n] && n < 500; ++n) path[n] = g_previews[n];
         path[n++] = L'\\';
-        for (u32 i = 0; i < 64; ++i)
-            path[n++] = static_cast<wchar_t>(hex[i]);
-        for (const wchar_t c : L".png")
-            path[n++] = c;
+        for (u32 i = 0; i < 64; ++i) path[n++] = static_cast<wchar_t>(hex[i]);
+        for (const wchar_t c : L".png") path[n++] = c;
         const HANDLE file =
             CreateFileW(path, GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
         DWORD read = 0;
         const bool loaded = file != INVALID_HANDLE_VALUE && ReadFile(file, g_file, sizeof(g_file), &read, nullptr) && read;
-        if (file != INVALID_HANDLE_VALUE)
-            CloseHandle(file);
+        if (file != INVALID_HANDLE_VALUE) CloseHandle(file);
         StorePreviewImage image{};
         if (!loaded || !store_preview_decode({g_file, read}, media.key.variant & 0x1fffffffu, &image)) {
             log_u64(LogLevel::error, "showcase", "store_preview_failed_bytes", read);
@@ -311,8 +302,7 @@ void fill(CatalogKind kind) noexcept {
     m.checked_unix = m.fetched_unix = 1'794'075'024;
     for (u32 i = 0; i < kCatalogCount && m.count < kStoreItemMaximum; ++i) {
         const CatalogEntry& e = kCatalog[i];
-        if (e.kind != kind)
-            continue;
+        if (e.kind != kind) continue;
         StoreItem& out = m.items[m.count++];
         reset_value(&out);
         out.kind = e.kind;
@@ -324,18 +314,15 @@ void fill(CatalogKind kind) noexcept {
         out.version = text(e.version);
         out.license = text(e.license);
         for (const char* category : e.categories)
-            if (*category)
-                out.categories[out.category_count++] = text(category);
+            if (*category) out.categories[out.category_count++] = text(category);
         out.released = e.released;
         out.bytes = e.bytes;
         out.api_level = e.api_level;
-        if (kind == CatalogKind::plugin)
-            out.risk = store_permission_risk(e.permissions, e.hosts);
+        if (kind == CatalogKind::plugin) out.risk = store_permission_risk(e.permissions, e.hosts);
         out.cost = e.cost;
         out.base = e.base;
         out.has_swatches = e.has_swatches;
-        for (u32 s = 0; s < 4; ++s)
-            out.swatches[s] = e.swatches[s];
+        for (u32 s = 0; s < 4; ++s) out.swatches[s] = e.swatches[s];
         out.effect_slug = text(e.effect);
         out.library = out.file = ~0u;
         out.installable = true;
@@ -346,11 +333,9 @@ void fill(CatalogKind kind) noexcept {
 bool showcase_store_page(D3D11Renderer& r, UiSettingsScene* settings, UiPageRegistry* registry, CatalogKind kind,
                          const UiRect& viewport) noexcept {
     const DWORD length = GetEnvironmentVariableW(L"MAICORD_SHOWCASE_PREVIEWS", g_previews, 500);
-    if (!length || length >= 500)
-        g_previews[0] = 0;
+    if (!length || length >= 500) g_previews[0] = 0;
     g_dpi = r.dpi;
-    if (!g_scene.nodes && !ui_store_scene_open(&g_scene))
-        return false;
+    if (!g_scene.nodes && !ui_store_scene_open(&g_scene)) return false;
     g_measure = ui_store_cache_measure(r.message_measure_cache);
     g_scene.measure = &g_measure;
     const SettingsPanel panel = kind == CatalogKind::plugin  ? SettingsPanel::plugins
@@ -366,8 +351,7 @@ bool showcase_store_page(D3D11Renderer& r, UiSettingsScene* settings, UiPageRegi
     ui_store_scene_begin(&g_scene);
     store_page_build(&g_scene, {&g_model, &g_page, nullptr, ui_rect_width(rect), nullptr, nullptr});
     g_scene.active = true;
-    if (!ui_store_scene_commit(&g_scene, clip, rect, settings->layout.modal))
-        return false;
+    if (!ui_store_scene_commit(&g_scene, clip, rect, settings->layout.modal)) return false;
     g_scene.media_key = preview_key;
     ++settings->revision;
     r.settings_store = &g_scene;
@@ -375,7 +359,5 @@ bool showcase_store_page(D3D11Renderer& r, UiSettingsScene* settings, UiPageRegi
     return upload_previews(r);
 }
 
-void showcase_store_close(D3D11Renderer& r) noexcept {
-    r.settings_store = nullptr;
-}
+void showcase_store_close(D3D11Renderer& r) noexcept { r.settings_store = nullptr; }
 } // namespace maicord::showcase_probe_detail

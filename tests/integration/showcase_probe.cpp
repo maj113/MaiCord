@@ -10,7 +10,7 @@
 // here. Opt-in (label showcase); frames go to
 // MAICORD_UI_PROBE_CAPTURE_DIR as showcase-*.bmp, at 1440x900 DIP and 1x/2x.
 #include "probe_capture.hpp"
-#include "probe_present.hpp"
+#include "probe_surface.hpp"
 #include "../support/ui_scene_fixtures.hpp"
 #include "settings/catalog.hpp"
 #include "shell/content_page.hpp"
@@ -54,12 +54,15 @@
 #include "maicord/ui/text/timestamp_format.hpp"
 #include "maicord/ui/theme/style_projection.hpp"
 #include "../support/test_user_bank.hpp"
+#include "../support/presence_activities.hpp"
+#include "../support/gateway_message_decode.hpp"
+#include "maicord/core/text_bank.hpp"
+#include "maicord/ui/chat/messages/component_media.hpp"
 
 namespace maicord {
 namespace {
 
 // --- Fixture -------------------------------------------------------------
-
 struct Person {
     u64 id;
     const char* name;
@@ -214,9 +217,7 @@ u64 g_page_row;
 // The shot's theme as the settings rows read it.
 constinit ClientPreferences g_preferences = client_preferences_defaults();
 
-Utf8View text(const char* s) noexcept {
-    return {s, c_string_length(s)};
-}
+Utf8View text(const char* s) noexcept { return {s, c_string_length(s)}; }
 
 struct Fixture {
     ChatStateStore state;
@@ -310,7 +311,7 @@ constexpr u64 kGifMessage = snowflake(0, 40);
 constexpr u32 kGifSizes[kGifTiles][2]{{450, 300}, {400, 300}, {450, 300},
                                       {450, 300}, {300, 300}, {400, 300}};
 // The fixture and the pixels: pages the probe takes when it runs. In the image they were 21 MB that every
-// MaiCordUiProbe process committed, 1.6 MB of them file bytes (the fixture's nonzero member defaults).
+// probe process committed, 1.6 MB of them file bytes (the fixture's nonzero member defaults).
 struct Storage {
     Fixture fixture;
     u8 photo[kPhotoW * kPhotoW * 4];
@@ -361,8 +362,7 @@ bool upload_png(D3D11Renderer& r, MediaAssetKey key, const u8* pixels, u32 w, u3
         (r.preview_media_atlas && media_atlas_peek(r.preview_media_atlas, key).ok()))
         return true;
     PngImage image{};
-    if (!png_image_configure(&image, w, h, 8, 6))
-        return false;
+    if (!png_image_configure(&image, w, h, 8, 6)) return false;
     for (u32 y = 0; y < h; ++y) {
         g_storage->scanlines[y * (w * 4 + 1)] = 0;
         copy_bytes(g_storage->scanlines + y * (w * 4 + 1) + 1, pixels + y * w * 4, w * 4);
@@ -472,15 +472,12 @@ bool build_state(Fixture& f) noexcept {
     constexpr u64 kFollowed[]{300, 311, 312, 314, 321};
     for (const u64 followed : kFollowed)
         ok = ok && chat_state_store_set_channel_opted_in(&f.state, followed, true);
-    for (const RoleSeed& seed : kLabRoles)
-        ok = ok && role(kGuild, seed);
-    for (const RoleSeed& seed : kGalleryRoles)
-        ok = ok && role(kGalleryGuild, seed);
+    for (const RoleSeed& seed : kLabRoles) ok = ok && role(kGuild, seed);
+    for (const RoleSeed& seed : kGalleryRoles) ok = ok && role(kGalleryGuild, seed);
     const u64 self_roles[]{kRoleMaintainers}, gallery_roles[]{kRoleSprouts};
     ok = ok && chat_state_store_set_self_roles(&f.state, kGuild, 999, kSelf, {self_roles, 1}) &&
          chat_state_store_set_self_roles(&f.state, kGalleryGuild, 999, kSelf, {gallery_roles, 1});
-    for (const auto& g : guilds)
-        chat_state_store_recompute_guild_permissions(&f.state, g.id);
+    for (const auto& g : guilds) chat_state_store_recompute_guild_permissions(&f.state, g.id);
     // Unread channels and servers, with a couple of mentions.
     ok = ok && chat_state_store_note_message(&f.state, 302, snowflake(70), 11, true, false) &&
          chat_state_store_note_message(&f.state, 312, snowflake(15), 12, false, false) &&
@@ -502,8 +499,7 @@ void build_folders(Fixture& f) noexcept {
         u64 id;
     } layout[]{{0, 1, 0}, {1, 3, 0x5a1f}, {4, 1, 0}, {5, 1, 0}};
     auto& s = g_folders;
-    for (u32 i = 0; i < 6; ++i)
-        s.guild_ids[i] = ids[i];
+    for (u32 i = 0; i < 6; ++i) s.guild_ids[i] = ids[i];
     for (u32 i = 0; i < 4; ++i) {
         auto& folder = s.folders[i];
         folder.first_guild = layout[i].first;
@@ -580,8 +576,7 @@ bool build_people(Fixture& f, D3D11Renderer& r) noexcept {
     }
     for (const Tag& t : kTags) {
         u32 seed = 0;
-        while (seed + 1 < kGuildSeedCount && kGuildSeeds[seed].id != t.guild)
-            ++seed;
+        while (seed + 1 < kGuildSeedCount && kGuildSeeds[seed].id != t.guild) ++seed;
         UserAppearance tag{};
         apply_tag(&tag, t);
         ok = ok && user_appearance_upsert(&f.users.appearance, tag);
@@ -632,8 +627,7 @@ bool build_messages(Fixture& f) noexcept {
          message_scene_initialize_owned(&f.messages, &f.timeline, kRows, 8,
                                         {f.message_widgets, kRows * kMessageSceneWidgetsPerRow + 1},
                                         {f.message_nodes, kRows * kMessageSceneWidgetsPerRow + 1});
-    if (!check(ok, "message_store_failed"))
-        return false;
+    if (!check(ok, "message_store_failed")) return false;
     const auto apply = [&](u64 id, GatewayMessageEvent& event) noexcept {
         const auto found = message_store_find(f.store, id);
         const MessageRecord* record = found.ok() ? message_store_resolve(f.store, found.handle) : nullptr;
@@ -748,14 +742,12 @@ bool upload_rows(Fixture& f, D3D11Renderer& r) noexcept {
     for (u32 i = 0; i < f.messages.count; ++i) {
         const MessageSceneRowWidget& row = f.messages.rows[i];
         const MessageRichRecord* rich = message_rich_store_find(f.rich, row.message_id);
-        if (!rich)
-            continue;
+        if (!rich) continue;
         for (u32 a = 0; a < rich->attachment_count; ++a) {
             const auto& attachment = rich->attachments[a];
             const auto format = message_rich_attachment_format(f.rich, attachment);
             const auto [w, h] = message_rich_attachment_preview_extent(f.rich, attachment, row.measured_width);
-            if (!(w > 0.0f))
-                continue;
+            if (!(w > 0.0f)) continue;
             const auto tier =
                 media_resolution_tier_for_display(w, h, r.dpi, media_preview_extent_cap(format));
             u32 pw{}, ph{};
@@ -766,12 +758,9 @@ bool upload_rows(Fixture& f, D3D11Renderer& r) noexcept {
                              : attachment.id == kGalleryCity ? 3u
                                                              : 0u;
             if (pw != photo_w || ph != photo_h || kind != photo_kind) {
-                if (kind == 1)
-                    paint_party(g_storage->photo, pw, ph, 1);
-                else if (kind >= 2)
-                    paint_pixel_scene(g_storage->photo, pw, ph, kind - 2);
-                else
-                    paint_landscape(g_storage->photo, pw, ph);
+                if (kind == 1) paint_party(g_storage->photo, pw, ph, 1);
+                else if (kind >= 2) paint_pixel_scene(g_storage->photo, pw, ph, kind - 2);
+                else paint_landscape(g_storage->photo, pw, ph);
                 photo_w = pw, photo_h = ph, photo_kind = kind;
             }
             ok = upload_png(r, media_asset_attachment(attachment.id, format, tier), g_storage->photo, photo_w,
@@ -816,8 +805,7 @@ const UiLayoutNode* node(const UiScene& scene, UiSemantic semantic) noexcept {
 u32 g_gif_phase, g_gif_selected;
 u64 g_clock_ms;
 bool gif_resolve(void*, u32 i, UiMediaPickerItem* out) noexcept {
-    if (!out || i >= kGifTiles)
-        return false;
+    if (!out || i >= kGifTiles) return false;
     *out = {};
     const auto key = media_asset_catalog_preview(0x7100 + i, 1, MediaAttachmentFormat::webp);
     out->id = 0x7100 + i;
@@ -849,8 +837,7 @@ bool place_gifs(Fixture& f, D3D11Renderer& r) noexcept {
         return true;
     }
     const auto* surface = ui_widget_manager_layout_node(f.composer_scene.widgets, f.composer_scene.surface);
-    if (!check(surface != nullptr, "gif_anchor_missing"))
-        return false;
+    if (!check(surface != nullptr, "gif_anchor_missing")) return false;
     auto& content = f.gif_content;
     content.phase = g_gif_phase == 1 ? UiMediaPickerPhase::loading : UiMediaPickerPhase::ready;
     content.revision += shown != g_gif_phase;
@@ -859,8 +846,7 @@ bool place_gifs(Fixture& f, D3D11Renderer& r) noexcept {
     if (!check(ui_media_picker_scene_update(&f.gifs, &f.gif_source, &content, viewport, surface->rectangle),
                "gif_strip_failed"))
         return false;
-    if (g_gif_phase == 2)
-        ui_media_picker_scene_select(&f.gifs, g_gif_selected);
+    if (g_gif_phase == 2) ui_media_picker_scene_select(&f.gifs, g_gif_selected);
     f.gifs.spinner_phase = ui_spinner_phase(g_clock_ms, false);
     r.media_picker_scene = &f.gifs;
     return true;
@@ -948,8 +934,7 @@ bool project(Fixture& f, D3D11Renderer& r) noexcept {
     for (u32 i = 0; typed.ok() && i < typed.named && i < 3; ++i)
         f.composer_scene.typing_names[f.composer_scene.typing_name_count++] = typing_names[i];
     f.composer_scene.typing_collapsible = typed.ok() && typing.bytes != 0 && typed.users <= 3;
-    if (!place_gifs(f, r))
-        return false;
+    if (!place_gifs(f, r)) return false;
     r.search_scene = g_page_row ? nullptr : &f.search;
     f.composer_scene.typing_dots = typing.bytes != 0;
     f.composer_scene.caret_visible = false;
@@ -1009,6 +994,17 @@ bool set_caption(Fixture& f, D3D11Renderer& r) noexcept {
     return renderer_set_caption(&r, state, ui_caption_title(title));
 }
 
+// Integration assertions cover paint, damage, swaps and interaction. Desktop
+// refresh pacing is a separate concern; preserve accepted BeginFrame permits
+// and restore the caller's resize policy after this unsynchronized present.
+bool probe_present(D3D11Renderer* renderer, const Theme& theme) noexcept {
+    const bool live_resize = renderer->live_resize;
+    renderer->live_resize = true;
+    const bool result = renderer_present(renderer, theme);
+    renderer->live_resize = live_resize;
+    return result;
+}
+
 // Frame, then the caption over it, read back with the caption rows.
 bool shot(Fixture& f, D3D11Renderer& r, const wchar_t* name, float phase = 6.f) noexcept {
     if (!set_caption(f, r) ||
@@ -1028,8 +1024,7 @@ bool shot(Fixture& f, D3D11Renderer& r, const wchar_t* name, float phase = 6.f) 
     r.present_full = false;
     ProbeTargetReadback image{};
     const bool ok = caption && !probe_target_readback(r, &image) && probe_write_capture(image, name);
-    if (ok)
-        log_write(LogLevel::info, "showcase", "captured");
+    if (ok) log_write(LogLevel::info, "showcase", "captured");
     return check(ok, "capture_failed");
 }
 
@@ -1065,8 +1060,7 @@ bool open_profile(Fixture& f, D3D11Renderer& r, bool modal) noexcept {
     const float width = r.width * 96.f / r.dpi, height = r.height * 96.f / r.dpi;
     const UiRect viewport{0, 0, width, height};
     static bool decoded, decode_failed;
-    if (decode_failed)
-        return false;
+    if (decode_failed) return false;
     if (!decoded) {
         decode_failed = true;
         g_profile = static_cast<UserProfile*>(
@@ -1074,8 +1068,7 @@ bool open_profile(Fixture& f, D3D11Renderer& r, bool modal) noexcept {
         static u32 scratch[2048];
         char json[1024]{};
         const auto append = [&](u32* used, const char* s) noexcept {
-            for (u32 i = 0; s[i] && *used + 1 < sizeof(json); ++i)
-                json[(*used)++] = s[i];
+            for (u32 i = 0; s[i] && *used + 1 < sizeof(json); ++i) json[(*used)++] = s[i];
         };
         u32 used = 0;
         append(&used,
@@ -1087,7 +1080,6 @@ bool open_profile(Fixture& f, D3D11Renderer& r, bool modal) noexcept {
             R"(past, then argue about them in #design-crit.","pronouns":"he/him","banner":"5b4e7e1a2c3d4f5061)"
             R"(728394a5b6c7d8"},"guild_member":{"roles":["902"],"joined_at":"2025-03-14T12:00:00.000Z"}})");
         static UserActivitySet activities{};
-        bool has = false;
         const auto presence = utf8_literal(R"({"activities":[
             {"type":0,"name":"Lumen Drift","application_id":"700000000000000001","details":"Chapter 3: Glass Canyon",
              "state":"Exploring","created_at":1700000000100,"timestamps":{"start":1700000000000},
@@ -1097,16 +1089,10 @@ bool open_profile(Fixture& f, D3D11Renderer& r, bool modal) noexcept {
             {"type":2,"name":"Lab Radio","details":"Night Shift","state":"Synthwave Collective",
              "created_at":1700000000200,"timestamps":{"start":1700000000000,"end":1700000240000},
              "assets":{"large_image":"mp:external/lab/https/lab.example/radio.png","large_text":"Late Hours"}}]})");
-        // The profile decode and the presence scan share the scratch, in turn.
         bool ok =
             check(g_profile && user_profile_decode({json, used}, {scratch, 2048}, 12, kGuild, g_profile),
                   "profile_json_failed");
-        const auto scan = json_scan_structurals_avx1(presence, {scratch, 2048});
-        ok = ok && check(scan.ok() &&
-                             user_activities_decode({presence, {scratch, scan.count}},
-                                                    {presence, 0, JsonValueKind::object}, 12, &activities,
-                                                    &has) &&
-                             has && activities.count == 2,
+        ok = ok && check(presence_activities(presence, 12, &activities) && activities.count == 2,
                          "activity_json_failed");
         if (ok) {
             const u64 now = clock_unix_milliseconds();
@@ -1125,8 +1111,7 @@ bool open_profile(Fixture& f, D3D11Renderer& r, bool modal) noexcept {
         paint_banner(g_storage->banner, kBannerW, kBannerH);
         paint_game_art(g_storage->game, kArt);
         paint_record(g_storage->record, kArt);
-        if (!check(ok, "profile_decode_failed"))
-            return false;
+        if (!check(ok, "profile_decode_failed")) return false;
         decoded = true;
         decode_failed = false;
     }
@@ -1147,14 +1132,12 @@ bool open_profile(Fixture& f, D3D11Renderer& r, bool modal) noexcept {
     if (modal) {
         scene.presentation = ProfilePresentation::modal;
         scene.section = ProfileTab::activity;
-        if (!profile_scene_layout(&scene, viewport, true))
-            return check(false, "profile_layout_failed");
+        if (!profile_scene_layout(&scene, viewport, true)) return check(false, "profile_layout_failed");
     }
     ++scene.revision;
     for (u32 i = 0; i < scene.part_count; ++i) {
         ProfileMedia media{};
-        if (!profile_media_resolve(scene, i, &media))
-            continue;
+        if (!profile_media_resolve(scene, i, &media)) continue;
         const auto kind = scene.parts[i].media;
         bool ok = true;
         if (kind == ProfileMediaKind::avatar)
@@ -1193,10 +1176,7 @@ u32 project_panel(u32 panel, UiSettingsControl* out, UiSettingsControlPresentati
     u32 count = 0;
     for (u32 i = 0; i < nodes.count && count < 32; ++i) {
         const auto& n = nodes[i];
-        if ((n.flags & ui_settings_schema_search_hidden) ||
-            (n.kind == UiSettingsControlKind::category && (n.flags & ui_settings_schema_dynamic)))
-            continue;
-        if (n.kind == UiSettingsControlKind::category && n.binding())
+        if ((n.flags & ui_settings_schema_search_hidden) || (n.kind == UiSettingsControlKind::category && n.binding()))
             continue;
         auto& c = out[count];
         c = {settings_control_id(panel, i),
@@ -1237,8 +1217,7 @@ u32 project_panel(u32 panel, UiSettingsControl* out, UiSettingsControlPresentati
 }
 bool open_settings(Fixture& f, D3D11Renderer& r, SettingsPanel shown = SettingsPanel::appearance) noexcept {
     static bool registered;
-    if (!registered)
-        ui_page_registry_initialize(&f.registry, {f.pages, kSettingsPanelCount});
+    if (!registered) ui_page_registry_initialize(&f.registry, {f.pages, kSettingsPanelCount});
     bool ok = true;
     for (u32 panel = 0; ok && panel < kSettingsPanelCount; ++panel) {
         const auto& source = settings_catalog_panel(static_cast<SettingsPanel>(panel));
@@ -1261,8 +1240,7 @@ bool open_settings(Fixture& f, D3D11Renderer& r, SettingsPanel shown = SettingsP
         ok = ok && ui_settings_scene_set_presentation(&f.settings, UiSettingsPresentation::modal) &&
              ui_settings_scene_bind_navigation(&f.settings, settings_catalog_navigation(true), 1);
         ui_settings_scene_bind_palette(&f.settings, {&f, palette, 1});
-        if (!check(ok, "settings_registry_failed"))
-            return false;
+        if (!check(ok, "settings_registry_failed")) return false;
         registered = true;
     }
     const UiRect viewport{0, 0, r.width * 96.f / r.dpi, r.height * 96.f / r.dpi};
@@ -1308,8 +1286,7 @@ constexpr u32 kGamePlayers[kShowcaseGames]{7, 5, 4, 3, 3};
 u64 g_people_ids[kPeopleCount];
 
 ShowcaseWorld world(Fixture& f, D3D11Renderer& r) noexcept {
-    for (u32 i = 0; i < kPeopleCount; ++i)
-        g_people_ids[i] = kPeople[i].id;
+    for (u32 i = 0; i < kPeopleCount; ++i) g_people_ids[i] = kPeople[i].id;
     const GuildRecord* guild = chat_state_store_find_guild(f.state, kGuild);
     return {&f.state,
             &f.users,
@@ -1340,8 +1317,7 @@ UiStoreMeasure g_page_measure;
 const app_detail::ContentPageOwner* g_page_owner;
 bool page_media_key(const void*, u32 slot, const UiRect&, MediaAssetKey* key, u8* domain) noexcept {
     const auto* media = g_page_owner ? g_page_owner->media(slot) : nullptr;
-    if (!media || !media->key.id)
-        return false;
+    if (!media || !media->key.id) return false;
     *key = media->key;
     *domain = 0;
     return true;
@@ -1352,19 +1328,16 @@ bool upload_page_pictures(D3D11Renderer& r, bool hub) noexcept {
     u32 cursor = 0;
     bool ok = true;
     while (ui_store_scene_next_media(g_page_scene, &cursor, &media)) {
-        if (media_atlas_peek(r.media_atlas, media.key).ok())
-            continue;
+        if (media_atlas_peek(r.media_atlas, media.key).ok()) continue;
         const ShowcasePicture picture = hub ? showcase_hub_picture(media.slot) : ShowcasePicture{};
         u32 w{}, h{};
         display_pixels(ui_rect_width(media.rect), ui_rect_height(media.rect), r.dpi, kPhotoW, &w, &h);
         if (picture.art == ShowcaseArt::game_icon || picture.art == ShowcaseArt::game_cover)
             paint_game_cover(g_storage->photo, w, h, static_cast<u32>(picture.subject));
-        else if (picture.art == ShowcaseArt::banner)
-            paint_banner(g_storage->photo, w, h);
+        else if (picture.art == ShowcaseArt::banner) paint_banner(g_storage->photo, w, h);
         else {
             u32 person = 0;
-            while (person < kPeopleCount && kPeople[person].id != picture.subject)
-                ++person;
+            while (person < kPeopleCount && kPeople[person].id != picture.subject) ++person;
             if (!check(picture.art == ShowcaseArt::avatar && person < kPeopleCount, "page_picture_unknown")) {
                 ok = false;
                 continue;
@@ -1378,17 +1351,13 @@ bool upload_page_pictures(D3D11Renderer& r, bool hub) noexcept {
 }
 void browse_clock(Fixture& f, bool now) noexcept;
 bool show_page(Fixture& f, D3D11Renderer& r, const app_detail::ContentPageOwner* owner, bool hub) noexcept {
-    if (!check(owner != nullptr, "page_owner_missing"))
-        return false;
+    if (!check(owner != nullptr, "page_owner_missing")) return false;
     g_page_owner = owner;
     g_page_row = owner->row;
-    if (!project(f, r))
-        return false;
+    if (!project(f, r)) return false;
     // Browse Channels reads the times after the channel list was laid out, so the list keeps its unread marks.
-    if (!hub)
-        browse_clock(f, true);
-    if (!g_page_scene.nodes && !check(ui_store_scene_open(&g_page_scene), "page_open_failed"))
-        return false;
+    if (!hub) browse_clock(f, true);
+    if (!g_page_scene.nodes && !check(ui_store_scene_open(&g_page_scene), "page_open_failed")) return false;
     g_page_measure = ui_store_cache_measure(r.message_measure_cache);
     g_page_scene.measure = &g_page_measure;
     g_page_scene.media_key = page_media_key;
@@ -1424,8 +1393,7 @@ void browse_clock(Fixture& f, bool now) noexcept {
     u32 next = 0;
     for (u32 i = 0; i < f.state.channel_count && i < kChannels; ++i) {
         ChannelRecord& c = f.state.channels[i];
-        if (c.guild_id != kGuild)
-            continue;
+        if (c.guild_id != kGuild) continue;
         if (now) {
             g_saved_last[i] = c.last_message_id;
             const u32 minutes = next < sizeof(kMinutesAgo) / sizeof(kMinutesAgo[0]) ? kMinutesAgo[next] : 60;
@@ -1442,16 +1410,13 @@ void browse_clock(Fixture& f, bool now) noexcept {
 wchar_t g_frame_name[64];
 const wchar_t* frame_name(const wchar_t* stem, u32 index) noexcept {
     u32 n = 0;
-    for (const wchar_t* s = L"showcase-anim-"; *s; ++s)
-        g_frame_name[n++] = *s;
-    for (const wchar_t* s = stem; *s; ++s)
-        g_frame_name[n++] = *s;
+    for (const wchar_t* s = L"showcase-anim-"; *s; ++s) g_frame_name[n++] = *s;
+    for (const wchar_t* s = stem; *s; ++s) g_frame_name[n++] = *s;
     g_frame_name[n++] = L'-';
     g_frame_name[n++] = static_cast<wchar_t>(L'0' + index / 100 % 10);
     g_frame_name[n++] = static_cast<wchar_t>(L'0' + index / 10 % 10);
     g_frame_name[n++] = static_cast<wchar_t>(L'0' + index % 10);
-    for (const wchar_t* s = L".bmp"; *s; ++s)
-        g_frame_name[n++] = *s;
+    for (const wchar_t* s = L".bmp"; *s; ++s) g_frame_name[n++] = *s;
     g_frame_name[n] = 0;
     return g_frame_name;
 }
@@ -1542,8 +1507,7 @@ bool open_commands(Fixture& f, D3D11Renderer& r, Utf8View title = {},
                    CommandList list = CommandList::release) noexcept {
     const UiLayoutNode* compose =
         ui_widget_manager_layout_node(f.composer_scene.widgets, f.composer_scene.surface);
-    if (!check(compose != nullptr, "picker_anchor_missing"))
-        return false;
+    if (!check(compose != nullptr, "picker_anchor_missing")) return false;
     const auto picture = [&](PopupItem& item) noexcept {
         item.flags |= popup_item_avatar;
         item.media_id = kBot;
@@ -1606,9 +1570,7 @@ bool open_commands(Fixture& f, D3D11Renderer& r, Utf8View title = {},
     return check(renderer_bind_popup_scene(&r, &f.popup), "picker_bind_failed");
 }
 // The popup alone; the draft stays.
-void close_popup(Fixture& f) noexcept {
-    popup_scene_close(&f.popup);
-}
+void close_popup(Fixture& f) noexcept { popup_scene_close(&f.popup); }
 void close_commands(Fixture& f) noexcept {
     close_popup(f);
     message_composer_clear(&f.composer);
@@ -1719,7 +1681,7 @@ void hero_loop(Fixture& f, D3D11Renderer& r, bool silk, float phase) noexcept {
             react(f, juniper, eyes, false);
             break;
         case 20:
-            check(typing_store_start(&f.typing, kChannel, kGuild, 11, kNowSeconds * 1000 + 3'500).ok(),
+            check(typing_store_start(&f.typing, kChannel, 11, kNowSeconds * 1000 + 3'500).ok(),
                   "typing_failed");
             break;
         case 30:
@@ -1831,11 +1793,10 @@ void hero_loop(Fixture& f, D3D11Renderer& r, bool silk, float phase) noexcept {
             react(f, release, rocket, false);
             break;
         default:
-            // "is thinking..." is message text, so its dots lay out again.
+            // "is working..." is message text, so its dots lay out again.
             changed = frame > kThinking && frame < kAnswer;
         }
-        if ((changed || composing) && !project(f, r))
-            return;
+        if ((changed || composing) && !project(f, r)) return;
         if (composing) {
             f.composer_scene.caret_visible = (frame - composing_from) / 6 % 2 == 0;
             r.retained_presentation.valid = false;
@@ -1860,27 +1821,23 @@ void hero_loop(Fixture& f, D3D11Renderer& r, bool silk, float phase) noexcept {
 u8* read_whole(const wchar_t* variable, u32 maximum, u32* bytes) noexcept {
     wchar_t path[600];
     const DWORD length = GetEnvironmentVariableW(variable, path, 600);
-    if (!length || length >= 600)
-        return nullptr;
+    if (!length || length >= 600) return nullptr;
     auto* data = static_cast<u8*>(VirtualAlloc(nullptr, maximum, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE));
     const HANDLE file = CreateFileW(path, GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr);
     DWORD read = 0;
     const bool ok = data && file != INVALID_HANDLE_VALUE && ReadFile(file, data, maximum, &read, nullptr) && read;
-    if (file != INVALID_HANDLE_VALUE)
-        CloseHandle(file);
-    if (!ok && data)
-        VirtualFree(data, 0, MEM_RELEASE);
+    if (file != INVALID_HANDLE_VALUE) CloseHandle(file);
+    if (!ok && data) VirtualFree(data, 0, MEM_RELEASE);
     *bytes = read;
     return ok ? data : nullptr;
 }
 u32 g_theme_scratch[kClientThemeDocumentMaximumBytes / 2];
-ClientThemeDocument g_day_theme;
+ClientThemeDocument g_day_theme{};
 McfxWorkspace g_effect_workspace;
 // The mean colour of the frame just drawn (whatever the channel order), for strip checks.
 bool frame_mean(D3D11Renderer& r, float (&mean)[3]) noexcept {
     ProbeTargetReadback image{};
-    if (probe_target_readback(r, &image))
-        return false;
+    if (probe_target_readback(r, &image)) return false;
     double sum[3]{};
     for (u32 y = 0; y < image.height; ++y) {
         const u8* row = static_cast<const u8*>(image.mapped.pData) + y * image.mapped.RowPitch;
@@ -1895,8 +1852,7 @@ bool frame_mean(D3D11Renderer& r, float (&mean)[3]) noexcept {
 // The squared distance between two mean colours.
 float mean_distance2(const float (&a)[3], const float (&b)[3]) noexcept {
     float sum = 0;
-    for (u32 c = 0; c < 3; ++c)
-        sum += (a[c] - b[c]) * (a[c] - b[c]);
+    for (u32 c = 0; c < 3; ++c) sum += (a[c] - b[c]) * (a[c] - b[c]);
     return sum;
 }
 // MAICORD_SHOWCASE_TRANSITIONS, with the theme and its effect: two strips run at 30 fps, every fourth frame written.
@@ -1910,10 +1866,8 @@ bool transitions(Fixture& f, D3D11Renderer& r, const BackgroundEffectSpec& base,
     mcfx_knob_defaults(effect, values);
     u32 month = ~0u;
     for (u32 k = 0; k < effect.knob_count; ++k)
-        if (bytes_equal(effect.knobs[k].id, "month", 6))
-            month = k;
-    if (!check(month != ~0u, "transition_month_knob_missing"))
-        return false;
+        if (bytes_equal(effect.knobs[k].id, "month", 6)) month = k;
+    if (!check(month != ~0u, "transition_month_knob_missing")) return false;
     const auto select = [&](u32 knob_month) noexcept {
         values[month].number = static_cast<float>(knob_month);
         mcfx_knob_pack(effect, values, spec.knobs);
@@ -1933,8 +1887,7 @@ bool transitions(Fixture& f, D3D11Renderer& r, const BackgroundEffectSpec& base,
     ui_theme_resolve_emphasis(&day);
     ui_theme_resolve_emphasis(&night);
     renderer_clear_effect(&r);
-    if (!check(select(0) && r.effect.selected, "transition_effect_select_failed"))
-        return false;
+    if (!check(select(0) && r.effect.selected, "transition_effect_select_failed")) return false;
     r.effect.step = r.effect.budget.step = r.effect.budget.ceiling = 4;
     r.effect.budget.warmup = 0x7fffffff;
     EffectAmbient ambient{};
@@ -1948,8 +1901,7 @@ bool transitions(Fixture& f, D3D11Renderer& r, const BackgroundEffectSpec& base,
             client_theme_glide(&f.theme, day, now - (1000 + kRunIn * 33), kEffectAmbientEaseMs);
         inputs(ambient, frame < kRunIn ? 12 : 21, now);
         if (frame + 2 >= kRunIn && (frame + 2 - kRunIn) % 4 == 0) {
-            if (!project(f, r) || !shot(f, r, frame_name(L"glide", captured++), phase))
-                return false;
+            if (!project(f, r) || !shot(f, r, frame_name(L"glide", captured++), phase)) return false;
         } else if (!check(renderer_set_background_phase(&r, phase) &&
                               d3d11_renderer_draw_stream(&r, f.theme, true, true, nullptr, 10'000),
                           "transition_frame_failed")) {
@@ -1958,19 +1910,16 @@ bool transitions(Fixture& f, D3D11Renderer& r, const BackgroundEffectSpec& base,
     }
     // The month: a second of October at noon, then April.
     f.theme = day;
-    if (!project(f, r))
-        return false;
+    if (!project(f, r)) return false;
     renderer_clear_effect(&r);
-    if (!check(select(10) && r.effect.selected, "transition_effect_select_failed"))
-        return false;
+    if (!check(select(10) && r.effect.selected, "transition_effect_select_failed")) return false;
     r.effect.step = r.effect.budget.step = r.effect.budget.ceiling = 4;
     r.effect.budget.warmup = 0x7fffffff;
     ambient = {};
     float means[16][3]{};
     captured = 0;
     for (u32 frame = 0; frame < kRunIn + 48; ++frame, phase += 1.f / 30, now += 33) {
-        if (frame == kRunIn && !check(select(4), "transition_month_select_failed"))
-            return false;
+        if (frame == kRunIn && !check(select(4), "transition_month_select_failed")) return false;
         inputs(ambient, 12, now);
         if (frame + 4 >= kRunIn && (frame + 4 - kRunIn) % 4 == 0 && captured < 16) {
             if (!shot(f, r, frame_name(L"month", captured), phase) || !frame_mean(r, means[captured]))
@@ -1992,9 +1941,6 @@ bool transitions(Fixture& f, D3D11Renderer& r, const BackgroundEffectSpec& base,
         between += to_end > total * .01f && to_end < total * .81f;
         largest = step > largest ? step : largest;
     }
-    log_u64(LogLevel::info, "showcase", "month_change_total_squared_x100", static_cast<u64>(total * 100));
-    log_u64(LogLevel::info, "showcase", "month_change_largest_step_squared_x100", static_cast<u64>(largest * 100));
-    log_u64(LogLevel::info, "showcase", "month_change_frames_between", between);
     renderer_clear_effect(&r);
     return check(total > 1.f && between >= 3 && largest <= total * .25f, "transition_month_jumped");
 }
@@ -2005,8 +1951,7 @@ bool load_day(bool* taken, BackgroundEffectSpec* spec, u8** package) noexcept {
     u8* text = read_whole(L"MAICORD_SHOWCASE_THEME", kClientThemeDocumentMaximumBytes, &bytes);
     *taken = text != nullptr;
     *package = nullptr;
-    if (!text)
-        return true;
+    if (!text) return true;
     const bool parsed = client_theme_document_parse({reinterpret_cast<const char*>(text), bytes},
                                                     client_theme_document_defaults(),
                                                     {g_theme_scratch, kClientThemeDocumentMaximumBytes / 2},
@@ -2014,8 +1959,7 @@ bool load_day(bool* taken, BackgroundEffectSpec* spec, u8** package) noexcept {
                             .ok() &&
                         client_theme_document_scheduled(g_day_theme);
     VirtualFree(text, 0, MEM_RELEASE);
-    if (!check(parsed, "day_theme_parse_failed"))
-        return false;
+    if (!check(parsed, "day_theme_parse_failed")) return false;
     u32 package_bytes = 0;
     *package = read_whole(L"MAICORD_SHOWCASE_EFFECT", 2u << 20, &package_bytes);
     const McfxPackage& effect = g_effect_workspace.package;
@@ -2061,8 +2005,7 @@ bool day_moment(Fixture& f, D3D11Renderer& r, const BackgroundEffectSpec& spec, 
                                                             false, false, inputs));
         renderer_set_effect_ambient(&r, inputs);
     }
-    if (!layout(f, r))
-        return false;
+    if (!layout(f, r)) return false;
     for (u32 step = 0; package && step < 60; ++step, *phase += 1.f / 30)
         if (!check(renderer_set_background_phase(&r, *phase) &&
                        d3d11_renderer_draw_stream(&r, f.theme, true, true, nullptr, 10'000),
@@ -2081,12 +2024,10 @@ bool hero_day(Fixture& f, D3D11Renderer& r, const BackgroundEffectSpec& spec, bo
               const wchar_t* size) noexcept {
     u32 extent[2]{}, which = 0;
     for (const wchar_t* c = size; *c; ++c)
-        if (*c == L'x' && !which)
-            which = 1;
+        if (*c == L'x' && !which) which = 1;
         else if (*c >= L'0' && *c <= L'9' && extent[which] < 10'000)
             extent[which] = extent[which] * 10 + static_cast<u32>(*c - L'0');
-        else
-            return check(false, "hero_size_invalid");
+        else return check(false, "hero_size_invalid");
     if (!check(extent[0] >= 800 && extent[0] <= 3840 && extent[1] >= 600 && extent[1] <= 2160,
                "hero_size_invalid"))
         return false;
@@ -2120,24 +2061,20 @@ bool hero_day(Fixture& f, D3D11Renderer& r, const BackgroundEffectSpec& spec, bo
 bool theme_day(Fixture& f, D3D11Renderer& r, bool* taken) noexcept {
     BackgroundEffectSpec spec{};
     u8* package = nullptr;
-    if (!load_day(taken, &spec, &package))
-        return false;
-    if (!*taken)
-        return true;
+    if (!load_day(taken, &spec, &package)) return false;
+    if (!*taken) return true;
     wchar_t hero[16]{};
     const DWORD hero_length = GetEnvironmentVariableW(L"MAICORD_SHOWCASE_HERO", hero, 16);
     if (hero_length && hero_length < 16) {
         const bool ok = hero_day(f, r, spec, package != nullptr, hero);
-        if (package)
-            VirtualFree(package, 0, MEM_RELEASE);
+        if (package) VirtualFree(package, 0, MEM_RELEASE);
         return ok && g_failures == 0;
     }
     constexpr u32 kMonths[]{4, 10}, kHours[]{3, 8, 12, 18, 21};
     for (const u32 month : kMonths)
         for (const u32 hour : kHours) {
             float phase = 6.f;
-            if (!day_moment(f, r, spec, package != nullptr, month, hour, project, &phase))
-                return false;
+            if (!day_moment(f, r, spec, package != nullptr, month, hour, project, &phase)) return false;
             wchar_t name[40] = L"showcase-day-MM-HH.bmp";
             name[13] = static_cast<wchar_t>(L'0' + month / 10);
             name[14] = static_cast<wchar_t>(L'0' + month % 10);
@@ -2148,8 +2085,7 @@ bool theme_day(Fixture& f, D3D11Renderer& r, bool* taken) noexcept {
     if (package && GetEnvironmentVariableW(L"MAICORD_SHOWCASE_TRANSITIONS", nullptr, 0) &&
         !transitions(f, r, spec, g_effect_workspace.package))
         return false;
-    if (package)
-        VirtualFree(package, 0, MEM_RELEASE);
+    if (package) VirtualFree(package, 0, MEM_RELEASE);
     return g_failures == 0;
 }
 // MAICORD_SHOWCASE_FRIENDS: only the Friends page (Online, its search and the empty Active now column, as Home
@@ -2158,8 +2094,7 @@ bool theme_day(Fixture& f, D3D11Renderer& r, bool* taken) noexcept {
 UiFriendsScene g_friends;
 bool friend_row(void*, u32 index, UiFriendsRow* out) noexcept {
     constexpr u32 kFriends[]{1, 2, 3, 5, 6}; // Ada, Milo, Juniper, Priya, Sam
-    if (index >= sizeof(kFriends) / sizeof(kFriends[0]))
-        return false;
+    if (index >= sizeof(kFriends) / sizeof(kFriends[0])) return false;
     const Person& p = kPeople[kFriends[index]];
     *out = {p.id,
             text(p.name),
@@ -2177,8 +2112,7 @@ bool project_friends(Fixture& f, D3D11Renderer& r) noexcept {
     static const UiFriendsContent content{{{}, 0, 0, true, false, false}, 5, 1};
     static const UiFriendsActiveNow active{nullptr, 0, 1, false};
     const float width = r.width * 96.f / r.dpi, height = r.height * 96.f / r.dpi;
-    if (!chat_state_store_select_home(&f.state).ok())
-        return check(false, "friends_home_failed");
+    if (!chat_state_store_select_home(&f.state).ok()) return check(false, "friends_home_failed");
     f.state.selected_channel_id = 0;
     if (!navigation_view_rebuild(&f.view, f.state).ok() ||
         !ui_scene_layout_with_metrics(&f.shell, UiShellView::friends,
@@ -2205,8 +2139,7 @@ bool project_friends(Fixture& f, D3D11Renderer& r) noexcept {
     return true;
 }
 bool friends_pages(Fixture& f, D3D11Renderer& r) noexcept {
-    if (!size_window(f, r, 96))
-        return false;
+    if (!size_window(f, r, 96)) return false;
     struct Look {
         ClientTheme theme;
         const wchar_t* name;
@@ -2217,8 +2150,7 @@ bool friends_pages(Fixture& f, D3D11Renderer& r) noexcept {
                             {ClientTheme::aurora, L"showcase-friends-aurora.bmp"}};
     for (const Look& look : kLooks) {
         f.theme = client_theme_projection(preferences(look.theme, BackgroundEffect::none));
-        if (project_friends(f, r))
-            shot(f, r, look.name);
+        if (project_friends(f, r)) shot(f, r, look.name);
     }
     bool taken = false;
     BackgroundEffectSpec spec{};
@@ -2231,8 +2163,7 @@ bool friends_pages(Fixture& f, D3D11Renderer& r) noexcept {
             shot(f, r, L"showcase-friends-night.bmp", phase);
         renderer_clear_effect(&r);
     }
-    if (package)
-        VirtualFree(package, 0, MEM_RELEASE);
+    if (package) VirtualFree(package, 0, MEM_RELEASE);
     renderer_bind_friends_scene(&r, nullptr);
     ui_friends_scene_release(&g_friends);
     log_u64(g_failures ? LogLevel::error : LogLevel::info, "showcase", "failures", g_failures);
@@ -2269,8 +2200,7 @@ bool setup(Fixture& f, D3D11Renderer& r, MessageTextPresentation& presentation) 
          member_list_scene_initialize(&f.member_scene, {f.member_scene_rows, 48}, {f.member_widgets, 193},
                                       {f.member_nodes, 193}) &&
          popup_scene_initialize_owned(&f.popup, 32, {f.popup_widgets, 70}, {f.popup_nodes, 70});
-    if (!check(ok, "scene_initialize_failed"))
-        return false;
+    if (!check(ok, "scene_initialize_failed")) return false;
     f.member_scene.media_cache = test_member_media_cache();
     message_composer_reset(&f.composer, g_channel, false);
     f.search_content.edit = {{}, 0, 0, true, false, false};
@@ -2296,11 +2226,10 @@ bool setup(Fixture& f, D3D11Renderer& r, MessageTextPresentation& presentation) 
     gifs.variant = UiMediaPickerVariant::inline_results;
     gifs.heading = utf8_literal("Gif content matching party");
     gifs.heading_plain = 21;
-    if (!upload_gif_tiles(r))
-        return false;
+    if (!upload_gif_tiles(r)) return false;
     // Juniper is typing when the stills are taken; the hero loop starts there.
     if (!check(typing_store_initialize(&f.typing, {f.typing_records, 8}) &&
-                   typing_store_start(&f.typing, kChannel, kGuild, 13, kNowSeconds * 1000).ok(),
+                   typing_store_start(&f.typing, kChannel, 13, kNowSeconds * 1000).ok(),
                "typing_failed"))
         return false;
     f.composer.focused = false;
@@ -2321,12 +2250,10 @@ bool setup(Fixture& f, D3D11Renderer& r, MessageTextPresentation& presentation) 
 
 // The Server Hub and Channels & Roles (Browse Channels) as content pages of MaiCord Lab.
 void page_shots(Fixture& f, D3D11Renderer& r, const wchar_t* hub, const wchar_t* channels) noexcept {
-    if (show_page(f, r, showcase_hub_page(world(f, r)), true))
-        shot(f, r, hub);
+    if (show_page(f, r, showcase_hub_page(world(f, r)), true)) shot(f, r, hub);
     close_page(f, r);
     // Its times go back before the next layout (close_page).
-    if (show_page(f, r, showcase_channels_page(world(f, r)), false))
-        shot(f, r, channels);
+    if (show_page(f, r, showcase_channels_page(world(f, r)), false)) shot(f, r, channels);
     browse_clock(f, false);
     close_page(f, r);
 }
@@ -2336,32 +2263,115 @@ void page_shots(Fixture& f, D3D11Renderer& r, const wchar_t* hub, const wchar_t*
 bool readme_shots(Fixture& f, D3D11Renderer& r) noexcept {
     g_width = 1600;
     g_height = 900;
-    if (!size_window(f, r, 192))
-        return false;
+    if (!size_window(f, r, 192)) return false;
     if (g_gallery) {
-        if (set_theme(f, r, ClientTheme::dark))
-            shot(f, r, L"readme-servers.bmp");
+        if (set_theme(f, r, ClientTheme::dark)) shot(f, r, L"readme-servers.bmp");
         return g_failures == 0;
     }
     if (set_theme(f, r, ClientTheme::dark)) {
         shot(f, r, L"readme-chat.bmp");
-        if (open_profile(f, r, false))
-            shot(f, r, L"readme-profile.bmp");
+        if (open_profile(f, r, false)) shot(f, r, L"readme-profile.bmp");
         r.profile_scene = nullptr;
         page_shots(f, r, L"readme-hub.bmp", L"readme-channels.bmp");
     }
-    if (set_theme(f, r, ClientTheme::light))
-        shot(f, r, L"readme-chat-light.bmp");
+    if (set_theme(f, r, ClientTheme::light)) shot(f, r, L"readme-chat-light.bmp");
     if (set_theme(f, r, ClientTheme::aurora)) {
-        if (open_settings(f, r))
-            shot(f, r, L"readme-themes.bmp");
-        if (open_store(f, r, CatalogKind::theme))
-            shot(f, r, L"readme-themes-store.bmp");
-        if (open_store(f, r, CatalogKind::effect))
-            shot(f, r, L"readme-effects.bmp");
-        if (open_store(f, r, CatalogKind::plugin))
-            shot(f, r, L"readme-plugins.bmp");
+        if (open_settings(f, r)) shot(f, r, L"readme-themes.bmp");
+        if (open_store(f, r, CatalogKind::theme)) shot(f, r, L"readme-themes-store.bmp");
+        if (open_store(f, r, CatalogKind::effect)) shot(f, r, L"readme-effects.bmp");
+        if (open_store(f, r, CatalogKind::plugin)) shot(f, r, L"readme-plugins.bmp");
         close_settings(r);
+    }
+    log_u64(g_failures ? LogLevel::error : LogLevel::info, "showcase", "failures", g_failures);
+    return g_failures == 0;
+}
+
+// MAICORD_SHOWCASE_CHECKPOINT: three shared Checkpoint cards at the end of #general, decoded from checkpoint_data in
+// the shape of real cards with invented values: the 2025 card (a custom emoji, a game without an icon), the 2026 card
+// (a server, a game, a Unicode emoji) and a 2026 card shared as "Character", which has no stats. Dark and Light at 1x
+// and 2x (checkpoint-*.bmp). Their pictures are painted here.
+bool post_checkpoint(Fixture& f, D3D11Renderer& r, u64 id, u64 author, Utf8View json) noexcept {
+    static u32 structurals[1024];
+    static char text[4096];
+    static GatewayMessageComponent components[16];
+    GatewayMessageEvent m{};
+    u32 used = 0;
+    const GatewayMessageRichScratch scratch{{}, {}, {}, {}, {}, {components, 16}};
+    if (!check(gateway_decode_message_rich_fields({json, 0, JsonValueKind::object}, {structurals, 1024}, 32,
+                                                  {text, sizeof(text)}, &used, scratch, &m)
+                   .ok(),
+               "checkpoint_decode_failed"))
+        return false;
+    m.id = id;
+    m.channel_id = kChannel;
+    m.author_id = author;
+    m.timestamp_ms = snowflake_timestamp_ms(id);
+    m.fields |= gateway_message_field_id | gateway_message_field_channel_id | gateway_message_field_author_id |
+                gateway_message_field_content | gateway_message_field_timestamp;
+    if (!check(message_timeline_apply_created(&f.timeline, m).ok(), "checkpoint_create_failed")) return false;
+    // The server's icon is its own; the game's and the emoji's are painted.
+    const MessageRichRecord* rich = message_rich_store_find(f.rich, id);
+    bool ok = check(rich != nullptr, "checkpoint_rich_missing");
+    for (u32 i = 0; ok && i < rich->component_count; ++i) {
+        const MessageRichComponent& stat = rich->components[i];
+        char url[192];
+        const u32 bytes = message_checkpoint_icon_url(f.rich, stat, {url, sizeof(url)});
+        const MediaAssetKey key =
+            message_component_media_key(hash64_words(kHash64Seed, url, bytes), MediaAttachmentFormat::png);
+        u32 guild = 0;
+        while (guild < kGuildSeedCount && kGuildSeeds[guild].id != stat.emoji_id) ++guild;
+        if (bytes && stat.style == gateway_checkpoint_top_guild && guild < kGuildSeedCount) {
+            ok = upload_png(r, key, g_storage->icons[guild], kIcon, kIcon);
+        } else if (bytes) {
+            paint_game_cover(g_storage->photo, kIcon, kIcon, 1);
+            ok = upload_png(r, key, g_storage->photo, kIcon, kIcon);
+        } else if (stat.type == gateway_component_checkpoint_stat && stat.style == gateway_checkpoint_top_emoji &&
+                   stat.emoji_id) {
+            paint_avatar(g_storage->photo, 64, 0xf6c177, 0xeb6fa1, 2);
+            ok = upload_rgba(r, media_asset_custom_emoji(stat.emoji_id, false), g_storage->photo, 64, 64);
+        }
+    }
+    return check(ok, "checkpoint_pictures_failed");
+}
+
+bool checkpoint_shots(Fixture& f, D3D11Renderer& r) noexcept {
+    char json[1024];
+    TextWriter w{{json, sizeof(json)}};
+    w.add(R"({"components":[{"type":20,"id":1,"checkpoint_data":{"version":1,)");
+    w.add(R"("character":{"base":1,"shoes":2,"outfit":3,"face":4,"hat":5,"wearable":6,"aura":7},)");
+    w.add(R"("stats":{"total_voice_minutes":5123.716666666667,"num_messages_sent":48213,"num_emojis_sent":1907,)");
+    w.add(R"("total_days_played":17,"top_emoji":{"emoji_id":41,"emoji_name":"\ud83d\ude2d"},)");
+    w.add(R"("top_guild":{"guild_id":"200","guild_name":"Pixel Garden","guild_icon":")");
+    w.add(f.icon_hashes[1], 32);
+    w.add(R"("},"top_guild_num_days_interacted":212,"top_game":{"application_id":"720000000000000002",)");
+    w.add(R"("application_name":"Star Courier","application_image_id":"5c0de0f1e2d3c4b5a69788796a5b4c3d"},)");
+    w.add(R"("power_level":91234.5678,"power_level_percentile":97.25},"card_color_palette":2}}]})");
+    if (!check(w.ok, "checkpoint_json_failed") || !post_checkpoint(f, r, snowflake(3), 12, {json, w.used}))
+        return false;
+    w.used = 0;
+    w.add(R"({"components":[{"type":20,"id":1,"checkpoint_data":{"version":1,)");
+    w.add(R"("character":{"base":3,"shoes":9,"outfit":12,"face":5,"hat":11,"wearable":4,"aura":8},)");
+    w.add(R"("card_color_palette":4}}]})");
+    if (!check(w.ok, "checkpoint_json_failed") || !post_checkpoint(f, r, snowflake(4), 14, {json, w.used}))
+        return false;
+    w.used = 0;
+    w.add(R"({"components":[{"type":20,"id":1,"checkpoint_data":{"version":0,"card_id":5,)");
+    w.add(R"("num_messages_sent":53146,"total_voice_minutes":6.3231166666666665e3,"num_emojis_sent":13096,)");
+    w.add(R"("top_emoji":{"emoji_id":"900000000000000123","emoji_name":"blob_wave"},)");
+    w.add(R"("top_guild":{"guild_id":"201","guild_name":"Night Owls","guild_icon":")");
+    w.add(f.icon_hashes[2], 32);
+    w.add(R"("},"top_game":{"application_id":"720000000000000004","application_name":"Lantern Valley",)");
+    w.add(R"("application_image_id":null},"power_level":83732.3,"power_level_percentile":96.71}}]})");
+    if (!check(w.ok, "checkpoint_json_failed") || !post_checkpoint(f, r, snowflake(1), 14, {json, w.used}))
+        return false;
+    constexpr u32 kDpis[]{96, 192};
+    for (u32 dpi : kDpis) {
+        const bool two = dpi == 192;
+        if (!size_window(f, r, dpi)) return false;
+        if (set_theme(f, r, ClientTheme::dark))
+            shot(f, r, two ? L"checkpoint-dark@2x.bmp" : L"checkpoint-dark@1x.bmp");
+        if (set_theme(f, r, ClientTheme::light))
+            shot(f, r, two ? L"checkpoint-light@2x.bmp" : L"checkpoint-light@1x.bmp");
     }
     log_u64(g_failures ? LogLevel::error : LogLevel::info, "showcase", "failures", g_failures);
     return g_failures == 0;
@@ -2371,8 +2381,7 @@ bool readme_shots(Fixture& f, D3D11Renderer& r) noexcept {
 
 bool showcase_ui_probe(D3D11Renderer& r, MessageTextPresentation& presentation) noexcept {
     void* pages = pages_allocate(sizeof(Storage));
-    if (!check(pages != nullptr, "storage_failed"))
-        return false;
+    if (!check(pages != nullptr, "storage_failed")) return false;
     // Value-initialized: the fixture's member defaults are not all zero.
     g_storage = ::new (pages) Storage{};
     Fixture& f = g_storage->fixture;
@@ -2382,20 +2391,16 @@ bool showcase_ui_probe(D3D11Renderer& r, MessageTextPresentation& presentation) 
         g_channel = kGalleryChannel;
         g_list = kGalleryList;
     }
-    if (!r.message_text || !r.message_measure_cache || !setup(f, r, presentation))
-        return false;
-    if (GetEnvironmentVariableW(L"MAICORD_SHOWCASE_README", nullptr, 0))
-        return readme_shots(f, r);
-    if (GetEnvironmentVariableW(L"MAICORD_SHOWCASE_FRIENDS", nullptr, 0))
-        return friends_pages(f, r);
+    if (!r.message_text || !r.message_measure_cache || !setup(f, r, presentation)) return false;
+    if (GetEnvironmentVariableW(L"MAICORD_SHOWCASE_README", nullptr, 0)) return readme_shots(f, r);
+    if (GetEnvironmentVariableW(L"MAICORD_SHOWCASE_CHECKPOINT", nullptr, 0)) return checkpoint_shots(f, r);
+    if (GetEnvironmentVariableW(L"MAICORD_SHOWCASE_FRIENDS", nullptr, 0)) return friends_pages(f, r);
     bool day_only = false;
-    if (!theme_day(f, r, &day_only) || day_only)
-        return g_failures == 0;
+    if (!theme_day(f, r, &day_only) || day_only) return g_failures == 0;
     constexpr u32 kDpis[]{96, 192};
     for (u32 dpi : kDpis) {
         const bool two = dpi == 192;
-        if (!size_window(f, r, dpi))
-            return false;
+        if (!size_window(f, r, dpi)) return false;
         // The hero in each theme; Aurora with its stars and comets.
         if (set_theme(f, r, ClientTheme::dark))
             shot(f, r, two ? L"showcase-hero-dark@2x.bmp" : L"showcase-hero-dark@1x.bmp");
@@ -2405,8 +2410,7 @@ bool showcase_ui_probe(D3D11Renderer& r, MessageTextPresentation& presentation) 
             shot(f, r, two ? L"showcase-hero-aurora@2x.bmp" : L"showcase-hero-aurora@1x.bmp");
         if (set_theme(f, r, ClientTheme::dark)) {
             g_reply_timestamps = true;
-            if (project(f, r))
-                shot(f, r, two ? L"showcase-extras@2x.bmp" : L"showcase-extras@1x.bmp");
+            if (project(f, r)) shot(f, r, two ? L"showcase-extras@2x.bmp" : L"showcase-extras@1x.bmp");
             g_reply_timestamps = false;
             project(f, r);
             if (open_profile(f, r, false))
@@ -2425,8 +2429,7 @@ bool showcase_ui_probe(D3D11Renderer& r, MessageTextPresentation& presentation) 
                 shot(f, r, two ? L"showcase-commands@2x.bmp" : L"showcase-commands@1x.bmp");
             close_commands(f);
         }
-        if (two)
-            continue;
+        if (two) continue;
         // One frame per theme for the theme-switch loop.
         const ClientTheme themes[]{ClientTheme::dark, ClientTheme::light, ClientTheme::aurora,
                                    ClientTheme::sunset, ClientTheme::ocean};

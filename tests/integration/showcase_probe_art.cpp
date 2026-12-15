@@ -4,16 +4,13 @@ namespace maicord {
 namespace {
 
 // --- Generated artwork ---------------------------------------------------
-
 struct Rgb {
     float r, g, b;
 };
 constexpr Rgb hex(u32 v) noexcept {
     return {((v >> 16) & 255) / 255.f, ((v >> 8) & 255) / 255.f, (v & 255) / 255.f};
 }
-float clamp01(float x) noexcept {
-    return x < 0 ? 0 : x > 1 ? 1 : x;
-}
+float clamp01(float x) noexcept { return x < 0 ? 0 : x > 1 ? 1 : x; }
 Rgb mix(Rgb a, Rgb b, float t) noexcept {
     t = clamp01(t);
     return {a.r + (b.r - a.r) * t, a.g + (b.g - a.g) * t, a.b + (b.b - a.b) * t};
@@ -23,26 +20,22 @@ float smooth(float e0, float e1, float x) noexcept {
     return t * t * (3 - 2 * t);
 }
 float root(float x) noexcept {
-    if (x <= 0)
-        return 0;
+    if (x <= 0) return 0;
     union {
         float f;
         u32 u;
     } v{x};
     v.u = 0x1fbd1df5u + (v.u >> 1);
     float y = v.f;
-    for (u32 i = 0; i < 3; ++i)
-        y = .5f * (y + x / y);
+    for (u32 i = 0; i < 3; ++i) y = .5f * (y + x / y);
     return y;
 }
 float sine(float x) noexcept {
     constexpr float pi = 3.14159265f, tau = 6.28318531f;
     const float turns = x / tau;
     x -= tau * static_cast<float>(static_cast<i32>(turns + (turns >= 0 ? .5f : -.5f)));
-    if (x > pi / 2)
-        x = pi - x;
-    else if (x < -pi / 2)
-        x = -pi - x;
+    if (x > pi / 2) x = pi - x;
+    else if (x < -pi / 2) x = -pi - x;
     const float x2 = x * x;
     return x * (1 - x2 / 6 * (1 - x2 / 20 * (1 - x2 / 42)));
 }
@@ -74,8 +67,7 @@ float segment(float x, float y, float ax, float ay, float bx, float by) noexcept
 float stars(float x, float y, u32 seed, float density) noexcept {
     const i32 cx = static_cast<i32>(x / 14), cy = static_cast<i32>(y / 14);
     const u32 h = hash32(static_cast<u32>(cx) * 7919u ^ static_cast<u32>(cy) * 104729u ^ seed);
-    if (static_cast<float>(h & 1023) > density * 1023)
-        return 0;
+    if (static_cast<float>(h & 1023) > density * 1023) return 0;
     const float sx = static_cast<float>(cx * 14 + 2 + static_cast<i32>((h >> 10) % 10));
     const float sy = static_cast<float>(cy * 14 + 2 + static_cast<i32>((h >> 16) % 10));
     return disc(x, y, sx, sy, .6f + static_cast<float>((h >> 24) % 3) * .35f, .7f) *
@@ -147,8 +139,7 @@ void paint_gallery(u8* out, u32 out_w, u32 out_h) noexcept {
                                                         : 0;
                 const float edge = root(qx * qx + qy * qy) - radius;
                 const float inside = 1 - smooth(-.8f, .8f, edge);
-                if (inside <= 0)
-                    continue;
+                if (inside <= 0) continue;
                 // Diagonal three-stop gradient, as the theme's background draws it.
                 const float t = clamp01(((fx - left) / card_w * .45f + (fy - top) / (bottom - top) * .55f));
                 Rgb g = t < .5f ? mix(hex(palettes[i][0]), hex(palettes[i][1]), t * 2)
@@ -157,8 +148,7 @@ void paint_gallery(u8* out, u32 out_w, u32 out_h) noexcept {
                 // A frosted message bubble on each card.
                 const float bx0 = left + card_w * .12f, bx1 = right - card_w * .12f;
                 const float by0 = top + (bottom - top) * .62f, by1 = top + (bottom - top) * .82f;
-                if (fx > bx0 && fx < bx1 && fy > by0 && fy < by1)
-                    g = mix(g, hex(0xffffff), .16f);
+                if (fx > bx0 && fx < bx1 && fy > by0 && fy < by1) g = mix(g, hex(0xffffff), .16f);
                 const float line = by0 + (by1 - by0) * .38f;
                 if (fx > bx0 + 12 && fx < bx0 + (bx1 - bx0) * .7f && fy > line - 2.5f && fy < line + 2.5f)
                     g = mix(g, hex(0xffffff), .55f);
@@ -179,8 +169,7 @@ void paint_avatar(u8* out, u32 s, u32 a, u32 b, u32 variant) noexcept {
             const float dx = fx - .5f, dy = fy - .62f, d = root(dx * dx + dy * dy);
             if (variant % 4 >= 2)
                 c = mix(c, hex(b), (1 - smooth(.012f, .03f, d < .34f ? .34f - d : d - .34f)) * .55f);
-            else
-                c = mix(c, hex(a), disc(fx, fy, .5f, 1.05f, .45f, .01f) * .6f);
+            else c = mix(c, hex(a), disc(fx, fy, .5f, 1.05f, .45f, .01f) * .6f);
             put(out + (y * s + x) * 4, c);
         }
 }
@@ -409,8 +398,7 @@ void paint_game_cover(u8* out, u32 w, u32 h, u32 game) noexcept {
                 const float top = .45f + .25f * static_cast<float>(hash32(col * 13u + 5u) & 255) / 255.f;
                 if (v > top)
                     c = mix(hex(0x14304e), hex(0x2a5d8a), static_cast<float>(hash32(col * 31u + row) & 7) / 10);
-                if (v > top && (hash32(col * 7u + row * 3u) & 3) == 0)
-                    c = hex(0xffd166);
+                if (v > top && (hash32(col * 7u + row * 3u) & 3) == 0) c = hex(0xffd166);
                 c = mix(c, hex(0x0a1a30), smooth(.88f, .9f, v));
             }
             put(out + (y * w + x) * 4, c);
@@ -429,21 +417,17 @@ void paint_pixel_scene(u8* out, u32 w, u32 h, u32 scene) noexcept {
             Rgb c{};
             if (scene == 0) {
                 c = mix(hex(0x0b1230), hex(0x2f4f86), v);
-                if ((hash32(gx * 7919u + gy * 104729u) & 255) < 3 && v < .55f)
-                    c = hex(0xe8f0ff);
+                if ((hash32(gx * 7919u + gy * 104729u) & 255) < 3 && v < .55f) c = hex(0xe8f0ff);
                 const float mx = u - .3f, my = (v - .3f) * rows / kGrid;
-                if (mx * mx + my * my < .0036f)
-                    c = hex(0xfff6d8);
+                if (mx * mx + my * my < .0036f) c = hex(0xfff6d8);
                 for (u32 layer = 0; layer < 3; ++layer) {
                     const float ridge = .5f + layer * .12f -
                                         .1f * (sine(u * (7 + layer * 5) + layer) * .6f + sine(u * (17 + layer * 3)) * .3f);
-                    if (v > ridge)
-                        c = mix(hex(0x1b2a52), hex(0x0c1430), layer / 2.f);
+                    if (v > ridge) c = mix(hex(0x1b2a52), hex(0x0c1430), layer / 2.f);
                 }
             } else {
                 c = mix(hex(0x10082a), hex(0x3a1f6a), v);
-                if ((hash32(gx * 104729u + gy * 7919u) & 255) < 3 && v < .5f)
-                    c = hex(0xf4ecff);
+                if ((hash32(gx * 104729u + gy * 7919u) & 255) < 3 && v < .5f) c = hex(0xf4ecff);
                 const float mx = u - .74f, my = (v - .14f) * rows / kGrid;
                 if (mx * mx + my * my < .0016f && (mx + .015f) * (mx + .015f) + my * my > .0012f)
                     c = hex(0xfff2c0);

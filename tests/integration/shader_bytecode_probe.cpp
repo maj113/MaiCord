@@ -41,15 +41,16 @@ bool create(ID3D11Device* device,ShaderId id) noexcept {
         if(shader)shader->Release();
         return ok;
     }
-    case ShaderId::ui_pixel: case ShaderId::glyph_pixel: case ShaderId::media_pixel: case ShaderId::fx_builtin:
-    case ShaderId::fx_composite_pixel: case ShaderId::encode_pixel:
+    case ShaderId::ui_pixel: case ShaderId::glyph_pixel: case ShaderId::glyph_plain_pixel: case ShaderId::media_pixel:
+    case ShaderId::fx_builtin: case ShaderId::fx_composite_pixel: case ShaderId::encode_pixel:
         return create_pixel(device,id);
     default: return create_compute(device,id);
     }
 }
 bool run() noexcept {
     ID3D11Device* device=nullptr;ID3D11DeviceContext* context=nullptr;
-    CHECK(SUCCEEDED(D3D11CreateDevice(nullptr,D3D_DRIVER_TYPE_HARDWARE,nullptr,0,nullptr,0,D3D11_SDK_VERSION,&device,nullptr,&context)));
+    // WARP: shader creation validates the same bytecode, and the check puts no load on the GPU.
+    CHECK(SUCCEEDED(D3D11CreateDevice(nullptr,D3D_DRIVER_TYPE_WARP,nullptr,0,nullptr,0,D3D11_SDK_VERSION,&device,nullptr,&context)));
     // The runtime validates DXBC, so a corrupt or truncated inflate cannot
     // create a shader. Each id is created as the stage it ships for.
     u32 failed=static_cast<u32>(ShaderId::count);
