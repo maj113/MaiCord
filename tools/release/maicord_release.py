@@ -1332,6 +1332,12 @@ def handwritten_notes(repository: Path | str, tag: str) -> str:
     return git("show", f"{tag}:{path}", repository=repository)
 
 
+# GitHub refuses a release body above 125,000 characters. The body is kept under 120,000 bytes, and the part after the
+# commit list (the compare link and the download section) under RELEASE_BODY_TAIL_BYTES.
+RELEASE_BODY_BUDGET_BYTES = 120_000
+RELEASE_BODY_TAIL_BYTES = 4_096
+
+
 def render_notes(version: ReleaseVersion, previous: str | None, commits: list[tuple[str, str]], repository: str,
                  preface: str = "") -> str:
     """Markdown release notes from (sha, subject) pairs, newest first, after
@@ -1350,13 +1356,27 @@ def render_notes(version: ReleaseVersion, previous: str | None, commits: list[tu
         lines += [preface.strip(), ""]
     if not any(groups.values()):
         lines += ["No user-visible changes.", ""]
-    listed = len(lines)
+    # GitHub refuses a release body above 125,000 characters with an HTTP error. The commit list gets what the rest of the
+    # body leaves of 120,000 bytes (bytes, so that no character count can pass it); the commits that don't fit are counted
+    # and the compare link below lists them.
+    budget = RELEASE_BODY_BUDGET_BYTES - len("\n".join(lines).encode("utf-8")) - RELEASE_BODY_TAIL_BYTES
+    omitted = 0
     for name in NOTE_GROUPS:
-        if groups[name]:
-            lines += [f"### {name}", "", *groups[name], ""]
-    # GitHub refuses a release body above 125,000 characters: past 120,000 the compare link below stands for the list.
-    if len("\n".join(lines)) > 120_000:
-        del lines[listed:]
+        if not groups[name]:
+            continue
+        section = [f"### {name}", ""]
+        for entry in groups[name]:
+            cost = len(entry.encode("utf-8")) + 1
+            if omitted or cost + 64 > budget:
+                omitted += 1
+                continue
+            section.append(entry)
+            budget -= cost
+        if len(section) > 2:
+            lines += [*section, ""]
+            budget -= len(name) + 7
+    if omitted:
+        lines += [f"{omitted} more commits are in the full changelog.", ""]
     if previous and base:
         lines += [f"**Full changelog:** {base}/compare/{previous}...{version.tag}", ""]
     verify = f"gh attestation verify <file> -R {repository}" if repository else "gh attestation verify <file>"
@@ -1367,6 +1387,9 @@ def render_notes(version: ReleaseVersion, previous: str | None, commits: list[tu
               f"Linux: see the README's Install section (one-line installer, AppImage, tarball, apt/dnf/pacman repositories); "
               f"`maicord-{version.semver}-linux-SHA256SUMS.txt` lists the Linux files' checksums. The AppImage and the tarball "
               "install update themselves from Settings > Updates.",
+              "",
+              f"Android (experimental): install `MaiCord-{version.semver}-android-arm64.apk` on a 64-bit phone with "
+              "Android 13 or later; it then updates itself from Settings > Updates.",
               "",
               f"`SHA256SUMS.txt` lists the Windows assets' checksums, and `{verify}` checks any asset's build provenance.",
               "",

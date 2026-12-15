@@ -1091,9 +1091,14 @@ class ReleaseToolTests(unittest.TestCase):
         self.assertNotIn("compare", empty)
 
     def test_release_notes_fit_a_github_release_body(self):
-        commits = [(f"{index:040x}", f"Fix the case {index} of a long and detailed commit subject line") for index in range(1000)]
+        # Non-ASCII subjects: GitHub's limit is in characters, the budget in bytes, so neither count may pass it.
+        commits = [(f"{index:040x}", f"Fix the case {index} of a long and detailed commit subject line, Soklič ✓")
+                   for index in range(3000)]
         notes = release.render_notes(release.parse_tag("v1.3.0"), "v1.2.0", commits, "owner/repo", "Hand-written notes.")
-        self.assertLessEqual(len(notes), 125_000)
+        self.assertLessEqual(len(notes.encode("utf-8")), 125_000)
+        self.assertIn("Fix the case 0 of", notes)
+        listed = notes.count("- Fix the case ")
+        self.assertIn(f"{3000 - listed} more commits are in the full changelog.", notes)
         self.assertIn("Hand-written notes.", notes)
         self.assertIn("https://github.com/owner/repo/compare/v1.2.0...v1.3.0", notes)
         self.assertIn("### Download", notes)
