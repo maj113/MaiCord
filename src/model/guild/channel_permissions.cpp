@@ -72,24 +72,28 @@ constexpr u64 kDiscordEpochMs = 1'420'070'400'000ull;
 constexpr u32 kGuildResourceChannelFlag = 1u << 7;
 
 // Discord's guild read state: a thread is unread only while joined and active;
-// voice text chat, resource channels, channels outside channel opt-in and muted
-// channels count only with a mention. Without an ACK a joined thread reads
-// from 5 s before the join, another server channel from the current member's
-// join (ReadState.getAckTimestamp), and a private channel from its creation.
-bool channel_activity_visible(const ChatStateStore& store,
-                              const ChannelRecord& channel) noexcept {
+// voice text chat, resource channels, channels outside channel opt-in, muted
+// channels and those whose unread setting is mentions only count only with a
+// mention. Without an ACK a joined thread reads from 5 s before the join,
+// another server channel from the current member's join
+// (ReadState.getAckTimestamp), and a private channel from its creation.
+// `listed`: the channel's own row, where a muted server leaves its channels'
+// unread showing and only their own or category mute (notification_dimmed)
+// hides it.
+bool channel_activity_visible(const ChatStateStore& store, const ChannelRecord& channel, bool listed) noexcept {
     if (!chat_state_store_channel_visible(store, channel)) return false;
     const bool thread = channel_is_thread(channel.type);
+    const bool muted = listed ? channel.notification_dimmed : channel.notification_muted;
     const GuildRecord* guild = nullptr;
     if (channel_is_private(channel.type)) {
-        if (channel.notification_muted) return false;
+        if (muted) return false;
     } else if (thread) {
         if (!channel.thread_self_joined_known || !channel.thread_self_joined ||
-            (channel.thread_archived_known && channel.thread_archived) || channel.notification_muted)
+            (channel.thread_archived_known && channel.thread_archived) || muted)
             return false;
     } else {
         if (!channel.mention_count &&
-            (channel.notification_muted || channel_is_voice_chat(channel.type) ||
+            (muted || channel.unread_mentions_only || channel_is_voice_chat(channel.type) ||
              (channel.guild_id && (channel.flags & kGuildResourceChannelFlag))))
             return false;
         guild = channel.guild_id ? chat_state_store_find_guild(store, channel.guild_id) : nullptr;
@@ -110,7 +114,7 @@ bool channel_activity_visible(const ChatStateStore& store,
 void collect_channel_activity(const ChatStateStore& store, const ChannelRecord& channel,
                               u32* unread, u32* mentions) noexcept {
     if (!chat_state_store_channel_visible(store, channel)) return;
-    saturating_increment_if(channel_activity_visible(store, channel), *unread);
+    saturating_increment_if(channel_activity_visible(store, channel, false), *unread);
     *mentions += minimum(channel.mention_count, ~0u - *mentions);
 }
 } // namespace
@@ -270,7 +274,11 @@ bool chat_activity_detail::inherit_thread_permissions(const ChatStateStore& stor
 
 bool chat_state_store_channel_unread(const ChatStateStore& store,
                                         const ChannelRecord& channel) noexcept {
-    return channel_activity_visible(store, channel);
+    return channel_activity_visible(store, channel, false);
+}
+
+bool chat_state_store_channel_listed_unread(const ChatStateStore& store, const ChannelRecord& channel) noexcept {
+    return channel_activity_visible(store, channel, true);
 }
 
 bool chat_state_store_self_has_role(const ChatStateStore& store, u64 guild_id, u64 role_id) noexcept {
@@ -287,6 +295,9 @@ bool chat_state_store_note_message(ChatStateStore* store, u64 channel_id, u64 me
     GuildRecord* guild = mutable_guild(store, channel->guild_id);
     if (!guild && !channel_is_private(channel->type)) return false;
     const ChannelActivity old = channel_activity(*store, *channel);
+    // A channel muted only by its server changes its own row without the aggregate.
+    const bool row_only = channel->notification_muted && !channel->notification_dimmed;
+    const bool old_listed = row_only && chat_state_store_channel_listed_unread(*store, *channel);
     channel->last_message_id = message_id;
     if (channel_is_private(channel->type))
         private_channel_store_touch_sort(store->private_channels, channel_id);
@@ -305,7 +316,8 @@ bool chat_state_store_note_message(ChatStateStore* store, u64 channel_id, u64 me
         saturating_increment(channel->mention_count);
     }
     const ChannelActivity now = channel_activity(*store, *channel);
-    if (old.unread != now.unread || old.mentions != now.mentions || channel_is_private(channel->type)) {
+    if (old.unread != now.unread || old.mentions != now.mentions || channel_is_private(channel->type) ||
+        (row_only && old_listed != chat_state_store_channel_listed_unread(*store, *channel))) {
         adjust_guild_activity(guild, old.unread, old.mentions, now.unread, now.mentions);
         saturating_increment(channel->revision);
         ++store->channel_mutations;
@@ -314,14 +326,16 @@ bool chat_state_store_note_message(ChatStateStore* store, u64 channel_id, u64 me
     return true;
 }
 
-bool chat_state_store_set_channel_mute(ChatStateStore* store, u64 channel_id, bool muted,
-                                          bool dimmed) noexcept {
+bool chat_state_store_set_channel_mute(ChatStateStore* store, u64 channel_id, bool muted, bool dimmed,
+                                          bool mentions_only) noexcept {
     ChannelRecord* channel = mutable_channel(store, channel_id);
-    if (!channel || (channel->notification_muted == muted && channel->notification_dimmed == dimmed))
+    if (!channel || (channel->notification_muted == muted && channel->notification_dimmed == dimmed &&
+                     channel->unread_mentions_only == mentions_only))
         return false;
     const ChannelActivity old = channel_activity(*store, *channel);
     channel->notification_muted = muted;
     channel->notification_dimmed = dimmed;
+    channel->unread_mentions_only = mentions_only;
     commit_channel_activity(store, *channel, old);
     saturating_increment(channel->revision);
     ++store->channel_mutations;
@@ -396,12 +410,12 @@ bool chat_state_store_note_history_latest(ChatStateStore* store, u64 channel_id,
     auto* guild = mutable_guild(store, channel->guild_id);
     if (!guild && !channel_is_private(channel->type)) return false;
     if (latest_message_id <= channel->last_message_id) return true;
-    const bool old_unread = channel_activity_visible(*store, *channel);
+    const bool old_unread = channel_activity_visible(*store, *channel, false);
     channel->last_message_id = latest_message_id;
     if (channel_is_private(channel->type))
         private_channel_store_touch_sort(store->private_channels, channel_id);
     // Mention contributions are unchanged; reconcile only the unread aggregate.
-    adjust_guild_activity(guild, old_unread, 0, channel_activity_visible(*store, *channel), 0);
+    adjust_guild_activity(guild, old_unread, 0, channel_activity_visible(*store, *channel, false), 0);
     saturating_increment(channel->revision);
     saturating_increment(store->channel_mutations);
     return true;

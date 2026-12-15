@@ -133,6 +133,20 @@ u64 message_notifications_next_mute_expiry(const MessageNotificationStore&s,u64 
     for(u32 i=0;i<s.thread_count;++i)consider(s.threads[i].setting);
     return next;
 }
+bool message_notifications_unreads_mentions_only(const MessageNotificationStore&s,u64 guild,u64 channel,u64 category,
+    MessageNotificationLevel guild_default) noexcept {
+    using L=MessageNotificationLevel;
+    const auto*g=message_notifications_guild(s,guild);
+    const auto*c=message_notifications_override(s,guild,channel);
+    const auto*p=category?message_notifications_override(s,guild,category):nullptr;
+    // UNREADS_ALL_MESSAGES wins over UNREADS_ONLY_MENTIONS: a channel's 1 << 10 and 1 << 9, a server's 1 << 11 and 1 << 12.
+    if(c&&(c->setting.flags&1536))return !(c->setting.flags&1024);
+    if(p&&(p->setting.flags&1536))return !(p->setting.flags&1024);
+    if(g&&(g->setting.flags&6144))return !(g->setting.flags&2048);
+    L level=c?c->setting.level:L::inherit;if(level==L::inherit&&p)level=p->setting.level;
+    if(level==L::inherit&&g)level=g->setting.level;if(level==L::inherit)level=guild_default;
+    return level!=L::all;
+}
 void message_notifications_apply_global(MessageNotificationGlobal*a,const MessageNotificationGlobal&b,bool partial) noexcept {
     if(!partial)*a={0,0,15,false,MessageNotificationStatus::unknown};
     if(b.fields&notification_quiet)a->quiet=b.quiet;

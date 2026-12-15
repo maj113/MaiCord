@@ -57,6 +57,9 @@ bool application_notifications_setup(Application*) noexcept;
 Utf8View application_notifications_status(const Application*) noexcept;
 // Server-confirmed notification settings; null before the first READY.
 const MessageNotificationStore* application_notifications_store(const Application*) noexcept;
+// The account's notification settings separate unreads from notifications (USE_NEW_NOTIFICATIONS): channels follow
+// their unread setting (message_notifications_unreads_mentions_only). A change bumps the store's revision.
+bool application_notifications_unread_settings(const Application*) noexcept;
 // Replaces one guild's settings (channel 0) or one channel override with a
 // local projection until the next USER_GUILD_SETTINGS_UPDATE. Other overrides
 // of the guild are kept. Pending previews are dropped like any settings change.

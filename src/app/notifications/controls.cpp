@@ -275,11 +275,13 @@ bool guild_flag(const MessageNotificationGuildSetting* row, u32 bit) noexcept {
 // Effective mute for one channel record, following the notification policy:
 // guild, own override, category, and for threads the joined-thread setting.
 // Opt-in follows the channel or its category; a thread follows its parent. Each override row is looked up once.
-void project_channel(const MessageNotificationStore& store, ChatStateStore& s, const ChannelRecord& c,
-                     u64 now) noexcept {
+// With `unread_settings` (application_notifications_unread_settings) a server channel other than a thread follows
+// its unread setting.
+void project_channel(const MessageNotificationStore& store, ChatStateStore& s, const ChannelRecord& c, u64 now,
+                     bool unread_settings) noexcept {
     const bool guild = c.guild_id && message_notifications_guild_muted(store, c.guild_id, now);
     const auto* parent = override_row(store, c.guild_id, c.parent_id);
-    bool own, inherited = override_muted(parent, now), opted;
+    bool own, inherited = override_muted(parent, now), opted, mentions_only = false;
     if (channel_is_thread(c.type)) {
         const auto* t = message_notifications_thread(store, c.id);
         own = t && message_notification_muted(t->setting, now);
@@ -291,8 +293,15 @@ void project_channel(const MessageNotificationStore& store, ChatStateStore& s, c
         const auto* row = override_row(store, c.guild_id, c.id);
         own = override_muted(row, now);
         opted = c.guild_id && (override_opted_in(row) || override_opted_in(parent));
+        if (unread_settings && c.guild_id) {
+            const auto* record = chat_state_store_find_guild(s, c.guild_id);
+            mentions_only = message_notifications_unreads_mentions_only(
+                store, c.guild_id, c.id, c.parent_id,
+                record && record->settings.default_message_notifications == 1 ? MessageNotificationLevel::mentions
+                                                                              : MessageNotificationLevel::all);
+        }
     }
-    chat_state_store_set_channel_mute(&s, c.id, guild || own || inherited, own || inherited);
+    chat_state_store_set_channel_mute(&s, c.id, guild || own || inherited, own || inherited, mentions_only);
     chat_state_store_set_channel_opted_in(&s, c.id, opted);
 }
 void project_all(u64 unix_now) noexcept {
@@ -323,9 +332,10 @@ void project_all(u64 unix_now) noexcept {
         list_changed = chat_state_store_set_guild_channel_opt_in(&s, id, opt_in) || list_changed;
     }
     if (list_changed) application_request_frame();
+    const bool unread_settings = application_notifications_unread_settings(&g_app);
     for (u32 order = 0; order < s.channel_count; ++order) {
         const auto& channel = s.channels[s.channel_order[order]];
-        if (known(channel.guild_id)) project_channel(*store, s, channel, unix_now);
+        if (known(channel.guild_id)) project_channel(*store, s, channel, unix_now, unread_settings);
     }
     owner.next_expiry_ms = message_notifications_next_mute_expiry(*store, unix_now);
     owner.settings_revision = store->revision;

@@ -121,7 +121,7 @@ void describe(Tab* tab) noexcept {
         channel && channel->guild_id ? chat_state_store_find_guild(ui.chat_state, channel->guild_id) : nullptr;
     const bool unavailable = channel && channel->guild_id && (!guild || guild->unavailable);
     const bool reachable = application_channel_navigable(tab->channel_id) && !unavailable;
-    const bool unread = reachable && channel && chat_state_store_channel_unread(ui.chat_state, *channel);
+    const bool unread = reachable && channel && chat_state_store_channel_listed_unread(ui.chat_state, *channel);
     tab->flags = static_cast<u8>((tab->flags & ~(kUiTabMissing | kUiTabUnread)) | (reachable ? 0 : kUiTabMissing) |
                                  (unread ? kUiTabUnread : 0));
     tab->icon = direct                                  ? UiIcon::direct_message

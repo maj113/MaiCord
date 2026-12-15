@@ -277,7 +277,7 @@ struct ChannelRecord {
     bool read_last_viewed_known : 1;
     bool thread_active_known : 1;
     bool thread_listing_synced : 1;
-    // Effective notification mute (own, category or guild): not unread.
+    // Effective notification mute (own, category or guild): the guild aggregate counts it only with a mention.
     bool notification_muted : 1;
     // Own or category mute, drawn dimmed in channel lists.
     bool notification_dimmed : 1;
@@ -298,6 +298,8 @@ struct ChannelRecord {
     u32 read_flags;
     // Voice and stage channels: user_limit, 0 for no limit (and for every other type).
     u16 user_limit;
+    // The unread setting is mentions only (message_notifications_unreads_mentions_only): unread only with a mention.
+    bool unread_mentions_only;
 };
 static_assert(sizeof(ChannelRecord) == 112);
 // The thread archive a new thread in the channel takes by default (minutes); a thread's own archive time.
@@ -677,8 +679,12 @@ bool chat_state_store_channel_visible(const ChatStateStore& store,
 // such a channel is ever requested.
 bool chat_state_store_channel_hidden(const ChatStateStore& store, const ChannelRecord& channel) noexcept;
 u32 channel_actions(u8 type, u64 permissions, bool resolved) noexcept;
+// Whether the channel counts toward its guild's unread aggregate (and so the server's pill, the badge and the inbox).
 bool chat_state_store_channel_unread(const ChatStateStore& store,
                                         const ChannelRecord& channel) noexcept;
+// Whether the channel's own row (channel list, tab) shows it unread. A muted server's channels still show theirs, as
+// in the official client; only the channel's own or category mute (notification_dimmed) hides it.
+bool chat_state_store_channel_listed_unread(const ChatStateStore& store, const ChannelRecord& channel) noexcept;
 bool chat_state_store_self_has_role(const ChatStateStore& store, u64 guild_id, u64 role_id) noexcept;
 const CustomEmojiRecord* chat_state_store_find_emoji(const ChatStateStore& store,
                                                          u64 emoji_id) noexcept;
@@ -703,11 +709,13 @@ ChatStateStoreError chat_state_store_guild_emoji_admission(const ChatStateStore&
 bool chat_state_store_replace_guild_emojis(ChatStateStore* store, u64 guild_id,
                                               ConstSlice<CustomEmojiInput> emojis) noexcept;
 void chat_state_store_remove_guild_emojis(ChatStateStore* store, u64 guild_id) noexcept;
-// Host projection of notification mutes. A muted channel keeps its mention
-// count but no longer counts as unread, in its row or its guild aggregate.
-// Returns true when anything changed.
-bool chat_state_store_set_channel_mute(ChatStateStore* store, u64 channel_id, bool muted,
-                                          bool dimmed) noexcept;
+// Host projection of notification mutes. A muted channel (`muted`: own,
+// category or guild) and one whose unread setting is `mentions_only` keep
+// their mention count but count toward the guild aggregate only with a
+// mention; the row shows no unread while `dimmed` (own or category mute) or
+// `mentions_only`. Returns true when anything changed.
+bool chat_state_store_set_channel_mute(ChatStateStore* store, u64 channel_id, bool muted, bool dimmed,
+                                          bool mentions_only = false) noexcept;
 bool chat_state_store_set_guild_mute(ChatStateStore* store, u64 guild_id, bool muted) noexcept;
 // Changes a guild's "Hide muted channels" choice; true when it changed. The
 // channel projection rebuilds from the bumped channel mutation counter.

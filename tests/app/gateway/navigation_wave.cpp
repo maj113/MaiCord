@@ -334,8 +334,50 @@ void join_baseline_gateway() noexcept {
           "join baseline: only the channel written after the join is unread");
 }
 
+// Issue #42: a muted channel (its own mute or its category's) is dimmed and never unread, in its row or toward its
+// server, while a mention still counts. A muted server's channels keep their rows' unread but none counts toward the
+// server; a channel whose unread setting is mentions only shows none either.
+Wire g_muted{};
+void muted_unread() noexcept {
+    auto& w = g_muted;
+    check(chat_state_store_initialize(&w.store, {w.guild, 1}, {w.guild_order, 1}, {w.channels, 16},
+                                      {w.channel_order, 16}, {w.names, sizeof(w.names)}) &&
+              chat_state_store_bind_permissions(&w.store, {w.roles, 4}, {w.overwrites, 8}),
+          "muted unread: fixture");
+    w.store.self_user_id = 1;
+    // A category (10) holding 11, and the top-level 12 and 13, each last written a minute after the join.
+    check(w.apply(utf8_literal(
+              R"({"op":0,"t":"GUILD_CREATE","d":{"id":"7","name":"Guild","owner_id":"2","joined_at":"2026-01-01T00:00:00.000000+00:00",)"
+              R"("roles":[{"id":"7","name":"Everyone","permissions":"1024"}],"members":[{"user":{"id":"1"},"roles":[]}],"channels":[)"
+              R"({"id":"10","type":4,"name":"category","position":0,"permission_overwrites":[]},)"
+              R"({"id":"11","type":0,"name":"inside","parent_id":"10","position":0,"last_message_id":"1456074695639040000","permission_overwrites":[]},)"
+              R"({"id":"12","type":0,"name":"own","position":1,"last_message_id":"1456074695639040000","permission_overwrites":[]},)"
+              R"({"id":"13","type":0,"name":"plain","position":2,"last_message_id":"1456074695639040000","permission_overwrites":[]}]}})")),
+          "muted unread: GUILD_CREATE");
+    const auto* guild = chat_state_store_find_guild(w.store, 7);
+    const auto row = [&](u64 id) noexcept {
+        return chat_state_store_channel_listed_unread(w.store, *chat_state_store_find_channel(w.store, id));
+    };
+    check(guild && guild->unread_channels == 3 && row(11) && row(12) && row(13), "muted unread: all three unread");
+    chat_state_store_set_channel_mute(&w.store, 12, true, true);
+    chat_state_store_set_channel_mute(&w.store, 11, true, true);
+    check(guild->unread_channels == 1 && !row(11) && !row(12) && row(13),
+          "muted unread: own and category mutes leave the row and the server");
+    check(chat_state_store_note_message(&w.store, 12, 1456074695639040001ull, 2, true, false) &&
+              guild->unread_channels == 2 && guild->mention_count == 1,
+          "muted unread: a mention in a muted channel counts toward the server");
+    chat_state_store_set_guild_mute(&w.store, 7, true);
+    chat_state_store_set_channel_mute(&w.store, 13, true, false);
+    check(guild->unread_channels == 1 && guild->mention_count == 1 && row(13),
+          "muted unread: a muted server's channel keeps its row's unread, not the server's");
+    chat_state_store_set_guild_mute(&w.store, 7, false);
+    chat_state_store_set_channel_mute(&w.store, 13, false, false, true);
+    check(guild->unread_channels == 1 && !row(13), "muted unread: an unread setting of mentions only shows none");
+}
+
 void run() noexcept {
     join_baseline_gateway();
+    muted_unread();
     lifecycle_requests();
     folders();
     reorder();

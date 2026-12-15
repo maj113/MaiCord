@@ -376,7 +376,7 @@ void adopt(UserStore* store, const UserStore& saved) noexcept {
 
 u64 account_model_layout() noexcept {
     // The record sizes stand for their layout: a change that keeps every size needs a new constant here.
-    constexpr u64 kRecords = 7;
+    constexpr u64 kRecords = 8;
     return kRecords << 56 ^ u64{sizeof(ModelHead)} << 40 ^ u64{sizeof(GuildRecord)} << 32 ^
            u64{sizeof(ChannelRecord)} << 24 ^ u64{sizeof(CustomEmojiRecord)} << 16 ^
            u64{sizeof(PrivateChannelRecord)} << 8 ^ u64{sizeof(UserRecord)} ^ u64{sizeof(RoleRecord)} << 4;

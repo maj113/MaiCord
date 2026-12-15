@@ -156,8 +156,10 @@ struct ApplicationNotifications {
     u32 snapshot_lost;
     // audio_preference: message sounds are on. voice_sounds: voice connection sounds are on. The audio worker is on
     // while either one is. display_deferred: the queue's head waits for the platform's wake (deferred Show).
+    // unread_settings: the account's USE_NEW_NOTIFICATIONS (application_notifications_unread_settings).
     bool live, ready, snapshot, snapshot_failed, enrolled, focused, has_create_sequence, snapshot_partial, work_pending,
-        backpressured, audio_backpressured, audio_failed, audio_preference, voice_sounds, mention_on_all, display_deferred;
+        backpressured, audio_backpressured, audio_failed, audio_preference, voice_sounds, mention_on_all, display_deferred,
+        unread_settings;
     Utf8View status;
 #if defined(MAICORD_NOTIFICATIONS_ANDROID)
     // The last notifications admitted, by their message (a reaction's: the message reacted to; a friend request's:
@@ -769,6 +771,9 @@ Utf8View application_notifications_status(const Application* a) noexcept {
 const MessageNotificationStore* application_notifications_store(const Application* a) noexcept {
     return a->notifications?&a->notifications->settings:nullptr;
 }
+bool application_notifications_unread_settings(const Application* a) noexcept {
+    return a->notifications && a->notifications->unread_settings;
+}
 bool application_notifications_project(Application* a,u64 guild,u64 channel,const MessageNotificationSetting& value) noexcept {
     auto* n=ensure(a); if(!n || (!guild && !channel)) return false;
     auto& store=n->settings;
@@ -1065,7 +1070,8 @@ void application_notifications_account_stop(Application* a) noexcept {
 #else
     if(n.enrolled && n.profile) transport_error(n,desktop_notifications_remove_profile(&n.native,n.profile));
 #endif
-    n.ready=n.live=false; n.snapshot=false; n.profile=0; reset_value(&n.pending); reset_value(&n.global); n.mention_on_all=false;
+    n.ready=n.live=false; n.snapshot=false; n.profile=0; reset_value(&n.pending); reset_value(&n.global);
+    n.mention_on_all=n.unread_settings=false;
 #if defined(MAICORD_ACCOUNT_IMAGE)
     n.restored=false;
 #endif
@@ -1087,10 +1093,10 @@ struct NotificationImageHead {
     u64 layout, version;
     MessageNotificationGlobal global;
     u32 guilds, overrides, threads, guild_scopes, channel_scopes, global_known_gates, global_gates;
-    bool complete, mention_on_all;
+    bool complete, mention_on_all, unread_settings;
 };
 // The record sizes stand for their layout: a change that keeps every size needs a new constant here.
-constexpr u64 kNotificationImageLayout=u64{1}<<60 ^ u64{sizeof(NotificationImageHead)}<<48 ^
+constexpr u64 kNotificationImageLayout=u64{2}<<60 ^ u64{sizeof(NotificationImageHead)}<<48 ^
     u64{sizeof(MessageNotificationGuildSetting)}<<36 ^ u64{sizeof(MessageNotificationOverride)}<<24 ^
     u64{sizeof(MessageNotificationThreadSetting)}<<12 ^ u64{sizeof(Scope)};
 struct ImageRows { void* data; u32 bytes; };
@@ -1120,7 +1126,7 @@ u32 application_notifications_image(const Application* a,u8* output) noexcept {
     if(!n || !n->ready || n->snapshot || !n->profile || n->profile!=a->account.status.profile_id) return 0;
     NotificationImageHead head{kNotificationImageLayout,n->settings.version,n->global,n->settings.guild_count,
         n->settings.override_count,n->settings.thread_count,n->guild_scope_count,n->channel_scope_count,
-        n->global_known_gates,n->global_gates,n->settings.complete,n->mention_on_all};
+        n->global_known_gates,n->global_gates,n->settings.complete,n->mention_on_all,n->unread_settings};
     ImageRows rows[5];
     image_rows(*n,head,rows);
     u32 bytes=sizeof(head);
@@ -1159,7 +1165,7 @@ bool application_notifications_restore_image(Application* a,u64 profile,ConstSli
     s.version=head.version; s.complete=head.complete; ++s.revision;
     n->guild_scope_count=head.guild_scopes; n->channel_scope_count=head.channel_scopes;
     n->global=head.global; n->global_known_gates=head.global_known_gates; n->global_gates=head.global_gates;
-    n->mention_on_all=head.mention_on_all;
+    n->mention_on_all=head.mention_on_all; n->unread_settings=head.unread_settings;
     n->profile=profile; n->ready=n->live=n->snapshot=n->snapshot_failed=false; n->restored=true;
     return true;
 }
@@ -1270,7 +1276,7 @@ void application_notifications_gateway(Application* a,const GatewayClientEvent& 
         // Same-account partial READY settings retain omitted guild/override
         // rows. A full snapshot clears them at its typed begin boundary.
         n->settings.thread_count=0; ++n->settings.revision;
-        reset_value(&n->global); n->global_known_gates=n->global_gates=0; n->mention_on_all=false;
+        reset_value(&n->global); n->global_known_gates=n->global_gates=0; n->mention_on_all=n->unread_settings=false;
         n->profile=a->account.status.profile_id; n->live=true; n->ready=n->snapshot=false;
 #if defined(MAICORD_ACCOUNT_IMAGE)
         n->restored=false;
@@ -1363,8 +1369,12 @@ void application_notifications_gateway(Application* a,const GatewayClientEvent& 
             n->settings.version=maximum(n->settings.version,event.notification.version);
         n->snapshot=false;
     } else if(kind==GatewayClientDispatchKind::notification_global) {
-        if(event.notification.flags&gateway_notification_account_flags_known)
+        if(event.notification.flags&gateway_notification_account_flags_known) {
             n->mention_on_all=(event.notification.account_flags&32u)!=0;
+            // USE_NEW_NOTIFICATIONS: a new revision has the controls project the channels' unread settings again.
+            const bool unread_settings=(event.notification.account_flags&16u)!=0;
+            if(unread_settings!=n->unread_settings) { n->unread_settings=unread_settings; ++n->settings.revision; }
+        }
         MessageNotificationGlobal global{};
         const bool valid=payload.count==sizeof(global) && !(event.notification.flags&gateway_notification_incomplete);
         if(event.notification.flags&gateway_notification_restricted_known) {

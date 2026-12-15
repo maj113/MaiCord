@@ -68,6 +68,13 @@ bool message_notifications_override_muted(const MessageNotificationStore&, u64 g
                                           u64 now_ms) noexcept;
 // Earliest finite mute end still ahead of now across every scope; 0 if none.
 u64 message_notifications_next_mute_expiry(const MessageNotificationStore&, u64 now_ms) noexcept;
+// The official client's unread setting, which applies under its new notification settings (account flag
+// USE_NEW_NOTIFICATIONS), for a server channel that is neither a thread nor a conversation (those show every unread):
+// the channel's override flags decide, then its category's, then the server's; without one, a notification level of
+// All Messages (channel, category, server, then guild_default) shows every unread and any other level mentions only.
+// True when the channel counts as unread only with a mention.
+bool message_notifications_unreads_mentions_only(const MessageNotificationStore&, u64 guild_id, u64 channel_id,
+                                                 u64 category_id, MessageNotificationLevel guild_default) noexcept;
 
 enum class MessageNotificationStatus : u8 { unknown, online, idle, dnd, invisible, offline };
 enum MessageNotificationGlobalField : u8 { notification_quiet = 1, notification_focus_expiry = 2,

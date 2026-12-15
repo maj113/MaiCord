@@ -154,7 +154,7 @@ bool thread_listed(const ChatStateStore& state, const ChannelRecord& thread, con
                    bool category_collapsed, u64 open_thread_parent_id, u32 now, u32* active_until) noexcept {
     if (thread.id == state.selected_channel_id) return true;
     if (!thread.thread_self_joined_known || !thread.thread_self_joined) return false;
-    if (thread.mention_count > 0 || chat_state_store_channel_unread(state, thread)) return true;
+    if (thread.mention_count > 0 || chat_state_store_channel_listed_unread(state, thread)) return true;
     const bool open = parent.id == state.selected_channel_id || parent.id == open_thread_parent_id;
     if (!open && (category_collapsed || parent.notification_dimmed)) return false;
     if (thread.flags & kThreadBrowserPinnedFlag) return true;
@@ -175,7 +175,7 @@ bool collapsed_keeps(const ChatStateStore& state, const ChannelRecord& channel, 
         channel.mention_count > 0 || (flags & kHasThreadRow) != 0)
         return true;
     return !channel.notification_dimmed && channel.type != 2 && channel.type != 13 &&
-           (!channel_is_thread_parent(channel.type) || chat_state_store_channel_unread(state, channel));
+           (!channel_is_thread_parent(channel.type) || chat_state_store_channel_listed_unread(state, channel));
 }
 #if defined(MAICORD_TOUCH_SHELL)
 // A touch list's conversation is selected only once the chat page showed it (NavigationView::touch_opened_private).
@@ -619,7 +619,7 @@ NavigationViewResult navigation_view_rebuild(NavigationView* view,
             // Voice rows join the call on click; their chat opens from the call. A locked row only explains itself.
             !locked && (channel.type == 4 || channel.type == 15 || channel.type == 16 ||
                         (channel_is_message_capable(channel.type) && !channel_is_voice_chat(channel.type))),
-            chat_state_store_channel_unread(state, channel),
+            chat_state_store_channel_listed_unread(state, channel),
             // The last pinned conversation closes the pinned rows with a divider.
             channel.collapsed ||
                 ((flags[key.slot] & kPinned) && order + 1 < channel_count &&
