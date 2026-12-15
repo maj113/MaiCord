@@ -21,6 +21,10 @@ union AnimationVisualFrame {
         AnimatedWebpFrame frame;
         u32 background_rgba;
     } animated_webp;
+    struct {
+        u32 duration_us; // every frame of a Lottie document lasts as long
+        u32 waits;       // tries that found the picker's sticker lane busy since its last frame or skip
+    } lottie;
 };
 
 struct AnimationVisualState {
@@ -52,7 +56,6 @@ struct AnimationVisualRuntime {
 };
 
 bool animation_visual_runtime_initialize(AnimationVisualRuntime* runtime) noexcept;
-bool animation_visual_runtime_reserve(AnimationVisualRuntime* runtime, u32 required_capacity) noexcept;
 AnimationTimelineResult animation_visual_runtime_publish(AnimationVisualRuntime* runtime,
                                                          const AnimationTimelineDescriptor& descriptor,
                                                          u64 monotonic_now_us) noexcept;
@@ -64,4 +67,4 @@ void animation_visual_runtime_release(AnimationVisualRuntime* runtime) noexcept;
 static_assert(sizeof(AnimationVisualState) == 80);
 static_assert(sizeof(AnimationVisualRuntime) < 1'024);
 
-} // namespace maicord
+}

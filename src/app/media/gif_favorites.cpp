@@ -7,7 +7,6 @@
 #include "maicord/core/time.hpp"
 #include "maicord/protocol/media/media_catalog.hpp"
 
-
 namespace maicord::app_detail {
 namespace {
 constexpr u32 kQueueCapacity = 8, kUrlBytes = kMediaCatalogMaximumUrlBytes;
@@ -29,20 +28,17 @@ bool usable_text(const Utf8View& text) noexcept {
     return text.bytes && text.bytes <= kUrlBytes && utf8_validate(text).valid;
 }
 void release_bank(FavoriteBank* bank) noexcept {
-    if (bank)
-        dispose(bank, bank->bytes);
+    if (bank) dispose(bank);
 }
 FavoriteBank* decode(ConstSlice<u8> group) noexcept {
     const auto measure = gif_favorites_measure(group);
-    if (!measure.ok())
-        return nullptr;
+    if (!measure.ok()) return nullptr;
     const u32 records_offset = (static_cast<u32>(sizeof(FavoriteBank)) + measure.group_bytes + 7) & ~7u;
     const u32 index_offset =
         records_offset + measure.entry_count * static_cast<u32>(sizeof(GifFavoriteRecord));
     const u32 bytes = index_offset + measure.index_words * static_cast<u32>(sizeof(u32));
     auto* bank = commit_pages<FavoriteBank>(bytes);
-    if (!bank)
-        return nullptr;
+    if (!bank) return nullptr;
     bank->bytes = bytes;
     bank->group = reinterpret_cast<u8*>(bank) + sizeof(FavoriteBank);
     bank->records = reinterpret_cast<GifFavoriteRecord*>(reinterpret_cast<u8*>(bank) + records_offset);
@@ -59,7 +55,7 @@ FavoriteBank* decode(ConstSlice<u8> group) noexcept {
     bank->entry_count = result.entry_count;
     return bank;
 }
-} // namespace
+}
 
 struct ApplicationGifFavorites : AccountBroker {
     FavoriteBank* bank;
@@ -77,9 +73,7 @@ u32 write(Slice<u8> output) noexcept;
 void saved(FrecencySaveOutcome outcome) noexcept;
 constexpr FrecencyWriter kWriter{write, saved};
 
-bool interested(const ApplicationGifFavorites& p) noexcept {
-    return p.visible || p.hovered;
-}
+bool interested(const ApplicationGifFavorites& p) noexcept { return p.visible || p.hovered; }
 bool hover_current(const ApplicationGifFavorites& p) noexcept {
     return g_app.account_ui && p.hover_scope == g_app.plugin_account_scope_serial && p.hover_channel &&
            p.hover_epoch == g_app.load_trace.channel_epoch &&
@@ -89,8 +83,7 @@ bool hover_current(const ApplicationGifFavorites& p) noexcept {
 }
 void changed(ApplicationGifFavorites& p, bool data = false) noexcept {
     ++p.revision;
-    if (data)
-        ++p.data_revision;
+    if (data) ++p.data_revision;
     application_media_picker_favorites_changed();
     application_request_frame();
 }
@@ -98,18 +91,13 @@ bool favorite(const ApplicationGifFavorites& p, const Utf8View& url) noexcept {
     return p.bank && gif_favorites_find({p.bank->records, p.bank->record_count},
                                         {p.bank->index, p.bank->index_words}, url);
 }
-Utf8View url(const FavoriteAction& action) noexcept {
-    return {action.url, action.url_bytes};
-}
+Utf8View url(const FavoriteAction& action) noexcept { return {action.url, action.url_bytes}; }
 void drop_action(ApplicationGifFavorites& p) noexcept {
-    if (!p.queue_count)
-        return;
+    if (!p.queue_count) return;
     --p.queue_count;
-    if (p.queue_count)
-        memmove(p.queue, p.queue + 1, p.queue_count * sizeof(FavoriteAction));
-    secure_clear_bytes(p.queue + p.queue_count, sizeof(FavoriteAction));
+    if (p.queue_count) memmove(p.queue, p.queue + 1, p.queue_count * sizeof(FavoriteAction));
     if (!p.queue_count) {
-        dispose(p.queue, kQueueCapacity * sizeof(FavoriteAction));
+        dispose(p.queue);
         p.queue = nullptr;
     }
 }
@@ -143,7 +131,7 @@ void clear_scope(ApplicationGifFavorites& p) noexcept {
     p.hover_scope = p.hover_channel = p.hover_epoch = 0;
     p.fetch_wanted = false;
     p.hover_retry_at = 0;
-    dispose(p.queue, kQueueCapacity * sizeof(FavoriteAction));
+    dispose(p.queue);
     p.queue = nullptr;
     p.queue_count = 0;
     p.failed_url_bytes = 0;
@@ -156,8 +144,7 @@ void clear_scope(ApplicationGifFavorites& p) noexcept {
 // while a queued change waits for one, then the save of the head change. A copy only a hover wants waits out a
 // failed load's hold, so a pointer crossing GIFs does not ask on every entry.
 void schedule(ApplicationGifFavorites& p) noexcept {
-    if (p.queue_count && !p.authoritative)
-        p.fetch_wanted = true;
+    if (p.queue_count && !p.authoritative) p.fetch_wanted = true;
     const bool want = p.fetch_wanted && (interested(p) || p.queue_count);
     application_frecency_settings_want(
         &kWriter, !want ? 0 : p.visible || p.queue_count ? 1 : maximum<u64>(1, p.hover_retry_at));
@@ -166,8 +153,7 @@ void schedule(ApplicationGifFavorites& p) noexcept {
 // Without interest nothing new is asked for, but a GET in flight completes: its copy serves the next hover or
 // opening.
 void withdraw_unused_interest(ApplicationGifFavorites& p) noexcept {
-    if (interested(p) || p.queue_count)
-        return;
+    if (interested(p) || p.queue_count) return;
     p.fetch_wanted = false;
     schedule(p);
 }
@@ -175,8 +161,7 @@ void withdraw_unused_interest(ApplicationGifFavorites& p) noexcept {
 // them. Without a current copy (none yet, or a new session) the favorites are fetched when something wants them.
 void read_settings(ApplicationGifFavorites& p) noexcept {
     const u64 revision = application_frecency_settings_revision();
-    if (p.settings_revision == revision)
-        return;
+    if (p.settings_revision == revision) return;
     p.settings_revision = revision;
     const ConstSlice<u8> message = application_frecency_settings_message();
     FavoriteBank* bank = message.data ? decode(user_settings_proto_group(message, 2)) : nullptr;
@@ -197,24 +182,19 @@ void read_settings(ApplicationGifFavorites& p) noexcept {
         p.fetch_wanted = true;
         p.failed = false;
     }
-    if (bank)
-        replace_bank(p, bank);
-    else
-        changed(p);
+    if (bank) replace_bank(p, bank);
+    else changed(p);
     schedule(p);
 }
 // The head change written on the copy's favorites; 0 when the copy already holds it.
 u32 write(Slice<u8> output) noexcept {
     const auto* p = g_app.gif_favorites;
-    if (!p || !p->queue_count || !p->bank)
-        return 0;
+    if (!p || !p->queue_count || !p->bank) return 0;
     const auto& action = p->queue[0];
-    if (favorite(*p, url(action)) == action.desired)
-        return 0;
+    if (favorite(*p, url(action)) == action.desired) return 0;
     const u32 index_bytes = gif_favorites_index_words(p->bank->entry_count) * static_cast<u32>(sizeof(u32));
     u8* index = index_bytes ? commit_pages<u8>(index_bytes) : nullptr;
-    if (index_bytes && !index)
-        return ~0u;
+    if (index_bytes && !index) return ~0u;
     const GifFavoriteMutation mutation{url(action),
                                        {action.src, action.src_bytes},
                                        action.width,
@@ -223,19 +203,17 @@ u32 write(Slice<u8> output) noexcept {
                                        action.desired ? GifFavoriteMutationKind::add : GifFavoriteMutationKind::remove};
     const auto written =
         gif_favorites_write_group({p->bank->group, p->bank->group_bytes}, mutation, {index, index_bytes}, output);
-    dispose(index, index_bytes);
+    dispose(index);
     return written.ok() ? written.bytes : ~0u;
 }
 // The answer to the save of the head change: it holds the change, or the change fails with a status.
 void saved(FrecencySaveOutcome outcome) noexcept {
     auto* p = g_app.gif_favorites;
-    if (!p || !broker_scope(*p) || !p->queue_count)
-        return;
+    if (!p || !broker_scope(*p) || !p->queue_count) return;
     read_settings(*p);
     const auto& action = p->queue[0];
     if (outcome == FrecencySaveOutcome::saved && favorite(*p, url(action)) == action.desired) {
-        if (utf8_equal({p->failed_url, p->failed_url_bytes}, url(action)))
-            p->failed_url_bytes = 0;
+        if (utf8_equal({p->failed_url, p->failed_url_bytes}, url(action))) p->failed_url_bytes = 0;
         drop_action(*p);
         p->failed = false;
         reset_value(&p->status);
@@ -252,12 +230,10 @@ void saved(FrecencySaveOutcome outcome) noexcept {
 }
 
 bool open_interest(bool hover) noexcept {
-    if (!account_online())
-        return false;
+    if (!account_online()) return false;
     if (!g_app.gif_favorites) {
         g_app.gif_favorites = commit_pages<ApplicationGifFavorites>();
-        if (!g_app.gif_favorites)
-            return false;
+        if (!g_app.gif_favorites) return false;
     }
     auto& p = *g_app.gif_favorites;
     application_gif_favorites_synchronize();
@@ -278,22 +254,18 @@ bool open_interest(bool hover) noexcept {
         scheduled = true;
     }
     schedule(p);
-    if (became_visible || scheduled)
-        changed(p);
+    if (became_visible || scheduled) changed(p);
     return broker_scope(p);
 }
-} // namespace
-bool application_gif_favorites_open() noexcept {
-    return open_interest(false);
 }
+bool application_gif_favorites_open() noexcept { return open_interest(false); }
 void application_gif_favorites_set_visible(bool visible) noexcept {
     if (visible) {
         application_gif_favorites_open();
         return;
     }
     auto* p = g_app.gif_favorites;
-    if (!p || !p->visible)
-        return;
+    if (!p || !p->visible) return;
     p->visible = false;
     withdraw_unused_interest(*p);
     changed(*p);
@@ -306,8 +278,7 @@ void application_gif_favorites_set_hovered(bool hovered) noexcept {
         return;
     }
     auto* p = g_app.gif_favorites;
-    if (!p || !p->hovered)
-        return;
+    if (!p || !p->hovered) return;
     p->hovered = false;
     p->hover_scope = p->hover_channel = p->hover_epoch = 0;
     withdraw_unused_interest(*p);
@@ -315,32 +286,28 @@ void application_gif_favorites_set_hovered(bool hovered) noexcept {
 }
 void application_gif_favorites_release() noexcept {
     auto* p = g_app.gif_favorites;
-    if (!p)
-        return;
+    if (!p) return;
     g_app.gif_favorites = nullptr;
     application_frecency_settings_want(&kWriter, 0);
     application_frecency_settings_save(&kWriter, 0);
     application_media_picker_favorites_changed();
     release_bank(p->bank);
-    dispose(p->queue, kQueueCapacity * sizeof(FavoriteAction));
-    dispose(p, sizeof(ApplicationGifFavorites));
+    dispose(p->queue);
+    dispose(p);
 }
 void application_gif_favorites_synchronize() noexcept {
     auto* p = g_app.gif_favorites;
-    if (!p)
-        return;
+    if (!p) return;
     if (!broker_scope(*p)) {
         if (p->profile_id || p->self_user_id) {
             clear_scope(*p);
             p->profile_id = p->self_user_id = 0;
         }
-        if (!account_online())
-            return;
+        if (!account_online()) return;
         broker_bind(*p);
         p->fetch_wanted = interested(*p);
     }
     if (p->hovered && !hover_current(*p)) {
-        // The hover's source is gone (another account scope, channel or visit).
         p->hovered = false;
         p->hover_scope = p->hover_channel = p->hover_epoch = 0;
         withdraw_unused_interest(*p);
@@ -350,8 +317,7 @@ void application_gif_favorites_synchronize() noexcept {
 }
 ApplicationGifFavoritesView application_gif_favorites_view() noexcept {
     const auto* p = g_app.gif_favorites;
-    if (!p || !broker_scope(*p))
-        return {};
+    if (!p || !broker_scope(*p)) return {};
     return {p->bank ? ConstSlice<GifFavoriteRecord>{p->bank->records, p->bank->record_count}
                     : ConstSlice<GifFavoriteRecord>{},
             p->revision,
@@ -365,15 +331,13 @@ ApplicationGifFavoritesView application_gif_favorites_view() noexcept {
 // save), else the official client's normalised form (signature parameters
 // dropped from a Discord attachment URL).
 static Utf8View saved_key(const ApplicationGifFavorites& p, Utf8View key, Slice<char> buffer) noexcept {
-    if (!usable_text(key) || favorite(p, key))
-        return key;
+    if (!usable_text(key) || favorite(p, key)) return key;
     const u32 bytes = gif_favorites_key(key, buffer);
     return bytes ? Utf8View{buffer.data, bytes} : key;
 }
 ApplicationGifFavoriteState application_gif_favorites_state(Utf8View key) noexcept {
     const auto* p = g_app.gif_favorites;
-    if (!p || !broker_scope(*p))
-        return {false, false, false, account_online()};
+    if (!p || !broker_scope(*p)) return {false, false, false, account_online()};
     char normal[kUrlBytes];
     key = saved_key(*p, key, {normal, kUrlBytes});
     bool pending = false;
@@ -391,23 +355,18 @@ bool application_gif_favorites_toggle(Utf8View key, Utf8View src, u32 width, u32
         (src.bytes && !utf8_validate(src).valid))
         return false;
     const bool was_visible = g_app.gif_favorites && g_app.gif_favorites->visible;
-    if (!g_app.gif_favorites && !application_gif_favorites_open())
-        return false;
+    if (!g_app.gif_favorites && !application_gif_favorites_open()) return false;
     auto& p = *g_app.gif_favorites;
-    if (!was_visible)
-        p.visible = false;
+    if (!was_visible) p.visible = false;
     application_gif_favorites_synchronize();
-    if (!broker_scope(p))
-        return false;
+    if (!broker_scope(p)) return false;
     char normal[kUrlBytes], source[kUrlBytes];
     key = saved_key(p, key, {normal, kUrlBytes});
     if (src.bytes) {
         const u32 source_bytes = gif_favorites_src(src, {source, kUrlBytes});
-        if (!source_bytes)
-            return false;
+        if (!source_bytes) return false;
         src = {source, source_bytes};
-        if (application_gif_favorites_image_src(src))
-            format = GifFavoriteFormat::image;
+        if (application_gif_favorites_image_src(src)) format = GifFavoriteFormat::image;
     }
     const bool desired = !favorite(p, key);
     // Opaque or older saved entries can still be removed by their exact key.
@@ -416,8 +375,7 @@ bool application_gif_favorites_toggle(Utf8View key, Utf8View src, u32 width, u32
         (!usable_text(src) || (format != GifFavoriteFormat::image && format != GifFavoriteFormat::video)))
         return false;
     for (u32 i = 0; i < p.queue_count; ++i)
-        if (utf8_equal(url(p.queue[i]), key))
-            return false;
+        if (utf8_equal(url(p.queue[i]), key)) return false;
     if (p.queue_count == kQueueCapacity) {
         mark_failure(p, utf8_literal("Too many changes at once. Try again in a moment."));
         changed(p);
@@ -442,10 +400,9 @@ bool application_gif_favorites_toggle(Utf8View key, Utf8View src, u32 width, u32
     action.desired = desired;
     p.failed = false;
     reset_value(&p.status);
-    if (utf8_equal({p.failed_url, p.failed_url_bytes}, key))
-        p.failed_url_bytes = 0;
+    if (utf8_equal({p.failed_url, p.failed_url_bytes}, key)) p.failed_url_bytes = 0;
     schedule(p);
     changed(p);
     return true;
 }
-} // namespace maicord::app_detail
+}

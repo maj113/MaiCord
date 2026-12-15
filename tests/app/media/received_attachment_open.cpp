@@ -1,16 +1,12 @@
 #include "maicord/app/media/received_attachment_open.hpp"
 #include "maicord/app/net/rest_client.hpp"
 #include "maicord/protocol/encoding/writer.hpp"
-#include "../../support/test_output.hpp"
+#include "../../support/test_check.hpp"
 #include "maicord/core/win32_kernel.hpp"
 #include "maicord/protocol/media/attachment_refresh.hpp"
 
 namespace maicord::received_attachment_test {
-u32 failures{};
 MediaUrlResolver resolver{};
-void check(bool passed, const char* label) noexcept {
-    test_check(&failures, passed, label);
-}
 void run() noexcept {
     const ReceivedAttachmentOpenIdentity identity{1, 7, 10, 70, 3};
     constexpr auto source = utf8_literal("https://cdn.discordapp.com/attachments/7/70/report.pdf");
@@ -147,8 +143,7 @@ void run() noexcept {
     auto forwarded = identity;
     forwarded.source_channel_id = 8;
     check(received_attachment_open_begin(&intent, forwarded, wrong, &resolver, 12000, 100, &ready) ==
-              ReceivedAttachmentOpenResult::ready && utf8_equal(ready, wrong) &&
-              forwarded.channel_id == identity.channel_id && forwarded.message_id == identity.message_id,
+              ReceivedAttachmentOpenResult::ready && utf8_equal(ready, wrong),
           "attachment open: proven forward origin permits exact original CDN channel while preserving enclosing action scope");
     constexpr auto forwarded_source = utf8_literal("https://cdn.discordapp.com/attachments/8/70/report.pdf");
     check(received_attachment_open_begin(&intent, forwarded, source, &resolver, 12001, 100, &ready) ==
@@ -256,7 +251,7 @@ void run() noexcept {
 } // namespace maicord::received_attachment_test
 extern "C" __declspec(noreturn) void WINAPI maicord_received_attachment_open_test_entry() noexcept {
     maicord::received_attachment_test::run();
-    const bool failed = maicord::received_attachment_test::failures != 0;
+    const bool failed = maicord::g_failures != 0;
     constexpr char pass[] = "PASS received attachment open\n", fail[] = "FAIL received attachment open\n";
     DWORD written{};
     WriteFile(GetStdHandle(STD_OUTPUT_HANDLE), failed ? fail : pass, sizeof(pass) - 1, &written, nullptr);

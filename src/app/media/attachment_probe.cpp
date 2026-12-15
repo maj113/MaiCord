@@ -8,6 +8,7 @@
 #include "maicord/os/file.hpp"
 #include "maicord/core/win32_kernel.hpp"
 #include "maicord/os/thread.hpp"
+#include "maicord/platform/window/window.hpp"
 
 namespace maicord::app_detail {
 namespace {
@@ -19,6 +20,8 @@ struct Probe {
     FileSnapshot snapshot;
     // Clipboard file contents (no path); retained while the probe runs.
     UploadSource content;
+    // The window whose loop the probe wakes when it finishes (the attachments pump reads `done` in each turn).
+    Window window;
     volatile LONG done;
     u32 duration_ms;
     bool occupied;
@@ -39,10 +42,8 @@ bool read_content(void* context, u64 offset, Slice<u8> output) noexcept {
     u32 done = 0;
     while (done < output.count) {
         const auto part = source.ops->read(source.context, offset + done, {output.data + done, output.count - done});
-        if (!part.count || part.count > output.count - done)
-            return false;
-        if (part.data != output.data + done)
-            copy_bytes(output.data + done, part.data, part.count);
+        if (!part.count || part.count > output.count - done) return false;
+        if (part.data != output.data + done) copy_bytes(output.data + done, part.data, part.count);
         done += part.count;
     }
     return true;
@@ -56,22 +57,22 @@ u32 run(void* context) noexcept {
             attachment_mp4_duration(probe->content.bytes, read_content, &probe->content, &duration);
             thread_com_leave();
         }
-        probe->duration_ms = duration;
-        InterlockedExchange(&probe->done, 1);
-        return 0;
-    }
-    const HANDLE file = file_open(probe->path, {FileAccess::read, FileCreate::existing,
-                                                kFileShareRead | kFileShareWrite, kFileRandom});
-    if (file != INVALID_HANDLE_VALUE) {
-        FileSnapshot found{};
-        // The draft uploads this exact file identity; a replaced file is not probed.
-        if (file_snapshot_read(file, &found) && found.bytes == probe->snapshot.bytes &&
-            file_identity_equal(found.identity, probe->snapshot.identity))
-            attachment_mp4_duration(found.bytes, read_file, file, &duration);
-        file_close(file);
+    } else {
+        const HANDLE file = file_open(probe->path, {FileAccess::read, FileCreate::existing,
+                                                    kFileShareRead | kFileShareWrite, kFileRandom});
+        if (file != INVALID_HANDLE_VALUE) {
+            FileSnapshot found{};
+            // The draft uploads this exact file identity; a replaced file is not probed.
+            if (file_snapshot_read(file, &found) && found.bytes == probe->snapshot.bytes &&
+                file_identity_equal(found.identity, probe->snapshot.identity))
+                attachment_mp4_duration(found.bytes, read_file, file, &duration);
+            file_close(file);
+        }
     }
     probe->duration_ms = duration;
     InterlockedExchange(&probe->done, 1);
+    // The UI joins this thread before it reuses the probe, so the slot stays valid until the return.
+    if (probe->window) window_wake(probe->window);
     return 0;
 }
 bool probeable(Utf8View filename) noexcept {
@@ -90,15 +91,14 @@ void retire(Probe& probe) noexcept {
     upload_source_release(probe.content);
     SecureZeroMemory(&probe, offsetof(Probe, path));
 }
-} // namespace
+}
 
 bool application_attachment_probe_synchronize() noexcept {
     const auto* state = g_app.attachments;
     bool changed = false;
     if (owner)
         for (auto& probe : owner->probes) {
-            if (!probe.occupied)
-                continue;
+            if (!probe.occupied) continue;
             const auto* record = state ? message_attachment_drafts_get(&state->drafts, probe.draft_id) : nullptr;
             const bool live = record && state->profile_id == probe.profile && !state->closing;
             if (!live) {
@@ -113,8 +113,7 @@ bool application_attachment_probe_synchronize() noexcept {
                 changed = changed || probe.duration_ms != 0;
             }
         }
-    if (!state || state->closing)
-        return changed;
+    if (!state || state->closing) return changed;
     for (u32 i = 0; i < state->drafts.count; ++i) {
         const u32 slot = state->drafts.order[i];
         const auto& record = state->drafts.records[slot];
@@ -126,12 +125,10 @@ bool application_attachment_probe_synchronize() noexcept {
         if (owner)
             for (const auto& probe : owner->probes)
                 known = known || (probe.occupied && probe.draft_id == id);
-        if (known)
-            continue;
+        if (known) continue;
         if (!owner) {
             owner = commit_pages<ProbeOwner>();
-            if (!owner)
-                return changed;
+            if (!owner) return changed;
         }
         Probe* probe = nullptr;
         for (auto& candidate : owner->probes)
@@ -148,6 +145,7 @@ bool application_attachment_probe_synchronize() noexcept {
         probe->draft_id = id;
         probe->profile = state->profile_id;
         probe->snapshot = record.source;
+        probe->window = g_app.window;
         if (record.content.context) {
             // Pasted file contents keep their source alive until retirement.
             probe->content = record.content;
@@ -157,8 +155,7 @@ bool application_attachment_probe_synchronize() noexcept {
             probe->path[path.count] = 0;
         }
         probe->work = thread_start(run, probe, 512 * 1024, nullptr);
-        if (!probe->work)
-            probe->done = 2;
+        if (!probe->work) probe->done = 2;
     }
     return changed;
 }
@@ -166,18 +163,15 @@ bool application_attachment_probe_synchronize() noexcept {
 u32 application_attachment_probe_duration(u64 draft_id) noexcept {
     if (owner && draft_id)
         for (const auto& probe : owner->probes)
-            if (probe.occupied && probe.draft_id == draft_id && probe.done == 2)
-                return probe.duration_ms;
+            if (probe.occupied && probe.draft_id == draft_id && probe.done == 2) return probe.duration_ms;
     return 0;
 }
 
 void application_attachment_probe_release() noexcept {
-    if (!owner)
-        return;
+    if (!owner) return;
     for (auto& probe : owner->probes)
-        if (probe.occupied)
-            retire(probe);
+        if (probe.occupied) retire(probe);
     pages_release(owner);
     owner = nullptr;
 }
-} // namespace maicord::app_detail
+}

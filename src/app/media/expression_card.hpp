@@ -6,7 +6,7 @@
 
 namespace maicord {
 struct GuildRecord;
-} // namespace maicord
+}
 
 namespace maicord::app_detail {
 // The emoji and sticker popout, opened by clicking an
@@ -25,6 +25,9 @@ namespace maicord::app_detail {
 // Sticker definitions come from the joined servers' sticker lists, else
 // GET /stickers/{id}; packs from GET /sticker-packs (kept for the session),
 // else GET /sticker-packs/{id} for a retired pack.
+// On a phone (MAICORD_TOUCH_SHELL) the same content is Discord's emoji or sticker sheet instead (the scene's `wide`):
+// no surface or entrance of its own, an emoji's favorite button (Add to or Remove from Favorites) for an emoji the
+// account can use, and the pack's View More Stickers.
 
 // A press over the message view that may become a click: the release toggles
 // the popout when it is over the same expression and no text was selected by
@@ -49,4 +52,4 @@ bool application_expression_card_response(const RestClientResponse& response, Ut
 u32 application_expression_card_media(MediaAssetKey* output, u32 capacity) noexcept;
 const GuildRecord* application_expression_card_guild() noexcept;
 void application_expression_card_release() noexcept;
-} // namespace maicord::app_detail
+}

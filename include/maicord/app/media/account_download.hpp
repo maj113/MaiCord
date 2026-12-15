@@ -12,4 +12,4 @@ struct AccountDownloadResult {
     bool released;
 };
 static_assert(sizeof(AccountDownloadResult) == 48);
-} // namespace maicord
+}

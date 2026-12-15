@@ -4,7 +4,6 @@
 #include "maicord/media/containers/hevc_mp4_demux.hpp"
 #include "maicord/media/containers/webm_opus.hpp"
 
-
 namespace maicord {
 namespace {
 inline ProgressiveVideoAccept fail(ProgressiveVideoFetch* f) noexcept {
@@ -51,13 +50,11 @@ void fall_back(ProgressiveVideoFetch* f) noexcept {
     f->webm_refused = false;
     f->fell_back = true;
 }
-} // namespace
+}
 
 bool progressive_video_fetch_begin(ProgressiveVideoFetch* f, ConstSlice<u8> target, CdnHost host,
                                    u64 expires_at_seconds, ProgressiveVideoKind kind) noexcept {
-    if (!f || !target.data || !target.count || target.count > sizeof(f->target) ||
-        static_cast<u8>(kind) > static_cast<u8>(ProgressiveVideoKind::fragmented_audio))
-        return false;
+    if (!target.data || !target.count || target.count > sizeof(f->target)) return false;
     progressive_video_fetch_release(f);
     copy_bytes(f->target, target.data, target.count);
     f->target_bytes = target.count;
@@ -70,12 +67,12 @@ bool progressive_video_fetch_begin(ProgressiveVideoFetch* f, ConstSlice<u8> targ
     return true;
 }
 bool progressive_video_fetch_restore(ProgressiveVideoFetch* f) noexcept {
-    if (f && f->segmented) {
+    if (f->segmented) {
         if (!mp4_fragment_source_valid(f->fragment)) return false;
         return f->kind != ProgressiveVideoKind::fragmented_audio || f->audio.source ||
             mp4_fragment_audio_initialize(&f->fragment, &f->audio) == Mp4DemuxError::none;
     }
-    if (!f || !f->source.base) return false;
+    if (!f->source.base) return false;
     const bool audio = f->kind == ProgressiveVideoKind::fragmented_audio;
     if (f->kind == ProgressiveVideoKind::movie || f->audio.webm || (f->fragment.source && (!audio || f->audio.source))) return true;
     // An Opus format is a WebM file. Its reader stands in for the fragment source and its audio adapter.
@@ -108,20 +105,17 @@ bool progressive_video_fetch_restore(ProgressiveVideoFetch* f) noexcept {
     return true;
 }
 void progressive_video_fetch_fallback(ProgressiveVideoFetch* f, ConstSlice<u8> target) noexcept {
-    if (!f || !target.data || !target.count || target.count > sizeof(f->fallback)) return;
+    if (!target.data || !target.count || target.count > sizeof(f->fallback)) return;
     copy_bytes(f->fallback, target.data, target.count);
     f->fallback_bytes = target.count;
 }
 void progressive_video_fetch_retire(ProgressiveVideoFetch* f) noexcept {
-    if (!f) return;
     if (f->segmented) { segmented_video_retire(f); return; }
     reset_value(&f->audio); mp4_fragment_source_release(&f->fragment);
     progressive_source_reset_readers(&f->source); progressive_source_trim(&f->source);
 }
 
 void progressive_video_fetch_release(ProgressiveVideoFetch* f) noexcept {
-    if (!f)
-        return;
     segmented_video_release(f);
     progressive_source_release(&f->source);
     secure_clear_bytes(f, sizeof(*f));
@@ -130,7 +124,7 @@ void progressive_video_fetch_release(ProgressiveVideoFetch* f) noexcept {
 ProgressiveVideoNext progressive_video_fetch_next(ProgressiveVideoFetch* f, bool read_ahead,
                                                   u64 now_seconds) noexcept {
     ProgressiveVideoNext next{};
-    if (!f || f->state == ProgressiveVideoFetchState::empty || f->state == ProgressiveVideoFetchState::failed) {
+    if (f->state == ProgressiveVideoFetchState::empty || f->state == ProgressiveVideoFetchState::failed) {
         next.step = ProgressiveVideoStep::failed;
         return next;
     }
@@ -141,13 +135,11 @@ ProgressiveVideoNext progressive_video_fetch_next(ProgressiveVideoFetch* f, bool
     if (f->segmented) return segmented_video_next(f, read_ahead, now_seconds);
     if (!f->source.base) {
         // The head probe also learns the entity length from Content-Range.
-        if (f->inflight.bytes)
-            return next;
+        if (f->inflight.bytes) return next;
         next.range = {0, f->kind == ProgressiveVideoKind::fragmented_audio ? kProgressiveBlockBytes : kProgressiveHeadProbeBytes};
         next.step = ProgressiveVideoStep::submit;
     } else if (f->state == ProgressiveVideoFetchState::probing) {
-        if (f->inflight.bytes)
-            return next;
+        if (f->inflight.bytes) return next;
         ProgressiveProbe probe{};
         if (f->kind == ProgressiveVideoKind::movie) probe = progressive_mp4_probe(&f->source);
         else {
@@ -175,15 +167,13 @@ ProgressiveVideoNext progressive_video_fetch_next(ProgressiveVideoFetch* f, bool
         next.range = {probe.need.first, probe.need.bytes};
         next.step = ProgressiveVideoStep::submit;
     } else {
-        if (f->cancelling)
-            return next;
+        if (f->cancelling) return next;
         const auto plan = progressive_schedule(f->source, {f->inflight.first, f->inflight.bytes}, read_ahead);
         if (plan.cancel_inflight) {
             next.step = ProgressiveVideoStep::cancel;
             return next;
         }
-        if (!plan.submit)
-            return next;
+        if (!plan.submit) return next;
         next.range = {plan.request.first, plan.request.bytes};
         next.step = ProgressiveVideoStep::submit;
     }
@@ -197,24 +187,20 @@ ProgressiveVideoNext progressive_video_fetch_next(ProgressiveVideoFetch* f, bool
 
 void progressive_video_fetch_submitted(ProgressiveVideoFetch* f, u64 request_id,
                                        CdnByteRange range) noexcept {
-    if (!f)
-        return;
     f->inflight_id = request_id;
     f->inflight = range;
     f->cancelling = false;
 }
 
 void progressive_video_fetch_cancelling(ProgressiveVideoFetch* f) noexcept {
-    if (f && f->inflight_id)
-        f->cancelling = true;
+    if (f->inflight_id) f->cancelling = true;
 }
 
 ProgressiveVideoAccept progressive_video_fetch_accept(ProgressiveVideoFetch* f, u64 request_id,
                                                       bool transport_ok,
                                                       const CdnResponseResult& policy,
                                                       ConstSlice<u8> body,u64 initial_clock) noexcept {
-    if (!f || !request_id || request_id != f->inflight_id)
-        return ProgressiveVideoAccept::ignored;
+    if (!request_id || request_id != f->inflight_id) return ProgressiveVideoAccept::ignored;
     const bool cancelled = f->cancelling;
     f->inflight_id = 0;
     reset_value(&f->inflight);
@@ -223,16 +209,13 @@ ProgressiveVideoAccept progressive_video_fetch_accept(ProgressiveVideoFetch* f, 
     if (!transport_ok) {
         // A cancelled stale range, or a transient transport failure, is
         // simply rescheduled; repeated failures end the source.
-        if (cancelled)
-            return ProgressiveVideoAccept::ignored;
+        if (cancelled) return ProgressiveVideoAccept::ignored;
         return ++f->transport_failures < kProgressiveVideoMaximumTransportFailures ? ProgressiveVideoAccept::ignored
                                                                                    : fail(f);
     }
-    if (!policy.ok())
-        return fail(f);
+    if (!policy.ok()) return fail(f);
     if (policy.disposition == CdnResponseDisposition::source_expired) {
-        if (!f->refreshable)
-            return fail(f);
+        if (!f->refreshable) return fail(f);
         f->state = ++f->refreshes > kProgressiveVideoMaximumRefreshes ? ProgressiveVideoFetchState::failed
                                                                       : ProgressiveVideoFetchState::refresh_required;
         return f->state == ProgressiveVideoFetchState::failed ? ProgressiveVideoAccept::failed
@@ -271,7 +254,7 @@ ProgressiveVideoAccept progressive_video_fetch_accept(ProgressiveVideoFetch* f, 
 
 bool progressive_video_fetch_refresh(ProgressiveVideoFetch* f, ConstSlice<u8> target, CdnHost host,
                                      u64 expires_at_seconds) noexcept {
-    if (!f || f->state != ProgressiveVideoFetchState::refresh_required || !target.data || !target.count ||
+    if (f->state != ProgressiveVideoFetchState::refresh_required || !target.data || !target.count ||
         target.count > sizeof(f->target))
         return false;
     copy_bytes(f->target, target.data, target.count);
@@ -287,14 +270,12 @@ bool progressive_video_fetch_refresh(ProgressiveVideoFetch* f, ConstSlice<u8> ta
 
 u32 progressive_video_fetch_buffered(ProgressiveVideoFetch* f, u64 duration_us, u16* begin, u16* end,
                                      u32 capacity) noexcept {
-    if (f && f->segmented && f->state == ProgressiveVideoFetchState::ready)
+    if (f->segmented && f->state == ProgressiveVideoFetchState::ready)
         return duration_us ? segmented_buffered(*f, duration_us, begin, end, capacity) : 0;
-    if (!f || !f->source.base || f->state == ProgressiveVideoFetchState::probing)
-        return 0;
+    if (!f->source.base || f->state == ProgressiveVideoFetchState::probing) return 0;
     if (f->kind != ProgressiveVideoKind::movie) {
         if (!duration_us) return 0;
         if (f->audio.webm) {
-            // One range for each Cluster the source holds in full.
             u32 count = 0;
             u64 cursor = 0;
             WebmOpusCluster cluster{};
@@ -325,8 +306,7 @@ u32 progressive_video_fetch_buffered(ProgressiveVideoFetch* f, u64 duration_us, 
         const auto reader = progressive_source_reader(&f->source, ProgressiveTrack::video);
         const auto error = hevc_container_present(bytes) ? hevc_demux_initialize(&f->index, bytes, reader)
                                                          : mp4_demux_initialize(&f->index, bytes, reader);
-        if (error != Mp4DemuxError::none)
-            return 0;
+        if (error != Mp4DemuxError::none) return 0;
         f->index_ready = true;
     }
     return progressive_buffered_ranges(f->source, f->index, duration_us, begin, end, capacity);
@@ -343,4 +323,4 @@ u64 progressive_video_fetch_generation(const ProgressiveVideoFetch* f) noexcept 
     return !f ? 0 : f->segmented ? f->segmented->store.generation : f->source.generation;
 }
 
-} // namespace maicord
+}

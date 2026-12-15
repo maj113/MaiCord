@@ -1,6 +1,7 @@
 #include "maicord/app/media/local_preview_thumbnail.hpp"
 
 #include "maicord/core/memory.hpp"
+#include "maicord/media/image/jpeg.hpp"
 
 namespace maicord {
 namespace {
@@ -14,8 +15,7 @@ inline void emit_row(LocalThumbnailSink* sink) noexcept {
         target[x * 4u + 3] = static_cast<u8>((alpha + samples / 2) / samples);
         for (u32 c = 0; c < 3; ++c)
             target[x * 4u + c] = alpha ? static_cast<u8>((sum[c] + alpha / 2) / alpha) : 0;
-        for (u32 c = 0; c < 5; ++c)
-            sum[c] = 0;
+        for (u32 c = 0; c < 5; ++c) sum[c] = 0;
     }
 }
 u8 sample_bits(const u8* row, u32 index, u32 depth) noexcept {
@@ -23,12 +23,11 @@ u8 sample_bits(const u8* row, u32 index, u32 depth) noexcept {
     const u32 shift = 8u - depth - (bit & 7u);
     return static_cast<u8>(row[bit >> 3] >> shift & ((1u << depth) - 1u));
 }
-} // namespace
+}
 
 bool local_thumbnail_begin(LocalThumbnailSink* sink, u32 source_width, u32 source_height, u32 extent,
                            Slice<u8> output, Slice<u32> sums) noexcept {
-    if (!source_width || !source_height || !extent)
-        return false;
+    if (!source_width || !source_height || !extent) return false;
     const u32 scale = local_thumbnail_scale(source_width, source_height, extent);
     const u32 width = local_thumbnail_extent(source_width, scale);
     const u32 height = local_thumbnail_extent(source_height, scale);
@@ -41,8 +40,7 @@ bool local_thumbnail_begin(LocalThumbnailSink* sink, u32 source_width, u32 sourc
 }
 
 bool local_thumbnail_push_row(LocalThumbnailSink* sink, const u8* rgba) noexcept {
-    if (sink->row >= sink->source_height)
-        return false;
+    if (sink->row >= sink->source_height) return false;
     if (sink->scale == 1) {
         u8* target = sink->output + static_cast<usize>(sink->row) * sink->width * 4u;
         for (u32 x = 0; x < sink->width; ++x) {
@@ -57,7 +55,6 @@ bool local_thumbnail_push_row(LocalThumbnailSink* sink, const u8* rgba) noexcept
         ++sink->row;
         return true;
     }
-    // Each horizontal group uses one destination, including the final partial group.
     u32 column = 0;
     for (u32 x = 0; x < sink->source_width; ++column) {
         const u32 remaining = sink->source_width - x;
@@ -74,9 +71,12 @@ bool local_thumbnail_push_row(LocalThumbnailSink* sink, const u8* rgba) noexcept
         }
     }
     ++sink->row;
-    if (sink->row % sink->scale == 0 || sink->row == sink->source_height)
-        emit_row(sink);
+    if (sink->row % sink->scale == 0 || sink->row == sink->source_height) emit_row(sink);
     return true;
+}
+
+bool local_thumbnail_row(void* sink, u32, const u8* rgba) noexcept {
+    return local_thumbnail_push_row(static_cast<LocalThumbnailSink*>(sink), rgba);
 }
 
 bool local_thumbnail_png_row(const PngImage& image, const u8* row, u8* rgba) noexcept {
@@ -118,8 +118,7 @@ bool local_thumbnail_png_row(const PngImage& image, const u8* row, u8* rgba) noe
         }
         case 3: {
             const u32 index = depth == 8 ? row[x] : sample_bits(row, x, depth);
-            if (index >= image.palette_count)
-                return false;
+            if (index >= image.palette_count) return false;
             const u32 color = image.palette_rgba[index];
             out[0] = static_cast<u8>(color);
             out[1] = static_cast<u8>(color >> 8);
@@ -135,12 +134,10 @@ bool local_thumbnail_png_row(const PngImage& image, const u8* row, u8* rgba) noe
         }
         case 6: {
             const u8* p = row + x * (wide ? 8u : 4u);
-            for (u32 c = 0; c < 4; ++c)
-                out[c] = wide ? p[c * 2] : p[c];
+            for (u32 c = 0; c < 4; ++c) out[c] = wide ? p[c * 2] : p[c];
             break;
         }
-        default:
-            return false;
+        default: return false;
         }
     }
     return true;
@@ -149,63 +146,39 @@ bool local_thumbnail_png_row(const PngImage& image, const u8* row, u8* rgba) noe
 void local_thumbnail_gif_row(const GifFrame& frame, const GifPalette& palette, const u8* indices, u32 canvas_width,
                              u32 y, u8* rgba) noexcept {
     clear_bytes(rgba, canvas_width * 4u);
-    if (y < frame.y_offset || y - frame.y_offset >= frame.height)
-        return;
-    const u8* row = indices + static_cast<usize>(y - frame.y_offset) * frame.width;
-    for (u32 x = 0; x < frame.width && frame.x_offset + x < canvas_width; ++x) {
-        const u32 color = palette.rgba[row[x]];
-        u8* out = rgba + (frame.x_offset + x) * 4u;
-        out[0] = static_cast<u8>(color);
-        out[1] = static_cast<u8>(color >> 8);
-        out[2] = static_cast<u8>(color >> 16);
-        out[3] = static_cast<u8>(color >> 24);
-    }
+    if (y < frame.y_offset || y - frame.y_offset >= frame.height) return;
+    gif_palette_row(palette, indices + static_cast<usize>(y - frame.y_offset) * frame.width, frame.width,
+                    rgba + frame.x_offset * 4u);
 }
 
 bool local_thumbnail_orient(Slice<u8> pixels, u32* width, u32* height, u8 orientation, Slice<u8> scratch) noexcept {
-    if (orientation < 1 || orientation > 8)
-        return false;
+    if (orientation < 1 || orientation > 8) return false;
     const u32 w = *width, h = *height;
     const u64 bytes = static_cast<u64>(w) * h * 4u;
-    if (orientation == 1)
-        return bytes <= pixels.count;
-    if (bytes > pixels.count || bytes > scratch.count)
-        return false;
+    if (orientation == 1) return bytes <= pixels.count;
+    if (bytes > pixels.count || bytes > scratch.count) return false;
     copy_bytes(scratch.data, pixels.data, static_cast<u32>(bytes));
-    const bool swap = orientation >= 5;
-    const u32 out_w = swap ? h : w, out_h = swap ? w : h;
-    for (u32 y = 0; y < out_h; ++y)
-        for (u32 x = 0; x < out_w; ++x) {
-            u32 sx = x, sy = y;
-            switch (orientation) {
-            case 2: sx = w - 1 - x; break;
-            case 3: sx = w - 1 - x; sy = h - 1 - y; break;
-            case 4: sy = h - 1 - y; break;
-            case 5: sx = y; sy = x; break;
-            case 6: sx = y; sy = h - 1 - x; break;
-            case 7: sx = w - 1 - y; sy = h - 1 - x; break;
-            case 8: sx = w - 1 - y; sy = x; break;
-            default: break;
-            }
-            copy_bytes(pixels.data + (static_cast<usize>(y) * out_w + x) * 4u,
-                       scratch.data + (static_cast<usize>(sy) * w + sx) * 4u, 4);
+    const u32 out_w = orientation >= 5 ? h : w;
+    for (u32 y = 0; y < h; ++y)
+        for (u32 x = 0; x < w; ++x) {
+            u32 dx, dy;
+            jpeg_oriented_position(static_cast<JpegOrientation>(orientation), w, h, x, y, &dx, &dy);
+            copy_bytes(pixels.data + (static_cast<usize>(dy) * out_w + dx) * 4u,
+                       scratch.data + (static_cast<usize>(y) * w + x) * 4u, 4);
         }
     *width = out_w;
-    *height = out_h;
+    *height = orientation >= 5 ? w : h;
     return true;
 }
 
 namespace {
 // Where fitted cell `cell` of `cells` starts over `source` texels, in 1/256 texels.
-u64 fit_edge(u32 cell, u32 source, u32 cells) noexcept {
-    return u64{cell} * source * 256u / cells;
-}
+u64 fit_edge(u32 cell, u32 source, u32 cells) noexcept { return u64{cell} * source * 256u / cells; }
 // The fitted cell the source texel at `position` starts in (by the rounded edges above).
 u32 fit_cell(u32 position, u32 source, u32 cells) noexcept {
     const u32 cell = static_cast<u32>(u64{position} * cells / source);
     return fit_edge(cell + 1, source, cells) <= u64{position} * 256u ? cell + 1 : cell;
 }
-// Writes the fitted row sums[0] holds and moves the next one up.
 void fit_emit(MediaFitSink* s) noexcept {
     const u32 r = s->cell_row, cells = s->region.width;
     const u64 rows = fit_edge(r + 1, s->fit.source_height, s->fit.height) - fit_edge(r, s->fit.source_height, s->fit.height);
@@ -219,8 +192,7 @@ void fit_emit(MediaFitSink* s) noexcept {
         // Uncovered area (outside a frame's region) counts as clear.
         const u64 coverage = (alpha + area / 2u) / area;
         out[3] = static_cast<u8>(coverage < 255u ? coverage : 255u);
-        for (u32 k = 0; k < 3; ++k)
-            out[k] = alpha ? static_cast<u8>((sum[k + 1] + alpha / 2u) / alpha) : 0;
+        for (u32 k = 0; k < 3; ++k) out[k] = alpha ? static_cast<u8>((sum[k + 1] + alpha / 2u) / alpha) : 0;
     }
     copy_bytes(s->sums, s->sums + cells * 4u, cells * 4u * sizeof(u64));
     clear_bytes(s->sums + cells * 4u, cells * 4u * sizeof(u64));
@@ -233,7 +205,7 @@ void fit_add(u64* sum, const u8* pixel, u64 weight) noexcept {
     sum[2] += weighted * pixel[1];
     sum[3] += weighted * pixel[2];
 }
-} // namespace
+}
 
 bool media_fit_plan(u32 source_width, u32 source_height, u32 box_width, u32 box_height, MediaFit* fit) noexcept {
     if (!source_width || !source_height || !box_width || !box_height ||
@@ -242,8 +214,7 @@ bool media_fit_plan(u32 source_width, u32 source_height, u32 box_width, u32 box_
     u32 width = box_width, height = box_height;
     if (u64{source_width} * box_height >= u64{source_height} * box_width)
         height = static_cast<u32>((u64{source_height} * box_width + source_width / 2u) / source_width);
-    else
-        width = static_cast<u32>((u64{source_width} * box_height + source_height / 2u) / source_height);
+    else width = static_cast<u32>((u64{source_width} * box_height + source_height / 2u) / source_height);
     *fit = {source_width, source_height, width ? width : 1u, height ? height : 1u};
     return true;
 }
@@ -288,24 +259,20 @@ void media_fit_push_row(MediaFitSink* s, const u8* rgba) noexcept {
     u64* next = s->sums + s->region.width * 4u;
     for (u32 x = 0; x < s->source.width; ++x) {
         const u8* pixel = rgba + x * 4u;
-        if (!pixel[3])
-            continue;
+        if (!pixel[3]) continue;
         const u32 entry = s->columns[x], cell = entry >> 9, left = entry & 511u, right = 256u - left;
         fit_add(s->sums + cell * 4u, pixel, u64{left} * upper);
-        if (right)
-            fit_add(s->sums + (cell + 1u) * 4u, pixel, u64{right} * upper);
+        if (right) fit_add(s->sums + (cell + 1u) * 4u, pixel, u64{right} * upper);
         if (lower) {
             fit_add(next + cell * 4u, pixel, u64{left} * lower);
-            if (right)
-                fit_add(next + (cell + 1u) * 4u, pixel, u64{right} * lower);
+            if (right) fit_add(next + (cell + 1u) * 4u, pixel, u64{right} * lower);
         }
     }
     ++s->row;
-    if (end <= top + 256u)
-        fit_emit(s);
+    if (end <= top + 256u) fit_emit(s);
     if (s->row == s->source.height)
         while (s->cell_row < s->region.y + s->region.height)
             fit_emit(s);
 }
 
-} // namespace maicord
+}

@@ -26,8 +26,7 @@ AccountVideoResult account_video_session_control(AccountVideoSession* s, const A
                            s->status.error == AccountVideoError::none ? AccountVideoError::demux
                                                                       : s->status.error,
                            s->status.native_error);
-        if (command == AccountVideoCommand::stop)
-            s->desired_play = false;
+        if (command == AccountVideoCommand::stop) s->desired_play = false;
     } else if (command == AccountVideoCommand::play) {
         if ((s->status.ended || !s->video_started) && !reset(*s, 0))
             return refused(s, id, serial,
@@ -35,8 +34,7 @@ AccountVideoResult account_video_session_control(AccountVideoSession* s, const A
         s->desired_play = true;
         s->status.ended = false;
         s->qpc_origin = s->status.position_100ns;
-        if (!qpc(&s->qpc_anchor))
-            return result(AccountVideoError::clock);
+        if (!qpc(&s->qpc_anchor)) return result(AccountVideoError::clock);
     } else if (command == AccountVideoCommand::pause) {
         s->desired_play = false;
         s->qpc_origin = s->status.position_100ns;
@@ -57,18 +55,14 @@ AccountVideoResult account_video_session_control(AccountVideoSession* s, const A
         if (s->picture_off) {
             s->picture_off = false;
             s->picture_seek = true;
-            // Paused, the existing seek path decodes the one picture at the clock; the audio
-            // epoch and position stay, and the paused wake path needs no test of its own.
             if (!s->desired_play && !s->seeking) {
                 s->seeking = true;
                 s->video_seek_ready = false;
                 s->seek_target = s->status.position_100ns;
             }
         }
-    } else if (command == AccountVideoCommand::volume)
-        s->status.desired_volume = volume;
-    else
-        s->status.muted = muted;
+    } else if (command == AccountVideoCommand::volume) s->status.desired_volume = volume;
+    else s->status.muted = muted;
     s->status.desired_command = serial;
     s->command_kind = command;
     s->status.rejected_command = 0;
@@ -83,36 +77,31 @@ AccountVideoResult account_video_session_control(AccountVideoSession* s, const A
                 terminal(*s, AccountVideoError::audio, gain.native_error);
                 return result(s->status.error, s->status.native_error, true);
             }
-            if (!request_audio_state(*s))
-                return result(s->status.error, s->status.native_error, true);
+            if (!request_audio_state(*s)) return result(s->status.error, s->status.native_error, true);
         }
     }
     refresh(*s);
     return result(AccountVideoError::none, 0, true, s->status.observed_command == serial);
 }
 void account_video_session_source_failed(AccountVideoSession* s) noexcept {
-    if (thread(*s) && s->status.error == AccountVideoError::none)
-        terminal(*s, AccountVideoError::demux);
+    if (thread(*s) && s->status.error == AccountVideoError::none) terminal(*s, AccountVideoError::demux);
 }
 
 AccountVideoService account_video_session_service(AccountVideoSession* s, bool (*cancelled)(void*) noexcept,
                                                   void* context) noexcept {
     AccountVideoService out{};
-    if (!thread(*s))
-        return out;
+    if (!thread(*s)) return out;
     if (s->status.error == AccountVideoError::none && !s->status.release_pending && !live_window(*s))
         terminal(*s, AccountVideoError::timestamp);
     refresh(*s);
     out.playback_epoch = s->playback_epoch;
-    if (s->status.error != AccountVideoError::none || s->status.release_pending)
-        return out;
+    if (s->status.error != AccountVideoError::none || s->status.release_pending) return out;
     if (cancelled && cancelled(context)) {
         out.interrupted = true;
         return out;
     }
     if (s->workspace)
-        if (!request_audio_state(*s))
-            return out;
+        if (!request_audio_state(*s)) return out;
     if (s->status.has_audio && (s->desired_play || s->seeking))
         out.needs_service = pcm_backed(*s)
                                 ? pcm_service(*s, cancelled, context, &out.interrupted)
@@ -120,23 +109,17 @@ AccountVideoService account_video_session_service(AccountVideoSession* s, bool (
                                 ? opus_service(*s, cancelled, context, &out.interrupted)
                                 : audio_service(*s, cancelled, context, &out.interrupted);
     refresh(*s);
-    if (out.interrupted || s->status.error != AccountVideoError::none)
-        return out;
+    if (out.interrupted || s->status.error != AccountVideoError::none) return out;
     if (standalone(*s)) {
-        if (s->workspace && !request_audio_state(*s))
-            return out;
+        if (s->workspace && !request_audio_state(*s)) return out;
         refresh(*s);
         return out;
     }
-    if (s->published)
-        return out;
-    if (!s->desired_play && !s->seeking)
-        return out;
+    if (s->published) return out;
+    if (!s->desired_play && !s->seeking) return out;
     if (s->picture_seek) {
-        // Picture on: only the decoder seeks to the clock; audio keeps its epoch and ring.
         s->picture_seek = false;
-        if (!drop_frame(*s))
-            return out;
+        if (!drop_frame(*s)) return out;
         if (!video_seek(*s, s->status.position_100ns)) {
             terminal(*s, AccountVideoError::demux);
             return out;
@@ -153,8 +136,7 @@ AccountVideoService account_video_session_service(AccountVideoSession* s, bool (
             terminal(*s, AccountVideoError::demux, static_cast<u32>(sought));
             return out;
         }
-        if (sought == Mp4DemuxError::none)
-            set_pending(*s, &s->seek_pending, false);
+        if (sought == Mp4DemuxError::none) set_pending(*s, &s->seek_pending, false);
     }
     for (u32 pictures = 0; pictures < 4 && !s->video_eof && !s->seek_pending; ++pictures) {
         if (cancelled && cancelled(context)) {
@@ -167,8 +149,7 @@ AccountVideoService account_video_session_service(AccountVideoSession* s, bool (
                 set_pending(*s, &s->video_pending, true);
                 break;
             }
-            if (s->video_pending)
-                set_pending(*s, &s->video_pending, false);
+            if (s->video_pending) set_pending(*s, &s->video_pending, false);
             if (s->held_frame.error == Mp4DecodeError::end_of_stream) {
                 s->video_eof = s->video_seek_ready = true;
                 break;
@@ -207,14 +188,12 @@ AccountVideoService account_video_session_service(AccountVideoSession* s, bool (
             return out;
         }
         if (interval.visibility == Mp4FrameVisibility::before) {
-            if (!drop_frame(*s))
-                return out;
+            if (!drop_frame(*s)) return out;
             out.needs_service = true;
             continue;
         }
         if (interval.visibility == Mp4FrameVisibility::after) {
-            if (!drop_frame(*s))
-                return out;
+            if (!drop_frame(*s)) return out;
             s->video_eof = s->video_seek_ready = true;
             break;
         }
@@ -230,14 +209,12 @@ AccountVideoService account_video_session_service(AccountVideoSession* s, bool (
             return out;
         }
         if (due == AccountVideoFrameDue::expired) {
-            if (!drop_frame(*s))
-                return out;
+            if (!drop_frame(*s)) return out;
             out.needs_service = true;
             continue;
         }
         if (due == AccountVideoFrameDue::future) {
-            if (s->seeking)
-                s->video_seek_ready = true;
+            if (s->seeking) s->video_seek_ready = true;
             if (s->desired_play && (!s->status.has_audio || s->status.clock_valid))
                 out.next_service_delay_ms = delay(pts - s->status.position_100ns);
             break;
@@ -256,8 +233,7 @@ AccountVideoService account_video_session_service(AccountVideoSession* s, bool (
     // Start here even if the paused PCM ring filled during earlier preroll.
     // Target pictures already handed to the UI remain unready until the UI acknowledges the copy.
     if (s->workspace)
-        if (!request_audio_state(*s))
-            return out;
+        if (!request_audio_state(*s)) return out;
     refresh(*s);
     if (s->video_eof && s->desired_play && !s->status.has_audio && !s->status.ended)
         out.next_service_delay_ms = delay(s->status.duration_100ns - s->status.position_100ns);
@@ -268,13 +244,10 @@ bool account_video_session_acknowledge(AccountVideoSession* s, const AccountVide
     if (!thread(*s) || !account_video_identity_equal(s->status.identity, id) ||
         epoch != s->playback_epoch || !s->published || serial != s->status.frame_serial)
         return false;
-    if (!drop_frame(*s))
-        return false;
-    if (s->seeking)
-        s->video_seek_ready = true;
+    if (!drop_frame(*s)) return false;
+    if (s->seeking) s->video_seek_ready = true;
     if (s->workspace)
-        if (!request_audio_state(*s))
-            return false;
+        if (!request_audio_state(*s)) return false;
     refresh(*s);
     return true;
 }
@@ -286,18 +259,14 @@ AccountVideoResult account_video_session_release(AccountVideoSession* s, u32 tim
         reset_value(s);
         return result(AccountVideoError::none, 0, true, true);
     }
-    if (!thread(*s))
-        return result(AccountVideoError::invalid_input);
-    if (s->published)
-        return result(AccountVideoError::busy);
+    if (!thread(*s)) return result(AccountVideoError::invalid_input);
+    if (s->published) return result(AccountVideoError::busy);
     s->status.release_pending = true;
     s->desired_play = false;
-    if (!drop_frame(*s))
-        return result(s->status.error, s->status.native_error);
+    if (!drop_frame(*s)) return result(s->status.error, s->status.native_error);
     if (auto* owner = audio_owner(*s)) {
         const auto audio = media_audio_release(owner, timeout);
-        if (!audio.ok())
-            return result(AccountVideoError::release, audio.native_error, true);
+        if (!audio.ok()) return result(AccountVideoError::release, audio.native_error, true);
         if (!pages_release(s->workspace))
             return result(AccountVideoError::release, thread_last_error(), true);
     }
@@ -305,4 +274,4 @@ AccountVideoResult account_video_session_release(AccountVideoSession* s, u32 tim
     return result(AccountVideoError::none, 0, true, true);
 }
 
-} // namespace maicord
+}

@@ -10,44 +10,32 @@
 
 namespace maicord::app_detail {
 namespace {
-UiZoomLens& lens() noexcept {
-    return g_app.image_zoom.lens;
-}
-// Moves, shows or hides the lens; any change repaints.
+UiZoomLens& lens() noexcept { return g_app.image_zoom.lens; }
 void place(bool active, UiPoint point) noexcept {
     auto& l = lens();
-    if (l.active == active && (!active || (l.pointer.x == point.x && l.pointer.y == point.y)))
-        return;
+    if (l.active == active && (!active || (l.pointer.x == point.x && l.pointer.y == point.y))) return;
     l.active = active;
-    if (active)
-        l.pointer = point;
+    if (active) l.pointer = point;
     ++l.revision;
     application_request_frame();
 }
-bool ctrl_only() noexcept {
-    return application_control_down() && !application_alt_down();
-}
+bool ctrl_only() noexcept { return application_control_down() && !application_alt_down(); }
 // The chat picture at `point` is the topmost thing there: no page, modal, menu, popout or viewer hides the
 // timeline (the surfaces that hide its inline scenes), and no docked panel, banner, jump pill or hover toolbar
 // sits over the point. The toolbar's published occluders are the banner's own.
 bool timeline_front(UiPoint point) noexcept {
     const auto& renderer = g_app.renderer;
-    if (!application_panel_uncovered() || !renderer.zoom_lens)
-        return false;
+    if (!application_panel_uncovered() || !renderer.zoom_lens) return false;
     const u32 shown = d3d11_renderer_surfaces(renderer);
-    if (!d3d11_renderer_zoom_lens_allowed(renderer, shown))
-        return false;
+    if (!d3d11_renderer_zoom_lens_allowed(renderer, shown)) return false;
     for (const UiRect& occluder : g_app.message_action_bar.occluders)
-        if (ui_rect_contains(occluder, point.x, point.y))
-            return false;
-    if (message_action_bar_hit_test(g_app.message_action_bar, point.x, point.y).inside)
-        return false;
+        if (ui_rect_contains(occluder, point.x, point.y)) return false;
+    if (message_action_bar_hit_test(g_app.message_action_bar, point.x, point.y).inside) return false;
     if ((shown & d3d11_surface_search) && ui_rect_contains(renderer.search_scene->panel, point.x, point.y))
         return false;
     if (shown & d3d11_surface_pinned_messages) {
         const auto& pins = *renderer.pinned_messages_scene;
-        if (pins.overlay || ui_rect_contains(pins.panel, point.x, point.y))
-            return false;
+        if (pins.overlay || ui_rect_contains(pins.panel, point.x, point.y)) return false;
     }
     return !((shown & d3d11_surface_inbox) &&
              ui_rect_contains(renderer.inbox_scene->panel, point.x, point.y));
@@ -59,19 +47,17 @@ void refresh_chat(UiPoint point) noexcept {
               application_image_viewer_open_at(point.x, point.y, true),
           point);
 }
-} // namespace
+}
 
 void application_image_zoom_configure() noexcept {
     const auto& preferences = g_app.preferences;
-    if (!preferences.image_zoom)
-        application_image_zoom_end();
+    if (!preferences.image_zoom) application_image_zoom_end();
     ui_zoom_lens_configure(&lens(), preferences.image_zoom_factor, preferences.image_zoom_size,
                            preferences.image_zoom_square);
 }
 
 bool application_image_zoom_message(const WindowEvent& event) noexcept {
-    if (!g_app.preferences.image_zoom)
-        return false;
+    if (!g_app.preferences.image_zoom) return false;
     auto& zoom = g_app.image_zoom;
     const bool keyboard = event.type == EventType::key_down || event.type == EventType::key_up;
     const u32 code = keyboard ? event.key.key : 0;
@@ -80,20 +66,16 @@ bool application_image_zoom_message(const WindowEvent& event) noexcept {
         (event.type == EventType::focus_changed && event.focus.gained) ||
         (event.type == EventType::activation_changed && event.focus.gained))
         zoom.ctrl = application_control_down();
-    // The viewer keeps its own lens.
-    if (g_app.image_viewer.scene.active)
-        return false;
+    if (g_app.image_viewer.scene.active) return false;
     switch (event.type) {
     case EventType::pointer_move:
-        if (zoom.lens.active || zoom.ctrl)
-            refresh_chat({client_dip_x(event), client_dip_y(event)});
+        if (zoom.lens.active || zoom.ctrl) refresh_chat({client_dip_x(event), client_dip_y(event)});
         return false;
     case EventType::key_down:
     case EventType::key_up:
         if (code == key::ctrl || code == key::alt) {
             UiPoint point{};
-            if (application_pointer_dip(&point))
-                refresh_chat(point);
+            if (application_pointer_dip(&point)) refresh_chat(point);
         }
         return false;
     case EventType::wheel:
@@ -113,8 +95,7 @@ bool application_image_zoom_message(const WindowEvent& event) noexcept {
             application_image_zoom_end();
         }
         return false;
-    default:
-        return false;
+    default: return false;
     }
 }
 
@@ -123,14 +104,12 @@ void application_image_zoom_viewer_pointer(UiPoint point, bool over_image, bool 
     zoom.held = hold && over_image;
     const bool show = g_app.preferences.image_zoom && over_image && (hold || ctrl_only());
     place(show, point);
-    if (!show)
-        application_image_zoom_end();
+    if (!show) application_image_zoom_end();
 }
 
 bool application_image_zoom_wheel(i32 delta120, bool shift) noexcept {
     auto& zoom = g_app.image_zoom;
-    if (!zoom.lens.active || !g_app.renderer.zoom_lens_source.ready)
-        return false;
+    if (!zoom.lens.active || !g_app.renderer.zoom_lens_source.ready) return false;
     if (ui_zoom_lens_wheel(&zoom.lens, static_cast<short>(delta120), shift)) {
         zoom.changed = true;
         application_request_frame();
@@ -139,7 +118,6 @@ bool application_image_zoom_wheel(i32 delta120, bool shift) noexcept {
 }
 
 void application_image_zoom_synchronize() noexcept {
-    // A modal, menu or panel that opened under a still pointer ends the lens; the viewer owns its own.
     const auto& shown = g_app.image_zoom.lens;
     if (shown.active && !g_app.image_viewer.scene.active && !timeline_front(shown.pointer))
         application_image_zoom_end();
@@ -153,11 +131,10 @@ void application_image_zoom_end() noexcept {
         ++zoom.lens.revision;
         application_request_frame();
     }
-    if (!zoom.changed)
-        return;
+    if (!zoom.changed) return;
     zoom.changed = false;
     const u32 halves = static_cast<u32>(zoom.lens.zoom * 2 + .5f), tens = static_cast<u32>(zoom.lens.size / 10 + .5f);
     application_preferences_image_zoom(static_cast<u8>(maximum(2u, minimum(100u, halves))),
                                        static_cast<u8>(maximum(5u, minimum(100u, tens))));
 }
-} // namespace maicord::app_detail
+}

@@ -23,16 +23,7 @@ using namespace downloads_detail;
 namespace downloads_detail {
 
 constexpr u32 kDownloadJobs = 8, kNoDownload = ~u32{0};
-enum class JobPhase : u8 {
-    warning,
-    queued,
-    choosing,
-    resolving,
-    transferring,
-    saved,
-    failed,
-    cancelled
-};
+enum class JobPhase : u8 { warning, queued, choosing, resolving, transferring, saved, failed, cancelled };
 struct DownloadSource {
     u64 scope, profile, self, channel, message, attachment, origin_channel, origin_message, fingerprint,
         bytes;
@@ -62,7 +53,7 @@ struct DownloadJob {
         after_choice_warning, force_refresh;
 };
 
-} // namespace downloads_detail
+}
 
 struct ApplicationDownloads {
     DownloadJob jobs[kDownloadJobs];
@@ -75,7 +66,6 @@ struct ApplicationDownloads {
     UiWidgetHandle pressed_widget;
     UiRect pressed_bounds, pressed_viewport, pressed_panel;
     u32 pressed_layout_revision;
-    // The right-clicked attachment behind the message menu's media rows.
     DownloadSource menu;
     PopupItem menu_items[kReceivedAttachmentMenuItems];
     u32 menu_opens;
@@ -123,5 +113,5 @@ void copy_link(const Utf8View& link) noexcept;
 bool tab_available(const DownloadSource& source) noexcept;
 void open_in_tab(const DownloadSource& source) noexcept;
 
-} // namespace downloads_detail
-} // namespace maicord::app_detail
+}
+}

@@ -32,6 +32,8 @@ bool local_thumbnail_begin(LocalThumbnailSink* sink, u32 source_width, u32 sourc
                            Slice<u8> output, Slice<u32> sums) noexcept;
 // One straight RGBA8 source row; the final source row flushes the last block.
 bool local_thumbnail_push_row(LocalThumbnailSink* sink, const u8* rgba) noexcept;
+// local_thumbnail_push_row as the row sink of the streaming WebP and JPEG decoders; `sink` is the LocalThumbnailSink.
+bool local_thumbnail_row(void* sink, u32, const u8* rgba) noexcept;
 constexpr bool local_thumbnail_complete(const LocalThumbnailSink& sink) noexcept {
     return sink.output && sink.row == sink.source_height;
 }
@@ -83,4 +85,4 @@ bool media_fit_begin(MediaFitSink* sink, const MediaFit& fit, MediaFitRegion sou
 // left.
 void media_fit_push_row(MediaFitSink* sink, const u8* rgba) noexcept;
 
-} // namespace maicord
+}

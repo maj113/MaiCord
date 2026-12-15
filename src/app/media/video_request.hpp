@@ -10,4 +10,4 @@ inline bool application_video_source_pending(const AccountMediaRequestResult& re
            result.state != AccountMediaRequestState::failed &&
            !(result.state == AccountMediaRequestState::retry_wait && result.retry_at_ms == ~u64{0});
 }
-} // namespace maicord::app_detail
+}

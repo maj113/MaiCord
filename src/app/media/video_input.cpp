@@ -14,11 +14,9 @@
 namespace maicord::app_detail {
 
 bool application_video_pump(bool* repaint) noexcept {
-    // Call view pictures share the video wake and presentation turn.
     application_call_pump(repaint);
     auto* video = g_app.video;
-    if (!video)
-        return true;
+    if (!video) return true;
     const auto prior_playback_error = video->status.playback.error;
     const u32 prior_native_error = video->status.playback.native_error;
     const auto prior_rejected_error = video->status.playback.rejected_error;
@@ -70,18 +68,17 @@ bool application_video_pump(bool* repaint) noexcept {
                                                AccountVideoCommand::stop,
                                                false};
                 const auto stopped = account_module_video_control(g_app.account.instance, &stop);
-                if (stopped.ok() && stopped.admitted)
-                    video->retiring_identity = existing.playback.identity;
+                if (stopped.ok() && stopped.admitted) video->retiring_identity = existing.playback.identity;
             }
         } else if (!surface_covered) {
             const AccountVideoSelection selection{video->source.key,
                                                   {video->account_serial, video->source.message_id, 0,
-                                                   video->session_epoch, video->source.revision, 0, 0}, video->collection_track};
+                                                   video->session_epoch, video->source.revision, 0}, video->collection_track};
             const auto selected = account_module_video_select(g_app.account.instance, &selection);
             if (selected.ok() && selected.admitted) {
+                // The selected session's status is read below.
                 video->selecting = false;
                 video->selected = true;
-                refresh_video_status(*video);
             } else if (selected.error == AccountVideoError::busy) {
                 if (!request_video_source(video->source, &video->source_refresh, video)) {
                     video->selecting = false;
@@ -95,7 +92,7 @@ bool application_video_pump(bool* repaint) noexcept {
         }
     }
     if (video->selected) {
-        refresh_video_status(*video);
+        video->status = account_module_video_status(g_app.account.instance);
         if (video->status.collection_count && video->status.collection_track &&
             video->status.collection_track <= video->status.collection_count) {
             video->collection_count = video->status.collection_count;
@@ -109,8 +106,7 @@ bool application_video_pump(bool* repaint) noexcept {
             application_video_close();
             return true;
         }
-        if (!video->status.selected)
-            video->requested_play = false;
+        if (!video->status.selected) video->requested_play = false;
         if (video->status.source_refresh && video->status.selected) {
             if (video->status.playback.live) {
                 if (video->live_restarts < 3) {
@@ -136,12 +132,10 @@ bool application_video_pump(bool* repaint) noexcept {
                 video->requested_seek = false;
         }
         if (video->requested_play && !video->requested_seek && !video->restore_gain && !video->live_restart && active) {
-            if (send_video_command(*video, AccountVideoCommand::play))
-                video->requested_play = false;
+            if (send_video_command(*video, AccountVideoCommand::play)) video->requested_play = false;
         }
-        if (!active && video->status.playback.playing && !video->hidden_pause) {
+        if (!active && video->status.playback.playing && !video->hidden_pause)
             video->hidden_pause = send_video_command(*video, AccountVideoCommand::pause);
-        }
         // A hidden page's video plays as sound only; shown again, its picture returns at the current position.
         if (page && !video->source.audio && !video->source.audio_preview && video->picture_off == visible &&
             send_video_command(*video, visible ? AccountVideoCommand::picture_on : AccountVideoCommand::picture_off))
@@ -175,8 +169,7 @@ bool application_video_pump(bool* repaint) noexcept {
                     log_write(LogLevel::warning, "media", "video_frame_presentation_failed");
                 }
             }
-            if (!account_module_video_acknowledge(g_app.account.instance, &frame))
-                return false;
+            if (!account_module_video_acknowledge(g_app.account.instance, &frame)) return false;
             if (geometry_changed) {
                 if (!refresh_account_text(true)) {
                     application_record_presentation_failure("video_geometry_projection_failed");
@@ -216,7 +209,6 @@ u64 application_video_next_wake() noexcept {
     const u64 call_wake = application_call_next_wake();
     return !inline_wake ? call_wake : !call_wake ? inline_wake : minimum(inline_wake, call_wake);
 }
-// Pointer, cursor, key and tooltip events: input-rate, not per frame. The pump above stays at full speed.
 #pragma clang attribute push(__attribute__((minsize)), apply_to = function)
 bool application_video_pointer(const WindowEvent& event) noexcept {
     VideoPointer pointer{};
@@ -228,43 +220,26 @@ bool application_video_pointer(const WindowEvent& event) noexcept {
         pointer = VideoPointer::move;
         break;
     case EventType::pointer_down:
-        if (!input_press(event))
-            return false;
+        if (!input_press(event)) return false;
         pointer = VideoPointer::down;
         break;
     case EventType::pointer_up:
-        if (!input_release(event))
-            return false;
+        if (!input_release(event)) return false;
         pointer = VideoPointer::up;
         break;
-    default:
-        return false;
+    default: return false;
     }
     if (pointer == VideoPointer::leave) {
-        if (g_app.video) {
-            if (g_app.video->source.audio) {
-                auto& scene = g_app.video->ui.audio;
-                const auto before = ui_audio_scene_paint_revision(scene);
-                ui_audio_scene_pointer(&scene, UiAudioPointerEvent::leave, {});
-                if (before != ui_audio_scene_paint_revision(scene))
-                    application_request_frame();
-                return false;
-            }
-            auto& scene = g_app.video->ui.video;
-            const auto before = ui_video_scene_paint_revision(scene);
-            ui_video_scene_pointer(&scene, UiVideoPointerEvent::leave, {});
-            if (before != ui_video_scene_paint_revision(scene))
-                application_request_frame();
-        }
+        if (auto* video = g_app.video; video && video->source.audio)
+            audio_pointer_step(*video, UiAudioPointerEvent::leave, {});
+        else if (video) video_pointer_step(*video, UiVideoPointerEvent::leave, {});
         return false;
     }
-    if (!video_surface_available())
-        return false;
+    if (!video_surface_available()) return false;
     const float scale = 96.0f / static_cast<float>(g_app.renderer.dpi);
     const UiPoint point{event.pointer.x * scale, event.pointer.y * scale};
     auto* video = g_app.video;
-    if (video && !search_video_still_current(*video))
-        return false;
+    if (video && !search_video_still_current(*video)) return false;
     // A media page routes its own player (application_video_page_pointer).
     const bool routed = video && video->source.host != VideoHost::page;
     if (routed && video->source.audio && video->ui.audio.active) {
@@ -276,24 +251,20 @@ bool application_video_pointer(const WindowEvent& event) noexcept {
             application_video_close();
             return false;
         }
-        const auto before = ui_audio_scene_paint_revision(video->ui.audio);
-        const auto kind = pointer == VideoPointer::down ? UiAudioPointerEvent::down
-                          : pointer == VideoPointer::up ? UiAudioPointerEvent::up
-                                                        : UiAudioPointerEvent::move;
-        const auto result = ui_audio_scene_pointer(&video->ui.audio, kind, point);
-        if (before != ui_audio_scene_paint_revision(video->ui.audio))
-            application_request_frame();
+        const auto result = audio_pointer_step(*video,
+                                               pointer == VideoPointer::down ? UiAudioPointerEvent::down
+                                               : pointer == VideoPointer::up ? UiAudioPointerEvent::up
+                                                                             : UiAudioPointerEvent::move,
+                                               point);
         if (result.handled) {
-            if (pointer == VideoPointer::down)
-                acquire_video_focus(*video);
+            if (pointer == VideoPointer::down) acquire_video_focus(*video);
             dispatch_audio_event(*video, result);
             return true;
         }
     }
     if (routed && !video->source.audio && video->ui.video.active && video_scene_pointer_event(*video, pointer, point))
         return true;
-    if (pointer != VideoPointer::down)
-        return false;
+    if (pointer != VideoPointer::down) return false;
     // Search's typed rich target owns preview activation. A miss on its player
     // controls must not fall through into a covered live message preview.
     if (video && media_asset_search(video->source.key)) {
@@ -304,8 +275,16 @@ bool application_video_pointer(const WindowEvent& event) noexcept {
     const MessageRichRecord* rich = nullptr;
     u32 item_index = 0;
     if (visible_source_at(point, &source, &rich, &item_index)) {
-        if (inline_media_activation_consumed(source))
-            return true;
+        if (inline_media_activation_consumed(source)) return true;
+#if defined(MAICORD_TOUCH_SHELL)
+        // Discord's mobile client shows a message's video as its poster under a play button and plays it in the media
+        // viewer: a tap opens the viewer on it. A provider embed (YouTube) plays there too, with the same controls (its
+        // poster has no open pill on touch: the viewer's More opens the page). Audio and a music preview play in the
+        // message.
+        if (!source.audio && !source.audio_preview && video_touch())
+            return application_image_viewer_open_video(source.message_id, source.revision, source.embed, source.index,
+                                                       source.snapshot, nullptr, source.key, source.preview);
+#endif
         if (source.audio) {
             UiAudioControlsProjection controls; // built whole by a successful projection, read only after one
             if (!ui_audio_attachment_project(g_app.account_ui->message_rich_store, rich->attachments[item_index],
@@ -314,8 +293,7 @@ bool application_video_pointer(const WindowEvent& event) noexcept {
                                              application_theme(), {}, &controls))
                 return false;
             UiAudioAction action{};
-            if (!ui_audio_controls_pointer_action(controls, point, &action))
-                return false;
+            if (!ui_audio_controls_pointer_action(controls, point, &action)) return false;
             if (action.control == UiAudioControl::download)
                 return application_downloads_begin(source.message_id, source.key.id, source.snapshot);
             return action.control == UiAudioControl::play_pause && activate_inline_source(source);
@@ -337,15 +315,12 @@ bool application_video_pointer(const WindowEvent& event) noexcept {
             ui_rect_contains(ui_video_embed_actions(source.preview).open, point.x, point.y)) {
             const Utf8View page =
                 message_rich_store_string(g_app.account_ui->message_rich_store, rich->embeds[item_index].url);
-            if (message_markdown_url_valid(page) && page.bytes <= 2'047)
-                application_link_open(page, false);
+            if (message_markdown_url_valid(page) && page.bytes <= 2'047) application_link_open(page, false);
             return true;
         }
         return start_video_session(source);
     }
-    if (video) {
-        application_video_blur();
-    }
+    if (video) application_video_blur();
     return false;
 }
 bool application_video_viewer_pointer(VideoPointer pointer, UiPoint point) noexcept {
@@ -354,18 +329,27 @@ bool application_video_viewer_pointer(VideoPointer pointer, UiPoint point) noexc
         !video->ui.video.active)
         return false;
     auto& scene = video->ui.video;
-    if (video_scene_pointer_event(*video, pointer, point))
-        return true;
+    const auto on_picture = [&scene, point]() noexcept {
+        return ui_rect_contains(ui_rect_intersection(scene.preview, scene.clip), point.x, point.y);
+    };
+#if defined(MAICORD_TOUCH_SHELL)
+    // A finger's tap (a press and its release at once) on the picture shows or hides the controls; a press on shown
+    // controls reaches them, and only a control the press captured takes the release.
+    if (video_touch() && pointer != VideoPointer::move && scene.capture == UiVideoControl::none &&
+        (pointer == VideoPointer::up || ui_video_scene_tap(&scene, point, clock_monotonic_milliseconds()))) {
+        application_request_frame();
+        return on_picture();
+    }
+#endif
+    if (video_scene_pointer_event(*video, pointer, point)) return true;
     // A click on the picture itself toggles playback, as in the official client's viewer.
-    if (pointer == VideoPointer::down && ui_rect_contains(ui_rect_intersection(scene.preview, scene.clip), point.x,
-                                                          point.y)) {
+    if (pointer == VideoPointer::down && on_picture()) {
         acquire_video_focus(*video);
         dispatch_video_event(*video, ui_video_scene_player_key(&scene, UiVideoPlayerKey::toggle_play, 0,
                                                                clock_monotonic_milliseconds()));
         return true;
     }
-    return pointer != VideoPointer::move && ui_rect_contains(ui_rect_intersection(scene.preview, scene.clip),
-                                                             point.x, point.y);
+    return pointer != VideoPointer::move && on_picture();
 }
 bool application_video_cursor(UiPoint point, UiCursor* cursor) noexcept {
     if (!g_app.account_ui || !video_surface_available() || !g_app.message_scene.active ||
@@ -380,15 +364,12 @@ bool application_video_cursor(UiPoint point, UiCursor* cursor) noexcept {
         *cursor = ui_audio_scene_cursor(video->ui.audio, point);
         return true;
     }
-    // A selected inline player toggles playback anywhere on its picture.
     if (video && !video->source.audio && video->source.host == VideoHost::card && video->ui.video.active &&
         ui_rect_contains(ui_rect_intersection(video->ui.video.preview, video->ui.video.clip), point.x, point.y)) {
         *cursor = UiCursor::hand;
         return true;
     }
-    // Search's typed rich target owns preview activation while it plays.
-    if (video && media_asset_search(video->source.key))
-        return false;
+    if (video && media_asset_search(video->source.key)) return false;
     InlineMediaSource source{};
     const MessageRichRecord* rich = nullptr;
     u32 item_index = 0;
@@ -435,24 +416,41 @@ float application_video_viewer_chrome() noexcept {
 }
 void application_video_viewer_activity() noexcept {
     auto* video = g_app.video;
+#if defined(MAICORD_TOUCH_SHELL)
+    // On touch a tap shows or hides the controls itself (application_video_viewer_pointer).
+    if (video_touch()) return;
+#endif
     if (video && video->source.host != VideoHost::card && !video->source.audio && video->ui.video.active &&
         ui_video_scene_activity(&video->ui.video, clock_monotonic_milliseconds()))
         application_request_frame();
 }
+#if defined(MAICORD_TOUCH_SHELL)
+bool application_video_viewer_fullscreen() noexcept {
+    const auto* video = g_app.video;
+    return video && video->source.host == VideoHost::viewer && video->touch_fullscreen;
+}
+bool application_video_viewer_leave_fullscreen() noexcept {
+    auto* video = g_app.video;
+    return video && video->source.host == VideoHost::viewer && video->touch_fullscreen &&
+           set_video_expanded(*video, false);
+}
+// The centre button is not in the bar: a drag from the middle of the picture still closes or pages the viewer.
+bool application_video_viewer_controls_at(UiPoint point) noexcept {
+    const auto* video = g_app.video;
+    return video && video->source.host == VideoHost::viewer && !video->source.audio && video->ui.video.active &&
+           ui_video_scene_hit(video->ui.video, point) != UiVideoControl::none &&
+           ui_rect_contains(video->ui.video.projection.bounds, point.x, point.y);
+}
+#endif
 bool application_video_page_pointer(u8 page, VideoPointer pointer, UiPoint point) noexcept {
     auto* video = page_video(page);
-    if (!video || !video->source.audio)
-        return video && application_video_viewer_pointer(pointer, point);
-    if (!video->ui.audio.active)
-        return false;
-    const auto before = ui_audio_scene_paint_revision(video->ui.audio);
-    const auto result = ui_audio_scene_pointer(&video->ui.audio,
-                                               pointer == VideoPointer::down ? UiAudioPointerEvent::down
-                                               : pointer == VideoPointer::up ? UiAudioPointerEvent::up
-                                                                             : UiAudioPointerEvent::move,
-                                               point);
-    if (before != ui_audio_scene_paint_revision(video->ui.audio))
-        application_request_frame();
+    if (!video || !video->source.audio) return video && application_video_viewer_pointer(pointer, point);
+    if (!video->ui.audio.active) return false;
+    const auto result = audio_pointer_step(*video,
+                                           pointer == VideoPointer::down ? UiAudioPointerEvent::down
+                                           : pointer == VideoPointer::up ? UiAudioPointerEvent::up
+                                                                         : UiAudioPointerEvent::move,
+                                           point);
     dispatch_audio_event(*video, result);
     return result.handled;
 }
@@ -467,8 +465,7 @@ bool player_key(ApplicationVideo& video, u32 key, bool shift, bool repeat, bool 
         UiAudioControl control{};
         UiAudioKey action = UiAudioKey::activate;
         if (key == key::space || key == 'M') {
-            if (repeat)
-                return true;
+            if (repeat) return true;
             control = key == key::space ? UiAudioControl::play_pause : UiAudioControl::mute;
             g_discard_character = true;
         } else if (key == key::left || key == key::right) {
@@ -486,20 +483,13 @@ bool player_key(ApplicationVideo& video, u32 key, bool shift, bool repeat, bool 
     }
     if (video.source.audio) {
         UiAudioKey action{};
-        if (key == key::tab)
-            action = shift ? UiAudioKey::previous : UiAudioKey::next;
-        else if (key == key::left || key == key::down)
-            action = UiAudioKey::decrease;
-        else if (key == key::right || key == key::up)
-            action = UiAudioKey::increase;
-        else if (key == key::home)
-            action = UiAudioKey::home;
-        else if (key == key::end)
-            action = UiAudioKey::end;
-        else if ((key == key::space || key == key::enter) && !repeat)
-            action = UiAudioKey::activate;
-        else
-            return false;
+        if (key == key::tab) action = shift ? UiAudioKey::previous : UiAudioKey::next;
+        else if (key == key::left || key == key::down) action = UiAudioKey::decrease;
+        else if (key == key::right || key == key::up) action = UiAudioKey::increase;
+        else if (key == key::home) action = UiAudioKey::home;
+        else if (key == key::end) action = UiAudioKey::end;
+        else if ((key == key::space || key == key::enter) && !repeat) action = UiAudioKey::activate;
+        else return false;
         dispatch_audio_event(video, ui_audio_scene_key(&video.ui.audio, action));
         return true;
     }
@@ -512,26 +502,19 @@ bool player_key(ApplicationVideo& video, u32 key, bool shift, bool repeat, bool 
         return ui_video_scene_player_key(&scene, shortcut, percent, now);
     };
     u32 digit = 10;
-    if (key >= '0' && key <= '9')
-        digit = key - '0';
-    else if (key >= key::numpad0 && key <= key::numpad9)
-        digit = key - key::numpad0;
+    if (key >= '0' && key <= '9') digit = key - '0';
+    else if (key >= key::numpad0 && key <= key::numpad9) digit = key - key::numpad0;
     const bool printable = key == key::space || digit < 10 || key == 'M' || key == 'F';
-    if (modified && printable && key != key::space)
-        return false;
+    if (modified && printable && key != key::space) return false;
     UiVideoSceneResult result{};
     if (key == key::tab) {
-        if (!focused && video.source.host == VideoHost::card)
-            return false;
+        if (!focused && video.source.host == VideoHost::card) return false;
         result = ui_video_scene_key(&scene, shift ? UiVideoKey::previous : UiVideoKey::next);
     } else if (key == key::enter) {
-        if (!focused)
-            return false;
-        if (!repeat)
-            result = ui_video_scene_key(&scene, UiVideoKey::activate);
+        if (!focused) return false;
+        if (!repeat) result = ui_video_scene_key(&scene, UiVideoKey::activate);
     } else if (key == key::space) {
-        if (!repeat)
-            result = player(UiVideoPlayerKey::toggle_play);
+        if (!repeat) result = player(UiVideoPlayerKey::toggle_play);
     } else if (key == key::left || key == key::right) {
         result = range_focus ? ui_video_scene_key(&scene, key == key::left ? UiVideoKey::decrease
                                                                           : UiVideoKey::increase)
@@ -543,33 +526,27 @@ bool player_key(ApplicationVideo& video, u32 key, bool shift, bool repeat, bool 
         result = range_focus ? ui_video_scene_key(&scene, key == key::home ? UiVideoKey::home : UiVideoKey::end)
                               : player(UiVideoPlayerKey::seek_percent, key == key::home ? 0 : 100);
     } else if (digit < 10) {
-        if (!repeat)
-            result = player(UiVideoPlayerKey::seek_percent, digit * 10);
+        if (!repeat) result = player(UiVideoPlayerKey::seek_percent, digit * 10);
     } else if (key == 'M') {
-        if (!repeat)
-            result = player(UiVideoPlayerKey::toggle_mute);
+        if (!repeat) result = player(UiVideoPlayerKey::toggle_mute);
     } else if (key == 'F') {
-        if (!repeat)
-            result = player(UiVideoPlayerKey::expand);
+        if (!repeat) result = player(UiVideoPlayerKey::expand);
     } else {
         return false;
     }
     ui_video_scene_activity(&scene, now);
     // The system already queued (or will queue) this key's character; it is not text.
-    if (printable)
-        g_discard_character = true;
+    if (printable) g_discard_character = true;
     result.handled = true;
     dispatch_video_event(video, result);
     return true;
 }
-} // namespace
+}
 
 bool application_video_key(u32 key, bool shift, bool repeat) noexcept {
-    if (content_surface_covers_video())
-        return false;
+    if (content_surface_covers_video()) return false;
     auto* video = g_app.video;
-    if (video && !search_video_still_current(*video))
-        return false;
+    if (video && !search_video_still_current(*video)) return false;
     // A media page hands its player the keys itself (application_video_page_key).
     if (!video || video->source.host == VideoHost::page ||
         !(video->source.audio ? video->ui.audio.active : video->ui.video.active) || !video_surface_available())
@@ -581,15 +558,11 @@ bool application_video_key(u32 key, bool shift, bool repeat) noexcept {
     const bool hovered = !video->source.audio && video->ui.video.preview_hovered &&
                          application_window_keyboard_focus() && !g_app.message_composer.focused && !g_app.context_focus;
     const bool viewer = video->source.host == VideoHost::viewer;
-    if (!focused && !hovered && !viewer)
-        return false;
+    if (!focused && !hovered && !viewer) return false;
     if (key == key::escape) {
-        if (viewer)
-            set_video_expanded(*video, false);
-        else if (focused)
-            application_video_close();
-        else
-            return false;
+        if (viewer) set_video_expanded(*video, false);
+        else if (focused) application_video_close();
+        else return false;
         application_request_frame();
         return true;
     }
@@ -602,8 +575,7 @@ bool application_video_page_key(u8 page, u32 key, bool shift, bool repeat) noexc
 }
 
 bool application_video_discard_character(const WindowEvent& event) noexcept {
-    if (event.type == EventType::key_up)
-        g_discard_character = false;
+    if (event.type == EventType::key_up) g_discard_character = false;
     else if (event.type == EventType::character && g_discard_character) {
         g_discard_character = false;
         return true;
@@ -627,15 +599,12 @@ bool application_video_tooltip_target(UiPoint point, bool keyboard, u64 scope,
             !ui_widget_handle_equal(current.owner.handle, scene.owner.handle))
             return false;
         const auto id = keyboard ? scene.focus : ui_audio_scene_hit(scene, point);
-        if (keyboard && (!video_input_focus_current(*video) || !scene.keyboard_focus))
-            return false;
+        if (keyboard && (!video_input_focus_current(*video) || !scene.keyboard_focus)) return false;
         const auto* control = ui_audio_controls_find(scene.projection, id);
-        if (!control || !control->enabled || control->hidden)
-            return false;
+        if (!control || !control->enabled || control->hidden) return false;
         const auto anchor = ui_rect_intersection(control->bounds, scene.clip);
         const auto label = ui_audio_controls_label(scene.projection, id);
-        if (!ui_rect_has_area(anchor) || !label.bytes)
-            return false;
+        if (!ui_rect_has_area(anchor) || !label.bytes) return false;
         *target = {{scene.owner, scope, video->source.message_id,
                     hash64_mix(video->session_epoch, u64{video->source.revision}),
                     0x500u + static_cast<u32>(id)},
@@ -688,4 +657,4 @@ bool application_video_tooltip_target(UiPoint point, bool keyboard, u64 scope,
 
 #pragma clang attribute pop
 
-} // namespace maicord::app_detail
+}

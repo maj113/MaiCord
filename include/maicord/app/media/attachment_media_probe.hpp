@@ -12,4 +12,4 @@ using AttachmentProbeRead = bool (*)(void* context, u64 offset, Slice<u8> output
 // non-faststart file costs a handful of small reads, never the media data.
 bool attachment_mp4_duration(u64 file_bytes, AttachmentProbeRead read, void* context, u32* milliseconds) noexcept;
 
-} // namespace maicord
+}

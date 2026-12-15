@@ -17,7 +17,7 @@ enum class ProgressiveVideoKind : u8 { movie, fragmented_video, fragmented_audio
 
 enum class ProgressiveVideoAccept : u8 {
     ignored,          // Stale, cancelled or retryable transport failure.
-    progress,         // Range stored.
+    progress,
     whole_entity,     // The server ignored Range: the caller decodes the 200 body itself.
     refresh_required, // 403/410: resubmit after a refreshed signed URL.
     failed,
@@ -41,18 +41,23 @@ struct ProgressiveVideoFetch {
     Mp4FragmentAudio audio;
     // The reader of an Opus format, which is a WebM file. `audio` then reads through it and `fragment` stays empty.
     WebmOpus webm;
-    // The target of the same list's AAC format, for a WebM file the reader refuses. Empty without one.
-    u8 fallback[kCdnMaximumTargetBytes];
-    u32 fallback_bytes;
+    // A fetch has only one of these. A fallback goes only to an audio fetch that is not refreshable and not
+    // segmented, and the UI offers a URL only after a refresh_required step (refreshable fetches) or a live
+    // restart (segmented fetches, which adopt() starts empty).
+    union {
+        // The target of the same list's AAC format, for a WebM file the reader refuses. Empty without one.
+        u8 fallback[kCdnMaximumTargetBytes];
+        // A refreshed URL offered by the UI thread; guarded by the video runtime lock.
+        char offered[kCdnMaximumTargetBytes];
+    };
     u8 target[kCdnMaximumTargetBytes];
-    // A refreshed URL offered by the UI thread; guarded by the video runtime lock.
-    char offered[kCdnMaximumTargetBytes];
     u64 expires_at_seconds;
     u64 inflight_id;
     CdnByteRange inflight;
     u64 cache_expires_at_seconds;
     u32 target_bytes;
     u32 offered_bytes;
+    u32 fallback_bytes;
     CdnHost host;
     CdnImageType image_type;
     ProgressiveVideoKind kind;
@@ -99,4 +104,4 @@ bool progressive_video_fetch_refresh(ProgressiveVideoFetch*, ConstSlice<u8> targ
 u32 progressive_video_fetch_buffered(ProgressiveVideoFetch*, u64 duration_us, u16* begin, u16* end,
                                      u32 capacity) noexcept;
 
-} // namespace maicord
+}

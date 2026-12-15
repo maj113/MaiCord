@@ -14,11 +14,18 @@ struct AccountMediaCatalogPreviewRequest;
 struct MediaAssetKey;
 
 struct GatewayClientEvent;
+struct UiScrollBinding;
+struct UiGestureEvent;
 }
 
 namespace maicord::app_detail {
 
 bool application_media_picker_open(UiMediaPickerKind kind) noexcept;
+#if defined(__ANDROID__)
+// The composer add button's media sheet (src/app/android/media_sheet.cpp) as the gallery variant; it closes any other
+// picker, and the button closes it again.
+bool application_media_picker_open_gallery() noexcept;
+#endif
 // The composer's Stickers tab scrolled to a pack once it has loaded (the
 // sticker popout's View More Stickers).
 bool application_media_picker_open_sticker_pack(u64 pack_id) noexcept;
@@ -53,6 +60,11 @@ bool application_media_picker_open_reaction(u64 message_id, UiRect anchor) noexc
 // putting the chosen emoji into the field (application_profile_insert_message_text) and closing; owner is the
 // profile's user. Opening it again toggles it shut.
 bool application_media_picker_open_field(UiRect anchor, u64 owner) noexcept;
+#if defined(__ANDROID__)
+// The message sheet nudge's Edit: the Emoji tab as the field popout, saving the chosen emoji as the double tap's
+// reaction (application_user_settings_set_double_tap_emoji) and closing, as Discord's "Choose double tap emoji".
+bool application_media_picker_open_double_tap(UiRect anchor) noexcept;
+#endif
 // Closes the field popout (its profile popout closed); other pickers stay.
 void application_media_picker_close_field() noexcept;
 // Reaction admission/status changed; refreshes an open reaction popout.
@@ -64,6 +76,36 @@ void application_media_picker_release() noexcept;
 // GUILD_STICKERS_UPDATE) for the Stickers tab; READY starts over.
 void application_media_picker_gateway(const GatewayClientEvent&, Utf8View body) noexcept;
 bool application_media_picker_active() noexcept;
+#if defined(MAICORD_TOUCH_SHELL)
+// The picker's list a finger holds at a DIP point (its grid or its category rail), for the touch shell's finger
+// scroll; none off them or without a picker.
+UiScrollBinding application_media_picker_scroll_list(float x, float y) noexcept;
+// A fling of the picker's grid started that will land `landing` DIPs down its content (the touch shell knows it from
+// the fling's distance): the rows it lands on load first, their emoji decoded and their custom emoji fetched ahead.
+void application_media_picker_fling(double landing) noexcept;
+#endif
+#if defined(__ANDROID__)
+// The composer's picker shows as the expression keyboard, in the soft keyboard's place (a phone): the composer keeps
+// its text input while the picker's search field has none.
+bool application_media_picker_docked() noexcept;
+// The expression keyboard's host (android/picker_keyboard.cpp): the panel along the window's bottom at the soft
+// keyboard's last height (the reaction picker at its full height), dragged up to the window less the top inset and
+// 56 DIP, closed below its rest; the composer rides on it as on the soft keyboard (keyboard_inset gives the bottom
+// inset to lay the pages out with, from the system's). place: the panel's rectangle and the navigation bar under it,
+// for the picker's layout. return: back to the soft keyboard (the chat bar's keyboard button, a tap on the composer's
+// field): the panel goes at once and the composer keeps its place while the keyboard rises. dismiss: a GIF or sticker
+// sent, the panel and the soft keyboard go, as Discord's do; a tap on the composer's field brings the keyboard back.
+void application_media_picker_keyboard_place(UiRect* panel, float* bar_inset) noexcept;
+void application_media_picker_keyboard_return() noexcept;
+void application_media_picker_keyboard_dismiss() noexcept;
+bool application_media_picker_keyboard_gesture(UiGestureEvent* event, u64 now_us) noexcept;
+bool application_media_picker_keyboard_frame(u64 present_us) noexcept;
+bool application_media_picker_keyboard_back(u64 now_us) noexcept;
+bool application_media_picker_keyboard_shown() noexcept;
+// The panel covers the point (DIPs): the messages under it take no gesture there.
+bool application_media_picker_keyboard_covers(float x, float y) noexcept;
+float application_media_picker_keyboard_inset(float bottom) noexcept;
+#endif
 bool application_media_picker_synchronize() noexcept;
 void application_media_picker_favorites_changed() noexcept;
 // Re-projects open emoji sections after a favorites/frecency snapshot.
@@ -99,4 +141,4 @@ bool application_media_picker_preview_request(u32 visible_cell,
 bool application_media_picker_preview_visible(MediaAssetKey key) noexcept;
 bool application_media_picker_preview_rejected(MediaAssetKey key,u64 scope,u32 generation) noexcept;
 
-} // namespace maicord::app_detail
+}

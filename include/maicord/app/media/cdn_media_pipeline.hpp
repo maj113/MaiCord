@@ -141,7 +141,6 @@ struct CdnApngResult {
     u32 canvas_height;
     u16 cache_generation;
     CdnApngState state;
-    u8 reserved;
 
     constexpr bool decoded() const noexcept {
         return state == CdnApngState::decoded_cache_hit || state == CdnApngState::decoded_response ||
@@ -173,7 +172,6 @@ struct CdnGifResult {
     u32 canvas_height;
     u16 cache_generation;
     CdnGifState state;
-    u8 reserved;
 
     constexpr bool decoded() const noexcept {
         return state == CdnGifState::decoded_cache_hit || state == CdnGifState::decoded_response ||
@@ -210,7 +208,6 @@ struct CdnAnimatedWebpResult {
     u16 canvas_width;
     u16 canvas_height;
     CdnAnimatedWebpState state;
-    u8 reserved;
 
     constexpr bool decoded() const noexcept {
         return state == CdnAnimatedWebpState::decoded_cache_hit ||
@@ -246,7 +243,6 @@ struct CdnMediaPipeline {
     // released. Each codec lane owns one pipeline, so callers can submit the
     // conditional request without retaining a pointer into evictable storage.
     u8 result_etag[kEncodedMediaCacheMaximumEtagBytes];
-    // The workspace marker guards shared parser use.
     bool apng_metadata_valid;
     // Lossy WebP (stills and animation frames) decodes on the CPU into straight RGBA8: the renderer's GPU has no
     // VP8 path (account_media_worker_set_vp8_cpu). Always false on Windows.
@@ -357,4 +353,4 @@ void cdn_media_pipeline_decode_animated_webp_frame(CdnAnimatedWebpResult* out, C
 
 static_assert(sizeof(CdnMediaPipeline) <= 1'600);
 
-} // namespace maicord
+}

@@ -33,4 +33,4 @@ u32 segmented_video_refresh_delay(const ProgressiveVideoFetch*, u64 now_seconds)
 // Live startup trims to the later track's first timestamp. data_pending asks
 // the shared lane for enough earlier-track media before publishing that origin.
 Mp4DemuxError segmented_video_synchronize(ProgressiveVideoFetch* video, ProgressiveVideoFetch* audio) noexcept;
-} // namespace maicord
+}

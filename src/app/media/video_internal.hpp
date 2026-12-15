@@ -42,7 +42,6 @@ struct InlineMediaSource {
     u32 start_seconds;
     bool audio_preview;
     VideoHost host;
-    // The media page of a page-hosted session.
     u8 page_id;
 };
 struct InlineAudioSceneSelection {};
@@ -94,10 +93,12 @@ struct ApplicationVideo {
     MediaAssetKey art{};
     char art_video[11]{};
     bool art_small{};
+#if defined(MAICORD_TOUCH_SHELL)
+    // The viewer's player is full screen (application_video_viewer_fullscreen).
+    bool touch_fullscreen{};
+#endif
     UiPoint pointer{-kMaximumUiCoordinate, -kMaximumUiCoordinate};
-    static void* operator new(decltype(sizeof(0)), void* storage) noexcept {
-        return storage;
-    }
+    static void* operator new(decltype(sizeof(0)), void* storage) noexcept { return storage; }
     static void operator delete(void*, void*) noexcept {
     }
     explicit ApplicationVideo(InlineAudioSceneSelection selected_scene) noexcept : ui(selected_scene) {
@@ -106,10 +107,8 @@ struct ApplicationVideo {
     explicit ApplicationVideo(InlineVideoSceneSelection selected_scene) noexcept : ui(selected_scene) {
     }
     ~ApplicationVideo() noexcept {
-        if (source.audio)
-            ui.audio.~UiAudioScene();
-        else
-            ui.video.~UiVideoScene();
+        if (source.audio) ui.audio.~UiAudioScene();
+        else ui.video.~UiVideoScene();
     }
 };
 
@@ -118,21 +117,25 @@ namespace video_detail {
 AccountPlaybackKind audio_playback_kind(MediaAttachmentFormat format) noexcept;
 bool content_surface_covers_video() noexcept;
 
-// Capture and repaint requests every scene event can carry.
 template <typename Result> void apply_scene_result(const Result& event) noexcept {
-    if (event.request_capture)
-        window_capture_pointer(g_app.window);
-    if (event.release_capture)
-        application_release_capture();
-    if (event.handled)
-        application_request_frame();
+    if (event.request_capture) window_capture_pointer(g_app.window);
+    if (event.release_capture) application_release_capture();
+    if (event.handled) application_request_frame();
 }
+// One pointer event into the session's audio card or video player; a changed look asks for a frame.
+UiAudioSceneResult audio_pointer_step(ApplicationVideo& video, UiAudioPointerEvent event, UiPoint point) noexcept;
+UiVideoSceneResult video_pointer_step(ApplicationVideo& video, UiVideoPointerEvent event, UiPoint point) noexcept;
 
 bool unbind_playback_scenes() noexcept;
 bool video_session_available() noexcept;
 bool video_surface_available() noexcept;
 UiPoint video_pointer_position() noexcept;
 void note_video_pointer(ApplicationVideo& video, VideoPointer kind, UiPoint point) noexcept;
+#if defined(MAICORD_TOUCH_SHELL)
+// The shell is laid out for touch (Android's): a message's video plays in the media viewer, as Discord's mobile
+// client plays it, and its controls follow taps, not a hover.
+inline bool video_touch() noexcept { return (g_app.shell_scene.layout_flags & ui_shell_layout_touch) != 0; }
+#endif
 bool video_input_focus_current(const ApplicationVideo& video) noexcept;
 void acquire_video_focus(ApplicationVideo& video) noexcept;
 bool resolve_search_video_source(const ApplicationSearchSourceTicket& ticket, bool embed, u8 item,
@@ -141,6 +144,13 @@ bool resolve_visible_video_source(u64 message_id, u32 revision, bool embed, u8 i
                                   bool snapshot = false,
                                   const ApplicationSearchSourceTicket* search_source = nullptr) noexcept;
 bool resolve_message_video_url(const InlineMediaSource& source, Utf8View* url, u32* width, u32* height) noexcept;
+// The message of a player's or the viewer's item and its rich record (the forwarded snapshot's with `snapshot`): a
+// search result's through its ticket, else the timeline's. False when either is gone; revisions are the caller's.
+bool resolve_item_message(const ApplicationSearchSourceTicket* search, u64 message_id, bool snapshot,
+                          ApplicationSearchSourceView* out) noexcept;
+// The message scene whose reveal and spoiler state rules a search result's or a timeline message's media (null while
+// search shows no results scene).
+MessageScene* media_policy_scene(bool searched) noexcept;
 // The tier a video's poster is requested at: the inline card's. The viewer and a page then show the cached first
 // frame until decoded frames replace it under the same key.
 inline MediaResolutionTier video_poster_tier(u32 source_width, u32 source_height) noexcept {
@@ -158,14 +168,9 @@ bool request_video_source(const InlineMediaSource& source, bool* refresh, Applic
 bool send_video_command(ApplicationVideo& video, AccountVideoCommand kind, i64 seek = 0, float volume = 1,
                         bool muted = false) noexcept;
 bool set_video_expanded(ApplicationVideo& video, bool expanded) noexcept;
-// The session when the media page `page` hosts it.
 ApplicationVideo* page_video(u8 page) noexcept;
 
-enum class InlineMediaPolicyUse : u8 {
-    activate,
-    cursor,
-    retain
-};
+enum class InlineMediaPolicyUse : u8 { activate, cursor, retain };
 
 void dispatch_video_event(ApplicationVideo& video, const UiVideoSceneResult& event) noexcept;
 bool start_video_session(const InlineMediaSource& source) noexcept;
@@ -183,7 +188,6 @@ void close_video_session(AccountVideoIdentity* retired_identity) noexcept;
 bool position_video_scene(ApplicationVideo* video, InlineMediaSource& positioned) noexcept;
 bool update_video_extent(ApplicationVideo& video, const GpuVideoFrame& frame) noexcept;
 bool project_video_scene(ApplicationVideo* video, const InlineMediaSource& positioned, bool visible, bool* repaint) noexcept;
-void refresh_video_status(ApplicationVideo& video) noexcept;
 
-} // namespace video_detail
-} // namespace maicord::app_detail
+}
+}

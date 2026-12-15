@@ -25,8 +25,7 @@ bool application_gif_favorites_toggle(Utf8View url, Utf8View src, u32 width, u32
                                       GifFavoriteFormat format) noexcept;
 inline bool application_gif_favorites_src_ends(Utf8View src, const char* suffix, u32 bytes) noexcept {
     u32 end = 0;
-    while (end < src.bytes && src.data[end] != '?' && src.data[end] != '#')
-        ++end;
+    while (end < src.bytes && src.data[end] != '?' && src.data[end] != '#') ++end;
     return end >= bytes && ascii_equal_ignore_case({src.data + end - bytes, bytes}, {suffix, bytes});
 }
 // FavoriteGIF.format as the official client stores it: VIDEO for an MP4/WebM
@@ -43,4 +42,4 @@ inline bool application_gif_favorites_image_src(Utf8View src) noexcept {
            application_gif_favorites_src_ends(src, ".gif", 4);
 }
 void application_gif_favorites_synchronize() noexcept;
-} // namespace maicord::app_detail
+}

@@ -11,4 +11,4 @@ bool application_attachment_probe_synchronize() noexcept;
 u32 application_attachment_probe_duration(u64 draft_id) noexcept;
 // Waits for in-flight probes; called before attachment storage is released.
 void application_attachment_probe_release() noexcept;
-} // namespace maicord::app_detail
+}

@@ -39,4 +39,4 @@ bool local_video_poster_service(ProgressiveSource* source, LocalVideoPosterReade
 // so a GPU decoder can be configured over the sparse source.
 LocalVideoPosterStep local_video_poster_prepare(ProgressiveSource* source, LocalVideoPosterReader* reader) noexcept;
 
-} // namespace maicord
+}

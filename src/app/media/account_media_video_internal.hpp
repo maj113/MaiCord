@@ -11,4 +11,4 @@ bool account_media_video_destroy(AccountMediaWorker*) noexcept;
 // UI thread: hands a refreshed signed URL to the selected progressive source
 // waiting for one. False when no selected source wants this key's URL.
 bool account_media_video_offer_url(AccountMediaWorker*, MediaAssetKey, Utf8View url) noexcept;
-} // namespace maicord
+}

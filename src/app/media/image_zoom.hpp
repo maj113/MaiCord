@@ -27,4 +27,4 @@ bool application_image_zoom_wheel(i32 delta120, bool shift) noexcept;
 void application_image_zoom_synchronize() noexcept;
 // Hides the lens and stores a changed zoom or size.
 void application_image_zoom_end() noexcept;
-} // namespace maicord::app_detail
+}

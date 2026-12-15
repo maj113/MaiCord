@@ -1,5 +1,4 @@
 #pragma once
-// Shared by account_media_worker.cpp and its parts (account_media_worker_*.cpp); private to them.
 #include "maicord/app/media/account_media_worker.hpp"
 
 #include "maicord/core/time.hpp"
@@ -10,9 +9,7 @@ namespace account_media_worker_detail {}
 using namespace account_media_worker_detail;
 namespace account_media_worker_detail {
 
-constexpr LONG phase_value(AccountMediaWorkerPhase phase) noexcept {
-    return static_cast<LONG>(phase);
-}
+constexpr LONG phase_value(AccountMediaWorkerPhase phase) noexcept { return static_cast<LONG>(phase); }
 
 __forceinline AccountMediaWorkerPhase load_phase(const AccountMediaWorkerLane* lane) noexcept {
     return static_cast<AccountMediaWorkerPhase>(ReadAcquire(&lane->phase));
@@ -20,14 +17,16 @@ __forceinline AccountMediaWorkerPhase load_phase(const AccountMediaWorkerLane* l
 
 __forceinline bool frame_available(const AccountMediaWorkerLane* lane) noexcept {
     return ReadAcquire(&lane->phase) == phase_value(AccountMediaWorkerPhase::output_ready) &&
-           lane->completed.kind != AccountMediaWorkKind::collection_title &&
-           !(lane->completed.kind == AccountMediaWorkKind::local_draft_preview &&
+           lane->command.kind != AccountMediaWorkKind::collection_title &&
+           !(lane->command.kind == AccountMediaWorkKind::local_draft_preview &&
              ReadAcquire(&lane->local_retired)) &&
            lane->completed_result.state == AccountMediaRequestState::ready;
 }
 
+// A release store: what the lane wrote before reaches the thread that reads the phase. The poster admission
+// handshake (finish_poster_release, queue) orders through its own exchanges of poster_admission_waiter.
 __forceinline void store_phase(AccountMediaWorkerLane* lane, AccountMediaWorkerPhase phase) noexcept {
-    InterlockedExchange(&lane->phase, phase_value(phase));
+    WriteRelease(&lane->phase, phase_value(phase));
 }
 __forceinline bool poster_phase(AccountMediaWorkerPhase phase) noexcept {
     return phase == AccountMediaWorkerPhase::poster_present_pending ||
@@ -41,6 +40,7 @@ bool exact_local_request(const AccountMediaLocalPreviewRequest& request, bool up
 bool exact_local_owner(const AccountMediaWorkItem& work, const AccountMediaLocalPreviewRequest& request) noexcept;
 AccountMediaRequestResult retry_wait_until(u64 retry_at_ms) noexcept;
 AccountMediaRequestResult retry_wait_for(const AccountMediaFailure& retry) noexcept;
+AccountMediaRequestResult retry_answer(AccountMediaFailure& retry) noexcept;
 bool same_work(const AccountMediaWorkItem& left, const AccountMediaWorkItem& right) noexcept;
 AccountMediaRequestResult initialize_lane_media(AccountMediaWorker* worker,
                                                 AccountMediaWorkerLane& lane) noexcept;
@@ -50,5 +50,5 @@ AccountMedia* collection_title_owner(AccountMediaWorker* worker, const AccountMe
 void collect_collection_titles(AccountMediaWorker* worker) noexcept;
 AccountMediaRequestResult queue(AccountMediaWorker* worker, const AccountMediaWorkItem& work) noexcept;
 
-} // namespace account_media_worker_detail
-} // namespace maicord
+}
+}

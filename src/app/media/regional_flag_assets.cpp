@@ -21,4 +21,4 @@ ConstSlice<u8> regional_flag_bundled_record(u16 sequence) noexcept {
     if(!records)return {};
     return {records+kFlagEntries[first].offset,kFlagEntries[first].bytes};
 }
-} // namespace maicord
+}

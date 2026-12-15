@@ -27,19 +27,16 @@ bool build_server_stickers(ApplicationMediaPicker& p) noexcept {
         const auto* list = sticker_list(guild_id);
         return list && list->json;
     };
-    if (stocked(p.guild_id))
-        order[servers++] = p.guild_id;
+    if (stocked(p.guild_id)) order[servers++] = p.guild_id;
     for (u32 i = 0; i < state.guild_count && servers < kStickerServerCapacity; ++i) {
         const auto& guild = state.guilds[state.guild_order[i]];
-        if (!guild.unavailable && guild.id != p.guild_id && stocked(guild.id))
-            order[servers++] = guild.id;
+        if (!guild.unavailable && guild.id != p.guild_id && stocked(guild.id)) order[servers++] = guild.id;
     }
     p.sticker_store_revision = g_sticker_store.revision;
     auto* scratch =
         servers ? static_cast<u32*>(commit_pages(kMediaCatalogStructuralCapacity * sizeof(u32)))
                 : nullptr;
-    if (servers && !scratch)
-        return false;
+    if (servers && !scratch) return false;
     constexpr u32 kNameBytes = 128;
     u32 items = 0, text = 0;
     for (u32 i = 0; i < servers; ++i) {
@@ -68,30 +65,26 @@ bool build_server_stickers(ApplicationMediaPicker& p) noexcept {
         const u8 premium = state.self_premium_type;
         for (u32 i = 0; i < servers; ++i) {
             const auto* list = sticker_list(order[i]);
-            if (!list)
-                continue;
+            if (!list) continue;
             const auto decoded = media_catalog_decode(
                 MediaCatalogOperation::guild_stickers, {list->json, list->bytes},
                 {scratch, kMediaCatalogStructuralCapacity}, 32, {bank->items + used, items - used},
                 {bank->text + text_used, text - text_used});
-            if (!decoded.ok() || decoded.truncated)
-                continue;
+            if (!decoded.ok() || decoded.truncated) continue;
             text_used += decoded.text_bytes;
             const u32 first = used;
             for (u32 k = 0; k < decoded.item_count; ++k) {
                 const auto& source = bank->items[first + k];
                 const auto sendable =
                     guild_sticker_sendability(order[i], channel_guild, source.available, external, premium);
-                if (sendable == StickerSendability::hidden)
-                    continue;
+                if (sendable == StickerSendability::hidden) continue;
                 auto& item = bank->items[used++];
-                if (&item != &source)
-                    item = source;
+                if (&item != &source) item = source;
                 item.guild_id = order[i];
                 item.available = sendable == StickerSendability::sendable;
+                item.premium_locked = sendable == StickerSendability::premium;
             }
-            if (used == first)
-                continue;
+            if (used == first) continue;
             const auto* guild = chat_state_store_find_guild(state, order[i]);
             auto& server = p.sticker_servers[p.sticker_server_count];
             server = {order[i], utf8_literal("Server stickers"), 0, false};
@@ -99,8 +92,7 @@ bool build_server_stickers(ApplicationMediaPicker& p) noexcept {
                 char* const label = names + p.sticker_server_count * kNameBytes;
                 const u32 label_bytes =
                     utf8_copy_truncated(label, kNameBytes, chat_state_store_guild_name(state, *guild));
-                if (label_bytes)
-                    server.label = {label, label_bytes};
+                if (label_bytes) server.label = {label, label_bytes};
                 server.icon_variant = guild->icon_variant;
                 server.animated = asset_hash_animated(chat_state_store_guild_icon_hash(*guild));
             }
@@ -114,12 +106,10 @@ bool build_server_stickers(ApplicationMediaPicker& p) noexcept {
         bank->first_id = g_app.media_picker_item_serial + 1;
         g_app.media_picker_item_serial += used;
     }
-    if (scratch)
-        pages_release(scratch);
+    if (scratch) pages_release(scratch);
     revoke_capture(p);
     ui_media_picker_scene_close(&p.scene);
-    if (p.guild)
-        pages_release(p.guild);
+    if (p.guild) pages_release(p.guild);
     p.guild = bank;
     ++p.source.revision;
     return true;
@@ -127,15 +117,13 @@ bool build_server_stickers(ApplicationMediaPicker& p) noexcept {
 // A server sticker's server name, else its pack's name: the inline row's
 // trailing column.
 Utf8View sticker_source(const ApplicationMediaPicker& p, const MediaCatalogItem& item) noexcept {
-    if (!item.guild_id)
-        return item.pack_name;
+    if (!item.guild_id) return item.pack_name;
     for (u32 s = 0; s < p.sticker_server_count; ++s)
-        if (p.sticker_servers[s].id == item.guild_id)
-            return p.sticker_servers[s].label;
+        if (p.sticker_servers[s].id == item.guild_id) return p.sticker_servers[s].label;
     return {};
 }
 
-} // namespace picker_detail
+}
 namespace {
 
 // The /sticker results: every
@@ -157,16 +145,13 @@ struct StickerFrecency {
 bool sticker_frecency_entry(void* context, Utf8View key, const FrecencyItem& item) noexcept {
     auto& table = *static_cast<StickerFrecency*>(context);
     u64 id = 0;
-    if (!snowflake_parse(key, &id))
-        return true;
+    if (!snowflake_parse(key, &id)) return true;
     const u32 score = frecency_recent_score(item.recent_uses, item.recent_count, table.now_ms);
     u32 at = 0;
-    while (at < table.count && table.id[at] != id)
-        ++at;
+    while (at < table.count && table.id[at] != id) ++at;
     // The last duplicate is authoritative; past capacity an entry is unweighted.
     if (at == table.count) {
-        if (table.count == kStickerFrecencyCapacity)
-            return true;
+        if (table.count == kStickerFrecencyCapacity) return true;
         ++table.count;
     }
     table.id[at] = id;
@@ -174,7 +159,7 @@ bool sticker_frecency_entry(void* context, Utf8View key, const FrecencyItem& ite
     return true;
 }
 
-} // namespace
+}
 namespace picker_detail {
 
 bool inline_stickers(ApplicationMediaPicker& p, u32 count, Utf8View query) noexcept {
@@ -195,8 +180,7 @@ bool inline_stickers(ApplicationMediaPicker& p, u32 count, Utf8View query) noexc
     for (u32 i = 0; query.bytes && i < count; ++i) {
         const bool guild = p.guild && i < p.guild->count;
         const auto& item = guild ? p.guild->items[i] : p.packs->items[i - (p.guild ? p.guild->count : 0)];
-        if (!item.available)
-            continue;
+        if (!item.available) continue;
         u32 score = 0;
         Utf8View match{};
         const auto consider = [&](Utf8View value, u32 weight, bool contains) noexcept {
@@ -216,8 +200,7 @@ bool inline_stickers(ApplicationMediaPicker& p, u32 count, Utf8View query) noexc
         if (guild && item.tags.bytes) {
             consider(item.tags, 1, false);
             char toned[128];
-            if (emoji_query)
-                consider(emoji_shortcode_glyph(item.tags), 6, false);
+            if (emoji_query) consider(emoji_shortcode_glyph(item.tags), 6, false);
             if (emoji_query && item.tags.bytes + 6 <= sizeof(toned)) {
                 copy_bytes(toned, item.tags.data, item.tags.bytes);
                 copy_bytes(toned + item.tags.bytes, "_tone", 5);
@@ -227,8 +210,7 @@ bool inline_stickers(ApplicationMediaPicker& p, u32 count, Utf8View query) noexc
                 }
             }
         }
-        if (!score)
-            continue;
+        if (!score) continue;
         // Integer form of score * frecency / 100: unweighted stickers count 100.
         u32 weight = 100;
         for (u32 f = 0; f < frecency.count; ++f)
@@ -262,8 +244,7 @@ bool inline_stickers(ApplicationMediaPicker& p, u32 count, Utf8View query) noexc
             bytes = utf8_copy_truncated(note, sizeof(p.inline_notes[n]), utf8_literal("Similar to: "));
             const u32 start = bytes;
             bytes += utf8_copy_truncated(note + bytes, sizeof(p.inline_notes[n]) - bytes, matches[n]);
-            for (u32 k = start; k < bytes; ++k)
-                note[k] = ascii_lower(note[k]);
+            for (u32 k = start; k < bytes; ++k) note[k] = ascii_lower(note[k]);
         }
         p.inline_note_bytes[n] = static_cast<u16>(bytes);
     }
@@ -273,5 +254,5 @@ bool inline_stickers(ApplicationMediaPicker& p, u32 count, Utf8View query) noexc
     return true;
 }
 
-} // namespace picker_detail
-} // namespace maicord::app_detail
+}
+}

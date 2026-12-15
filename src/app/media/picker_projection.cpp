@@ -20,6 +20,11 @@
 #include "maicord/app/media/account_media.hpp"
 #include "../chat/messages/history.hpp"
 #include "maicord/ui/media/picker.hpp"
+#if defined(__ANDROID__)
+#include "../android/media_sheet.hpp"
+#include "../shell/toast.hpp"
+#include "../settings/user_settings.hpp"
+#endif
 
 namespace maicord::app_detail {
 namespace picker_detail {
@@ -28,29 +33,22 @@ bool preview_admitted(const CatalogBank& bank, u32 index) noexcept {
     return index < bank.count && bank.preview_mask && (bank.preview_mask[index >> 3] & (1u << (index & 7)));
 }
 
-} // namespace picker_detail
+}
 namespace {
 
 bool favorite_contains(Utf8View text, Utf8View query) noexcept {
     const auto ignored = [](char c) noexcept { return c == '-' || c == '_' || c == ' '; };
     u32 first = 0;
-    while (first < query.bytes && ignored(query.data[first]))
-        ++first;
-    if (first == query.bytes)
-        return true;
+    while (first < query.bytes && ignored(query.data[first])) ++first;
+    if (first == query.bytes) return true;
     for (u32 start = 0; start < text.bytes; ++start) {
-        if (ignored(text.data[start]))
-            continue;
+        if (ignored(text.data[start])) continue;
         u32 at = start, needle = first;
         for (;;) {
-            while (needle < query.bytes && ignored(query.data[needle]))
-                ++needle;
-            if (needle == query.bytes)
-                return true;
-            while (at < text.bytes && ignored(text.data[at]))
-                ++at;
-            if (at == text.bytes || ascii_lower(text.data[at]) != ascii_lower(query.data[needle]))
-                break;
+            while (needle < query.bytes && ignored(query.data[needle])) ++needle;
+            if (needle == query.bytes) return true;
+            while (at < text.bytes && ignored(text.data[at])) ++at;
+            if (at == text.bytes || ascii_lower(text.data[at]) != ascii_lower(query.data[needle])) break;
             ++at;
             ++needle;
         }
@@ -59,15 +57,28 @@ bool favorite_contains(Utf8View text, Utf8View query) noexcept {
 }
 
 constexpr u32 kStickerStoreMaximumBytes = 8 * 1024 * 1024;
+constexpr Utf8View kNitroNote = utf8_literal("Use it everywhere with Nitro.");
 
-} // namespace
+// Whether this account needs Nitro to use the custom emoji result `index` in the picker's channel. The result holds its
+// record: no search of the emoji table for each cell.
+bool emoji_locked(const ApplicationMediaPicker& p, u32 index) noexcept {
+    const auto* emoji = reaction_picker_result_custom(p.emoji, index);
+    return emoji && chat_state_store_emoji_needs_nitro(*p.emoji.state, *emoji, p.guild_id);
+}
+#if defined(__ANDROID__)
+bool explain_locked(Utf8View why) noexcept {
+    application_toast_show(UiToastKind::message, why);
+    return true;
+}
+#endif
+
+}
 namespace picker_detail {
 
 StickerStore g_sticker_store;
 const StickerServerList* sticker_list(u64 guild_id) noexcept {
     for (u32 i = 0; guild_id && i < g_sticker_store.count; ++i)
-        if (g_sticker_store.lists[i].guild_id == guild_id)
-            return &g_sticker_store.lists[i];
+        if (g_sticker_store.lists[i].guild_id == guild_id) return &g_sticker_store.lists[i];
     return nullptr;
 }
 void sticker_list_remove(u64 guild_id) noexcept {
@@ -75,8 +86,7 @@ void sticker_list_remove(u64 guild_id) noexcept {
     for (u32 i = 0; i < store.count; ++i)
         if (store.lists[i].guild_id == guild_id) {
             store.bytes -= store.lists[i].bytes;
-            if (store.lists[i].json)
-                heap_free(store.lists[i].json);
+            if (store.lists[i].json) heap_free(store.lists[i].json);
             store.lists[i] = store.lists[--store.count];
             ++store.revision;
             return;
@@ -84,8 +94,7 @@ void sticker_list_remove(u64 guild_id) noexcept {
 }
 bool sticker_list_put(u64 guild_id, const Utf8View& json) noexcept {
     auto& store = g_sticker_store;
-    if (!guild_id || !json.bytes || json.bytes > kMediaCatalogMaximumStickerResponseBytes)
-        return false;
+    if (!guild_id || !json.bytes || json.bytes > kMediaCatalogMaximumStickerResponseBytes) return false;
     sticker_list_remove(guild_id);
     if (store.count == kStickerServerCapacity || json.bytes > kStickerStoreMaximumBytes - store.bytes)
         return false;
@@ -94,8 +103,7 @@ bool sticker_list_put(u64 guild_id, const Utf8View& json) noexcept {
     char* copy = nullptr;
     if (!empty) {
         copy = static_cast<char*>(heap_allocate(json.bytes));
-        if (!copy)
-            return false;
+        if (!copy) return false;
         copy_bytes(copy, json.data, json.bytes);
     }
     const u32 bytes = copy ? json.bytes : 0;
@@ -107,8 +115,7 @@ bool sticker_list_put(u64 guild_id, const Utf8View& json) noexcept {
 void sticker_store_clear() noexcept {
     auto& store = g_sticker_store;
     for (u32 i = 0; i < store.count; ++i)
-        if (store.lists[i].json)
-            heap_free(store.lists[i].json);
+        if (store.lists[i].json) heap_free(store.lists[i].json);
     store.count = store.bytes = 0;
     ++store.revision;
 }
@@ -125,7 +132,7 @@ MediaAssetKey catalog_key(u64 id, u32 generation, const MediaCatalogItem& item) 
                                        item.sticker_format == 2 || item.sticker_format == 3);
 }
 
-} // namespace picker_detail
+}
 namespace {
 
 // Search-as-you-type waits for typing to pause before one request.
@@ -136,10 +143,8 @@ constexpr u32 kInlineSearchDebounceMs = 300;
 // Frees a bank the /gif cache does not hold.
 void release_bank(const ApplicationMediaPicker& p, CatalogBank* bank) noexcept {
     for (const auto* cached : p.inline_cache)
-        if (bank == cached)
-            return;
-    if (bank)
-        pages_release(bank);
+        if (bank == cached) return;
+    if (bank) pages_release(bank);
 }
 // Removes a cached query's bank, freed unless the current results borrow it.
 void inline_cache_drop(ApplicationMediaPicker& p, u32 at) noexcept {
@@ -151,16 +156,13 @@ void inline_cache_drop(ApplicationMediaPicker& p, u32 at) noexcept {
     }
     p.inline_cache[kInlineGifCacheCapacity - 1] = nullptr;
     p.inline_cache_query_bytes[kInlineGifCacheCapacity - 1] = 0;
-    if (bank != p.gif)
-        release_bank(p, bank);
+    if (bank != p.gif) release_bank(p, bank);
 }
 u32 inline_cache_index(const ApplicationMediaPicker& p, Utf8View query) noexcept {
     for (u32 i = 0; i < kInlineGifCacheCapacity && p.inline_cache[i]; ++i)
-        if (utf8_equal({p.inline_cache_query[i], p.inline_cache_query_bytes[i]}, query))
-            return i;
+        if (utf8_equal({p.inline_cache_query[i], p.inline_cache_query_bytes[i]}, query)) return i;
     return kInlineGifCacheCapacity;
 }
-// Makes `bank` the first entry, shifting the entries before `last` down over slot `last`.
 void inline_cache_front(ApplicationMediaPicker& p, u32 last, const Utf8View& query,
                         CatalogBank* bank) noexcept {
     for (u32 i = last; i; --i) {
@@ -173,60 +175,49 @@ void inline_cache_front(ApplicationMediaPicker& p, u32 last, const Utf8View& que
     CopyMemory(p.inline_cache_query[0], query.data, query.bytes);
 }
 
-} // namespace
+}
 namespace picker_detail {
 
-// Keeps a query's results first, evicting the least recently used.
 void inline_cache_keep(ApplicationMediaPicker& p, Utf8View query, CatalogBank* bank) noexcept {
-    if (query.bytes > kMediaCatalogMaximumQueryBytes)
-        return;
+    if (query.bytes > kMediaCatalogMaximumQueryBytes) return;
     u32 at = inline_cache_index(p, query);
-    if (at < kInlineGifCacheCapacity && p.inline_cache[at] == bank)
-        return;
-    if (at < kInlineGifCacheCapacity)
-        inline_cache_drop(p, at);
-    if (p.inline_cache[kInlineGifCacheCapacity - 1])
-        inline_cache_drop(p, kInlineGifCacheCapacity - 1);
+    if (at < kInlineGifCacheCapacity && p.inline_cache[at] == bank) return;
+    if (at < kInlineGifCacheCapacity) inline_cache_drop(p, at);
+    if (p.inline_cache[kInlineGifCacheCapacity - 1]) inline_cache_drop(p, kInlineGifCacheCapacity - 1);
     inline_cache_front(p, kInlineGifCacheCapacity - 1, query, bank);
 }
 // A cached query's bank, moved first; null when the query was never answered.
 CatalogBank* inline_cache_take(ApplicationMediaPicker& p, Utf8View query) noexcept {
     const u32 at = inline_cache_index(p, query);
-    if (at == kInlineGifCacheCapacity)
-        return nullptr;
+    if (at == kInlineGifCacheCapacity) return nullptr;
     auto* bank = p.inline_cache[at];
     inline_cache_front(p, at, query, bank);
     return bank;
 }
 // The account's cache goes with it; current results keep their own bank.
 void inline_cache_clear(ApplicationMediaPicker& p) noexcept {
-    while (p.inline_cache[0])
-        inline_cache_drop(p, 0);
+    while (p.inline_cache[0]) inline_cache_drop(p, 0);
 }
-// Installs a bank as its slot's current results and projects them.
 bool show_bank(ApplicationMediaPicker& p, CatalogBank** slot, CatalogBank* bank) noexcept {
     auto* old = *slot;
     revoke_capture(p);
     ui_media_picker_scene_close(&p.scene);
     *slot = bank;
-    if (old != bank)
-        release_bank(p, old);
+    if (old != bank) release_bank(p, old);
     ++p.source.revision;
-    if (!projection(p))
-        return false;
+    if (!projection(p)) return false;
     p.phase = p.source.count ? UiMediaPickerPhase::ready : UiMediaPickerPhase::empty;
     p.status = p.source.count ? utf8_literal("Choose an item") : utf8_literal("No matches");
     return true;
 }
 
-} // namespace picker_detail
+}
 namespace {
 
-// The emoji picker holds every emoji the chat state can.
 static_assert(kChatStateEmojiCapacity <= kReactionPickerCustomEmojiCapacity &&
               kReactionPickerResultCapacity <= kUiMediaPickerMaximumItems);
 
-} // namespace
+}
 namespace picker_detail {
 
 bool emoji_projection(ApplicationMediaPicker& p) noexcept {
@@ -238,7 +229,6 @@ bool emoji_projection(ApplicationMediaPicker& p) noexcept {
     g_app.media_picker_item_serial += p.emoji.result_count + p.emoji.section_count;
     p.source.count = p.emoji.result_count;
     p.section_count = p.emoji.section_count;
-    // The model pushes one section per guild, in its guild order.
     for (u32 i = 0, guild = 0; i < p.section_count; ++i) {
         const auto& section = p.emoji.sections[i];
         p.sections[i] = {p.emoji_first_id + p.emoji.result_count + i, section.first, section.count,
@@ -255,7 +245,7 @@ bool emoji_projection(ApplicationMediaPicker& p) noexcept {
         }
     }
     p.phase = p.source.count ? UiMediaPickerPhase::ready : UiMediaPickerPhase::empty;
-    p.status = !p.source.count           ? utf8_literal("No emoji match your search.")
+    p.status = !p.source.count           ? utf8_literal("No matching emoji.")
                : p.reaction_message_id ? kReactionHint
                                        : utf8_literal("Choose an emoji");
     p.reaction_error = false;
@@ -266,7 +256,7 @@ u64 emoji_state_key(const ChatStateStore& state) noexcept {
     return (static_cast<u64>(state.emoji_mutations) << 32) | state.permission_mutations;
 }
 
-} // namespace picker_detail
+}
 namespace {
 
 void emoji_state_current(ApplicationMediaPicker& p) noexcept {
@@ -275,10 +265,9 @@ void emoji_state_current(ApplicationMediaPicker& p) noexcept {
     p.emoji_guild_revision = state.guild_mutations;
 }
 
-} // namespace
+}
 namespace picker_detail {
 
-// The Emoji tab stays open (and the tabs usable) when its model cannot open.
 void emoji_unavailable(ApplicationMediaPicker& p) noexcept {
     revoke_capture(p);
     ui_media_picker_scene_close(&p.scene);
@@ -295,9 +284,11 @@ bool open_emoji_model(ApplicationMediaPicker& p) noexcept {
     auto& ui = *g_app.account_ui;
     // The field popout's message goes to a DM: no server, so a DM's custom emoji rules.
     const u64 owner = reaction ? p.reaction_message_id : p.field_mode ? p.field_owner : p.channel_id;
+    const bool external = p.field_mode || chat_state_store_external_emoji_allowed(
+                                              chat_state_store_find_channel(ui.chat_state, p.channel_id));
     if (!reaction_picker_open(&p.emoji, owner, &ui.reaction_preferences, clock_unix_milliseconds(), &ui.chat_state,
                               p.field_mode ? 0 : p.guild_id, &p.edit,
-                              reaction ? ReactionPreferenceKind::reaction : ReactionPreferenceKind::message)
+                              reaction ? ReactionPreferenceKind::reaction : ReactionPreferenceKind::message, external)
              .ok() ||
         !emoji_projection(p))
         return false;
@@ -313,17 +304,16 @@ CatalogBank* gif_bank(const ApplicationMediaPicker& p) noexcept {
     return p.operation == MediaCatalogOperation::gif_categories ? p.categories : p.gif;
 }
 
-} // namespace picker_detail
+}
 namespace {
 
 inline Utf8View favorite_detail(Utf8View value) noexcept {
     u32 bytes = minimum(value.bytes, 256u);
-    while (bytes && !utf8_validate({value.data, bytes}).valid)
-        --bytes;
+    while (bytes && !utf8_validate({value.data, bytes}).valid) --bytes;
     return {value.data, bytes};
 }
 
-} // namespace
+}
 namespace picker_detail {
 
 void favorite_item(const GifFavoriteRecord& record, MediaCatalogItem* item) noexcept {
@@ -339,22 +329,18 @@ void favorite_item(const GifFavoriteRecord& record, MediaCatalogItem* item) noex
     item->available = record.url.bytes && record.url.bytes <= kMediaCatalogMaximumUrlBytes;
 }
 bool favorites_refresh(ApplicationMediaPicker& p) noexcept {
-    if (!p.favorites_enabled)
-        return true;
+    if (!p.favorites_enabled) return true;
     const auto view = application_gif_favorites_view();
     if (p.favorites_data_revision == view.data_revision && p.favorites_revision == view.revision)
         return true;
-    if (p.kind == UiMediaPickerKind::gif)
-        revoke_capture(p);
+    if (p.kind == UiMediaPickerKind::gif) revoke_capture(p);
     const bool data_changed = p.favorites_data_revision != view.data_revision;
     if (data_changed) {
-        if (view.records.count > kUiMediaPickerMaximumItems)
-            return false;
+        if (view.records.count > kUiMediaPickerMaximumItems) return false;
         const u32 mask_bytes = (view.records.count + 7) / 8;
         auto* mask = mask_bytes ? static_cast<u8*>(commit_pages(mask_bytes))
                                 : nullptr;
-        if (mask_bytes && !mask)
-            return false;
+        if (mask_bytes && !mask) return false;
         u32 first_preview = ~u32{0};
         u8 target[kCdnMaximumTargetBytes];
         for (u32 i = 0; i < view.records.count; ++i) {
@@ -368,21 +354,16 @@ bool favorites_refresh(ApplicationMediaPicker& p) noexcept {
                                                           preview_format, record.width, record.height);
             if (mapped.ok()) {
                 mask[i >> 3] |= static_cast<u8>(1u << (i & 7));
-                if (first_preview == ~u32{0})
-                    first_preview = i;
+                if (first_preview == ~u32{0}) first_preview = i;
             } else {
-                // Logged once per favourites revision: the tile keeps its placeholder.
-                CatalogPreviewLog("map")
-                    .field("favorite", i)
-                    .field("format", static_cast<u64>(preview_format))
-                    .field("stored_format", static_cast<u64>(record.format))
-                    .field("url_error", static_cast<u64>(mapped.error))
-                    .source(record.src)
-                    .write();
+                LogEvent event("catalog_preview_fallback");
+                event.field("stage", "map").fields("favorite\0format\0stored_format\0url_error",
+                    {u64{i}, static_cast<u64>(preview_format), static_cast<u64>(record.format),
+                     static_cast<u64>(mapped.error)});
+                catalog_preview_log(event, record.src);
             }
         }
-        if (p.saved_preview_mask)
-            pages_release(p.saved_preview_mask);
+        if (p.saved_preview_mask) pages_release(p.saved_preview_mask);
         p.saved_preview_mask = mask;
         reset_value(&p.saved);
         p.saved.count = view.records.count;
@@ -419,8 +400,7 @@ bool enable_favorites(ApplicationMediaPicker& p) noexcept {
         application_gif_favorites_set_visible(true);
         return favorites_refresh(p);
     }
-    if (!application_gif_favorites_open())
-        return true;
+    if (!application_gif_favorites_open()) return true;
     p.favorites_enabled = true;
     p.favorite_generation = 1;
     p.tile_source_index = ~u32{0};
@@ -439,14 +419,13 @@ bool account_ready() noexcept {
            g_app.account.status.required_action == AccountRequirement::none;
 }
 
-} // namespace picker_detail
+}
 namespace {
 
 bool reaction_current(const ApplicationMediaPicker& p) noexcept {
     const auto& scope = p.reaction_scope;
     const auto* ui = g_app.account_ui;
-    if (!ui || !scope.message_id || scope.message_id != p.reaction_message_id)
-        return false;
+    if (!ui || !scope.message_id || scope.message_id != p.reaction_message_id) return false;
     const auto* channel = chat_state_store_find_channel(ui->chat_state, scope.channel_id);
     const auto* message = application_message_record(scope.message_id);
     return scope.account_serial == g_app.plugin_account_scope_serial &&
@@ -456,17 +435,14 @@ bool reaction_current(const ApplicationMediaPicker& p) noexcept {
            message->channel_id == scope.channel_id && message->delivery == MessageDeliveryState::authoritative;
 }
 
-} // namespace
+}
 namespace picker_detail {
 
 // The composer's expression picker needs a sendable composer; the reaction
 // popout needs only its current message (reactions need no send access).
 bool available(const ApplicationMediaPicker* p) noexcept {
-    if (!account_ready())
-        return false;
-    if (p && p->reaction_message_id)
-        return reaction_current(*p);
-    // The field popout needs only the profile popout's message field.
+    if (!account_ready()) return false;
+    if (p && p->reaction_message_id) return reaction_current(*p);
     if (p && p->field_mode)
         return g_app.profile && g_app.profile->scene.active && g_app.profile->scene.message_field.generation;
     return g_app.message_composer_scene.active &&
@@ -495,10 +471,8 @@ bool shown(const ApplicationMediaPicker* p) noexcept {
     return p && p->active && owns_current(*p) && front(p);
 }
 void focus(ApplicationMediaPicker& p, bool value) noexcept {
-    if (p.focused != value)
-        application_composer_text_input_suspend();
-    if (value && !p.focused)
-        p.edit_identity = ++g_app.media_picker_scope_serial;
+    if (p.focused != value) application_composer_text_input_suspend();
+    if (value && !p.focused) p.edit_identity = ++g_app.media_picker_scope_serial;
     p.focused = p.edit.focused = value;
     p.caret_visible = value;
     p.blink_at = value ? deadline_after(clock_monotonic_milliseconds(), kDefaultCaretBlinkMilliseconds) : 0;
@@ -507,23 +481,18 @@ void focus(ApplicationMediaPicker& p, bool value) noexcept {
         g_app.context_focus = &p.scene.widgets;
         application_focus_window();
         ui_widget_manager_focus(&p.scene.widgets, p.scene.edit);
-    } else if (g_app.context_focus == &p.scene.widgets)
-        g_app.context_focus = nullptr;
+    } else if (g_app.context_focus == &p.scene.widgets) g_app.context_focus = nullptr;
 }
 void cancel(ApplicationMediaPicker& p) noexcept {
     if (p.submitted_id && g_app.account.instance)
         account_module_media_catalog(g_app.account.instance, AccountMediaCatalogOperation::cancel, nullptr, p.submitted_id);
-    // Keep the response until the primary worker consumes it.
 }
 bool repaint(bool defer_text) noexcept {
-    if (!application_media_picker_synchronize())
-        return false;
+    if (!application_media_picker_synchronize()) return false;
     // Pure pointer/scroll changes update hit geometry immediately. The frame
     // boundary shapes the latest suffix once after native input dispatch.
-    if (defer_text)
-        return refresh_account_text() && application_request_frame();
-    if (!refresh_retained_projection())
-        return false;
+    if (defer_text) return refresh_account_text() && application_request_frame();
+    if (!refresh_retained_projection()) return false;
     application_composer_text_input_notify_layout();
     application_composer_text_input_synchronize();
     return true;
@@ -531,8 +500,7 @@ bool repaint(bool defer_text) noexcept {
 const MediaCatalogItem* item_at(const ApplicationMediaPicker& p, u32 index,
                                 const CatalogBank** bank, u32* local,
                                 MediaCatalogItem* temporary) noexcept {
-    if (index >= p.source.count)
-        return nullptr;
+    if (index >= p.source.count) return nullptr;
     if (landing(p) && p.favorites_enabled) {
         if (!index) {
             *bank = &p.favorites_tile;
@@ -543,26 +511,22 @@ const MediaCatalogItem* item_at(const ApplicationMediaPicker& p, u32 index,
     }
     if (p.kind == UiMediaPickerKind::gif && p.favorites_view) {
         const auto view = application_gif_favorites_view();
-        if (index >= p.filtered_count || !p.filtered)
-            return nullptr;
+        if (index >= p.filtered_count || !p.filtered) return nullptr;
         const u32 at = p.filtered[index];
-        if (at >= p.saved.count || at >= view.records.count)
-            return nullptr;
+        if (at >= p.saved.count || at >= view.records.count) return nullptr;
         favorite_item(view.records[at], temporary);
         *bank = &p.saved;
         *local = at;
         return temporary;
     }
     const CatalogBank* owner = p.kind == UiMediaPickerKind::gif ? gif_bank(p) : p.guild;
-    if (p.kind == UiMediaPickerKind::sticker && index >= p.filtered_count)
-        return nullptr;
+    if (p.kind == UiMediaPickerKind::sticker && index >= p.filtered_count) return nullptr;
     u32 at = p.kind == UiMediaPickerKind::sticker && p.filtered ? p.filtered[index] : index;
     if (p.kind == UiMediaPickerKind::sticker && (!owner || at >= owner->count)) {
         at -= owner ? owner->count : 0;
         owner = p.packs;
     }
-    if (!owner || at >= owner->count)
-        return nullptr;
+    if (!owner || at >= owner->count) return nullptr;
     *bank = owner;
     *local = at;
     return &owner->items[at];
@@ -587,32 +551,33 @@ void sticker_previews(CatalogBank* bank, char* urls) noexcept {
         bytes += suffix.bytes;
         used += bytes;
         item.preview_url = {url, bytes};
-        if (item.available &&
-            parse_catalog_preview_url(item.preview_url, {target, sizeof(target)}, format(item)).ok())
+        // A locked sticker shows its art too (ui_media_picker_item_locked).
+        if (parse_catalog_preview_url(item.preview_url, {target, sizeof(target)}, format(item)).ok())
             bank->preview_mask[i >> 3] |= static_cast<u8>(1u << (i & 7));
     }
 }
 
 bool resolve(void* context, u32 index, UiMediaPickerItem* out) noexcept {
     const auto& p = *static_cast<ApplicationMediaPicker*>(context);
-    if (index >= p.source.count)
-        return false;
+    if (index >= p.source.count) return false;
     if (p.kind == UiMediaPickerKind::emoji) {
         ReactionPickerSelection selection;
         Utf8View label;
-        if (!reaction_picker_result_at(p.emoji, index, &selection, &label))
-            return false;
+        if (!reaction_picker_result_at(p.emoji, index, &selection, &label)) return false;
         reset_value(out);
         out->id = p.emoji_first_id + index;
         out->kind = UiMediaPickerItemKind::emoji;
         out->enabled = true;
         out->label = label;
-        // The footer reads "from <server>" for custom emoji.
         out->detail = reaction_picker_result_guild_name(p.emoji, index);
         out->width = out->height = 32;
         if (selection.custom) {
             out->asset_id = selection.emoji_id;
             out->asset_flags = selection.animated ? 1 : 0;
+            if (emoji_locked(p, index)) {
+                out->enabled = false;
+                out->detail = kNitroNote;
+            }
         } else {
             out->glyph = selection.name;
             out->regional_flag = regional_flag_sequence(selection.name);
@@ -623,8 +588,7 @@ bool resolve(void* context, u32 index, UiMediaPickerItem* out) noexcept {
     u32 at = 0;
     MediaCatalogItem temporary;
     const auto* item = item_at(p, index, &bank, &at, &temporary);
-    if (!item)
-        return false;
+    if (!item) return false;
     const bool categories = bank->operation == MediaCatalogOperation::gif_categories;
     const auto key = catalog_key(bank->first_id + at, bank->generation, *item);
     reset_value(out);
@@ -635,9 +599,7 @@ bool resolve(void* context, u32 index, UiMediaPickerItem* out) noexcept {
     out->label =
         categories && item->kind == MediaCatalogItemKind::gif ? utf8_literal("Trending GIFs") : item->name;
     out->detail = item->description.bytes ? item->description : item->name;
-    // Stickers name their source (server or pack) in the footer.
     if (p.kind == UiMediaPickerKind::sticker && p.inline_mode) {
-        // Inline rows end with the sticker's server or pack name.
         out->detail = sticker_source(p, *item);
         if (index < kUiInlineResultsStickerLimit)
             out->note = {p.inline_notes[index], p.inline_note_bytes[index]};
@@ -648,6 +610,7 @@ bool resolve(void* context, u32 index, UiMediaPickerItem* out) noexcept {
                 out->detail = p.sections[s].label;
                 break;
             }
+        if (!item->available) out->detail = item->premium_locked ? kNitroNote : utf8_literal("Unavailable");
     }
     out->width = item->width;
     out->height = item->height;
@@ -681,10 +644,8 @@ bool projection(ApplicationMediaPicker& p) noexcept {
     if (count > p.filtered_capacity) {
         auto* next = static_cast<u32*>(
             commit_pages(count * sizeof(u32)));
-        if (!next)
-            return false;
-        if (p.filtered)
-            pages_release(p.filtered);
+        if (!next) return false;
+        if (p.filtered) pages_release(p.filtered);
         p.filtered = next;
         p.filtered_capacity = count;
     }
@@ -692,13 +653,11 @@ bool projection(ApplicationMediaPicker& p) noexcept {
     const auto query = message_composer_text(p.edit);
     if (p.kind == UiMediaPickerKind::gif && p.favorites_view) {
         for (u32 i = 0; i < count; ++i)
-            if (favorite_contains(favorites.records[i].url, query))
-                p.filtered[p.filtered_count++] = i;
+            if (favorite_contains(favorites.records[i].url, query)) p.filtered[p.filtered_count++] = i;
         p.source.count = p.filtered_count;
         return true;
     }
-    if (p.inline_mode)
-        return inline_stickers(p, count, query);
+    if (p.inline_mode) return inline_stickers(p, count, query);
     u64 previous = 0;
     for (u32 i = 0; i < count; ++i) {
         const auto* bank = p.guild && i < p.guild->count ? p.guild : p.packs;
@@ -731,8 +690,7 @@ bool projection(ApplicationMediaPicker& p) noexcept {
                 for (u32 k = 0; k < bank->count; ++k)
                     if (bank->items[k].pack_id == item.pack_id && (cover == ~u32{0} || bank->items[k].cover)) {
                         cover = k;
-                        if (bank->items[k].cover)
-                            break;
+                        if (bank->items[k].cover) break;
                     }
                 if (cover != ~u32{0} && preview_admitted(*bank, cover)) {
                     const auto& art = bank->items[cover];
@@ -746,8 +704,7 @@ bool projection(ApplicationMediaPicker& p) noexcept {
             ++p.section_count;
             previous = section;
         }
-        if (p.section_count)
-            ++p.sections[p.section_count - 1].count;
+        if (p.section_count) ++p.sections[p.section_count - 1].count;
         p.filtered[p.filtered_count++] = i;
     }
     p.source.count = p.filtered_count;
@@ -756,8 +713,7 @@ bool projection(ApplicationMediaPicker& p) noexcept {
 void request(ApplicationMediaPicker& p, MediaCatalogOperation operation, bool delayed) noexcept {
     revoke_capture(p);
     cancel(p);
-    if (p.kind == UiMediaPickerKind::gif)
-        p.favorites_view = p.gif_favorites_view = false;
+    if (p.kind == UiMediaPickerKind::gif) p.favorites_view = p.gif_favorites_view = false;
     ++p.generation;
     p.operation = operation;
     p.retries = 0;
@@ -780,9 +736,6 @@ void request(ApplicationMediaPicker& p, MediaCatalogOperation operation, bool de
     p.phase = UiMediaPickerPhase::loading;
     p.status = utf8_literal("Loading…");
 }
-// /sticker results for the query: the session's server stickers and the
-// standard packs (the current server's list and the packs fetched once when
-// missing, the results scored again as they land).
 bool inline_sticker_search(ApplicationMediaPicker& p) noexcept {
     revoke_capture(p);
     cancel(p);
@@ -793,8 +746,7 @@ bool inline_sticker_search(ApplicationMediaPicker& p) noexcept {
     p.wanted = !p.packs || server_unknown;
     p.operation = server_unknown ? MediaCatalogOperation::guild_stickers : MediaCatalogOperation::sticker_packs;
     p.due_at = 1;
-    if (!projection(p))
-        return false;
+    if (!projection(p)) return false;
     p.phase = p.source.count ? UiMediaPickerPhase::ready
               : p.wanted     ? UiMediaPickerPhase::loading
                              : UiMediaPickerPhase::empty;
@@ -803,18 +755,14 @@ bool inline_sticker_search(ApplicationMediaPicker& p) noexcept {
     return true;
 }
 bool switch_tab(ApplicationMediaPicker& p, UiMediaPickerKind kind) noexcept {
-    if (kind > UiMediaPickerKind::emoji)
-        return false;
-    if (p.kind == kind && p.scene.active)
-        return repaint();
+    if (kind > UiMediaPickerKind::emoji) return false;
+    if (p.kind == kind && p.scene.active) return repaint();
     const u32 old = static_cast<u32>(p.kind), next = static_cast<u32>(kind);
     const auto query = message_composer_text(p.edit);
     p.tab_query_bytes[old] = static_cast<u16>(query.bytes);
     CopyMemory(p.tab_query[old], query.data, query.bytes);
-    if (p.scene.active)
-        p.tab_scroll[old] = p.scene.scroll_dips;
-    if (p.kind == UiMediaPickerKind::gif)
-        p.gif_favorites_view = p.favorites_view;
+    if (p.scene.active) p.tab_scroll[old] = p.scene.scroll_dips;
+    if (p.kind == UiMediaPickerKind::gif) p.gif_favorites_view = p.favorites_view;
     focus(p, false);
     revoke_capture(p);
     cancel(p);
@@ -833,18 +781,15 @@ bool switch_tab(ApplicationMediaPicker& p, UiMediaPickerKind kind) noexcept {
         p.due_at = 0;
         ++p.generation;
         application_emoji_preferences_open();
-        if (!open_emoji_model(p))
-            emoji_unavailable(p);
+        if (!open_emoji_model(p)) emoji_unavailable(p);
     } else if (kind == UiMediaPickerKind::gif && p.gif_favorites_view) {
         ++p.generation;
         p.favorites_view = true;
         p.wanted = false;
-        if (!enable_favorites(p) || !projection(p))
-            return false;
+        if (!enable_favorites(p) || !projection(p)) return false;
         ++p.source.revision;
     } else if (kind == UiMediaPickerKind::gif) {
-        if (!enable_favorites(p))
-            return false;
+        if (!enable_favorites(p)) return false;
         request(p,
                 p.edit.bytes ? MediaCatalogOperation::gif_search : MediaCatalogOperation::gif_categories);
     } else {
@@ -852,26 +797,26 @@ bool switch_tab(ApplicationMediaPicker& p, UiMediaPickerKind kind) noexcept {
         application_gif_favorites_set_visible(false);
         ++p.generation;
         const bool server_unknown = p.guild_id && !sticker_list(p.guild_id) && !p.sticker_guild_done;
-        if (!build_server_stickers(p))
-            return false;
+        if (!build_server_stickers(p)) return false;
         p.wanted = !p.packs || server_unknown;
         p.operation = server_unknown ? MediaCatalogOperation::guild_stickers : MediaCatalogOperation::sticker_packs;
         p.due_at = 1;
         p.phase = p.wanted ? UiMediaPickerPhase::loading : UiMediaPickerPhase::ready;
         p.status = p.wanted ? utf8_literal("Loading stickers…") : utf8_literal("Choose a sticker");
-        if (!projection(p))
-            return false;
+        if (!projection(p)) return false;
         ++p.source.revision;
     }
+    // A desktop picker takes the keyboard for its search on each tab, as the official client does; the touch shell
+    // keeps its soft keyboard down until the user taps the field.
+    if constexpr (!kUiTouchShell) focus(p, true);
     // Committing the new generation resets the scene's old layout.
     // Restore the tab's saved offset only after its new scroll bounds exist.
-    if (!repaint())
-        return false;
+    if (!repaint()) return false;
     const float delta = p.tab_scroll[next] - p.scene.scroll_dips;
     return !ui_media_picker_scene_scroll(&p.scene, delta) || repaint();
 }
 
-} // namespace picker_detail
+}
 namespace {
 
 // One reaction per activation; Shift keeps the popout open for more, as in
@@ -897,7 +842,7 @@ bool react(ApplicationMediaPicker& p, const ReactionPickerSelection& selection) 
     return repaint();
 }
 
-} // namespace
+}
 namespace picker_detail {
 
 // insert: the inline strip's Tab (a GIF's link replaces the draft).
@@ -906,9 +851,14 @@ bool activate(ApplicationMediaPicker& p, const UiMediaPickerTarget& target, bool
         target.query_generation != p.generation || target.source_revision != p.source.revision ||
         target.scene_generation != p.scene.generation || !ui_media_picker_scene_current(p.scene))
         return true;
+#if defined(__ANDROID__)
+    if (p.gallery)
+        return (target.action == UiMediaPickerAction::bar ? application_media_sheet_control(target.source_index)
+                                                          : application_media_sheet_activate(target.source_index)) &&
+               repaint();
+#endif
     if (target.action == UiMediaPickerAction::tab) {
-        if (switch_tab(p, target.tab))
-            return true;
+        if (switch_tab(p, target.tab)) return true;
         application_media_picker_close();
         return false;
     }
@@ -922,13 +872,10 @@ bool activate(ApplicationMediaPicker& p, const UiMediaPickerTarget& target, bool
         return repaint();
     }
     if (target.action == UiMediaPickerAction::page_back || target.action == UiMediaPickerAction::page_forward) {
-        // A smooth scroll, ticked each frame only while it runs.
-        const u64 now = clock_monotonic_milliseconds();
-        if (ui_media_picker_scene_page(&p.scene, target.action == UiMediaPickerAction::page_forward, now,
-                                       static_cast<float>(maximum(g_app.renderer.dpi, 1u)) / 96.f,
-                                       application_reduced_motion()) &&
-            ui_media_picker_scene_paging(p.scene))
-            p.page_at = deadline_after(now, kUiTransitionFrameMs);
+        ui_media_picker_scene_page(&p.scene, target.action == UiMediaPickerAction::page_forward,
+                                   application_motion_now_ms(),
+                                   static_cast<float>(maximum(g_app.renderer.dpi, 1u)) / 96.f,
+                                   application_reduced_motion());
         return repaint();
     }
     if (target.action == UiMediaPickerAction::section_jump) {
@@ -950,23 +897,44 @@ bool activate(ApplicationMediaPicker& p, const UiMediaPickerTarget& target, bool
             }
         return repaint();
     }
-    if (target.source_index >= p.source.count)
-        return true;
+#if defined(__ANDROID__)
+    // The expression keyboard's backspace deletes before the composer's caret, as the soft keyboard's does.
+    if (target.action == UiMediaPickerAction::backspace) {
+        application_commands_prepare_delete(false);
+        return composer_apply_result(message_composer_backspace(&g_app.message_composer, clock_monotonic_milliseconds()),
+                                     true);
+    }
+#endif
+    if (target.source_index >= p.source.count) return true;
     if (p.kind == UiMediaPickerKind::emoji) {
         if (target.action != UiMediaPickerAction::item ||
             target.item_id != p.emoji_first_id + target.source_index)
             return true;
         ReactionPickerSelection selection;
-        if (!reaction_picker_result_at(p.emoji, target.source_index, &selection))
-            return true;
+        if (!reaction_picker_result_at(p.emoji, target.source_index, &selection)) return true;
         if (application_alt_down()) {
             if (!application_emoji_preferences_toggle_favorite(reaction_picker_selection_emoji(selection)) ||
                 !reaction_picker_refresh_preferences(&p.emoji).ok() || !emoji_projection(p))
                 return false;
             return repaint();
         }
-        if (p.reaction_message_id)
-            return react(p, selection);
+        if (selection.custom && emoji_locked(p, target.source_index)) {
+#if defined(__ANDROID__)
+            return explain_locked(kNitroNote);
+#else
+            return true;
+#endif
+        }
+        if (p.reaction_message_id) return react(p, selection);
+#if defined(__ANDROID__)
+        // Discord's "Choose double tap emoji": saved (before closing frees the name), not inserted.
+        if (p.double_tap) {
+            application_user_settings_set_double_tap_emoji(selection.custom ? selection.emoji_id : 0, selection.name,
+                                                           selection.animated);
+            application_media_picker_close();
+            return true;
+        }
+#endif
         char insertion[128];
         Utf8View value = selection.name;
         if (selection.custom) {
@@ -987,10 +955,12 @@ bool activate(ApplicationMediaPicker& p, const UiMediaPickerTarget& target, bool
         const u32 first = minimum(g_app.message_composer.anchor, g_app.message_composer.caret);
         const u32 last = maximum(g_app.message_composer.anchor, g_app.message_composer.caret);
         const auto inserted = message_composer_replace_range(&g_app.message_composer, first, last, value);
-        if (inserted != MessageComposerResult::changed)
-            return false;
-        // Composer frecency is recorded when the message is sent.
-        application_media_picker_close();
+        if (inserted != MessageComposerResult::changed) return false;
+        // Composer frecency is recorded when the message is sent. The expression keyboard stays for the next one.
+#if defined(__ANDROID__)
+        if (!application_media_picker_docked())
+#endif
+            application_media_picker_close();
         focus_message_composer_control(MessageComposerControl::edit);
         return composer_apply_result(inserted, true);
     }
@@ -1011,12 +981,17 @@ bool activate(ApplicationMediaPicker& p, const UiMediaPickerTarget& target, bool
     u32 local = 0;
     MediaCatalogItem catalog_item;
     const auto* item = item_at(p, target.source_index, &bank, &local, &catalog_item);
-    if (!item || bank->first_id + local != target.item_id || !item->available)
+    if (!item || bank->first_id + local != target.item_id) return true;
+    if (!item->available) {
+#if defined(__ANDROID__)
+        if (target.action == UiMediaPickerAction::item && p.kind == UiMediaPickerKind::sticker)
+            return explain_locked(item->premium_locked ? kNitroNote : utf8_literal("This sticker is unavailable."));
+#endif
         return true;
+    }
     if (target.action == UiMediaPickerAction::favorite && p.kind == UiMediaPickerKind::gif) {
         const auto saved = application_gif_favorites_state(item->send_url);
-        if (!saved.available || saved.pending)
-            return true;
+        if (!saved.available || saved.pending) return true;
         const auto src = item->gif_url.bytes ? item->gif_url : item->preview_url;
         application_gif_favorites_toggle(item->send_url, src, item->width, item->height, application_gif_favorites_format(src));
         return repaint();
@@ -1031,8 +1006,7 @@ bool activate(ApplicationMediaPicker& p, const UiMediaPickerTarget& target, bool
         }
         return repaint();
     }
-    if (target.action != UiMediaPickerAction::item)
-        return true;
+    if (target.action != UiMediaPickerAction::item) return true;
     focus(p, false);
     // The inline strip's Tab: the GIF's link replaces the draft, which counts as a use of /gif.
     if (p.inline_mode && insert && p.kind == UiMediaPickerKind::gif) {
@@ -1071,13 +1045,15 @@ bool activate(ApplicationMediaPicker& p, const UiMediaPickerTarget& target, bool
     }
     // A result sent from the inline strip or list ends its command (the draft clears) or its ':' query.
     const bool inline_results = p.inline_mode, autocomplete = p.inline_autocomplete;
-    application_media_picker_close();
-    if (autocomplete)
-        return application_composer_emoji_query_clear() && pump_message_history();
-    if (inline_results && !application_commands_builtin_used({}))
-        return false;
+#if defined(__ANDROID__)
+    if (application_media_picker_docked()) application_media_picker_keyboard_dismiss();
+    else
+#endif
+        application_media_picker_close();
+    if (autocomplete) return application_composer_emoji_query_clear() && pump_message_history();
+    if (inline_results && !application_commands_builtin_used({})) return false;
     return refresh_message_composer_ui() && pump_message_history();
 }
 
-} // namespace picker_detail
-} // namespace maicord::app_detail
+}
+}

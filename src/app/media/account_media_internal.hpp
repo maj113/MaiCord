@@ -12,7 +12,7 @@ namespace account_media_detail {
 
 ProgressiveVideoFetch* allocate_fetch() noexcept;
 
-} // namespace account_media_detail
+}
 
 // Exact ordered records and a compact UTF-8 pool. Names are retained for the
 // queue lifetime; neither hovering nor returning to a track refetches them.
@@ -22,7 +22,7 @@ namespace account_media_detail {
 
 bool collection_text_reserve(CollectionText& text, u32 required) noexcept;
 
-} // namespace account_media_detail
+}
 
 struct CollectionTrack { MediaTrackId id{}; u64 retry_at_ms{}; u32 title_offset{}, preview_offset{}; u16 title_bytes{}, preview_bytes{}; };
 struct AccountMediaCollection {
@@ -84,7 +84,7 @@ bool ensure_apng_workspace(AccountMedia* media) noexcept;
 bool ensure_gif_workspace(AccountMedia* media) noexcept;
 bool ensure_jpeg_workspace(AccountMedia* media) noexcept;
 Mp4Decoder* ensure_mp4_decoder(AccountMedia* media) noexcept;
-AccountMediaRequestResult video_failure(const Mp4Decoder* decoder) noexcept;
+AccountMediaRequestResult video_failure(const Mp4Decoder& decoder) noexcept;
 AccountMediaRequestResult ensure_client_started(AccountMedia* media) noexcept;
 void adopt_mp4_source(AccountMedia* media) noexcept;
 bool submit_progressive(AccountMedia* media, CdnByteRange range, ProgressiveVideoFetch* selected = nullptr) noexcept;
@@ -114,7 +114,6 @@ struct CacheProbe {
     ConstSlice<u8> etag;
 };
 
-// The ready and failed ends of settle_probe, written once for every codec.
 bool settle_ready(AccountMediaRequestResult* settled) noexcept;
 bool settle_failure(AccountMedia* media, const CacheProbe& probe, AccountMediaRequestResult* settled,
                     const AccountMediaRequestResult& failure) noexcept;
@@ -155,7 +154,7 @@ LottieProbe probe_lottie(AccountMedia* media, CacheProbe* probe) noexcept;
 AccountMediaRequestResult submit_fetch(AccountMedia* media, const MediaAssetKey& key_view, u64 now_ms,
                                        CdnClientRequest request) noexcept;
 
-} // namespace account_media_detail
+}
 
 struct AccountMediaUrlRequest {
     Utf8View url;
@@ -186,5 +185,5 @@ AccountMediaRequestResult request_url_media(AccountMedia* media,
                                                    const AccountMediaUrlRequest& request,
                                                    u64 monotonic_now_ms, u64 unix_now_seconds) noexcept;
 
-} // namespace account_media_detail
-} // namespace maicord
+}
+}

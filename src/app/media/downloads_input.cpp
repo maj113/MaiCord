@@ -14,10 +14,8 @@ namespace maicord::app_detail {
 
 bool application_downloads_pump() noexcept {
     auto* q = g_app.downloads;
-    if (!q)
-        return true;
-    if (!account_current(*q) && !q->closing)
-        application_downloads_prepare_account_stop();
+    if (!q) return true;
+    if (!account_current(*q) && !q->closing) application_downloads_prepare_account_stop();
     if (!q->closing && q->picker_job != kNoDownload) {
         auto& choosing = q->jobs[q->picker_job];
         if (choosing.phase == JobPhase::choosing && !choosing.cancel_requested &&
@@ -28,6 +26,7 @@ bool application_downloads_pump() noexcept {
         }
     }
     picker_complete(*q);
+    bool release_pending = false;
     if (q->active_job != kNoDownload) {
         auto& j = q->jobs[q->active_job];
         if (q->account_instance == g_app.account.instance) {
@@ -52,9 +51,10 @@ bool application_downloads_pump() noexcept {
                             log_failure(state.transfer);
                             q->reveal = true;
                         }
-                        if (j.phase != JobPhase::cancelled)
-                            toast_result(j);
+                        if (j.phase != JobPhase::cancelled) toast_result(j);
                         changed(*q);
+                    } else {
+                        release_pending = true;
                     }
                 }
             }
@@ -68,8 +68,7 @@ bool application_downloads_pump() noexcept {
     if (q->closing) {
         const bool close = q->close_window;
         application_downloads_close();
-        if (application_downloads_release() && close && g_app.window)
-            window_request_close(g_app.window);
+        if (application_downloads_release() && close && g_app.window) window_request_close(g_app.window);
         return true;
     }
     // The save dialog and a transfer run side by side, one of each at a time, so
@@ -77,8 +76,7 @@ bool application_downloads_pump() noexcept {
     bool resolution_pending = false;
     for (u32 i = 0; i < kDownloadJobs; ++i) {
         auto& j = q->jobs[i];
-        if (!j.occupied || terminal(j.phase) || i == q->picker_job || i == q->active_job)
-            continue;
+        if (!j.occupied || terminal(j.phase) || i == q->picker_job || i == q->active_job) continue;
         if (!source_current(j.source) || !source_media_allowed(j.source)) {
             fail_job(*q, j, HttpsFileDownloadError::invalid_input);
             continue;
@@ -91,8 +89,7 @@ bool application_downloads_pump() noexcept {
             continue;
         }
         if (j.phase == JobPhase::queued) {
-            if (q->picker_job != kNoDownload)
-                continue;
+            if (q->picker_job != kNoDownload) continue;
             const auto error = native_file_picker_save_start(&q->picker, g_app.window, {j.source.filename, j.source.filename_bytes},
             utf8_literal("Save attachment"));
             if (error != NativeFilePickerError::none) {
@@ -115,8 +112,7 @@ bool application_downloads_pump() noexcept {
         // Embed media is fetched by the media-proxy URL it was captured with;
         // only signed attachment links are refreshed first.
         auto result = ReceivedAttachmentOpenResult::ready;
-        if (j.source.embed)
-            ready = original;
+        if (j.source.embed) ready = original;
         else
             result = j.resolution.pending
                          ? received_attachment_open_resume(
@@ -173,12 +169,11 @@ bool application_downloads_pump() noexcept {
     }
     if (q->reveal) {
         q->reveal = false;
-        if (!q->active)
-            application_downloads_open();
+        if (!q->active) application_downloads_open();
     }
-    q->wake_at = q->picker_job != kNoDownload || (q->active && q->active_job != kNoDownload)
-                     ? deadline_after(clock_monotonic_milliseconds(), 100)
-                     : 0;
+    // The save dialog's and the transfer's notifications wake the loop for each change the window shows. The join
+    // of a finished transfer's worker signals nothing, so the open window retries its release.
+    q->wake_at = q->active && release_pending ? deadline_after(clock_monotonic_milliseconds(), 100) : 0;
     return application_downloads_synchronize();
 }
 bool application_downloads_save_target(float x, float y) noexcept {
@@ -189,11 +184,9 @@ bool application_downloads_save_press(float x, float y) noexcept {
     DownloadSource source;
     UiRect bounds{};
     UiWidgetHandle widget{};
-    if (!attachment_at(x, y, true, &source, {}, &bounds, &widget))
-        return false;
+    if (!attachment_at(x, y, true, &source, {}, &bounds, &widget)) return false;
     auto* q = ensure_owner();
-    if (!q)
-        return true;
+    if (!q) return true;
     q->context = source;
     q->inline_capture = true;
     q->pressed_bounds = bounds;
@@ -201,8 +194,7 @@ bool application_downloads_save_press(float x, float y) noexcept {
     ui_widget_manager_capture(&g_app.message_scene.widgets, widget);
     ui_widget_manager_focus(&g_app.message_scene.widgets, widget);
     application_request_frame();
-    if (g_app.window)
-        window_capture_pointer(g_app.window);
+    if (g_app.window) window_capture_pointer(g_app.window);
     return true;
 }
 bool application_downloads_save_focused() noexcept {
@@ -226,7 +218,6 @@ bool application_downloads_context_focused() noexcept {
 }
 bool application_downloads_context_action(u32 action) noexcept {
     auto* q = g_app.downloads;
-    // Only the message menu this owner opened, still showing, carries the rows.
     if (!received_attachment_menu_action(action) || !q || !q->menu_valid ||
         g_app.popup_owner_kind != PopupOwnerKind::message || !g_app.popup_scene.active ||
         !g_app.message_context.active || g_app.message_context.opens != q->menu_opens ||
@@ -234,39 +225,28 @@ bool application_downloads_context_action(u32 action) noexcept {
         return false;
     const auto source = q->menu;
     q->menu_valid = false;
-    if (!dismiss_popup())
-        return false;
+    if (!dismiss_popup()) return false;
     const Utf8View url{source.url, source.url_bytes};
     if (q->menu_kind == ReceivedAttachmentKind::sticker) {
         const auto* message = message_store_find_record(g_app.message_view.store, source.message);
-        if (!message || message->revision != source.revision)
-            return true;
-        if (action == kReceivedAttachmentActionCopyLink)
-            copy_link(url);
-        if (action == kReceivedAttachmentActionOpenLink)
-            application_open_content_url(url);
+        if (!message || message->revision != source.revision) return true;
+        if (action == kReceivedAttachmentActionCopyLink) copy_link(url);
+        if (action == kReceivedAttachmentActionOpenLink) application_open_content_url(url);
         return true;
     }
-    if (!source_current(source))
-        return true;
+    if (!source_current(source)) return true;
     if (source.embed) {
         const Utf8View link{q->menu_link, q->menu_link_bytes};
-        if (action == kReceivedAttachmentActionSave)
-            return begin_source(source);
-        if (action == kReceivedAttachmentActionOpenInTab)
-            open_in_tab(source);
-        if (action == kReceivedAttachmentActionCopyLink)
-            copy_link(link);
-        if (action == kReceivedAttachmentActionOpenLink)
-            application_open_content_url(link);
+        if (action == kReceivedAttachmentActionSave) return begin_source(source);
+        if (action == kReceivedAttachmentActionOpenInTab) open_in_tab(source);
+        if (action == kReceivedAttachmentActionCopyLink) copy_link(link);
+        if (action == kReceivedAttachmentActionOpenLink) application_open_content_url(link);
         return true;
     }
     switch (action) {
-    case kReceivedAttachmentActionSave:
-        return begin_source(source);
+    case kReceivedAttachmentActionSave: return begin_source(source);
     case kReceivedAttachmentActionCopyImage:
-        if (q->menu_kind == ReceivedAttachmentKind::image)
-            copy_image(source, q->menu_format);
+        if (q->menu_kind == ReceivedAttachmentKind::image) copy_image(source, q->menu_format);
         return true;
     case kReceivedAttachmentActionOpenInTab:
         open_in_tab(source);
@@ -278,20 +258,17 @@ bool application_downloads_context_action(u32 action) noexcept {
         application_received_attachment_open(source.message, source.attachment,
                                              source.snapshot ? source.origin_channel : 0);
         return true;
-    default:
-        return true;
+    default: return true;
     }
 }
 bool application_downloads_input(UiInputKind kind, u32 key, bool repeated) noexcept {
     if (kind == UiInputKind::character &&
         ((g_app.downloads_held_key == 'J' && key == 10) || (g_app.downloads_held_key == 'S' && key == 19)))
         return true;
-    if (ui_input_consume_key_tail(&g_app.downloads_held_key, {kind, key, repeated}))
-        return true;
+    if (ui_input_consume_key_tail(&g_app.downloads_held_key, {kind, key, repeated})) return true;
     if (kind == UiInputKind::key_down && shortcut_matches(ShortcutAction::downloads, shortcut_chord_from_keyboard(key))) {
         g_app.downloads_held_key = key;
-        if (!repeated)
-            application_downloads_open();
+        if (!repeated) application_downloads_open();
         return true;
     }
     if (!application_downloads_active() && kind == UiInputKind::key_down &&
@@ -302,8 +279,7 @@ bool application_downloads_input(UiInputKind kind, u32 key, bool repeated) noexc
         return true;
     }
     auto* q = g_app.downloads;
-    if (!q || !q->active)
-        return false;
+    if (!q || !q->active) return false;
     if (!scene_current(q)) {
         const bool yield = foreground_form();
         application_downloads_close();
@@ -346,8 +322,7 @@ __declspec(noinline) bool inline_press_event(ApplicationDownloads& q, const Wind
         const auto bounds = q.pressed_bounds;
         const bool owned = ui_widget_handle_matches(g_app.message_scene.widgets.captured, widget);
         q.inline_capture = false;
-        if (owned)
-            ui_widget_manager_capture(&g_app.message_scene.widgets, ui_widget_invalid_handle());
+        if (owned) ui_widget_manager_capture(&g_app.message_scene.widgets, ui_widget_invalid_handle());
         application_release_capture();
         DownloadSource live;
         UiRect current_bounds{};
@@ -370,12 +345,11 @@ __declspec(noinline) bool inline_press_event(ApplicationDownloads& q, const Wind
         q.inline_capture = false;
         g_app.downloads_pointer_tail = true;
         application_release_capture();
-    } else if (input_press(event))
-        q.inline_capture = false;
+    } else if (input_press(event)) q.inline_capture = false;
     return false;
 }
 
-} // namespace
+}
 
 bool application_downloads_window_event(const WindowEvent& event) noexcept {
     auto* q = g_app.downloads;
@@ -385,19 +359,15 @@ bool application_downloads_window_event(const WindowEvent& event) noexcept {
         !application_media_picker_active() && !application_search_active() &&
         !application_pinned_messages_active() &&
         !(g_app.renderer.profile_scene && g_app.renderer.profile_scene->active)) {
-        if (application_downloads_save_press(client_dip_x(event), client_dip_y(event)))
-            return true;
+        if (application_downloads_save_press(client_dip_x(event), client_dip_y(event))) return true;
     }
-    if (q && q->inline_capture && inline_press_event(*q, event))
-        return true;
-    if (input_press(event) && (!q || !q->active))
-        g_app.downloads_pointer_tail = false;
+    if (q && q->inline_capture && inline_press_event(*q, event)) return true;
+    if (input_press(event) && (!q || !q->active)) g_app.downloads_pointer_tail = false;
     if (input_release(event) && g_app.downloads_pointer_tail && (!q || !q->active)) {
         g_app.downloads_pointer_tail = false;
         return true;
     }
-    if (!q || !q->active)
-        return false;
+    if (!q || !q->active) return false;
     if (!scene_current(q)) {
         application_downloads_close();
         return true;
@@ -413,10 +383,9 @@ bool application_downloads_window_event(const WindowEvent& event) noexcept {
     if (!input_press(event) && !input_release(event) && event.type != EventType::pointer_move &&
         !input_vertical_wheel(event) && event.type != EventType::cursor_query)
         return false;
-    if (event.type == EventType::cursor_query) {
+    if (window_event_sent(EventType::cursor_query) && event.type == EventType::cursor_query) {
         UiPoint cursor{};
-        if (!client_cursor_dip(event, &cursor))
-            return false;
+        if (!client_cursor_dip(event, &cursor)) return false;
         application_set_cursor(ui_download_scene_cursor(q->scene, cursor.x, cursor.y));
         return true;
     }
@@ -429,8 +398,7 @@ bool application_downloads_window_event(const WindowEvent& event) noexcept {
     if (event.type == EventType::pointer_move) {
         bool paint = false;
         ui_download_scene_set_hover(&q->scene, x, y, &paint);
-        if (paint)
-            application_request_frame();
+        if (paint) application_request_frame();
         return true;
     }
     const auto target = ui_download_scene_hit_test(q->scene, x, y);
@@ -447,8 +415,7 @@ bool application_downloads_window_event(const WindowEvent& event) noexcept {
         ui_widget_manager_capture(&q->scene.widgets, q->pressed_widget);
         ui_widget_manager_focus(&q->scene.widgets, q->pressed_widget);
         application_request_frame();
-        if (g_app.window)
-            window_capture_pointer(g_app.window);
+        if (g_app.window) window_capture_pointer(g_app.window);
         return true;
     }
     const auto pressed = q->pressed;
@@ -476,13 +443,10 @@ bool application_downloads_window_event(const WindowEvent& event) noexcept {
 HANDLE application_downloads_notification() noexcept {
     return g_app.downloads ? g_app.downloads->picker.notification : nullptr;
 }
-u64 application_downloads_next_wake() noexcept {
-    return g_app.downloads ? g_app.downloads->wake_at : 0;
-}
+u64 application_downloads_next_wake() noexcept { return g_app.downloads ? g_app.downloads->wake_at : 0; }
 void application_downloads_prepare_account_stop() noexcept {
     auto* q = g_app.downloads;
-    if (!q)
-        return;
+    if (!q) return;
     if (q->inline_capture) {
         q->inline_capture = false;
         g_app.downloads_pointer_tail = true;
@@ -491,8 +455,7 @@ void application_downloads_prepare_account_stop() noexcept {
         application_release_capture();
     }
     for (u32 i = 0; i < kDownloadJobs; ++i)
-        if (q->jobs[i].occupied && !terminal(q->jobs[i].phase))
-            cancel_job(*q, i);
+        if (q->jobs[i].occupied && !terminal(q->jobs[i].phase)) cancel_job(*q, i);
     q->closing = true;
     application_downloads_close();
     native_file_picker_cancel(&q->picker);
@@ -500,32 +463,26 @@ void application_downloads_prepare_account_stop() noexcept {
 }
 bool application_downloads_defer_close() noexcept {
     auto* q = g_app.downloads;
-    if (!q)
-        return false;
+    if (!q) return false;
     q->close_window = true;
     return !application_downloads_release();
 }
 bool application_downloads_release() noexcept {
     auto* q = g_app.downloads;
-    if (!q)
-        return true;
+    if (!q) return true;
     application_downloads_prepare_account_stop();
-    if (!native_file_picker_release(&q->picker, 0))
-        return false;
+    if (!native_file_picker_release(&q->picker, 0)) return false;
     q->picker_job = kNoDownload;
     if (q->active_job != kNoDownload && q->account_instance == g_app.account.instance) {
         const auto result = account_module_download(
             q->account_instance, AccountDownloadOperation::release, q->jobs[q->active_job].id, nullptr);
-        if (!result.released)
-            return false;
+        if (!result.released) return false;
     }
     ui_download_scene_release(&q->scene);
-    for (auto& j : q->jobs)
-        release_path(j);
-    SecureZeroMemory(q, sizeof(*q));
+    for (auto& j : q->jobs) release_path(j);
     pages_release(q);
     g_app.downloads = nullptr;
     return true;
 }
 
-} // namespace maicord::app_detail
+}

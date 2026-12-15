@@ -16,8 +16,7 @@ u32 media_url_find(const MediaUrlResolver& resolver, Utf8View source) noexcept {
     return slot;
 }
 MediaUrlState media_url_resolution_state(const MediaUrlResolver& resolver, Utf8View source) noexcept {
-    if (!source.bytes || source.bytes > kCdnMaximumTargetBytes)
-        return MediaUrlState::empty;
+    if (!source.bytes || source.bytes > kCdnMaximumTargetBytes) return MediaUrlState::empty;
     const u32 slot = media_url_find(resolver, source);
     return slot < 32 ? resolver.entries[slot].state : MediaUrlState::empty;
 }
@@ -26,20 +25,16 @@ Utf8View media_url_resolve(MediaUrlResolver* resolver, Utf8View source, u64 now_
     if (force_refresh) {
         // Validate the same strict attachment rules used by the POST
         // encoder before accepting a far-future source into this cache.
-        if (!source.bytes || source.bytes > kCdnMaximumTargetBytes) return {};
         u8 admission[kCdnMaximumTargetBytes + 64];
         if (!attachment_refresh_body(source, {admission, sizeof(admission)})) return {};
-    } else if (!attachment_refresh_needed(source, now_seconds))
-        return source;
-    if (source.bytes > kCdnMaximumTargetBytes)
-        return {};
+    } else if (!attachment_refresh_needed(source, now_seconds)) return source;
+    if (source.bytes > kCdnMaximumTargetBytes) return {};
     if (const u32 slot = media_url_find(*resolver, source); slot < 32) {
         auto& entry = resolver->entries[slot];
         entry.last_used_ms = now_ms;
         if (entry.state == MediaUrlState::ready) {
             const Utf8View refreshed{resolver->text[slot].refreshed, entry.refreshed_bytes};
-            if (!attachment_refresh_needed(refreshed, now_seconds))
-                return refreshed;
+            if (!attachment_refresh_needed(refreshed, now_seconds)) return refreshed;
             // Only a new begin call may rearm a forced result.
             // An expired ready result fails that stored intent.
             if (force_refresh) return {};
@@ -52,12 +47,10 @@ Utf8View media_url_resolve(MediaUrlResolver* resolver, Utf8View source, u64 now_
     for (auto& entry : resolver->entries) {
         if (entry.state == MediaUrlState::empty || entry.state == MediaUrlState::ready ||
             (entry.state == MediaUrlState::failed && now_ms - entry.last_used_ms > 60'000)) {
-            if (!replace || entry.last_used_ms < replace->last_used_ms)
-                replace = &entry;
+            if (!replace || entry.last_used_ms < replace->last_used_ms) replace = &entry;
         }
     }
-    if (!replace)
-        return {};
+    if (!replace) return {};
     // Only the used prefix of each URL buffer is ever read, so a reused entry needs no wipe of its 4 KB.
     copy_bytes(resolver->text[replace - resolver->entries].original, source.data, source.bytes);
     replace->original_bytes = static_cast<u16>(source.bytes);
@@ -70,19 +63,16 @@ Utf8View media_url_resolve(MediaUrlResolver* resolver, Utf8View source, u64 now_
 }
 
 MediaUrlEntry* media_url_next(MediaUrlResolver* resolver, u64 now_ms) noexcept {
-    if (resolver->pending_slot != 0)
-        return nullptr;
+    if (resolver->pending_slot != 0) return nullptr;
     for (auto& entry : resolver->entries) {
-        if (entry.state == MediaUrlState::queued && entry.retry_at_ms <= now_ms)
-            return &entry;
+        if (entry.state == MediaUrlState::queued && entry.retry_at_ms <= now_ms) return &entry;
     }
     return nullptr;
 }
 
 void media_url_complete(MediaUrlResolver* resolver, const RestClientResponse& response,
                         const Utf8View& body, u64 now_ms, u64 now_seconds) noexcept {
-    if (resolver->pending_slot == 0 || resolver->pending_slot > 32)
-        return;
+    if (resolver->pending_slot == 0) return;
     const u32 slot = resolver->pending_slot - 1;
     auto& entry = resolver->entries[slot];
     resolver->pending_slot = 0;
@@ -113,9 +103,8 @@ void media_url_complete(MediaUrlResolver* resolver, const RestClientResponse& re
 u64 media_url_next_wake(const MediaUrlResolver& resolver) noexcept {
     u64 wake = 0;
     for (const auto& entry : resolver.entries) {
-        if (entry.state == MediaUrlState::queued)
-            wake = earliest_deadline(wake, entry.retry_at_ms);
+        if (entry.state == MediaUrlState::queued) wake = earliest_deadline(wake, entry.retry_at_ms);
     }
     return wake;
 }
-} // namespace maicord
+}

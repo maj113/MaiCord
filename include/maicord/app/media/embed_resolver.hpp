@@ -14,11 +14,8 @@ struct YoutubeBootstrap {
 // Streaming scanner for public ytcfg visitor metadata. No HTML/JS execution,
 // DOM, cookie extraction or retained page. Stops reading once the value arrives.
 bool youtube_bootstrap_feed(YoutubeBootstrap*, ConstSlice<u8>) noexcept;
-struct EmbedResolveTransport {
-    void* context;
-    UpdateTransportError (*exchange)(void*, const UpdateHttpRequest&, const HttpsExchangeOptions&,
-                                     UpdateHttpResponse*) noexcept;
-};
+UpdateTransportError embed_exchange(UpdateHttpsTransport*, const UpdateHttpRequest&, const HttpsExchangeOptions&,
+                                    UpdateHttpResponse*) noexcept;
 struct EmbedResolver {
     UpdateHttpsTransport https;
     volatile LONG native_state; // 0 unused, 1 initializing, 2 ready, 3 cancelled.
@@ -48,47 +45,45 @@ static_assert(sizeof(EmbedResolveResult) == 8);
 // request. An art track then resolves to its audio format alone: video.url stays empty. A kind request that fails,
 // answers another kind or answers later than 250 ms after the player response leaves the track a video.
 EmbedResolveResult youtube_resolve(EmbedResolver*, Utf8View video_id, u16 maximum_height,
-    EmbedStreams*, EmbedResolveTransport transport = {}, bool music = false) noexcept;
+    EmbedStreams*, bool music = false) noexcept;
 EmbedResolveResult youtube_hls_resolve(EmbedResolver*, Utf8View master, u16 maximum_height, u64 unix_seconds,
-    ProgressiveVideoFetch* video, ProgressiveVideoFetch* audio, EmbedResolveTransport transport = {}) noexcept;
+    ProgressiveVideoFetch* video, ProgressiveVideoFetch* audio) noexcept;
 EmbedResolveResult tiktok_resolve(EmbedResolver*, Utf8View post_id, u16 maximum_height, u64 unix_seconds,
-    EmbedStreams*, EmbedResolveTransport transport = {}) noexcept;
+    EmbedStreams*) noexcept;
 EmbedResolveResult twitch_clip_resolve(EmbedResolver*, Utf8View clip_id, u16 maximum_height, u64 unix_seconds,
-    EmbedStreams*, EmbedResolveTransport transport = {}) noexcept;
+    EmbedStreams*) noexcept;
 EmbedResolveResult spotify_preview_resolve(EmbedResolver*, Utf8View track_id, u64 unix_seconds,
-    EmbedStreams*, EmbedResolveTransport transport = {}, bool episode = false) noexcept;
+    EmbedStreams*, bool episode = false) noexcept;
 EmbedResolveResult amazon_music_preview_resolve(EmbedResolver*, Utf8View page, u64 unix_seconds,
-    EmbedStreams*, EmbedResolveTransport transport = {}) noexcept;
+    EmbedStreams*) noexcept;
 EmbedResolveResult streamable_resolve(EmbedResolver*, Utf8View video_id, u16 maximum_height, u64 unix_seconds,
-    EmbedStreams*, EmbedResolveTransport transport = {}) noexcept;
+    EmbedStreams*) noexcept;
 EmbedResolveResult pornhub_resolve(EmbedResolver*, Utf8View video_id, u16 maximum_height, u64 unix_seconds,
-    EmbedStreams*, EmbedResolveTransport transport = {}) noexcept;
+    EmbedStreams*) noexcept;
 EmbedResolveResult twitter_resolve(EmbedResolver*, Utf8View post_id, u16 maximum_height, u64 unix_seconds,
-    EmbedStreams*, EmbedResolveTransport transport = {}, u8 media_index = 0) noexcept;
+    EmbedStreams*, u8 media_index = 0) noexcept;
 EmbedResolveResult apple_music_preview_resolve(EmbedResolver*, Utf8View track_id, Utf8View country, u64 unix_seconds,
-    EmbedStreams*, EmbedResolveTransport transport = {}, bool video = false) noexcept;
+    EmbedStreams*, bool video = false) noexcept;
 // Empty fetch outputs. Resolves one identity-bound store record and its clear
 // manifest; fetches initialization/media later through the existing CDN lane.
 EmbedResolveResult steam_resolve(EmbedResolver*, Utf8View app, Utf8View movie, u16 maximum_height,
-    ProgressiveVideoFetch* video, ProgressiveVideoFetch* audio, EmbedResolveTransport transport = {}) noexcept;
+    ProgressiveVideoFetch* video, ProgressiveVideoFetch* audio) noexcept;
 EmbedResolveResult twitch_hls_resolve(EmbedResolver*, Utf8View id, u16 maximum_height, u64 unix_seconds,
-    ProgressiveVideoFetch* video, ProgressiveVideoFetch* audio, EmbedResolveTransport transport = {}, bool live = false) noexcept;
+    ProgressiveVideoFetch* video, ProgressiveVideoFetch* audio, bool live = false) noexcept;
 EmbedResolveResult vimeo_resolve(EmbedResolver*, Utf8View id, u16 maximum_height, u64 unix_seconds,
-    ProgressiveVideoFetch* video, ProgressiveVideoFetch* audio, EmbedResolveTransport transport = {}, Utf8View privacy_hash = {}) noexcept;
-EmbedResolveResult soundcloud_resolve(EmbedResolver*, Utf8View page, ProgressiveVideoFetch* audio,
-    EmbedResolveTransport transport = {}) noexcept;
+    ProgressiveVideoFetch* video, ProgressiveVideoFetch* audio, Utf8View privacy_hash = {}) noexcept;
+EmbedResolveResult soundcloud_resolve(EmbedResolver*, Utf8View page, ProgressiveVideoFetch* audio) noexcept;
 // One small public metadata GET; independent of an active track's media sources.
-EmbedResolveResult soundcloud_title_resolve(EmbedResolver*, u64 track, MediaTrackTitle*,
-    EmbedResolveTransport transport = {}) noexcept;
-EmbedResolveResult youtube_title_resolve(EmbedResolver*, Utf8View video, MediaTrackTitle*, EmbedResolveTransport = {}) noexcept;
-EmbedResolveResult youtube_collection_resolve(EmbedResolver*, Utf8View page, Utf8View continuation, YoutubeCollectionPage*, EmbedResolveTransport = {}, MediaTrackTitleSink = {}) noexcept;
+EmbedResolveResult soundcloud_title_resolve(EmbedResolver*, u64 track, MediaTrackTitle*) noexcept;
+EmbedResolveResult youtube_title_resolve(EmbedResolver*, Utf8View video, MediaTrackTitle*) noexcept;
+EmbedResolveResult youtube_collection_resolve(EmbedResolver*, Utf8View page, Utf8View continuation, YoutubeCollectionPage*, MediaTrackTitleSink = {}) noexcept;
 // One public collection page (plus canonical lookup for numeric widgets).
 // Caller owns the compact ordered ID storage; output is unchanged on failure.
 EmbedResolveResult soundcloud_collection_resolve(EmbedResolver*, Utf8View page, Slice<u64> tracks,
-    SoundcloudCollection*, EmbedResolveTransport transport = {}, MediaTrackTitleSink = {}) noexcept;
-EmbedResolveResult soundcloud_batch_titles_resolve(EmbedResolver*, const SoundcloudTitleBatch&, u16 preferred, MediaTrackTitleSink, EmbedResolveTransport = {}) noexcept;
-EmbedResolveResult apple_music_collection_resolve(EmbedResolver*, Utf8View page, u16* count, AppleMusicCollectionSink, EmbedResolveTransport = {}) noexcept;
+    SoundcloudCollection*, MediaTrackTitleSink = {}) noexcept;
+EmbedResolveResult soundcloud_batch_titles_resolve(EmbedResolver*, const SoundcloudTitleBatch&, u16 preferred, MediaTrackTitleSink) noexcept;
+EmbedResolveResult apple_music_collection_resolve(EmbedResolver*, Utf8View page, u16* count, AppleMusicCollectionSink) noexcept;
 // May be called from another thread. Release only after the worker has joined.
 void embed_resolver_cancel(EmbedResolver*) noexcept;
 void embed_resolver_release(EmbedResolver*) noexcept;
-} // namespace maicord
+}

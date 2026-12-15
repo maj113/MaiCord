@@ -31,12 +31,8 @@ bool response_sink(void* context, ConstSlice<u8> bytes) noexcept {
     r.response_bytes += bytes.count;
     return true;
 }
-UpdateTransportError native_exchange(void* context, const UpdateHttpRequest& request,
-    const HttpsExchangeOptions& options, UpdateHttpResponse* response) noexcept {
-    return https_exchange(static_cast<UpdateHttpsTransport*>(context), request, options, response);
-}
-UpdateTransportError transport_for(EmbedResolver& r, EmbedResolveTransport& transport) noexcept {
-    if (transport.exchange) return UpdateTransportError::none;
+// Brings the resolver's own transport up once; a cancel before or during that leaves it unusable.
+UpdateTransportError open_transport(EmbedResolver& r) noexcept {
     const LONG state = InterlockedCompareExchange(&r.native_state, 1, 0);
     if (state == 3) return UpdateTransportError::cancelled;
     if (!state) {
@@ -48,24 +44,19 @@ UpdateTransportError transport_for(EmbedResolver& r, EmbedResolveTransport& tran
         if (!initialized) return UpdateTransportError::connect;
     }
     if (!r.https.winsock) return UpdateTransportError::connect;
-    transport = {&r.https, native_exchange};
     return UpdateTransportError::none;
 }
-// Player responses can contain signed URLs: erase committed pages, return them
-// to the system and retain only the address reservation. Out of line, so the
-// early returns of a resolver share one copy.
+// Return the committed pages of the player responses to the system and retain only the address reservation. Out of
+// line, so the early returns of a resolver share one copy.
 __declspec(noinline) void release_scratch(EmbedResolver* r) noexcept {
-    if (r->response.committed) secure_clear_bytes(r->response.base, r->response.committed);
     reserved_bytes_decommit(&r->response);
     reserved_bytes_decommit(&r->structurals);
     r->response_bytes = 0;
 }
-__declspec(noinline) void wipe(void* bytes, usize size) noexcept { secure_clear_bytes(bytes, size); }
 struct ScratchLifetime {
     EmbedResolver* r;
     ~ScratchLifetime() noexcept { release_scratch(r); }
 };
-// The scratch ranges are reserved once per resolver and committed per response.
 bool reserve_scratch(EmbedResolver* r) noexcept {
     return (r->response.base || reserved_bytes_initialize(&r->response, kResponseLimit)) &&
         (r->structurals.base || reserved_bytes_initialize(&r->structurals, 512u * 1024u));
@@ -77,8 +68,8 @@ struct Prepared {
     bool ok() const noexcept { return error == EmbedPlayerError::none; }
     operator EmbedResolveResult() const noexcept { return {error, transport}; }
 };
-Prepared prepare(EmbedResolver* r, EmbedResolveTransport& transport) noexcept {
-    const auto prepared = transport_for(*r, transport);
+Prepared prepare(EmbedResolver* r) noexcept {
+    const auto prepared = open_transport(*r);
     if (prepared != UpdateTransportError::none) return {EmbedPlayerError::unavailable, prepared};
     if (!reserve_scratch(r)) return {EmbedPlayerError::capacity, UpdateTransportError::none};
     return {EmbedPlayerError::none, UpdateTransportError::none};
@@ -97,26 +88,23 @@ inline EmbedResolveResult http_result(EmbedPlayerError error, UpdateTransportErr
     return {error, transport_error, response.status, static_cast<u32>(minimum<u64>(response.retry_after_seconds, 86400))};
 }
 // One bounded GET or POST into the response buffer; `headers` receives the full response when requested.
-EmbedResolveResult fetch(EmbedResolver* r, const EmbedResolveTransport& transport, const Utf8View& host, const Utf8View& target,
-    u32 limit, const HttpsExchangeOptions& options, UpdateHttpResponse* headers = nullptr) noexcept {
+EmbedResolveResult fetch(EmbedResolver* r, const Utf8View& host, const Utf8View& target, u32 limit, const HttpsExchangeOptions& options, UpdateHttpResponse* headers = nullptr) noexcept {
     r->response_bytes = 0;
     const UpdateHttpRequest request{UpdateHost::provider, host, {target.data, target.bytes}, limit, response_sink, r};
     UpdateHttpResponse response{};
-    const auto error = transport.exchange(transport.context, request, options, &response);
+    const auto error = embed_exchange(&r->https, request, options, &response);
     if (headers) *headers = response;
     return http_result(error == UpdateTransportError::none && response.status == 200 ? EmbedPlayerError::none
                                                                                     : EmbedPlayerError::unavailable,
         error, response);
 }
-EmbedResolveResult public_metadata_exchange(EmbedResolver* r, const EmbedResolveTransport& transport,
-    const Utf8View& host, const Utf8View& target, u32 limit, UpdateHttpResponse* headers = nullptr) noexcept {
-    return fetch(r, transport, host, target, limit, {{kBrowserHeaders, 1}}, headers);
+EmbedResolveResult public_metadata_exchange(EmbedResolver* r, const Utf8View& host, const Utf8View& target, u32 limit, UpdateHttpResponse* headers = nullptr) noexcept {
+    return fetch(r, host, target, limit, {{kBrowserHeaders, 1}}, headers);
 }
 // A YouTube Music resolve asks which kind of track the id is. The player response does not say it. The question
 // goes on its own connection and thread while the player request runs, so it does not delay the start.
 struct MusicKind {
     UpdateHttpsTransport https;
-    EmbedResolveTransport transport;
     Thread* thread;
     u32 body_bytes, answer_bytes;
     u8 body[256];
@@ -140,7 +128,7 @@ u32 music_kind_main(void* opaque) noexcept {
     HttpsExchangeOptions options{{headers, 4}};
     options.body = {k.body, k.body_bytes};
     UpdateHttpResponse response{};
-    k.art_track = k.transport.exchange(k.transport.context, request, options, &response) == UpdateTransportError::none &&
+    k.art_track = embed_exchange(&k.https, request, options, &response) == UpdateTransportError::none &&
         response.status == 200 && youtube_music_art_track({k.answer, k.answer_bytes}, {k.id, sizeof(k.id)});
     return 0;
 }
@@ -149,16 +137,14 @@ constexpr u32 kMusicKindWaitMs = 250;
 struct MusicKindRequest {
     MusicKind* kind{};
     // A request that cannot start leaves the track a video.
-    void start(const EmbedResolver& r, const Utf8View& id, const EmbedResolveTransport& caller) noexcept {
+    void start(const EmbedResolver& r, const Utf8View& id) noexcept {
         auto* k = kind = commit_pages<MusicKind>();
         if (!k || id.bytes != sizeof(k->id)) return;
         // YouTube Music answers this request for a client version it no longer serves pages to.
         k->body_bytes = youtube_music_kind_body(id, r.music_version_bytes
             ? Utf8View{r.music_version, r.music_version_bytes} : utf8_literal("1.20261110.04.00"), {k->body, sizeof(k->body)});
         copy_bytes(k->id, id.data, sizeof(k->id));
-        k->transport = caller;
-        if (!caller.exchange && update_https_initialize(&k->https)) k->transport = {&k->https, native_exchange};
-        if (k->body_bytes && k->transport.exchange) k->thread = thread_start(music_kind_main, k, 256u * 1024u, nullptr);
+        if (k->body_bytes && update_https_initialize(&k->https)) k->thread = thread_start(music_kind_main, k, 256u * 1024u, nullptr);
     }
     // True for an art track. An answer later than `wait_ms` counts as no answer.
     bool finish(u32 wait_ms) noexcept {
@@ -178,7 +164,7 @@ struct MusicKindRequest {
         if (kind) pages_release(kind, sizeof(*kind));
     }
 };
-} // namespace
+}
 bool youtube_bootstrap_feed(YoutubeBootstrap* s, ConstSlice<u8> input) noexcept {
     if (s->complete || s->failed) return false;
     static constexpr char upper[] = "\"VISITOR_DATA\"", camel[] = "\"visitorData\"";
@@ -187,8 +173,7 @@ bool youtube_bootstrap_feed(YoutubeBootstrap* s, ConstSlice<u8> input) noexcept 
         if (!s->phase) {
             s->match_upper = c == upper[s->match_upper] ? s->match_upper + 1 : c == '"' ? 1 : 0;
             s->match_camel = c == camel[s->match_camel] ? s->match_camel + 1 : c == '"' ? 1 : 0;
-            if (s->match_upper == sizeof(upper) - 1 || s->match_camel == sizeof(camel) - 1)
-                s->phase = 1;
+            if (s->match_upper == sizeof(upper) - 1 || s->match_camel == sizeof(camel) - 1) s->phase = 1;
         } else if (s->phase < 3) {
             if (c == ' ' || c == '\t' || c == '\r' || c == '\n') continue;
             if (c == (s->phase == 1 ? ':' : '"')) ++s->phase;
@@ -207,8 +192,7 @@ bool youtube_bootstrap_feed(YoutubeBootstrap* s, ConstSlice<u8> input) noexcept 
     return true;
 }
 static EmbedResolveResult resolve(EmbedResolver* r, const Utf8View& id, u16 height,
-    EmbedStreams* out, const EmbedResolveTransport& caller_transport, CdnHost provider, u64 now, const Utf8View& country = {}, u8 media_index = 0, bool episode = false, bool music = false) noexcept {
-    EmbedResolveTransport transport = caller_transport;
+    EmbedStreams* out, CdnHost provider, u64 now, const Utf8View& country = {}, u8 media_index = 0, bool episode = false, bool music = false) noexcept {
     const bool tiktok = provider == CdnHost::tiktok_video, twitch = provider == CdnHost::twitch_video;
     const bool youtube = provider == CdnHost::google_video;
     const bool spotify = provider == CdnHost::spotify_preview;
@@ -220,7 +204,6 @@ static EmbedResolveResult resolve(EmbedResolver* r, const Utf8View& id, u16 heig
     using E = EmbedPlayerError;
     if (!youtube && !now) return {E::invalid_input};
     u8 body[2048];
-    // Validate the identity before any network or allocation.
     u32 request_bytes = tiktok ? tiktok_player_target(id, {body, sizeof(body)}) : twitch ? twitch_clip_body(id, {body, sizeof(body)})
         : spotify ? spotify_audio_target(id, {body, sizeof(body)},episode)
         : streamable ? streamable_video_target(id, {body, sizeof(body)})
@@ -228,10 +211,10 @@ static EmbedResolveResult resolve(EmbedResolver* r, const Utf8View& id, u16 heig
         : apple ? apple_music_track_target(id, country, {body, sizeof(body)})
         : youtube ? youtube_player_body(id, utf8_literal("validation"), {body, sizeof(body)}) : 0;
     if (!request_bytes) return {E::invalid_input};
-    const auto prepared = transport_for(*r, transport);
+    const auto prepared = open_transport(*r);
     if (prepared != UpdateTransportError::none) return {E::unavailable, prepared};
     MusicKindRequest kind;
-    if (music) kind.start(*r, id, caller_transport);
+    if (music) kind.start(*r, id);
     if (youtube && !r->bootstrap.complete) {
         reset_value(&r->bootstrap);
         static constexpr HttpsHeader headers[]{{utf8_literal("User-Agent"), utf8_literal("Mozilla/5.0")},
@@ -239,7 +222,7 @@ static EmbedResolveResult resolve(EmbedResolver* r, const Utf8View& id, u16 heig
         const UpdateHttpRequest request{UpdateHost::provider, utf8_literal("www.youtube.com"),
             {"/", 1}, kResponseLimit, bootstrap_sink, &r->bootstrap};
         UpdateHttpResponse response{};
-        const auto fetched = transport.exchange(transport.context, request, {{headers, 2}}, &response);
+        const auto fetched = embed_exchange(&r->https, request, {{headers, 2}}, &response);
         // The scanner's deliberate sink stop avoids downloading the rest of
         // the homepage after visitorData. No other network error is ignored.
         if (response.status != 200 || !r->bootstrap.complete ||
@@ -261,7 +244,7 @@ static EmbedResolveResult resolve(EmbedResolver* r, const Utf8View& id, u16 heig
     static constexpr HttpsHeader clip_headers[]{{utf8_literal("User-Agent"), utf8_literal("Mozilla/5.0")},
         {utf8_literal("Referer"), utf8_literal("https://www.tiktok.com/")}};
     // Public metadata clients: the Referer pair is for TikTok, the rest of the table for Twitch.
-    const auto fetched = fetch(r, transport,
+    const auto fetched = fetch(r,
         tiktok ? utf8_literal("www.tiktok.com")
             : twitch ? utf8_literal("gql.twitch.tv") : spotify ? utf8_literal("open.spotify.com")
             : streamable ? utf8_literal("api.streamable.com") : twitter ? utf8_literal("cdn.syndication.twimg.com")
@@ -289,7 +272,6 @@ static EmbedResolveResult resolve(EmbedResolver* r, const Utf8View& id, u16 heig
             staged.combined = video_preview;
             *out = staged;
         }
-        secure_clear_bytes(&staged, sizeof(staged));
         return {error, UpdateTransportError::none, fetched.status};
     }
     const auto error = tiktok ? tiktok_player_streams(json, id, height, now, scratch, out)
@@ -300,55 +282,46 @@ static EmbedResolveResult resolve(EmbedResolver* r, const Utf8View& id, u16 heig
                                                                 music && kind.finish(kMusicKindWaitMs));
     return {error, UpdateTransportError::none, fetched.status};
 }
-EmbedResolveResult pornhub_resolve(EmbedResolver* r, Utf8View id, u16 height, u64 now, EmbedStreams* out,
-    EmbedResolveTransport transport) noexcept {
+EmbedResolveResult pornhub_resolve(EmbedResolver* r, Utf8View id, u16 height, u64 now, EmbedStreams* out) noexcept {
     using E = EmbedPlayerError;
     u8 target[64];
     const u32 bytes = pornhub_embed_target(id, {target, sizeof(target)});
     if (!bytes || !now) return {E::invalid_input};
-    if (const auto ready = prepare(r, transport); !ready.ok()) return ready;
+    if (const auto ready = prepare(r); !ready.ok()) return ready;
     ScratchLifetime lifetime{r};
-    struct Metadata { EmbedStream stream{}; ~Metadata() noexcept { wipe(this, sizeof(*this)); } } metadata;
+    EmbedStream metadata{};
     EmbedStreamLocation location{utf8_literal("www.pornhub.com"), {reinterpret_cast<char*>(target), bytes}};
     static constexpr HttpsHeader headers[]{{utf8_literal("User-Agent"), utf8_literal("Mozilla/5.0")},
         {utf8_literal("Referer"), utf8_literal("https://www.pornhub.com/")}};
     for (u32 step = 0; step < 2; ++step) {
-        const auto fetched = fetch(r, transport, location.host, location.target, kPornhubMetadataMaximumBytes, {{headers, 2}});
+        const auto fetched = fetch(r, location.host, location.target, kPornhubMetadataMaximumBytes, {{headers, 2}});
         if (!fetched.ok()) return fetched;
         Slice<u32> scratch{};
         if (!index_scratch(r, 128u * 1024u, &scratch)) return {E::capacity};
         const Utf8View body = response_text(r);
         const auto error = step ? pornhub_video_streams(body, height, now, scratch, out)
-                               : pornhub_embed_metadata(body, id, scratch, &metadata.stream);
+                               : pornhub_embed_metadata(body, id, scratch, &metadata);
         if (error != E::none || step) return {error, {}, fetched.status};
-        if (!pornhub_metadata_location({metadata.stream.url, metadata.stream.url_bytes}, &location)) return {E::malformed};
+        if (!pornhub_metadata_location({metadata.url, metadata.url_bytes}, &location)) return {E::malformed};
     }
     return {E::unavailable};
 }
-EmbedResolveResult youtube_resolve(EmbedResolver* r, Utf8View id, u16 height, EmbedStreams* out,
-    EmbedResolveTransport transport, bool music) noexcept {
-    return resolve(r, id, height, out, transport, CdnHost::google_video, 0, {}, 0, false, music);
+EmbedResolveResult youtube_resolve(EmbedResolver* r, Utf8View id, u16 height, EmbedStreams* out, bool music) noexcept {
+    return resolve(r, id, height, out, CdnHost::google_video, 0, {}, 0, false, music);
 }
-EmbedResolveResult tiktok_resolve(EmbedResolver* r, Utf8View id, u16 height, u64 now, EmbedStreams* out,
-    EmbedResolveTransport transport) noexcept { return resolve(r, id, height, out, transport, CdnHost::tiktok_video, now); }
-EmbedResolveResult twitch_clip_resolve(EmbedResolver* r, Utf8View id, u16 height, u64 now, EmbedStreams* out,
-    EmbedResolveTransport transport) noexcept { return resolve(r, id, height, out, transport, CdnHost::twitch_video, now); }
-EmbedResolveResult spotify_preview_resolve(EmbedResolver* r, Utf8View id, u64 now, EmbedStreams* out,
-    EmbedResolveTransport transport, bool episode) noexcept { return resolve(r, id, 1, out, transport, CdnHost::spotify_preview, now,{},0,episode); }
-EmbedResolveResult streamable_resolve(EmbedResolver* r, Utf8View id, u16 height, u64 now, EmbedStreams* out,
-    EmbedResolveTransport transport) noexcept { return resolve(r, id, height, out, transport, CdnHost::streamable_video, now); }
-EmbedResolveResult twitter_resolve(EmbedResolver* r, Utf8View id, u16 height, u64 now, EmbedStreams* out,
-    EmbedResolveTransport transport, u8 index) noexcept { return resolve(r, id, height, out, transport, CdnHost::twitter_video, now, {}, index); }
-EmbedResolveResult apple_music_preview_resolve(EmbedResolver* r, Utf8View id, Utf8View country, u64 now, EmbedStreams* out,
-    EmbedResolveTransport transport, bool video) noexcept {
-    return resolve(r, id, 1, out, transport, video ? CdnHost::apple_music_video_preview : CdnHost::apple_music_preview, now, country);
+EmbedResolveResult tiktok_resolve(EmbedResolver* r, Utf8View id, u16 height, u64 now, EmbedStreams* out) noexcept { return resolve(r, id, height, out, CdnHost::tiktok_video, now); }
+EmbedResolveResult twitch_clip_resolve(EmbedResolver* r, Utf8View id, u16 height, u64 now, EmbedStreams* out) noexcept { return resolve(r, id, height, out, CdnHost::twitch_video, now); }
+EmbedResolveResult spotify_preview_resolve(EmbedResolver* r, Utf8View id, u64 now, EmbedStreams* out, bool episode) noexcept { return resolve(r, id, 1, out, CdnHost::spotify_preview, now,{},0,episode); }
+EmbedResolveResult streamable_resolve(EmbedResolver* r, Utf8View id, u16 height, u64 now, EmbedStreams* out) noexcept { return resolve(r, id, height, out, CdnHost::streamable_video, now); }
+EmbedResolveResult twitter_resolve(EmbedResolver* r, Utf8View id, u16 height, u64 now, EmbedStreams* out, u8 index) noexcept { return resolve(r, id, height, out, CdnHost::twitter_video, now, {}, index); }
+EmbedResolveResult apple_music_preview_resolve(EmbedResolver* r, Utf8View id, Utf8View country, u64 now, EmbedStreams* out, bool video) noexcept {
+    return resolve(r, id, 1, out, video ? CdnHost::apple_music_video_preview : CdnHost::apple_music_preview, now, country);
 }
-EmbedResolveResult amazon_music_preview_resolve(EmbedResolver* r,Utf8View page,u64 now,EmbedStreams* out,
-    EmbedResolveTransport transport) noexcept {
+EmbedResolveResult amazon_music_preview_resolve(EmbedResolver* r,Utf8View page,u64 now,EmbedStreams* out) noexcept {
     using E=EmbedPlayerError;
     const auto track=amazon_music_track_locator(page);
     if(!now || !track.id.bytes) return {E::invalid_input};
-    const auto ready=transport_for(*r,transport);
+    const auto ready=open_transport(*r);
     if(ready!=UpdateTransportError::none) return {E::unavailable,ready};
     char target[64];constexpr auto path=utf8_literal("/getSampleTrack/");
     copy_bytes(target,path.data,path.bytes);copy_bytes(target+path.bytes,track.id.data,track.id.bytes);
@@ -360,7 +333,7 @@ EmbedResolveResult amazon_music_preview_resolve(EmbedResolver* r,Utf8View page,u
         const UpdateHttpRequest request{UpdateHost::provider,host,{target,bytes},1,
             +[](void*,ConstSlice<u8> b) noexcept {return !b.count;},nullptr};
         UpdateHttpResponse response{};
-        const auto fetched=transport.exchange(transport.context,request,{{headers,1}},&response);
+        const auto fetched=embed_exchange(&r->https,request,{{headers,1}},&response);
         EmbedResolveResult result = http_result(E::unavailable, fetched, response);
         bool next=false;
         if(fetched==UpdateTransportError::none && response.status==302 &&
@@ -377,7 +350,6 @@ EmbedResolveResult amazon_music_preview_resolve(EmbedResolver* r,Utf8View page,u
                 if(result.error==E::none) result.status=200;
             }
         }
-        secure_clear_bytes(&response,sizeof(response));
         if(!next) return result;
     }
     return {E::unavailable};
@@ -388,13 +360,13 @@ void embed_resolver_cancel(EmbedResolver* r) noexcept {
     if (state == 2) update_https_cancel(&r->https);
 }
 EmbedResolveResult steam_resolve(EmbedResolver* r, Utf8View app, Utf8View movie, u16 height,
-    ProgressiveVideoFetch* video, ProgressiveVideoFetch* audio, EmbedResolveTransport transport) noexcept {
+    ProgressiveVideoFetch* video, ProgressiveVideoFetch* audio) noexcept {
     using E = EmbedPlayerError;
     u8 target[128]; const u32 bytes = steam_video_target(app, {target, sizeof(target)});
     if (!bytes || (movie.bytes && !steam_id(movie))) return {E::invalid_input};
-    if (const auto ready = prepare(r, transport); !ready.ok()) return ready;
+    if (const auto ready = prepare(r); !ready.ok()) return ready;
     ScratchLifetime lifetime{r};
-    auto result = public_metadata_exchange(r, transport, utf8_literal("store.steampowered.com"),
+    auto result = public_metadata_exchange(r, utf8_literal("store.steampowered.com"),
         {reinterpret_cast<const char*>(target), bytes}, 128 * 1024);
     if (!result.ok()) return result;
     Slice<u32> scratch{};
@@ -405,7 +377,7 @@ EmbedResolveResult steam_resolve(EmbedResolver* r, Utf8View app, Utf8View movie,
     EmbedStreamLocation location{};
     const Utf8View url{manifest.url, manifest.url_bytes};
     if (!steam_manifest_location(url, app, &location)) return {E::malformed};
-    result = public_metadata_exchange(r, transport, location.host, location.target, 64 * 1024);
+    result = public_metadata_exchange(r, location.host, location.target, 64 * 1024);
     if (!result.ok()) return result;
     DashManifest selected{};
     const auto parsed = dash_manifest_parse(response_text(r), height, &selected);
@@ -418,17 +390,16 @@ EmbedResolveResult steam_resolve(EmbedResolver* r, Utf8View app, Utf8View movie,
 }
 void embed_resolver_release(EmbedResolver* r) noexcept {
     if (r->https.winsock) update_https_release(&r->https);
-    if (r->response.committed) secure_clear_bytes(r->response.base, r->response.committed);
     reserved_bytes_release(&r->response);
     reserved_bytes_release(&r->structurals);
-    secure_clear_bytes(&r->bootstrap, sizeof(r->bootstrap));
+    reset_value(&r->bootstrap);
     r->response_bytes = 0;
 }
 static EmbedResolveResult hls_media_resolve(EmbedResolver* r,u16 height,u64 now,
-    ProgressiveVideoFetch* video,ProgressiveVideoFetch* audio,const EmbedResolveTransport& transport,bool live,bool youtube,const Utf8View& base = {}) noexcept {
+    ProgressiveVideoFetch* video,ProgressiveVideoFetch* audio,bool live,bool youtube,const Utf8View& base = {}) noexcept {
     using E=EmbedPlayerError;
     const bool vimeo = base.bytes != 0;
-    struct Urls { EmbedStream video{},audio{}; ~Urls() noexcept {wipe(this,sizeof(*this));} } urls;
+    struct Urls { EmbedStream video{},audio{}; } urls;
     EmbedResolveResult result{E::none,UpdateTransportError::none,200};
     const auto locate=[&](const Utf8View& url,EmbedStreamLocation* out) noexcept {
         if (vimeo) return vimeo_location(url, true, out);
@@ -437,7 +408,7 @@ static EmbedResolveResult hls_media_resolve(EmbedResolver* r,u16 height,u64 now,
     };
     const auto exchange=[&](const Utf8View& host,const Utf8View& path,u32 limit) noexcept {
         const HttpsHeader header{utf8_literal("User-Agent"),youtube?kAgent:utf8_literal("Mozilla/5.0")};
-        return fetch(r,transport,host,path,limit,{{&header,1}});
+        return fetch(r, host, path, limit,{{&header,1}});
     };
     // Reuse retired JSON scratch to retain this small master during bounded
     // quality fallback. It never needs another request or allocation.
@@ -507,7 +478,7 @@ namespace {
 // Leaves one bounded metadata response for parsing. Numeric widgets must bind
 // the discovered canonical page back to their numeric identity in the parser.
 EmbedResolveResult soundcloud_page(EmbedResolver* r, const Utf8View& page, bool collection, const Slice<char>& decoded,
-    SoundcloudCollectionLocator* out, EmbedResolveTransport& transport) noexcept {
+    SoundcloudCollectionLocator* out) noexcept {
     using E = EmbedPlayerError;
     SoundcloudCollectionLocator locator{};
     if (collection) locator = soundcloud_collection_locator(page, decoded);
@@ -516,13 +487,13 @@ EmbedResolveResult soundcloud_page(EmbedResolver* r, const Utf8View& page, bool 
         locator = {track.path, track.id};
     }
     if (!locator.path.bytes && !locator.id) return {E::invalid_input};
-    if (const auto ready = prepare(r, transport); !ready.ok()) return ready;
+    if (const auto ready = prepare(r); !ready.ok()) return ready;
     if (locator.id) {
         char widget[128]; ProtocolWriter writer{{reinterpret_cast<u8*>(widget), sizeof(widget)}, 0};
         if (!protocol_writer_append_literal(&writer, "/player/?url=https%3A%2F%2Fapi.soundcloud.com%2F") ||
             !(collection ? protocol_writer_append_literal(&writer, "playlists%2F") : protocol_writer_append_literal(&writer, "tracks%2F")) ||
             !protocol_writer_append_u64(&writer, locator.id)) return {E::capacity};
-        auto result = public_metadata_exchange(r, transport, utf8_literal("w.soundcloud.com"), {widget, writer.used}, 65536);
+        auto result = public_metadata_exchange(r, utf8_literal("w.soundcloud.com"), {widget, writer.used}, 65536);
         if (!result.ok()) return result;
         EmbedStream canonical{};
         result.error = soundcloud_widget_page(response_text(r), &canonical, collection);
@@ -533,21 +504,19 @@ EmbedResolveResult soundcloud_page(EmbedResolver* r, const Utf8View& page, bool 
         copy_bytes(decoded.data, path.data, path.bytes); locator.path = {decoded.data, path.bytes};
     }
     *out = locator;
-    return public_metadata_exchange(r, transport, utf8_literal("soundcloud.com"), locator.path, 512 * 1024);
+    return public_metadata_exchange(r, utf8_literal("soundcloud.com"), locator.path, 512 * 1024);
 }
-} // namespace
-static EmbedResolveResult track_title_resolve(EmbedResolver* r, u64 track, const Utf8View& video, MediaTrackTitle* out,
-    const EmbedResolveTransport& caller_transport) noexcept {
-    EmbedResolveTransport transport = caller_transport;
+}
+static EmbedResolveResult track_title_resolve(EmbedResolver* r, u64 track, const Utf8View& video, MediaTrackTitle* out) noexcept {
     using E = EmbedPlayerError;
     if (!track && video.bytes != 11) return {E::invalid_input};
-    if (const auto ready = prepare(r, transport); !ready.ok()) return ready;
+    if (const auto ready = prepare(r); !ready.ok()) return ready;
     ScratchLifetime lifetime{r};
     char path[160]; ProtocolWriter writer{{reinterpret_cast<u8*>(path), sizeof(path)}, 0};
     if (video.bytes) {
         if (!protocol_writer_append_literal(&writer, "/oembed?format=json&url=https%3A%2F%2Fwww.youtube.com%2Fwatch%3Fv%3D") || !protocol_writer_append_bytes(&writer, reinterpret_cast<const u8*>(video.data), video.bytes)) return {E::capacity};
     } else if (!protocol_writer_append_literal(&writer, "/oembed?format=json&url=https%3A%2F%2Fapi.soundcloud.com%2Ftracks%2F") || !protocol_writer_append_u64(&writer, track)) return {E::capacity};
-    auto result = public_metadata_exchange(r, transport, video.bytes ? utf8_literal("www.youtube.com") : utf8_literal("soundcloud.com"), {path, writer.used}, 32768);
+    auto result = public_metadata_exchange(r, video.bytes ? utf8_literal("www.youtube.com") : utf8_literal("soundcloud.com"), {path, writer.used}, 32768);
     if (!result.ok()) return result;
     Slice<u32> scratch{};
     if (!index_scratch(r, 8192u, &scratch)) return {E::capacity};
@@ -555,21 +524,21 @@ static EmbedResolveResult track_title_resolve(EmbedResolver* r, u64 track, const
     result.error = video.bytes ? youtube_track_title(json, video, scratch, out) : soundcloud_track_title(json, track, scratch, out);
     return result;
 }
-EmbedResolveResult soundcloud_title_resolve(EmbedResolver* r, u64 track, MediaTrackTitle* out, EmbedResolveTransport t) noexcept { return track_title_resolve(r, track, {}, out, t); }
-EmbedResolveResult youtube_title_resolve(EmbedResolver* r, Utf8View video, MediaTrackTitle* out, EmbedResolveTransport t) noexcept { return track_title_resolve(r, 0, video, out, t); }
+EmbedResolveResult soundcloud_title_resolve(EmbedResolver* r, u64 track, MediaTrackTitle* out) noexcept { return track_title_resolve(r, track, {}, out); }
+EmbedResolveResult youtube_title_resolve(EmbedResolver* r, Utf8View video, MediaTrackTitle* out) noexcept { return track_title_resolve(r, 0, video, out); }
 
 EmbedResolveResult youtube_collection_resolve(EmbedResolver* r, Utf8View page, Utf8View continuation,
-    YoutubeCollectionPage* out, EmbedResolveTransport transport, MediaTrackTitleSink sink) noexcept {
+    YoutubeCollectionPage* out, MediaTrackTitleSink sink) noexcept {
     using E = EmbedPlayerError;
     const auto locator = youtube_collection_locator(page);
     if (!locator.list.bytes || continuation.bytes > 16384) return {E::invalid_input};
-    if (const auto ready = prepare(r, transport); !ready.ok()) return ready;
+    if (const auto ready = prepare(r); !ready.ok()) return ready;
     ScratchLifetime lifetime{r};
     constexpr auto host = utf8_literal("music.youtube.com");
     const HttpsHeader headers[]{{utf8_literal("User-Agent"), kAgent}, {utf8_literal("Cookie"), utf8_literal("SOCS=CAI")},
         {utf8_literal("Content-Type"), utf8_literal("application/json")}, {utf8_literal("Origin"), utf8_literal("https://music.youtube.com")}};
     if (!r->music_version_bytes) {
-        const auto fetched = fetch(r, transport, host, utf8_literal("/"), kResponseLimit, {{headers, 2}});
+        const auto fetched = fetch(r, host, utf8_literal("/"), kResponseLimit, {{headers, 2}});
         if (!fetched.ok()) return fetched;
         constexpr auto marker = utf8_literal("\"INNERTUBE_CLIENT_VERSION\":\"");
         const auto* data = reinterpret_cast<const char*>(r->response.base);
@@ -612,7 +581,7 @@ EmbedResolveResult youtube_collection_resolve(EmbedResolver* r, Utf8View page, U
     if (continuation.bytes) ok = ok && protocol_writer_append_literal(&path, "&continuation=") && protocol_writer_append_percent_encoded(&path, continuation);
     if (!ok) return {E::capacity};
     HttpsExchangeOptions options{{headers, 4}}; options.body = {body, writer.used};
-    auto result = fetch(r, transport, host, {reinterpret_cast<const char*>(target), path.used}, kResponseLimit, options);
+    auto result = fetch(r, host, {reinterpret_cast<const char*>(target), path.used}, kResponseLimit, options);
     if (!result.ok()) {
         if (result.status == 400) r->music_version_bytes = 0;
         return result;
@@ -624,7 +593,7 @@ EmbedResolveResult youtube_collection_resolve(EmbedResolver* r, Utf8View page, U
 }
 
 EmbedResolveResult soundcloud_batch_titles_resolve(EmbedResolver* r, const SoundcloudTitleBatch& batch, u16 preferred,
-    MediaTrackTitleSink sink, EmbedResolveTransport transport) noexcept {
+    MediaTrackTitleSink sink) noexcept {
     using E = EmbedPlayerError;
     if (!batch.count || batch.count > 50) return {E::invalid_input};
     for (char c : batch.client) if (!ascii_is_alnum(c)) return {E::invalid_input};
@@ -638,20 +607,20 @@ EmbedResolveResult soundcloud_batch_titles_resolve(EmbedResolver* r, const Sound
     }
     ok = ok && protocol_writer_append_literal(&path,"&client_id=") && protocol_writer_append_bytes(&path,reinterpret_cast<const u8*>(batch.client),32);
     if (!ok) return {E::invalid_input};
-    if (const auto ready = prepare(r, transport); !ready.ok()) return ready;
+    if (const auto ready = prepare(r); !ready.ok()) return ready;
     ScratchLifetime lifetime{r};
-    auto result=public_metadata_exchange(r,transport,utf8_literal("api-v2.soundcloud.com"),{target,path.used},512*1024);
+    auto result=public_metadata_exchange(r, utf8_literal("api-v2.soundcloud.com"),{target,path.used},512*1024);
     if (!result.ok()) return result;
     Slice<u32> scratch{};
     if (!index_scratch(r,128u*1024u,&scratch)) return {E::capacity};
     result.error=soundcloud_batch_titles(response_text(r),batch,preferred,scratch,sink);
     return result;
 }
-EmbedResolveResult apple_music_collection_resolve(EmbedResolver* r, Utf8View page, u16* count, AppleMusicCollectionSink sink, EmbedResolveTransport transport) noexcept {
+EmbedResolveResult apple_music_collection_resolve(EmbedResolver* r, Utf8View page, u16* count, AppleMusicCollectionSink sink) noexcept {
     using E=EmbedPlayerError;
     const auto collection=apple_music_collection_locator(page);
     if (!collection.id.bytes) return {E::invalid_input};
-    if (const auto ready = prepare(r, transport); !ready.ok()) return ready;
+    if (const auto ready = prepare(r); !ready.ok()) return ready;
     ScratchLifetime lifetime{r};
     Slice<u32> scratch{};
     u8 target[2048];
@@ -659,7 +628,7 @@ EmbedResolveResult apple_music_collection_resolve(EmbedResolver* r, Utf8View pag
         const u32 start=apple_music_track_target(collection.id,collection.country,{target,sizeof(target)});
         ProtocolWriter path{{target,sizeof(target)},start};
         if (!start || !protocol_writer_append_literal(&path,"&entity=song&limit=200")) return {E::invalid_input};
-        auto result=public_metadata_exchange(r,transport,utf8_literal("itunes.apple.com"),{reinterpret_cast<char*>(target),path.used},512*1024);
+        auto result=public_metadata_exchange(r, utf8_literal("itunes.apple.com"),{reinterpret_cast<char*>(target),path.used},512*1024);
         if (!result.ok()) return result;
         if (!index_scratch(r,128u*1024u,&scratch)) return {E::capacity};
         result.error=apple_music_album(response_text(r),collection.id,collection.country,scratch,count,sink); return result;
@@ -669,7 +638,7 @@ EmbedResolveResult apple_music_collection_resolve(EmbedResolver* r, Utf8View pag
     EmbedResolveResult result{};
     for (u32 hop=0;hop<2;++hop) {
         UpdateHttpResponse headers{};
-        result=public_metadata_exchange(r,transport,utf8_literal("music.apple.com"),{reinterpret_cast<char*>(target),target_bytes},2*1024*1024,&headers);
+        result=public_metadata_exchange(r, utf8_literal("music.apple.com"),{reinterpret_cast<char*>(target),target_bytes},2*1024*1024,&headers);
         if (result.ok()) break;
         if (hop || result.transport_error!=UpdateTransportError::none ||
             (headers.status!=301 && headers.status!=302 && headers.status!=307 && headers.status!=308) || headers.location_bytes>sizeof(headers.location)) return result;
@@ -694,7 +663,7 @@ EmbedResolveResult apple_music_collection_resolve(EmbedResolver* r, Utf8View pag
         if (!any) continue;
         ok=ok && protocol_writer_append_literal(&path,"&country=") && protocol_writer_append_byte(&path,ascii_lower(collection.country.data[0])) && protocol_writer_append_byte(&path,ascii_lower(collection.country.data[1]));
         if (!ok) return {E::capacity};
-        result=public_metadata_exchange(r,transport,utf8_literal("itunes.apple.com"),{reinterpret_cast<char*>(target),path.used},512*1024);
+        result=public_metadata_exchange(r, utf8_literal("itunes.apple.com"),{reinterpret_cast<char*>(target),path.used},512*1024);
         if (!result.ok()) return result;
         if (!index_scratch(r,128u*1024u,&scratch)) return {E::capacity};
         result.error=apple_music_preview_batch(response_text(r),ids,static_cast<u16>(first),collection.country,scratch,sink);
@@ -703,11 +672,11 @@ EmbedResolveResult apple_music_collection_resolve(EmbedResolver* r, Utf8View pag
     *count=playlist.count; return result;
 }
 EmbedResolveResult soundcloud_collection_resolve(EmbedResolver* r, Utf8View page, Slice<u64> tracks,
-    SoundcloudCollection* out, EmbedResolveTransport transport, MediaTrackTitleSink sink) noexcept {
+    SoundcloudCollection* out, MediaTrackTitleSink sink) noexcept {
     using E = EmbedPlayerError;
     ScratchLifetime lifetime{r};
     char decoded[1024]; SoundcloudCollectionLocator locator{};
-    auto result = soundcloud_page(r, page, true, {decoded, sizeof(decoded)}, &locator, transport);
+    auto result = soundcloud_page(r, page, true, {decoded, sizeof(decoded)}, &locator);
     if (!result.ok()) return result;
     Slice<u32> scratch{};
     if (!index_scratch(r, 128u * 1024u, &scratch)) return {E::capacity};
@@ -715,37 +684,36 @@ EmbedResolveResult soundcloud_collection_resolve(EmbedResolver* r, Utf8View page
         locator.path, locator.id, locator.start_track, scratch, tracks, out, sink);
     return result;
 }
-EmbedResolveResult soundcloud_resolve(EmbedResolver* r, Utf8View page, ProgressiveVideoFetch* audio,
-    EmbedResolveTransport transport) noexcept {
+EmbedResolveResult soundcloud_resolve(EmbedResolver* r, Utf8View page, ProgressiveVideoFetch* audio) noexcept {
     using E = EmbedPlayerError;
     ScratchLifetime lifetime{r};
     char decoded[1024]; SoundcloudCollectionLocator locator{};
-    auto result = soundcloud_page(r, page, false, {decoded, sizeof(decoded)}, &locator, transport);
+    auto result = soundcloud_page(r, page, false, {decoded, sizeof(decoded)}, &locator);
     if (!result.ok()) return result;
-    struct Url { EmbedStream value{}; ~Url() noexcept { wipe(this, sizeof(*this)); } } url;
+    EmbedStream url{};
     Slice<u32> scratch{};
     if (!index_scratch(r, 128u * 1024u, &scratch)) return {E::capacity};
     result.error = soundcloud_track_request(response_text(r), locator.path,
-        scratch, &url.value, locator.id);
+        scratch, &url, locator.id);
     if (!result.ok()) return result;
     constexpr u32 origin = sizeof("https://api-v2.soundcloud.com") - 1;
-    result = public_metadata_exchange(r, transport, utf8_literal("api-v2.soundcloud.com"), {url.value.url + origin, url.value.url_bytes - origin}, 8192);
+    result = public_metadata_exchange(r, utf8_literal("api-v2.soundcloud.com"), {url.url + origin, url.url_bytes - origin}, 8192);
     if (!result.ok()) return result;
     result.error = soundcloud_manifest(response_text(r),
-        scratch, &url.value);
+        scratch, &url);
     if (!result.ok()) return result;
     EmbedStreamLocation location{};
-    if (!soundcloud_location({url.value.url, url.value.url_bytes}, true, &location)) return {E::malformed};
-    result = public_metadata_exchange(r, transport, location.host, location.target, 65536);
-    if (result.ok() && !progressive_video_fetch_begin_hls(audio, {url.value.url, url.value.url_bytes},
+    if (!soundcloud_location({url.url, url.url_bytes}, true, &location)) return {E::malformed};
+    result = public_metadata_exchange(r, location.host, location.target, 65536);
+    if (result.ok() && !progressive_video_fetch_begin_hls(audio, {url.url, url.url_bytes},
         response_text(r), true)) result.error = E::unsupported;
     return result;
 }
 EmbedResolveResult vimeo_resolve(EmbedResolver* r, Utf8View id, u16 height, u64 now,
-    ProgressiveVideoFetch* video, ProgressiveVideoFetch* audio, EmbedResolveTransport transport, Utf8View privacy_hash) noexcept {
+    ProgressiveVideoFetch* video, ProgressiveVideoFetch* audio, Utf8View privacy_hash) noexcept {
     using E = EmbedPlayerError;
     if (!steam_id(id) || !now || (privacy_hash.bytes && !vimeo_privacy_hash(privacy_hash))) return {E::invalid_input};
-    if (const auto ready = prepare(r, transport); !ready.ok()) return ready;
+    if (const auto ready = prepare(r); !ready.ok()) return ready;
     ScratchLifetime lifetime{r};
     char path[32] = "/video/";
     copy_bytes(path + 7, id.data, id.bytes);
@@ -755,57 +723,57 @@ EmbedResolveResult vimeo_resolve(EmbedResolver* r, Utf8View id, u16 height, u64 
         copy_bytes(path + path_bytes + 3, privacy_hash.data, privacy_hash.bytes);
         path_bytes += 3 + privacy_hash.bytes;
     }
-    auto result = public_metadata_exchange(r, transport, utf8_literal("player.vimeo.com"), {path, path_bytes}, 128 * 1024);
+    auto result = public_metadata_exchange(r, utf8_literal("player.vimeo.com"), {path, path_bytes}, 128 * 1024);
     if (!result.ok()) return result;
     Slice<u32> scratch{};
     if (!index_scratch(r, ~u32{0}, &scratch)) return {E::capacity};
-    struct Manifest { EmbedStream value{}; ~Manifest() noexcept { wipe(this, sizeof(*this)); } } manifest;
-    result.error = vimeo_video_manifest(response_text(r), id, scratch, &manifest.value, privacy_hash);
+    EmbedStream manifest{};
+    result.error = vimeo_video_manifest(response_text(r), id, scratch, &manifest, privacy_hash);
     if (!result.ok()) return result;
-    const Utf8View url{manifest.value.url, manifest.value.url_bytes};
+    const Utf8View url{manifest.url, manifest.url_bytes};
     EmbedStreamLocation location{};
     if (!vimeo_location(url, true, &location)) return {E::unsupported};
-    result = public_metadata_exchange(r, transport, location.host, location.target, 64 * 1024);
+    result = public_metadata_exchange(r, location.host, location.target, 64 * 1024);
     if (!result.ok()) return result;
-    return hls_media_resolve(r, height, now, video, audio, transport, false, false, url);
+    return hls_media_resolve(r, height, now, video, audio, false, false, url);
 }
 EmbedResolveResult twitch_hls_resolve(EmbedResolver* r, Utf8View id, u16 height, u64 now,
-    ProgressiveVideoFetch* video, ProgressiveVideoFetch* audio, EmbedResolveTransport transport, bool live) noexcept {
+    ProgressiveVideoFetch* video, ProgressiveVideoFetch* audio, bool live) noexcept {
     using E = EmbedPlayerError;
     u8 body[512]; const u32 bytes = twitch_playback_body(id, {body, sizeof(body)}, live);
     if (!bytes || !now) return {E::invalid_input};
-    if (const auto ready = prepare(r, transport); !ready.ok()) return ready;
+    if (const auto ready = prepare(r); !ready.ok()) return ready;
     ScratchLifetime lifetime{r};
     const auto exchange = [&](const Utf8View& host, const Utf8View& path, u32 limit, bool token = false) noexcept {
-        return fetch(r, transport, host, path, limit, {{kBrowserHeaders, token ? 3u : 1u}, {body, token ? bytes : 0u}});
+        return fetch(r, host, path, limit, {{kBrowserHeaders, token ? 3u : 1u}, {body, token ? bytes : 0u}});
     };
     auto result = exchange(utf8_literal("gql.twitch.tv"), utf8_literal("/gql"), 64 * 1024, true);
     if (!result.ok()) return result;
     Slice<u32> scratch{};
     if (!index_scratch(r, 64u * 1024u, &scratch)) return {E::capacity};
-    struct Urls { EmbedStream manifest{}, video{}, audio{}; ~Urls() noexcept { wipe(this, sizeof(*this)); } } urls;
+    struct Urls { EmbedStream manifest{}, video{}, audio{}; } urls;
     result.error = twitch_playback_manifest(response_text(r), id, now,
         scratch, &urls.manifest, live);
     if (!result.ok()) return result;
     constexpr u32 usher_origin = sizeof("https://usher.ttvnw.net") - 1;
     result = exchange(utf8_literal("usher.ttvnw.net"), {urls.manifest.url + usher_origin, urls.manifest.url_bytes - usher_origin}, 64 * 1024);
     if (!result.ok()) return result;
-    result = hls_media_resolve(r,height,now,video,audio,transport,live,false);
+    result = hls_media_resolve(r,height,now,video,audio,live,false);
     // A live playlist is a changing snapshot. Unsupported contents must not
     // permanently negative-cache the channel URL after this snapshot expires.
     if (live && result.error == E::unsupported) result.error = E::unavailable;
     return result;
 }
 EmbedResolveResult youtube_hls_resolve(EmbedResolver* r,Utf8View manifest,u16 height,u64 now,
-    ProgressiveVideoFetch* video,ProgressiveVideoFetch* audio,EmbedResolveTransport transport) noexcept {
+    ProgressiveVideoFetch* video,ProgressiveVideoFetch* audio) noexcept {
     using E=EmbedPlayerError;EmbedStreamLocation location{};
     if(!now || !embed_stream_location(CdnHost::youtube_playlist,manifest,&location) ||
         !utf8_starts_with(location.target,utf8_literal("/api/manifest/hls_variant/"))) return {E::invalid_input};
-    if (const auto ready = prepare(r, transport); !ready.ok()) return ready;
+    if (const auto ready = prepare(r); !ready.ok()) return ready;
     ScratchLifetime lifetime{r};
     static constexpr HttpsHeader header{utf8_literal("User-Agent"), kAgent};
-    auto fetched = fetch(r, transport, location.host, location.target, 65536, {{&header, 1}});
+    auto fetched = fetch(r, location.host, location.target, 65536, {{&header, 1}});
     if (!fetched.ok()) { fetched.retry_after_seconds = 0; return fetched; }
-    return hls_media_resolve(r,height,now,video,audio,transport,true,true);
+    return hls_media_resolve(r,height,now,video,audio,true,true);
 }
-} // namespace maicord
+}

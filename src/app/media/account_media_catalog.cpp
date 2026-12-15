@@ -5,11 +5,9 @@ RestClientSubmitResult account_media_catalog(RestClient* rest,
                                              AccountMediaCatalogOperation operation,
                                              const MediaCatalogQuery* query,
                                              u64 request_id) noexcept {
-    if (!rest || !request_id)
-        return {RestClientSubmitError::invalid_input};
+    if (!rest || !request_id) return {RestClientSubmitError::invalid_input};
     if (operation == AccountMediaCatalogOperation::cancel) {
-        if (query)
-            return {RestClientSubmitError::invalid_input};
+        if (query) return {RestClientSubmitError::invalid_input};
         return rest_client_cancel_result(rest, request_id);
     }
     if (operation != AccountMediaCatalogOperation::submit || !query)
@@ -34,4 +32,4 @@ RestClientSubmitResult account_media_catalog(RestClient* rest,
         request_id,
         false);
 }
-} // namespace maicord
+}

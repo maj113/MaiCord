@@ -31,4 +31,4 @@ ReceivedAttachmentOpenResult received_attachment_open_resume(
 // True when `url` is a signed CDN attachment URL whose path names exactly this origin channel and
 // attachment: never another file, channel or host.
 bool received_attachment_url_current(const Utf8View& url, u64 origin_channel, u64 attachment_id) noexcept;
-} // namespace maicord
+}

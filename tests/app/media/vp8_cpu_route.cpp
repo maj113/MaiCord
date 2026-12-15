@@ -12,17 +12,11 @@
 #include "maicord/render/media/atlas_gpu.hpp"
 #include "../../fixtures/webp_fixture.hpp"
 #include "../../support/media_fixture.hpp"
-#include "../../support/test_output.hpp"
+#include "../../support/test_check.hpp"
 #include "../../support/transport_test_shared.hpp"
 
 namespace maicord {
 namespace {
-
-u32 g_failures = 0;
-
-void check(bool condition, const char* label) noexcept {
-    test_check(&g_failures, condition, label);
-}
 
 u8 g_encoded[17'000];
 alignas(16) u8 g_scanlines[64 * 1024];
@@ -50,8 +44,7 @@ void run() noexcept {
     GpuDevice* device = nullptr;
     GpuContext* context = nullptr;
     check(gpu_ok(gpu_device_create(&device, &context)) && device, "device creation");
-    if (!device)
-        return;
+    if (!device) return;
     const bool vp8_gpu = media_atlas_gpu_vp8_supported(gpu_caps(device));
     test_write_metric("caps max_compute_invocations=", gpu_caps(device).max_compute_invocations);
     check(!vp8_gpu, "a 128-invocation device has no GPU VP8 path");
@@ -93,7 +86,6 @@ void run() noexcept {
     check(with_alpha.decoded() && with_alpha.decode.frame.has_alpha && with_alpha.alpha.count == 0 && alpha_exact,
           "a lossy animation frame's ALPH plane applies on the CPU");
 
-    // The GPU path for comparison: the same still becomes a VP8 keyframe for the renderer.
     g_pipeline.vp8_on_cpu = false;
     CdnStaticWebpResult gpu{};
     cdn_media_pipeline_admit_static_webp(&gpu, &g_pipeline, media_asset_custom_emoji(3, false),

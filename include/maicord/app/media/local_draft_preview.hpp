@@ -6,12 +6,7 @@
 #include "maicord/gpu/gpu.hpp"
 
 namespace maicord {
-enum class AccountLocalPreviewOperation : u8 {
-    request,
-    retire,
-    uploaded,
-    presented,
-};
+enum class AccountLocalPreviewOperation : u8 { request, retire, uploaded, presented };
 // Retire carries only key/owner_scope/owner_generation; all source fields are
 // zero. Cancellation never follows a caller-owned path or source pointer.
 // Uploaded carries the same exact owner plus lease_serial, with no source.
@@ -27,7 +22,6 @@ struct AccountMediaLocalPreviewRequest {
     MediaAssetKey key;
     u64 owner_scope;
     u32 owner_generation;
-    u32 reserved;
     // Composer MP4/MOV posters decode their first frame on this device. It is
     // borrowed from the host and must outlive account stop; null leaves video
     // tiles on their file icon. Image previews ignore it.
@@ -67,7 +61,7 @@ constexpr u64 local_draft_preview_thumbnail_limit(MediaAttachmentFormat format) 
 }
 __declspec(noinline) inline bool local_draft_preview_request_valid(
     const AccountMediaLocalPreviewRequest& r) noexcept {
-    if (r.reserved || r.lease_serial || !r.owner_scope || !r.owner_generation ||
+    if (r.lease_serial || !r.owner_scope || !r.owner_generation ||
         r.key.kind != MediaAssetKind::local_draft_preview || !media_asset_key_valid(r.key) ||
         !r.snapshot.bytes ||
         r.snapshot.bytes > (local_draft_preview_thumbnail(r.key)
@@ -79,8 +73,7 @@ __declspec(noinline) inline bool local_draft_preview_request_valid(
     if (r.content.ops || r.content.bytes || !r.path.data || !r.path.count || r.path.count > kLocalDraftPreviewPathMaximum)
         return false;
     for (u32 i = 0; i < r.path.count; ++i)
-        if (!r.path[i])
-            return false;
+        if (!r.path[i]) return false;
     return true;
 }
 inline bool local_draft_preview_snapshot_equal(const FileSnapshot& a, const FileSnapshot& b) noexcept {
@@ -89,4 +82,4 @@ inline bool local_draft_preview_snapshot_equal(const FileSnapshot& a, const File
            a.identity.reserved == b.identity.reserved;
 }
 static_assert(sizeof(AccountMediaLocalPreviewRequest) == 120);
-} // namespace maicord
+}

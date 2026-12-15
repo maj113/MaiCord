@@ -4,13 +4,7 @@
 
 namespace maicord {
 struct RestClientResponse;
-enum class MediaUrlState : u8 {
-    empty,
-    queued,
-    pending,
-    ready,
-    failed
-};
+enum class MediaUrlState : u8 { empty, queued, pending, ready, failed };
 // 32 bytes, so a slot and its entry convert by a shift.
 struct alignas(32) MediaUrlEntry {
     u64 last_used_ms;
@@ -47,4 +41,4 @@ MediaUrlEntry* media_url_next(MediaUrlResolver* resolver, u64 now_ms) noexcept;
 void media_url_complete(MediaUrlResolver* resolver, const RestClientResponse& response,
                         const Utf8View& body, u64 now_ms, u64 now_seconds) noexcept;
 u64 media_url_next_wake(const MediaUrlResolver& resolver) noexcept;
-} // namespace maicord
+}

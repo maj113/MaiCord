@@ -4,16 +4,13 @@ namespace maicord {
 RestClientSubmitResult account_frecency_settings(RestClient* rest, AccountGifFavoritesOperation operation,
                                                  ConstSlice<u8> patch, u64 request) noexcept {
     const RestClientSubmitResult invalid{RestClientSubmitError::invalid_input};
-    if (!rest || !request)
-        return invalid;
+    if (!rest || !request) return invalid;
     if (operation == AccountGifFavoritesOperation::cancel) {
-        if (patch.count)
-            return invalid;
+        if (patch.count) return invalid;
         return rest_client_cancel_result(rest, request);
     }
     const bool update = operation == AccountGifFavoritesOperation::update;
-    if (operation > AccountGifFavoritesOperation::update || update != (patch.count != 0))
-        return invalid;
+    if (operation > AccountGifFavoritesOperation::update || update != (patch.count != 0)) return invalid;
     static constexpr char target[] = "/api/v9/users/@me/settings-proto/2";
     return rest_client_submit_user_settings(
         rest,
@@ -26,4 +23,4 @@ RestClientSubmitResult account_frecency_settings(RestClient* rest, AccountGifFav
          update},
         kRestClientMaximumResponseBytes);
 }
-} // namespace maicord
+}

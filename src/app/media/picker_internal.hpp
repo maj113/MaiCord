@@ -50,7 +50,7 @@ void sticker_store_clear() noexcept;
 MediaAttachmentFormat format(const MediaCatalogItem& item) noexcept;
 MediaAssetKey catalog_key(u64 id, u32 generation, const MediaCatalogItem& item) noexcept;
 
-} // namespace picker_detail
+}
 
 struct ApplicationMediaPicker {
     MessageComposer edit;
@@ -78,6 +78,10 @@ struct ApplicationMediaPicker {
     u64 scope, account_id, channel_id, guild_id, submitted_id, submitted_generation;
     u64 due_at, blink_at, hover_at, edit_identity;
     u32 generation, held_key, retries;
+#if defined(MAICORD_TOUCH_SHELL)
+    i32 scan_row; // the grid's scroll in rows when it last asked the media pump for a scan
+    float synchronized_scroll; // the grid's scroll at the last frame: it moves, or rests
+#endif
     MediaCatalogOperation operation, submitted_operation;
     UiMediaPickerKind kind;
     UiMediaPickerPhase phase;
@@ -101,7 +105,11 @@ struct ApplicationMediaPicker {
     // into the profile popout's message field (field_owner: the profile's user, the frecency owner).
     bool field_mode;
     u64 field_owner;
-    // Server sticker sections of the guild bank; labels live in its text.
+#if defined(__ANDROID__)
+    // The field popout chooses the double tap's reaction (Discord's "Choose double tap emoji"): the chosen emoji is
+    // saved to the synced settings instead of inserted.
+    bool double_tap;
+#endif
     struct StickerServer {
         u64 id;
         Utf8View label;
@@ -132,13 +140,16 @@ struct ApplicationMediaPicker {
     // Each shown sticker's "Similar to: <match>" line.
     u16 inline_note_bytes[kUiInlineResultsStickerLimit];
     char inline_notes[kUiInlineResultsStickerLimit][160];
-    // The next frame of the strip's page animation; zero when none runs.
-    u64 page_at;
     // This account's /gif results by query, most recent first; gif may borrow
     // one, so a bank is freed only once neither holds it.
     CatalogBank* inline_cache[kInlineGifCacheCapacity];
     u16 inline_cache_query_bytes[kInlineGifCacheCapacity];
     char inline_cache_query[kInlineGifCacheCapacity][kMediaCatalogMaximumQueryBytes];
+#if defined(__ANDROID__)
+    // The composer's media sheet (src/app/android/media_sheet.cpp): the gallery variant over its tiles, which keeps
+    // the expression picker's tab and query.
+    bool gallery;
+#endif
 };
 
 namespace picker_detail {
@@ -189,5 +200,5 @@ bool switch_tab(ApplicationMediaPicker& p, UiMediaPickerKind kind) noexcept;
 bool activate(ApplicationMediaPicker& p, const UiMediaPickerTarget& target, bool insert = false) noexcept;
 void revoke_capture(ApplicationMediaPicker&) noexcept;
 
-} // namespace picker_detail
-} // namespace maicord::app_detail
+}
+}

@@ -1,4 +1,5 @@
 #include "maicord/app/media/guild_image.hpp"
+#include "maicord/app/media/local_preview_thumbnail.hpp"
 #include "maicord/core/byte_order.hpp"
 #include "maicord/core/memory.hpp"
 #include "maicord/core/scratch_pages.hpp"
@@ -6,7 +7,6 @@
 #include "maicord/platform/desktop/clipboard_image.hpp"
 #include "maicord/media/image/png.hpp"
 #include "../../media/image/png_common.hpp"
-
 
 namespace maicord {
 namespace {
@@ -23,8 +23,7 @@ bool starts(const ConstSlice<u8>& s, u32 at, const char* text, u32 bytes) noexce
 // IHDR dimensions; an acTL chunk before the first IDAT marks APNG.
 Shape probe_png(ConstSlice<u8> s, bool* apng) noexcept {
     *apng = false;
-    if (s.count < 45 || byte_load_be32(s.data + 8) != 13 || !starts(s, 12, "IHDR", 4))
-        return {};
+    if (s.count < 45 || byte_load_be32(s.data + 8) != 13 || !starts(s, 12, "IHDR", 4)) return {};
     Shape shape{byte_load_be32(s.data + 16), byte_load_be32(s.data + 20), false, true};
     u64 at = 8;
     while (at + 12 <= s.count) {
@@ -34,8 +33,7 @@ Shape probe_png(ConstSlice<u8> s, bool* apng) noexcept {
             *apng = true;
             shape.animated = byte_load_be32(s.data + at + 8) > 1;
         }
-        if (bytes_equal(type, "IDAT", 4) || bytes_equal(type, "IEND", 4))
-            break;
+        if (bytes_equal(type, "IDAT", 4) || bytes_equal(type, "IEND", 4)) break;
         at += 12ull + length;
     }
     return shape.width && shape.height ? shape : Shape{};
@@ -43,18 +41,15 @@ Shape probe_png(ConstSlice<u8> s, bool* apng) noexcept {
 
 // Logical screen size; more than one image descriptor is an animation.
 inline Shape probe_gif(ConstSlice<u8> s) noexcept {
-    if (s.count < 14)
-        return {};
+    if (s.count < 14) return {};
     Shape shape{byte_load_le16(s.data + 6), byte_load_le16(s.data + 8), false, false};
     u64 at = 13;
-    if (s[10] & 0x80)
-        at += 3ull << ((s[10] & 7) + 1);
+    if (s[10] & 0x80) at += 3ull << ((s[10] & 7) + 1);
     const auto skip_blocks = [&]() noexcept {
         while (at < s.count) {
             const u8 length = s[static_cast<u32>(at)];
             ++at;
-            if (!length)
-                return true;
+            if (!length) return true;
             at += length;
         }
         return false;
@@ -62,40 +57,30 @@ inline Shape probe_gif(ConstSlice<u8> s) noexcept {
     u32 frames = 0;
     while (at < s.count) {
         const u8 tag = s[static_cast<u32>(at)];
-        if (tag == 0x3B)
-            break;
+        if (tag == 0x3B) break;
         if (tag == 0x21) {
             at += 2;
-            if (!skip_blocks())
-                return {};
+            if (!skip_blocks()) return {};
         } else if (tag == 0x2C) {
-            if (at + 10 > s.count)
-                return {};
+            if (at + 10 > s.count) return {};
             const u8 flags = s[static_cast<u32>(at + 9)];
             at += 10;
-            if (flags & 0x80)
-                at += 3ull << ((flags & 7) + 1);
+            if (flags & 0x80) at += 3ull << ((flags & 7) + 1);
             ++at; // LZW minimum code size
-            if (!skip_blocks())
-                return {};
-            if (++frames > 1)
-                break;
-        } else
-            return {};
+            if (!skip_blocks()) return {};
+            if (++frames > 1) break;
+        } else return {};
     }
     shape.animated = frames > 1;
     shape.ok = frames && shape.width && shape.height;
     return shape;
 }
 
-// The first start-of-frame segment.
 Shape probe_jpeg(ConstSlice<u8> s) noexcept {
-    if (s.count < 4 || s[0] != 0xFF || s[1] != 0xD8)
-        return {};
+    if (s.count < 4 || s[0] != 0xFF || s[1] != 0xD8) return {};
     u64 at = 2;
     while (at + 4 <= s.count) {
-        if (s[static_cast<u32>(at)] != 0xFF)
-            return {};
+        if (s[static_cast<u32>(at)] != 0xFF) return {};
         u8 marker = s[static_cast<u32>(at + 1)];
         if (marker == 0xFF) {
             ++at;
@@ -105,15 +90,12 @@ Shape probe_jpeg(ConstSlice<u8> s) noexcept {
             at += 2;
             continue;
         }
-        if (marker == 0xD9 || marker == 0xDA)
-            return {};
+        if (marker == 0xD9 || marker == 0xDA) return {};
         const u32 length = byte_load_be16(s.data + at + 2);
-        if (length < 2)
-            return {};
+        if (length < 2) return {};
         const bool frame = marker >= 0xC0 && marker <= 0xCF && marker != 0xC4 && marker != 0xC8 && marker != 0xCC;
         if (frame) {
-            if (at + 9 > s.count || length < 7)
-                return {};
+            if (at + 9 > s.count || length < 7) return {};
             Shape shape{byte_load_be16(s.data + at + 7), byte_load_be16(s.data + at + 5), false, true};
             return shape.width && shape.height ? shape : Shape{};
         }
@@ -123,17 +105,14 @@ Shape probe_jpeg(ConstSlice<u8> s) noexcept {
 }
 
 Shape probe_webp(ConstSlice<u8> s) noexcept {
-    if (s.count < 30)
-        return {};
+    if (s.count < 30) return {};
     const u8* data = s.data + 20;
     if (starts(s, 12, "VP8 ", 4)) {
-        if (data[3] != 0x9D || data[4] != 0x01 || data[5] != 0x2A)
-            return {};
+        if (data[3] != 0x9D || data[4] != 0x01 || data[5] != 0x2A) return {};
         return {byte_load_le16(data + 6) & 0x3FFFu, byte_load_le16(data + 8) & 0x3FFFu, false, true};
     }
     if (starts(s, 12, "VP8L", 4)) {
-        if (data[0] != 0x2F)
-            return {};
+        if (data[0] != 0x2F) return {};
         const u32 bits = byte_load_le32(data + 1);
         return {(bits & 0x3FFF) + 1, ((bits >> 14) & 0x3FFF) + 1, false, true};
     }
@@ -142,17 +121,14 @@ Shape probe_webp(ConstSlice<u8> s) noexcept {
     return {};
 }
 
-// A Lottie animation is a JSON object with layers.
 inline bool lottie(ConstSlice<u8> s) noexcept {
     u32 at = 0;
-    while (at < s.count && (s[at] == ' ' || s[at] == '\t' || s[at] == '\r' || s[at] == '\n'))
-        ++at;
+    while (at < s.count && (s[at] == ' ' || s[at] == '\t' || s[at] == '\r' || s[at] == '\n')) ++at;
     if (at >= s.count || s[at] != '{' || !utf8_validate({reinterpret_cast<const char*>(s.data), s.count}).valid)
         return false;
     static constexpr char key[] = "\"layers\"";
     for (u32 i = at; i + sizeof(key) - 1 <= s.count; ++i)
-        if (s[i] == '"' && bytes_equal(s.data + i, key, sizeof(key) - 1))
-            return true;
+        if (s[i] == '"' && bytes_equal(s.data + i, key, sizeof(key) - 1)) return true;
     return false;
 }
 
@@ -173,82 +149,40 @@ u8* allocate(u64 bytes) noexcept {
                                  : nullptr;
 }
 void release(u8* data) noexcept {
-    if (data)
-        pages_release(data);
+    if (data) pages_release(data);
 }
 
-// One straight-alpha RGBA8 pixel of decoded PNG scanlines.
-void pixel(const PngImage& image, const u8* scanlines, u32 x, u32 y, u32 rgba[4]) noexcept {
-    const u8* row = scanlines + static_cast<u64>(y) * image.row_stride + 1;
-    const u32 depth = image.bit_depth;
-    const auto packed = [&](u32 index) noexcept {
-        const u32 bit = index * depth;
-        return (row[bit >> 3] >> (8 - depth - (bit & 7))) & ((1u << depth) - 1);
-    };
-    // Sample `index` at full depth, and scaled to 8 bits.
-    const auto raw = [&](u32 index) noexcept {
-        return depth == 16 ? byte_load_be16(row + index * 2) : depth == 8 ? row[index] : packed(index);
-    };
-    const auto eight = [&](u32 index) noexcept {
-        return depth == 16 ? static_cast<u32>(row[index * 2])
-               : depth == 8 ? static_cast<u32>(row[index])
-                            : packed(index) * 255 / ((1u << depth) - 1);
-    };
-    switch (image.color_type) {
-    case 0:
-        rgba[0] = rgba[1] = rgba[2] = eight(x);
-        rgba[3] = raw(x) == image.transparent_gray ? 0 : 255;
-        break;
-    case 2:
-        rgba[0] = eight(x * 3);
-        rgba[1] = eight(x * 3 + 1);
-        rgba[2] = eight(x * 3 + 2);
-        rgba[3] = raw(x * 3) == image.transparent_red && raw(x * 3 + 1) == image.transparent_green &&
-                          raw(x * 3 + 2) == image.transparent_blue
-                      ? 0
-                      : 255;
-        break;
-    case 3: {
-        const u32 index = depth == 8 ? row[x] : packed(x);
-        const u32 color = index < image.palette_count ? image.palette_rgba[index] : 0;
-        rgba[0] = color & 0xFF;
-        rgba[1] = color >> 8 & 0xFF;
-        rgba[2] = color >> 16 & 0xFF;
-        rgba[3] = color >> 24;
-        break;
-    }
-    case 4:
-        rgba[0] = rgba[1] = rgba[2] = eight(x * 2);
-        rgba[3] = eight(x * 2 + 1);
-        break;
-    default:
-        for (u32 c = 0; c < 4; ++c)
-            rgba[c] = eight(x * 4 + c);
-        break;
-    }
-}
-
-// Area average of the crop rectangle into width x height, weighting colour
-// by alpha so transparent edges do not darken.
+// Area average of the crop rectangle into width x height, weighting colour by alpha so transparent edges do not
+// darken. `row` holds one source row as RGBA8, `sums` width * 4 entries.
 void resample(const PngImage& image, const u8* scanlines, u32 cx, u32 cy, u32 cw, u32 ch, u32 width, u32 height,
-              u8* output) noexcept {
+              u8* row, u64* sums, u8* output) noexcept {
+    const auto columns = [&](u32 dx, u32* x0, u32* x1) noexcept {
+        *x0 = cx + static_cast<u32>(static_cast<u64>(dx) * cw / width);
+        *x1 = maximum(*x0 + 1, cx + static_cast<u32>(static_cast<u64>(dx + 1) * cw / width));
+    };
     for (u32 dy = 0; dy < height; ++dy) {
         const u32 y0 = cy + static_cast<u32>(static_cast<u64>(dy) * ch / height);
         const u32 y1 = maximum(y0 + 1, cy + static_cast<u32>(static_cast<u64>(dy + 1) * ch / height));
-        for (u32 dx = 0; dx < width; ++dx) {
-            const u32 x0 = cx + static_cast<u32>(static_cast<u64>(dx) * cw / width);
-            const u32 x1 = maximum(x0 + 1, cx + static_cast<u32>(static_cast<u64>(dx + 1) * cw / width));
-            u64 sum[4]{}, count = 0;
-            for (u32 y = y0; y < y1; ++y)
-                for (u32 x = x0; x < x1; ++x) {
-                    u32 p[4];
-                    pixel(image, scanlines, x, y, p);
+        clear_bytes(sums, width * 4u * sizeof(u64));
+        for (u32 y = y0; y < y1; ++y) {
+            local_thumbnail_png_row(image, scanlines + static_cast<u64>(y) * image.row_stride + 1, row);
+            for (u32 dx = 0; dx < width; ++dx) {
+                u32 x0, x1;
+                columns(dx, &x0, &x1);
+                u64* sum = sums + dx * 4u;
+                for (const u8* p = row + x0 * 4u; p < row + x1 * 4u; p += 4) {
                     sum[0] += static_cast<u64>(p[0]) * p[3];
                     sum[1] += static_cast<u64>(p[1]) * p[3];
                     sum[2] += static_cast<u64>(p[2]) * p[3];
                     sum[3] += p[3];
-                    ++count;
                 }
+            }
+        }
+        for (u32 dx = 0; dx < width; ++dx) {
+            u32 x0, x1;
+            columns(dx, &x0, &x1);
+            const u64* sum = sums + dx * 4u;
+            const u64 count = u64{x1 - x0} * (y1 - y0);
             u8* out = output + (static_cast<u64>(dy) * width + dx) * 4;
             for (u32 c = 0; c < 3; ++c)
                 out[c] = sum[3] ? static_cast<u8>((sum[c] + sum[3] / 2) / sum[3]) : 0;
@@ -294,30 +228,23 @@ GuildImageInfo fail(GuildImageInfo info, GuildImageError error) noexcept {
     return info;
 }
 
-} // namespace
+}
 
 GuildImageKind guild_image_sniff(const ConstSlice<u8>& s) noexcept {
-    if (!s.count)
-        return GuildImageKind::none;
+    if (!s.count) return GuildImageKind::none;
     if (s.count >= 8 && bytes_equal(s.data, kPngSignature, 8)) {
         bool apng = false;
         probe_png(s, &apng);
         return apng ? GuildImageKind::apng : GuildImageKind::png;
     }
-    if (starts(s, 0, "GIF87a", 6) || starts(s, 0, "GIF89a", 6))
-        return GuildImageKind::gif;
-    if (s.count >= 3 && s[0] == 0xFF && s[1] == 0xD8 && s[2] == 0xFF)
-        return GuildImageKind::jpeg;
-    if (starts(s, 0, "RIFF", 4) && starts(s, 8, "WEBP", 4))
-        return GuildImageKind::webp;
+    if (starts(s, 0, "GIF87a", 6) || starts(s, 0, "GIF89a", 6)) return GuildImageKind::gif;
+    if (s.count >= 3 && s[0] == 0xFF && s[1] == 0xD8 && s[2] == 0xFF) return GuildImageKind::jpeg;
+    if (starts(s, 0, "RIFF", 4) && starts(s, 8, "WEBP", 4)) return GuildImageKind::webp;
     return lottie(s) ? GuildImageKind::lottie : GuildImageKind::none;
 }
 
 void guild_image_release(GuildImageBuffer* buffer) noexcept {
-    if (buffer->data) {
-        secure_clear_bytes(buffer->data, buffer->capacity);
-        release(buffer->data);
-    }
+    if (buffer->data) release(buffer->data);
     reset_value(buffer);
 }
 
@@ -334,8 +261,7 @@ GuildImageInfo guild_image_prepare(GuildImageProfile profile, ConstSlice<u8> sou
         return fail(info, GuildImageError::format);
     const u32 limit = guild_image_limit(profile);
     if (kind == GuildImageKind::lottie) {
-        if (source.count > limit)
-            return fail(info, GuildImageError::too_large);
+        if (source.count > limit) return fail(info, GuildImageError::too_large);
         info.animated = true;
         info.kind = kind;
         info.bytes = source.count;
@@ -343,8 +269,7 @@ GuildImageInfo guild_image_prepare(GuildImageProfile profile, ConstSlice<u8> sou
         return info;
     }
     const Shape shape = probe(kind, source);
-    if (!shape.ok)
-        return fail(info, GuildImageError::format);
+    if (!shape.ok) return fail(info, GuildImageError::format);
     info.source_width = shape.width;
     info.source_height = shape.height;
     info.animated = shape.animated;
@@ -363,8 +288,7 @@ GuildImageInfo guild_image_prepare(GuildImageProfile profile, ConstSlice<u8> sou
                                       shape.width > max_width || shape.height > max_height || source.count > limit ||
                                       (profile == GuildImageProfile::sticker && !exact_sticker));
     const auto as_is = [&]() noexcept {
-        if (source.count > limit)
-            return fail(info, GuildImageError::too_large);
+        if (source.count > limit) return fail(info, GuildImageError::too_large);
         if (profile == GuildImageProfile::sticker && !exact_sticker)
             return fail(info, GuildImageError::dimensions);
         info.kind = kind;
@@ -374,20 +298,17 @@ GuildImageInfo guild_image_prepare(GuildImageProfile profile, ConstSlice<u8> sou
         *prepared = {source, kind};
         return info;
     };
-    if (!needs)
-        return as_is();
+    if (!needs) return as_is();
     PngImage image{};
     if (!png_parse(source, &image).ok() || image.width != shape.width || image.height != shape.height)
         return source.count <= limit && profile != GuildImageProfile::sticker ? as_is()
                                                                               : fail(info, GuildImageError::decode);
-    // Centre crop to the use's aspect, then shrink to its maximum size.
     u32 cw = image.width, ch = image.height;
     u64 aw = 1, ah = 1;
     aspect(profile, &aw, &ah);
     if (static_cast<u64>(cw) * ah > static_cast<u64>(ch) * aw)
         cw = static_cast<u32>(static_cast<u64>(ch) * aw / ah);
-    else
-        ch = static_cast<u32>(static_cast<u64>(cw) * ah / aw);
+    else ch = static_cast<u32>(static_cast<u64>(cw) * ah / aw);
     cw = maximum(cw, 1u);
     ch = maximum(ch, 1u);
     const u32 cx = (image.width - cw) / 2, cy = (image.height - ch) / 2;
@@ -400,7 +321,10 @@ GuildImageInfo guild_image_prepare(GuildImageProfile profile, ConstSlice<u8> sou
     // Interlaced files and files with many IDAT chunks need room past the rows.
     const u32 scanline_bytes = png_decode_buffer_bytes(image);
     u8* scanlines = allocate(scanline_bytes);
-    u8* rgba = allocate(static_cast<u64>(width) * height * 4);
+    // The picture, then the column sums and one source row of resample.
+    const u64 pixel_bytes = (static_cast<u64>(width) * height * 4 + 7) & ~7ull;
+    const u64 work_bytes = pixel_bytes + u64{width} * 4 * sizeof(u64) + u64{image.width} * 4;
+    u8* rgba = allocate(work_bytes);
     const u64 png_bytes = clipboard_image_png_bytes(width, height);
     u8* output = png_bytes <= limit ? allocate(png_bytes) : nullptr;
     DeflateWorkspace* workspace = deflate_workspace_allocate();
@@ -414,12 +338,12 @@ GuildImageInfo guild_image_prepare(GuildImageProfile profile, ConstSlice<u8> sou
     const auto decoded = png_decode_parsed_scanlines(&image, workspace, {scanlines, scanline_bytes});
     deflate_workspace_free(workspace);
     if (decoded.ok())
-        resample(image, scanlines, cx, cy, cw, ch, width, height, rgba);
+        resample(image, scanlines, cx, cy, cw, ch, width, height, rgba + work_bytes - u64{image.width} * 4,
+                 reinterpret_cast<u64*>(rgba + pixel_bytes), rgba);
     release(scanlines);
     const u64 written =
         decoded.ok() ? clipboard_image_encode_png(rgba, width, height, width * 4, {output, static_cast<u32>(png_bytes)})
                      : 0;
-    secure_clear_bytes(rgba, static_cast<SIZE_T>(static_cast<u64>(width) * height * 4));
     release(rgba);
     if (!written) {
         release(output);
@@ -435,4 +359,4 @@ GuildImageInfo guild_image_prepare(GuildImageProfile profile, ConstSlice<u8> sou
     return info;
 }
 
-} // namespace maicord
+}

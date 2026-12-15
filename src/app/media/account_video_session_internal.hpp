@@ -6,7 +6,6 @@
 #include "maicord/media/audio/opus_decoder.hpp"
 #include "maicord/media/audio/encoded_audio.hpp"
 
-
 namespace maicord {
 namespace account_video_session_detail {}
 using namespace account_video_session_detail;
@@ -64,7 +63,6 @@ struct Mp3Workspace : PcmWorkspace {
     Mp3DecoderState decoder{};
 };
 
-// Short enough that a call costs more than the test: inline in both session units.
 inline bool pcm_backed(const AccountVideoSession& s) noexcept {
     return s.status.kind == AccountPlaybackKind::wave_pcm || s.status.kind == AccountPlaybackKind::mp3;
 }
@@ -103,5 +101,5 @@ bool pcm_service(AccountVideoSession& s, bool (*cancelled)(void*) noexcept, void
 bool opus_service(AccountVideoSession& s, bool (*cancelled)(void*) noexcept, void* context,
                   bool* interrupted) noexcept;
 
-} // namespace account_video_session_detail
-} // namespace maicord
+}
+}

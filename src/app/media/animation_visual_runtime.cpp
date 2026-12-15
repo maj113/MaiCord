@@ -20,23 +20,17 @@ void animation_visual_runtime_resume(AnimationVisualRuntime* runtime, u64 now_us
 
 bool animation_visual_runtime_initialize(
     AnimationVisualRuntime* runtime) noexcept {
-    if (runtime->entries.arena.base ||
-        runtime->buckets.arena.base || runtime->visual_storage.arena.base) {
-        return false;
-    }
     reset_value<AnimationVisualRuntime>(runtime);
     if (!stable_storage_initialize(
             &runtime->entries, kAnimationVisualMaximumCapacity,
-            kAnimationVisualInitialCapacity, sizeof(AnimationTimelineEntry),
-            alignof(AnimationTimelineEntry), true) ||
+            kAnimationVisualInitialCapacity, sizeof(AnimationTimelineEntry), true) ||
         !stable_storage_initialize(
             &runtime->buckets, kAnimationVisualMaximumCapacity * 2u,
-            kAnimationVisualInitialCapacity * 2u, sizeof(u32), alignof(u32),
+            kAnimationVisualInitialCapacity * 2u, sizeof(u32),
             true) ||
         !stable_storage_initialize(
             &runtime->visual_storage, kAnimationVisualMaximumCapacity,
-            kAnimationVisualInitialCapacity, sizeof(AnimationVisualState),
-            alignof(AnimationVisualState), true)) {
+            kAnimationVisualInitialCapacity, sizeof(AnimationVisualState), true)) {
         animation_visual_runtime_release(runtime);
         return false;
     }
@@ -49,33 +43,11 @@ bool animation_visual_runtime_initialize(
             runtime->entries.capacity},
         Slice<u32>{stable_storage_data<u32>(runtime->buckets),
                    runtime->buckets.capacity});
-    return true;
-}
-
-bool animation_visual_runtime_reserve(
-    AnimationVisualRuntime* runtime, u32 required_capacity) noexcept {
-    // The only caller (publish) asks for one slot more than a capacity below the maximum, with visuals bound.
-    if (required_capacity <= runtime->timeline.capacity) {
-        return true;
-    }
-
-    u32 capacity = runtime->timeline.capacity;
-    while (capacity < required_capacity) {
-        capacity = capacity > kAnimationVisualMaximumCapacity / 2u
-                       ? kAnimationVisualMaximumCapacity
-                       : capacity * 2u;
-    }
-    if (!stable_storage_reserve(&runtime->entries, capacity) ||
-        !stable_storage_reserve(&runtime->buckets, capacity * 2u) ||
-        !stable_storage_reserve(&runtime->visual_storage, capacity)) {
-        return false;
-    }
-    animation_timeline_grow_storage(
-        &runtime->timeline,
-        Slice<AnimationTimelineEntry>{
-            stable_storage_data<AnimationTimelineEntry>(runtime->entries),
-            capacity},
-        Slice<u32>{stable_storage_data<u32>(runtime->buckets), capacity * 2u});
+#if defined(__ANDROID__)
+    // A phone presents a frame only when something changed: GIFs of one rate share one present a frame
+    // (AnimationTimeline::coalesce) instead of one each, which halves the frames two chat GIFs cost at rest.
+    runtime->timeline.coalesce = true;
+#endif
     return true;
 }
 
@@ -83,31 +55,30 @@ AnimationTimelineResult animation_visual_runtime_publish(
     AnimationVisualRuntime* runtime,
     const AnimationTimelineDescriptor& descriptor,
     u64 monotonic_now_us) noexcept {
-    if (!runtime->visuals) {
-        return {AnimationTimelineError::invalid_argument, 0};
-    }
+    if (!runtime->visuals) return {AnimationTimelineError::invalid_argument, 0};
     AnimationTimelineResult published = animation_timeline_publish(
         &runtime->timeline, descriptor, monotonic_now_us);
     if (published.error != AnimationTimelineError::no_capacity ||
-        runtime->timeline.capacity >= kAnimationVisualMaximumCapacity) {
+        runtime->timeline.capacity >= kAnimationVisualMaximumCapacity)
         return published;
-    }
-    if (!animation_visual_runtime_reserve(
-            runtime, runtime->timeline.capacity + 1u)) {
+    // One slot more than a capacity below the maximum: one doubling, at most to the maximum.
+    const u32 capacity = minimum(runtime->timeline.capacity * 2u, kAnimationVisualMaximumCapacity);
+    if (!stable_storage_reserve(&runtime->entries, capacity) ||
+        !stable_storage_reserve(&runtime->buckets, capacity * 2u) ||
+        !stable_storage_reserve(&runtime->visual_storage, capacity))
         return published;
-    }
+    animation_timeline_grow_storage(
+        &runtime->timeline,
+        Slice<AnimationTimelineEntry>{stable_storage_data<AnimationTimelineEntry>(runtime->entries), capacity},
+        Slice<u32>{stable_storage_data<u32>(runtime->buckets), capacity * 2u});
     return animation_timeline_publish(
         &runtime->timeline, descriptor, monotonic_now_us);
 }
 
 void animation_visual_runtime_reset(AnimationVisualRuntime* runtime) noexcept {
-    if (!runtime->visuals) {
-        return;
-    }
     animation_timeline_reset(&runtime->timeline);
-    for (u32 index = 0; index < runtime->visual_storage.capacity; ++index) {
+    for (u32 index = 0; index < runtime->visual_storage.capacity; ++index)
         reset_value<AnimationVisualState>(&runtime->visuals[index]);
-    }
     runtime->pending_advance_count = 0;
 }
 
@@ -118,4 +89,4 @@ void animation_visual_runtime_release(AnimationVisualRuntime* runtime) noexcept 
     reset_value<AnimationVisualRuntime>(runtime);
 }
 
-} // namespace maicord
+}

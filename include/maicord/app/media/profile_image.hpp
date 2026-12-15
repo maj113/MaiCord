@@ -33,7 +33,7 @@ struct ProfileImageInfo {
     u32 frames;                 // >1 for animated GIF/APNG/WebP
     u32 bytes;                  // encoded output bytes (crop only)
     u32 output_width, output_height;
-    GuildImageKind kind;        // source kind
+    GuildImageKind kind;
     GuildImageKind output_kind; // png for stills; gif for an animated GIF crop
     ProfileImageError error;
     bool animated;
@@ -48,4 +48,4 @@ ProfileImageInfo profile_image_probe(ConstSlice<u8> source) noexcept;
 ProfileImageInfo profile_image_crop(ConstSlice<u8> source, const ImageCropOutput& crop,
                                     GuildImageBuffer* output) noexcept;
 
-} // namespace maicord
+}

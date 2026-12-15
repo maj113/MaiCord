@@ -26,8 +26,7 @@ ReceivedAttachmentOpenResult resolve(ReceivedAttachmentOpen& intent, Utf8View so
     if (url.bytes) {
         const bool valid = url_valid(intent.identity, url);
         reset_value(&intent);
-        if (!valid)
-            return ReceivedAttachmentOpenResult::invalid;
+        if (!valid) return ReceivedAttachmentOpenResult::invalid;
         *output = url;
         return ReceivedAttachmentOpenResult::ready;
     }
@@ -39,12 +38,11 @@ ReceivedAttachmentOpenResult resolve(ReceivedAttachmentOpen& intent, Utf8View so
     reset_value(&intent);
     return ReceivedAttachmentOpenResult::failed;
 }
-} // namespace
+}
 bool received_attachment_url_current(const Utf8View& url, u64 origin_channel, u64 attachment_id) noexcept {
     u8 target[kCdnMaximumTargetBytes], prefix[80];
     const auto parsed = parse_signed_attachment_url(url, attachment_id, {target, sizeof(target)});
-    if (!parsed.ok())
-        return false;
+    if (!parsed.ok()) return false;
     ProtocolWriter writer{{prefix, sizeof(prefix)}, 0};
     return protocol_writer_append_c_string(&writer, parsed.ephemeral ? "/ephemeral-attachments/" : "/attachments/") &&
            protocol_writer_append_u64(&writer, origin_channel) && protocol_writer_append_literal(&writer, "/") &&
@@ -90,4 +88,4 @@ ReceivedAttachmentOpenResult received_attachment_open_resume(
     }
     return resolve(*intent, source, resolver, now_ms, now_seconds, output);
 }
-} // namespace maicord
+}

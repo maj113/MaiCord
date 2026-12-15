@@ -21,12 +21,7 @@ inline constexpr u32 kMessageMediaCompletionDrainBudget = 8;
 inline constexpr u32 kMessageMediaAssetMarkCapacity = 8'192;
 inline constexpr float kMessageMediaPreloadMarginDips = 300.0f;
 
-enum class MessageMediaControllerError : u8 {
-    none,
-    invalid_input,
-    capacity,
-    callback,
-};
+enum class MessageMediaControllerError : u8 { none, invalid_input, capacity, callback };
 
 struct MessageMediaVisibleRow {
     const MessageRecord* message;
@@ -41,7 +36,6 @@ static_assert(sizeof(MessageMediaVisibleRow) == 40);
 struct MessageMediaAssetMark {
     MediaAssetKey key;
     u32 epoch;
-    u32 reserved;
 };
 
 static_assert(sizeof(MessageMediaAssetMark) == 24);
@@ -50,9 +44,7 @@ struct MessageMediaControllerResult {
     MessageMediaControllerError error;
     bool stopped;
 
-    constexpr bool ok() const noexcept {
-        return error == MessageMediaControllerError::none;
-    }
+    constexpr bool ok() const noexcept { return error == MessageMediaControllerError::none; }
 };
 
 using MessageMediaAttachmentCallback = bool (*)(void* context, const MessageRecord& message,
@@ -67,6 +59,7 @@ using MessageMediaAvatarCallback = bool (*)(void* context, const UserRecord& use
                                             bool force_request, bool* stop_scan) noexcept;
 using MessageMediaAssetCallback = bool (*)(void* context, MediaAssetKey key, bool force_request,
                                            bool* stop_scan) noexcept;
+using MessageMediaDrawnCallback = bool (*)(void* context, MediaAssetKey key) noexcept;
 
 struct MessageMediaControllerCallbacks {
     void* context;
@@ -74,6 +67,9 @@ struct MessageMediaControllerCallbacks {
     MessageMediaEmbedCallback embed;
     MessageMediaAvatarCallback avatar;
     MessageMediaAssetCallback asset;
+    // Whether the screen shows a resident animated picture of a visited row: one its clip cuts off holds its frame,
+    // as a paused one does. Null for callers that visit only pictures inside their clips.
+    MessageMediaDrawnCallback drawn;
 };
 
 // The inline custom emoji and regional flags of one message text, in request
@@ -107,10 +103,13 @@ struct MessageMediaController {
     bool scan_pending;
     bool asset_marks_saturated;
     bool initialized;
+    // The inputs (ApplicationMediaPump::scan_inputs) of the last scan that ran to its end. begin_pump retires them.
+    bool scan_inputs_valid;
+    u64 scan_inputs;
     u64 retry_at_ms;
     u64 interacting_message_id; // hovered or focused message for interaction-only animation
     u64 avatar_message_id;      // group head whose author avatar plays (on group hover)
-    u64 avatar_hover_message_id; // message whose avatar is under the pointer
+    u64 avatar_hover_message_id;
     u64 capacity_log_at_ms;
     bool owns_storage;
 };
@@ -128,15 +127,15 @@ void message_media_controller_begin_asset_scan(MessageMediaController* controlle
 // kind: emoji, stickers, attachments and embeds as GIFs; other kinds play.
 bool message_media_controller_animation_plays(const MessageMediaController&, MediaAssetKind,
                                               u64 message_id) noexcept;
-// Returns true and schedules a scan when the interacting message changed.
-bool message_media_controller_set_interaction(MessageMediaController*, u64 message_id) noexcept;
+// Schedules a scan when the interacting message changed.
+void message_media_controller_set_interaction(MessageMediaController*, u64 message_id) noexcept;
 // The official client animates an author avatar only while its message group (or the
 // avatar itself) is hovered: message_id is that group's first message, zero
 // when no avatar plays. Other visible avatars hold their current frame.
-bool message_media_controller_set_avatar_interaction(MessageMediaController*, u64 message_id) noexcept;
+void message_media_controller_set_avatar_interaction(MessageMediaController*, u64 message_id) noexcept;
 // The message whose author avatar is under the pointer; a hovered avatar
 // plays even when GIFs do not autoplay. Schedules a scan when it changed.
-bool message_media_controller_set_avatar_hover(MessageMediaController*, u64 message_id) noexcept;
+void message_media_controller_set_avatar_hover(MessageMediaController*, u64 message_id) noexcept;
 bool message_media_primary_visible(const MessageScene& scene, u64 message_id, MediaAssetKey key) noexcept;
 void message_media_controller_defer_scan(MessageMediaController* controller) noexcept;
 void message_media_controller_observe_retry(MessageMediaController* controller, u64 retry_at_ms) noexcept;
@@ -165,4 +164,4 @@ MessageMediaControllerResult message_media_controller_visit_asset(
     AnimationTimeline* animations, MediaAtlas* media_atlas, u64 now_us,
     const MessageMediaControllerCallbacks& callbacks) noexcept;
 
-} // namespace maicord
+}

@@ -17,7 +17,6 @@ struct MediaAssetFailure {
     MediaAssetKey key;
     u64 retry_at_ms;
     u32 failures;
-    u32 reserved;
 };
 
 struct MediaAssetFailures {
@@ -46,10 +45,9 @@ inline bool media_asset_failure_record(MediaAssetFailures* failures, const Media
         } else {
             entry = &failures->entries[0];
             for (u32 i = 1; i < failures->count; ++i)
-                if (failures->entries[i].retry_at_ms < entry->retry_at_ms)
-                    entry = &failures->entries[i];
+                if (failures->entries[i].retry_at_ms < entry->retry_at_ms) entry = &failures->entries[i];
         }
-        *entry = {key, 0, 0, 0};
+        *entry = {key, 0, 0};
     }
     const u32 shift = entry->failures < 6 ? entry->failures : 6;
     const u64 backoff = kMediaAssetFailureFirstBackoffMs << shift;
@@ -58,18 +56,20 @@ inline bool media_asset_failure_record(MediaAssetFailures* failures, const Media
     return first;
 }
 
-// True while `key` waits out its backoff: no request may fetch or decode it. The clock is read only for a key
-// with a record.
-inline bool media_asset_failure_blocked(const MediaAssetFailures& failures, const MediaAssetKey& key) noexcept {
+// True while `key` waits out its backoff: no request may fetch or decode it. Then `retry_at_ms` is the end of the
+// backoff, which a scan that skips the asset must wake for. The clock is read only for a key with a record.
+inline bool media_asset_failure_blocked(const MediaAssetFailures& failures, const MediaAssetKey& key,
+                                        u64* retry_at_ms) noexcept {
     const MediaAssetFailure* entry = failures.count ? media_asset_failure_find(&failures, key) : nullptr;
-    return entry && clock_monotonic_milliseconds() < entry->retry_at_ms;
+    if (!entry || clock_monotonic_milliseconds() >= entry->retry_at_ms) return false;
+    *retry_at_ms = entry->retry_at_ms;
+    return true;
 }
 
 // A later upload of `key` succeeded: its record goes.
 inline void media_asset_failure_clear(MediaAssetFailures* failures, const MediaAssetKey& key) noexcept {
     MediaAssetFailure* entry = failures->count ? media_asset_failure_find(failures, key) : nullptr;
-    if (entry)
-        *entry = failures->entries[--failures->count];
+    if (entry) *entry = failures->entries[--failures->count];
 }
 
-} // namespace maicord
+}

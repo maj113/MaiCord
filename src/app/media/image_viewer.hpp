@@ -74,6 +74,13 @@ bool application_image_viewer_page_source(MediaPageSource* out) noexcept;
 // spoiler and explicit policy first. Filled views stay valid until the next call.
 bool application_image_viewer_item_page_source(u64 message_id, u32 revision, bool snapshot, bool embed, u64 item,
                                                MediaPageSource* out) noexcept;
-// The viewer's (and a media page's) name for a key code.
-UiImageViewerKey application_image_viewer_key(u32 code) noexcept;
+// A viewer or page picture shows: its large tier or the inline tier it opened from (the preview atlas), or presented
+// animation frames (the primary atlas).
+bool application_media_picture_resident(const MediaAssetKey& key, const MediaAssetKey& fallback) noexcept;
+#if defined(MAICORD_TOUCH_SHELL)
+// The touch viewer's host (src/app/android/touch_viewer.cpp): a button's action as a click on it does it, and the
+// current item's original URL (Share), borrowed from the rich store.
+void application_image_viewer_activate(u32 button) noexcept;
+Utf8View application_image_viewer_url() noexcept;
+#endif
 }

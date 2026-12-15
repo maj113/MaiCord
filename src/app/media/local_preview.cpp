@@ -23,4 +23,4 @@ void application_local_preview_rejected(MediaAssetKey key) noexcept {
     application_composer_preview_rejected(key);
     application_profile_editor_frame_rejected(key);
 }
-} // namespace maicord::app_detail
+}

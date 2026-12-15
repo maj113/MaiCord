@@ -5,13 +5,7 @@
 namespace maicord::app_detail {
 // An emoji in a message's body text (content, reply preview, embeds, text
 // components) or a sticker's preview: what its tooltip and popout show.
-enum class MessageExpressionKind : u8 {
-    none,
-    unicode_emoji,
-    custom_emoji,
-    regional_flag,
-    sticker,
-};
+enum class MessageExpressionKind : u8 { none, unicode_emoji, custom_emoji, regional_flag, sticker };
 struct MessageExpression {
     UiWidgetReference owner; // The text owner or the sticker's item.
     UiRect anchor;           // The emoji's cell or the sticker's preview.
@@ -47,4 +41,4 @@ bool application_message_expression_same(const MessageExpression& a, const Messa
 // target's style; false when the point is on no expression.
 bool application_emoji_tooltip_target(UiPoint point, u64 scope, UiTooltipTarget* target,
                                       UiTooltipStyle* style) noexcept;
-} // namespace maicord::app_detail
+}

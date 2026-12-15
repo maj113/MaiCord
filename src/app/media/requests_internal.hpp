@@ -32,5 +32,5 @@ enum class ScanStep : u8 { next, stopped, failed };
 __declspec(noinline) ScanStep request_scene_avatar(ApplicationMediaPump& pump, const MediaAssetKey& key,
                                                    const Utf8View& hash, bool* stop) noexcept;
 
-} // namespace requests_detail
-} // namespace maicord::app_detail
+}
+}

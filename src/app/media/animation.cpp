@@ -3,7 +3,6 @@
 #include "picker.hpp"
 #include "../chat/composer/preview.hpp"
 #include "video.hpp"
-#include "catalog_preview_log.hpp"
 
 #include "maicord/core/log_event.hpp"
 #include "maicord/core/time.hpp"
@@ -39,16 +38,14 @@ void application_media_poster_uploaded(Application& application, const AccountMe
 
 void application_media_posters_presented(Application& application, bool succeeded, u64 before, u64 after) noexcept {
     auto& pending = application.local_poster_presentation;
-    if (!pending.pending)
-        return;
+    if (!pending.pending) return;
     if (application.account.instance != pending.instance || !application.account.status.running ||
         application.account.status.profile_id != pending.profile ||
         application.plugin_account_scope_serial != pending.account_scope) {
         reset_value(&pending);
         return;
     }
-    if (!succeeded || before == after)
-        return;
+    if (!succeeded || before == after) return;
     const auto result = account_module_media_local_preview(
         pending.instance, AccountLocalPreviewOperation::presented, nullptr, 0, 0);
     if (!result.ok() || result.state != AccountMediaRequestState::pending ||
@@ -61,9 +58,8 @@ void application_media_posters_presented(Application& application, bool succeede
 inline bool ApplicationMediaPump::animation_frame_cache_descriptor(
     const AccountMediaFrame& frame, AnimationFrameCacheDescriptor* descriptor) noexcept {
     if (frame.cache_generation == 0 || frame.duration_us == 0 || frame.canvas_width == 0 ||
-        frame.canvas_height == 0 || frame.frame_index >= frame.frame_count) {
+        frame.canvas_height == 0 || frame.frame_index >= frame.frame_count)
         return false;
-    }
     reset_value<AnimationFrameCacheDescriptor>(descriptor);
     descriptor->key = AnimationFrameCacheKey{frame.key, frame.frame_index, frame.cache_generation, 0};
     descriptor->key.content_identity = frame.content_identity;
@@ -98,12 +94,15 @@ inline void ApplicationMediaPump::capture_animation_frame(const AccountMediaFram
 }
 
 __declspec(noinline) bool ApplicationMediaPump::asset_backed_off(const MediaAssetKey& key) const noexcept {
-    return media_asset_failure_blocked(application.media_failures, key);
+    u64 retry_at_ms = 0;
+    if (!media_asset_failure_blocked(application.media_failures, key, &retry_at_ms)) return false;
+    // The scan skips the asset until then. A pump that reuses its last scan must still wake for the end of it.
+    message_media_controller_observe_retry(&application.message_media, retry_at_ms);
+    return true;
 }
 __declspec(noinline) ApplicationMediaPump::MediaFrameUploadResult ApplicationMediaPump::
     upload_account_media_frame(const AccountMediaFrame& frame) noexcept {
-    if (!media_key_is_current(frame.key))
-        return MediaFrameUploadResult::deferred;
+    if (!media_key_is_current(frame.key)) return MediaFrameUploadResult::deferred;
     // A frame the renderer refuses belongs to its asset alone, never to the session: the asset backs
     // off (logged on its first refusal) and the pump goes on with the rest.
     const auto refuse = [&](const MediaAtlasGpuResult* uploaded) noexcept {
@@ -126,13 +125,14 @@ __declspec(noinline) ApplicationMediaPump::MediaFrameUploadResult ApplicationMed
         if (frame.key.kind == MediaAssetKind::catalog_preview) {
             if (application_media_picker_preview_rejected(frame.key, frame.source_catalog_scope,
                                                           frame.source_catalog_generation))
-                CatalogPreviewLog("upload")
+                LogEvent("catalog_preview_fallback")
+                    .field("stage", "upload")
                     .field("item", frame.key.id)
                     .field("format", static_cast<u64>(media_asset_catalog_format(frame.key)))
                     .field("frame_kind", static_cast<u64>(frame.kind))
                     .field("width", frame.width)
                     .field("height", frame.height)
-                    .write();
+                    .write(LogLevel::warning, "media");
             return MediaFrameUploadResult::deferred;
         }
         return refuse(uploaded);
@@ -143,10 +143,8 @@ __declspec(noinline) ApplicationMediaPump::MediaFrameUploadResult ApplicationMed
     const bool gpu_video = frame.kind == AccountMediaFrameKind::video_nv12_gpu && frame.gpu_video;
     if (!media_asset_key_valid(frame.key) || (!frame.bytes.data && !jpeg && !gpu_video) ||
         (frame.bytes.count == 0 && !vp8 && !jpeg && !gpu_video) || frame.width == 0 || frame.height == 0 ||
-        (frame.row_pitch == 0 && !gpu_video) || frame.kind == AccountMediaFrameKind::none) {
+        (frame.row_pitch == 0 && !gpu_video) || frame.kind == AccountMediaFrameKind::none)
         return reject_source();
-    }
-    // The first frame of an animation that has at most `capacity` frames.
     const auto first_frame = [&](u32 capacity) noexcept {
         return frame.frame_index == 0 && frame.frame_count != 0 && frame.frame_count <= capacity &&
                frame.duration_us != 0 && frame.canvas_width != 0 && frame.canvas_height != 0;
@@ -211,8 +209,7 @@ __declspec(noinline) ApplicationMediaPump::MediaFrameUploadResult ApplicationMed
         }
         return true;
     };
-    if (!upload())
-        return reject_source();
+    if (!upload()) return reject_source();
     if (!uploaded.ok()) {
         // The atlases are virtual surfaces that keep what is visible and evict the rest: a request
         // only finds no room when the visible set alone fills the whole surface.
@@ -246,9 +243,8 @@ __declspec(noinline) ApplicationMediaPump::MediaFrameUploadResult ApplicationMed
         : frame.key.kind == MediaAssetKind::catalog_preview
             ? application_media_picker_preview_visible(frame.key)
             : message_media_primary_visible(application.message_scene, frame.source_message_id, frame.key);
-    if (media_asset_large_preview(frame.key) && !source_visible) {
+    if (media_asset_large_preview(frame.key) && !source_visible)
         media_atlas_unpin(application.renderer.preview_media_atlas, frame.key);
-    }
     const bool animation_frame =
         frame.key.kind != MediaAssetKind::local_draft_preview &&
         ((frame.kind == AccountMediaFrameKind::lottie_paint && frame.frame_count > 1 &&
@@ -260,9 +256,7 @@ __declspec(noinline) ApplicationMediaPump::MediaFrameUploadResult ApplicationMed
         u32 generation = frame.cache_generation;
         if (generation == 0) {
             generation = ++application.animations.next_generation;
-            if (generation == 0) {
-                generation = ++application.animations.next_generation;
-            }
+            if (generation == 0) generation = ++application.animations.next_generation;
         }
         const AnimationTimelineResult published = animation_visual_runtime_publish(
             &application.animations,
@@ -289,6 +283,10 @@ __declspec(noinline) ApplicationMediaPump::MediaFrameUploadResult ApplicationMed
         } else if (animated_webp_frame_kind(frame.kind)) {
             visual.frame.animated_webp.frame = frame.animated_webp_frame;
             visual.frame.animated_webp.background_rgba = frame.background_rgba;
+#if defined(__ANDROID__)
+        } else if (frame.kind == AccountMediaFrameKind::lottie_paint) {
+            visual.frame.lottie.duration_us = static_cast<u32>(frame.duration_us);
+#endif
         }
         visual.generation = generation;
         visual.cache_generation = frame.cache_generation;
@@ -326,8 +324,7 @@ __declspec(noinline) ApplicationMediaPump::MediaFrameUploadResult ApplicationMed
 __declspec(noinline) AnimationVisualState* ApplicationMediaPump::find_animation_visual(
     const MediaAssetKey& key, u32 generation) noexcept {
     const AnimationTimelineResult found = animation_timeline_find(&application.animations.timeline, key);
-    if (!found.ok())
-        return nullptr;
+    if (!found.ok()) return nullptr;
     AnimationVisualState& visual = application.animations.visuals[found.slot];
     return visual.occupied && visual.generation == generation && media_asset_key_equal(visual.key, key)
                ? &visual
@@ -337,16 +334,13 @@ __declspec(noinline) AnimationVisualState* ApplicationMediaPump::find_animation_
 __declspec(noinline) void ApplicationMediaPump::release_animation_visual(MediaAssetKey key,
                                                                          u32 generation) noexcept {
     AnimationVisualState* visual = find_animation_visual(key, generation);
-    if (visual) {
-        reset_value<AnimationVisualState>(visual);
-    }
+    if (visual) reset_value<AnimationVisualState>(visual);
     animation_timeline_release(&application.animations.timeline, key, generation);
     for (u32 index = 0; index < application.animations.pending_advance_count;) {
         const auto& pending = application.animations.pending_advances[index];
         if (pending.generation == generation && media_asset_key_equal(pending.key, key))
             remove_pending_animation(index);
-        else
-            ++index;
+        else ++index;
     }
 }
 
@@ -354,8 +348,7 @@ void ApplicationMediaPump::retire_stale_message_animation(const MediaAssetKey& k
                                                           u32 source_message_revision,
                                                           bool source_current) noexcept {
     const auto found = animation_timeline_find(&application.animations.timeline, key);
-    if (!found.ok())
-        return;
+    if (!found.ok()) return;
     const u32 generation = application.animations.timeline.entries[found.slot].generation;
     const auto* visual = find_animation_visual(key, generation);
     if (!visual || visual->source_scope != source_message_id ||
@@ -498,9 +491,7 @@ __declspec(noinline) void ApplicationMediaPump::apply_animation_frame(const Anim
         visual->frame.animated_webp.background_rgba = frame.background_rgba;
     }
     visual->kind = frame.kind;
-    if (repaint) {
-        *repaint = true;
-    }
+    if (repaint) *repaint = true;
 }
 
 bool ApplicationMediaPump::restore_cached_animation_frame(
@@ -515,9 +506,8 @@ bool ApplicationMediaPump::restore_cached_animation_frame(
                                           AnimationFrameCacheKey{advance.key, advance.frame_index,
                                                                  visual->cache_generation, 0,
                                                                  visual->content_identity},
-                                          &cached)) {
+                                          &cached))
         return false;
-    }
     if (cached.kind == AnimationFrameCacheKind::apng) {
         visual->frame.apng = cached.control.apng;
     } else if (cached.kind == AnimationFrameCacheKind::gif) {
@@ -533,9 +523,7 @@ bool ApplicationMediaPump::restore_cached_animation_frame(
         release_animation_visual(advance.key, advance.generation);
         return true;
     }
-    if (repaint) {
-        *repaint = true;
-    }
+    if (repaint) *repaint = true;
     return true;
 }
 
@@ -543,9 +531,8 @@ u32 ApplicationMediaPump::find_pending_animation(const AnimationFrameAdvance& ad
     for (u32 index = 0; index < application.animations.pending_advance_count; ++index) {
         const AnimationFrameAdvance& pending = application.animations.pending_advances[index];
         if (media_asset_key_equal(pending.key, advance.key) && pending.generation == advance.generation &&
-            pending.frame_index == advance.frame_index) {
+            pending.frame_index == advance.frame_index)
             return index;
-        }
     }
     return 0xFFFFFFFFu;
 }
@@ -567,9 +554,8 @@ bool ApplicationMediaPump::consume_pending_animation_frame(const AccountMediaFra
         const AnimationFrameAdvance& pending = application.animations.pending_advances[index];
         const AnimationVisualState* visual = find_animation_visual(pending.key, pending.generation);
         if (!media_asset_key_equal(pending.key, frame.key) || pending.frame_index != frame.frame_index ||
-            !visual || visual->cache_generation != frame.cache_generation) {
+            !visual || visual->cache_generation != frame.cache_generation)
             continue;
-        }
         apply_animation_frame(remove_pending_animation(index), frame, repaint);
         return true;
     }
@@ -637,12 +623,8 @@ bool ApplicationMediaPump::pump_due_animations(bool* repaint) noexcept {
     const AnimationTimelineCollectResult collected = animation_timeline_collect_due(
         &application.animations.timeline, now_us,
         Slice<AnimationFrameAdvance>{advances, kCachedAnimationAdvanceBatch});
-    if (!collected.ok()) {
-        return false;
-    }
-    if (collected.advances == 0) {
-        return true;
-    }
+    if (!collected.ok()) return false;
+    if (collected.advances == 0) return true;
 
     for (u32 index = 0; index < collected.advances; ++index) {
         const AnimationFrameAdvance advance = advances[index];
@@ -653,14 +635,11 @@ bool ApplicationMediaPump::pump_due_animations(bool* repaint) noexcept {
             release_animation_visual(advance.key, advance.generation);
             continue;
         }
-        if (restore_cached_animation_frame(advance, visual, repaint)) {
-            continue;
-        }
+        if (restore_cached_animation_frame(advance, visual, repaint)) continue;
         if (application.animations.pending_advance_count >= kAnimationPendingAdvanceCapacity) {
             if (!animation_timeline_defer_advance(&application.animations.timeline, advance, now_us, 1'000)
-                     .ok()) {
+                     .ok())
                 return false;
-            }
             continue;
         }
         if (!video_frame_kind(visual->kind) &&
@@ -672,14 +651,34 @@ bool ApplicationMediaPump::pump_due_animations(bool* repaint) noexcept {
             application.account.instance, advance.key, visual->cache_generation, advance.frame_index,
             now_seconds);
         if (requested.state == AccountMediaRequestState::busy) {
-            if (!animation_timeline_defer_advance(&application.animations.timeline, advance, now_us, 1'000)
-                     .ok()) {
-                return false;
+#if defined(__ANDROID__)
+            // A picker sticker whose shared lane is busy (account_media_worker_lanes.cpp, queue) tries again an eighth
+            // of a frame later, so the stickers take turns at the lane. The eighth try skips the frame it waited for
+            // and keeps the one it shows: the animation keeps its speed, with no backlog and no catch-up.
+            constexpr u32 kTries = 8;
+            if (media_asset_picker_lottie(advance.key) && visual->kind == AccountMediaFrameKind::lottie_paint &&
+                visual->frame.lottie.duration_us >= kTries) {
+                const u64 retry = visual->frame.lottie.duration_us / kTries;
+                const bool skip = ++visual->frame.lottie.waits == kTries;
+                if (skip) visual->frame.lottie.waits = 0;
+                if (!(skip ? animation_timeline_commit_advance(&application.animations.timeline, advance, retry)
+                           : animation_timeline_defer_advance(&application.animations.timeline, advance, now_us,
+                                                              retry))
+                         .ok())
+                    return false;
+                continue;
             }
+#endif
+            if (!animation_timeline_defer_advance(&application.animations.timeline, advance, now_us, 1'000)
+                     .ok())
+                return false;
             continue;
         }
         if (requested.state == AccountMediaRequestState::queued ||
             requested.state == AccountMediaRequestState::pending) {
+#if defined(__ANDROID__)
+            if (visual->kind == AccountMediaFrameKind::lottie_paint) visual->frame.lottie.waits = 0;
+#endif
             if (find_pending_animation(advance) == 0xFFFFFFFFu) {
                 application.animations.pending_advances[application.animations.pending_advance_count++] =
                     advance;
@@ -700,4 +699,4 @@ bool ApplicationMediaPump::pump_due_animations(bool* repaint) noexcept {
     return true;
 }
 
-} // namespace maicord::app_detail
+}

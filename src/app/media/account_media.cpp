@@ -34,12 +34,11 @@ bool collection_text_reserve(CollectionText& text, u32 required) noexcept {
 }
 
 void release_collection(AccountMediaCollection* collection) noexcept {
-    if (!collection) return;
     if (collection->titles.data) pages_release(collection->titles.data);
     pages_release(collection);
 }
 
-} // namespace account_media_detail
+}
 namespace {
 
 inline constexpr u32 kCacheEntryStorageBytes =
@@ -58,7 +57,7 @@ static_assert(is_power_of_two(kAccountMediaCacheIndexCapacity) &&
               kAccountMediaCacheEntryCapacity < kEncodedMediaCacheFreePage);
 inline constexpr u32 kOwnedAllocationBytes = kCacheTableBytes + kCacheStorageBytes + kScanlineStorageBytes;
 
-} // namespace
+}
 namespace account_media_detail {
 
 AccountMediaRequestResult result(AccountMediaRequestState state,
@@ -77,29 +76,24 @@ bool png_animation_body(const ConstSlice<u8>& body) noexcept {
         return false;
     for (u32 cursor = sizeof(signature); body.count - cursor >= 12;) {
         const u32 length = byte_load_be32(body.data + cursor);
-        if (length > body.count - cursor - 12)
-            return false;
+        if (length > body.count - cursor - 12) return false;
         const u8* type = body.data + cursor + 4;
-        if (bytes_equal(type, "acTL", 4))
-            return length == 8;
-        if (bytes_equal(type, "IDAT", 4))
-            return false;
+        if (bytes_equal(type, "acTL", 4)) return length == 8;
+        if (bytes_equal(type, "IDAT", 4)) return false;
         cursor += length + 12;
     }
     return false;
 }
 
 bool catalog_png_cached_animation(AccountMedia* media, const MediaAssetKey& key, u64 now_seconds) noexcept {
-    if (!catalog_png_key(key))
-        return false;
+    if (!catalog_png_key(key)) return false;
     auto lease = encoded_media_cache_acquire(media->pipeline.cache, key, now_seconds);
     const bool animation = lease.acquired && png_animation_body(lease.lookup.bytes);
-    if (lease.acquired)
-        encoded_media_cache_release(media->pipeline.cache, &lease);
+    if (lease.acquired) encoded_media_cache_release(media->pipeline.cache, &lease);
     return animation;
 }
 
-} // namespace account_media_detail
+}
 namespace {
 
 AccountMediaFailure* bucket(AccountMediaFailureTable* table, const MediaAssetKey& key) noexcept {
@@ -109,13 +103,12 @@ AccountMediaFailure* bucket(AccountMediaFailureTable* table, const MediaAssetKey
     return table->entries + (static_cast<u32>(media_asset_hash(key)) & (bucket_count - 1u)) * kAccountMediaFailureWays;
 }
 
-} // namespace
+}
 
 AccountMediaFailure* account_media_failure_find(AccountMediaFailureTable* table, const MediaAssetKey& key) noexcept {
     AccountMediaFailure* ways = bucket(table, key);
     for (u32 way = 0; way != kAccountMediaFailureWays; ++way)
-        if (ways[way].retry_at_ms != 0 && media_asset_key_equal(ways[way].key, key))
-            return ways + way;
+        if (ways[way].retry_at_ms != 0 && media_asset_key_equal(ways[way].key, key)) return ways + way;
     return nullptr;
 }
 
@@ -129,10 +122,9 @@ void account_media_failure_remember(AccountMediaFailureTable* table, const Media
             slot = ways + way;
             break;
         }
-        if (ways[way].retry_at_ms < slot->retry_at_ms)
-            slot = ways + way;
+        if (ways[way].retry_at_ms < slot->retry_at_ms) slot = ways + way;
     }
-    *slot = {key, retry_at_ms, video_failure};
+    *slot = {key, retry_at_ms, video_failure, false, {}, {}, {}};
 }
 
 namespace account_media_detail {
@@ -142,7 +134,6 @@ void clear_failure(AccountMedia* media, const MediaAssetKey& key) noexcept {
         reset_value<AccountMediaFailure>(failed);
 }
 
-// Records the failure with its retry deadline and returns it.
 AccountMediaRequestResult remember_failure(AccountMedia* media, const MediaAssetKey& key_view, u64 now_ms,
                                            const AccountMediaRequestResult& failure_view) noexcept {
     const MediaAssetKey key = key_view; // the media state is rewritten below
@@ -158,7 +149,6 @@ AccountMediaRequestResult remember_failure(AccountMedia* media, const MediaAsset
     return failure;
 }
 
-// Publishes the staged frame.
 void mark_frame_ready(AccountMedia* media, const MediaAssetKey& key_view) noexcept {
     const MediaAssetKey key = key_view; // the media state is rewritten below
     media->frame_ready = true;
@@ -187,8 +177,7 @@ namespace {
 // The box a profile image's decode must fit, the CDN being unable to size it: the effect slot for an effect
 // layer, an identity atlas page less its padding for any other. Other media choose their size on request.
 bool profile_fit(const MediaAssetKey& key, u32 width, u32 height, MediaFit* fit) noexcept {
-    if (key.kind != MediaAssetKind::profile_image)
-        return false;
+    if (key.kind != MediaAssetKind::profile_image) return false;
     const bool effect = media_asset_profile_effect_layer(key);
     return media_fit_plan(width, height,
                           effect ? kMediaAtlasEffectPool.slot_width : kMediaAtlasExtent - 2u * kMediaAtlasPadding,
@@ -206,16 +195,11 @@ struct FitRows {
     const u8* row(u32 y, u8* scratch) const noexcept {
         if (image) {
             const u8* scanline = data + static_cast<usize>(y) * image->row_stride + 1u;
-            if (image->color_type == 6 && image->bit_depth == 8)
-                return scanline;
+            if (image->color_type == 6 && image->bit_depth == 8) return scanline;
             return local_thumbnail_png_row(*image, scanline, scratch) ? scratch : nullptr;
         }
         if (palette) {
-            const u8* indices = data + static_cast<usize>(y) * width;
-            for (u32 x = 0; x < width; ++x) {
-                const u32 color = palette->rgba[indices[x]];
-                copy_bytes(scratch + x * 4u, &color, 4);
-            }
+            gif_palette_row(*palette, data + static_cast<usize>(y) * width, width, scratch);
             return scratch;
         }
         return data + static_cast<usize>(y) * width * 4u;
@@ -232,20 +216,17 @@ bool fit_frame(AccountMedia* media, const MediaFit& fit, MediaFitRegion source, 
     const u64 output = u64{stride} * region.height, output_space = (output + 15u) & ~15ull;
     const u64 scratch = media_fit_scratch_bytes(source.width, region.width);
     const u64 total = output_space + scratch + u64{source.width} * 4u;
-    if (total > kPngDecodeBufferMaximumBytes)
-        return false;
+    if (total > kPngDecodeBufferMaximumBytes) return false;
     // Zeroed pages: every PNG filter byte is already none.
     auto* block = static_cast<u8*>(commit_pages(static_cast<usize>(total)));
-    if (!block)
-        return false;
+    if (!block) return false;
     MediaFitSink sink{};
     bool ok = media_fit_begin(&sink, fit, source, block, stride, lead,
                               {block + output_space, static_cast<u32>(scratch)});
     for (u32 y = 0; ok && y < source.height; ++y) {
         const u8* row = rows.row(y, block + output_space + scratch);
         ok = row != nullptr;
-        if (ok)
-            media_fit_push_row(&sink, row);
+        if (ok) media_fit_push_row(&sink, row);
     }
     auto& pipeline = media->pipeline;
     ok = ok && cdn_media_pipeline_ensure_scanlines(&pipeline, output);
@@ -258,7 +239,6 @@ bool fit_frame(AccountMedia* media, const MediaFit& fit, MediaFitRegion source, 
     return ok;
 }
 
-// A fitted frame as RGBA8 PNG scanlines (the image the PNG and APNG uploads take) in frame_image.
 bool fit_png(AccountMedia* media, const MediaFit& fit, MediaFitRegion source, const FitRows& rows,
              MediaFitRegion* fitted, u32* bytes) noexcept {
     const MediaFitRegion region = media_fit_region(fit, source.x, source.y, source.width, source.height);
@@ -270,7 +250,7 @@ bool fit_png(AccountMedia* media, const MediaFit& fit, MediaFitRegion source, co
     return true;
 }
 
-} // namespace
+}
 
 void publish_png_frame(AccountMedia* media, const MediaAssetKey& key, const CdnStaticPngResult& decoded,
                        u64 request_id, u64 source_message_id,
@@ -329,10 +309,9 @@ void publish_jpeg_frame(AccountMedia* media, const MediaAssetKey& key, const Cdn
     mark_frame_ready(media, key);
 }
 
-} // namespace account_media_detail
+}
 namespace {
 
-// The playback fields every animated codec result publishes.
 template <typename Result> __forceinline void stage_animation(AccountMedia* media, const Result& decoded) noexcept {
     media->frame_duration_us = decoded.decode.duration_us;
     media->frame_index = decoded.decode.frame_index;
@@ -343,7 +322,16 @@ template <typename Result> __forceinline void stage_animation(AccountMedia* medi
     media->frame_canvas_height = static_cast<u16>(decoded.canvas_height);
 }
 
-} // namespace
+// A frame advance that decoded nothing: the cache no longer holds the caller's generation, or the frame is bad.
+template <typename Result> AccountMediaRequestResult frame_failure(const Result& decoded) noexcept {
+    using State = decltype(Result::state);
+    return result(AccountMediaRequestState::failed,
+                  decoded.state == State::cache_miss || decoded.state == State::generation_mismatch
+                      ? AccountMediaError::cache
+                      : AccountMediaError::decode);
+}
+
+}
 namespace account_media_detail {
 
 void publish_animated_webp_frame(AccountMedia* media, const MediaAssetKey& key,
@@ -464,37 +452,30 @@ void publish_audio_frame(AccountMedia* media, const MediaAssetKey& key, u64 requ
 
 bool publish_audio_source(AccountMedia* media, const MediaAssetKey& key, CdnEncodedAudioResult* decoded,
                           u64 request_id) noexcept {
-    if (!decoded->ready())
-        return false;
+    if (!decoded->ready()) return false;
     AccountMediaEncodedAudioSource source{};
     source.key = key;
     source.metadata = decoded->metadata;
     source.bytes = encoded_audio_bytes(source.metadata);
     if (decoded->state == CdnEncodedAudioState::ready_transient) {
         if (decoded->lease.acquired)
-            encoded_media_cache_retire(media->pipeline.cache, key, decoded->lease.generation);
+            encoded_media_cache_retire(media->pipeline.cache, key, decoded->lease.lookup.generation);
         source.transient_allocation = commit_pages(source.bytes.count);
-        bool copied = false;
         if (source.transient_allocation) {
             copy_bytes(source.transient_allocation, source.bytes.data, source.bytes.count);
             source.bytes = {static_cast<const u8*>(source.transient_allocation), source.bytes.count};
-            copied = encoded_audio_rebind(&source.metadata, source.bytes);
-            if (!copied)
-                pages_release(source.transient_allocation);
+            encoded_audio_rebind(&source.metadata, source.bytes);
         }
-        if (decoded->lease.acquired)
-            encoded_media_cache_release(media->pipeline.cache, &decoded->lease);
-        if (!copied)
-            return false;
+        if (decoded->lease.acquired) encoded_media_cache_release(media->pipeline.cache, &decoded->lease);
+        if (!source.transient_allocation) return false;
         source.content_identity = encoded_media_new_content_identity();
-        if (++media->audio_generation == 0)
-            ++media->audio_generation;
+        if (++media->audio_generation == 0) ++media->audio_generation;
         source.cache_generation = media->audio_generation;
     } else {
         source.lease = decoded->lease;
         reset_value(&decoded->lease);
         source.content_identity = source.lease.lookup.content_identity;
-        source.cache_generation = source.lease.generation;
+        source.cache_generation = source.lease.lookup.generation;
     }
     source.source_message_id = media->active_source_message_id;
     source.source_message_revision = media->active_source_message_revision;
@@ -505,25 +486,24 @@ bool publish_audio_source(AccountMedia* media, const MediaAssetKey& key, CdnEnco
     return true;
 }
 
-} // namespace account_media_detail
+}
 namespace {
 
 // Reserves a zeroed codec workspace on first use and binds it.
 template <typename Workspace>
 __forceinline bool ensure_workspace(Workspace*& slot, Workspace*& bound) noexcept {
-    if (!slot)
-        bound = slot = static_cast<Workspace*>(commit_pages(sizeof(Workspace)));
+    if (!slot) bound = slot = static_cast<Workspace*>(commit_pages(sizeof(Workspace)));
     return slot != nullptr;
 }
 
-} // namespace
+}
 namespace account_media_detail {
 
 bool ensure_webp_workspace(AccountMedia* media) noexcept {
     return ensure_workspace(media->webp_workspace, media->pipeline.webp_workspace);
 }
 
-} // namespace account_media_detail
+}
 namespace {
 
 static_assert(sizeof(JpegWorkspace) >= sizeof(LossyWebpWorkspace));
@@ -535,8 +515,7 @@ static_assert(is_trivially_default_constructible_v<LossyWebpWorkspace>);
 // coefficient blocks an image needs).
 inline constexpr usize kJpegTablesBytes = offsetof(JpegWorkspace, coefficients);
 void* allocate_image_workspace(void* existing, usize bytes) noexcept {
-    if (existing)
-        return pages_commit_at(existing, bytes);
+    if (existing) return pages_commit_at(existing, bytes);
     void* allocation = pages_reserve(sizeof(JpegWorkspace));
     if (allocation && !pages_commit_at(allocation, bytes)) {
         pages_release(allocation);
@@ -545,15 +524,13 @@ void* allocate_image_workspace(void* existing, usize bytes) noexcept {
     return allocation;
 }
 
-} // namespace
+}
 namespace account_media_detail {
 
 bool ensure_lossy_webp_workspace(AccountMedia* media) noexcept {
-    if (media->lossy_webp_workspace)
-        return true;
+    if (media->lossy_webp_workspace) return true;
     void* allocation = allocate_image_workspace(media->jpeg_workspace, sizeof(LossyWebpWorkspace));
-    if (!allocation)
-        return false;
+    if (!allocation) return false;
     media->lossy_webp_workspace = ::new (allocation) LossyWebpWorkspace;
     media->pipeline.lossy_webp_workspace = media->lossy_webp_workspace;
     return true;
@@ -576,8 +553,7 @@ bool ensure_gif_workspace(AccountMedia* media) noexcept {
 bool ensure_jpeg_workspace(AccountMedia* media) noexcept {
     if (!media->jpeg_workspace) {
         void* allocation = allocate_image_workspace(media->lossy_webp_workspace, kJpegTablesBytes);
-        if (!allocation)
-            return false;
+        if (!allocation) return false;
         media->jpeg_workspace = static_cast<JpegWorkspace*>(allocation);
         media->pipeline.jpeg_committed = kJpegTablesBytes;
     }
@@ -589,69 +565,39 @@ bool ensure_jpeg_workspace(AccountMedia* media) noexcept {
 }
 
 Mp4Decoder* ensure_mp4_decoder(AccountMedia* media) noexcept {
-    if (!media->mp4_decoder)
-        media->mp4_decoder = &media->owned_mp4_decoder;
+    if (!media->mp4_decoder) media->mp4_decoder = &media->owned_mp4_decoder;
     return media->mp4_decoder;
 }
-AccountMediaRequestResult video_failure(const Mp4Decoder* decoder) noexcept {
+AccountMediaRequestResult video_failure(const Mp4Decoder& decoder) noexcept {
+    using F = AccountMediaVideoFailure;
+    const auto& native = decoder.native;
     // A missing decoder cannot appear while the client runs, so it is permanent like a stream the parser refuses.
-    const bool missing = decoder && decoder->native.status == kVideoDecoderMissing;
-    const bool permanent = decoder && (decoder->native.parse_error != H264Error::none || missing);
+    const bool missing = native.status == kVideoDecoderMissing;
+    const bool permanent = native.parse_error != H264Error::none || missing;
     auto failure =
         result(permanent ? AccountMediaRequestState::unsupported : AccountMediaRequestState::failed,
                AccountMediaError::decode);
-    if (decoder && decoder->native.demux_error != Mp4DemuxError::none) {
-        switch (decoder->native.demux_error) {
-        case Mp4DemuxError::unsupported:
-            failure.video_failure = AccountMediaVideoFailure::demux_unsupported;
-            break;
-        case Mp4DemuxError::no_video:
-            failure.video_failure = AccountMediaVideoFailure::demux_no_video;
-            break;
-        default:
-            failure.video_failure = AccountMediaVideoFailure::demux_malformed;
-            break;
-        }
-        if (permanent)
-            failure.retry_at_ms = ~0ull;
-        return failure;
-    }
-    if (decoder) {
-        switch (decoder->native.parse_error) {
-        case H264Error::invalid_input:
-            failure.video_failure = AccountMediaVideoFailure::invalid_input;
-            break;
-        case H264Error::truncated:
-            failure.video_failure = AccountMediaVideoFailure::truncated_stream;
-            break;
-        case H264Error::malformed:
-            failure.video_failure = AccountMediaVideoFailure::malformed_stream;
-            break;
-        case H264Error::unsupported:
-            failure.video_failure = AccountMediaVideoFailure::unsupported_stream;
-            break;
-        default:
-            const i32 native_status = decoder->native.status;
-            failure.video_failure =
-                missing ? (decoder->hevc ? AccountMediaVideoFailure::missing_hevc_decoder
-                                         : AccountMediaVideoFailure::missing_h264_decoder)
-                : native_status == E_OUTOFMEMORY          ? AccountMediaVideoFailure::memory
-                : native_status == DXGI_ERROR_UNSUPPORTED ? AccountMediaVideoFailure::unsupported_backend
-                : native_status == DXGI_ERROR_DEVICE_REMOVED || native_status == DXGI_ERROR_DEVICE_RESET
-                    ? AccountMediaVideoFailure::device_removed
-                    : AccountMediaVideoFailure::native_failure;
-            break;
-        }
-    }
-    if (permanent)
-        failure.retry_at_ms = ~0ull;
+    if (permanent) failure.retry_at_ms = ~0ull;
+    const i32 status = native.status;
+    failure.video_failure =
+        native.demux_error == Mp4DemuxError::unsupported    ? F::demux_unsupported
+        : native.demux_error == Mp4DemuxError::no_video     ? F::demux_no_video
+        : native.demux_error != Mp4DemuxError::none         ? F::demux_malformed
+        : native.parse_error == H264Error::invalid_input    ? F::invalid_input
+        : native.parse_error == H264Error::truncated        ? F::truncated_stream
+        : native.parse_error == H264Error::malformed        ? F::malformed_stream
+        : native.parse_error == H264Error::unsupported      ? F::unsupported_stream
+        : missing                                           ? (decoder.hevc ? F::missing_hevc_decoder
+                                                                            : F::missing_h264_decoder)
+        : status == E_OUTOFMEMORY                           ? F::memory
+        : status == DXGI_ERROR_UNSUPPORTED                  ? F::unsupported_backend
+        : status == DXGI_ERROR_DEVICE_REMOVED || status == DXGI_ERROR_DEVICE_RESET ? F::device_removed
+                                                                                   : F::native_failure;
     return failure;
 }
 
 AccountMediaRequestResult ensure_client_started(AccountMedia* media) noexcept {
-    if (media->client_started) {
-        return result(AccountMediaRequestState::ready);
-    }
+    if (media->client_started) return result(AccountMediaRequestState::ready);
     const CdnClientResult started =
         cdn_client_start(&media->client, kMediaMaximumEncodedVideoBytes);
     if (!started.ok()) {
@@ -668,8 +614,7 @@ AccountMediaRequestResult ensure_client_started(AccountMedia* media) noexcept {
 // A new decoder lifetime. The decoder holds one source; its identity distinguishes accepted source
 // lifetimes and survives selection, replay, and seek.
 void adopt_mp4_source(AccountMedia* media) noexcept {
-    if (++media->mp4_generation == 0)
-        ++media->mp4_generation;
+    if (++media->mp4_generation == 0) ++media->mp4_generation;
     media->mp4_key = media->active_key;
     media->mp4_source_message_id = media->active_source_message_id;
     media->mp4_source_message_revision = media->active_source_message_revision;
@@ -678,9 +623,7 @@ void adopt_mp4_source(AccountMedia* media) noexcept {
 
 bool submit_progressive(AccountMedia* media, CdnByteRange range, ProgressiveVideoFetch* selected) noexcept {
     auto* fetch = selected ? selected : media->progressive;
-    if (!fetch) return false;
-    if (++media->request_id == 0)
-        ++media->request_id;
+    if (++media->request_id == 0) ++media->request_id;
     const auto submitted = cdn_client_submit(
         &media->client,
         CdnClientRequest{{fetch->target, fetch->target_bytes},
@@ -690,28 +633,24 @@ bool submit_progressive(AccountMedia* media, CdnByteRange range, ProgressiveVide
                          fetch->host,
                          fetch->image_type,
                          range});
-    if (!submitted.ok())
-        return false;
+    if (!submitted.ok()) return false;
     progressive_video_fetch_submitted(fetch, media->request_id, range);
     media->active_request_id = media->request_id;
     return true;
 }
 
-} // namespace account_media_detail
+}
 namespace {
 
 Slice<u8> grow_scanlines(void* owner, u32 bytes) noexcept {
     auto* media = static_cast<AccountMedia*>(owner);
-    if (!bytes || bytes > kPngDecodeBufferMaximumBytes || media->frame_ready)
-        return {};
-    const u32 capacity = (bytes + 4095u) & ~4095u;
+    if (!bytes || bytes > kPngDecodeBufferMaximumBytes || media->frame_ready) return {};
+    const u32 capacity = align_up(bytes, 4096u);
     auto* replacement =
         static_cast<u8*>(commit_pages(capacity));
-    if (!replacement)
-        return {};
+    if (!replacement) return {};
     void* previous = media->expanded_scanlines;
     media->expanded_scanlines = replacement;
-    // Install the replacement before release. All later decodes use this output.
     media->pipeline.scanline_storage = replacement;
     media->pipeline.scanline_capacity = media->pipeline.scanline_reserved = capacity;
     if (previous) {
@@ -734,17 +673,15 @@ Slice<u8> grow_scanlines(void* owner, u32 bytes) noexcept {
 inline u8* base_scanlines(AccountMedia* media) noexcept {
     if (media->owns_cache)
         return static_cast<u8*>(media->allocation) + kOwnedAllocationBytes - kScanlineStorageBytes;
-    if (!media->allocation)
-        media->allocation = pages_reserve(kScanlineStorageBytes);
+    if (!media->allocation) media->allocation = pages_reserve(kScanlineStorageBytes);
     return static_cast<u8*>(media->allocation);
 }
 
-} // namespace
+}
 
 AccountMediaRequestResult account_media_initialize(AccountMedia* media, EncodedMediaCache* shared_cache) noexcept {
-    if (shared_cache && (!shared_cache->entries || !shared_cache->storage)) {
+    if (shared_cache && (!shared_cache->entries || !shared_cache->storage))
         return result(AccountMediaRequestState::invalid, AccountMediaError::invalid_input);
-    }
     SecureZeroMemory(media, sizeof(*media));
     const u32 allocation_bytes = shared_cache ? kScanlineStorageBytes : kOwnedAllocationBytes;
     media->allocation = pages_reserve(allocation_bytes);
@@ -752,9 +689,7 @@ AccountMediaRequestResult account_media_initialize(AccountMedia* media, EncodedM
         pages_release(media->allocation);
         media->allocation = nullptr;
     }
-    if (!media->allocation) {
-        return result(AccountMediaRequestState::failed, AccountMediaError::memory);
-    }
+    if (!media->allocation) return result(AccountMediaRequestState::failed, AccountMediaError::memory);
     auto* storage = static_cast<u8*>(media->allocation);
     EncodedMediaCache* cache = shared_cache;
     u8* scanlines = storage;
@@ -871,8 +806,7 @@ bool request_in_flight(const AccountMedia* media, const MediaAssetKey& key,
     else if (media->active)
         *settled = result(media_asset_key_equal(media->active_key, key) ? AccountMediaRequestState::pending
                                                                         : AccountMediaRequestState::busy);
-    else
-        return false;
+    else return false;
     return true;
 }
 
@@ -880,8 +814,7 @@ bool request_in_flight(const AccountMedia* media, const MediaAssetKey& key,
 bool failure_cooling(AccountMedia* media, const MediaAssetKey& key, u64 now_ms,
                      AccountMediaRequestResult* settled) noexcept {
     AccountMediaFailure* failed = account_media_failure_find(&media->failed, key);
-    if (!failed)
-        return false;
+    if (!failed) return false;
     if (now_ms >= failed->retry_at_ms) {
         reset_value<AccountMediaFailure>(failed);
         return false;
@@ -899,16 +832,13 @@ LottieProbe probe_lottie(AccountMedia* media, CacheProbe* probe) noexcept {
     const bool fresh = lease.acquired && lease.lookup.state == EncodedMediaCacheLookupState::fresh;
     const bool published =
         fresh && publish_vector(media, probe->key, lease.lookup.bytes, 0, 0, lease.lookup.content_identity);
-    if (published)
-        media->frame_cache_generation = lease.lookup.generation;
+    if (published) media->frame_cache_generation = lease.lookup.generation;
     if (lease.acquired && !fresh && lease.lookup.etag.count <= sizeof(media->pipeline.result_etag)) {
         copy_bytes(media->pipeline.result_etag, lease.lookup.etag.data, lease.lookup.etag.count);
         probe->etag = {media->pipeline.result_etag, lease.lookup.etag.count};
     }
-    if (lease.acquired)
-        encoded_media_cache_release(media->pipeline.cache, &lease);
-    if (fresh && !published)
-        encoded_media_cache_erase(media->pipeline.cache, probe->key);
+    if (lease.acquired) encoded_media_cache_release(media->pipeline.cache, &lease);
+    if (fresh && !published) encoded_media_cache_erase(media->pipeline.cache, probe->key);
     return published ? LottieProbe::published : fresh ? LottieProbe::rejected : LottieProbe::miss;
 }
 
@@ -917,8 +847,7 @@ LottieProbe probe_lottie(AccountMedia* media, CacheProbe* probe) noexcept {
 AccountMediaRequestResult submit_fetch(AccountMedia* media, const MediaAssetKey& key_view, u64 now_ms,
                                        CdnClientRequest request) noexcept {
     const MediaAssetKey key = key_view; // the media state is rewritten below
-    if (++media->request_id == 0)
-        ++media->request_id;
+    if (++media->request_id == 0) ++media->request_id;
     request.request_id = media->request_id;
     if (!cdn_client_submit(&media->client, request).ok())
         return remember_failure(media, key, now_ms,
@@ -929,14 +858,12 @@ AccountMediaRequestResult submit_fetch(AccountMedia* media, const MediaAssetKey&
     return result(AccountMediaRequestState::queued);
 }
 
-} // namespace account_media_detail
+}
 
 bool account_media_trim_scanlines(AccountMedia* media) noexcept {
-    if (!media->started || !media->expanded_scanlines || media->frame_ready)
-        return false;
+    if (!media->started || !media->expanded_scanlines || media->frame_ready) return false;
     u8* base = base_scanlines(media);
-    if (!base)
-        return false;
+    if (!base) return false;
     pages_release(media->expanded_scanlines);
     media->expanded_scanlines = nullptr;
     media->pipeline.scanline_storage = base;
@@ -1023,14 +950,12 @@ bool account_media_collection_title_store(AccountMedia* media, const AccountMedi
 void account_media_release_audio_source(AccountMedia* media) noexcept {
     if (media->audio_source.lease.acquired)
         encoded_media_cache_release(media->pipeline.cache, &media->audio_source.lease);
-    if (media->audio_source.transient_allocation)
-        pages_release(media->audio_source.transient_allocation);
+    if (media->audio_source.transient_allocation) pages_release(media->audio_source.transient_allocation);
     reset_value(&media->audio_source);
 }
 
 AccountMediaVideoFailure account_media_video_body_failure(const ConstSlice<u8>& body) noexcept {
-    if (!body.data)
-        return AccountMediaVideoFailure::none;
+    if (!body.data) return AccountMediaVideoFailure::none;
     if (body.count >= 6 && bytes_equal(body.data, "GIF8", 4) && (body[4] == '7' || body[4] == '9') && body[5] == 'a')
         return AccountMediaVideoFailure::unexpected_gif;
     if (body.count >= 8 && bytes_equal(body.data, "\x89PNG\r\n\x1a\n", 8))
@@ -1048,12 +973,12 @@ AccountMediaRequestResult account_media_request_attachment(AccountMedia* media,
                                                            const AccountMediaAttachmentRequest& request,
                                                            u64 monotonic_now_ms,
                                                            u64 unix_now_seconds) noexcept {
-    if (request.options.progressive > 1 || request.options.list_formats > 1 || request.options.reserved ||
-        request.options.collection_track > kMediaCollectionTracks ||
-        (request.options.collection_track && (!request.options.progressive || (!(soundcloud_collection_url(request.signed_url) || apple_music_collection_locator(request.signed_url).id.bytes) || request.image_type != CdnImageType::m4a) &&
-            (!youtube_collection_locator(request.signed_url).list.bytes || request.image_type != CdnImageType::mp4))) ||
-        (request.options.progressive &&
-         (request.key.kind != MediaAssetKind::embed || (request.image_type != CdnImageType::mp4 && request.image_type != CdnImageType::m4a))) ||
+    // The worker checked the options (account_media_worker_request_attachment); a collection track names one of the
+    // collections the provider resolvers read.
+    if ((request.options.collection_track &&
+         (!(soundcloud_collection_url(request.signed_url) || apple_music_collection_locator(request.signed_url).id.bytes) ||
+          request.image_type != CdnImageType::m4a) &&
+         (!youtube_collection_locator(request.signed_url).list.bytes || request.image_type != CdnImageType::mp4)) ||
         request.key.kind == MediaAssetKind::catalog_preview)
         return result(AccountMediaRequestState::invalid, AccountMediaError::invalid_input);
     AccountMediaUrlRequest source{request.signed_url,
@@ -1075,18 +1000,7 @@ AccountMediaRequestResult account_media_request_attachment(AccountMedia* media,
 AccountMediaRequestResult account_media_request_catalog_preview(
     AccountMedia* media, const AccountMediaCatalogPreviewRequest& request, u64 monotonic_now_ms,
     u64 unix_now_seconds) noexcept {
-    bool reserved = false;
-    for (u8 value : request.reserved)
-        reserved = reserved || value != 0;
-    if (reserved || !media_asset_key_valid(request.key) ||
-        request.key.kind != MediaAssetKind::catalog_preview || !request.catalog_scope ||
-        !request.catalog_generation || request.key.variant != request.catalog_generation ||
-        (request.format != MediaAttachmentFormat::webp && request.format != MediaAttachmentFormat::png &&
-         request.format != MediaAttachmentFormat::gif && request.format != MediaAttachmentFormat::lottie &&
-         request.format != MediaAttachmentFormat::mp4) ||
-        request.format != media_asset_catalog_format(request.key) || !request.width || !request.height ||
-        request.width > 512 || request.height > 512)
-        return result(AccountMediaRequestState::invalid, AccountMediaError::invalid_input);
+    // The worker checked the request and its URL (account_media_worker_request_catalog_preview).
     const AccountMediaUrlRequest source{
         request.url,
         request.key,
@@ -1110,18 +1024,12 @@ AccountMediaRequestResult account_media_advance_animation(AccountMedia* media, c
                                                           u64 unix_now_seconds) noexcept {
     const bool animated_webp = webp_asset(key) && animated_asset(key);
     const bool video = video_asset(key) && account_media_video_matches(media, key, cache_generation);
-    const bool animated_sticker =
-        (key.kind == MediaAssetKind::sticker && (key.variant == 2 || key.variant == 4)) ||
-        catalog_png_key(key);
     if (!media->started || !supported_key(key) ||
-        (!lottie_asset(key) && !animated_webp && !animated_sticker && !apng_asset(key) && !gif_asset(key) &&
+        (!lottie_asset(key) && !animated_webp && !catalog_png_key(key) && !apng_asset(key) && !gif_asset(key) &&
          !video) ||
-        cache_generation == 0 || unix_now_seconds == 0) {
+        cache_generation == 0 || unix_now_seconds == 0)
         return result(AccountMediaRequestState::invalid, AccountMediaError::invalid_input);
-    }
-    if (media->active || media->frame_ready) {
-        return result(AccountMediaRequestState::busy);
-    }
+    if (media->active || media->frame_ready) return result(AccountMediaRequestState::busy);
     // A cold cache advance carries no borrowed UI pointer. Main must match it to
     // its pending request ID and the typed initial source.
     media->active_source_message_id = 0;
@@ -1133,10 +1041,8 @@ AccountMediaRequestResult account_media_advance_animation(AccountMedia* media, c
         const bool matches = lease.acquired && lease.lookup.generation == cache_generation;
         const bool published = matches && publish_vector(media, key, lease.lookup.bytes, 0, frame_index,
                                                          lease.lookup.content_identity);
-        if (published)
-            media->frame_cache_generation = lease.lookup.generation;
-        if (lease.acquired)
-            encoded_media_cache_release(media->pipeline.cache, &lease);
+        if (published) media->frame_cache_generation = lease.lookup.generation;
+        if (lease.acquired) encoded_media_cache_release(media->pipeline.cache, &lease);
         return result(published ? AccountMediaRequestState::ready : AccountMediaRequestState::failed,
                       published ? AccountMediaError::none
                       : matches ? AccountMediaError::decode
@@ -1149,11 +1055,8 @@ AccountMediaRequestResult account_media_advance_animation(AccountMedia* media, c
     if (video) {
         const Mp4DecodedFrame decoded = mp4_decoder_read(media->mp4_decoder);
         // Progressive attachments fetch only during selected playback.
-        if (decoded.error == Mp4DecodeError::data_pending)
-            return result(AccountMediaRequestState::busy);
-        if (!decoded.ok()) {
-            return video_failure(media->mp4_decoder);
-        }
+        if (decoded.error == Mp4DecodeError::data_pending) return result(AccountMediaRequestState::busy);
+        if (!decoded.ok()) return video_failure(*media->mp4_decoder);
         publish_mp4_frame(media, key, decoded, 0, 0, 0, frame_index);
         return result(AccountMediaRequestState::ready);
     }
@@ -1162,19 +1065,13 @@ AccountMediaRequestResult account_media_advance_animation(AccountMedia* media, c
         cdn_media_pipeline_decode_animated_webp_frame(&decoded, &media->pipeline, key, cache_generation,
                                                       frame_index, unix_now_seconds);
         if (decoded.state == CdnAnimatedWebpState::lossy_workspace_required) {
-            if (!ensure_lossy_webp_workspace(media)) {
+            if (!ensure_lossy_webp_workspace(media))
                 return result(AccountMediaRequestState::failed, AccountMediaError::memory);
-            }
             cdn_media_pipeline_decode_animated_webp_frame(&decoded, &media->pipeline, key, cache_generation,
                                                           frame_index, unix_now_seconds);
         }
         if (!decoded.decoded()) {
-            AccountMediaRequestResult failure =
-                result(AccountMediaRequestState::failed,
-                       decoded.state == CdnAnimatedWebpState::cache_miss ||
-                               decoded.state == CdnAnimatedWebpState::generation_mismatch
-                           ? AccountMediaError::cache
-                           : AccountMediaError::decode);
+            AccountMediaRequestResult failure = frame_failure(decoded);
             failure.webp_error = decoded.decode.frame_decode.error;
             failure.animated_webp_error = decoded.decode.error;
             failure.lossy_webp_error = decoded.decode.lossy_decode.error;
@@ -1188,11 +1085,7 @@ AccountMediaRequestResult account_media_advance_animation(AccountMedia* media, c
         cdn_media_pipeline_decode_gif_frame(&decoded, &media->pipeline, key, cache_generation, frame_index,
                                             unix_now_seconds);
         if (!decoded.decoded()) {
-            AccountMediaRequestResult failure = result(
-                AccountMediaRequestState::failed, decoded.state == CdnGifState::cache_miss ||
-                                                          decoded.state == CdnGifState::generation_mismatch
-                                                      ? AccountMediaError::cache
-                                                      : AccountMediaError::decode);
+            AccountMediaRequestResult failure = frame_failure(decoded);
             failure.gif_error = decoded.decode.error;
             return failure;
         }
@@ -1203,11 +1096,7 @@ AccountMediaRequestResult account_media_advance_animation(AccountMedia* media, c
     cdn_media_pipeline_decode_apng_frame(&decoded, &media->pipeline, key, cache_generation, frame_index,
                                          unix_now_seconds);
     if (!decoded.decoded()) {
-        AccountMediaRequestResult failure = result(
-            AccountMediaRequestState::failed,
-            decoded.state == CdnApngState::cache_miss || decoded.state == CdnApngState::generation_mismatch
-                ? AccountMediaError::cache
-                : AccountMediaError::decode);
+        AccountMediaRequestResult failure = frame_failure(decoded);
         failure.apng_error = decoded.decode.error;
         return failure;
     }
@@ -1216,29 +1105,19 @@ AccountMediaRequestResult account_media_advance_animation(AccountMedia* media, c
 }
 
 bool account_media_pump(AccountMedia* media, u64 monotonic_now_ms, u64 unix_now_seconds) noexcept {
-    if (!media->started || monotonic_now_ms == 0 || unix_now_seconds == 0) {
-        return false;
-    }
-    if (!media->client_started) {
-        return true;
-    }
+    if (!media->started || monotonic_now_ms == 0 || unix_now_seconds == 0) return false;
+    if (!media->client_started) return true;
     const CdnClientResult status = cdn_client_status(&media->client);
-    if (status.phase != CdnClientPhase::response_ready && !media->progressive_continue) {
+    if (status.phase != CdnClientPhase::response_ready && !media->progressive_continue)
         return status.phase != CdnClientPhase::failed;
-    }
     if (status.phase == CdnClientPhase::failed) return false;
     if (status.phase == CdnClientPhase::response_ready) {
-    ConsumeContext context{media, monotonic_now_ms};
-    const CdnClientTakeResult consumed =
-        cdn_client_consume_response(&media->client, consume_response, &context);
-    if (!consumed.ok()) {
-        return false;
-    }
+        ConsumeContext context{media, monotonic_now_ms};
+        if (!cdn_client_consume_response(&media->client, consume_response, &context).ok()) return false;
     }
     if (media->progressive_continue) {
         media->progressive_continue = false;
-        if (continue_progressive(media, monotonic_now_ms, unix_now_seconds))
-            return true;
+        if (continue_progressive(media, monotonic_now_ms, unix_now_seconds)) return true;
     }
     media->progressive_active = false;
     media->active = false;
@@ -1257,12 +1136,11 @@ bool account_media_take_frame(AccountMedia* media, AccountMediaFrame* frame) noe
     const bool jpeg = media->frame_kind == AccountMediaFrameKind::jpeg_coefficients;
     const bool video = media->frame_kind == AccountMediaFrameKind::video_nv12_gpu;
     const bool audio = media->frame_kind == AccountMediaFrameKind::audio_source;
-    if (!frame || !media->frame_ready || !media->pipeline.scanline_storage ||
+    if (!media->frame_ready ||
         (media->frame_bytes == 0 && media->frame_kind != AccountMediaFrameKind::vp8_keyframe &&
          media->frame_kind != AccountMediaFrameKind::animated_webp_vp8 && !jpeg && !video && !audio) ||
-        media->frame_kind == AccountMediaFrameKind::none) {
+        media->frame_kind == AccountMediaFrameKind::none)
         return false;
-    }
     const bool png_scanlines = media->frame_kind == AccountMediaFrameKind::png_scanlines ||
                                media->frame_kind == AccountMediaFrameKind::apng_scanlines;
     AccountMediaFrame output{};
@@ -1371,47 +1249,34 @@ HANDLE account_media_notification_handle(const AccountMedia* media) noexcept {
 }
 
 bool account_media_stop(AccountMedia* media, u32 timeout_ms) noexcept {
-    if (!media->started || timeout_ms == 0) {
-        return false;
-    }
+    if (!media->started || timeout_ms == 0) return false;
     if (media->client_started) {
         const CdnClientResult stopped = cdn_client_stop(&media->client, timeout_ms);
-        if (stopped.phase != CdnClientPhase::stopped) {
-            return false;
-        }
+        if (stopped.phase != CdnClientPhase::stopped) return false;
     }
     account_media_release_audio_source(media);
     if (media->collection) { release_collection(media->collection); media->collection = nullptr; }
-    if (media->allocation) {
-        pages_release(media->allocation);
-    }
+    if (media->allocation) pages_release(media->allocation);
     if (media->lottie_workspace) {
         arena_release(&static_cast<ColrPaintProgram*>(media->lottie_workspace)->storage);
         pages_release(media->lottie_workspace);
     }
     account_media_release_lottie(media);
-    if (media->expanded_scanlines)
-        pages_release(media->expanded_scanlines);
-    if (media->webp_workspace) {
-        pages_release(media->webp_workspace);
-    }
-    if (media->lossy_webp_workspace) {
-        pages_release(media->lossy_webp_workspace);
-    }
+#if defined(__ANDROID__)
+    account_media_release_picker_documents(media);
+#endif
+    if (media->expanded_scanlines) pages_release(media->expanded_scanlines);
+    if (media->webp_workspace) pages_release(media->webp_workspace);
+    if (media->lossy_webp_workspace) pages_release(media->lossy_webp_workspace);
     if (media->animated_webp_workspace) {
         arena_release(&media->animated_webp_workspace->frame_arena);
         pages_release(media->animated_webp_workspace);
     }
-    if (media->apng_workspace) {
-        pages_release(media->apng_workspace);
-    }
-    if (media->gif_workspace) {
-        pages_release(media->gif_workspace);
-    }
+    if (media->apng_workspace) pages_release(media->apng_workspace);
+    if (media->gif_workspace) pages_release(media->gif_workspace);
     if (media->jpeg_workspace &&
-        static_cast<void*>(media->jpeg_workspace) != media->lossy_webp_workspace) {
+        static_cast<void*>(media->jpeg_workspace) != media->lossy_webp_workspace)
         pages_release(media->jpeg_workspace);
-    }
     account_media_release_video(media);
     if (media->provider_resolver) {
         embed_resolver_release(media->provider_resolver);
@@ -1422,8 +1287,7 @@ bool account_media_stop(AccountMedia* media, u32 timeout_ms) noexcept {
 }
 
 void account_media_release_video(AccountMedia* media) noexcept {
-    if (media->mp4_decoder)
-        mp4_decoder_release(media->mp4_decoder);
+    if (media->mp4_decoder) mp4_decoder_release(media->mp4_decoder);
     if (media->progressive) {
         progressive_video_fetch_release(media->progressive);
         pages_release(media->progressive);
@@ -1497,7 +1361,6 @@ ProgressiveVideoNext account_media_progressive_next(AccountMedia* media, bool re
         const auto next = progressive_video_fetch_next(f, false, now);
         if (next.step != ProgressiveVideoStep::idle) { *selected = f; return next; }
     }
-    // Fill the much smaller audio window first; video uses the remaining turns.
     ProgressiveVideoFetch* ahead[]{audio, video};
     for (auto* f : ahead) if (f) {
         const auto next = progressive_video_fetch_next(f, read_ahead, now);
@@ -1521,4 +1384,4 @@ void account_media_cache_progressive(AccountMedia* media, const MediaAssetKey& k
                                fetch->cache_must_revalidate});
 }
 
-} // namespace maicord
+}

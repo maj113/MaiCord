@@ -4,6 +4,7 @@
 #include "../shell/input.hpp"
 #include "../shell/window_events.hpp"
 #include "../chat/composer/text_input.hpp"
+#include "../settings/emoji_preferences.hpp"
 #include "../settings/settings.hpp"
 #include "maicord/core/deadline.hpp"
 #include "maicord/model/chat/forwarded_input.hpp"
@@ -25,16 +26,14 @@ UiRect application_media_picker_edit_bounds() noexcept {
 }
 bool application_media_picker_edit_changed(bool content) noexcept {
     auto* p = g_app.media_picker;
-    if (!p)
-        return false;
+    if (!p) return false;
     p->caret_visible = p->focused;
     p->blink_at =
         p->focused ? deadline_after(clock_monotonic_milliseconds(), kDefaultCaretBlinkMilliseconds) : 0;
     if (content) {
         revoke_capture(*p);
         if (p->kind == UiMediaPickerKind::gif && p->favorites_view) {
-            if (!projection(*p))
-                return false;
+            if (!projection(*p)) return false;
             ++p->source.revision;
             p->scene.scroll_dips = 0;
         } else if (p->kind == UiMediaPickerKind::gif)
@@ -43,12 +42,10 @@ bool application_media_picker_edit_changed(bool content) noexcept {
                                   : MediaCatalogOperation::gif_categories,
                     true);
         else if (p->kind == UiMediaPickerKind::emoji) {
-            if (!p->emoji.storage.base || !emoji_projection(*p))
-                emoji_unavailable(*p);
+            if (!p->emoji.storage.base || !emoji_projection(*p)) emoji_unavailable(*p);
             p->scene.scroll_dips = 0;
         } else {
-            if (!projection(*p))
-                return false;
+            if (!projection(*p)) return false;
             ++p->source.revision;
             p->scene.scroll_dips = 0;
         }
@@ -64,13 +61,16 @@ u64 application_media_picker_next_wake() noexcept {
 }
 u64 application_media_picker_caret_wake() noexcept {
     const auto* p = g_app.media_picker;
-    const u64 paging = p && ui_media_picker_scene_paging(p->scene) ? p->page_at : 0;
+    const u64 paging = p && ui_media_picker_scene_paging(p->scene) ? kUiNextFrame : 0;
     return earliest_deadline(
         application_media_picker_active() ? earliest_deadline(p->focused ? p->blink_at : 0, p->hover_at) : 0,
         paging);
 }
 void application_media_picker_tick(u64 now) noexcept {
     auto* p = g_app.media_picker;
+    // The account's emoji frecency comes after the first open asked for it: the open emoji tab shows its Frequently
+    // Used and Favorites once it arrives (application_media_picker_emoji_preferences_changed), not at the next open.
+    if (p && p->active && p->kind == UiMediaPickerKind::emoji) application_emoji_preferences_synchronize();
     if (p && application_media_picker_edit_focused() && deadline_due(now, p->blink_at)) {
         p->caret_visible = !p->caret_visible;
         p->blink_at = deadline_after(now, kDefaultCaretBlinkMilliseconds);
@@ -80,11 +80,12 @@ void application_media_picker_tick(u64 now) noexcept {
         p->hover_at = 0;
         repaint();
     }
-    if (p && ui_media_picker_scene_paging(p->scene) && deadline_due(now, p->page_at)) {
-        if (ui_media_picker_scene_page_tick(&p->scene, now))
-            repaint(true);
-        p->page_at = ui_media_picker_scene_paging(p->scene) ? deadline_after(now, kUiTransitionFrameMs) : 0;
-    }
+    if (p && ui_media_picker_scene_paging(p->scene) && g_app.renderer.begin_frame_permit &&
+        ui_media_picker_scene_page_tick(&p->scene, now))
+        repaint(true);
+#if defined(__ANDROID__)
+    if (renderer_color_glyphs_due(g_app.renderer)) application_request_frame();
+#endif
 }
 namespace {
 // The admitted catalog item of a grid cell, or of a sticker pack's rail icon past the cells; null for none.
@@ -92,7 +93,6 @@ const MediaCatalogItem* preview_item(const ApplicationMediaPicker& p, u32 cell, 
                                      MediaCatalogItem* temporary) noexcept {
     const MediaCatalogItem* item = nullptr;
     if (cell >= p.scene.cell_count) {
-        // A sticker pack's rail icon: its cover sticker's preview.
         UiMediaPickerRailMediaSlot rail;
         if (p.kind != UiMediaPickerKind::sticker || !p.packs ||
             !ui_media_picker_scene_rail_media(p.scene, cell - p.scene.cell_count, &rail) || !rail.asset_id)
@@ -111,17 +111,27 @@ const MediaCatalogItem* preview_item(const ApplicationMediaPicker& p, u32 cell, 
     }
     return item && preview_admitted(**bank, *local) ? item : nullptr;
 }
-} // namespace
+}
 bool application_media_picker_preview_request(u32 cell, AccountMediaCatalogPreviewRequest* out) noexcept {
     const auto* p = g_app.media_picker;
-    if (!shown(p) || p->kind == UiMediaPickerKind::emoji)
+    if (!shown(p) || p->kind == UiMediaPickerKind::emoji) return false;
+#if defined(__ANDROID__)
+    // The media sheet's photos are its own (local thumbnails, application_media_sheet_thumbnails).
+    if (p->gallery) return false;
+#endif
+#if defined(MAICORD_TOUCH_SHELL)
+    // The expression keyboard's band reaches past its visible grid: only the tiles it shows (and a row beyond) load
+    // and animate, so the GIF tab decodes and uploads no frames for tiles off the screen.
+    UiMediaPickerMediaSlot slot;
+    if (cell < p->scene.cell_count && ui_media_picker_scene_media(p->scene, cell, &slot) &&
+        !ui_media_picker_scene_grid_shows(p->scene, slot.rectangle))
         return false;
+#endif
     const CatalogBank* bank = nullptr;
     u32 local = 0;
     MediaCatalogItem temporary;
     const MediaCatalogItem* item = preview_item(*p, cell, &bank, &local, &temporary);
-    if (!item)
-        return false;
+    if (!item) return false;
     reset_value(out);
     out->url = item->preview_url;
     out->key = catalog_key(bank->first_id + local, bank->generation, *item);
@@ -142,8 +152,7 @@ bool application_media_picker_preview_request(u32 cell, AccountMediaCatalogPrevi
 bool application_media_picker_preview_current(const MediaAssetKey& key, u64 scope,
                                               u32 generation) noexcept {
     const auto* p = g_app.media_picker;
-    if (!p || p->scope != scope || key.variant != generation || !shown(p))
-        return false;
+    if (!p || p->scope != scope || key.variant != generation || !shown(p)) return false;
     return application_media_picker_preview_visible(key);
 }
 bool application_media_picker_preview_visible(MediaAssetKey key) noexcept {
@@ -153,7 +162,8 @@ bool application_media_picker_preview_visible(MediaAssetKey key) noexcept {
     const auto cells = ui_media_picker_scene_cells(p->scene);
     for (u32 i = 0; i < cells.count; ++i)
         if (cells[i].item.asset_id == key.id && cells[i].item.variant == key.variant &&
-            cells[i].item.asset_flags == key.flags && cells[i].item.enabled)
+            cells[i].item.asset_flags == key.flags &&
+            (cells[i].item.enabled || ui_media_picker_item_locked(cells[i].item)))
             return true;
     UiMediaPickerRailMediaSlot rail;
     for (u32 i = 0; i < p->scene.rail_count; ++i)
@@ -178,16 +188,13 @@ bool application_media_picker_preview_owner_current(MediaAssetKey key, u64 scope
             key.id - bank->first_id >= bank->count)
             continue;
         const u32 index = static_cast<u32>(key.id - bank->first_id);
-        if (!preview_admitted(*bank, index))
-            return false;
+        if (!preview_admitted(*bank, index)) return false;
         MediaCatalogItem temporary;
         if (bank == &p->saved) {
             const auto saved = application_gif_favorites_view();
-            if (index >= saved.records.count)
-                return false;
+            if (index >= saved.records.count) return false;
             favorite_item(saved.records[index], &temporary);
-        } else if (bank == &p->favorites_tile)
-            temporary = p->tile_item;
+        } else if (bank == &p->favorites_tile) temporary = p->tile_item;
         const auto& item = bank == &p->saved || bank == &p->favorites_tile ? temporary : bank->items[index];
         return media_asset_key_equal(key, catalog_key(key.id, generation, item));
     }
@@ -196,8 +203,7 @@ bool application_media_picker_preview_owner_current(MediaAssetKey key, u64 scope
 
 bool application_media_picker_preview_rejected(MediaAssetKey key, u64 scope, u32 generation) noexcept {
     auto* p = g_app.media_picker;
-    if (!application_media_picker_preview_owner_current(key, scope, generation))
-        return false;
+    if (!application_media_picker_preview_owner_current(key, scope, generation)) return false;
     CatalogBank* banks[]{p->gif, p->categories, p->guild, p->packs, &p->saved, &p->favorites_tile};
     for (auto* bank : banks) {
         if (!bank || bank->generation != generation || key.id < bank->first_id ||
@@ -221,17 +227,13 @@ bool picker_edit_ready(const TextInputTarget& target) noexcept {
 }
 using PickerEditInput = ForwardedInput<picker_edit_ready, text_input_single_line_forbidden>;
 bool scroll_read(void* opaque, u64 scope, UiScrollRange* output, bool rail) noexcept {
-    if (opaque != g_app.media_picker || !application_media_picker_active())
-        return false;
+    if (opaque != g_app.media_picker || !application_media_picker_active()) return false;
     const auto& p = *g_app.media_picker;
-    if (p.scope != scope || !ui_media_picker_scene_current(p.scene))
-        return false;
+    if (p.scope != scope || !ui_media_picker_scene_current(p.scene)) return false;
     const auto viewport = rail ? p.scene.rail : p.scene.body;
-    if (!ui_rect_has_area(viewport))
-        return false;
+    if (!ui_rect_has_area(viewport)) return false;
     const auto scrollbar = ui_media_picker_scene_scrollbar(p.scene, rail);
-    if (!scrollbar.visible)
-        return false;
+    if (!scrollbar.visible) return false;
     *output = {viewport,
                rail ? p.scene.rail_scroll_dips : p.scene.scroll_dips,
                scrollbar.maximum_scroll,
@@ -249,15 +251,23 @@ bool rail_scroll_read(void* opaque, u64 scope, UiScrollRange* out) noexcept {
 }
 bool scroll_write(void* opaque, u64 scope, double offset, bool* changed, bool rail) noexcept {
     UiScrollRange range;
-    if (!scroll_read(opaque, scope, &range, rail))
-        return false;
+    if (!scroll_read(opaque, scope, &range, rail)) return false;
     auto& p = *g_app.media_picker;
     *changed = ui_media_picker_scene_scroll(&p.scene, static_cast<float>(offset - range.offset), rail);
     if (*changed) {
         p.hover_at = 0;
-        if (p.focused)
-            ui_widget_manager_focus(&p.scene.widgets, p.scene.edit);
+        if (p.focused) ui_widget_manager_focus(&p.scene.widgets, p.scene.edit);
         application_composer_text_input_notify_layout();
+#if defined(MAICORD_TOUCH_SHELL)
+        // Another row came into view: the media pump loads the custom emoji coming into view and keeps those in view
+        // marked visible. Without a pending scan a frame that also steps the window's background effect skips the
+        // pump; a scroll within a row needs none (each scan costs the frame the pump's pass).
+        const i32 row = p.scene.cell_pitch > 0 ? static_cast<i32>(p.scene.scroll_dips / p.scene.cell_pitch) : 0;
+        if (rail || row != p.scan_row) {
+            p.scan_row = row;
+            g_app.message_media.scan_pending = true;
+        }
+#endif
         application_request_frame();
     }
     return true;
@@ -269,7 +279,7 @@ bool rail_scroll_write(void* opaque, u64 scope, double offset, bool* changed) no
     return scroll_write(opaque, scope, offset, changed, true);
 }
 
-} // namespace
+}
 namespace picker_detail {
 
 void revoke_capture(ApplicationMediaPicker& p) noexcept {
@@ -286,13 +296,12 @@ void revoke_capture(ApplicationMediaPicker& p) noexcept {
     }
 }
 
-} // namespace picker_detail
+}
 namespace {
 
 inline UiMediaPickerTarget focused_target(const ApplicationMediaPicker& p) noexcept {
     const auto* node = ui_widget_manager_layout_node(p.scene.widgets, p.scene.widgets.focused);
-    if (!node)
-        return {};
+    if (!node) return {};
     const auto r = node->rectangle;
     return ui_media_picker_scene_hit_test(p.scene, (r.left + r.right) * .5f, (r.top + r.bottom) * .5f);
 }
@@ -300,14 +309,12 @@ void focus_selected(ApplicationMediaPicker& p) noexcept {
     const auto cells = ui_media_picker_scene_cells(p.scene);
     for (u32 i = 0; i < cells.count; ++i) {
         const auto& cell = cells[i];
-        if (cell.source_index != p.scene.selected_index)
-            continue;
+        if (cell.source_index != p.scene.selected_index) continue;
         ui_widget_manager_focus(&p.scene.widgets, cell.widget);
         break;
     }
     g_app.context_focus = &p.scene.widgets;
 }
-// Moves keyboard focus from the search field to the first result.
 void focus_results(ApplicationMediaPicker& p) noexcept {
     focus(p, false);
     ui_media_picker_scene_edge_selection(&p.scene, false);
@@ -321,7 +328,6 @@ bool edit_pointer(ApplicationMediaPicker& p, float x, float y, bool extend) noex
     message_composer_set_selection(&p.edit, extend ? p.edit.anchor : byte, byte);
     return application_media_picker_edit_changed(false);
 }
-// Scrolls the dragged bar's pane so its thumb follows the pointer at y.
 bool scrollbar_follow(ApplicationMediaPicker& p, const UiScrollbarGeometry& geometry, float y) noexcept {
     const float next = ui_scrollbar_scroll_from_pointer(geometry, y, p.scrollbar_grab);
     return ui_media_picker_scene_scroll(&p.scene, next - p.scene.scroll_dips);
@@ -332,12 +338,11 @@ bool scrollbar_stale(const ApplicationMediaPicker& p, const UiScrollbarGeometry&
            p.scrollbar_revision != ((static_cast<u64>(p.generation) << 32) | p.source.revision) || !geometry.visible;
 }
 
-} // namespace
+}
 
 void application_media_picker_drag_tick() noexcept {
     auto* p = g_app.media_picker;
-    if (!p || !p->scrollbar_follow_pending)
-        return;
+    if (!p || !p->scrollbar_follow_pending) return;
     p->scrollbar_follow_pending = false;
     // A pending follow implies an active drag: revoke_capture clears both together.
     const auto geometry = ui_media_picker_scene_scrollbar(p->scene);
@@ -345,8 +350,7 @@ void application_media_picker_drag_tick() noexcept {
         revoke_capture(*p);
         return;
     }
-    if (scrollbar_follow(*p, geometry, p->scrollbar_pointer_y))
-        repaint(true);
+    if (scrollbar_follow(*p, geometry, p->scrollbar_pointer_y)) repaint(true);
 }
 
 TextInputTarget application_media_picker_edit_target() noexcept {
@@ -364,10 +368,8 @@ void application_media_picker_edit_cancel_native_group(const TextInputTarget& ta
 
 bool application_media_picker_input(UiInputKind kind, u32 key, bool repeated) noexcept {
     auto* p = g_app.media_picker;
-    if (p && ui_input_consume_key_tail(&p->held_key, {kind, key, repeated}))
-        return true;
-    if (!application_media_picker_active())
-        return false;
+    if (p && ui_input_consume_key_tail(&p->held_key, {kind, key, repeated})) return true;
+    if (!application_media_picker_active()) return false;
     const bool raw_control = application_control_down();
     const bool alt = application_alt_down();
     const bool control = raw_control && !alt, shift = application_shift_down();
@@ -375,17 +377,14 @@ bool application_media_picker_input(UiInputKind kind, u32 key, bool repeated) no
         if (!p->focused || control || (alt && !raw_control) || key < 32 || (key >= 127 && key <= 159) ||
             key == 0x2028 || key == 0x2029 || key > 0xffff)
             return true;
-        if (!p->edit.history)
-            message_composer_enable_history(&p->edit, 2048);
+        if (!p->edit.history) message_composer_enable_history(&p->edit, 2048);
         if (message_composer_insert_utf16(&p->edit, static_cast<u16>(key),
                                           clock_monotonic_milliseconds()) == MessageComposerResult::changed)
             application_media_picker_edit_changed(true);
         return true;
     }
-    if (kind == UiInputKind::key_up)
-        return true;
-    if (kind != UiInputKind::key_down)
-        return false;
+    if (kind == UiInputKind::key_up) return true;
+    if (kind != UiInputKind::key_down) return false;
     if (key == key::escape) {
         p->held_key = key;
         application_media_picker_close();
@@ -395,16 +394,13 @@ bool application_media_picker_input(UiInputKind kind, u32 key, bool repeated) no
         p->held_key = key;
         focus(*p, false);
         const auto widget = ui_widget_manager_move_focus(&p->scene.widgets, shift);
-        if (widget.generation && widget.slot == p->scene.edit.slot)
-            focus(*p, true);
-        else
-            g_app.context_focus = &p->scene.widgets;
+        if (widget.generation && widget.slot == p->scene.edit.slot) focus(*p, true);
+        else g_app.context_focus = &p->scene.widgets;
         repaint();
         // Content focus changes keep the geometry generation, but the scene
         // reconciles selection focus. Preserve explicit Tab navigation after
         // that reconciliation, including Shift+Tab back to the tab strip.
-        if (!p->focused && widget.generation)
-            ui_widget_manager_focus(&p->scene.widgets, widget);
+        if (!p->focused && widget.generation) ui_widget_manager_focus(&p->scene.widgets, widget);
         return true;
     }
     if (key == key::enter || (key == key::space && !p->focused)) {
@@ -420,11 +416,9 @@ bool application_media_picker_input(UiInputKind kind, u32 key, bool repeated) no
             if (p->kind == UiMediaPickerKind::gif && !p->favorites_view)
                 request(*p, p->edit.bytes ? MediaCatalogOperation::gif_search
                                           : MediaCatalogOperation::gif_categories);
-            else
-                focus_results(*p);
+            else focus_results(*p);
             repaint();
-        } else
-            activate(*p, focused_target(*p));
+        } else activate(*p, focused_target(*p));
         return true;
     }
     if (!p->focused) {
@@ -445,7 +439,6 @@ bool application_media_picker_input(UiInputKind kind, u32 key, bool repeated) no
         else if (key == key::page_up || key == key::page_down)
             changed = ui_media_picker_scene_page_selection(&p->scene, key == key::page_up);
         else if (key == key::home || key == key::end)
-            // Home/End reach the row's ends; with Ctrl the grid's.
             changed = control ? ui_media_picker_scene_edge_selection(&p->scene, key == key::end)
                               : ui_media_picker_scene_row_edge_selection(&p->scene, key == key::end);
         if (changed) {
@@ -454,8 +447,7 @@ bool application_media_picker_input(UiInputKind kind, u32 key, bool repeated) no
         }
         return true;
     }
-    if (!p->edit.history)
-        message_composer_enable_history(&p->edit, 2048);
+    if (!p->edit.history) message_composer_enable_history(&p->edit, 2048);
     const u32 revision = p->edit.text_revision;
     MessageComposerResult result = MessageComposerResult::unchanged;
     if (control && key == 'V') {
@@ -466,8 +458,7 @@ bool application_media_picker_input(UiInputKind kind, u32 key, bool repeated) no
         repaint();
         return true;
     } else {
-        if (key == key::backspace)
-            p->held_key = key;
+        if (key == key::backspace) p->held_key = key;
         message_composer_edit_key(&p->edit, key, control, shift, &result);
     }
     if (result == MessageComposerResult::changed)
@@ -477,35 +468,37 @@ bool application_media_picker_input(UiInputKind kind, u32 key, bool repeated) no
 
 namespace {
 
+// The pointer left the picker's widgets: a repaint only when one of them was hovered (each move outside the panel
+// comes here).
+void unhover(ApplicationMediaPicker& p) noexcept {
+    if (!ui_widget_handle_equal(p.scene.widgets.hovered, ui_widget_invalid_handle()) &&
+        ui_widget_manager_hover(&p.scene.widgets, ui_widget_invalid_handle()))
+        repaint(true);
+}
+
 // Inline results take the pointer only over their panel (the composer keeps
 // hover highlights a result and drops the keyboard selection, a click sends it
 // or pages the strip, and the wheel scrolls the GIF strip sideways (vertical
 // wheel motion becomes horizontal scrolling).
 bool inline_pointer(ApplicationMediaPicker& p, const WindowEvent& event) noexcept {
-    if (!shown(&p) || !ui_media_picker_scene_current(p.scene))
-        return false;
+    if (!shown(&p) || !ui_media_picker_scene_current(p.scene)) return false;
     if (event.type == EventType::pointer_leave) {
-        if (ui_widget_manager_hover(&p.scene.widgets, ui_widget_invalid_handle()))
-            repaint(true);
+        unhover(p);
         return false;
     }
-    if (!application_pointer_event(event))
-        return false;
+    if (!application_pointer_event(event)) return false;
     UiPoint point{};
-    if (!client_event_dip(event, &point))
-        return false;
+    if (!client_event_dip(event, &point)) return false;
     const float x = point.x, y = point.y;
     const bool inside = ui_rect_contains(ui_rect_intersection(p.scene.panel, p.scene.viewport), x, y);
-    if (event.type == EventType::cursor_query) {
-        if (!inside)
-            return false;
+    if (window_event_sent(EventType::cursor_query) && event.type == EventType::cursor_query) {
+        if (!inside) return false;
         application_set_cursor(ui_media_picker_scene_cursor(p.scene, x, y));
         return true;
     }
     if (event.type == EventType::pointer_move) {
         if (!inside) {
-            if (ui_widget_manager_hover(&p.scene.widgets, ui_widget_invalid_handle()))
-                repaint(true);
+            unhover(p);
             return p.captured;
         }
         if (ui_media_picker_scene_hover(&p.scene, x, y, clock_monotonic_milliseconds())) {
@@ -516,8 +509,7 @@ bool inline_pointer(ApplicationMediaPicker& p, const WindowEvent& event) noexcep
         return true;
     }
     if (input_down(event)) {
-        if (!inside)
-            return false;
+        if (!inside) return false;
         revoke_capture(p);
         ui_media_picker_scene_pointer_down(&p.scene, x, y);
         p.captured = true;
@@ -526,19 +518,15 @@ bool inline_pointer(ApplicationMediaPicker& p, const WindowEvent& event) noexcep
         return true;
     }
     if (input_release(event)) {
-        if (!p.captured && !inside)
-            return false;
+        if (!p.captured && !inside) return false;
         const auto selected = inside ? ui_media_picker_scene_pointer_up(&p.scene, x, y) : UiMediaPickerTarget{};
         revoke_capture(p);
-        if (selected.action != UiMediaPickerAction::none)
-            activate(p, selected);
-        else
-            application_request_frame();
+        if (selected.action != UiMediaPickerAction::none) activate(p, selected);
+        else application_request_frame();
         return true;
     }
     if (event.type == EventType::wheel) {
-        if (!inside)
-            return false;
+        if (!inside) return false;
         const WheelScroll wheel_scroll = application_wheel_scroll();
         const bool horizontal = input_horizontal_wheel(event);
         const float notches = horizontal ? static_cast<float>(event.wheel.dx120) / 120.0f : input_wheel_notches(event);
@@ -552,13 +540,12 @@ bool inline_pointer(ApplicationMediaPicker& p, const WindowEvent& event) noexcep
     return inside && (event.type == EventType::context_menu || input_other_button(event));
 }
 
-} // namespace
+}
 
 bool application_media_picker_window_event(const WindowEvent& event) noexcept {
     auto* p = g_app.media_picker;
-    if (!p)
-        return false;
-    if (event.type == EventType::cancel_input) {
+    if (!p) return false;
+    if (window_event_sent(EventType::cancel_input) && event.type == EventType::cancel_input) {
         revoke_capture(*p);
         return false;
     }
@@ -574,31 +561,31 @@ bool application_media_picker_window_event(const WindowEvent& event) noexcept {
         revoke_capture(*p);
         return false;
     }
-    if (p->inline_mode)
-        return inline_pointer(*p, event);
-    if (!application_media_picker_active())
-        return false;
+    if (p->inline_mode) return inline_pointer(*p, event);
+    if (!application_media_picker_active()) return false;
     if (event.type == EventType::pointer_leave) {
         p->hover_at = 0;
-        if (ui_widget_manager_hover(&p->scene.widgets, ui_widget_invalid_handle()))
-            repaint(true);
+        unhover(*p);
         return false;
     }
-    if (!application_pointer_event(event) && !p->scrollbar_dragging)
-        return false;
-    if (event.type == EventType::context_menu && (event.flags & ev_keyboard) != 0)
-        return true;
+    if (!application_pointer_event(event) && !p->scrollbar_dragging) return false;
+    if (event.type == EventType::context_menu && (event.flags & ev_keyboard) != 0) return true;
     UiPoint point{};
-    if (!client_event_dip(event, &point))
-        return false;
+    if (!client_event_dip(event, &point)) return false;
     const float scale = g_app.renderer.dpi ? 96.f / g_app.renderer.dpi : 1;
     const float x = point.x, y = point.y;
     const bool inside = ui_rect_contains(ui_rect_intersection(p->scene.panel, p->scene.viewport), x, y);
-    const bool resize_hit = !p->reaction_message_id && !p->field_mode &&
+#if defined(MAICORD_TOUCH_SHELL)
+    // The expression keyboard spans the window: no edge to resize it by, no scrollbar thumb to drag.
+    const bool keyboard = p->scene.sheet;
+#else
+    constexpr bool keyboard = false;
+#endif
+    const bool resize_hit = !p->reaction_message_id && !p->field_mode && !keyboard &&
                             ui_rect_contains(p->scene.viewport, x, y) &&
                             ui_splitter_hit(p->scene.panel, UiSplitterEdge::left, x, y);
     if (p->resizing) {
-        if (event.type == EventType::cursor_query) {
+        if (window_event_sent(EventType::cursor_query) && event.type == EventType::cursor_query) {
             application_set_cursor(UiCursor::resize_we);
             return true;
         }
@@ -609,8 +596,7 @@ bool application_media_picker_window_event(const WindowEvent& event) noexcept {
                                            maximum_width};
             p->preferred_width = ui_splitter_drag_width(
                 p->resize_fixed_edge, UiSplitterEdge::left, x - p->resize_pointer_offset, limits);
-            if (input_release(event))
-                revoke_capture(*p);
+            if (input_release(event)) revoke_capture(*p);
             // The frame lays the picker out at the newest width (application_media_picker_synchronize), once however
             // many moves arrive before it.
             application_request_frame();
@@ -629,14 +615,12 @@ bool application_media_picker_window_event(const WindowEvent& event) noexcept {
         application_set_cursor(UiCursor::resize_we);
         return true;
     }
-    if (event.type == EventType::cursor_query && resize_hit) {
+    if (window_event_sent(EventType::cursor_query) && event.type == EventType::cursor_query && resize_hit) {
         application_set_cursor(UiCursor::resize_we);
         return true;
     }
     const auto hit = inside ? ui_media_picker_scene_hit_test(p->scene, x, y) : UiMediaPickerTarget{};
     const auto geometry = ui_media_picker_scene_scrollbar(p->scene);
-    // The category rail remains wheel/keyboard scrollable without an overlay
-    // thumb stealing space and hits from its icons. Only the content has a thumb.
     if (p->scrollbar_dragging) {
         if (scrollbar_stale(*p, geometry)) {
             revoke_capture(*p);
@@ -653,16 +637,14 @@ bool application_media_picker_window_event(const WindowEvent& event) noexcept {
         if (input_release(event)) {
             const bool changed = scrollbar_follow(*p, geometry, y);
             revoke_capture(*p);
-            if (changed)
-                repaint(true);
-            else
-                application_request_frame();
+            if (changed) repaint(true);
+            else application_request_frame();
             return true;
         }
     }
     const bool primary_press = input_press(event) ||
                                (input_double(event) && hit.action != UiMediaPickerAction::edit);
-    if (primary_press && inside && ui_scrollbar_track_hit(geometry, x, y)) {
+    if (primary_press && inside && !keyboard && ui_scrollbar_track_hit(geometry, x, y)) {
         focus(*p, false);
         ui_scroll_host_cancel(&g_app.scroll_host);
         p->scrollbar_grab = ui_scrollbar_thumb_hit(geometry, x, y) ? y - geometry.thumb.top
@@ -675,7 +657,7 @@ bool application_media_picker_window_event(const WindowEvent& event) noexcept {
         repaint(true);
         return true;
     }
-    if (event.type == EventType::cursor_query && inside) {
+    if (window_event_sent(EventType::cursor_query) && event.type == EventType::cursor_query && inside) {
         application_set_cursor(ui_media_picker_scene_cursor(p->scene, x, y));
         return true;
     }
@@ -701,7 +683,9 @@ bool application_media_picker_window_event(const WindowEvent& event) noexcept {
             if (control == MessageComposerControl::gif || control == MessageComposerControl::sticker ||
                 control == MessageComposerControl::emoji)
                 return false;
-            application_media_picker_close();
+            // The expression keyboard stays under the chat and the composer: its host closes it (or gives way to the
+            // soft keyboard) as Discord's does.
+            if (!keyboard) application_media_picker_close();
             return false;
         }
         application_focus_window();
@@ -728,6 +712,10 @@ bool application_media_picker_window_event(const WindowEvent& event) noexcept {
         edit_pointer(*p, x, y, true);
         return true;
     }
+    // A finger that moves over the expression keyboard drags its grid (its host's pan) and hovers nothing: a hover
+    // settles the grid's scroll pose with a layout (ui_media_picker_scene_hover), so each move of a drag laid the grid
+    // out again.
+    if (event.type == EventType::pointer_move && keyboard) return inside || p->captured;
     if (event.type == EventType::pointer_move) {
         if (inside) {
             if (ui_media_picker_scene_hover(&p->scene, x, y, clock_monotonic_milliseconds())) {
@@ -741,8 +729,7 @@ bool application_media_picker_window_event(const WindowEvent& event) noexcept {
             }
         } else {
             p->hover_at = 0;
-            if (ui_widget_manager_hover(&p->scene.widgets, ui_widget_invalid_handle()))
-                repaint(true);
+            unhover(*p);
         }
         return inside || p->captured;
     }
@@ -751,8 +738,7 @@ bool application_media_picker_window_event(const WindowEvent& event) noexcept {
         const auto selected =
             !drag && inside ? ui_media_picker_scene_pointer_up(&p->scene, x, y) : UiMediaPickerTarget{};
         revoke_capture(*p);
-        if (selected.action != UiMediaPickerAction::none)
-            activate(*p, selected);
+        if (selected.action != UiMediaPickerAction::none) activate(*p, selected);
         return true;
     }
     if (input_double(event) && hit.action == UiMediaPickerAction::edit) {
@@ -765,4 +751,61 @@ bool application_media_picker_window_event(const WindowEvent& event) noexcept {
     return inside && (event.type == EventType::context_menu || input_other_button(event) || input_double(event));
 }
 
-} // namespace maicord::app_detail
+#if defined(MAICORD_TOUCH_SHELL)
+UiScrollBinding application_media_picker_scroll_list(float x, float y) noexcept {
+    auto* p = g_app.media_picker;
+    if (!p || !p->scene.active) return {};
+    // The expression keyboard's category bar scrolls sideways (its host); its grid scrolls here.
+    const bool rail = !p->scene.sheet && ui_rect_contains(p->scene.rail, x, y);
+    if (!rail && !ui_rect_contains(p->scene.body, x, y)) return {};
+    return {p, p->scope, rail ? rail_scroll_read : body_scroll_read, rail ? rail_scroll_write : body_scroll_write};
+}
+
+void application_media_picker_fling(double landing) noexcept {
+    auto* p = g_app.media_picker;
+    if (!p || !p->scene.active || p->kind != UiMediaPickerKind::emoji || !p->source.resolve) return;
+    auto& landing_media = g_app.picker_landing_media;
+    constexpr u32 kCapacity = sizeof(landing_media) / sizeof(landing_media[0]);
+    u32 items[kCapacity];
+    const u32 count = ui_media_picker_scene_items_at(p->scene, static_cast<float>(landing), items, kCapacity);
+#if defined(__ANDROID__)
+    // Copies: a resolved item's glyph may point into storage the next resolve reuses.
+    char storage[kCapacity][48];
+    Utf8View glyphs[kCapacity];
+    u32 glyph_count = 0;
+#endif
+    g_app.picker_landing_media_count = 0;
+    for (u32 i = 0; i < count; ++i) {
+        UiMediaPickerItem item{};
+        if (!p->source.resolve(p->source.context, items[i], &item) || item.kind != UiMediaPickerItemKind::emoji)
+            continue;
+        // Flags and custom emoji are pictures the media pump fetches; Unicode emoji are glyphs the text decodes.
+        if (item.regional_flag || item.asset_id) {
+            const bool animated = (item.asset_flags & custom_emoji_animated) != 0;
+            const MediaAssetKey key = item.regional_flag
+                                          ? media_asset_regional_flag(static_cast<u16>(item.regional_flag))
+                                          : media_asset_custom_emoji(item.asset_id, animated);
+            if (media_asset_key_valid(key)) landing_media[g_app.picker_landing_media_count++] = key;
+            continue;
+        }
+#if defined(__ANDROID__)
+        if (item.glyph.bytes && item.glyph.bytes <= sizeof(storage[0])) {
+            copy_bytes(storage[glyph_count], item.glyph.data, item.glyph.bytes);
+            glyphs[glyph_count] = {storage[glyph_count], item.glyph.bytes};
+            ++glyph_count;
+        }
+#endif
+    }
+#if defined(__ANDROID__)
+    renderer_prefetch_color_emoji(&g_app.renderer, {glyphs, glyph_count},
+                                  ui_media_picker_scene_grid_emoji_style(p->scene), p->scene.cell_width,
+                                  p->scene.cell_height);
+#endif
+    if (g_app.picker_landing_media_count) {
+        g_app.message_media.scan_pending = true;
+        application_request_frame();
+    }
+}
+#endif
+
+}

@@ -1,4 +1,5 @@
 #include "maicord/app/media/cdn_media_pipeline.hpp"
+#include "maicord/app/media/local_preview_thumbnail.hpp"
 #include <stddef.h>
 #include "maicord/core/byte_order.hpp"
 #include "maicord/core/memory.hpp"
@@ -25,21 +26,15 @@ struct CacheLeaseScope {
         : cache(source), lease(encoded_media_cache_acquire(source, key, now_seconds)) {
     }
 
-    ~CacheLeaseScope() noexcept {
-        release();
-    }
+    ~CacheLeaseScope() noexcept { release(); }
 
     void release() noexcept {
-        if (lease.acquired) {
-            encoded_media_cache_release(cache, &lease);
-        }
+        if (lease.acquired) encoded_media_cache_release(cache, &lease);
     }
 };
 
 ConstSlice<u8> copy_result_etag(CdnMediaPipeline* pipeline, const ConstSlice<u8>& etag) noexcept {
-    if (etag.count == 0 || etag.count > sizeof(pipeline->result_etag)) {
-        return {};
-    }
+    if (etag.count == 0 || etag.count > sizeof(pipeline->result_etag)) return {};
     CopyMemory(pipeline->result_etag, etag.data, etag.count);
     return ConstSlice<u8>{pipeline->result_etag, etag.count};
 }
@@ -55,9 +50,7 @@ template <typename Result> void set_state(Result* out, decltype(Result::state) s
 }
 
 bool static_image_key_valid(const MediaAssetKey& key, MediaAttachmentFormat format) noexcept {
-    if (!media_asset_key_valid(key)) {
-        return false;
-    }
+    if (!media_asset_key_valid(key)) return false;
     bool matches = false;
     switch (key.kind) {
     case MediaAssetKind::catalog_preview:
@@ -85,14 +78,18 @@ bool static_image_key_valid(const MediaAssetKey& key, MediaAttachmentFormat form
     case MediaAssetKind::embed:
         matches = media_asset_embed_format(key) == format;
         break;
-    default:
-        break;
+    default: break;
     }
+    // A search result's attachment carries the search flag (media_asset_search_attachment), and a forwarded copy's the
+    // snapshot flag with it: neither changes the picture.
+    const u16 search = key.kind == MediaAssetKind::attachment && (key.flags & kMediaSearchFlag)
+                           ? static_cast<u16>(kMediaSearchFlag | kMediaEmbedSnapshotFlag)
+                           : u16{0};
     return matches &&
            ((key.kind == MediaAssetKind::embed || key.kind == MediaAssetKind::profile_image ||
              key.kind == MediaAssetKind::catalog_preview || key.kind == MediaAssetKind::local_draft_preview)
                 ? (key.flags & media_asset_flag_animated) == 0
-                : key.flags == media_asset_flag_none);
+                : (key.flags & ~search) == media_asset_flag_none);
 }
 
 bool animated_webp_key_valid(const MediaAssetKey& key) noexcept {
@@ -158,91 +155,57 @@ void decode_bytes(CdnMediaPipeline* pipeline, ConstSlice<u8> encoded, CdnStaticP
     out->state = success_state;
 }
 
-// Rows box-filtered by an integer factor into straight RGBA8; colour is
-// alpha-weighted so transparent pixels do not darken edges.
-struct ReducedWebpRows {
-    u8* output;
-    u32* sums; // per output column: weighted R, G, B, alpha
-    u32 source_width, source_height, scale, width;
-};
+inline constexpr u64 align16(u64 value) noexcept { return (value + 15u) & ~15ull; }
 
-bool reduced_webp_row(void* context, u32 y, const u8* rgba) noexcept {
-    auto& r = *static_cast<ReducedWebpRows*>(context);
-    if (r.scale == 1) {
-        copy_bytes(r.output + static_cast<usize>(y) * r.width * 4u, rgba, r.width * 4u);
-        return true;
+// Storage for a lossy WebP keyframe decoded on the CPU: `output_bytes` of rows at the 16-byte aligned base of the
+// scanlines, a compressed ALPH plane decoded whole behind them (into layout->alpha), then `scratch_bytes` at
+// *scratch, which the ALPH decoder's ARGB scratch shares, being free again before the rows decode. Null on failure.
+u8* lossy_keyframe_storage(CdnMediaPipeline* pipeline, WebpThumbnailLayout* layout, u64 output_bytes,
+                           u64 scratch_bytes, u8** scratch, WebpError* error) noexcept {
+    const u64 pixels = u64{layout->width} * layout->height;
+    const u64 alpha_bytes = layout->alpha_chunk.data ? align16(pixels) : 0;
+    const u64 tail = maximum(layout->alpha_chunk.data ? pixels * 4u : 0ull, scratch_bytes);
+    if (!cdn_media_pipeline_ensure_scanlines(pipeline, output_bytes + alpha_bytes + tail + 16u)) {
+        *error = WebpError::output_capacity;
+        return nullptr;
     }
-    for (u32 column = 0, x = 0; column < r.width; ++column) {
-        u32* sum = r.sums + column * 4u;
-        const u32 end = minimum(x + r.scale, r.source_width);
-        for (; x < end; ++x) {
-            const u32 alpha = rgba[x * 4u + 3u];
-            sum[0] += rgba[x * 4u] * alpha;
-            sum[1] += rgba[x * 4u + 1u] * alpha;
-            sum[2] += rgba[x * 4u + 2u] * alpha;
-            sum[3] += alpha;
+    u8* base = reinterpret_cast<u8*>((reinterpret_cast<usize>(pipeline->scanline_storage) + 15u) & ~usize{15});
+    u8* alpha = base + output_bytes;
+    *scratch = alpha + alpha_bytes;
+    if (layout->alpha_chunk.data) {
+        const auto decoded = webp_alpha_decode(layout->alpha_chunk, layout->width, layout->height,
+                                               pipeline->webp_workspace, {*scratch, static_cast<u32>(pixels * 4u)},
+                                               {alpha, static_cast<u32>(pixels)});
+        if (!decoded.ok()) {
+            *error = decoded.lossless.error != WebpError::none ? decoded.lossless.error : WebpError::transform;
+            return nullptr;
         }
+        layout->alpha = {alpha, static_cast<u32>(pixels)};
+        layout->alpha_filter = 0;
     }
-    if ((y + 1u) % r.scale != 0 && y + 1u != r.source_height)
-        return true;
-    u8* out = r.output + static_cast<usize>(y / r.scale) * r.width * 4u;
-    const u32 rows = y % r.scale + 1u;
-    for (u32 x = 0; x < r.width; ++x) {
-        u32* sum = r.sums + x * 4u;
-        const u32 alpha = sum[3];
-        for (u32 c = 0; c < 3; ++c)
-            out[x * 4u + c] = alpha ? static_cast<u8>((sum[c] + alpha / 2u) / alpha) : 0;
-        const u32 samples = minimum(r.scale, r.source_width - x * r.scale) * rows;
-        out[x * 4u + 3u] = static_cast<u8>((alpha + samples / 2u) / samples);
-        for (u32 c = 0; c < 4; ++c)
-            sum[c] = 0;
-    }
-    return true;
+    return base;
 }
 
 // A still lossy WebP past the GPU path (or on a GPU without it) decodes on the CPU into straight RGBA8
-// at most `extent` px per side; a compressed ALPH plane decodes whole first.
+// at most `extent` px per side.
 void reduce_webp_bytes(CdnMediaPipeline* pipeline, ConstSlice<u8> encoded, u32 extent,
                        CdnStaticWebpState success_state, CdnStaticWebpResult* out) noexcept {
     out->state = CdnStaticWebpState::decode_rejected;
     out->decode.error = WebpError::dimensions;
     WebpThumbnailLayout layout{};
-    if (webp_thumbnail_parse(encoded, &layout) != WebpThumbnailError::none)
-        return;
-    const u32 longest = maximum(layout.width, layout.height);
-    const u32 scale = longest > extent ? (longest + extent - 1u) / extent : 1u;
-    const u32 width = (layout.width + scale - 1u) / scale, height = (layout.height + scale - 1u) / scale;
-    const auto align = [](u64 value) noexcept { return (value + 15u) & ~15ull; };
-    const u64 pixels = u64{layout.width} * layout.height;
-    const u64 output_bytes = align(u64{width} * height * 4u);
-    const u64 alpha_bytes = layout.alpha_chunk.data ? align(pixels) : 0;
-    const u64 row_bytes = align(u64{width} * 4u * sizeof(u32)) + layout.workspace_bytes;
-    // The ALPH decoder's ARGB scratch is free again before the rows decode.
-    const u64 tail = maximum(layout.alpha_chunk.data ? pixels * 4u : 0ull, row_bytes);
-    if (!cdn_media_pipeline_ensure_scanlines(pipeline, output_bytes + alpha_bytes + tail + 16u)) {
-        out->decode.error = WebpError::output_capacity;
-        return;
-    }
-    u8* base = reinterpret_cast<u8*>((reinterpret_cast<usize>(pipeline->scanline_storage) + 15u) & ~usize{15});
-    u8* alpha = base + output_bytes;
-    u8* scratch = alpha + alpha_bytes;
-    if (layout.alpha_chunk.data) {
-        const auto decoded = webp_alpha_decode(layout.alpha_chunk, layout.width, layout.height,
-                                               pipeline->webp_workspace, {scratch, static_cast<u32>(pixels * 4u)},
-                                               {alpha, static_cast<u32>(pixels)});
-        if (!decoded.ok()) {
-            out->decode.error =
-                decoded.lossless.error != WebpError::none ? decoded.lossless.error : WebpError::transform;
-            return;
-        }
-        layout.alpha = {alpha, static_cast<u32>(pixels)};
-        layout.alpha_filter = 0;
-    }
-    u32* sums = reinterpret_cast<u32*>(scratch);
-    clear_bytes(sums, width * 4u * sizeof(u32));
-    ReducedWebpRows rows{base, sums, layout.width, layout.height, scale, width};
-    const u32 sums_bytes = static_cast<u32>(align(u64{width} * 4u * sizeof(u32)));
-    if (webp_thumbnail_decode(layout, {scratch + sums_bytes, layout.workspace_bytes}, reduced_webp_row, &rows) !=
+    if (webp_thumbnail_parse(encoded, &layout) != WebpThumbnailError::none) return;
+    const u32 scale = local_thumbnail_scale(layout.width, layout.height, extent);
+    const u32 width = local_thumbnail_extent(layout.width, scale), height = local_thumbnail_extent(layout.height, scale);
+    const u64 output_bytes = align16(u64{width} * height * 4u);
+    const u64 sums_bytes = align16(u64{width} * 5u * sizeof(u32));
+    u8* scratch = nullptr;
+    u8* base = lossy_keyframe_storage(pipeline, &layout, output_bytes, sums_bytes + layout.workspace_bytes, &scratch,
+                                      &out->decode.error);
+    if (!base) return;
+    LocalThumbnailSink sink{};
+    local_thumbnail_begin(&sink, layout.width, layout.height, extent, {base, static_cast<u32>(output_bytes)},
+                          {reinterpret_cast<u32*>(scratch), width * 5u});
+    if (webp_thumbnail_decode(layout, {scratch + sums_bytes, layout.workspace_bytes}, local_thumbnail_row, &sink) !=
         WebpThumbnailError::none) {
         out->decode.error = WebpError::bitstream;
         return;
@@ -258,15 +221,11 @@ void reduce_webp_bytes(CdnMediaPipeline* pipeline, ConstSlice<u8> encoded, u32 e
 
 void decode_webp_bytes(CdnMediaPipeline* pipeline, ConstSlice<u8> encoded, CdnStaticWebpState success_state,
                        CdnStaticWebpResult* out) noexcept {
-    if ((reinterpret_cast<usize>(pipeline->scanline_storage) & 3u) != 0) {
-        return set_state(out, CdnStaticWebpState::invalid);
-    }
     WebpImage parsed_image{};
     const WebpParseResult parsed = webp_parse(encoded, &parsed_image);
     if (parsed.error == WebpError::dimensions)
         return reduce_webp_bytes(pipeline, encoded, kReducedWebpExtent, success_state, out);
 #if !defined(_WIN32)
-    // A GPU without the VP8 path: the keyframe decodes on the CPU, whole.
     if (parsed.ok() && parsed_image.codec == WebpCodec::vp8_lossy && pipeline->vp8_on_cpu)
         return reduce_webp_bytes(pipeline, encoded, kReducedWebpExtent, success_state, out);
 #endif
@@ -288,15 +247,13 @@ void decode_webp_bytes(CdnMediaPipeline* pipeline, ConstSlice<u8> encoded, CdnSt
         }
         out->rgba8 = ConstSlice<u8>{pipeline->scanline_storage, out->decode.rgba_bytes};
     } else if (parsed_image.codec == WebpCodec::vp8_lossy) {
-        if (!pipeline->lossy_webp_workspace) {
+        if (!pipeline->lossy_webp_workspace)
             return set_state(out, CdnStaticWebpState::lossy_workspace_required);
-        }
         const u32 pixels = parsed_image.width * parsed_image.height;
         const u32 scratch_bytes = pixels * 4u;
         const u32 required = parsed_image.has_alpha ? scratch_bytes + pixels : 0u;
-        if (!cdn_media_pipeline_commit_scanlines(pipeline, required)) {
+        if (!cdn_media_pipeline_commit_scanlines(pipeline, required))
             return set_state(out, CdnStaticWebpState::invalid);
-        }
         pipeline->lossy_webp_workspace = ::new (pipeline->lossy_webp_workspace) LossyWebpWorkspace;
         LossyWebpWorkspace* workspace = pipeline->lossy_webp_workspace;
         out->lossy_decode = lossy_webp_decode_keyframe(
@@ -343,32 +300,21 @@ bool reduced_jpeg_row(void* context, u32 y, const u8* rgba) noexcept {
     }
     const u32 pitch = jpeg_orientation_swaps_dimensions(r.orientation) ? h : w;
     for (u32 x = 0; x < w; ++x) {
-        u32 dx = x, dy = y;
-        switch (r.orientation) {
-        case JpegOrientation::top_right: dx = w - 1 - x; break;
-        case JpegOrientation::bottom_right: dx = w - 1 - x; dy = h - 1 - y; break;
-        case JpegOrientation::left_top: dx = y; dy = x; break;
-        case JpegOrientation::right_top: dx = h - 1 - y; dy = x; break;
-        case JpegOrientation::right_bottom: dx = h - 1 - y; dy = w - 1 - x; break;
-        case JpegOrientation::left_bottom: dx = y; dy = w - 1 - x; break;
-        default: break;
-        }
-        copy_bytes(r.output + (static_cast<usize>(dy) * pitch + dx) * 4u, rgba + static_cast<usize>(x) * 4u,
-                   4);
+        u32 dx, dy;
+        jpeg_oriented_position(r.orientation, w, h, x, y, &dx, &dy);
+        copy_bytes(r.output + (static_cast<usize>(dy) * pitch + dx) * 4u, rgba + static_cast<usize>(x) * 4u, 4);
     }
     return true;
 }
 
 // Commits *jpeg_workspace through `bytes` (64 KiB steps, at most the workspace).
 bool commit_jpeg_workspace(CdnMediaPipeline* pipeline, u64 bytes) noexcept {
-    if (bytes <= pipeline->jpeg_committed)
-        return true;
+    if (bytes <= pipeline->jpeg_committed) return true;
     constexpr u64 kStep = 64u * 1024u;
     const u32 target =
         static_cast<u32>(minimum<u64>(sizeof(JpegWorkspace), (bytes + kStep - 1) & ~(kStep - 1)));
     u8* const first = reinterpret_cast<u8*>(pipeline->jpeg_workspace) + pipeline->jpeg_committed;
-    if (!pages_commit_at(first, target - pipeline->jpeg_committed))
-        return false;
+    if (!pages_commit_at(first, target - pipeline->jpeg_committed)) return false;
     pipeline->jpeg_committed = target;
     return true;
 }
@@ -385,8 +331,7 @@ __forceinline void reduce_jpeg_bytes(CdnMediaPipeline* pipeline, ConstSlice<u8> 
     out->decode.parse =
         jpeg_thumbnail_parse(encoded, target, &out->image, pipeline->jpeg_workspace, &layout);
     out->decode.error = out->decode.parse.error;
-    if (!out->decode.ok())
-        return;
+    if (!out->decode.ok()) return;
     if (layout.width > limit || layout.height > limit) {
         out->decode.error = JpegError::dimensions;
         return;
@@ -422,10 +367,8 @@ __forceinline void reduce_jpeg_bytes(CdnMediaPipeline* pipeline, ConstSlice<u8> 
     out->decode =
         jpeg_thumbnail_decode_rows(encoded, out->image, layout, {scratch, scratch_bytes},
                                    {scratch + scratch_bytes, layout.width * 4u}, reduced_jpeg_row, &rows);
-    if (temporary)
-        pages_release(temporary);
-    if (!out->decode.ok())
-        return;
+    if (temporary) pages_release(temporary);
+    if (!out->decode.ok()) return;
     const bool swap = jpeg_orientation_swaps_dimensions(out->image.orientation);
     out->rgba8 = {pipeline->scanline_storage, rgba_bytes};
     out->rgba_width = static_cast<u16>(swap ? layout.height : layout.width);
@@ -435,9 +378,7 @@ __forceinline void reduce_jpeg_bytes(CdnMediaPipeline* pipeline, ConstSlice<u8> 
 
 void decode_jpeg_bytes(CdnMediaPipeline* pipeline, const MediaAssetKey& key, ConstSlice<u8> encoded,
                        CdnStaticJpegState success_state, CdnStaticJpegResult* out) noexcept {
-    if (!pipeline->jpeg_workspace) {
-        return set_state(out, CdnStaticJpegState::jpeg_workspace_required);
-    }
+    if (!pipeline->jpeg_workspace) return set_state(out, CdnStaticJpegState::jpeg_workspace_required);
     pipeline->jpeg_workspace = ::new (pipeline->jpeg_workspace) JpegWorkspace;
     out->decode.parse = jpeg_parse(encoded, &out->image, pipeline->jpeg_workspace);
     out->decode.error = out->decode.parse.error;
@@ -447,8 +388,7 @@ void decode_jpeg_bytes(CdnMediaPipeline* pipeline, const MediaAssetKey& key, Con
         if (commit_jpeg_workspace(pipeline, offsetof(JpegWorkspace, coefficients) + blocks))
             out->decode =
                 jpeg_decode_parsed_coefficients(encoded, out->image, &pipeline->jpeg_workspace->coefficients);
-        else
-            out->decode.error = JpegError::sink;
+        else out->decode.error = JpegError::sink;
         out->decode.parse = parse;
     }
     if (out->decode.error == JpegError::dimensions || out->decode.error == JpegError::encoded_limit) {
@@ -487,24 +427,13 @@ AnimatedWebpError decode_lossy_frame_rgba8(CdnMediaPipeline* pipeline, ConstSlic
     animated_webp_frame_payloads(encoded, frame, &image, &alpha_chunk);
     WebpThumbnailLayout layout;
     webp_thumbnail_keyframe_layout(image, frame.width, frame.height, &layout);
-    const auto align = [](u64 value) noexcept { return (value + 15u) & ~15ull; };
+    layout.alpha_chunk = alpha_chunk;
     const u64 pixels = u64{frame.width} * frame.height;
-    const u64 output_bytes = align(pixels * 4u);
-    const u64 alpha_bytes = alpha_chunk.data ? align(pixels) : 0;
-    // The ALPH decoder's ARGB scratch is free again before the rows decode.
-    const u64 tail = maximum(alpha_chunk.data ? pixels * 4u : 0ull, u64{layout.workspace_bytes});
-    if (!cdn_media_pipeline_ensure_scanlines(pipeline, output_bytes + alpha_bytes + tail + 16u))
-        return AnimatedWebpError::output_capacity;
-    u8* base = reinterpret_cast<u8*>((reinterpret_cast<usize>(pipeline->scanline_storage) + 15u) & ~usize{15});
-    u8* alpha = base + output_bytes;
-    u8* scratch = alpha + alpha_bytes;
-    if (alpha_chunk.data) {
-        if (!webp_alpha_decode(alpha_chunk, frame.width, frame.height, pipeline->webp_workspace,
-                               {scratch, static_cast<u32>(pixels * 4u)}, {alpha, static_cast<u32>(pixels)})
-                 .ok())
-            return AnimatedWebpError::frame_decode;
-        layout.alpha = {alpha, static_cast<u32>(pixels)};
-    }
+    u8* scratch = nullptr;
+    WebpError error{};
+    u8* base = lossy_keyframe_storage(pipeline, &layout, align16(pixels * 4u), layout.workspace_bytes, &scratch, &error);
+    if (!base)
+        return error == WebpError::output_capacity ? AnimatedWebpError::output_capacity : AnimatedWebpError::frame_decode;
     FrameRows rows{base, frame.width};
     if (webp_thumbnail_decode(layout, {scratch, layout.workspace_bytes}, frame_row, &rows) != WebpThumbnailError::none)
         return AnimatedWebpError::frame_decode;
@@ -522,10 +451,6 @@ AnimatedWebpError decode_lossy_frame_rgba8(CdnMediaPipeline* pipeline, ConstSlic
 void decode_animated_webp_bytes(CdnMediaPipeline* pipeline, ConstSlice<u8> encoded, u32 frame_index,
                                 u16 cache_generation, CdnAnimatedWebpState success_state,
                                 u64 content_identity, CdnAnimatedWebpResult* out) noexcept {
-    if (!pipeline->webp_workspace || !pipeline->animated_webp_workspace ||
-        (reinterpret_cast<usize>(pipeline->scanline_storage) & 3u) != 0) {
-        return set_state(out, CdnAnimatedWebpState::invalid);
-    }
     AnimatedWebpImage animation;
     auto& workspace = *pipeline->animated_webp_workspace;
     auto& saved = workspace.retained;
@@ -562,7 +487,16 @@ void decode_animated_webp_bytes(CdnMediaPipeline* pipeline, ConstSlice<u8> encod
     const u32 pixels = static_cast<u32>(requested.width) * requested.height;
     const u32 scratch_bytes = pixels * 4u;
 #if !defined(_WIN32)
-    if (requested.codec == AnimatedWebpCodec::vp8_lossy && pipeline->vp8_on_cpu) {
+    // On a phone every lossy animation frame decodes on the CPU (a media worker, in parallel), as Discord's client
+    // does: the GPU VP8 path predicts and filters a whole frame in one compute group, which one shader core of a
+    // phone's GPU runs for milliseconds, and a GIF tab plays a frame of every tile many times a second (an Adreno 750
+    // ran out of GPU time at 28 frames/s with 16 tiles). The GPU then only composites the RGBA frame.
+#if defined(__ANDROID__)
+    constexpr bool kFramesOnCpu = true;
+#else
+    constexpr bool kFramesOnCpu = false;
+#endif
+    if (requested.codec == AnimatedWebpCodec::vp8_lossy && (kFramesOnCpu || pipeline->vp8_on_cpu)) {
         out->decode.frame = requested;
         out->decode.frame_index = frame_index;
         out->decode.error = decode_lossy_frame_rgba8(pipeline, encoded, requested, out);
@@ -579,9 +513,8 @@ void decode_animated_webp_bytes(CdnMediaPipeline* pipeline, ConstSlice<u8> encod
             out->state = CdnAnimatedWebpState::decode_rejected;
             return;
         }
-        if (requested.codec == AnimatedWebpCodec::vp8_lossy) {
+        if (requested.codec == AnimatedWebpCodec::vp8_lossy)
             pipeline->lossy_webp_workspace = ::new (pipeline->lossy_webp_workspace) LossyWebpWorkspace;
-        }
         out->decode = animated_webp_decode_parsed_frame(
             encoded, animation, frame_index, pipeline->webp_workspace, pipeline->lossy_webp_workspace,
             &out->vp8_frame, &out->vp8_header,
@@ -637,14 +570,11 @@ static_assert(sizeof(RetainedApngMetadata) <= kApngRetainedMetadataBytes);
 __forceinline bool restore_apng_metadata(CdnMediaPipeline* pipeline, ConstSlice<u8> encoded,
                            u64 content_identity, ApngImage* image, ApngParseResult* parse) noexcept {
     if (!pipeline->apng_metadata_valid || content_identity == 0 ||
-        pipeline->apng_workspace->spans[kApngRetainedSpanCapacity].offset != kApngRetainedMarker) {
+        pipeline->apng_workspace->spans[kApngRetainedSpanCapacity].offset != kApngRetainedMarker)
         return false;
-    }
     RetainedApngMetadata saved{};
     CopyMemory(&saved, &pipeline->apng_workspace->spans[kApngRetainedSpanCapacity], sizeof(saved));
-    if (saved.content_identity != content_identity) {
-        return false;
-    }
+    if (saved.content_identity != content_identity) return false;
     // The identity pins the same validated bytes. No encoded pointers are retained. The caller's image starts
     // zeroed.
     image->frames = pipeline->apng_workspace->frames;
@@ -661,9 +591,8 @@ __forceinline bool restore_apng_metadata(CdnMediaPipeline* pipeline, ConstSlice<
     auto& png = image->canvas;
     png.transparent_gray = png.transparent_red = png.transparent_green = png.transparent_blue = ~0u;
     if (!png_image_configure(&png, byte_load_be32(encoded.data + 16), byte_load_be32(encoded.data + 20),
-                             encoded[24], encoded[25])) {
+                             encoded[24], encoded[25]))
         return false;
-    }
     png.palette_count = static_cast<u16>(saved.palette_bytes / 3);
     for (u32 index = 0; index < png.palette_count; ++index) {
         const u8* color = encoded.data + saved.palette_offset + index * 3;
@@ -679,11 +608,9 @@ __forceinline bool restore_apng_metadata(CdnMediaPipeline* pipeline, ConstSlice<
             png.transparent_green = byte_load_be16(transparency + 2);
             png.transparent_blue = byte_load_be16(transparency + 4);
         } else {
-            // At most 256 palette entries, once per image: a vector body only adds size.
 #pragma clang loop vectorize(disable) interleave(disable)
-            for (u32 index = 0; index < saved.transparency_bytes; ++index) {
+            for (u32 index = 0; index < saved.transparency_bytes; ++index)
                 png.palette_rgba[index] = (png.palette_rgba[index] & 0xffffffu) | u32{transparency[index]} << 24;
-            }
         }
     }
     png.has_color_metadata = saved.has_color_metadata;
@@ -693,9 +620,7 @@ __forceinline bool restore_apng_metadata(CdnMediaPipeline* pipeline, ConstSlice<
 
 __forceinline void retain_apng_metadata(CdnMediaPipeline* pipeline, ConstSlice<u8> encoded,
                           const ApngImage& image, u64 content_identity) noexcept {
-    if (content_identity == 0 || image.span_count > kApngRetainedSpanCapacity) {
-        return;
-    }
+    if (content_identity == 0 || image.span_count > kApngRetainedSpanCapacity) return;
     RetainedApngMetadata saved{};
     saved.play_count = image.play_count;
     saved.default_compressed_bytes = image.default_compressed_bytes;
@@ -739,9 +664,6 @@ __declspec(noinline) PngDecodeResult decode_apng_default(const CdnMediaPipeline*
 void decode_apng_bytes(CdnMediaPipeline* pipeline, ConstSlice<u8> encoded, u32 frame_index,
                        u16 cache_generation, CdnApngState success_state, bool validate_default,
                        u64 content_identity, CdnApngResult* out) noexcept {
-    if (!pipeline->apng_workspace) {
-        return set_state(out, CdnApngState::invalid);
-    }
     ApngImage animation{};
     const bool retained =
         restore_apng_metadata(pipeline, encoded, content_identity, &animation, &out->decode.parse);
@@ -778,9 +700,7 @@ void decode_apng_bytes(CdnMediaPipeline* pipeline, ConstSlice<u8> encoded, u32 f
         out->state = CdnApngState::decode_rejected;
         return;
     }
-    if (!retained) {
-        retain_apng_metadata(pipeline, encoded, animation, content_identity);
-    }
+    if (!retained) retain_apng_metadata(pipeline, encoded, animation, content_identity);
     out->scanlines = ConstSlice<u8>{pipeline->scanline_storage, out->image.inflated_bytes};
     out->frame_count = animation.frame_count;
     out->play_count = animation.play_count;
@@ -793,9 +713,6 @@ void decode_apng_bytes(CdnMediaPipeline* pipeline, ConstSlice<u8> encoded, u32 f
 void decode_gif_bytes(CdnMediaPipeline* pipeline, ConstSlice<u8> encoded, u32 frame_index,
                       u16 cache_generation, CdnGifState success_state, u64 content_identity,
                       CdnGifResult* out) noexcept {
-    if (!pipeline->gif_workspace) {
-        return set_state(out, CdnGifState::invalid);
-    }
     const bool retained = content_identity != 0 && content_identity == pipeline->gif_content_identity &&
                           pipeline->gif_image.frames == pipeline->gif_workspace->frames;
     GifImage animation;
@@ -877,10 +794,6 @@ inline void finish_not_modified(CdnMediaPipeline* pipeline, const MediaAssetKey&
     }
 }
 
-inline bool usable(const CdnMediaPipeline* pipeline) noexcept {
-    return pipeline->cache && pipeline->scanline_storage;
-}
-
 // The lookup, frame and admit paths below are written once for every result type (a template per type kept a
 // copy of each per codec). shape_of() records where a type keeps what they touch and checks that its states are
 // numbered as they expect: invalid, cache_miss, fetch_required, generation_mismatch (only a type with a cache
@@ -929,8 +842,7 @@ template <typename T> T& member(void* result, u16 offset) noexcept {
 bool settle_decode(void* out, const ResultShape& shape, u8 keep, CdnMediaPipeline* pipeline, const MediaAssetKey& key,
                    CacheLeaseScope* cache_lease) noexcept {
     const u8 state = member<u8>(out, shape.state);
-    if (static_cast<u8>(state - shape.hit) < 3)
-        return true;
+    if (static_cast<u8>(state - shape.hit) < 3) return true;
     if (state != keep) {
         cache_lease->release();
         encoded_media_cache_erase(pipeline->cache, key);
@@ -950,15 +862,12 @@ void lookup_cached_in(void* out, const ResultShape& shape, CdnMediaPipeline* pip
     CacheLeaseScope cache_lease(pipeline->cache, key, now_seconds);
     const EncodedMediaCacheLookup& cached = cache_lease.lease.lookup;
     if (cached.state != EncodedMediaCacheLookupState::fresh) {
-        // Nothing to decode: a miss, a stale entry (its ETag and generation for the conditional request) or an
-        // unusable one.
         if (cached.state == EncodedMediaCacheLookupState::miss) {
             state = kCacheMiss;
         } else if (cached.state == EncodedMediaCacheLookupState::stale) {
             state = kFetchRequired;
             member<ConstSlice<u8>>(out, shape.etag) = copy_result_etag(pipeline, cached.etag);
-            if (shape.generation)
-                member<u16>(out, shape.generation) = cached.generation;
+            if (shape.generation) member<u16>(out, shape.generation) = cached.generation;
         } else {
             state = kInvalid;
         }
@@ -1014,16 +923,13 @@ void admit_response_in(void* out, const ResultShape& shape, CdnMediaPipeline* pi
         }
         const u8 transient = shape.hit + 2;
         hooks.decode(context, body, response.store_allowed ? shape.hit + 1 : transient, nullptr);
-        if (static_cast<u8>(state - shape.hit) >= 3)
-            return;
+        if (static_cast<u8>(state - shape.hit) >= 3) return;
         auto& store = member<EncodedMediaCacheStoreResult>(out, shape.store);
         store = store_decoded_response(pipeline, key, body, response);
         // Cache pressure never invalidates already decoded pixels.
         const bool stored = store.stored();
-        if (!stored)
-            state = transient;
-        if (shape.generation)
-            member<u16>(out, shape.generation) = stored ? store.generation : u16{0};
+        if (!stored) state = transient;
+        if (shape.generation) member<u16>(out, shape.generation) = stored ? store.generation : u16{0};
         return;
     }
     if (response.disposition == CdnResponseDisposition::not_modified) {
@@ -1038,11 +944,9 @@ void admit_response_in(void* out, const ResultShape& shape, CdnMediaPipeline* pi
             return;
         }
         hooks.decode(context, cached.bytes, response.store_allowed ? shape.hit : shape.hit + 2, &cached);
-        if (!settle_decode(out, shape, keep, pipeline, key, &cache_lease))
-            return;
+        if (!settle_decode(out, shape, keep, pipeline, key, &cache_lease)) return;
         if (!response.store_allowed) {
-            if (shape.generation)
-                member<u16>(out, shape.generation) = 0;
+            if (shape.generation) member<u16>(out, shape.generation) = 0;
             hooks.forget_retained(context);
         }
         finish_not_modified(pipeline, key, &cache_lease, response);
@@ -1103,7 +1007,7 @@ __forceinline void admit_response(Result* out, CdnMediaPipeline* pipeline, const
                       static_cast<u8>(keep), hooks, &callbacks);
 }
 
-} // namespace
+}
 
 void cdn_media_pipeline_initialize(CdnMediaPipeline* pipeline, EncodedMediaCache* cache,
                                    Slice<u8> scanline_storage, u32 scanline_committed) noexcept {
@@ -1115,21 +1019,18 @@ void cdn_media_pipeline_initialize(CdnMediaPipeline* pipeline, EncodedMediaCache
 }
 
 bool cdn_media_pipeline_commit_reserved_scanlines(CdnMediaPipeline* pipeline, u64 required) noexcept {
-    if (required > pipeline->scanline_reserved)
-        return false;
+    if (required > pipeline->scanline_reserved) return false;
     constexpr u64 kStep = 64u * 1024u;
     const u32 target =
         static_cast<u32>(minimum<u64>(pipeline->scanline_reserved, (required + kStep - 1) & ~(kStep - 1)));
     u8* const first = pipeline->scanline_storage + pipeline->scanline_capacity;
-    if (!pages_commit_at(first, target - pipeline->scanline_capacity))
-        return false;
+    if (!pages_commit_at(first, target - pipeline->scanline_capacity)) return false;
     pipeline->scanline_capacity = target;
     return true;
 }
 
 bool cdn_media_pipeline_ensure_scanlines(CdnMediaPipeline* pipeline, u64 required) noexcept {
-    if (cdn_media_pipeline_commit_scanlines(pipeline, required))
-        return true;
+    if (cdn_media_pipeline_commit_scanlines(pipeline, required)) return true;
     if (pipeline->grow_scanlines && required > pipeline->scanline_reserved && required <= 0xFFFFFFFFull) {
         const auto grown = pipeline->grow_scanlines(pipeline->scanline_owner, static_cast<u32>(required));
         if (grown.data && grown.count >= required) {
@@ -1143,7 +1044,7 @@ bool cdn_media_pipeline_ensure_scanlines(CdnMediaPipeline* pipeline, u64 require
 void cdn_media_pipeline_lookup_static_png(CdnStaticPngResult* out, CdnMediaPipeline* pipeline,
                                           const MediaAssetKey& key, u64 now_seconds) noexcept {
     lookup_cached(out, pipeline, key, now_seconds,
-                  usable(pipeline) && static_image_key_valid(key, MediaAttachmentFormat::png),
+                  static_image_key_valid(key, MediaAttachmentFormat::png),
                   [&](const EncodedMediaCacheLookup& cached) {
                       decode_bytes(pipeline, cached.bytes, CdnStaticPngState::decoded_cache_hit, out);
                   });
@@ -1155,7 +1056,7 @@ void cdn_media_pipeline_admit_static_png(CdnStaticPngResult* out, CdnMediaPipeli
                                          ConstSlice<u8> conditional_etag) noexcept {
     admit_response(
         out, pipeline, key, response, decoded_body, conditional_etag,
-        usable(pipeline) && static_image_key_valid(key, MediaAttachmentFormat::png),
+        static_image_key_valid(key, MediaAttachmentFormat::png),
         kEraseOnFailure<CdnStaticPngState>,
         [&](ConstSlice<u8> bytes, CdnStaticPngState state, const EncodedMediaCacheLookup*) {
             decode_bytes(pipeline, bytes, state, out);
@@ -1167,7 +1068,7 @@ void cdn_media_pipeline_lookup_static_webp(CdnStaticWebpResult* out, CdnMediaPip
                                            const MediaAssetKey& key, u64 now_seconds) noexcept {
     lookup_cached(
         out, pipeline, key, now_seconds,
-        usable(pipeline) && pipeline->webp_workspace && static_image_key_valid(key, MediaAttachmentFormat::webp),
+        pipeline->webp_workspace && static_image_key_valid(key, MediaAttachmentFormat::webp),
         [&](const EncodedMediaCacheLookup& cached) {
             decode_webp_bytes(pipeline, cached.bytes, CdnStaticWebpState::decoded_cache_hit, out);
         });
@@ -1179,7 +1080,7 @@ void cdn_media_pipeline_admit_static_webp(CdnStaticWebpResult* out, CdnMediaPipe
                                           ConstSlice<u8> conditional_etag) noexcept {
     admit_response(
         out, pipeline, key, response, decoded_body, conditional_etag,
-        usable(pipeline) && pipeline->webp_workspace && static_image_key_valid(key, MediaAttachmentFormat::webp),
+        pipeline->webp_workspace && static_image_key_valid(key, MediaAttachmentFormat::webp),
         kEraseOnFailure<CdnStaticWebpState>,
         [&](ConstSlice<u8> bytes, CdnStaticWebpState state, const EncodedMediaCacheLookup*) {
             decode_webp_bytes(pipeline, bytes, state, out);
@@ -1190,7 +1091,7 @@ void cdn_media_pipeline_admit_static_webp(CdnStaticWebpResult* out, CdnMediaPipe
 void cdn_media_pipeline_lookup_static_jpeg(CdnStaticJpegResult* out, CdnMediaPipeline* pipeline,
                                            const MediaAssetKey& key, u64 now_seconds) noexcept {
     lookup_cached(out, pipeline, key, now_seconds,
-                  usable(pipeline) && static_image_key_valid(key, MediaAttachmentFormat::jpeg),
+                  static_image_key_valid(key, MediaAttachmentFormat::jpeg),
                   [&](const EncodedMediaCacheLookup& cached) {
                       decode_jpeg_bytes(pipeline, key, cached.bytes, CdnStaticJpegState::decoded_cache_hit, out);
                   });
@@ -1202,7 +1103,7 @@ void cdn_media_pipeline_admit_static_jpeg(CdnStaticJpegResult* out, CdnMediaPipe
                                           ConstSlice<u8> conditional_etag) noexcept {
     admit_response(
         out, pipeline, key, response, decoded_body, conditional_etag,
-        usable(pipeline) && static_image_key_valid(key, MediaAttachmentFormat::jpeg),
+        static_image_key_valid(key, MediaAttachmentFormat::jpeg),
         CdnStaticJpegState::jpeg_workspace_required,
         [&](ConstSlice<u8> bytes, CdnStaticJpegState state, const EncodedMediaCacheLookup*) {
             decode_jpeg_bytes(pipeline, key, bytes, state, out);
@@ -1212,7 +1113,7 @@ void cdn_media_pipeline_admit_static_jpeg(CdnStaticJpegResult* out, CdnMediaPipe
 
 void cdn_media_pipeline_lookup_apng(CdnApngResult* out, CdnMediaPipeline* pipeline, const MediaAssetKey& key,
                                     u64 now_seconds) noexcept {
-    lookup_cached(out, pipeline, key, now_seconds, usable(pipeline) && pipeline->apng_workspace && apng_key_valid(key),
+    lookup_cached(out, pipeline, key, now_seconds, pipeline->apng_workspace && apng_key_valid(key),
                   [&](const EncodedMediaCacheLookup& cached) {
                       decode_apng_bytes(pipeline, cached.bytes, 0, cached.generation,
                                         CdnApngState::decoded_cache_hit, false, cached.content_identity, out);
@@ -1224,7 +1125,7 @@ void cdn_media_pipeline_admit_apng(CdnApngResult* out, CdnMediaPipeline* pipelin
                                    ConstSlice<u8> conditional_etag) noexcept {
     admit_response(
         out, pipeline, key, response, decoded_body, conditional_etag,
-        usable(pipeline) && pipeline->apng_workspace && apng_key_valid(key), kEraseOnFailure<CdnApngState>,
+        pipeline->apng_workspace && apng_key_valid(key), kEraseOnFailure<CdnApngState>,
         [&](ConstSlice<u8> bytes, CdnApngState state, const EncodedMediaCacheLookup* cached) {
             decode_apng_bytes(pipeline, bytes, 0, cached ? cached->generation : u16{0}, state, !cached,
                               cached ? cached->content_identity : 0, out);
@@ -1235,7 +1136,7 @@ void cdn_media_pipeline_admit_apng(CdnApngResult* out, CdnMediaPipeline* pipelin
 void cdn_media_pipeline_decode_apng_frame(CdnApngResult* out, CdnMediaPipeline* pipeline, const MediaAssetKey& key,
                                           u16 cache_generation, u32 frame_index, u64 now_seconds) noexcept {
     decode_cached_frame(out, pipeline, key, cache_generation, now_seconds,
-                        usable(pipeline) && pipeline->apng_workspace && apng_key_valid(key),
+                        pipeline->apng_workspace && apng_key_valid(key),
                         [&](const EncodedMediaCacheLookup& cached) {
                             decode_apng_bytes(pipeline, cached.bytes, frame_index, cached.generation,
                                               CdnApngState::decoded_cache_hit, false, cached.content_identity, out);
@@ -1244,7 +1145,7 @@ void cdn_media_pipeline_decode_apng_frame(CdnApngResult* out, CdnMediaPipeline* 
 
 void cdn_media_pipeline_lookup_gif(CdnGifResult* out, CdnMediaPipeline* pipeline, const MediaAssetKey& key,
                                    u64 now_seconds) noexcept {
-    lookup_cached(out, pipeline, key, now_seconds, usable(pipeline) && pipeline->gif_workspace && gif_key_valid(key),
+    lookup_cached(out, pipeline, key, now_seconds, pipeline->gif_workspace && gif_key_valid(key),
                   [&](const EncodedMediaCacheLookup& cached) {
                       decode_gif_bytes(pipeline, cached.bytes, 0, cached.generation, CdnGifState::decoded_cache_hit,
                                        cached.content_identity, out);
@@ -1256,7 +1157,7 @@ void cdn_media_pipeline_admit_gif(CdnGifResult* out, CdnMediaPipeline* pipeline,
                                   ConstSlice<u8> conditional_etag) noexcept {
     admit_response(
         out, pipeline, key, response, decoded_body, conditional_etag,
-        usable(pipeline) && pipeline->gif_workspace && gif_key_valid(key), kEraseOnFailure<CdnGifState>,
+        pipeline->gif_workspace && gif_key_valid(key), kEraseOnFailure<CdnGifState>,
         [&](ConstSlice<u8> bytes, CdnGifState state, const EncodedMediaCacheLookup* cached) {
             decode_gif_bytes(pipeline, bytes, 0, cached ? cached->generation : u16{0}, state,
                              cached ? cached->content_identity : 0, out);
@@ -1267,7 +1168,7 @@ void cdn_media_pipeline_admit_gif(CdnGifResult* out, CdnMediaPipeline* pipeline,
 void cdn_media_pipeline_decode_gif_frame(CdnGifResult* out, CdnMediaPipeline* pipeline, const MediaAssetKey& key,
                                          u16 cache_generation, u32 frame_index, u64 now_seconds) noexcept {
     decode_cached_frame(out, pipeline, key, cache_generation, now_seconds,
-                        usable(pipeline) && pipeline->gif_workspace && gif_key_valid(key),
+                        pipeline->gif_workspace && gif_key_valid(key),
                         [&](const EncodedMediaCacheLookup& cached) {
                             decode_gif_bytes(pipeline, cached.bytes, frame_index, cached.generation,
                                              CdnGifState::decoded_cache_hit, cached.content_identity, out);
@@ -1278,7 +1179,7 @@ void cdn_media_pipeline_lookup_animated_webp(CdnAnimatedWebpResult* out, CdnMedi
                                              const MediaAssetKey& key, u64 now_seconds) noexcept {
     lookup_cached(
         out, pipeline, key, now_seconds,
-        usable(pipeline) && pipeline->webp_workspace && pipeline->animated_webp_workspace &&
+        pipeline->webp_workspace && pipeline->animated_webp_workspace &&
             animated_webp_key_valid(key),
         [&](const EncodedMediaCacheLookup& cached) {
             decode_animated_webp_bytes(pipeline, cached.bytes, 0, cached.generation,
@@ -1292,7 +1193,7 @@ void cdn_media_pipeline_admit_animated_webp(CdnAnimatedWebpResult* out, CdnMedia
                                             ConstSlice<u8> conditional_etag) noexcept {
     admit_response(
         out, pipeline, key, response, decoded_body, conditional_etag,
-        usable(pipeline) && pipeline->webp_workspace && pipeline->animated_webp_workspace &&
+        pipeline->webp_workspace && pipeline->animated_webp_workspace &&
             animated_webp_key_valid(key),
         CdnAnimatedWebpState::lossy_workspace_required,
         [&](ConstSlice<u8> bytes, CdnAnimatedWebpState state, const EncodedMediaCacheLookup* cached) {
@@ -1307,7 +1208,7 @@ void cdn_media_pipeline_decode_animated_webp_frame(CdnAnimatedWebpResult* out, C
                                                    u64 now_seconds) noexcept {
     decode_cached_frame(
         out, pipeline, key, cache_generation, now_seconds,
-        usable(pipeline) && pipeline->webp_workspace && pipeline->animated_webp_workspace &&
+        pipeline->webp_workspace && pipeline->animated_webp_workspace &&
             animated_webp_key_valid(key),
         [&](const EncodedMediaCacheLookup& cached) {
             decode_animated_webp_bytes(pipeline, cached.bytes, frame_index, cached.generation,
@@ -1350,30 +1251,23 @@ inline CdnImageType audio_http_type(const MediaAssetKey& key) noexcept {
            : format == MediaAttachmentFormat::m4a ? CdnImageType::m4a
                                                   : CdnImageType::ogg_opus;
 }
-// Out of line, so its packet scratch is probed only for Ogg Opus, not for every audio format.
-__declspec(noinline) EncodedAudioError parse_ogg_opus(EncodedAudioMetadata* metadata, ConstSlice<u8> bytes,
-                                                      OggOpusCancelled cancelled, void* context) noexcept {
-    OggOpusDemuxer source{};
-    u8 scratch[kOggOpusMaximumPacketBytes];
-    const auto error =
-        audio_error(ogg_opus_demux_initialize(&source, bytes, {scratch, sizeof(scratch)}, cancelled, context));
-    if (error == EncodedAudioError::none) {
-        metadata->opus = source;
-        metadata->format = MediaAttachmentFormat::ogg_opus;
-    }
-    return error;
-}
 EncodedAudioError parse_audio(EncodedAudioMetadata* metadata, MediaAttachmentFormat format,
                               ConstSlice<u8> bytes, OggOpusCancelled cancelled, void* context) noexcept {
-    if (!bytes.count)
-        return EncodedAudioError::invalid_input;
-    if (cancelled && cancelled(context))
-        return EncodedAudioError::cancelled;
-    if (bytes.count > kCdnMaximumEncodedBodyBytes)
-        return EncodedAudioError::capacity;
+    if (!bytes.count) return EncodedAudioError::invalid_input;
+    if (cancelled && cancelled(context)) return EncodedAudioError::cancelled;
+    if (bytes.count > kCdnMaximumEncodedBodyBytes) return EncodedAudioError::capacity;
     switch (format) {
-    case MediaAttachmentFormat::ogg_opus:
-        return parse_ogg_opus(metadata, bytes, cancelled, context);
+    case MediaAttachmentFormat::ogg_opus: {
+        // The playback session reads the packets with its kOggOpusMaximumPacketBytes scratch (OpusWorkspace).
+        OggOpusDemuxer source{};
+        const auto error =
+            audio_error(ogg_opus_demux_initialize(&source, bytes, kOggOpusMaximumPacketBytes, cancelled, context));
+        if (error == EncodedAudioError::none) {
+            metadata->opus = source;
+            metadata->format = MediaAttachmentFormat::ogg_opus;
+        }
+        return error;
+    }
     case MediaAttachmentFormat::mp3: {
         Mp3Stream source{};
         const auto error = audio_error(mp3_stream_initialize(&source, bytes, cancelled, context));
@@ -1386,8 +1280,7 @@ EncodedAudioError parse_audio(EncodedAudioMetadata* metadata, MediaAttachmentFor
     case MediaAttachmentFormat::wav: {
         WavePcmSource source{};
         const auto error = audio_error(wave_pcm_parse(&source, bytes));
-        if (cancelled && cancelled(context))
-            return EncodedAudioError::cancelled;
+        if (cancelled && cancelled(context)) return EncodedAudioError::cancelled;
         if (error == EncodedAudioError::none) {
             metadata->wave = source;
             metadata->format = MediaAttachmentFormat::wav;
@@ -1397,8 +1290,7 @@ EncodedAudioError parse_audio(EncodedAudioMetadata* metadata, MediaAttachmentFor
     case MediaAttachmentFormat::m4a: {
         Mp4AudioDemuxer source{};
         const auto demuxed = mp4_audio_demux_initialize(&source, bytes);
-        if (cancelled && cancelled(context))
-            return EncodedAudioError::cancelled;
+        if (cancelled && cancelled(context)) return EncodedAudioError::cancelled;
         const auto error = demuxed == Mp4DemuxError::none          ? EncodedAudioError::none
                            : demuxed == Mp4DemuxError::unsupported ||
                                    demuxed == Mp4DemuxError::no_audio
@@ -1410,11 +1302,10 @@ EncodedAudioError parse_audio(EncodedAudioMetadata* metadata, MediaAttachmentFor
         }
         return error;
     }
-    default:
-        return EncodedAudioError::unsupported;
+    default: return EncodedAudioError::unsupported;
     }
 }
-} // namespace
+}
 
 void cdn_media_pipeline_lookup_audio(CdnEncodedAudioResult* out, CdnMediaPipeline* pipeline,
                                      const MediaAssetKey& key, u64 now_seconds, OggOpusCancelled cancelled,
@@ -1439,7 +1330,7 @@ void cdn_media_pipeline_lookup_audio(CdnEncodedAudioResult* out, CdnMediaPipelin
                              cancelled, context);
     if (out->error != EncodedAudioError::none) {
         if (out->error != EncodedAudioError::cancelled)
-            encoded_media_cache_retire(pipeline->cache, key, out->lease.generation);
+            encoded_media_cache_retire(pipeline->cache, key, out->lease.lookup.generation);
         encoded_media_cache_release(pipeline->cache, &out->lease);
         out->state = CdnEncodedAudioState::decode_rejected;
         return;
@@ -1469,48 +1360,39 @@ void cdn_media_pipeline_admit_audio(CdnEncodedAudioResult* out, CdnMediaPipeline
         out->lease = encoded_media_cache_acquire(pipeline->cache, key, 0);
         if (body.count != 0 || !conditional_etag.data ||
             !etag_correlated(out->lease.lookup, conditional_etag)) {
-            if (out->lease.acquired)
-                encoded_media_cache_release(pipeline->cache, &out->lease);
+            if (out->lease.acquired) encoded_media_cache_release(pipeline->cache, &out->lease);
             out->state = CdnEncodedAudioState::uncorrelated_not_modified;
             return;
         }
         if (!response.store_allowed)
-            encoded_media_cache_retire(pipeline->cache, key, out->lease.generation);
+            encoded_media_cache_retire(pipeline->cache, key, out->lease.lookup.generation);
         out->error = parse_audio(&out->metadata, media_asset_audio_format(key), out->lease.lookup.bytes,
                                  cancelled, context);
         if (out->error == EncodedAudioError::none) {
             if (response.store_allowed) {
                 const u64 content_identity = out->lease.lookup.content_identity;
-                const u16 generation = out->lease.generation;
+                const u16 generation = out->lease.lookup.generation;
                 encoded_media_cache_release(pipeline->cache, &out->lease);
                 encoded_media_cache_refresh(pipeline->cache, key, response.expires_at_seconds,
                                             response.must_revalidate, response.etag, generation);
                 out->lease = encoded_media_cache_acquire(pipeline->cache, key, 0);
-                if (!out->lease.acquired || out->lease.generation != generation ||
+                if (!out->lease.acquired || out->lease.lookup.generation != generation ||
                     out->lease.lookup.content_identity != content_identity) {
-                    if (out->lease.acquired)
-                        encoded_media_cache_release(pipeline->cache, &out->lease);
+                    if (out->lease.acquired) encoded_media_cache_release(pipeline->cache, &out->lease);
                     reset_value(&out->metadata);
                     out->state = CdnEncodedAudioState::uncorrelated_not_modified;
                     return;
                 }
-                if (!encoded_audio_rebind(&out->metadata, out->lease.lookup.bytes)) {
-                    encoded_media_cache_release(pipeline->cache, &out->lease);
-                    reset_value(&out->metadata);
-                    out->state = CdnEncodedAudioState::uncorrelated_not_modified;
-                    return;
-                }
+                encoded_audio_rebind(&out->metadata, out->lease.lookup.bytes);
             }
             out->state = CdnEncodedAudioState::ready_response;
             // A no-store 304 must not extend reusable cache ownership. Its
             // existing lease keeps bytes alive through joined playback release.
-            if (!response.store_allowed)
-                out->state = CdnEncodedAudioState::ready_transient;
+            if (!response.store_allowed) out->state = CdnEncodedAudioState::ready_transient;
             return;
         }
     } else {
-        if (!response.store_allowed)
-            encoded_media_cache_retire(pipeline->cache, key);
+        if (!response.store_allowed) encoded_media_cache_retire(pipeline->cache, key);
         out->error = parse_audio(&out->metadata, media_asset_audio_format(key), body, cancelled, context);
         if (out->error == EncodedAudioError::none) {
             const auto stored =
@@ -1519,13 +1401,12 @@ void cdn_media_pipeline_admit_audio(CdnEncodedAudioResult* out, CdnMediaPipeline
                                            response.store_allowed, response.must_revalidate});
             if (stored.stored()) {
                 out->lease = encoded_media_cache_acquire(pipeline->cache, key, 0);
-                if (out->lease.acquired && out->lease.generation == stored.generation &&
-                    encoded_audio_rebind(&out->metadata, out->lease.lookup.bytes)) {
+                if (out->lease.acquired && out->lease.lookup.generation == stored.generation) {
+                    encoded_audio_rebind(&out->metadata, out->lease.lookup.bytes);
                     out->state = CdnEncodedAudioState::ready_response;
                     return;
                 }
-                if (out->lease.acquired)
-                    encoded_media_cache_release(pipeline->cache, &out->lease);
+                if (out->lease.acquired) encoded_media_cache_release(pipeline->cache, &out->lease);
             }
             out->state = CdnEncodedAudioState::ready_transient;
             return;
@@ -1533,10 +1414,10 @@ void cdn_media_pipeline_admit_audio(CdnEncodedAudioResult* out, CdnMediaPipeline
     }
     if (out->lease.acquired) {
         if (out->error != EncodedAudioError::cancelled)
-            encoded_media_cache_retire(pipeline->cache, key, out->lease.generation);
+            encoded_media_cache_retire(pipeline->cache, key, out->lease.lookup.generation);
         encoded_media_cache_release(pipeline->cache, &out->lease);
     }
     out->state = CdnEncodedAudioState::decode_rejected;
 }
 
-} // namespace maicord
+}

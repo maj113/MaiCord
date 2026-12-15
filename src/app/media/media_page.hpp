@@ -38,6 +38,32 @@ struct MediaPageSource {
 };
 inline constexpr u32 kMediaPageCapacity = 8;
 
+// The player (video.cpp hosts the one session in a page): what a video or audio page plays from, the resume point
+// a replaced session left, the playlist track it was on and whether it ever played.
+struct MediaPagePlayback {
+    Utf8View url, title;
+    MediaAssetKey key;
+    UiSize pixels;
+    u64 channel_id, message_id;
+    u32 revision, resume_ms;
+    u16 track;
+    u8 flags;
+    bool played;
+};
+#if defined(__ANDROID__)
+// Android has no title bar tabs, and a page opens only as a media tab (tabs.hpp): no page ever shows there, and the
+// pages are not built (media_page.cpp keeps the pump of a sound-only track's picture).
+inline u8 application_media_page_shown() noexcept { return 0; }
+inline const UiImageViewer* application_media_page_viewer() noexcept { return nullptr; }
+inline bool application_media_page_playback(u8, MediaPagePlayback*) noexcept { return false; }
+inline bool application_media_page_player(u8, UiRect*, UiWidgetReference*) noexcept { return false; }
+inline void application_media_page_note_playback(u8, u32, u16) noexcept {}
+inline bool application_media_page_fullscreen() noexcept { return false; }
+inline void application_media_page_set_fullscreen(bool) noexcept {}
+inline bool application_media_page_synchronize() noexcept { return true; }
+inline bool application_media_page_window_event(const WindowEvent&) noexcept { return false; }
+inline UiImageViewer* application_media_page_spinner() noexcept { return nullptr; }
+#else
 // Copies the source into a new page and returns its id (1 to kMediaPageCapacity), or the id of the page already
 // showing the same media; 0 when every page is taken or the source is invalid.
 u8 application_media_page_open(const MediaPageSource& source) noexcept;
@@ -60,19 +86,6 @@ bool application_media_page_missing(u8 id) noexcept;
 UiRect application_media_page_rect() noexcept;
 // The shown page's viewer (accessibility, probes), null when none shows.
 const UiImageViewer* application_media_page_viewer() noexcept;
-
-// The player (video.cpp hosts the one session in a page): what a video or audio page plays from, the resume point
-// a replaced session left, the playlist track it was on and whether it ever played.
-struct MediaPagePlayback {
-    Utf8View url, title;
-    MediaAssetKey key;
-    UiSize pixels;
-    u64 channel_id, message_id;
-    u32 revision, resume_ms;
-    u16 track;
-    u8 flags;
-    bool played;
-};
 bool application_media_page_playback(u8 id, MediaPagePlayback* out) noexcept;
 // Where the shown page's player goes (its stage) and the owner of its controls; false while the page is hidden,
 // covered or too small.
@@ -83,14 +96,14 @@ void application_media_page_note_playback(u8 id, u32 position_ms, u16 track) noe
 bool application_media_page_fullscreen() noexcept;
 void application_media_page_set_fullscreen(bool fullscreen) noexcept;
 
-// Frame and input plumbing.
 bool application_media_page_synchronize() noexcept;
 bool application_media_page_window_event(const WindowEvent& event) noexcept;
 // The shown page's viewer while its loading spinner turns.
 UiImageViewer* application_media_page_spinner() noexcept;
+#endif
 // The media pump: requests the shown image page's picture through its own {url, key} (signed URLs refreshed by
 // media_url_resolve). A refresh that fails, or a request that cannot load, marks the page unavailable, and it is
 // not asked again until Retry. An animated picture plays as on its card: every visibility scan observes it.
 bool application_media_page_pump(ApplicationMediaPump& pump, bool* stop) noexcept;
 bool application_media_page_key_current(const MediaAssetKey& key) noexcept;
-} // namespace maicord::app_detail
+}

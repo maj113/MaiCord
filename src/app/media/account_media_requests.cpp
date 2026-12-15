@@ -7,6 +7,7 @@
 #include "maicord/protocol/encoding/writer.hpp"
 #include "maicord/core/virtual_memory.hpp"
 #include "maicord/core/win32_kernel.hpp"
+#include "maicord/ui/text/regional_flag.hpp"
 
 namespace maicord {
 
@@ -14,12 +15,9 @@ AccountMediaRequestResult account_media_request_static_asset(AccountMedia* media
                                                              u64 monotonic_now_ms, u64 unix_now_seconds,
                                                              const Utf8View& guild_icon_hash, u32 identity_size) noexcept {
     if (!media->started || monotonic_now_ms == 0 || unix_now_seconds == 0 ||
-        !media_asset_key_valid(key) || key.kind == MediaAssetKind::catalog_preview) {
+        !media_asset_key_valid(key) || key.kind == MediaAssetKind::catalog_preview)
         return result(AccountMediaRequestState::invalid, AccountMediaError::invalid_input);
-    }
-    if (!supported_key(key)) {
-        return result(AccountMediaRequestState::unsupported);
-    }
+    if (!supported_key(key)) return result(AccountMediaRequestState::unsupported);
     const bool hashed_identity = key.kind == MediaAssetKind::guild_icon ||
                                  key.kind == MediaAssetKind::user_avatar ||
                                  key.kind == MediaAssetKind::channel_icon;
@@ -31,9 +29,8 @@ AccountMediaRequestResult account_media_request_static_asset(AccountMedia* media
         const bool flags_match = key.kind == MediaAssetKind::guild_icon ? !animated_key || animated
                                                                          : animated == animated_key;
         // An invalid hash has variant 0 and a valid key's variant is not 0: the target write below cannot fail.
-        if (cdn_guild_icon_variant(guild_icon_hash) != key.variant || !flags_match) {
+        if (cdn_guild_icon_variant(guild_icon_hash) != key.variant || !flags_match)
             return result(AccountMediaRequestState::failed, AccountMediaError::target);
-        }
     } else if (guild_icon_hash.bytes != 0 || guild_icon_hash.data) {
         return result(AccountMediaRequestState::invalid, AccountMediaError::invalid_input);
     }
@@ -46,20 +43,18 @@ AccountMediaRequestResult account_media_request_static_asset(AccountMedia* media
         (key.kind == MediaAssetKind::sticker && key.variant == 4 && !ensure_gif_workspace(media)))
         return result(AccountMediaRequestState::failed, AccountMediaError::memory);
     if (key.kind == MediaAssetKind::regional_flag)
-        return publish_bundled_flag(media, key)
+        return kRegionalFlagArt && publish_bundled_flag(media, key)
                    ? result(AccountMediaRequestState::ready)
                    : result(AccountMediaRequestState::failed, AccountMediaError::decode);
     CacheProbe probe{key, monotonic_now_ms, unix_now_seconds, 0, 0, {}};
     if (lottie_asset(key)) {
         const auto lottie = probe_lottie(media, &probe);
-        if (lottie == LottieProbe::published)
-            return result(AccountMediaRequestState::ready);
+        if (lottie == LottieProbe::published) return result(AccountMediaRequestState::ready);
         if (lottie == LottieProbe::rejected)
             return remember_failure(media, key, monotonic_now_ms,
                                     result(AccountMediaRequestState::failed, AccountMediaError::decode));
     } else if (key.kind == MediaAssetKind::attachment) {
-        if (probe_static_jpeg(media, &probe, &settled))
-            return settled;
+        if (probe_static_jpeg(media, &probe, &settled)) return settled;
         // Attachment downloads use the signed URL from the message payload.
         // MediaAssetKey contains identity only, so a cache miss cannot be turned
         // into a CDN URL here.
@@ -68,9 +63,8 @@ AccountMediaRequestResult account_media_request_static_asset(AccountMedia* media
         CdnAnimatedWebpResult cached;
         cdn_media_pipeline_lookup_animated_webp(&cached, &media->pipeline, key, unix_now_seconds);
         if (cached.state == CdnAnimatedWebpState::lossy_workspace_required) {
-            if (!ensure_lossy_webp_workspace(media)) {
+            if (!ensure_lossy_webp_workspace(media))
                 return result(AccountMediaRequestState::failed, AccountMediaError::memory);
-            }
             cdn_media_pipeline_lookup_animated_webp(&cached, &media->pipeline, key, unix_now_seconds);
         }
         if (settle_probe(
@@ -83,17 +77,13 @@ AccountMediaRequestResult account_media_request_static_asset(AccountMedia* media
                 }))
             return settled;
     } else if (webp_asset(key)) {
-        if (probe_static_webp(media, &probe, &settled))
-            return settled;
+        if (probe_static_webp(media, &probe, &settled)) return settled;
     } else if (key.variant == 2) {
-        if (probe_apng(media, &probe, &settled))
-            return settled;
+        if (probe_apng(media, &probe, &settled)) return settled;
     } else if (key.variant == 4) {
-        if (probe_gif(media, &probe, &settled))
-            return settled;
+        if (probe_gif(media, &probe, &settled)) return settled;
     } else {
-        if (probe_static_png(media, &probe, &settled))
-            return settled;
+        if (probe_static_png(media, &probe, &settled)) return settled;
     }
     u8 target[kCdnMaximumTargetBytes];
     const Slice<u8> output{target, sizeof(target)};
@@ -109,12 +99,9 @@ AccountMediaRequestResult account_media_request_static_asset(AccountMedia* media
         : key.kind == MediaAssetKind::custom_emoji
             ? write_custom_emoji_cdn_target(key.id, key.flags == media_asset_flag_animated, 64, output)
             : write_sticker_cdn_target(key.id, key.variant, output);
-    if (!written.ok())
-        return result(AccountMediaRequestState::failed, AccountMediaError::target);
+    if (!written.ok()) return result(AccountMediaRequestState::failed, AccountMediaError::target);
     const AccountMediaRequestResult client = ensure_client_started(media);
-    if (!client.ok()) {
-        return remember_failure(media, key, monotonic_now_ms, client);
-    }
+    if (!client.ok()) return remember_failure(media, key, monotonic_now_ms, client);
     return submit_fetch(media, key, monotonic_now_ms,
                         CdnClientRequest{ConstSlice<u8>{target, written.bytes}, probe.etag, 0,
                                          kCdnClientDefaultTimeoutMs, written.host,
@@ -122,16 +109,6 @@ AccountMediaRequestResult account_media_request_static_asset(AccountMedia* media
                                          : webp_asset(key)   ? CdnImageType::webp
                                          : key.variant == 4  ? CdnImageType::gif
                                                              : CdnImageType::png});
-}
-
-// The pump asks for a hash-addressed key (server icon, avatar, group icon) with no size or a cdn_image_size power
-// of two (requests_message.cpp).
-AccountMediaRequestResult account_media_request_guild_icon(AccountMedia* media,
-                                                           const AccountMediaGuildIconRequest& request,
-                                                           u64 monotonic_now_ms,
-                                                           u64 unix_now_seconds) noexcept {
-    return account_media_request_static_asset(media, request.key, monotonic_now_ms, unix_now_seconds,
-                                              request.icon_hash, request.reserved[0]);
 }
 
 static bool collection_matches(const AccountMediaCollection* collection, const AccountMediaUrlRequest& request) noexcept {
@@ -144,7 +121,6 @@ static EmbedResolveResult load_collection(AccountMedia* media, const AccountMedi
     const bool apple = apple_music_collection_locator(request.url).id.bytes != 0;
     if (previous && (!youtube || request.collection_track != previous->count || !previous->continuation_bytes))
         return {EmbedPlayerError::none, UpdateTransportError::none, 200};
-    // 85 KiB of track ids and one YouTube page: zeroed pages for this call, not a stack frame that is probed and cleared.
     struct Scratch { u64 tracks[kMediaCollectionTracks]; YoutubeCollectionPage page; };
     ScratchPages<Scratch> scratch;
     if (!scratch.data) return {EmbedPlayerError::capacity};
@@ -173,9 +149,9 @@ static EmbedResolveResult load_collection(AccountMedia* media, const AccountMedi
 
     Utf8View continuation{};
     if (previous) continuation = {reinterpret_cast<const char*>(previous + 1) + previous->count * sizeof(CollectionTrack), previous->continuation_bytes};
-    auto resolved = youtube ? youtube_collection_resolve(media->provider_resolver, request.url, continuation, &page, {}, sink)
+    auto resolved = youtube ? youtube_collection_resolve(media->provider_resolver, request.url, continuation, &page, sink)
         : apple ? apple_music_collection_resolve(media->provider_resolver,request.url,&album_count,album_sink)
-        : soundcloud_collection_resolve(media->provider_resolver, request.url, {tracks, kMediaCollectionTracks}, &metadata, {}, sink);
+        : soundcloud_collection_resolve(media->provider_resolver, request.url, {tracks, kMediaCollectionTracks}, &metadata, sink);
     if (apple) metadata.count=album_count;
     if (!resolved.ok()) return resolved;
     u32 overlap = 0, old_count = previous ? previous->count : 0;
@@ -236,8 +212,7 @@ static EmbedResolveResult load_collection(AccountMedia* media, const AccountMedi
 static bool decode_cached_mp4(AccountMedia* media, const AccountMediaUrlRequest& request,
                               u64 unix_now_seconds) noexcept {
     auto lease = encoded_media_cache_acquire(media->pipeline.cache, request.key, unix_now_seconds);
-    if (!lease.acquired)
-        return false;
+    if (!lease.acquired) return false;
     bool decoded = false;
     if (lease.lookup.state == EncodedMediaCacheLookupState::fresh) {
         account_media_release_video(media);
@@ -245,8 +220,7 @@ static bool decode_cached_mp4(AccountMedia* media, const AccountMediaUrlRequest&
                                          request.proxy_height, media->video_device);
     }
     encoded_media_cache_release(media->pipeline.cache, &lease);
-    if (!decoded)
-        return false;
+    if (!decoded) return false;
     media->active_key = request.key;
     adopt_mp4_source(media);
     const Mp4DecodedFrame frame = mp4_decoder_read(media->mp4_decoder);
@@ -313,9 +287,11 @@ static AccountMediaRequestResult request_progressive(AccountMedia* media, const 
 }
 
 // Direct picture hosts, each with exact target shapes and one image type, for profile-image keys requested at their
-// own size: Spotify album art of activity cards (https://i.scdn.co/image/<id>), a connected account's logo
-// (https://discord.com/assets/<16 hex digits>.png) and a YouTube track's thumbnail on a media page or in the viewer
-// (https://i.ytimg.com/vi/<id>/mqdefault.jpg or maxresdefault.jpg).
+// own size: Spotify album art of activity cards (https://i.scdn.co/image/<id>), a Twitch stream's preview
+// (https://static-cdn.jtvnw.net/previews-ttv/live_user_<login>-<width>x<height>.jpg), a connected account's logo
+// (https://discord.com/assets/<16 hex digits>.png) and a YouTube video's picture: a track's thumbnail on a media page
+// or in the viewer (https://i.ytimg.com/vi/<id>/mqdefault.jpg or maxresdefault.jpg), a live stream's preview on an
+// activity card (hqdefault_live.jpg).
 struct DirectHost {
     const char* origin;
     u32 origin_bytes;
@@ -327,6 +303,7 @@ constexpr DirectHost kDirectHosts[]{
     {"https://i.scdn.co/", 17, CdnImageType::jpeg, CdnHost::activity_art, activity_art_target_valid},
     {"https://discord.com/", 19, CdnImageType::png, CdnHost::web_asset, web_asset_target_valid},
     {"https://i.ytimg.com/", 19, CdnImageType::jpeg, CdnHost::track_art, track_art_target_valid},
+    {"https://static-cdn.jtvnw.net/", 28, CdnImageType::jpeg, CdnHost::twitch_art, twitch_art_target_valid},
 };
 static const DirectHost* direct_host(const AccountMediaUrlRequest& request) noexcept {
     if (request.key.kind != MediaAssetKind::profile_image || request.proxy_width || !request.url.data)
@@ -340,15 +317,12 @@ static const DirectHost* direct_host(const AccountMediaUrlRequest& request) noex
 static MediaUrlResult parse_direct_url(const DirectHost& host, const Utf8View& url,
                                        const Slice<u8>& target_output) noexcept {
     const ConstSlice<u8> target{reinterpret_cast<const u8*>(url.data + host.origin_bytes), url.bytes - host.origin_bytes};
-    if (!host.valid(target))
-        return {0, CdnHost::none, MediaUrlError::invalid_target};
-    if (target.count > target_output.count)
-        return {0, CdnHost::none, MediaUrlError::output_capacity};
+    if (!host.valid(target)) return {0, CdnHost::none, MediaUrlError::invalid_target};
+    if (target.count > target_output.count) return {0, CdnHost::none, MediaUrlError::output_capacity};
     copy_bytes(target_output.data, target.data, target.count);
     return {target.count, host.host, MediaUrlError::none};
 }
 
-// Drops the previous video and reserves the video and audio fetches of a split-stream source.
 static bool reserve_stream_fetches(AccountMedia* media) noexcept {
     account_media_release_video(media);
     media->progressive = allocate_fetch();
@@ -361,8 +335,7 @@ static AccountMediaRequestResult provider_failure(AccountMediaRequestState state
                                                   AccountMediaError error = AccountMediaError::http) noexcept {
     auto failure = result(state, error);
     const u64 wait = resolved.retry_after_seconds ? u64{resolved.retry_after_seconds} * 1000 : fallback_ms;
-    if (wait)
-        failure.retry_at_ms = deadline_after(now_ms, wait);
+    if (wait) failure.retry_at_ms = deadline_after(now_ms, wait);
     return failure;
 }
 static AccountMediaRequestResult request_provider_media(AccountMedia*, const AccountMediaUrlRequest&,
@@ -418,10 +391,8 @@ AccountMediaRequestResult request_url_media(AccountMedia* media,
     }
     const bool collection = embed_collection_url(request.url);
     AccountMediaRequestResult settled;
-    if (collection)
-        clear_failure(media, request.key);
-    else if (failure_cooling(media, request.key, monotonic_now_ms, &settled))
-        return settled;
+    if (collection) clear_failure(media, request.key);
+    else if (failure_cooling(media, request.key, monotonic_now_ms, &settled)) return settled;
     if (request.key.kind == MediaAssetKind::embed && request.provider_host == CdnHost::none &&
         ((request.progressive && (embed_video_locator(request.url).id.bytes || youtube_collection_locator(request.url).list.bytes)) ||
          (request.progressive && request.image_type == CdnImageType::m4a && (soundcloud_track_url(request.url) || collection)) ||
@@ -495,8 +466,7 @@ AccountMediaRequestResult request_url_media(AccountMedia* media,
         request_target = ConstSlice<u8>{proxy_target, proxied.bytes};
         target_host = proxied.host;
     }
-    if (request_in_flight(media, request.key, &settled))
-        return settled;
+    if (request_in_flight(media, request.key, &settled)) return settled;
     media->active_source_message_id = request.source_message_id;
     media->active_source_message_revision = request.source_message_revision;
     media->active_catalog_scope = request.catalog_scope;
@@ -522,9 +492,8 @@ AccountMediaRequestResult request_url_media(AccountMedia* media,
         if (probe_lottie(media, &probe) == LottieProbe::published)
             return result(AccountMediaRequestState::ready);
     } else if (webp_asset(request.key) && animated_asset(request.key)) {
-        if (!ensure_webp_workspace(media) || !ensure_animated_webp_workspace(media)) {
+        if (!ensure_webp_workspace(media) || !ensure_animated_webp_workspace(media))
             return result(AccountMediaRequestState::failed, AccountMediaError::memory);
-        }
         CdnAnimatedWebpResult cached;
         cdn_media_pipeline_lookup_animated_webp(&cached, &media->pipeline, request.key, unix_now_seconds);
         if (cached.state == CdnAnimatedWebpState::lossy_workspace_required &&
@@ -543,43 +512,31 @@ AccountMediaRequestResult request_url_media(AccountMedia* media,
                catalog_png_cached_animation(media, request.key, unix_now_seconds)) {
         if (!ensure_apng_workspace(media))
             return result(AccountMediaRequestState::failed, AccountMediaError::memory);
-        if (probe_apng(media, &probe, &settled))
-            return settled;
+        if (probe_apng(media, &probe, &settled)) return settled;
     } else if (gif_asset(request.key)) {
-        if (!ensure_gif_workspace(media)) {
+        if (!ensure_gif_workspace(media))
             return result(AccountMediaRequestState::failed, AccountMediaError::memory);
-        }
-        if (probe_gif(media, &probe, &settled))
-            return settled;
+        if (probe_gif(media, &probe, &settled)) return settled;
     } else if (request.image_type == CdnImageType::mp4) {
-        if (!video_asset(request.key)) {
+        if (!video_asset(request.key))
             return result(AccountMediaRequestState::invalid, AccountMediaError::invalid_input);
-        }
         // A picker tile reopened after its decoder moved on restarts from the
         // shared encoded cache instead of refetching the source.
         if (catalog_key && decode_cached_mp4(media, request, unix_now_seconds))
             return result(AccountMediaRequestState::ready);
     } else if (request.image_type == CdnImageType::jpeg) {
-        if (probe_static_jpeg(media, &probe, &settled))
-            return settled;
+        if (probe_static_jpeg(media, &probe, &settled)) return settled;
     } else if (request.image_type == CdnImageType::webp) {
-        if (!ensure_webp_workspace(media)) {
+        if (!ensure_webp_workspace(media))
             return result(AccountMediaRequestState::failed, AccountMediaError::memory);
-        }
-        if (probe_static_webp(media, &probe, &settled))
-            return settled;
+        if (probe_static_webp(media, &probe, &settled)) return settled;
     } else {
-        if (probe_static_png(media, &probe, &settled))
-            return settled;
+        if (probe_static_png(media, &probe, &settled)) return settled;
     }
-    if (expires_at_seconds <= unix_now_seconds) {
-        return result(AccountMediaRequestState::refresh_required);
-    }
+    if (expires_at_seconds <= unix_now_seconds) return result(AccountMediaRequestState::refresh_required);
 
     const AccountMediaRequestResult client = ensure_client_started(media);
-    if (!client.ok()) {
-        return remember_failure(media, request.key, monotonic_now_ms, client);
-    }
+    if (!client.ok()) return remember_failure(media, request.key, monotonic_now_ms, client);
     if ((attachment_key || request.progressive) && request.image_type == CdnImageType::mp4)
         return request_progressive(media, request, request_target, target_host, expires_at_seconds,
                                    monotonic_now_ms, unix_now_seconds);
@@ -595,7 +552,7 @@ AccountMediaRequestResult request_url_media(AccountMedia* media,
     return queued;
 }
 
-} // namespace account_media_detail
+}
 
 // YouTube's list for the source that plays `request.key`: the worker logs its summary once, and every format too when
 // the request asks. It keeps the pick for the status of the session. No line holds a URL, a video id or a title.
@@ -606,8 +563,7 @@ static void note_youtube_offer(AccountMedia* media, const AccountMediaUrlRequest
     LogEvent summary("playback_quality");
     embed_offer_summary(offer, music, &summary);
     summary.write(LogLevel::info, "media");
-    if (!request.list_formats)
-        return;
+    if (!request.list_formats) return;
     for (u32 i = 0; i < offer.count; ++i) {
         LogEvent line("playback_format");
         embed_offer_format(offer.formats[i], &line);
@@ -617,8 +573,7 @@ static void note_youtube_offer(AccountMedia* media, const AccountMediaUrlRequest
 static AccountMediaRequestResult request_provider_media(AccountMedia* media, const AccountMediaUrlRequest& request,
     u64 now_ms, u64 unix_seconds) noexcept {
     AccountMediaRequestResult settled;
-    if (request_in_flight(media, request.key, &settled))
-        return settled;
+    if (request_in_flight(media, request.key, &settled)) return settled;
     const bool collection = embed_collection_url(request.url);
     const bool resident_collection = collection_matches(media->collection, request);
     const bool same_track = collection ? resident_collection &&
@@ -727,8 +682,8 @@ static AccountMediaRequestResult request_provider_media(AccountMedia* media, con
         if (!reserve_stream_fetches(media)) {
             account_media_release_video(media); return result(AccountMediaRequestState::failed, AccountMediaError::memory);
         }
-        const auto resolved = vimeo ? vimeo_resolve(resolver, locator.id, height, unix_seconds, media->progressive, media->progressive_audio, {}, privacy_hash)
-            : vod ? twitch_hls_resolve(resolver, locator.id, height, unix_seconds, media->progressive, media->progressive_audio, {}, live)
+        const auto resolved = vimeo ? vimeo_resolve(resolver, locator.id, height, unix_seconds, media->progressive, media->progressive_audio, privacy_hash)
+            : vod ? twitch_hls_resolve(resolver, locator.id, height, unix_seconds, media->progressive, media->progressive_audio, live)
             : steam_resolve(resolver, steam.app, steam.movie, height, media->progressive, media->progressive_audio);
         if (!resolved.ok()) {
             account_media_release_video(media);
@@ -754,9 +709,9 @@ static AccountMediaRequestResult request_provider_media(AccountMedia* media, con
     const auto resolved = apple_collection ? EmbedResolveResult{EmbedPlayerError::none,UpdateTransportError::none,200}
         : locator.provider == EmbedProvider::imgur
         ? EmbedResolveResult{imgur_video_streams(locator.id,&streams),UpdateTransportError::none,200}
-        : track.bytes ? spotify_preview_resolve(resolver, track, unix_seconds, &streams,{},episode)
+        : track.bytes ? spotify_preview_resolve(resolver, track, unix_seconds, &streams, episode)
         : amazon.id.bytes ? amazon_music_preview_resolve(resolver, request.url, unix_seconds, &streams)
-        : apple.id.bytes ? apple_music_preview_resolve(resolver, apple.id, apple.country, unix_seconds, &streams, {}, apple.video)
+        : apple.id.bytes ? apple_music_preview_resolve(resolver, apple.id, apple.country, unix_seconds, &streams, apple.video)
         : locator.provider == EmbedProvider::tiktok
         ? tiktok_resolve(resolver, locator.id, height, unix_seconds, &streams)
         : locator.provider == EmbedProvider::twitch
@@ -766,22 +721,20 @@ static AccountMediaRequestResult request_provider_media(AccountMedia* media, con
         : locator.provider == EmbedProvider::pornhub
             ? pornhub_resolve(resolver, locator.id, height, unix_seconds, &streams)
         : locator.provider == EmbedProvider::twitter
-            ? twitter_resolve(resolver, locator.id, height, unix_seconds, &streams, {}, twitter_video_locator(request.url).media_index)
+            ? twitter_resolve(resolver, locator.id, height, unix_seconds, &streams, twitter_video_locator(request.url).media_index)
             // Only a YouTube Music link asks for the kind of the track. A YouTube link keeps its video.
-            : youtube_resolve(resolver, locator.id, height, &streams, {},
+            : youtube_resolve(resolver, locator.id, height, &streams,
                               embed_provider(request.url) == EmbedProvider::youtube_music);
     // The worker reports the list also when the client can play none of it.
     if (resolver && resolver->offer.count)
         note_youtube_offer(media, request, resolver->offer, locator.provider == EmbedProvider::youtube_music);
     if(resolved.ok() && streams.live) {
-        if(!request.progressive || request.image_type!=CdnImageType::mp4) {
-            secure_clear_bytes(&streams,sizeof(streams));return result(AccountMediaRequestState::unsupported,AccountMediaError::invalid_input);
-        }
+        if(!request.progressive || request.image_type!=CdnImageType::mp4)
+            return result(AccountMediaRequestState::unsupported,AccountMediaError::invalid_input);
         const bool reserved = reserve_stream_fetches(media);
         const auto live=reserved
             ? youtube_hls_resolve(resolver,{streams.video.url,streams.video.url_bytes},height,unix_seconds,media->progressive,media->progressive_audio)
             : EmbedResolveResult{EmbedPlayerError::capacity};
-        secure_clear_bytes(&streams,sizeof(streams));
         if(!live.ok()) {
             account_media_release_video(media);
             return remember_failure(media,request.key,now_ms,
@@ -798,7 +751,6 @@ static AccountMediaRequestResult request_provider_media(AccountMedia* media, con
                                               resolved.error == EmbedPlayerError::unsupported ? AccountMediaRequestState::unsupported
                                                                                                  : AccountMediaRequestState::failed,
                                               resolved, now_ms);
-        secure_clear_bytes(&streams, sizeof(streams));
         return remember_failure(media, request.key, now_ms, failure);
     }
     auto source = request;
@@ -816,9 +768,7 @@ static AccountMediaRequestResult request_provider_media(AccountMedia* media, con
         : locator.provider == EmbedProvider::imgur ? CdnHost::imgur_video : CdnHost::google_video;
     if (!preview && !sound_only && !streams.combined) source.companion_url = {streams.audio.url, streams.audio.url_bytes};
     source.audio_fallback_url = {streams.audio_fallback.url, streams.audio_fallback.url_bytes};
-    const auto requested = request_url_media(media, source, now_ms, unix_seconds);
-    secure_clear_bytes(&streams, sizeof(streams));
-    return requested;
+    return request_url_media(media, source, now_ms, unix_seconds);
 }
 
-} // namespace maicord
+}

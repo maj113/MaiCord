@@ -1,8 +1,5 @@
-// Pure key classification, included in the implementation namespace.
 bool supported_key(const MediaAssetKey& key) noexcept {
-    if (!media_asset_key_valid(key)) {
-        return false;
-    }
+    if (!media_asset_key_valid(key)) return false;
     switch (key.kind) {
     case MediaAssetKind::regional_flag: {
         char target[kRegionalFlagSvgTargetBytes];
@@ -16,10 +13,8 @@ bool supported_key(const MediaAssetKey& key) noexcept {
     case MediaAssetKind::channel_icon:
     case MediaAssetKind::attachment:
     case MediaAssetKind::embed:
-    case MediaAssetKind::profile_image:
-        return true;
-    default:
-        return false;
+    case MediaAssetKind::profile_image: return true;
+    default: return false;
     }
 }
 
@@ -64,7 +59,6 @@ bool gif_asset(const MediaAssetKey& key) noexcept {
 bool video_asset(const MediaAssetKey& key) noexcept {
     if (key.kind == MediaAssetKind::attachment)
         return media_asset_attachment_format(key) == MediaAttachmentFormat::mp4;
-    // A VIDEO GIF favourite's picker tile: a muted looping animation.
     if (key.kind == MediaAssetKind::catalog_preview)
         return media_asset_catalog_format(key) == MediaAttachmentFormat::mp4;
     return key.kind == MediaAssetKind::embed && animated_asset(key) &&

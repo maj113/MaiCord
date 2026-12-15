@@ -2,7 +2,11 @@
 
 #include "media.hpp"
 #include "maicord/ui/account/profile_media.hpp"
+#include "maicord/ui/chat/private_channel_rows.hpp"
 #include "../shell/state.hpp"
+#if defined(__ANDROID__)
+#include "../shell/touch_shell.hpp"
+#endif
 #include "../../render/d3d11/renderer_interaction_state.hpp"
 
 namespace maicord {
@@ -12,14 +16,19 @@ enum class CdnImageType : u8;
 namespace maicord::app_detail {
 
 struct ApplicationMediaPump {
-    explicit ApplicationMediaPump(Application& source) noexcept : application(source) {
+    // On a phone the touch stack decides which page the chat's and the members' media belong to: the pump reads it once
+    // (the chat page and the channel details page on screen). Elsewhere the chat is the page shown.
+    explicit ApplicationMediaPump(Application& source) noexcept
+        : application(source)
+#if defined(__ANDROID__)
+        , chat_page_shown(application_touch_shell_chat_shown()),
+          details_page_shown(application_touch_shell_details_shown())
+#endif
+    {
     }
 
     // A refused frame is deferred: its asset backs off (media_asset_failures.hpp); nothing fails the pump.
-    enum class MediaFrameUploadResult : u8 {
-        uploaded,
-        deferred,
-    };
+    enum class MediaFrameUploadResult : u8 { uploaded, deferred };
 
     // The state of one pump pass, read by every request below: the clocks, the uploads taken so
     // far against kMessageMediaUploadBudget and the caller's repaint flag (null when it has none).
@@ -48,11 +57,11 @@ struct ApplicationMediaPump {
                              u64 playback_epoch = 0) noexcept;
     // A profile card's avatar colours (banner fill, avatar theme): read when resident, else requested.
     bool read_avatar_colors(ProfileScene& scene, bool* stop) noexcept;
-    // Go Live preview thumbnails shown by the stream card and call tiles.
     bool request_stream_previews(bool* stop) noexcept;
     // A refused asset waiting out its backoff (media_asset_failures.hpp): no request fetches or decodes it.
     __declspec(noinline) bool asset_backed_off(const MediaAssetKey& key) const noexcept;
     Application& application;
+    bool chat_page_shown = true, details_page_shown = false;
     // The renderer's surface mask as the pass began: read once, at the pass's first use, and every request below
     // tests that answer instead of asking again. A pass with nothing to ask never reads it. `surface_mask` is 0
     // until then, the mask with the top bit set after (no surface has it).
@@ -67,8 +76,18 @@ struct ApplicationMediaPump {
     ApplicationMediaPumpResult result{};
     bool prefetch_only = false;
     bool visibility_only = false;
+    // Set by scan_visible_media: the scan ran to its end, no request or budget stopped it.
+    bool scan_finished = false;
     bool content_media_visible() const noexcept;
-    // Chrome-only playback while the thread browser covers the chat column.
+    // A media layer of a conversation row, as the navigation scene shows it; false for a row with none.
+    bool private_row_media(u32 index, UiPrivateRowMedia layer, ProfileMedia* media) const noexcept;
+    // True for the tag badge or nameplate of a visible conversation row, whatever covers the chat.
+    bool private_row_media_is_current(const MediaAssetKey& key) const noexcept;
+    // The DM profile panel's media show with the chat's: a page in the chat's place hides both. The touch shell's
+    // You page shows over any such page (d3d11_renderer_you_page), the Friends page under Home included.
+    bool dm_profile_media_visible() const noexcept {
+        return content_media_visible() || d3d11_renderer_you_page(application.renderer);
+    }
     bool pump_covered_animations(bool* repaint) noexcept;
     bool catalog_media_visible() const noexcept;
     bool search_media_visible() const noexcept;
@@ -82,13 +101,13 @@ struct ApplicationMediaPump {
     // frame). Otherwise force_request says whether the request must bypass its residency check.
     bool animation_resident(const MediaAssetKey& key, bool* force_request, bool play = true) noexcept;
     bool avatar_key_is_current(const MediaAssetKey& key) noexcept;
-    // Custom group DM icons on visible conversation rows or the DM header.
     bool channel_icon_key_is_current(const MediaAssetKey& key) noexcept;
     bool request_pinned_messages_avatars(bool* stop) noexcept;
     bool request_forum_avatars(bool* stop) noexcept;
     bool request_forum_thumbnails(bool* stop) noexcept;
     bool request_friends_avatars(bool* stop) noexcept;
-    // Forward-destination tiles: server icons (the rail's key) and DM avatars.
+    // An identity tile's picture: a server icon through the rail's request, any other by its avatar request.
+    bool request_identity_media(const MediaAssetKey& key, const Utf8View& hash, bool* stop) noexcept;
     bool request_forward_identities(bool* stop) noexcept;
     // Opaque Settings: avatar rows (My account card) share the user-avatar cache. A content page's pictures
     // (UiSettingsAvatarMedia by preview slot) take the same requests.
@@ -139,11 +158,8 @@ struct ApplicationMediaPump {
     // A visible avatar by its key: a default avatar by URL, a custom one by its hash.
     __declspec(noinline) bool request_visible_avatar_media(const MediaAssetKey& key, const Utf8View& hash,
                                                            bool* stop_scan, bool force_request = false) noexcept;
-    // Shared request path for hash-addressed user avatars and group DM icons.
     __declspec(noinline) bool request_visible_hashed_identity(const MediaAssetKey& key, const Utf8View& hash, bool* stop_scan,
                                                               bool force_request = false) noexcept;
-    // CDN ?size= for shared avatar/icon identities at the renderer DPI.
-    u32 identity_cdn_size() const noexcept;
     __declspec(noinline) bool request_visible_user_avatar(const UserRecord& user,
                                                           bool* stop_scan,
                                                           bool force_request = false) noexcept;
@@ -166,7 +182,6 @@ struct ApplicationMediaPump {
     __declspec(noinline) bool message_image_frame_is_current(const AccountMediaFrame& frame) noexcept;
     bool message_image_source_is_current(const MediaAssetKey& key, u64 source_message_id,
                                          u32 source_message_revision) noexcept;
-    bool embed_media_dimensions_supported(const MessageRichEmbedMediaSelection& selected) noexcept;
     bool update_media_display_dimensions(const AccountMediaFrame& frame, bool* changed) noexcept;
     __declspec(noinline) bool request_visible_attachment(const MessageRecord& message,
                                                          const MessageRichAttachment& attachment,
@@ -180,7 +195,6 @@ struct ApplicationMediaPump {
                                                           const MessageRichStore* search_store = nullptr) noexcept;
     bool request_search_previews(bool* stop_scan) noexcept;
     bool request_search_decorations(bool* stop_scan) noexcept;
-    // Server icons of link chips in rendered timeline or Search text.
     bool request_chip_guild_icons(bool search,
                                   bool* stop_scan) noexcept;
 
@@ -195,11 +209,19 @@ struct ApplicationMediaPump {
                                           bool* stop_scan) noexcept;
     static bool request_controller_asset(void* context, MediaAssetKey key, bool force_request,
                                          bool* stop_scan) noexcept;
+    static bool controller_media_drawn(void* context, MediaAssetKey key) noexcept;
 
     // Visibility traverses every existing scene without fetch/upload admission.
     // The normal request pass may then stop at a budget without pausing peers.
     __declspec(noinline) bool scan_visible_media(u64 now_us) noexcept;
-    bool pump_visible_static_media(bool* repaint) noexcept;
+    // The visibility epoch of a pump: every scene's visible media observed, then the rest paused.
+    bool observe_visibility(bool shell_shown) noexcept;
+    // What a scan reads that no request changes: the painted scenes, the chat's channel, scroll and rebuilds.
+    u64 scan_inputs() const noexcept;
+    // may_reuse_scan: the turn has no scroll, video wake, effect or pending scan. A pump whose inputs equal those
+    // of the last complete scan, and which takes no completion but animation frames, then skips the epoch and the
+    // scans.
+    bool pump_visible_static_media(bool* repaint, bool may_reuse_scan) noexcept;
 };
 
-} // namespace maicord::app_detail
+}

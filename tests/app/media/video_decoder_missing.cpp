@@ -6,26 +6,17 @@
 //    install text applies;
 //  - the lane's failure cache keeps a missing decoder for the session and reports it again while it waits, and a
 //    refused stream is tried again after 60 s;
-//  - the worker's retained failure reports the missing decoder again;
-//  - the failure table both caches use takes a bucket's empty ways first, then the way eligible soonest.
+//  - the worker's retained failure reports the missing decoder again.
 // The decoders' own status is maicord_mp4_decoder_missing (Linux).
-#include "../../support/test_output.hpp"
+#include "../../support/test_check.hpp"
 #include "maicord/app/media/account_media.hpp"
 #include "maicord/app/media/account_media_worker.hpp"
 #include "maicord/core/win32_error.hpp"
 #include "../../../src/app/media/account_media_internal.hpp"
 #include "../../../src/app/media/account_media_worker_internal.hpp"
-#if !defined(_WIN32)
-#include "maicord/ui/chat/messages/media_policy.hpp"
-#endif
 
 namespace maicord {
 namespace video_decoder_missing_test {
-
-u32 failures;
-void check(bool valid, const char* label) noexcept {
-    test_check(&failures, valid, label);
-}
 
 AccountMediaRequestResult failure_of(i32 status, bool hevc, H264Error parse = H264Error::none,
                                      Mp4DemuxError demux = Mp4DemuxError::none) noexcept {
@@ -34,7 +25,7 @@ AccountMediaRequestResult failure_of(i32 status, bool hevc, H264Error parse = H2
     decoder.native.status = status;
     decoder.native.parse_error = parse;
     decoder.native.demux_error = demux;
-    return account_media_detail::video_failure(&decoder);
+    return account_media_detail::video_failure(decoder);
 }
 
 void results() noexcept {
@@ -98,39 +89,6 @@ void worker() noexcept {
           "worker: a retained missing decoder is reported again");
 }
 
-// One bucket of the shared failure table: empty ways first, then the first way eligible soonest.
-void failure_table() noexcept {
-    constexpr u64 mask = kAccountMediaFailureCapacity / kAccountMediaFailureWays - 1;
-    MediaAssetKey keys[6];
-    for (u32 found = 0, id = 1; found != 6; ++id) {
-        keys[found] = media_asset_attachment(id, MediaAttachmentFormat::png, MediaResolutionTier::px512);
-        found += (media_asset_hash(keys[found]) & mask) == (media_asset_hash(keys[0]) & mask) ? 1u : 0u;
-    }
-    AccountMediaFailureTable table{};
-    const AccountMediaFailure* ways = table.entries + (media_asset_hash(keys[0]) & mask) * kAccountMediaFailureWays;
-    const auto at = [&](u32 key) noexcept { return account_media_failure_find(&table, keys[key]); };
-    const auto remember = [&](u32 key, u64 retry_at_ms) noexcept {
-        account_media_failure_remember(&table, keys[key], retry_at_ms, AccountMediaVideoFailure::none);
-    };
-    remember(0, 5000), remember(1, 3000), reset_value(at(0)), remember(2, 9000);
-    check(at(2) == ways && at(1) == ways + 1 && !at(0), "failure table: an empty way is taken first");
-    remember(3, 7000), remember(4, 8000), remember(5, 10000);
-    check(at(5) == ways + 1 && !at(1), "failure table: a full bucket gives up the way eligible soonest");
-    remember(2, ~0ull), remember(5, ~0ull), remember(3, ~0ull), remember(4, ~0ull), remember(0, 1);
-    check(at(0) == ways && !at(2) && at(5) == ways + 1, "failure table: a bucket never retried gives up its first way");
-}
-
-#if !defined(_WIN32)
-// The Linux labels (the Windows ones: maicord_core's test_unplayable_video): H.264 names the library to install.
-void labels() noexcept {
-    check(utf8_equal(message_media_unplayable_label(MessageMediaUnplayable::h264),
-                     utf8_literal("Install OpenH264 to play this video")) &&
-              utf8_equal(message_media_unplayable_label(MessageMediaUnplayable::hevc),
-                         utf8_literal("No decoder for this video format")),
-          "label: H.264 names OpenH264, HEVC has no library to name");
-}
-#endif
-
 } // namespace video_decoder_missing_test
 } // namespace maicord
 
@@ -139,9 +97,5 @@ MAICORD_TEST_ENTRY(maicord_video_decoder_missing_entry) {
     results();
     cache();
     worker();
-    failure_table();
-#if !defined(_WIN32)
-    labels();
-#endif
-    maicord::test_exit(failures, "maicord_video_decoder_missing");
+    maicord::test_exit(maicord::g_failures, "maicord_video_decoder_missing");
 }

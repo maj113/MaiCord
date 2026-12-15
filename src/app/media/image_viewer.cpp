@@ -1,7 +1,6 @@
 #include "downloads.hpp"
 #include "maicord/core/memory.hpp"
 #include "maicord/core/utf.hpp"
-#include "maicord/core/scratch_pages.hpp"
 #include "../shell/overlay_input.hpp"
 #include "image_viewer.hpp"
 #include "../shell/cursor.hpp"
@@ -46,18 +45,11 @@ bool over_image(const UiImageViewer& scene, UiPoint point) noexcept {
     return !current_video() && ui_rect_contains(scene.image, point.x, point.y) &&
            ui_rect_contains(scene.body, point.x, point.y);
 }
-MessageScene* viewer_media_scene(bool searched) noexcept {
-    if (!searched)
-        return &g_app.message_scene;
-    auto* scene = application_search_scene();
-    return scene && scene == g_app.renderer.search_scene ? ui_search_scene_message_scene(scene) : nullptr;
-}
 MessageMediaObscure viewer_obscure(const ApplicationSearchSourceView& source, bool snapshot,
                                    MessageMediaSource kind, u32 index, bool spoiler,
                                    bool explicit_media) noexcept {
-    auto* scene = viewer_media_scene(g_app.image_viewer.search_result);
-    if (!scene)
-        return MessageMediaObscure::blocked;
+    auto* scene = media_policy_scene(g_app.image_viewer.search_result);
+    if (!scene) return MessageMediaObscure::blocked;
     return message_scene_media_obscure(
         *scene,
         message_media_owner(*source.message,
@@ -80,11 +72,11 @@ bool viewer_item_visible(const ApplicationSearchSourceView& source,
            MessageMediaObscure::none;
 }
 MediaAssetKey attachment_key(const ApplicationImageViewer* viewer, u64 id, MediaAttachmentFormat format,
-                             MediaResolutionTier tier) noexcept {
+                             MediaResolutionTier tier, bool animated) noexcept {
     return viewer && viewer->search_result
                ? media_asset_search_attachment(id, format, tier, viewer->search_source.publication_revision,
-                                               viewer->attachment_snapshot)
-               : media_asset_attachment(id, format, tier);
+                                               viewer->attachment_snapshot, animated)
+               : media_asset_attachment(id, format, tier, animated);
 }
 // An image or animation attachment as the viewer previews it and a page shows it: its size (the file's, else its
 // card's) and two decode keys, the largest tier (the viewer requests it once; zoom reuses that texture and never
@@ -94,16 +86,17 @@ void attachment_picture(const ApplicationImageViewer* viewer, const MessageRichS
                         const MessageRichAttachment& attachment, MediaAttachmentFormat format, UiSize* pixels,
                         MediaAssetKey* key, MediaAssetKey* fallback) noexcept {
     UiSize extent = message_rich_attachment_preview_extent(store, attachment, 550);
-    if (!(extent.width > 0.0f))
-        extent = {400, 225};
+    if (!(extent.width > 0.0f)) extent = {400, 225};
     *pixels = attachment.width && attachment.height
                   ? UiSize{static_cast<float>(attachment.width), static_cast<float>(attachment.height)}
                   : extent;
-    const u16 cap = media_preview_extent_cap(format);
+    const bool animated = message_rich_attachment_animated(attachment);
+    const u16 cap = media_preview_extent_cap(format, animated);
     *fallback = attachment_key(viewer, attachment.id, format,
-                               media_resolution_tier_for_display(extent.width, extent.height, g_app.renderer.dpi, cap));
+                               media_resolution_tier_for_display(extent.width, extent.height, g_app.renderer.dpi, cap),
+                               animated);
     *key = attachment_key(viewer, attachment.id, format,
-                          cap > 512 ? MediaResolutionTier::px2048 : MediaResolutionTier::px512);
+                          cap > 512 ? MediaResolutionTier::px2048 : MediaResolutionTier::px512, animated);
 }
 // The same for an embed's picture: its media's size (else 400 by 225) and the two decode keys.
 void embed_picture(bool searched, u64 message_id, u32 revision, u8 index, bool snapshot,
@@ -131,8 +124,7 @@ u32 collect_items(const MessageRichStore& store, const MessageRichRecord& rich, 
     const auto& viewer = g_app.image_viewer;
     u32 count = 0;
     ApplicationSearchSourceView source{};
-    if (!application_image_viewer_source(&source))
-        return 0;
+    if (!application_image_viewer_source(&source)) return 0;
     for (u32 i = 0; i < rich.attachment_count && count < kApplicationMediaViewerItems; ++i) {
         const auto& attachment = rich.attachments[i];
         if (viewer_obscure(source, embed_snapshot, MessageMediaSource::attachment, i,
@@ -149,12 +141,9 @@ u32 collect_items(const MessageRichStore& store, const MessageRichRecord& rich, 
         item.index = static_cast<u8>(i);
         item.attachment_id = attachment.id;
         item.video = format == MediaAttachmentFormat::mp4;
-        MediaAssetKey key{}, fallback{};
-        attachment_picture(&viewer, store, attachment, format, &item.pixels, &key, &fallback);
-        if (!item.video) {
-            item.key = key;
-            item.fallback = fallback;
-        }
+        // A video's keys come from its session when it becomes current (select_item).
+        attachment_picture(&viewer, store, attachment, format, &item.pixels, &item.key, &item.fallback);
+        if (item.video) item.key = item.fallback = {};
     }
     for (u32 i = 0; i < rich.embed_count && count < kApplicationMediaViewerItems; ++i) {
         if (viewer_obscure(source, embed_snapshot, MessageMediaSource::embed, i, false,
@@ -169,8 +158,7 @@ u32 collect_items(const MessageRichStore& store, const MessageRichRecord& rich, 
         if (message_rich_embed_gallery(store, rich, host, &gallery))
             for (u32 m = 0; m < gallery.count; ++m)
                 member = member || gallery.members[m] == i;
-        if (host != i && !member)
-            continue;
+        if (host != i && !member) continue;
         // Provider posters are images, but expanding them hosts the same
         // native video session. Gallery tiles and GIFV keep their image path.
         const bool playable = !member && rich.embeds[i].type != GatewayMessageEmbedType::gifv &&
@@ -187,14 +175,10 @@ u32 collect_items(const MessageRichStore& store, const MessageRichRecord& rich, 
         item.resource = selected.resource;
         item.video = selected.format == MediaAttachmentFormat::mp4 &&
                      rich.embeds[i].type != GatewayMessageEmbedType::gifv;
-        MediaAssetKey key{}, fallback{};
         embed_picture(viewer.search_result, viewer.message_id,
                       viewer.search_result ? viewer.search_source.publication_revision : viewer.message_revision,
-                      static_cast<u8>(i), embed_snapshot, selected, &item.pixels, &key, &fallback);
-        if (!item.video) {
-            item.key = key;
-            item.fallback = fallback;
-        }
+                      static_cast<u8>(i), embed_snapshot, selected, &item.pixels, &item.key, &item.fallback);
+        if (item.video) item.key = item.fallback = {};
     }
     return count;
 }
@@ -213,8 +197,7 @@ Utf8View item_caption(const ApplicationSearchSourceView& source, const Applicati
 }
 void select_item(u32 index) noexcept {
     auto& viewer = g_app.image_viewer;
-    if (index >= viewer.item_count)
-        return;
+    if (index >= viewer.item_count) return;
     ApplicationSearchSourceView source{};
     if (!application_image_viewer_source(&source) || !viewer_item_visible(source, viewer.items[index]))
         return;
@@ -224,8 +207,7 @@ void select_item(u32 index) noexcept {
     auto& item = viewer.items[index];
     viewer.attachment_id = item.attachment_id;
     reset_value(&viewer.failed_key);
-    if (!ui_image_viewer_set_item(&viewer.scene, item.pixels, index, viewer.item_count, item.video))
-        return;
+    if (!ui_image_viewer_set_item(&viewer.scene, item.pixels, index, viewer.item_count, item.video)) return;
     ui_image_viewer_set_caption(&viewer.scene, item_caption(source, item));
     if (item.video) {
         MediaAssetKey key{};
@@ -244,8 +226,7 @@ void select_item(u32 index) noexcept {
 }
 void navigate(i32 direction) noexcept {
     const auto& viewer = g_app.image_viewer;
-    if (viewer.item_count < 2 || viewer.closing)
-        return;
+    if (viewer.item_count < 2 || viewer.closing) return;
     select_item(ui_image_viewer_step(viewer.item_index, viewer.item_count, direction));
 }
 // The current item's original CDN URL, borrowed from the rich store.
@@ -291,56 +272,43 @@ void set_fullscreen(bool on) noexcept {
     application_request_frame();
 }
 void activate(u32 index) noexcept {
-    ApplicationSearchSourceView guarded_source{};
-    const auto* guarded_item = current_item();
-    if (!guarded_item || !application_image_viewer_source(&guarded_source) ||
-        !viewer_item_visible(guarded_source, *guarded_item)) {
+    ApplicationSearchSourceView source{};
+    const auto* item = current_item();
+    if (!item || !application_image_viewer_source(&source) || !viewer_item_visible(source, *item)) {
         application_image_viewer_close();
         return;
     }
-    auto& scene = g_app.image_viewer.scene;
+    auto& viewer = g_app.image_viewer;
+    auto& scene = viewer.scene;
     switch (index) {
-    case ui_image_viewer_save: {
-        const auto& viewer = g_app.image_viewer;
+    case ui_image_viewer_save:
+        // The source above is the viewer's current message.
         if (viewer.search_result) {
             if (viewer.attachment_id)
                 application_downloads_begin_search(viewer.search_source, viewer.attachment_id, viewer.attachment_snapshot);
-            return;
-        }
-        const auto source = message_store_find(g_app.message_view.store, viewer.message_id);
-        const auto* record = source.ok() ? message_store_resolve(g_app.message_view.store, source.handle) : nullptr;
-        const bool current = viewer.account_scope == g_app.plugin_account_scope_serial &&
-                             viewer.profile_id == g_app.account.status.profile_id && g_app.account_ui &&
-                             viewer.self_user_id == g_app.account_ui->chat_state.self_user_id && record &&
-                             record->revision == viewer.message_revision &&
-                             source.handle.slot == viewer.source_slot &&
-                             source.handle.generation == viewer.source_generation;
-        const auto* shown = current_item();
-        if (current && shown && shown->kind == MessageSceneRichItemKind::embed)
-            application_downloads_begin_embed(viewer.message_id, shown->index, viewer.attachment_snapshot);
-        else if (current && viewer.attachment_id)
+        } else if (item->kind == MessageSceneRichItemKind::embed) {
+            application_downloads_begin_embed(viewer.message_id, item->index, viewer.attachment_snapshot);
+        } else if (viewer.attachment_id) {
             application_downloads_begin(viewer.message_id, viewer.attachment_id, viewer.attachment_snapshot);
+        }
         return;
-    }
     case ui_image_viewer_close:
         application_image_viewer_dismiss();
         return;
     case ui_image_viewer_open_original:
-        if (const Utf8View url = current_url(); url.bytes)
-            application_open_content_url(url);
+        if (const Utf8View url = current_url(); url.bytes) application_open_content_url(url);
         return;
     case ui_image_viewer_new_tab: {
         // The page copies what the viewer shows, then shows itself, which closes the viewer.
         MediaPageSource page;
-        if (application_image_viewer_page_source(&page))
-            application_tabs_open_media(page);
+        if (application_image_viewer_page_source(&page)) application_tabs_open_media(page);
         return;
     }
     case ui_image_viewer_copy:
         copy_image();
         return;
     case ui_image_viewer_fullscreen:
-        set_fullscreen(!g_app.image_viewer.fullscreen);
+        set_fullscreen(!viewer.fullscreen);
         return;
     case ui_image_viewer_previous:
     case ui_image_viewer_next:
@@ -370,7 +338,7 @@ struct OpenRequest {
     MediaAssetKey key, fallback;
     UiSize pixels;
 };
-// Shared tail of every open path once source identity fields are recorded.
+// Fills the opened viewer with the request's message items. It closes the viewer when that fails.
 bool begin(const OpenRequest& request) noexcept {
     auto& viewer = g_app.image_viewer;
     ApplicationSearchSourceView source{};
@@ -383,20 +351,19 @@ bool begin(const OpenRequest& request) noexcept {
     u32 start = find_item(request.kind, request.index, request.resource);
     if (start >= viewer.item_count) {
         // A painted embed thumbnail is not the embed's primary media; show it alone.
-        if (!media_asset_key_valid(request.key) || request.kind != MessageSceneRichItemKind::embed)
+        if (!media_asset_key_valid(request.key) || request.kind != MessageSceneRichItemKind::embed) {
+            application_image_viewer_close();
             return false;
+        }
         start = 0;
         viewer.item_count = 1;
         viewer.items[0] = {request.key,      request.fallback, request.pixels, 0, request.kind, request.resource,
                            static_cast<u8>(request.index), false};
     }
     auto& item = viewer.items[start];
-    if (media_asset_key_valid(request.key))
-        item.key = request.key;
-    if (media_asset_key_valid(request.fallback))
-        item.fallback = request.fallback;
-    if (ui_size_valid(request.pixels))
-        item.pixels = request.pixels;
+    if (media_asset_key_valid(request.key)) item.key = request.key;
+    if (media_asset_key_valid(request.fallback)) item.fallback = request.fallback;
+    if (ui_size_valid(request.pixels)) item.pixels = request.pixels;
     viewer.origin_item = static_cast<u8>(start);
     viewer.closing = false;
     viewer.origin = request.origin;
@@ -430,13 +397,11 @@ void record_identity(const MessageRecord& message, MessageHandle handle, bool sn
 // Opens the viewer on a timeline message's item; request.pixels sizes its first layout.
 void open_local(const MessageRecord& message, MessageHandle handle, bool snapshot, const OpenRequest& request) noexcept {
     auto& viewer = g_app.image_viewer;
-    if (!ui_image_viewer_open(&viewer.scene, viewport(), request.pixels))
-        return;
+    if (!ui_image_viewer_open(&viewer.scene, viewport(), request.pixels)) return;
     reset_value(&viewer.search_source);
     viewer.search_result = false;
     record_identity(message, handle, snapshot);
-    if (!begin(request))
-        application_image_viewer_close();
+    begin(request);
 }
 // The line under a media page's title: "#channel · Server · author", each part that is known. The view stays
 // valid until the next call.
@@ -444,12 +409,10 @@ char g_page_source_line[192];
 Utf8View page_source_line(u64 channel_id, u64 author_id) noexcept {
     u32 bytes = 0;
     const auto append = [&](Utf8View prefix, Utf8View part) noexcept {
-        if (!part.bytes)
-            return;
+        if (!part.bytes) return;
         const Utf8View separator = bytes ? utf8_literal(" \xC2\xB7 ") : Utf8View{};
         const u32 room = sizeof(g_page_source_line) - bytes;
-        if (separator.bytes + prefix.bytes >= room)
-            return;
+        if (separator.bytes + prefix.bytes >= room) return;
         copy_bytes(g_page_source_line + bytes, separator.data, separator.bytes);
         copy_bytes(g_page_source_line + bytes + separator.bytes, prefix.data, prefix.bytes);
         bytes += separator.bytes + prefix.bytes;
@@ -463,40 +426,22 @@ Utf8View page_source_line(u64 channel_id, u64 author_id) noexcept {
     const auto* author = user_store_find(g_app.account_ui->user_store, author_id);
     if (channel)
         append(guild ? utf8_literal("#") : Utf8View{}, chat_state_store_channel_name(chat, *channel));
-    if (guild)
-        append({}, chat_state_store_guild_name(chat, *guild));
-    if (author)
-        append({}, user_store_name(g_app.account_ui->user_store, *author));
+    if (guild) append({}, chat_state_store_guild_name(chat, *guild));
+    if (author) append({}, user_store_name(g_app.account_ui->user_store, *author));
     return {g_page_source_line, bytes};
 }
-// A page's title: the media's own, else its kind's name.
 Utf8View page_title(Utf8View title, MediaPageKind kind) noexcept {
     return title.bytes                  ? title
            : kind == MediaPageKind::video ? utf8_literal("Video")
            : kind == MediaPageKind::audio ? utf8_literal("Audio")
                                           : utf8_literal("Image");
 }
-} // namespace
-UiImageViewerKey application_image_viewer_key(u32 code) noexcept {
-    switch (code) {
-    case key::escape: return UiImageViewerKey::escape;
-    case key::tab: return UiImageViewerKey::tab;
-    case key::enter: return UiImageViewerKey::enter;
-    case key::space: return UiImageViewerKey::space;
-    case key::left: return UiImageViewerKey::left;
-    case key::right: return UiImageViewerKey::right;
-    case key::up: return UiImageViewerKey::up;
-    case key::down: return UiImageViewerKey::down;
-    case key::home: return UiImageViewerKey::home;
-    case key::add: case key::equals: return UiImageViewerKey::plus;
-    case key::subtract: case key::minus: return UiImageViewerKey::minus;
-    case '0': case key::numpad0: return UiImageViewerKey::zero;
-    case '1': case key::numpad1: return UiImageViewerKey::one;
-    case 'F': return UiImageViewerKey::f;
-    case 'S': return UiImageViewerKey::s;
-    case 'C': return UiImageViewerKey::c;
-    default: return UiImageViewerKey::other;
-    }
+}
+bool application_media_picture_resident(const MediaAssetKey& key, const MediaAssetKey& fallback) noexcept {
+    auto* preview = g_app.renderer.preview_media_atlas;
+    auto* primary = g_app.renderer.media_atlas;
+    return (preview && (media_atlas_peek(preview, key).ok() || media_atlas_peek(preview, fallback).ok())) ||
+           (primary && media_atlas_peek(primary, key).ok());
 }
 bool application_image_viewer_page_source(MediaPageSource* out) noexcept {
     const auto& viewer = g_app.image_viewer;
@@ -512,8 +457,7 @@ bool application_image_viewer_page_source(MediaPageSource* out) noexcept {
     Utf8View url{}, title{};
     bool provider = false;
     if (item->kind == MessageSceneRichItemKind::attachment) {
-        if (rich.attachments[item->index].id != item->attachment_id)
-            return false;
+        if (rich.attachments[item->index].id != item->attachment_id) return false;
         url = message_rich_store_string(store, rich.attachments[item->index].url);
         title = message_rich_store_string(store, rich.attachments[item->index].filename);
     } else {
@@ -521,16 +465,12 @@ bool application_image_viewer_page_source(MediaPageSource* out) noexcept {
         if (!message_rich_embed_resource_select(store, rich.embeds[item->index], item->resource, &selected) ||
             (item->video && !application_video_viewer_url(&url, &provider)))
             return false;
-        if (!item->video)
-            url = selected.source;
+        if (!item->video) url = selected.source;
         title = message_rich_store_string(store, rich.embeds[item->index].title);
     }
-    if (!url.bytes)
-        return false;
-    if (!out)
-        return true;
-    if (!title.bytes)
-        title = item_caption(source, *item);
+    if (!url.bytes) return false;
+    if (!out) return true;
+    if (!title.bytes) title = item_caption(source, *item);
     const bool embed = item->kind == MessageSceneRichItemKind::embed;
     const MediaPageKind kind = item->video ? MediaPageKind::video : MediaPageKind::image;
     *out = {kind,
@@ -557,18 +497,15 @@ bool application_image_viewer_page_source(MediaPageSource* out) noexcept {
 }
 bool application_image_viewer_item_page_source(u64 message_id, u32 revision, bool snapshot, bool embed, u64 item,
                                                MediaPageSource* out) noexcept {
-    if (!g_app.account_ui || g_app.login.visible)
+    ApplicationSearchSourceView source{};
+    if (!g_app.account_ui || g_app.login.visible || !resolve_item_message(nullptr, message_id, snapshot, &source) ||
+        source.message->revision != revision || source.rich->message_revision != revision ||
+        source.message->channel_id != g_app.account_ui->active_channel_id ||
+        !application_channel_readable(g_app, source.message->channel_id))
         return false;
-    const auto found = message_store_find(g_app.message_view.store, message_id);
-    const auto* message = found.ok() ? message_store_resolve(g_app.message_view.store, found.handle) : nullptr;
-    const auto& store = g_app.account_ui->message_rich_store;
-    const auto* rich = !message ? nullptr
-                       : snapshot ? message_rich_store_snapshot(store, message_id)
-                                  : message_rich_store_find(store, message_id);
-    if (!rich || message->revision != revision || rich->message_revision != revision ||
-        message->channel_id != g_app.account_ui->active_channel_id ||
-        !application_channel_readable(g_app, message->channel_id))
-        return false;
+    const auto* message = source.message;
+    const auto& store = *source.rich_store;
+    const auto* rich = source.rich;
     Utf8View url{}, title{}, art{}, link{};
     MediaAssetKey key{}, fallback{};
     UiSize pixels{};
@@ -576,10 +513,8 @@ bool application_image_viewer_item_page_source(u64 message_id, u32 revision, boo
     u8 flags = snapshot ? media_page_snapshot : 0;
     if (!embed) {
         u32 index = 0;
-        while (index < rich->attachment_count && rich->attachments[index].id != item)
-            ++index;
-        if (index == rich->attachment_count)
-            return false;
+        while (index < rich->attachment_count && rich->attachments[index].id != item) ++index;
+        if (index == rich->attachment_count) return false;
         const auto& attachment = rich->attachments[index];
         const auto format = message_rich_attachment_format(store, attachment);
         const auto audio = message_rich_attachment_audio_format(store, attachment);
@@ -599,19 +534,17 @@ bool application_image_viewer_item_page_source(u64 message_id, u32 revision, boo
             return false;
         }
     } else {
-        if (item >= rich->embed_count || item > 0xFF)
-            return false;
+        if (item >= rich->embed_count || item > 0xFF) return false;
         const u8 index = static_cast<u8>(item);
         const auto& value = rich->embeds[index];
         flags |= media_page_embed;
         title = message_rich_store_string(store, value.title);
         link = youtube_message_source(message_rich_store_string(store, value.url),
                                       snapshot ? message_rich_store_string(store, rich->snapshot.content)
-                                               : message_store_content(g_app.message_view.store, found.handle));
+                                               : message_store_content(*source.store, source.handle));
         MessageRichEmbedMediaSelection media{};
         if (value.type != GatewayMessageEmbedType::gifv && message_rich_embed_playback_select(store, value, &media) &&
             (media.format == MediaAttachmentFormat::mp4 || media_embed_audio_format_supported(media.format))) {
-            // A provider or direct video or audio; its playlist is recovered from the message as the player does.
             kind = media.format == MediaAttachmentFormat::mp4 ? MediaPageKind::video : MediaPageKind::audio;
             key = media_asset_embed(message_id, revision, index, media.resource, media.format, media.animated,
                                     video_poster_tier(media.media->width, media.media->height), snapshot);
@@ -624,14 +557,10 @@ bool application_image_viewer_item_page_source(u64 message_id, u32 revision, boo
             playing.embed = true;
             playing.snapshot = snapshot;
             u32 width = 0, height = 0;
-            if (!video_detail::resolve_message_video_url(playing, &url, &width, &height))
-                return false;
-            if (width && height)
-                pixels = {static_cast<float>(width), static_cast<float>(height)};
+            if (!video_detail::resolve_message_video_url(playing, &url, &width, &height)) return false;
+            if (width && height) pixels = {static_cast<float>(width), static_cast<float>(height)};
             flags |= (media.provider ? media_page_provider : 0) | (embed_collection_url(url) ? media_page_playlist : 0);
-            if (kind == MediaPageKind::video)
-                fallback = key;
-            // An audio embed's own picture, when it has one, is the artwork the page shows.
+            if (kind == MediaPageKind::video) fallback = key;
             MessageRichEmbedMediaSelection thumbnail{};
             if (kind == MediaPageKind::audio && message_rich_embed_media_select(store, value, &thumbnail) &&
                 thumbnail.format != MediaAttachmentFormat::unknown && thumbnail.format != MediaAttachmentFormat::mp4 &&
@@ -654,10 +583,8 @@ bool application_image_viewer_item_page_source(u64 message_id, u32 revision, boo
             embed_picture(false, message_id, revision, index, snapshot, selected, &pixels, &key, &fallback);
         }
     }
-    if (!url.bytes || !media_asset_key_valid(key))
-        return false;
-    if (!out)
-        return true;
+    if (!url.bytes || !media_asset_key_valid(key)) return false;
+    if (!out) return true;
     *out = {kind,
             flags,
             url,
@@ -678,20 +605,12 @@ bool application_image_viewer_source(ApplicationSearchSourceView* out) noexcept 
     reset_value(out);
     if (!viewer.scene.active || !g_app.account_ui || !g_app.account.instance || g_app.account.stop_failed || g_app.login.visible ||
         viewer.account_scope != g_app.plugin_account_scope_serial || viewer.profile_id != g_app.account.status.profile_id ||
-        viewer.self_user_id != g_app.account_ui->chat_state.self_user_id) return false;
-    if (viewer.search_result) {
-        if (!application_search_source_resolve(viewer.search_source, viewer.attachment_snapshot, out)) return false;
-    } else {
-        const auto found = message_store_find(g_app.message_view.store, viewer.message_id);
-        const auto* message = found.ok() ? message_store_resolve(g_app.message_view.store, found.handle) : nullptr;
-        if (!message || g_app.account_ui->active_channel_id != viewer.channel_id) return false;
-        out->store = &g_app.message_view.store; out->message = message; out->handle = found.handle;
-        out->rich_store = &g_app.account_ui->message_rich_store;
-        out->rich = viewer.attachment_snapshot ? message_rich_store_snapshot(*out->rich_store, message->id)
-                                               : message_rich_store_find(*out->rich_store, message->id);
-        out->snapshot = viewer.attachment_snapshot;
-    }
-    return application_channel_readable(g_app, out->message->channel_id) && out->rich &&
+        viewer.self_user_id != g_app.account_ui->chat_state.self_user_id ||
+        (!viewer.search_result && g_app.account_ui->active_channel_id != viewer.channel_id) ||
+        !resolve_item_message(viewer.search_result ? &viewer.search_source : nullptr, viewer.message_id,
+                              viewer.attachment_snapshot, out))
+        return false;
+    return application_channel_readable(g_app, out->message->channel_id) &&
         out->message->id == viewer.message_id &&
         out->message->channel_id == viewer.channel_id && out->message->revision == viewer.message_revision &&
         out->rich->message_revision == viewer.message_revision && out->handle.slot == viewer.source_slot &&
@@ -699,8 +618,7 @@ bool application_image_viewer_source(ApplicationSearchSourceView* out) noexcept 
 }
 void application_image_viewer_close() noexcept {
     auto& scene = g_app.image_viewer.scene;
-    if (!scene.active)
-        return;
+    if (!scene.active) return;
     scene.active = false;
     application_image_zoom_end();
     ++scene.revision;
@@ -716,27 +634,21 @@ void application_image_viewer_close() noexcept {
     scene.dragging = false;
     ui_button_pointer(&scene.widgets, UiButtonPointerEvent::cancel, {});
     ui_button_keyboard_cancel(&scene.keyboard);
-    if (capture)
-        application_release_capture();
-    // The playing session returns to its inline preview at the same position.
+    if (capture) application_release_capture();
     application_video_viewer_detach();
     g_app.renderer.image_viewer = nullptr;
     application_repaint();
 }
 void application_image_viewer_dismiss() noexcept {
     auto& viewer = g_app.image_viewer;
-    if (!viewer.scene.active || viewer.closing)
-        return;
+    if (!viewer.scene.active || viewer.closing) return;
     if (application_reduced_motion()) {
         application_image_viewer_close();
         return;
     }
-    // Restore the window first so the exit motion lands on the inline preview.
     set_fullscreen(false);
     viewer.closing = true;
-    // Only the item that opened from a preview can travel back into it.
-    if (viewer.item_index != viewer.origin_item)
-        reset_value(&viewer.origin);
+    if (viewer.item_index != viewer.origin_item) reset_value(&viewer.origin);
     ui_button_pointer(&viewer.scene.widgets, UiButtonPointerEvent::cancel, {});
     application_video_cancel_pointer();
     application_request_frame();
@@ -760,11 +672,9 @@ void application_image_viewer_request_failed(const MediaAssetKey& key) noexcept 
 }
 u32 application_image_viewer_request_keys(MediaAssetKey* keys, u32 capacity) noexcept {
     const auto& viewer = g_app.image_viewer;
-    if (!viewer.scene.active || viewer.closing)
-        return 0;
+    if (!viewer.scene.active || viewer.closing) return 0;
     ApplicationSearchSourceView source{};
-    if (!application_image_viewer_source(&source))
-        return 0;
+    if (!application_image_viewer_source(&source)) return 0;
     u32 count = 0;
     if (!current_video() && current_item() && viewer_item_visible(source, *current_item()) &&
         media_asset_key_valid(viewer.key))
@@ -773,8 +683,7 @@ u32 application_image_viewer_request_keys(MediaAssetKey* keys, u32 capacity) noe
     // letting a large gallery evict the preview atlas.
     static constexpr i32 steps[]{1, -1};
     for (const i32 step : steps) {
-        if (viewer.item_count < 2 || count >= capacity)
-            break;
+        if (viewer.item_count < 2 || count >= capacity) break;
         const u32 index = ui_image_viewer_step(viewer.item_index, viewer.item_count, step);
         const auto& item = viewer.items[index];
         if (index == viewer.item_index || item.video || !viewer_item_visible(source, item) ||
@@ -788,8 +697,7 @@ bool application_image_viewer_key_current(const MediaAssetKey& key) noexcept {
     MediaAssetKey keys[3]{};
     const u32 count = application_image_viewer_request_keys(keys, 3);
     for (u32 i = 0; i < count; ++i)
-        if (media_asset_key_equal(key, keys[i]))
-            return true;
+        if (media_asset_key_equal(key, keys[i])) return true;
     return false;
 }
 bool application_image_viewer_synchronize() noexcept {
@@ -798,16 +706,13 @@ bool application_image_viewer_synchronize() noexcept {
     if (!scene.active)
         return !g_app.account_ui || !g_app.renderer.interaction_text_image_viewer_revision ||
                renderer_rebuild_content_text(&g_app.renderer, application_theme());
+    const auto closed = []() noexcept {
+        application_image_viewer_close();
+        return renderer_rebuild_content_text(&g_app.renderer, application_theme());
+    };
     ApplicationSearchSourceView source{};
-    if (!application_image_viewer_source(&source)) {
-        application_image_viewer_close();
-        return renderer_rebuild_content_text(&g_app.renderer, application_theme());
-    }
     auto* item = current_item();
-    if (item && !viewer_item_visible(source, *item)) {
-        application_image_viewer_close();
-        return renderer_rebuild_content_text(&g_app.renderer, application_theme());
-    }
+    if (!application_image_viewer_source(&source) || (item && !viewer_item_visible(source, *item))) return closed();
     UiSize pixels = scene.pixels;
     if (item && item->kind == MessageSceneRichItemKind::attachment) {
         for (u32 i = 0; i < source.rich->attachment_count; ++i) {
@@ -822,10 +727,11 @@ bool application_image_viewer_synchronize() noexcept {
             pixels = {static_cast<float>(media.media->width), static_cast<float>(media.media->height)};
     }
     // A sound-only track has no frames. The viewer draws the track's picture in their place.
-    const MediaAssetKey art = item && item->video ? application_video_art() : MediaAssetKey{};
+    const bool video = item && item->video;
+    const MediaAssetKey art = video ? application_video_art() : MediaAssetKey{};
     const bool track = media_asset_key_valid(art);
     const MediaAssetKey shown = track ? art : viewer.key;
-    if (item && item->video) {
+    if (video) {
         MediaAtlasResult frame{};
         frame.error = MediaAtlasError::not_found;
         if (g_app.renderer.preview_media_atlas)
@@ -840,20 +746,13 @@ bool application_image_viewer_synchronize() noexcept {
         if (item) item->pixels = pixels;
     }
     ui_image_viewer_set_dpi(&scene, g_app.renderer.dpi);
-    if (!ui_image_viewer_layout(&scene, viewport())) {
-        application_image_viewer_close();
-        return renderer_rebuild_content_text(&g_app.renderer, application_theme());
-    }
+    if (!ui_image_viewer_layout(&scene, viewport())) return closed();
     const u64 now = clock_monotonic_milliseconds();
-    ui_motion_transition_tick(&viewer.reveal, reveal_scope(), viewer.closing ? 0.0f : 1.0f, now,
+    ui_motion_transition_tick(&viewer.reveal, reveal_scope(), viewer.closing ? 0.0f : 1.0f, application_motion_now_ms(),
                               viewer.closing ? kRevealClose : kRevealOpen, application_reduced_motion());
     ui_image_viewer_set_reveal(&scene, viewer.reveal.value, viewer.origin);
-    if (viewer.closing && !viewer.reveal.active && viewer.reveal.value <= 0) {
-        application_image_viewer_close();
-        return renderer_rebuild_content_text(&g_app.renderer, application_theme());
-    }
-    if (viewer.reveal.active)
-        application_request_frame();
+    if (viewer.closing && !viewer.reveal.active && viewer.reveal.value <= 0) return closed();
+    if (viewer.reveal.active) application_request_frame();
     if (scene.copied && now >= viewer.copied_until_ms) {
         scene.copied = false;
         ++scene.revision;
@@ -876,15 +775,9 @@ bool application_image_viewer_synchronize() noexcept {
                                                  ? ui_image_viewer_action_tab
                                                  : 0));
     ui_image_viewer_set_fullscreen(&scene, viewer.fullscreen);
-    ui_image_viewer_set_chrome(&scene, current_video() ? application_video_viewer_chrome() : 1.0f);
-    if (!current_video()) {
-        // What the renderer draws: the large tier, the inline tier it opened
-        // from, or presented animation frames in the primary atlas.
-        auto* preview = g_app.renderer.preview_media_atlas;
-        auto* primary = g_app.renderer.media_atlas;
-        const bool resident = (preview && (media_atlas_peek(preview, viewer.key).ok() ||
-                                           media_atlas_peek(preview, viewer.fallback).ok())) ||
-                              (primary && media_atlas_peek(primary, viewer.key).ok());
+    ui_image_viewer_set_chrome(&scene, video ? application_video_viewer_chrome() : 1.0f);
+    if (!video) {
+        const bool resident = application_media_picture_resident(viewer.key, viewer.fallback);
         const bool failed =
             media_asset_key_valid(viewer.failed_key) && media_asset_key_equal(viewer.failed_key, viewer.key);
         ui_image_viewer_set_media(&scene, resident ? UiImageViewerMedia::ready
@@ -906,8 +799,7 @@ bool application_image_viewer_open_at(float x, float y, bool probe) noexcept {
         g_app.reaction_viewer.active || (g_app.renderer.text_form && g_app.renderer.text_form->scene && g_app.renderer.text_form->scene->active))
         return false;
     const auto& scene = g_app.message_scene;
-    if (!scene.active || !ui_rect_contains(scene.viewport, x, y))
-        return false;
+    if (!scene.active || !ui_rect_contains(scene.viewport, x, y)) return false;
     const auto& store = g_app.account_ui->message_rich_store;
     for (u32 row_index = 0; row_index < scene.count; ++row_index) {
         for (u32 content_scope = 0; content_scope < 2; ++content_scope) {
@@ -925,14 +817,12 @@ bool application_image_viewer_open_at(float x, float y, bool probe) noexcept {
                 scene, row, MessageSceneRichItemKind::attachment, index);
             const auto& attachment = rich->attachments[index];
             const auto format = message_rich_attachment_format(store, attachment);
-            if (!node || format == MediaAttachmentFormat::mp4)
-                continue;
+            if (!node || format == MediaAttachmentFormat::mp4) continue;
             const UiSize extent =
                 message_rich_attachment_preview_extent(store, attachment, ui_rect_width(node->content_rectangle));
             const UiRect preview{node->rectangle.left, node->rectangle.top, node->rectangle.left + extent.width,
                                  node->rectangle.top + extent.height};
-            if (!ui_rect_contains(preview, x, y))
-                continue;
+            if (!ui_rect_contains(preview, x, y)) continue;
             const auto owner = message_media_owner(*message, message_rich_store_find(store, message->id));
             const auto key = message_media_reveal_key(message->id, MessageMediaSource::attachment, index,
                                                       content_scope != 0);
@@ -946,11 +836,12 @@ bool application_image_viewer_open_at(float x, float y, bool probe) noexcept {
                 return true;
             OpenRequest request{preview, MessageSceneRichItemKind::attachment, index, MediaEmbedResource::none,
                                 row.forwarded_snapshot};
-            // Keep the clicked preview's exact painted tier as the fallback.
+            const bool animated = message_rich_attachment_animated(attachment);
             request.fallback =
                 media_asset_attachment(attachment.id, format,
                                        media_resolution_tier_for_display(extent.width, extent.height, g_app.renderer.dpi,
-                                                                         media_preview_extent_cap(format)));
+                                                                         media_preview_extent_cap(format, animated)),
+                                       animated);
             request.pixels = attachment.width && attachment.height
                                  ? UiSize{static_cast<float>(attachment.width), static_cast<float>(attachment.height)}
                                  : extent;
@@ -958,7 +849,6 @@ bool application_image_viewer_open_at(float x, float y, bool probe) noexcept {
             return true;
         }
         for (u32 member = 0; member < rich->embed_count; ++member) {
-            // A gallery image opens from its tile in the first embed's gallery.
             MessageRichEmbedGalleryPlace place{};
             const bool tile = message_rich_embed_gallery_place(store, *rich, member, &place);
             const u32 index = tile ? place.host : member;
@@ -974,11 +864,9 @@ bool application_image_viewer_open_at(float x, float y, bool probe) noexcept {
                 continue;
             UiRect preview = message_rich_embed_media_rect(row.rich_item_layout, index, node->content_rectangle,
                                                            message_rich_embed_media_only(embed));
-            if (tile)
-                preview = message_rich_embed_gallery_tile(preview, place.count, place.ordinal);
+            if (tile) preview = message_rich_embed_gallery_tile(preview, place.count, place.ordinal);
             const float width = ui_rect_width(preview), height = ui_rect_height(preview);
-            if (!ui_rect_has_area(preview) || !ui_rect_contains(preview, x, y))
-                continue;
+            if (!ui_rect_has_area(preview) || !ui_rect_contains(preview, x, y)) continue;
             const auto owner = message_media_owner(*message, message_rich_store_find(store, message->id));
             const auto key = message_media_reveal_key(message->id, MessageMediaSource::embed, member,
                                                       content_scope != 0);
@@ -1018,9 +906,8 @@ bool application_image_viewer_open_search(const ApplicationSearchSourceTicket& t
         source.message->delivery != MessageDeliveryState::authoritative) return false;
     const auto& store = *source.rich_store;
     const auto& rich = *source.rich;
-    auto* policy_scene = viewer_media_scene(true);
-    if (!policy_scene)
-        return false;
+    auto* policy_scene = media_policy_scene(true);
+    if (!policy_scene) return false;
     const float width = ui_rect_width(painted_preview), height = ui_rect_height(painted_preview);
     MediaAttachmentFormat format{}; MediaAssetKey key{}, fallback{}; UiSize pixels{};
     MessageRichEmbedMediaSelection selected{};
@@ -1031,10 +918,14 @@ bool application_image_viewer_open_search(const ApplicationSearchSourceTicket& t
         if (format == MediaAttachmentFormat::unknown || format == MediaAttachmentFormat::mp4) return false;
         pixels = attachment.width && attachment.height
             ? UiSize{static_cast<float>(attachment.width), static_cast<float>(attachment.height)} : UiSize{width, height};
+        const bool animated = message_rich_attachment_animated(attachment);
+        const u16 cap = media_preview_extent_cap(format, animated);
         fallback = media_asset_search_attachment(attachment.id, format,
-            media_resolution_tier_for_display(width, height, g_app.renderer.dpi, media_preview_extent_cap(format)), ticket.publication_revision, snapshot);
+            media_resolution_tier_for_display(width, height, g_app.renderer.dpi, cap), ticket.publication_revision, snapshot,
+            animated);
         key = media_asset_search_attachment(attachment.id, format,
-            media_preview_extent_cap(format) > 512 ? MediaResolutionTier::px2048 : MediaResolutionTier::px512, ticket.publication_revision, snapshot);
+            cap > 512 ? MediaResolutionTier::px2048 : MediaResolutionTier::px512, ticket.publication_revision, snapshot,
+            animated);
     } else if (kind == MessageSceneRichItemKind::embed) {
         if (index >= rich.embed_count) return false;
         const bool selected_ok = resource == MediaEmbedResource::none
@@ -1054,39 +945,23 @@ bool application_image_viewer_open_search(const ApplicationSearchSourceTicket& t
             media_preview_extent_cap(format) > 512 ? MediaResolutionTier::px2048 : MediaResolutionTier::px512, snapshot);
     } else return false;
     if (!media_asset_key_valid(key) || !media_asset_key_valid(fallback)) return false;
-    if (kind == MessageSceneRichItemKind::attachment) {
-        const auto& attachment = rich.attachments[index];
-        if (application_media_activation_consumed(
-                *policy_scene,
-                message_media_owner(*source.message, message_rich_store_find(store, source.message->id)),
-                source.message->id,
-                message_media_reveal_key(source.message->id, MessageMediaSource::attachment, index,
-                                         snapshot),
-                message_rich_attachment_spoiler(store, attachment),
-                message_rich_attachment_explicit(attachment)))
-            return true;
-    } else {
-        if (application_media_activation_consumed(
-                *policy_scene,
-                message_media_owner(*source.message, message_rich_store_find(store, source.message->id)),
-                source.message->id,
-                message_media_reveal_key(source.message->id, MessageMediaSource::embed, index, snapshot),
-                false, message_rich_embed_explicit(rich.embeds[index])))
-            return true;
-    }
-
+    const bool attachment = kind == MessageSceneRichItemKind::attachment;
+    if (application_media_activation_consumed(
+            *policy_scene, message_media_owner(*source.message, message_rich_store_find(store, source.message->id)),
+            source.message->id,
+            message_media_reveal_key(source.message->id,
+                                     attachment ? MessageMediaSource::attachment : MessageMediaSource::embed, index,
+                                     snapshot),
+            attachment && message_rich_attachment_spoiler(store, rich.attachments[index]),
+            attachment ? message_rich_attachment_explicit(rich.attachments[index])
+                       : message_rich_embed_explicit(rich.embeds[index])))
+        return true;
     auto& viewer = g_app.image_viewer;
     if (!ui_image_viewer_open(&viewer.scene, viewport(), pixels)) return false;
     viewer.search_source = ticket; viewer.search_result = true;
     record_identity(*source.message, source.handle, snapshot);
-    OpenRequest request{painted_preview, kind, index, resource, snapshot, key, fallback, pixels};
-    if (kind == MessageSceneRichItemKind::embed)
-        request.resource = selected.resource;
-    if (!begin(request)) {
-        application_image_viewer_close();
-        return false;
-    }
-    return true;
+    return begin({painted_preview, kind, index, attachment ? resource : selected.resource, snapshot, key, fallback,
+                  pixels});
 }
 bool application_image_viewer_open_video(u64 message_id, u32 revision, bool embed, u8 index, bool snapshot,
                                          const ApplicationSearchSourceTicket* search, const MediaAssetKey& key,
@@ -1094,51 +969,33 @@ bool application_image_viewer_open_video(u64 message_id, u32 revision, bool embe
     if (!g_app.account_ui || g_app.login.visible || g_app.popup_scene.active || application_downloads_active() ||
         g_app.reaction_viewer.active || !media_asset_key_valid(key))
         return false;
-    ApplicationSearchSourceView source{};
-    MessageHandle handle{};
-    const MessageRecord* message = nullptr;
-    if (search) {
-        if (!application_search_source_resolve(*search, snapshot, &source))
-            return false;
-        message = source.message;
-        handle = source.handle;
-    } else {
-        const auto found = message_store_find(g_app.message_view.store, message_id);
-        message = found.ok() ? message_store_resolve(g_app.message_view.store, found.handle) : nullptr;
-        handle = found.handle;
-    }
-    if (!message || message->id != message_id || message->revision != revision ||
-        !application_channel_readable(g_app, message->channel_id))
+    ApplicationSearchSourceView item{};
+    auto* policy_scene = media_policy_scene(search != nullptr);
+    if (!policy_scene || !resolve_item_message(search, message_id, snapshot, &item) ||
+        item.message->id != message_id || item.message->revision != revision ||
+        item.rich->message_revision != revision || !application_channel_readable(g_app, item.message->channel_id) ||
+        (embed ? index >= item.rich->embed_count : index >= item.rich->attachment_count))
         return false;
-    const auto* store = search ? source.rich_store : &g_app.account_ui->message_rich_store;
-    const auto* outer = message_rich_store_find(*store, message_id);
-    const auto* rich = snapshot ? message_rich_store_snapshot(*store, message_id) : outer;
-    auto* policy_scene = viewer_media_scene(search != nullptr);
-    if (!policy_scene || !rich || rich->message_revision != revision ||
-        (embed ? index >= rich->embed_count : index >= rich->attachment_count))
-        return false;
+    const auto& store = *item.rich_store;
+    const auto* rich = item.rich;
     if (application_media_activation_consumed(
-            *policy_scene, message_media_owner(*message, outer), message_id,
+            *policy_scene,
+            message_media_owner(*item.message, snapshot ? message_rich_store_find(store, message_id) : rich),
+            message_id,
             message_media_reveal_key(message_id,
                                      embed ? MessageMediaSource::embed : MessageMediaSource::attachment,
                                      index, snapshot),
-            !embed && message_rich_attachment_spoiler(*store, rich->attachments[index]),
+            !embed && message_rich_attachment_spoiler(store, rich->attachments[index]),
             embed ? message_rich_embed_explicit(rich->embeds[index])
                   : message_rich_attachment_explicit(rich->attachments[index])))
         return false;
     auto& viewer = g_app.image_viewer;
-    if (!ui_image_viewer_open(&viewer.scene, viewport(), {16, 9}))
-        return false;
+    if (!ui_image_viewer_open(&viewer.scene, viewport(), {16, 9})) return false;
     viewer.search_result = search != nullptr;
     viewer.search_source = search ? *search : ApplicationSearchSourceTicket{};
-    record_identity(*message, handle, snapshot);
-    const auto kind = embed ? MessageSceneRichItemKind::embed : MessageSceneRichItemKind::attachment;
-    OpenRequest request{origin, kind, index, MediaEmbedResource::none, snapshot, key, key};
-    if (!begin(request)) {
-        application_image_viewer_close();
-        return false;
-    }
-    return true;
+    record_identity(*item.message, item.handle, snapshot);
+    return begin({origin, embed ? MessageSceneRichItemKind::embed : MessageSceneRichItemKind::attachment, index,
+                  MediaEmbedResource::none, snapshot, key, key});
 }
 bool application_image_viewer_event(const WindowEvent& event) noexcept {
     auto& viewer = g_app.image_viewer;
@@ -1154,13 +1011,10 @@ bool application_image_viewer_event(const WindowEvent& event) noexcept {
         if (event.type == EventType::character || (input_plain_key_down(event) && event.key.key == held))
             return true;
     }
-    if (!scene.active)
-        return false;
+    if (!scene.active) return false;
     const bool video = current_video();
-    if (event.type == EventType::cursor_query) {
-        // Idle fullscreen-style playback hides the pointer with the controls.
-        if (!application_video_viewer_hidden_cursor())
-            return false;
+    if (window_event_sent(EventType::cursor_query) && event.type == EventType::cursor_query) {
+        if (!application_video_viewer_hidden_cursor()) return false;
         application_set_cursor(UiCursor::hidden);
         return true;
     }
@@ -1174,12 +1028,10 @@ bool application_image_viewer_event(const WindowEvent& event) noexcept {
         if (application_pointer_dip(&cursor))
             application_image_zoom_viewer_pointer(cursor, over_image(scene, cursor), g_app.image_zoom.held);
     }
-    if (event.type == EventType::pointer_leave || input_focus_lost(event))
-        application_image_zoom_end();
+    if (event.type == EventType::pointer_leave || input_focus_lost(event)) application_image_zoom_end();
 
     const UiPoint point = input_pointer(event) ? UiPoint{client_dip_x(event), client_dip_y(event)} : UiPoint{};
-    if (input_pointer(event) || input_plain_key_down(event))
-        application_video_viewer_activity();
+    if (input_pointer(event) || input_plain_key_down(event)) application_video_viewer_activity();
     // A double click on an image toggles fit and actual size; elsewhere it is
     // another press.
     if (input_down(event)) {
@@ -1193,8 +1045,7 @@ bool application_image_viewer_event(const WindowEvent& event) noexcept {
             return true;
         }
         pointer_tail = false;
-        if (video && application_video_viewer_pointer(VideoPointer::down, point))
-            return true;
+        if (video && application_video_viewer_pointer(VideoPointer::down, point)) return true;
         if (step.pan) {
             window_capture_pointer(g_app.window);
             // A fitted image has nothing to pan, so a button held on it shows the lens.
@@ -1207,38 +1058,31 @@ bool application_image_viewer_event(const WindowEvent& event) noexcept {
     }
     if (event.type == EventType::pointer_move) {
         ui_image_viewer_pointer(&scene, UiImageViewerPointer::move, point, false);
-        if (video)
-            application_video_viewer_pointer(VideoPointer::move, point);
+        if (video) application_video_viewer_pointer(VideoPointer::move, point);
         application_image_zoom_viewer_pointer(point, over_image(scene, point), g_app.image_zoom.held);
         application_request_frame();
         return true;
     }
     if (input_release(event)) {
         const auto step = ui_image_viewer_pointer(&scene, UiImageViewerPointer::release, point, false);
-        if (video && !step.button)
-            application_video_viewer_pointer(VideoPointer::up, point);
+        if (video && !step.button) application_video_viewer_pointer(VideoPointer::up, point);
         application_release_capture();
         application_image_zoom_viewer_pointer(point, over_image(scene, point), false);
-        if (step.activate >= 0)
-            activate(static_cast<u32>(step.activate));
-        if (step.changed)
-            ++scene.revision;
+        if (step.activate >= 0) activate(static_cast<u32>(step.activate));
+        if (step.changed) ++scene.revision;
         application_request_frame();
         return true;
     }
     if (event.type == EventType::capture_lost || event.type == EventType::cancel_input) {
         scene.dragging = false;
         application_image_zoom_end();
-        if (video)
-            application_video_cancel_pointer();
-        if (ui_button_pointer(&scene.widgets, UiButtonPointerEvent::cancel, {}).changed)
-            ++scene.revision;
+        if (video) application_video_cancel_pointer();
+        if (ui_button_pointer(&scene.widgets, UiButtonPointerEvent::cancel, {}).changed) ++scene.revision;
         return false;
     }
     if (input_vertical_wheel(event)) {
         // Plain and Ctrl+wheel both zoom about the pointer.
-        if (video)
-            return true;
+        if (video) return true;
         if (application_image_zoom_wheel(static_cast<i16>(event.wheel.dy120), input_shift(event)))
             return true;
         ui_image_viewer_wheel(&scene, static_cast<i16>(event.wheel.dy120), client_wheel_dip(event));
@@ -1250,7 +1094,7 @@ bool application_image_viewer_event(const WindowEvent& event) noexcept {
         const bool repeat = input_repeated(event);
         const UiImageViewerKeyModifiers modifiers{application_control_down(), application_shift_down(),
                                                   application_alt_down()};
-        const auto command = ui_image_viewer_key_command(scene, application_image_viewer_key(code), modifiers);
+        const auto command = ui_image_viewer_key_command(scene, code, modifiers);
         // Keys that close or act stay swallowed until released, so their
         // key-up and character never reach the surface underneath.
         if (command == UiImageViewerCommand::dismiss || command == UiImageViewerCommand::save ||
@@ -1264,28 +1108,23 @@ bool application_image_viewer_event(const WindowEvent& event) noexcept {
             set_fullscreen(false);
             break;
         case UiImageViewerCommand::toggle_fullscreen:
-            if (!repeat)
-                set_fullscreen(!viewer.fullscreen);
+            if (!repeat) set_fullscreen(!viewer.fullscreen);
             break;
         case UiImageViewerCommand::save:
-            if (!repeat)
-                activate(ui_image_viewer_save);
+            if (!repeat) activate(ui_image_viewer_save);
             break;
         case UiImageViewerCommand::copy:
-            if (!repeat)
-                activate(ui_image_viewer_copy);
+            if (!repeat) activate(ui_image_viewer_copy);
             break;
         case UiImageViewerCommand::previous:
         case UiImageViewerCommand::next:
-            if (!repeat || !video)
-                navigate(command == UiImageViewerCommand::next ? 1 : -1);
+            if (!repeat || !video) navigate(command == UiImageViewerCommand::next ? 1 : -1);
             break;
         case UiImageViewerCommand::activate: {
             const auto button =
                 ui_button_keyboard_key(&scene.keyboard, &scene.widgets,
                                        code == key::enter ? UiButtonKey::enter : UiButtonKey::space, true, repeat);
-            if (button.activate)
-                activate(scene.widgets.storage[button.target.slot].id - 10);
+            if (button.activate) activate(scene.widgets.storage[button.target.slot].id - 10);
             break;
         }
         case UiImageViewerCommand::video:
@@ -1302,8 +1141,7 @@ bool application_image_viewer_event(const WindowEvent& event) noexcept {
         if (event.key.key == key::space && !video) {
             const auto button =
                 ui_button_keyboard_key(&scene.keyboard, &scene.widgets, UiButtonKey::space, false);
-            if (button.activate)
-                activate(scene.widgets.storage[button.target.slot].id - 10);
+            if (button.activate) activate(scene.widgets.storage[button.target.slot].id - 10);
             application_request_frame();
         }
         return true;
@@ -1327,4 +1165,8 @@ bool application_image_viewer_event(const WindowEvent& event) noexcept {
            input_press(event, PointerButton::middle) || input_release(event, PointerButton::middle) ||
            event.type == EventType::context_menu || input_horizontal_wheel(event);
 }
-} // namespace maicord::app_detail
+#if defined(MAICORD_TOUCH_SHELL)
+void application_image_viewer_activate(u32 button) noexcept { activate(button); }
+Utf8View application_image_viewer_url() noexcept { return current_url(); }
+#endif
+}

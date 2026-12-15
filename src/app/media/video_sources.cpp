@@ -19,48 +19,63 @@ static_assert(sizeof(ApplicationVideo) <= 4096);
 namespace {
 
 inline CdnImageType audio_source_type(MediaAttachmentFormat format) noexcept {
-    if (format == MediaAttachmentFormat::mp3)
-        return CdnImageType::mp3;
-    if (format == MediaAttachmentFormat::wav)
-        return CdnImageType::wav;
-    if (format == MediaAttachmentFormat::m4a)
-        return CdnImageType::m4a;
+    if (format == MediaAttachmentFormat::mp3) return CdnImageType::mp3;
+    if (format == MediaAttachmentFormat::wav) return CdnImageType::wav;
+    if (format == MediaAttachmentFormat::m4a) return CdnImageType::m4a;
     return CdnImageType::ogg_opus;
 }
+UiRect clip_video_panel(const UiRect& clip, const UiRect& panel) noexcept {
+    if (!ui_rect_has_area(ui_rect_intersection(clip, panel))) return clip;
+    return panel.left <= clip.left
+               ? UiRect{}
+               : UiRect{clip.left, clip.top, minimum(clip.right, panel.left), clip.bottom};
+}
+// The part of an inline player's clip no panel covers. Callers checked video_surface_available(), so no modal,
+// content surface or switcher covers the messages.
+UiRect available_video_clip(UiRect clip) noexcept {
+    const auto& renderer = g_app.renderer;
+    if (d3d11_renderer_shows<d3d11_surface_search>(renderer) && renderer.search_scene->content->panel)
+        clip = clip_video_panel(clip, renderer.search_scene->panel);
+    if (d3d11_renderer_shows<d3d11_surface_pinned_messages>(renderer)) {
+        const auto& pins = *renderer.pinned_messages_scene;
+        if (pins.overlay && ui_rect_has_area(ui_rect_intersection(clip, pins.viewport))) return {};
+        clip = clip_video_panel(clip, pins.panel);
+    }
+    return clip;
+}
+UiWidgetReference inline_attachment_owner(const MessageScene& scene, u64 message_id, u8 item,
+                                          bool snapshot) noexcept {
+    for (u32 i = 0; i < scene.count; ++i) {
+        const auto& outer = scene.rows[i];
+        if (outer.message_id != message_id) continue;
+        const auto* row = snapshot ? message_scene_snapshot_row(scene, outer) : &outer;
+        if (!row) return {};
+        const auto widget =
+            message_scene_rich_item_widget(*row, MessageSceneRichItemKind::attachment, item);
+        if (ui_widget_manager_resolve(scene.widgets, widget) &&
+            ui_widget_manager_input_enabled(scene.widgets, widget))
+            return {&scene.widgets, widget};
+    }
+    return {};
+}
 
-} // namespace
+}
 namespace video_detail {
 
 AccountPlaybackKind audio_playback_kind(MediaAttachmentFormat format) noexcept {
-    if (format == MediaAttachmentFormat::mp3)
-        return AccountPlaybackKind::mp3;
-    if (format == MediaAttachmentFormat::wav)
-        return AccountPlaybackKind::wave_pcm;
-    if (format == MediaAttachmentFormat::m4a)
-        return AccountPlaybackKind::mp4;
+    if (format == MediaAttachmentFormat::mp3) return AccountPlaybackKind::mp3;
+    if (format == MediaAttachmentFormat::wav) return AccountPlaybackKind::wave_pcm;
+    if (format == MediaAttachmentFormat::m4a) return AccountPlaybackKind::mp4;
     return AccountPlaybackKind::ogg_opus;
 }
 
 bool content_surface_covers_video() noexcept {
     const auto* browser = g_app.renderer.thread_browser_scene;
-    // Active panel ownership also covers a temporarily stale publication.
     return (g_app.renderer.poll_voters_scene && g_app.renderer.poll_voters_scene->active) ||
            (browser && browser->active) ||
            (g_app.renderer.forum_form && g_app.renderer.forum_form->scene &&
             g_app.renderer.forum_form->scene->active);
 }
-
-} // namespace video_detail
-namespace {
-
-inline bool modal_overlay_covers_video() noexcept {
-    return application_downloads_active() ||
-           (g_app.renderer.message_forward_scene && g_app.renderer.message_forward_scene->active);
-}
-
-} // namespace
-namespace video_detail {
-
 // Detaches the audio and video scenes from the renderer; true when one was bound.
 bool unbind_playback_scenes() noexcept {
     const bool had_scene = g_app.renderer.video_scene != nullptr || g_app.renderer.audio_scene != nullptr;
@@ -74,65 +89,17 @@ bool unbind_playback_scenes() noexcept {
     g_app.renderer.video_scene_viewer = g_app.renderer.video_scene_page = false;
     return had_scene;
 }
-
-} // namespace video_detail
-namespace {
-
-UiRect clip_video_panel(const UiRect& clip, const UiRect& panel) noexcept {
-    if (!ui_rect_has_area(ui_rect_intersection(clip, panel)))
-        return clip;
-    // The results pane occupies the right edge. Preserve the visible portion
-    // of a playing preview and use this same clip for controls, text and hits.
-    return panel.left <= clip.left
-               ? UiRect{}
-               : UiRect{clip.left, clip.top, minimum(clip.right, panel.left), clip.bottom};
-}
-UiRect available_video_clip(UiRect clip) noexcept {
-    const auto& renderer = g_app.renderer;
-    if (content_surface_covers_video())
-        return {};
-    // Query authority can turn stale during permission dispatch; the modal
-    // still owns the underlying timeline until its active lifetime ends.
-    if (modal_overlay_covers_video())
-        return {};
-    if (renderer.quick_switcher_scene && renderer.quick_switcher_scene->active)
-        return {};
-    if (d3d11_renderer_shows<d3d11_surface_search>(renderer) && renderer.search_scene->content->panel)
-        clip = clip_video_panel(clip, renderer.search_scene->panel);
-    if (d3d11_renderer_shows<d3d11_surface_pinned_messages>(renderer)) {
-        const auto& pins = *renderer.pinned_messages_scene;
-        // Compact pins own the whole viewport as a modal overlay. A docked
-        // panel leaves the visible left side of the selected preview usable.
-        if (pins.overlay && ui_rect_has_area(ui_rect_intersection(clip, pins.viewport)))
-            return {};
-        clip = clip_video_panel(clip, pins.panel);
-    }
-    return clip;
-}
-
-} // namespace
-namespace video_detail {
-
 bool video_session_available() noexcept {
     return g_app.account_ui && g_app.account.instance && !g_app.account.stop_failed && !g_app.login.visible;
 }
-
-} // namespace video_detail
-namespace {
-
-inline bool video_viewer_hosted() noexcept {
-    return g_app.video && g_app.video->source.host == VideoHost::viewer && g_app.image_viewer.scene.active;
-}
-
-} // namespace
-namespace video_detail {
-
 bool video_surface_available() noexcept {
-    return !content_surface_covers_video() &&
-           !modal_overlay_covers_video() &&
+    return !content_surface_covers_video() && !application_downloads_active() &&
+           !(g_app.renderer.message_forward_scene && g_app.renderer.message_forward_scene->active) &&
            video_session_available() && !application_window_minimized() && !application_settings_active() &&
            !application_friends_active() && !g_app.popup_scene.active && !g_app.reaction_viewer.active &&
-           (!g_app.image_viewer.scene.active || video_viewer_hosted()) && !g_app.text_form &&
+           // An open viewer covers every player but the one it hosts.
+           (!g_app.image_viewer.scene.active || (g_app.video && g_app.video->source.host == VideoHost::viewer)) &&
+           !g_app.text_form &&
            !(g_app.renderer.quick_switcher_scene && g_app.renderer.quick_switcher_scene->active) &&
            !(g_app.renderer.profile_scene && g_app.renderer.profile_scene->active);
 }
@@ -148,8 +115,7 @@ UiPoint video_pointer_position() noexcept {
 }
 void note_video_pointer(ApplicationVideo& video, VideoPointer kind, UiPoint point) noexcept {
     // Windows repeats WM_MOUSEMOVE without motion; only real movement is activity.
-    if (kind == VideoPointer::move && video.pointer.x == point.x && video.pointer.y == point.y)
-        return;
+    if (kind == VideoPointer::move && video.pointer.x == point.x && video.pointer.y == point.y) return;
     video.pointer = point;
     if (!video.source.audio && ui_video_scene_activity(&video.ui.video, clock_monotonic_milliseconds()))
         application_request_frame();
@@ -160,10 +126,8 @@ bool video_input_focus_current(const ApplicationVideo& video) noexcept {
 }
 void acquire_video_focus(ApplicationVideo& video) noexcept {
     video.input_focus = true;
-    if (video.source.audio)
-        video.ui.audio.keyboard_focus = false;
-    else
-        video.ui.video.keyboard_focus = false;
+    if (video.source.audio) video.ui.audio.keyboard_focus = false;
+    else video.ui.video.keyboard_focus = false;
     application_composer_text_input_suspend();
     ui_button_keyboard_cancel(&g_app.button_keyboard);
     g_app.context_focus = nullptr;
@@ -171,31 +135,6 @@ void acquire_video_focus(ApplicationVideo& video) noexcept {
     message_action_bar_close(&g_app.message_action_bar);
     window_focus(g_app.window);
 }
-
-} // namespace video_detail
-namespace {
-
-UiWidgetReference inline_attachment_owner(const MessageScene& scene, u64 message_id, u8 item,
-                                          bool snapshot) noexcept {
-    for (u32 i = 0; i < scene.count; ++i) {
-        const auto& outer = scene.rows[i];
-        if (outer.message_id != message_id)
-            continue;
-        const auto* row = snapshot ? message_scene_snapshot_row(scene, outer) : &outer;
-        if (!row)
-            return {};
-        const auto widget =
-            message_scene_rich_item_widget(*row, MessageSceneRichItemKind::attachment, item);
-        if (ui_widget_manager_resolve(scene.widgets, widget) &&
-            ui_widget_manager_input_enabled(scene.widgets, widget))
-            return {&scene.widgets, widget};
-    }
-    return {};
-}
-
-} // namespace
-namespace video_detail {
-
 bool resolve_search_video_source(const ApplicationSearchSourceTicket& ticket, bool embed, u8 item,
                                  bool snapshot, InlineMediaSource* out) noexcept {
     if (!video_session_available() || !d3d11_renderer_shows<d3d11_surface_search>(g_app.renderer))
@@ -227,8 +166,7 @@ bool resolve_search_video_source(const ApplicationSearchSourceTicket& ticket, bo
                                        selected.resource, selected.format, selected.animated,
                                        MediaResolutionTier::px512, snapshot);
     } else {
-        if (item >= source.rich->attachment_count)
-            return false;
+        if (item >= source.rich->attachment_count) return false;
         const auto& attachment = source.rich->attachments[item];
         const auto audio_format = message_rich_attachment_audio_format(*source.rich_store, attachment);
         const bool audio = media_attachment_format_audio_supported(audio_format);
@@ -262,8 +200,7 @@ bool resolve_search_video_source(const ApplicationSearchSourceTicket& ticket, bo
         const auto* rich_scene = ui_search_scene_message_scene(search);
         out->owner = rich_scene ? inline_attachment_owner(*rich_scene, source.message->id, item, snapshot)
                                 : UiWidgetReference{};
-        if (!out->owner.manager)
-            return false;
+        if (!out->owner.manager) return false;
     }
     return true;
 }
@@ -273,19 +210,16 @@ bool resolve_visible_video_source(u64 message_id, u32 revision, bool embed, u8 i
     if (search_source && search_source->publication_revision)
         return search_source->message_id == message_id && search_source->publication_revision == revision &&
                resolve_search_video_source(*search_source, embed, item, snapshot, out);
-    if (!video_session_available())
-        return false;
+    if (!video_session_available()) return false;
     const auto& scene = g_app.message_scene;
     const auto& store = g_app.account_ui->message_rich_store;
     for (u32 row_index = 0; row_index < scene.count; ++row_index) {
         const auto* selected_row =
             snapshot ? message_scene_snapshot_row(scene, scene.rows[row_index]) : &scene.rows[row_index];
-        if (!selected_row)
-            continue;
+        if (!selected_row) continue;
         const auto& row = *selected_row;
         const auto* message = message_store_resolve(g_app.message_view.store, row.message);
-        if (!message || message->id != message_id || message->revision != revision)
-            continue;
+        if (!message || message->id != message_id || message->revision != revision) continue;
         const auto* rich = snapshot ? message_rich_store_snapshot(store, message->id)
                                     : message_rich_store_find(store, message->id);
         if (!rich || rich->message_revision != revision ||
@@ -295,22 +229,19 @@ bool resolve_visible_video_source(u64 message_id, u32 revision, bool embed, u8 i
         const auto* node = message_scene_rich_item_layout_node(
             scene, row, embed ? MessageSceneRichItemKind::embed : MessageSceneRichItemKind::attachment,
             item);
-        if (!node)
-            return false;
+        if (!node) return false;
         u32 source_width = 0, source_height = 0;
         MediaAssetKey key{};
         bool provider = false;
         u32 start_seconds = 0;
         UiRect rectangle{};
         if (!embed) {
-            if (item >= rich->attachment_count)
-                return false;
+            if (item >= rich->attachment_count) return false;
             const auto& attachment = rich->attachments[item];
             const auto audio_format = message_rich_attachment_audio_format(store, attachment);
             if (media_attachment_format_audio_supported(audio_format)) {
                 const auto owning = inline_attachment_owner(scene, message_id, item, snapshot);
-                if (!owning.manager)
-                    return false;
+                if (!owning.manager) return false;
                 UiAudioCardGeometry card{};
                 if (!ui_audio_card_geometry(node->content_rectangle, ui_theme_audio_style(scene.theme_styles),
                                             &card, message_rich_record_voice(*rich)))
@@ -334,8 +265,7 @@ bool resolve_visible_video_source(u64 message_id, u32 revision, bool embed, u8 i
                 return false;
             const UiSize extent =
                 message_rich_attachment_preview_extent(store, attachment, ui_rect_width(node->content_rectangle));
-            if (!(extent.width > 0.0f))
-                return false;
+            if (!(extent.width > 0.0f)) return false;
             source_width = attachment.width;
             source_height = attachment.height;
             rectangle = {node->rectangle.left, node->rectangle.top, node->rectangle.left + extent.width,
@@ -355,8 +285,7 @@ bool resolve_visible_video_source(u64 message_id, u32 revision, bool embed, u8 i
             start_seconds = media.start_seconds;
             const float width = row.rich_item_layout.embed_media_widths[item];
             const float height = row.rich_item_layout.embed_media_heights[item];
-            if (width <= 0 || height <= 0)
-                return false;
+            if (width <= 0 || height <= 0) return false;
             source_width = media.media->width;
             source_height = media.media->height;
             const float left = node->content_rectangle.left +
@@ -385,36 +314,41 @@ bool resolve_visible_video_source(u64 message_id, u32 revision, bool embed, u8 i
     }
     return false;
 }
+bool resolve_item_message(const ApplicationSearchSourceTicket* search, u64 message_id, bool snapshot,
+                          ApplicationSearchSourceView* out) noexcept {
+    if (search) return application_search_source_resolve(*search, snapshot, out) && out->rich;
+    auto& rich = g_app.account_ui->message_rich_store;
+    const auto found = message_store_find(g_app.message_view.store, message_id);
+    out->store = &g_app.message_view.store;
+    out->message = found.ok() ? message_store_resolve(g_app.message_view.store, found.handle) : nullptr;
+    out->handle = found.handle;
+    out->rich_store = &rich;
+    out->rich = !out->message ? nullptr
+                : snapshot    ? message_rich_store_snapshot(rich, message_id)
+                              : message_rich_store_find(rich, message_id);
+    out->snapshot = snapshot;
+    return out->rich != nullptr;
+}
+MessageScene* media_policy_scene(bool searched) noexcept {
+    if (!searched) return &g_app.message_scene;
+    auto* scene = application_search_scene();
+    return scene && scene == g_app.renderer.search_scene ? ui_search_scene_message_scene(scene) : nullptr;
+}
 // The URL a message's item plays from and its source size: an attachment's CDN URL, an embed's media URL with its
 // playlist recovered from the message.
 bool resolve_message_video_url(const InlineMediaSource& source, Utf8View* out, u32* width, u32* height) noexcept {
-    const MessageRecord* message = nullptr;
-    Utf8View content{};
-    const MessageRichRecord* rich = nullptr;
-    const MessageRichStore* store = &g_app.account_ui->message_rich_store;
-    ApplicationSearchSourceView searched{};
-    if (media_asset_search(source.key)) {
-        if (!application_search_source_resolve(source.search_source, source.snapshot, &searched))
-            return false;
-        message = searched.message;
-        rich = searched.rich;
-        store = searched.rich_store;
-        content = message_store_content(*searched.store, searched.handle);
-    } else {
-        const auto found = message_store_find(g_app.message_view.store, source.message_id);
-        message = found.ok() ? message_store_resolve(g_app.message_view.store, found.handle) : nullptr;
-        if (message) content = message_store_content(g_app.message_view.store, found.handle);
-        rich = message ? (source.snapshot ? message_rich_store_snapshot(*store, source.message_id)
-                                          : message_rich_store_find(*store, source.message_id))
-                       : nullptr;
-    }
-    if (!message || !application_channel_readable(g_app, message->channel_id) ||
-        message->revision != source.revision || !rich || rich->message_revision != source.revision)
+    ApplicationSearchSourceView item{};
+    if (!resolve_item_message(media_asset_search(source.key) ? &source.search_source : nullptr, source.message_id,
+                              source.snapshot, &item) ||
+        !application_channel_readable(g_app, item.message->channel_id) || item.message->revision != source.revision ||
+        item.rich->message_revision != source.revision)
         return false;
+    const MessageRichStore* store = item.rich_store;
+    const MessageRichRecord* rich = item.rich;
+    Utf8View content = message_store_content(*item.store, item.handle);
     Utf8View url{};
     if (!source.embed) {
-        if (source.index >= rich->attachment_count)
-            return false;
+        if (source.index >= rich->attachment_count) return false;
         const auto& attachment = rich->attachments[source.index];
         if (attachment.id != source.key.id ||
             (source.audio && message_rich_attachment_audio_format(*store, attachment) !=
@@ -424,11 +358,9 @@ bool resolve_message_video_url(const InlineMediaSource& source, Utf8View* out, u
         *width = attachment.width;
         *height = attachment.height;
     } else {
-        if (source.index >= rich->embed_count)
-            return false;
+        if (source.index >= rich->embed_count) return false;
         MessageRichEmbedMediaSelection media{};
-        if (!message_rich_embed_playback_select(*store, rich->embeds[source.index], &media))
-            return false;
+        if (!message_rich_embed_playback_select(*store, rich->embeds[source.index], &media)) return false;
         // Embed URLs can lose the playlist query and the music.youtube.com host. Recover them from this exact
         // message (or forwarded snapshot), never from another visible row.
         if (source.snapshot) content = message_rich_store_string(*store, rich->snapshot.content);
@@ -450,8 +382,7 @@ bool request_video_source(const InlineMediaSource& source, bool* refresh, Applic
     u32 width = 0, height = 0;
     if (source.host == VideoHost::page) {
         MediaPagePlayback page{};
-        if (!application_media_page_playback(source.page_id, &page))
-            return false;
+        if (!application_media_page_playback(source.page_id, &page)) return false;
         url = page.url;
         width = static_cast<u32>(page.pixels.width);
         height = static_cast<u32>(page.pixels.height);
@@ -464,15 +395,11 @@ bool request_video_source(const InlineMediaSource& source, bool* refresh, Applic
     if (!url.bytes) {
         const bool pending =
             media_url_resolution_state(g_app.media_urls, original_url) != MediaUrlState::failed;
-        if (!pending)
-            log_write(LogLevel::warning, "media", "video_source_refresh_failed");
+        if (!pending) log_write(LogLevel::warning, "media", "video_source_refresh_failed");
         return pending;
     }
     const auto proxy = media_presentation_request(width, height, ui_rect_width(source.preview),
                                                   ui_rect_height(source.preview), g_app.renderer.dpi, 512);
-    // Provider artwork describes the poster, not playback quality. Resolve up
-    // to 1080p within the existing media budgets so the same session can expand.
-    // Frame uploads remain sized to the actual display rectangle.
     const AccountMediaAttachmentRequest request{
         url,
         source.key,
@@ -483,7 +410,7 @@ bool request_video_source(const InlineMediaSource& source, bool* refresh, Applic
         source.audio || source.audio_preview ? audio_source_type(media_asset_audio_format(source.key))
                      : CdnImageType::mp4,
         {static_cast<u8>(source.embed && (!source.audio_preview || soundcloud_track_url(original_url) || embed_collection_url(original_url))),
-         static_cast<u8>(g_app.preferences.developer_mode), 0, playback->collection_track},
+         static_cast<u8>(g_app.preferences.developer_mode), playback->collection_track},
         source.audio || source.audio_preview ? nullptr : g_app.renderer.graphics.device};
     const auto result =
         account_module_media_attachment_request(g_app.account.instance, &request, now, unix_seconds);
@@ -496,5 +423,5 @@ bool request_video_source(const InlineMediaSource& source, bool* refresh, Applic
     return application_video_source_pending(result);
 }
 
-} // namespace video_detail
-} // namespace maicord::app_detail
+}
+}

@@ -22,12 +22,16 @@
 #include "maicord/ui/shell/text_presentation.hpp"
 #include "maicord/platform/window/key.hpp"
 #include "maicord/media/core/asset.hpp"
+#if defined(MAICORD_TOUCH_SHELL)
+#include "../settings/emoji_preferences.hpp"
+#include "maicord/ui/chat/messages/reaction_picker.hpp"
+#include "maicord/ui/theme/touch_table.hpp"
+#endif
 
 namespace maicord::app_detail {
 namespace {
 // GET /stickers/{id}, GET /sticker-packs, GET /sticker-packs/{id}.
 enum class Lookup : u8 { none, sticker, packs, pack };
-// How the popout describes a sticker once its definition is known.
 enum class StickerView : u8 { loading, guild, premium_pack, retired_pack, unknown };
 constexpr u32 kKnownStickers = 16;
 constexpr u8 kRateRetries = 2;
@@ -61,30 +65,27 @@ struct State {
     u32 known_next;
     Bank* packs;
     Bank* retired; // The last GET /sticker-packs/{id}.
-    // The projection's targets.
     u64 link_guild, view_pack;
     char title[kUiExpressionCardTitleBytes], description[kUiExpressionCardTextBytes], acronym[24];
+#if defined(MAICORD_TOUCH_SHELL)
+    bool favoriting;
+    ReactionEmojiRef favorite;
+    u32 favorites_revision;
+#endif
 };
 State* g_card;
-// The press that may become a click.
 MessageExpression g_press;
 
-bool available() noexcept {
-    return g_app.account_ui && !g_app.login.visible;
-}
-bool open_now() noexcept {
-    return g_card && g_card->open && g_card->scene.active;
-}
+bool available() noexcept { return g_app.account_ui && !g_app.login.visible; }
+bool open_now() noexcept { return g_card && g_card->open && g_card->scene.active; }
 void free_bank(Bank** bank) noexcept {
-    if (*bank)
-        pages_release(*bank);
+    if (*bank) pages_release(*bank);
     *bank = nullptr;
 }
 bool ensure() noexcept {
     if (!g_card) {
         g_card = static_cast<State*>(commit_pages(sizeof(State)));
-        if (!g_card)
-            return false;
+        if (!g_card) return false;
         g_card->scope = g_app.plugin_account_scope_serial;
     }
     if (g_card->scope != g_app.plugin_account_scope_serial) {
@@ -104,15 +105,13 @@ bool ensure() noexcept {
 // retired pack, or an earlier GET /stickers/{id}.
 const MediaCatalogItem* bank_sticker(const Bank* bank, u64 id) noexcept {
     for (u32 i = 0; bank && i < bank->count; ++i)
-        if (bank->items[i].sticker_id == id)
-            return &bank->items[i];
+        if (bank->items[i].sticker_id == id) return &bank->items[i];
     return nullptr;
 }
 // `pack_id` is nonzero: sticker_view returns before a sticker without a pack reaches here.
 const MediaCatalogItem* bank_pack(const Bank* bank, u64 pack_id) noexcept {
     for (u32 i = 0; bank && i < bank->count; ++i)
-        if (bank->items[i].pack_id == pack_id)
-            return &bank->items[i];
+        if (bank->items[i].pack_id == pack_id) return &bank->items[i];
     return nullptr;
 }
 bool definition(u64 id, KnownSticker* out) noexcept {
@@ -122,8 +121,7 @@ bool definition(u64 id, KnownSticker* out) noexcept {
     }
     const auto& c = *g_card;
     const auto* item = bank_sticker(c.packs, id);
-    if (!item)
-        item = bank_sticker(c.retired, id);
+    if (!item) item = bank_sticker(c.retired, id);
     if (item) {
         *out = {id, item->pack_id, item->guild_id};
         return true;
@@ -137,40 +135,31 @@ bool definition(u64 id, KnownSticker* out) noexcept {
 }
 void want(Lookup lookup, u64 id) noexcept {
     auto& c = *g_card;
-    if (c.wanted == lookup && c.wanted_id == id)
-        return;
+    if (c.wanted == lookup && c.wanted_id == id) return;
     c.wanted = lookup;
     c.wanted_id = id;
     c.retries = 0;
     c.due_at = 0;
 }
-// Resolves the open sticker, asking for what is missing.
 StickerView sticker_view(KnownSticker* sticker) noexcept {
     auto& c = *g_card;
     const u64 id = c.source.id;
     if (!definition(id, sticker)) {
-        if (c.failed_sticker == id)
-            return StickerView::unknown;
+        if (c.failed_sticker == id) return StickerView::unknown;
         want(Lookup::sticker, id);
         return StickerView::loading;
     }
-    if (sticker->guild_id)
-        return StickerView::guild;
-    if (!sticker->pack_id)
-        return StickerView::unknown;
+    if (sticker->guild_id) return StickerView::guild;
+    if (!sticker->pack_id) return StickerView::unknown;
     if (!c.packs) {
-        if (c.packs_failed)
-            return StickerView::unknown;
+        if (c.packs_failed) return StickerView::unknown;
         want(Lookup::packs, 0);
         return StickerView::loading;
     }
     // A pack the list offers is a premium pack; one it lacks has been retired.
-    if (bank_pack(c.packs, sticker->pack_id))
-        return StickerView::premium_pack;
-    if (bank_pack(c.retired, sticker->pack_id))
-        return StickerView::retired_pack;
-    if (c.failed_pack == sticker->pack_id)
-        return StickerView::unknown;
+    if (bank_pack(c.packs, sticker->pack_id)) return StickerView::premium_pack;
+    if (bank_pack(c.retired, sticker->pack_id)) return StickerView::retired_pack;
+    if (c.failed_pack == sticker->pack_id) return StickerView::unknown;
     want(Lookup::pack, sticker->pack_id);
     return StickerView::loading;
 }
@@ -200,27 +189,30 @@ void guild_section(const GuildRecord& guild, Utf8View heading, UiExpressionCardC
     }
 }
 
-// The sentences for a custom emoji: whether it is from this server,
-// one of yours or an unknown one, and whether Nitro carries it everywhere.
-Utf8View emoji_description(bool joined, bool current, bool premium) noexcept {
-    if (!joined)
-        return utf8_literal("This emoji is from a server that is either invite-only or unavailable.");
+// The line under an emoji's or a sticker's name: where it comes from and where it works.
+Utf8View source_description(bool joined, bool current, bool premium) noexcept {
+    if (!joined) return utf8_literal("From a private or unavailable server.");
     if (premium)
-        return current ? utf8_literal("This emoji is from this server. You can use it everywhere.")
-                       : utf8_literal("This emoji is from one of your servers. Type its name in the chat bar to use it.");
-    return current ? utf8_literal("This emoji is from this server. Get Nitro to use it everywhere.")
-                   : utf8_literal("This emoji is from one of your servers. Get Nitro to use it everywhere.");
+        return current ? utf8_literal("From this server. Works everywhere.")
+                       : utf8_literal("From one of your servers. Type its name to use it.");
+    return current ? utf8_literal("From this server. Use it everywhere with Nitro.")
+                   : utf8_literal("From one of your servers. Use it everywhere with Nitro.");
 }
-Utf8View sticker_description(bool joined, bool current, bool premium) noexcept {
-    if (!joined)
-        return utf8_literal("This sticker is from a server that is either invite-only or unavailable.");
-    if (premium)
-        return current
-                   ? utf8_literal("This sticker is from this server. You can use it everywhere.")
-                   : utf8_literal("This sticker is from one of your servers. Type its name in the chat bar to use it.");
-    return current ? utf8_literal("This sticker is from this server. Get Nitro to use it everywhere.")
-                   : utf8_literal("This sticker is from one of your servers. Get Nitro to use it everywhere.");
+
+#if defined(MAICORD_TOUCH_SHELL)
+// The sheet's favorite button for an emoji the account can use: Add to Favorites, or Remove from Favorites once it is
+// one (Discord's primary and tertiary buttons).
+void favorite_button(ReactionEmojiRef emoji, UiExpressionCardContent* content) noexcept {
+    auto& c = *g_card;
+    c.favorites_revision = application_emoji_preferences_revision();
+    if (!g_app.popup_scene.sheets || !emoji.valid()) return;
+    const bool favorite = application_emoji_preferences_favorite(emoji);
+    c.favoriting = true;
+    c.favorite = emoji;
+    content->button = favorite ? utf8_literal("Remove from Favorites") : utf8_literal("Add to Favorites");
+    content->button_style = favorite ? UiExpressionCardButton::tertiary : UiExpressionCardButton::primary;
 }
+#endif
 
 bool emoji_content(UiExpressionCardContent* content) noexcept {
     auto& c = *g_card;
@@ -231,27 +223,30 @@ bool emoji_content(UiExpressionCardContent* content) noexcept {
     if (e.kind != MessageExpressionKind::custom_emoji) {
         if (e.kind == MessageExpressionKind::regional_flag)
             content->picture = media_asset_regional_flag(static_cast<u16>(e.id));
-        else
-            content->glyph = {c.glyph, c.glyph_bytes};
+        else content->glyph = {c.glyph, c.glyph_bytes};
         // The English title keeps its joke for one emoji.
         if (bytes_equal(c.name, ":pizza:", 7) && c.name_bytes == 7) {
             TextWriter title{{c.title, sizeof(c.title)}};
             title.add({c.name, c.name_bytes});
             title.add(utf8_literal(" (without pineapple)"));
-            if (title.ok)
-                content->title = {c.title, title.used};
+            if (title.ok) content->title = {c.title, title.used};
         }
-        content->description = utf8_literal("A default emoji. You can use this emoji everywhere on Discord.");
+        content->description = utf8_literal("A standard emoji that works everywhere.");
+#if defined(MAICORD_TOUCH_SHELL)
+        favorite_button(reaction_emoji_from_settings_key({c.glyph, c.glyph_bytes}), content);
+#endif
         return true;
     }
     content->picture = media_asset_custom_emoji(e.id, e.animated);
     const auto* emoji = chat_state_store_find_emoji(state, e.id);
     const auto* guild = emoji ? chat_state_store_find_guild(state, emoji->guild_id) : nullptr;
     // Custom emoji go everywhere with any Nitro tier.
-    content->description = emoji_description(guild != nullptr, guild && guild->id == current_guild(),
-                                             state.self_premium_type != 0);
-    if (guild)
-        guild_section(*guild, utf8_literal("This emoji is from"), content);
+    content->description = source_description(guild != nullptr, guild && guild->id == current_guild(),
+                                              state.self_premium_type != 0);
+    if (guild) guild_section(*guild, utf8_literal("From the server"), content);
+#if defined(MAICORD_TOUCH_SHELL)
+    if (guild) favorite_button(reaction_emoji_custom(e.id), content);
+#endif
     return true;
 }
 
@@ -262,8 +257,7 @@ void pack_previews(const Bank* bank, u64 pack_id, u64 sticker_id, UiExpressionCa
                     out->preview_count < kUiExpressionCardPreviews;
          ++i) {
         const auto& item = bank->items[i];
-        if (item.pack_id != pack_id)
-            continue;
+        if (item.pack_id != pack_id) continue;
         ++seen;
         if (item.sticker_id != sticker_id)
             out->previews[out->preview_count++] = media_asset_sticker(item.sticker_id, item.sticker_format);
@@ -276,8 +270,7 @@ bool sticker_content(UiExpressionCardContent* content) noexcept {
     const auto& state = g_app.account_ui->chat_state;
     KnownSticker sticker{};
     const StickerView view = sticker_view(&sticker);
-    if (view != StickerView::loading)
-        want(Lookup::none, 0);
+    if (view != StickerView::loading) want(Lookup::none, 0);
     content->title = {c.name, c.name_bytes};
     switch (view) {
     case StickerView::loading:
@@ -294,9 +287,8 @@ bool sticker_content(UiExpressionCardContent* content) noexcept {
         text.add(pack->pack_name);
         content->emphasis_bytes = pack->pack_name.bytes;
         text.add(view == StickerView::premium_pack ? utf8_literal(" sticker.")
-                                                   : utf8_literal(" sticker. They are no longer available."));
-        if (!text.ok)
-            return false;
+                                                   : utf8_literal(" sticker. Not available now."));
+        if (!text.ok) return false;
         content->description = {c.description, text.used};
         pack_previews(bank, sticker.pack_id, e.id, content);
         // Only an offered pack opens in the picker.
@@ -306,8 +298,7 @@ bool sticker_content(UiExpressionCardContent* content) noexcept {
         }
         return true;
     }
-    default:
-        break;
+    default: break;
     }
     // A server sticker, or one whose definition could not be read.
     content->layout = UiExpressionCardLayout::head;
@@ -315,20 +306,27 @@ bool sticker_content(UiExpressionCardContent* content) noexcept {
     const auto* guild = view == StickerView::guild ? chat_state_store_find_guild(state, sticker.guild_id) : nullptr;
     // Server stickers go everywhere with Nitro or Nitro Basic.
     const bool premium = state.self_premium_type == 2 || state.self_premium_type == 3;
-    content->description = sticker_description(guild != nullptr, guild && guild->id == current_guild(), premium);
-    if (guild)
-        guild_section(*guild, utf8_literal("This sticker is from"), content);
+    content->description = source_description(guild != nullptr, guild && guild->id == current_guild(), premium);
+    if (guild) guild_section(*guild, utf8_literal("From the server"), content);
     return true;
 }
 
 bool project() noexcept {
     auto& c = *g_card;
-    if (!c.open || !available())
-        return false;
+    if (!c.open || !available()) return false;
     c.link_guild = c.view_pack = 0;
+#if defined(MAICORD_TOUCH_SHELL)
+    c.favoriting = false;
+#endif
     UiExpressionCardContent content{};
     const bool built =
         c.source.kind == MessageExpressionKind::sticker ? sticker_content(&content) : emoji_content(&content);
+#if defined(MAICORD_TOUCH_SHELL)
+    // The phone shows the emoji or sticker as Discord's sheet, as wide as a sheet (as the server tag sheet: popouts of a
+    // wider screen stay cards).
+    content.wide = g_app.popup_scene.sheets ? minimum(ui_rect_width(application_viewport_dips()), kUiTouchSheetMaximumWidth) : 0;
+    content.emoji = c.source.kind != MessageExpressionKind::sticker;
+#endif
     const auto& e = c.source;
     const u64 identity = hash64_bytes(hash64_bytes(kHash64Seed, &e.message_id, sizeof(e.message_id)), &e.source,
                                       sizeof(e.source));
@@ -353,13 +351,23 @@ void activate(UiExpressionCardControl control) noexcept {
         const u64 pack = c.view_pack;
         application_expression_card_close();
         application_media_picker_open_sticker_pack(pack);
+#if defined(MAICORD_TOUCH_SHELL)
+    } else if (control == UiExpressionCardControl::button && c.favoriting) {
+        if (application_emoji_preferences_toggle_favorite(c.favorite)) project();
     }
+#else
+    }
+#endif
 }
 
+MediaCatalogOperation lookup_operation(Lookup lookup) noexcept {
+    return lookup == Lookup::sticker ? MediaCatalogOperation::sticker
+           : lookup == Lookup::pack  ? MediaCatalogOperation::sticker_pack
+                                     : MediaCatalogOperation::sticker_packs;
+}
 Bank* decode_bank(MediaCatalogOperation operation, Utf8View body) noexcept {
     auto* scratch = static_cast<u32*>(commit_pages(kMediaCatalogStructuralCapacity * sizeof(u32)));
-    if (!scratch)
-        return nullptr;
+    if (!scratch) return nullptr;
     Bank* bank = nullptr;
     const auto measured = media_catalog_measure(operation, body, {scratch, kMediaCatalogStructuralCapacity}, 32);
     if (measured.ok() && measured.item_count) {
@@ -372,19 +380,17 @@ Bank* decode_bank(MediaCatalogOperation operation, Utf8View body) noexcept {
                                      {bank->items, measured.item_count},
                                      {reinterpret_cast<char*>(bank->items + measured.item_count), measured.text_bytes});
             bank->count = decoded.item_count;
-            if (!decoded.ok() || !decoded.item_count)
-                free_bank(&bank);
+            if (!decoded.ok() || !decoded.item_count) free_bank(&bank);
         }
     }
     pages_release(scratch);
     return bank;
 }
-} // namespace
+}
 
 void application_expression_card_pointer_down(UiPoint point) noexcept {
     g_press = {};
-    if (available())
-        application_message_expression_at(point, &g_press);
+    if (available()) application_message_expression_at(point, &g_press);
 }
 
 void application_expression_card_pointer_up(UiPoint point) noexcept {
@@ -396,14 +402,12 @@ void application_expression_card_pointer_up(UiPoint point) noexcept {
         !application_message_expression_same(pressed, released))
         return;
     // A drag from the emoji selected text instead.
-    if (message_text_selection_nonempty(g_app.message_text_selection))
-        return;
+    if (message_text_selection_nonempty(g_app.message_text_selection)) return;
     application_expression_card_open(released);
 }
 
 bool application_expression_card_open(const MessageExpression& expression) noexcept {
-    if (!available() || expression.kind == MessageExpressionKind::none || !ensure())
-        return false;
+    if (!available() || expression.kind == MessageExpressionKind::none || !ensure()) return false;
     auto& c = *g_card;
     if (open_now() && application_message_expression_same(c.source, expression)) {
         // A second click on the same source closes it, as a popout toggles.
@@ -418,8 +422,7 @@ bool application_expression_card_open(const MessageExpression& expression) noexc
     }
     c.source.glyph = {};
     c.name_bytes = application_message_expression_name(expression, {c.name, sizeof(c.name)});
-    if (!c.name_bytes && expression.kind != MessageExpressionKind::sticker)
-        return false;
+    if (!c.name_bytes && expression.kind != MessageExpressionKind::sticker) return false;
     c.open = true;
     c.control_pressed = false;
     c.pressed_control = UiExpressionCardControl::none;
@@ -427,12 +430,15 @@ bool application_expression_card_open(const MessageExpression& expression) noexc
     c.failed_sticker = c.failed_pack = 0;
     c.packs_failed = false;
     want(Lookup::none, 0);
+#if defined(MAICORD_TOUCH_SHELL)
+    if (g_app.popup_scene.sheets && expression.kind != MessageExpressionKind::sticker)
+        application_emoji_preferences_open();
+#endif
     return project();
 }
 
 void application_expression_card_close() noexcept {
-    if (!g_card || !g_card->open)
-        return;
+    if (!g_card || !g_card->open) return;
     g_card->open = false;
     g_card->control_pressed = false;
     g_card->wanted = Lookup::none;
@@ -451,17 +457,14 @@ bool application_expression_card_contains(UiPoint point) noexcept {
 }
 
 bool application_expression_card_window_event(const WindowEvent& event) noexcept {
-    if (!open_now())
-        return false;
+    if (!open_now()) return false;
     auto& c = *g_card;
     if (event.type == EventType::key_down) {
-        if ((event.flags & ev_system) != 0)
-            return false;
+        if ((event.flags & ev_system) != 0) return false;
         if (event.key.key == key::escape) {
             application_expression_card_close();
             return true;
         }
-        // The popout focuses its button: Enter and Space press it.
         if ((event.key.key == key::enter || event.key.key == key::space) && c.view_pack) {
             activate(UiExpressionCardControl::button);
             return true;
@@ -475,28 +478,25 @@ bool application_expression_card_window_event(const WindowEvent& event) noexcept
         return false;
     }
     if (event.type == EventType::pointer_leave) {
-        if (ui_expression_card_set_hover(&c.scene, -1e7f, -1e7f))
-            application_request_frame();
+        if (ui_expression_card_set_hover(&c.scene, -1e7f, -1e7f)) application_request_frame();
         return false;
     }
-    const bool move = event.type == EventType::pointer_move, cursor = event.type == EventType::cursor_query;
+    const bool move = event.type == EventType::pointer_move;
+    const bool cursor = window_event_sent(EventType::cursor_query) && event.type == EventType::cursor_query;
     const bool press = input_down(event), release = input_release(event);
     const bool secondary_press = input_press(event, PointerButton::right);
     if (!move && !cursor && !press && !release && !secondary_press && !input_release(event, PointerButton::right))
         return false;
     UiPoint point{};
-    if (!client_event_dip(event, &point))
-        return false;
+    if (!client_event_dip(event, &point)) return false;
     const bool over = ui_hover_card_contains(c.scene, point.x, point.y);
     const auto hit = ui_expression_card_hit(c.scene, point.x, point.y);
     if (move) {
-        if (ui_expression_card_set_hover(&c.scene, point.x, point.y))
-            application_request_frame();
+        if (ui_expression_card_set_hover(&c.scene, point.x, point.y)) application_request_frame();
         return over;
     }
     if (cursor) {
-        if (!over)
-            return false;
+        if (!over) return false;
         application_set_cursor(ui_action_cursor(hit != UiExpressionCardControl::none));
         return true;
     }
@@ -521,30 +521,28 @@ bool application_expression_card_window_event(const WindowEvent& event) noexcept
         const auto control = c.pressed_control;
         c.control_pressed = false;
         c.pressed_control = UiExpressionCardControl::none;
-        if (ui_hover_card_set_pressed(&c.scene, false))
-            application_request_frame();
-        if (!over)
-            return pressed;
-        if (pressed && hit == control)
-            activate(hit);
+        if (ui_hover_card_set_pressed(&c.scene, false)) application_request_frame();
+        if (!over) return pressed;
+        if (pressed && hit == control) activate(hit);
         return true;
     }
-    if (secondary_press && !over)
-        application_expression_card_close();
+    if (secondary_press && !over) application_expression_card_close();
     return over;
 }
 
 void application_expression_card_synchronize(u64 now_ms) noexcept {
-    if (!open_now())
-        return;
+    if (!open_now()) return;
     auto& c = *g_card;
-    // Its message changed, left or another channel opened: the popout goes.
     const auto* record = available() ? application_message_record(c.source.message_id) : nullptr;
     if (c.scope != g_app.plugin_account_scope_serial || !record || record->revision != c.source.message_revision ||
         record->channel_id != g_app.account_ui->active_channel_id) {
         application_expression_card_close();
         return;
     }
+#if defined(MAICORD_TOUCH_SHELL)
+    if (c.favoriting && c.favorites_revision != application_emoji_preferences_revision() && !project())
+        return;
+#endif
     const bool reduced = application_reduced_motion();
     if (ui_expression_card_tick(&c.scene, now_ms, reduced) || ui_expression_card_next_wake(c.scene, reduced))
         application_request_frame();
@@ -555,12 +553,9 @@ bool application_expression_card_pending(u64 now) noexcept {
 }
 
 bool application_expression_card_submit(u64 request_id, u64 now) noexcept {
-    if (!request_id || !application_expression_card_pending(now))
-        return false;
+    if (!request_id || !application_expression_card_pending(now)) return false;
     auto& c = *g_card;
-    const MediaCatalogOperation operation = c.wanted == Lookup::sticker ? MediaCatalogOperation::sticker
-                                            : c.wanted == Lookup::pack  ? MediaCatalogOperation::sticker_pack
-                                                                        : MediaCatalogOperation::sticker_packs;
+    const MediaCatalogOperation operation = lookup_operation(c.wanted);
     // The pack list is localized as the picker asks for it; single objects take no query.
     MediaCatalogQuery query{operation,
                             {},
@@ -573,13 +568,9 @@ bool application_expression_card_submit(u64 request_id, u64 now) noexcept {
         account_module_media_catalog(g_app.account.instance, AccountMediaCatalogOperation::submit, &query, request_id);
     if (!submitted.ok()) {
         if (submitted.error != RestClientSubmitError::busy) {
-            // Refused outright: show what is known without it.
-            if (c.wanted == Lookup::sticker)
-                c.failed_sticker = c.wanted_id;
-            else if (c.wanted == Lookup::pack)
-                c.failed_pack = c.wanted_id;
-            else
-                c.packs_failed = true;
+            if (c.wanted == Lookup::sticker) c.failed_sticker = c.wanted_id;
+            else if (c.wanted == Lookup::pack) c.failed_pack = c.wanted_id;
+            else c.packs_failed = true;
             c.wanted = Lookup::none;
             project();
         }
@@ -593,15 +584,13 @@ bool application_expression_card_submit(u64 request_id, u64 now) noexcept {
 }
 
 bool application_expression_card_response(const RestClientResponse& response, Utf8View body) noexcept {
-    if (!g_card || !g_card->submitted_id || response.request_id != g_card->submitted_id)
-        return false;
+    if (!g_card || !g_card->submitted_id || response.request_id != g_card->submitted_id) return false;
     auto& c = *g_card;
     const Lookup lookup = c.submitted_lookup;
     const u64 object = c.submitted_object;
     c.submitted_id = 0;
     c.submitted_lookup = Lookup::none;
-    if (c.scope != g_app.plugin_account_scope_serial || !available())
-        return true;
+    if (c.scope != g_app.plugin_account_scope_serial || !available()) return true;
     // 429: wait out Retry-After, as the picker does; a local refusal waits its own floor.
     const bool limited = response.transport_ok() && response.rate_limited && response.status_code == 429 &&
                          response.retry_at_ms;
@@ -616,10 +605,8 @@ bool application_expression_card_response(const RestClientResponse& response, Ut
         return true;
     }
     c.retries = 0;
-    const MediaCatalogOperation operation = lookup == Lookup::sticker ? MediaCatalogOperation::sticker
-                                            : lookup == Lookup::pack  ? MediaCatalogOperation::sticker_pack
-                                                                      : MediaCatalogOperation::sticker_packs;
-    Bank* bank = response.transport_ok() && response.status_code == 200 ? decode_bank(operation, body) : nullptr;
+    Bank* bank =
+        response.transport_ok() && response.status_code == 200 ? decode_bank(lookup_operation(lookup), body) : nullptr;
     if (!bank)
         log_u64(LogLevel::warning, "expression_card", "lookup_failed",
                 u64{static_cast<u8>(lookup)} | u64{response.status_code} << 8);
@@ -628,43 +615,36 @@ bool application_expression_card_response(const RestClientResponse& response, Ut
         if (bank && bank->items[0].sticker_id == object) {
             c.known[c.known_next] = {object, bank->items[0].pack_id, bank->items[0].guild_id};
             c.known_next = (c.known_next + 1) % kKnownStickers;
-        } else
-            c.failed_sticker = object;
+        } else c.failed_sticker = object;
         free_bank(&bank);
         break;
     case Lookup::packs:
         if (bank) {
             free_bank(&c.packs);
             c.packs = bank;
-        } else
-            c.packs_failed = true;
+        } else c.packs_failed = true;
         break;
     case Lookup::pack:
         if (bank) {
             free_bank(&c.retired);
             c.retired = bank;
-        } else
-            c.failed_pack = object;
+        } else c.failed_pack = object;
         break;
     default:
         free_bank(&bank);
         break;
     }
-    if (open_now() && c.source.kind == MessageExpressionKind::sticker)
-        project();
+    if (open_now() && c.source.kind == MessageExpressionKind::sticker) project();
     return true;
 }
 
 u32 application_expression_card_media(MediaAssetKey* output, u32 capacity) noexcept {
-    if (!open_now())
-        return 0;
+    if (!open_now()) return 0;
     const auto& s = g_card->scene;
     u32 count = 0;
-    if (count < capacity && media_asset_key_valid(s.picture_key))
-        output[count++] = s.picture_key;
+    if (count < capacity && media_asset_key_valid(s.picture_key)) output[count++] = s.picture_key;
     for (u32 i = 0; i < s.preview_count && count < capacity; ++i)
-        if (media_asset_key_valid(s.preview_keys[i]))
-            output[count++] = s.preview_keys[i];
+        if (media_asset_key_valid(s.preview_keys[i])) output[count++] = s.preview_keys[i];
     return count;
 }
 
@@ -676,8 +656,7 @@ const GuildRecord* application_expression_card_guild() noexcept {
 
 void application_expression_card_release() noexcept {
     g_press = {};
-    if (!g_card)
-        return;
+    if (!g_card) return;
     if (g_app.renderer.expression_card_scene == &g_card->scene)
         g_app.renderer.expression_card_scene = nullptr;
     free_bank(&g_card->packs);
@@ -685,4 +664,4 @@ void application_expression_card_release() noexcept {
     pages_release(g_card);
     g_card = nullptr;
 }
-} // namespace maicord::app_detail
+}

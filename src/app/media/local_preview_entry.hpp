@@ -18,8 +18,7 @@ struct LocalPreviewEntry {
 
 template <class Entry, u32 Count> __forceinline Entry* local_preview_find(Entry (&entries)[Count], MediaAssetKey key) noexcept {
     for (auto& entry : entries)
-        if (entry.occupied && media_asset_key_equal(entry.request.key, key))
-            return &entry;
+        if (entry.occupied && media_asset_key_equal(entry.request.key, key)) return &entry;
     return nullptr;
 }
 
@@ -27,8 +26,7 @@ template <class Entry, u32 Count> __forceinline Entry* local_preview_find(Entry 
 template <class Entry, u32 Count> __forceinline u64 local_preview_next_wake(const Entry (&entries)[Count]) noexcept {
     u64 wake = 0;
     for (const auto& entry : entries)
-        if (entry.occupied)
-            wake = earliest_deadline(wake, entry.poll_at);
+        if (entry.occupied) wake = earliest_deadline(wake, entry.poll_at);
     return wake;
 }
 
@@ -47,10 +45,8 @@ template <class Entry> __forceinline void local_preview_retire(Entry& entry, u64
     exact.owner_generation = entry.request.owner_generation;
     const auto result = account_module_media_local_preview(entry.instance, AccountLocalPreviewOperation::retire,
                                                               &exact, 0, 0);
-    if (result.state == AccountMediaRequestState::pending)
-        entry.poll_at = deadline_after(now, 100);
-    else
-        reset_value(&entry);
+    if (result.state == AccountMediaRequestState::pending) entry.poll_at = deadline_after(now, 100);
+    else reset_value(&entry);
 }
 
 // The decoded thumbnail reached the atlas. True when the entry was not ready before.
@@ -97,4 +93,4 @@ inline bool local_preview_admit(LocalPreviewEntry& entry, u64 now, u64 unix_now)
     return false;
 }
 
-} // namespace maicord::app_detail
+}

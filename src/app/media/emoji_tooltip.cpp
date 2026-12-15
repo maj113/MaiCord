@@ -11,7 +11,6 @@
 
 namespace maicord::app_detail {
 namespace {
-// Expression tooltips show 300 ms after the pointer enters.
 constexpr u32 kExpressionTooltipDelayMs = 300;
 // Rich tooltip: at most 272 DIPs wide, the emoji's column beside the text.
 constexpr float kEmojiTooltipMaximumWidth = 272;
@@ -26,24 +25,19 @@ constexpr auto kLearnMore = utf8_literal("Click to learn more");
 char label[kUiTooltipMaximumTextBytes];
 TextStyleSpan bold;
 
-// ":name:", or the bare name.
 u32 compose(Utf8View name, bool colons, Slice<char> output) noexcept {
     TextWriter w{output, 0, name.bytes != 0};
-    if (colons)
-        w.add(":");
+    if (colons) w.add(":");
     w.add(name);
-    if (colons)
-        w.add(":");
+    if (colons) w.add(":");
     return w.ok ? w.used : 0;
 }
 // The name in a <:name:id> or <a:name:id> tag.
 inline Utf8View tag_name(Utf8View tag) noexcept {
     u32 at = tag.bytes > 1 && tag.data[0] == '<' ? (tag.data[1] == 'a' ? 2u : 1u) : tag.bytes;
-    if (at >= tag.bytes || tag.data[at] != ':')
-        return {};
+    if (at >= tag.bytes || tag.data[at] != ':') return {};
     const u32 first = ++at;
-    while (at < tag.bytes && tag.data[at] != ':')
-        ++at;
+    while (at < tag.bytes && tag.data[at] != ':') ++at;
     return at < tag.bytes ? Utf8View{tag.data + first, at - first} : Utf8View{};
 }
 inline const MessageRecord* current_record(u64 message_id, u32 revision) noexcept {
@@ -59,21 +53,20 @@ bool emoji_at(UiPoint point, MessageExpression* out) noexcept {
         !current_record(hit.message_id, hit.message_revision))
         return false;
     const auto& command = text->commands[hit.command_index];
-    if (hit.byte_offset > command.text.bytes || hit.byte_count > command.text.bytes - hit.byte_offset)
+    if (hit.byte_offset > command.text_bytes || hit.byte_count > command.text_bytes - hit.byte_offset)
         return false;
     MessageExpression e{};
-    e.owner = command.owner;
+    e.owner = message_text_command_owner(command);
     e.anchor = hit.rectangle;
     e.message_id = hit.message_id;
     e.message_revision = hit.message_revision;
     e.source = kEmojiSource | ((hit.command_index & 0x7fffu) << 16) | (hit.byte_offset & 0xffffu);
-    e.glyph = {command.text.data + hit.byte_offset, hit.byte_count};
+    e.glyph = {command.text_data + hit.byte_offset, hit.byte_count};
     if (hit.kind == MessageEmojiHitKind::unicode) {
         e.kind = MessageExpressionKind::unicode_emoji;
     } else {
-        if (hit.semantic_index >= command.semantics.count)
-            return false;
-        const auto& semantic = command.semantics[hit.semantic_index];
+        if (hit.semantic_index >= command.semantics_count) return false;
+        const auto& semantic = command.semantics_data[hit.semantic_index];
         e.id = semantic.target;
         if (semantic.kind == MessageMarkdownSemanticKind::regional_flag) {
             e.kind = MessageExpressionKind::regional_flag;
@@ -90,11 +83,9 @@ bool emoji_at(UiPoint point, MessageExpression* out) noexcept {
 }
 bool sticker_at(UiPoint point, MessageExpression* out) noexcept {
     const MessageStickerHit hit = message_scene_sticker_hit(g_app.message_scene, point.x, point.y);
-    if (!hit.message_id)
-        return false;
+    if (!hit.message_id) return false;
     const auto* record = application_message_record(hit.message_id);
-    if (!record || record->channel_id != g_app.account_ui->active_channel_id)
-        return false;
+    if (!record || record->channel_id != g_app.account_ui->active_channel_id) return false;
     // A forwarded message's stickers are its snapshot's.
     const auto& store = g_app.account_ui->message_rich_store;
     const auto* rich =
@@ -115,12 +106,10 @@ bool sticker_at(UiPoint point, MessageExpression* out) noexcept {
     *out = e;
     return true;
 }
-} // namespace
+}
 
 bool application_message_expression_at(UiPoint point, MessageExpression* output) noexcept {
-    if (!g_app.account_ui)
-        return false;
-    return emoji_at(point, output) || sticker_at(point, output);
+    return g_app.account_ui && (emoji_at(point, output) || sticker_at(point, output));
 }
 
 u32 application_message_expression_name(const MessageExpression& e, const Slice<char>& output) noexcept {
@@ -152,8 +141,7 @@ u32 application_message_expression_name(const MessageExpression& e, const Slice<
             return 0;
         return compose(message_rich_store_string(store, rich->stickers[e.sticker_index].name), false, output);
     }
-    default:
-        return 0;
+    default: return 0;
     }
 }
 
@@ -169,14 +157,12 @@ bool application_emoji_tooltip_target(UiPoint point, u64 scope, UiTooltipTarget*
         !application_message_expression_at(point, &e) || application_expression_card_shows(e))
         return false;
     const u32 bytes = application_message_expression_name(e, {label, sizeof(label)});
-    if (!bytes)
-        return false;
+    if (!bytes) return false;
     bold = {0, bytes, text_style_bold};
     UiTooltipEmoji emoji{};
     switch (e.kind) {
     case MessageExpressionKind::unicode_emoji:
-        if (e.glyph.bytes > kUiTooltipMaximumEmojiBytes)
-            return false;
+        if (e.glyph.bytes > kUiTooltipMaximumEmojiBytes) return false;
         emoji.glyph = e.glyph;
         break;
     case MessageExpressionKind::regional_flag:
@@ -188,8 +174,7 @@ bool application_emoji_tooltip_target(UiPoint point, u64 scope, UiTooltipTarget*
     case MessageExpressionKind::sticker:
         emoji.icon = UiIcon::sticker;
         break;
-    default:
-        return false;
+    default: return false;
     }
     if (e.kind != MessageExpressionKind::unicode_emoji && e.kind != MessageExpressionKind::sticker &&
         !media_asset_key_valid(emoji.media))
@@ -204,7 +189,6 @@ bool application_emoji_tooltip_target(UiPoint point, u64 scope, UiTooltipTarget*
     const auto& scale = application_theme().scale;
     style->pointer_delay_ms = kExpressionTooltipDelayMs;
     if (e.kind == MessageExpressionKind::sticker) {
-        // The sticker tooltip: the icon leads the name, both lines centred.
         style->emoji_size = kStickerIconExtent;
         style->emoji_gap = scale.space_2 + scale.space_1;
         return true;
@@ -215,4 +199,4 @@ bool application_emoji_tooltip_target(UiPoint point, u64 scope, UiTooltipTarget*
     style->maximum_width = kEmojiTooltipMaximumWidth;
     return true;
 }
-} // namespace maicord::app_detail
+}

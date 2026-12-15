@@ -23,4 +23,4 @@ GuildImageInfo guild_image_prepare(GuildImageProfile profile, ConstSlice<u8> sou
                                    GuildPreparedImage* prepared) noexcept;
 void guild_image_release(GuildImageBuffer* buffer) noexcept;
 
-} // namespace maicord
+}

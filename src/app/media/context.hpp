@@ -24,8 +24,7 @@ inline ApplicationMediaContext application_media_context_resolve(
     if (media.forwarded && media.source_channel_id && media.source_message_id) {
         const MessageStore* stores[]{live_messages, search_messages};
         for (const auto* messages : stores) {
-            if (!messages)
-                continue;
+            if (!messages) continue;
             const auto* source = message_store_find_record(*messages, media.source_message_id);
             if (source && source->channel_id == media.source_channel_id) {
                 author_id = source->author_id;
@@ -45,4 +44,4 @@ inline ApplicationMediaContext application_media_context_resolve(
     return {author_id, context, self_user_id && author_id == self_user_id};
 }
 
-} // namespace maicord::app_detail
+}

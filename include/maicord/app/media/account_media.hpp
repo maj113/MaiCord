@@ -38,16 +38,7 @@ enum class AccountMediaRequestState : u8 {
     failed,
 };
 
-enum class AccountMediaError : u8 {
-    none,
-    invalid_input,
-    memory,
-    client,
-    target,
-    cache,
-    http,
-    decode,
-};
+enum class AccountMediaError : u8 { none, invalid_input, memory, client, target, cache, http, decode };
 
 enum class AccountMediaVideoFailure : u8 {
     none,
@@ -88,22 +79,20 @@ struct AccountMediaRequestResult {
     CdnTargetError target_error;
     AccountMediaRequestState state;
     AccountMediaError error;
-    // Detailed transport/decode diagnostics retain their existing offsets.
     AttachmentQueryError attachment_query_error;
     AccountMediaVideoFailure video_failure;
     // Metadata is available even if the selected collection track fails.
     u16 collection_count, collection_track;
     bool collection_more;
-    // For a movie that the container demuxer refused (video_failure demux_unsupported), the Mp4DemuxRefusal of the
-    // check that refused it. Diagnostics only.
+    // The codec admission's state (a Cdn...State) when the response failed there: 1 (invalid) is a key that
+    // admission refuses before decoding. For a movie that the container demuxer refused (video_failure
+    // demux_unsupported), the Mp4DemuxRefusal of the check that refused it. Diagnostics only.
     u8 admit_state;
     // The CDN client's system error (CdnClientResponse::native_error): a Win32 or Winsock code (Linux maps errno to
     // these), all below 65536. Diagnostics only.
     u16 client_native_error;
 
-    constexpr bool ok() const noexcept {
-        return error == AccountMediaError::none;
-    }
+    constexpr bool ok() const noexcept { return error == AccountMediaError::none; }
 };
 
 enum class AccountMediaFrameKind : u8 {
@@ -129,12 +118,7 @@ constexpr bool video_frame_kind(AccountMediaFrameKind kind) noexcept {
     return kind == AccountMediaFrameKind::video_nv12_gpu;
 }
 
-enum class AccountMediaSourceKind : u8 {
-    none,
-    message,
-    catalog_preview,
-    local_draft_preview,
-};
+enum class AccountMediaSourceKind : u8 { none, message, catalog_preview, local_draft_preview };
 
 struct AccountMediaFrame {
     u64 content_identity;
@@ -175,11 +159,9 @@ struct AccountMediaFrame {
     u16 canvas_width;
     u16 canvas_height;
     AccountMediaFrameKind kind;
-    u8 reserved;
     u64 source_catalog_scope;
     u32 source_catalog_generation;
     AccountMediaSourceKind source_kind;
-    u8 source_reserved[3];
     // Nonzero only for a worker-owned local GPU poster. Not a content hash.
     u64 lease_serial;
 };
@@ -202,7 +184,6 @@ struct AccountMediaCatalogPreviewRequest {
     u16 width;
     u16 height;
     MediaAttachmentFormat format;
-    u8 reserved[4];
     // Borrowed host device for an MP4 (VIDEO favourite) tile's hardware
     // decoder; it must outlive account stop. Other formats ignore it.
     GpuDevice* video_device;
@@ -214,7 +195,6 @@ struct AccountMediaRequestOptions {
     u8 progressive;
     // The media worker also logs every format the provider offers, one line each (Developer Mode).
     u8 list_formats;
-    u8 reserved;
     // Zero uses the widget's starting track; otherwise a one-based collection index.
     u16 collection_track;
 };
@@ -235,7 +215,7 @@ struct AccountMediaAttachmentRequest {
 struct AccountMediaGuildIconRequest {
     Utf8View icon_hash;
     MediaAssetKey key;
-    u32 reserved[2];
+    u32 size; // the CDN size: a power of two from 16 through 4096, zero selects 128
 };
 
 struct AccountMediaFailure {
@@ -243,6 +223,12 @@ struct AccountMediaFailure {
     u64 retry_at_ms; // 0: an empty entry; ~0: never retried
     // A request that waits out the failure reports it again, so the pump can show a missing decoder.
     AccountMediaVideoFailure video_failure;
+    // A failure that no request saw: another request took its lane first (the worker's queue). The next request for
+    // the key answers with it, once, so the pump reports it. lost_state and the two errors say which.
+    bool lost;
+    AccountMediaRequestState lost_state;
+    AccountMediaError lost_error;
+    CdnHttpError lost_http_error;
 };
 struct AccountMediaFailureTable {
     AccountMediaFailure entries[kAccountMediaFailureCapacity];
@@ -264,8 +250,26 @@ struct AccountMediaEncodedAudioSource {
     u64 duration_us;
     u32 source_message_revision;
     u16 cache_generation;
-    u16 reserved;
 };
+#if defined(__ANDROID__)
+// The read Lottie documents of the picker's stickers on their shared lane (account_media_worker_lanes.cpp, queue), as
+// Discord's Android client keeps one parse a sticker cell: at most kPickerLottieDocuments and kPickerLottieDocumentBytes
+// of indexes; the one shown least recently goes first. They go when no picker frame came for kPickerLottieIdleMs.
+inline constexpr u32 kPickerLottieDocuments = 24;
+inline constexpr usize kPickerLottieDocumentBytes = usize{12} << 20;
+inline constexpr u32 kPickerLottieIdleMs = 3'000;
+struct PickerLottieDocument {
+    LottieDocument document;
+    u64 identity; // the cache content read; 0: a free slot
+    u64 used;     // when last used, by the set's own count
+};
+struct PickerLottieDocuments {
+    PickerLottieDocument slots[kPickerLottieDocuments];
+    u64 clock;
+    usize bytes;
+    u32 count;
+};
+#endif
 
 struct AccountMedia {
     CdnClient client;
@@ -304,6 +308,9 @@ struct AccountMedia {
     // (0: none kept). See publish_vector.
     LottieDocument lottie_document;
     u64 lottie_identity;
+#if defined(__ANDROID__)
+    PickerLottieDocuments picker_documents;
+#endif
     u64 request_id;
     u64 active_request_id;
     u64 frame_request_id;
@@ -333,7 +340,6 @@ struct AccountMedia {
     bool client_started;
     bool started;
     bool owns_cache;
-    u8 ownership_reserved[3];
     u16 frame_cache_generation;
     u16 frame_canvas_width;
     u16 frame_canvas_height;
@@ -370,17 +376,12 @@ AccountMediaRequestResult account_media_initialize(AccountMedia* media,
 // Strong image signatures distinguish a proxy poster from malformed MP4
 // without exposing bytes or weakening the decoder's format validation.
 AccountMediaVideoFailure account_media_video_body_failure(const ConstSlice<u8>& body) noexcept;
+// A guild_icon_hash names a hash-addressed guild icon, user avatar or group DM icon, fetched at identity_size (zero:
+// 128). The asset key stays size-free so every surface shares one decode.
 AccountMediaRequestResult account_media_request_static_asset(AccountMedia* media, const MediaAssetKey& key,
                                                              u64 monotonic_now_ms, u64 unix_now_seconds,
                                                              const Utf8View& guild_icon_hash = {},
                                                              u32 identity_size = 0) noexcept;
-// Hash-addressed guild icon, user avatar or group DM icon. reserved[0] is the
-// CDN size (a power of two from 16 through 4096, zero selects 128); the
-// asset key stays size-free so every surface shares one decode.
-AccountMediaRequestResult account_media_request_guild_icon(AccountMedia* media,
-                                                           const AccountMediaGuildIconRequest& request,
-                                                           u64 monotonic_now_ms,
-                                                           u64 unix_now_seconds) noexcept;
 AccountMediaRequestResult account_media_request_attachment(AccountMedia* media,
                                                            const AccountMediaAttachmentRequest& request,
                                                            u64 monotonic_now_ms,
@@ -415,6 +416,11 @@ bool account_media_take_frame(AccountMedia* media, AccountMediaFrame* frame) noe
 bool account_media_trim_scanlines(AccountMedia* media) noexcept;
 // Frees the kept Lottie document: its animation's frames stopped coming to this media.
 void account_media_release_lottie(AccountMedia* media) noexcept;
+#if defined(__ANDROID__)
+void account_media_release_picker_documents(AccountMedia* media) noexcept;
+// The bytes the read documents of the picker's stickers hold in all lanes now, and the most they held (`peak`).
+usize account_media_picker_document_bytes(usize* peak) noexcept;
+#endif
 bool account_media_video_matches(const AccountMedia* media, const MediaAssetKey& key,
                                  u16 cache_generation = 0) noexcept;
 // Only a ready collection source publishes a count / one-based selected track.
@@ -461,4 +467,4 @@ static_assert(sizeof(AccountMediaGuildIconRequest) == 40);
 static_assert(sizeof(AccountMediaCatalogPreviewRequest) == 64);
 static_assert(sizeof(AccountMediaFrame) == 232);
 
-} // namespace maicord
+}

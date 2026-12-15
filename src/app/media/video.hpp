@@ -7,7 +7,7 @@
 
 namespace maicord {
 struct UiSearchTarget;
-} // namespace maicord
+}
 namespace maicord::app_detail {
 struct ApplicationMediaPump;
 // What a pointer did over a player: it moved, the primary button went down or up, or the pointer left the window.
@@ -72,7 +72,6 @@ bool application_video_viewer_url(Utf8View* url, bool* provider) noexcept;
 // thumbnail in their place. The thumbnail is the 1280 x 720 picture, or the 320 x 180 one after the larger failed.
 // This gives its key, or zero when no such track shows.
 MediaAssetKey application_video_art() noexcept;
-// The media pump requests that picture.
 bool application_video_art_pump(ApplicationMediaPump& pump, bool* stop) noexcept;
 // Media viewer hosting: the one session moves between inline and viewer
 // geometry; position and play state stay with the session.
@@ -84,6 +83,16 @@ bool application_video_viewer_hidden_cursor() noexcept;
 float application_video_viewer_chrome() noexcept;
 // Viewer input restarts the idle countdown of the hosted player.
 void application_video_viewer_activity() noexcept;
+#if defined(MAICORD_TOUCH_SHELL)
+// The viewer's player is full screen (its Full screen button): the touch viewer hides the system bars and turns the
+// screen to landscape for a wide video until it is not (src/app/android/touch_viewer.cpp).
+bool application_video_viewer_fullscreen() noexcept;
+// Back in full screen leaves full screen first (true), as Android players do; false when not in full screen.
+bool application_video_viewer_leave_fullscreen() noexcept;
+// Whether a shown control in the bar of the viewer's player lies under `point` (a finger's drag from there scrubs, not
+// pages).
+bool application_video_viewer_controls_at(UiPoint point) noexcept;
+#endif
 // Inline media under the pointer: selected players and unselected cards.
 bool application_video_cursor(UiPoint, UiCursor*) noexcept;
 // Expanded viewer or page controls (or the idle hidden pointer); false elsewhere.
@@ -92,4 +101,4 @@ bool application_video_viewer_cursor(UiPoint, UiCursor*) noexcept;
 bool application_video_open_viewer_item(u64 message_id, u32 revision, bool embed, u8 index, bool snapshot,
                                         const ApplicationSearchSourceTicket* search, const UiRect& preview,
                                         MediaAssetKey* key) noexcept;
-} // namespace maicord::app_detail
+}

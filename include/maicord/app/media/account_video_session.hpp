@@ -16,7 +16,7 @@ struct AudioQueue;
 struct AccountVideoIdentity {
     u64 account_serial, message_id, content_identity, session_epoch;
     u32 message_revision;
-    u16 cache_generation, reserved;
+    u16 cache_generation;
 };
 enum class AccountVideoError : u8 {
     none,
@@ -47,19 +47,12 @@ enum class AccountVideoCommand : u8 {
     picture_off,
     picture_on
 };
-enum class AccountPlaybackKind : u8 {
-    mp4,
-    ogg_opus,
-    mp3,
-    wave_pcm
-};
+enum class AccountPlaybackKind : u8 { mp4, ogg_opus, mp3, wave_pcm };
 struct AccountVideoResult {
     AccountVideoError error;
     u32 native_error;
     bool admitted, completed;
-    bool ok() const noexcept {
-        return error == AccountVideoError::none;
-    }
+    bool ok() const noexcept { return error == AccountVideoError::none; }
 };
 struct AccountVideoStatus {
     AccountVideoIdentity identity;
@@ -83,12 +76,7 @@ struct AccountVideoService {
     u32 next_service_delay_ms{kInfiniteWaitMilliseconds};
     bool frame_ready, needs_service, interrupted;
 };
-enum class AccountVideoFrameDue : u8 {
-    invalid,
-    expired,
-    future,
-    ready
-};
+enum class AccountVideoFrameDue : u8 { invalid, expired, future, ready };
 struct AccountVideoAudioObservation {
     bool epoch_ready{}, playing{}, paused{}, clock_valid{}, volume_valid{}, ended{};
 };
@@ -141,15 +129,13 @@ struct AccountVideoSession {
 };
 inline bool account_video_identity_equal(const AccountVideoIdentity& a,
                                          const AccountVideoIdentity& b) noexcept {
-    return a.account_serial && a.message_id && a.content_identity && a.session_epoch &&
-           a.cache_generation && !a.reserved && b.account_serial && b.message_id && b.content_identity &&
-           b.session_epoch && b.cache_generation && !b.reserved && a.account_serial == b.account_serial &&
-           a.message_id == b.message_id && a.content_identity == b.content_identity &&
-           a.session_epoch == b.session_epoch && a.message_revision == b.message_revision &&
-           a.cache_generation == b.cache_generation;
+    return a.account_serial && a.message_id && a.content_identity && a.session_epoch && a.cache_generation &&
+           a.account_serial == b.account_serial && a.message_id == b.message_id &&
+           a.content_identity == b.content_identity && a.session_epoch == b.session_epoch &&
+           a.message_revision == b.message_revision && a.cache_generation == b.cache_generation;
 }
 // Each initializer takes a cleared session (never initialized, or released), a resolved identity (no zero field
-// apart from message_revision; reserved zero) and a lane event; account_media_video_dispatch, the one caller, also
+// apart from message_revision) and a lane event; account_media_video_dispatch, the one caller, also
 // passes a ready decoder to the movie initializer.
 // Metadata-only: no PCM workspace/MF/device/thread. Present malformed or
 // unsupported AAC is an error, never silently classified as audio-less.
@@ -192,4 +178,4 @@ void account_video_session_source_failed(AccountVideoSession*) noexcept;
 // The producer is the caller's worker, so it is already idle during release.
 // Timeout/close failure keeps the workspace, AAC decoder and borrowed source/event.
 AccountVideoResult account_video_session_release(AccountVideoSession*, u32 timeout_ms) noexcept;
-} // namespace maicord
+}
