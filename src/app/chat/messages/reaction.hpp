@@ -15,21 +15,6 @@ struct RestClientResponse;
 
 namespace app_detail {
 
-enum class MessageReactionRequestPhase : u8 {
-    idle,
-    queued,
-    submitting,
-    retry_wait,
-};
-
-// The state of the reaction request in flight or next in the queue.
-struct MessageReactionRequest {
-    u64 message_id;
-    u64 retry_at_ms;
-    MessageReactionRequestPhase phase;
-    u8 retries;
-};
-
 enum class ApplicationMessageReactionEnqueueResult : u8 {
     accepted,
     coalesced,
@@ -63,5 +48,5 @@ bool queue_message_reaction(u64 message_id, u32 reaction_index) noexcept;
 bool queue_message_reaction_emoji(u64 message_id, u64 emoji_id, const Utf8View& name,
                                   bool animated) noexcept;
 
-} // namespace app_detail
-} // namespace maicord
+}
+}

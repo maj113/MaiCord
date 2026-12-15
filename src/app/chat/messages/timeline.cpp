@@ -24,26 +24,27 @@ MessageTimelineApplyResult reject_input(MessageTimelineError validation) noexcep
     return timeline_error(validation != MessageTimelineError::none ? validation : MessageTimelineError::invalid_input);
 }
 
-void install_removed_anchor_fallback(UiVariableList* list, UiScrollAnchor* anchor, bool removed_anchor,
-                                     u32 removal_index) noexcept {
-    if (!removed_anchor || list->count == 0) {
-        return;
+// Drops the row at `index` of a message the store no longer holds: its rich record and its list item. An anchor on
+// the row moves to the row that takes its place.
+MessageTimelineError drop_row(MessageTimeline* timeline, UiScrollAnchor* anchor, u64 id, u32 index) noexcept {
+    const bool removed_anchor = anchor->valid && anchor->index == index;
+    if (timeline->rich_store && !message_rich_store_delete(timeline->rich_store, id))
+        return MessageTimelineError::rich_store;
+    if (!ui_variable_list_remove(timeline->list, index, 1, anchor))
+        return MessageTimelineError::ui_mutation;
+    if (removed_anchor && timeline->list->count != 0) {
+        anchor->index = minimum(index, timeline->list->count - 1);
+        anchor->within_item_units = 0;
+        anchor->generation = timeline->list->generation;
+        anchor->valid = true;
     }
-    anchor->index = minimum(removal_index, list->count - 1);
-    anchor->within_item_units = 0;
-    anchor->generation = list->generation;
-    anchor->valid = true;
-}
-
-bool anchor_at(const UiScrollAnchor& anchor, u32 index) noexcept {
-    return anchor.valid && anchor.index == index;
+    return MessageTimelineError::none;
 }
 
 // A deleted resident message a plugin keeps stays in the timeline as a tombstone; the row repaints in place.
 bool retain_resident(MessageTimeline* timeline, const MessageRecord& record, MessageTimelineInvalidation* invalidation,
                      u32 order_index) noexcept {
     if (!timeline->retains) return false;
-    // Already a tombstone (a repeated delete): it stays.
     const bool again = record.delivery == MessageDeliveryState::retained;
     if (!again && (!g_message_retain_query || record.delivery != MessageDeliveryState::authoritative ||
                    !g_message_retain_query(record.id) ||
@@ -67,9 +68,8 @@ MessageTimelineInvalidation structural_invalidation(u32 first, u32 old_count, u3
 
 MessageTimelineError validate_timeline(MessageTimeline* timeline) noexcept {
     if (!timeline || !timeline->store || !timeline->list || !timeline->store->records ||
-        !timeline->list->item_units || timeline->viewport_units == 0) {
+        !timeline->list->item_units || timeline->viewport_units == 0)
         return MessageTimelineError::invalid_input;
-    }
     return timeline->store->count == timeline->list->count ? MessageTimelineError::none
                                                            : MessageTimelineError::count_mismatch;
 }
@@ -83,23 +83,17 @@ bool insertion_requires_eviction(const MessageTimeline& timeline, u32 content_by
 
 bool update_requires_eviction(const MessageTimeline& timeline, const GatewayMessageEvent& message,
                               MessageHandle handle) noexcept {
-    if ((message.fields & gateway_message_field_content) == 0) {
-        return false;
-    }
+    if ((message.fields & gateway_message_field_content) == 0) return false;
     const MessageStore& store = *timeline.store;
     const MessageRecord* record = message_store_resolve(store, handle);
-    if (!record) {
-        return true;
-    }
+    if (!record) return true;
     const u32 live_bytes = store.text_used - store.text_wasted;
     const u32 live_without_target = live_bytes - record->content_bytes;
     return message.content.bytes > store.text_capacity - live_without_target;
 }
 
 bool newer_than_resident(const MessageStore& store, u64 id) noexcept {
-    if (store.count == 0) {
-        return false;
-    }
+    if (store.count == 0) return false;
     const MessageHandle handle = message_store_ordered_handle(store, store.count - 1);
     const MessageRecord* record = message_store_resolve(store, handle);
     return record && id > record->id;
@@ -107,9 +101,7 @@ bool newer_than_resident(const MessageStore& store, u64 id) noexcept {
 
 bool evict_resident_edge(MessageTimeline* timeline, UiScrollAnchor* anchor, u64 protected_id,
                          u32* first_changed) noexcept {
-    if (timeline->list->count == 0) {
-        return false;
-    }
+    if (timeline->list->count == 0) return false;
     const u32 last = timeline->list->count - 1;
     u32 removal_index = 0;
     if (!timeline->follow_bottom && anchor->valid) {
@@ -119,34 +111,23 @@ bool evict_resident_edge(MessageTimeline* timeline, UiScrollAnchor* anchor, u64 
     }
     MessageHandle handle = message_store_ordered_handle(*timeline->store, removal_index);
     const MessageRecord* record = message_store_resolve(*timeline->store, handle);
-    if (!record) {
-        return false;
-    }
+    if (!record) return false;
     if (record->id == protected_id) {
-        if (last == 0) {
-            return false;
-        }
+        if (last == 0) return false;
         removal_index = removal_index == 0 ? last : 0;
         handle = message_store_ordered_handle(*timeline->store, removal_index);
         record = message_store_resolve(*timeline->store, handle);
-        if (!record || record->id == protected_id) {
-            return false;
-        }
+        if (!record || record->id == protected_id) return false;
     }
     const u64 id = record->id;
-    const bool removed_anchor = anchor_at(*anchor, removal_index);
     if (!message_store_delete(timeline->store, id) ||
-        (timeline->rich_store && !message_rich_store_delete(timeline->rich_store, id)) ||
-        !ui_variable_list_remove(timeline->list, removal_index, 1, anchor)) {
+        drop_row(timeline, anchor, id, removal_index) != MessageTimelineError::none)
         return false;
-    }
-    install_removed_anchor_fallback(timeline->list, anchor, removed_anchor, removal_index);
     *first_changed = minimum(*first_changed, removal_index);
     ++timeline->evicted;
     return true;
 }
 
-// Keep the rich event's cold temporary storage out of text-only insertion.
 __declspec(noinline) bool insert_local_attachments(
     MessageTimeline* timeline, const MessageInput& input, u32 revision,
     ConstSlice<GatewayMessageAttachment> attachments) noexcept {
@@ -175,21 +156,14 @@ bool resolve_resident_reference(const MessageTimeline& timeline, u64 channel_id,
     reference->state = GatewayMessageReferenceState::available;
     reference->message_type = static_cast<u8>(referenced->type < 256 ? referenced->type : 0);
     u8 content_flags = 0;
-    if (referenced->flags & (1u << 13))
-        content_flags |= gateway_reference_voice_message;
-    if (referenced->flags & (1u << 15))
-        content_flags |= gateway_reference_components_v2;
+    if (referenced->flags & (1u << 13)) content_flags |= gateway_reference_voice_message;
+    if (referenced->flags & (1u << 15)) content_flags |= gateway_reference_components_v2;
     if (const auto* rich = message_rich_store_find(*timeline.rich_store, referenced->id)) {
-        if (rich->attachment_count)
-            content_flags |= gateway_reference_attachments;
-        if (rich->embed_count)
-            content_flags |= gateway_reference_embeds;
-        if (rich->sticker_count)
-            content_flags |= gateway_reference_stickers;
-        if (rich->interaction.id)
-            content_flags |= gateway_reference_interaction;
-        if (rich->voice_message)
-            content_flags |= gateway_reference_voice_message;
+        if (rich->attachment_count) content_flags |= gateway_reference_attachments;
+        if (rich->embed_count) content_flags |= gateway_reference_embeds;
+        if (rich->sticker_count) content_flags |= gateway_reference_stickers;
+        if (rich->interaction.id) content_flags |= gateway_reference_interaction;
+        if (rich->voice_message) content_flags |= gateway_reference_voice_message;
         // A lone image/gifv link shows no text (its simple embed replaces it).
         const auto& embed = rich->embeds[0];
         const Utf8View url = message_rich_store_string(*timeline.rich_store, embed.url);
@@ -197,11 +171,16 @@ bool resolve_resident_reference(const MessageTimeline& timeline, u64 channel_id,
             (embed.type == GatewayMessageEmbedType::image || embed.type == GatewayMessageEmbedType::gifv) &&
             utf8_equal(reference->content, url))
             reset_value(&reference->content);
+        for (u32 i = 0; i < rich->component_count && !reference->content.bytes; ++i)
+            if (rich->components[i].type == gateway_component_checkpoint_card) {
+                reference->content = gateway_checkpoint_label(rich->components[i].style);
+                content_flags |= gateway_reference_summary;
+            }
     }
     reference->content_flags = content_flags;
     return true;
 }
-} // namespace
+}
 
 void message_timeline_settle_scroll(MessageTimeline* timeline, UiScrollAnchor* anchor, u64 previous_scroll) noexcept {
     if (timeline->follow_bottom) {
@@ -223,17 +202,14 @@ UiScrollAnchor message_timeline_capture_anchor(const MessageTimeline& timeline) 
 }
 
 u64 message_timeline_maximum_scroll(const MessageTimeline& timeline) noexcept {
-    if (!timeline.list || timeline.list->total_units <= timeline.viewport_units) {
-        return 0;
-    }
+    if (!timeline.list || timeline.list->total_units <= timeline.viewport_units) return 0;
     return timeline.list->total_units - timeline.viewport_units;
 }
 
 const MessageRecord* message_timeline_authoritative_edge(const MessageStore& store, bool newest) noexcept {
     for (u32 i = 0; i < store.count; ++i) {
         const MessageRecord* record = message_store_ordered_record(store, newest ? store.count - 1 - i : i);
-        if (record->delivery == MessageDeliveryState::authoritative)
-            return record;
+        if (record->delivery == MessageDeliveryState::authoritative) return record;
     }
     return nullptr;
 }
@@ -242,27 +218,23 @@ bool message_timeline_initialize(MessageTimeline* timeline, MessageStore* store,
                                  u32 default_item_units, u64 viewport_units, bool follow_bottom) noexcept {
     if (!timeline || !store || !list || !store->records || !list->item_units || !list->fenwick ||
         store->count != list->count || default_item_units == 0 ||
-        default_item_units > kMaximumUiItemExtentUnits || viewport_units == 0) {
+        default_item_units > kMaximumUiItemExtentUnits || viewport_units == 0)
         return false;
-    }
     reset_value<MessageTimeline>(timeline);
     timeline->store = store;
     timeline->list = list;
     timeline->default_item_units = default_item_units;
     timeline->viewport_units = viewport_units;
     timeline->follow_bottom = follow_bottom;
-    if (follow_bottom) {
-        timeline->scroll_units = message_timeline_maximum_scroll(*timeline);
-    }
+    if (follow_bottom) timeline->scroll_units = message_timeline_maximum_scroll(*timeline);
     return true;
 }
 
 bool message_timeline_bind_rich_store(MessageTimeline* timeline, MessageRichStore* rich_store) noexcept {
     if (!timeline || !timeline->store || !timeline->list || !rich_store || !rich_store->records ||
         !rich_store->order || !rich_store->text || rich_store->capacity < timeline->store->capacity ||
-        rich_store->text_capacity < 2 || (rich_store->text_capacity & 1u) != 0) {
+        rich_store->text_capacity < 2 || (rich_store->text_capacity & 1u) != 0)
         return false;
-    }
     timeline->rich_store = rich_store;
     return true;
 }
@@ -270,9 +242,8 @@ bool message_timeline_bind_rich_store(MessageTimeline* timeline, MessageRichStor
 bool message_timeline_reset(MessageTimeline* timeline) noexcept {
     if (!timeline || !timeline->store || !timeline->list || !timeline->store->records ||
         !timeline->store->order || !timeline->store->text || !timeline->list->item_units ||
-        !timeline->list->fenwick || timeline->default_item_units == 0 || timeline->viewport_units == 0) {
+        !timeline->list->fenwick || timeline->default_item_units == 0 || timeline->viewport_units == 0)
         return false;
-    }
     MessageStore* const store = timeline->store;
     Arena* const text_arena = store->text_arena;
     MessageRichStore* const rich_store = timeline->rich_store;
@@ -296,26 +267,21 @@ bool message_timeline_reset(MessageTimeline* timeline) noexcept {
         return false;
     }
     if (!message_timeline_initialize(timeline, store, list, default_item_units, viewport_units,
-                                     follow_bottom)) {
+                                     follow_bottom))
         return false;
-    }
     timeline->reset_generation = reset_generation;
     timeline->retains = retains;
     return !rich_store || message_timeline_bind_rich_store(timeline, rich_store);
 }
 
 bool message_timeline_set_viewport(MessageTimeline* timeline, u64 viewport_units) noexcept {
-    if (!timeline || !timeline->list || viewport_units == 0) {
-        return false;
-    }
+    if (!timeline || !timeline->list || viewport_units == 0) return false;
     timeline->viewport_units = viewport_units;
     return message_timeline_restore_scroll(timeline, timeline->scroll_units, timeline->follow_bottom);
 }
 
 bool message_timeline_set_scroll(MessageTimeline* timeline, u64 scroll_units, bool follow_bottom) noexcept {
-    if (!timeline || !timeline->list || timeline->viewport_units == 0) {
-        return false;
-    }
+    if (!timeline || !timeline->list || timeline->viewport_units == 0) return false;
     timeline->follow_bottom = follow_bottom;
     const u64 bottom = message_timeline_maximum_scroll(*timeline);
     timeline->scroll_units = follow_bottom ? bottom : minimum(scroll_units, bottom);
@@ -324,26 +290,19 @@ bool message_timeline_set_scroll(MessageTimeline* timeline, u64 scroll_units, bo
 
 bool message_timeline_restore_scroll(MessageTimeline* timeline, u64 scroll_units,
                                      bool follow_bottom) noexcept {
-    if (!timeline)
-        return false;
+    if (!timeline) return false;
     const double previous = static_cast<double>(timeline->scroll_units);
-    if (!message_timeline_set_scroll(timeline, scroll_units, follow_bottom))
-        return false;
+    if (!message_timeline_set_scroll(timeline, scroll_units, follow_bottom)) return false;
     timeline->scroll_origin_units += static_cast<double>(timeline->scroll_units) - previous;
     return true;
 }
 
 bool message_timeline_scroll_by(MessageTimeline* timeline, i64 delta_units, u64 bottom_tolerance_units,
                                 bool* changed) noexcept {
-    if (changed) {
-        *changed = false;
-    }
-    if (!timeline || !timeline->list || timeline->viewport_units == 0 || !changed) {
-        return false;
-    }
+    *changed = false;
+    if (!timeline || !timeline->list || timeline->viewport_units == 0) return false;
     const u64 previous = timeline->scroll_units;
-    if (delta_units == 0)
-        return true;
+    if (delta_units == 0) return true;
     u64 target = previous;
     if (delta_units < 0) {
         const u64 magnitude = static_cast<u64>(-(delta_units + 1)) + 1;
@@ -352,9 +311,7 @@ bool message_timeline_scroll_by(MessageTimeline* timeline, i64 delta_units, u64 
         const u64 magnitude = static_cast<u64>(delta_units);
         saturating_accumulate(target, magnitude);
     }
-    if (!message_timeline_set_scroll(timeline, target, false)) {
-        return false;
-    }
+    if (!message_timeline_set_scroll(timeline, target, false)) return false;
     if (delta_units > 0 && message_timeline_is_at_bottom(*timeline, bottom_tolerance_units)) {
         timeline->follow_bottom = true;
         timeline->scroll_units = message_timeline_maximum_scroll(*timeline);
@@ -363,33 +320,17 @@ bool message_timeline_scroll_by(MessageTimeline* timeline, i64 delta_units, u64 
     return true;
 }
 
-static bool scroll_to_edge(MessageTimeline* timeline, bool bottom, bool* changed) noexcept {
-    if (changed) {
-        *changed = false;
-    }
-    if (!timeline || !changed) {
-        return false;
-    }
+bool message_timeline_scroll_to_edge(MessageTimeline* timeline, bool bottom, bool* changed) noexcept {
+    *changed = false;
+    if (!timeline) return false;
     const u64 previous = timeline->scroll_units;
-    if (!message_timeline_set_scroll(timeline, 0, bottom)) {
-        return false;
-    }
+    if (!message_timeline_set_scroll(timeline, 0, bottom)) return false;
     *changed = timeline->scroll_units != previous;
     return true;
 }
 
-bool message_timeline_scroll_to_start(MessageTimeline* timeline, bool* changed) noexcept {
-    return scroll_to_edge(timeline, false, changed);
-}
-
-bool message_timeline_scroll_to_bottom(MessageTimeline* timeline, bool* changed) noexcept {
-    return scroll_to_edge(timeline, true, changed);
-}
-
 bool message_timeline_is_at_bottom(const MessageTimeline& timeline, u64 tolerance_units) noexcept {
-    if (!timeline.list || timeline.viewport_units == 0) {
-        return false;
-    }
+    if (!timeline.list || timeline.viewport_units == 0) return false;
     const u64 bottom = message_timeline_maximum_scroll(timeline);
     return timeline.scroll_units >= bottom || bottom - timeline.scroll_units <= tolerance_units;
 }
@@ -399,8 +340,7 @@ bool message_timeline_set_item_height(MessageTimeline* timeline, u32 index, u32 
         return false;
     const u64 previous_scroll = timeline->scroll_units;
     UiScrollAnchor anchor = message_timeline_capture_anchor(*timeline);
-    if (!ui_variable_list_set_height(timeline->list, index, item_units))
-        return false;
+    if (!ui_variable_list_set_height(timeline->list, index, item_units)) return false;
     message_timeline_settle_scroll(timeline, &anchor, previous_scroll);
     return true;
 }
@@ -413,9 +353,8 @@ static MessageTimelineApplyResult insert_resident(MessageTimeline* timeline, con
         (retained ? input.delivery != MessageDeliveryState::retained
                   : input.delivery == MessageDeliveryState::authoritative || input.delivery == MessageDeliveryState::retained) ||
         (attachments.count &&
-         (!timeline->rich_store || !message_rich_store_validate_attachments(attachments)))) {
+         (!timeline->rich_store || !message_rich_store_validate_attachments(attachments))))
         return reject_input(validation);
-    }
     const MessageStoreError input_error = message_store_validate_input(timeline->store, input);
     const MessageStoreResult existing = message_store_find(*timeline->store, input.id);
     if (input_error != MessageStoreError::none || existing.error != MessageStoreError::not_found ||
@@ -452,21 +391,13 @@ static MessageTimelineApplyResult insert_resident(MessageTimeline* timeline, con
     }
     result.mutation = MessageReconcileResult{inserted.handle, inserted.order_index, MessageStoreError::none,
                                              MessageReconcileError::none, true};
-    if (attachments.count &&
-        !insert_local_attachments(timeline, input,
-                                  message_store_resolve(*timeline->store, inserted.handle)->revision,
-                                  attachments)) {
-        message_rich_store_delete(timeline->rich_store, input.id);
+    const u32 revision = message_store_resolve(*timeline->store, inserted.handle)->revision;
+    const bool rich_applied = !attachments.count || insert_local_attachments(timeline, input, revision, attachments);
+    if (!rich_applied ||
+        !ui_variable_list_insert(timeline->list, inserted.order_index, 1, timeline->default_item_units, &anchor)) {
+        if (timeline->rich_store) message_rich_store_delete(timeline->rich_store, input.id);
         message_store_delete(timeline->store, input.id);
-        result.error = MessageTimelineError::rich_store;
-        return result;
-    }
-    if (!ui_variable_list_insert(timeline->list, inserted.order_index, 1, timeline->default_item_units,
-                                 &anchor)) {
-        if (timeline->rich_store)
-            message_rich_store_delete(timeline->rich_store, input.id);
-        message_store_delete(timeline->store, input.id);
-        result.error = MessageTimelineError::ui_mutation;
+        result.error = rich_applied ? MessageTimelineError::ui_mutation : MessageTimelineError::rich_store;
         return result;
     }
     first_changed = minimum(first_changed, inserted.order_index);
@@ -488,7 +419,6 @@ MessageTimelineApplyResult message_timeline_insert_retained(MessageTimeline* tim
                                                             const MessageInput& input) noexcept {
     if (validate_timeline(timeline) != MessageTimelineError::none)
         return insert_resident(timeline, input, {}, true);
-    // The window of confirmed messages the tombstone must lie inside.
     const MessageRecord* first = message_timeline_authoritative_edge(*timeline->store, false);
     const MessageRecord* last = message_timeline_authoritative_edge(*timeline->store, true);
     const bool inside = first && last && input.id > first->id &&
@@ -500,26 +430,16 @@ MessageTimelineApplyResult message_timeline_insert_retained(MessageTimeline* tim
 MessageTimelineApplyResult message_timeline_remove_local(MessageTimeline* timeline,
                                                          u64 message_id) noexcept {
     const MessageTimelineError validation = validate_timeline(timeline);
-    if (validation != MessageTimelineError::none || message_id == 0) {
-        return reject_input(validation);
-    }
+    if (validation != MessageTimelineError::none || message_id == 0) return reject_input(validation);
     const MessageStoreResult found = message_store_find(*timeline->store, message_id);
-    if (found.error == MessageStoreError::not_found) {
-        return MessageTimelineApplyResult{};
-    }
-    if (!found.ok()) {
-        return timeline_error(MessageTimelineError::reconcile);
-    }
+    if (found.error == MessageStoreError::not_found) return MessageTimelineApplyResult{};
+    if (!found.ok()) return timeline_error(MessageTimelineError::reconcile);
     const u32 old_count = timeline->list->count;
     const u64 previous_scroll = timeline->scroll_units;
     UiScrollAnchor anchor = message_timeline_capture_anchor(*timeline);
-    const bool removed_anchor = anchor_at(anchor, found.order_index);
     if (!message_store_delete(timeline->store, message_id) ||
-        (timeline->rich_store && !message_rich_store_delete(timeline->rich_store, message_id)) ||
-        !ui_variable_list_remove(timeline->list, found.order_index, 1, &anchor)) {
+        drop_row(timeline, &anchor, message_id, found.order_index) != MessageTimelineError::none)
         return timeline_error(MessageTimelineError::ui_mutation);
-    }
-    install_removed_anchor_fallback(timeline->list, &anchor, removed_anchor, found.order_index);
     message_timeline_settle_scroll(timeline, &anchor, previous_scroll);
     MessageTimelineApplyResult result{};
     result.kind = GatewayMessageApplyKind::deleted;
@@ -531,20 +451,15 @@ MessageTimelineApplyResult message_timeline_remove_local(MessageTimeline* timeli
 
 bool message_timeline_set_delivery(MessageTimeline* timeline, u64 message_id, MessageDeliveryState delivery,
                                    MessageTimelineInvalidation* invalidation) noexcept {
-    if (invalidation) {
-        reset_value<MessageTimelineInvalidation>(invalidation);
-    }
+    if (invalidation) reset_value<MessageTimelineInvalidation>(invalidation);
     if (validate_timeline(timeline) != MessageTimelineError::none || !invalidation || message_id == 0)
         return false;
     const MessageStoreResult found = message_store_find(*timeline->store, message_id);
     const MessageRecord* record = found.ok() ? message_store_resolve(*timeline->store, found.handle) : nullptr;
-    if (!record)
-        return false;
+    if (!record) return false;
     const bool changed = record->delivery != delivery;
     const u32 previous_revision = record->revision;
-    if (!message_store_set_delivery(timeline->store, message_id, delivery)) {
-        return false;
-    }
+    if (!message_store_set_delivery(timeline->store, message_id, delivery)) return false;
     if (changed) {
         if (timeline->rich_store)
             message_rich_store_advance_revision(timeline->rich_store, message_id, previous_revision,
@@ -559,18 +474,15 @@ bool message_timeline_set_local_reply(MessageTimeline* timeline, u64 message_id,
         message_id == reply_message_id)
         return false;
     const MessageRecord* record = message_store_find_record(*timeline->store, message_id);
-    if (!record || record->delivery == MessageDeliveryState::authoritative)
-        return false;
-    if (!timeline->rich_store)
-        return true;
+    if (!record || record->delivery == MessageDeliveryState::authoritative) return false;
+    if (!timeline->rich_store) return true;
     GatewayMessageEvent rich{};
     rich.id = message_id;
     rich.reference.message_id = reply_message_id;
     rich.reference.channel_id = record->channel_id;
     rich.reference.state = GatewayMessageReferenceState::unknown;
     // An unresolved quote would draw "could not be loaded" until the echo.
-    if (!resolve_resident_reference(*timeline, record->channel_id, &rich.reference))
-        return true;
+    if (!resolve_resident_reference(*timeline, record->channel_id, &rich.reference)) return true;
     rich.fields = gateway_message_field_message_reference | gateway_message_field_referenced_message;
     return message_rich_store_apply(timeline->rich_store, message_id, record->revision, rich).ok();
 }
@@ -581,10 +493,8 @@ bool message_timeline_set_local_interaction(MessageTimeline* timeline, u64 messa
         !interaction.command_name.bytes)
         return false;
     const MessageRecord* record = message_store_find_record(*timeline->store, message_id);
-    if (!record || record->delivery == MessageDeliveryState::authoritative)
-        return false;
-    if (!timeline->rich_store)
-        return true;
+    if (!record || record->delivery == MessageDeliveryState::authoritative) return false;
+    if (!timeline->rich_store) return true;
     GatewayMessageEvent rich{};
     rich.id = message_id;
     rich.interaction = interaction;
@@ -596,8 +506,7 @@ static MessageTimelineApplyResult apply_decoded_message(
     MessageTimeline* timeline, const GatewayMessageEvent& message, bool create,
     MessageContentAvailability content_availability) noexcept {
     const auto validation = validate_timeline(timeline);
-    if (validation != MessageTimelineError::none)
-        return reject_input(validation);
+    if (validation != MessageTimelineError::none) return reject_input(validation);
     MessageTimelineApplyResult result{};
     const u32 old_count = timeline->list->count;
     const u64 previous_scroll = timeline->scroll_units;
@@ -678,7 +587,6 @@ static MessageTimelineApplyResult apply_decoded_message(
            gateway_message_field_message_snapshots | gateway_message_field_flags)) != 0 ||
          message.rich_truncations != 0)) {
         const MessageRecord* resident = message_store_resolve(*timeline->store, result.mutation.handle);
-        // Only a quote resolved from a resident message needs a copy of the message to carry it.
         const GatewayMessageEvent* applied = &message;
         GatewayMessageEvent enriched;
         const auto* cached = message_rich_store_find(*timeline->rich_store, message.id);
@@ -734,9 +642,8 @@ MessageTimelineApplyResult message_timeline_apply(
     Slice<u64> bulk_ids, MessageContentAvailability content_availability) noexcept {
     const MessageTimelineError validation = validate_timeline(timeline);
     if (validation != MessageTimelineError::none || (!payload.data && payload.count != 0) ||
-        (!bulk_ids.data && bulk_ids.count != 0)) {
+        (!bulk_ids.data && bulk_ids.count != 0))
         return reject_input(validation);
-    }
 
     MessageTimelineApplyResult result{};
     const u32 old_count = timeline->list->count;
@@ -745,15 +652,13 @@ MessageTimelineApplyResult message_timeline_apply(
     if (event.dispatch_kind == GatewayClientDispatchKind::message_create ||
         event.dispatch_kind == GatewayClientDispatchKind::message_update) {
         GatewayMessageEvent message;
-        const GatewayMessageRichScratch rich_scratch = g_message_event_scratch.view(false);
+        const GatewayMessageRichScratch rich_scratch = g_message_event_scratch.view();
         GatewayMessageNamedUser system_target;
         const bool decoded = (timeline->rich_store
                                   ? gateway_client_event_as_message(event, payload, rich_scratch, &message)
                                   : gateway_client_event_as_message(event, payload, &message)) &&
                              gateway_client_event_message_system_target(event, payload, &message, &system_target);
-        if (!decoded) {
-            return timeline_error(MessageTimelineError::invalid_payload);
-        }
+        if (!decoded) return timeline_error(MessageTimelineError::invalid_payload);
         return apply_decoded_message(timeline, message,
                                      event.dispatch_kind == GatewayClientDispatchKind::message_create,
                                      content_availability);
@@ -761,16 +666,13 @@ MessageTimelineApplyResult message_timeline_apply(
 
     if (event.dispatch_kind == GatewayClientDispatchKind::message_delete) {
         GatewayMessageDeleteEvent message{};
-        if (!gateway_client_event_as_message_delete(event, payload, &message)) {
+        if (!gateway_client_event_as_message_delete(event, payload, &message))
             return timeline_error(MessageTimelineError::invalid_payload);
-        }
         UiScrollAnchor anchor = message_timeline_capture_anchor(*timeline);
         const MessageStoreResult found = message_store_find(*timeline->store, message.id);
-        const u32 removal_index = found.order_index;
-        const bool removed_anchor = found.ok() && anchor_at(anchor, removal_index);
         if (found.ok()) {
             const MessageRecord* resident = message_store_resolve(*timeline->store, found.handle);
-            if (resident && retain_resident(timeline, *resident, &result.invalidation, removal_index)) {
+            if (resident && retain_resident(timeline, *resident, &result.invalidation, found.order_index)) {
                 result.kind = GatewayMessageApplyKind::updated;
                 return result;
             }
@@ -781,16 +683,8 @@ MessageTimelineApplyResult message_timeline_apply(
             result.error = MessageTimelineError::reconcile;
             return result;
         }
-        if (timeline->rich_store && !message_rich_store_delete(timeline->rich_store, message.id)) {
-            result.error = MessageTimelineError::rich_store;
-            return result;
-        }
-        if (!ui_variable_list_remove(timeline->list, result.mutation.order_index, 1, &anchor)) {
-            result.error = MessageTimelineError::ui_mutation;
-            return result;
-        }
-        install_removed_anchor_fallback(timeline->list, &anchor, removed_anchor,
-                                        result.mutation.order_index);
+        result.error = drop_row(timeline, &anchor, message.id, result.mutation.order_index);
+        if (!result.ok()) return result;
         message_timeline_settle_scroll(timeline, &anchor, previous_scroll);
         result.invalidation =
             structural_invalidation(result.mutation.order_index, old_count, timeline->list->count,
@@ -801,18 +695,14 @@ MessageTimelineApplyResult message_timeline_apply(
 
     if (event.dispatch_kind == GatewayClientDispatchKind::message_bulk_delete) {
         GatewayMessageBulkDeleteEvent message{};
-        if (!gateway_client_event_as_message_bulk_delete(event, payload, bulk_ids, &message)) {
+        if (!gateway_client_event_as_message_bulk_delete(event, payload, bulk_ids, &message))
             return timeline_error(MessageTimelineError::invalid_payload);
-        }
         result.kind = GatewayMessageApplyKind::bulk_deleted;
         UiScrollAnchor anchor = message_timeline_capture_anchor(*timeline);
         u32 first_changed = old_count, retained = 0;
         for (u32 id_index = 0; id_index < message.id_count; ++id_index) {
             const MessageStoreResult found = message_store_find(*timeline->store, bulk_ids[id_index]);
-            if (found.error == MessageStoreError::not_found) {
-                ++result.bulk.not_found;
-                continue;
-            }
+            if (found.error == MessageStoreError::not_found) continue;
             if (!found.ok()) {
                 result.error = MessageTimelineError::reconcile;
                 result.bulk.error = MessageReconcileError::store_failure;
@@ -824,28 +714,21 @@ MessageTimelineApplyResult message_timeline_apply(
                 result.bulk.error = MessageReconcileError::store_failure;
                 return result;
             }
-            if (record->channel_id != message.channel_id) {
-                ++result.bulk.channel_mismatch;
-                continue;
-            }
+            if (record->channel_id != message.channel_id) continue;
             if (retain_resident(timeline, *record, &result.invalidation, found.order_index)) {
                 first_changed = minimum(first_changed, found.order_index);
                 ++retained;
                 continue;
             }
-            const bool removed_anchor = anchor_at(anchor, found.order_index);
             const MessageReconcileResult deleted = message_reconcile_delete(
                 timeline->store, GatewayMessageDeleteEvent{bulk_ids[id_index], message.channel_id});
             if (!deleted.ok() ||
-                (timeline->rich_store &&
-                 !message_rich_store_delete(timeline->rich_store, bulk_ids[id_index])) ||
-                !ui_variable_list_remove(timeline->list, deleted.order_index, 1, &anchor)) {
+                drop_row(timeline, &anchor, bulk_ids[id_index], deleted.order_index) != MessageTimelineError::none) {
                 result.error =
                     deleted.ok() ? MessageTimelineError::ui_mutation : MessageTimelineError::reconcile;
                 result.bulk.error = deleted.error;
                 return result;
             }
-            install_removed_anchor_fallback(timeline->list, &anchor, removed_anchor, deleted.order_index);
             first_changed = minimum(first_changed, deleted.order_index);
             ++result.bulk.deleted;
         }
@@ -861,4 +744,109 @@ MessageTimelineApplyResult message_timeline_apply(
     return timeline_error(MessageTimelineError::unsupported_event);
 }
 
-} // namespace maicord
+#if defined(MAICORD_ACCOUNT_IMAGE)
+namespace {
+// Whether a page message has text, an edit time or reactions that the resident row does not have.
+bool page_row_differs(const MessageTimeline& timeline, MessageHandle handle, const GatewayMessageEvent& message) noexcept {
+    const MessageRecord* record = message_store_resolve(*timeline.store, handle);
+    if (!record || record->edited_timestamp_ms != message.edited_timestamp_ms ||
+        !utf8_equal(message_store_content(*timeline.store, handle), message.content))
+        return true;
+    const MessageRichRecord* rich =
+        timeline.rich_store ? message_rich_store_find(*timeline.rich_store, message.id) : nullptr;
+    const u32 resident = rich ? rich->reaction_count : 0;
+    if (resident != message.reactions.count) return true;
+    for (u32 index = 0; index < resident; ++index) {
+        const MessageRichReaction& have = rich->reactions[index];
+        const GatewayMessageReaction& want = message.reactions[index];
+        if (have.emoji_id != want.emoji_id || have.count != want.count || have.normal_count != want.normal_count ||
+            have.burst_count != want.burst_count ||
+            (have.flags & 3u) != ((want.me ? 1u : 0u) | (want.me_burst ? 2u : 0u)) ||
+            !utf8_equal(message_rich_store_string(*timeline.rich_store, have.name), want.name))
+            return true;
+    }
+    return false;
+}
+}
+
+MessageTimelineApplyResult message_timeline_reconcile_page(MessageTimeline* timeline,
+                                                           ConstSlice<GatewayMessageEvent> page, bool reaches_start,
+                                                           u64 through,
+                                                           MessageContentAvailability content_availability) noexcept {
+    const MessageTimelineError validation = validate_timeline(timeline);
+    if (validation != MessageTimelineError::none || (!page.data && page.count != 0))
+        return reject_input(validation);
+    // Ordered and of the window's channel, like a page the history apply admits, before the first change.
+    for (u32 index = 1; index < page.count; ++index)
+        if (page[index].id >= page[index - 1].id || page[index].channel_id != page[0].channel_id)
+            return timeline_error(MessageTimelineError::invalid_payload);
+    for (u32 index = 0; page.count && index < timeline->store->count; ++index) {
+        const MessageRecord* record = message_store_ordered_record(*timeline->store, index);
+        if (!record || record->channel_id != page[0].channel_id)
+            return timeline_error(MessageTimelineError::invalid_payload);
+    }
+    MessageStore& store = *timeline->store;
+    MessageTimelineApplyResult result{};
+    const u32 old_count = timeline->list->count;
+    const u64 previous_scroll = timeline->scroll_units;
+    // An empty page says that the channel holds no message. A row the window held when the page was asked for and
+    // the page lacks is gone, even above the page's newest message (a deleted newest message).
+    const u64 newest = page.count ? maximum(page[0].id, through) : ~0ull;
+    const u64 oldest = page.count && !reaches_start ? page[page.count - 1].id : 0;
+    const auto held = [&](u64 id) noexcept {
+        u32 low = 0, high = page.count; // the ids fall
+        while (low < high) {
+            const u32 middle = (low + high) / 2;
+            if (page[middle].id == id) return true;
+            if (page[middle].id > id) low = middle + 1;
+            else high = middle;
+        }
+        return false;
+    };
+    UiScrollAnchor anchor = message_timeline_capture_anchor(*timeline);
+    u32 first_changed = old_count;
+    // From the newest row down: a removal moves no row below it.
+    for (u32 index = store.count; index != 0; --index) {
+        const MessageRecord* record = message_store_ordered_record(store, index - 1);
+        if (!record) {
+            result.error = MessageTimelineError::reconcile;
+            return result;
+        }
+        if (record->delivery != MessageDeliveryState::authoritative || record->id > newest || held(record->id))
+            continue;
+        const GatewayMessageDeleteEvent gone{record->id, record->channel_id};
+        MessageTimelineInvalidation kept{};
+        if (gone.id >= oldest && retain_resident(timeline, *record, &kept, index - 1)) {
+            first_changed = minimum(first_changed, index - 1);
+            continue;
+        }
+        const MessageReconcileResult deleted = message_reconcile_delete(&store, gone);
+        if (!deleted.ok() || drop_row(timeline, &anchor, gone.id, deleted.order_index) != MessageTimelineError::none) {
+            result.error = deleted.ok() ? MessageTimelineError::ui_mutation : MessageTimelineError::reconcile;
+            return result;
+        }
+        first_changed = minimum(first_changed, deleted.order_index);
+        ++result.bulk.deleted;
+    }
+    if (result.bulk.deleted != 0) message_timeline_settle_scroll(timeline, &anchor, previous_scroll);
+    for (u32 index = 0; index < page.count; ++index) {
+        const MessageStoreResult found = message_store_find(store, page[index].id);
+        if (!found.ok() || !page_row_differs(*timeline, found.handle, page[index])) continue;
+        // A REST message without reactions has none left.
+        GatewayMessageEvent message = page[index];
+        message.fields |= gateway_message_field_reactions;
+        const MessageTimelineApplyResult updated =
+            message_timeline_apply_updated(timeline, message, content_availability);
+        if (!updated.ok()) return updated;
+        first_changed = minimum(first_changed, updated.invalidation.first);
+        result.evicted += updated.evicted;
+    }
+    if (first_changed != old_count || timeline->list->count != old_count)
+        result.invalidation = structural_invalidation(first_changed, old_count, timeline->list->count,
+                                                      timeline->scroll_units != previous_scroll);
+    ++timeline->applied;
+    return result;
+}
+#endif
+
+}

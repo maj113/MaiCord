@@ -25,8 +25,7 @@ PreviewOwner* owner;
 u32 next_generation;
 u32 publication;
 void changed() noexcept {
-    if (++publication == 0)
-        ++publication;
+    if (++publication == 0) ++publication;
     application_request_frame();
 }
 bool actor_current(const PreviewEntry& entry) noexcept {
@@ -40,8 +39,7 @@ PreviewEntry* find(MediaAssetKey key) noexcept {
 }
 inline bool visible(u64 id) noexcept {
     auto* scene = application_forum_form_scene();
-    if (!application_forum_form_active() || !scene)
-        return false;
+    if (!application_forum_form_active() || !scene) return false;
     const auto& list = scene->attachment_list;
     for (u32 i = 0; i < list.rows.count; ++i)
         if (list.rows[i].id == id && !list.rows[i].spoiler) {
@@ -55,8 +53,7 @@ bool source_current(const PreviewEntry& entry) noexcept {
     if (entry.retired || !actor_current(entry) ||
         !application_forum_attachments_current(entry.ticket, entry.request.key.id))
         return false;
-    if (entry.failed && !entry.request.snapshot.bytes)
-        return true;
+    if (entry.failed && !entry.request.snapshot.bytes) return true;
     UploadSource content{};
     FileSnapshot snapshot{};
     ConstSlice<wchar_t> path{};
@@ -68,22 +65,16 @@ bool source_current(const PreviewEntry& entry) noexcept {
 }
 inline MediaAttachmentFormat format(Utf8View filename) noexcept {
     switch (filename_extension_code(filename)) {
-    case extension_code("png"):
-        return MediaAttachmentFormat::png;
-    case extension_code("webp"):
-        return MediaAttachmentFormat::webp;
+    case extension_code("png"): return MediaAttachmentFormat::png;
+    case extension_code("webp"): return MediaAttachmentFormat::webp;
     case extension_code("jpg"):
-    case extension_code("jpeg"):
-        return MediaAttachmentFormat::jpeg;
-    case extension_code("gif"):
-        return MediaAttachmentFormat::gif;
-    default:
-        return MediaAttachmentFormat::unknown;
+    case extension_code("jpeg"): return MediaAttachmentFormat::jpeg;
+    case extension_code("gif"): return MediaAttachmentFormat::gif;
+    default: return MediaAttachmentFormat::unknown;
     }
 }
 void retire(PreviewEntry& entry, u64 now) noexcept {
-    if (!entry.retired)
-        changed();
+    if (!entry.retired) changed();
     local_preview_retire(entry, now, actor_current(entry));
 }
 PreviewEntry* current_frame_entry(const AccountMediaFrame& frame) noexcept {
@@ -93,7 +84,7 @@ PreviewEntry* current_frame_entry(const AccountMediaFrame& frame) noexcept {
                ? entry
                : nullptr;
 }
-} // namespace
+}
 ApplicationForumPreview application_forum_preview_view(const ApplicationForumPostTicket& ticket,
                                                        u64 id) noexcept {
     if (owner)
@@ -113,26 +104,22 @@ bool application_forum_preview_frame_current(const AccountMediaFrame& frame) noe
 }
 void application_forum_preview_frame_uploaded(const AccountMediaFrame& frame) noexcept {
     auto* entry = current_frame_entry(frame);
-    if (entry && local_preview_uploaded(*entry))
-        changed();
+    if (entry && local_preview_uploaded(*entry)) changed();
 }
 void application_forum_preview_rejected(MediaAssetKey key) noexcept {
-    if (auto* entry = find(key); entry && local_preview_rejected(*entry))
-        changed();
+    if (auto* entry = find(key); entry && local_preview_rejected(*entry)) changed();
 }
 bool application_forum_preview_request(u64 now, u64 unix_now) noexcept {
     if (owner)
         for (auto& entry : owner->entries) {
-            if (!entry.occupied)
-                continue;
+            if (!entry.occupied) continue;
             if (!actor_current(entry)) {
                 changed();
                 reset_value(&entry);
                 continue;
             }
             if (!source_current(entry)) {
-                if (!entry.retired || now >= entry.poll_at)
-                    retire(entry, now);
+                if (!entry.retired || now >= entry.poll_at) retire(entry, now);
             }
         }
     const auto post = application_forum_post_view();
@@ -140,8 +127,7 @@ bool application_forum_preview_request(u64 now, u64 unix_now) noexcept {
         !g_app.account_ui)
         return true;
     const auto view = application_forum_attachments_view(post.ticket);
-    if (!view.rows.count)
-        return true;
+    if (!view.rows.count) return true;
     if (!owner_ensure(owner))
         return true; // Optional thumbnail allocation never blocks posting.
     for (u32 row_index = 0; row_index < view.rows.count; ++row_index) {
@@ -154,16 +140,14 @@ bool application_forum_preview_request(u64 now, u64 unix_now) noexcept {
                 entry = &slot;
                 break;
             }
-        if (!in_view && (!entry || !entry->admitted || entry->ready || entry->failed))
-            continue;
+        if (!in_view && (!entry || !entry->admitted || entry->ready || entry->failed)) continue;
         if (!entry) {
             for (auto& slot : owner->entries)
                 if (!slot.occupied) {
                     entry = &slot;
                     break;
                 }
-            if (!entry || next_generation == 0xffffffffu)
-                continue;
+            if (!entry || next_generation == 0xffffffffu) continue;
             const auto kind = format(row.filename);
             const auto key = media_asset_local_draft_preview(row.id, ++next_generation, kind);
             changed();
@@ -189,12 +173,9 @@ bool application_forum_preview_request(u64 now, u64 unix_now) noexcept {
                 continue;
             }
         }
-        if (in_view && local_preview_evicted(*entry))
-            changed();
-        if (entry->ready || entry->failed || now < entry->poll_at)
-            continue;
-        if (local_preview_admit(*entry, now, unix_now))
-            changed();
+        if (in_view && local_preview_evicted(*entry)) changed();
+        if (entry->ready || entry->failed || now < entry->poll_at) continue;
+        if (local_preview_admit(*entry, now, unix_now)) changed();
     }
     return true;
 }
@@ -205,19 +186,15 @@ void application_forum_preview_retire(const ApplicationForumPostTicket& ticket, 
                 retire(entry, clock_monotonic_milliseconds());
 }
 void application_forum_preview_release() noexcept {
-    if (!owner)
-        return;
+    if (!owner) return;
     for (auto& entry : owner->entries)
-        if (entry.occupied)
-            retire(entry, clock_monotonic_milliseconds());
+        if (entry.occupied) retire(entry, clock_monotonic_milliseconds());
     // Lanes own retained sources and copied paths independently after admission.
     owner_release(owner);
     changed();
 }
-u32 application_forum_preview_revision() noexcept {
-    return publication;
-}
+u32 application_forum_preview_revision() noexcept { return publication; }
 u64 application_forum_preview_next_wake() noexcept {
     return owner ? local_preview_next_wake(owner->entries) : 0;
 }
-} // namespace maicord::app_detail
+}

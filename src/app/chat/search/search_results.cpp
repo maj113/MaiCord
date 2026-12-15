@@ -13,9 +13,63 @@
 #include "maicord/core/scratch_pages.hpp"
 #include "maicord/app/chat/search/account_message_search.hpp"
 #include "maicord/ui/account/profile_scene.hpp"
+#include <stddef.h>
 
 namespace maicord::app_detail {
 namespace {
+
+// A string of a stored rich value and the decoded value it came from: its offsets in the two records.
+struct StringPair {
+    u16 stored, decoded;
+};
+#define MAICORD_STRING_PAIR(Stored, Decoded, field) StringPair{offsetof(Stored, field), offsetof(Decoded, field)}
+#define MAICORD_ATTACHMENT_STRING(field) MAICORD_STRING_PAIR(MessageRichAttachment, GatewayMessageAttachment, field)
+constexpr StringPair kAttachmentStrings[]{MAICORD_ATTACHMENT_STRING(filename), MAICORD_ATTACHMENT_STRING(title),
+                                          MAICORD_ATTACHMENT_STRING(description),
+                                          MAICORD_ATTACHMENT_STRING(content_type), MAICORD_ATTACHMENT_STRING(url)};
+#define MAICORD_EMBED_STRING(field) MAICORD_STRING_PAIR(MessageRichEmbed, GatewayMessageEmbed, field)
+constexpr StringPair kEmbedStrings[]{
+    MAICORD_EMBED_STRING(title),       MAICORD_EMBED_STRING(description), MAICORD_EMBED_STRING(url),
+    MAICORD_EMBED_STRING(author_name), MAICORD_EMBED_STRING(footer_text), MAICORD_EMBED_STRING(author_url),
+    MAICORD_EMBED_STRING(author_icon), MAICORD_EMBED_STRING(footer_icon), MAICORD_EMBED_STRING(provider_name),
+    MAICORD_EMBED_STRING(provider_url)};
+#define MAICORD_MEDIA_STRING(field) MAICORD_STRING_PAIR(MessageRichEmbedMedia, GatewayMessageEmbedMedia, field)
+constexpr StringPair kMediaStrings[]{MAICORD_MEDIA_STRING(url), MAICORD_MEDIA_STRING(proxy_url),
+                                     MAICORD_MEDIA_STRING(content_type), MAICORD_MEDIA_STRING(description)};
+#define MAICORD_COMPONENT_STRING(field) MAICORD_STRING_PAIR(MessageRichComponent, GatewayMessageComponent, field)
+constexpr StringPair kComponentStrings[]{MAICORD_COMPONENT_STRING(label), MAICORD_COMPONENT_STRING(content),
+                                         MAICORD_COMPONENT_STRING(custom_id), MAICORD_COMPONENT_STRING(url)};
+#define MAICORD_REFERENCE_STRING(field) MAICORD_STRING_PAIR(MessageRichReference, GatewayMessageReference, field)
+constexpr StringPair kReferenceStrings[]{MAICORD_REFERENCE_STRING(author_name),
+                                         MAICORD_REFERENCE_STRING(author_avatar_hash),
+                                         MAICORD_REFERENCE_STRING(content)};
+#define MAICORD_INTERACTION_STRING(field) \
+    MAICORD_STRING_PAIR(MessageRichInteraction, GatewayMessageInteraction, field)
+constexpr StringPair kInteractionStrings[]{MAICORD_INTERACTION_STRING(user_name),
+                                           MAICORD_INTERACTION_STRING(user_avatar_hash),
+                                           MAICORD_INTERACTION_STRING(command_name)};
+#undef MAICORD_INTERACTION_STRING
+#undef MAICORD_REFERENCE_STRING
+#undef MAICORD_COMPONENT_STRING
+#undef MAICORD_MEDIA_STRING
+#undef MAICORD_EMBED_STRING
+#undef MAICORD_ATTACHMENT_STRING
+#undef MAICORD_STRING_PAIR
+
+bool strings_same(const MessageRichStore& store, const void* stored, const void* decoded, const StringPair* pairs,
+                  u32 count) noexcept {
+    for (u32 i = 0; i < count; ++i) {
+        const auto& a = *reinterpret_cast<const MessageRichString*>(static_cast<const u8*>(stored) + pairs[i].stored);
+        const auto& v = *reinterpret_cast<const Utf8View*>(static_cast<const u8*>(decoded) + pairs[i].decoded);
+        if (!utf8_equal(message_rich_store_string(store, a), v)) return false;
+    }
+    return true;
+}
+template <u32 N>
+bool strings_same(const MessageRichStore& store, const void* stored, const void* decoded,
+                  const StringPair (&pairs)[N]) noexcept {
+    return strings_same(store, stored, decoded, pairs, N);
+}
 
 // Compare normalized owning rich values, never scratch pointers or text arena
 // offsets. Overlapping context groups may reuse an identity only when every
@@ -40,15 +94,13 @@ bool rich_body_same(const MessageRichStore& store, const MessageRichRecord* rich
         if (a.id != v.id || a.size != v.size || a.width != v.width || a.height != v.height ||
             a.flags != v.flags ||
             a.state != ((v.has_width ? 1 : 0) | (v.has_height ? 2 : 0) | (v.ephemeral ? 4 : 0)) ||
-            !str(a.filename, v.filename) || !str(a.title, v.title) || !str(a.description, v.description) ||
-            !str(a.content_type, v.content_type) || !str(a.url, v.url))
+            !strings_same(store, &a, &v, kAttachmentStrings))
             return false;
     }
     const auto media = [&](const MessageRichEmbedMedia& a, const GatewayMessageEmbedMedia& v) noexcept {
         return a.width == v.width && a.height == v.height && a.flags == v.flags &&
-               a.state == ((v.has_width ? 1 : 0) | (v.has_height ? 2 : 0)) && str(a.url, v.url) &&
-               str(a.proxy_url, v.proxy_url) && str(a.content_type, v.content_type) &&
-               str(a.description, v.description);
+               a.state == ((v.has_width ? 1 : 0) | (v.has_height ? 2 : 0)) &&
+               strings_same(store, &a, &v, kMediaStrings);
     };
     for (u32 i = 0; i < m.embeds.count; ++i) {
         const auto& a = rich->embeds[i];
@@ -56,11 +108,7 @@ bool rich_body_same(const MessageRichStore& store, const MessageRichRecord* rich
         if (a.color != v.color || a.field_begin != v.field_begin || a.field_count != v.field_count ||
             a.type != v.type || a.has_color != v.has_color ||
             a.has_title != (v.has_title || v.title.bytes != 0) || a.has_author != v.has_author ||
-            !str(a.title, v.title) || !str(a.description, v.description) || !str(a.url, v.url) ||
-            !str(a.author_name, v.author_name) || !str(a.footer_text, v.footer_text) ||
-            !str(a.author_url, v.author_url) || !str(a.author_icon, v.author_icon) ||
-            !str(a.footer_icon, v.footer_icon) || !str(a.provider_name, v.provider_name) ||
-            !str(a.provider_url, v.provider_url) || a.timestamp_ms != v.timestamp_ms ||
+            !strings_same(store, &a, &v, kEmbedStrings) || a.timestamp_ms != v.timestamp_ms ||
             !media(a.image, v.image) || !media(a.thumbnail, v.thumbnail) || !media(a.video, v.video))
             return false;
     }
@@ -74,16 +122,14 @@ bool rich_body_same(const MessageRichStore& store, const MessageRichRecord* rich
     for (u32 i = 0; i < m.stickers.count; ++i) {
         const auto& a = rich->stickers[i];
         const auto& v = m.stickers[i];
-        if (a.id != v.id || a.format_type != v.format_type || !str(a.name, v.name))
-            return false;
+        if (a.id != v.id || a.format_type != v.format_type || !str(a.name, v.name)) return false;
     }
     for (u32 i = 0; i < m.components.count; ++i) {
         const auto& a = rich->components[i];
         const auto& v = m.components[i];
         if (a.id != v.id || a.accent_color != v.accent_color || a.parent != v.parent ||
             a.order != v.order || a.type != v.type || a.style != v.style || a.disabled != v.disabled ||
-            a.has_accent_color != v.has_accent_color || !str(a.label, v.label) ||
-            !str(a.content, v.content) || !str(a.custom_id, v.custom_id) || !str(a.url, v.url))
+            a.has_accent_color != v.has_accent_color || !strings_same(store, &a, &v, kComponentStrings))
             return false;
     }
     for (u32 i = 0; i < m.reactions.count; ++i) {
@@ -100,20 +146,17 @@ bool rich_body_same(const MessageRichStore& store, const MessageRichRecord* rich
         const auto& v = m.reference;
         if (a.message_id != v.message_id || a.channel_id != v.channel_id || a.guild_id != v.guild_id ||
             a.author_id != v.author_id || a.type != v.type || a.state != v.state ||
-            !str(a.author_name, v.author_name) || !str(a.author_avatar_hash, v.author_avatar_hash) ||
-            !str(a.content, v.content))
+            !strings_same(store, &a, &v, kReferenceStrings))
             return false;
         const auto& x = rich->interaction;
         const auto& y = m.interaction;
-        if (x.id != y.id || x.user_id != y.user_id || x.type != y.type || !str(x.user_name, y.user_name) ||
-            !str(x.user_avatar_hash, y.user_avatar_hash) || !str(x.command_name, y.command_name))
+        if (x.id != y.id || x.user_id != y.user_id || x.type != y.type ||
+            !strings_same(store, &x, &y, kInteractionStrings))
             return false;
-        if (rich->has_forwarded_snapshot != m.snapshot.present)
-            return false;
+        if (rich->has_forwarded_snapshot != m.snapshot.present) return false;
         if (m.snapshot.present) {
             const auto* child = message_rich_store_snapshot_of(store, *rich);
-            if (!child)
-                return false;
+            if (!child) return false;
             const auto& c = child->snapshot;
             const auto& s = m.snapshot;
             if (c.timestamp_ms != s.timestamp_ms || c.edited_timestamp_ms != s.edited_timestamp_ms ||
@@ -125,33 +168,29 @@ bool rich_body_same(const MessageRichStore& store, const MessageRichRecord* rich
             body.embed_fields = s.embed_fields;
             body.stickers = s.stickers;
             body.components = s.components;
-            if (!rich_body_same(store, child, body))
-                return false;
+            if (!rich_body_same(store, child, body)) return false;
         }
     }
     return true;
 }
 
-} // namespace
+}
 namespace search_detail {
 
 bool bank_accept(void* opaque, u32 index, const MessageSearchMessage& item) noexcept {
     auto& b = *static_cast<SearchBank*>(opaque);
     const auto& m = item.message;
-    if (index >= kMessageSearchMaximumMessages || m.rich_truncations || m.snapshot.rich_truncations)
-        return false;
+    if (index >= kSearchBankMessages || m.rich_truncations || m.snapshot.rich_truncations) return false;
     const auto existing = message_store_find(b.store, m.id);
     const u8 poll_field = (m.fields & gateway_message_field_poll) ? (m.poll.present ? 2 : 1) : 0;
     for (u32 i = 0; existing.ok() && i < index; ++i)
-        if (b.messages[i].message.id == m.id && b.poll_fields[i] != poll_field)
-            return false;
+        if (b.messages[i].message.id == m.id && b.poll_fields[i] != poll_field) return false;
     b.poll_fields[index] = poll_field;
     if (m.fields & gateway_message_field_poll) {
         // The sink is provisional until every group and scope check succeeds.
         // Its strings/descriptors must survive reuse of the per-message decoder.
         const auto staged = message_poll_store_apply(&b.staged_polls, m.id, m.channel_id, m.poll);
-        if (!staged.ok() || (existing.ok() && staged.changed))
-            return false;
+        if (!staged.ok() || (existing.ok() && staged.changed)) return false;
     }
     if (existing.ok()) {
         const auto* r = message_store_resolve(b.store, existing.handle);
@@ -188,18 +227,14 @@ bool bank_accept(void* opaque, u32 index, const MessageSearchMessage& item) noex
                 (m.poll.present ? message_presentation_has_poll : 0u),
             m.type};
         const auto result = message_store_upsert(&b.store, input);
-        if (!result.ok())
-            return false;
+        if (!result.ok()) return false;
         b.result_handles[index] = result.handle;
         const u32 needed = b.rich.text_used + m.transient_bytes;
-        if (!text_reserve_both(b.rich_text, needed))
-            return false;
+        if (!text_reserve_both(b.rich_text, needed)) return false;
         const auto rich = message_rich_store_apply(&b.rich, m.id, 1, m);
-        if (!rich.ok() || rich.storage_truncated)
-            return false;
+        if (!rich.ok() || rich.storage_truncated) return false;
     }
-    if (m.author_name.bytes > 128 || m.author_avatar_hash.bytes > 34)
-        return false;
+    if (m.author_name.bytes > 128 || m.author_avatar_hash.bytes > 34) return false;
     copy_bytes(b.author_names[index], m.author_name.data, m.author_name.bytes);
     b.author_bytes[index] = static_cast<u8>(m.author_name.bytes);
     copy_bytes(b.avatars[index], m.author_avatar_hash.data, m.author_avatar_hash.bytes);
@@ -208,21 +243,19 @@ bool bank_accept(void* opaque, u32 index, const MessageSearchMessage& item) noex
         !bank_user(b, m.reference.author_id, m.reference.author_name, m.reference.author_avatar_hash) ||
         !bank_user(b, m.interaction.user_id, m.interaction.user_name, m.interaction.user_avatar_hash))
         return false;
-    if (!bank_mentions(b, m.mention_users) || !bank_mentions(b, m.snapshot.mention_users))
-        return false;
+    if (!bank_mentions(b, m.mention_users) || !bank_mentions(b, m.snapshot.mention_users)) return false;
     const auto* message_channel = chat_state_store_find_channel(g_app.account_ui->chat_state, m.channel_id);
     const u64 guild = item.guild_known ? item.guild_id : message_channel ? message_channel->guild_id : 0;
     if (guild && (m.fields & gateway_message_field_member)) {
         const auto member = guild_member_store_upsert(&b.members, g_app.account_ui->chat_state,
                                                               guild, m.author_id, m.member_nick, m.member_roles,
                                                               true, GuildMemberStatus::unknown);
-        if (!member.ok() || member.evicted)
-            return false;
+        if (!member.ok() || member.evicted) return false;
     }
     return true;
 }
 
-} // namespace search_detail
+}
 namespace {
 
 struct SearchPollPublication {
@@ -233,34 +266,28 @@ struct SearchPollPublication {
 };
 // The first result carrying a message's poll; later copies of the message are skipped.
 bool poll_first(const SearchBank& bank, u32 index) noexcept {
-    if (!bank.poll_fields[index])
-        return false;
+    if (!bank.poll_fields[index]) return false;
     for (u32 j = 0; j < index; ++j)
-        if (bank.messages[j].message.id == bank.messages[index].message.id)
-            return false;
+        if (bank.messages[j].message.id == bank.messages[index].message.id) return false;
     return true;
 }
 
-} // namespace
+}
 namespace search_detail {
 
 bool publish_polls(ApplicationSearch& s, SearchBank& bank, u32 message_count) noexcept {
     u32 count = 0;
-    for (u32 i = 0; i < message_count; ++i)
-        count += poll_first(bank, i);
-    if (!count)
-        return true;
+    for (u32 i = 0; i < message_count; ++i) count += poll_first(bank, i);
+    if (!count) return true;
     auto* publication = static_cast<SearchPollPublication*>(
         commit_pages(usize{count} * (sizeof(SearchPollPublication) + sizeof(MessagePollPageInput))));
-    if (!publication)
-        return false;
+    if (!publication) return false;
     static_assert(sizeof(SearchPollPublication) % alignof(MessagePollPageInput) == 0);
     auto* inputs = reinterpret_cast<MessagePollPageInput*>(publication + count);
     auto* entry = publication;
     auto* input = inputs;
     for (u32 i = 0; i < message_count; ++i) {
-        if (!poll_first(bank, i))
-            continue;
+        if (!poll_first(bank, i)) continue;
         const auto& message = bank.messages[i].message;
         entry->ticket = poll_ticket(s, message.id);
         if (const auto* record = message_poll_store_find(bank.staged_polls, message.id)) {
@@ -312,8 +339,13 @@ MessageSearchRichScratch decode_scratch(SearchDecodeScratch& s) noexcept {
              {{s.poll_answers, kGatewayMessagePollMaximumAnswers},
               {s.poll_counts, kGatewayMessagePollMaximumAnswers}}}};
 }
-// Friends and a content page (the Server Hub) have no header search.
+// Friends and a content page (the Server Hub) have no header search. Nor has the touch shell: there search is a page
+// of its own (touch_search.hpp), there while it is open, over whatever page it opened from.
 bool available() noexcept {
+#if defined(MAICORD_TOUCH_SHELL)
+    if (g_app.shell_scene.layout_flags & ui_shell_layout_touch)
+        return touch_page.open && g_app.account_ui && !g_app.login.visible;
+#endif
     if (!g_app.account_ui || g_app.login.visible || application_friends_active() ||
         application_content_page_active())
         return false;
@@ -334,15 +366,13 @@ bool thread_scope(const ApplicationSearch& s, ApplicationThreadBrowserSearchScop
     ApplicationThreadBrowserSearchScope scope{};
     if (!application_thread_browser_search_scope(&scope) || scope.session == s.widened_thread_session)
         return false;
-    if (out)
-        *out = scope;
+    if (out) *out = scope;
     return true;
 }
 
 bool resolve(void* context, u32 index, UiSearchRow* out) noexcept {
     const auto& s = *static_cast<ApplicationSearch*>(context);
-    if (!s.bank || index >= s.bank->page.message_count)
-        return false;
+    if (!s.bank || index >= s.bank->page.message_count) return false;
     const auto& item = s.bank->messages[index];
     const ChannelRecord* channel;
     if (row_unavailable(s, index, &channel)) {
@@ -362,8 +392,7 @@ bool resolve(void* context, u32 index, UiSearchRow* out) noexcept {
     }
     u32 group = 0;
     for (u32 i = 0; i < s.bank->page.group_count; ++i)
-        if (index >= s.bank->groups[i].first_message)
-            group = i;
+        if (index >= s.bank->groups[i].first_message) group = i;
     auto body = item.message.content;
     body.bytes = utf8_truncated_length(body, 1024);
     *out = {item.message.channel_id,
@@ -388,12 +417,9 @@ void cancel_submitted(ApplicationSearch& s) noexcept {
     // The shared worker queue keeps this request ID until its completion is consumed.
 }
 void focus(ApplicationSearch& s, bool value) noexcept {
-    if (!value)
-        member_query_withdraw(s, true);
-    if (value)
-        application_pinned_messages_close();
-    if (s.focused != value)
-        application_composer_text_input_suspend();
+    if (!value) member_query_withdraw(s, true);
+    if (value) application_pinned_messages_close();
+    if (s.focused != value) application_composer_text_input_suspend();
     s.focused = value;
     s.edit.focused = value;
     s.caret_visible = value;
@@ -409,7 +435,6 @@ void focus(ApplicationSearch& s, bool value) noexcept {
             g_app.context_focus = nullptr;
     }
 }
-// Ends any press, drag or capture the panel holds.
 void release_pointer(ApplicationSearch& s) noexcept {
     s.dragging = s.captured = s.scrollbar_dragging = false;
     reset_value(&s.pressed);
@@ -430,20 +455,16 @@ bool focus_target(ApplicationSearch& s, UiSearchAction action, u32 source_index)
     return false;
 }
 bool repaint() noexcept {
-    if (!application_search_synchronize() || !refresh_retained_projection())
-        return false;
+    if (!application_search_synchronize() || !refresh_retained_projection()) return false;
     application_composer_text_input_notify_layout();
     application_composer_text_input_synchronize();
     return true;
 }
-// Closes the open field, repaints and moves keyboard focus into the menu a toggle just opened.
 bool menu_focus(ApplicationSearch& s, const bool& opened, UiSearchAction first) noexcept {
     focus(s, false);
-    if (!repaint())
-        return false;
+    if (!repaint()) return false;
     g_app.context_focus = &s.scene.widgets;
-    if (opened)
-        focus_target(s, first);
+    if (opened) focus_target(s, first);
     application_request_frame();
     return true;
 }
@@ -452,16 +473,22 @@ UiScrollbarGeometry body_scrollbar(const ApplicationSearch& s) noexcept {
                                  ui_rect_height(s.scene.body) + ui_search_scene_scroll_maximum(s.scene));
 }
 bool selected_scope(MessageSearchScope* kind, u64* id) noexcept {
-    if (!g_app.account_ui)
-        return false;
+    if (!g_app.account_ui) return false;
+#if defined(MAICORD_TOUCH_SHELL)
+    // The touch page searches the scope it opened for, whatever the selection.
+    if (touch_page.open) {
+        *kind = touch_page.scope;
+        *id = touch_page.scope_id;
+        return *id || *kind == MessageSearchScope::private_channels;
+    }
+#endif
     const auto& state = g_app.account_ui->chat_state;
     const auto* channel = chat_state_store_find_channel(state, g_app.account_ui->active_channel_id);
     if (!channel || !channel_is_message_capable(channel->type) ||
         (state.selected_channel_id && state.selected_channel_id != channel->id))
         return false;
     if (channel_is_private(channel->type)) {
-        if (channel->guild_id || state.selected_guild_id)
-            return false;
+        if (channel->guild_id || state.selected_guild_id) return false;
         *kind = MessageSearchScope::channel;
         *id = channel->id;
     } else {
@@ -488,12 +515,11 @@ bool source_current(void* opaque) noexcept {
 }
 void retire_actions(ApplicationSearch& s) noexcept {
     ++s.action_epoch;
-    if (!s.action_epoch)
-        ++s.action_epoch;
+    if (!s.action_epoch) ++s.action_epoch;
     reset_value(&s.validation);
     application_search_content_release();
     application_search_navigation_synchronize();
 }
 
-} // namespace search_detail
-} // namespace maicord::app_detail
+}
+}

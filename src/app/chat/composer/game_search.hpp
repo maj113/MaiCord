@@ -20,4 +20,4 @@ bool application_game_search_started() noexcept;
 bool application_game_search_pick(u32 row) noexcept;
 // The icon URL of a results row's picture (its key's id), into url; 0 when none.
 u32 application_game_search_icon_url(u64 media_id, Slice<char> url) noexcept;
-} // namespace maicord::app_detail
+}

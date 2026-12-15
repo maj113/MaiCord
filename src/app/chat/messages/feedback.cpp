@@ -42,8 +42,7 @@ struct ComposerFeedback {
 ComposerFeedback feedback;
 
 void feedback_bind_account() noexcept {
-    if (feedback.account_instance == g_app.account.instance)
-        return;
+    if (feedback.account_instance == g_app.account.instance) return;
     reset_value(&feedback);
     feedback.account_instance = g_app.account.instance;
 }
@@ -61,16 +60,14 @@ u32 slowmode_seconds(u64 channel_id) noexcept {
 
 SlowmodeDeadline* slowmode_find(u64 channel_id, u8 kind = slowmode_send) noexcept {
     for (auto& slot : feedback.slowmode)
-        if (channel_id && slot.channel_id == channel_id && slot.kind == kind)
-            return &slot;
+        if (channel_id && slot.channel_id == channel_id && slot.kind == kind) return &slot;
     return nullptr;
 }
 
 u64 slowmode_remaining(u64 channel_id, u64 now_ms, u8 kind = slowmode_send) noexcept {
     feedback_bind_account();
     SlowmodeDeadline* slot = slowmode_find(channel_id, kind);
-    if (!slot)
-        return 0;
+    if (!slot) return 0;
     const u64 duration_ms = u64{slowmode_seconds(channel_id)} * 1000 + kSlowmodeSlackMs;
     if (duration_ms == kSlowmodeSlackMs) {
         // This deadline predicts channel slowmode; server rate limits belong
@@ -89,13 +86,11 @@ u64 slowmode_remaining(u64 channel_id, u64 now_ms, u8 kind = slowmode_send) noex
 void slowmode_start(u64 channel_id, u8 kind, u64 until_ms) noexcept {
     SlowmodeDeadline* slot = slowmode_find(channel_id, kind);
     for (auto& candidate : feedback.slowmode)
-        if (!slot && !candidate.channel_id)
-            slot = &candidate;
+        if (!slot && !candidate.channel_id) slot = &candidate;
     if (!slot) {
         slot = feedback.slowmode;
         for (auto& candidate : feedback.slowmode)
-            if (candidate.until_ms < slot->until_ms)
-                slot = &candidate;
+            if (candidate.until_ms < slot->until_ms) slot = &candidate;
     }
     *slot = {channel_id, until_ms, kind};
 }
@@ -112,8 +107,7 @@ inline const MessageRecord* latest_message(u64 channel_id) noexcept {
 
 inline bool react_to_latest(u64 channel_id, Utf8View name) noexcept {
     const MessageRecord* target = latest_message(channel_id);
-    if (!target)
-        return false;
+    if (!target) return false;
     if (const u32 index = emoji_catalog_find_name(name); index != ~0u)
         return queue_message_reaction_emoji(target->id, 0, unicode_emoji_catalog()[index].glyph(), false);
     const ChatStateStore& state = g_app.account_ui->chat_state;
@@ -144,31 +138,26 @@ bool slowmode_label_refresh(u64 now_ms) noexcept {
 }
 
 bool highlight_tick(u64 now_ms) noexcept {
-    if (!feedback.highlight_message_id)
-        return false;
+    if (!feedback.highlight_message_id) return false;
     const float level = message_jump_highlight_level(now_ms - feedback.highlight_started_ms);
     const bool changed =
         message_scene_set_highlight(&g_app.message_scene, level > 0 ? feedback.highlight_message_id : 0, level);
-    if (level <= 0)
-        feedback.highlight_message_id = 0;
+    if (level <= 0) feedback.highlight_message_id = 0;
     return changed;
 }
-} // namespace
+}
 
 bool application_composer_prepare_send(bool* handled) noexcept {
     *handled = false;
     MessageComposer& composer = g_app.message_composer;
-    if (!g_app.account_ui || g_app.message_edit.editor_active || !composer.channel_id)
-        return true;
+    if (!g_app.account_ui || g_app.message_edit.editor_active || !composer.channel_id) return true;
     const u64 now_ms = clock_monotonic_milliseconds();
     if (slowmode_remaining(composer.channel_id, now_ms)) {
-        // Keep the draft; the strip already shows the countdown.
         *handled = true;
         return true;
     }
     ScratchPages<char[kMessageComposerMaximumBytes]> scratch;
-    if (!scratch.data)
-        return true;
+    if (!scratch.data) return true;
     char* output = *scratch.data;
     // An unpicked game search goes as "@query", as the official client sends it.
     u32 flattened = 0;
@@ -183,8 +172,7 @@ bool application_composer_prepare_send(bool* handled) noexcept {
         return message_composer_replace_range(&composer, 0, composer.bytes, {output, command.bytes}) !=
                MessageComposerResult::invalid_input;
     case ComposerTextCommandKind::react:
-        if (!react_to_latest(composer.channel_id, command.emoji))
-            return true;
+        if (!react_to_latest(composer.channel_id, command.emoji)) return true;
         *handled = true;
         return clear_composer_text() && pump_message_history();
     case ComposerTextCommandKind::substitute: {
@@ -200,8 +188,7 @@ bool application_composer_prepare_send(bool* handled) noexcept {
         *handled = true;
         return clear_composer_text();
     }
-    case ComposerTextCommandKind::none:
-        break;
+    case ComposerTextCommandKind::none: break;
     }
     u32 converted = 0;
     if (message_rich_display().convert_emoticons &&
@@ -219,8 +206,7 @@ bool application_composer_slowmode_active(u64 channel_id) noexcept {
 void application_composer_note_sent(u64 channel_id) noexcept {
     const u32 seconds = slowmode_seconds(channel_id);
     feedback_bind_account();
-    if (!seconds)
-        return;
+    if (!seconds) return;
     const u64 now_ms = clock_monotonic_milliseconds();
     slowmode_start(channel_id, slowmode_send, now_ms + u64{seconds} * 1000 + kSlowmodeSlackMs);
     slowmode_label_refresh(now_ms);
@@ -237,8 +223,7 @@ void application_composer_slowmode_clear(u64 channel_id) noexcept {
 
 void application_composer_slowmode_cooldown(u64 channel_id, u64 send_ms, u64 create_thread_ms) noexcept {
     feedback_bind_account();
-    if (!slowmode_seconds(channel_id))
-        return;
+    if (!slowmode_seconds(channel_id)) return;
     const u64 now_ms = clock_monotonic_milliseconds();
     // At most the longest slowmode: six hours.
     if (send_ms)
@@ -246,8 +231,7 @@ void application_composer_slowmode_cooldown(u64 channel_id, u64 send_ms, u64 cre
     if (create_thread_ms)
         slowmode_start(channel_id, slowmode_create_thread,
                        now_ms + minimum<u64>(create_thread_ms, 21'600'000) + kSlowmodeSlackMs);
-    if (slowmode_label_refresh(now_ms) && g_app.account_ui)
-        refresh_message_composer_ui();
+    if (slowmode_label_refresh(now_ms) && g_app.account_ui) refresh_message_composer_ui();
 }
 
 bool application_thread_create_cooldown_active(u64 channel_id) noexcept {
@@ -264,7 +248,7 @@ void application_thread_create_note_created(u64 channel_id) noexcept {
 
 void application_composer_gateway_event(GatewayClientEventKind kind) noexcept {
     feedback_bind_account();
-    ConnectionNoticeState state = feedback.connection.raw;
+    ConnectionNoticeState state;
     switch (kind) {
     case GatewayClientEventKind::ready:
     case GatewayClientEventKind::resumed:
@@ -282,8 +266,7 @@ void application_composer_gateway_event(GatewayClientEventKind kind) noexcept {
         state = ConnectionNoticeState::connected;
         feedback.connected_once = false;
         break;
-    default:
-        return;
+    default: return;
     }
     // The account pump is mid-drain; the next tick re-projects the composer.
     if (connection_notice_observe(&feedback.connection, state, clock_monotonic_milliseconds()))
@@ -309,11 +292,9 @@ void application_message_highlight_begin(u64 message_id) noexcept {
     feedback_bind_account();
     feedback.highlight_message_id = message_id;
     feedback.highlight_started_ms = message_id ? clock_monotonic_milliseconds() : 0;
-    // Reduced motion skips the fades; the hold still marks the target.
     if (message_id && application_reduced_motion())
         feedback.highlight_started_ms -= kMessageJumpHighlightFadeMs;
-    if (highlight_tick(clock_monotonic_milliseconds()) && g_app.window)
-        application_request_frame();
+    if (highlight_tick(clock_monotonic_milliseconds()) && g_app.window) application_request_frame();
 }
 
 u64 application_message_interaction_next_wake(u64 now_ms) noexcept {
@@ -335,23 +316,17 @@ u64 application_message_interaction_next_wake(u64 now_ms) noexcept {
 
 void application_message_interaction_tick(u64 now_ms) noexcept {
     feedback_bind_account();
-    if (highlight_tick(now_ms) && g_app.window)
-        application_request_frame();
+    if (highlight_tick(now_ms) && g_app.window) application_request_frame();
     bool composer_changed = connection_notice_tick(&feedback.connection, now_ms) || feedback.refresh_pending;
     feedback.refresh_pending = false;
     bool slowmode_live = feedback.slowmode_label_bytes != 0;
     for (auto& slot : feedback.slowmode) {
-        if (!slot.channel_id)
-            continue;
+        if (!slot.channel_id) continue;
         slowmode_live = true;
-        // Apply policy changes even while another channel owns the composer.
-        if (!slowmode_remaining(slot.channel_id, now_ms, slot.kind))
-            reset_value(&slot);
+        if (!slowmode_remaining(slot.channel_id, now_ms, slot.kind)) reset_value(&slot);
     }
-    if (slowmode_live)
-        composer_changed = slowmode_label_refresh(now_ms) || composer_changed;
-    if (composer_changed && g_app.account_ui)
-        refresh_message_composer_ui();
+    if (slowmode_live) composer_changed = slowmode_label_refresh(now_ms) || composer_changed;
+    if (composer_changed && g_app.account_ui) refresh_message_composer_ui();
 }
 
-} // namespace maicord::app_detail
+}

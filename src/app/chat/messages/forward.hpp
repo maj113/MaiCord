@@ -4,6 +4,9 @@
 #include "maicord/platform/window/event.hpp"
 #include "maicord/ui/core/geometry.hpp"
 #include "maicord/app/chat/composer/message_composer_controller.hpp"
+#if defined(MAICORD_TOUCH_SHELL)
+#include "maicord/ui/layout/scroll_host.hpp"
+#endif
 
 namespace maicord::app_detail {
 bool application_message_forward_available(u64 message_id) noexcept;
@@ -25,4 +28,8 @@ bool application_message_forward_caption_focused() noexcept;
 bool application_message_forward_edit_changed(bool content) noexcept;
 void application_message_forward_edit_cancel_native_group(const TextInputTarget&) noexcept;
 void application_message_forward_completion(const MessageSendCompletion&) noexcept;
-} // namespace maicord::app_detail
+#if defined(MAICORD_TOUCH_SHELL)
+// The touch sheet's destinations under a finger at a DIP point: its list (the touch shell's scroll), else none.
+UiScrollBinding application_message_forward_scroll_list(float x, float y) noexcept;
+#endif
+}

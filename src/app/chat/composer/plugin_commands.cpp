@@ -19,10 +19,10 @@ struct State {
 };
 State g_plugins;
 
-} // namespace
+}
 
 bool plugin_commands_changed() noexcept {
-    return g_plugins.built && g_plugins.revision != plugin_ui_revision();
+    return kUiPlugins && g_plugins.built && g_plugins.revision != plugin_ui_revision();
 }
 
 void plugin_commands_refresh() noexcept {
@@ -39,13 +39,12 @@ void plugin_commands_refresh() noexcept {
 }
 
 const CommandIndex* plugin_commands_index() noexcept {
+    if (!kUiPlugins) return nullptr;
     if (!g_plugins.built) plugin_commands_refresh();
     return g_plugins.index.command_count ? &g_plugins.index : nullptr;
 }
 
-const CommandIndex* plugin_commands_storage() noexcept {
-    return &g_plugins.index;
-}
+const CommandIndex* plugin_commands_storage() noexcept { return &g_plugins.index; }
 
 BuiltinCommandRun plugin_command_execute(const ApplicationCommand& command, Utf8View options_json, u64 channel_id,
                                          u64 guild_id, Slice<char> text_storage, Utf8View* text) noexcept {
@@ -78,4 +77,4 @@ void plugin_commands_release() noexcept {
     g_plugins.built = false;
 }
 
-} // namespace maicord::app_detail
+}

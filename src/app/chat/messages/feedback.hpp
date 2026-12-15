@@ -31,4 +31,4 @@ void application_message_highlight_begin(u64 message_id) noexcept;
 u64 application_message_interaction_next_wake(u64 now_ms) noexcept;
 void application_message_interaction_tick(u64 now_ms) noexcept;
 
-} // namespace maicord::app_detail
+}

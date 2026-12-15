@@ -20,8 +20,7 @@ void application_report_release() noexcept;
 bool application_report_synchronize() noexcept;
 SettingsLayer* application_report_settings_layer() noexcept;
 u64 application_report_next_wake() noexcept;
-u64 application_report_caret_wake() noexcept;
 bool application_report_submit(u64 now) noexcept;
 bool application_report_owns_response(u64 request_id) noexcept;
 bool application_report_response(const RestClientResponse&, Utf8View body) noexcept;
-} // namespace maicord::app_detail
+}

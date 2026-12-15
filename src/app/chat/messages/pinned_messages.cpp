@@ -22,6 +22,9 @@
 #include "maicord/ui/text/timestamp_format.hpp"
 #include "maicord/ui/chat/pinned_messages_scene.hpp"
 #include "history_decode.hpp"
+#if defined(MAICORD_TOUCH_SHELL)
+#include "../../shell/touch_layout.hpp"
+#endif
 
 #include "maicord/platform/window/key.hpp"
 
@@ -61,10 +64,7 @@ PinnedMessageScope scope_of(const ChannelRecord* channel) noexcept {
                              g_app.account_ui->chat_state.self_user_id, channel->id, channel->generation}
         : PinnedMessageScope{};
 }
-PinnedMessageScope scope() noexcept {
-    return scope_of(selected_channel());
-}
-// The pins of the selected channel can be shown (application_pinned_messages_available).
+PinnedMessageScope scope() noexcept { return scope_of(selected_channel()); }
 bool available_in(const ChannelRecord* channel) noexcept {
     constexpr u32 required = channel_action_view | channel_action_read_history;
     return channel && !g_app.login.visible && !application_friends_active() &&
@@ -80,8 +80,7 @@ bool pin_permission() noexcept {
     return available_in(channel) && (channel->actions & channel_action_pin_messages);
 }
 bool current(const ApplicationPinnedMessages& value) noexcept {
-    if (!value.controller.active)
-        return false;
+    if (!value.controller.active) return false;
     const auto* channel = selected_channel();
     return available_in(channel) && pinned_message_scope_equal(value.controller.scope, scope_of(channel));
 }
@@ -89,16 +88,13 @@ bool source_current(void* context) noexcept {
     return context && current(*static_cast<ApplicationPinnedMessages*>(context)) &&
            static_cast<ApplicationPinnedMessages*>(context)->panel;
 }
-bool front() noexcept {
-    return application_pinned_messages_available() && application_panel_uncovered();
-}
+bool front() noexcept { return application_pinned_messages_available() && application_panel_uncovered(); }
 ApplicationPinnedMessages* ensure_owner() noexcept {
     if (!g_app.pinned_messages) {
         g_app.pinned_messages = static_cast<ApplicationPinnedMessages*>(
             commit_pages(sizeof(ApplicationPinnedMessages)));
-        if (g_app.pinned_messages) {
+        if (g_app.pinned_messages)
             g_app.pinned_messages->source = {g_app.pinned_messages, 0, 1, nullptr, source_current};
-        }
     }
     return g_app.pinned_messages;
 }
@@ -246,11 +242,9 @@ bool activate(UiPinnedMessagesTarget target) noexcept {
     }
     return repaint();
 }
-} // namespace
-
-bool application_pinned_messages_available() noexcept {
-    return available_in(selected_channel());
 }
+
+bool application_pinned_messages_available() noexcept { return available_in(selected_channel()); }
 bool application_pinned_messages_active() noexcept {
     return g_app.pinned_messages && g_app.pinned_messages->panel && current(*g_app.pinned_messages);
 }
@@ -376,6 +370,15 @@ bool application_pinned_messages_synchronize() noexcept {
     viewport.bottom = minimum(viewport.bottom,
         ui_scene_content_rectangle(g_app.shell_scene, UiSemantic::message_view).bottom);
     viewport.right = static_cast<float>(g_app.renderer.width) * 96.f / maximum(g_app.renderer.dpi, 1u);
+#if defined(MAICORD_TOUCH_SHELL)
+    // The touch layout shows Discord's Pinned Messages page over the chat's page, its header included, clear of the
+    // system bars and the keyboard.
+    value->scene.touch = application_touch_layout();
+    if (value->scene.touch) {
+        const UiRect page = application_touch_page_dips();
+        viewport = {viewport.left, page.top, page.right, page.bottom};
+    }
+#endif
     if (!ui_pinned_messages_scene_update(&value->scene, &value->source, &value->content, viewport)) return false;
     if (measure_rows(*value) && !ui_pinned_messages_scene_update(&value->scene, &value->source, &value->content, viewport)) return false;
     g_app.renderer.pinned_messages_scene = &value->scene;
@@ -425,7 +428,6 @@ bool application_pinned_messages_response(const RestClientResponse& response, Ut
                     {value->decoded, kMessagePinsPageLimit}, scratch.mention_users, scratch.rich);
                 if (decoded.ok()) {
                     completion.kind = PinnedMessageCompletionKind::success;
-                    // The pins' authors and the users that they name join the user cache, as a history page's do.
                     auto& ui = *g_app.account_ui;
                     for (u32 at = 0; at < decoded.page.count; ++at)
                         if (!message_history_observe_page(&ui.user_store, &ui.guild_member_store, &ui.chat_state,
@@ -463,9 +465,8 @@ bool application_pinned_messages_response(const RestClientResponse& response, Ut
     reset_value(&value->submitted);
     value->submitted_cancelled = false;
     if (decoded.ok() && completion.kind == PinnedMessageCompletionKind::success &&
-        value->controller.phase == PinnedMessagePhase::ready) {
+        value->controller.phase == PinnedMessagePhase::ready)
         prepare_rows(*value);
-    }
     return repaint();
 }
 u64 application_pinned_messages_next_wake() noexcept {
@@ -630,4 +631,4 @@ bool application_pinned_messages_input(UiInputKind kind, u32 code, bool repeated
     application_request_frame();
     return true;
 }
-} // namespace maicord::app_detail
+}

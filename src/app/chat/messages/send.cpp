@@ -28,7 +28,6 @@
 namespace maicord::app_detail {
 namespace {
 
-// The composer's channel is the active one and accepts a send.
 bool composer_can_send_now() noexcept {
     const MessageComposer& composer = g_app.message_composer;
     return g_app.account_ui && g_app.account.instance && composer.channel_id != 0 &&
@@ -38,8 +37,7 @@ bool composer_can_send_now() noexcept {
 }
 
 bool queue_composer_message(bool mention_confirmed) noexcept {
-    if (!composer_can_send_now())
-        return true;
+    if (!composer_can_send_now()) return true;
     MessageComposer& composer = g_app.message_composer;
     UploadedAttachment attachments[kAttachmentUploadMaximumCount];
     u64 attachment_ids[kAttachmentUploadMaximumCount];
@@ -63,8 +61,7 @@ bool queue_composer_message(bool mention_confirmed) noexcept {
     } else {
         application_attachment_did_queue({attachment_ids, attachment_count}, queued.nonce);
         // Uploads arm the cooldown as they start (the client's UPLOAD_START); a discarded failure retires it.
-        if (attachment_count)
-            application_composer_note_sent(composer.channel_id);
+        if (attachment_count) application_composer_note_sent(composer.channel_id);
         application_emoji_preferences_track_message(emoji_uses);
         const TypingStoreResult typing_stopped =
             typing_store_note_message(&g_app.account_ui->typing_store, composer.channel_id,
@@ -77,7 +74,7 @@ bool queue_composer_message(bool mention_confirmed) noexcept {
     return refresh_message_composer_ui();
 }
 
-} // namespace
+}
 
 bool application_message_send_confirmed() noexcept {
     return queue_composer_message(true) && pump_message_history();
@@ -95,8 +92,12 @@ bool queue_message_send() noexcept {
             !application_plugins_compose(&plugin_handled)) return false;
         return plugin_handled ? refresh_message_composer_ui() : queue_message_edit();
     }
-    if (!composer_can_send_now())
-        return true;
+    if (!composer_can_send_now()) return true;
+#if defined(MAICORD_TOUCH_SHELL)
+    // A touch Send with attachments still uploading waits for them; the attachments' pump sends then.
+    if (application_attachment_send_waits(g_app.message_composer.channel_id))
+        return refresh_message_composer_ui();
+#endif
     bool prepared_handled = false;
     if (!application_composer_prepare_send(&prepared_handled)) return false;
     if (prepared_handled) return refresh_message_composer_ui();
@@ -150,8 +151,7 @@ bool accept_message_send_response(const RestClientResponse& response, Utf8View b
             &g_app.message_view.timeline,
             message_send_rejection_notice_input(request_channel, notice, clock_unix_milliseconds(),
                                                 ++notice_sequence));
-        if (!inserted.ok())
-            log_write(LogLevel::warning, "message", "rejection_notice_insert_failed");
+        if (!inserted.ok()) log_write(LogLevel::warning, "message", "rejection_notice_insert_failed");
     }
     // Discord refused the message as too large after its files were uploaded (the allowance shrank after the files
     // were attached, or Discord's is lower than the client's): the size notice names the file, as at upload.
@@ -164,8 +164,7 @@ bool accept_message_send_response(const RestClientResponse& response, Utf8View b
         return false;
     }
     // Delivery starts the prediction even when its body cannot be reconciled.
-    if (request_channel && response.succeeded())
-        application_composer_note_sent(request_channel);
+    if (request_channel && response.succeeded()) application_composer_note_sent(request_channel);
     // Slowmode refused the message: the composer waits out the time Discord gives, as the desktop client does.
     if (request_channel && response.transport_ok() && response.status_code == 429 && response.rejection.has_code &&
         response.rejection.code == 20016) {
@@ -210,31 +209,26 @@ void application_message_send_captcha_resume() noexcept {
 }
 
 bool consume_message_send_completions() noexcept {
-    if (!g_app.account_ui) {
-        return true;
-    }
+    if (!g_app.account_ui) return true;
     bool changed = false;
     MessageSendCompletion completion{};
     while (message_composer_controller_take_completion(&g_app.account_ui->message_composer_controller,
                                                        &completion)) {
         application_message_forward_completion(completion);
         if (completion.kind == MessageSendCompletionKind::accepted) application_attachment_complete(completion.nonce);
-        if (completion.http_observed) {
+        if (completion.http_observed)
             log_u64(LogLevel::info, "message", "message_send_api_elapsed_ms", completion.api_elapsed_ms);
-        }
         if (completion.gateway_observed) {
             log_u64(LogLevel::info, "message", "message_send_gateway_elapsed_ms",
                     completion.gateway_elapsed_ms);
         }
-        if (completion.history_observed) {
+        if (completion.history_observed)
             log_write(LogLevel::info, "message", "message_send_history_confirmed");
-        }
-        if (completion.response_observed) {
+        if (completion.response_observed)
             log_write(LogLevel::info, "message", "message_send_response_confirmed");
-        }
         changed = true;
     }
     return !changed || refresh_account_text(true);
 }
 
-} // namespace maicord::app_detail
+}

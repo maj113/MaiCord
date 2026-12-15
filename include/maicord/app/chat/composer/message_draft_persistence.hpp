@@ -32,9 +32,7 @@ struct MessageDraftPersistenceResult {
     u32 native_error;
     MessageDraftPersistenceError error;
 
-    constexpr bool ok() const noexcept {
-        return error == MessageDraftPersistenceError::none;
-    }
+    constexpr bool ok() const noexcept { return error == MessageDraftPersistenceError::none; }
 };
 
 // The file is profile-bound, versioned, checksummed, and committed through a
@@ -46,7 +44,7 @@ struct MessageDraftPersistenceResult {
 MessageDraftPersistenceResult message_drafts_save_file(
     const wchar_t* path, u64 profile_id,
     const MessageDraftStore& store) noexcept;
-// Split save for off-thread commits: encode snapshots the validated store
+// Split save for off-thread commits: encode snapshots the store
 // into an owned image; commit consumes (and always releases) it. Background
 // draft commits skip write-through; the replace stays atomic and load still
 // rejects any torn or unflushed image by checksum.
@@ -64,4 +62,4 @@ MessageDraftPersistenceResult message_drafts_load_file(
     const wchar_t* path, u64 expected_profile_id,
     MessageDraftStore* store) noexcept;
 
-} // namespace maicord
+}

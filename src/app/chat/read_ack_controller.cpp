@@ -37,7 +37,7 @@ bool find_due(const ReadAckController& controller, u32* index, u64* due) noexcep
     *due = maximum(controller.pending[chosen].due_at_ms, controller.retry_not_before_ms);
     return true;
 }
-} // namespace
+}
 
 bool read_ack_controller_initialize(ReadAckController* controller, Slice<ReadAckIntent> pending,
                                     StableStorage* bank) noexcept {
@@ -140,4 +140,4 @@ void read_ack_controller_reset(ReadAckController* controller) noexcept {
     ++controller->generation; if (!controller->generation) ++controller->generation;
     saturating_increment(controller->revision);
 }
-} // namespace maicord
+}

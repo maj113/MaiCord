@@ -63,6 +63,9 @@ Utf8View message_attachment_drafts_filename(const MessageAttachmentDraftStore* s
 Utf8View message_attachment_drafts_description(const MessageAttachmentDraftStore* store, u64 id) noexcept;
 bool message_attachment_drafts_uploaded(MessageAttachmentDraftStore* store, u64 id,
                                         const Utf8View& uploaded_filename) noexcept;
+// Marks the draft failed. False when there is no such draft or it failed so already.
+bool message_attachment_drafts_fail(MessageAttachmentDraftStore* store, u64 id, MessageAttachmentDraftFailure failure,
+                                    u16 status = 0) noexcept;
 bool message_attachment_drafts_describe(MessageAttachmentDraftStore* store, u64 id,
                                         const Utf8View& description, bool spoiler) noexcept;
 bool message_attachment_drafts_set_spoiler(MessageAttachmentDraftStore* store, u64 id, bool spoiler) noexcept;

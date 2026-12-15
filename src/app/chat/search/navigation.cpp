@@ -126,8 +126,7 @@ void finish(const Utf8View& text,
 bool navigate() noexcept {
     const auto* channel = chat_state_store_find_channel(g_app.account_ui->chat_state,
                                                            navigation.target_channel);
-    if (channel && channel_is_thread(channel->type))
-        navigation.parent = channel->parent_id;
+    if (channel && channel_is_thread(channel->type)) navigation.parent = channel->parent_id;
     if (!current()) {
         finish(utf8_literal("The source message changed. Try Jump again."), ApplicationMessageNavigationStage::source_changed);
         return true;
@@ -168,7 +167,7 @@ bool navigate() noexcept {
         navigation.target_epoch = g_app.load_trace.channel_epoch;
         navigation.selecting = false;
         if (navigation.phase == MessageNavigationPhase::history && !g_app.pending_message_jump_message_id && !navigation.request_id)
-            finish({}); // The real navigation helper already scrolled a resident message.
+            finish({});
         else if (navigation.phase != MessageNavigationPhase::idle) {
             application_message_mutation_notice_pending(ApplicationMessageMutationKind::navigate_message,
                 navigation.target_channel, navigation.target_message);
@@ -183,8 +182,7 @@ void retire() noexcept {
         if (navigation.history_request)
             account_module_message_search(g_app.account.instance, AccountMessageSearchOperation::cancel, nullptr,
                                   navigation.request_id);
-        else
-            account_module_pinned_messages(g_app.account.instance, nullptr, navigation.request_id);
+        else account_module_pinned_messages(g_app.account.instance, nullptr, navigation.request_id);
         navigation.cancelled = true;
     }
     if (g_app.pending_message_jump_channel_id == navigation.target_channel &&
@@ -372,7 +370,7 @@ void application_message_navigation_gateway_deleted(u64 guild, u64 channel) noex
         if (!recorded) navigation.deleted_all = true;
     }
     if (source || deleted(navigation.target_channel) || (navigation.parent && deleted(navigation.parent))) {
-        finish(utf8_literal("This channel is no longer available."), ApplicationMessageNavigationStage::message_missing, 404);
+        finish(utf8_literal("This channel is gone."), ApplicationMessageNavigationStage::message_missing, 404);
         retire();
     }
 }
@@ -385,7 +383,7 @@ void application_message_navigation_message_deleted(u64 channel, u64 message) no
     const bool source = !navigation.admitted && channel == navigation.source.channel_id &&
         message == (navigation.timeline ? navigation.timeline_source.message_id : navigation.source.ticket.message_id);
     if (!source && (channel != navigation.target_channel || message != navigation.target_message)) return;
-    finish(utf8_literal("This message is no longer available."), ApplicationMessageNavigationStage::message_missing, 404);
+    finish(utf8_literal("This message is gone."), ApplicationMessageNavigationStage::message_missing, 404);
     retire();
 }
 bool application_message_navigation_history_current(u64 id, u64 channel, u64 message) noexcept {
@@ -453,7 +451,7 @@ bool application_search_navigation_response(const RestClientResponse& response, 
         return true;
     }
     if (response.status_code == 403) { finish(utf8_literal("You no longer have permission to view this channel."), ApplicationMessageNavigationStage::permission_denied, 403); return true; }
-    if (response.status_code == 404) { finish(utf8_literal("This channel is no longer available."), ApplicationMessageNavigationStage::message_missing, 404); return true; }
+    if (response.status_code == 404) { finish(utf8_literal("This channel is gone."), ApplicationMessageNavigationStage::message_missing, 404); return true; }
     if (!response.transport_ok() || response.status_code != 200 || body.bytes != response.body_bytes || !body.data || !body.bytes) {
         finish(utf8_literal("Couldn't load the channel. Try again.")); return true;
     }
@@ -552,7 +550,7 @@ void application_search_navigation_history_response(const RestClientResponse& re
     } else if (!response.transport_ok() || response.status_code != 200 || !accepted.accepted() ||
                accepted.disposition != MessageHistoryRestDisposition::applied) {
         finish(response.status_code == 403 ? utf8_literal("You cannot read this channel’s message history.") :
-            response.status_code == 404 ? utf8_literal("This message is no longer available.") :
+            response.status_code == 404 ? utf8_literal("This message is gone.") :
             utf8_literal("Couldn't find the message. Try again."),
             response.status_code == 403 ? ApplicationMessageNavigationStage::permission_denied :
             response.status_code == 404 ? ApplicationMessageNavigationStage::message_missing :
@@ -561,4 +559,4 @@ void application_search_navigation_history_response(const RestClientResponse& re
     refresh_message_composer_ui();
     application_request_frame();
 }
-} // namespace maicord::app_detail
+}

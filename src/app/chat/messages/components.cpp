@@ -15,6 +15,7 @@
 #include "maicord/core/memory.hpp"
 #include "maicord/core/time.hpp"
 #include "maicord/core/decimal.hpp"
+#include "maicord/model/guild/permission_compute.hpp"
 #include "maicord/protocol/messages/interaction.hpp"
 #include "maicord/ui/chat/messages/component_layout.hpp"
 #include "maicord/ui/shell/popup_scene.hpp"
@@ -59,7 +60,6 @@ struct Owner {
     u16 component_index;
     Phase phase;
     bool failed;
-    // Open select menu.
     u64 select_message_id;
     u32 select_revision;
     u16 select_index;
@@ -70,7 +70,6 @@ struct Owner {
     SelectChoice choices[kSelectMaximumChoices];
     char labels[kSelectLabelBytes];
     u32 label_bytes;
-    // Modal opened by an interaction (one sequential text form per field).
     MessageModal modal;
     char modal_pool[kMessageModalPoolBytes];
     char values[kMessageModalMaximumFields][kApplicationTextFormBytes];
@@ -92,9 +91,7 @@ struct Owner {
 };
 Owner* owner{};
 
-bool ensure_owner() noexcept {
-    return owner_ensure(owner) != nullptr;
-}
+bool ensure_owner() noexcept { return owner_ensure(owner) != nullptr; }
 
 void publish_feedback() noexcept {
     const bool pending = owner && owner->phase != Phase::idle && !owner->modal_active;
@@ -108,8 +105,7 @@ void publish_feedback() noexcept {
 }
 
 void finish(bool failed) noexcept {
-    if (!owner)
-        return;
+    if (!owner) return;
     owner->phase = Phase::idle;
     owner->failed = failed;
     owner->deadline_ms = 0;
@@ -124,8 +120,7 @@ struct Resolved {
 };
 
 bool resolve_message(u64 message_id, Resolved* output) noexcept {
-    if (!g_app.account_ui || !message_id)
-        return false;
+    if (!g_app.account_ui || !message_id) return false;
     const auto* record = application_message_record(message_id);
     const auto* rich = record ? message_rich_store_find(g_app.account_ui->message_rich_store, message_id) : nullptr;
     if (!record || !rich || rich->message_revision != record->revision ||
@@ -148,8 +143,7 @@ void mark_queued(u64 nonce) noexcept {
 
 // Builds and queues a component interaction (one in flight at a time).
 bool queue_component(const Resolved& message, u16 index, const ConstSlice<Utf8View>& values) noexcept {
-    if (!ensure_owner())
-        return false;
+    if (!ensure_owner()) return false;
     if (owner->phase != Phase::idle || owner->modal_active)
         return true; // The official client likewise ignores clicks while one is pending.
     const auto& store = g_app.account_ui->message_rich_store;
@@ -171,8 +165,7 @@ bool queue_component(const Resolved& message, u16 index, const ConstSlice<Utf8Vi
     request.nonce = snowflake_nonce(&owner->nonce_serial);
     request.data_bytes = data.used;
     request.type = MessageInteractionType::message_component;
-    if (!message_interaction_request_valid(request))
-        return false;
+    if (!message_interaction_request_valid(request)) return false;
     owner->account_scope = application_account_scope();
     owner->message_id = message.record->id;
     owner->component_index = index;
@@ -195,8 +188,7 @@ Utf8View retain_number(u64 value) noexcept {
 }
 
 SelectChoice* add_choice(Utf8View label, Utf8View value, bool chosen) noexcept {
-    if (owner->choice_count >= kSelectMaximumChoices || !value.bytes)
-        return nullptr;
+    if (owner->choice_count >= kSelectMaximumChoices || !value.bytes) return nullptr;
     auto& choice = owner->choices[owner->choice_count++];
     choice = {retain_label(label.bytes ? label : value), retain_label(value), chosen};
     return &choice;
@@ -213,10 +205,7 @@ void collect_choices(const Resolved& message, u16 index) noexcept {
     if (component.type == gateway_component_string_select) {
         for (u32 i = index + 1u; i < message.rich->component_count; ++i) {
             const auto& option = message.rich->components[i];
-            if (option.parent != index || option.type != gateway_component_select_option)
-                continue;
-            // Options show their emoji ahead of the label (Unicode as text,
-            // custom emoji as media) and their description under it.
+            if (option.parent != index || option.type != gateway_component_select_option) continue;
             const Utf8View unicode = option.emoji_id ? Utf8View{} : message_rich_store_string(store, option.emoji_name);
             Utf8View label = message_rich_store_string(store, option.label);
             if (unicode.bytes) {
@@ -227,8 +216,7 @@ void collect_choices(const Resolved& message, u16 index) noexcept {
             }
             auto* choice = add_choice(label, message_rich_store_string(store, option.custom_id),
                                       (option.flags & gateway_message_component_default) != 0);
-            if (!choice)
-                continue;
+            if (!choice) continue;
             choice->description = retain_label(message_rich_store_string(store, option.content));
             choice->emoji_id = option.emoji_id;
             choice->emoji_animated = (option.flags & gateway_message_component_emoji_animated) != 0;
@@ -247,20 +235,19 @@ void collect_choices(const Resolved& message, u16 index) noexcept {
         return;
     }
     if (component.type == gateway_component_role_select || component.type == gateway_component_mentionable_select) {
-        for (u32 i = 0; i < state.role_capacity && owner->choice_count < kSelectMaximumChoices; ++i) {
-            const RoleRecord& role = state.roles[i];
-            if (!role.id || role.guild_id != guild || !guild || role.id == guild || role.managed)
-                continue;
+        // The guild's run of the role table: the table past role_count is reserved address space, not readable.
+        const ConstSlice<RoleRecord> roles = chat_state_store_guild_roles(state, guild);
+        for (u32 i = 0; i < roles.count && owner->choice_count < kSelectMaximumChoices; ++i) {
+            const RoleRecord& role = roles[i];
+            if (role.id == guild || role.managed) continue;
             add_choice(chat_state_store_role_name(state, role), retain_number(role.id), false);
         }
     }
     if (component.type == gateway_component_user_select || component.type == gateway_component_mentionable_select) {
-        // Recent distinct authors of the open channel, newest first.
         const auto& messages = g_app.message_view.store;
         for (u32 i = messages.count; i != 0 && owner->choice_count < kSelectMaximumChoices; --i) {
             const auto* record = message_store_ordered_record(messages, i - 1u);
-            if (record->channel_id != message.record->channel_id)
-                continue;
+            if (record->channel_id != message.record->channel_id) continue;
             bool seen = false;
             for (u32 c = 0; c < owner->choice_count && !seen; ++c) {
                 u64 id = 0;
@@ -268,8 +255,7 @@ void collect_choices(const Resolved& message, u16 index) noexcept {
                     id = id * 10u + static_cast<u64>(owner->choices[c].value.data[b] - '0');
                 seen = id == record->author_id;
             }
-            if (seen)
-                continue;
+            if (seen) continue;
             const auto* user = user_store_find(g_app.account_ui->user_store, record->author_id);
             add_choice(user ? user_store_name(g_app.account_ui->user_store, *user) : Utf8View{},
                        retain_number(record->author_id), false);
@@ -277,7 +263,6 @@ void collect_choices(const Resolved& message, u16 index) noexcept {
     }
 }
 
-// Lists the open select's choices, checked ones marked for a multiple select, with a Done row.
 bool open_select_menu(UiRect anchor, float width) noexcept {
     PopupItem items[kSelectMaximumChoices + 1];
     u32 count = 0;
@@ -287,7 +272,6 @@ bool open_select_menu(UiRect anchor, float width) noexcept {
         auto& item = items[count++];
         item = {choice.label, kSelectActionBase + i,
                 static_cast<u16>(popup_item_enabled | (choice.chosen && multiple ? popup_item_checked : 0))};
-        // A custom emoji leads the row; a description is its second line.
         if (choice.emoji_id) {
             item.flags |= popup_item_emoji_preview;
             item.media_id = choice.emoji_id;
@@ -298,8 +282,7 @@ bool open_select_menu(UiRect anchor, float width) noexcept {
             item.presentation.secondary_line = true;
         }
     }
-    if (!count)
-        popup_item_set(&items[count++], utf8_literal("No options available"), 0);
+    if (!count) popup_item_set(&items[count++], utf8_literal("No options available"), 0);
     else if (multiple)
         popup_item_set(&items[count++], utf8_literal("Done"), kSelectDoneAction,
                        static_cast<u16>(popup_item_enabled | popup_item_separator_before));
@@ -312,8 +295,7 @@ bool open_select_menu(UiRect anchor, float width) noexcept {
 }
 
 bool open_select(const Resolved& message, u16 index, UiRect anchor) noexcept {
-    if (!ensure_owner())
-        return false;
+    if (!ensure_owner()) return false;
     const auto& component = message.rich->components[index];
     owner->select_message_id = message.record->id;
     owner->select_revision = message.record->revision;
@@ -334,8 +316,7 @@ bool submit_select() noexcept {
     Utf8View values[kSelectMaximumChoices];
     u32 count = 0;
     for (u32 i = 0; i < owner->choice_count && count < owner->select_maximum; ++i)
-        if (owner->choices[i].chosen)
-            values[count++] = owner->choices[i].value;
+        if (owner->choices[i].chosen) values[count++] = owner->choices[i].value;
     if (count < owner->select_minimum)
         return true; // keep the menu open until enough values are chosen
     dismiss_popup();
@@ -348,8 +329,7 @@ bool modal_valid(TextFormOwnerKey key) noexcept {
            application_account_scope() == owner->account_scope;
 }
 bool modal_save(TextFormOwnerKey key, Utf8View text) noexcept {
-    if (!modal_valid(key) || owner->modal_step >= owner->modal.field_count)
-        return false;
+    if (!modal_valid(key) || owner->modal_step >= owner->modal.field_count) return false;
     const auto& field = owner->modal.fields[owner->modal_step];
     Utf8View reason{};
     if (!message_modal_value_valid(field, text, &reason)) {
@@ -364,22 +344,20 @@ bool modal_save(TextFormOwnerKey key, Utf8View text) noexcept {
 }
 ApplicationTextFormProgress modal_progress(TextFormOwnerKey key) noexcept {
     ApplicationTextFormProgress progress{};
-    if (!modal_valid(key))
-        return progress;
+    if (!modal_valid(key)) return progress;
     progress.status = owner->modal_status;
     progress.accept = owner->modal_step + 1u < owner->modal.field_count ? utf8_literal("Next") : utf8_literal("Submit");
     progress.revision = owner->modal_status.bytes;
     return progress;
 }
 void modal_closed(TextFormOwnerKey key) noexcept {
-    if (!owner || key.item != owner->modal_serial)
-        return;
+    if (!owner || key.item != owner->modal_serial) return;
     owner->form_open = false;
     if (owner->step_saved) {
         owner->step_saved = false;
         owner->advance = true; // continued from the tick, outside the form's teardown
     } else {
-        owner->modal_active = false; // cancelled
+        owner->modal_active = false;
     }
 }
 
@@ -402,10 +380,8 @@ bool open_modal_step() noexcept {
         context = append_context(context, field.description);
         context = append_context(context, utf8_literal("\n"));
     }
-    if (field.placeholder.bytes && !field.value.bytes)
-        context = append_context(context, field.placeholder);
-    while (context && owner->context[context - 1] == '\n')
-        --context;
+    if (field.placeholder.bytes && !field.value.bytes) context = append_context(context, field.placeholder);
+    while (context && owner->context[context - 1] == '\n') --context;
     const Utf8View base = modal.title.bytes ? modal.title : utf8_literal("Form");
     u32 title = minimum<u32>(base.bytes, sizeof(owner->step_title) - 16u);
     copy_bytes(owner->step_title, base.data, title);
@@ -431,8 +407,7 @@ bool open_modal_step() noexcept {
     request.single_line = field.style == MessageModalInputStyle::short_text;
     reset_value(&owner->modal_status);
     owner->form_open = application_text_form_open(request);
-    if (!owner->form_open)
-        owner->modal_active = false;
+    if (!owner->form_open) owner->modal_active = false;
     return owner->form_open;
 }
 
@@ -451,16 +426,14 @@ bool queue_modal_submit() noexcept {
     request.nonce = snowflake_nonce(&owner->nonce_serial);
     request.data_bytes = data.used;
     request.type = MessageInteractionType::modal_submit;
-    if (!message_interaction_request_valid(request))
-        return false;
+    if (!message_interaction_request_valid(request)) return false;
     owner->message_id = owner->modal_message_id;
     mark_queued(request.nonce);
     return true;
 }
 
 void open_modal(Utf8View body) noexcept {
-    if (!ensure_owner() || owner->modal_active || g_app.text_form || !g_app.account_ui)
-        return;
+    if (!ensure_owner() || owner->modal_active || g_app.text_form || !g_app.account_ui) return;
     MessageModal modal{};
     if (!message_modal_decode(body,
                               {g_app.account_ui->message_history_page_structurals, kMessageHistoryPageStructuralCount},
@@ -468,16 +441,14 @@ void open_modal(Utf8View body) noexcept {
         return;
     // Only modals answering this session's interaction or slash command are shown.
     const bool command = modal.nonce && modal.nonce == owner->command_nonce;
-    if (!modal.nonce || (modal.nonce != owner->nonce && !command) || !modal.channel_id)
-        return;
+    if (!modal.nonce || (modal.nonce != owner->nonce && !command) || !modal.channel_id) return;
     if (!modal.application_id)
         modal.application_id = command ? owner->command_application_id : owner->request.application_id;
     copy_value(&owner->modal, modal);
     owner->modal_message_id = command ? 0 : owner->message_id;
     const auto* channel = chat_state_store_find_channel(g_app.account_ui->chat_state, modal.channel_id);
     owner->modal_guild_id = channel ? channel->guild_id : 0;
-    for (u32 i = 0; i < kMessageModalMaximumFields; ++i)
-        owner->value_bytes[i] = 0;
+    for (u32 i = 0; i < kMessageModalMaximumFields; ++i) owner->value_bytes[i] = 0;
     // A command modal leaves any component interaction's feedback alone.
     if (!command) {
         owner->phase = Phase::idle;
@@ -591,8 +562,7 @@ MessageMediaPolicyResult query_media_policy(const void*, const MessageMediaOwner
         search_timeline ? search_timeline->store : nullptr);
     u32 dependency = 0;
     for (; dependency < policy.count; ++dependency)
-        if (same_media_owner(policy.dependencies[dependency].owner, media))
-            break;
+        if (same_media_owner(policy.dependencies[dependency].owner, media)) break;
     if (dependency == policy.count && dependency < kMediaPolicyDependencies) {
         policy.dependencies[dependency] = {media, resolved};
         ++policy.count;
@@ -623,13 +593,11 @@ inline u64 age_gate_key(const ChannelRecord& channel) noexcept {
 }
 bool age_gate_accepted(u64 key) noexcept {
     for (u32 i = 0; i < age_gate.accepted_count; ++i)
-        if (age_gate.accepted[i] == key)
-            return true;
+        if (age_gate.accepted[i] == key) return true;
     return false;
 }
 const ChannelRecord* age_gate_channel() noexcept {
-    if (!g_app.account_ui || !g_app.account_ui->active_channel_id)
-        return nullptr;
+    if (!g_app.account_ui || !g_app.account_ui->active_channel_id) return nullptr;
     const auto* channel =
         chat_state_store_find_channel(g_app.account_ui->chat_state, g_app.account_ui->active_channel_id);
     // Threads inherit their parent's age restriction.
@@ -645,8 +613,7 @@ bool age_gate_valid(TextFormOwnerKey key) noexcept {
 }
 bool age_gate_save(TextFormOwnerKey key, Utf8View) noexcept {
     const auto* channel = age_gate_valid(key) ? age_gate_channel() : nullptr;
-    if (!channel)
-        return false;
+    if (!channel) return false;
     const u64 gate = age_gate_key(*channel);
     if (!age_gate_accepted(gate)) {
         age_gate.accepted[age_gate.accepted_count % kAgeGateAccepted] = gate;
@@ -659,7 +626,7 @@ bool age_gate_save(TextFormOwnerKey key, Utf8View) noexcept {
     return true;
 }
 
-} // namespace
+}
 
 MessageMediaPolicy application_message_media_policy() noexcept {
     const auto inputs = media_policy_inputs();
@@ -670,8 +637,7 @@ MessageMediaPolicy application_message_media_policy() noexcept {
     bool changed = scope_changed || inputs.content.eligibility != previous.content.eligibility ||
                    inputs.content.age_verification != previous.content.age_verification ||
                    inputs.content.flags != previous.content.flags || inputs.reveal_allowed != previous.reveal_allowed;
-    for (u32 i = 0; i < 3; ++i)
-        changed |= inputs.filters[i] != previous.filters[i];
+    for (u32 i = 0; i < 3; ++i) changed |= inputs.filters[i] != previous.filters[i];
     if (scope_changed) {
         policy.count = 0;
         policy.overflow = false;
@@ -690,14 +656,12 @@ MessageMediaPolicy application_message_media_policy() noexcept {
     }
     policy.inputs = inputs;
     policy.initialized = true;
-    if (changed)
-        ++policy.revision;
+    if (changed) ++policy.revision;
     return {&policy, query_media_policy, policy.revision};
 }
 
 void application_age_gate_synchronize() noexcept {
-    if (!g_app.account_ui)
-        return;
+    if (!g_app.account_ui) return;
     if (age_gate.account_scope != application_account_scope()) {
         reset_value(&age_gate);
         age_gate.account_scope = application_account_scope();
@@ -712,8 +676,7 @@ void application_age_gate_synchronize() noexcept {
         age_gate.prompted_channel = 0;
         return;
     }
-    if (age_gate.prompted_channel == channel->id || g_app.text_form)
-        return;
+    if (age_gate.prompted_channel == channel->id || g_app.text_form) return;
     age_gate.prompted_channel = channel->id;
     age_gate.serial = clock_monotonic_milliseconds() | 1u;
     ApplicationTextFormRequest request{};
@@ -731,24 +694,18 @@ void application_age_gate_synchronize() noexcept {
 
 bool application_message_component_click(u64 message_id, UiWidgetHandle widget, UiRect anchor) noexcept {
     Resolved message{};
-    if (!resolve_message(message_id, &message))
-        return false;
+    if (!resolve_message(message_id, &message)) return false;
     const auto* row = [&]() -> const MessageSceneRowWidget* {
         for (u32 i = 0; i < g_app.message_scene.count; ++i)
-            if (g_app.message_scene.rows[i].message_id == message_id)
-                return &g_app.message_scene.rows[i];
+            if (g_app.message_scene.rows[i].message_id == message_id) return &g_app.message_scene.rows[i];
         return nullptr;
     }();
-    if (!row)
-        return false;
+    if (!row) return false;
     for (u32 index = 0; index < message.rich->component_count && index < row->component_item_count; ++index) {
         const auto item = message_scene_rich_item_widget(*row, MessageSceneRichItemKind::component, index);
-        if (!item.generation || item.slot != widget.slot || item.generation != widget.generation)
-            continue;
+        if (!item.generation || item.slot != widget.slot || item.generation != widget.generation) continue;
         const auto& component = message.rich->components[index];
-        // Inert components leave the click to text (links in text displays).
-        if (!message_component_interactive(component))
-            return false;
+        if (!message_component_interactive(component)) return false;
         if (message_component_is_link(component))
             return application_open_content_url(
                 message_rich_store_string(g_app.account_ui->message_rich_store, component.url));
@@ -760,25 +717,18 @@ bool application_message_component_click(u64 message_id, UiWidgetHandle widget, 
 }
 
 bool application_message_components_popup_action(u32 action) noexcept {
-    if (!owner || action < kSelectActionBase)
-        return dismiss_popup();
-    if (action == kSelectDoneAction)
-        return submit_select();
+    if (!owner || action < kSelectActionBase) return dismiss_popup();
+    if (action == kSelectDoneAction) return submit_select();
     const u32 choice = action - kSelectActionBase;
-    if (choice >= owner->choice_count)
-        return dismiss_popup();
+    if (choice >= owner->choice_count) return dismiss_popup();
     if (owner->select_maximum <= 1) {
-        for (u32 i = 0; i < owner->choice_count; ++i)
-            owner->choices[i].chosen = i == choice;
+        for (u32 i = 0; i < owner->choice_count; ++i) owner->choices[i].chosen = i == choice;
         return submit_select();
     }
     auto& selected = owner->choices[choice];
     u32 chosen = 0;
-    for (u32 i = 0; i < owner->choice_count; ++i)
-        chosen += owner->choices[i].chosen ? 1u : 0u;
-    if (selected.chosen || chosen < owner->select_maximum)
-        selected.chosen = !selected.chosen;
-    // Rebuild the menu with the updated checks.
+    for (u32 i = 0; i < owner->choice_count; ++i) chosen += owner->choices[i].chosen ? 1u : 0u;
+    if (selected.chosen || chosen < owner->select_maximum) selected.chosen = !selected.chosen;
     Resolved message{};
     if (!resolve_message(owner->select_message_id, &message) ||
         !open_select_menu(g_app.popup_scene.anchor, ui_rect_width(g_app.popup_scene.rectangle)))
@@ -787,8 +737,7 @@ bool application_message_components_popup_action(u32 action) noexcept {
 }
 
 void application_message_components_expect_modal(u64 nonce, u64 application_id) noexcept {
-    if (!nonce || !application_id || !ensure_owner())
-        return;
+    if (!nonce || !application_id || !ensure_owner()) return;
     owner->account_scope = application_account_scope();
     owner->command_nonce = nonce;
     owner->command_application_id = application_id;
@@ -796,28 +745,22 @@ void application_message_components_expect_modal(u64 nonce, u64 application_id) 
 
 void application_message_components_gateway(GatewayClientDispatchKind kind, const MessageInteractionEvent& event,
                                             Utf8View body) noexcept {
-    if (!owner || !g_app.account_ui || application_account_scope() != owner->account_scope)
-        return;
+    if (!owner || !g_app.account_ui || application_account_scope() != owner->account_scope) return;
     if (kind == GatewayClientDispatchKind::interaction_modal_create) {
         open_modal(body);
         return;
     }
     const bool ours = (event.nonce && event.nonce == owner->nonce) ||
                       (owner->interaction_id && event.id == owner->interaction_id);
-    if (!ours || owner->phase == Phase::idle)
-        return;
-    if (kind == GatewayClientDispatchKind::interaction_create)
-        owner->interaction_id = event.id;
-    else if (kind == GatewayClientDispatchKind::interaction_success)
-        finish(false);
-    else if (kind == GatewayClientDispatchKind::interaction_failure)
-        finish(true);
+    if (!ours || owner->phase == Phase::idle) return;
+    if (kind == GatewayClientDispatchKind::interaction_create) owner->interaction_id = event.id;
+    else if (kind == GatewayClientDispatchKind::interaction_success) finish(false);
+    else if (kind == GatewayClientDispatchKind::interaction_failure) finish(true);
 }
 
 void application_message_components_message(u64 message_id) noexcept {
     // An updated component message (deferred update) ends the loading state.
-    if (owner && owner->phase == Phase::awaiting && owner->message_id == message_id)
-        finish(false);
+    if (owner && owner->phase == Phase::awaiting && owner->message_id == message_id) finish(false);
 }
 
 bool application_message_components_pending(u64 now_ms) noexcept {
@@ -826,12 +769,10 @@ bool application_message_components_pending(u64 now_ms) noexcept {
 }
 
 bool application_message_components_submit(u64 request_id, u64 now_ms) noexcept {
-    if (!application_message_components_pending(now_ms))
-        return false;
+    if (!application_message_components_pending(now_ms)) return false;
     const auto submitted =
         account_module_message_interaction(g_app.account.instance, &owner->request, request_id);
-    if (submit_busy(submitted, owner->retry_at_ms, now_ms, kBusyRetryMs))
-        return false;
+    if (submit_busy(submitted, owner->retry_at_ms, now_ms, kBusyRetryMs)) return false;
     if (!submitted.ok()) {
         log_u64(LogLevel::warning, "components", "interaction_refused", static_cast<u64>(submitted.error));
         finish(true);
@@ -843,8 +784,7 @@ bool application_message_components_submit(u64 request_id, u64 now_ms) noexcept 
 }
 
 bool application_message_components_response(const RestClientResponse& response, Utf8View) noexcept {
-    if (!owner || !owner->request_id || response.request_id != owner->request_id)
-        return true;
+    if (!owner || !owner->request_id || response.request_id != owner->request_id) return true;
     owner->request_id = 0;
     const bool ok = response.succeeded();
     if (!ok) {
@@ -861,8 +801,7 @@ void application_message_components_tick(u64 now_ms) noexcept {
         refresh_account_text(true);
         application_request_frame();
     }
-    if (!owner)
-        return;
+    if (!owner) return;
     if (application_account_scope() != owner->account_scope && (owner->phase != Phase::idle || owner->modal_active)) {
         owner->modal_active = false;
         finish(false);
@@ -872,25 +811,20 @@ void application_message_components_tick(u64 now_ms) noexcept {
         finish(false);
     if (owner->advance && !g_app.text_form) {
         owner->advance = false;
-        if (!owner->modal_active)
-            return;
+        if (!owner->modal_active) return;
         if (++owner->modal_step < owner->modal.field_count) {
             open_modal_step();
         } else {
             owner->modal_active = false;
-            if (!queue_modal_submit())
-                finish(true);
+            if (!queue_modal_submit()) finish(true);
         }
     }
 }
 
 u64 application_message_components_next_wake() noexcept {
-    if (!owner)
-        return 0;
-    if (owner->advance)
-        return 1;
-    if (owner->phase == Phase::queued)
-        return maximum<u64>(1, owner->retry_at_ms);
+    if (!owner) return 0;
+    if (owner->advance) return 1;
+    if (owner->phase == Phase::queued) return maximum<u64>(1, owner->retry_at_ms);
     return owner->phase == Phase::awaiting ? owner->deadline_ms : 0;
 }
 
@@ -898,10 +832,9 @@ void application_message_components_release() noexcept {
     media_policy.initialized = false;
     media_policy.count = 0;
     media_policy.overflow = false;
-    if (!owner)
-        return;
+    if (!owner) return;
     message_scene_set_interaction(&g_app.message_scene, {});
     owner_release(owner);
 }
 
-} // namespace maicord::app_detail
+}

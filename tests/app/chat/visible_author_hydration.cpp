@@ -111,16 +111,14 @@ bool initialize() noexcept {
 bool route(Utf8View source, GatewayClientEvent* event, ConstSlice<u8>* payload) noexcept {
     auto& f = fixture;
     GatewayEnvelope envelope{};
-    if (!gateway_decode_envelope(source, {f.structurals, 4096}, 32, &envelope).ok())
-        return false;
+    if (!gateway_decode_envelope(source, {f.structurals, 4096}, 32, &envelope).ok()) return false;
     return gateway_client_route_dispatch(envelope, {f.structurals, 4096}, 32,
                                          {f.payload, sizeof(f.payload)}, {}, 1, event, payload, gateway_test_message_scratch())
         .ok();
 }
 bool contains(ConstSlice<u64> ids, u64 id) noexcept {
     for (u32 i = 0; i < ids.count; ++i)
-        if (ids[i] == id)
-            return true;
+        if (ids[i] == id) return true;
     return false;
 }
 
@@ -219,8 +217,7 @@ void test_visible_author_hydration(void (*check)(bool, const char*) noexcept) no
 
     const bool ready = initialize();
     check(ready, "author hydration: original real message scene and member pump initialize");
-    if (!ready)
-        return;
+    if (!ready) return;
     auto& f = fixture;
     VisibleAuthorHydration phase_owner{};
     phase_owner.interest = visible_author_interest_key(f.scene, 7, 80, true);
@@ -251,8 +248,7 @@ void test_visible_author_hydration(void (*check)(bool, const char*) noexcept) no
           "author hydration: actual viewport collects normal and referenced authors only in selected "
           "channel");
     const auto* last = message_scene_layout_node(f.scene, f.scene.rows[2].author);
-    if (last)
-        f.scene.viewport.bottom = last->rectangle.top;
+    if (last) f.scene.viewport.bottom = last->rectangle.top;
     const u32 clipped_count = visible_author_ids(f.scene, 80, {visible, 100});
     check(last && !contains({visible, clipped_count}, 30) && contains({visible, clipped_count}, 20),
           "author hydration: exact clipped author rectangles exclude offscreen users");
@@ -312,8 +308,6 @@ void test_visible_author_hydration(void (*check)(bool, const char*) noexcept) no
     const u32 revision = f.members.revision;
     check(!route(malformed, &event, &payload) && f.members.revision == revision,
           "author hydration: malformed trailing chunk member rejects whole decode before model mutation");
-    // Voice participants of the selected server join the visible authors: a
-    // user in a voice channel without a cached profile or member is requested.
     static VoiceState voice_records[4]{{7, 90, 20, 0, 0}, {7, 90, 31, 0, 0}, {8, 91, 32, 0, 0}, {7, 0, 33, 0, 0}};
     VoiceStateStore voice{};
     voice.records = {voice_records, 4};

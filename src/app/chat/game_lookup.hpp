@@ -46,4 +46,4 @@ bool application_game_lookup_submit(u64 request_id, u64 now) noexcept;
 bool application_game_lookup_response(const RestClientResponse& response, Utf8View body) noexcept;
 u64 application_game_lookup_next_wake() noexcept;
 void application_game_lookup_release() noexcept;
-} // namespace maicord::app_detail
+}

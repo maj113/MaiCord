@@ -13,7 +13,6 @@ inline constexpr u32 kReactionTooltipNames = 3;
 bool application_reaction_tooltip_target(UiPoint point, u64 scope, UiTooltipTarget* target) noexcept;
 // The pointer left the pills: withdraw interest; a submitted fetch only drains.
 void application_reaction_tooltip_leave() noexcept;
-// Admits a needed reactor fetch to the history request lane.
 void application_reaction_tooltip_pump() noexcept;
 
 struct ReactionTooltipQuery {
@@ -27,4 +26,4 @@ void application_reaction_tooltip_submitted(u64 epoch) noexcept;
 void application_reaction_tooltip_failed() noexcept;
 void application_reaction_tooltip_response(const RestClientResponse& response, ConstSlice<u8> body,
                                            Slice<u32> page_scratch) noexcept;
-} // namespace maicord::app_detail
+}

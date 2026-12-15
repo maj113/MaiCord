@@ -21,4 +21,4 @@ constexpr bool read_ack_automatic_eligible(const ReadAckVisibility& view) noexce
         !view.loading_more && !view.newer_history_required && !view.catchup_required &&
         !view.resync_required && !view.idle && !view.manual_suppressed;
 }
-} // namespace maicord
+}

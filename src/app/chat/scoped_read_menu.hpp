@@ -13,4 +13,4 @@ bool application_scoped_read_menu_refresh() noexcept;
 void application_scoped_read_menu_clear() noexcept;
 // Called after modal/editor input priority and modifier/repeat checks.
 bool application_scoped_read_shortcut() noexcept;
-} // namespace maicord::app_detail
+}

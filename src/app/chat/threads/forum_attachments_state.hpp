@@ -8,19 +8,17 @@ struct ApplicationForumAttachments {
     ApplicationForumPostTicket ticket;
     MessageAttachmentDraftStore drafts;
     NativeFilePicker picker;
-    ApplicationUploadLease lease;
+    ApplicationUpload upload;
     const void* instance;
     const AccountUiRuntime* ui;
-    u64 scope, profile, self, guild, active_id, url_id;
+    u64 scope, profile, self, guild;
     u16 parent_generation;
     u8 parent_type;
-    bool closing, picker_consumed, picker_cancelled, finishing, locked, error, close_window;
-    u32 revision, status_bytes, uploaded_bytes;
+    bool closing, picker_consumed, picker_cancelled, locked, error, close_window;
+    u32 revision, status_bytes;
     char status[256];
-    char url[kHttpsUploadMaximumUrlBytes];
-    char uploaded_filename[kAttachmentUploadMaximumUploadedFilenameBytes];
     ApplicationForumAttachmentRow rows[kAttachmentUploadMaximumCount];
     ForumPostMediaSnapshot* receipt;
     GatewayMessageAttachment receipt_views[kAttachmentUploadMaximumCount];
 };
-} // namespace maicord::app_detail
+}

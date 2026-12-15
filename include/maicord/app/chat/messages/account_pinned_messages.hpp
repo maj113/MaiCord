@@ -12,4 +12,4 @@ namespace maicord {
 RestClientSubmitResult account_pinned_messages_submit(
     RestClient*, const MessagePinsRequest*, u64 request_id) noexcept;
 
-} // namespace maicord
+}

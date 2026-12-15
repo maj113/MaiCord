@@ -5,11 +5,10 @@
 namespace maicord::app_detail {
 namespace {
 u64 sync_signature;
-} // namespace
+}
 
 bool application_thread_starters_sync() noexcept {
-    if (!g_app.account_ui)
-        return false;
+    if (!g_app.account_ui) return false;
     auto& ui = *g_app.account_ui;
     const auto& messages = g_app.message_view.store;
     const auto& state = ui.chat_state;
@@ -19,19 +18,15 @@ bool application_thread_starters_sync() noexcept {
     signature = hash64_mix(signature, messages.updated);
     signature = hash64_mix(signature, messages.deleted);
     signature = hash64_mix(signature, state.channel_mutations);
-    if (signature == sync_signature)
-        return false;
+    if (signature == sync_signature) return false;
     sync_signature = signature;
-    if (!rich_store->records)
-        return false;
+    if (!rich_store->records) return false;
     bool changed = false;
     for (u32 order = 0; order < messages.count; ++order) {
         const auto* record = message_store_ordered_record(messages, order);
-        if (!record || record->delivery != MessageDeliveryState::authoritative)
-            continue;
+        if (!record || record->delivery != MessageDeliveryState::authoritative) continue;
         const auto* rich = message_rich_store_find(*rich_store, record->id);
-        if (rich && (rich->message_revision != record->revision || rich->thread.id))
-            continue;
+        if (rich && (rich->message_revision != record->revision || rich->thread.id)) continue;
         const auto* thread = chat_state_store_find_channel(state, record->id);
         if (!thread || !thread->occupied || !channel_is_thread(thread->type) ||
             thread->parent_id != record->channel_id)
@@ -49,4 +44,4 @@ bool application_thread_starters_sync() noexcept {
     }
     return changed;
 }
-} // namespace maicord::app_detail
+}

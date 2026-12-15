@@ -22,5 +22,5 @@ bool queue_message_edit() noexcept;
 bool queue_message_edit_content(u64 message_id, const Utf8View& content) noexcept;
 bool accept_message_edit_response(const RestClientResponse& response) noexcept;
 
-} // namespace app_detail
-} // namespace maicord
+}
+}

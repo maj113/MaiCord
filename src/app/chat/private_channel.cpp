@@ -16,13 +16,13 @@
 #include "maicord/app/voice/socket.hpp"
 #include "maicord/ui/chat/private_channel_title.hpp"
 #include "maicord/ui/chat/private_channel_rows.hpp"
+#include "private_preview.hpp"
 #include "maicord/ui/shell/navigation_scene.hpp"
 #include "maicord/protocol/encoding/writer.hpp"
 #include "maicord/core/log.hpp"
 #include "maicord/core/time.hpp"
 #include "../account/account_ui_runtime.hpp"
 #include "../plugins/pipeline_host.hpp"
-
 
 namespace maicord::app_detail {
 namespace {
@@ -88,18 +88,17 @@ Utf8View error_text(const PrivateChannelActionController& c) noexcept {
     case PrivateChannelActionKind::accept_request: return utf8_literal("Couldn't accept the message request.");
     case PrivateChannelActionKind::ignore_request: return utf8_literal("Couldn't ignore the message request.");
     case PrivateChannelActionKind::acknowledge_safety: return utf8_literal("Couldn't dismiss the warning.");
-    default: return utf8_literal("Something went wrong. Try again.");
+    default: return utf8_literal("That did not work. Try again.");
     }
 }
-} // namespace
+}
 
 bool application_private_channel_pending(u64 now_ms) noexcept {
     if (!scope_current()) return false;
     // Ring once the voice connection is up, when the call exists server-side.
     if (g_private.ring_channel) {
         const auto& session = g_app.account_ui->voice_session;
-        if (now_ms >= g_private.ring_deadline_ms)
-            g_private.ring_channel = 0;
+        if (now_ms >= g_private.ring_deadline_ms) g_private.ring_channel = 0;
         else if (session.channel_id == g_private.ring_channel && session.socket_phase == VoiceSocketPhase::open &&
                  private_channel_begin_ring(&g_private.controller, state(), g_private.ring_channel, false))
             g_private.ring_channel = 0;
@@ -137,7 +136,7 @@ bool application_private_channel_response(const RestClientResponse& response, Ut
     const u64 selected = ui.chat_state.selected_channel_id;
     if (!private_channel_action_accept(&g_private.controller, &ui.chat_state, &ui.user_store, response, body,
                                        {ui.message_history_object_structurals, kMessageHistoryObjectStructuralCount},
-                                       {reinterpret_cast<char*>(ui.event_payload_scratch),
+                                       {reinterpret_cast<char*>(ui.transient_scratch),
                                         kGatewayClientDispatchPayloadCapacity},
                                        {ui.guild_id_scratch, kChatStateGuildCapacity}))
         return true;
@@ -150,12 +149,10 @@ bool application_private_channel_response(const RestClientResponse& response, Ut
         }
         return application_private_channel_present_error();
     }
-    if (g_private.controller.phase == PrivateChannelActionPhase::queued)
-        return true;
+    if (g_private.controller.phase == PrivateChannelActionPhase::queued) return true;
     if (kind == PrivateChannelActionKind::create || kind == PrivateChannelActionKind::leave ||
         kind == PrivateChannelActionKind::ignore_request || kind == PrivateChannelActionKind::accept_request ||
         selected != ui.chat_state.selected_channel_id) {
-        // The last request handled returns the list to conversations.
         if (g_private.requests_mode && !application_private_channel_request_count())
             g_private.requests_mode = false;
         return private_navigation_changed();
@@ -190,6 +187,10 @@ bool application_private_channel_title_hit(float x, float y) noexcept {
 bool application_private_channel_picker(u64 channel_id) noexcept {
     if (!scope_current()) return false;
     if (channel_id && !private_channel_capacity_left(state(), channel_id)) return true;
+#if defined(MAICORD_TOUCH_SHELL)
+    // Home's new message button opens Discord's New Message page; its New Group link is the picker for a new group.
+    if (!channel_id) return application_quick_switcher_open_new_message();
+#endif
     return application_quick_switcher_open_picker(channel_id);
 }
 bool application_private_channel_rename(u64 channel_id) noexcept {
@@ -236,7 +237,6 @@ bool application_private_channel_leave(u64 channel_id, bool silent) noexcept {
 
 u32 application_private_channel_menu_items(u64 channel_id, Slice<PopupItem> output) noexcept {
     if (!scope_current() || !private_channel_member_count(state(), channel_id)) return 0;
-    // A message request offers its two answers instead of group actions.
     const auto* record = state().private_channels ? private_channel_store_find(*state().private_channels, channel_id)
                                                   : nullptr;
     if (record && private_channel_is_request(*record)) {
@@ -250,7 +250,6 @@ u32 application_private_channel_menu_items(u64 channel_id, Slice<PopupItem> outp
     }
     const bool group = private_channel_is_group(state(), channel_id);
     const bool add = private_channel_capacity_left(state(), channel_id) != 0;
-    // Pin to top while the pinned list has room, else Unpin and the moves past the shown neighbours.
     const ConstSlice<u64> pinned = application_channel_memory_pinned();
     const bool is_pinned = channel_memory_pin_index(pinned, channel_id) < pinned.count;
     const bool pin = is_pinned || pinned.count < kChannelMemoryPinCapacity;
@@ -305,8 +304,7 @@ bool application_private_channel_menu_action(u32 action, u64 owner_id, bool shif
         }
         if (action == popup_action_private_call_decline) {
             *applied = private_channel_begin_ring(&g_private.controller, state(), call, true);
-        } else
-            *applied = application_voice_join(0, call) && application_navigate_known_message(call, 0);
+        } else *applied = application_voice_join(0, call) && application_navigate_known_message(call, 0);
         return true;
     }
     if (action == popup_action_private_notice_dismiss && g_app.popup_owner_kind == PopupOwnerKind::private_notice) {
@@ -339,7 +337,6 @@ bool application_private_channel_menu_action(u32 action, u64 owner_id, bool shif
     if (!channel_owner || (action != popup_action_private_add_people && action != popup_action_private_rename &&
                            action != popup_action_private_leave))
         return false;
-    // Forms and the picker replace the menu.
     if (!dismiss_popup()) {
         *applied = false;
         return true;
@@ -354,6 +351,10 @@ const UiPrivateRowSource* application_private_channel_rows() noexcept {
     if (!g_app.account_ui) return nullptr;
     source = {&g_app.account_ui->chat_state, &g_app.account_ui->user_store, application_friends_relationships(),
               &g_app.account_ui->typing_store, &g_app.account_ui->text_measure_cache, &g_app.popup_scene};
+#if defined(MAICORD_TOUCH_SHELL)
+    source.now_ms = clock_unix_milliseconds();
+    source.previews = application_private_previews();
+#endif
     return &source;
 }
 bool application_private_channel_row_close(u64 channel_id, float x, float y) noexcept {
@@ -368,10 +369,8 @@ bool application_private_channel_row_close(u64 channel_id, float x, float y) noe
         auto target = layout ? ui_private_row_close_rectangle(layout->rectangle) : UiRect{};
         target = {target.left - 4, target.top - 4, target.right + 4, target.bottom + 4};
         if (!ui_rect_contains(target, x, y)) return false;
-        if (channel->type == 1)
-            queue_private_conversation(PrivateConversationOperation::close, channel_id);
-        else
-            application_private_channel_leave(channel_id, false);
+        if (channel->type == 1) queue_private_conversation(PrivateConversationOperation::close, channel_id);
+        else application_private_channel_leave(channel_id, false);
         return true;
     }
     return false;
@@ -386,8 +385,7 @@ bool application_private_channel_dismiss_safety(u64 channel_id) noexcept {
     return scope_current() && private_channel_begin_dismiss_safety(&g_private.controller, state(), channel_id);
 }
 void application_private_channel_navigation(NavigationView* view) noexcept {
-    if (!g_app.account_ui)
-        return;
+    if (!g_app.account_ui) return;
     // The channel memory bumps requests_revision when the pinned list changes.
     view->pinned_conversations = application_channel_memory_pinned();
     static u32 published_store_revision;
@@ -395,8 +393,7 @@ void application_private_channel_navigation(NavigationView* view) noexcept {
     const u32 count = application_private_channel_request_count();
     const bool requests = scope_current() && g_private.requests_mode;
     const bool mode = requests && count;
-    if (requests && !count)
-        g_private.requests_mode = false;
+    if (requests && !count) g_private.requests_mode = false;
     const u32 revision = store ? store->revision : 0;
     if (view->requests_row != (count != 0) || view->requests_mode != mode || view->request_count != count ||
         published_store_revision != revision) {
@@ -408,8 +405,7 @@ void application_private_channel_navigation(NavigationView* view) noexcept {
     }
 }
 void application_private_channel_set_requests_mode(bool requests) noexcept {
-    if (scope_current())
-        g_private.requests_mode = requests;
+    if (scope_current()) g_private.requests_mode = requests;
 }
 u64 application_private_channel_next_wake() noexcept {
     if (!scope_current()) return 0;
@@ -419,14 +415,12 @@ u64 application_private_channel_next_wake() noexcept {
                                                                : 0;
 }
 u32 application_private_channel_request_count() noexcept {
-    if (!g_app.account_ui || !state().private_channels)
-        return 0;
+    if (!g_app.account_ui || !state().private_channels) return 0;
     const PrivateRequestCounts counts = private_channel_store_request_counts(*state().private_channels);
     return counts.pending + counts.spam;
 }
 bool application_private_channel_request_busy(u64 channel_id) noexcept {
-    if (!scope_current())
-        return false;
+    if (!scope_current()) return false;
     const auto& c = g_private.controller;
     const auto kind = c.request.kind;
     const bool request = kind == PrivateChannelActionKind::accept_request ||
@@ -440,13 +434,27 @@ void application_private_channel_gateway(const GatewayClientEvent& event) noexce
     if (!scope_current()) return;
     const u64 shown = g_private.prompt_shown ? g_private.prompt.channel_id : 0;
     if (!private_call_observe(&g_private.prompt, state(), event, g_app.account_ui->voice_session.channel_id)) return;
-    // A prompt for a call that ended or was answered elsewhere closes itself.
     if (shown && g_app.popup_scene.active && g_app.popup_owner_kind == PopupOwnerKind::private_notice &&
         g_app.popup_scene.owner_id == shown)
         dismiss_popup();
     g_private.prompt_shown = false;
     application_request_frame();
 }
+#if defined(__ANDROID__)
+u64 application_private_call_ringing() noexcept {
+    return scope_current() ? g_private.prompt.channel_id : 0;
+}
+bool application_private_call_answer(u64 channel_id, bool join) noexcept {
+    if (!scope_current() || !channel_id || g_private.prompt.channel_id != channel_id) return false;
+    if (g_private.prompt_shown && g_app.popup_scene.active && g_app.popup_owner_kind == PopupOwnerKind::private_notice &&
+        g_app.popup_scene.owner_id == channel_id)
+        dismiss_popup();
+    reset_value(&g_private.prompt);
+    g_private.prompt_shown = false;
+    return join ? application_voice_join(0, channel_id) && application_navigate_known_message(channel_id, 0)
+                : private_channel_begin_ring(&g_private.controller, state(), channel_id, true);
+}
+#endif
 bool application_private_channel_present_error() noexcept {
     if (!scope_current() || g_app.popup_scene.active || g_app.text_form ||
         (g_app.profile && g_app.profile->scene.active))
@@ -478,4 +486,4 @@ bool application_private_channel_present_error() noexcept {
     c.feedback_shown = true;
     return refresh_account_frame();
 }
-} // namespace maicord::app_detail
+}

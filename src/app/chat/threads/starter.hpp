@@ -5,4 +5,4 @@ namespace maicord::app_detail {
 // message under the same parent. Runs when the message or channel stores changed. Returns true when a rich record
 // changed.
 bool application_thread_starters_sync() noexcept;
-} // namespace maicord::app_detail
+}

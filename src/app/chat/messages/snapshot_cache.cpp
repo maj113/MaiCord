@@ -27,9 +27,7 @@ namespace {
 
 inline constexpr u32 kScratchItemUnits = 64;
 
-u32 align8(u32 value) noexcept {
-    return (value + 7u) & ~7u;
-}
+u32 align8(u32 value) noexcept { return (value + 7u) & ~7u; }
 
 MessageSnapshotRow* row_at(MessageSnapshotCache* cache, u32 offset) noexcept {
     return reinterpret_cast<MessageSnapshotRow*>(cache->pool.base + offset);
@@ -49,14 +47,12 @@ inline ConstSlice<u8> row_rich(const MessageSnapshotRow& row) noexcept {
 
 MessageSnapshotEntry* find_entry(MessageSnapshotCache* cache, u64 channel_id) noexcept {
     for (auto& entry : cache->entries)
-        if (entry.occupied && entry.channel_id == channel_id)
-            return &entry;
+        if (entry.occupied && entry.channel_id == channel_id) return &entry;
     return nullptr;
 }
 
 bool pool_reserve(MessageSnapshotCache* cache, u32 used) noexcept {
-    if (used > cache->budget)
-        return false;
+    if (used > cache->budget) return false;
     if (!cache->pool.base && !arena_initialize(&cache->pool, cache->budget, 0, 64 * 1024, ArenaTag::messages))
         return false;
     if (used > cache->pool.offset && !arena_allocate(&cache->pool, used - cache->pool.offset, 1))
@@ -66,8 +62,7 @@ bool pool_reserve(MessageSnapshotCache* cache, u32 used) noexcept {
 
 void release_memory(MessageSnapshotCache* cache) noexcept {
     arena_release(&cache->pool);
-    if (cache->scratch)
-        message_rich_store_release(&cache->scratch->rich);
+    if (cache->scratch) message_rich_store_release(&cache->scratch->rich);
     arena_release(&cache->scratch_arena);
     cache->scratch = nullptr;
     cache->used = 0;
@@ -79,8 +74,7 @@ bool resize_region(MessageSnapshotCache* cache, MessageSnapshotEntry* entry, u32
     const u32 tail = cache->used - end;
     if (new_bytes > entry->bytes) {
         const u32 grow = new_bytes - entry->bytes;
-        if (!pool_reserve(cache, cache->used + grow))
-            return false;
+        if (!pool_reserve(cache, cache->used + grow)) return false;
         copy_bytes(cache->pool.base + end + grow, cache->pool.base + end, tail);
         cache->used += grow;
     } else {
@@ -98,15 +92,13 @@ bool resize_region(MessageSnapshotCache* cache, MessageSnapshotEntry* entry, u32
 void remove_entry(MessageSnapshotCache* cache, MessageSnapshotEntry* entry) noexcept {
     resize_region(cache, entry, 0);
     reset_value<MessageSnapshotEntry>(entry);
-    if (message_snapshot_cache_count(*cache) == 0)
-        release_memory(cache);
+    if (message_snapshot_cache_count(*cache) == 0) release_memory(cache);
 }
 
 inline MessageSnapshotEntry* victim(MessageSnapshotCache* cache, const MessageSnapshotEntry* protect) noexcept {
     MessageSnapshotEntry* selected = nullptr;
     for (auto& entry : cache->entries) {
-        if (!entry.occupied || &entry == protect)
-            continue;
+        if (!entry.occupied || &entry == protect) continue;
         if (!selected || (entry.speculative && !selected->speculative) ||
             (entry.speculative == selected->speculative && entry.used_tick < selected->used_tick))
             selected = &entry;
@@ -116,19 +108,16 @@ inline MessageSnapshotEntry* victim(MessageSnapshotCache* cache, const MessageSn
 
 MessageSnapshotEntry* free_entry(MessageSnapshotCache* cache) noexcept {
     for (auto& entry : cache->entries)
-        if (!entry.occupied)
-            return &entry;
+        if (!entry.occupied) return &entry;
     return nullptr;
 }
 
 bool make_room(MessageSnapshotCache* cache, u32 bytes, const MessageSnapshotEntry* protect,
                bool need_entry) noexcept {
     for (;;) {
-        if ((!need_entry || free_entry(cache)) && bytes <= cache->budget - cache->used)
-            return true;
+        if ((!need_entry || free_entry(cache)) && bytes <= cache->budget - cache->used) return true;
         MessageSnapshotEntry* evicted = victim(cache, protect);
-        if (!evicted)
-            return false;
+        if (!evicted) return false;
         remove_entry(cache, evicted);
     }
 }
@@ -169,8 +158,7 @@ MessageInput row_input(const MessageSnapshotRow& row, u64 channel_id) noexcept {
 }
 
 MessageSnapshotScratch* scratch(MessageSnapshotCache* cache) noexcept {
-    if (cache->scratch)
-        return cache->scratch;
+    if (cache->scratch) return cache->scratch;
     if (!arena_initialize(&cache->scratch_arena, sizeof(MessageSnapshotScratch), 0, 64 * 1024, ArenaTag::messages))
         return nullptr;
     auto* value = arena_allocate<MessageSnapshotScratch>(&cache->scratch_arena);
@@ -183,8 +171,7 @@ MessageSnapshotScratch* scratch(MessageSnapshotCache* cache) noexcept {
         !message_rich_store_initialize(&value->rich, {value->rich_records, 2}, {value->rich_order, 2},
                                        {value->rich_text, 2 * kMessageSnapshotRichBankBytes}) ||
         !message_timeline_bind_rich_store(&value->timeline, &value->rich)) {
-        if (value)
-            message_rich_store_release(&value->rich);
+        if (value) message_rich_store_release(&value->rich);
         arena_release(&cache->scratch_arena);
         return nullptr;
     }
@@ -192,18 +179,13 @@ MessageSnapshotScratch* scratch(MessageSnapshotCache* cache) noexcept {
     return value;
 }
 
-const MessageRecord* ordered_record(const MessageStore& store, u32 index) noexcept {
-    return message_store_ordered_record(store, index);
-}
-
 void scratch_clear(MessageSnapshotScratch* value) noexcept {
-    if (const MessageRecord* record = ordered_record(value->store, 0)) {
+    if (const MessageRecord* record = message_store_ordered_record(value->store, 0)) {
         const u64 id = record->id;
         message_rich_store_delete(&value->rich, id);
         message_store_delete(&value->store, id);
     }
-    if (value->list.count)
-        ui_variable_list_remove(&value->list, 0, 1);
+    if (value->list.count) ui_variable_list_remove(&value->list, 0, 1);
 }
 
 bool scratch_load(MessageSnapshotScratch* value, const MessageSnapshotRow& row, u64 channel_id) noexcept {
@@ -228,61 +210,88 @@ bool find_row(const MessageSnapshotCache& cache, const MessageSnapshotEntry& ent
             *offset = cursor;
             return true;
         }
-        if (row->id > message_id)
-            return false;
+        if (row->id > message_id) return false;
         cursor += row->bytes;
     }
     return false;
 }
 
-// Replaces one row's bytes inside the entry region.
 bool splice_row(MessageSnapshotCache* cache, MessageSnapshotEntry* entry, u32 offset, u32 new_bytes) noexcept {
     const u32 old_bytes = row_at(cache, offset)->bytes;
     const u32 relative = offset - entry->offset;
     const u32 after = entry->bytes - relative - old_bytes;
-    if (new_bytes > old_bytes) {
-        const u32 grow = new_bytes - old_bytes;
-        if (!make_room(cache, grow, entry, false) || !resize_region(cache, entry, entry->bytes + grow))
-            return false;
-        u8* row = cache->pool.base + entry->offset + relative;
-        copy_bytes(row + new_bytes, row + old_bytes, after);
-    } else {
-        u8* row = cache->pool.base + entry->offset + relative;
-        copy_bytes(row + new_bytes, row + old_bytes, after);
-        resize_region(cache, entry, entry->bytes - (old_bytes - new_bytes));
-    }
+    if (new_bytes > old_bytes && (!make_room(cache, new_bytes - old_bytes, entry, false) ||
+                                  !resize_region(cache, entry, entry->bytes + (new_bytes - old_bytes))))
+        return false;
+    u8* row = cache->pool.base + entry->offset + relative;
+    copy_bytes(row + new_bytes, row + old_bytes, after);
+    if (new_bytes < old_bytes) resize_region(cache, entry, entry->bytes - (old_bytes - new_bytes));
     return true;
 }
 
 // Writes the single scratch row back over the entry row at offset.
 bool scratch_store_row(MessageSnapshotCache* cache, MessageSnapshotEntry* entry, u32 offset,
                        MessageSnapshotScratch* value) noexcept {
-    const MessageRecord* record = ordered_record(value->store, 0);
+    const MessageRecord* record = message_store_ordered_record(value->store, 0);
     u32 rich_bytes = 0;
-    if (!record || !record_rich_bytes(&value->rich, *record, &rich_bytes))
-        return false;
+    if (!record || !record_rich_bytes(&value->rich, *record, &rich_bytes)) return false;
     const Utf8View content = message_store_content(value->store, message_store_ordered_handle(value->store, 0));
     const u32 item_units = row_at(cache, offset)->item_units;
     const u32 bytes = row_bytes(content.bytes, rich_bytes);
     const u32 relative = offset - entry->offset;
-    if (!splice_row(cache, entry, offset, bytes))
-        return false;
+    if (!splice_row(cache, entry, offset, bytes)) return false;
     return write_row(cache->pool.base + entry->offset + relative, bytes, *record, content, &value->rich,
                      rich_bytes, item_units);
 }
 
 bool delete_row(MessageSnapshotCache* cache, MessageSnapshotEntry* entry, u64 message_id) noexcept {
     u32 offset = 0;
-    if (!find_row(*cache, *entry, message_id, &offset))
-        return false;
+    if (!find_row(*cache, *entry, message_id, &offset)) return false;
     splice_row(cache, entry, offset, 0);
     --entry->count;
-    if (entry->anchor_id == message_id)
-        entry->anchor_units = 0;
+    if (entry->anchor_id == message_id) entry->anchor_units = 0;
     return true;
 }
 
-} // namespace
+// Drops the channel's old entry and makes room for `total` bytes of rows at *offset; null when they do not fit.
+MessageSnapshotEntry* reserve_entry(MessageSnapshotCache* cache, u64 channel_id, u64 total, u32* offset) noexcept {
+    message_snapshot_cache_drop(cache, channel_id);
+    if (total > cache->budget / 2 || !make_room(cache, static_cast<u32>(total), nullptr, true))
+        return nullptr;
+    MessageSnapshotEntry* entry = free_entry(cache);
+    *offset = cache->used;
+    return entry && pool_reserve(cache, *offset + static_cast<u32>(total)) ? entry : nullptr;
+}
+
+// Publishes the rows written at `offset` as the channel's entry.
+void claim_entry(MessageSnapshotCache* cache, MessageSnapshotEntry* entry, u64 channel_id, u64 newest_id, u32 offset,
+                 u64 total, u32 count) noexcept {
+    reset_value<MessageSnapshotEntry>(entry);
+    entry->channel_id = channel_id;
+    entry->newest_id = newest_id;
+    entry->used_tick = ++cache->tick;
+    entry->offset = offset;
+    entry->bytes = static_cast<u32>(total);
+    entry->count = count;
+    entry->occupied = true;
+    cache->used = offset + static_cast<u32>(total);
+}
+
+// Loads a cached row into the scratch timeline, lets `change` edit it and writes it back. A row that cannot take the
+// change drops its whole entry.
+template <class Change>
+void rewrite_row(MessageSnapshotCache* cache, u64 channel_id, u64 message_id, Change change) noexcept {
+    MessageSnapshotEntry* entry = find_entry(cache, channel_id);
+    u32 offset = 0;
+    if (!entry || !find_row(*cache, *entry, message_id, &offset)) return;
+    MessageSnapshotScratch* value = scratch(cache);
+    const bool applied = value && scratch_load(value, *row_at(*cache, offset), entry->channel_id) && change(value) &&
+                         scratch_store_row(cache, entry, offset, value);
+    if (value) scratch_clear(value);
+    if (!applied && (entry = find_entry(cache, channel_id)) != nullptr) remove_entry(cache, entry);
+}
+
+}
 
 void message_snapshot_cache_initialize(MessageSnapshotCache* cache, u32 budget_bytes) noexcept {
     reset_value<MessageSnapshotCache>(cache);
@@ -290,8 +299,7 @@ void message_snapshot_cache_initialize(MessageSnapshotCache* cache, u32 budget_b
 }
 
 void message_snapshot_cache_release(MessageSnapshotCache* cache) noexcept {
-    for (auto& entry : cache->entries)
-        reset_value<MessageSnapshotEntry>(&entry);
+    for (auto& entry : cache->entries) reset_value<MessageSnapshotEntry>(&entry);
     release_memory(cache);
 }
 
@@ -300,24 +308,21 @@ void message_snapshot_cache_drop(MessageSnapshotCache* cache, u64 channel_id) no
         remove_entry(cache, entry);
 }
 
-void message_snapshot_cache_prune(MessageSnapshotCache* cache, bool (*keep)(void*, u64), void* context) noexcept {
+void message_snapshot_cache_prune(MessageSnapshotCache* cache, bool (*keep)(u64)) noexcept {
     for (auto& entry : cache->entries)
-        if (entry.occupied && !keep(context, entry.channel_id))
-            remove_entry(cache, &entry);
+        if (entry.occupied && !keep(entry.channel_id)) remove_entry(cache, &entry);
 }
 
 const MessageSnapshotEntry* message_snapshot_cache_find(const MessageSnapshotCache& cache,
                                                         u64 channel_id) noexcept {
     for (const auto& entry : cache.entries)
-        if (entry.occupied && entry.channel_id == channel_id && channel_id)
-            return &entry;
+        if (entry.occupied && entry.channel_id == channel_id && channel_id) return &entry;
     return nullptr;
 }
 
 u32 message_snapshot_cache_count(const MessageSnapshotCache& cache) noexcept {
     u32 count = 0;
-    for (const auto& entry : cache.entries)
-        count += entry.occupied;
+    for (const auto& entry : cache.entries) count += entry.occupied;
     return count;
 }
 
@@ -332,33 +337,24 @@ bool message_snapshot_cache_capture(MessageSnapshotCache* cache, const MessageTi
     u32 count = 0;
     u64 newest = 0;
     for (u32 index = 0; index < store.count; ++index) {
-        const MessageRecord* record = ordered_record(store, index);
-        if (!record || record->channel_id != input.channel_id)
-            return false;
-        if (record->delivery != MessageDeliveryState::authoritative)
-            continue;
+        const MessageRecord* record = message_store_ordered_record(store, index);
+        if (!record || record->channel_id != input.channel_id) return false;
+        if (record->delivery != MessageDeliveryState::authoritative) continue;
         u32 rich_bytes = 0;
-        if (!record_rich_bytes(rich, *record, &rich_bytes))
-            return false;
+        if (!record_rich_bytes(rich, *record, &rich_bytes)) return false;
         total += row_bytes(record->content_bytes, rich_bytes);
         newest = record->id;
         ++count;
     }
-    if (!count)
-        return false;
-    message_snapshot_cache_drop(cache, input.channel_id);
-    if (total > cache->budget / 2 || !make_room(cache, static_cast<u32>(total), nullptr, true))
-        return false;
-    MessageSnapshotEntry* entry = free_entry(cache);
-    const u32 offset = cache->used;
-    if (!entry || !pool_reserve(cache, offset + static_cast<u32>(total)))
-        return false;
+    if (!count) return false;
+    u32 offset = 0;
+    MessageSnapshotEntry* entry = reserve_entry(cache, input.channel_id, total, &offset);
+    if (!entry) return false;
     u32 cursor = offset;
     for (u32 index = 0; index < store.count; ++index) {
         const MessageHandle handle = message_store_ordered_handle(store, index);
         const MessageRecord* record = message_store_resolve(store, handle);
-        if (record->delivery != MessageDeliveryState::authoritative)
-            continue;
+        if (record->delivery != MessageDeliveryState::authoritative) continue;
         u32 rich_bytes = 0;
         record_rich_bytes(rich, *record, &rich_bytes);
         const Utf8View content = message_store_content(store, handle);
@@ -368,34 +364,24 @@ bool message_snapshot_cache_capture(MessageSnapshotCache* cache, const MessageTi
             return false;
         cursor += bytes;
     }
-    reset_value<MessageSnapshotEntry>(entry);
-    entry->channel_id = input.channel_id;
-    entry->newest_id = newest;
+    claim_entry(cache, entry, input.channel_id, newest, offset, total, count);
     entry->older_cursor = input.older_cursor;
-    entry->used_tick = ++cache->tick;
-    entry->offset = offset;
-    entry->bytes = static_cast<u32>(total);
-    entry->count = count;
-    entry->occupied = true;
     entry->follow_bottom = timeline.follow_bottom;
     entry->live_edge = input.live_edge;
     entry->older_exhausted = input.older_exhausted;
     entry->speculative = input.speculative;
-    cache->used = offset + static_cast<u32>(total);
     if (!timeline.follow_bottom) {
         if (const UiScrollAnchor anchor = ui_variable_list_capture_anchor(*timeline.list, timeline.scroll_units);
             anchor.valid) {
             for (u32 index = anchor.index; index < store.count; ++index) {
-                const MessageRecord* record = ordered_record(store, index);
-                if (record->delivery != MessageDeliveryState::authoritative)
-                    continue;
+                const MessageRecord* record = message_store_ordered_record(store, index);
+                if (record->delivery != MessageDeliveryState::authoritative) continue;
                 entry->anchor_id = record->id;
                 entry->anchor_units = index == anchor.index ? anchor.within_item_units : 0;
                 break;
             }
         }
-        if (!entry->anchor_id)
-            entry->follow_bottom = true;
+        if (!entry->anchor_id) entry->follow_bottom = true;
     }
     return true;
 }
@@ -408,14 +394,10 @@ bool message_snapshot_cache_capture_page(MessageSnapshotCache* cache, u64 channe
     if (!cache->budget || !channel_id || !messages.count || !messages.data || !default_item_units)
         return false;
     MessageSnapshotScratch* value = scratch(cache);
-    if (!value)
-        return false;
-    // Each message passes through the canonical history apply on one scratch
-    // row: once to size the entry, once to write it.
+    if (!value) return false;
     const auto stage = [&](const GatewayMessageEvent& message, u32* rich_bytes) noexcept {
         scratch_clear(value);
-        if (message.channel_id != channel_id)
-            return false;
+        if (message.channel_id != channel_id) return false;
         // A snapshot restore is not followed by a refetch of the same page, so
         // a message that history apply would degrade (left out, or rich data
         // dropped) must not be captured; the channel then loads from REST.
@@ -423,7 +405,8 @@ bool message_snapshot_cache_capture_page(MessageSnapshotCache* cache, u64 channe
             &value->timeline, {&message, 1}, MessageHistoryDirection::newer, empty_content_availability);
         return applied.ok() && !applied.skipped && !applied.rich_skipped &&
                message_history_apply_mention_flags(&value->timeline, state, {&message, 1}) &&
-               value->store.count == 1 && record_rich_bytes(&value->rich, *ordered_record(value->store, 0), rich_bytes);
+               value->store.count == 1 &&
+               record_rich_bytes(&value->rich, *message_store_ordered_record(value->store, 0), rich_bytes);
     };
     u64 total = 0;
     for (u32 index = 0; index < messages.count; ++index) {
@@ -437,13 +420,9 @@ bool message_snapshot_cache_capture_page(MessageSnapshotCache* cache, u64 channe
     }
     scratch_clear(value);
     // Dropping or evicting the last entry releases the scratch with the pool.
-    message_snapshot_cache_drop(cache, channel_id);
-    if (total > cache->budget / 2 || !make_room(cache, static_cast<u32>(total), nullptr, true))
-        return false;
-    MessageSnapshotEntry* entry = free_entry(cache);
-    const u32 offset = cache->used;
-    if (!entry || !pool_reserve(cache, offset + static_cast<u32>(total)) || !(value = scratch(cache)))
-        return false;
+    u32 offset = 0;
+    MessageSnapshotEntry* entry = reserve_entry(cache, channel_id, total, &offset);
+    if (!entry || !(value = scratch(cache))) return false;
     u32 cursor = offset;
     for (u32 index = messages.count; index != 0; --index) {
         u32 rich_bytes = 0;
@@ -460,20 +439,12 @@ bool message_snapshot_cache_capture_page(MessageSnapshotCache* cache, u64 channe
         cursor += bytes;
     }
     scratch_clear(value);
-    reset_value<MessageSnapshotEntry>(entry);
-    entry->channel_id = channel_id;
-    entry->newest_id = messages[0].id;
+    claim_entry(cache, entry, channel_id, messages[0].id, offset, total, messages.count);
     entry->older_cursor = exhausted ? messages[messages.count - 1].id : 0;
-    entry->used_tick = ++cache->tick;
-    entry->offset = offset;
-    entry->bytes = static_cast<u32>(total);
-    entry->count = messages.count;
-    entry->occupied = true;
     entry->follow_bottom = true;
     entry->live_edge = true;
     entry->older_exhausted = exhausted;
     entry->speculative = true;
-    cache->used = offset + static_cast<u32>(total);
     return true;
 }
 
@@ -483,8 +454,7 @@ MessageSnapshotRestoreResult message_snapshot_cache_restore(MessageSnapshotCache
     MessageSnapshotRestoreResult result{};
     result.status = MessageSnapshotRestoreStatus::missing;
     MessageSnapshotEntry* entry = find_entry(cache, channel_id);
-    if (!entry)
-        return result;
+    if (!entry) return result;
     const bool missed_tail = entry->live_edge && !entry->creates && channel_last_message_id > entry->newest_id;
     if (entry->creates >= gap_limit || missed_tail) {
         remove_entry(cache, entry);
@@ -494,8 +464,7 @@ MessageSnapshotRestoreResult message_snapshot_cache_restore(MessageSnapshotCache
     result.status = MessageSnapshotRestoreStatus::failed;
     if (!timeline->store || !timeline->list || timeline->store->count || timeline->list->count ||
         entry->count > timeline->store->capacity || entry->count > timeline->list->capacity) {
-        if (timeline->store && timeline->list)
-            message_timeline_reset(timeline);
+        if (timeline->store && timeline->list) message_timeline_reset(timeline);
         remove_entry(cache, entry);
         return result;
     }
@@ -542,7 +511,6 @@ MessageSnapshotRestoreResult message_snapshot_cache_restore(MessageSnapshotCache
     result.count = entry->count;
     result.older_cursor = entry->older_cursor;
     result.older_exhausted = entry->older_exhausted;
-    result.live_edge = entry->live_edge;
     // The live timeline now owns this channel; a later capture replaces it.
     remove_entry(cache, entry);
     return result;
@@ -552,8 +520,7 @@ void message_snapshot_cache_observe(MessageSnapshotCache* cache, const GatewayCl
                                     ConstSlice<u8> payload, Slice<u64> bulk_ids, u64 self_user_id,
                                     MessageContentAvailability content_availability) noexcept {
     // Every entry holds at least one row, so the pool is empty exactly when no entry is occupied.
-    if (!cache->used)
-        return;
+    if (!cache->used) return;
     switch (event.dispatch_kind) {
     case GatewayClientDispatchKind::message_create:
         if (MessageSnapshotEntry* entry = find_entry(cache, event.message.channel_id))
@@ -564,8 +531,7 @@ void message_snapshot_cache_observe(MessageSnapshotCache* cache, const GatewayCl
         MessageSnapshotEntry* entry = gateway_client_event_as_message_delete(event, payload, &message)
                                           ? find_entry(cache, message.channel_id)
                                           : nullptr;
-        if (entry && delete_row(cache, entry, message.id) && !entry->count)
-            remove_entry(cache, entry);
+        if (entry && delete_row(cache, entry, message.id) && !entry->count) remove_entry(cache, entry);
         return;
     }
     case GatewayClientDispatchKind::message_bulk_delete: {
@@ -575,61 +541,36 @@ void message_snapshot_cache_observe(MessageSnapshotCache* cache, const GatewayCl
                                           : nullptr;
         for (u32 index = 0; entry && index < message.id_count; ++index)
             delete_row(cache, entry, bulk_ids[index]);
-        if (entry && !entry->count)
-            remove_entry(cache, entry);
+        if (entry && !entry->count) remove_entry(cache, entry);
         return;
     }
-    case GatewayClientDispatchKind::message_update: {
-        MessageSnapshotEntry* entry = find_entry(cache, event.message.channel_id);
-        u32 offset = 0;
-        if (!entry || !find_row(*cache, *entry, event.message.id, &offset))
-            return;
-        MessageSnapshotScratch* value = scratch(cache);
-        const bool applied =
-            value && scratch_load(value, *row_at(*cache, offset), entry->channel_id) &&
-            message_timeline_apply(&value->timeline, event, payload, bulk_ids, content_availability).ok() &&
-            value->store.count == 1 && scratch_store_row(cache, entry, offset, value);
-        if (value)
-            scratch_clear(value);
-        if (!applied && (entry = find_entry(cache, event.message.channel_id)) != nullptr)
-            remove_entry(cache, entry);
+    case GatewayClientDispatchKind::message_update:
+        rewrite_row(cache, event.message.channel_id, event.message.id, [&](MessageSnapshotScratch* value) noexcept {
+            return message_timeline_apply(&value->timeline, event, payload, bulk_ids, content_availability).ok() &&
+                   value->store.count == 1;
+        });
         return;
-    }
     case GatewayClientDispatchKind::message_reaction_add:
     case GatewayClientDispatchKind::message_reaction_remove:
     case GatewayClientDispatchKind::message_reaction_remove_all:
     case GatewayClientDispatchKind::message_reaction_remove_emoji: {
         GatewayMessageReactionEvent reaction{};
-        if (!gateway_client_event_as_message_reaction(event, payload, &reaction))
-            return;
-        MessageSnapshotEntry* entry = find_entry(cache, reaction.channel_id);
-        u32 offset = 0;
-        if (!entry || !find_row(*cache, *entry, reaction.message_id, &offset))
-            return;
+        if (!gateway_client_event_as_message_reaction(event, payload, &reaction)) return;
         const MessageRichReactionMutation mutation = message_reaction_mutation(reaction, self_user_id);
-        MessageSnapshotScratch* value = scratch(cache);
-        bool applied = value && scratch_load(value, *row_at(*cache, offset), entry->channel_id);
-        if (applied) {
-            const MessageRecord* record = ordered_record(value->store, 0);
-            applied = record &&
-                      message_rich_store_mutate_reaction(&value->rich, reaction.message_id, record->revision, mutation)
-                          .ok() &&
-                      scratch_store_row(cache, entry, offset, value);
-        }
-        if (value)
-            scratch_clear(value);
-        if (!applied && (entry = find_entry(cache, reaction.channel_id)) != nullptr)
-            remove_entry(cache, entry);
+        rewrite_row(cache, reaction.channel_id, reaction.message_id, [&](MessageSnapshotScratch* value) noexcept {
+            const MessageRecord* record = message_store_ordered_record(value->store, 0);
+            return record &&
+                   message_rich_store_mutate_reaction(&value->rich, reaction.message_id, record->revision, mutation)
+                       .ok();
+        });
         return;
     }
-    default:
-        return;
+    default: return;
     }
 }
 
 void channel_prefetch_press(ChannelPrefetch* prefetch, u64 channel_id, u64 now_ms) noexcept {
-    if (!channel_id)
-        return;
+    if (!channel_id) return;
     if (prefetch->press_channel_id && prefetch->press_channel_id == prefetch->inflight_channel_id &&
         prefetch->press_channel_id != channel_id)
         prefetch->left_at_ms = now_ms;
@@ -655,27 +596,21 @@ u64 channel_prefetch_due(const ChannelPrefetch& prefetch, u64 now_ms) noexcept {
 }
 
 u64 channel_prefetch_next_wake(const ChannelPrefetch& prefetch) noexcept {
-    if (!prefetch.press_channel_id || prefetch.fired || prefetch.inflight_request_id)
-        return 0;
+    if (!prefetch.press_channel_id || prefetch.fired || prefetch.inflight_request_id) return 0;
     return prefetch.press_at_ms;
 }
 
-void channel_prefetch_skip(ChannelPrefetch* prefetch) noexcept {
-    prefetch->fired = true;
-}
+void channel_prefetch_skip(ChannelPrefetch* prefetch) noexcept { prefetch->fired = true; }
 
 void channel_prefetch_submitted(ChannelPrefetch* prefetch, u64 channel_id, u64 request_id, u64 now_ms) noexcept {
-    if (!channel_id || !request_id)
-        return;
+    if (!channel_id || !request_id) return;
     prefetch->inflight_channel_id = channel_id;
     prefetch->inflight_request_id = request_id;
     prefetch->left_at_ms = 0;
-    if (prefetch->press_channel_id == channel_id)
-        prefetch->fired = true;
+    if (prefetch->press_channel_id == channel_id) prefetch->fired = true;
     u32 slot = 0;
     for (u32 index = 1; index < kChannelPrefetchRecent; ++index)
-        if (prefetch->recent_at_ms[index] < prefetch->recent_at_ms[slot])
-            slot = index;
+        if (prefetch->recent_at_ms[index] < prefetch->recent_at_ms[slot]) slot = index;
     prefetch->recent_channel_ids[slot] = channel_id;
     prefetch->recent_at_ms[slot] = now_ms;
 }
@@ -690,8 +625,7 @@ bool channel_prefetch_adopt(ChannelPrefetch* prefetch, u64 request_id, u64 chann
 }
 
 bool channel_prefetch_complete(ChannelPrefetch* prefetch, u64 request_id, u64 now_ms) noexcept {
-    if (!request_id || request_id != prefetch->inflight_request_id)
-        return false;
+    if (!request_id || request_id != prefetch->inflight_request_id) return false;
     const bool wanted = prefetch->press_channel_id == prefetch->inflight_channel_id ||
                         (prefetch->left_at_ms && now_ms - prefetch->left_at_ms <= kChannelPrefetchKeepMs);
     prefetch->inflight_channel_id = prefetch->inflight_request_id = 0;
@@ -699,4 +633,4 @@ bool channel_prefetch_complete(ChannelPrefetch* prefetch, u64 request_id, u64 no
     return wanted;
 }
 
-} // namespace maicord
+}

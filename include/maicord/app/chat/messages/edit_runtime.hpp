@@ -4,12 +4,7 @@
 
 namespace maicord {
 
-enum class MessageEditRequestPhase : u8 {
-    idle,
-    queued,
-    submitting,
-    retry_wait,
-};
+enum class MessageEditRequestPhase : u8 { idle, queued, submitting, retry_wait };
 
 struct MessageEditRuntime {
     StableStorage content_storage;
@@ -39,4 +34,4 @@ void message_edit_runtime_release(MessageEditRuntime* runtime) noexcept;
 
 static_assert(sizeof(MessageEditRuntime) < 256);
 
-} // namespace maicord
+}

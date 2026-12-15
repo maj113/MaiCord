@@ -29,4 +29,4 @@ struct VisibleAuthorHydration {
     bool interest_current;
 };
 static_assert(sizeof(VisibleAuthorHydration) <= 4'096);
-} // namespace maicord
+}

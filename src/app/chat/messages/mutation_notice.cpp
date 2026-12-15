@@ -6,9 +6,7 @@
 
 namespace maicord::app_detail {
 namespace {
-constexpr u32 index(ApplicationMessageMutationKind kind) noexcept {
-    return static_cast<u32>(kind);
-}
+constexpr u32 index(ApplicationMessageMutationKind kind) noexcept { return static_cast<u32>(kind); }
 bool equal(const ApplicationMessageMutationScope& a, const ApplicationMessageMutationScope& b) noexcept {
     return a.account_serial == b.account_serial && a.profile_id == b.profile_id &&
            a.self_user_id == b.self_user_id && a.channel_id == b.channel_id &&
@@ -55,16 +53,11 @@ Utf8View navigation_text(ApplicationMessageNavigationStage stage, bool failed, u
     using Stage = ApplicationMessageNavigationStage;
     if (failed) {
         switch (stage) {
-        case Stage::failure_parent:
-            return utf8_literal("Couldn't load channel. Select link to retry.");
-        case Stage::failure_membership:
-            return utf8_literal("Couldn't check access. Select link to retry.");
-        case Stage::permission_denied:
-            return utf8_literal("You cannot read this message.");
-        case Stage::source_changed:
-            return utf8_literal("The message changed. Select the link again.");
-        case Stage::message_missing:
-            return utf8_literal("This message is unavailable.");
+        case Stage::failure_parent: return utf8_literal("Couldn't load channel. Select link to retry.");
+        case Stage::failure_membership: return utf8_literal("Couldn't check access. Select link to retry.");
+        case Stage::permission_denied: return utf8_literal("You cannot read this message.");
+        case Stage::source_changed: return utf8_literal("The message changed. Select the link again.");
+        case Stage::message_missing: return utf8_literal("This message is unavailable.");
         default:
             return status == 403   ? utf8_literal("You cannot read this message.")
                    : status == 404 ? utf8_literal("This message is unavailable.")
@@ -74,35 +67,27 @@ Utf8View navigation_text(ApplicationMessageNavigationStage stage, bool failed, u
     switch (stage) {
     case Stage::waiting_channel:
     case Stage::loading_channel:
-    case Stage::loading_parent:
-        return utf8_literal("Loading channel… Esc to cancel");
-    case Stage::waiting_membership:
-        return utf8_literal("Checking access… Esc to cancel");
-    case Stage::rate_limited:
-        return utf8_literal("Retrying… Esc to cancel");
-    case Stage::busy:
-        return utf8_literal("Another message is opening.");
-    case Stage::cancelled:
-        return utf8_literal("Opening cancelled.");
-    default:
-        return utf8_literal("Opening message… Esc to cancel");
+    case Stage::loading_parent: return utf8_literal("Loading channel… Esc to cancel");
+    case Stage::waiting_membership: return utf8_literal("Checking access… Esc to cancel");
+    case Stage::rate_limited: return utf8_literal("Retrying… Esc to cancel");
+    case Stage::busy: return utf8_literal("Another message is opening.");
+    case Stage::cancelled: return utf8_literal("Opening cancelled.");
+    default: return utf8_literal("Opening message… Esc to cancel");
     }
 }
-} // namespace
+}
 void application_message_mutation_notice_begin(ApplicationMessageMutationKind kind, u64 channel_id,
                                                u64 message_id) noexcept {
     auto& value = g_app.message_mutation_notice;
     value.requests[index(kind)] = scope(channel_id, message_id,
                                         kind == ApplicationMessageMutationKind::mark_unread ||
                                             kind == ApplicationMessageMutationKind::navigate_message);
-    // A new action dismisses the previous transient result.
     clear_shown();
 }
 void application_message_mutation_notice_pending(ApplicationMessageMutationKind kind, u64 channel_id,
                                                  u64 message_id, u16 status_code) noexcept {
     const auto* owner = request(kind, channel_id, message_id);
-    if (!owner)
-        return;
+    if (!owner) return;
     auto& value = g_app.message_mutation_notice;
     value.shown = *owner;
     value.kind = kind;
@@ -116,8 +101,7 @@ void application_message_mutation_notice_pending(ApplicationMessageMutationKind 
 void application_message_mutation_notice_navigation_pending(u64 channel_id, u64 message_id,
                                                             ApplicationMessageNavigationStage stage,
                                                             u16 status_code) noexcept {
-    if (!request(ApplicationMessageMutationKind::navigate_message, channel_id, message_id))
-        return;
+    if (!request(ApplicationMessageMutationKind::navigate_message, channel_id, message_id)) return;
     application_message_mutation_notice_pending(ApplicationMessageMutationKind::navigate_message,
                                                 channel_id, message_id, status_code);
     g_app.message_mutation_notice.navigation_stage = stage;
@@ -125,8 +109,7 @@ void application_message_mutation_notice_navigation_pending(u64 channel_id, u64 
 void application_message_mutation_notice_navigation_failed(
     u64 channel_id, u64 message_id, ApplicationMessageNavigationStage stage,
     const RestClientResponse& response) noexcept {
-    if (!request(ApplicationMessageMutationKind::navigate_message, channel_id, message_id))
-        return;
+    if (!request(ApplicationMessageMutationKind::navigate_message, channel_id, message_id)) return;
     application_message_mutation_notice_failed(ApplicationMessageMutationKind::navigate_message, channel_id,
                                                message_id, response);
     g_app.message_mutation_notice.navigation_stage = stage;
@@ -135,8 +118,7 @@ void application_message_mutation_notice_failed(ApplicationMessageMutationKind k
                                                 u64 message_id,
                                                 const RestClientResponse& response) noexcept {
     auto* owner = request(kind, channel_id, message_id);
-    if (!owner)
-        return;
+    if (!owner) return;
     auto& value = g_app.message_mutation_notice;
     value.shown = *owner;
     value.kind = kind;
@@ -153,15 +135,13 @@ void application_message_mutation_notice_succeeded(ApplicationMessageMutationKin
                                                    u64 message_id) noexcept {
     if (auto* owner = request(kind, channel_id, message_id)) {
         auto& value = g_app.message_mutation_notice;
-        if (value.kind == kind && equal(value.shown, *owner))
-            clear_shown();
+        if (value.kind == kind && equal(value.shown, *owner)) clear_shown();
         reset_value(owner);
     }
 }
 Utf8View application_message_mutation_notice_text() noexcept {
     auto& value = g_app.message_mutation_notice;
-    if (value.phase == ApplicationMessageMutationNoticePhase::empty)
-        return {};
+    if (value.phase == ApplicationMessageMutationNoticePhase::empty) return {};
     const bool unread = value.kind == ApplicationMessageMutationKind::mark_unread;
     const bool routed = value.kind == ApplicationMessageMutationKind::navigate_message;
     if (!current(value.shown, unread || routed)) {
@@ -170,8 +150,7 @@ Utf8View application_message_mutation_notice_text() noexcept {
     }
     // A channel-menu action may finish while another channel is selected.
     // Keep its result, and show it only in the channel that started it.
-    if ((unread || routed) && g_app.account_ui->active_channel_id != value.shown.channel_id)
-        return {};
+    if ((unread || routed) && g_app.account_ui->active_channel_id != value.shown.channel_id) return {};
     if (value.phase == ApplicationMessageMutationNoticePhase::pending)
         return value.kind == ApplicationMessageMutationKind::navigate_message
                    ? navigation_text(value.navigation_stage, false, value.status_code)
@@ -179,10 +158,8 @@ Utf8View application_message_mutation_notice_text() noexcept {
                    ? utf8_literal("Opening attachment…")
                    : Utf8View{};
     const auto required = api_rejection_notice(value.rejection);
-    if (required.bytes)
-        return required;
-    if (unread)
-        return utf8_literal("Couldn't mark as unread. Try again.");
+    if (required.bytes) return required;
+    if (unread) return utf8_literal("Couldn't mark as unread. Try again.");
     if (value.kind == ApplicationMessageMutationKind::navigate_message)
         return navigation_text(value.navigation_stage, true, value.status_code);
     if (value.kind == ApplicationMessageMutationKind::attachment_open)
@@ -196,7 +173,7 @@ Utf8View application_message_mutation_notice_text() noexcept {
     if (value.status_code == 404)
         return value.kind == ApplicationMessageMutationKind::edit
                    ? utf8_literal("This message was deleted.")
-                   : utf8_literal("This message is no longer available.");
+                   : utf8_literal("This message is gone.");
     if (value.kind == ApplicationMessageMutationKind::edit)
         return utf8_literal("Couldn't save your edit. Try again.");
     if (value.kind == ApplicationMessageMutationKind::erase)
@@ -216,9 +193,7 @@ void application_message_mutation_notice_clear(ApplicationMessageMutationKind ki
         return (!channel_id || owner.channel_id == channel_id) &&
                (!message_id || owner.message_id == message_id);
     };
-    if (matches(value.requests[index(kind)]))
-        reset_value(&value.requests[index(kind)]);
-    if (value.kind == kind && matches(value.shown))
-        clear_shown();
+    if (matches(value.requests[index(kind)])) reset_value(&value.requests[index(kind)]);
+    if (value.kind == kind && matches(value.shown)) clear_shown();
 }
-} // namespace maicord::app_detail
+}

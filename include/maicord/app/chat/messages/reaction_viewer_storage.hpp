@@ -21,4 +21,4 @@ bool reaction_viewer_storage_materialize(ReactionViewerStorage* storage, Reactio
 void reaction_viewer_storage_release(ReactionViewerStorage* storage, ReactionViewer* viewer,
                                      ReactionViewerController* controller) noexcept;
 
-} // namespace maicord
+}

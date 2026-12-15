@@ -20,7 +20,7 @@ struct ScopedJob {
     ApplicationScopedReadTicket ticket;
     u32 total, pending, completed, failed;
 };
-} // namespace
+}
 struct ApplicationScopedRead {
     ApplicationScopedReadTicket actor;
     BulkReadAckController queue;
@@ -55,25 +55,19 @@ void destroy(ApplicationScopedRead* o) noexcept {
     stable_storage_release(&o->candidates);
     stable_storage_release(&o->jobs);
     pages_release(o);
-    if (g_app.scoped_read == o)
-        g_app.scoped_read = nullptr;
+    if (g_app.scoped_read == o) g_app.scoped_read = nullptr;
 }
 ApplicationScopedRead* ensure_owner(const ApplicationScopedReadTicket& actor) noexcept {
-    if (g_app.scoped_read)
-        return g_app.scoped_read;
+    if (g_app.scoped_read) return g_app.scoped_read;
     auto* o = static_cast<ApplicationScopedRead*>(
         commit_pages(sizeof(ApplicationScopedRead)));
-    if (!o)
-        return nullptr;
-    if (!stable_storage_initialize(&o->queued, 4096, 0, sizeof(BulkReadAckIntent),
-                                   alignof(BulkReadAckIntent)) ||
-        !stable_storage_initialize(&o->admitted, 100, 0, sizeof(BulkReadAckIntent),
-                                   alignof(BulkReadAckIntent)) ||
-        !stable_storage_initialize(&o->targets, 4096, 0, sizeof(ScopedTarget), alignof(ScopedTarget)) ||
-        !stable_storage_initialize(&o->plan, 4096, 0, sizeof(ReadScopeTarget), alignof(ReadScopeTarget)) ||
-        !stable_storage_initialize(&o->candidates, 4096, 0, sizeof(BulkReadAckIntent),
-                                   alignof(BulkReadAckIntent)) ||
-        !stable_storage_initialize(&o->jobs, 4096, 0, sizeof(ScopedJob), alignof(ScopedJob))) {
+    if (!o) return nullptr;
+    if (!stable_storage_initialize(&o->queued, 4096, 0, sizeof(BulkReadAckIntent)) ||
+        !stable_storage_initialize(&o->admitted, 100, 0, sizeof(BulkReadAckIntent)) ||
+        !stable_storage_initialize(&o->targets, 4096, 0, sizeof(ScopedTarget)) ||
+        !stable_storage_initialize(&o->plan, 4096, 0, sizeof(ReadScopeTarget)) ||
+        !stable_storage_initialize(&o->candidates, 4096, 0, sizeof(BulkReadAckIntent)) ||
+        !stable_storage_initialize(&o->jobs, 4096, 0, sizeof(ScopedJob))) {
         destroy(o);
         return nullptr;
     }
@@ -86,28 +80,24 @@ ApplicationScopedRead* ensure_owner(const ApplicationScopedReadTicket& actor) no
 ScopedTarget* target(ApplicationScopedRead& o, u64 id) noexcept {
     auto* rows = stable_storage_data<ScopedTarget>(o.targets);
     for (u32 i = 0; i < o.target_count; ++i)
-        if (rows[i].target.channel_id == id)
-            return rows + i;
+        if (rows[i].target.channel_id == id) return rows + i;
     return nullptr;
 }
 ScopedJob* job(ApplicationScopedRead& o, ReadScopeKind kind, u64 id) noexcept {
     auto* rows = stable_storage_data<ScopedJob>(o.jobs);
     for (u32 i = 0; i < o.job_count; ++i)
-        if (rows[i].ticket.source.kind == kind && rows[i].ticket.source.id == id)
-            return rows + i;
+        if (rows[i].ticket.source.kind == kind && rows[i].ticket.source.id == id) return rows + i;
     return nullptr;
 }
 ScopedJob* serial_job(ApplicationScopedRead& o, u64 serial) noexcept {
     auto* rows = stable_storage_data<ScopedJob>(o.jobs);
     for (u32 i = 0; i < o.job_count; ++i)
-        if (rows[i].ticket.serial == serial)
-            return rows + i;
+        if (rows[i].ticket.serial == serial) return rows + i;
     return nullptr;
 }
 void publish(ApplicationScopedRead& o) noexcept {
     ++o.revision;
-    if (!o.revision)
-        ++o.revision;
+    if (!o.revision) ++o.revision;
     application_request_frame();
 }
 void recount(ApplicationScopedRead& o) noexcept {
@@ -118,17 +108,13 @@ void recount(ApplicationScopedRead& o) noexcept {
     for (u32 i = 0; i < o.target_count; ++i)
         if (auto* j = serial_job(o, rows[i].scope_serial)) {
             ++j->total;
-            if (rows[i].completed)
-                ++j->completed;
-            else if (rows[i].failed)
-                ++j->failed;
-            else
-                ++j->pending;
+            if (rows[i].completed) ++j->completed;
+            else if (rows[i].failed) ++j->failed;
+            else ++j->pending;
         }
 }
 inline void cancel_flight(ApplicationScopedRead& o) noexcept {
-    if (!o.flight_active)
-        return;
+    if (!o.flight_active) return;
     o.retired = true;
     if (!o.cancel_requested && actor_current(o.flight_actor, false)) {
         account_module_bulk_message_ack(g_app.account.instance, nullptr, 0, o.flight_ticket.request_id);
@@ -151,21 +137,17 @@ void remove_target(ApplicationScopedRead& o, u32 at) noexcept {
 bool install(const ApplicationScopedReadTicket& ticket, ConstSlice<ReadScopeTarget> plan,
              bool retry) noexcept {
     auto* o = ensure_owner(ticket);
-    if (!o || o->release_pending || (o->flight_active && o->retired))
-        return false;
+    if (!o || o->release_pending || (o->flight_active && o->retired)) return false;
     if (!actor_current(o->actor)) {
         application_scoped_read_reset();
-        if (o->flight_active)
-            return false;
+        if (o->flight_active) return false;
         o->actor = ticket;
     }
     auto* existing = job(*o, ticket.source.kind, ticket.source.id);
-    if (existing && retry && existing->ticket.serial != ticket.serial)
-        return false;
+    if (existing && retry && existing->ticket.serial != ticket.serial) return false;
     u32 new_targets = o->target_count;
     for (u32 i = 0; i < plan.count; ++i)
-        if (!target(*o, plan[i].channel_id))
-            ++new_targets;
+        if (!target(*o, plan[i].channel_id)) ++new_targets;
     const u32 new_jobs = o->job_count + (existing ? 0 : 1);
     const bool individual = ticket.source.kind == ReadScopeKind::category;
     const bool bulk_work = !individual && (plan.count || o->queue.count);
@@ -176,41 +158,32 @@ bool install(const ApplicationScopedReadTicket& ticket, ConstSlice<ReadScopeTarg
         (scratch_count && !stable_storage_reserve(&o->candidates, scratch_count)))
         return false;
     u64 first{};
-    if (!application_read_state_scoped_prepare(plan, individual, &first))
-        return false;
+    if (!application_read_state_scoped_prepare(plan, individual, &first)) return false;
     auto* candidate = stable_storage_data<BulkReadAckIntent>(o->candidates);
     u32 outbound{};
     for (u32 i = 0; i < plan.count; ++i)
         if (plan[i].outbound && !individual)
             candidate[outbound++] = {
                 plan[i].channel_id, plan[i].message_id, first + i, ticket.serial, 0, 0, false};
-    if (!bulk_read_ack_prepare(&o->queue, {candidate, outbound}))
-        return false;
+    if (!bulk_read_ack_prepare(&o->queue, {candidate, outbound})) return false;
     // All allocation and whole-plan validation precedes the shared state commit.
     // Main-thread enqueueing has no reentrant callbacks until the final commit.
     for (u32 i = 0; i < plan.count; ++i)
-        if (!read_scope_target_current(g_app.account_ui->chat_state, ticket.source, plan[i]))
-            return false;
-    if (!bulk_read_ack_queue(&o->queue, {candidate, outbound}))
-        return false;
-    if (!existing)
-        existing = stable_storage_data<ScopedJob>(o->jobs) + o->job_count++;
+        if (!read_scope_target_current(g_app.account_ui->chat_state, ticket.source, plan[i])) return false;
+    if (!bulk_read_ack_queue(&o->queue, {candidate, outbound})) return false;
+    if (!existing) existing = stable_storage_data<ScopedJob>(o->jobs) + o->job_count++;
     if (!retry) {
-        // Replace only this scope's unsent targets; other scopes stay queued.
         for (u32 i = 0; i < o->target_count;) {
             auto* j = serial_job(*o, stable_storage_data<ScopedTarget>(o->targets)[i].scope_serial);
-            if (j == existing)
-                remove_target(*o, i);
-            else
-                ++i;
+            if (j == existing) remove_target(*o, i);
+            else ++i;
         }
     }
     existing->ticket = ticket;
     auto* rows = stable_storage_data<ScopedTarget>(o->targets);
     for (u32 i = 0; i < plan.count; ++i) {
         auto* row = target(*o, plan[i].channel_id);
-        if (!row)
-            row = rows + o->target_count++;
+        if (!row) row = rows + o->target_count++;
         else {
             // Different scope kinds share one channel state. Cancel only
             // the prior serial; a newly staged bulk intent is already newer.
@@ -219,8 +192,7 @@ bool install(const ApplicationScopedReadTicket& ticket, ConstSlice<ReadScopeTarg
         }
         *row = {plan[i], first + i, ticket.serial, individual, !plan[i].outbound, false};
     }
-    if (!application_read_state_scoped_commit(plan, individual, first))
-        return false;
+    if (!application_read_state_scoped_commit(plan, individual, first)) return false;
     const auto& state = g_app.account_ui->chat_state;
     o->channels_epoch = state.channel_mutations;
     o->permissions_epoch = state.permission_mutations;
@@ -230,14 +202,12 @@ bool install(const ApplicationScopedReadTicket& ticket, ConstSlice<ReadScopeTarg
     synchronize_navigation_view();
     return true;
 }
-} // namespace
+}
 bool application_scoped_read_capture(ReadScopeKind kind, u64 id,
                                      ApplicationScopedReadTicket* out) noexcept {
-    if (!actor_live())
-        return false;
+    if (!actor_live()) return false;
     ApplicationScopedReadTicket t{};
-    if (!read_scope_source(g_app.account_ui->chat_state, kind, id, &t.source))
-        return false;
+    if (!read_scope_source(g_app.account_ui->chat_state, kind, id, &t.source)) return false;
     t.account_ui = g_app.account_ui;
     t.account_instance = g_app.account.instance;
     t.account_scope = g_app.plugin_account_scope_serial;
@@ -254,16 +224,13 @@ bool application_scoped_read_current(const ApplicationScopedReadTicket& t) noexc
 }
 bool application_scoped_read_begin(const ApplicationScopedReadTicket& t) noexcept {
     application_read_state_ready();
-    if (!application_scoped_read_current(t))
-        return false;
+    if (!application_scoped_read_current(t)) return false;
     auto* o = ensure_owner(t);
-    if (!o)
-        return false;
+    if (!o) return false;
     const u64 action_clock = clock_unix_milliseconds();
     const auto size =
         read_scope_plan_size(g_app.account_ui->chat_state, t.source.kind, t.source.id, action_clock);
-    if (!size.valid || (size.count && !stable_storage_reserve(&o->plan, size.count)))
-        return false;
+    if (!size.valid || (size.count && !stable_storage_reserve(&o->plan, size.count))) return false;
     const auto result =
         read_scope_plan(g_app.account_ui->chat_state, t.source.kind, t.source.id, action_clock,
                         {stable_storage_data<ReadScopeTarget>(o->plan), size.count});
@@ -283,16 +250,14 @@ bool application_scoped_read_retry(const ApplicationScopedReadTicket& t) noexcep
     auto* rows = stable_storage_data<ScopedTarget>(o->targets);
     for (u32 i = 0; i < o->target_count; ++i)
         if (rows[i].scope_serial == t.serial && rows[i].failed) {
-            if (!target_current(*o, rows[i]))
-                return false;
+            if (!target_current(*o, rows[i])) return false;
             plan[count++] = rows[i].target;
         }
     return count && install(t, {plan, count}, true);
 }
 ApplicationScopedReadView application_scoped_read_view(ReadScopeKind kind, u64 id) noexcept {
     ApplicationScopedReadView view{};
-    if (!actor_live())
-        return view;
+    if (!actor_live()) return view;
     const auto* o = g_app.scoped_read;
     auto* j = o ? job(*g_app.scoped_read, kind, id) : nullptr;
     if (j && application_scoped_read_current(j->ticket)) {
@@ -317,8 +282,7 @@ ApplicationScopedReadView application_scoped_read_view(ReadScopeKind kind, u64 i
 }
 void application_scoped_read_synchronize() noexcept {
     auto* o = g_app.scoped_read;
-    if (!o)
-        return;
+    if (!o) return;
     if (!actor_current(o->actor)) {
         application_scoped_read_reset();
         return;
@@ -335,8 +299,7 @@ void application_scoped_read_synchronize() noexcept {
         if (!target_current(*o, stable_storage_data<ScopedTarget>(o->targets)[i])) {
             remove_target(*o, i);
             changed = true;
-        } else
-            ++i;
+        } else ++i;
     }
     if (changed) {
         recount(*o);
@@ -345,8 +308,7 @@ void application_scoped_read_synchronize() noexcept {
 }
 u64 application_scoped_read_next_wake() noexcept {
     const auto* o = g_app.scoped_read;
-    if (!o || o->flight_active || !actor_current(o->actor))
-        return 0;
+    if (!o || o->flight_active || !actor_current(o->actor)) return 0;
     const u64 due = bulk_read_ack_next_wake(o->queue);
     return due ? maximum(due, o->admission_due) : 0;
 }
@@ -359,11 +321,9 @@ bool application_scoped_read_submit(u64 request_id, u64 now) noexcept {
     // is independent of the in-flight transport request, so newer plans cannot
     // overwrite responses.
     auto* candidates = stable_storage_data<BulkReadAckIntent>(o->candidates);
-    if (!stable_storage_reserve(&o->candidates, 100))
-        return false;
+    if (!stable_storage_reserve(&o->candidates, 100)) return false;
     u32 count{};
-    if (!bulk_read_ack_peek(&o->queue, now, {candidates, 100}, &count))
-        return false;
+    if (!bulk_read_ack_peek(&o->queue, now, {candidates, 100}, &count)) return false;
     // UI-thread scratch, filled before it is read; 100 entries each would otherwise cost this request a stack probe.
     static BulkMessageAckEntry wire[100];
     static ApplicationReadEchoProof proofs[100];
@@ -377,8 +337,7 @@ bool application_scoped_read_submit(u64 request_id, u64 now) noexcept {
         }
         if (!t || !target_current(*o, *t)) {
             bulk_read_ack_cancel(&o->queue, candidates[i].channel_id, candidates[i].action_serial);
-            if (t)
-                application_scoped_read_superseded(t->target.channel_id, 0);
+            if (t) application_scoped_read_superseded(t->target.channel_id, 0);
             return false;
         }
         wire[i] = {t->target.channel_id, t->target.message_id, 0};
@@ -389,8 +348,7 @@ bool application_scoped_read_submit(u64 request_id, u64 now) noexcept {
         // Fail only this batch once; a past-due retry would busy-loop.
         for (u32 i = 0; i < count; ++i) {
             auto* t = target(*o, candidates[i].channel_id);
-            if (t && t->action_serial == candidates[i].action_serial)
-                t->failed = true;
+            if (t && t->action_serial == candidates[i].action_serial) t->failed = true;
             bulk_read_ack_cancel(&o->queue, candidates[i].channel_id, candidates[i].action_serial);
         }
         recount(*o);
@@ -403,8 +361,7 @@ bool application_scoped_read_submit(u64 request_id, u64 now) noexcept {
         if (result.error != RestClientSubmitError::busy) {
             for (u32 i = 0; i < count; ++i) {
                 auto* t = target(*o, candidates[i].channel_id);
-                if (t)
-                    t->failed = true;
+                if (t) t->failed = true;
                 bulk_read_ack_cancel(&o->queue, candidates[i].channel_id, candidates[i].action_serial);
             }
             recount(*o);
@@ -412,8 +369,7 @@ bool application_scoped_read_submit(u64 request_id, u64 now) noexcept {
         }
         return false;
     }
-    if (!bulk_read_ack_admit(&o->queue, {candidates, count}, request_id, &o->flight_ticket))
-        return false;
+    if (!bulk_read_ack_admit(&o->queue, {candidates, count}, request_id, &o->flight_ticket)) return false;
     o->flight_actor = o->actor;
     o->flight_active = true;
     o->retired = o->cancel_requested = false;
@@ -424,15 +380,13 @@ bool application_scoped_read_submit(u64 request_id, u64 now) noexcept {
 }
 bool application_scoped_read_response(const RestClientResponse& response, Utf8View, u64 now) noexcept {
     auto* o = g_app.scoped_read;
-    if (!o || !o->flight_active || response.request_id != o->flight_ticket.request_id)
-        return false;
+    if (!o || !o->flight_active || response.request_id != o->flight_ticket.request_id) return false;
     const bool same_actor = actor_current(o->flight_actor, false);
     if (same_actor && response.transport_ok() && response.status_code == 429)
         bulk_read_ack_floor(&o->queue,
                             response.retry_at_ms ? response.retry_at_ms : deadline_after(now, 1000));
     const bool success = response.succeeded();
-    if (same_actor && success)
-        bulk_read_ack_floor(&o->queue, deadline_after(now, 1000));
+    if (same_actor && success) bulk_read_ack_floor(&o->queue, deadline_after(now, 1000));
     if (response.transport_ok() && response.status_code >= 400 && response.status_code < 500)
         application_read_state_echo_rejected(response.request_id);
     const bool transient =
@@ -452,44 +406,34 @@ bool application_scoped_read_response(const RestClientResponse& response, Utf8Vi
                 application_scoped_read_superseded(t->target.channel_id, 0);
                 continue;
             }
-            if (success)
-                t->completed = true;
-            else if (!retry || flight.attempts >= 3)
-                t->failed = true;
+            if (success) t->completed = true;
+            else if (!retry || flight.attempts >= 3) t->failed = true;
         }
         bulk_read_ack_complete(&o->queue, o->flight_ticket, success, !success && retry, now, due);
         recount(*o);
         publish(*o);
-    } else
-        bulk_read_ack_reset(&o->queue, same_actor);
+    } else bulk_read_ack_reset(&o->queue, same_actor);
     o->flight_active = false;
     o->retired = o->cancel_requested = false;
-    if (o->release_pending)
-        destroy(o);
+    if (o->release_pending) destroy(o);
     return true;
 }
 void application_scoped_read_superseded(u64 channel, u64 serial) noexcept {
     auto* o = g_app.scoped_read;
-    if (!o)
-        return;
+    if (!o) return;
     auto* row = target(*o, channel);
-    if (!row || row->action_serial == serial)
-        return;
+    if (!row || row->action_serial == serial) return;
     remove_target(*o, static_cast<u32>(row - stable_storage_data<ScopedTarget>(o->targets)));
     recount(*o);
     publish(*o);
 }
 void application_scoped_read_individual_result(u64 channel, u64 serial, bool success, bool retry) noexcept {
     auto* o = g_app.scoped_read;
-    if (!o)
-        return;
+    if (!o) return;
     auto* t = target(*o, channel);
-    if (!t || !t->individual || t->action_serial != serial || !target_current(*o, *t))
-        return;
-    if (retry)
-        return;
-    if (t->completed == success && t->failed == !success)
-        return;
+    if (!t || !t->individual || t->action_serial != serial || !target_current(*o, *t)) return;
+    if (retry) return;
+    if (t->completed == success && t->failed == !success) return;
     t->completed = success;
     t->failed = !success;
     recount(*o);
@@ -497,8 +441,7 @@ void application_scoped_read_individual_result(u64 channel, u64 serial, bool suc
 }
 void application_scoped_read_reset() noexcept {
     auto* o = g_app.scoped_read;
-    if (!o)
-        return;
+    if (!o) return;
     cancel_flight(*o);
     const bool changed = o->target_count || o->job_count || o->queue.count;
     const auto* targets = stable_storage_data<ScopedTarget>(o->targets);
@@ -506,17 +449,13 @@ void application_scoped_read_reset() noexcept {
         application_read_state_scoped_cancel(targets[i].target.channel_id, targets[i].action_serial);
     o->target_count = o->job_count = 0;
     if (o->flight_active) {
-        while (o->queue.count)
-            bulk_read_ack_cancel(&o->queue, o->queue.pending[0].channel_id);
-    } else
-        bulk_read_ack_reset(&o->queue, actor_current(o->actor, false));
-    if (changed)
-        publish(*o);
+        while (o->queue.count) bulk_read_ack_cancel(&o->queue, o->queue.pending[0].channel_id);
+    } else bulk_read_ack_reset(&o->queue, actor_current(o->actor, false));
+    if (changed) publish(*o);
 }
 void application_scoped_read_release() noexcept {
     auto* o = g_app.scoped_read;
-    if (!o)
-        return;
+    if (!o) return;
     application_scoped_read_reset();
     if (o->flight_active && g_app.account.instance &&
         (g_app.account.status.running || g_app.account.stop_failed)) {
@@ -525,4 +464,4 @@ void application_scoped_read_release() noexcept {
     }
     destroy(o);
 }
-} // namespace maicord::app_detail
+}

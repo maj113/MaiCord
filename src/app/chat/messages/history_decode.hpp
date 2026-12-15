@@ -8,8 +8,6 @@
 #include "maicord/core/virtual_memory.hpp"
 #include "maicord/sys/simd.hpp"
 
-// REST history/profile decode scratch carved out of AccountUiRuntime. Only the
-// callers that decode REST bodies include this; the runtime struct does not need it.
 namespace maicord::app_detail {
 
 inline bool application_profile_decode_into(AccountProfileDecodeScratch& scratch, const Utf8View& body,
@@ -100,19 +98,16 @@ constexpr u32 history_decode_pool_bytes(u32 pool) noexcept {
 }
 constexpr u32 history_decode_pool_offset(u32 pool) noexcept {
     u32 offset = 0;
-    for (u32 index = 0; index < pool; ++index)
-        offset += history_decode_pool_bytes(index);
+    for (u32 index = 0; index < pool; ++index) offset += history_decode_pool_bytes(index);
     return offset;
 }
 inline constexpr u32 kHistoryDecodeReservedBytes = history_decode_pool_offset(kHistoryDecodePoolCount);
 
 inline bool application_history_decode_storage_initialize(AccountUiRuntime& ui) noexcept {
     HistoryDecodeStorage& storage = ui.history_decode_storage;
-    if (storage.base)
-        return false;
+    if (storage.base) return false;
     auto* base = static_cast<u8*>(pages_reserve(kHistoryDecodeReservedBytes));
-    if (!base)
-        return false;
+    if (!base) return false;
     reset_value(&storage);
     storage.base = base;
     arena_account_add(ArenaTag::storage, 1, kHistoryDecodeReservedBytes, 0);
@@ -124,8 +119,7 @@ inline void application_history_decode_storage_release(AccountUiRuntime& ui) noe
     if (storage.base) {
         pages_release(storage.base, kHistoryDecodeReservedBytes);
         i64 committed = 0;
-        for (const u32 bytes : storage.committed)
-            committed += bytes;
+        for (const u32 bytes : storage.committed) committed += bytes;
         arena_account_add(ArenaTag::storage, -1, -i64{kHistoryDecodeReservedBytes}, -committed);
     }
     reset_value(&storage);
@@ -158,8 +152,7 @@ inline HistoryDecodeBodyShape application_message_body_shape(Utf8View body) noex
     constexpr auto snapshot_key = utf8_literal("\"message_snapshots\"");
     constexpr auto poll_key = utf8_literal("\"poll\"");
     HistoryDecodeBodyShape shape{};
-    if (!body.data)
-        return shape;
+    if (!body.data) return shape;
     const auto equal = [](const char* bytes, char value) noexcept {
         return static_cast<u32>(_mm_movemask_epi8(
             _mm_cmpeq_epi8(_mm_loadu_si128(reinterpret_cast<const __m128i_u*>(bytes)), _mm_set1_epi8(value))));
@@ -174,8 +167,7 @@ inline HistoryDecodeBodyShape application_message_body_shape(Utf8View body) noex
             block = end;
         }
         shape.objects += population_count(equal(block, '{'));
-        if (equal(block, '\\') & equal(block + 1, 'u'))
-            shape.optional = 3;
+        if (equal(block, '\\') & equal(block + 1, 'u')) shape.optional = 3;
         // Only a quote before 'm' or 'p' can start one of the two keys.
         for (u32 keys = equal(block, '"') & (equal(block + 1, 'm') | equal(block + 1, 'p')); keys; keys &= keys - 1) {
             const u32 at = i + lowest_set_bit(keys);
@@ -205,8 +197,7 @@ template <typename T> Slice<T> history_decode_pool_slice(const HistoryDecodeStor
 inline bool application_message_decode_scratch(AccountUiRuntime& ui, MessageHistoryDecodeScratch* output,
                                                const Utf8View& body = {}) noexcept {
     HistoryDecodeStorage& storage = ui.history_decode_storage;
-    if (!storage.base)
-        return false;
+    if (!storage.base) return false;
     const HistoryDecodeBodyShape shape = application_message_body_shape(body);
     const bool snapshot = (shape.optional & 2) != 0;
     const bool polls = (shape.optional & 1) != 0;
@@ -216,16 +207,14 @@ inline bool application_message_decode_scratch(AccountUiRuntime& ui, MessageHist
         const bool needed = pool >= static_cast<u32>(HistoryDecodePool::snapshot_attachments) ? snapshot
                             : pool >= static_cast<u32>(HistoryDecodePool::poll_answers)    ? polls
                                                                                             : true;
-        if (!needed)
-            continue;
+        if (!needed) continue;
         counts[pool] = history_decode_pool_reserve(
             storage, pool, pool == static_cast<u32>(HistoryDecodePool::member_roles) ? kMessageHistoryMemberRoleCapacity
                                                                                       : bound);
-        if (!counts[pool])
-            return false;
+        if (!counts[pool]) return false;
     }
     Slice<u32> structurals{ui.message_history_page_structurals, kMessageHistoryPageStructuralCount};
-    Slice<char> text{reinterpret_cast<char*>(ui.event_payload_scratch), kGatewayClientDispatchPayloadCapacity};
+    Slice<char> text{reinterpret_cast<char*>(ui.transient_scratch), kGatewayClientDispatchPayloadCapacity};
     const u32 entries = body.bytes / 2 + 1;
     if (entries > structurals.count || body.bytes > text.count) {
         constexpr u32 index_pool = static_cast<u32>(HistoryDecodePool::structurals);
@@ -260,7 +249,8 @@ inline bool application_message_decode_scratch(AccountUiRuntime& ui, MessageHist
           history_decode_pool_slice<GatewayMessageNamedUser>(s, counts, P::snapshot_named_users)},
          {history_decode_pool_slice<GatewayMessagePollAnswer>(s, counts, P::poll_answers),
           history_decode_pool_slice<GatewayMessagePollAnswerCount>(s, counts, P::poll_counts)}},
-        64};
+        64,
+        ui.chat_state.self_user_id};
     return true;
 }
 
@@ -270,8 +260,7 @@ inline void application_message_decode_release_large(AccountUiRuntime& ui) noexc
     HistoryDecodeStorage& storage = ui.history_decode_storage;
     for (u32 pool = static_cast<u32>(HistoryDecodePool::structurals); pool < kHistoryDecodePoolCount; ++pool) {
         const u32 bytes = storage.committed[pool];
-        if (!bytes)
-            continue;
+        if (!bytes) continue;
         pages_decommit(storage.base + history_decode_pool_offset(pool), bytes);
         arena_account_add(ArenaTag::storage, 0, 0, -i64{bytes});
         storage.committed[pool] = 0;
@@ -287,11 +276,9 @@ inline bool application_message_history_publish_polls(AccountUiRuntime& ui,
     u32 polls = 0;
     for (u32 index = 0; index < messages.count && polls < kMessageHistoryRequestLimit; ++index) {
         const GatewayMessageEvent& message = messages[index];
-        if (!(message.fields & gateway_message_field_poll))
-            continue;
+        if (!(message.fields & gateway_message_field_poll)) continue;
         const auto* existing = message_poll_store_find(ui.message_poll_store, message.id);
-        if (existing && existing->last_gateway_serial > ui.message_history_poll_serial)
-            continue;
+        if (existing && existing->last_gateway_serial > ui.message_history_poll_serial) continue;
         tickets[polls] =
             message_poll_store_result_ticket(ui.message_poll_store, message.id, ui.message_history_poll_serial);
         inputs[polls] = {message.id, message.channel_id, &message.poll, 0, &tickets[polls]};
@@ -300,4 +287,4 @@ inline bool application_message_history_publish_polls(AccountUiRuntime& ui,
     return message_poll_store_apply_page(&ui.message_poll_store, {inputs, polls}).ok();
 }
 
-} // namespace maicord::app_detail
+}

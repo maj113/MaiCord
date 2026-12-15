@@ -9,7 +9,6 @@
 #include "source_ticket.hpp"
 
 namespace maicord::app_detail {
-// The Search target of one rich item (attachment, embed or sticker) of an accepted message.
 inline UiSearchTarget application_search_rich_target(const UiSearchScene& search, u64 channel_id, u64 message_id,
                                                      u32 source_index, MessageSceneRichItemKind kind, u32 index,
                                                      bool snapshot) noexcept {
@@ -80,4 +79,4 @@ TextInputTarget application_search_edit_target() noexcept;
 UiRect application_search_edit_bounds() noexcept;
 bool application_search_edit_changed() noexcept;
 void application_search_edit_cancel_native_group(const TextInputTarget&) noexcept;
-} // namespace maicord::app_detail
+}

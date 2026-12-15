@@ -13,29 +13,24 @@ bool far_from_live_edge(const UnreadBannerInput& in) noexcept {
     const u64 distance = bottom > in.scroll_units ? bottom - in.scroll_units : 0;
     return in.newer_detached || distance > in.viewport_units * kUnreadBannerJumpViewports;
 }
-} // namespace
+}
 
 UnreadBannerProjection unread_banner_project(const UnreadBannerInput& in) noexcept {
     UnreadBannerProjection out{};
-    if (!input_valid(in))
-        return out;
+    if (!input_valid(in)) return out;
     out.view.channel_id = in.channel_id;
     out.view.jump = far_from_live_edge(in);
     const bool unread = in.readable && in.read_state_known && in.last_message_id > in.last_read_message_id;
-    if (!unread)
-        return out;
+    if (!unread) return out;
     u32 count = 0;
     u64 oldest_resident = 0;
     for (u32 i = 0; i < in.store->count; ++i) {
         const auto* record = message_store_ordered_record(*in.store, i);
         if (record->channel_id != in.channel_id || record->delivery != MessageDeliveryState::authoritative)
             continue;
-        if (!oldest_resident)
-            oldest_resident = record->id;
-        if (record->id <= in.last_read_message_id)
-            continue;
-        if (!out.first_unread_id)
-            out.first_unread_id = record->id;
+        if (!oldest_resident) oldest_resident = record->id;
+        if (record->id <= in.last_read_message_id) continue;
+        if (!out.first_unread_id) out.first_unread_id = record->id;
         ++count;
     }
     // The cursor predates the resident window: older unread messages exist
@@ -55,11 +50,10 @@ UnreadBannerProjection unread_banner_project(const UnreadBannerInput& in) noexce
 }
 
 UnreadEscapePlan unread_banner_escape_plan(const UnreadBannerInput& in) noexcept {
-    if (!input_valid(in))
-        return {};
+    if (!input_valid(in)) return {};
     const bool unread = in.readable && in.read_state_known && in.last_message_id > in.last_read_message_id;
     const u64 bottom = maximum_scroll(in);
     return {unread, in.newer_detached || in.scroll_units < bottom};
 }
 
-} // namespace maicord
+}

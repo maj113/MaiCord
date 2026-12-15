@@ -72,7 +72,7 @@ bool apply_channel(PrivateChannelActionController* c, ChatStateStore* state, Use
     return !select || state->navigation_intent_revision != c->intent_revision ||
            chat_state_store_select_channel(state, event.state.id).ok();
 }
-} // namespace
+}
 
 u32 private_channel_member_count(const ChatStateStore& state, u64 channel_id) noexcept {
     const auto* record = metadata(state, channel_id);
@@ -315,4 +315,4 @@ bool private_call_observe(PrivateCallPrompt* prompt, const ChatStateStore& state
     prompt->channel_id = next;
     return true;
 }
-} // namespace maicord
+}

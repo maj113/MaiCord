@@ -3,7 +3,7 @@
 
 namespace maicord::app_detail {
 enum class ApplicationMessageNavigationStage : u8;
-} // namespace maicord::app_detail
+}
 
 namespace maicord::app_detail {
 enum class ApplicationMessageMutationKind : u8 {
@@ -15,11 +15,7 @@ enum class ApplicationMessageMutationKind : u8 {
     navigate_message
 };
 inline constexpr u32 kApplicationMessageMutationKinds = 6;
-enum class ApplicationMessageMutationNoticePhase : u8 {
-    empty,
-    pending,
-    failed
-};
+enum class ApplicationMessageMutationNoticePhase : u8 { empty, pending, failed };
 struct ApplicationMessageMutationScope {
     u64 account_serial, profile_id, self_user_id, channel_id, channel_generation, message_id;
 };
@@ -54,4 +50,4 @@ Utf8View application_message_mutation_notice_text() noexcept;
 bool application_message_mutation_notice_is_error() noexcept;
 void application_message_mutation_notice_clear(ApplicationMessageMutationKind kind, u64 channel_id = 0,
                                                u64 message_id = 0) noexcept;
-} // namespace maicord::app_detail
+}

@@ -10,4 +10,4 @@ inline constexpr u64 kBulkMessageAckRouteId = 0x42554C4B41434B01ull;
 RestClientSubmitResult account_bulk_message_ack_submit(RestClient* primary,
                                                        const BulkMessageAckEntry* entries, u32 count,
                                                        u64 request_id) noexcept;
-} // namespace maicord
+}

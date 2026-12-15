@@ -8,12 +8,7 @@ struct RestClientResponse;
 
 inline constexpr u32 kReactionViewerMaximumRetries = 3;
 
-enum class ReactionViewerRequestPhase : u8 {
-    idle,
-    required,
-    submitted,
-    retry_wait,
-};
+enum class ReactionViewerRequestPhase : u8 { idle, required, submitted, retry_wait };
 
 enum class ReactionViewerControllerError : u8 {
     none,
@@ -41,9 +36,7 @@ struct ReactionViewerControllerResult {
     bool changed;
     bool stale;
 
-    constexpr bool ok() const noexcept {
-        return error == ReactionViewerControllerError::none;
-    }
+    constexpr bool ok() const noexcept { return error == ReactionViewerControllerError::none; }
 };
 
 struct ReactionViewerController {
@@ -89,4 +82,4 @@ ReactionViewerControllerResult reaction_viewer_controller_request_more(
 u64 reaction_viewer_controller_next_wake_at(
     const ReactionViewerController& controller) noexcept;
 
-} // namespace maicord
+}

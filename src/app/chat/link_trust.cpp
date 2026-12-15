@@ -1,6 +1,6 @@
 #include "maicord/app/chat/link_trust.hpp"
 #include "maicord/core/scratch_pages.hpp"
-#include "maicord/core/byte_order.hpp"
+#include "maicord/core/record_writer.hpp"
 #include "maicord/app/net/file_persistence.hpp"
 #include "maicord/core/data_path.hpp"
 #include "maicord/core/hash.hpp"
@@ -20,8 +20,7 @@ inline bool ends_with(Utf8View text, Utf8View suffix) noexcept {
 // A stored host or protocol: valid UTF-8, no ASCII control, space or URL
 // delimiter, and no ASCII capitals (callers store the parsed lowercase form).
 bool entry_valid(Utf8View text, u32 capacity) noexcept {
-    if (!text.data || !text.bytes || text.bytes > capacity || !utf8_validate(text).valid)
-        return false;
+    if (!text.data || !text.bytes || text.bytes > capacity || !utf8_validate(text).valid) return false;
     for (u32 i = 0; i < text.bytes; ++i) {
         const u8 c = static_cast<u8>(text.data[i]);
         if (c <= 0x20 || c == 0x7f || c == '/' || c == '?' || c == '#' || c == '@' || c == '\\' ||
@@ -37,30 +36,24 @@ bool protocol_valid(Utf8View protocol) noexcept {
     for (u32 i = 0; i + 1 < protocol.bytes; ++i) {
         const char c = protocol.data[i];
         const bool letter = c >= 'a' && c <= 'z';
-        if (!letter && (i == 0 || !(ascii_is_digit(c) || c == '+' || c == '-' || c == '.')))
-            return false;
+        if (!letter && (i == 0 || !(ascii_is_digit(c) || c == '+' || c == '-' || c == '.'))) return false;
     }
     return true;
 }
-// Scheme, then for "//" URLs the authority's start and end.
 struct UrlParts {
     u32 scheme_end; // index of ':'
     u32 authority_begin, authority_end;
     bool authority;
 };
 bool split_url(Utf8View url, UrlParts* parts) noexcept {
-    if (!url.data || !url.bytes || url.bytes > kMaximumUrlBytes || !utf8_validate(url).valid)
-        return false;
+    if (!url.data || !url.bytes || url.bytes > kMaximumUrlBytes || !utf8_validate(url).valid) return false;
     for (u32 i = 0; i < url.bytes; ++i) {
         const u8 c = static_cast<u8>(url.data[i]);
-        if (c <= 0x20 || c == 0x7f)
-            return false;
+        if (c <= 0x20 || c == 0x7f) return false;
     }
     u32 colon = 0;
-    while (colon < url.bytes && url.data[colon] != ':')
-        ++colon;
-    if (!colon || colon == url.bytes || colon + 1 >= kLinkTrustProtocolBytes)
-        return false;
+    while (colon < url.bytes && url.data[colon] != ':') ++colon;
+    if (!colon || colon == url.bytes || colon + 1 >= kLinkTrustProtocolBytes) return false;
     *parts = {colon, 0, 0, false};
     if (colon + 2 < url.bytes && url.data[colon + 1] == '/' && url.data[colon + 2] == '/') {
         u32 end = colon + 3;
@@ -70,45 +63,36 @@ bool split_url(Utf8View url, UrlParts* parts) noexcept {
     }
     return true;
 }
-} // namespace
+}
 
 bool link_target_parse(Utf8View url, LinkTarget* target) noexcept {
     UrlParts parts{};
-    if (!split_url(url, &parts))
-        return false;
+    if (!split_url(url, &parts)) return false;
     LinkTarget parsed{};
-    for (u32 i = 0; i < parts.scheme_end; ++i)
-        parsed.protocol[i] = ascii_lower(url.data[i]);
+    for (u32 i = 0; i < parts.scheme_end; ++i) parsed.protocol[i] = ascii_lower(url.data[i]);
     parsed.protocol[parts.scheme_end] = ':';
     parsed.protocol_bytes = static_cast<u8>(parts.scheme_end + 1);
-    if (!protocol_valid(link_target_protocol(parsed)))
-        return false;
+    if (!protocol_valid(link_target_protocol(parsed))) return false;
     parsed.web = utf8_equal(link_target_protocol(parsed), utf8_literal("https:")) ||
                  utf8_equal(link_target_protocol(parsed), utf8_literal("http:"));
     if (parts.authority) {
         u32 begin = parts.authority_begin;
         for (u32 i = parts.authority_begin; i < parts.authority_end; ++i)
-            if (url.data[i] == '@')
-                begin = i + 1;
+            if (url.data[i] == '@') begin = i + 1;
         u32 end = begin;
         if (end < parts.authority_end && url.data[end] == '[') {
             while (end < parts.authority_end && url.data[end] != ']')
                 ++end;
-            if (end == parts.authority_end)
-                return false;
+            if (end == parts.authority_end) return false;
             ++end;
         } else {
-            while (end < parts.authority_end && url.data[end] != ':')
-                ++end;
+            while (end < parts.authority_end && url.data[end] != ':') ++end;
         }
         // "example.com." names the same host.
         u32 host_end = end;
-        if (host_end > begin && url.data[host_end - 1] == '.')
-            --host_end;
-        if (host_end - begin > kLinkTrustHostBytes)
-            return false;
-        for (u32 i = begin; i < host_end; ++i)
-            parsed.host[i - begin] = ascii_lower(url.data[i]);
+        if (host_end > begin && url.data[host_end - 1] == '.') --host_end;
+        if (host_end - begin > kLinkTrustHostBytes) return false;
+        for (u32 i = begin; i < host_end; ++i) parsed.host[i - begin] = ascii_lower(url.data[i]);
         parsed.host_bytes = static_cast<u8>(host_end - begin);
     }
     if (parsed.web && (!parsed.host_bytes || !entry_valid(link_target_host(parsed), kLinkTrustHostBytes)))
@@ -121,8 +105,7 @@ bool link_trust_builtin_host(Utf8View host) noexcept {
     for (NameList list{"discord.gg\0discord.gift\0discord.new\0media.discordapp.net\0open.spotify.com\0"
                        "www.spotify.com\0"};
          list; list.next())
-        if (utf8_equal(host, list.name()))
-            return true;
+        if (utf8_equal(host, list.name())) return true;
     // /(?:^|\.)(?:discordapp|discord|discordmerch)\.com$/
     for (NameList list{"discordapp.com\0discord.com\0discordmerch.com\0"}; list; list.next()) {
         const Utf8View value = list.name();
@@ -135,25 +118,20 @@ bool link_trust_builtin_host(Utf8View host) noexcept {
 
 bool link_trust_has_host(const LinkTrustStore& store, Utf8View host) noexcept {
     for (u32 i = 0; i < store.host_count; ++i)
-        if (utf8_equal(host, {store.hosts[i], store.host_bytes[i]}))
-            return true;
+        if (utf8_equal(host, {store.hosts[i], store.host_bytes[i]})) return true;
     return false;
 }
 
 bool link_trust_has_protocol(const LinkTrustStore& store, Utf8View protocol) noexcept {
     for (u32 i = 0; i < store.protocol_count; ++i)
-        if (utf8_equal(protocol, {store.protocols[i], store.protocol_bytes[i]}))
-            return true;
+        if (utf8_equal(protocol, {store.protocols[i], store.protocol_bytes[i]})) return true;
     return false;
 }
 
 bool link_trust_add_host(LinkTrustStore* store, const Utf8View& host) noexcept {
-    if (!entry_valid(host, kLinkTrustHostBytes))
-        return false;
-    if (link_trust_has_host(*store, host))
-        return true;
-    if (store->host_count >= kLinkTrustHostCapacity)
-        return false;
+    if (!entry_valid(host, kLinkTrustHostBytes)) return false;
+    if (link_trust_has_host(*store, host)) return true;
+    if (store->host_count >= kLinkTrustHostCapacity) return false;
     copy_bytes(store->hosts[store->host_count], host.data, host.bytes);
     store->host_bytes[store->host_count++] = static_cast<u8>(host.bytes);
     ++store->revision;
@@ -161,12 +139,9 @@ bool link_trust_add_host(LinkTrustStore* store, const Utf8View& host) noexcept {
 }
 
 bool link_trust_add_protocol(LinkTrustStore* store, const Utf8View& protocol) noexcept {
-    if (!protocol_valid(protocol))
-        return false;
-    if (link_trust_has_protocol(*store, protocol))
-        return true;
-    if (store->protocol_count >= kLinkTrustProtocolCapacity)
-        return false;
+    if (!protocol_valid(protocol)) return false;
+    if (link_trust_has_protocol(*store, protocol)) return true;
+    if (store->protocol_count >= kLinkTrustProtocolCapacity) return false;
     copy_bytes(store->protocols[store->protocol_count], protocol.data, protocol.bytes);
     store->protocol_bytes[store->protocol_count++] = static_cast<u8>(protocol.bytes);
     ++store->revision;
@@ -175,8 +150,7 @@ bool link_trust_add_protocol(LinkTrustStore* store, const Utf8View& protocol) no
 
 LinkOpenDecision link_open_decision(const LinkTrustStore* store, Utf8View url, bool trusted_text) noexcept {
     LinkTarget target{};
-    if (!link_target_parse(url, &target))
-        return LinkOpenDecision::reject;
+    if (!link_target_parse(url, &target)) return LinkOpenDecision::reject;
     if (!target.web)
         return store && link_trust_has_protocol(*store, link_target_protocol(target)) ? LinkOpenDecision::open
                                                                                        : LinkOpenDecision::warn_protocol;
@@ -188,8 +162,7 @@ LinkOpenDecision link_open_decision(const LinkTrustStore* store, Utf8View url, b
 
 u32 link_display_url(Utf8View url, Slice<char> output) noexcept {
     UrlParts parts{};
-    if (!split_url(url, &parts))
-        return 0;
+    if (!split_url(url, &parts)) return 0;
     u32 skip_begin = 0, skip_end = 0;
     if (parts.authority)
         for (u32 i = parts.authority_begin; i < parts.authority_end; ++i)
@@ -199,45 +172,26 @@ u32 link_display_url(Utf8View url, Slice<char> output) noexcept {
             }
     u32 used = 0;
     for (u32 i = 0; i < url.bytes; ++i)
-        if (i < skip_begin || i >= skip_end)
-            output[used++] = url.data[i];
+        if (i < skip_begin || i >= skip_end) output[used++] = url.data[i];
     return used;
 }
 
 // The add functions keep host_count and protocol_count within their capacities and store only valid entries.
 u32 link_trust_encode(const LinkTrustStore& store, Slice<u8> output) noexcept {
-    u32 used = 0;
-    const auto put = [&](const void* data, u32 bytes) noexcept {
-        if (bytes > output.count - used)
-            return false;
-        copy_bytes(output.data + used, data, bytes);
-        used += bytes;
-        return true;
-    };
+    RecordWriter w{output};
     const u8 header[] = {kMagic[0], kMagic[1], kMagic[2], kMagic[3], kVersion,
                          static_cast<u8>(store.host_count), store.protocol_count, 0};
-    if (!put(header, sizeof(header)))
-        return 0;
-    for (u32 i = 0; i < store.host_count; ++i) {
-        const Utf8View host{store.hosts[i], store.host_bytes[i]};
-        const u8 length = store.host_bytes[i];
-        if (!put(&length, 1) || !put(host.data, host.bytes))
+    if (!w.put(header, sizeof(header))) return 0;
+    for (u32 i = 0; i < store.host_count; ++i)
+        if (!w.put(&store.host_bytes[i], 1) || !w.put(store.hosts[i], store.host_bytes[i])) return 0;
+    for (u32 i = 0; i < store.protocol_count; ++i)
+        if (!w.put(&store.protocol_bytes[i], 1) || !w.put(store.protocols[i], store.protocol_bytes[i]))
             return 0;
-    }
-    for (u32 i = 0; i < store.protocol_count; ++i) {
-        const Utf8View protocol{store.protocols[i], store.protocol_bytes[i]};
-        const u8 length = store.protocol_bytes[i];
-        if (!put(&length, 1) || !put(protocol.data, protocol.bytes))
-            return 0;
-    }
-    u8 tail[4];
-    byte_store_le32(tail, hash32_bytes(output.data, used));
-    return put(tail, 4) ? used : 0;
+    return w.finish();
 }
 
 bool link_trust_decode(ConstSlice<u8> input, LinkTrustStore* store) noexcept {
-    if (!store || !input.data || input.count < 12 || input.count > kLinkTrustFileBytes)
-        return false;
+    if (!store || !input.data || input.count < 12 || input.count > kLinkTrustFileBytes) return false;
     const u32 body = input.count - 4;
     const u32 stored = byte_load_le32(input.data + body);
     if (!bytes_equal(input.data, kMagic, 4) || input[4] != kVersion || input[5] > kLinkTrustHostCapacity ||
@@ -246,16 +200,13 @@ bool link_trust_decode(ConstSlice<u8> input, LinkTrustStore* store) noexcept {
     // Large decode scratch stays off the stack; the caller's store is only
     // replaced once the whole record is valid.
     ScratchPages<LinkTrustStore> scratch;
-    if (!scratch.data)
-        return false;
+    if (!scratch.data) return false;
     LinkTrustStore& decoded = *scratch.data;
     u32 at = 8;
     const auto entry = [&](Utf8View* value) noexcept {
-        if (at >= body)
-            return false;
+        if (at >= body) return false;
         const u32 bytes = input[at++];
-        if (bytes > body - at)
-            return false;
+        if (bytes > body - at) return false;
         *value = {reinterpret_cast<const char*>(input.data + at), bytes};
         at += bytes;
         return true;
@@ -271,8 +222,7 @@ bool link_trust_decode(ConstSlice<u8> input, LinkTrustStore* store) noexcept {
             !link_trust_add_protocol(&decoded, protocol))
             return false;
     }
-    if (at != body)
-        return false;
+    if (at != body) return false;
     decoded.revision = store->revision + 1;
     *store = decoded;
     return true;
@@ -283,14 +233,12 @@ bool link_trust_path(u64 profile_id, wchar_t* path, u32 capacity) noexcept {
 }
 
 bool link_trust_load_file(const wchar_t* path, LinkTrustStore* store) noexcept {
-    if (!path)
-        return false;
+    if (!path) return false;
     const u32 revision = store->revision;
     reset_value(store);
     store->revision = revision + 1;
     ScratchPages<u8[kLinkTrustFileBytes]> record;
-    if (!record.data)
-        return false;
+    if (!record.data) return false;
     const FileReadResult read = file_persistence_read_file(path, {*record.data, kLinkTrustFileBytes});
     return read.error == FileReadError::missing ||
            (read.ok() && link_trust_decode({*record.data, read.bytes}, store));
@@ -303,4 +251,4 @@ bool link_trust_save_file(const wchar_t* path, const LinkTrustStore& store) noex
     return bytes && length && file_persistence_write_atomic(path, length, {*record.data, bytes}).ok();
 }
 
-} // namespace maicord
+}

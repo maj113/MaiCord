@@ -78,4 +78,4 @@ ReadAckCompletionResult read_ack_controller_complete(ReadAckController* controll
 bool read_ack_controller_cancel(ReadAckController* controller, u64 channel_id) noexcept;
 // Fresh READY/account change only. RESUMED preserves the controller unchanged.
 void read_ack_controller_reset(ReadAckController* controller) noexcept;
-} // namespace maicord
+}

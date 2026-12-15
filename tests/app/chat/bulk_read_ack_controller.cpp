@@ -15,8 +15,7 @@ void test_bulk_read_ack_controller(void (*check)(bool, const char*) noexcept) no
     u32 count{};
     bulk_read_ack_initialize(&c, {bulk_slots, 4096}, {bulk_flight, 100});
     check(!bulk_read_ack_next_wake(c), "bulk read: caller-owned empty controller has no wake");
-    for (u32 i = 0; i < 201; ++i)
-        bulk_entries[i] = bulk_entry(1000 + i);
+    for (u32 i = 0; i < 201; ++i) bulk_entries[i] = bulk_entry(1000 + i);
     check(bulk_read_ack_queue(&c, {bulk_entries, 201}) && c.count == 201 &&
               bulk_read_ack_next_wake(c) == 1 && bulk_read_ack_peek(&c, 1, {bulk_batch, 100}, &count) &&
               count == 100 && bulk_read_ack_admit(&c, {bulk_batch, count}, 42, &ticket) &&
@@ -47,14 +46,13 @@ void test_bulk_read_ack_controller(void (*check)(bool, const char*) noexcept) no
     }
     u32 failed{};
     for (u32 i = 0; i < c.count; ++i)
-        if (c.pending[i].failed)
-            ++failed;
+        if (c.pending[i].failed) ++failed;
     check(failed == 100 && c.count == 102,
           "bulk read: third failure keeps only current failed targets for explicit retry");
     bulk_read_ack_reset(&c);
     StableStorage banks[2]{};
-    check(stable_storage_initialize(&banks[0], 4096, 0, sizeof(BulkReadAckIntent), alignof(BulkReadAckIntent)) &&
-              stable_storage_initialize(&banks[1], 100, 0, sizeof(BulkReadAckIntent), alignof(BulkReadAckIntent)),
+    check(stable_storage_initialize(&banks[0], 4096, 0, sizeof(BulkReadAckIntent)) &&
+              stable_storage_initialize(&banks[1], 100, 0, sizeof(BulkReadAckIntent)),
           "bulk read: reserved banks initialize");
     bulk_read_ack_initialize(&c, {stable_storage_data<BulkReadAckIntent>(banks[0]), 4096},
                              {stable_storage_data<BulkReadAckIntent>(banks[1]), 100}, &banks[0], &banks[1]);

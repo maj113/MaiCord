@@ -23,4 +23,4 @@ void plugin_commands_release() noexcept;
 inline bool local_command_application(u64 application_id) noexcept {
     return application_id == kBuiltinCommandApplication || plugin_command_application(application_id);
 }
-} // namespace maicord::app_detail
+}

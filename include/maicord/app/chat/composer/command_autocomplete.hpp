@@ -4,13 +4,7 @@ namespace maicord {
 struct CommandAutocompleteQuery {
     u64 channel_id, command_id, fingerprint;
 };
-enum class CommandAutocompletePhase : u8 {
-    idle,
-    debounce,
-    waiting,
-    ready,
-    failed
-};
+enum class CommandAutocompletePhase : u8 { idle, debounce, waiting, ready, failed };
 struct CommandAutocomplete {
     CommandAutocompleteQuery query;
     CommandSuggestions suggestions;
@@ -26,4 +20,4 @@ bool command_autocomplete_transport(CommandAutocomplete*, u64 nonce, bool succes
 bool command_autocomplete_accept(CommandAutocomplete*, Utf8View body, Slice<u32> scratch) noexcept;
 bool command_autocomplete_tick(CommandAutocomplete*, u64 now) noexcept;
 void command_autocomplete_cancel(CommandAutocomplete*) noexcept;
-} // namespace maicord
+}

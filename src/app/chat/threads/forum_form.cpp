@@ -13,7 +13,6 @@
 #include "maicord/protocol/encoding/writer.hpp"
 #include "../composer/text_geometry.hpp"
 #include "../../account/account_presentation.hpp"
-#include "../composer/composer.hpp"
 #include "../../shell/input.hpp"
 #include "maicord/platform/window/clipboard.hpp"
 #include "maicord/ui/theme/style_projection.hpp"
@@ -21,6 +20,9 @@
 #include "../../account/account_ui_runtime.hpp"
 
 #include "maicord/platform/window/key.hpp"
+#if defined(MAICORD_TOUCH_SHELL)
+#include "../../shell/touch_layout.hpp"
+#endif
 
 namespace maicord::app_detail {
 namespace {
@@ -56,16 +58,12 @@ inline Utf8View file_kind(Utf8View name) noexcept {
     case extension_code("jpg"):
     case extension_code("jpeg"):
     case extension_code("webp"):
-    case extension_code("gif"):
-        return utf8_literal("Image");
+    case extension_code("gif"): return utf8_literal("Image");
     case extension_code("mp4"):
     case extension_code("webm"):
-    case extension_code("mov"):
-        return utf8_literal("Video");
-    case extension_code("pdf"):
-        return utf8_literal("PDF");
-    default:
-        return utf8_literal("File");
+    case extension_code("mov"): return utf8_literal("Video");
+    case extension_code("pdf"): return utf8_literal("PDF");
+    default: return utf8_literal("File");
     }
 }
 inline Utf8View file_status(ApplicationForumForm* f, u32 index,
@@ -90,11 +88,9 @@ inline Utf8View file_status(ApplicationForumForm* f, u32 index,
     return {f->attachment_labels[index], writer.used};
 }
 bool project(ApplicationForumForm* f) noexcept {
-    if (!valid(f) || f->child_suspended)
-        return false;
+    if (!valid(f) || f->child_suspended) return false;
     const auto v = application_forum_post_view();
-    if (v.ticket != f->ticket || v.tags.count > kForumPostTagCapacity)
-        return false;
+    if (v.ticket != f->ticket || v.tags.count > kForumPostTagCapacity) return false;
     const bool editability_changed = f->editable != v.can_edit;
     const bool became_readonly = f->editable && !v.can_edit;
     if (became_readonly) {
@@ -107,12 +103,10 @@ bool project(ApplicationForumForm* f) noexcept {
         end_capture(f);
         ui_button_keyboard_cancel(&f->keyboard);
     }
-    if (f->uncertain != v.uncertain)
-        f->risk_acknowledged = false;
+    if (f->uncertain != v.uncertain) f->risk_acknowledged = false;
     f->uncertain = v.uncertain;
     f->editable = v.can_edit;
-    if (editability_changed)
-        reset_caret(f);
+    if (editability_changed) reset_caret(f);
     f->owner_revision = v.revision;
     f->metadata_revision = v.metadata_revision;
     const auto previous_target = forum_post_focused(f->scene);
@@ -123,6 +117,14 @@ bool project(ApplicationForumForm* f) noexcept {
     const auto generation = f->scene.widgets.generation;
     ForumPostContent c{};
     c.style = ui_theme_forum_style(application_theme());
+#if defined(MAICORD_TOUCH_SHELL)
+    // The touch layout shows the composer as a page of its own: the window clear of
+    // the system bars and the keyboard, with no margin or corner, titled New Forum Post, posting with Post, and no
+    // keyboard shortcut hint.
+    c.style.page = application_touch_layout() ? 1.f : 0.f;
+    // Discord's 48-DIP input for the title on the page.
+    if (c.style.page != 0) c.style.title_height = 48;
+#endif
     c.measure_revision = renderer_text_measure_revision(g_app.renderer);
     c.owner_serial = f->surface_serial;
     c.heading = utf8_literal("Create a forum post");
@@ -141,6 +143,13 @@ bool project(ApplicationForumForm* f) noexcept {
     c.risk = v.uncertain ? utf8_literal("Post anyway") : Utf8View{};
     c.editable = v.can_edit;
     c.can_accept = v.can_submit || v.can_retry;
+#if defined(MAICORD_TOUCH_SHELL)
+    if (application_touch_layout()) {
+        c.heading = utf8_literal("New Forum Post");
+        c.hint = {};
+        if (!v.can_retry) c.accept = utf8_literal("Post");
+    }
+#endif
     c.focus_visible = g_app.keyboard_focus_visible;
     c.uncertain = v.uncertain;
     c.risk_acknowledged = f->risk_acknowledged;
@@ -157,15 +166,13 @@ bool project(ApplicationForumForm* f) noexcept {
                 break;
             }
         if (!present) {
-            if (tag_count == kForumPostTagCapacity)
-                return false;
+            if (tag_count == kForumPostTagCapacity) return false;
             f->tags[tag_count++] = {id, utf8_literal("Unavailable tag"), true, true};
         }
     }
     c.tags = {f->tags, tag_count};
     const auto files = application_forum_attachments_view(f->ticket);
-    if (files.rows.count > kUiAttachmentDraftMaximum)
-        return false;
+    if (files.rows.count > kUiAttachmentDraftMaximum) return false;
     f->attachment_revision = files.revision;
     f->preview_revision = application_forum_preview_revision();
     for (u32 i = 0; i < files.rows.count; ++i) {
@@ -190,8 +197,7 @@ bool project(ApplicationForumForm* f) noexcept {
         !protocol_writer_append_literal(&count, " / 10 files"))
         return false;
     c.attachment_status = {f->attachment_count, count.used};
-    if (!f->local_status.bytes && !v.error && !v.uncertain && files.status.bytes)
-        c.status = files.status;
+    if (!f->local_status.bytes && !v.error && !v.uncertain && files.status.bytes) c.status = files.status;
     c.can_accept = c.can_accept && files.ready && !files.busy;
 
     const i32 focused = focused_field(f);
@@ -207,7 +213,11 @@ bool project(ApplicationForumForm* f) noexcept {
                        {field.composition.spans, field.composition.span_count},
                        f->caret_visible && focused == static_cast<i32>(i)};
     }
+#if defined(MAICORD_TOUCH_SHELL)
+    if (!forum_post_update(&f->scene, c, application_touch_page_dips(),
+#else
     if (!forum_post_update(&f->scene, c, application_viewport_dips(),
+#endif
                            &g_app.account_ui->text_measure_cache))
         return false;
     if (f->scene.widgets.generation != generation) {
@@ -226,19 +236,15 @@ bool project(ApplicationForumForm* f) noexcept {
                     restored = forum_post_focus(&f->scene, {ForumPostElement::tags, i});
                     break;
                 }
-            if (!restored)
-                forum_post_focus(&f->scene, {ForumPostElement::cancel, 0});
+            if (!restored) forum_post_focus(&f->scene, {ForumPostElement::cancel, 0});
         }
     }
-    if (became_readonly)
-        forum_post_focus(&f->scene, {ForumPostElement::cancel, 0});
+    if (became_readonly) forum_post_focus(&f->scene, {ForumPostElement::cancel, 0});
     return true;
 }
 bool refresh(ApplicationForumForm* f) noexcept {
-    if (f != owner)
-        return false;
-    if (f->refreshing)
-        return true;
+    if (f != owner) return false;
+    if (f->refreshing) return true;
     f->refreshing = true;
     const bool ok = project(f) && renderer_rebuild_content_text(&g_app.renderer, application_theme());
     for (auto& field : f->fields) {
@@ -251,8 +257,7 @@ bool refresh(ApplicationForumForm* f) noexcept {
 }
 // The layout node of the field when the text layout of the field is current, else null.
 const UiLayoutNode* current_node(ApplicationForumFormField* field) noexcept {
-    if (!valid(field->owner) || field->owner->child_suspended || !g_app.window)
-        return nullptr;
+    if (!valid(field->owner) || field->owner->child_suspended || !g_app.window) return nullptr;
     const auto& layout = field->owner->surface.layouts[field->index];
     const auto* node = forum_post_node(field->owner->scene,
                                        field->index ? ForumPostElement::body : ForumPostElement::title);
@@ -268,15 +273,18 @@ bool geometry(void* context, SecureTextStoreGeometry* output) noexcept {
 }
 bool point_geometry(void* context, SecureTextPoint client, bool round, u32* position, bool* inside) noexcept {
     auto* field = static_cast<ApplicationForumFormField*>(context);
-    if (!current_node(field))
-        return false;
+    if (!current_node(field)) return false;
     return text_store_point_geometry(field->owner->surface.layouts[field->index], client, round, position, inside);
 }
 bool range_geometry(void* context, u32 first, u32 last, SecureTextRect* rectangle, bool* clipped) noexcept {
     auto* field = static_cast<ApplicationForumFormField*>(context);
     const auto* node = current_node(field);
-    if (!node)
-        return false;
+    if (!node) return false;
+#if defined(__ANDROID__)
+    // An empty range too: the touch text's caret handle stands on it (src/app/android/touch_text.cpp).
+    return text_store_range_geometry(field->owner->surface.layouts[field->index], node->content_rectangle, first,
+                                     last, rectangle, clipped);
+#else
     TextEditMetric metrics[kTextEditSelectionCapacity];
     u32 count = 0;
     if (!text_edit_layout_range_geometry(field->owner->surface.layouts[field->index], first, last,
@@ -296,11 +304,11 @@ bool range_geometry(void* context, u32 first, u32 last, SecureTextRect* rectangl
                   origin.x + static_cast<i32>(bounds.right * scale),
                   origin.y + static_cast<i32>(bounds.bottom * scale)};
     return true;
+#endif
 }
 void changed(void* context) noexcept {
     auto* f = static_cast<ApplicationForumFormField*>(context)->owner;
-    if (!valid(f) || f->refreshing || !f->editable)
-        return;
+    if (!valid(f) || f->refreshing || !f->editable) return;
     reset_value(&f->local_status);
     application_forum_post_draft_update(f->ticket, text(f->fields[0]), text(f->fields[1]));
     if (f == owner) {
@@ -310,10 +318,8 @@ void changed(void* context) noexcept {
 }
 bool focus(ApplicationForumForm* f, ForumPostTarget target) noexcept {
     const i32 prior = focused_field(f);
-    for (auto& field : f->fields)
-        secure_edit_break_history_run(&field.edit);
-    if (!forum_post_focus(&f->scene, target))
-        return false;
+    for (auto& field : f->fields) secure_edit_break_history_run(&field.edit);
+    if (!forum_post_focus(&f->scene, target)) return false;
     ui_button_keyboard_cancel(&f->keyboard);
     const i32 next = focused_field(f);
     if (prior >= 0 && prior != next) {
@@ -333,37 +339,27 @@ bool focus(ApplicationForumForm* f, ForumPostTarget target) noexcept {
 }
 void dispose(bool restore, bool rebuild, bool cancel) noexcept {
     auto* f = owner;
-    if (!f)
-        return;
+    if (!f) return;
     const auto ticket = f->ticket;
     f->closing = true;
-    if (application_text_form_forum_child(ticket))
-        application_text_form_close(false, false);
+    if (application_text_form_forum_child(ticket)) application_text_form_close(false, false);
     const auto previous = f->previous_focus;
     const bool composer = f->previous_composer_focus, can_restore = restore && valid(f);
-    if (application_key_down(key::enter))
-        held_key = key::enter;
-    else if (application_key_down(key::space))
-        held_key = key::space;
-    // Detach every borrowed renderer/TSF/input reference before notifying owner.
+    if (application_key_down(key::enter)) held_key = key::enter;
+    else if (application_key_down(key::space)) held_key = key::space;
     owner = nullptr;
     g_app.context_focus = nullptr;
     renderer_bind_forum_form(&g_app.renderer, nullptr);
     end_capture(f);
-    for (auto& field : f->fields)
-        secure_text_store_release(&field.store);
+    for (auto& field : f->fields) secure_text_store_release(&field.store);
     forum_post_surface_release(&f->surface);
     forum_post_release(&f->scene);
-    for (auto& field : f->fields)
-        secure_edit_release(&field.edit);
+    for (auto& field : f->fields) secure_edit_release(&field.edit);
     SecureZeroMemory(f, sizeof(*f));
     pages_release(f);
-    if (can_restore)
-        application_form_restore_focus(previous, composer);
-    if (rebuild && g_app.renderer_ready && g_app.account_ui)
-        refresh_account_text(true);
-    if (cancel)
-        application_forum_post_cancel(ticket);
+    if (can_restore) application_form_restore_focus(previous, composer);
+    if (rebuild && g_app.renderer_ready && g_app.account_ui) refresh_account_text(true);
+    if (cancel) application_forum_post_cancel(ticket);
     application_request_frame();
 }
 bool description_valid(TextFormOwnerKey key) noexcept {
@@ -375,8 +371,7 @@ bool description_save(TextFormOwnerKey key, Utf8View value) noexcept {
     return description_valid(key) && application_forum_attachments_describe(owner->ticket, key.item, value);
 }
 bool description_open(ApplicationForumForm* f, u64 id) noexcept {
-    if (!valid(f) || !f->editable)
-        return false;
+    if (!valid(f) || !f->editable) return false;
     const auto rows = application_forum_attachments_view(f->ticket).rows;
     for (u32 i = 0; i < rows.count; ++i)
         if (rows[i].id == id && rows[i].can_remove) {
@@ -406,8 +401,7 @@ bool activate(ApplicationForumForm* f, ForumPostTarget target) noexcept {
     }
     if (target.element == ForumPostElement::add_files) {
         application_forum_attachments_pick(f->ticket);
-        if (owner == f)
-            refresh(f);
+        if (owner == f) refresh(f);
         return true;
     }
     if (target.element == ForumPostElement::attachments && target.attachment_id) {
@@ -432,15 +426,13 @@ bool activate(ApplicationForumForm* f, ForumPostTarget target) noexcept {
                     break;
                 }
         }
-        if (owner == f)
-            refresh(f);
+        if (owner == f) refresh(f);
         return true;
     }
     if (target.element == ForumPostElement::tags && target.tag < f->scene.content.tags.count) {
         reset_value(&f->local_status);
         application_forum_post_tag_toggle(f->ticket, f->tags[target.tag].id);
-        if (f == owner)
-            refresh(f);
+        if (f == owner) refresh(f);
         return true;
     }
     if (target.element == ForumPostElement::risk) {
@@ -452,19 +444,15 @@ bool activate(ApplicationForumForm* f, ForumPostTarget target) noexcept {
         application_forum_post_inspect(f->ticket);
         return true;
     }
-    if (target.element != ForumPostElement::accept)
-        return false;
+    if (target.element != ForumPostElement::accept) return false;
     const auto v = application_forum_post_view();
-    if ((!v.can_submit && !v.can_retry) || (v.uncertain && !f->risk_acknowledged))
-        return true;
+    if ((!v.can_submit && !v.can_retry) || (v.uncertain && !f->risk_acknowledged)) return true;
     for (auto& field : f->fields) {
         secure_text_store_composition(field.store, &field.composition);
-        if (field.composition.active)
-            return true;
+        if (field.composition.active) return true;
     }
     reset_value(&f->local_status);
-    if (v.can_retry)
-        application_forum_post_retry(f->ticket, f->risk_acknowledged);
+    if (v.can_retry) application_forum_post_retry(f->ticket, f->risk_acknowledged);
     else if (application_forum_post_draft_update(f->ticket, text(f->fields[0]), text(f->fields[1])))
         application_forum_post_draft_submit(f->ticket);
     if (f == owner) {
@@ -475,8 +463,7 @@ bool activate(ApplicationForumForm* f, ForumPostTarget target) noexcept {
     return true;
 }
 bool apply(ApplicationForumForm* f, u32 field_index, SecureEditResult result) noexcept {
-    if (result == SecureEditResult::pending_surrogate)
-        return true;
+    if (result == SecureEditResult::pending_surrogate) return true;
     if (result == SecureEditResult::capacity)
         f->local_status = field_index
                               ? utf8_literal("The message is too long. Use at most 2,000 characters.")
@@ -488,8 +475,7 @@ bool apply(ApplicationForumForm* f, u32 field_index, SecureEditResult result) no
     else if (result == SecureEditResult::changed) {
         reset_value(&f->local_status);
         application_forum_post_draft_update(f->ticket, text(f->fields[0]), text(f->fields[1]));
-        if (f != owner)
-            return true;
+        if (f != owner) return true;
     }
     reset_caret(f);
     refresh(f);
@@ -500,19 +486,17 @@ bool pointer(ApplicationForumForm* f, u32 index, float x, float y, bool extend) 
     return f->editable && secure_edit_pointer_select(&f->fields[index].edit, f->surface.layouts[index], x, y, extend, &result) &&
            apply(f, index, result);
 }
-} // namespace
+}
 bool application_forum_form_open(const ApplicationForumPostTicket& ticket) noexcept {
     if (owner || g_app.text_form || !g_app.renderer_ready || !g_app.account_ui || g_app.login.visible ||
         !application_forum_post_current(ticket))
         return false;
     auto* f = commit_pages<ApplicationForumForm>();
-    if (!f)
-        return false;
+    if (!f) return false;
     f->ticket = ticket;
     f->surface_serial = ++next_surface_serial;
     f->blink_ms = application_caret_blink_ms();
-    if (!f->blink_ms)
-        f->blink_ms = 500;
+    if (!f->blink_ms) f->blink_ms = 500;
     f->caret_visible = true;
     const auto v = application_forum_post_view();
     const Utf8View initial[] = {v.title, v.body};
@@ -531,8 +515,7 @@ bool application_forum_form_open(const ApplicationForumPostTicket& ticket) noexc
         }
     }
     if (!ok) {
-        for (auto& field : f->fields)
-            secure_edit_release(&field.edit);
+        for (auto& field : f->fields) secure_edit_release(&field.edit);
         pages_release(f);
         return false;
     }
@@ -544,8 +527,7 @@ bool application_forum_form_open(const ApplicationForumPostTicket& ticket) noexc
     g_app.context_focus = &f->scene.widgets;
     f->surface.scene = &f->scene;
     renderer_bind_forum_form(&g_app.renderer, &f->surface);
-    if (application_key_down(key::enter))
-        held_key = key::enter;
+    if (application_key_down(key::enter)) held_key = key::enter;
     for (auto& field : f->fields)
         if (!secure_text_store_initialize(
                 &field.store, {g_app.window, geometry, changed, &field, range_geometry, point_geometry})) {
@@ -559,20 +541,16 @@ bool application_forum_form_open(const ApplicationForumPostTicket& ticket) noexc
     return true;
 }
 void application_forum_form_close(const ApplicationForumPostTicket& ticket) noexcept {
-    if (owner && owner->ticket == ticket)
-        dispose(false, true, false);
+    if (owner && owner->ticket == ticket) dispose(false, true, false);
 }
-void application_forum_form_close() noexcept {
-    dispose(true, true, true);
-}
+void application_forum_form_close() noexcept { dispose(true, true, true); }
 void application_forum_form_release() noexcept {
     dispose(false, false, false);
     held_key = 0;
 }
 bool application_forum_form_suspend_child(const ApplicationForumPostTicket& ticket) noexcept {
     auto* f = owner;
-    if (!valid(f) || f->ticket != ticket || !f->editable || f->closing || f->child_suspended)
-        return false;
+    if (!valid(f) || f->ticket != ticket || !f->editable || f->closing || f->child_suspended) return false;
     f->child_previous_focus = forum_post_focused(f->scene);
     f->child_suspended = true;
     end_capture(f);
@@ -598,8 +576,7 @@ bool application_forum_form_suspend_child(const ApplicationForumPostTicket& tick
 }
 void application_forum_form_resume_child(const ApplicationForumPostTicket& ticket) noexcept {
     auto* f = owner;
-    if (!f || f->ticket != ticket || !f->child_suspended || f->closing)
-        return;
+    if (!f || f->ticket != ticket || !f->child_suspended || f->closing) return;
     f->child_suspended = false;
     if (!valid(f)) {
         dispose(false, true, false);
@@ -608,34 +585,36 @@ void application_forum_form_resume_child(const ApplicationForumPostTicket& ticke
     g_app.context_focus = &f->scene.widgets;
     auto previous = f->child_previous_focus;
     reset_value(&previous.attachment_widget);
-    if (refresh(f) && !focus(f, previous))
-        focus(f, {ForumPostElement::cancel, 0});
+    if (refresh(f) && !focus(f, previous)) focus(f, {ForumPostElement::cancel, 0});
 }
-bool application_forum_form_active() noexcept {
-    return owner != nullptr;
-}
-ForumPostScene* application_forum_form_scene() noexcept {
-    return owner ? &owner->scene : nullptr;
-}
+bool application_forum_form_active() noexcept { return owner != nullptr; }
+ForumPostScene* application_forum_form_scene() noexcept { return owner ? &owner->scene : nullptr; }
 void application_forum_form_theme_changed() noexcept {
     // This form borrows the shared account measure cache. The theme code
     // invalidates that cache even while this parent is hidden.
-    if (owner)
-        owner->scene.layout_signature = 0;
+    if (owner) owner->scene.layout_signature = 0;
 }
 bool application_forum_form_synchronize() noexcept {
     auto* f = owner;
-    if (!f)
-        return true;
+    if (!f) return true;
     if (!valid(f)) {
         dispose(false, true, false);
         return true;
     }
-    if (f->child_suspended || application_text_form_forum_child(f->ticket))
-        return true;
+    if (f->child_suspended || application_text_form_forum_child(f->ticket)) return true;
     const auto v = application_forum_post_view();
+#if defined(MAICORD_TOUCH_SHELL)
+    const auto viewport = application_touch_page_dips();
+#else
     const auto viewport = application_viewport_dips();
+#endif
+#if defined(MAICORD_TOUCH_SHELL)
+    auto style = ui_theme_forum_style(application_theme());
+    style.page = application_touch_layout() ? 1.f : 0.f;
+    if (style.page != 0) style.title_height = 48;
+#else
     const auto style = ui_theme_forum_style(application_theme());
+#endif
     if (!f->scene.layout_signature || f->preview_revision != application_forum_preview_revision() || f->owner_revision != v.revision ||
         f->metadata_revision != v.metadata_revision ||
         f->attachment_revision != application_forum_attachments_view(f->ticket).revision ||
@@ -645,24 +624,18 @@ bool application_forum_form_synchronize() noexcept {
         !ui_rect_equal(viewport, f->scene.viewport)) {
         const bool was = f->editable;
         const bool ok = refresh(f);
-        if (ok && !was && f->editable && focused_field(f) >= 0)
-            focus(f, forum_post_focused(f->scene));
+        if (ok && !was && f->editable && focused_field(f) >= 0) focus(f, forum_post_focused(f->scene));
         return ok;
     }
     return true;
 }
 bool application_forum_form_input(UiInputKind kind, u32 code, bool repeated) noexcept {
-    if (ui_input_consume_key_tail(&held_key, {kind, code, repeated}))
-        return true;
+    if (ui_input_consume_key_tail(&held_key, {kind, code, repeated})) return true;
     auto* f = owner;
-    if (!f || f->child_suspended || application_text_form_forum_child(f->ticket))
-        return false;
-    if (!application_forum_form_synchronize() || owner != f)
-        return true;
-    if (kind == UiInputKind::system_key_down)
-        return code != key::f4 && code != key::space;
-    if (kind == UiInputKind::system_character)
-        return code != ' ';
+    if (!f || f->child_suspended || application_text_form_forum_child(f->ticket)) return false;
+    if (!application_forum_form_synchronize() || owner != f) return true;
+    if (kind == UiInputKind::system_key_down) return code != key::f4 && code != key::space;
+    if (kind == UiInputKind::system_character) return code != ' ';
     const bool ctrl = application_control_down(), shift = application_shift_down();
     if (kind == UiInputKind::key_down && code == key::escape) {
         held_key = code;
@@ -672,7 +645,6 @@ bool application_forum_form_input(UiInputKind kind, u32 code, bool repeated) noe
     if (kind == UiInputKind::key_down && code == key::tab) {
         if (forum_post_move_focus(&f->scene, shift)) {
             const auto next = forum_post_focused(f->scene);
-            // Focus movement happened in the retained manager; clear both native bindings.
             for (auto& field : f->fields) {
                 secure_text_store_unbind(&field.store);
                 secure_text_store_detach(&field.store);
@@ -693,8 +665,7 @@ bool application_forum_form_input(UiInputKind kind, u32 code, bool repeated) noe
         clipboard_has_attachment()) {
         if (!repeated) {
             application_forum_attachments_paste(f->ticket);
-            if (owner == f)
-                refresh(f);
+            if (owner == f) refresh(f);
         }
         return true;
     }
@@ -709,8 +680,7 @@ bool application_forum_form_input(UiInputKind kind, u32 code, bool repeated) noe
                                                        kind == UiInputKind::key_down, repeated);
             if (action.activate) {
                 activate(f, target);
-                if (owner != f && kind == UiInputKind::key_down)
-                    held_key = code;
+                if (owner != f && kind == UiInputKind::key_down) held_key = code;
             }
         }
         return true;
@@ -729,8 +699,7 @@ bool application_forum_form_input(UiInputKind kind, u32 code, bool repeated) noe
                                                     clock_monotonic_milliseconds()))
                    : true;
     }
-    if (kind != UiInputKind::key_down)
-        return true;
+    if (kind != UiInputKind::key_down) return true;
     SecureEditResult result;
     if (secure_edit_command_key(&edit, f->surface.layouts[index], code, ctrl, shift, !field.composition.active, true,
                                 &result))
@@ -754,19 +723,15 @@ bool application_forum_form_filter(const WindowEvent& event) noexcept {
     return focused >= 0 && f->editable && secure_text_store_filter_key(&f->fields[focused].store, event);
 }
 bool application_forum_form_window_event(const WindowEvent& event) noexcept {
-    if (input_focus_lost(event) || event.type == EventType::cancel_input)
-        held_key = 0;
+    if (input_focus_lost(event) || event.type == EventType::cancel_input) held_key = 0;
     auto* f = owner;
-    if (!f || f->child_suspended || application_text_form_forum_child(f->ticket))
-        return false;
-    if (event.type == EventType::drop_files) {
+    if (!f || f->child_suspended || application_text_form_forum_child(f->ticket)) return false;
+    if (window_event_sent(EventType::drop_files) && event.type == EventType::drop_files) {
         application_forum_attachments_drop(f->ticket, event.drop.files);
-        if (owner == f && valid(f))
-            refresh(f);
+        if (owner == f && valid(f)) refresh(f);
         return true;
     }
-    if (!application_forum_form_synchronize() || owner != f)
-        return false;
+    if (!application_forum_form_synchronize() || owner != f) return false;
     const float x = input_pointer(event) ? client_dip_x(event) : 0.f;
     const float y = input_pointer(event) ? client_dip_y(event) : 0.f;
     if (input_focus_lost(event)) {
@@ -782,8 +747,7 @@ bool application_forum_form_window_event(const WindowEvent& event) noexcept {
     }
     if (event.type == EventType::focus_changed) {
         const i32 focused = focused_field(f);
-        if (focused >= 0)
-            secure_text_store_set_window_focus(&f->fields[focused].store, true);
+        if (focused >= 0) secure_text_store_set_window_focus(&f->fields[focused].store, true);
         reset_caret(f);
         refresh(f);
         return false;
@@ -798,10 +762,8 @@ bool application_forum_form_window_event(const WindowEvent& event) noexcept {
     switch (event.type) {
     case EventType::pointer_down: {
         // The right button's press is swallowed; other buttons but the primary one pass.
-        if (input_press(event, PointerButton::right))
-            return true;
-        if (!input_down(event))
-            return false;
+        if (input_press(event, PointerButton::right)) return true;
+        if (!input_down(event)) return false;
         const auto* panel = forum_post_node(f->scene, ForumPostElement::panel);
         if (panel && !ui_rect_contains(panel->rectangle, x, y)) {
             application_forum_form_close();
@@ -809,8 +771,7 @@ bool application_forum_form_window_event(const WindowEvent& event) noexcept {
         }
         application_focus_window();
         const auto target = forum_post_hit_test(f->scene, x, y);
-        if (target.element == ForumPostElement::count)
-            return true;
+        if (target.element == ForumPostElement::count) return true;
         if (focus(f, target)) {
             const i32 index = focused_field(f);
             UiWidgetHandle handle{};
@@ -835,22 +796,18 @@ bool application_forum_form_window_event(const WindowEvent& event) noexcept {
                              : f->scene.elements[static_cast<u32>(target.element)];
                 f->pointer_button = handle;
             }
-            if (!application_capture_widget(&f->scene.widgets, handle))
-                end_capture(f);
+            if (!application_capture_widget(&f->scene.widgets, handle)) end_capture(f);
         }
         return true;
     }
     case EventType::pointer_move:
         if (f->dragging && input_held(event)) {
             const i32 index = focused_field(f);
-            if (index >= 0)
-                pointer(f, static_cast<u32>(index), x, y, true);
+            if (index >= 0) pointer(f, static_cast<u32>(index), x, y, true);
         }
         return true;
     case EventType::pointer_up: {
-        if (!input_release(event))
-            // The right button's release is swallowed; the other buttons' pass.
-            return input_release(event, PointerButton::right);
+        if (!input_release(event)) return input_release(event, PointerButton::right);
         const auto button = f->pointer_button;
         const auto target = forum_post_hit_test(f->scene, x, y);
         const auto handle =
@@ -863,40 +820,34 @@ bool application_forum_form_window_event(const WindowEvent& event) noexcept {
         const bool clicked =
             button.generation && button.slot == handle.slot && button.generation == handle.generation;
         end_capture(f);
-        if (clicked)
-            activate(f, target);
+        if (clicked) activate(f, target);
         return true;
     }
     case EventType::wheel: {
-        if (input_horizontal_wheel(event))
-            return true;
+        if (input_horizontal_wheel(event)) return true;
         const UiPoint point = client_wheel_dip(event);
         const float delta = -input_wheel_notches(event) * 48;
         const auto target = forum_post_hit_test(f->scene, point.x, point.y);
         if (target.element == ForumPostElement::body)
             text_edit_layout_scroll(&f->surface.layouts[1], delta);
-        else
-            forum_post_scroll(&f->scene, delta);
+        else forum_post_scroll(&f->scene, delta);
         refresh(f);
         return true;
     }
-    case EventType::context_menu:
-        return true;
+    case EventType::context_menu: return true;
     case EventType::cursor_query: {
-        // Title/body editors, tags, attachment and action buttons declare themselves.
+        if (!window_event_sent(EventType::cursor_query)) return false;
         UiPoint point{};
         application_set_cursor(client_cursor_dip(event, &point) ? ui_widget_manager_cursor(f->scene.widgets, point.x, point.y)
                                                                 : UiCursor::arrow);
         return true;
     }
-    default:
-        return false;
+    default: return false;
     }
 }
 void application_forum_form_tick(u64 now_ms) noexcept {
     auto* f = owner;
-    if (!f || f->child_suspended || application_text_form_forum_child(f->ticket))
-        return;
+    if (!f || f->child_suspended || application_text_form_forum_child(f->ticket)) return;
     if (!valid(f)) {
         dispose(false, true, false);
         return;
@@ -917,4 +868,4 @@ void application_forum_form_tick(u64 now_ms) noexcept {
 u64 application_forum_form_next_wake() noexcept {
     return owner && !owner->child_suspended ? owner->blink_at_ms : 0;
 }
-} // namespace maicord::app_detail
+}

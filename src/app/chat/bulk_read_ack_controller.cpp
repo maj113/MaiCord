@@ -8,9 +8,7 @@ namespace maicord {
 namespace {
 // Initialization sets the storage and a nonzero generation, and the controller keeps its counts within them.
 // The callers pass their own candidate bank, never the controller's storage.
-bool valid(const BulkReadAckController& c) noexcept {
-    return c.generation != 0;
-}
+bool valid(const BulkReadAckController& c) noexcept { return c.generation != 0; }
 void refresh_due(BulkReadAckController& c) noexcept {
     c.next_due_ms = 0;
     for (u32 i = 0; i < c.count; ++i)
@@ -27,10 +25,8 @@ bool same(const BulkReadAckIntent& a, const BulkReadAckIntent& b) noexcept {
     return a.channel_id == b.channel_id && a.message_id == b.message_id &&
            a.action_serial == b.action_serial && a.scope_serial == b.scope_serial;
 }
-void erase(BulkReadAckController& c, u32 at) noexcept {
-    sorted_erase_gap(c.pending.data, c.count--, at);
+void erase(BulkReadAckController& c, u32 at) noexcept { sorted_erase_gap(c.pending.data, c.count--, at); }
 }
-} // namespace
 void bulk_read_ack_initialize(BulkReadAckController* c, Slice<BulkReadAckIntent> pending,
                               Slice<BulkReadAckIntent> flight, StableStorage* pending_bank,
                               StableStorage* flight_bank) noexcept {
@@ -48,14 +44,11 @@ bool bulk_read_ack_prepare(BulkReadAckController* c, ConstSlice<BulkReadAckInten
         return false;
     u32 required = c->count;
     for (u32 i = 0; i < entries.count; ++i) {
-        if (!intent_valid(entries[i]))
-            return false;
+        if (!intent_valid(entries[i])) return false;
         for (u32 j = 0; j < i; ++j)
-            if (entries[j].channel_id == entries[i].channel_id)
-                return false;
+            if (entries[j].channel_id == entries[i].channel_id) return false;
         const u32 at = position(*c, entries[i].channel_id);
-        if (at == c->count || c->pending[at].channel_id != entries[i].channel_id)
-            ++required;
+        if (at == c->count || c->pending[at].channel_id != entries[i].channel_id) ++required;
     }
     const u32 required_flight = minimum(required, kBulkReadAckMaximumBatch);
     if (required > c->pending.count ||
@@ -69,8 +62,7 @@ bool bulk_read_ack_prepare(BulkReadAckController* c, ConstSlice<BulkReadAckInten
     return true;
 }
 bool bulk_read_ack_queue(BulkReadAckController* c, ConstSlice<BulkReadAckIntent> entries) noexcept {
-    if (!bulk_read_ack_prepare(c, entries))
-        return false;
+    if (!bulk_read_ack_prepare(c, entries)) return false;
     for (u32 i = 0; i < entries.count; ++i) {
         const u32 at = position(*c, entries[i].channel_id);
         if (at == c->count || c->pending[at].channel_id != entries[i].channel_id)
@@ -84,8 +76,7 @@ bool bulk_read_ack_queue(BulkReadAckController* c, ConstSlice<BulkReadAckIntent>
     return true;
 }
 u64 bulk_read_ack_next_wake(const BulkReadAckController& c) noexcept {
-    if (!valid(c) || c.inflight)
-        return 0;
+    if (!valid(c) || c.inflight) return 0;
     return c.next_due_ms ? maximum(c.next_due_ms, c.not_before_ms) : 0;
 }
 bool bulk_read_ack_peek(BulkReadAckController* c, u64 now, Slice<BulkReadAckIntent> output,
@@ -94,10 +85,8 @@ bool bulk_read_ack_peek(BulkReadAckController* c, u64 now, Slice<BulkReadAckInte
         return false;
     u32 found{};
     for (u32 i = 0; i < c->count && found < kBulkReadAckMaximumBatch; ++i)
-        if (!c->pending[i].failed && c->pending[i].due_at_ms <= now)
-            output[found++] = c->pending[i];
-    if (!found)
-        return false;
+        if (!c->pending[i].failed && c->pending[i].due_at_ms <= now) output[found++] = c->pending[i];
+    if (!found) return false;
     *count = found;
     return true;
 }
@@ -114,8 +103,7 @@ bool bulk_read_ack_admit(BulkReadAckController* c, ConstSlice<BulkReadAckIntent>
             c->pending[at].due_at_ms != entries[i].due_at_ms)
             return false;
         for (u32 j = 0; j < i; ++j)
-            if (entries[j].channel_id == entries[i].channel_id)
-                return false;
+            if (entries[j].channel_id == entries[i].channel_id) return false;
     }
     for (u32 i = 0; i < entries.count; ++i) {
         c->flight[i] = entries[i];
@@ -126,8 +114,7 @@ bool bulk_read_ack_admit(BulkReadAckController* c, ConstSlice<BulkReadAckIntent>
     c->request_id = id;
     c->inflight = true;
     ++c->generation;
-    if (!c->generation)
-        ++c->generation;
+    if (!c->generation) ++c->generation;
     *ticket = {id, c->generation};
     saturating_increment(c->revision);
     return true;
@@ -137,18 +124,13 @@ bool bulk_read_ack_complete(BulkReadAckController* c, BulkReadAckTicket ticket, 
     if (!valid(*c) || !c->inflight || !ticket.request_id || ticket.request_id != c->request_id ||
         ticket.generation != c->generation || (success && retry))
         return false;
-    if (success)
-        c->not_before_ms = maximum(c->not_before_ms, deadline_after(now, 1000));
+    if (success) c->not_before_ms = maximum(c->not_before_ms, deadline_after(now, 1000));
     for (u32 i = 0; i < c->flight_count; ++i) {
         const u32 at = position(*c, c->flight[i].channel_id);
-        if (at == c->count || !same(c->pending[at], c->flight[i]))
-            continue;
-        if (success)
-            erase(*c, at);
-        else if (retry && c->pending[at].attempts < 3)
-            c->pending[at].due_at_ms = retry_due;
-        else
-            c->pending[at].failed = true;
+        if (at == c->count || !same(c->pending[at], c->flight[i])) continue;
+        if (success) erase(*c, at);
+        else if (retry && c->pending[at].attempts < 3) c->pending[at].due_at_ms = retry_due;
+        else c->pending[at].failed = true;
     }
     c->inflight = false;
     c->request_id = 0;
@@ -158,12 +140,10 @@ bool bulk_read_ack_complete(BulkReadAckController* c, BulkReadAckTicket ticket, 
     return true;
 }
 void bulk_read_ack_floor(BulkReadAckController* c, u64 floor) noexcept {
-    if (c && valid(*c))
-        c->not_before_ms = maximum(c->not_before_ms, floor);
+    if (c && valid(*c)) c->not_before_ms = maximum(c->not_before_ms, floor);
 }
 bool bulk_read_ack_cancel(BulkReadAckController* c, u64 channel, u64 serial) noexcept {
-    if (!valid(*c) || !channel)
-        return false;
+    if (!valid(*c) || !channel) return false;
     const u32 at = position(*c, channel);
     if (at == c->count || c->pending[at].channel_id != channel ||
         (serial && c->pending[at].action_serial != serial))
@@ -174,17 +154,14 @@ bool bulk_read_ack_cancel(BulkReadAckController* c, u64 channel, u64 serial) noe
     return true;
 }
 void bulk_read_ack_reset(BulkReadAckController* c, bool retain_floor) noexcept {
-    if (!valid(*c))
-        return;
+    if (!valid(*c)) return;
     c->count = c->flight_count = 0;
     c->request_id = 0;
     c->inflight = false;
     c->next_due_ms = 0;
-    if (!retain_floor)
-        c->not_before_ms = 0;
+    if (!retain_floor) c->not_before_ms = 0;
     ++c->generation;
-    if (!c->generation)
-        ++c->generation;
+    if (!c->generation) ++c->generation;
     saturating_increment(c->revision);
 }
-} // namespace maicord
+}

@@ -18,14 +18,12 @@
 #include "maicord/model/chat/message_rich_store.hpp"
 #include "maicord/protocol/gateway/message_events.hpp"
 
-
 namespace maicord::app_detail {
 namespace {
 MessageMutationSource edit_source;
 
 const MessageRecord* editable_record(u64 message_id) noexcept {
-    if (!g_app.account_ui || !message_id)
-        return nullptr;
+    if (!g_app.account_ui || !message_id) return nullptr;
     const auto* record = application_message_record(message_id);
     // Voice messages cannot be edited; Components V2 use a separate component
     // editor and cannot carry a text caption. System messages are not text edits.
@@ -90,12 +88,10 @@ inline bool apply_response(u32 body_bytes) noexcept {
         return true;
     }
     const MessageRecord* existing = application_message_record(edit.message_id);
-    if (!existing || existing->channel_id != edit.channel_id)
-        return true;
+    if (!existing || existing->channel_id != edit.channel_id) return true;
     if (message.edited_timestamp_ms != 0 &&
-        existing->edited_timestamp_ms > message.edited_timestamp_ms) {
+        existing->edited_timestamp_ms > message.edited_timestamp_ms)
         return true;
-    }
     const u32 previous_revision = existing->revision;
     const auto* previous_rich =
         message_rich_store_find(g_app.account_ui->message_rich_store, edit.message_id);
@@ -107,7 +103,6 @@ inline bool apply_response(u32 body_bytes) noexcept {
                 static_cast<u64>(updated.error));
         g_app.message_pump.resync_required = true;
     } else {
-        // The edited text can name users that only this response carries, as a send response or history page can.
         auto& ui = *g_app.account_ui;
         if (!message_history_observe_page(&ui.user_store, &ui.guild_member_store, &ui.chat_state, {&message, 1}))
             g_app.message_pump.resync_required = true;
@@ -134,7 +129,7 @@ void submit_edit(const MessageRecord& record, const Utf8View& content) noexcept 
     application_message_mutation_notice_begin(ApplicationMessageMutationKind::edit, edit.channel_id, edit.message_id);
 }
 
-} // namespace
+}
 
 void reset_message_edit() noexcept {
     message_edit_runtime_reset(&g_app.message_edit);
@@ -142,10 +137,8 @@ void reset_message_edit() noexcept {
 }
 // The request is over without an applied edit: an open editor keeps its text.
 void end_message_edit_request() noexcept {
-    if (g_app.message_edit.editor_active)
-        g_app.message_edit.phase = MessageEditRequestPhase::idle;
-    else
-        reset_message_edit();
+    if (g_app.message_edit.editor_active) g_app.message_edit.phase = MessageEditRequestPhase::idle;
+    else reset_message_edit();
 }
 bool application_message_edit_pending_available() noexcept {
     const auto* record = message_mutation_source_record(edit_source, g_app.message_edit.channel_id,
@@ -156,23 +149,18 @@ bool application_message_edit_pending_available() noexcept {
 
 bool cancel_message_edit_editor() noexcept {
     MessageEditRuntime& edit = g_app.message_edit;
-    if (!edit.editor_active) {
-        return true;
-    }
+    if (!edit.editor_active) return true;
     application_composer_text_input_suspend();
     if (edit.channel_id == 0 || g_app.message_composer.channel_id != edit.channel_id ||
         !message_composer_restore(&g_app.message_composer, edit.channel_id,
                                   Utf8View{edit.saved_draft, edit.saved_draft_bytes},
-                                  edit.saved_draft_anchor, edit.saved_draft_caret)) {
+                                  edit.saved_draft_anchor, edit.saved_draft_caret))
         return false;
-    }
     g_app.message_composer.focused = edit.saved_draft_focused;
     ++g_app.message_composer.revision;
     edit.editor_active = false;
     if (!application_reply_draft_set(edit.saved_reply_message_id, !edit.saved_reply_mention_suppressed)) return false;
-    if (edit.phase == MessageEditRequestPhase::idle) {
-        reset_message_edit();
-    }
+    if (edit.phase == MessageEditRequestPhase::idle) reset_message_edit();
     reset_message_composer_caret_timing(g_app.message_composer.focused);
     return true;
 }
@@ -187,8 +175,7 @@ u64 application_message_edit_latest_own() noexcept {
     const MessageStore& store = g_app.message_view.store;
     for (u32 index = store.count; index-- > 0;) {
         const MessageRecord* record = message_store_ordered_record(store, index);
-        if (application_message_edit_available(record->id))
-            return record->id;
+        if (application_message_edit_available(record->id)) return record->id;
     }
     return 0;
 }
@@ -200,23 +187,16 @@ bool application_message_edit_retains_content() noexcept {
 }
 
 bool begin_message_edit(u64 message_id) noexcept {
-    if (g_app.message_edit.message_id != 0) {
-        return false;
-    }
+    if (g_app.message_edit.message_id != 0) return false;
     const MessageRecord* record = editable_record(message_id);
-    if (!record) {
-        return false;
-    }
+    if (!record) return false;
     const MessageStoreResult found = message_store_find(g_app.message_view.store, message_id);
     const Utf8View content = message_store_content(g_app.message_view.store, found.handle);
     if ((content.bytes == 0 && !retained_rich_content(*record)) ||
-        content.bytes > kMessageComposerMaximumBytes) {
+        content.bytes > kMessageComposerMaximumBytes)
         return false;
-    }
     MessageEditRuntime& edit = g_app.message_edit;
-    if (!message_edit_runtime_reserve(&edit, content.bytes, g_app.message_composer.bytes)) {
-        return false;
-    }
+    if (!message_edit_runtime_reserve(&edit, content.bytes, g_app.message_composer.bytes)) return false;
     application_composer_text_input_suspend();
     const MessageComposerControllerResult committed =
         message_composer_controller_commit_draft(&g_app.account_ui->message_composer_controller);
@@ -252,18 +232,13 @@ bool begin_message_edit(u64 message_id) noexcept {
 }
 
 bool queue_message_edit() noexcept {
-    if (g_app.account.status.required_action != AccountRequirement::none)
-        return true;
+    if (g_app.account.status.required_action != AccountRequirement::none) return true;
     MessageEditRuntime& edit = g_app.message_edit;
-    if (!g_app.account_ui || !edit.editor_active || edit.message_id == 0 || edit.channel_id == 0) {
+    if (!g_app.account_ui || !edit.editor_active || edit.message_id == 0 || edit.channel_id == 0)
         return false;
-    }
-    if (edit.phase != MessageEditRequestPhase::idle) {
-        return true;
-    }
+    if (edit.phase != MessageEditRequestPhase::idle) return true;
     const auto* record = editable_record(edit.message_id);
-    if (!record || record->channel_id != edit.channel_id)
-        return true;
+    if (!record || record->channel_id != edit.channel_id) return true;
     const Utf8View content = message_composer_text(g_app.message_composer);
     if (!message_composer_can_send(g_app.message_composer, g_app.message_composer_scene.channel_allows_send,
                                    message_composer_maximum_codepoints(
@@ -284,8 +259,7 @@ bool queue_message_edit_content(u64 message_id, const Utf8View& content) noexcep
         !utf8_validate(content).valid)
         return false;
     const auto* record = editable_record(message_id);
-    if (!record || !message_edit_runtime_reserve(&edit, content.bytes, 0))
-        return false;
+    if (!record || !message_edit_runtime_reserve(&edit, content.bytes, 0)) return false;
     submit_edit(*record, content);
     pump_message_history();
     return true;
@@ -293,9 +267,8 @@ bool queue_message_edit_content(u64 message_id, const Utf8View& content) noexcep
 
 bool accept_message_edit_response(const RestClientResponse& response) noexcept {
     MessageEditRuntime& edit = g_app.message_edit;
-    if (!g_app.account_ui || edit.message_id == 0 || edit.phase != MessageEditRequestPhase::submitting) {
+    if (!g_app.account_ui || edit.message_id == 0 || edit.phase != MessageEditRequestPhase::submitting)
         return false;
-    }
     const auto failed = [&]() noexcept {
         application_message_mutation_notice_failed(ApplicationMessageMutationKind::edit, edit.channel_id,
                                                    edit.message_id, response);
@@ -318,9 +291,7 @@ bool accept_message_edit_response(const RestClientResponse& response) noexcept {
         log_u64(LogLevel::error, "rest", "message_edit_http_status", response.status_code);
         return failed();
     }
-    if (!apply_response(response.body_bytes)) {
-        return false;
-    }
+    if (!apply_response(response.body_bytes)) return false;
     application_message_mutation_notice_succeeded(ApplicationMessageMutationKind::edit, edit.channel_id,
                                                   edit.message_id);
     const bool submitted_content_still_open =
@@ -341,4 +312,4 @@ bool accept_message_edit_response(const RestClientResponse& response) noexcept {
     return refresh_message_composer_ui();
 }
 
-} // namespace maicord::app_detail
+}

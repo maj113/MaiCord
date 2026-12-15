@@ -18,9 +18,7 @@ bool advance(PinnedMessageController& value) noexcept {
     ++value.revision;
     return true;
 }
-bool usable(const PinnedMessageController& value) noexcept {
-    return value.active && value.available;
-}
+bool usable(const PinnedMessageController& value) noexcept { return value.active && value.available; }
 void fetch(PinnedMessageController& value, MessagePinsCursor before = {}, u32 page_index = 0) noexcept {
     value.pending = {{value.scope.channel_id, before, kMessagePinsPageLimit}, 0,
         MessagePinsOperation::fetch};
@@ -103,7 +101,7 @@ void install(PinnedMessageController& value, const MessagePinsPage& page,
     value.failure = PinnedMessageFailure::none;
     value.rate_attempts = 0;
 }
-} // namespace
+}
 Utf8View pinned_message_author(const PinnedMessageRow& row) noexcept { return {row.author, row.author_bytes}; }
 Utf8View pinned_message_avatar(const PinnedMessageRow& row) noexcept { return {row.avatar_hash, row.avatar_bytes}; }
 Utf8View pinned_message_content(const PinnedMessageRow& row) noexcept { return {row.content, row.content_bytes}; }
@@ -328,4 +326,4 @@ u64 pinned_message_controller_next_wake(const PinnedMessageController& value) no
         (value.pending.operation != MessagePinsOperation::fetch && !value.can_pin)) return 0;
     return value.retry_at_ms ? value.retry_at_ms : 1;
 }
-} // namespace maicord
+}

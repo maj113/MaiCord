@@ -72,38 +72,30 @@ bool scope_current() noexcept {
     return owner && application_account_available() && owner->account_scope == g_app.plugin_account_scope_serial &&
            owner->profile_id == g_app.account.status.profile_id;
 }
-bool busy() noexcept {
-    return owner && (owner->queued || owner->request_id);
-}
+bool busy() noexcept { return owner && (owner->queued || owner->request_id); }
 const ReportNode* current_node() noexcept {
     return owner && owner->path_count ? report_menu_node(owner->menu, owner->path[owner->path_count - 1]) : nullptr;
 }
 Answer* answer(u32 element, bool create) noexcept {
     for (u32 i = 0; i < owner->answer_count; ++i)
-        if (owner->answers[i].element == element)
-            return owner->answers + i;
-    if (!create || owner->answer_count == kAnswerCapacity)
-        return nullptr;
+        if (owner->answers[i].element == element) return owner->answers + i;
+    if (!create || owner->answer_count == kAnswerCapacity) return nullptr;
     owner->answers[owner->answer_count] = {element, 0};
     return owner->answers + owner->answer_count++;
 }
 bool selection_satisfied(const ReportNode& node) noexcept {
-    if (!node.multi_select_required)
-        return true;
+    if (!node.multi_select_required) return true;
     for (u32 e = 0; e < node.element_count; ++e) {
         const u32 index = node.element_first + e;
-        if (owner->menu.elements[index].kind != ReportElementKind::checkbox)
-            continue;
-        if (const auto* a = answer(index, false); a && a->selected)
-            return true;
+        if (owner->menu.elements[index].kind != ReportElementKind::checkbox) continue;
+        if (const auto* a = answer(index, false); a && a->selected) return true;
     }
     return false;
 }
 
 void push(const UiSettingsControl& control,
           UiSettingsControlPresentation presentation = {UiSettingsVariant::standard, 0, kUiSettingsNoDefault}) noexcept {
-    if (owner->control_count >= kControlCapacity)
-        return;
+    if (owner->control_count >= kControlCapacity) return;
     owner->presentation[owner->control_count] = presentation;
     owner->controls[owner->control_count++] = control;
 }
@@ -122,10 +114,14 @@ void capture_preview() noexcept {
     };
     if (p.target.name == ReportMenuName::message) {
         const auto found = message_store_find(g_app.message_view.store, p.target.message_id);
-        if (found.ok())
-            append(message_store_content(g_app.message_view.store, found.handle));
-        if (!p.preview_bytes)
-            append(utf8_literal("Attachment or embed"));
+        if (found.ok()) append(message_store_content(g_app.message_view.store, found.handle));
+        if (!p.preview_bytes) append(utf8_literal("Attachment or embed"));
+#if defined(MAICORD_TOUCH_SHELL)
+    } else if (const auto* guild = p.target.name == ReportMenuName::guild
+                                       ? chat_state_store_find_guild(ui.chat_state, p.target.guild_id)
+                                       : nullptr) {
+        append(chat_state_store_guild_name(ui.chat_state, *guild));
+#endif
     } else if (const auto* user = user_store_find(ui.user_store, p.target.user_id)) {
         append(utf8_literal("@"));
         append(user_store_username(ui.user_store, *user));
@@ -142,8 +138,7 @@ void project_node(const ReportNode& node) noexcept {
     const auto& menu = p.menu;
     push({control_header, node.header.bytes ? node.header : utf8_literal("Report"), node.subheader,
           UiSettingsControlKind::category, true, false, {}, 0, {}, nullptr});
-    if (node.info.bytes)
-        push(notice(control_info, {}, node.info));
+    if (node.info.bytes) push(notice(control_info, {}, node.info));
     for (u32 e = 0; e < node.element_count; ++e) {
         const u32 index = node.element_first + e;
         const auto& element = menu.elements[index];
@@ -172,15 +167,13 @@ void project_node(const ReportNode& node) noexcept {
             }
             break;
         }
-        default:
-            break;
+        default: break;
         }
     }
     p.child_count = 0;
     for (u32 c = 0; c < node.child_count && p.child_count < kChildChoices; ++c) {
         const auto& child = menu.children[node.child_first + c];
-        if (!child.label.bytes || !report_menu_node(menu, child.target))
-            continue;
+        if (!child.label.bytes || !report_menu_node(menu, child.target)) continue;
         p.child_labels[p.child_count] = child.label;
         p.child_targets[p.child_count++] = child.target;
     }
@@ -191,33 +184,23 @@ void project_node(const ReportNode& node) noexcept {
 
 Utf8View primary_label(const ReportNode* node) noexcept {
     switch (owner->phase) {
-    case Phase::failed:
-        return utf8_literal("Try again");
+    case Phase::failed: return utf8_literal("Try again");
     case Phase::confirm:
-    case Phase::submitting:
-        return utf8_literal("Submit report");
-    case Phase::done:
-        return utf8_literal("Done");
-    default:
-        break;
+    case Phase::submitting: return utf8_literal("Submit report");
+    case Phase::done: return utf8_literal("Done");
+    default: break;
     }
-    if (!node)
-        return utf8_literal("Next");
+    if (!node) return utf8_literal("Next");
     switch (node->button) {
-    case ReportButtonKind::submit:
-        return utf8_literal("Submit report");
-    case ReportButtonKind::done:
-        return utf8_literal("Done");
-    case ReportButtonKind::cancel:
-        return utf8_literal("Close");
-    default:
-        return utf8_literal("Next");
+    case ReportButtonKind::submit: return utf8_literal("Submit report");
+    case ReportButtonKind::done: return utf8_literal("Done");
+    case ReportButtonKind::cancel: return utf8_literal("Close");
+    default: return utf8_literal("Next");
     }
 }
 
 bool project() noexcept {
-    if (!owner || !owner->scene.active)
-        return true;
+    if (!owner || !owner->scene.active) return true;
     auto& p = *owner;
     p.control_count = 0;
     const auto* node = current_node();
@@ -240,15 +223,13 @@ bool project() noexcept {
               UiSettingsControlKind::category, true, false, {}, 0, {}, nullptr});
         push(notice(control_preview, author_label(), {p.preview, p.preview_bytes}));
         can_primary = p.phase == Phase::confirm && connected();
-        if (p.phase == Phase::submitting)
-            status = utf8_literal("Submitting\xE2\x80\xA6");
+        if (p.phase == Phase::submitting) status = utf8_literal("Submitting\xE2\x80\xA6");
         break;
     case Phase::node:
     case Phase::done:
         if (node) {
             project_node(*node);
-            if (p.phase == Phase::done)
-                can_primary = true;
+            if (p.phase == Phase::done) can_primary = true;
             else if (node->button == ReportButtonKind::next)
                 can_primary = report_menu_node(p.menu, node->button_target) && selection_satisfied(*node);
             else if (node->button == ReportButtonKind::submit)
@@ -261,17 +242,14 @@ bool project() noexcept {
     const bool back = (p.phase == Phase::node && p.path_count > 1) || p.phase == Phase::confirm;
     p.footer = {status, primary_label(node), back ? utf8_literal("Back") : utf8_literal("Cancel"), true, can_primary,
                 p.phase == Phase::submitting || p.phase == Phase::loading, p.failed};
-    if (p.phase == Phase::done)
-        p.footer.reset_label = utf8_literal("Close");
+    if (p.phase == Phase::done) p.footer.reset_label = utf8_literal("Close");
     p.content.controls = {p.controls, p.control_count};
     p.content.presentation = p.presentation;
     p.content.footer = &p.footer;
     ++p.content.revision;
     return settings_modal_update(p);
 }
-bool repaint() noexcept {
-    return settings_modal_present(project());
-}
+bool repaint() noexcept { return settings_modal_present(project()); }
 
 void queue(Op op) noexcept {
     owner->op = op;
@@ -285,13 +263,11 @@ void queue(Op op) noexcept {
 void enter(u32 node_id) noexcept {
     auto& p = *owner;
     const auto* node = report_menu_node(p.menu, node_id);
-    if (!node || p.path_count == kReportMaximumBreadcrumbs)
-        return;
+    if (!node || p.path_count == kReportMaximumBreadcrumbs) return;
     p.path[p.path_count++] = node_id;
     reset_value(&p.status);
     p.failed = false;
-    if (node->auto_submit)
-        p.phase = Phase::confirm;
+    if (node->auto_submit) p.phase = Phase::confirm;
     p.scene.focus = {UiSettingsTargetKind::control, kPage, control_header};
 }
 void back() noexcept {
@@ -299,9 +275,7 @@ void back() noexcept {
     if (p.phase == Phase::confirm) {
         p.phase = Phase::node;
         const auto* node = current_node();
-        // An auto-submit node has nothing to show; step back past it.
-        if (node && node->auto_submit && p.path_count > 1)
-            --p.path_count;
+        if (node && node->auto_submit && p.path_count > 1) --p.path_count;
         return;
     }
     if (p.phase == Phase::node && p.path_count > 1) {
@@ -319,17 +293,14 @@ void primary() noexcept {
         queue(Op::menu);
         return;
     case Phase::confirm:
-        if (connected())
-            queue(Op::submit);
-        if (p.queued)
-            p.phase = Phase::submitting;
+        if (connected()) queue(Op::submit);
+        if (p.queued) p.phase = Phase::submitting;
         return;
     case Phase::done:
         application_report_close();
         return;
     case Phase::node:
-        if (!node)
-            return;
+        if (!node) return;
         if (node->button == ReportButtonKind::next && selection_satisfied(*node))
             enter(node->button_target);
         else if (node->button == ReportButtonKind::submit && selection_satisfied(*node))
@@ -337,14 +308,12 @@ void primary() noexcept {
         else if (node->button == ReportButtonKind::done || node->button == ReportButtonKind::cancel)
             application_report_close();
         return;
-    default:
-        return;
+    default: return;
     }
 }
 
 void activate(SettingsLayer*, const SettingsLayerActivation& activation) noexcept {
-    if (!owner)
-        return;
+    if (!owner) return;
     auto& p = *owner;
     const auto target = activation.value.target;
     switch (target.kind) {
@@ -352,31 +321,23 @@ void activate(SettingsLayer*, const SettingsLayerActivation& activation) noexcep
         application_report_close();
         return;
     case UiSettingsTargetKind::reset:
-        if (p.phase == Phase::submitting)
-            return;
+        if (p.phase == Phase::submitting) return;
         back();
-        if (owner)
-            repaint();
+        if (owner) repaint();
         return;
     case UiSettingsTargetKind::save:
-        if (p.footer.can_save)
-            primary();
-        if (owner)
-            repaint();
+        if (p.footer.can_save) primary();
+        if (owner) repaint();
         return;
-    case UiSettingsTargetKind::control:
-        break;
-    default:
-        return;
+    case UiSettingsTargetKind::control: break;
+    default: return;
     }
     const auto* node = current_node();
-    if (p.phase != Phase::node || !node)
-        return;
+    if (p.phase != Phase::node || !node) return;
     const u64 id = target.control_id;
     if (id == control_children) {
         const u32 choice = activation.value.selected_choice;
-        if (choice < p.child_count)
-            enter(p.child_targets[choice]);
+        if (choice < p.child_count) enter(p.child_targets[choice]);
     } else if (id >= control_option_base) {
         const u32 element = static_cast<u32>((id - control_option_base) >> 6);
         const u32 option = static_cast<u32>((id - control_option_base) & 63);
@@ -385,12 +346,9 @@ void activate(SettingsLayer*, const SettingsLayerActivation& activation) noexcep
             option >= p.menu.elements[element].option_count)
             return;
         auto* a = answer(element, true);
-        if (!a)
-            return;
-        if (activation.value.checked)
-            a->selected |= 1ull << option;
-        else
-            a->selected &= ~(1ull << option);
+        if (!a) return;
+        if (activation.value.checked) a->selected |= 1ull << option;
+        else a->selected &= ~(1ull << option);
         ui_settings_scene_animate_toggle(&p.scene, target, activation.value.checked, clock_monotonic_milliseconds());
     } else if (id >= control_link_base && id < control_option_base) {
         const u32 e = static_cast<u32>(id - control_link_base);
@@ -400,8 +358,7 @@ void activate(SettingsLayer*, const SettingsLayerActivation& activation) noexcep
                 application_open_content_url(url);
         }
         return;
-    } else
-        return;
+    } else return;
     repaint();
 }
 constexpr SettingsLayerHooks kHooks{settings_hook_editor_none,
@@ -414,16 +371,21 @@ constexpr SettingsLayerHooks kHooks{settings_hook_editor_none,
                                     settings_hook_not_editable};
 
 bool ensure_owner() noexcept {
-    if (!owner)
-        owner = settings_modal_allocate<Owner>(kHooks);
+    if (!owner) owner = settings_modal_allocate<Owner>(kHooks);
     return owner != nullptr;
 }
-} // namespace
+}
 
 bool application_report_open(const ApplicationReportTarget& target) noexcept {
     const bool message = target.name == ReportMenuName::message;
+#if defined(MAICORD_TOUCH_SHELL)
+    const bool guild = target.name == ReportMenuName::guild;
+#else
+    constexpr bool guild = false;
+#endif
     if (!application_account_available() || !g_app.renderer_ready || g_app.text_form || application_channel_overview_active() ||
-        target.name >= ReportMenuName::count || (message ? !target.channel_id || !target.message_id : !target.user_id) ||
+        target.name >= ReportMenuName::count ||
+        (message ? !target.channel_id || !target.message_id : guild ? !target.guild_id : !target.user_id) ||
         !ensure_owner() || busy())
         return false;
     settings_modal_yield();
@@ -438,24 +400,23 @@ bool application_report_open(const ApplicationReportTarget& target) noexcept {
     reset_value(&p.status);
     p.failed = false;
     capture_preview();
-    if (!settings_dialog_begin(p, kPage, message ? utf8_literal("Report message") : utf8_literal("Report user")))
+    if (!settings_dialog_begin(p, kPage,
+                               message ? utf8_literal("Report message")
+                               : guild ? utf8_literal("Report Server")
+                                       : utf8_literal("Report user")))
         return false;
     if (settings_dialog_show(p, kPage, control_status, false, project)) {
         queue(Op::menu);
-        if (repaint())
-            return true;
+        if (repaint()) return true;
     }
     application_report_close(false);
     return false;
 }
 
-bool application_report_active() noexcept {
-    return owner && owner->scene.active;
-}
+bool application_report_active() noexcept { return owner && owner->scene.active; }
 
 void application_report_close(bool restore_focus) noexcept {
-    if (!owner || !owner->scene.active)
-        return;
+    if (!owner || !owner->scene.active) return;
     settings_modal_suspend(*owner);
     // A queued request is dropped; one in flight finishes and is discarded.
     owner->queued = false;
@@ -464,15 +425,13 @@ void application_report_close(bool restore_focus) noexcept {
 
 void application_report_release() noexcept {
     application_report_close(false);
-    if (!owner)
-        return;
+    if (!owner) return;
     report_menu_release(&owner->menu);
     settings_modal_free(owner);
 }
 
 bool application_report_synchronize() noexcept {
-    if (!owner || !owner->scene.active)
-        return true;
+    if (!owner || !owner->scene.active) return true;
     auto& p = *owner;
     if (!scope_current()) {
         application_report_close(false);
@@ -481,19 +440,13 @@ bool application_report_synchronize() noexcept {
     return settings_modal_refresh(p);
 }
 
-SettingsLayer* application_report_settings_layer() noexcept {
-    return owner ? &owner->layer : nullptr;
-}
+SettingsLayer* application_report_settings_layer() noexcept { return owner ? &owner->layer : nullptr; }
 
 u64 application_report_next_wake() noexcept {
     if (!owner || !owner->queued || owner->request_id ||
         g_app.details_request_owner != MessageHistoryRequestOwner::none)
         return 0;
     return owner->retry_at ? owner->retry_at : 1;
-}
-
-u64 application_report_caret_wake() noexcept {
-    return application_report_active() ? settings_layer_next_wake(owner->layer) : 0;
 }
 
 bool application_report_submit(u64 now) noexcept {
@@ -503,8 +456,7 @@ bool application_report_submit(u64 now) noexcept {
     auto& p = *owner;
     UserSocialRequest request{};
     request.report = p.target.name;
-    if (p.op == Op::menu)
-        request.operation = UserSocialOperation::report_menu;
+    if (p.op == Op::menu) request.operation = UserSocialOperation::report_menu;
     else {
         // Only answers of nodes on the path are reported.
         ReportAnswer answers[kAnswerCapacity];
@@ -536,8 +488,7 @@ bool application_report_submit(u64 now) noexcept {
     }
     const u64 id = application_next_request_id();
     const auto result = account_module_user_social(g_app.account.instance, &request, id);
-    if (submit_busy(result, p.retry_at, now, 100))
-        return false;
+    if (submit_busy(result, p.retry_at, now, 100)) return false;
     if (!result.ok()) {
         p.queued = false;
         p.failed = true;
@@ -558,13 +509,11 @@ bool application_report_owns_response(u64 request_id) noexcept {
 }
 
 bool application_report_response(const RestClientResponse& response, Utf8View body) noexcept {
-    if (!application_report_owns_response(response.request_id))
-        return true;
+    if (!application_report_owns_response(response.request_id)) return true;
     auto& p = *owner;
     p.request_id = 0;
     const bool ok = response.succeeded();
-    if (!p.scene.active || !scope_current())
-        return true;
+    if (!p.scene.active || !scope_current()) return true;
     if (p.op == Op::menu) {
         if (ok && report_menu_decode(body, {g_app.account_ui->message_history_page_structurals, 16384}, &p.menu)) {
             p.phase = Phase::node;
@@ -583,8 +532,7 @@ bool application_report_response(const RestClientResponse& response, Utf8View bo
         reset_value(&p.status);
         if (report_menu_node(p.menu, p.menu.success_node_id) && p.path_count < kReportMaximumBreadcrumbs)
             p.path[p.path_count++] = p.menu.success_node_id;
-        else
-            p.status = utf8_literal("Thanks. Your report was sent.");
+        else p.status = utf8_literal("Thanks. Your report was sent.");
         return repaint();
     }
     log_u64(LogLevel::warning, "report", "submit_status", response.status_code);
@@ -601,4 +549,4 @@ bool application_report_response(const RestClientResponse& response, Utf8View bo
     }
     return repaint();
 }
-} // namespace maicord::app_detail
+}

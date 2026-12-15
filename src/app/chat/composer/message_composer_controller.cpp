@@ -49,9 +49,7 @@ __declspec(noinline) bool restore_request(MessageComposerController* controller,
     u64 sizes[kAttachmentUploadMaximumCount];
     GatewayMessageAttachment local[kAttachmentUploadMaximumCount];
     u32 count = 0;
-    if (request.text_offset > controller->request_text_used ||
-        request_storage_bytes(request) > controller->request_text_used - request.text_offset ||
-        !request.author_id || !request.created_at_ms) return false;
+    if (!request.author_id || !request.created_at_ms) return false;
     if (request.attachment_bytes && !message_attachment_storage_read(
         {controller->request_text + request.text_offset + request.text_bytes, request.attachment_bytes},
         {references, kAttachmentUploadMaximumCount}, &count, {sizes, kAttachmentUploadMaximumCount})) return false;
@@ -123,11 +121,8 @@ void finish_send(MessageComposerRequest* request) noexcept {
     request->deadline_ms = 0;
 }
 
-u64 elapsed(u64 start, u64 finish) noexcept {
-    return finish >= start ? finish - start : 0;
-}
+u64 elapsed(u64 start, u64 finish) noexcept { return finish >= start ? finish - start : 0; }
 
-// Shows `delivery` on the send's local row when the row is resident.
 bool show_delivery(MessageComposerController* controller, u64 nonce, MessageDeliveryState delivery,
                    MessageTimelineInvalidation* invalidation) noexcept {
     return message_timeline_set_delivery(controller->timeline, nonce, delivery, invalidation) ||
@@ -136,14 +131,13 @@ bool show_delivery(MessageComposerController* controller, u64 nonce, MessageDeli
 
 MessageComposerRequest* empty_request(MessageComposerController* controller) noexcept {
     for (u32 index = 0; index < kMessageComposerRequestCapacity; ++index) {
-        if (!controller->requests[index].occupied) {
-            return &controller->requests[index];
-        }
+        if (!controller->requests[index].occupied) return &controller->requests[index];
     }
     return nullptr;
 }
 
-bool compact_requests(MessageComposerController* controller) noexcept {
+// Moves the live requests' bytes to the bank's start, in bank order.
+void compact_requests(MessageComposerController* controller) noexcept {
     u32 write_offset = 0;
     u32 previous_source = 0;
     bool has_previous = false;
@@ -153,15 +147,10 @@ bool compact_requests(MessageComposerController* controller) noexcept {
         for (u32 index = 0; index < kMessageComposerRequestCapacity; ++index) {
             MessageComposerRequest& request = controller->requests[index];
             if (!request.occupied || (has_previous && request.text_offset <= previous_source) ||
-                request.text_offset >= selected_source) {
+                request.text_offset >= selected_source)
                 continue;
-            }
             selected = &request;
             selected_source = request.text_offset;
-        }
-        if (!selected || selected->text_offset > controller->request_text_used ||
-            request_storage_bytes(*selected) > controller->request_text_used - selected->text_offset) {
-            return false;
         }
         copy_bytes(controller->request_text + write_offset,
                    controller->request_text + selected->text_offset, request_storage_bytes(*selected));
@@ -173,31 +162,45 @@ bool compact_requests(MessageComposerController* controller) noexcept {
     clear_bytes(controller->request_text + write_offset, controller->request_text_used - write_offset);
     controller->request_text_used = write_offset;
     controller->request_text_wasted = 0;
-    return true;
 }
 
 // Room for `bytes` more request text, compacting the bank when only erased requests are in the way.
 bool reserve_request_text(MessageComposerController* controller, u32 bytes) noexcept {
     const u32 capacity = controller->request_text_capacity;
-    return bytes <= capacity - (controller->request_text_used - controller->request_text_wasted) &&
-           (bytes <= capacity - controller->request_text_used || compact_requests(controller));
+    if (bytes > capacity - (controller->request_text_used - controller->request_text_wasted)) return false;
+    if (bytes > capacity - controller->request_text_used) compact_requests(controller);
+    return true;
 }
 
 void erase_request(MessageComposerController* controller, MessageComposerRequest* request) noexcept {
     clear_bytes(controller->request_text + request->text_offset, request_storage_bytes(*request));
     controller->request_text_wasted += request_storage_bytes(*request);
     reset_value<MessageComposerRequest>(request);
-    if (controller->request_count != 0) {
-        --controller->request_count;
-    }
-    if (controller->request_count == 0) {
+    if (--controller->request_count == 0) {
         clear_bytes(controller->request_text, controller->request_text_used);
         controller->request_text_used = 0;
         controller->request_text_wasted = 0;
     }
 }
 
-// A send that will not be delivered: its local row and its request go.
+// Queues `request` (its own fields set, its attachment bytes written after `text`) with the next sequence and the send
+// deadline, and keeps `text` in the request bank.
+void file_request(MessageComposerController* controller, MessageComposerRequest* request, Utf8View text,
+                  u64 now_monotonic_ms) noexcept {
+    if (!++controller->request_sequence) ++controller->request_sequence;
+    request->text_offset = controller->request_text_used;
+    request->text_bytes = text.bytes;
+    request->sequence = controller->request_sequence;
+    request->phase = MessageComposerRequestPhase::queued;
+    request->occupied = true;
+    request->deadline_ms = deadline_after(now_monotonic_ms, kMessageSendTimeoutMs);
+    request->started_at_ms = now_monotonic_ms;
+    // The bank past its used bytes is zero: an empty request (a sticker or a forward without text) keeps one zero byte.
+    copy_bytes(controller->request_text + request->text_offset, text.data, text.bytes);
+    controller->request_text_used += request_storage_bytes(*request);
+    ++controller->request_count;
+}
+
 MessageComposerControllerResult drop_request(MessageComposerController* controller,
                                              MessageComposerRequest* request) noexcept {
     const u64 nonce = request->nonce;
@@ -216,7 +219,6 @@ MessageComposerControllerResult observe_transport(MessageComposerController* con
     if (retry && retry_at_ms && retry_at_ms < now_monotonic_ms)
         return controller_error(MessageComposerControllerError::delivery);
     MessageTimelineInvalidation invalidation{};
-    // After a Gateway echo the send has no local row.
     if ((failed || request->phase == MessageComposerRequestPhase::failed) && !request->message_id &&
         !show_delivery(controller, request->nonce,
             failed ? MessageDeliveryState::failed : MessageDeliveryState::pending, &invalidation))
@@ -232,7 +234,6 @@ MessageComposerControllerResult observe_transport(MessageComposerController* con
         request->retry_at_ms = 0;
         request->http_observed = true;
         request->http_at_ms = now_monotonic_ms;
-        // A failed send waits for the user's retry or discard, not for a second failure by timeout.
         if (failed) request->deadline_ms = 0;
         else if (!request->deadline_ms) request->deadline_ms = deadline_after(now_monotonic_ms, kMessageSendTimeoutMs);
         if (request->message_id) finish_send(request);
@@ -257,7 +258,15 @@ bool reply_snapshot_matches(const MessageComposerController& controller,
         snapshot.mention_reply_author == controller.mention_reply_author;
 }
 
-} // namespace
+MessageDraftStoreResult save_draft(MessageComposerController* controller, u64 reply_message_id,
+                                   bool mention_reply_author) noexcept {
+    const auto& composer = *controller->composer;
+    return message_draft_store_save(controller->drafts,
+        {composer.channel_id, message_composer_text(composer), composer.anchor, composer.caret, reply_message_id,
+            mention_reply_author, composer.document_identity, composer.text_revision});
+}
+
+}
 
 bool message_composer_controller_initialize(MessageComposerController* controller,
                                             MessageComposer* composer, MessageDraftStore* drafts,
@@ -275,50 +284,29 @@ bool message_composer_controller_initialize(MessageComposerController* controlle
 
 MessageComposerControllerResult message_composer_controller_commit_draft(
     MessageComposerController* controller) noexcept {
-    MessageComposer& composer = *controller->composer;
-    if (composer.channel_id == 0) {
-        return MessageComposerControllerResult{};
-    }
-    const MessageDraftStoreResult saved = message_draft_store_save(
-        controller->drafts, MessageDraftInput{composer.channel_id, message_composer_text(composer),
-            composer.anchor, composer.caret, controller->reply_message_id, controller->mention_reply_author,
-            composer.document_identity, composer.text_revision});
-    if (!saved.ok()) {
-        return controller_error(MessageComposerControllerError::draft);
-    }
+    if (controller->composer->channel_id == 0) return MessageComposerControllerResult{};
+    const auto saved = save_draft(controller, controller->reply_message_id, controller->mention_reply_author);
+    if (!saved.ok()) return controller_error(MessageComposerControllerError::draft);
     return MessageComposerControllerResult{{}, 0, MessageComposerControllerError::none, saved.changed};
 }
 
 MessageComposerControllerResult message_composer_controller_select_channel(
     MessageComposerController* controller, u64 channel_id) noexcept {
-    if (controller->composer->channel_id == channel_id) {
-        return MessageComposerControllerResult{};
-    }
-    const MessageComposerControllerResult saved = message_composer_controller_commit_draft(controller);
-    if (!saved.ok()) {
-        return saved;
-    }
-    if (channel_id == 0) {
-        message_composer_reset(controller->composer, 0, false);
+    if (controller->composer->channel_id == channel_id) return MessageComposerControllerResult{};
+    if (const auto saved = message_composer_controller_commit_draft(controller); !saved.ok()) return saved;
+    MessageDraftSnapshot draft{};
+    if (channel_id && message_draft_store_snapshot(*controller->drafts, channel_id, &draft)) {
+        if (!message_composer_restore(controller->composer, channel_id, draft.text, draft.anchor, draft.caret))
+            return controller_error(MessageComposerControllerError::draft);
+        controller->reply_message_id = draft.reply_message_id;
+        controller->mention_reply_author = !draft.reply_message_id || draft.mention_reply_author;
+    } else if (channel_id &&
+               message_draft_store_find(*controller->drafts, channel_id).error != MessageDraftStoreError::not_found) {
+        return controller_error(MessageComposerControllerError::draft);
+    } else {
+        message_composer_reset(controller->composer, channel_id, false);
         controller->reply_message_id = 0;
         controller->mention_reply_author = true;
-    } else {
-        MessageDraftSnapshot draft{};
-        if (message_draft_store_snapshot(*controller->drafts, channel_id, &draft)) {
-            if (!message_composer_restore(controller->composer, channel_id, draft.text, draft.anchor,
-                                          draft.caret)) {
-                return controller_error(MessageComposerControllerError::draft);
-            }
-            controller->reply_message_id = draft.reply_message_id;
-            controller->mention_reply_author = !draft.reply_message_id || draft.mention_reply_author;
-        } else if (message_draft_store_find(*controller->drafts, channel_id).error !=
-                   MessageDraftStoreError::not_found) {
-            return controller_error(MessageComposerControllerError::draft);
-        } else {
-            message_composer_reset(controller->composer, channel_id, false);
-            controller->reply_message_id = 0;
-            controller->mention_reply_author = true;
-        }
     }
     advance_reply_revision(controller);
     return MessageComposerControllerResult{{}, 0, MessageComposerControllerError::none, true};
@@ -329,10 +317,7 @@ MessageComposerControllerResult message_composer_controller_set_reply(
     if (!controller->composer->channel_id)
         return controller_error(MessageComposerControllerError::invalid_input);
     mention_reply_author = !reply_message_id || mention_reply_author;
-    const auto& composer = *controller->composer;
-    const auto saved = message_draft_store_save(controller->drafts,
-        {composer.channel_id, message_composer_text(composer), composer.anchor, composer.caret,
-            reply_message_id, mention_reply_author, composer.document_identity, composer.text_revision});
+    const auto saved = save_draft(controller, reply_message_id, mention_reply_author);
     if (!saved.ok()) return controller_error(MessageComposerControllerError::draft);
     const bool changed = controller->reply_message_id != reply_message_id ||
         controller->mention_reply_author != mention_reply_author;
@@ -381,9 +366,8 @@ MessageComposerControllerResult queue_send(
     if (author_id == 0 ||
         // The composer gates the account's own limit; this is the longest any account may send.
         !message_composer_can_send(*composer, channel_allows_send,
-            kMessageComposerPremiumMaximumCodepoints, attachments.count != 0 || sticker_ids.count != 0)) {
+            kMessageComposerPremiumMaximumCodepoints, attachments.count != 0 || sticker_ids.count != 0))
         return controller_error(MessageComposerControllerError::invalid_input);
-    }
     const bool active_source = composer == controller->composer;
     const u64 reply_message_id = reply ? reply->message_id : 0;
     // The active draft is the source of truth. A separate producer must capture it
@@ -410,9 +394,7 @@ MessageComposerControllerResult queue_send(
     const bool suppress_notifications = message_silent_prefix(content, &content) || silent;
     if (suppress_notifications && !content.bytes && !attachments.count && !sticker_ids.count)
         return controller_error(MessageComposerControllerError::invalid_input);
-    if (!request) {
-        return controller_error(MessageComposerControllerError::request_capacity);
-    }
+    if (!request) return controller_error(MessageComposerControllerError::request_capacity);
     const u32 payload_bytes = content.bytes + attachment_bytes;
     const u32 storage_bytes = payload_bytes ? payload_bytes : 1;
     if (!reserve_request_text(controller, storage_bytes))
@@ -428,50 +410,26 @@ MessageComposerControllerResult queue_send(
             &invalidation) :
         begin_send(controller, composer->channel_id, author_id, display_content, now_unix_ms, &invalidation);
     if (!nonce) return controller_error(MessageComposerControllerError::delivery);
-    // Best effort: the send is committed; an unquoted preview only loses its header early.
-    if (reply_message_id)
-        message_timeline_set_local_reply(controller->timeline, nonce, reply_message_id);
-    if (!++controller->request_sequence) ++controller->request_sequence;
-    *request = MessageComposerRequest{
-        nonce,
-        composer->channel_id,
-        reply_message_id,
-        0,
-        controller->request_text_used,
-        content.bytes,
-        controller->request_sequence,
-        0,
-        MessageComposerRequestPhase::queued,
-        true,
-        attachment_bytes,
-        MessageSendConfirmation::none,
-        author_id,
-        now_unix_ms,
-    };
+    if (reply_message_id) message_timeline_set_local_reply(controller->timeline, nonce, reply_message_id);
+    reset_value(request);
+    request->nonce = nonce;
+    request->channel_id = composer->channel_id;
+    request->reply_message_id = reply_message_id;
+    request->attachment_bytes = attachment_bytes;
+    request->author_id = author_id;
+    request->created_at_ms = now_unix_ms;
     request->sticker_count = static_cast<u8>(sticker_ids.count);
     request->mention_reply_author = reply_message_id != 0 && reply->mention_reply_author;
     request->suppress_notifications = suppress_notifications;
     request->suppress_embeds = suppress_embeds;
     request->tts = tts;
-    request->deadline_ms = deadline_after(now_monotonic_ms, kMessageSendTimeoutMs);
-    request->started_at_ms = now_monotonic_ms;
     for (u32 i = 0; i < sticker_ids.count; ++i) request->sticker_ids[i] = retained_stickers[i];
-    copy_bytes(controller->request_text + controller->request_text_used,
-               reinterpret_cast<const u8*>(content.data), content.bytes);
-    if (!payload_bytes) controller->request_text[controller->request_text_used] = 0;
-    if (attachment_bytes) {
-        // Already validated and capacity-checked before the local row went in.
+    if (attachment_bytes)
         message_attachment_storage_write(attachments,
             {controller->request_text + controller->request_text_used + content.bytes, attachment_bytes}, attachment_sizes);
-    }
-    controller->request_text_used += storage_bytes;
-    ++controller->request_count;
-    ++controller->queued;
+    file_request(controller, request, content, now_monotonic_ms);
     const u64 channel_id = composer->channel_id;
-    const bool focused = composer->focused;
     message_composer_clear(composer);
-    composer->channel_id = channel_id;
-    composer->focused = focused;
     // The request now lives in the request bank. The validated
     // store makes this deletion idempotent, so it must not report a send
     // failure after the send was committed.
@@ -484,7 +442,7 @@ MessageComposerControllerResult queue_send(
     }
     return MessageComposerControllerResult{invalidation, nonce, MessageComposerControllerError::none, true};
 }
-} // namespace
+}
 
 MessageComposerControllerResult message_composer_controller_queue_send(
     MessageComposerController* controller, bool channel_allows_send, u64 author_id, u64 now_unix_ms,
@@ -515,8 +473,7 @@ u32 first_global_mention(Utf8View content) noexcept {
         }
         if (value == '`') {
             u32 run = 0;
-            while (index + run < content.bytes && content.data[index + run] == '`')
-                ++run;
+            while (index + run < content.bytes && content.data[index + run] == '`') ++run;
             // A code span closes on the next run of the same length.
             u32 close = index + run;
             bool closed = false;
@@ -526,8 +483,7 @@ u32 first_global_mention(Utf8View content) noexcept {
                     continue;
                 }
                 u32 length = 0;
-                while (close + length < content.bytes && content.data[close + length] == '`')
-                    ++length;
+                while (close + length < content.bytes && content.data[close + length] == '`') ++length;
                 if (length == run) {
                     closed = true;
                     break;
@@ -548,27 +504,23 @@ u32 first_global_mention(Utf8View content) noexcept {
     }
     return 0;
 }
-} // namespace
+}
 
 u32 message_mention_warning_round(u32 count) noexcept {
     u32 scale = 1;
-    while (count / scale >= 10)
-        scale *= 10;
+    while (count / scale >= 10) scale *= 10;
     return count / scale * scale;
 }
 
 MessageMentionWarning message_mention_warning_evaluate(const MessageMentionWarningInput& input) noexcept {
     MessageMentionWarning warning{};
-    if (!input.guild_channel || !input.can_mention_everyone)
-        return warning;
+    if (!input.guild_channel || !input.can_mention_everyone) return warning;
     const u32 mention = first_global_mention(input.content);
-    if (!mention)
-        return warning;
+    if (!mention) return warning;
     const u32 people = input.place != MessageMentionWarningPlace::channel ? input.thread_member_count
                        : mention == 1                                    ? input.member_count
                                                                          : input.online_count;
-    if (people <= kMessageMentionWarningThreshold)
-        return warning;
+    if (people <= kMessageMentionWarningThreshold) return warning;
     warning.required = true;
     warning.here = mention == 2;
     warning.count = message_mention_warning_round(people);
@@ -577,8 +529,7 @@ MessageMentionWarning message_mention_warning_evaluate(const MessageMentionWarni
 
 u32 message_mention_warning_body(const MessageMentionWarning& warning, MessageMentionWarningPlace place,
                                  Slice<char> output) noexcept {
-    if (!warning.required)
-        return 0;
+    if (!warning.required) return 0;
     char digits[16];
     TextWriter writer{output};
     writer.add("By using ");
@@ -610,48 +561,31 @@ MessageComposerControllerResult message_composer_controller_queue_forward(
         return controller_error(MessageComposerControllerError::text_capacity);
     const u64 nonce = next_nonce(controller, now_unix_ms);
     if (!nonce) return controller_error(MessageComposerControllerError::delivery);
-    if (!++controller->request_sequence) ++controller->request_sequence;
     reset_value(request);
     request->nonce = nonce;
     request->channel_id = destination_channel_id;
-    request->text_offset = controller->request_text_used;
-    request->text_bytes = caption.bytes;
-    request->sequence = controller->request_sequence;
-    request->phase = MessageComposerRequestPhase::queued;
-    request->occupied = true;
     request->author_id = author_id;
     request->created_at_ms = now_unix_ms;
     request->forward_reference = source;
-    request->deadline_ms = deadline_after(now_monotonic_ms, kMessageSendTimeoutMs);
-    request->started_at_ms = now_monotonic_ms;
-    copy_bytes(controller->request_text + request->text_offset, caption.data, caption.bytes);
-    if (!caption.bytes) controller->request_text[request->text_offset] = 0;
-    controller->request_text_used += storage_bytes;
-    ++controller->request_count;
-    ++controller->queued;
+    file_request(controller, request, caption, now_monotonic_ms);
     return {{}, nonce, MessageComposerControllerError::none, true};
 }
 
 MessageComposerControllerResult message_composer_controller_cancel_unsent(
     MessageComposerController* controller, u64 nonce) noexcept {
-    if (!nonce)
-        return controller_error(MessageComposerControllerError::invalid_input);
+    if (!nonce) return controller_error(MessageComposerControllerError::invalid_input);
     auto* request = find_request(controller, nonce);
     if (!request || (request->phase != MessageComposerRequestPhase::queued &&
         request->phase != MessageComposerRequestPhase::retry_wait))
         return controller_error(MessageComposerControllerError::not_found);
-    if (controller->inflight_nonce == nonce)
-        return controller_error(MessageComposerControllerError::busy);
-    // An echoed send was delivered whatever its answer says.
+    if (controller->inflight_nonce == nonce) return controller_error(MessageComposerControllerError::busy);
     if (request->message_id) return controller_error(MessageComposerControllerError::delivery);
     return drop_request(controller, request);
 }
 
 MessageComposerControllerResult message_composer_controller_prepare_submit(
     MessageComposerController* controller, u64 now_monotonic_ms, MessageComposerSubmit* submit) noexcept {
-    if (now_monotonic_ms == 0) {
-        return controller_error(MessageComposerControllerError::invalid_input);
-    }
+    if (now_monotonic_ms == 0) return controller_error(MessageComposerControllerError::invalid_input);
     if (controller->inflight_nonce != 0) {
         return MessageComposerControllerResult{
             {}, controller->inflight_nonce, MessageComposerControllerError::busy, false};
@@ -663,22 +597,14 @@ MessageComposerControllerResult message_composer_controller_prepare_submit(
             request.occupied && (request.phase == MessageComposerRequestPhase::queued ||
                                  (request.phase == MessageComposerRequestPhase::retry_wait &&
                                   request.retry_at_ms != 0 && now_monotonic_ms >= request.retry_at_ms));
-        if (ready && (!selected || request.sequence < selected->sequence)) {
-            selected = &request;
-        }
+        if (ready && (!selected || request.sequence < selected->sequence)) selected = &request;
     }
-    if (!selected) {
+    if (!selected)
         return MessageComposerControllerResult{{}, 0, MessageComposerControllerError::not_found, false};
-    }
     if (selected->reply_unavailable) {
         const auto failed = message_composer_controller_submit_failed(controller, selected->nonce, now_monotonic_ms);
         if (!failed.ok()) return failed;
         return {failed.invalidation, selected->nonce, MessageComposerControllerError::reply_unavailable, failed.changed};
-    }
-    if (selected->text_offset > controller->request_text_used ||
-        request_storage_bytes(*selected) > controller->request_text_used - selected->text_offset ||
-        selected->sticker_count > kMessageCreateMaximumStickerCount) {
-        return controller_error(MessageComposerControllerError::invalid_input);
     }
     submit->content = {reinterpret_cast<const char*>(controller->request_text + selected->text_offset), selected->text_bytes};
     submit->nonce = selected->nonce;
@@ -702,17 +628,12 @@ MessageComposerControllerResult message_composer_controller_prepare_submit(
 
 MessageComposerControllerResult message_composer_controller_mark_submitted(
     MessageComposerController* controller, u64 nonce) noexcept {
-    if (nonce == 0) {
-        return controller_error(MessageComposerControllerError::invalid_input);
-    }
-    if (controller->inflight_nonce != 0) {
-        return controller_error(MessageComposerControllerError::busy);
-    }
+    if (nonce == 0) return controller_error(MessageComposerControllerError::invalid_input);
+    if (controller->inflight_nonce != 0) return controller_error(MessageComposerControllerError::busy);
     MessageComposerRequest* const request = find_request(controller, nonce);
     if (!request || (request->phase != MessageComposerRequestPhase::queued &&
-                     request->phase != MessageComposerRequestPhase::retry_wait)) {
+                     request->phase != MessageComposerRequestPhase::retry_wait))
         return controller_error(MessageComposerControllerError::not_found);
-    }
     if (request->reply_unavailable)
         return controller_error(MessageComposerControllerError::reply_unavailable);
     request->phase = MessageComposerRequestPhase::submitting;
@@ -723,9 +644,8 @@ MessageComposerControllerResult message_composer_controller_mark_submitted(
 
 MessageComposerControllerResult message_composer_controller_submit_failed(
     MessageComposerController* controller, u64 nonce, u64 now_monotonic_ms) noexcept {
-    if (nonce == 0 || now_monotonic_ms == 0) {
+    if (nonce == 0 || now_monotonic_ms == 0)
         return controller_error(MessageComposerControllerError::invalid_input);
-    }
     MessageComposerRequest* const request = find_request(controller, nonce);
     if (delivery_completed(request)) {
         if (controller->inflight_nonce != nonce) return controller_error(MessageComposerControllerError::not_found);
@@ -738,9 +658,8 @@ MessageComposerControllerResult message_composer_controller_submit_failed(
 MessageComposerControllerResult message_composer_controller_observe_http(
     MessageComposerController* controller, u16 http_status, MessageSendHttpDisposition disposition,
     u64 now_monotonic_ms, u64 retry_at_ms) noexcept {
-    if (controller->inflight_nonce == 0 || now_monotonic_ms == 0) {
+    if (controller->inflight_nonce == 0 || now_monotonic_ms == 0)
         return controller_error(MessageComposerControllerError::invalid_input);
-    }
     const u64 nonce = controller->inflight_nonce;
     MessageComposerRequest* const request = find_request(controller, nonce);
     // Delivery may already have completed through history, or through a
@@ -751,25 +670,20 @@ MessageComposerControllerResult message_composer_controller_observe_http(
         return MessageComposerControllerResult{{}, nonce, MessageComposerControllerError::none, false};
     }
     if (request->phase != MessageComposerRequestPhase::submitting &&
-        request->phase != MessageComposerRequestPhase::failed) {
+        request->phase != MessageComposerRequestPhase::failed)
         return controller_error(MessageComposerControllerError::not_found);
-    }
     return observe_transport(controller, request, http_status, disposition, now_monotonic_ms, retry_at_ms);
 }
 
 MessageComposerControllerResult message_composer_controller_retry(MessageComposerController* controller,
                                                                   u64 nonce,
                                                                   u64 now_monotonic_ms) noexcept {
-    if (nonce == 0 || now_monotonic_ms == 0) {
+    if (nonce == 0 || now_monotonic_ms == 0)
         return controller_error(MessageComposerControllerError::invalid_input);
-    }
     MessageComposerRequest* const request = find_request(controller, nonce);
-    if (!request || request->phase != MessageComposerRequestPhase::failed) {
+    if (!request || request->phase != MessageComposerRequestPhase::failed)
         return controller_error(MessageComposerControllerError::not_found);
-    }
-    if (controller->inflight_nonce == nonce) {
-        return controller_error(MessageComposerControllerError::busy);
-    }
+    if (controller->inflight_nonce == nonce) return controller_error(MessageComposerControllerError::busy);
     if (request->reply_unavailable)
         return controller_error(MessageComposerControllerError::reply_unavailable);
     MessageTimelineInvalidation invalidation{};
@@ -785,21 +699,17 @@ MessageComposerControllerResult message_composer_controller_retry(MessageCompose
 
 MessageComposerControllerResult message_composer_controller_discard_failed(
     MessageComposerController* controller, u64 nonce) noexcept {
-    if (nonce == 0) {
-        return controller_error(MessageComposerControllerError::invalid_input);
-    }
+    if (nonce == 0) return controller_error(MessageComposerControllerError::invalid_input);
     MessageComposerRequest* const request = find_request(controller, nonce);
     if (!request || request->phase != MessageComposerRequestPhase::failed ||
-        controller->inflight_nonce == nonce) {
+        controller->inflight_nonce == nonce)
         return controller_error(MessageComposerControllerError::not_found);
-    }
     return drop_request(controller, request);
 }
 
 MessageComposerControllerResult message_composer_controller_observe_response(MessageComposerController* controller,
     u64 nonce, const GatewayMessageEvent& message, u64 active_channel_id) noexcept {
-    if (!nonce)
-        return controller_error(MessageComposerControllerError::invalid_input);
+    if (!nonce) return controller_error(MessageComposerControllerError::invalid_input);
     auto* request = find_request(controller, nonce);
     // Gateway completion, including a subsequent edit/delete, wins over an
     // older POST response. Do not recreate a message from that stale body.
@@ -821,8 +731,6 @@ MessageComposerControllerResult message_composer_controller_observe_response(Mes
     if (!removed.ok()) return controller_error(MessageComposerControllerError::delivery);
     request->confirmation = MessageSendConfirmation::response;
     finish_send(request);
-    // The local removal and server-confirmed insertion can change different
-    // indices; invalidate the resulting loaded list as one commit.
     if (removed.invalidation.count) invalidation = {0, controller->timeline->store->count, true, true};
     return MessageComposerControllerResult{invalidation, nonce, MessageComposerControllerError::none, true};
 }
@@ -856,13 +764,10 @@ bool message_composer_controller_restore_local(MessageComposerController* contro
     const MessageComposerRequest* selected[kMessageComposerRequestCapacity];
     u32 count = 0;
     for (const auto& request : controller->requests) {
-        // An echoed send has its server row; a delivered one is no longer local.
         if (!request.occupied || request.channel_id != channel_id || request.message_id ||
             request.phase == MessageComposerRequestPhase::confirmed) continue;
         u32 at = count;
-        while (at && selected[at - 1]->sequence > request.sequence) {
-            selected[at] = selected[at - 1]; --at;
-        }
+        for (; at && selected[at - 1]->sequence > request.sequence; --at) selected[at] = selected[at - 1];
         selected[at] = &request; ++count;
     }
     const auto& store = *controller->timeline->store;
@@ -917,7 +822,6 @@ bool message_composer_controller_tick(MessageComposerController* controller, u64
         MessageTimelineInvalidation invalidation{};
         if (!show_delivery(controller, request.nonce, MessageDeliveryState::failed, &invalidation)) return false;
         *changed = *changed || invalidation.count != 0;
-        // The send stays for the user's retry or discard, without a deadline.
         request.phase = MessageComposerRequestPhase::failed;
         request.retry_at_ms = 0;
         request.deadline_ms = 0;
@@ -953,4 +857,4 @@ bool message_composer_controller_take_completion(MessageComposerController* cont
     return false;
 }
 
-} // namespace maicord
+}

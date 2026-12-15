@@ -22,9 +22,7 @@ bool mention_confirmation_valid(TextFormOwnerKey key) noexcept {
 }
 
 bool mention_confirmation_save(TextFormOwnerKey key, Utf8View) noexcept {
-    // The draft changed or the channel went away: closing is the answer.
-    if (!mention_confirmation_valid(key))
-        return true;
+    if (!mention_confirmation_valid(key)) return true;
     reset_value(&mention_confirmation);
     application_message_send_confirmed();
     return true;
@@ -38,14 +36,13 @@ inline MessageMentionWarningPlace mention_place(const ChatStateStore& state, con
                                                                 : MessageMentionWarningPlace::thread;
 }
 
-} // namespace
+}
 
 bool application_mention_confirmation_request() noexcept {
     const MessageComposer& composer = g_app.message_composer;
     const AccountUiRuntime& ui = *g_app.account_ui;
     const ChannelRecord* channel = chat_state_store_find_channel(ui.chat_state, composer.channel_id);
-    if (!channel || !channel->guild_id)
-        return false;
+    if (!channel || !channel->guild_id) return false;
     MessageMentionWarningInput input{};
     input.content = message_composer_text(composer);
     input.guild_channel = true;
@@ -61,13 +58,11 @@ bool application_mention_confirmation_request() noexcept {
         input.thread_member_count = ui.thread_member_store.count;
     }
     const MessageMentionWarning warning = message_mention_warning_evaluate(input);
-    if (!warning.required)
-        return false;
-    constexpr Utf8View footer = utf8_literal("\n\nMaybe try mentioning a role or individual users instead?");
+    if (!warning.required) return false;
+    constexpr Utf8View footer = utf8_literal("\n\nMention a role or some people instead.");
     char context[kMessageMentionWarningBodyBytes + footer.bytes];
     const u32 body = message_mention_warning_body(warning, input.place, {context, kMessageMentionWarningBodyBytes});
-    if (!body)
-        return false;
+    if (!body) return false;
     copy_bytes(context + body, footer.data, footer.bytes);
     mention_confirmation = {g_app.plugin_account_scope_serial, composer.channel_id, composer.text_revision};
     ApplicationTextFormRequest request{warning.here ? utf8_literal("Mention @here?") : utf8_literal("Mention @everyone?"),
@@ -88,4 +83,4 @@ bool application_mention_confirmation_request() noexcept {
     return true;
 }
 
-} // namespace maicord::app_detail
+}

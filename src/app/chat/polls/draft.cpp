@@ -19,8 +19,7 @@ Utf8View trim(Utf8View text) noexcept {
     }
     while (last > first) {
         u32 start = last - 1;
-        while (start > first && (static_cast<u8>(text.data[start]) & 0xC0) == 0x80)
-            --start;
+        while (start > first && (static_cast<u8>(text.data[start]) & 0xC0) == 0x80) --start;
         const auto d = utf8_decode_one(text.data + start, last - start);
         if (!d.valid || start + d.width != last || !trimmed(d.codepoint)) break;
         last = start;
@@ -33,26 +32,21 @@ u32 codepoints(const Utf8View& text) noexcept {
 }
 // <:name:id> or <a:name:id>.
 bool custom_emoji(Utf8View text, u64* id) noexcept {
-    if (text.bytes < 6 || text.data[0] != '<' || text.data[text.bytes - 1] != '>')
-        return false;
+    if (text.bytes < 6 || text.data[0] != '<' || text.data[text.bytes - 1] != '>') return false;
     u32 at = text.data[1] == 'a' ? 2 : 1;
-    if (at >= text.bytes || text.data[at] != ':')
-        return false;
+    if (at >= text.bytes || text.data[at] != ':') return false;
     ++at;
     const u32 name = at;
     while (at < text.bytes && text.data[at] != ':') {
         const char c = text.data[at];
-        if (!(ascii_is_alnum(c) || c == '_'))
-            return false;
+        if (!(ascii_is_alnum(c) || c == '_')) return false;
         ++at;
     }
-    if (at == name || at + 2 >= text.bytes)
-        return false;
+    if (at == name || at + 2 >= text.bytes) return false;
     u64 value = 0;
     for (++at; at + 1 < text.bytes; ++at) {
         const char c = text.data[at];
-        if (!ascii_is_digit(c) || value > (~0ull - 9) / 10)
-            return false;
+        if (!ascii_is_digit(c) || value > (~0ull - 9) / 10) return false;
         value = value * 10 + static_cast<u64>(c - '0');
     }
     *id = value;
@@ -60,15 +54,12 @@ bool custom_emoji(Utf8View text, u64* id) noexcept {
 }
 // Unicode emoji are typed or pasted characters; names like "pizza" are not.
 bool unicode_emoji(Utf8View text) noexcept {
-    if (!text.bytes || text.bytes > kPollEmojiMaximumBytes || !utf8_validate(text).valid)
-        return false;
+    if (!text.bytes || text.bytes > kPollEmojiMaximumBytes || !utf8_validate(text).valid) return false;
     bool symbol = false;
     for (u32 i = 0; i < text.bytes; ++i) {
         const u8 c = static_cast<u8>(text.data[i]);
-        if (c >= 0x80)
-            symbol = true;
-        else if (!(ascii_is_digit(c) || c == '#' || c == '*'))
-            return false;
+        if (c >= 0x80) symbol = true;
+        else if (!(ascii_is_digit(c) || c == '#' || c == '*')) return false;
     }
     return symbol;
 }
@@ -78,7 +69,7 @@ Utf8View answer(const PollDraft& draft, u32 index) noexcept {
 Utf8View emoji(const PollDraft& draft, u32 index) noexcept {
     return trim({draft.emoji[index], draft.emoji_bytes[index]});
 }
-} // namespace
+}
 
 void poll_draft_reset(PollDraft* draft) noexcept {
     clear_bytes(draft, sizeof(*draft));
@@ -95,8 +86,7 @@ bool poll_draft_add_answer(PollDraft* draft) noexcept {
 }
 
 bool poll_draft_remove_answer(PollDraft* draft, u32 index) noexcept {
-    if (index >= draft->answer_count || draft->answer_count <= kPollCreateMinimumAnswers)
-        return false;
+    if (index >= draft->answer_count || draft->answer_count <= kPollCreateMinimumAnswers) return false;
     for (u32 i = index + 1; i < draft->answer_count; ++i) {
         copy_bytes(draft->answers[i - 1], draft->answers[i], draft->answer_bytes[i]);
         draft->answer_bytes[i - 1] = draft->answer_bytes[i];
@@ -151,8 +141,7 @@ bool poll_draft_build(const PollDraft& draft, PollCreate* poll) noexcept {
         if (!text.bytes) continue;
         auto& out = built.answers[built.answer_count++];
         out.text = text;
-        if (mark.bytes && !custom_emoji(mark, &out.emoji_id))
-            out.emoji_name = mark;
+        if (mark.bytes && !custom_emoji(mark, &out.emoji_id)) out.emoji_name = mark;
     }
     built.duration_hours = kPollDurations[draft.duration_index];
     built.allow_multiselect = draft.allow_multiselect;
@@ -160,4 +149,4 @@ bool poll_draft_build(const PollDraft& draft, PollCreate* poll) noexcept {
     copy_value(poll, built);
     return true;
 }
-} // namespace maicord
+}

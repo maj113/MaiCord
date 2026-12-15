@@ -19,5 +19,4 @@ bool application_poll_create_submit(u64 now) noexcept;
 bool application_poll_create_owns_response(u64 request_id) noexcept;
 bool application_poll_create_response(const RestClientResponse&, Utf8View) noexcept;
 u64 application_poll_create_next_wake() noexcept;
-u64 application_poll_create_caret_wake() noexcept;
-} // namespace maicord::app_detail
+}

@@ -91,7 +91,7 @@ bool embed_source(const SearchContentRequest& owner, Utf8View* source) noexcept 
     return source->data && source->bytes;
 }
 // Every result link leaves through the link trust rules and the themed
-// "Leaving Discord" warning, which captures the exact URL it shows.
+// "Leaving MaiCord" warning, which captures the exact URL it shows.
 bool confirm(const SearchContentRequest& owner, const Utf8View& url,
              const ReceivedAttachmentOpenIdentity* attachment) noexcept {
     if (!message_markdown_url_valid(url) || url.bytes > 2047) {
@@ -110,7 +110,6 @@ void reset_owner() noexcept {
     reset_value(&content_owner.intent);
     clear_bytes(content_owner.request, static_cast<u32>(sizeof(content_owner.request)));
 }
-// A message link jumps to the message; any other link goes through confirm().
 bool open_link(const ApplicationSearchSourceTicket& ticket, const SearchContentRequest& owner,
                Utf8View source) noexcept {
     reset_owner();
@@ -124,16 +123,14 @@ bool open_link(const ApplicationSearchSourceTicket& ticket, const SearchContentR
 }
 void attachment_ready(const SearchContentRequest& owner, const ReceivedAttachmentOpenIdentity& identity,
                       const Utf8View& ready) noexcept {
-    if (attachment_media_allowed(owner, false))
-        confirm(owner, ready, &identity);
+    if (attachment_media_allowed(owner, false)) confirm(owner, ready, &identity);
 }
 void attachment_notice(const SearchContentRequest& owner, ReceivedAttachmentOpenResult result) noexcept {
-    if (result == ReceivedAttachmentOpenResult::pending)
-        notice(owner, utf8_literal("Opening attachment…"));
+    if (result == ReceivedAttachmentOpenResult::pending) notice(owner, utf8_literal("Opening attachment…"));
     else if (result == ReceivedAttachmentOpenResult::invalid || result == ReceivedAttachmentOpenResult::failed)
         notice(owner, utf8_literal("This attachment could not be opened. Select it to retry."));
 }
-} // namespace
+}
 
 bool application_search_content_activate(const ApplicationSearchSourceTicket& ticket, UiSearchTarget target) noexcept {
     ApplicationSearchSourceView view{};
@@ -178,7 +175,5 @@ void application_search_content_pump() noexcept {
         attachment_notice(owner, result);
     if (result == ReceivedAttachmentOpenResult::ready) attachment_ready(owner, identity, ready);
 }
-void application_search_content_release() noexcept {
-    reset_owner();
+void application_search_content_release() noexcept { reset_owner(); }
 }
-} // namespace maicord::app_detail

@@ -7,8 +7,8 @@
 #include "maicord/core/utf.hpp"
 namespace maicord {
 namespace {
-constexpr u32 kPayloadBytes = ((kNativeFilePickerMaximumPathUnits + 1) * sizeof(wchar_t) +
-    kAttachmentUploadMaximumFilenameBytes + kAttachmentUploadMaximumUploadedFilenameBytes + 4096 + 4095) & ~4095u;
+constexpr u32 kPayloadBytes = align_up<u32>((kNativeFilePickerMaximumPathUnits + 1) * sizeof(wchar_t) +
+    kAttachmentUploadMaximumFilenameBytes + kAttachmentUploadMaximumUploadedFilenameBytes + 4096, 4096u);
 inline u64 identifier(const MessageAttachmentDraft& record, u32 slot) noexcept {
     return (static_cast<u64>(record.generation) << 32) | (slot + 1);
 }
@@ -17,7 +17,7 @@ inline u8* payload(const MessageAttachmentDraftStore* store, u64 id) noexcept {
 }
 u32 name_offset(const MessageAttachmentDraft& record) noexcept { return (record.path_units + 1) * sizeof(wchar_t); }
 bool commit(MessageAttachmentDraftStore* store, MessageAttachmentDraft* record, u64 id, u32 bytes) noexcept {
-    const u32 rounded = (bytes + 4095) & ~4095u;
+    const u32 rounded = align_up(bytes, 4096u);
     if (rounded > kPayloadBytes) return false;
     if (rounded > record->committed_bytes) {
         const u32 delta = rounded - record->committed_bytes;
@@ -76,8 +76,8 @@ u32 message_attachment_files_over(ConstSlice<MessageAttachmentFile> files, u64 l
 MessageAttachmentDraftError message_attachment_drafts_add(MessageAttachmentDraftStore* store, u64 channel_id,
     ConstSlice<MessageAttachmentFile> files, Slice<u64> ids) noexcept {
     if (!channel_id || !files.count) return MessageAttachmentDraftError::invalid_input;
-    if (files.count > kAttachmentUploadMaximumCount - minimum(kAttachmentUploadMaximumCount,
-        message_attachment_drafts_channel(store, channel_id, {}))) return MessageAttachmentDraftError::channel_capacity;
+    if (files.count > kAttachmentUploadMaximumCount - message_attachment_drafts_channel(store, channel_id, {}))
+        return MessageAttachmentDraftError::channel_capacity;
     if (files.count > kMessageAttachmentDraftCapacity - store->count) return MessageAttachmentDraftError::capacity;
     struct Prepared { char filename[kAttachmentUploadMaximumFilenameBytes]; u32 bytes; };
     Prepared prepared[kAttachmentUploadMaximumCount];
@@ -147,6 +147,16 @@ Utf8View message_attachment_drafts_description(const MessageAttachmentDraftStore
     return record && !record->voice && record->description_bytes ? Utf8View{reinterpret_cast<const char*>(payload(store, id) + name_offset(*record) +
         record->filename_bytes + kAttachmentUploadMaximumUploadedFilenameBytes), record->description_bytes} : Utf8View{};
 }
+bool message_attachment_drafts_fail(MessageAttachmentDraftStore* store, u64 id, MessageAttachmentDraftFailure failure,
+                                    u16 status) noexcept {
+    auto* record = message_attachment_drafts_get(store, id);
+    if (!record || (record->phase == MessageAttachmentDraftPhase::failed && record->failure == failure &&
+                    record->http_status == status))
+        return false;
+    record->phase = MessageAttachmentDraftPhase::failed; record->failure = failure; record->http_status = status;
+    ++store->revision;
+    return true;
+}
 bool message_attachment_drafts_uploaded(MessageAttachmentDraftStore* store, u64 id,
                                         const Utf8View& uploaded_filename) noexcept {
     auto* record = message_attachment_drafts_get(store, id);
@@ -156,8 +166,6 @@ bool message_attachment_drafts_uploaded(MessageAttachmentDraftStore* store, u64 
     const u32 offset = name_offset(*record) + record->filename_bytes;
     if (!commit(store, record, id, offset + uploaded_filename.bytes)) return false;
     copy_bytes(payload(store, id) + offset, uploaded_filename.data, uploaded_filename.bytes);
-    if (uploaded_filename.bytes < record->uploaded_filename_bytes)
-        secure_clear_bytes(payload(store, id) + offset + uploaded_filename.bytes, record->uploaded_filename_bytes - uploaded_filename.bytes);
     record->uploaded_filename_bytes = static_cast<u16>(uploaded_filename.bytes);
     record->uploaded_bytes = record->source.bytes;
     record->phase = MessageAttachmentDraftPhase::ready; ++store->revision;
@@ -187,8 +195,6 @@ bool message_attachment_drafts_describe(MessageAttachmentDraftStore* store, u64 
     const u32 offset = name_offset(*record) + record->filename_bytes + kAttachmentUploadMaximumUploadedFilenameBytes;
     if (description.bytes && !commit(store, record, id, offset + description.bytes)) return false;
     if (description.bytes) copy_bytes(payload(store, id) + offset, description.data, description.bytes);
-    if (description.bytes < record->description_bytes)
-        secure_clear_bytes(payload(store, id) + offset + description.bytes, record->description_bytes - description.bytes);
     record->description_bytes = static_cast<u16>(description.bytes); record->spoiler = spoiler; ++store->revision;
     return true;
 }
@@ -204,23 +210,19 @@ bool message_attachment_drafts_rename(MessageAttachmentDraftStore* store, u64 id
         return false;
     u8* strings = payload(store, id) + name_offset(*record);
     if (filename.bytes == record->filename_bytes && bytes_equal(strings, filename.data, filename.bytes)) return true;
-    // The uploaded name and description follow the filename; stage both.
     char uploaded[kAttachmentUploadMaximumUploadedFilenameBytes];
     char description[4096];
     const u32 uploaded_bytes = record->uploaded_filename_bytes, description_bytes = record->description_bytes;
     copy_bytes(uploaded, strings + record->filename_bytes, uploaded_bytes);
     copy_bytes(description, strings + record->filename_bytes + kAttachmentUploadMaximumUploadedFilenameBytes, description_bytes);
-    const u32 old_end = record->filename_bytes + (description_bytes ? kAttachmentUploadMaximumUploadedFilenameBytes + description_bytes : uploaded_bytes);
     const u32 new_end = filename.bytes + (description_bytes ? kAttachmentUploadMaximumUploadedFilenameBytes + description_bytes : uploaded_bytes);
     bool ok = commit(store, record, id, name_offset(*record) + new_end);
     if (ok) {
-        secure_clear_bytes(strings, old_end);
         copy_bytes(strings, filename.data, filename.bytes);
         copy_bytes(strings + filename.bytes, uploaded, uploaded_bytes);
         copy_bytes(strings + filename.bytes + kAttachmentUploadMaximumUploadedFilenameBytes, description, description_bytes);
         record->filename_bytes = static_cast<u16>(filename.bytes); ++store->revision;
     }
-    secure_clear_bytes(uploaded, sizeof(uploaded)); secure_clear_bytes(description, sizeof(description));
     return ok;
 }
 bool message_attachment_drafts_mark_queued(MessageAttachmentDraftStore* store, ConstSlice<u64> ids, u64 nonce) noexcept {
@@ -251,7 +253,6 @@ u32 message_attachment_drafts_remove_nonce(MessageAttachmentDraftStore* store, u
 bool message_attachment_drafts_remove(MessageAttachmentDraftStore* store, u64 id) noexcept {
     auto* record = message_attachment_drafts_get(store, id);
     if (!record) return false;
-    secure_clear_bytes(payload(store, id), record->committed_bytes);
     if (!pages_decommit(payload(store, id), record->committed_bytes)) return false;
     store->committed_bytes -= record->committed_bytes;
     const u32 generation = record->generation;

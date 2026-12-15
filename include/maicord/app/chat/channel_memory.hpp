@@ -7,7 +7,6 @@ namespace maicord {
 struct ChatStateStore;
 
 inline constexpr u32 kChannelMemoryCapacity = 64;
-// Titlebar tabs persist beside the table.
 inline constexpr u32 kChannelMemoryTabCapacity = 16;
 inline constexpr u32 kChannelMemoryTabLabelBytes = 40;
 // The conversations pinned to the top of Home's list (PinnedConversations).
@@ -89,4 +88,4 @@ bool channel_memory_path(u64 profile_id, wchar_t* path, u32 capacity) noexcept;
 bool channel_memory_load_file(const wchar_t* path, ChannelMemory*) noexcept;
 bool channel_memory_save_file(const wchar_t* path, const ChannelMemory&) noexcept;
 
-} // namespace maicord
+}

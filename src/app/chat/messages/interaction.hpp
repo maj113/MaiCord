@@ -41,6 +41,10 @@ bool open_message_context_popup(u64 message_id, const UiRect& anchor) noexcept;
 bool open_message_media_context_popup(u64 message_id, UiRect anchor, ConstSlice<PopupItem> media,
                                       const ApplicationPluginMenuExtra* plugin = nullptr) noexcept;
 bool open_context_popup(i32 client_x, i32 client_y) noexcept;
+#if defined(MAICORD_TOUCH_SHELL)
+// A channel's context menu (a sheet on touch) at `anchor`: the touch shell's details page opens it from its bell.
+bool application_channel_menu_open(u64 channel_id, UiRect anchor) noexcept;
+#endif
 bool open_focused_context_popup() noexcept;
 void focus_context_at(float x, float y) noexcept;
 bool begin_message_reply(u64 message_id) noexcept;
@@ -56,4 +60,4 @@ bool handle_popup_hover(const WindowEvent& event) noexcept;
 bool handle_popup_click(const WindowEvent& event) noexcept;
 bool handle_popup_key(u32 key) noexcept;
 
-} // namespace maicord::app_detail
+}

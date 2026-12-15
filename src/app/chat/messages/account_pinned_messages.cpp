@@ -28,4 +28,4 @@ RestClientSubmitResult account_pinned_messages_submit(
                  : rest_client_submit(rest, submitted);
 }
 
-} // namespace maicord
+}

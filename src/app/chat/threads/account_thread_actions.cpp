@@ -4,8 +4,7 @@
 namespace maicord {
 RestClientSubmitResult account_thread_action_submit(
     RestClient* rest, const ThreadActionRequest* request, u64 request_id) noexcept {
-    if (!thread_action_request_valid(*request))
-        return {RestClientSubmitError::invalid_input};
+    if (!thread_action_request_valid(*request)) return {RestClientSubmitError::invalid_input};
     u8 target[kThreadActionMaximumTargetBytes], body[kThreadActionMaximumBodyBytes];
     const auto path = thread_action_write_target(*request, {target, sizeof(target)});
     const auto written = thread_action_write_body(*request, {body, sizeof(body)});
@@ -22,4 +21,4 @@ RestClientSubmitResult account_thread_action_submit(
         {unarchive ? kChannelOverviewRouteId : kThreadMemberRouteId, request->thread_id,
          method, RestMajorParameter::channel}, request_id, unarchive);
 }
-} // namespace maicord
+}

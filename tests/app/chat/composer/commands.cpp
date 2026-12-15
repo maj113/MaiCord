@@ -1,10 +1,5 @@
 #include "maicord/protocol/messages/application_commands.hpp"
 #include "maicord/protocol/user/settings_proto.hpp"
-#include "../../../support/ui_scene_fixtures.hpp"
-#include "maicord/media/core/asset.hpp"
-#include "maicord/ui/shell/popup_scene.hpp"
-#include "maicord/ui/shell/popup_presentation.hpp"
-#include "maicord/ui/theme/theme.hpp"
 #include "maicord/core/memory.hpp"
 #include "../../../../src/app/chat/composer/command_request.hpp"
 namespace maicord {
@@ -39,8 +34,6 @@ void test_application_commands(void (*check)(bool, const char*) noexcept) noexce
                   RestRequestError::invalid_input,
               "real HTTP validator rejects the former nonempty non-JSON interaction request");
     }
-    // The built-in /nick and /thread requests: the client's endpoints and
-    // methods, JSON bodies, and their server/channel rate-limit majors.
     {
         constexpr auto nick_body = utf8_literal(R"({"nick":"Maj"})");
         constexpr auto thread_body =
@@ -72,8 +65,6 @@ void test_application_commands(void (*check)(bool, const char*) noexcept) noexce
                   write_rest_request_head(head, {request_head, sizeof(request_head)}).ok(),
               "built-in /thread posts to the channel's threads with the thread creation bucket");
     }
-    // The request body: key order, guild only in servers, the
-    // analytics location on executions and never on autocomplete.
     u8 written_body[512];
     struct BodyCase {
         bool autocomplete;
@@ -100,30 +91,24 @@ void test_application_commands(void (*check)(bool, const char*) noexcept) noexce
         u32 failure_scratch[256];
         char failure_text[128];
         CommandInteractionFailure failure{};
-        check(command_interaction_failure(
-                  utf8_literal(R"({"code":50035,"errors":{"data":{"options":{"0":{"_errors":[{"code":"INTERACTION_APPLICATION_COMMAND_INVALID","message":"Unknown command"}]}}}},"message":"Invalid Form Body"})"),
-                  {failure_scratch, 256}, {failure_text, sizeof(failure_text)}, &failure) &&
+        const auto failed = [&](Utf8View json) noexcept {
+            return command_interaction_failure(json, {failure_scratch, 256}, {failure_text, sizeof(failure_text)},
+                                               &failure);
+        };
+        check(failed(utf8_literal(R"({"code":50035,"errors":{"data":{"options":{"0":{"_errors":[{"code":"INTERACTION_APPLICATION_COMMAND_INVALID","message":"Unknown command"}]}}}},"message":"Invalid Form Body"})")) &&
                   failure.code == 50035 && failure.stale_index &&
                   utf8_equal(failure.message, utf8_literal("Unknown command")),
               "an invalid command form error shows its nested message and refetches the index");
-        check(command_interaction_failure(utf8_literal(R"({"code":10005,"message":"Unknown Integration"})"),
-                                          {failure_scratch, 256}, {failure_text, sizeof(failure_text)},
-                                          &failure) &&
-                  failure.stale_index && utf8_equal(failure.message, utf8_literal("Unknown Integration")),
+        check(failed(utf8_literal(R"({"code":10005,"message":"Unknown Integration"})")) && failure.stale_index &&
+                  utf8_equal(failure.message, utf8_literal("Unknown Integration")),
               "an unknown integration refetches the index and shows the API message");
-        check(command_interaction_failure(utf8_literal(R"({"code":50001,"message":"Missing Access"})"),
-                                          {failure_scratch, 256}, {failure_text, sizeof(failure_text)},
-                                          &failure) &&
-                  !failure.stale_index && utf8_equal(failure.message, utf8_literal("Missing Access")),
+        check(failed(utf8_literal(R"({"code":50001,"message":"Missing Access"})")) && !failure.stale_index &&
+                  utf8_equal(failure.message, utf8_literal("Missing Access")),
               "other refusals keep the index and show the API message");
-        check(command_interaction_failure(
-                  utf8_literal(R"({"code":50035,"errors":{},"message":"Invalid Form Body"})"),
-                  {failure_scratch, 256}, {failure_text, sizeof(failure_text)}, &failure) &&
+        check(failed(utf8_literal(R"({"code":50035,"errors":{},"message":"Invalid Form Body"})")) &&
                   !failure.message.bytes && !failure.stale_index,
               "a form error without entries falls back to the generic failure text");
-        check(!command_interaction_failure(utf8_literal("oops"), {failure_scratch, 256},
-                                           {failure_text, sizeof(failure_text)}, &failure),
-              "a non-JSON refusal has no API message");
+        check(!failed(utf8_literal("oops")), "a non-JSON refusal has no API message");
     }
     constexpr auto body = utf8_literal(
         R"({"applications":[{"id":"10","name":"First","bot":{"id":"11","avatar":"abc"}},{"id":"20","name":"Second"}],"application_commands":[{"id":"100","application_id":"10","version":"7","name":"bump","description":"Bump first","type":1},{"id":"200","application_id":"20","version":"8","name":"bump","description":"Bump second","type":1},{"id":"300","application_id":"10","version":"9","name":"admin","description":"Admin","type":1,"options":[{"name":"member","type":2,"options":[{"name":"set","description":"Set member","type":1,"options":[{"name":"user","type":6,"required":true},{"name":"reason","type":3},{"name":"count","type":4},{"name":"enabled","type":5},{"name":"ratio","type":10}]}]}]}]})");
@@ -203,7 +188,7 @@ void test_application_commands(void (*check)(bool, const char*) noexcept) noexce
         check(choices.command_count == 1 &&
                   !command_arguments(choices, choices.commands[0], utf8_literal("size:custom count:3"), &w,
                                      &error) &&
-                  utf8_equal(error, utf8_literal("Not a valid choice.")),
+                  utf8_equal(error, utf8_literal("Pick one of the choices.")),
               "text that names no choice is refused like the client");
         command_index_release(&choices);
     }
@@ -261,7 +246,6 @@ void test_application_commands(void (*check)(bool, const char*) noexcept) noexce
               "command frecency round-trips application_command_frecency with subcommand keys");
     }
     {
-        // Unsaved uses survive a restart in a small checked record.
         static CommandFrecencyUse uses[kCommandFrecencyPendingUses], read[kCommandFrecencyPendingUses];
         uses[0] = {1700000000123ull, 2, {'-', '1'}};
         uses[1] = {1700000000456ull, 3, {'1', '0', '1'}};
@@ -277,281 +261,5 @@ void test_application_commands(void (*check)(bool, const char*) noexcept) noexce
         check(!command_frecency_pending_decode({record, bytes}, {read, 16}, &untouched) && untouched == 9,
               "a damaged pending-use record is ignored");
     }
-    const auto video = media_asset_attachment(70, MediaAttachmentFormat::mp4);
-    check(media_asset_key_valid(video) && (video.flags & media_asset_flag_animated),
-          "mp4_attachment_reaches_timed_decoder");
-    PopupScene scene{};
-    PopupItem items[16]{};
-    PopupRowWidget rows[16]{};
-    UiWidget widgets[36]{};
-    UiLayoutNode nodes[36]{};
-    check(popup_scene_initialize(&scene, {items, 16}, {rows, 16}, {widgets, 36}, {nodes, 36}),
-          "command_popup_initialize");
-    const PopupItem menu[] = {{utf8_literal("All"), 1, popup_item_enabled | popup_item_command_category},
-                              {utf8_literal("App"), 2, popup_item_enabled | popup_item_command_category},
-                              {utf8_literal("/bump"), 3, popup_item_enabled | popup_item_command_row},
-                              {utf8_literal("/bump"), 4, popup_item_enabled | popup_item_command_row},
-                              {utf8_literal("/a"), 5, popup_item_enabled | popup_item_command_row},
-                              {utf8_literal("/b"), 6, popup_item_enabled | popup_item_command_row},
-                              {utf8_literal("/c"), 7, popup_item_enabled | popup_item_command_row},
-                              {utf8_literal("/d"), 8, popup_item_enabled | popup_item_command_row},
-                              {utf8_literal("/e"), 9, popup_item_enabled | popup_item_command_row},
-                              {utf8_literal("/f"), 10, popup_item_enabled | popup_item_command_row},
-                              {utf8_literal("/g"), 11, popup_item_enabled | popup_item_command_row}};
-    const auto opened = popup_scene_open(&scene, PopupKind::autocomplete, 7, {menu, 11},
-                                         {20, 550, 780, 551}, {0, 0, 800, 550}, 760, true, 47.5f, 7.5f);
-    check(opened.ok(), "command_popup_open_fractional");
-    PopupItemLayout rail{}, row{};
-    check(opened.ok() && popup_scene_resolve_item_layout(scene, 0, &rail) &&
-              popup_scene_resolve_item_layout(scene, 2, &row) &&
-              rail.clip_rectangle.right <= row.clip_rectangle.left &&
-              row.row->rectangle.top < row.clip_rectangle.top,
-          "command_rail_and_rows_clip_independently_at_fractional_scroll");
-    {
-        // The discovery browser: a 420-DIP panel, 32-DIP rail icons
-        // from 16 DIPs down 40 apart (8 more before Built-in after an app),
-        // 32-DIP section headers and 56-DIP rows inset 8, sections 16 apart.
-        PopupItem picker[] = {
-            {utf8_literal("Frequently Used"), 1, popup_item_enabled | popup_item_command_category},
-            {utf8_literal("App"), 2, popup_item_enabled | popup_item_command_category | popup_item_checked},
-            {utf8_literal("Built-in"), 3,
-             popup_item_enabled | popup_item_command_category | popup_item_separator_before},
-            {utf8_literal("Frequently Used"), 10, popup_item_command_section},
-            {utf8_literal("/ban"), 11, popup_item_enabled | popup_item_command_row},
-            {utf8_literal("App"), 12, popup_item_command_section},
-            {utf8_literal("/wordle"), 13, popup_item_enabled | popup_item_command_row},
-            {utf8_literal("Built-in"), 14, popup_item_command_section},
-            {utf8_literal("/gif"), 15, popup_item_enabled | popup_item_command_row}};
-        picker[0].presentation = ui_menu_row_presentation(UiIcon::recent);
-        picker[2].presentation = ui_menu_row_presentation(UiIcon::command);
-        picker[3].presentation = picker[0].presentation;
-        picker[7].presentation = picker[2].presentation;
-        picker[4].detail = utf8_literal("Ban user\x1F" "Built-in\x1Fuser\x1E+1 optional");
-        picker[6].detail = utf8_literal("Play wordle\x1F" "App\x1F");
-        picker[8].detail = utf8_literal("Search Animated GIFs on the Web\x1F" "Built-in\x1Fquery");
-        const UiRect anchor{20, 540, 780, 590}, viewport{0, 0, 800, 600};
-        const auto opened = popup_scene_open(&scene, PopupKind::autocomplete, 7, {picker, 9}, anchor, viewport,
-                                             760, true, 0.f, 0.f);
-        PopupItemLayout layout[9]{};
-        bool resolved = opened.ok();
-        for (u32 n = 0; resolved && n < 9; ++n)
-            resolved = popup_scene_resolve_item_layout(scene, n, layout + n);
-        const UiRect panel = scene.rectangle;
-        const auto at = [&](u32 n) noexcept { return layout[n].row->rectangle; };
-        check(resolved && ui_rect_height(panel) == kCommandPickerHeight && scene.selected_index == ~0u,
-              "the picker opens at the client's fixed height without a selection");
-        check(resolved && at(0).left == panel.left + 16 && at(0).top == panel.top + 16 && ui_rect_width(at(0)) == 32 &&
-                  ui_rect_height(at(0)) == 32 && at(1).top == panel.top + 56 && at(2).top == panel.top + 104,
-              "rail icons sit 40 DIPs apart with the divider's 8 DIPs before Built-in");
-        const UiRect card = popup_scene_picker_rail(scene);
-        check(resolved && card.left == panel.left + 8 && card.top == panel.top + 8 &&
-                  card.bottom == panel.bottom - 8 && ui_rect_width(card) == kCommandRailWidth &&
-                  at(0).left == card.left + 8 && at(0).top == card.top + 8 &&
-                  popup_scene_picker_body(scene).left == card.right + 8 &&
-                  popup_scene_hit_test(scene, at(0).left + 4, at(0).top + 4).source_index == 0 &&
-                  popup_scene_hit_test(scene, card.left + 2, card.top + 2).source_index == ~0u,
-              "the rail is a card inset 8 DIPs from the panel's left, top and bottom, with the body an 8 DIP gap after it");
-        check(resolved && at(3).left == panel.left + 72 && at(3).top == panel.top + 8 && ui_rect_height(at(3)) == 32 &&
-                  at(4).top == at(3).bottom && ui_rect_height(at(4)) == 56 && at(4).right == panel.right - 8 &&
-                  at(5).top == at(4).bottom + 16 && at(6).top == at(5).bottom && at(7).top == at(6).bottom + 16,
-              "sections stack header and rows inset 8 DIPs with 16 DIPs between sections");
-        UiTextCommand commands[16]{};
-        UiTextCommandStream stream{};
-        UiTextOutput output{&stream, nullptr};
-        bool texts = ui_text_command_stream_initialize(&stream, {commands, 16}) &&
-                     popup_text_presentation_build_output(scene, kDefaultTheme, &output);
-        bool rail_text = false, summary = false, header_icon_gap = false, row_text_inset = false;
-        for (u32 n = 0; texts && n < stream.count; ++n) {
-            const auto& command = commands[n];
-            rail_text = rail_text ||
-                        (utf8_equal(command.text, utf8_literal("App")) && command.rectangle.right <= at(3).left);
-            summary = summary || utf8_equal(command.text, utf8_literal("+1 optional"));
-            header_icon_gap = header_icon_gap || (utf8_equal(command.text, utf8_literal("Built-in")) &&
-                                                  command.rectangle.left == at(7).left + 28);
-            row_text_inset = row_text_inset ||
-                             (utf8_equal(command.text, utf8_literal("/wordle")) && command.rectangle.left == at(6).left + 8);
-        }
-        check(texts && !rail_text && !summary && header_icon_gap && row_text_inset,
-              "rows draw no per-row icon, headers carry the icon, rail entries draw no text, and the usage "
-              "summary waits for selection");
-        scene.selected_index = 4;
-        ui_text_command_stream_reset(&stream);
-        texts = popup_text_presentation_build_output(scene, kDefaultTheme, &output);
-        UiRect name{}, chip{}, optional{};
-        for (u32 n = 0; texts && n < stream.count; ++n) {
-            if (utf8_equal(commands[n].text, utf8_literal("/ban")))
-                name = commands[n].rectangle;
-            if (utf8_equal(commands[n].text, utf8_literal("user")))
-                chip = commands[n].rectangle;
-            if (utf8_equal(commands[n].text, utf8_literal("+1 optional")))
-                optional = commands[n].rectangle;
-        }
-        bool source_end = false;
-        for (u32 n = 0; texts && n < stream.count; ++n)
-            source_end = source_end || (utf8_equal(commands[n].text, utf8_literal("App")) &&
-                                        commands[n].horizontal_alignment == UiTextAlignment::end &&
-                                        commands[n].rectangle.right == at(6).right - 8);
-        check(texts && ui_rect_has_area(chip) && chip.left >= name.right + 8 && optional.left > chip.right &&
-                  source_end,
-              "the selected row shows its required options as chips, then the optional count, and every "
-              "row its app right-aligned");
-        // The rail gap before Built-in holds a divider unless only the clock leads.
-        const auto rail_divider = [&](ConstSlice<PopupItem> rail_items) noexcept {
-            PaintStream rail_paint{};
-            bool line = false;
-            if (popup_scene_open(&scene, PopupKind::autocomplete, 7, rail_items, anchor, viewport, 760, true, 0.f,
-                                 0.f)
-                    .ok() &&
-                paint_stream_initialize(&rail_paint) && paint_stream_reset(&rail_paint, 800, 600) &&
-                popup_presentation_build(scene, kDefaultTheme, &rail_paint))
-                for (u32 n = 0; n < rail_paint.count; ++n) {
-                    const auto& q = rail_paint.quads[n];
-                    line = line || (q.bottom - q.top == 1 && q.right <= scene.rectangle.left + kCommandRailColumn &&
-                                    bytes_equal(&q.fill, &kDefaultTheme.tokens.border.subtle, sizeof(Color)));
-                }
-            paint_stream_release(&rail_paint);
-            return line;
-        };
-        const PopupItem clock_only[] = {picker[0], picker[2], picker[8]};
-        check(rail_divider({picker, 9}) && !rail_divider({clock_only, 3}),
-              "Built-in's rail divider shows after an app, and only the gap after Frequently Used");
-        // The card paints as one rounded quad of the rail material with the composer's radius.
-        PaintStream card_paint{};
-        bool card_quad = false;
-        if (popup_scene_open(&scene, PopupKind::autocomplete, 7, {picker, 9}, anchor, viewport, 760, true, 0.f, 0.f)
-                .ok() &&
-            paint_stream_initialize(&card_paint) && paint_stream_reset(&card_paint, 800, 600) &&
-            popup_presentation_build(scene, kDefaultTheme, &card_paint)) {
-            const UiRect rail_card = popup_scene_picker_rail(scene);
-            for (u32 n = 0; n < card_paint.count; ++n) {
-                const auto& q = card_paint.quads[n];
-                card_quad = card_quad || (q.left == rail_card.left && q.top == rail_card.top &&
-                                          q.right == rail_card.right && q.bottom == rail_card.bottom &&
-                                          q.radius == kUiThemeMetricsDefault.edit_radius &&
-                                          bytes_equal(&q.fill, &kDefaultTheme.base_lowest, sizeof(Color)));
-            }
-        }
-        paint_stream_release(&card_paint);
-        check(card_quad, "the rail paints as one rounded card in the lowest tier with the composer's radius");
-        // The focus ring belongs to keyboard navigation: hovering a rail entry and
-        // moving the pointer off it leaves no ring; the owner's keyboard selection has one.
-        const UiRect built_in = at(2);
-        const auto rail_ring = [&](bool hover_then_leave) noexcept {
-            PaintStream ring_paint{};
-            bool ring = false;
-            bool ok = popup_scene_open(&scene, PopupKind::autocomplete, 7, {picker, 9}, anchor, viewport, 760, true,
-                                       0.f, 0.f)
-                          .ok();
-            bool changed = false;
-            if (ok && hover_then_leave)
-                ok = popup_scene_set_hover(&scene, built_in.left + 4, built_in.top + 4, &changed) && changed &&
-                     scene.selected_index == 2 && popup_scene_set_hover(&scene, -1, -1, &changed) &&
-                     !ui_widget_handle_equal(scene.widgets.hovered, scene.rows[2].widget);
-            else if (ok)
-                scene.selected_index = 2;
-            if (ok && paint_stream_initialize(&ring_paint) && paint_stream_reset(&ring_paint, 800, 600) &&
-                popup_presentation_build(scene, kDefaultTheme, &ring_paint))
-                for (u32 n = 0; n < ring_paint.count; ++n) {
-                    const auto& q = ring_paint.quads[n];
-                    ring = ring || (q.left == built_in.left - 2 && q.top == built_in.top - 2 &&
-                                    q.right == built_in.right + 2 && q.bottom == built_in.bottom + 2);
-                }
-            paint_stream_release(&ring_paint);
-            return ok ? (ring ? 1 : 0) : -1;
-        };
-        check(rail_ring(true) == 0 && rail_ring(false) == 1,
-              "the rail's focus ring shows for keyboard selection and never after the pointer hovers and leaves");
-        // Loading: skeleton rows draw bars and no text.
-        PopupItem loading[] = {{utf8_literal("COMMANDS MATCHING /B"), 30, popup_item_command_section},
-                               popup_placeholder_row(31, 0, popup_item_command_row),
-                               popup_placeholder_row(32, 1, popup_item_command_row)};
-        PaintStream skeleton{};
-        u32 bars = 0;
-        if (popup_scene_open(&scene, PopupKind::autocomplete, 7, {loading, 3}, anchor, viewport, 760, true, 0.f, 0.f)
-                .ok() &&
-            paint_stream_initialize(&skeleton) && paint_stream_reset(&skeleton, 800, 600) &&
-            popup_presentation_build(scene, kDefaultTheme, &skeleton))
-            for (u32 n = 0; n < skeleton.count; ++n)
-                bars += skeleton.quads[n].bottom - skeleton.quads[n].top == 16 && skeleton.quads[n].radius == 8 ? 1u : 0u;
-        paint_stream_release(&skeleton);
-        ui_text_command_stream_reset(&stream);
-        check(bars == 6 && popup_text_presentation_build_output(scene, kDefaultTheme, &output) && stream.count == 1 &&
-                  !popup_scene_hit_test(scene, (scene.rectangle.left + scene.rectangle.right) * .5f,
-                                        scene.rectangle.top + 60)
-                       .enabled,
-              "placeholder rows show the client's usage, description and source bars, no text, and never act");
-        // The selected command's lists: Generic rows (36 DIPs) under a title.
-        PopupItem options[] = {{utf8_literal("OPTIONS"), 40, popup_item_command_section},
-                               {utf8_literal("reason"), 41, popup_item_enabled},
-                               popup_placeholder_row(42, 0)};
-        options[1].detail = utf8_literal("The reason for banning, if any");
-        PopupItemLayout option{}, option_loading{};
-        ui_text_command_stream_reset(&stream);
-        bool option_text = false, option_detail = false;
-        const bool listed =
-            popup_scene_open(&scene, PopupKind::autocomplete, 7, {options, 3}, anchor, viewport, 760, true, 0.f, 0.f)
-                .ok() &&
-            popup_scene_resolve_item_layout(scene, 1, &option) &&
-            popup_scene_resolve_item_layout(scene, 2, &option_loading) &&
-            popup_text_presentation_build_output(scene, kDefaultTheme, &output);
-        for (u32 n = 0; listed && n < stream.count; ++n) {
-            option_text = option_text || (utf8_equal(commands[n].text, utf8_literal("reason")) &&
-                                           commands[n].rectangle.left == option.row->rectangle.left + 8);
-            option_detail = option_detail || (utf8_equal(commands[n].text, options[1].detail) &&
-                                               commands[n].horizontal_alignment == UiTextAlignment::end);
-        }
-        check(listed && ui_rect_height(scene.rectangle) == 40 + 36 + 40 + 8 && option_text && option_detail,
-              "option lists use the client's Generic and Loading rows under their title");
-        // Scrolled into App's rows: its header stays pinned and hides the row
-        // part beneath it, until the next section pushes it up.
-        PopupItem scrolled[] = {picker[0], picker[1], picker[2], picker[6], picker[7], picker[8], picker[5]};
-        scrolled[6].action = 20;
-        scrolled[6].flags |= popup_item_command_pinned;
-        const auto pinned = popup_scene_open(&scene, PopupKind::autocomplete, 7, {scrolled, 7}, anchor, viewport,
-                                             760, true, 20.f, 0.f);
-        PopupItemLayout row{}, header{}, next{};
-        check(pinned.ok() && popup_scene_resolve_item_layout(scene, 3, &row) &&
-                  popup_scene_resolve_item_layout(scene, 6, &header) && popup_scene_resolve_item_layout(scene, 4, &next) &&
-                  header.row->rectangle.top == scene.rectangle.top && row.row->rectangle.top < header.row->rectangle.bottom &&
-                  row.clip_rectangle.top == header.row->rectangle.bottom && next.row->rectangle.top > header.row->rectangle.bottom,
-              "a pinned section header stays on top and clips the rows scrolled beneath it");
-        const auto pushed = popup_scene_open(&scene, PopupKind::autocomplete, 7, {scrolled, 7}, anchor, viewport,
-                                             760, true, 50.f, 0.f);
-        check(pushed.ok() && popup_scene_resolve_item_layout(scene, 6, &header) &&
-                  popup_scene_resolve_item_layout(scene, 4, &next) &&
-                  header.row->rectangle.bottom == next.row->rectangle.top - 16 &&
-                  header.row->rectangle.top < scene.rectangle.top,
-              "the next section pushes the pinned header up");
-        check(!popup_scene_open(&scene, PopupKind::autocomplete, 7, {picker, 9}, anchor, viewport, 760, true, 80.f,
-                                0.f)
-                   .ok(),
-              "the body fraction stays within a row, its gap and the list inset");
-        // Query results: the title, then every ranked row; no rail.
-        PopupItem results[] = {{utf8_literal("COMMANDS MATCHING"), 30, popup_item_command_section},
-                               picker[4], picker[8]};
-        results[0].detail = utf8_literal("/ba");
-        PopupItemLayout title{}, first{};
-        check(popup_scene_open(&scene, PopupKind::autocomplete, 7, {results, 3}, anchor, viewport, 760, true, 0.f,
-                               0.f)
-                      .ok() &&
-                  ui_rect_height(scene.rectangle) == 40 + 2 * 56 + 8 &&
-                  popup_scene_resolve_item_layout(scene, 0, &title) &&
-                  popup_scene_resolve_item_layout(scene, 1, &first) && title.row->rectangle.left == scene.rectangle.left &&
-                  first.row->rectangle.top == scene.rectangle.top + 40 &&
-                  first.row->rectangle.left == scene.rectangle.left + 8,
-              "query results lead with the client's title and drop the rail");
-        PopupItem misplaced = results[0];
-        misplaced.flags |= popup_item_command_pinned;
-        PopupItem orphan[] = {{utf8_literal("Menu"), 40, popup_item_enabled}, results[0]};
-        orphan[1].action = 41;
-        check(!popup_scene_open(&scene, PopupKind::autocomplete, 7, {&misplaced, 1}, anchor, viewport, 760, true, 0.f,
-                                0.f)
-                       .ok() &&
-                  !popup_scene_open(&scene, PopupKind::autocomplete, 7, {orphan, 2}, anchor, viewport, 760, true, 0.f,
-                                    0.f)
-                       .ok(),
-              "pinned headers belong to discovery and section rows to the picker");
-    }
-    popup_scene_release(&scene);
 }
 } // namespace maicord

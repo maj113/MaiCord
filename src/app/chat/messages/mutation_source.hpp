@@ -36,4 +36,4 @@ inline const MessageRecord* message_mutation_source_record(const MessageMutation
                ? record
                : nullptr;
 }
-} // namespace maicord::app_detail
+}

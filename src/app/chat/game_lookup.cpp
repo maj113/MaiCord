@@ -41,11 +41,9 @@ struct Lookup {
 Lookup* g_lookup;
 
 Lookup* lookup() noexcept {
-    if (g_lookup || !g_app.account_ui)
-        return g_lookup;
+    if (g_lookup || !g_app.account_ui) return g_lookup;
     g_lookup = static_cast<Lookup*>(commit_pages(sizeof(Lookup)));
-    if (!g_lookup)
-        return nullptr;
+    if (!g_lookup) return nullptr;
     game_store_initialize(&g_lookup->store, {g_lookup->records, kGameStoreCapacity},
                           {g_lookup->searches, kGameSearchCacheCapacity});
     g_app.account_ui->message_text.games = &g_lookup->store;
@@ -53,12 +51,8 @@ Lookup* lookup() noexcept {
     return g_lookup;
 }
 
-Utf8View view(const char* text, u16 bytes) noexcept {
-    return {text, bytes};
-}
+Utf8View view(const char* text, u16 bytes) noexcept { return {text, bytes}; }
 
-// New games repaint the chat's text, the composer's game results and the
-// game profile.
 void changed() noexcept {
     refresh_account_text(true);
     refresh_active_autocomplete();
@@ -73,8 +67,7 @@ void invoke(Lookup& l, u64 now) noexcept {
     const Utf8View query = view(l.due, l.due_bytes);
     l.search_due = false;
     l.invoked_at = now;
-    if (!query.bytes || game_store_search_find(l.store, query, now))
-        return;
+    if (!query.bytes || game_store_search_find(l.store, query, now)) return;
     if (game_store_search_suppressed(l.store, query, now)) {
         if (game_store_search_begin(&l.store, query, now))
             game_store_search_finish(&l.store, query, {}, false, now);
@@ -84,11 +77,9 @@ void invoke(Lookup& l, u64 now) noexcept {
     l.sent_bytes = l.due_bytes;
 }
 
-} // namespace
-
-const GameStore* application_games() noexcept {
-    return g_lookup ? &g_lookup->store : nullptr;
 }
+
+const GameStore* application_games() noexcept { return g_lookup ? &g_lookup->store : nullptr; }
 
 const GameRecord* game_lookup_find(u64 id) noexcept {
     return g_lookup ? game_store_find(g_lookup->store, id) : nullptr;
@@ -96,25 +87,20 @@ const GameRecord* game_lookup_find(u64 id) noexcept {
 
 void game_lookup_want(u64 id) noexcept {
     Lookup* l = id ? lookup() : nullptr;
-    if (l && game_store_want(&l->store, id, clock_monotonic_milliseconds()))
-        application_request_frame();
+    if (l && game_store_want(&l->store, id, clock_monotonic_milliseconds())) application_request_frame();
 }
 
-u32 game_lookup_revision() noexcept {
-    return g_lookup ? g_lookup->store.revision : 0;
-}
+u32 game_lookup_revision() noexcept { return g_lookup ? g_lookup->store.revision : 0; }
 
 void game_lookup_search(Utf8View typed) noexcept {
     char query[kGameSearchQueryBytes];
     const u32 bytes = guild_admin_game_query(typed, {query, sizeof(query)});
     Lookup* l = bytes ? lookup() : g_lookup;
-    if (!l || (bytes == l->noted_bytes && bytes_equal(query, l->noted, bytes)))
-        return;
+    if (!l || (bytes == l->noted_bytes && bytes_equal(query, l->noted, bytes))) return;
     const u64 now = clock_monotonic_milliseconds();
     copy_bytes(l->noted, query, bytes);
     l->noted_bytes = static_cast<u16>(bytes);
-    if (!bytes)
-        return;
+    if (!bytes) return;
     copy_bytes(l->due, query, bytes);
     l->due_bytes = static_cast<u16>(bytes);
     // Leading edge: an edit after a quiet spell is invoked at once; else 200 ms
@@ -133,21 +119,18 @@ void game_lookup_search(Utf8View typed) noexcept {
 GameSearchResults game_lookup_results(Utf8View typed) noexcept {
     char query[kGameSearchQueryBytes];
     const u32 bytes = guild_admin_game_query(typed, {query, sizeof(query)});
-    if (!g_lookup || !bytes)
-        return {};
+    if (!g_lookup || !bytes) return {};
     const u64 now = clock_monotonic_milliseconds();
     const GameStore& store = g_lookup->store;
     const GameSearchEntry* exact = game_store_search_find(store, {query, bytes}, now);
-    if (exact && !exact->pending)
-        return {exact->ids, exact->count, false};
+    if (exact && !exact->pending) return {exact->ids, exact->count, false};
     const GameSearchEntry* closest = game_store_search_closest(store, {query, bytes}, now);
     return closest ? GameSearchResults{closest->ids, closest->count, true} : GameSearchResults{nullptr, 0, true};
 }
 
 void game_lookup_profile(u64 id) noexcept {
     Lookup* l = id ? lookup() : nullptr;
-    if (!l)
-        return;
+    if (!l) return;
     l->profile_id = id;
     l->profile_due = true;
     application_request_frame();
@@ -164,8 +147,7 @@ bool application_game_lookup_pending(u64 now) noexcept {
     Lookup* l = g_lookup;
     if (!l || l->request != Request::none || now < l->retry_at || !application_account_connected())
         return false;
-    if (l->search_due && now >= l->due_at)
-        invoke(*l, now);
+    if (l->search_due && now >= l->due_at) invoke(*l, now);
     return l->sent_bytes || l->profile_due || game_store_batch_due(l->store);
 }
 
@@ -185,16 +167,14 @@ bool application_game_lookup_submit(u64 request_id, u64 now) noexcept {
         request.game_ids = {&l.profile_id, 1};
     } else {
         l.asked_count = game_store_take_batch(&l.store, {l.asked, kGameLookupBatchMaximum});
-        if (!l.asked_count)
-            return false;
+        if (!l.asked_count) return false;
         request.operation = GuildAdminOperation::games_list;
         request.game_ids = {l.asked, l.asked_count};
     }
     const auto submitted = account_module_guild_admin(g_app.account.instance, &request, request_id);
     if (!submitted.ok()) {
         const bool busy = submitted.error == RestClientSubmitError::busy;
-        if (busy)
-            l.retry_at = now + kBusyRetryMs;
+        if (busy) l.retry_at = now + kBusyRetryMs;
         // A refused batch is wanted again (busy) or fails for 15 s; a refused
         // search shows no results; a refused profile shows its failure.
         if (kind == Request::batch && busy) {
@@ -211,10 +191,8 @@ bool application_game_lookup_submit(u64 request_id, u64 now) noexcept {
         }
         return false;
     }
-    if (kind == Request::search)
-        game_store_search_begin(&l.store, view(l.sent, l.sent_bytes), now);
-    else if (kind == Request::profile)
-        l.profile_due = false;
+    if (kind == Request::search) game_store_search_begin(&l.store, view(l.sent, l.sent_bytes), now);
+    else if (kind == Request::profile) l.profile_due = false;
     l.request = kind;
     l.request_id = request_id;
     return true;
@@ -222,8 +200,7 @@ bool application_game_lookup_submit(u64 request_id, u64 now) noexcept {
 
 bool application_game_lookup_response(const RestClientResponse& response, Utf8View body) noexcept {
     Lookup* l = g_lookup;
-    if (!l || !l->request_id || response.request_id != l->request_id)
-        return true;
+    if (!l || !l->request_id || response.request_id != l->request_id) return true;
     const Request kind = l->request;
     l->request = Request::none;
     l->request_id = 0;
@@ -264,24 +241,19 @@ bool application_game_lookup_response(const RestClientResponse& response, Utf8Vi
 
 u64 application_game_lookup_next_wake() noexcept {
     const Lookup* l = g_lookup;
-    if (!l || l->request != Request::none)
-        return 0;
+    if (!l || l->request != Request::none) return 0;
     u64 wake = 0;
-    if (l->search_due)
-        wake = maximum<u64>(1, l->due_at);
-    if (l->sent_bytes || l->profile_due || game_store_batch_due(l->store))
-        wake = 1;
+    if (l->search_due) wake = maximum<u64>(1, l->due_at);
+    if (l->sent_bytes || l->profile_due || game_store_batch_due(l->store)) wake = 1;
     return wake && l->retry_at > wake ? l->retry_at : wake;
 }
 
 void application_game_lookup_release() noexcept {
-    if (!g_lookup)
-        return;
-    if (g_app.account_ui)
-        g_app.account_ui->message_text.games = nullptr;
+    if (!g_lookup) return;
+    if (g_app.account_ui) g_app.account_ui->message_text.games = nullptr;
     g_app.renderer.game_store = nullptr;
     pages_release(g_lookup);
     g_lookup = nullptr;
 }
 
-} // namespace maicord::app_detail
+}

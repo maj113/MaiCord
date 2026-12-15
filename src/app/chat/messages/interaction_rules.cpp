@@ -22,8 +22,7 @@ bool command_argument(Utf8View text, Utf8View command, Utf8View* argument) noexc
 // key or the marker. Anything else is the plain text typed after the command.
 Utf8View message_text(Utf8View argument) noexcept {
     constexpr Utf8View key = utf8_literal("message:");
-    if (!utf8_starts_with(argument, key))
-        return argument;
+    if (!utf8_starts_with(argument, key)) return argument;
     u32 end = key.bytes;
     while (end < argument.bytes &&
            !utf8_starts_with({argument.data + end, argument.bytes - end},
@@ -42,12 +41,11 @@ void append_two_digits(TextWriter* writer, u64 value) noexcept {
     writer->add(digits, 2);
 }
 
-} // namespace
+}
 
 ComposerTextCommand composer_text_command_parse(Utf8View raw, Slice<char> output) noexcept {
     ComposerTextCommand command{};
-    if (!raw.data || !raw.bytes)
-        return command;
+    if (!raw.data || !raw.bytes) return command;
     const Utf8View text = ascii_trim(raw);
     struct Rewrite {
         Utf8View name, suffix;
@@ -62,8 +60,7 @@ ComposerTextCommand composer_text_command_parse(Utf8View raw, Slice<char> output
     };
     Utf8View argument{};
     for (const auto& rewrite : rewrites) {
-        if (!command_argument(text, rewrite.name, &argument))
-            continue;
+        if (!command_argument(text, rewrite.name, &argument)) continue;
         argument = message_text(argument);
         TextWriter writer{output, 0, output.data != nullptr};
         if (argument.bytes) {
@@ -71,8 +68,7 @@ ComposerTextCommand composer_text_command_parse(Utf8View raw, Slice<char> output
             writer.add(" ");
         }
         writer.add(rewrite.suffix);
-        if (writer.ok)
-            command = {ComposerTextCommandKind::rewrite, writer.used};
+        if (writer.ok) command = {ComposerTextCommandKind::rewrite, writer.used};
         return command;
     }
     if (command_argument(text, utf8_literal("/me"), &argument)) {
@@ -81,17 +77,14 @@ ComposerTextCommand composer_text_command_parse(Utf8View raw, Slice<char> output
         writer.add("_");
         writer.add(argument);
         writer.add("_");
-        if (argument.bytes && writer.ok)
-            command = {ComposerTextCommandKind::rewrite, writer.used};
+        if (argument.bytes && writer.ok) command = {ComposerTextCommandKind::rewrite, writer.used};
         return command;
     }
     if (text.bytes >= 4 && text.data[0] == '+' && text.data[1] == ':' && text.data[text.bytes - 1] == ':') {
         const Utf8View name{text.data + 2, text.bytes - 3};
-        if (name.bytes == 0 || name.bytes > 64)
-            return command;
+        if (name.bytes == 0 || name.bytes > 64) return command;
         for (u32 i = 0; i < name.bytes; ++i)
-            if (name.data[i] == ':' || ascii_is_space(name.data[i]))
-                return command;
+            if (name.data[i] == ':' || ascii_is_space(name.data[i])) return command;
         command.kind = ComposerTextCommandKind::react;
         command.emoji = name;
         return command;
@@ -99,22 +92,17 @@ ComposerTextCommand composer_text_command_parse(Utf8View raw, Slice<char> output
     if (text.bytes >= 4 && text.data[0] == 's' && text.data[1] == '/') {
         u32 cursor = 2;
         const u32 pattern_begin = cursor;
-        while (cursor < text.bytes && text.data[cursor] != '/')
-            ++cursor;
-        if (cursor == pattern_begin || cursor == text.bytes)
-            return command;
+        while (cursor < text.bytes && text.data[cursor] != '/') ++cursor;
+        if (cursor == pattern_begin || cursor == text.bytes) return command;
         const Utf8View pattern{text.data + pattern_begin, cursor - pattern_begin};
         const u32 replacement_begin = ++cursor;
-        while (cursor < text.bytes && text.data[cursor] != '/')
-            ++cursor;
+        while (cursor < text.bytes && text.data[cursor] != '/') ++cursor;
         const Utf8View replacement{text.data + replacement_begin, cursor - replacement_begin};
         bool global = false;
         if (cursor < text.bytes) {
             const Utf8View tail{text.data + cursor, text.bytes - cursor};
-            if (utf8_equal(tail, utf8_literal("/g")))
-                global = true;
-            else if (!utf8_equal(tail, utf8_literal("/")))
-                return command;
+            if (utf8_equal(tail, utf8_literal("/g"))) global = true;
+            else if (!utf8_equal(tail, utf8_literal("/"))) return command;
         }
         command.kind = ComposerTextCommandKind::substitute;
         command.pattern = pattern;
@@ -133,20 +121,17 @@ constexpr char kEmoticons[] =
     ";-)\0" "😉\0" ":P\0" "😛\0" ":-P\0" "😛\0" "=P\0" "😛\0" ":o\0" "😮\0" ":-o\0" "😮\0" ":O\0" "😮\0"
     ":-O\0" "😮\0" ":|\0" "😐\0" ":-|\0" "😐\0" ":*\0" "😗\0" ":-*\0" "😗\0" ":-/\0" "😕\0" ":@\0" "😡\0"
     ";(\0" "😭\0" "8-)\0" "😎\0" "B-)\0" "😎\0" "</3\0" "💔\0" "<3\0" "❤️\0";
-} // namespace
+}
 
 bool composer_emoticons_convert(Utf8View text, Slice<char> output, u32* bytes) noexcept {
-    if (!text.data && text.bytes)
-        return false;
+    if (!text.data && text.bytes) return false;
     TextWriter writer{output, 0, true};
     bool converted = false, code_block = false, code_span = false;
     for (u32 at = 0; at < text.bytes;) {
         if (text.data[at] == '`') {
             const bool fence = text.bytes - at >= 3 && text.data[at + 1] == '`' && text.data[at + 2] == '`';
-            if (fence)
-                code_block = !code_block;
-            else if (!code_block)
-                code_span = !code_span;
+            if (fence) code_block = !code_block;
+            else if (!code_block) code_span = !code_span;
             const u32 run = fence ? 3 : 1;
             writer.add(text.data + at, run);
             at += run;
@@ -158,11 +143,9 @@ bool composer_emoticons_convert(Utf8View text, Slice<char> output, u32* bytes) n
         if (!code_block && !code_span && (at == 0 || ascii_is_space(text.data[at - 1])))
             for (const char* entry = kEmoticons; *entry;) {
                 u32 shortcut_bytes = 0, emoji_bytes = 0;
-                while (entry[shortcut_bytes])
-                    ++shortcut_bytes;
+                while (entry[shortcut_bytes]) ++shortcut_bytes;
                 const char* emoji = entry + shortcut_bytes + 1;
-                while (emoji[emoji_bytes])
-                    ++emoji_bytes;
+                while (emoji[emoji_bytes]) ++emoji_bytes;
                 const u32 end = at + shortcut_bytes;
                 if (end <= text.bytes && (end == text.bytes || ascii_is_space(text.data[end])) &&
                     bytes_equal(text.data + at, entry, shortcut_bytes) && shortcut_bytes > match_bytes) {
@@ -186,8 +169,7 @@ bool composer_emoticons_convert(Utf8View text, Slice<char> output, u32* bytes) n
 
 bool composer_text_substitute(Utf8View content, Utf8View pattern, Utf8View replacement, bool global,
                              Slice<char> output, u32* bytes) noexcept {
-    if (!pattern.bytes)
-        return false;
+    if (!pattern.bytes) return false;
     TextWriter writer{output, 0, true};
     bool matched = false;
     u32 cursor = 0;
@@ -203,8 +185,7 @@ bool composer_text_substitute(Utf8View content, Utf8View pattern, Utf8View repla
             ++cursor;
         }
     }
-    if (!matched || !writer.ok || utf8_equal({output.data, writer.used}, content))
-        return false;
+    if (!matched || !writer.ok || utf8_equal({output.data, writer.used}, content)) return false;
     *bytes = writer.used;
     return true;
 }
@@ -228,9 +209,7 @@ u32 message_delete_preview_format(Utf8View author, Utf8View content, bool has_at
             break;
         }
         const Utf8DecodeResult scalar = utf8_decode_one(content.data + cursor, content.bytes - cursor);
-        if (!scalar.valid || !scalar.width)
-            return 0;
-        // A single line keeps the dialog compact.
+        if (!scalar.valid || !scalar.width) return 0;
         writer.add(content.data[cursor] == '\n' || content.data[cursor] == '\r'
                        ? utf8_literal(" ")
                        : Utf8View{content.data + cursor, scalar.width});
@@ -242,8 +221,7 @@ u32 message_delete_preview_format(Utf8View author, Utf8View content, bool has_at
 float message_jump_highlight_level(u64 elapsed_ms) noexcept {
     if (elapsed_ms < kMessageJumpHighlightFadeMs)
         return smooth(static_cast<float>(elapsed_ms) / static_cast<float>(kMessageJumpHighlightFadeMs));
-    if (elapsed_ms < kMessageJumpHighlightMs)
-        return 1;
+    if (elapsed_ms < kMessageJumpHighlightMs) return 1;
     const u64 out = elapsed_ms - kMessageJumpHighlightMs;
     return out < kMessageJumpHighlightFadeMs
                ? smooth(1 - static_cast<float>(out) / static_cast<float>(kMessageJumpHighlightFadeMs))
@@ -251,14 +229,12 @@ float message_jump_highlight_level(u64 elapsed_ms) noexcept {
 }
 
 u64 message_jump_highlight_next_wake(u64 started_ms, u64 now_ms) noexcept {
-    if (!started_ms || now_ms < started_ms)
-        return started_ms;
+    if (!started_ms || now_ms < started_ms) return started_ms;
     const u64 elapsed = now_ms - started_ms;
     const u64 end = started_ms + kMessageJumpHighlightMs + kMessageJumpHighlightFadeMs;
     if (elapsed < kMessageJumpHighlightFadeMs)
         return minimum(now_ms + kMessageJumpHighlightFrameMs, started_ms + kMessageJumpHighlightFadeMs);
-    if (elapsed < kMessageJumpHighlightMs)
-        return started_ms + kMessageJumpHighlightMs;
+    if (elapsed < kMessageJumpHighlightMs) return started_ms + kMessageJumpHighlightMs;
     return now_ms < end ? minimum(now_ms + kMessageJumpHighlightFrameMs, end) : 0;
 }
 
@@ -272,13 +248,11 @@ bool connection_notice_observe(ConnectionNotice* notice, ConnectionNoticeState s
 
 bool connection_notice_tick(ConnectionNotice* notice, u64 now_ms) noexcept {
     ConnectionNoticeState next = notice->shown;
-    if (notice->raw == ConnectionNoticeState::connected)
-        next = ConnectionNoticeState::connected;
+    if (notice->raw == ConnectionNoticeState::connected) next = ConnectionNoticeState::connected;
     else if (notice->shown != ConnectionNoticeState::connected ||
              now_ms - notice->since_ms >= kConnectionNoticeDelayMs)
         next = notice->raw;
-    if (next == notice->shown)
-        return false;
+    if (next == notice->shown) return false;
     notice->shown = next;
     return true;
 }
@@ -291,19 +265,16 @@ u64 connection_notice_next_wake(const ConnectionNotice& notice) noexcept {
 
 Utf8View connection_notice_text(ConnectionNoticeState state) noexcept {
     switch (state) {
-    case ConnectionNoticeState::reconnecting:
-        return utf8_literal("Reconnecting\xE2\x80\xA6");
+    case ConnectionNoticeState::reconnecting: return utf8_literal("Reconnecting\xE2\x80\xA6");
     case ConnectionNoticeState::offline:
         return utf8_literal("You\xE2\x80\x99re offline. Check your connection.");
-    case ConnectionNoticeState::connected:
-        break;
+    case ConnectionNoticeState::connected: break;
     }
     return {};
 }
 
 u32 slowmode_label_format(u64 remaining_ms, Slice<char> output) noexcept {
-    if (!remaining_ms)
-        return 0;
+    if (!remaining_ms) return 0;
     const u64 seconds = (remaining_ms + 999) / 1000;
     TextWriter writer{output, 0, output.data != nullptr};
     writer.add("Slowmode: ");
@@ -319,4 +290,4 @@ u32 slowmode_label_format(u64 remaining_ms, Slice<char> output) noexcept {
     return writer.ok ? writer.used : 0;
 }
 
-} // namespace maicord
+}

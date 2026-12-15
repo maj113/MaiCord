@@ -57,31 +57,23 @@ bool mine(MessageReactionAuthority authority, MessageReactionType type) noexcept
 
 void set_mine(MessageReactionAuthority& authority, MessageReactionType type, bool value) noexcept {
     const bool old = mine(authority, type);
-    if (old == value)
-        return;
+    if (old == value) return;
     u32& count = type == MessageReactionType::burst ? authority.burst : authority.normal;
     if (value) {
-        if (count != ~u32{0})
-            ++count;
-        if (authority.total != ~u32{0})
-            ++authority.total;
+        if (count != ~u32{0}) ++count;
+        if (authority.total != ~u32{0}) ++authority.total;
     } else {
-        if (count)
-            --count;
-        if (authority.total)
-            --authority.total;
+        if (count) --count;
+        if (authority.total) --authority.total;
     }
-    if (type == MessageReactionType::burst)
-        authority.mine_burst = value;
-    else
-        authority.mine_normal = value;
+    if (type == MessageReactionType::burst) authority.mine_burst = value;
+    else authority.mine_normal = value;
     authority.present = authority.total != 0;
 }
 
 u32 find_intent(const MessageReactionController& controller, const MessageReactionTarget& target) noexcept {
     for (u32 index = 0; index < controller.count; ++index)
-        if (message_reaction_target_equal(controller.entries[index].target, target))
-            return index;
+        if (message_reaction_target_equal(controller.entries[index].target, target)) return index;
     return kMissingIndex;
 }
 
@@ -102,8 +94,7 @@ bool flight_matches(const MessageReactionController& controller,
 u64 rate_floor(const MessageReactionController& controller, u64 channel_id) noexcept {
     u64 result = controller.global_cooldown_ms;
     for (const auto& entry : controller.cooldowns)
-        if (entry.channel_id == channel_id && entry.until_ms > result)
-            result = entry.until_ms;
+        if (entry.channel_id == channel_id && entry.until_ms > result) result = entry.until_ms;
     return result;
 }
 
@@ -118,17 +109,13 @@ void retain_channel_cooldown(MessageReactionController& controller, u64 channel_
     for (u32 index = 0; index < kMessageReactionMaximumIntents; ++index) {
         auto& entry = controller.cooldowns[index];
         if (entry.channel_id == channel_id) {
-            if (until > entry.until_ms)
-                entry.until_ms = until;
+            if (until > entry.until_ms) entry.until_ms = until;
             return;
         }
-        if (!entry.channel_id || entry.until_ms <= now_ms)
-            vacant = index;
+        if (!entry.channel_id || entry.until_ms <= now_ms) vacant = index;
     }
-    if (vacant != kMissingIndex)
-        controller.cooldowns[vacant] = {channel_id, until};
-    else if (until > controller.global_cooldown_ms)
-        controller.global_cooldown_ms = until;
+    if (vacant != kMissingIndex) controller.cooldowns[vacant] = {channel_id, until};
+    else if (until > controller.global_cooldown_ms) controller.global_cooldown_ms = until;
 }
 
 void shared_authority(MessageReactionController& controller, const MessageReactionIntent& intent,
@@ -137,8 +124,7 @@ void shared_authority(MessageReactionController& controller, const MessageReacti
         auto& entry = controller.entries[index];
         if (emoji_equal(entry.target, intent.target) && source_equal(entry.source, intent.source)) {
             entry.authority = authority;
-            if (own && entry.target.type == intent.target.type)
-                entry.mine_revision = revision;
+            if (own && entry.target.type == intent.target.type) entry.mine_revision = revision;
         }
     }
 }
@@ -150,12 +136,9 @@ MessageReactionProjection project_intent(const MessageReactionController& contro
     MessageReactionProjection projected{authority, authority.mine_normal, authority.mine_burst};
     for (u32 index = 0; index < controller.count; ++index) {
         const auto& entry = controller.entries[index];
-        if (!emoji_equal(entry.target, target) || !source_equal(entry.source, source))
-            continue;
-        if (entry.target.type == MessageReactionType::burst)
-            projected.desired_burst = entry.desired_mine;
-        else
-            projected.desired_normal = entry.desired_mine;
+        if (!emoji_equal(entry.target, target) || !source_equal(entry.source, source)) continue;
+        if (entry.target.type == MessageReactionType::burst) projected.desired_burst = entry.desired_mine;
+        else projected.desired_normal = entry.desired_mine;
     }
     return projected;
 }
@@ -183,7 +166,6 @@ void make_outcome(MessageReactionOutcome* result, const MessageReactionControlle
     result->projection = project_intent(controller, intent);
 }
 
-// Outcome for an intent that is erased: its projection no longer counts it.
 void erase_with_outcome(MessageReactionOutcome* result, MessageReactionController& controller, u32 index,
                         MessageReactionOutcomeKind kind) noexcept {
     const MessageReactionIntent& intent = controller.entries[index];
@@ -192,7 +174,7 @@ void erase_with_outcome(MessageReactionOutcome* result, MessageReactionControlle
     erase_intent(controller, index);
     result->projection = project_intent(controller, result->target, result->source, authority);
 }
-} // namespace
+}
 bool message_reaction_target_equal(const MessageReactionTarget& left,
                                    const MessageReactionTarget& right) noexcept {
     return left.type == right.type && emoji_equal(left, right);
@@ -201,13 +183,11 @@ bool message_reaction_target_equal(const MessageReactionTarget& left,
 bool message_reaction_controller_initialize(MessageReactionController* controller,
                                             Slice<MessageReactionIntent> storage,
                                             MessageReactionActor actor) noexcept {
-    if (!actor_valid(actor))
-        return false;
+    if (!actor_valid(actor)) return false;
     reset_value(controller);
     controller->entries = storage;
     controller->actor = actor;
-    for (u32 index = 0; index < storage.count; ++index)
-        reset_value(&storage[index]);
+    for (u32 index = 0; index < storage.count; ++index) reset_value(&storage[index]);
     return true;
 }
 
@@ -252,8 +232,7 @@ void message_reaction_controller_queue(MessageReactionOutcome* out, MessageReact
             if (flight_matches(*controller, controller->entries[candidate]))
                 controller->flight.retired = true;
             erase_intent(*controller, candidate);
-        } else
-            ++candidate;
+        } else ++candidate;
     }
     index = find_intent(*controller, copied_target);
     if (index == kMissingIndex) {
@@ -302,16 +281,14 @@ bool message_reaction_controller_project(const MessageReactionController& contro
 
 bool message_reaction_controller_next_due(const MessageReactionController& controller,
                                           u64* due_at_ms) noexcept {
-    if (!controller.count)
-        return false;
+    if (!controller.count) return false;
     u64 result = ~u64{0};
     for (u32 index = 0; index < controller.count; ++index) {
         const auto& intent = controller.entries[index];
         u64 value = intent.deadline_at_ms;
         if (!controller.flight.active && !intent.awaiting_echo && send_due(controller, intent) < value)
             value = send_due(controller, intent);
-        if (value < result)
-            result = value;
+        if (value < result) result = value;
     }
     *due_at_ms = result;
     return true;
@@ -319,23 +296,20 @@ bool message_reaction_controller_next_due(const MessageReactionController& contr
 
 bool message_reaction_controller_peek_due(const MessageReactionController& controller, u64 now_ms,
                                           MessageReactionIntent* output) noexcept {
-    if (controller.flight.active)
-        return false;
+    if (controller.flight.active) return false;
     u32 selected = kMissingIndex;
     u64 earliest = ~u64{0};
     for (u32 index = 0; index < controller.count; ++index) {
         const auto& intent = controller.entries[index];
         const u64 due_at_ms = send_due(controller, intent);
-        if (intent.awaiting_echo || now_ms >= intent.deadline_at_ms || due_at_ms > now_ms)
-            continue;
+        if (intent.awaiting_echo || now_ms >= intent.deadline_at_ms || due_at_ms > now_ms) continue;
         if (selected == kMissingIndex || due_at_ms < earliest ||
             (due_at_ms == earliest && intent.serial < controller.entries[selected].serial)) {
             selected = index;
             earliest = due_at_ms;
         }
     }
-    if (selected == kMissingIndex)
-        return false;
+    if (selected == kMissingIndex) return false;
     *output = controller.entries[selected];
     return true;
 }
@@ -343,8 +317,7 @@ bool message_reaction_controller_peek_due(const MessageReactionController& contr
 bool message_reaction_controller_admit(MessageReactionController* controller,
                                        const MessageReactionIntent& intent, u64 request_id, u64 now_ms,
                                        MessageReactionTicket* ticket) noexcept {
-    if (!request_id || controller->flight.active)
-        return false;
+    if (!request_id || controller->flight.active) return false;
     const u32 index = find_intent(*controller, intent.target);
     if (index == kMissingIndex || controller->entries[index].awaiting_echo ||
         controller->entries[index].serial != intent.serial ||
@@ -378,11 +351,9 @@ void complete_flight(MessageReactionOutcome* out, MessageReactionController* con
     if (completion == MessageReactionCompletion::retry) {
         const u64 default_retry =
             deadline_after(now_ms, u64{250} << (flight.intent.retries < 3 ? flight.intent.retries : 3));
-        if (retry_at_ms < default_retry)
-            retry_at_ms = default_retry;
+        if (retry_at_ms < default_retry) retry_at_ms = default_retry;
         if (scope == MessageReactionRetryScope::global) {
-            if (retry_at_ms > controller->global_cooldown_ms)
-                controller->global_cooldown_ms = retry_at_ms;
+            if (retry_at_ms > controller->global_cooldown_ms) controller->global_cooldown_ms = retry_at_ms;
         } else if (scope == MessageReactionRetryScope::channel)
             retain_channel_cooldown(*controller, flight.intent.target.channel_id, retry_at_ms, now_ms);
     }
@@ -416,8 +387,7 @@ void complete_flight(MessageReactionOutcome* out, MessageReactionController* con
             intent.awaiting_echo = !intent.echo_matches;
             if (intent.awaiting_echo)
                 make_outcome(out, *controller, intent, MessageReactionOutcomeKind::settled);
-            else
-                erase_with_outcome(out, *controller, index, MessageReactionOutcomeKind::settled);
+            else erase_with_outcome(out, *controller, index, MessageReactionOutcomeKind::settled);
             return;
         }
         intent.due_at_ms = now_ms;
@@ -428,8 +398,7 @@ void complete_flight(MessageReactionOutcome* out, MessageReactionController* con
         return erase_with_outcome(out, *controller, index, MessageReactionOutcomeKind::settled);
     if (completion == MessageReactionCompletion::retry && intent.retries < kMessageReactionMaximumRetries) {
         ++intent.retries;
-        if (retry_at_ms > intent.due_at_ms)
-            intent.due_at_ms = retry_at_ms;
+        if (retry_at_ms > intent.due_at_ms) intent.due_at_ms = retry_at_ms;
         return make_outcome(out, *controller, intent, MessageReactionOutcomeKind::retry);
     }
     if (intent.serial != flight.intent.serial) {
@@ -438,7 +407,7 @@ void complete_flight(MessageReactionOutcome* out, MessageReactionController* con
     }
     erase_with_outcome(out, *controller, index, MessageReactionOutcomeKind::failed);
 }
-} // namespace
+}
 
 void message_reaction_controller_complete(MessageReactionOutcome* out, MessageReactionController* controller,
                                           MessageReactionTicket ticket,
@@ -458,16 +427,14 @@ void message_reaction_controller_complete(MessageReactionOutcome* out, MessageRe
 bool message_reaction_controller_observe(MessageReactionController* controller,
                                          const MessageReactionTarget& target, bool add,
                                          bool self) noexcept {
-    if (!controller || !target_valid(target, false))
-        return false;
+    if (!controller || !target_valid(target, false)) return false;
     u32 index = kMissingIndex;
     for (u32 candidate = 0; candidate < controller->count; ++candidate)
         if (emoji_equal(controller->entries[candidate].target, target)) {
             index = candidate;
             break;
         }
-    if (index == kMissingIndex)
-        return false;
+    if (index == kMissingIndex) return false;
     const u32 owned_index = find_intent(*controller, target);
     const bool vote = target.type == MessageReactionType::vote;
     if (self && !vote && owned_index != kMissingIndex && controller->entries[owned_index].awaiting_echo &&
@@ -488,35 +455,29 @@ bool message_reaction_controller_observe(MessageReactionController* controller,
     auto authority = intent.authority;
     if (vote) {
         if (add) {
-            if (authority.total != ~u32{0})
-                ++authority.total;
+            if (authority.total != ~u32{0}) ++authority.total;
         } else if (!self && u64{authority.total} > u64{authority.normal} + authority.burst) {
             --authority.total;
         }
         authority.present = authority.total != 0;
-    } else if (self)
-        set_mine(authority, target.type, add);
+    } else if (self) set_mine(authority, target.type, add);
     else {
         auto& count = target.type == MessageReactionType::burst ? authority.burst : authority.normal;
         if (add) {
-            if (count != ~u32{0})
-                ++count;
-            if (authority.total != ~u32{0})
-                ++authority.total;
+            if (count != ~u32{0}) ++count;
+            if (authority.total != ~u32{0}) ++authority.total;
         } else {
             const u32 own = mine(authority, target.type) ? 1u : 0u;
             if (count > own) {
                 --count;
-                if (authority.total)
-                    --authority.total;
+                if (authority.total) --authority.total;
             }
         }
         authority.present = authority.total != 0;
     }
     shared_authority(*controller, intent, authority,
                      self && !vote ? ++controller->mine_revision : intent.mine_revision, self && !vote);
-    if (release_echo)
-        erase_intent(*controller, owned_index);
+    if (release_echo) erase_intent(*controller, owned_index);
     ++controller->revision;
     return true;
 }
@@ -524,8 +485,7 @@ bool message_reaction_controller_observe(MessageReactionController* controller,
 bool message_reaction_controller_observe(MessageReactionController* controller,
                                          const MessageReactionTarget& target, bool add, bool current_user,
                                          u64 now_ms) noexcept {
-    if (!controller || !target_valid(target, false))
-        return false;
+    if (!controller || !target_valid(target, false)) return false;
     bool released = false;
     for (u32 index = 0; index < controller->count;) {
         const auto& intent = controller->entries[index];
@@ -536,8 +496,7 @@ bool message_reaction_controller_observe(MessageReactionController* controller,
             ++index;
         }
     }
-    if (released)
-        ++controller->revision;
+    if (released) ++controller->revision;
     const bool observed = message_reaction_controller_observe(controller, target, add, current_user);
     return released || observed;
 }
@@ -545,8 +504,7 @@ bool message_reaction_controller_observe(MessageReactionController* controller,
 bool message_reaction_controller_snapshot(MessageReactionController* controller,
                                           const MessageReactionTarget& target,
                                           MessageReactionAuthority authority) noexcept {
-    if (!authority_valid(authority))
-        return false;
+    if (!authority_valid(authority)) return false;
     for (u32 index = 0; index < controller->count; ++index)
         if (emoji_equal(controller->entries[index].target, target)) {
             const MessageReactionSource source = controller->entries[index].source;
@@ -559,12 +517,9 @@ bool message_reaction_controller_snapshot(MessageReactionController* controller,
                     controller->entries[candidate].echo_matches =
                         mine(authority, controller->entries[candidate].target.type) ==
                         controller->entries[candidate].desired_mine;
-                    if (controller->entries[candidate].awaiting_echo)
-                        erase_intent(*controller, candidate);
-                    else
-                        ++candidate;
-                } else
-                    ++candidate;
+                    if (controller->entries[candidate].awaiting_echo) erase_intent(*controller, candidate);
+                    else ++candidate;
+                } else ++candidate;
             ++controller->revision;
             return true;
         }
@@ -574,8 +529,7 @@ bool message_reaction_controller_snapshot(MessageReactionController* controller,
 bool message_reaction_controller_rebind_source(MessageReactionController* controller,
                                                const MessageReactionTarget& target,
                                                MessageReactionSource source) noexcept {
-    if (!source_valid(source))
-        return false;
+    if (!source_valid(source)) return false;
     bool changed = false;
     for (u32 index = 0; index < controller->count; ++index)
         if (emoji_equal(controller->entries[index].target, target)) {
@@ -584,8 +538,7 @@ bool message_reaction_controller_rebind_source(MessageReactionController* contro
             controller->entries[index].source = source;
             changed = true;
         }
-    if (changed)
-        ++controller->revision;
+    if (changed) ++controller->revision;
     return changed;
 }
 
@@ -600,14 +553,12 @@ bool message_reaction_controller_cancel(MessageReactionController* controller, u
         if (matches(controller->entries[index].target)) {
             erase_intent(*controller, index);
             changed = true;
-        } else
-            ++index;
+        } else ++index;
     if (controller->flight.active && matches(controller->flight.intent.target)) {
         controller->flight.retired = true;
         changed = true;
     }
-    if (changed)
-        ++controller->revision;
+    if (changed) ++controller->revision;
     return changed;
 }
 
@@ -616,8 +567,7 @@ bool message_reaction_controller_expire(MessageReactionController* controller, u
     for (u32 index = 0; index < controller->count; ++index)
         if (now_ms >= controller->entries[index].deadline_at_ms) {
             const MessageReactionIntent& expired = controller->entries[index];
-            if (flight_matches(*controller, expired))
-                controller->flight.retired = true;
+            if (flight_matches(*controller, expired)) controller->flight.retired = true;
             const bool achieved = mine(expired.authority, expired.target.type) == expired.desired_mine;
             const bool settled = expired.awaiting_echo || achieved;
             erase_with_outcome(output, *controller, index,
@@ -632,18 +582,15 @@ bool message_reaction_controller_expire(MessageReactionController* controller, u
 void message_reaction_controller_reset(MessageReactionController* controller,
                                        MessageReactionActor actor) noexcept {
     const bool different = !actor_equal(controller->actor, actor);
-    if (controller->flight.active)
-        controller->flight.retired = true;
-    for (u32 index = 0; index < controller->count; ++index)
-        reset_value(&controller->entries[index]);
+    if (controller->flight.active) controller->flight.retired = true;
+    for (u32 index = 0; index < controller->count; ++index) reset_value(&controller->entries[index]);
     controller->count = 0;
     controller->actor = actor;
     if (different) {
-        for (auto& entry : controller->cooldowns)
-            reset_value(&entry);
+        for (auto& entry : controller->cooldowns) reset_value(&entry);
         controller->global_cooldown_ms = 0;
     }
     ++controller->revision;
 }
 
-} // namespace maicord
+}

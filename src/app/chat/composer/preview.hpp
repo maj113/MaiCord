@@ -10,10 +10,8 @@ inline u32 filename_extension_code(const Utf8View& name) noexcept {
     u32 code = 0;
     for (u32 bytes = 0; bytes < 5 && bytes < name.bytes; ++bytes) {
         const char value = name.data[name.bytes - 1 - bytes];
-        if (value == '.')
-            return code;
-        if (!value)
-            return 0;
+        if (value == '.') return code;
+        if (!value) return 0;
         code = code << 8 | static_cast<u8>(ascii_lower(value));
     }
     return 0;
@@ -21,8 +19,7 @@ inline u32 filename_extension_code(const Utf8View& name) noexcept {
 // The code filename_extension_code gives for a lowercase extension of one to four bytes.
 consteval u32 extension_code(const char* extension) noexcept {
     u32 code = 0;
-    for (u32 i = 0; extension[i]; ++i)
-        code |= u32{static_cast<u8>(extension[i])} << (8 * i);
+    for (u32 i = 0; extension[i]; ++i) code |= u32{static_cast<u8>(extension[i])} << (8 * i);
     return code;
 }
 // Optional thumbnails for the composer upload strip. Images decode on the
@@ -48,9 +45,8 @@ void application_composer_preview_release() noexcept;
 u64 application_composer_preview_next_wake() noexcept;
 u32 application_composer_preview_revision() noexcept;
 
-// Local-preview routing shared by the forum form and the composer strip.
 bool application_local_preview_key_current(const MediaAssetKey&) noexcept;
 bool application_local_preview_frame_current(const AccountMediaFrame&) noexcept;
 void application_local_preview_frame_uploaded(const AccountMediaFrame&) noexcept;
 void application_local_preview_rejected(MediaAssetKey) noexcept;
-} // namespace maicord::app_detail
+}

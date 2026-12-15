@@ -22,9 +22,23 @@
 #include "maicord/platform/window/key.hpp"
 #include "maicord/render/d3d11/renderer.hpp"
 #include "attachments.hpp"
+#if defined(__ANDROID__)
+#include "../../media/picker.hpp"
+#include "../../android/media_sheet.hpp"
+#endif
+#if defined(MAICORD_TOUCH_SHELL)
+#include "../../shell/touch_layout.hpp"
+#include "../messages/send.hpp"
+#include "maicord/render/media/atlas.hpp"
+#include "maicord/ui/shell/presentation.hpp"
+#endif
 
 namespace maicord::app_detail {
 namespace {
+#if defined(__ANDROID__)
+// The next pick opens the Photo Picker ("Photos and videos") instead of the documents picker ("Files").
+bool g_media_pick;
+#endif
 bool current(const ApplicationAttachments* state) noexcept {
     return state && !state->closing && g_app.account_ui && g_app.account.instance &&
         state->profile_id == g_app.account.status.profile_id;
@@ -42,9 +56,8 @@ bool can_attach() noexcept {
     constexpr u32 actions = channel_action_send_messages | channel_action_attach_files;
     return channel && (channel->actions & actions) == actions;
 }
-// Ends a draft's upload and preview, then removes it.
 bool remove_draft(ApplicationAttachments* state, u64 id) noexcept {
-    if (id == state->active_id) application_upload_lane_cancel(state->upload_lease);
+    if (id == state->upload.active_id) application_upload_lane_cancel(state->upload.lease);
     application_composer_preview_retire(id);
     return message_attachment_drafts_remove(&state->drafts, id);
 }
@@ -93,12 +106,40 @@ void requeue(MessageAttachmentDraft& record) noexcept {
     record.phase = MessageAttachmentDraftPhase::waiting_url; record.retry_at_ms = 0;
     record.failure = MessageAttachmentDraftFailure::none; record.uploaded_bytes = 0;
 }
-// The picker is still preparing files for channel_id.
 bool preparing(const ApplicationAttachments* state, u64 channel_id) noexcept {
     return state->picker.runtime && !state->picker_consumed && state->picker_channel == channel_id;
 }
+// Files on their way to the channel's strip: the picker's, and the media sheet's photos waiting for it.
+bool coming(const ApplicationAttachments* state, u64 channel) noexcept {
+#if defined(__ANDROID__)
+    return preparing(state, channel) ||
+           (channel == g_app.account_ui->active_channel_id && application_media_sheet_queued({}));
+#else
+    return preparing(state, channel);
+#endif
+}
 // Sentinel id for the picker's preparing tile; draft ids never use it.
 inline constexpr u64 kPreparingTileId = ~0ull;
+#if defined(__ANDROID__)
+// The media sheet's photos waiting for the picker (application_media_sheet_queued) after the preparing tile, each a
+// tile of its own: their ids count down from kPreparingTileId - 1.
+bool queued_tile(u64 id) noexcept {
+    return id < kPreparingTileId && id >= kPreparingTileId - kAttachmentUploadMaximumCount;
+}
+u32 queued_tiles(ApplicationAttachments* state) noexcept {
+    MediaAssetKey keys[kUiComposerAttachmentMaximum];
+    const u32 waiting = application_media_sheet_queued({keys, kUiComposerAttachmentMaximum});
+    for (u32 i = 0; i < waiting && state->tile_count < kUiComposerAttachmentMaximum; ++i) {
+        auto& tile = state->tiles[state->tile_count++];
+        reset_value(&tile);
+        tile.id = kPreparingTileId - 1 - i;
+        tile.phase = UiComposerAttachmentPhase::preparing;
+        tile.preview = keys[i];
+        tile.preview_ready = media_asset_key_valid(keys[i]);
+    }
+    return waiting;
+}
+#endif
 ApplicationAttachments* ensure() noexcept {
     if (g_app.attachments) return current(g_app.attachments) ? g_app.attachments : nullptr;
     auto* state = commit_pages<ApplicationAttachments>();
@@ -123,20 +164,8 @@ void refused_notice(ApplicationAttachments* state, u64 id, const MessageAttachme
     size_notice(state, message_attachment_drafts_filename(&state->drafts, id), record.source.bytes,
                 record.source.bytes > limit ? limit : 0);
 }
-void fail(ApplicationAttachments* state, u64 id, MessageAttachmentDraftFailure failure, u16 status = 0) noexcept {
-    if (auto* record = message_attachment_drafts_get(&state->drafts, id)) {
-        record->phase = MessageAttachmentDraftPhase::failed; record->failure = failure; record->http_status = status;
-        ++state->drafts.revision;
-    }
-}
 void append_name(ProtocolWriter* writer, Utf8View name, u32 maximum_bytes) noexcept {
-    u32 bytes = 0;
-    while (bytes < name.bytes) {
-        const auto scalar = utf8_decode_one(name.data + bytes, name.bytes - bytes);
-        if (!scalar.valid || bytes + scalar.width > maximum_bytes) break;
-        bytes += scalar.width;
-    }
-    protocol_writer_append_bytes(writer, reinterpret_cast<const u8*>(name.data), bytes);
+    protocol_writer_append_bytes(writer, reinterpret_cast<const u8*>(name.data), utf8_truncated_length(name, maximum_bytes));
 }
 void close_menu() noexcept {
     if (g_app.popup_owner_kind == PopupOwnerKind::attachments) {
@@ -144,14 +173,20 @@ void close_menu() noexcept {
     }
     if (g_app.attachments) g_app.attachments->detail_id = 0;
 }
+// Opens an attachments popup of `kind` at `anchor`.
+bool open_popup(PopupKind kind, const ConstSlice<PopupItem>& items, const UiRect& anchor, float width) noexcept {
+    const u64 channel = g_app.account_ui->active_channel_id;
+    if (!popup_scene_open(&g_app.popup_scene, kind, channel ? channel : 1, items, anchor, application_viewport_dips(),
+                          width, true).ok())
+        return false;
+    set_popup_owner(PopupOwnerKind::attachments);
+    return refresh_account_frame();
+}
 bool open_menu(const ConstSlice<PopupItem>& items) noexcept {
     const auto* anchor = message_composer_scene_layout_node(g_app.message_composer_scene, MessageComposerControl::attachments);
     if (!anchor || !ui_rect_has_area(anchor->rectangle)) anchor = message_composer_scene_layout_node(g_app.message_composer_scene, MessageComposerControl::add_attachment);
-    const UiRect rectangle = anchor ? anchor->rectangle : ui_scene_content_rectangle(g_app.shell_scene, UiSemantic::title_bar);
-    if (!popup_scene_open(&g_app.popup_scene, PopupKind::popover, g_app.account_ui->active_channel_id ? g_app.account_ui->active_channel_id : 1,
-        items, rectangle, application_viewport_dips(), 360.0f, true).ok()) return false;
-    set_popup_owner(PopupOwnerKind::attachments);
-    return refresh_account_frame();
+    return open_popup(PopupKind::popover, items,
+                      anchor ? anchor->rectangle : ui_scene_content_rectangle(g_app.shell_scene, UiSemantic::title_bar), 360.0f);
 }
 bool show_file(ApplicationAttachments* state, u64 id) noexcept {
     const auto* record = editable(state, id);
@@ -160,13 +195,41 @@ bool show_file(ApplicationAttachments* state, u64 id) noexcept {
     }
     ProtocolWriter writer{{reinterpret_cast<u8*>(state->menu_labels[0]), sizeof(state->menu_labels[0])}, 0};
     append_name(&writer, message_attachment_drafts_filename(&state->drafts, id), 240);
+#if defined(MAICORD_TOUCH_SHELL)
+    if (application_touch_layout()) {
+        PopupItem items[kAttachmentSheetItems];
+        const Utf8View name{state->menu_labels[0], writer.used};
+        const u32 count = attachment_file_sheet(ui_attachment_file_kind(name) == UiAttachmentFileKind::image,
+                                                record->spoiler, {items, kAttachmentSheetItems});
+        state->detail_id = id;
+        auto& popup = g_app.popup_scene;
+        popup.sheet_title = name;
+        popup.sheet_title_start = true;
+        const auto preview = application_composer_preview_view(id);
+        const auto picture = preview.ready && g_app.renderer.preview_media_atlas
+                                 ? media_atlas_peek(g_app.renderer.preview_media_atlas, preview.key)
+                                 : MediaAtlasResult{};
+        if (picture.ok() && picture.width && picture.height) {
+            popup.sheet_picture = preview.key;
+            popup.sheet_picture_width = picture.width;
+            popup.sheet_picture_height = picture.height;
+        }
+        // The button's label in its own style (fallback fonts included): the button centres its icon and label by it.
+        for (u32 i = 0; i < count; ++i)
+            if (popup_item_sheet_button(items[i]))
+                popup.sheet_button_width = shell_text_width(
+                    &g_app.account_ui->text_measure_cache, id, kShellMeasureTouchSheetButton, items[i].label,
+                    kPopupSheetButtonTextStyle, ui_rect_width(application_viewport_dips()));
+        return open_menu({items, count});
+    }
+#endif
     PopupItem items[kAttachmentFileMenuItems];
     const u32 count = attachment_file_menu({state->menu_labels[0], writer.used}, record->spoiler, {items, kAttachmentFileMenuItems});
     state->detail_id = id;
     return count && open_menu({items, count});
 }
 u64 next_url(const ApplicationAttachments* state, u64 now_ms) noexcept {
-    if (!current(state) || state->url_id || state->active_id) return 0;
+    if (!current(state) || state->upload.url_id || state->upload.active_id) return 0;
     for (u32 i = 0; i < state->drafts.count; ++i) {
         const u32 slot = state->drafts.order[i];
         const auto& record = state->drafts.records[slot];
@@ -177,10 +240,10 @@ u64 next_url(const ApplicationAttachments* state, u64 now_ms) noexcept {
 }
 bool reap(ApplicationAttachments* state) noexcept {
     const bool picker_done = native_file_picker_release(&state->picker, 0);
-    if (state->active_id) {
-        if (application_upload_lane_release(&state->upload_lease)) state->active_id = 0;
+    if (state->upload.active_id) {
+        if (application_upload_lane_release(&state->upload.lease)) state->upload.active_id = 0;
     }
-    if (!picker_done || state->active_id) return false;
+    if (!picker_done || state->upload.active_id) return false;
     application_attachment_probe_release();
     message_attachment_drafts_release(&state->drafts);
     SecureZeroMemory(state, sizeof(*state)); pages_release(state); g_app.attachments = nullptr;
@@ -192,15 +255,14 @@ MessageComposerAttachmentInput application_attachment_input() noexcept {
     auto* state = g_app.attachments;
     if (!current(state) || g_app.message_edit.editor_active) return input;
     u64 ids[kAttachmentUploadMaximumCount];
-    const u32 count = minimum(kAttachmentUploadMaximumCount, message_attachment_drafts_channel(&state->drafts,
-        g_app.account_ui->active_channel_id, {ids, kAttachmentUploadMaximumCount}));
+    const u32 count = message_attachment_drafts_channel(&state->drafts, g_app.account_ui->active_channel_id,
+                                                        {ids, kAttachmentUploadMaximumCount});
     state->tile_count = 0;
     u32 ready = 0, failed = 0, changed_sources = 0; double bytes = 0, total = 0;
     for (u32 i = 0; i < count; ++i) {
         const auto* record = message_attachment_drafts_get(&state->drafts, ids[i]);
         const Utf8View filename = message_attachment_drafts_filename(&state->drafts, ids[i]);
         const auto preview = application_composer_preview_view(ids[i]);
-        // Every field of the tile is assigned below.
         auto& tile = state->tiles[state->tile_count++];
         tile.id = ids[i];
         tile.filename = filename;
@@ -208,6 +270,14 @@ MessageComposerAttachmentInput application_attachment_input() noexcept {
         tile.uploaded_bytes = record->uploaded_bytes;
         tile.preview = preview.ready ? preview.key : MediaAssetKey{};
         tile.preview_ready = preview.ready && media_asset_key_valid(preview.key);
+#if defined(__ANDROID__)
+        // Until its own preview decodes, a photo picked on the media sheet shows the sheet's thumbnail (Discord's
+        // strip shows the picked thumbnail).
+        if (!tile.preview_ready) {
+            tile.preview = application_media_sheet_thumbnail(ids[i]);
+            tile.preview_ready = media_asset_key_valid(tile.preview);
+        }
+#endif
         tile.kind = ui_attachment_file_kind(filename);
         tile.phase = tile_phase(record->phase);
         tile.spoiler = record->spoiler;
@@ -229,9 +299,35 @@ MessageComposerAttachmentInput application_attachment_input() noexcept {
         tile.filename = state->picker_cancel_requested ? utf8_literal("Cancelling…") : utf8_literal("Preparing files…");
         input.label = state->picker_cancel_requested ? utf8_literal("Cancelling…") :
             utf8_literal("Preparing files… Click to cancel.");
+#if defined(__ANDROID__)
+        // A video's transcode takes a while: its share done, as Discord's upload shows its progress.
+        if (!state->picker_cancel_requested && state->preparing_progress) {
+            ProtocolWriter progress{{reinterpret_cast<u8*>(state->label), sizeof(state->label)}, 0};
+            protocol_writer_append_literal(&progress, "Preparing files… ");
+            protocol_writer_append_u64(&progress, state->preparing_progress);
+            protocol_writer_append_literal(&progress, "%. Click to cancel.");
+            input.label = {state->label, progress.used};
+        }
+        tile.preview = application_media_sheet_preparing();
+        tile.preview_ready = media_asset_key_valid(tile.preview);
+        queued_tiles(state);
+#endif
+#if defined(MAICORD_TOUCH_SHELL)
+        input.uploading = application_touch_layout() && !failed;
+        input.send_waiting = input.uploading && state->send_channel == g_app.account_ui->active_channel_id;
+#endif
         input.tiles = {state->tiles, state->tile_count};
         return input;
     }
+#if defined(__ANDROID__)
+    const u32 waiting = queued_tiles(state);
+    if (!count && waiting) {
+        input.uploading = application_touch_layout();
+        input.send_waiting = input.uploading && state->send_channel == g_app.account_ui->active_channel_id;
+        input.tiles = {state->tiles, state->tile_count};
+        return input;
+    }
+#endif
     if (!count) return input;
     ProtocolWriter writer{{reinterpret_cast<u8*>(state->label), sizeof(state->label)}, 0};
     if (count == 1) {
@@ -249,15 +345,31 @@ MessageComposerAttachmentInput application_attachment_input() noexcept {
         protocol_writer_append_u64(&writer, minimum<u64>(percent, 100)); protocol_writer_append_literal(&writer, "%");
     }
     input.label = {state->label, writer.used}; input.ready = ready == count;
+#if defined(MAICORD_TOUCH_SHELL)
+    const u64 channel = g_app.account_ui->active_channel_id;
+#if defined(__ANDROID__)
+    input.uploading = application_touch_layout() && !failed && (ready < count || waiting);
+#else
+    input.uploading = application_touch_layout() && !failed && ready < count;
+#endif
+    input.send_waiting = input.uploading && state->send_channel == channel;
+#endif
     input.tiles = {state->tiles, state->tile_count};
     return input;
 }
 u8 application_attachment_row() noexcept {
     const auto* state = g_app.attachments;
+#if defined(MAICORD_TOUCH_SHELL)
+    if (ui_composer_touch_strip_closing() && !g_app.message_edit.editor_active && application_touch_layout())
+        return message_composer_attachment_row_touch;
+#endif
     if (!current(state) || g_app.message_edit.editor_active) return message_composer_attachment_row_none;
     const u64 channel = g_app.account_ui->active_channel_id;
-    return message_attachment_drafts_channel(&state->drafts, channel, {}) || preparing(state, channel)
-               ? message_composer_attachment_row_strip : message_composer_attachment_row_none;
+    const bool shown = message_attachment_drafts_channel(&state->drafts, channel, {}) || coming(state, channel);
+#if defined(MAICORD_TOUCH_SHELL)
+    if (shown && application_touch_layout()) return message_composer_attachment_row_touch;
+#endif
+    return shown ? message_composer_attachment_row_strip : message_composer_attachment_row_none;
 }
 void application_sync_attachment_drop_target() noexcept {
     if (!g_app.window) return;
@@ -291,7 +403,7 @@ bool application_paste_attachments() noexcept {
     const u32 count = message_attachment_drafts_channel(&state->drafts, g_app.account_ui->active_channel_id, {});
     if (state->picker.runtime) return true;
     if (count >= kAttachmentUploadMaximumCount) {
-        notice(state, utf8_literal("You can only upload 10 files at a time."));
+        notice(state, utf8_literal("At most 10 files per message."));
         return application_manage_attachments();
     }
     ClipboardCapture* input = clipboard_capture_attachment();
@@ -301,6 +413,9 @@ bool application_paste_attachments() noexcept {
     }
     state->picker_channel = g_app.account_ui->active_channel_id;
     state->picker_consumed = false; state->picker_cancel_requested = false;
+#if defined(__ANDROID__)
+    application_attachment_upload_terms(state->picker_channel);
+#endif
     const auto started = native_file_picker_take_clipboard(&state->picker, input, kAttachmentUploadMaximumCount - count,
         application_attachment_limit(state->picker_channel));
     clipboard_capture_release(input);
@@ -315,12 +430,18 @@ bool application_pick_attachments() noexcept {
     if (state->picker.runtime) return true;
     const u32 count = message_attachment_drafts_channel(&state->drafts, g_app.account_ui->active_channel_id, {});
     if (count >= kAttachmentUploadMaximumCount) {
-        notice(state, utf8_literal("You can only upload 10 files at a time."));
+        notice(state, utf8_literal("At most 10 files per message."));
         return application_manage_attachments();
     }
     state->picker_channel = g_app.account_ui->active_channel_id; state->picker_consumed = false;
     state->picker_cancel_requested = false;
+#if defined(__ANDROID__)
+    application_attachment_upload_terms(state->picker_channel);
+    const auto opened = g_media_pick ? native_file_picker_start_media(&state->picker, kAttachmentUploadMaximumCount - count)
+                                     : native_file_picker_start(&state->picker, g_app.window, kAttachmentUploadMaximumCount - count, utf8_literal("Attach files"));
+#else
     const auto opened = native_file_picker_start(&state->picker, g_app.window, kAttachmentUploadMaximumCount - count, utf8_literal("Attach files"));
+#endif
     if (opened != NativeFilePickerError::none) {
         notice(state, utf8_literal("Could not open the file picker.")); return application_manage_attachments();
     }
@@ -350,6 +471,10 @@ bool application_manage_attachments() noexcept {
 }
 bool application_attachment_add_menu() noexcept {
     if (!g_app.account_ui) return false;
+#if defined(__ANDROID__)
+    // Discord's mobile media sheet: Camera, Files, recent photos and videos, Poll (src/app/android/media_sheet.cpp).
+    return application_media_picker_open_gallery();
+#else
     const u64 channel = g_app.account_ui->active_channel_id;
     if (!application_poll_create_available(channel)) return application_pick_attachments();
     PopupItem items[2];
@@ -359,13 +484,45 @@ bool application_attachment_add_menu() noexcept {
     popup_item_set(&items[1], utf8_literal("Create poll"), popup_action_attachment_create_poll, popup_item_enabled);
     items[1].presentation = ui_menu_row_presentation(UiIcon::poll);
     const auto* anchor = message_composer_scene_layout_node(g_app.message_composer_scene, MessageComposerControl::add_attachment);
-    const UiRect rectangle = anchor ? anchor->rectangle : ui_scene_content_rectangle(g_app.shell_scene, UiSemantic::title_bar);
-    if (!popup_scene_open(&g_app.popup_scene, PopupKind::context_menu, channel ? channel : 1, {items, 2}, rectangle,
-        application_viewport_dips(), 220.0f, true).ok()) return false;
-    set_popup_owner(PopupOwnerKind::attachments);
-    return refresh_account_frame();
+    return open_popup(PopupKind::context_menu, {items, 2},
+                      anchor ? anchor->rectangle : ui_scene_content_rectangle(g_app.shell_scene, UiSemantic::title_bar), 220.0f);
+#endif
 }
+#if defined(MAICORD_TOUCH_SHELL)
+bool application_attachment_shortcuts(const UiRect& anchor) noexcept {
+    if (!g_app.account_ui) return false;
+    // Discord's order (ChatInputActions): Camera, Photos, Poll, Files; uploads need the attach permission.
+    const u64 channel = g_app.account_ui->active_channel_id;
+    const u16 upload = static_cast<u16>(can_attach() ? popup_item_enabled : 0);
+    PopupItem items[4];
+    u32 count = 0;
+    const auto add = [&](Utf8View label, u32 action, UiIcon icon, u16 flags) noexcept {
+        popup_item_set(&items[count], label, action, flags);
+        items[count++].presentation = ui_menu_row_presentation(icon);
+    };
+    add(utf8_literal("Camera"), popup_action_attachment_camera, UiIcon::camera, upload);
+    add(utf8_literal("Photos"), popup_action_attachment_media, UiIcon::image, upload);
+    if (application_poll_create_available(channel))
+        add(utf8_literal("Poll"), popup_action_attachment_create_poll, UiIcon::poll, popup_item_enabled);
+    add(utf8_literal("Files"), popup_action_attachment_upload, UiIcon::attachment, upload);
+    return open_popup(PopupKind::context_menu, {items, count}, anchor, 220.0f);
+}
+#endif
 bool application_attachment_action(u32 action) noexcept {
+#if defined(__ANDROID__)
+    g_media_pick = action == popup_action_attachment_media;
+    if (g_media_pick) action = popup_action_attachment_upload;
+#endif
+#if defined(MAICORD_TOUCH_SHELL)
+    if (action == popup_action_attachment_camera) {
+        close_menu();
+#if defined(__ANDROID__)
+        return application_media_sheet_camera();
+#else
+        return refresh_message_composer_ui();
+#endif
+    }
+#endif
     if (action == popup_action_attachment_upload || action == popup_action_attachment_create_poll) {
         close_menu();
         if (action == popup_action_attachment_upload) return application_pick_attachments();
@@ -405,6 +562,14 @@ bool application_attachment_action(u32 action) noexcept {
         }
         if (action == popup_action_attachment_spoiler) {
             if (!message_attachment_drafts_set_spoiler(&state->drafts, id, !record->spoiler)) return false;
+#if defined(MAICORD_TOUCH_SHELL)
+            if (popup_scene_sheet(g_app.popup_scene, g_app.popup_scene.kind)) {
+                for (u32 i = 0; i < g_app.popup_scene.item_count; ++i)
+                    if (g_app.popup_scene.items[i].action == popup_action_attachment_spoiler)
+                        popup_scene_set_item_switch(&g_app.popup_scene, i, record->spoiler);
+                return refresh_message_composer_ui();
+            }
+#endif
             return show_file(state, id) && refresh_message_composer_ui();
         }
         if (!remove_draft(state, id)) return false;
@@ -432,54 +597,77 @@ bool application_attachment_submit_url(u64 request_id, u64 now_ms, bool* submitt
     const u64 id = next_url(state, now_ms); if (!id || !application_upload_lane_available()) return true;
     auto* record = message_attachment_drafts_get(&state->drafts, id);
     // Over the allowance the client knows, the file still goes: Discord's answer decides.
-    if (!application_upload_lane_acquire(ApplicationUploadOwner::composer, &state->upload_lease)) return true;
+    if (!application_upload_lane_acquire(ApplicationUploadOwner::composer, &state->upload.lease)) return true;
     const auto result = account_module_attachment_upload(g_app.account.instance, record->channel_id, static_cast<u32>(id),
         message_attachment_drafts_filename(&state->drafts, id), record->source.bytes, request_id);
-    if (result.error == RestClientSubmitError::busy) { application_upload_lane_release(&state->upload_lease); record->retry_at_ms = now_ms + 100; return true; }
-    if (!result.ok()) { application_upload_lane_release(&state->upload_lease); fail(state, id, MessageAttachmentDraftFailure::request); return refresh_message_composer_ui(); }
-    state->url_id = id; state->url_request_id = request_id; *submitted = true; return true;
+    if (result.error == RestClientSubmitError::busy) { application_upload_lane_release(&state->upload.lease); record->retry_at_ms = now_ms + 100; return true; }
+    if (!result.ok()) { application_upload_lane_release(&state->upload.lease); message_attachment_drafts_fail(&state->drafts, id, MessageAttachmentDraftFailure::request); return refresh_message_composer_ui(); }
+    state->upload.url_id = id; state->url_request_id = request_id; *submitted = true; return true;
 }
 void application_attachment_fail_url() noexcept {
     if (auto* state = g_app.attachments) {
-        fail(state, state->url_id, MessageAttachmentDraftFailure::request); state->url_id = state->url_request_id = 0;
-        application_upload_lane_release(&state->upload_lease);
+        message_attachment_drafts_fail(&state->drafts, state->upload.url_id, MessageAttachmentDraftFailure::request); state->upload.url_id = state->url_request_id = 0;
+        application_upload_lane_release(&state->upload.lease);
     }
 }
 bool application_attachment_accept_url(const RestClientResponse& response, Utf8View body) noexcept {
     auto* state = g_app.attachments;
-    if (!current(state) || !state->url_id || response.request_id != state->url_request_id) return true;
-    const u64 id = state->url_id; state->url_id = state->url_request_id = 0;
+    if (!current(state) || !state->upload.url_id || response.request_id != state->url_request_id) return true;
+    const u64 id = state->upload.url_id; state->upload.url_id = state->url_request_id = 0;
     auto* record = message_attachment_drafts_get(&state->drafts, id);
-    if (!record) { application_upload_lane_release(&state->upload_lease); return true; }
+    if (!record) { application_upload_lane_release(&state->upload.lease); return true; }
     if (response.transport_ok() && response.status_code == 429 && response.retry_at_ms) {
-        record->retry_at_ms = response.retry_at_ms; application_upload_lane_release(&state->upload_lease); return true;
+        record->retry_at_ms = response.retry_at_ms; application_upload_lane_release(&state->upload.lease); return true;
     }
     const auto decoded = response.succeeded() ?
-        attachment_upload_parse_response(body, static_cast<u32>(id), {state->url, sizeof(state->url)},
-            {state->uploaded_filename, sizeof(state->uploaded_filename)}) : AttachmentUploadResponse{};
+        attachment_upload_parse_response(body, static_cast<u32>(id), {state->upload.url, sizeof(state->upload.url)},
+            {state->upload.filename, sizeof(state->upload.filename)}) : AttachmentUploadResponse{};
     if (!decoded.ok) {
-        SecureZeroMemory(state->url, sizeof(state->url));
-        SecureZeroMemory(state->uploaded_filename, sizeof(state->uploaded_filename));
+        SecureZeroMemory(state->upload.url, sizeof(state->upload.url));
+        SecureZeroMemory(state->upload.filename, sizeof(state->upload.filename));
         const bool too_large = response.transport_ok() && api_rejection_too_large(response.status_code, response.rejection);
-        fail(state, id, too_large ? MessageAttachmentDraftFailure::size_limit : MessageAttachmentDraftFailure::request,
-             response.status_code);
+        message_attachment_drafts_fail(&state->drafts, id, too_large ? MessageAttachmentDraftFailure::size_limit : MessageAttachmentDraftFailure::request,
+                                       response.status_code);
         if (too_large) refused_notice(state, id, *record);
-        application_upload_lane_release(&state->upload_lease);
+        application_upload_lane_release(&state->upload.lease);
         return refresh_message_composer_ui();
     }
-    const AccountUploadRequest request{{state->url, decoded.url_bytes}, message_attachment_drafts_path(&state->drafts, id), record->source, record->content,
-        record->voice ? HttpsUploadContentType::audio_ogg : HttpsUploadContentType::octet_stream};
-    const auto started = application_upload_lane_operation(state->upload_lease, AccountUploadOperation::start, &request);
-    SecureZeroMemory(state->url, sizeof(state->url));
-    if (started.submit_error != HttpsFileUploadError::none) {
-        fail(state, id, MessageAttachmentDraftFailure::upload); SecureZeroMemory(state->uploaded_filename, sizeof(state->uploaded_filename));
-        if (!application_upload_lane_release(&state->upload_lease)) { state->active_id = id; state->finishing = true; }
-    } else {
-        state->active_id = id; state->finishing = false; state->uploaded_filename_bytes = decoded.uploaded_filename_bytes;
-        record->phase = MessageAttachmentDraftPhase::uploading;
-    }
+    application_upload_start(&state->upload, &state->drafts, id, decoded);
     return refresh_message_composer_ui();
 }
+#if defined(MAICORD_TOUCH_SHELL)
+namespace {
+// The drafts of `channel`: how many, how many have uploaded, whether one failed.
+struct ChannelUploads {
+    u32 count, ready;
+    bool failed;
+};
+ChannelUploads channel_uploads(const ApplicationAttachments& state, u64 channel) noexcept {
+    u64 ids[kAttachmentUploadMaximumCount];
+    ChannelUploads uploads{message_attachment_drafts_channel(&state.drafts, channel, {ids, kAttachmentUploadMaximumCount}),
+                           0, false};
+    for (u32 i = 0; i < uploads.count; ++i) {
+        const auto* record = message_attachment_drafts_get(&state.drafts, ids[i]);
+        uploads.ready += record->phase == MessageAttachmentDraftPhase::ready;
+        uploads.failed |= record->phase == MessageAttachmentDraftPhase::failed;
+    }
+    return uploads;
+}
+}
+bool application_attachment_send_waits(u64 channel_id) noexcept {
+    auto* state = g_app.attachments;
+    if (!current(state) || !application_touch_layout()) return false;
+    const ChannelUploads uploads = channel_uploads(*state, channel_id);
+    if (uploads.failed || (uploads.ready == uploads.count && !coming(state, channel_id))) return false;
+    state->send_channel = channel_id;
+    return true;
+}
+#endif
+#if defined(__ANDROID__)
+bool application_attachment_picker_busy() noexcept {
+    return g_app.attachments && g_app.attachments->picker.runtime;
+}
+#endif
 bool application_pump_attachments() noexcept {
     auto* state = g_app.attachments; if (!state) return true;
     if (!current(state)) {
@@ -515,54 +703,66 @@ bool application_pump_attachments() noexcept {
                     notice(state, added == MessageAttachmentDraftError::empty_file ? utf8_literal("Files cannot be empty.") :
                         utf8_literal("Couldn't attach these files.")); show_notice = true;
                 }
+#if defined(__ANDROID__)
+                else application_media_sheet_prepared({ids, picked.count});
+#endif
             }
             changed = true;
         } else if (!state->picker_cancel_requested && picked.error != NativeFilePickerError::cancelled) {
             if (picked.native_error == ERROR_FILE_TOO_LARGE) {
-                // The paste worker named the refused file or image and measured it.
                 char name[kAttachmentUploadMaximumFilenameBytes];
                 const MessageAttachmentFile refused{native_file_picker_oversize_name(&state->picker), {}, {}, {}};
                 const u32 name_bytes = message_attachment_file_name(refused, {name, sizeof(name)});
                 size_notice(state, {name, name_bytes}, picked.oversize_bytes, application_attachment_limit(state->picker_channel));
             }
             else notice(state, picked.error == NativeFilePickerError::capacity ?
-                utf8_literal("You can only upload 10 files at a time.") :
+                utf8_literal("At most 10 files per message.") :
                 utf8_literal("Could not read the selected files.")); show_notice = true;
         }
     }
     if (state->picker_consumed && state->picker.runtime && native_file_picker_release(&state->picker, 0)) changed = true;
-    if (state->active_id) {
-        const auto status = application_upload_lane_operation(state->upload_lease, AccountUploadOperation::status);
-        auto* record = message_attachment_drafts_get(&state->drafts, state->active_id);
-        if (record && !state->finishing && record->uploaded_bytes != status.transfer.committed_bytes) {
-            record->uploaded_bytes = status.transfer.committed_bytes; changed = true;
-        }
-        if (!state->finishing && (status.transfer.phase == HttpsFileUploadPhase::complete || status.submit_error != HttpsFileUploadError::none)) {
-            if (record) {
-                if (status.submit_error == HttpsFileUploadError::none && status.transfer.ok()) {
-                    if (!message_attachment_drafts_uploaded(&state->drafts, state->active_id, {state->uploaded_filename, state->uploaded_filename_bytes}))
-                        fail(state, state->active_id, MessageAttachmentDraftFailure::memory);
-                } else {
-                    fail(state, state->active_id, status.transfer.error == HttpsFileUploadError::source_changed || status.transfer.error == HttpsFileUploadError::file_size ?
-                        MessageAttachmentDraftFailure::source_changed : MessageAttachmentDraftFailure::upload, status.transfer.status_code);
-                    if (record->failure == MessageAttachmentDraftFailure::source_changed)
-                        notice(state, utf8_literal("A selected file changed. Remove it and select it again."));
-                }
-            }
-            state->finishing = true; changed = true;
-        }
-        if (state->finishing) {
-            if (application_upload_lane_release(&state->upload_lease)) {
-                state->active_id = 0; state->finishing = false; state->uploaded_filename_bytes = 0;
-                SecureZeroMemory(state->uploaded_filename, sizeof(state->uploaded_filename));
-            }
-        }
+#if defined(__ANDROID__)
+    if (!state->picker.runtime) {
+        application_media_sheet_prepared({});
+        application_media_sheet_feed();
+    }
+#endif
+    if (const u64 id = state->upload.active_id; application_upload_follow(&state->upload, &state->drafts, true)) {
+        changed = true;
+        const auto* record = message_attachment_drafts_get(&state->drafts, id);
+        if (record && record->phase == MessageAttachmentDraftPhase::failed &&
+            record->failure == MessageAttachmentDraftFailure::source_changed)
+            notice(state, utf8_literal("A selected file changed. Remove it and select it again."));
     }
     if (application_attachment_probe_synchronize()) changed = true;
     if (state->preview_revision != application_composer_preview_revision()) {
         state->preview_revision = application_composer_preview_revision(); changed = true;
     }
+#if defined(__ANDROID__)
+    // The preparing tile's share of the picker's conversion, in whole percent.
+    const u32 converting = native_file_picker_android_progress(&state->picker);
+    const u32 percent = converting == ~0u || state->picker_consumed ? 0 : converting / 10;
+    if (percent != state->preparing_progress) {
+        state->preparing_progress = percent; changed = true;
+    }
+#endif
     if (changed && !refresh_message_composer_ui()) return false;
+#if defined(MAICORD_TOUCH_SHELL)
+    // A touch send that waited for the files: made once they are all here and uploaded, dropped when one fails or the
+    // conversation is no longer the one on screen.
+    if (const u64 channel = state->send_channel) {
+        const ChannelUploads uploads = channel_uploads(*state, channel);
+        const bool more = coming(state, channel);
+        if (uploads.failed || (!uploads.count && !more) || channel != g_app.account_ui->active_channel_id ||
+            channel != g_app.message_composer.channel_id) {
+            state->send_channel = 0;
+            if (!refresh_message_composer_ui()) return false;
+        } else if (uploads.ready == uploads.count && !more) {
+            state->send_channel = 0;
+            if (!queue_message_send()) return false;
+        }
+    }
+#endif
     if (show_notice && !application_manage_attachments()) return false;
     return !application_attachment_url_pending(clock_monotonic_milliseconds()) || pump_message_history();
 }
@@ -571,9 +771,13 @@ HANDLE application_attachment_notification() noexcept {
 }
 u32 application_attachment_wait_timeout(u64 now_ms) noexcept {
     const auto* state = g_app.attachments; if (!state) return INFINITE;
-    u32 timeout = state->active_id ? 100 : INFINITE;
+    u32 timeout = state->upload.active_id ? 100 : INFINITE;
     if (state->closing || (state->picker_consumed && state->picker.runtime)) timeout = 10;
-    if (current(state) && application_upload_lane_available() && !state->url_id && !state->active_id &&
+#if defined(__ANDROID__)
+    if (!state->picker_consumed && native_file_picker_android_progress(&state->picker) != ~0u)
+        timeout = minimum(timeout, 250u);
+#endif
+    if (current(state) && application_upload_lane_available() && !state->upload.url_id && !state->upload.active_id &&
         g_app.message_history_request_owner == MessageHistoryRequestOwner::none) {
         for (const auto& record : state->drafts.records) {
             if (record.occupied && record.phase == MessageAttachmentDraftPhase::waiting_url)
@@ -590,8 +794,7 @@ bool application_clear_channel_attachments() noexcept {
         {ids, kAttachmentUploadMaximumCount});
     bool removed = false;
     // The list has no queued draft: a queued draft belongs to a send.
-    for (u32 i = 0; i < count; ++i)
-        removed = remove_draft(state, ids[i]) || removed;
+    for (u32 i = 0; i < count; ++i) removed = remove_draft(state, ids[i]) || removed;
     if (removed) state->notice_bytes = 0;
     return removed;
 }
@@ -599,10 +802,10 @@ void application_cancel_attachments() noexcept {
     application_text_form_cancel_owner(description_owner_valid);
     close_menu();
     if (auto* state = g_app.attachments) {
-        state->closing = true; state->url_id = state->url_request_id = 0;
+        state->closing = true; state->upload.url_id = state->url_request_id = 0;
         native_file_picker_cancel(&state->picker);
-        if (state->active_id) application_upload_lane_cancel(state->upload_lease);
-        else application_upload_lane_release(&state->upload_lease);
+        if (state->upload.active_id) application_upload_lane_cancel(state->upload.lease);
+        else application_upload_lane_release(&state->upload.lease);
     }
     window_set_drop_target(g_app.window, false);
 }
@@ -655,8 +858,7 @@ bool application_attachment_channel_pending(u64 channel_id) noexcept {
 bool application_attachment_add_voice(u64 channel_id, UploadSource content, Utf8View waveform, u32 duration_ms,
                                       u64* id) noexcept {
     auto* state = ensure();
-    if (!state)
-        return false;
+    if (!state) return false;
     const ConstSlice<wchar_t> filename{kVoiceMessageFilenameWide, sizeof(kVoiceMessageFilenameWide) / sizeof(wchar_t) - 1};
     return message_attachment_drafts_add_voice(&state->drafts, channel_id, filename, content, waveform, duration_ms,
                                                id) == MessageAttachmentDraftError::none;
@@ -665,8 +867,7 @@ bool application_attachment_voice_progress(u64 id, MessageAttachmentDraftPhase* 
                                            u64* total_bytes) noexcept {
     const auto* state = g_app.attachments;
     const auto* record = current(state) ? message_attachment_drafts_get(&state->drafts, id) : nullptr;
-    if (!record || !record->voice)
-        return false;
+    if (!record || !record->voice) return false;
     *phase = record->phase;
     *uploaded_bytes = record->uploaded_bytes;
     *total_bytes = record->source.bytes;
@@ -683,8 +884,7 @@ bool application_attachment_voice_reference(u64 id, UploadedAttachment* referenc
 bool application_attachment_voice_retry(u64 id) noexcept {
     auto* state = g_app.attachments;
     auto* record = current(state) ? message_attachment_drafts_get(&state->drafts, id) : nullptr;
-    if (!record || !record->voice || !retryable(*record))
-        return false;
+    if (!record || !record->voice || !retryable(*record)) return false;
     requeue(*record);
     ++state->drafts.revision;
     return true;
@@ -692,10 +892,8 @@ bool application_attachment_voice_retry(u64 id) noexcept {
 void application_attachment_voice_remove(u64 id) noexcept {
     auto* state = g_app.attachments;
     const auto* record = state ? message_attachment_drafts_get(&state->drafts, id) : nullptr;
-    if (!record || !record->voice || record->phase == MessageAttachmentDraftPhase::queued)
-        return;
-    if (id == state->active_id)
-        application_upload_lane_cancel(state->upload_lease);
+    if (!record || !record->voice || record->phase == MessageAttachmentDraftPhase::queued) return;
+    if (id == state->upload.active_id) application_upload_lane_cancel(state->upload.lease);
     message_attachment_drafts_remove(&state->drafts, id);
 }
 void application_attachment_complete(u64 nonce) noexcept {
@@ -729,7 +927,7 @@ bool focus_strip(u32 index) noexcept {
     message_composer_scene_attachment_select(&g_app.message_composer_scene, index);
     return refresh_message_composer_ui();
 }
-} // namespace
+}
 bool application_attachment_remove(u64 id) noexcept {
     auto* state = strip_state();
     if (!state || !editable(state, id)) return false;
@@ -766,23 +964,29 @@ bool application_attachment_modify(u64 id, UiRect anchor) noexcept {
         const auto* node = message_composer_scene_layout_node(g_app.message_composer_scene, MessageComposerControl::attachments);
         anchor = node ? node->rectangle : ui_scene_content_rectangle(g_app.shell_scene, UiSemantic::title_bar);
     }
-    if (!popup_scene_open(&g_app.popup_scene, PopupKind::popover, g_app.account_ui->active_channel_id ? g_app.account_ui->active_channel_id : 1,
-        {items, count}, anchor, application_viewport_dips(), 280.0f, true).ok()) return false;
-    set_popup_owner(PopupOwnerKind::attachments);
     state->detail_id = id;
-    return refresh_account_frame();
+    return open_popup(PopupKind::popover, {items, count}, anchor, 280.0f);
 }
 bool application_attachment_strip_activate(UiComposerAttachmentHit hit) noexcept {
     auto* state = strip_state();
     const u64 id = tile_id(hit.index);
     if (!state || !id) return true;
     if (id == kPreparingTileId) return cancel_preparing(state);
+#if defined(__ANDROID__)
+    if (queued_tile(id)) return application_media_sheet_unqueue(static_cast<u32>(kPreparingTileId - 1 - id));
+#endif
     switch (hit.part) {
     case UiComposerAttachmentPart::retry: return application_attachment_retry(id) || refresh_message_composer_ui();
     case UiComposerAttachmentPart::spoiler: return application_attachment_toggle_spoiler(id) || refresh_message_composer_ui();
     case UiComposerAttachmentPart::edit: return application_attachment_modify(id, tile_button(hit.index, hit.part)) || refresh_message_composer_ui();
     case UiComposerAttachmentPart::remove: return application_attachment_remove(id) || refresh_message_composer_ui();
+#if defined(MAICORD_TOUCH_SHELL)
+    // A touch tile opens its sheet (Discord Android's).
+    case UiComposerAttachmentPart::tile:
+        return application_touch_layout() ? show_file(state, id) || refresh_message_composer_ui() : focus_strip(hit.index);
+#else
     case UiComposerAttachmentPart::tile: return focus_strip(hit.index);
+#endif
     default: return true;
     }
 }
@@ -834,12 +1038,9 @@ bool application_attachment_strip_key(u32 key) noexcept {
     case 'E':
         if (id == kPreparingTileId) return cancel_preparing(state);
         return application_attachment_modify(id, tile_button(index, UiComposerAttachmentPart::edit)) || true;
-    case 'S':
-        return id == kPreparingTileId || application_attachment_toggle_spoiler(id) || true;
-    case 'R':
-        return id == kPreparingTileId || application_attachment_retry(id) || true;
-    default:
-        return false;
+    case 'S': return id == kPreparingTileId || application_attachment_toggle_spoiler(id) || true;
+    case 'R': return id == kPreparingTileId || application_attachment_retry(id) || true;
+    default: return false;
     }
 }
 bool application_attachment_strip_character(u32 value) noexcept {

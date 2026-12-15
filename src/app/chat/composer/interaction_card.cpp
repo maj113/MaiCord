@@ -45,8 +45,7 @@ bool available() noexcept {
 inline const MessageSceneRowWidget* find_row(u64 message_id) noexcept {
     const auto& scene = g_app.message_scene;
     for (u32 i = 0; i < scene.count; ++i)
-        if (scene.rows[i].message_id == message_id)
-            return &scene.rows[i];
+        if (scene.rows[i].message_id == message_id) return &scene.rows[i];
     return nullptr;
 }
 
@@ -76,11 +75,10 @@ void publish(const Utf8View& text) noexcept {
     ++g_card.revision;
     application_request_frame();
 }
-} // namespace
+}
 
 void application_interaction_card_close() noexcept {
-    if (!g_card.open)
-        return;
+    if (!g_card.open) return;
     g_card.open = false;
     g_card.phase = Phase::none;
     g_card.submitted_id = 0;
@@ -89,21 +87,18 @@ void application_interaction_card_close() noexcept {
 
 void application_interaction_card_press() noexcept {
     g_card.closed_by_press = 0;
-    if (!g_card.open)
-        return;
+    if (!g_card.open) return;
     g_card.closed_by_press = g_card.message_id;
     application_interaction_card_close();
 }
 
 bool application_interaction_card_toggle(u64 message_id) noexcept {
-    if (!g_app.account_ui || g_app.login.visible || !message_id)
-        return false;
+    if (!g_app.account_ui || g_app.login.visible || !message_id) return false;
     const auto* record = application_message_record(message_id);
     const auto* rich = record ? message_rich_store_find(g_app.account_ui->message_rich_store, record->id) : nullptr;
     if (!record || !rich || rich->message_revision != record->revision || !message_rich_has_interaction(*rich) ||
         !message_interaction_chip(record->type))
         return false;
-    // The press of this very click closed the card of this chip.
     if (g_card.closed_by_press == message_id) {
         g_card.closed_by_press = 0;
         return true;
@@ -113,9 +108,7 @@ bool application_interaction_card_toggle(u64 message_id) noexcept {
         return true;
     }
     const Utf8View name = message_rich_store_string(g_app.account_ui->message_rich_store, rich->interaction.command_name);
-    if (!name.bytes)
-        return false;
-    // publish() below writes the text and its byte count.
+    if (!name.bytes) return false;
     g_card.open = true;
     g_card.phase = Phase::wanted;
     g_card.scope = g_app.plugin_account_scope_serial;
@@ -133,8 +126,7 @@ bool application_interaction_card_toggle(u64 message_id) noexcept {
 }
 
 bool application_interaction_card_target(u64 scope, UiTooltipTarget* target, UiTooltipStyle* style) noexcept {
-    if (!g_card.open)
-        return false;
+    if (!g_card.open) return false;
     const auto& renderer = g_app.renderer;
     UiRect anchor{};
     const auto* row = available() && scope && renderer.message_text && renderer.user_store
@@ -168,7 +160,6 @@ bool application_interaction_card_submit(u64 request_id, u64) noexcept {
         g_card.phase = Phase::done;
         return false;
     }
-    // A message read before shows its text again without a request.
     if (g_cache.scope == g_card.scope && g_cache.message_id == g_card.message_id && g_cache.bytes) {
         g_card.phase = Phase::done;
         publish({g_cache.text, g_cache.bytes});
@@ -179,8 +170,7 @@ bool application_interaction_card_submit(u64 request_id, u64) noexcept {
                                                               kInteractionDataOperation);
     if (!result.ok()) {
         // Busy retries on a later pump; a refused request keeps the bare command.
-        if (result.error != RestClientSubmitError::busy)
-            g_card.phase = Phase::done;
+        if (result.error != RestClientSubmitError::busy) g_card.phase = Phase::done;
         return false;
     }
     g_card.phase = Phase::submitted;
@@ -189,8 +179,7 @@ bool application_interaction_card_submit(u64 request_id, u64) noexcept {
 }
 
 bool application_interaction_card_response(const RestClientResponse& response, Utf8View body) noexcept {
-    if (!g_card.submitted_id || response.request_id != g_card.submitted_id)
-        return false;
+    if (!g_card.submitted_id || response.request_id != g_card.submitted_id) return false;
     g_card.submitted_id = 0;
     g_card.phase = Phase::done;
     if (!g_card.open || !available() || !response.transport_ok() || response.status_code != 200)
@@ -199,8 +188,7 @@ bool application_interaction_card_response(const RestClientResponse& response, U
     char text[kUiTooltipMaximumTextBytes];
     const InteractionDataNames names{nullptr, resolve_name};
     const u32 bytes = interaction_data_text(body, names, {scratch, kInteractionDataScratchStructurals}, {text, sizeof(text)});
-    if (!bytes)
-        return true;
+    if (!bytes) return true;
     g_cache.scope = g_card.scope;
     g_cache.message_id = g_card.message_id;
     g_cache.bytes = bytes;
@@ -208,4 +196,4 @@ bool application_interaction_card_response(const RestClientResponse& response, U
     publish({text, bytes});
     return true;
 }
-} // namespace maicord::app_detail
+}

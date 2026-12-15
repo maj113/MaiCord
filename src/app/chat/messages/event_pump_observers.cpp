@@ -3,29 +3,11 @@
 #include "maicord/core/byte_order.hpp"
 
 namespace maicord {
-namespace {
 
 static_assert(sizeof(MessageEventPump) == 304 + sizeof(ReservedBytes));
 
-} // namespace
-namespace {
-
-// One presence record's activities (consume_presence and observe_member_extras: single-threaded, never
-// nested). A UserActivitySet is 3.3 KB, which would otherwise cost every presence a stack probe.
-UserActivitySet g_activity_scratch;
-
-} // namespace
 namespace event_pump_detail {
 
-ReadStateEntry read_model_entry(const GatewayClientReadStateMutation& record) noexcept {
-    return {record.channel_id,
-            record.message_id,
-            record.mention_count,
-            record.last_viewed,
-            record.flags,
-            record.fields,
-            {}};
-}
 bool preflight_read_snapshot(const MessageEventPump& pump, const GatewayClientEvent& event,
                              ConstSlice<u8> payload, u32* required) noexcept {
     const auto& reads = *pump.state->read_state;
@@ -37,23 +19,19 @@ bool preflight_read_snapshot(const MessageEventPump& pump, const GatewayClientEv
     // Discord's and is refused.
     for (u32 i = 0; i < event.read_state.record_count; ++i) {
         const auto record = gateway_client_read_state_record(payload, i);
-        if (record.fields & gateway_read_state_manual)
-            return false;
+        if (record.fields & read_state_manual) return false;
         const auto* channel = chat_state_store_find_channel(*pump.state, record.channel_id);
         if (channel) {
             if (!channel_is_private(channel->type) &&
                 !chat_state_store_find_guild(*pump.state, channel->guild_id))
                 return false;
-        } else if (!read_state_pending(reads, record.channel_id))
-            ++*required;
+        } else if (!read_state_pending(reads, record.channel_id)) ++*required;
     }
     return true;
 }
-// The order of a message store names its occupied records alone (message_store_ordered_record).
 u32 cached_mentions(const MessageEventPump& pump, u64 channel_id, u64 cursor) noexcept {
     const auto* store = pump.timeline ? pump.timeline->store : nullptr;
-    if (pump.state->selected_channel_id != channel_id || !store)
-        return 0;
+    if (pump.state->selected_channel_id != channel_id || !store) return 0;
     u32 count = 0;
     for (u32 i = 0; i < store->count; ++i) {
         const auto& message = store->records[store->order[i]];
@@ -66,11 +44,10 @@ u32 cached_mentions(const MessageEventPump& pump, u64 channel_id, u64 cursor) no
     }
     return count;
 }
-} // namespace event_pump_detail
+}
 
 bool message_event_pump_synchronize_thread_scope(MessageEventPump* pump) noexcept {
-    if (!pump->thread_members)
-        return true;
+    if (!pump->thread_members) return true;
     const auto* channel =
         pump->state ? chat_state_store_find_channel(*pump->state, pump->state->selected_channel_id)
                     : nullptr;
@@ -96,16 +73,11 @@ inline u8 platform_presence(const MessageEventPump* pump, u64 user_id, u8 client
 
 inline GuildMemberStatus member_status(GatewayClientMemberListStatus status) noexcept {
     switch (status) {
-    case GatewayClientMemberListStatus::online:
-        return GuildMemberStatus::online;
-    case GatewayClientMemberListStatus::idle:
-        return GuildMemberStatus::idle;
-    case GatewayClientMemberListStatus::dnd:
-        return GuildMemberStatus::dnd;
-    case GatewayClientMemberListStatus::offline:
-        return GuildMemberStatus::offline;
-    default:
-        return GuildMemberStatus::unknown;
+    case GatewayClientMemberListStatus::online: return GuildMemberStatus::online;
+    case GatewayClientMemberListStatus::idle: return GuildMemberStatus::idle;
+    case GatewayClientMemberListStatus::dnd: return GuildMemberStatus::dnd;
+    case GatewayClientMemberListStatus::offline: return GuildMemberStatus::offline;
+    default: return GuildMemberStatus::unknown;
     }
 }
 
@@ -132,67 +104,53 @@ inline bool affects_visible_members(const GuildMemberStore& members, u64 guild_i
            first <= visible.last && last >= visible.first;
 }
 
-// Out of line: the activity set would otherwise join observe_member_list's stack frame. Applies a
+// Out of line: the appearance would otherwise join observe_member_list's stack frame. Applies a
 // member record's appearance and presence activities; *changed reports a store revision change.
 __declspec(noinline) bool observe_member_extras(MessageEventPump* pump, u64 guild_id,
                                                 const GatewayClientMemberListMutation& mutation,
                                                 ConstSlice<u8> global_extra, ConstSlice<u8> guild_extra,
                                                 bool* changed) noexcept {
     UserAppearance appearance;
-    // Only these two fields are read when the record carries no trailer
-    // (an empty set clears); a trailer read fills the rest.
-    UserActivitySet& activities = g_activity_scratch;
-    activities.user_id = mutation.user_id;
-    activities.count = 0;
     u32 appearance_bytes = 0;
     const u32 appearance_revision = pump->users->appearance.revision;
     const u32 activity_revision = pump->users->activities.revision;
     if (!user_appearance_read(global_extra, mutation.user_id, 0, &appearance) ||
         !user_appearance_upsert(&pump->users->appearance, appearance) ||
         !user_appearance_read_prefix(guild_extra, mutation.user_id, guild_id, &appearance, &appearance_bytes) ||
-        !user_appearance_upsert(&pump->users->appearance, appearance) ||
-        (appearance_bytes < guild_extra.count &&
-         !user_activities_read({guild_extra.data + appearance_bytes, guild_extra.count - appearance_bytes},
-                               mutation.user_id, &activities)))
+        !user_appearance_upsert(&pump->users->appearance, appearance))
         return false;
-    // The member's presence activities, scoped like a guild PRESENCE_UPDATE.
+    // The activities trailer; a record without one carries none (an empty record clears).
+    const ConstSlice<u8> activities{guild_extra.data + appearance_bytes, guild_extra.count - appearance_bytes};
+    if (activities.count && !user_activities_check(activities)) return false;
     if (mutation.hydration_flags & gateway_member_activities_known)
-        user_activity_apply(&pump->users->activities, activities, guild_id,
+        user_activity_apply(&pump->users->activities, mutation.user_id, activities, guild_id,
                             mutation.status == GatewayClientMemberListStatus::offline);
     *changed = appearance_revision != pump->users->appearance.revision ||
                activity_revision != pump->users->activities.revision;
     return true;
 }
 
-} // namespace
+}
 namespace event_pump_detail {
 
 bool observe_member_list(MessageEventPump* pump, const GatewayClientEvent& event,
                          ConstSlice<u8> payload) noexcept {
-    if (!pump->members || !pump->users || !pump->state || event.member_list.guild_id == 0) {
-        return false;
-    }
+    if (!pump->members || !pump->users || !pump->state || event.member_list.guild_id == 0) return false;
     // Preserve the server's visibility-set ID across channel switches. Legacy
     // packets lacking it can only use the selected channel's derived list ID.
     u64 list_id = event.member_list.list_id;
     const bool targeted = event.dispatch_kind == GatewayClientDispatchKind::guild_members_chunk ||
                           event.dispatch_kind == GatewayClientDispatchKind::guild_member_profile_update;
-    if (targeted && !chat_state_store_find_guild(*pump->state, event.member_list.guild_id))
-        return false;
+    if (targeted && !chat_state_store_find_guild(*pump->state, event.member_list.guild_id)) return false;
     if (!targeted && list_id == 0) {
         const ChannelRecord* selected =
             chat_state_store_find_channel(*pump->state, pump->state->selected_channel_id);
-        if (!selected || selected->guild_id != event.member_list.guild_id) {
-            return false;
-        }
+        if (!selected || selected->guild_id != event.member_list.guild_id) return false;
         list_id = member_list_channel_id(*pump->state, selected->id);
-        if (!list_id)
-            return false;
+        if (!list_id) return false;
     }
-    if (!validate_member_list(*pump, event, payload))
-        return false;
-    if (!targeted)
-        guild_member_store_refresh_visible_users(*pump->members, pump->users);
+    if (!validate_member_list(*pump, event, payload)) return false;
+    if (!targeted) guild_member_store_refresh_visible_users(*pump->members, pump->users);
     const auto& list = event.member_list;
     const auto refresh_visible = [&](u32 first, u32 last) noexcept {
         if (affects_visible_members(*pump->members, list.guild_id, list_id, first, last))
@@ -206,7 +164,6 @@ bool observe_member_list(MessageEventPump* pump, const GatewayClientEvent& event
     u32 cursor = 0;
     GatewayClientMemberListRecord record;
     for (u32 record_index = 0; record_index < event.member_list.record_count; ++record_index) {
-        // validate_member_list read every record.
         gateway_client_event_member_list_record(payload, &cursor, &record);
         auto& [mutation, roles, global_extra, guild_extra, nickname, display_name, avatar_hash, username] = record;
         if (mutation.kind == GatewayClientMemberListItemKind::summary) {
@@ -218,9 +175,8 @@ bool observe_member_list(MessageEventPump* pump, const GatewayClientEvent& event
         }
         if (mutation.operation == GatewayClientMemberListOperation::invalidate) {
             if (!guild_member_store_invalidate_list_range(
-                    pump->members, list.guild_id, mutation.index, mutation.range_end, list_id)) {
+                    pump->members, list.guild_id, mutation.index, mutation.range_end, list_id))
                 return false;
-            }
             refresh_visible(mutation.index, mutation.range_end);
             continue;
         }
@@ -228,9 +184,8 @@ bool observe_member_list(MessageEventPump* pump, const GatewayClientEvent& event
             if (!guild_member_store_invalidate_list_range(
                     pump->members, list.guild_id, mutation.index, mutation.index, list_id) ||
                 !guild_member_store_shift_list(pump->members, list.guild_id, list_id,
-                                                       mutation.index, false)) {
+                                                       mutation.index, false))
                 return false;
-            }
             refresh_visible(mutation.index, ~0u);
             continue;
         }
@@ -264,7 +219,6 @@ bool observe_member_list(MessageEventPump* pump, const GatewayClientEvent& event
             refresh_visible(mutation.index, mutation.index);
             return true;
         };
-        // Timeout and quarantine state ride the member record's hydration flags.
         const auto apply_member_flags = [&]() noexcept {
             if (mutation.hydration_flags & gateway_member_timeout_known)
                 guild_member_store_set_timeout(pump->members, list.guild_id, mutation.user_id,
@@ -282,15 +236,13 @@ bool observe_member_list(MessageEventPump* pump, const GatewayClientEvent& event
             !withdraw_update_row())
             return false;
         if (!targeted && (mutation.operation == GatewayClientMemberListOperation::sync ||
-                          mutation.operation == GatewayClientMemberListOperation::update)) {
+                          mutation.operation == GatewayClientMemberListOperation::update))
             guild_member_store_extend_list(pump->members, list.guild_id, list_id, mutation.index);
-        }
         if (roles.count != static_cast<u32>(mutation.role_count) * 8u ||
             !user_store_upsert(pump->users, mutation.user_id, display_name, username).ok() ||
             (!(mutation.hydration_flags & gateway_member_avatar_omitted) &&
-             !user_store_set_avatar(pump->users, mutation.user_id, avatar_hash))) {
+             !user_store_set_avatar(pump->users, mutation.user_id, avatar_hash)))
             return false;
-        }
         bool extras_changed = false;
         if (!observe_member_extras(pump, list.guild_id, mutation, global_extra, guild_extra, &extras_changed))
             return false;
@@ -306,17 +258,13 @@ bool observe_member_list(MessageEventPump* pump, const GatewayClientEvent& event
                                            pump->users, mutation.user_id,
                                            platform_presence(pump, mutation.user_id, mutation.client_status));
         if (extras_changed || platforms_changed) {
-            if (!in_place || !pump->presence_visible)
-                ++pump->users->revision;
-            else if (row_visible)
-                pump->presence_visible_dirty = true;
+            if (!in_place || !pump->presence_visible) ++pump->users->revision;
+            else if (row_visible) pump->presence_visible_dirty = true;
         }
         u64 role_ids[256];
         for (u32 index = 0; index < mutation.role_count; ++index) {
             role_ids[index] = byte_load_le64(roles.data + index * 8u);
-            if (role_ids[index] == 0) {
-                return false;
-            }
+            if (role_ids[index] == 0) return false;
         }
         if (mutation.hydration_flags & gateway_member_nickname_omitted)
             if (const auto* previous =
@@ -332,26 +280,20 @@ bool observe_member_list(MessageEventPump* pump, const GatewayClientEvent& event
                 // presence_revision; a visible label change asks the owner
                 // for one coalesced text refresh.
                 if (placed.label_changed && row_visible) {
-                    if (pump->presence_visible)
-                        pump->presence_visible_dirty = true;
-                    else
-                        ++pump->users->revision;
+                    if (pump->presence_visible) pump->presence_visible_dirty = true;
+                    else ++pump->users->revision;
                 }
                 apply_member_flags();
-                if (row_visible)
-                    user_store_pin(pump->users, mutation.user_id);
+                if (row_visible) user_store_pin(pump->users, mutation.user_id);
                 continue;
             }
-            // Its sorted group changed: replace the positional row instead.
-            if (!withdraw_update_row())
-                return false;
+            if (!withdraw_update_row()) return false;
         }
         const auto admitted = guild_member_store_upsert(
             pump->members, *pump->state, list.guild_id, mutation.user_id, nickname,
             {role_ids, mutation.role_count}, (mutation.hydration_flags & gateway_member_roles_omitted) == 0,
             member_status(mutation.status), targeted ? ~0u : mutation.index, list_id);
-        if (!admitted.ok() || !admitted.record)
-            return false;
+        if (!admitted.ok() || !admitted.record) return false;
         apply_member_flags();
         const auto& cached = *admitted.record;
         if (targeted) {
@@ -381,9 +323,8 @@ MessageContentAvailability resolve_content_access(const MessageEventPump& pump,
     // explicit empty content string for embed-, sticker-, and component-only
     // messages. Those messages are fully loaded and must not inherit the
     // pump's unknown-content fallback.
-    if ((event.message.fields & gateway_message_field_content) != 0) {
+    if ((event.message.fields & gateway_message_field_content) != 0)
         return MessageContentAvailability::available;
-    }
     return pump.content_access;
 }
 
@@ -396,17 +337,12 @@ bool message_mentions_current_member(const ChatStateStore& state, const GatewayC
                                      ConstSlice<u8> payload, bool* mentioned) noexcept {
     *mentioned = (event.message.mention_flags & (gateway_client_message_mention_everyone |
                                                  gateway_client_message_mention_current_user)) != 0;
-    // Only a role mention needs the channel.
     const ChannelRecord* channel =
         event.message.mention_role_count ? chat_state_store_find_channel(state, event.message.channel_id) : nullptr;
     for (u32 index = 0; index < event.message.mention_role_count; ++index) {
         u64 role_id = 0;
-        if (!gateway_client_event_message_mention_role_at(event, payload, index, &role_id)) {
-            return false;
-        }
-        if (channel && chat_state_store_self_has_role(state, channel->guild_id, role_id)) {
-            *mentioned = true;
-        }
+        if (!gateway_client_event_message_mention_role_at(event, payload, index, &role_id)) return false;
+        if (channel && chat_state_store_self_has_role(state, channel->guild_id, role_id)) *mentioned = true;
     }
     return true;
 }
@@ -414,33 +350,29 @@ bool message_mentions_current_member(const ChatStateStore& state, const GatewayC
 bool observe_message_users(MessageEventPump* pump, const GatewayClientEvent& event,
                            ConstSlice<u8> payload) noexcept {
     if (!pump->users || (event.dispatch_kind != GatewayClientDispatchKind::message_create &&
-                         event.dispatch_kind != GatewayClientDispatchKind::message_update)) {
+                         event.dispatch_kind != GatewayClientDispatchKind::message_update))
         return true;
-    }
     if (event.message.author_name_bytes != 0) {
         Utf8View name{};
         if (event.message.author_id == 0 ||
             !gateway_client_event_message_author_name(event, payload, &name) ||
-            !user_store_upsert(pump->users, event.message.author_id, name).ok()) {
+            !user_store_upsert(pump->users, event.message.author_id, name).ok())
             return false;
-        }
     }
     // user_store_set_avatar fails for a user the store does not hold.
     if (event.message.author_avatar_hash_bytes != 0) {
         Utf8View avatar_hash{};
         if (event.message.author_id == 0 ||
             !gateway_client_event_message_author_avatar_hash(event, payload, &avatar_hash) ||
-            !user_store_set_avatar(pump->users, event.message.author_id, avatar_hash)) {
+            !user_store_set_avatar(pump->users, event.message.author_id, avatar_hash))
             return false;
-        }
     }
     for (u32 index = 0; index < event.message.mention_user_count; ++index) {
         u64 user_id = 0;
         Utf8View name{};
         if (!gateway_client_event_message_mention_user_at(event, payload, index, &user_id, &name) ||
-            !user_store_upsert(pump->users, user_id, name).ok()) {
+            !user_store_upsert(pump->users, user_id, name).ok())
             return false;
-        }
     }
     return gateway_client_event_visit_message_snapshot_mention_users(
         event, payload, pump->users, [](void* context, u64 user_id, Utf8View name) noexcept {
@@ -448,31 +380,26 @@ bool observe_message_users(MessageEventPump* pump, const GatewayClientEvent& eve
         });
 }
 
-// Out of line: its role-id array would otherwise join message_event_pump_consume's stack frame.
 __declspec(noinline) bool observe_message_member(MessageEventPump* pump, const GatewayClientEvent& event,
                                                  ConstSlice<u8> payload) noexcept {
     if (!pump->members || !pump->state ||
         (event.dispatch_kind != GatewayClientDispatchKind::message_create &&
          event.dispatch_kind != GatewayClientDispatchKind::message_update) ||
-        (event.message.fields & gateway_message_field_member) == 0) {
+        (event.message.fields & gateway_message_field_member) == 0)
         return true;
-    }
     const ChannelRecord* channel =
         chat_state_store_find_channel(*pump->state, event.message.channel_id);
     if (!channel || channel->guild_id == 0 || event.message.author_id == 0 ||
-        event.message.member_role_count > kGatewayMessageMemberRoleMaximumIds) {
+        event.message.member_role_count > kGatewayMessageMemberRoleMaximumIds)
         return false;
-    }
     u64 roles[kGatewayMessageMemberRoleMaximumIds];
     for (u32 index = 0; index < event.message.member_role_count; ++index) {
-        if (!gateway_client_event_message_member_role_at(event, payload, index, &roles[index])) {
+        if (!gateway_client_event_message_member_role_at(event, payload, index, &roles[index]))
             return false;
-        }
     }
     // The member object is authoritative: an empty nickname means none.
     Utf8View nick{};
-    if (!gateway_client_event_message_member_nick(event, payload, &nick))
-        return false;
+    if (!gateway_client_event_message_member_nick(event, payload, &nick)) return false;
     return guild_member_store_upsert(pump->members, *pump->state, channel->guild_id,
                                              event.message.author_id, nick,
                                              ConstSlice<u64>{roles, event.message.member_role_count}, true,
@@ -482,9 +409,7 @@ __declspec(noinline) bool observe_message_member(MessageEventPump* pump, const G
 
 void merge_invalidation(MessageTimelineInvalidation* destination,
                         const MessageTimelineInvalidation& source) noexcept {
-    if (source.count == 0) {
-        return;
-    }
+    if (source.count == 0) return;
     if (destination->count == 0) {
         *destination = source;
         return;
@@ -499,7 +424,6 @@ void merge_invalidation(MessageTimelineInvalidation* destination,
     destination->scroll_changed = destination->scroll_changed || source.scroll_changed;
 }
 
-// Every refusal of the pump is an apply error with its reason.
 MessageEventPumpConsumeResult consume_error(MessageEventPumpRejectReason reason) noexcept {
     MessageEventPumpConsumeResult result{};
     result.error = MessageEventPumpError::apply;
@@ -520,12 +444,10 @@ bool invalidate_rejected_thread_authority(MessageEventPump* pump, const GatewayC
     return true;
 }
 
-// An event this view has no use for.
 void ignore(MessageEventPumpConsumeResult* result) noexcept {
     result->kind = MessageEventPumpConsumeKind::ignored_dispatch;
 }
 
-// Marks one event rejected for one apply check.
 void reject(MessageEventPumpConsumeResult* result, MessageEventPumpRejectReason reason, u8 detail) noexcept {
     result->kind = MessageEventPumpConsumeKind::rejected;
     result->error = MessageEventPumpError::apply;
@@ -552,17 +474,13 @@ MessageEventPumpConsumeResult consume_voice_states(MessageEventPump* pump, const
         ignore(&result);
         return result;
     }
-    if (payload.count != snapshot.record_count * sizeof(GatewayClientVoiceStateRecord)) {
+    if (payload.count != snapshot.record_count * sizeof(VoiceState)) {
         reject(&result, MessageEventPumpRejectReason::voice_states);
         return result;
     }
-    // Gateway rows share VoiceState's field order.
-    static_assert(sizeof(GatewayClientVoiceStateRecord) == sizeof(VoiceState));
     const u32 revision = pump->voice_states->revision;
-    if (snapshot.replace)
-        voice_state_store_clear_guild(pump->voice_states, snapshot.guild_id);
-    if (pump->state)
-        pump->voice_states->retained_guild = pump->state->selected_guild_id;
+    if (snapshot.replace) voice_state_store_clear_guild(pump->voice_states, snapshot.guild_id);
+    if (pump->state) pump->voice_states->retained_guild = pump->state->selected_guild_id;
     // Overflow at the bound drops rows or evicts other guilds; the store counts them.
     voice_state_store_apply_batch(pump->voice_states, payload);
     result.kind = MessageEventPumpConsumeKind::state_applied;
@@ -570,7 +488,6 @@ MessageEventPumpConsumeResult consume_voice_states(MessageEventPump* pump, const
     return result;
 }
 
-// Out of line: its activity set would otherwise join message_event_pump_consume's stack frame.
 __declspec(noinline) MessageEventPumpConsumeResult consume_presence(MessageEventPump* pump,
                                                                     const GatewayClientEvent& event,
                                                                     ConstSlice<u8> payload) noexcept {
@@ -578,18 +495,18 @@ __declspec(noinline) MessageEventPumpConsumeResult consume_presence(MessageEvent
     const auto& presence = event.presence;
     UserAppearance appearance;
     appearance.fields = 0;
-    UserActivitySet& activities = g_activity_scratch;
+    ConstSlice<u8> activities{};
     u32 appearance_bytes = 0;
     bool valid = presence.user_id != 0 && presence.status <= GatewayClientMemberListStatus::offline;
     bool has_activities = false;
     if (valid && payload.count) {
-        // Appearance record, then the optional activities trailer.
         valid = user_appearance_read_prefix(payload, presence.user_id, presence.guild_id, &appearance,
                                             &appearance_bytes);
         has_activities = valid && appearance_bytes < payload.count;
-        if (has_activities)
-            valid = user_activities_read({payload.data + appearance_bytes, payload.count - appearance_bytes},
-                                         presence.user_id, &activities);
+        if (has_activities) {
+            activities = {payload.data + appearance_bytes, payload.count - appearance_bytes};
+            valid = user_activities_check(activities);
+        }
     } else if (valid)
         valid = user_appearance_read(payload, presence.user_id, presence.guild_id, &appearance);
     if (!valid) {
@@ -617,16 +534,10 @@ __declspec(noinline) MessageEventPumpConsumeResult consume_presence(MessageEvent
     if (pump->users && (payload.count || activity_update || platforms_changed)) {
         const u32 appearance_revision = pump->users->appearance.revision;
         const u32 activity_revision = pump->users->activities.revision;
-        if (payload.count && !user_appearance_upsert(&pump->users->appearance, appearance))
-            return result;
-        if (activity_update) {
-            if (!has_activities) {
-                activities.user_id = presence.user_id;
-                activities.count = 0;
-            }
-            user_activity_apply(&pump->users->activities, activities, presence.guild_id,
+        if (payload.count && !user_appearance_upsert(&pump->users->appearance, appearance)) return result;
+        if (activity_update)
+            user_activity_apply(&pump->users->activities, presence.user_id, activities, presence.guild_id,
                                 presence.status == GatewayClientMemberListStatus::offline);
-        }
         if (appearance_revision != pump->users->appearance.revision ||
             activity_revision != pump->users->activities.revision || platforms_changed) {
             if (!filtered) {
@@ -657,8 +568,7 @@ __declspec(noinline) MessageEventPumpConsumeResult consume_presence(MessageEvent
 
 void observe_message_source(MessageEventPump* pump, const GatewayMessageEvent& message,
                             bool model_applied) noexcept {
-    if (!pump->reaction_source_observe)
-        return;
+    if (!pump->reaction_source_observe) return;
     const auto found = message_store_find(*pump->timeline->store, message.id);
     const auto* record = found.ok() ? message_store_resolve(*pump->timeline->store, found.handle) : nullptr;
     const bool resident = record && record->channel_id == message.channel_id;
@@ -669,12 +579,10 @@ void observe_message_source(MessageEventPump* pump, const GatewayMessageEvent& m
 
 bool observe_message_deletions(MessageEventPump* pump, const GatewayClientEvent& event,
                                ConstSlice<u8> payload) noexcept {
-    if (!pump->reaction_delete_observe)
-        return true;
+    if (!pump->reaction_delete_observe) return true;
     if (event.dispatch_kind == GatewayClientDispatchKind::message_delete) {
         GatewayMessageDeleteEvent message{};
-        if (!gateway_client_event_as_message_delete(event, payload, &message))
-            return false;
+        if (!gateway_client_event_as_message_delete(event, payload, &message)) return false;
         pump->reaction_delete_observe(pump->reaction_observe_context, message.channel_id, message.id);
     } else if (event.dispatch_kind == GatewayClientDispatchKind::message_bulk_delete) {
         GatewayMessageBulkDeleteEvent message{};
@@ -687,18 +595,16 @@ bool observe_message_deletions(MessageEventPump* pump, const GatewayClientEvent&
     return true;
 }
 
-} // namespace event_pump_detail
+}
 
 bool message_event_pump_initialize(MessageEventPump* pump, MessageTimeline* timeline,
                                    Slice<u8> payload_scratch, Slice<u64> bulk_id_scratch,
                                    MessageContentAvailability content_access) noexcept {
     if (!timeline->store || !timeline->list || !payload_scratch.data ||
         payload_scratch.count < kMessageEventPumpPayloadCapacity || !bulk_id_scratch.data ||
-        bulk_id_scratch.count < kGatewayBulkDeleteMaximumIds) {
+        bulk_id_scratch.count < kGatewayBulkDeleteMaximumIds)
         return false;
-    }
-    reserved_bytes_release(&pump->large_payload);
-    reset_value<MessageEventPump>(pump);
+    message_event_pump_reset(pump);
     pump->timeline = timeline;
     pump->payload_scratch = payload_scratch;
     pump->bulk_id_scratch = bulk_id_scratch;
@@ -711,111 +617,12 @@ void message_event_pump_reset(MessageEventPump* pump) noexcept {
     reset_value<MessageEventPump>(pump);
 }
 
-void message_event_pump_set_view_active(MessageEventPump* pump, bool view_active) noexcept {
-    pump->view_active = view_active;
-}
-
 bool message_event_pump_set_state_store(MessageEventPump* pump, ChatStateStore* state,
                                         Slice<u64> guild_id_scratch) noexcept {
-    if (guild_id_scratch.count < state->guild_capacity) {
-        return false;
-    }
+    if (guild_id_scratch.count < state->guild_capacity) return false;
     pump->state = state;
     pump->guild_id_scratch = guild_id_scratch;
     return message_event_pump_synchronize_thread_scope(pump);
-}
-
-void message_event_pump_set_guild_detail_store(MessageEventPump* pump, GuildDetailStore* details) noexcept {
-    pump->guild_details = details;
-}
-
-bool message_event_pump_set_user_store(MessageEventPump* pump, UserStore* users) noexcept {
-    if (!users->records || !users->order || !users->names) {
-        return false;
-    }
-    pump->users = users;
-    return true;
-}
-
-bool message_event_pump_set_member_store(MessageEventPump* pump,
-                                         GuildMemberStore* members) noexcept {
-    if (!members->records || !members->order) {
-        return false;
-    }
-    pump->members = members;
-    return true;
-}
-
-bool message_event_pump_set_voice_state_store(MessageEventPump* pump,
-                                              VoiceStateStore* voice_states) noexcept {
-    if (voice_states && (!voice_states->records.data || voice_states->count > voice_states->records.count))
-        return false;
-    pump->voice_states = voice_states;
-    return true;
-}
-
-bool message_event_pump_set_typing_store(MessageEventPump* pump, TypingStore* typing) noexcept {
-    if (typing && (!typing->records.data || typing->records.count == 0 || typing->count > typing->records.count)) {
-        return false;
-    }
-    pump->typing = typing;
-    return true;
-}
-void message_event_pump_set_create_observer(MessageEventPump* pump, MessageCreateObserveFunction observe,
-                                            void* context) noexcept {
-    pump->message_create_observe = observe;
-    pump->message_create_context = context;
-}
-void message_event_pump_set_read_badge(MessageEventPump* pump, MessageReadBadgeFunction policy,
-                                       void* context) noexcept {
-    pump->read_badge = policy;
-    pump->read_badge_context = context;
-}
-void message_event_pump_set_member_roles_refresh(MessageEventPump* pump,
-                                                 MessageMemberRolesRefreshFunction refresh,
-                                                 void* context) noexcept {
-    pump->member_roles_refresh = refresh;
-    pump->member_roles_refresh_context = context;
-}
-void message_event_pump_set_read_ack_cancel(MessageEventPump* pump, MessageReadAckCancelFunction cancel,
-                                            void* context) noexcept {
-    pump->read_ack_cancel = cancel;
-    pump->read_ack_cancel_context = context;
-}
-void message_event_pump_set_read_token_reset(MessageEventPump* pump,
-                                             MessageReadTokenResetFunction reset) noexcept {
-    pump->read_token_reset = reset;
-}
-
-void message_event_pump_set_poll_observer(MessageEventPump* pump, MessagePollVoteObserveFunction observe,
-                                          void* context) noexcept {
-    pump->poll_vote_observe = observe;
-    pump->poll_vote_context = context;
-}
-void message_event_pump_set_inactive_observer(MessageEventPump* pump, MessageInactiveObserveFunction observe,
-                                              void* context) noexcept {
-    pump->inactive_observe = observe;
-    pump->inactive_observe_context = context;
-}
-void message_event_pump_set_presence_visibility(MessageEventPump* pump, MessagePresenceVisibleFunction visible,
-                                                void* context) noexcept {
-    pump->presence_visible = visible;
-    pump->presence_visible_context = context;
-}
-void message_event_pump_set_reaction_observers(MessageEventPump* pump,
-                                               MessageReactionObserveFunction reaction,
-                                               MessageSourceObserveFunction source,
-                                               MessageDeleteObserveFunction erased,
-                                               void* context) noexcept {
-    pump->reaction_observe = reaction;
-    pump->reaction_source_observe = source;
-    pump->reaction_delete_observe = erased;
-    pump->reaction_observe_context = context;
-}
-void message_event_pump_set_read_ack_observer(MessageEventPump* pump, MessageReadAckObserveFunction observe,
-                                              void* context) noexcept {
-    pump->read_ack_observe = observe;
-    pump->read_ack_observe_context = context;
 }
 
 bool message_event_pump_set_thread_member_store(MessageEventPump* pump,
@@ -830,8 +637,4 @@ bool message_event_pump_set_thread_member_store(MessageEventPump* pump,
     return message_event_pump_synchronize_thread_scope(pump);
 }
 
-void message_event_pump_set_outbox(MessageEventPump* pump, MessageComposerController* outbox) noexcept {
-    pump->outbox = outbox;
 }
-
-} // namespace maicord

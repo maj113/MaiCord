@@ -14,7 +14,6 @@
 #include "maicord/core/time.hpp"
 #include "../../account/account_access.hpp"
 
-
 namespace maicord::app_detail {
 namespace {
 constexpr u64 kPageOwner = 0x4D4149504F4C4C43ull;
@@ -40,7 +39,6 @@ enum : u64 {
 };
 constexpr char kDurationLabels[] = "1 hour\0" "4 hours\0" "8 hours\0" "24 hours\0" "3 days\0" "1 week\0";
 static_assert(name_list_count(kDurationLabels) == kPollDurationCount);
-// The labels the projection hands the scene; the menu lists the same ones.
 Utf8View duration_views[kPollDurationCount];
 
 struct Form : SettingsDialog {
@@ -74,14 +72,8 @@ bool scope_current() noexcept {
     return channel && channel->generation == owner->channel_generation &&
            application_poll_create_available(owner->channel_id);
 }
-bool busy() noexcept {
-    return owner->queued || owner->request_id;
-}
-bool editable() noexcept {
-    return owner && owner->scene.active && !busy();
-}
-
-// Editors ---------------------------------------------------------------
+bool busy() noexcept { return owner->queued || owner->request_id; }
+bool editable() noexcept { return owner && owner->scene.active && !busy(); }
 
 inline Slice<char> editor_storage(u32 index) noexcept {
     auto& d = owner->draft;
@@ -94,7 +86,6 @@ u32 editor_bytes(u32 index) noexcept {
     return !index ? d.question_bytes : index <= kAnswers ? d.answer_bytes[index - 1] : d.emoji_bytes[index - 1 - kAnswers];
 }
 using Editors = SettingsEditors<&owner, editable>;
-// Adopts the draft's bytes after the draft changed underneath the editor.
 void load_editor(u32 index) noexcept {
     const u32 limit = !index               ? kPollQuestionMaximumCodepoints
                       : index <= kAnswers ? kPollAnswerMaximumCodepoints
@@ -103,8 +94,7 @@ void load_editor(u32 index) noexcept {
 }
 void load_editors() noexcept {
     application_composer_text_input_suspend();
-    for (u32 i = 0; i < kEditorCount; ++i)
-        load_editor(i);
+    for (u32 i = 0; i < kEditorCount; ++i) load_editor(i);
 }
 u32 editor_of(u64 control) noexcept {
     if (control == control_question) return 0;
@@ -115,8 +105,6 @@ u32 editor_of(u64 control) noexcept {
     return kEditorCount;
 }
 
-// Projection --------------------------------------------------------------
-
 inline Utf8View numbered(TextBank& bank, Utf8View prefix, u32 number) noexcept {
     const u32 start = bank.used;
     bank.add(prefix);
@@ -124,9 +112,7 @@ inline Utf8View numbered(TextBank& bank, Utf8View prefix, u32 number) noexcept {
     return bank.since(start);
 }
 // kControlCapacity holds every projection.
-void push(const UiSettingsControl& control) noexcept {
-    owner->controls[owner->control_count++] = control;
-}
+void push(const UiSettingsControl& control) noexcept { owner->controls[owner->control_count++] = control; }
 inline Utf8View footer_status(PollDraftIssue issue) noexcept {
     if (owner->request_id || owner->queued) return utf8_literal("Posting poll…");
     if (owner->failed && owner->status.bytes) return owner->status;
@@ -135,8 +121,7 @@ inline Utf8View footer_status(PollDraftIssue issue) noexcept {
     return issue == PollDraftIssue::none ? utf8_literal("Ready to post.") : poll_draft_issue_text(issue);
 }
 bool project() noexcept {
-    if (!owner || !owner->scene.active)
-        return true;
+    if (!owner || !owner->scene.active) return true;
     auto& p = *owner;
     auto& d = p.draft;
     const bool edit = editable();
@@ -144,7 +129,7 @@ bool project() noexcept {
     TextBank bank{p.banks[p.bank_index], sizeof(p.banks[0]), 0};
     p.control_count = 0;
     push({control_question, utf8_literal("Question"), {}, UiSettingsControlKind::edit, edit, false, {}, 0, {},
-          Editors::view(0, control_question, utf8_literal("What do you want to ask?"), edit)});
+          Editors::view(0, control_question, utf8_literal("Your question"), edit)});
     push({control_answers, utf8_literal("Answers"), {}, UiSettingsControlKind::category, true, false, {}, 0, {},
           nullptr});
     for (u32 i = 0; i < d.answer_count; ++i) {
@@ -187,11 +172,7 @@ bool project() noexcept {
     ++p.content.revision;
     return settings_modal_update(p);
 }
-bool repaint() noexcept {
-    return settings_modal_present(project());
-}
-
-// Actions -----------------------------------------------------------------
+bool repaint() noexcept { return settings_modal_present(project()); }
 
 void open_duration_menu(UiRect anchor) noexcept {
     auto& p = *owner;
@@ -206,8 +187,7 @@ void open_duration_menu(UiRect anchor) noexcept {
 }
 void post() noexcept {
     auto& p = *owner;
-    if (busy() || !application_account_connected() || !poll_draft_build(p.draft, &p.poll))
-        return;
+    if (busy() || !application_account_connected() || !poll_draft_build(p.draft, &p.poll)) return;
     const u64 now_ms = clock_unix_milliseconds();
     // A snowflake-shaped nonce, like the official client's; the server deduplicates by it.
     p.nonce = ((now_ms > kSnowflakeEpochMilliseconds ? now_ms - kSnowflakeEpochMilliseconds : now_ms) << 22) |
@@ -219,8 +199,7 @@ void post() noexcept {
     application_composer_text_input_suspend();
 }
 void activate(SettingsLayer*, const SettingsLayerActivation& activation) noexcept {
-    if (!owner)
-        return;
+    if (!owner) return;
     auto& p = *owner;
     const auto target = activation.value.target;
     switch (target.kind) {
@@ -232,26 +211,22 @@ void activate(SettingsLayer*, const SettingsLayerActivation& activation) noexcep
         repaint();
         return;
     case UiSettingsTargetKind::reset:
-        if (busy())
-            return;
+        if (busy()) return;
         poll_draft_reset(&p.draft);
         p.failed = false;
         reset_value(&p.status);
         load_editors();
         repaint();
         return;
-    case UiSettingsTargetKind::control:
-        break;
-    default:
-        return;
+    case UiSettingsTargetKind::control: break;
+    default: return;
     }
     const u64 id = target.control_id;
     if (editor_of(id) != kEditorCount) {
         settings_layer_focus(&p.layer, target);
         return;
     }
-    if (!editable())
-        return;
+    if (!editable()) return;
     if (id == control_add && poll_draft_add_answer(&p.draft)) {
         const u32 added = p.draft.answer_count - 1;
         load_editor(1 + added);
@@ -277,20 +252,15 @@ void choose(SettingsLayer*, u32 action) noexcept {
     repaint();
 }
 bool edited(SettingsLayer*, u64 control) noexcept {
-    if (!owner)
-        return false;
+    if (!owner) return false;
     const u32 index = editor_of(control);
-    if (index == kEditorCount)
-        return false;
+    if (index == kEditorCount) return false;
     // The models edit the draft's own storage; only the lengths follow.
     const u32 bytes = message_composer_text(owner->models[index]).bytes;
     auto& d = owner->draft;
-    if (!index)
-        d.question_bytes = static_cast<u16>(bytes);
-    else if (index <= kAnswers)
-        d.answer_bytes[index - 1] = static_cast<u16>(bytes);
-    else
-        d.emoji_bytes[index - 1 - kAnswers] = static_cast<u8>(bytes);
+    if (!index) d.question_bytes = static_cast<u16>(bytes);
+    else if (index <= kAnswers) d.answer_bytes[index - 1] = static_cast<u16>(bytes);
+    else d.emoji_bytes[index - 1 - kAnswers] = static_cast<u8>(bytes);
     owner->failed = false;
     return true;
 }
@@ -307,18 +277,15 @@ constexpr SettingsLayerHooks kHooks{editor_hook,
                                     settings_hook<repaint>,
                                     nullptr,
                                     settings_hook<editable>};
-} // namespace
+}
 
 bool application_poll_create_available(u64 channel_id) noexcept {
-    if (!g_app.account_ui || !application_thread_actions_channel_sendable(channel_id))
-        return false;
+    if (!g_app.account_ui || !application_thread_actions_channel_sendable(channel_id)) return false;
     const auto* channel = chat_state_store_find_channel(g_app.account_ui->chat_state, channel_id);
     return channel && (!channel->guild_id || permission_has(channel->effective_permissions, kPermissionSendPolls));
 }
 
-bool application_poll_create_active() noexcept {
-    return owner && owner->scene.active;
-}
+bool application_poll_create_active() noexcept { return owner && owner->scene.active; }
 
 bool application_poll_create_open(u64 channel_id) noexcept {
     if (!application_account_available() || !g_app.renderer_ready || g_app.text_form ||
@@ -328,8 +295,7 @@ bool application_poll_create_open(u64 channel_id) noexcept {
     settings_modal_yield();
     if (!owner) {
         owner = settings_modal_allocate<Form>(kHooks);
-        if (!owner)
-            return false;
+        if (!owner) return false;
         for (u32 i = 0; i < kEditorCount; ++i)
             message_composer_initialize(&owner->models[i], editor_storage(i));
         nonce_sequence = clock_monotonic_milliseconds();
@@ -344,18 +310,15 @@ bool application_poll_create_open(u64 channel_id) noexcept {
     p.queued = p.failed = false;
     reset_value(&p.status);
     poll_draft_reset(&p.draft);
-    if (!settings_dialog_begin(p, kPage, utf8_literal("Create poll")))
-        return false;
+    if (!settings_dialog_begin(p, kPage, utf8_literal("Create poll"))) return false;
     load_editors();
-    if (settings_dialog_show(p, kPage, control_question, true, project) && repaint())
-        return true;
+    if (settings_dialog_show(p, kPage, control_question, true, project) && repaint()) return true;
     application_poll_create_close(false);
     return false;
 }
 
 void application_poll_create_close(bool restore_focus) noexcept {
-    if (!owner || !owner->scene.active)
-        return;
+    if (!owner || !owner->scene.active) return;
     settings_modal_suspend(*owner);
     // A queued poll is dropped; one in flight finishes and is discarded.
     owner->queued = false;
@@ -364,35 +327,28 @@ void application_poll_create_close(bool restore_focus) noexcept {
 
 void application_poll_create_release() noexcept {
     application_poll_create_close(false);
-    if (!owner)
-        return;
+    if (!owner) return;
     if (owner->request_id && g_app.account.instance)
         account_module_poll_create(g_app.account.instance, 0, 0, nullptr, owner->request_id);
-    for (auto& model : owner->models)
-        message_composer_release(&model);
+    for (auto& model : owner->models) message_composer_release(&model);
     settings_modal_free(owner);
 }
 
 bool application_poll_create_synchronize() noexcept {
-    if (!owner || !owner->scene.active)
-        return true;
+    if (!owner || !owner->scene.active) return true;
     auto& p = *owner;
     if (!scope_current()) {
         application_poll_create_close(false);
         return true;
     }
-    if (settings_layer_choice_lapsed(p.layer))
-        return repaint();
+    if (settings_layer_choice_lapsed(p.layer)) return repaint();
     return settings_modal_refresh(p);
 }
 
-SettingsLayer* application_poll_create_settings_layer() noexcept {
-    return owner ? &owner->layer : nullptr;
-}
+SettingsLayer* application_poll_create_settings_layer() noexcept { return owner ? &owner->layer : nullptr; }
 
 u64 application_poll_create_next_wake() noexcept {
-    if (!owner || !owner->queued || owner->request_id)
-        return 0;
+    if (!owner || !owner->queued || owner->request_id) return 0;
     return owner->retry_at ? owner->retry_at : 1;
 }
 
@@ -405,8 +361,7 @@ bool application_poll_create_submit(u64 now) noexcept {
     if (sent) {
         const u64 id = application_next_request_id();
         const auto submitted = account_module_poll_create(g_app.account.instance, p.channel_id, p.nonce, &p.poll, id);
-        if (submit_busy(submitted, p.retry_at, now, 50))
-            return true;
+        if (submit_busy(submitted, p.retry_at, now, 50)) return true;
         sent = submitted.ok();
         if (sent) {
             p.request_id = id;
@@ -428,12 +383,10 @@ bool application_poll_create_owns_response(u64 request_id) noexcept {
 }
 
 bool application_poll_create_response(const RestClientResponse& response, Utf8View) noexcept {
-    if (!application_poll_create_owns_response(response.request_id))
-        return false;
+    if (!application_poll_create_owns_response(response.request_id)) return false;
     auto& p = *owner;
     p.request_id = 0;
-    if (!p.scene.active)
-        return true;
+    if (!p.scene.active) return true;
     if (response.succeeded()) {
         // The message itself arrives through the gateway like any other.
         application_poll_create_close();
@@ -446,8 +399,4 @@ bool application_poll_create_response(const RestClientResponse& response, Utf8Vi
                                              : utf8_literal("Discord rejected this poll.");
     return repaint();
 }
-
-u64 application_poll_create_caret_wake() noexcept {
-    return application_poll_create_active() ? settings_layer_next_wake(owner->layer) : 0;
 }
-} // namespace maicord::app_detail

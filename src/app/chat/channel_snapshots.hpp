@@ -1,6 +1,9 @@
 #pragma once
 
 #include "maicord/app/chat/messages/snapshot_cache.hpp"
+#if defined(MAICORD_ACCOUNT_IMAGE)
+#include "maicord/app/account/account_image.hpp"
+#endif
 
 namespace maicord::app_detail {
 
@@ -13,6 +16,12 @@ void application_channel_snapshots_reset() noexcept;
 void application_channel_snapshots_observe(void* context, const GatewayClientEvent& event,
                                            ConstSlice<u8> payload,
                                            MessageContentAvailability availability) noexcept;
+#if defined(MAICORD_ACCOUNT_IMAGE)
+// The pages image (account_image.hpp): the retained pages with the shown channel's coherent window packed in for
+// the file only (it keeps no entry), and at start the pages a loaded image brings back.
+bool application_channel_snapshots_image(u8 page, AccountImage* image) noexcept;
+bool application_channel_snapshots_restore_image(const AccountImage& image, u8* page) noexcept;
+#endif
 
 // A press that waits for its release to open the channel row: request its latest page now.
 void application_channel_prefetch_press(u64 channel_id) noexcept;
@@ -25,4 +34,4 @@ void application_channel_prefetch_skip() noexcept;
 bool application_channel_prefetch_adopt(u64 request_id) noexcept;
 bool application_channel_prefetch_response(const RestClientResponse& response, Utf8View body) noexcept;
 
-} // namespace maicord::app_detail
+}

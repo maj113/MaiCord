@@ -9,6 +9,5 @@ struct ApplicationSearchSourceTicket {
     u32 publication_revision, index;
 };
 static_assert(sizeof(ApplicationSearchSourceTicket) == 16);
-// What a ticket resolves to (search.hpp).
 struct ApplicationSearchSourceView;
-} // namespace maicord::app_detail
+}

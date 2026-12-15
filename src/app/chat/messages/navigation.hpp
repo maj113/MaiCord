@@ -38,4 +38,4 @@ void application_message_navigation_gateway_reset() noexcept;
 // the timeline; unrelated legacy jumps return true and keep their own guards.
 bool application_message_navigation_history_current(u64 request_id, u64 channel_id,
     u64 message_id) noexcept;
-} // namespace maicord::app_detail
+}

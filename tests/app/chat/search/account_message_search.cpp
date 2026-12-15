@@ -1,16 +1,11 @@
 #include "maicord/app/chat/search/account_message_search.hpp"
 #include "../../../support/rest_submit_hook.hpp"
-#include "../../../support/test_output.hpp"
+#include "../../../support/test_check.hpp"
 
 namespace maicord {
 namespace search_transport_test {
 
-u32 failures;
 RestCapture capture;
-
-void check(bool valid, const char* message) noexcept {
-    test_check(&failures, valid, message);
-}
 
 bool target_is(Utf8View expected) noexcept {
     return utf8_equal({reinterpret_cast<const char*>(capture.target), capture.target_bytes}, expected);
@@ -79,5 +74,5 @@ void run() noexcept {
 extern "C" __declspec(noreturn) void WINAPI maicord_account_message_search_test_entry() noexcept {
     maicord::rest_install_capture(maicord::search_transport_test::capture);
     maicord::search_transport_test::run();
-    maicord::test_exit(maicord::search_transport_test::failures, "search account transport");
+    maicord::test_exit(maicord::g_failures, "search account transport");
 }

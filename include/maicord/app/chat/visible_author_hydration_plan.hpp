@@ -52,11 +52,9 @@ inline u32 visible_author_ids(const MessageScene& scene, u64 channel_id, Slice<u
         return 0;
     u32 count = 0;
     const auto append = [&](u64 id) noexcept {
-        if (!id || count == output.count)
-            return;
+        if (!id || count == output.count) return;
         for (u32 i = 0; i < count; ++i)
-            if (output[i] == id)
-                return;
+            if (output[i] == id) return;
         output[count++] = id;
     };
     const auto visible = [&](UiWidgetHandle handle) noexcept {
@@ -68,8 +66,7 @@ inline u32 visible_author_ids(const MessageScene& scene, u64 channel_id, Slice<u
     for (u32 i = 0; i < minimum(scene.count, scene.rows.count); ++i) {
         const auto& row = scene.rows[i];
         const auto* message = message_store_resolve(*scene.timeline->store, row.message);
-        if (!message || message->channel_id != channel_id || message->id != row.message_id)
-            continue;
+        if (!message || message->channel_id != channel_id || message->id != row.message_id) continue;
         // Compact rows name every message inline; cozy rows only a group start.
         if ((!row.grouped || scene.display.compact) && message->delivery == MessageDeliveryState::authoritative &&
             visible(scene.display.compact ? row.content : row.author))
@@ -87,17 +84,13 @@ inline u32 visible_author_ids(const MessageScene& scene, u64 channel_id, Slice<u
 // are shown, so they are pinned and requested like authors. Returns the count.
 inline u32 visible_voice_user_ids(const VoiceStateStore& voice, u64 guild_id, Slice<u64> output,
                                   u32 count) noexcept {
-    if (!guild_id || !output.data || !voice.records.data)
-        return count;
+    if (!guild_id || !output.data || !voice.records.data) return count;
     for (u32 i = 0; i < voice.count && i < voice.records.count && count < output.count; ++i) {
         const auto& state = voice.records[i];
-        if (state.guild_id != guild_id || !state.channel_id || !state.user_id)
-            continue;
+        if (state.guild_id != guild_id || !state.channel_id || !state.user_id) continue;
         bool duplicate = false;
-        for (u32 j = 0; j < count && !duplicate; ++j)
-            duplicate = output[j] == state.user_id;
-        if (!duplicate)
-            output[count++] = state.user_id;
+        for (u32 j = 0; j < count && !duplicate; ++j) duplicate = output[j] == state.user_id;
+        if (!duplicate) output[count++] = state.user_id;
     }
     return count;
 }
@@ -111,8 +104,7 @@ inline bool visible_voice_user_missing(const UserStore& users, const GuildMember
 inline bool visible_author_hydration_plan(VisibleAuthorHydration* owner, u64 guild, u64 channel,
                                           ConstSlice<u64> missing, u64 now_ms,
                                           GatewayGuildMemberRequest* request) noexcept {
-    if (!guild || !channel || (!missing.data && missing.count))
-        return false;
+    if (!guild || !channel || (!missing.data && missing.count)) return false;
     if (owner->guild_id != guild) {
         const u64 not_before = owner->send_not_before_ms, serial = owner->serial;
         reset_value(owner);
@@ -127,8 +119,7 @@ inline bool visible_author_hydration_plan(VisibleAuthorHydration* owner, u64 gui
     request->channel_id = channel;
     for (u32 i = 0; i < missing.count; ++i) {
         const u64 id = missing[i];
-        if (!id)
-            continue;
+        if (!id) continue;
         u64 due = 0;
         for (const auto& entry : owner->cooldowns)
             if (entry.user_id == id) {
@@ -141,26 +132,21 @@ inline bool visible_author_hydration_plan(VisibleAuthorHydration* owner, u64 gui
             continue;
         }
         bool duplicate = false;
-        for (u32 j = 0; j < request->user_count; ++j)
-            duplicate |= request->user_ids[j] == id;
+        for (u32 j = 0; j < request->user_count; ++j) duplicate |= request->user_ids[j] == id;
         if (!duplicate && request->user_count < kGatewayGuildMemberRequestMaximum)
             request->user_ids[request->user_count++] = id;
-        else if (!duplicate)
-            owner->next_at_ms = earliest_deadline(owner->next_at_ms, now_ms + 1'000);
+        else if (!duplicate) owner->next_at_ms = earliest_deadline(owner->next_at_ms, now_ms + 1'000);
     }
-    if (!request->user_count)
-        return false;
+    if (!request->user_count) return false;
     request->nonce = owner->serial + 1;
-    if (!request->nonce)
-        request->nonce = 1;
+    if (!request->nonce) request->nonce = 1;
     return true;
 }
 
 inline void visible_author_hydration_complete(VisibleAuthorHydration* owner,
                                               const GatewayGuildMemberRequest& request, u64 now_ms,
                                               bool admitted) noexcept {
-    if (owner->guild_id != request.guild_id || owner->channel_id != request.channel_id)
-        return;
+    if (owner->guild_id != request.guild_id || owner->channel_id != request.channel_id) return;
     if (!admitted) {
         owner->retry_delay_ms = owner->retry_delay_ms ? minimum(owner->retry_delay_ms * 2u, 8'000u) : 250u;
         owner->retry_at_ms = now_ms + owner->retry_delay_ms;
@@ -184,9 +170,8 @@ inline void visible_author_hydration_complete(VisibleAuthorHydration* owner,
                 break;
             }
         }
-        if (!found)
-            slot = &owner->cooldowns[owner->eviction_cursor++ % kVisibleAuthorCooldownCapacity];
+        if (!found) slot = &owner->cooldowns[owner->eviction_cursor++ % kVisibleAuthorCooldownCapacity];
         *slot = {request.user_ids[i], due};
     }
 }
-} // namespace maicord
+}

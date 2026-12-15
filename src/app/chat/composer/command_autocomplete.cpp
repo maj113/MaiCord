@@ -4,8 +4,7 @@
 namespace maicord {
 void command_autocomplete_cancel(CommandAutocomplete* state) noexcept {
     // An idle state is all zero: only observe leaves idle, with the query and its debounce.
-    if (state->phase == CommandAutocompletePhase::idle)
-        return;
+    if (state->phase == CommandAutocompletePhase::idle) return;
     command_suggestions_release(&state->suggestions);
     reset_value(state);
 }
@@ -23,8 +22,7 @@ bool command_autocomplete_observe(CommandAutocomplete* state, CommandAutocomplet
     return true;
 }
 bool command_autocomplete_begin(CommandAutocomplete* state, u64 nonce, u64 now) noexcept {
-    if (state->phase != CommandAutocompletePhase::debounce || now < state->due_at)
-        return false;
+    if (state->phase != CommandAutocompletePhase::debounce || now < state->due_at) return false;
     state->nonce = nonce;
     state->due_at = 0;
     state->deadline = deadline_after(now, 5000);
@@ -32,8 +30,7 @@ bool command_autocomplete_begin(CommandAutocomplete* state, u64 nonce, u64 now) 
     return true;
 }
 bool command_autocomplete_transport(CommandAutocomplete* state, u64 nonce, bool success) noexcept {
-    if (state->nonce != nonce || state->phase != CommandAutocompletePhase::waiting || success)
-        return false;
+    if (state->nonce != nonce || state->phase != CommandAutocompletePhase::waiting || success) return false;
     state->phase = CommandAutocompletePhase::failed;
     state->deadline = 0;
     return true;
@@ -47,10 +44,9 @@ bool command_autocomplete_accept(CommandAutocomplete* state, Utf8View body, Slic
     return true;
 }
 bool command_autocomplete_tick(CommandAutocomplete* state, u64 now) noexcept {
-    if (state->phase != CommandAutocompletePhase::waiting || now < state->deadline)
-        return false;
+    if (state->phase != CommandAutocompletePhase::waiting || now < state->deadline) return false;
     state->phase = CommandAutocompletePhase::failed;
     state->deadline = 0;
     return true;
 }
-} // namespace maicord
+}

@@ -87,21 +87,9 @@ struct MessageReactionController {
     u32 count;
     u32 revision;
 };
-enum class MessageReactionError : u8 {
-    none,
-    invalid_input,
-    capacity
-};
-enum class MessageReactionCompletion : u8 {
-    success,
-    retry,
-    terminal
-};
-enum class MessageReactionRetryScope : u8 {
-    intent,
-    channel,
-    global
-};
+enum class MessageReactionError : u8 { none, invalid_input, capacity };
+enum class MessageReactionCompletion : u8 { success, retry, terminal };
+enum class MessageReactionRetryScope : u8 { intent, channel, global };
 enum class MessageReactionOutcomeKind : u8 {
     ignored,
     queued,
@@ -127,9 +115,7 @@ struct MessageReactionOutcome {
     MessageReactionOutcomeKind kind;
     MessageReactionError error;
     bool project;
-    constexpr bool ok() const noexcept {
-        return error == MessageReactionError::none;
-    }
+    constexpr bool ok() const noexcept { return error == MessageReactionError::none; }
 };
 bool message_reaction_target_equal(const MessageReactionTarget&, const MessageReactionTarget&) noexcept;
 bool message_reaction_controller_initialize(MessageReactionController*, Slice<MessageReactionIntent>,
@@ -177,4 +163,4 @@ bool message_reaction_controller_expire(MessageReactionController*, u64 now_ms,
 // Actor/READY reset keeps the old in-flight tombstone until its response arrives.
 // Cooldowns belong to the actor and are cleared on a different actor.
 void message_reaction_controller_reset(MessageReactionController*, MessageReactionActor) noexcept;
-} // namespace maicord
+}

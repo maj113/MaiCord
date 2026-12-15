@@ -13,11 +13,9 @@ __declspec(noinline) RestClientSubmitResult submit_body(RestClient* rest,
                                                         ConstSlice<u8> target,
                                                         u64 request_id) noexcept {
     const auto size = forum_post_body_bytes(request);
-    if (!size.ok() || !size.bytes)
-        return {RestClientSubmitError::body_capacity};
+    if (!size.ok() || !size.bytes) return {RestClientSubmitError::body_capacity};
     RequestBodyBank body{size.bytes};
-    if (!body.data)
-        return {RestClientSubmitError::memory};
+    if (!body.data) return {RestClientSubmitError::memory};
     body.used = size.bytes;
     const auto written = forum_post_write_body(request, body.all());
     const auto route =
@@ -28,16 +26,14 @@ __declspec(noinline) RestClientSubmitResult submit_body(RestClient* rest,
     return written.ok() ? rest_client_submit(rest, target, {body.data, written.bytes}, route, request_id, true)
                         : RestClientSubmitResult{RestClientSubmitError::body_capacity};
 }
-} // namespace
+}
 RestClientSubmitResult account_forum_post_submit(RestClient* rest,
                                                  const ForumPostRequest* request,
                                                  u64 request_id) noexcept {
-    if (!forum_post_request_valid(*request))
-        return {RestClientSubmitError::invalid_input};
+    if (!forum_post_request_valid(*request)) return {RestClientSubmitError::invalid_input};
     u8 target[kForumPostMaximumTargetBytes];
     const auto path = forum_post_write_target(*request, {target, sizeof(target)});
-    if (!path.ok())
-        return {RestClientSubmitError::target_capacity};
+    if (!path.ok()) return {RestClientSubmitError::target_capacity};
     if (request->operation != ForumPostOperation::parent_metadata)
         return submit_body(rest, *request, {target, path.bytes}, request_id);
     return rest_client_submit(rest, {target, path.bytes},
@@ -47,4 +43,4 @@ RestClientSubmitResult account_forum_post_submit(RestClient* rest,
                               request_id,
                               false);
 }
-} // namespace maicord
+}

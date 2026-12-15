@@ -1,5 +1,6 @@
 #include "../shell/load_trace.hpp"
 #include "maicord/core/memory.hpp"
+#include "channel_authority.hpp"
 #include "channel_snapshots.hpp"
 
 #include "../account/application_account_module.hpp"
@@ -23,9 +24,7 @@
 namespace maicord::app_detail {
 
 bool synchronize_selected_channel() noexcept {
-    if (!g_app.account_ui) {
-        return true;
-    }
+    if (!g_app.account_ui) return true;
     AccountUiRuntime& ui = *g_app.account_ui;
     ChatStateStore& state = ui.chat_state;
     const u64 now_ms = clock_monotonic_milliseconds();
@@ -35,6 +34,7 @@ bool synchronize_selected_channel() noexcept {
         ui.observed_selection_revision = state.selection_revision;
         return synchronize_member_subscription(now_ms);
     }
+    if (application_shown_channel_restoring(ui)) return true;
     application_video_leave_channel();
     g_app.context_focus = nullptr;
     application_composer_text_input_suspend();
@@ -85,18 +85,32 @@ bool synchronize_selected_channel() noexcept {
         log_write(LogLevel::error, "app", "selected_channel_timeline_reset_failed");
         return false;
     }
-    // A retained window is presented at once; catch-up then fetches only
-    // messages after its newest row and merges them.
     const bool restored = application_channel_snapshot_restore(state.selected_channel_id);
     g_app.message_pump.catchup_required = state.selected_channel_id != 0;
     g_app.message_view.timeline.newer_refetch_required = state.selected_channel_id != 0;
     if (state.selected_channel_id != 0 &&
+#if defined(MAICORD_ACCOUNT_IMAGE)
+        // Before READY or RESUMED settles the start, a retained window came from the account image (or was kept from
+        // one): no Gateway session followed it, so its latest page decides it (message_timeline_reconcile_page).
+        !(restored && g_app.startup_shell_provisional
+              ? message_history_catchup_begin_reconcile(&g_app.message_catchup, &g_app.message_pump,
+                                                        state.selected_channel_id, kMessageHistoryRequestLimit)
+              : message_history_catchup_begin(&g_app.message_catchup, &g_app.message_pump,
+                                              state.selected_channel_id, kMessageHistoryRequestLimit)) &&
+#else
         !message_history_catchup_begin(&g_app.message_catchup, &g_app.message_pump,
                                        state.selected_channel_id, kMessageHistoryRequestLimit) &&
+#endif
         !restored) {
         log_write(LogLevel::error, "app", "selected_channel_catchup_begin_failed");
         return false;
     }
+    // A retained window that holds the channel's last message needs no newer page, as Discord's client reads it.
+    const ChannelRecord* channel = chat_state_store_find_channel(state, state.selected_channel_id);
+    if (channel && channel->last_message_id &&
+        g_app.message_catchup.state == MessageHistoryCatchupState::request_required &&
+        g_app.message_catchup.cursor_after >= channel->last_message_id)
+        message_history_catchup_complete(&g_app.message_catchup, &g_app.message_pump);
     // Commit the observation only after every derived owner accepted the
     // transition, so a transient allocation failure remains retryable.
     ui.active_channel_id = state.selected_channel_id;
@@ -118,4 +132,4 @@ bool synchronize_selected_channel() noexcept {
     return synchronize_member_subscription(now_ms);
 }
 
-} // namespace maicord::app_detail
+}

@@ -4,13 +4,10 @@
 #include "maicord/app/net/rest_client.hpp"
 #include "maicord/core/deadline.hpp"
 
-
 namespace maicord {
 namespace {
 
-inline u64 next_epoch(u64 epoch) noexcept {
-    return epoch + 1;
-}
+inline u64 next_epoch(u64 epoch) noexcept { return epoch + 1; }
 
 ReactionViewerControllerResult failure(ReactionViewerControllerError error, bool changed = false) noexcept {
     return ReactionViewerControllerResult{error, changed, false};
@@ -23,14 +20,12 @@ inline void require_current_page(ReactionViewerController* controller) noexcept 
                             ? ReactionViewerRequestPhase::required
                             : ReactionViewerRequestPhase::idle;
 }
-// A new page or selection: the request is required again, or the one in flight is shown as loading.
 void restart_request(ReactionViewerController* controller) noexcept {
     controller->retry_at_ms = 0;
     controller->retry_attempt = 0;
     if (controller->phase != ReactionViewerRequestPhase::submitted)
         controller->phase = ReactionViewerRequestPhase::required;
-    else
-        reaction_viewer_set_loading(controller->viewer, true);
+    else reaction_viewer_set_loading(controller->viewer, true);
 }
 
 ReactionViewerControllerResult stale_response(ReactionViewerController* controller) noexcept {
@@ -42,9 +37,7 @@ ReactionViewerControllerResult stale_response(ReactionViewerController* controll
 ReactionViewerControllerResult retry_or_fail(ReactionViewerController* controller, u64 now_monotonic_ms,
                                              u64 retry_at_ms,
                                              ReactionViewerControllerError terminal_error) noexcept {
-    if (!controller->viewer->active) {
-        return failure(ReactionViewerControllerError::state);
-    }
+    if (!controller->viewer->active) return failure(ReactionViewerControllerError::state);
     if (controller->retry_attempt < kReactionViewerMaximumRetries) {
         ++controller->retry_attempt;
         if (retry_at_ms == 0) {
@@ -62,7 +55,7 @@ ReactionViewerControllerResult retry_or_fail(ReactionViewerController* controlle
     return failure(terminal_error, true);
 }
 
-} // namespace
+}
 
 void reaction_viewer_controller_initialize(ReactionViewerController* controller, ReactionViewer* viewer,
                                            Slice<ReactionUser> page_users) noexcept {
@@ -79,14 +72,10 @@ ReactionViewerControllerResult reaction_viewer_controller_open(ReactionViewerCon
                                                                const MessageRichStore& rich_store,
                                                                const MessageRichRecord& rich,
                                                                UiRect viewport) noexcept {
-    if (!controller->initialized) {
-        return failure(ReactionViewerControllerError::invalid_input);
-    }
+    if (!controller->initialized) return failure(ReactionViewerControllerError::invalid_input);
     const ReactionViewerResult opened = reaction_viewer_open(controller->viewer, guild_id, channel_id,
                                                              message_id, rich_store, rich, viewport);
-    if (!opened.ok()) {
-        return failure(ReactionViewerControllerError::viewer);
-    }
+    if (!opened.ok()) return failure(ReactionViewerControllerError::viewer);
     controller->epoch = next_epoch(controller->epoch);
     restart_request(controller);
     return ReactionViewerControllerResult{ReactionViewerControllerError::none, opened.changed, false};
@@ -94,31 +83,22 @@ ReactionViewerControllerResult reaction_viewer_controller_open(ReactionViewerCon
 
 ReactionViewerControllerResult reaction_viewer_controller_close(
     ReactionViewerController* controller) noexcept {
-    if (!controller->initialized) {
-        return failure(ReactionViewerControllerError::invalid_input);
-    }
+    if (!controller->initialized) return failure(ReactionViewerControllerError::invalid_input);
     const bool changed = reaction_viewer_close(controller->viewer);
-    if (changed) {
-        controller->epoch = next_epoch(controller->epoch);
-    }
+    if (changed) controller->epoch = next_epoch(controller->epoch);
     controller->retry_at_ms = 0;
     controller->retry_attempt = 0;
-    if (controller->phase != ReactionViewerRequestPhase::submitted) {
+    if (controller->phase != ReactionViewerRequestPhase::submitted)
         controller->phase = ReactionViewerRequestPhase::idle;
-    }
     return ReactionViewerControllerResult{ReactionViewerControllerError::none, changed, false};
 }
 
 ReactionViewerControllerResult reaction_viewer_controller_select(ReactionViewerController* controller,
                                                                  u32 aggregate_index) noexcept {
-    if (!controller->initialized) {
-        return failure(ReactionViewerControllerError::invalid_input);
-    }
+    if (!controller->initialized) return failure(ReactionViewerControllerError::invalid_input);
     const ReactionViewerResult selected =
         reaction_viewer_select_aggregate(controller->viewer, aggregate_index);
-    if (!selected.ok()) {
-        return failure(ReactionViewerControllerError::viewer);
-    }
+    if (!selected.ok()) return failure(ReactionViewerControllerError::viewer);
     if (selected.changed) {
         controller->epoch = next_epoch(controller->epoch);
         restart_request(controller);
@@ -128,27 +108,20 @@ ReactionViewerControllerResult reaction_viewer_controller_select(ReactionViewerC
 
 bool reaction_viewer_controller_prepare_request(ReactionViewerController* controller, u64 now_monotonic_ms,
                                                 ReactionViewerQuery* query) noexcept {
-    if (!controller->initialized || !controller->viewer->active) {
-        return false;
-    }
+    if (!controller->initialized || !controller->viewer->active) return false;
     if (controller->phase == ReactionViewerRequestPhase::retry_wait) {
-        if (controller->retry_at_ms == 0 || now_monotonic_ms < controller->retry_at_ms) {
-            return false;
-        }
+        if (controller->retry_at_ms == 0 || now_monotonic_ms < controller->retry_at_ms) return false;
         controller->phase = ReactionViewerRequestPhase::required;
         controller->retry_at_ms = 0;
     }
     const ReactionViewer& viewer = *controller->viewer;
     if (controller->phase != ReactionViewerRequestPhase::required ||
-        viewer.selected_aggregate >= viewer.aggregate_count) {
+        viewer.selected_aggregate >= viewer.aggregate_count)
         return false;
-    }
     const ReactionViewerAggregate& aggregate = viewer.aggregates[viewer.selected_aggregate];
     const u32 remaining =
         viewer.user_count < viewer.user_capacity ? viewer.user_capacity - viewer.user_count : 0;
-    if (remaining == 0) {
-        return false;
-    }
+    if (remaining == 0) return false;
     *query = ReactionViewerQuery{reaction_viewer_aggregate_name(viewer, viewer.selected_aggregate),
                                  viewer.channel_id,
                                  viewer.message_id,
@@ -163,9 +136,8 @@ bool reaction_viewer_controller_prepare_request(ReactionViewerController* contro
 ReactionViewerControllerResult reaction_viewer_controller_mark_submitted(
     ReactionViewerController* controller, u64 epoch) noexcept {
     if (!controller->initialized || !controller->viewer->active ||
-        controller->phase != ReactionViewerRequestPhase::required || epoch != controller->epoch) {
+        controller->phase != ReactionViewerRequestPhase::required || epoch != controller->epoch)
         return failure(ReactionViewerControllerError::state);
-    }
     controller->request_epoch = epoch;
     controller->phase = ReactionViewerRequestPhase::submitted;
     reaction_viewer_set_loading(controller->viewer, true);
@@ -176,39 +148,31 @@ ReactionViewerControllerResult reaction_viewer_controller_submit_failed(
     ReactionViewerController* controller, u64 now_monotonic_ms) noexcept {
     if (!controller->initialized ||
         (controller->phase != ReactionViewerRequestPhase::submitted &&
-         controller->phase != ReactionViewerRequestPhase::required)) {
+         controller->phase != ReactionViewerRequestPhase::required))
         return failure(ReactionViewerControllerError::state);
-    }
-    if (controller->phase == ReactionViewerRequestPhase::required) {
+    if (controller->phase == ReactionViewerRequestPhase::required)
         controller->request_epoch = controller->epoch;
-    }
-    if (controller->request_epoch != controller->epoch || !controller->viewer->active) {
+    if (controller->request_epoch != controller->epoch || !controller->viewer->active)
         return stale_response(controller);
-    }
     return retry_or_fail(controller, now_monotonic_ms, 0, ReactionViewerControllerError::transport);
 }
 
 ReactionViewerControllerResult reaction_viewer_controller_accept_response(
     ReactionViewerController* controller, const RestClientResponse& response, ConstSlice<u8> body,
     Slice<u32> page_structural_scratch) noexcept {
-    if (!controller->initialized || controller->phase != ReactionViewerRequestPhase::submitted) {
+    if (!controller->initialized || controller->phase != ReactionViewerRequestPhase::submitted)
         return failure(ReactionViewerControllerError::state);
-    }
     controller->last_http_status = response.status_code;
     controller->last_transport_error = response.error;
-    if (controller->request_epoch != controller->epoch || !controller->viewer->active) {
+    if (controller->request_epoch != controller->epoch || !controller->viewer->active)
         return stale_response(controller);
-    }
     const u64 now = clock_monotonic_milliseconds();
-    if (!response.transport_ok()) {
+    if (!response.transport_ok())
         return retry_or_fail(controller, now, 0, ReactionViewerControllerError::transport);
-    }
-    if (response.status_code == 429 && response.retry_at_ms != 0) {
+    if (response.status_code == 429 && response.retry_at_ms != 0)
         return retry_or_fail(controller, now, response.retry_at_ms, ReactionViewerControllerError::http);
-    }
-    if (response.status_code == 408 || response.status_code >= 500) {
+    if (response.status_code == 408 || response.status_code >= 500)
         return retry_or_fail(controller, now, 0, ReactionViewerControllerError::http);
-    }
     if (response.status_code != 200 || !body.data || body.count == 0) {
         controller->phase = ReactionViewerRequestPhase::idle;
         reaction_viewer_set_failed(controller->viewer);
@@ -241,13 +205,10 @@ ReactionViewerControllerResult reaction_viewer_controller_accept_response(
 
 ReactionViewerControllerResult reaction_viewer_controller_request_more(
     ReactionViewerController* controller) noexcept {
-    if (!controller->initialized) {
-        return failure(ReactionViewerControllerError::invalid_input);
-    }
+    if (!controller->initialized) return failure(ReactionViewerControllerError::invalid_input);
     const bool requested = reaction_viewer_request_more(controller->viewer);
-    if (requested && controller->phase == ReactionViewerRequestPhase::idle) {
+    if (requested && controller->phase == ReactionViewerRequestPhase::idle)
         controller->phase = ReactionViewerRequestPhase::required;
-    }
     return ReactionViewerControllerResult{ReactionViewerControllerError::none, requested, false};
 }
 
@@ -257,4 +218,4 @@ u64 reaction_viewer_controller_next_wake_at(const ReactionViewerController& cont
                : 0;
 }
 
-} // namespace maicord
+}

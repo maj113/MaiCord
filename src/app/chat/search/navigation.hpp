@@ -22,4 +22,4 @@ void application_search_navigation_history_response(const RestClientResponse&,
                                                      const MessageHistoryRestResult&) noexcept;
 bool application_search_navigation_history_admission_failed(u64 channel_id, u64 message_id,
                                                             bool busy = false) noexcept;
-} // namespace maicord::app_detail
+}

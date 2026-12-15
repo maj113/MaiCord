@@ -47,7 +47,7 @@ struct ManualReadEcho {
     u16 copies;
 };
 static_assert(sizeof(ManualReadEcho) == 40);
-} // namespace
+}
 struct ApplicationReadState {
     ReadAckController queue;
     StableStorage intents;
@@ -63,7 +63,7 @@ struct ApplicationReadState {
         echo_count;
     bool token_known;
 };
-static_assert(sizeof(ApplicationReadState) == 704);
+static_assert(sizeof(ApplicationReadState) == 640);
 namespace {
 inline bool forum_form_covers_messages() noexcept {
     return g_app.renderer.forum_form && g_app.renderer.forum_form->scene &&
@@ -80,7 +80,6 @@ bool account_live() noexcept {
            !g_app.account.stop_failed && !g_app.login.visible && g_app.plugin_account_scope_serial &&
            g_app.account.status.profile_id && g_app.account_ui->chat_state.self_user_id;
 }
-// The owner was created for the account instance, profile and (given) user now in the app.
 bool actor_matches(const ApplicationReadState& o, u64 user_id) noexcept {
     return o.account_ui == g_app.account_ui && o.account_instance == g_app.account.instance &&
            o.account_serial == g_app.plugin_account_scope_serial &&
@@ -99,8 +98,7 @@ const ChannelRecord* readable_record(const ChannelRecord* c, bool unread) noexce
         return nullptr;
     if (c->guild_id) {
         const auto* guild = chat_state_store_find_guild(state, c->guild_id);
-        if (!guild || guild->unavailable || !c->permissions_resolved)
-            return nullptr;
+        if (!guild || guild->unavailable || !c->permissions_resolved) return nullptr;
     }
     if (unread && channel_is_thread(c->type)) {
         if (!c->thread_archived_known || c->thread_archived || !c->thread_self_joined_known ||
@@ -128,22 +126,18 @@ const ChannelRecord* source_channel(const ApplicationReadState& o, const ReadAct
             !chat_state_store_channel_visible(g_app.account_ui->chat_state, *c))
             return nullptr;
         const auto* guild = chat_state_store_find_guild(g_app.account_ui->chat_state, c->guild_id);
-        if (!guild || guild->unavailable)
-            return nullptr;
+        if (!guild || guild->unavailable) return nullptr;
         if (channel_is_thread(c->type) &&
             (!c->thread_active_known || !c->thread_listed_active || !c->thread_self_joined_known ||
              !c->thread_self_joined || (c->thread_archived_known && c->thread_archived)))
             return nullptr;
-    } else
-        c = readable_record(c, s.manual);
+    } else c = readable_record(c, s.manual);
     return c && c->generation == s.channel_generation ? c : nullptr;
 }
 // source_channel, and for a message action also its resident boundary message.
 bool source_current(const ApplicationReadState& o, const ReadActionSource& s) noexcept {
-    if (!source_channel(o, s))
-        return false;
-    if (!s.message_target)
-        return true;
+    if (!source_channel(o, s)) return false;
+    if (!s.message_target) return true;
     if (message_store_find_record(g_app.message_view.store, s.message_id)) {
         const auto* record = message_store_resolve(g_app.message_view.store, s.handle);
         return record && record->id == s.message_id && record->channel_id == s.channel_id &&
@@ -158,8 +152,7 @@ bool source_current(const ApplicationReadState& o, const ReadActionSource& s) no
 ReadActionSource* action(ApplicationReadState& o, u64 channel) noexcept {
     auto* values = stable_storage_data<ReadActionSource>(o.actions);
     for (u32 i = 0; i < o.action_count; ++i)
-        if (values[i].channel_id == channel)
-            return values + i;
+        if (values[i].channel_id == channel) return values + i;
     return nullptr;
 }
 void erase_action(ApplicationReadState& o, u64 channel) noexcept {
@@ -167,32 +160,27 @@ void erase_action(ApplicationReadState& o, u64 channel) noexcept {
     for (u32 i = 0; i < o.action_count; ++i)
         if (values[i].channel_id == channel) {
             values[i] = values[--o.action_count];
-            SecureZeroMemory(values + o.action_count, sizeof(*values));
             return;
         }
 }
 void erase_echo(ApplicationReadState& o, u32 index) noexcept {
     auto* values = stable_storage_data<ManualReadEcho>(o.echoes);
     values[index] = values[--o.echo_count];
-    SecureZeroMemory(values + o.echo_count, sizeof(*values));
 }
 bool has_echo(const ApplicationReadState& o, u64 channel) noexcept {
     const auto* values = stable_storage_data<ManualReadEcho>(o.echoes);
     for (u32 i = 0; i < o.echo_count; ++i)
-        if (values[i].channel_id == channel)
-            return true;
+        if (values[i].channel_id == channel) return true;
     return false;
 }
 bool has_pending(const ApplicationReadState& o, u64 channel) noexcept {
     for (u32 i = 0; i < o.queue.count; ++i)
-        if (o.queue.pending[i].channel_id == channel)
-            return true;
+        if (o.queue.pending[i].channel_id == channel) return true;
     return false;
 }
 void prune_action(ApplicationReadState& o, u64 channel) noexcept {
     const auto* retained = action(o, channel);
-    if (retained && retained->scoped)
-        return;
+    if (retained && retained->scoped) return;
     if (!has_pending(o, channel) && !has_echo(o, channel) && o.selected_manual.channel_id != channel)
         erase_action(o, channel);
 }
@@ -202,8 +190,7 @@ bool action_capacity(ApplicationReadState& o, u64 channel) noexcept {
 }
 void store_action(ApplicationReadState& o, const ReadActionSource& source) noexcept {
     auto* value = action(o, source.channel_id);
-    if (!value)
-        value = stable_storage_data<ReadActionSource>(o.actions) + o.action_count++;
+    if (!value) value = stable_storage_data<ReadActionSource>(o.actions) + o.action_count++;
     *value = source;
 }
 void clear_manual_failure(ApplicationReadState& o, u64 channel = 0) noexcept {
@@ -211,14 +198,12 @@ void clear_manual_failure(ApplicationReadState& o, u64 channel = 0) noexcept {
         const bool visible = o.failed_manual.channel_id != 0;
         reset_value(&o.failed_manual);
         application_message_mutation_notice_clear(ApplicationMessageMutationKind::mark_unread, channel);
-        if (visible)
-            refresh_message_composer_ui();
+        if (visible) refresh_message_composer_ui();
     }
 }
 void project(ApplicationReadState& o, const ReadActionSource& source) noexcept {
     const auto* c = source_channel(o, source);
-    if (!c)
-        return;
+    if (!c) return;
     if (source.manual) {
         // Mute/block/mention suppression inputs are not retained in this cache.
         // Preserve the existing count as an incomplete estimate, never emit a guessed wire count.
@@ -243,8 +228,7 @@ void project(ApplicationReadState& o, const ReadActionSource& source) noexcept {
 }
 void maintain_selected(ApplicationReadState& o) noexcept {
     const auto source = o.selected_manual;
-    if (!source.channel_id)
-        return;
+    if (!source.channel_id) return;
     const auto* c = source_channel(o, source);
     if (!c || g_app.account_ui->chat_state.selected_channel_id != source.channel_id ||
         !c->read_auto_ack_suppressed) {
@@ -252,25 +236,18 @@ void maintain_selected(ApplicationReadState& o) noexcept {
         prune_action(o, source.channel_id);
         return;
     }
-    if (c->last_read_message_id != source.cursor)
-        project(o, source);
+    if (c->last_read_message_id != source.cursor) project(o, source);
 }
 ApplicationReadState* ensure_owner() noexcept {
-    if (g_app.read_state)
-        return g_app.read_state;
-    if (!account_live())
-        return nullptr;
+    if (g_app.read_state) return g_app.read_state;
+    if (!account_live()) return nullptr;
     auto* owner = static_cast<ApplicationReadState*>(
         commit_pages(sizeof(ApplicationReadState)));
-    if (!owner)
-        return nullptr;
-    if (!stable_storage_initialize(&owner->intents, kReadAckMaximumIntents, 0, sizeof(ReadAckIntent),
-                                   alignof(ReadAckIntent)) ||
-        !stable_storage_initialize(&owner->token, kMessageAckMaximumBodyBytes, 0, 1, 1) ||
-        !stable_storage_initialize(&owner->actions, kReadAckMaximumIntents, 0, sizeof(ReadActionSource),
-                                   alignof(ReadActionSource)) ||
-        !stable_storage_initialize(&owner->echoes, kReadAckMaximumIntents, 0, sizeof(ManualReadEcho),
-                                   alignof(ManualReadEcho)) ||
+    if (!owner) return nullptr;
+    if (!stable_storage_initialize(&owner->intents, kReadAckMaximumIntents, 0, sizeof(ReadAckIntent)) ||
+        !stable_storage_initialize(&owner->token, kMessageAckMaximumBodyBytes, 0, 1) ||
+        !stable_storage_initialize(&owner->actions, kReadAckMaximumIntents, 0, sizeof(ReadActionSource)) ||
+        !stable_storage_initialize(&owner->echoes, kReadAckMaximumIntents, 0, sizeof(ManualReadEcho)) ||
         !read_ack_controller_initialize(
             &owner->queue, {stable_storage_data<ReadAckIntent>(owner->intents), kReadAckMaximumIntents},
             &owner->intents)) {
@@ -299,8 +276,6 @@ u32 viewed_day() noexcept {
     return static_cast<u32>(minimum<u64>(day, ~u32{0}));
 }
 void clear_token(ApplicationReadState& owner) noexcept {
-    if (owner.token_bytes)
-        SecureZeroMemory(owner.token.arena.base, owner.token_bytes);
     owner.token_bytes = 0;
     owner.token_known = false;
     ++owner.token_generation;
@@ -319,18 +294,14 @@ void retire_channel(ApplicationReadState& o, u64 channel_id, bool own_activity) 
     }
     read_ack_controller_cancel(&o.queue, channel_id);
     erase_action(o, channel_id);
-    if (o.selected_manual.channel_id == channel_id)
-        reset_value(&o.selected_manual);
+    if (o.selected_manual.channel_id == channel_id) reset_value(&o.selected_manual);
     clear_manual_failure(o, channel_id);
-    if (retain_read)
-        store_action(o, read);
+    if (retain_read) store_action(o, read);
     application_scoped_read_superseded(channel_id, retain_read ? read.serial : 0);
     if (!c)
         for (u32 i = 0; i < o.echo_count;) {
-            if (stable_storage_data<ManualReadEcho>(o.echoes)[i].channel_id == channel_id)
-                erase_echo(o, i);
-            else
-                ++i;
+            if (stable_storage_data<ManualReadEcho>(o.echoes)[i].channel_id == channel_id) erase_echo(o, i);
+            else ++i;
         }
 }
 u64 predecessor(u64 channel, u64 message) noexcept {
@@ -339,8 +310,7 @@ u64 predecessor(u64 channel, u64 message) noexcept {
     if (store.records && store.order && store.count <= store.capacity) {
         for (u32 i = 0; i < store.count; ++i) {
             const u32 slot = store.order[i];
-            if (slot >= store.capacity)
-                continue;
+            if (slot >= store.capacity) continue;
             const auto& record = store.records[slot];
             if (record.occupied && record.channel_id == channel &&
                 record.delivery == MessageDeliveryState::authoritative && record.id < message &&
@@ -348,8 +318,7 @@ u64 predecessor(u64 channel, u64 message) noexcept {
                 previous = record.id;
         }
     }
-    if (previous)
-        return previous;
+    if (previous) return previous;
     const u64 timestamp = message >> 22;
     return timestamp ? (timestamp - 1) << 22 : 0;
 }
@@ -361,8 +330,7 @@ u32 mentions_after(u64 channel, u64 cursor) noexcept {
         return 0;
     for (u32 i = 0; i < store.count; ++i) {
         const u32 slot = store.order[i];
-        if (slot >= store.capacity)
-            continue;
+        if (slot >= store.capacity) continue;
         const auto& record = store.records[slot];
         // A message with a cached badge decision (live CREATE) uses it; otherwise the raw mention flag.
         const u8 badge = (record.presentation_flags & message_presentation_read_badge_known)
@@ -381,8 +349,7 @@ void manual_failed(ApplicationReadState& o, const ReadActionSource& source,
         !scoped(o))
         return;
     const auto* c = chat_state_store_find_channel(g_app.account_ui->chat_state, source.channel_id);
-    if (!c || c->generation != source.channel_generation)
-        return;
+    if (!c || c->generation != source.channel_generation) return;
     o.failed_manual = source;
     application_message_mutation_notice_begin(ApplicationMessageMutationKind::mark_unread,
                                               source.channel_id, source.message_id);
@@ -401,14 +368,12 @@ void manual_failed(ApplicationReadState& o, const ReadActionSource& source, u16 
 void abandon(ApplicationReadState& o, u64 channel_id, const ReadActionSource* captured, bool manual,
              u16 status) noexcept {
     read_ack_controller_cancel(&o.queue, channel_id);
-    if (manual && captured)
-        manual_failed(o, *captured, status);
+    if (manual && captured) manual_failed(o, *captured, status);
     if (captured && captured->scoped)
         application_scoped_read_individual_result(channel_id, captured->serial, false, false);
 }
 bool queue_manual(ApplicationReadState& o, ReadActionSource source) noexcept {
-    if (!source_current(o, source) || !action_capacity(o, source.channel_id))
-        return false;
+    if (!source_current(o, source) || !action_capacity(o, source.channel_id)) return false;
     ReadAckIntent desired{};
     desired.channel_id = source.channel_id;
     desired.message_id = source.cursor;
@@ -416,22 +381,20 @@ bool queue_manual(ApplicationReadState& o, ReadActionSource source) noexcept {
     // As the client counts: resident messages after the boundary that carry a mention badge.
     desired.mention_count_known = true;
     desired.mention_count = mentions_after(source.channel_id, source.cursor);
-    if (!read_ack_controller_queue(&o.queue, desired, clock_monotonic_milliseconds(), true))
-        return false;
+    if (!read_ack_controller_queue(&o.queue, desired, clock_monotonic_milliseconds(), true)) return false;
     source.serial = ++o.action_serial;
     source.attempts = 0;
     store_action(o, source);
     clear_manual_failure(o);
     application_scoped_read_superseded(source.channel_id, source.serial);
     project(o, source);
-    if (g_app.account_ui->chat_state.selected_channel_id == source.channel_id)
-        o.selected_manual = source;
+    if (g_app.account_ui->chat_state.selected_channel_id == source.channel_id) o.selected_manual = source;
     application_message_mutation_notice_begin(ApplicationMessageMutationKind::mark_unread,
                                               source.channel_id, source.message_id);
     refresh_message_composer_ui();
     return synchronize_navigation_view();
 }
-} // namespace
+}
 
 void application_read_state_activity() noexcept {
     g_app.read_last_activity_ms = clock_monotonic_milliseconds();
@@ -445,7 +408,7 @@ bool automatic_ack_visible() noexcept {
     if (read_surfaces_blocked() ||
         (g_app.renderer.quick_switcher_scene && g_app.renderer.quick_switcher_scene->active) ||
         application_search_read_blocked() || application_pinned_messages_read_blocked() ||
-        (g_app.renderer.call_scene && g_app.renderer.call_scene->active && !g_app.renderer.call_scene->chat_open))
+        (g_app.renderer.call_scene && ui_call_scene_covers_chat(*g_app.renderer.call_scene)))
         return false;
     const auto* pane =
         ui_scene_node(g_app.shell_scene, UiSemantic::message_view);
@@ -470,8 +433,7 @@ bool automatic_ack_visible() noexcept {
         g_app.message_pump.resync_required,
         false,
         false};
-    if (!read_ack_automatic_eligible(visibility))
-        return false;
+    if (!read_ack_automatic_eligible(visibility)) return false;
     const u64 now = clock_monotonic_milliseconds();
     const bool locally_idle =
         !g_app.read_last_activity_ms ||
@@ -481,22 +443,19 @@ bool automatic_ack_visible() noexcept {
     // The rest of the visibility passed above: only the idle and manual-suppression parts remain.
     return !locally_idle || platform_settings_read().system_idle_ms < 600'000;
 }
-} // namespace
+}
 bool application_read_state_eligible() noexcept {
-    if (!automatic_ack_visible())
-        return false;
+    if (!automatic_ack_visible()) return false;
     const auto* channel = chat_state_store_find_channel(
         g_app.account_ui->chat_state, g_app.account_ui->chat_state.selected_channel_id);
     return !channel || !channel->read_auto_ack_suppressed;
 }
 void application_read_state_ready() noexcept {
-    if (!g_app.read_state || !g_app.account_ui)
-        return;
+    if (!g_app.read_state || !g_app.account_ui) return;
     auto& owner = *g_app.read_state;
     const auto& ui = *g_app.account_ui;
     const bool same_actor = actor_matches(owner, owner.user_id);
-    if (same_actor && owner.read_generation == ui.read_state_store.generation)
-        return;
+    if (same_actor && owner.read_generation == ui.read_state_store.generation) return;
     read_ack_controller_reset(&owner.queue);
     clear_token(owner);
     if (!same_actor) {
@@ -509,10 +468,6 @@ void application_read_state_ready() noexcept {
     owner.account_instance = g_app.account.instance;
     owner.account_serial = g_app.plugin_account_scope_serial;
     owner.profile_id = g_app.account.status.profile_id;
-    if (owner.action_count)
-        SecureZeroMemory(owner.actions.arena.base, owner.action_count * sizeof(ReadActionSource));
-    if (owner.echo_count)
-        SecureZeroMemory(owner.echoes.arena.base, owner.echo_count * sizeof(ManualReadEcho));
     owner.action_count = owner.echo_count = 0;
     reset_value(&owner.submitted_manual);
     reset_value(&owner.selected_manual);
@@ -521,24 +476,20 @@ void application_read_state_ready() noexcept {
     application_scoped_read_reset();
 }
 bool application_read_state_mark(u64 channel_id, bool immediate) noexcept {
-    if (!account_live())
-        return false;
+    if (!account_live()) return false;
     auto& state = g_app.account_ui->chat_state;
     const auto* channel = chat_state_store_find_channel(state, channel_id);
     if (!channel || !channel_is_message_capable(channel->type) ||
         !chat_state_store_channel_visible(state, *channel) ||
         !(channel->actions & channel_action_read_history))
         return false;
-    if (!channel->last_message_id)
-        return true;
+    if (!channel->last_message_id) return true;
     application_read_state_ready();
     auto* owner = ensure_owner();
-    if (!owner)
-        return false;
+    if (!owner) return false;
     const bool tracked = action(*owner, channel_id) || has_echo(*owner, channel_id);
     const bool clears_failure = owner->failed_manual.channel_id != 0;
-    if (tracked && !action_capacity(*owner, channel_id))
-        return false;
+    if (tracked && !action_capacity(*owner, channel_id)) return false;
     const u32 flags = channel_is_thread(channel->type) ? 2u : channel->guild_id ? 1u : 0u;
     ReadAckIntent desired{channel_id, channel->last_message_id, viewed_day(), flags, 0};
     // The client sends flags only when they differ from the value the server holds.
@@ -555,10 +506,8 @@ bool application_read_state_mark(u64 channel_id, bool immediate) noexcept {
         source.serial = ++owner->action_serial;
         store_action(*owner, source);
         application_scoped_read_superseded(channel_id, source.serial);
-    } else if (clears_failure)
-        ++owner->action_serial;
-    if (owner->selected_manual.channel_id == channel_id)
-        reset_value(&owner->selected_manual);
+    } else if (clears_failure) ++owner->action_serial;
+    if (owner->selected_manual.channel_id == channel_id) reset_value(&owner->selected_manual);
     clear_manual_failure(*owner, (tracked || clears_failure) ? 0 : channel_id);
     if (!read_state_mark_local(&state, channel_id, desired.message_id, desired.last_viewed,
                                        desired.flags))
@@ -566,8 +515,7 @@ bool application_read_state_mark(u64 channel_id, bool immediate) noexcept {
     return synchronize_navigation_view();
 }
 bool application_read_state_message_unread_available(u64 message_id) noexcept {
-    if (!account_live() || !message_id)
-        return false;
+    if (!account_live() || !message_id) return false;
     const auto* record = application_message_record(message_id);
     return record && record->delivery == MessageDeliveryState::authoritative &&
            readable(record->channel_id, true) && record->channel_id == g_app.account_ui->active_channel_id;
@@ -578,18 +526,15 @@ bool application_read_state_channel_unread_available(u64 channel_id) noexcept {
            c->last_read_message_id >= c->last_message_id;
 }
 bool application_read_state_mark_message_unread(u64 message_id) noexcept {
-    if (!application_read_state_message_unread_available(message_id))
-        return false;
+    if (!application_read_state_message_unread_available(message_id)) return false;
     application_read_state_ready();
     auto* o = ensure_owner();
-    if (!o)
-        return false;
+    if (!o) return false;
     const auto found = message_store_find(g_app.message_view.store, message_id);
     const auto* record =
         found.ok() ? message_store_resolve(g_app.message_view.store, found.handle) : nullptr;
     const auto* c = record ? readable(record->channel_id, true) : nullptr;
-    if (!c)
-        return false;
+    if (!c) return false;
     ReadActionSource source{};
     source.channel_id = c->id;
     source.channel_generation = c->generation;
@@ -601,15 +546,12 @@ bool application_read_state_mark_message_unread(u64 message_id) noexcept {
     return queue_manual(*o, source);
 }
 bool application_read_state_mark_channel_unread(u64 channel_id) noexcept {
-    if (!application_read_state_channel_unread_available(channel_id))
-        return false;
+    if (!application_read_state_channel_unread_available(channel_id)) return false;
     application_read_state_ready();
     auto* o = ensure_owner();
-    if (!o)
-        return false;
+    if (!o) return false;
     const auto* c = readable(channel_id, true);
-    if (!c)
-        return false;
+    if (!c) return false;
     ReadActionSource source{};
     source.channel_id = c->id;
     source.channel_generation = c->generation;
@@ -624,17 +566,13 @@ bool application_read_state_channel_unread_retry_available(u64 channel_id) noexc
            source_current(*o, o->failed_manual);
 }
 bool application_read_state_retry_channel_unread(u64 channel_id) noexcept {
-    if (!application_read_state_channel_unread_retry_available(channel_id))
-        return false;
+    if (!application_read_state_channel_unread_retry_available(channel_id)) return false;
     return queue_manual(*g_app.read_state, g_app.read_state->failed_manual);
 }
 bool application_read_state_observe() noexcept {
     application_read_state_ready();
-    if (g_app.read_state)
-        maintain_selected(*g_app.read_state);
-    // The checks below cover the selected channel's suppression that eligible() adds.
-    if (!automatic_ack_visible())
-        return true;
+    if (g_app.read_state) maintain_selected(*g_app.read_state);
+    if (!automatic_ack_visible()) return true;
     const auto& state = g_app.account_ui->chat_state;
     const auto* channel = chat_state_store_find_channel(state, state.selected_channel_id);
     if (!channel || channel->read_auto_ack_suppressed || !channel->last_message_id ||
@@ -648,8 +586,7 @@ u64 application_read_state_next_wake() noexcept {
         g_app.message_history_request_owner != MessageHistoryRequestOwner::none)
         return 0;
     u64 due = 0;
-    if (!read_ack_controller_next_due(g_app.read_state->queue, &due))
-        return 0;
+    if (!read_ack_controller_next_due(g_app.read_state->queue, &due)) return 0;
     return maximum<u64>(due ? due : 1, g_app.read_state->submit_retry_at_ms);
 }
 bool application_read_state_submit(u64 request_id, u64 now_ms) noexcept {
@@ -660,8 +597,7 @@ bool application_read_state_submit(u64 request_id, u64 now_ms) noexcept {
         return false;
     auto& owner = *g_app.read_state;
     ReadAckIntent intent{};
-    if (!read_ack_controller_peek_due(owner.queue, now_ms, &intent))
-        return false;
+    if (!read_ack_controller_peek_due(owner.queue, now_ms, &intent)) return false;
     auto* captured = action(owner, intent.channel_id);
     const auto* channel = captured && captured->scoped
                               ? source_channel(owner, *captured)
@@ -673,11 +609,8 @@ bool application_read_state_submit(u64 request_id, u64 now_ms) noexcept {
         prune_action(owner, intent.channel_id);
         return false;
     }
-    // First ordinary ACKs also need owned echo evidence. Reserve before any
-    // the request is queued; marking alone keeps the idle footprint small.
     if (!captured) {
-        if (!action_capacity(owner, intent.channel_id))
-            return false;
+        if (!action_capacity(owner, intent.channel_id)) return false;
         ReadActionSource source{};
         source.channel_id = intent.channel_id;
         source.channel_generation = channel->generation;
@@ -723,11 +656,9 @@ bool application_read_state_submit(u64 request_id, u64 now_ms) noexcept {
         }
         return false;
     }
-    if (!read_ack_controller_admit(&owner.queue, intent, request_id, &owner.ticket))
-        return false;
+    if (!read_ack_controller_admit(&owner.queue, intent, request_id, &owner.ticket)) return false;
     auto* latest = action(owner, intent.channel_id);
-    if (latest->attempts != 255)
-        ++latest->attempts;
+    if (latest->attempts != 255) ++latest->attempts;
     owner.submitted_manual = *latest;
     application_read_state_echo_admitted({&proof, 1}, request_id);
     owner.submitted_user_id = owner.user_id;
@@ -738,8 +669,7 @@ bool application_read_state_submit(u64 request_id, u64 now_ms) noexcept {
 }
 bool application_read_state_response(const RestClientResponse& response, const u8* body, u32 bytes,
                                      u64 now_ms) noexcept {
-    if (!g_app.read_state || !g_app.account_ui)
-        return true;
+    if (!g_app.read_state || !g_app.account_ui) return true;
     // A same-actor response may arrive after READY canceled its queued request.
     // Apply its server-confirmed minimum before changing that epoch.
     const bool same_actor = actor_matches(*g_app.read_state, g_app.read_state->submitted_user_id);
@@ -768,8 +698,7 @@ bool application_read_state_response(const RestClientResponse& response, const u
                                          kMessageHistoryObjectStructuralCount},
                                         &decoded) &&
             decoded.token_known) {
-            if (decoded.token_null)
-                clear_token(owner);
+            if (decoded.token_null) clear_token(owner);
             else {
                 const auto count = json_string_decode_utf8(decoded.token, {});
                 if ((count.ok() || count.error == JsonStringDecodeError::output_too_small) &&
@@ -782,11 +711,9 @@ bool application_read_state_response(const RestClientResponse& response, const u
                         owner.token_bytes = copied.bytes;
                         owner.token_known = true;
                     }
-                } else
-                    log_write(LogLevel::warning, "read", "ack_token_capacity");
+                } else log_write(LogLevel::warning, "read", "ack_token_capacity");
             }
-        } else
-            log_write(LogLevel::warning, "read", "ack_response_decode");
+        } else log_write(LogLevel::warning, "read", "ack_response_decode");
     }
     const auto* current_action = manual ? action(owner, source.channel_id) : nullptr;
     const bool latest_manual = current_action && current_action->serial == source.serial && current_action->manual;
@@ -816,8 +743,7 @@ bool application_read_state_response(const RestClientResponse& response, const u
     read_ack_controller_complete(&owner.queue, owner.ticket, outcome, retry ? retry_due : 0);
     if (source.scoped)
         application_scoped_read_individual_result(source.channel_id, source.serial, success, retry);
-    if (!success)
-        log_u64(LogLevel::warning, "read", "ack_http_status", response.status_code);
+    if (!success) log_u64(LogLevel::warning, "read", "ack_http_status", response.status_code);
     if (latest_manual) {
         if (success) {
             project(owner, source);
@@ -825,26 +751,22 @@ bool application_read_state_response(const RestClientResponse& response, const u
             application_message_mutation_notice_succeeded(ApplicationMessageMutationKind::mark_unread,
                                                           source.channel_id, source.message_id);
             refresh_message_composer_ui();
-        } else if (!retry)
-            manual_failed(owner, source, response);
+        } else if (!retry) manual_failed(owner, source, response);
         prune_action(owner, source.channel_id);
         synchronize_navigation_view();
         application_request_frame();
-    } else if (!manual)
-        prune_action(owner, completed_channel);
+    } else if (!manual) prune_action(owner, completed_channel);
     return true;
 }
 void application_read_state_cancel(void*, u64 channel_id) noexcept {
     auto* o = g_app.read_state;
-    if (!o)
-        return;
+    if (!o) return;
     retire_channel(*o, channel_id, true);
 }
 void application_read_state_ack_observed(void*, u64 channel_id, u64 cursor, bool manual) noexcept {
     application_read_state_ready();
     auto* o = g_app.read_state;
-    if (!o || !scoped(*o))
-        return;
+    if (!o || !scoped(*o)) return;
     auto* latest = action(*o, channel_id);
     const auto* channel = chat_state_store_find_channel(g_app.account_ui->chat_state, channel_id);
     auto* echoes = stable_storage_data<ManualReadEcho>(o->echoes);
@@ -853,18 +775,15 @@ void application_read_state_ack_observed(void*, u64 channel_id, u64 cursor, bool
     for (u32 i = 0; channel && i < o->echo_count; ++i)
         if (echoes[i].channel_id == channel_id && echoes[i].channel_generation == channel->generation &&
             echoes[i].cursor == cursor && echoes[i].serial < matched_serial) {
-            if (echoes[i].manual != manual)
-                continue;
+            if (echoes[i].manual != manual) continue;
             matched = i;
             matched_serial = echoes[i].serial;
         }
     if (matched != ~u32{0}) {
         const bool superseded =
             latest && matched_serial < latest->serial && source_channel(*o, *latest);
-        if (echoes[matched].copies > 1)
-            --echoes[matched].copies;
-        else
-            erase_echo(*o, matched);
+        if (echoes[matched].copies > 1) --echoes[matched].copies;
+        else erase_echo(*o, matched);
         if (superseded) {
             const auto source = *latest;
             project(*o, source);
@@ -885,12 +804,10 @@ void application_read_state_ack_observed(void*, u64 channel_id, u64 cursor, bool
     retire_channel(*o, channel_id, false);
 }
 void application_read_state_reset_token(void*) noexcept {
-    if (g_app.read_state)
-        clear_token(*g_app.read_state);
+    if (g_app.read_state) clear_token(*g_app.read_state);
 }
 void application_read_state_release(Application& application) noexcept {
-    if (!application.read_state)
-        return;
+    if (!application.read_state) return;
     clear_token(*application.read_state);
     stable_storage_release(&application.read_state->intents);
     stable_storage_release(&application.read_state->token);
@@ -907,8 +824,7 @@ bool application_read_state_scoped_prepare(ConstSlice<ReadScopeTarget> targets, 
         return false;
     application_read_state_ready();
     auto* o = ensure_owner();
-    if (!o)
-        return false;
+    if (!o) return false;
     u32 actions = o->action_count, pending = o->queue.count, echoes = o->echo_count;
     for (u32 i = 0; i < targets.count; ++i) {
         const auto& t = targets[i];
@@ -916,14 +832,11 @@ bool application_read_state_scoped_prepare(ConstSlice<ReadScopeTarget> targets, 
         source.channel_id = t.channel_id;
         source.channel_generation = t.generation;
         source.scoped = true;
-        if (!source_channel(*o, source) || t.outbound != (t.message_id != 0))
-            return false;
-        if (!action(*o, t.channel_id))
-            ++actions;
+        if (!source_channel(*o, source) || t.outbound != (t.message_id != 0)) return false;
+        if (!action(*o, t.channel_id)) ++actions;
         if (t.outbound) {
             ++echoes;
-            if (individual && !has_pending(*o, t.channel_id))
-                ++pending;
+            if (individual && !has_pending(*o, t.channel_id)) ++pending;
         }
     }
     if (actions > kReadAckMaximumIntents || pending > kReadAckMaximumIntents ||
@@ -945,15 +858,11 @@ bool application_read_state_scoped_commit(ConstSlice<ReadScopeTarget> targets, b
     u32 required_actions = o->action_count, required_pending = o->queue.count,
         required_echoes = o->echo_count;
     for (u32 i = 0; i < targets.count; ++i) {
-        if (!targets[i].channel_id || targets[i].outbound != (targets[i].message_id != 0))
-            return false;
+        if (!targets[i].channel_id || targets[i].outbound != (targets[i].message_id != 0)) return false;
         for (u32 j = 0; j < i; ++j)
-            if (targets[j].channel_id == targets[i].channel_id)
-                return false;
-        if (!action(*o, targets[i].channel_id))
-            ++required_actions;
-        if (targets[i].outbound)
-            ++required_echoes;
+            if (targets[j].channel_id == targets[i].channel_id) return false;
+        if (!action(*o, targets[i].channel_id)) ++required_actions;
+        if (targets[i].outbound) ++required_echoes;
         if (individual && targets[i].outbound && !has_pending(*o, targets[i].channel_id))
             ++required_pending;
     }
@@ -965,8 +874,7 @@ bool application_read_state_scoped_commit(ConstSlice<ReadScopeTarget> targets, b
         source.channel_id = targets[i].channel_id;
         source.channel_generation = targets[i].generation;
         source.scoped = true;
-        if (!source_channel(*o, source))
-            return false;
+        if (!source_channel(*o, source)) return false;
     }
     const u32 viewed = viewed_day();
     for (u32 i = 0; i < targets.count; ++i) {
@@ -981,8 +889,7 @@ bool application_read_state_scoped_commit(ConstSlice<ReadScopeTarget> targets, b
         source.scoped = true;
         store_action(*o, source);
         application_scoped_read_superseded(t.channel_id, source.serial);
-        if (o->selected_manual.channel_id == t.channel_id)
-            reset_value(&o->selected_manual);
+        if (o->selected_manual.channel_id == t.channel_id) reset_value(&o->selected_manual);
         if (individual && t.outbound) {
             ReadAckIntent intent{t.channel_id, t.message_id, viewed, flags, 0};
             const auto* current = chat_state_store_find_channel(g_app.account_ui->chat_state, t.channel_id);
@@ -999,25 +906,21 @@ bool application_read_state_scoped_commit(ConstSlice<ReadScopeTarget> targets, b
 }
 bool application_read_state_action_current(u64 channel_id, u64 serial) noexcept {
     auto* o = g_app.read_state;
-    if (!o || !serial || !scoped(*o))
-        return false;
+    if (!o || !serial || !scoped(*o)) return false;
     const auto* latest = action(*o, channel_id);
     return latest && latest->serial == serial && source_channel(*o, *latest);
 }
 void application_read_state_scoped_cancel(u64 channel_id, u64 serial) noexcept {
     auto* o = g_app.read_state;
-    if (!o || !serial)
-        return;
+    if (!o || !serial) return;
     const auto* current = action(*o, channel_id);
-    if (!current || !current->scoped || current->serial != serial)
-        return;
+    if (!current || !current->scoped || current->serial != serial) return;
     read_ack_controller_cancel(&o->queue, channel_id);
     erase_action(*o, channel_id);
 }
 bool application_read_state_echo_prepare(ConstSlice<ApplicationReadEchoProof> proofs) noexcept {
     auto* o = g_app.read_state;
-    if (!o || !scoped(*o))
-        return false;
+    if (!o || !scoped(*o)) return false;
     u32 required = o->echo_count;
     const auto* entries = stable_storage_data<ManualReadEcho>(o->echoes);
     for (u32 i = 0; i < proofs.count; ++i) {
@@ -1025,19 +928,16 @@ bool application_read_state_echo_prepare(ConstSlice<ApplicationReadEchoProof> pr
             action(*o, proofs[i].channel_id)->cursor != proofs[i].cursor)
             return false;
         for (u32 j = 0; j < i; ++j)
-            if (proofs[j].channel_id == proofs[i].channel_id)
-                return false;
+            if (proofs[j].channel_id == proofs[i].channel_id) return false;
         bool found = false;
         for (u32 j = 0; j < o->echo_count; ++j)
             if (entries[j].channel_id == proofs[i].channel_id &&
                 entries[j].serial == proofs[i].action_serial && entries[j].cursor == proofs[i].cursor) {
-                if (entries[j].copies == 65535)
-                    return false;
+                if (entries[j].copies == 65535) return false;
                 found = true;
                 break;
             }
-        if (!found)
-            ++required;
+        if (!found) ++required;
     }
     return required <= kReadAckMaximumIntents &&
            (!required || stable_storage_reserve(&o->echoes, required));
@@ -1045,13 +945,11 @@ bool application_read_state_echo_prepare(ConstSlice<ApplicationReadEchoProof> pr
 void application_read_state_echo_admitted(ConstSlice<ApplicationReadEchoProof> proofs,
                                           u64 request_id) noexcept {
     auto* o = g_app.read_state;
-    if (!o || !request_id)
-        return;
+    if (!o || !request_id) return;
     auto* entries = stable_storage_data<ManualReadEcho>(o->echoes);
     for (u32 i = 0; i < proofs.count; ++i) {
         const auto* latest = action(*o, proofs[i].channel_id);
-        if (!latest || latest->serial != proofs[i].action_serial)
-            continue;
+        if (!latest || latest->serial != proofs[i].action_serial) continue;
         ManualReadEcho* found{};
         for (u32 j = 0; j < o->echo_count; ++j)
             if (entries[j].channel_id == proofs[i].channel_id &&
@@ -1074,8 +972,7 @@ void application_read_state_echo_admitted(ConstSlice<ApplicationReadEchoProof> p
 }
 void application_read_state_echo_rejected(u64 request_id) noexcept {
     auto* o = g_app.read_state;
-    if (!o)
-        return;
+    if (!o) return;
     auto* entries = stable_storage_data<ManualReadEcho>(o->echoes);
     for (u32 i = 0; i < o->echo_count;) {
         if (entries[i].request_id != request_id) {
@@ -1085,8 +982,7 @@ void application_read_state_echo_rejected(u64 request_id) noexcept {
         if (entries[i].copies > 1) {
             --entries[i].copies;
             ++i;
-        } else
-            erase_echo(*o, i);
+        } else erase_echo(*o, i);
     }
 }
-} // namespace maicord::app_detail
+}

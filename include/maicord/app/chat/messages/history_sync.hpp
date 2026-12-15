@@ -12,10 +12,7 @@ bool message_history_observe_page(UserStore* users, GuildMemberStore* members,
 bool message_history_apply_mention_flags(MessageTimeline* timeline, const ChatStateStore* state,
                                          ConstSlice<GatewayMessageEvent> messages) noexcept;
 
-enum class MessageHistoryDirection : u8 {
-    older,
-    newer,
-};
+enum class MessageHistoryDirection : u8 { older, newer };
 
 enum class MessageHistoryApplyError : u8 {
     none,
@@ -46,9 +43,7 @@ struct MessageHistoryApplyResult {
     // Page messages already in the window.
     u32 resident;
 
-    constexpr bool ok() const noexcept {
-        return error == MessageHistoryApplyError::none;
-    }
+    constexpr bool ok() const noexcept { return error == MessageHistoryApplyError::none; }
 };
 
 // Applies one already-decoded, newest-to-oldest page with at most two list
@@ -82,14 +77,7 @@ enum class MessageHistoryCatchupState : u8 {
     paused,
 };
 
-enum class MessageHistoryCatchupFailure : u8 {
-    none,
-    transport,
-    http_status,
-    rate_limited,
-    decode,
-    apply,
-};
+enum class MessageHistoryCatchupFailure : u8 { none, transport, http_status, rate_limited, decode, apply };
 
 struct MessageHistoryCatchup {
     u64 channel_id;
@@ -107,19 +95,36 @@ struct MessageHistoryCatchup {
     // The last applied page answered a latest query and was short and
     // nonempty: it holds the channel's first message.
     bool latest_short;
+#if defined(MAICORD_ACCOUNT_IMAGE)
+    // The next page is a latest page that decides the resident window (message_timeline_reconcile_page): a window
+    // that no Gateway session followed (the account image's) or that a new session may have missed changes of.
+    bool reconcile;
+    // The window's newest authoritative message when the reconcile began. The page decides every row up to it, also
+    // above the page's own newest message: a deleted newest message is not one that arrived while the page was asked.
+    u64 reconcile_through;
+#endif
 };
 
 bool message_history_catchup_begin(MessageHistoryCatchup* catchup, MessageEventPump* pump, u64 channel_id,
                                    u32 request_limit) noexcept;
+// The resident window holds the channel's newest message: the catch-up ends with nothing to ask for.
+void message_history_catchup_complete(MessageHistoryCatchup* catchup, MessageEventPump* pump) noexcept;
+#if defined(MAICORD_ACCOUNT_IMAGE)
+// A catch-up whose first query is the latest page, reconciled with the resident window whatever the reading position.
+bool message_history_catchup_begin_reconcile(MessageHistoryCatchup* catchup, MessageEventPump* pump, u64 channel_id,
+                                             u32 request_limit) noexcept;
+#endif
 bool message_history_catchup_take_query(MessageHistoryCatchup* catchup,
                                         MessageHistoryQuery* query) noexcept;
 bool message_history_catchup_tick(MessageHistoryCatchup* catchup, u64 now_ms) noexcept;
 bool message_history_catchup_fail(MessageHistoryCatchup* catchup,
                                   MessageHistoryCatchupFailure failure) noexcept;
+// channel_last_message_id: the channel's last message as the Gateway reported it, 0 when unknown. A full page that
+// holds it ends the catch-up.
 MessageHistoryApplyResult message_history_catchup_apply_page(
     MessageHistoryCatchup* catchup, MessageEventPump* pump, const MessageHistoryPage& page,
-    ConstSlice<GatewayMessageEvent> messages,
-    MessageContentAvailability empty_content_availability) noexcept;
+    ConstSlice<GatewayMessageEvent> messages, MessageContentAvailability empty_content_availability,
+    u64 channel_last_message_id) noexcept;
 
 enum class MessageHistoryOlderState : u8 {
     idle,
@@ -180,11 +185,7 @@ MessageHistoryApplyResult message_history_older_apply_page(
     ConstSlice<GatewayMessageEvent> messages,
     MessageContentAvailability empty_content_availability) noexcept;
 
-enum class MessageHistoryRestDisposition : u8 {
-    applied,
-    retry_scheduled,
-    failed,
-};
+enum class MessageHistoryRestDisposition : u8 { applied, retry_scheduled, failed };
 
 enum class MessageHistoryRestError : u8 {
     none,
@@ -196,12 +197,7 @@ enum class MessageHistoryRestError : u8 {
     apply,
 };
 
-enum class AttachmentRefreshState : u8 {
-    idle,
-    request_required,
-    awaiting_response,
-    waiting_retry,
-};
+enum class AttachmentRefreshState : u8 { idle, request_required, awaiting_response, waiting_retry };
 
 struct AttachmentRefresh {
     u64 channel_id;
@@ -219,6 +215,7 @@ struct MessageHistoryDecodeScratch {
     Slice<GatewayMessageNamedUser> mention_users;
     MessageHistoryRichScratch rich;
     u32 maximum_depth;
+    u64 self_user_id; // the account's (decode_message_history_page)
 };
 
 struct ReplyReferenceRefresh {
@@ -243,9 +240,7 @@ struct MessageHistoryRestResult {
     MessageHistoryRestDisposition disposition;
     MessageHistoryRestError error;
 
-    constexpr bool accepted() const noexcept {
-        return error == MessageHistoryRestError::none;
-    }
+    constexpr bool accepted() const noexcept { return error == MessageHistoryRestError::none; }
 };
 
 MessageHistoryRestResult message_history_reply_accept_rest(
@@ -316,4 +311,4 @@ MessageHistoryRestResult message_history_older_accept_rest(
     Utf8View body, const MessageHistoryDecodeScratch& scratch,
     MessageContentAvailability empty_content_availability, u64 now_ms) noexcept;
 
-} // namespace maicord
+}

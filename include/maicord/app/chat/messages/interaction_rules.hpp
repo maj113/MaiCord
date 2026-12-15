@@ -4,7 +4,6 @@
 
 namespace maicord {
 
-// Composer text commands, applied just before a send.
 enum class ComposerTextCommandKind : u8 {
     none,
     rewrite,    // output holds the replacement content (/shrug, /tableflip, /unflip, /me)
@@ -63,4 +62,4 @@ Utf8View connection_notice_text(ConnectionNoticeState state) noexcept;
 inline constexpr u32 kSlowmodeLabelBytes = 32;
 u32 slowmode_label_format(u64 remaining_ms, Slice<char> output) noexcept;
 
-} // namespace maicord
+}

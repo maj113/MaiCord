@@ -67,19 +67,13 @@ struct MessageSnapshotCaptureInput {
     bool speculative;
 };
 
-enum class MessageSnapshotRestoreStatus : u8 {
-    restored,
-    missing,
-    gap,
-    failed,
-};
+enum class MessageSnapshotRestoreStatus : u8 { restored, missing, gap, failed };
 
 struct MessageSnapshotRestoreResult {
     u64 older_cursor;
     u32 count;
     MessageSnapshotRestoreStatus status;
     bool older_exhausted;
-    bool live_edge;
 };
 
 // Allocates nothing; the pool is reserved on the first capture.
@@ -88,8 +82,7 @@ void message_snapshot_cache_initialize(MessageSnapshotCache* cache, u32 budget_b
 void message_snapshot_cache_release(MessageSnapshotCache* cache) noexcept;
 void message_snapshot_cache_drop(MessageSnapshotCache* cache, u64 channel_id) noexcept;
 // Drops every snapshot whose channel the predicate rejects.
-void message_snapshot_cache_prune(MessageSnapshotCache* cache, bool (*keep)(void*, u64 channel_id),
-                                  void* context) noexcept;
+void message_snapshot_cache_prune(MessageSnapshotCache* cache, bool (*keep)(u64 channel_id)) noexcept;
 const MessageSnapshotEntry* message_snapshot_cache_find(const MessageSnapshotCache& cache,
                                                         u64 channel_id) noexcept;
 u32 message_snapshot_cache_count(const MessageSnapshotCache& cache) noexcept;
@@ -149,4 +142,4 @@ bool channel_prefetch_adopt(ChannelPrefetch* prefetch, u64 request_id, u64 chann
 // True when the finished request is still wanted (latest press or recently replaced).
 bool channel_prefetch_complete(ChannelPrefetch* prefetch, u64 request_id, u64 now_ms) noexcept;
 
-} // namespace maicord
+}

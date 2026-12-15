@@ -26,11 +26,10 @@ struct UnreadBannerProjection {
 };
 UnreadBannerProjection unread_banner_project(const UnreadBannerInput&) noexcept;
 
-// Plain Escape in the timeline/composer: what a consumer should do, if anything.
 struct UnreadEscapePlan {
     bool mark_read, jump_to_present;
     constexpr bool any() const noexcept { return mark_read || jump_to_present; }
 };
 UnreadEscapePlan unread_banner_escape_plan(const UnreadBannerInput&) noexcept;
 
-} // namespace maicord
+}

@@ -22,4 +22,4 @@ bool application_private_header_activate() noexcept;
 void application_private_header_popout(bool show) noexcept;
 inline constexpr u64 kPrivateHeaderAccessItem = 0x5048'4944'454e'5459ull;
 void application_private_header_access(UiAccessWidgetInfo* info) noexcept;
-} // namespace maicord::app_detail
+}

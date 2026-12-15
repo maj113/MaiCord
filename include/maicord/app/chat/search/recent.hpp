@@ -32,4 +32,4 @@ bool search_recent_path(u64 profile_id, wchar_t* path, u32 capacity) noexcept;
 bool search_recent_load_file(const wchar_t* path, SearchRecentList*) noexcept;
 bool search_recent_save_file(const wchar_t* path, const SearchRecentList&) noexcept;
 
-} // namespace maicord
+}

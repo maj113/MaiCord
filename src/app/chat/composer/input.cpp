@@ -1,6 +1,7 @@
 #include "../../guild/community.hpp"
 #include "../../account/account_presentation.hpp"
 #include "../../shell/overlay_input.hpp"
+#include "../../shell/content_input.hpp"
 #include "attachments.hpp"
 #include "commands.hpp"
 #include "../../media/picker.hpp"
@@ -9,6 +10,7 @@
 #include "edit_menu.hpp"
 #include "text_input.hpp"
 #include "../../shell/click_count.hpp"
+#include "../channel_follow.hpp"
 #include "../messages/history.hpp"
 #include "../messages/send.hpp"
 #include "../../shell/state.hpp"
@@ -46,16 +48,17 @@ UiPoint dip_point(const WindowEvent& event) noexcept {
 }
 
 bool activate_composer_control(MessageComposerControl control) noexcept {
-    if (application_voice_message_activate(control))
-        return true;
+    // An announcement channel's Send is its Follow button: the picker opens over it.
+    if (control == MessageComposerControl::send && g_app.message_composer_scene.follow != MessageComposerFollow::none) {
+        const auto* button = message_composer_scene_layout_node(g_app.message_composer_scene, control);
+        return button && application_channel_follow_open(button->rectangle);
+    }
+    if (application_voice_message_activate(control)) return true;
     if (control == MessageComposerControl::plugin_slot)
         return activate_plugin_slot(message_composer_scene_focused_plugin_slot(g_app.message_composer_scene));
-    if (control == MessageComposerControl::add_attachment)
-        return application_attachment_add_menu();
-    if (control == MessageComposerControl::attachments)
-        return application_manage_attachments();
-    if (control == MessageComposerControl::send)
-        return queue_message_send() && pump_message_history();
+    if (control == MessageComposerControl::add_attachment) return application_attachment_add_menu();
+    if (control == MessageComposerControl::attachments) return application_manage_attachments();
+    if (control == MessageComposerControl::send) return queue_message_send() && pump_message_history();
     if (control == MessageComposerControl::gif)
         return application_media_picker_open(UiMediaPickerKind::gif);
     if (control == MessageComposerControl::sticker)
@@ -64,26 +67,37 @@ bool activate_composer_control(MessageComposerControl control) noexcept {
         return application_media_picker_open(UiMediaPickerKind::emoji);
     if (control == MessageComposerControl::reply_mention || control == MessageComposerControl::cancel_reply)
         return application_reply_draft_activate(control);
-    if (control == MessageComposerControl::command_close)
-        return application_commands_close();
+    if (control == MessageComposerControl::command_close) return application_commands_close();
     return false;
 }
 
+#if defined(MAICORD_TOUCH_SHELL)
+// On a touch screen the reply bar jumps to the message it answers, as Discord's mobile app does (its mention toggle and
+// close keep their own actions).
+bool jump_to_reply(float x, float y) noexcept {
+    const MessageComposerReplySnapshot reply = application_reply_draft();
+    const UiLayoutNode* bar =
+        ui_widget_manager_layout_node(g_app.message_composer_scene.widgets, g_app.message_composer_scene.reply);
+    return reply.message_id && bar && ui_rect_contains(bar->rectangle, x, y) &&
+           application_navigate_known_message(reply.channel_id, reply.message_id);
+}
+#endif
+
 // The edit holds the pointer while a selection drags; without the capture the selection ends at once.
 void begin_composer_pointer_capture() noexcept {
+    if (!ui_widget_manager_capture(&g_app.message_composer_scene.widgets, g_app.message_composer_scene.edit))
+        return;
     application_capture_pointer();
     g_app.message_composer_pointer_selection = application_pointer_captured();
     if (!g_app.message_composer_pointer_selection)
         ui_widget_manager_capture(&g_app.message_composer_scene.widgets, ui_widget_invalid_handle());
 }
 
-} // namespace
+}
 
 void end_message_composer_pointer_selection() noexcept {
     ui_widget_manager_capture(&g_app.message_composer_scene.widgets, ui_widget_invalid_handle());
-    if (!g_app.message_composer_pointer_selection) {
-        return;
-    }
+    if (!g_app.message_composer_pointer_selection) return;
     g_app.message_composer_pointer_selection = false;
     if (g_app.account_ui && !g_app.message_edit.editor_active) {
         const MessageComposerControllerResult committed =
@@ -103,27 +117,43 @@ void release_message_composer_focus() noexcept {
     reset_message_composer_caret_timing(false);
 }
 
-bool handle_composer_click(const WindowEvent& event) noexcept {
-    if (!g_app.account_ui || g_app.login.visible || !g_app.message_composer_scene.active) {
-        return false;
+void take_message_composer_focus() noexcept {
+    if (!g_app.message_composer.focused) {
+        g_app.message_composer.focused = true;
+        ++g_app.message_composer.revision;
     }
+    message_composer_scene_focus_edit(&g_app.message_composer_scene);
+    g_app.context_focus = &g_app.message_composer_scene.widgets;
+}
+
+bool handle_composer_click(const WindowEvent& event) noexcept {
+    if (!g_app.account_ui || g_app.login.visible || !g_app.message_composer_scene.active) return false;
     const i32 client_x = static_cast<short>(event.pointer.x);
     const i32 client_y = static_cast<short>(event.pointer.y);
     const auto [x, y] = dip_point(event);
     const MessageComposerControl hit = message_composer_scene_hit_test(g_app.message_composer_scene, x, y);
+#if defined(MAICORD_TOUCH_SHELL)
+    // A touch screen: there context menus open as sheets at every width.
+    const bool touch = g_app.popup_scene.sheets;
+#else
+    constexpr bool touch = false;
+#endif
     if (hit == MessageComposerControl::none) {
-        if (g_app.message_composer.focused) {
+#if defined(MAICORD_TOUCH_SHELL)
+        if (jump_to_reply(x, y)) return true;
+#endif
+        // On a touch screen a tap beside the composer (the messages) keeps the field's focus and the keyboard, as in
+        // Discord's app; a page or a sheet that takes the place of the chat takes the focus (touch_text_focus_leaves).
+        if (!touch && g_app.message_composer.focused) {
             release_message_composer_focus();
             refresh_message_composer_ui();
         }
         return false;
     }
     // The recording bar replaces the editor: a click plays or pauses the preview.
-    if (hit == MessageComposerControl::edit && application_voice_message_bar_click())
-        return true;
+    if (hit == MessageComposerControl::edit && application_voice_message_bar_click()) return true;
     // A server waiting for its rules opens them instead of the editor.
-    if (hit == MessageComposerControl::edit && application_guild_community_composer_press())
-        return true;
+    if (hit == MessageComposerControl::edit && application_guild_community_composer_press()) return true;
     if (hit == MessageComposerControl::edit) {
         u32 position = g_app.message_composer.caret;
         // A layout rebuild and a pointer message can cross during resize/DPI
@@ -143,30 +173,17 @@ bool handle_composer_click(const WindowEvent& event) noexcept {
                                   &caret))
             selection = clicks == 1 ? message_composer_set_selection(&g_app.message_composer, anchor, caret)
                                     : message_composer_select_range(&g_app.message_composer, anchor, caret);
-        if (selection == MessageComposerResult::invalid_input) {
-            return false;
-        }
-        const bool focus_changed = !g_app.message_composer.focused;
-        g_app.message_composer.focused = true;
-        message_composer_scene_focus_edit(&g_app.message_composer_scene);
-        g_app.context_focus = &g_app.message_composer_scene.widgets;
-        if (focus_changed) {
-            ++g_app.message_composer.revision;
-        }
-        // A changed selection commits the draft as every edit does.
-        if (selection != MessageComposerResult::changed)
-            reset_message_composer_caret_timing(true);
+        if (selection == MessageComposerResult::invalid_input) return false;
+        take_message_composer_focus();
+        if (selection != MessageComposerResult::changed) reset_message_composer_caret_timing(true);
         if (selection == MessageComposerResult::changed ? !composer_apply_result(selection)
                                                         : !refresh_message_composer_ui())
             return false;
-        if (composing ||
-            !ui_widget_manager_capture(&g_app.message_composer_scene.widgets, g_app.message_composer_scene.edit))
-            return true;
-        begin_composer_pointer_capture();
+        if (!composing) begin_composer_pointer_capture();
         return true;
     }
     if (hit == MessageComposerControl::attachments &&
-        message_composer_scene_attachment_row(g_app.message_composer_scene) == message_composer_attachment_row_strip) {
+        message_composer_scene_attachment_row(g_app.message_composer_scene) != message_composer_attachment_row_none) {
         const auto tile = message_composer_scene_attachment_hit(g_app.message_composer_scene, x, y);
         if (tile.part != UiComposerAttachmentPart::none && !application_attachment_strip_activate(tile))
             log_write(LogLevel::warning, "ui", "attachment_strip_action_failed");
@@ -174,7 +191,20 @@ bool handle_composer_click(const WindowEvent& event) noexcept {
     }
     if (hit == MessageComposerControl::plugin_slot)
         return activate_plugin_slot(message_composer_scene_plugin_slot(g_app.message_composer_scene, x, y));
-    if (focus_message_composer_control(hit) && !activate_composer_control(hit)) {
+    // On a touch screen Send and the reply's mention toggle leave the focus on the field, so the keyboard stays up
+    // (Discord). The press gave the button the focus (ui_button_pointer_target): the edit takes it back before the
+    // control acts, or the field would lose its text input and the keyboard would go down. On a touch screen the emoji
+    // button gives the focus to the field: the expression keyboard docks in the soft keyboard's place and holds the
+    // keyboard over it, and an emoji put in must find the same field (another field would end the hold and raise the
+    // keyboard). Elsewhere the picker is a popover: the button takes the focus, so the field does not raise the
+    // keyboard when it closes.
+    const bool keep_field =
+        touch && (hit == MessageComposerControl::send || hit == MessageComposerControl::reply_mention);
+    const bool docked = touch && hit == MessageComposerControl::emoji;
+    const auto focus = docked ? MessageComposerControl::edit : hit;
+    if (keep_field) message_composer_scene_focus_edit(&g_app.message_composer_scene);
+    if (keep_field ? !activate_composer_control(hit)
+                   : focus_message_composer_control(focus) && !activate_composer_control(hit)) {
         log_write(LogLevel::warning, "ui", "composer_control_action_failed");
         refresh_message_composer_ui();
     }
@@ -182,22 +212,16 @@ bool handle_composer_click(const WindowEvent& event) noexcept {
 }
 
 bool handle_composer_double_click(const WindowEvent& event) noexcept {
-    if (!g_app.account_ui || g_app.login.visible || !g_app.message_composer_scene.active) {
-        return false;
-    }
+    if (!g_app.account_ui || g_app.login.visible || !g_app.message_composer_scene.active) return false;
     const i32 client_x = static_cast<short>(event.pointer.x);
     const i32 client_y = static_cast<short>(event.pointer.y);
     const auto [x, y] = dip_point(event);
-    if (message_composer_scene_hit_test(g_app.message_composer_scene, x, y) != MessageComposerControl::edit) {
+    if (message_composer_scene_hit_test(g_app.message_composer_scene, x, y) != MessageComposerControl::edit)
         return false;
-    }
     u32 position = g_app.message_composer.caret;
-    if (!renderer_message_composer_edit_hit_test(g_app.renderer, client_x, client_y, &position)) {
+    if (!renderer_message_composer_edit_hit_test(g_app.renderer, client_x, client_y, &position))
         return true;
-    }
-    g_app.message_composer.focused = true;
-    message_composer_scene_focus_edit(&g_app.message_composer_scene);
-    g_app.context_focus = &g_app.message_composer_scene.widgets;
+    take_message_composer_focus();
     const u8 clicks = application_click_count(event, &g_app.message_composer_scene, x, y, true);
     const bool composing = application_composer_text_input_composing();
     u32 anchor = 0, caret = 0;
@@ -205,21 +229,14 @@ bool handle_composer_double_click(const WindowEvent& event) noexcept {
                                g_app.message_composer.anchor, composing, &g_app.composer_pointer_unit, &anchor,
                                &caret))
         return true;
-    if (!composer_apply_result(message_composer_select_range(&g_app.message_composer, anchor, caret))) {
+    if (!composer_apply_result(message_composer_select_range(&g_app.message_composer, anchor, caret)))
         return false;
-    }
-    // The drag that follows extends by whole words from this one.
-    if (!ui_widget_manager_capture(&g_app.message_composer_scene.widgets,
-                                   g_app.message_composer_scene.edit))
-        return true;
     begin_composer_pointer_capture();
     return true;
 }
 
 bool handle_composer_drag(const WindowEvent& event) noexcept {
-    if (!g_app.message_composer_pointer_selection) {
-        return false;
-    }
+    if (!g_app.message_composer_pointer_selection) return false;
     if (!input_held(event)) {
         end_message_composer_pointer_selection();
         return true;
@@ -233,9 +250,8 @@ bool handle_composer_drag(const WindowEvent& event) noexcept {
     }
     u32 position = g_app.message_composer.caret;
     if (!renderer_message_composer_edit_hit_test(g_app.renderer, static_cast<short>(event.pointer.x),
-                                                 static_cast<short>(event.pointer.y), &position)) {
+                                                 static_cast<short>(event.pointer.y), &position))
         return true;
-    }
     u32 anchor = 0, caret = 0;
     if (!ui_text_pointer_drag(message_composer_text(g_app.message_composer), g_app.composer_pointer_unit, position,
                               application_composer_text_input_composing(), &anchor, &caret))
@@ -250,20 +266,15 @@ bool handle_composer_drag(const WindowEvent& event) noexcept {
     }
     if (selected == MessageComposerResult::changed) {
         reset_message_composer_caret_timing(true);
-        if (!refresh_message_composer_ui()) {
-            end_message_composer_pointer_selection();
-        }
+        if (!refresh_message_composer_ui()) end_message_composer_pointer_selection();
     }
     return true;
 }
 
 bool handle_composer_hover(const WindowEvent& event) noexcept {
-    if (!g_app.account_ui || g_app.login.visible || !g_app.message_composer_scene.active) {
-        return false;
-    }
+    if (!g_app.account_ui || g_app.login.visible || !g_app.message_composer_scene.active) return false;
     const auto [x, y] = dip_point(event);
     const MessageComposerControl hit = message_composer_scene_hit_test(g_app.message_composer_scene, x, y);
-    // Tile and action-bar hover highlights; leaving the strip clears them.
     if (message_composer_scene_attachment_hover(
             &g_app.message_composer_scene,
             hit == MessageComposerControl::attachments
@@ -275,9 +286,7 @@ bool handle_composer_hover(const WindowEvent& event) noexcept {
 
 bool handle_composer_key(u32 key) noexcept {
     MessageComposer& composer = g_app.message_composer;
-    if (!g_app.account_ui || !composer.focused || g_app.login.visible) {
-        return false;
-    }
+    if (!g_app.account_ui || !composer.focused || g_app.login.visible) return false;
     // AltGr is reported by Win32 as Ctrl+Alt. Treat Ctrl as a command
     // modifier only when Alt is not held so keyboard-layout characters such
     // as @ never trigger paste/select-all before WM_CHAR arrives.
@@ -288,47 +297,39 @@ bool handle_composer_key(u32 key) noexcept {
         return application_composer_edit_command(key == 'Y' || shift ? TextEditCommand::redo
                                                                      : TextEditCommand::undo);
     }
-    if (control && key == 'A') {
-        return application_composer_edit_command(TextEditCommand::select_all);
-    }
-    if ((control && key == 'V') || (shift && !control && !alt && key == key::insert)) {
+    if (control && key == 'A') return application_composer_edit_command(TextEditCommand::select_all);
+    if ((control && key == 'V') || (shift && !control && !alt && key == key::insert))
         return application_composer_edit_command(TextEditCommand::paste);
-    }
     if (control && (key == 'C' || key == key::insert))
         return application_composer_edit_command(TextEditCommand::copy);
     if ((control && key == 'X') || (shift && !control && !alt && key == key::del))
         return application_composer_edit_command(TextEditCommand::cut);
     switch (key) {
     case key::backspace:
-        application_commands_prepare_delete(false);
-        return composer_apply_result(
-            control ? message_composer_delete_word(&composer, false, clock_monotonic_milliseconds())
-                    : message_composer_backspace(&composer, clock_monotonic_milliseconds()),
-            true);
-    case key::del:
-        application_commands_prepare_delete(true);
-        return composer_apply_result(
-            control ? message_composer_delete_word(&composer, true, clock_monotonic_milliseconds())
-                    : message_composer_delete_forward(&composer, clock_monotonic_milliseconds()),
-            true);
+    case key::del: {
+        const bool forward = key == key::del;
+        const u64 now = clock_monotonic_milliseconds();
+        application_commands_prepare_delete(forward);
+        return composer_apply_result(control   ? message_composer_delete_word(&composer, forward, now)
+                                     : forward ? message_composer_delete_forward(&composer, now)
+                                               : message_composer_backspace(&composer, now),
+                                     true);
+    }
     case key::left:
-        return composer_apply_result(message_composer_move(
-            &composer, control ? MessageComposerMove::previous_word : MessageComposerMove::previous,
-            shift));
     case key::right:
-        return composer_apply_result(message_composer_move(
-            &composer, control ? MessageComposerMove::next_word : MessageComposerMove::next, shift));
     case key::home:
-        return composer_apply_result(message_composer_move(
-            &composer, control ? MessageComposerMove::document_home : MessageComposerMove::line_home,
-            shift));
-    case key::end:
-        return composer_apply_result(message_composer_move(
-            &composer, control ? MessageComposerMove::document_end : MessageComposerMove::line_end, shift));
+    case key::end: {
+        // The plain move, then the Ctrl move, of each key.
+        static constexpr MessageComposerMove kMoves[][2]{
+            {MessageComposerMove::previous, MessageComposerMove::previous_word},
+            {MessageComposerMove::next, MessageComposerMove::next_word},
+            {MessageComposerMove::line_home, MessageComposerMove::document_home},
+            {MessageComposerMove::line_end, MessageComposerMove::document_end}};
+        const u32 row = key == key::left ? 0 : key == key::right ? 1 : key == key::home ? 2 : 3;
+        return composer_apply_result(message_composer_move(&composer, kMoves[row][control], shift));
+    }
     case key::enter:
-        if (shift) {
-            return composer_apply_result(message_composer_insert_line_break(&composer), true);
-        }
+        if (shift) return composer_apply_result(message_composer_insert_line_break(&composer), true);
         return queue_message_send() && pump_message_history();
     case key::escape:
         if (g_app.message_edit.editor_active || application_reply_draft().message_id != 0)
@@ -340,21 +341,18 @@ bool handle_composer_key(u32 key) noexcept {
     case key::up: // In an empty composer the registry's edit_last_message has first refusal.
     case key::down: {
         u32 position = composer.caret;
-        if (!renderer_message_composer_edit_move_vertical(g_app.renderer, key == key::down, &position)) {
+        if (!renderer_message_composer_edit_move_vertical(g_app.renderer, key == key::down, &position))
             return true;
-        }
         return composer_apply_result(
             message_composer_set_selection(&composer, shift ? composer.anchor : position, position));
     }
-    default:
-        return false;
+    default: return false;
     }
 }
 
 bool handle_composer_character(u32 value) noexcept {
-    if (!g_app.account_ui || g_app.login.visible || value < 0x20u || value == 0x7Fu || value > 0xFFFFu) {
+    if (!g_app.account_ui || g_app.login.visible || value < 0x20u || value == 0x7Fu || value > 0xFFFFu)
         return false;
-    }
     const auto focused = message_composer_scene_focused_control(g_app.message_composer_scene);
     // Strip shortcuts arrive as characters after their key-down was handled.
     if (focused == MessageComposerControl::attachments &&
@@ -376,8 +374,7 @@ bool handle_composer_character(u32 value) noexcept {
 }
 
 bool handle_composer_button_key(u32 key, bool down, bool repeated) noexcept {
-    if (key != key::space && key != key::enter && key != key::escape)
-        return false;
+    if (key != key::space && key != key::enter && key != key::escape) return false;
     if (!g_app.account_ui || g_app.login.visible ||
         g_app.context_focus != &g_app.message_composer_scene.widgets ||
         application_control_down() || application_alt_down()) {
@@ -395,4 +392,4 @@ bool handle_composer_button_key(u32 key, bool down, bool repeated) noexcept {
     return result.handled;
 }
 
-} // namespace maicord::app_detail
+}

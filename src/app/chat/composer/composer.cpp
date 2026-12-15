@@ -1,4 +1,5 @@
 #include "commands.hpp"
+#include "../channel_follow.hpp"
 #include "game_search.hpp"
 #include "../../account/profile.hpp"
 #include "composer.hpp"
@@ -23,6 +24,9 @@
 #include "maicord/ui/chat/messages/action_bar.hpp"
 #include "maicord/ui/chat/messages/context_controller.hpp"
 #include "../../account/account_ui_runtime.hpp"
+#if defined(MAICORD_TOUCH_SHELL)
+#include "../../shell/touch_layout.hpp"
+#endif
 
 namespace maicord::app_detail {
 namespace {
@@ -60,8 +64,7 @@ void note_member_query(u64 guild_id, u64 channel_id, const Utf8View& query) noex
 
 // The composer drops only a search it asked for itself.
 void cancel_composer_member_query() noexcept {
-    if (g_mention_member_query_composer)
-        cancel_member_query();
+    if (g_mention_member_query_composer) cancel_member_query();
     g_mention_member_query_composer = false;
 }
 
@@ -71,7 +74,7 @@ void note_mention_member_query() noexcept {
     const ComposerAutocomplete& autocomplete = g_app.composer_autocomplete;
     const MessageComposer& composer = g_app.message_composer;
     if (!autocomplete.member_query_guild_id || autocomplete.token_end <= autocomplete.token_begin ||
-        autocomplete.token_end > composer.bytes || !composer.text) {
+        autocomplete.token_end > composer.bytes) {
         cancel_composer_member_query();
         return;
     }
@@ -93,8 +96,8 @@ bool synchronize_sticker_query(const UiRect& anchor) noexcept {
     const ComposerAutocomplete& autocomplete = g_app.composer_autocomplete;
     const MessageComposer& composer = g_app.message_composer;
     const u32 begin = autocomplete.token_begin, end = autocomplete.token_end;
-    if (!application_user_settings_sticker_autocomplete() || !composer.text || end > composer.bytes ||
-        end < begin + 3 || composer.text[begin] != ':') {
+    if (!application_user_settings_sticker_autocomplete() || end > composer.bytes || end < begin + 3 ||
+        composer.text[begin] != ':') {
         g_sticker_query.active = false; // the picker closes the list on its next synchronize
         return true;
     }
@@ -132,7 +135,6 @@ bool synchronize_autocomplete() noexcept {
         preferences = {true, g_app.account.status.profile_id};
         application_emoji_preferences_load();
     }
-    // A slash command or a game search owns the draft's suggestions.
     bool handled = false;
     if (!application_commands_sync(&handled) || (!handled && !application_game_search_sync(&handled)))
         return false;
@@ -145,9 +147,8 @@ bool synchronize_autocomplete() noexcept {
     if (!composer_autocomplete_build(&g_app.composer_autocomplete, g_app.message_composer, ui.member_list,
                                      ui.user_store, ui.navigation_view, ui.chat_state, &ui.guild_member_store,
                                      &g_app.message_view.store, &ui.reaction_preferences,
-                                     application_user_settings_game_mentions_autocomplete())) {
+                                     application_user_settings_game_mentions_autocomplete()))
         return false;
-    }
     note_mention_member_query();
     // ':' suggestions rank by the account's emoji frecency; the snapshot is fetched on first use, not only when the
     // emoji picker opens, and re-ranks this list when it arrives.
@@ -160,6 +161,19 @@ bool synchronize_autocomplete() noexcept {
                                                             g_app.message_composer_scene.surface);
         return !surface || synchronize_sticker_query(surface->rectangle);
     }
+#if defined(MAICORD_TOUCH_SHELL)
+    // The touch suggestion card titles the ':' list with its token (the ':' and the query, at most
+    // kComposerEmojiQueryMaximumBytes), as the official mobile app does.
+    constexpr Utf8View kEmojiTitle = utf8_literal("Emoji matching ");
+    static char title[kEmojiTitle.bytes + 1 + kComposerEmojiQueryMaximumBytes];
+    g_app.popup_scene.suggestion_title = {};
+    if (autocomplete.kind == ComposerAutocompleteKind::emoji) {
+        const u32 token = autocomplete.token_end - autocomplete.token_begin;
+        copy_bytes(title, kEmojiTitle.data, kEmojiTitle.bytes);
+        copy_bytes(title + kEmojiTitle.bytes, g_app.message_composer.text + autocomplete.token_begin, token);
+        g_app.popup_scene.suggestion_title = {title, kEmojiTitle.bytes + token};
+    }
+#endif
     PopupItem items[kComposerAutocompleteCapacity];
     for (u32 index = 0; index < autocomplete.count; ++index) {
         items[index] = PopupItem{autocomplete.suggestions[index].label,
@@ -176,7 +190,6 @@ bool synchronize_autocomplete() noexcept {
         if (suggestion.item_kind == ComposerAutocompleteKind::role ||
             suggestion.item_kind == ComposerAutocompleteKind::global_mention ||
             suggestion.item_kind == ComposerAutocompleteKind::game_input) {
-            // The @ glyph, in the role colour when the role has one.
             items[index].presentation = ui_menu_row_presentation(UiIcon::mention);
             items[index].detail = suggestion.description;
             if (suggestion.role_color) {
@@ -191,7 +204,11 @@ bool synchronize_autocomplete() noexcept {
                                                          g_app.message_composer_scene.surface);
     if (!surface) return false;
     const UiRect anchor = surface->rectangle;
+#if defined(MAICORD_TOUCH_SHELL)
+    const UiRect viewport = application_touch_safe_dips();
+#else
     const UiRect viewport = application_viewport_dips();
+#endif
     const float preferred_width = ui_rect_width(anchor);
     const u64 owner_id = g_app.message_composer.channel_id != 0 ? g_app.message_composer.channel_id : 1;
     if (g_app.popup_scene.active && g_app.popup_owner_kind == PopupOwnerKind::autocomplete &&
@@ -203,25 +220,21 @@ bool synchronize_autocomplete() noexcept {
         g_app.popup_scene.preferred_width == preferred_width) {
         // The suggestions live in stable application storage. Update their
         // views without resetting the retained popup's selection or scroll.
-        for (u32 index = 0; index < autocomplete.count; ++index) {
+        for (u32 index = 0; index < autocomplete.count; ++index)
             g_app.popup_scene.items[index] = items[index];
-        }
         ++g_app.popup_scene.revision;
-        return synchronize_sticker_query(ui_rect_has_area(g_app.popup_scene.rectangle) ? g_app.popup_scene.rectangle
-                                                                                        : anchor);
-    }
-    const PopupSceneResult opened = popup_scene_open(
-        &g_app.popup_scene, PopupKind::autocomplete, owner_id,
-        ConstSlice<PopupItem>{items, autocomplete.count}, anchor, viewport, preferred_width, true);
-    if (!opened.ok()) {
+    } else if (popup_scene_open(&g_app.popup_scene, PopupKind::autocomplete, owner_id,
+                                ConstSlice<PopupItem>{items, autocomplete.count}, anchor, viewport, preferred_width,
+                                true).ok()) {
+        set_popup_owner(PopupOwnerKind::autocomplete);
+    } else {
         return false;
     }
-    set_popup_owner(PopupOwnerKind::autocomplete);
     return synchronize_sticker_query(ui_rect_has_area(g_app.popup_scene.rectangle) ? g_app.popup_scene.rectangle
                                                                                     : anchor);
 }
 
-} // namespace
+}
 
 void close_composer_popup() noexcept {
     if (composer_owns_popup()) {
@@ -243,8 +256,7 @@ bool application_composer_emoji_query_active() noexcept {
 }
 
 bool application_composer_emoji_query_clear() noexcept {
-    if (!application_composer_emoji_query_active())
-        return refresh_message_composer_ui();
+    if (!application_composer_emoji_query_active()) return refresh_message_composer_ui();
     g_sticker_query.active = false;
     return composer_apply_result(
         message_composer_replace_range(&g_app.message_composer, g_sticker_query.begin, g_sticker_query.end, {}), true);
@@ -252,8 +264,7 @@ bool application_composer_emoji_query_clear() noexcept {
 
 void application_mention_member_query_tick(u64 now_ms) noexcept {
     GatewayGuildMemberRequest request{};
-    if (!mention_member_query_due(g_mention_member_query, now_ms, &request))
-        return;
+    if (!mention_member_query_due(g_mention_member_query, now_ms, &request)) return;
     const bool admitted = g_app.account.instance && account_module_guild_members_request(g_app.account.instance, &request);
     mention_member_query_complete(&g_mention_member_query, request, now_ms, admitted);
 }
@@ -268,8 +279,7 @@ void application_member_query_note(u64 guild_id, u64 channel_id, Utf8View query)
 }
 
 void application_member_query_cancel() noexcept {
-    if (!g_mention_member_query_composer)
-        cancel_member_query();
+    if (!g_mention_member_query_composer) cancel_member_query();
 }
 
 void set_popup_owner(PopupOwnerKind owner) noexcept {
@@ -281,13 +291,12 @@ void set_popup_owner(PopupOwnerKind owner) noexcept {
         message_composer_break_history_run(&g_app.message_composer);
         ui_scroll_host_cancel(&g_app.scroll_host);
     }
-    if (g_app.popup_owner_kind == PopupOwnerKind::message && owner != PopupOwnerKind::message) {
+    if (g_app.popup_owner_kind == PopupOwnerKind::message && owner != PopupOwnerKind::message)
         message_context_controller_close(&g_app.message_context);
-    }
-    if (owner != PopupOwnerKind::none) {
-        message_action_bar_close(&g_app.message_action_bar);
-    }
+    if (owner != PopupOwnerKind::none) message_action_bar_close(&g_app.message_action_bar);
     if(g_app.popup_owner_kind==PopupOwnerKind::commands && owner!=PopupOwnerKind::commands)application_commands_dismiss();
+    if (g_app.popup_owner_kind == PopupOwnerKind::channel_follow && owner != PopupOwnerKind::channel_follow)
+        application_channel_follow_closed();
     g_app.popup_owner_kind = owner;
 }
 
@@ -312,9 +321,8 @@ void application_tick_message_composer_caret(u64 now_ms) noexcept {
     application_profile_tick(now_ms);
     application_mention_member_query_tick(now_ms);
     if (g_app.message_composer_caret_blink_at_ms == 0 ||
-        now_ms < g_app.message_composer_caret_blink_at_ms) {
+        now_ms < g_app.message_composer_caret_blink_at_ms)
         return;
-    }
     const u32 blink_ms = caret_blink_ms();
     if (!g_app.renderer_ready || !g_app.account_ui || !g_app.message_composer_scene.active ||
         !g_app.message_composer.focused || !application_window_keyboard_focus() || blink_ms == INFINITE) {
@@ -327,41 +335,30 @@ void application_tick_message_composer_caret(u64 now_ms) noexcept {
 }
 
 void stop_local_typing(u64 channel_id) noexcept {
-    if (!g_app.account_ui || channel_id == 0) {
-        return;
-    }
+    if (!g_app.account_ui || channel_id == 0) return;
     const TypingStoreResult stopped =
         typing_store_stop_local(&g_app.account_ui->typing_store, channel_id);
     if (!stopped.ok()) {
         log_u64(LogLevel::warning, "typing", "local_stop_error", static_cast<u64>(stopped.error));
     } else if (stopped.changed) {
         refresh_account_text(true);
-        if (g_app.window) {
-            application_request_frame();
-        }
+        if (g_app.window) application_request_frame();
     }
 }
 
 static void note_local_typing_input() noexcept {
     if (!g_app.account_ui || g_app.message_edit.editor_active ||
-        g_app.account.status.required_action != AccountRequirement::none) {
+        g_app.account.status.required_action != AccountRequirement::none)
         return;
-    }
     AccountUiRuntime& ui = *g_app.account_ui;
     const u64 channel_id = ui.active_channel_id;
     if (channel_id == 0 || ui.chat_state.self_user_id == 0 ||
-        g_app.message_composer.channel_id != channel_id) {
+        g_app.message_composer.channel_id != channel_id)
         return;
-    }
-    if (g_app.message_composer.bytes == 0) {
-        return stop_local_typing(channel_id);
-    }
-    // A plugin may keep the typing notice from going out.
+    if (g_app.message_composer.bytes == 0) return stop_local_typing(channel_id);
     if (application_plugins_typing_suppressed(channel_id)) return;
-    const ChannelRecord* channel = chat_state_store_find_channel(ui.chat_state, channel_id);
     const TypingStoreResult noted = typing_store_note_local_input(
-        &ui.typing_store, channel_id, channel ? channel->guild_id : 0, ui.chat_state.self_user_id,
-        clock_monotonic_milliseconds());
+        &ui.typing_store, channel_id, ui.chat_state.self_user_id, clock_monotonic_milliseconds());
     if (!noted.ok()) {
         log_u64(noted.error == TypingStoreError::capacity ? LogLevel::warning : LogLevel::error,
                 "typing", "local_input_error", static_cast<u64>(noted.error));
@@ -370,9 +367,7 @@ static void note_local_typing_input() noexcept {
 
 bool composer_apply_result(MessageComposerResult result, bool content_input) noexcept {
     if (result == MessageComposerResult::changed) {
-        if (!g_app.account_ui) {
-            return false;
-        }
+        if (!g_app.account_ui) return false;
         if (!g_app.message_edit.editor_active) {
             const MessageComposerControllerResult committed =
                 message_composer_controller_commit_draft(&g_app.account_ui->message_composer_controller);
@@ -383,11 +378,10 @@ bool composer_apply_result(MessageComposerResult result, bool content_input) noe
             }
         }
         reset_message_composer_caret_timing(g_app.message_composer.focused);
-        if (content_input)
-            note_local_typing_input();
+        if (content_input) note_local_typing_input();
         return refresh_message_composer_ui();
     }
     return result == MessageComposerResult::unchanged || result == MessageComposerResult::capacity;
 }
 
-} // namespace maicord::app_detail
+}

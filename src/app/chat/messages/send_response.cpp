@@ -44,18 +44,15 @@ MessageSendResponseResult message_send_accept_response(MessageComposerController
     return result;
 }
 Utf8View message_send_rejection_system_notice(ApiRejection rejection) noexcept {
-    if (!rejection.has_code)
-        return {};
+    if (!rejection.has_code) return {};
     switch (rejection.code) {
     case 200000:
         return utf8_literal("Your message was blocked by AutoMod. It may contain content this server doesn't allow.");
-    case 200001:
-        return utf8_literal("Your message was blocked by AutoMod because of its title.");
+    case 200001: return utf8_literal("Your message was blocked by AutoMod because of its title.");
     case 50007:
         return utf8_literal("Your message couldn't be delivered. You may not share a server with this person, or "
                             "they only accept direct messages from friends.");
-    default:
-        return {};
+    default: return {};
     }
 }
 
@@ -74,4 +71,4 @@ MessageInput message_send_rejection_notice_input(u64 channel_id, Utf8View text, 
     input.delivery = MessageDeliveryState::pending;
     return input;
 }
-} // namespace maicord
+}

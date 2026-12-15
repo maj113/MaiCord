@@ -47,17 +47,15 @@ void write(u64 now_ms) noexcept {
 bool schedule(bool changed, bool pins = false) noexcept {
     if (changed && !g_memory.write_at_ms)
         g_memory.write_at_ms = clock_monotonic_milliseconds() + kWriteDelayMs;
-    if (changed && pins && g_app.account_ui)
-        ++g_app.account_ui->navigation_view.requests_revision;
+    if (changed && pins && g_app.account_ui) ++g_app.account_ui->navigation_view.requests_revision;
     return changed;
 }
 
-} // namespace
+}
 
 void application_channel_memory_start(u64 profile_id) noexcept {
     reset_value(&g_memory);
-    if (!g_app.account_ui || !channel_memory_path(profile_id, g_memory.path, 512))
-        return;
+    if (!g_app.account_ui || !channel_memory_path(profile_id, g_memory.path, 512)) return;
     g_memory.profile_id = profile_id;
     if (!channel_memory_load_file(g_memory.path, &g_memory.table))
         log_write(LogLevel::warning, "nav", "channel_memory_load_failed");
@@ -71,23 +69,18 @@ void application_channel_memory_start(u64 profile_id) noexcept {
 }
 
 void application_channel_memory_stop() noexcept {
-    if (!g_memory.profile_id)
-        return;
+    if (!g_memory.profile_id) return;
     const u64 now_ms = clock_monotonic_milliseconds();
-    if (g_app.account_ui)
-        observe(g_app.account_ui->chat_state, now_ms);
+    if (g_app.account_ui) observe(g_app.account_ui->chat_state, now_ms);
     write(now_ms);
     reset_value(&g_memory);
 }
 
 void application_channel_memory_pump(u64 now_ms) noexcept {
-    if (!g_memory.profile_id || !g_app.account_ui)
-        return;
+    if (!g_memory.profile_id || !g_app.account_ui) return;
     const ChatStateStore& state = g_app.account_ui->chat_state;
-    if (g_memory.observed_selection != state.selection_revision)
-        observe(state, now_ms);
-    if (g_memory.write_at_ms && now_ms >= g_memory.write_at_ms)
-        write(now_ms);
+    if (g_memory.observed_selection != state.selection_revision) observe(state, now_ms);
+    if (g_memory.write_at_ms && now_ms >= g_memory.write_at_ms) write(now_ms);
 }
 
 ChannelMemoryEntry application_channel_memory_recall(u64 guild_id) noexcept {
@@ -96,15 +89,12 @@ ChannelMemoryEntry application_channel_memory_recall(u64 guild_id) noexcept {
 }
 
 u64 application_channel_memory_next_wake() noexcept {
-    if (!g_memory.profile_id || !g_app.account_ui)
-        return 0;
+    if (!g_memory.profile_id || !g_app.account_ui) return 0;
     return g_memory.observed_selection != g_app.account_ui->chat_state.selection_revision ? 1
                                                                                           : g_memory.write_at_ms;
 }
 
-u64 application_channel_memory_profile() noexcept {
-    return g_memory.profile_id;
-}
+u64 application_channel_memory_profile() noexcept { return g_memory.profile_id; }
 
 ConstSlice<ChannelMemoryTab> application_channel_memory_tabs() noexcept {
     return g_memory.profile_id ? ConstSlice<ChannelMemoryTab>{g_memory.table.tabs, g_memory.table.tab_count}
@@ -128,4 +118,4 @@ bool application_channel_memory_move_pin(u64 channel_id, u64 target_id, bool aft
                     true);
 }
 
-} // namespace maicord::app_detail
+}

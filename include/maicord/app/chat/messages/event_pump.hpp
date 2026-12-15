@@ -27,13 +27,7 @@ struct GatewayMessageReactionEvent;
 
 inline constexpr u32 kMessageEventPumpPayloadCapacity = 32 * 1024;
 
-enum class MessageEventPumpError : u8 {
-    none,
-    invalid_input,
-    source,
-    payload_capacity,
-    apply,
-};
+enum class MessageEventPumpError : u8 { none, invalid_input, source, payload_capacity, apply };
 
 // Why one event was rejected with MessageEventPumpError::apply. Diagnostics
 // only: it names the check that failed, never payload contents.
@@ -91,9 +85,7 @@ struct MessageEventPumpConsumeResult {
     // read state) stale; only a fresh session state repairs it.
     bool state_incomplete;
 
-    constexpr bool ok() const noexcept {
-        return error == MessageEventPumpError::none;
-    }
+    constexpr bool ok() const noexcept { return error == MessageEventPumpError::none; }
 };
 
 // The first event a drain skipped after an apply rejection.
@@ -129,9 +121,7 @@ struct MessageEventPumpDrainResult {
     // A READY applied in this drain (a fresh account-wide state).
     bool ready_applied;
 
-    constexpr bool ok() const noexcept {
-        return error == MessageEventPumpError::none;
-    }
+    constexpr bool ok() const noexcept { return error == MessageEventPumpError::none; }
 };
 
 using MessageEventPopFunction = GatewayClientPopResult (*)(void* source, GatewayClientEvent* event,
@@ -163,8 +153,10 @@ using MessageInactiveObserveFunction = void (*)(void*, const GatewayClientEvent&
 using MessagePresenceVisibleFunction = bool (*)(void*, u64 guild_id, u64 user_id) noexcept;
 
 struct MessageEventPump {
+    // The stores and hooks the owner binds by writing these fields; null leaves a store or hook out.
     MessageTimeline* timeline;
     ChatStateStore* state;
+    // Guild create/update details follow the state store.
     GuildDetailStore* guild_details;
     UserStore* users;
     GuildMemberStore* members;
@@ -173,8 +165,13 @@ struct MessageEventPump {
     VoiceStateStore* voice_states;
     MessageComposerController* outbox;
     MessageReadAckCancelFunction read_ack_cancel;
+    // Token reset shares the ACK controller's context and does not cancel queued ACKs.
     MessageReadTokenResetFunction read_token_reset;
     void* read_ack_cancel_context;
+    // Called after a validated Gateway ACK commits its model state, for ordinary
+    // and manual ACKs. The observer handles manual cancellation/reconciliation; when
+    // absent, the manual cancel hook is used. Other cancellation hooks are
+    // independent (including accepted own-author messages).
     MessageReadAckObserveFunction read_ack_observe;
     void* read_ack_observe_context;
     MessageCreateObserveFunction message_create_observe;
@@ -191,6 +188,9 @@ struct MessageEventPump {
     void* poll_vote_context;
     MessageInactiveObserveFunction inactive_observe;
     void* inactive_observe_context;
+    // With a predicate, guild presence never repaints directly: off-screen
+    // appearance changes are absorbed, visible ones set presence_visible_dirty, and
+    // member status advances GuildMemberStore::presence_revision.
     MessagePresenceVisibleFunction presence_visible;
     void* presence_visible_context;
     Slice<u8> payload_scratch;
@@ -217,48 +217,12 @@ bool message_event_pump_initialize(MessageEventPump* pump, MessageTimeline* time
                                    Slice<u8> payload_scratch, Slice<u64> bulk_id_scratch,
                                    MessageContentAvailability content_access) noexcept;
 void message_event_pump_reset(MessageEventPump* pump) noexcept;
-void message_event_pump_set_create_observer(MessageEventPump*, MessageCreateObserveFunction,
-                                            void*) noexcept;
-void message_event_pump_set_read_badge(MessageEventPump*, MessageReadBadgeFunction, void*) noexcept;
-void message_event_pump_set_member_roles_refresh(MessageEventPump*, MessageMemberRolesRefreshFunction,
-                                                 void*) noexcept;
-void message_event_pump_set_reaction_observers(MessageEventPump*, MessageReactionObserveFunction,
-                                               MessageSourceObserveFunction, MessageDeleteObserveFunction,
-                                               void*) noexcept;
-void message_event_pump_set_poll_observer(MessageEventPump*, MessagePollVoteObserveFunction,
-                                          void*) noexcept;
-void message_event_pump_set_inactive_observer(MessageEventPump*, MessageInactiveObserveFunction,
-                                              void*) noexcept;
-// With a predicate, guild presence never repaints directly: off-screen
-// appearance changes are absorbed, visible ones set presence_visible_dirty, and
-// member status advances GuildMemberStore::presence_revision.
-void message_event_pump_set_presence_visibility(MessageEventPump*, MessagePresenceVisibleFunction,
-                                                void*) noexcept;
 bool message_event_pump_set_state_store(MessageEventPump* pump, ChatStateStore* state,
                                         Slice<u64> guild_id_scratch) noexcept;
-bool message_event_pump_set_user_store(MessageEventPump* pump, UserStore* users) noexcept;
-// Guild create/update details follow the state store; null detaches.
-void message_event_pump_set_guild_detail_store(MessageEventPump* pump, GuildDetailStore* details) noexcept;
-bool message_event_pump_set_member_store(MessageEventPump* pump, GuildMemberStore* members) noexcept;
 bool message_event_pump_set_thread_member_store(MessageEventPump* pump,
                                                 ThreadMemberStore* members) noexcept;
 // Refresh after a local selection before projecting the member sidebar.
 bool message_event_pump_synchronize_thread_scope(MessageEventPump* pump) noexcept;
-bool message_event_pump_set_typing_store(MessageEventPump* pump, TypingStore* typing) noexcept;
-bool message_event_pump_set_voice_state_store(MessageEventPump* pump, VoiceStateStore* voice_states) noexcept;
-void message_event_pump_set_outbox(MessageEventPump* pump, MessageComposerController* outbox) noexcept;
-void message_event_pump_set_read_ack_cancel(MessageEventPump* pump, MessageReadAckCancelFunction cancel,
-                                            void* context) noexcept;
-// Called after a validated Gateway ACK commits its model state, for ordinary
-// and manual ACKs. The observer handles manual cancellation/reconciliation; when
-// absent, the manual cancel hook is used. Other cancellation hooks are
-// independent (including accepted own-author messages).
-void message_event_pump_set_read_ack_observer(MessageEventPump* pump, MessageReadAckObserveFunction observe,
-                                              void* context) noexcept;
-// Token reset shares the ACK controller's context and does not cancel queued ACKs.
-void message_event_pump_set_read_token_reset(MessageEventPump* pump,
-                                             MessageReadTokenResetFunction reset) noexcept;
-void message_event_pump_set_view_active(MessageEventPump* pump, bool view_active) noexcept;
 MessageEventPumpConsumeResult message_event_pump_consume(MessageEventPump* pump,
                                                          const GatewayClientEvent& event,
                                                          ConstSlice<u8> payload) noexcept;
@@ -271,4 +235,4 @@ MessageEventPumpDrainResult message_event_pump_drain(MessageEventPump* pump, voi
                                                      MessageEventPopFunction pop,
                                                      u32 maximum_events) noexcept;
 
-} // namespace maicord
+}

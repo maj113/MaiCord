@@ -49,7 +49,7 @@ bool queue_one(MessageForwardController* c, MessageForwardDestination& d, QuickS
     if (!result.ok()) { d.state = MessageForwardDestinationState::failed; return false; }
     d.nonce = result.nonce; d.http_status = 0; d.state = MessageForwardDestinationState::queued; return true;
 }
-} // namespace
+}
 
 bool message_forward_current(const MessageForwardController& c, QuickSwitcherScope scope, QuickSwitcherSources sources) noexcept {
     if (!c.initialized || !scope.account_serial || !scope.profile_key || !scope.self_user_id || !quick_switcher_scope_equal(c.scope, scope) ||
@@ -189,7 +189,6 @@ bool message_forward_confirm(MessageForwardController* c, QuickSwitcherScope sco
     if (!c->caption_valid) return fail(c, MessageForwardError::invalid_caption);
     if (!unix_ms || !monotonic_ms) return fail(c, MessageForwardError::queue_failed);
     if (!c->destination_count) return fail(c, MessageForwardError::no_destinations);
-    // Validate the whole selection before sending to its first destination.
     for (u32 i = 0; i < c->destination_count; ++i) if (!eligible(sources, c->destinations[i].row.target, source_age_restricted(sources, c->source)))
         return fail(c, MessageForwardError::destination_unavailable);
     c->committed = true; bool all = true;
@@ -229,7 +228,7 @@ bool message_forward_refresh(MessageForwardController* c, const MessageComposerC
         auto& d = c->destinations[i];
         if (!d.nonce || d.state == MessageForwardDestinationState::sent || d.state == MessageForwardDestinationState::cancelled) continue;
         const auto* r = request(outbox, d.nonce);
-        if (!r) continue; // The host forwards finished send completions.
+        if (!r) continue;
         auto next = d.state;
         switch (r->phase) {
         case MessageComposerRequestPhase::queued: next = MessageForwardDestinationState::queued; break;
@@ -297,4 +296,4 @@ Utf8View message_forward_status(const MessageForwardController& c) noexcept {
     return c.source.age_restricted ? utf8_literal("Choose up to 5 age-restricted channels.") :
         utf8_literal("Choose up to 5 destinations.");
 }
-} // namespace maicord
+}

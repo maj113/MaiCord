@@ -44,7 +44,7 @@ inline bool prepare_owned_storage(MessageViewRuntime* runtime) noexcept {
     return true;
 }
 
-} // namespace
+}
 
 MessageViewRuntimeResult message_view_runtime_reindex(MessageViewRuntime* runtime, u32 default_item_units,
                                                       u64 viewport_units, bool follow_bottom) noexcept {
@@ -52,50 +52,39 @@ MessageViewRuntimeResult message_view_runtime_reindex(MessageViewRuntime* runtim
     if (!ui_variable_list_initialize(&runtime->list,
                                      Slice<u32>{runtime->item_units, kMessageViewItemCapacity},
                                      Slice<u64>{runtime->fenwick, kMessageViewItemCapacity},
-                                     runtime->store.count, default_item_units)) {
+                                     runtime->store.count, default_item_units))
         return runtime_error(MessageViewRuntimeError::variable_list);
-    }
     const u32 reset_generation = runtime->timeline.reset_generation;
     if (!message_timeline_initialize(&runtime->timeline, &runtime->store, &runtime->list,
-                                     default_item_units, viewport_units, follow_bottom)) {
+                                     default_item_units, viewport_units, follow_bottom))
         return runtime_error(MessageViewRuntimeError::timeline);
-    }
     runtime->timeline.reset_generation = reset_generation;
-    if (rich_store && !message_timeline_bind_rich_store(&runtime->timeline, rich_store)) {
+    if (rich_store && !message_timeline_bind_rich_store(&runtime->timeline, rich_store))
         return runtime_error(MessageViewRuntimeError::rich_store);
-    }
     return runtime_error(MessageViewRuntimeError::none);
 }
 
 MessageViewRuntimeResult message_view_runtime_initialize(MessageViewRuntime* runtime,
                                                          u32 default_item_units, u64 viewport_units,
                                                          bool follow_bottom) noexcept {
-    if (!prepare_owned_storage(runtime)) {
-        return runtime_error(MessageViewRuntimeError::store);
-    }
+    if (!prepare_owned_storage(runtime)) return runtime_error(MessageViewRuntimeError::store);
     if (!message_store_initialize_growing(&runtime->store,
                                           Slice<MessageRecord>{runtime->records, kMessageViewItemCapacity},
                                           Slice<u32>{runtime->order, kMessageViewItemCapacity},
-                                          &runtime->text_storage)) {
+                                          &runtime->text_storage))
         return runtime_error(MessageViewRuntimeError::store);
-    }
     runtime->initialized = true;
     const MessageViewRuntimeResult indexed =
         message_view_runtime_reindex(runtime, default_item_units, viewport_units, follow_bottom);
-    if (!indexed.ok()) {
-        message_view_runtime_release(runtime);
-    }
+    if (!indexed.ok()) message_view_runtime_release(runtime);
     return indexed;
 }
 
 MessageViewRuntimeResult message_view_runtime_bind_rich_store(MessageViewRuntime* runtime,
                                                               MessageRichStore* rich_store) noexcept {
-    if (!runtime->initialized) {
-        return runtime_error(MessageViewRuntimeError::invalid_input);
-    }
-    if (!message_timeline_bind_rich_store(&runtime->timeline, rich_store)) {
+    if (!runtime->initialized) return runtime_error(MessageViewRuntimeError::invalid_input);
+    if (!message_timeline_bind_rich_store(&runtime->timeline, rich_store))
         return runtime_error(MessageViewRuntimeError::rich_store);
-    }
     return runtime_error(MessageViewRuntimeError::none);
 }
 
@@ -109,4 +98,4 @@ void message_view_runtime_release(MessageViewRuntime* runtime) noexcept {
     reset_value<MessageViewRuntime>(runtime);
 }
 
-} // namespace maicord
+}

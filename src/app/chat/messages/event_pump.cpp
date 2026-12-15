@@ -36,8 +36,7 @@ MessageEventPumpConsumeResult message_event_pump_consume(MessageEventPump* pump,
         const ChatStateApplyResult applied = chat_state_apply_gateway_event(
             pump->state, event, payload, pump->guild_id_scratch, pump->users);
         if (!applied.ok()) {
-            if (invalidate_rejected_thread_authority(pump, event))
-                result.repaint = true;
+            if (invalidate_rejected_thread_authority(pump, event)) result.repaint = true;
             reject_resync(pump, &result, MessageEventPumpRejectReason::ready_state, state_detail(applied));
             result.state_incomplete = true;
             return result;
@@ -50,8 +49,7 @@ MessageEventPumpConsumeResult message_event_pump_consume(MessageEventPump* pump,
         }
         // The session's presences follow READY; anything offline meanwhile
         // is never re-sent, so no earlier platform status may survive.
-        if (pump->users && user_store_clear_client_status(pump->users))
-            ++pump->users->revision;
+        if (pump->users && user_store_clear_client_status(pump->users)) ++pump->users->revision;
         if (pump->thread_members) {
             thread_member_store_reset_snapshot(pump->thread_members);
             if (!message_event_pump_synchronize_thread_scope(pump))
@@ -64,8 +62,7 @@ MessageEventPumpConsumeResult message_event_pump_consume(MessageEventPump* pump,
         // A fresh session may omit edits/deletes from the old one. Even when
         // restoration returns to the same channel in one mailbox drain, its
         // retained message history must pass through the normal refetch path.
-        if (had_channel)
-            pump->resync_required = true;
+        if (had_channel) pump->resync_required = true;
         result.repaint = applied.selection_changed || applied.channels != 0;
     }
     if (event.kind == GatewayClientEventKind::ready && pump->typing) {
@@ -98,8 +95,7 @@ MessageEventPumpConsumeResult message_event_pump_consume(MessageEventPump* pump,
     }
     if (event.dispatch_kind == GatewayClientDispatchKind::ready_state_complete ||
         event.dispatch_kind == GatewayClientDispatchKind::supplemental_state_complete) {
-        if (payload.count)
-            return consume_error(MessageEventPumpRejectReason::completion_payload);
+        if (payload.count) return consume_error(MessageEventPumpRejectReason::completion_payload);
         if (pump->state && (event.dispatch_kind == GatewayClientDispatchKind::supplemental_state_complete ||
                             pump->state->restore_guild_id))
             result.repaint = chat_state_store_finish_restore(pump->state);
@@ -115,8 +111,7 @@ MessageEventPumpConsumeResult message_event_pump_consume(MessageEventPump* pump,
         }
         bool current_user_observed = false;
         if (pump->state) {
-            if (event.state.upload_policy_known)
-                pump->state->upload_policy = event.state.upload_policy;
+            if (event.state.upload_policy_known) pump->state->upload_policy = event.state.upload_policy;
             u32 cursor = 0;
             GatewayClientUserRecord record;
             const auto& user = record.user;
@@ -124,8 +119,7 @@ MessageEventPumpConsumeResult message_event_pump_consume(MessageEventPump* pump,
                 if (gateway_client_user_record(payload, &cursor, &record) &&
                     user.id == pump->state->self_user_id) {
                     current_user_observed = true;
-                    if (user.flags & 4)
-                        pump->state->self_premium_type = static_cast<u8>(user.premium_type);
+                    if (user.flags & 4) pump->state->self_premium_type = static_cast<u8>(user.premium_type);
                     if (user.flags & 32)
                         pump->state->content_policy.eligibility = !(user.flags & 64)
                             ? AccountContentEligibility::unknown : (user.flags & 128)
@@ -164,7 +158,6 @@ MessageEventPumpConsumeResult message_event_pump_consume(MessageEventPump* pump,
         return result;
     }
     if (event.dispatch_kind == GatewayClientDispatchKind::channel_cursor_update) {
-        // Validate the whole batch against the store before updating even its first resident channel.
         bool valid = true;
         for (u32 index = 0; valid && index < event.state.record_count; ++index) {
             const auto record = gateway_client_channel_cursor_record(payload, index);
@@ -220,7 +213,7 @@ MessageEventPumpConsumeResult message_event_pump_consume(MessageEventPump* pump,
                 read_state_reserve_pending(&reads, required)) {
                 accepted = true;
                 for (u32 i = 0; i < event.read_state.record_count; ++i) {
-                    if (!read_state_upsert(pump->state, read_model_entry(gateway_client_read_state_record(payload, i)),
+                    if (!read_state_upsert(pump->state, gateway_client_read_state_record(payload, i),
                                            version)) {
                         accepted = false;
                         break;
@@ -235,10 +228,10 @@ MessageEventPumpConsumeResult message_event_pump_consume(MessageEventPump* pump,
             // route_message_ack wrote the entry, without a payload. Discord may add last_viewed or flags to it.
             const auto& record = event.read_state.entry;
             constexpr u8 ack_fields =
-                gateway_read_state_cursor | gateway_read_state_mentions | gateway_read_state_manual;
+                read_state_cursor | read_state_mentions | read_state_manual;
             if (!(record.fields & ~ack_fields)) {
-                manual = (record.fields & gateway_read_state_manual) != 0;
-                const bool mentions_known = (record.fields & gateway_read_state_mentions) != 0;
+                manual = (record.fields & read_state_manual) != 0;
+                const bool mentions_known = (record.fields & read_state_mentions) != 0;
                 const u32 count = mentions_known ? record.mention_count
                                                  : cached_mentions(*pump, record.channel_id, record.message_id);
                 accepted = read_state_apply_ack(pump->state, record.channel_id, record.message_id, manual, count,
@@ -295,8 +288,7 @@ MessageEventPumpConsumeResult message_event_pump_consume(MessageEventPump* pump,
                                       event.thread_members.thread_id) &&
             !authority.channels)
             ignore(&result);
-        else
-            result.kind = MessageEventPumpConsumeKind::state_applied;
+        else result.kind = MessageEventPumpConsumeKind::state_applied;
         result.repaint =
             revision != pump->thread_members->revision || member_revision != pump->members->revision ||
             user_revision != pump->users->revision || channel_revision != pump->state->channel_mutations;
@@ -365,31 +357,25 @@ MessageEventPumpConsumeResult message_event_pump_consume(MessageEventPump* pump,
         const ChatStateApplyResult applied = chat_state_apply_gateway_event(
             pump->state, event, payload, pump->guild_id_scratch, pump->users);
         if (!applied.ok()) {
-            if (invalidate_rejected_thread_authority(pump, event))
-                result.repaint = true;
+            if (invalidate_rejected_thread_authority(pump, event)) result.repaint = true;
             const bool private_event =
                 event.dispatch_kind == GatewayClientDispatchKind::channel_recipient_add ||
                 event.dispatch_kind == GatewayClientDispatchKind::channel_recipient_remove ||
                 channel_is_private(event.state.type);
-            if (private_event)
-                pump->private_state_incomplete = true;
-            else
-                pump->resync_required = true;
+            if (private_event) pump->private_state_incomplete = true;
+            else pump->resync_required = true;
             reject(&result, MessageEventPumpRejectReason::guild_state, state_detail(applied));
             // Private failures have their own bounded recovery (private_state_incomplete).
-            if (private_event)
-                result.error = MessageEventPumpError::none;
-            else
-                result.state_incomplete = true;
+            if (private_event) result.error = MessageEventPumpError::none;
+            else result.state_incomplete = true;
             return result;
         }
         if (role_event &&
             guild_member_store_observe_role(pump->members, *pump->state, event.state.guild_id,
                                                     event.state.id,
                                                     previous_known ? &previous_role : nullptr) &&
-            pump->member_roles_refresh) {
+            pump->member_roles_refresh)
             pump->member_roles_refresh(pump->member_roles_refresh_context, event.state.guild_id);
-        }
         if (own_thread_creation && previous_parent_known && pump->read_ack_cancel) {
             const auto* thread = chat_state_store_find_channel(*pump->state, event.state.id);
             const auto* parent = thread ? chat_state_store_find_channel(*pump->state, thread->parent_id) : nullptr;
@@ -444,8 +430,8 @@ MessageEventPumpConsumeResult message_event_pump_consume(MessageEventPump* pump,
             reject(&result, MessageEventPumpRejectReason::typing, 1);
             return result;
         }
-        const TypingStoreResult observed = typing_store_start(
-            pump->typing, typing.channel_id, typing.guild_id, typing.user_id, event.timestamp_ms);
+        const TypingStoreResult observed =
+            typing_store_start(pump->typing, typing.channel_id, typing.user_id, event.timestamp_ms);
         if (observed.error == TypingStoreError::capacity) {
             ignore(&result);
             return result;
@@ -516,8 +502,7 @@ MessageEventPumpConsumeResult message_event_pump_consume(MessageEventPump* pump,
         // cost the message its read state, badge or notification.
         const bool users = observe_message_users(pump, event, payload);
         const bool member = observe_message_member(pump, event, payload);
-        if (!users || !member)
-            saturating_increment(pump->hydration_skipped);
+        if (!users || !member) saturating_increment(pump->hydration_skipped);
         if (event.dispatch_kind == GatewayClientDispatchKind::message_create && pump->typing) {
             const TypingStoreResult stopped = typing_store_note_message(
                 pump->typing, event.message.channel_id, event.message.author_id, false);
@@ -554,9 +539,6 @@ MessageEventPumpConsumeResult message_event_pump_consume(MessageEventPump* pump,
         }
         bool message_validated = false;
         MessageReadBadge read_badge = MessageReadBadge::none;
-        // A create the loaded timeline will apply is decoded once, the way message_timeline_apply decodes
-        // it, and that body serves the read state and the timeline. When that decode fails the plain
-        // decode below and message_timeline_apply reject it exactly as before.
         GatewayMessageEvent full_message;
         GatewayMessageNamedUser system_target;
         const GatewayMessageEvent* full = decoded_message;
@@ -564,12 +546,11 @@ MessageEventPumpConsumeResult message_event_pump_consume(MessageEventPump* pump,
             pump->state->selected_channel_id != 0 &&
             event.message.channel_id == pump->state->selected_channel_id &&
             (pump->timeline->rich_store
-                 ? gateway_client_event_as_message(event, payload, g_message_event_scratch.view(false), &full_message)
+                 ? gateway_client_event_as_message(event, payload, g_message_event_scratch.view(), &full_message)
                  : gateway_client_event_as_message(event, payload, &full_message)) &&
             gateway_client_event_message_system_target(event, payload, &full_message, &system_target))
             full = &full_message;
         if (event.dispatch_kind == GatewayClientDispatchKind::message_create && pump->state) {
-            // The IDs come from the event itself: an unpacked message would copy the same values.
             if (!full && !gateway_client_event_message_valid(event, payload)) {
                 reject_resync(pump, &result, MessageEventPumpRejectReason::message_decode);
                 return result;
@@ -596,14 +577,15 @@ MessageEventPumpConsumeResult message_event_pump_consume(MessageEventPump* pump,
                 pump->read_ack_cancel(pump->read_ack_cancel_context, message.channel_id);
             result.repaint = noted && channel_mutations != pump->state->channel_mutations;
         }
+        const auto observe_source = [&](bool resident) noexcept {
+            if (decoded_message) observe_message_source(pump, *decoded_message, resident);
+            if (observe_message_deletions(pump, event, payload)) return true;
+            reject_resync(pump, &result, MessageEventPumpRejectReason::message_deletions);
+            return false;
+        };
         if (pump->state && (pump->state->selected_channel_id == 0 ||
                             event.message.channel_id != pump->state->selected_channel_id)) {
-            if (decoded_message)
-                observe_message_source(pump, *decoded_message, false);
-            if (!observe_message_deletions(pump, event, payload)) {
-                reject_resync(pump, &result, MessageEventPumpRejectReason::message_deletions);
-                return result;
-            }
+            if (!observe_source(false)) return result;
             if (message_validated && pump->message_create_observe)
                 pump->message_create_observe(pump->message_create_context, event, payload);
             if (pump->inactive_observe)
@@ -622,30 +604,21 @@ MessageEventPumpConsumeResult message_event_pump_consume(MessageEventPump* pump,
                                                      resolve_content_access(*pump, event));
         if (result.apply.ok()) {
             if (pump->users && pump->timeline->rich_store) {
+                // A replied-to author and an interaction's user land in the user store as a message author does.
                 const auto& rich_store = *pump->timeline->rich_store;
+                const auto adopt = [&](u64 user_id, auto name_ref, auto avatar_ref) noexcept {
+                    const Utf8View name = message_rich_store_string(rich_store, name_ref);
+                    if (!name.bytes || !user_store_upsert(pump->users, user_id, name).ok()) return;
+                    const Utf8View avatar = message_rich_store_string(rich_store, avatar_ref);
+                    if (avatar.bytes) user_store_set_avatar(pump->users, user_id, avatar);
+                };
                 const auto* rich = message_rich_store_find(rich_store, event.message.id);
-                if (rich && rich->reference.state == GatewayMessageReferenceState::available) {
-                    const auto& reference = rich->reference;
-                    const auto name = message_rich_store_string(rich_store, reference.author_name);
-                    if (name.bytes &&
-                        user_store_upsert(pump->users, reference.author_id, name).ok()) {
-                        const auto avatar =
-                            message_rich_store_string(rich_store, reference.author_avatar_hash);
-                        if (avatar.bytes)
-                            user_store_set_avatar(pump->users, reference.author_id, avatar);
-                    }
-                }
-                if (rich && message_rich_has_interaction(*rich)) {
-                    const auto& interaction = rich->interaction;
-                    const Utf8View name = message_rich_store_string(rich_store, interaction.user_name);
-                    if (name.bytes != 0 &&
-                        user_store_upsert(pump->users, interaction.user_id, name).ok()) {
-                        const Utf8View avatar =
-                            message_rich_store_string(rich_store, interaction.user_avatar_hash);
-                        if (avatar.bytes != 0)
-                            user_store_set_avatar(pump->users, interaction.user_id, avatar);
-                    }
-                }
+                if (rich && rich->reference.state == GatewayMessageReferenceState::available)
+                    adopt(rich->reference.author_id, rich->reference.author_name,
+                          rich->reference.author_avatar_hash);
+                if (rich && message_rich_has_interaction(*rich))
+                    adopt(rich->interaction.user_id, rich->interaction.user_name,
+                          rich->interaction.user_avatar_hash);
             }
             if (presentation_mention_known && (result.apply.kind == GatewayMessageApplyKind::created ||
                                                result.apply.kind == GatewayMessageApplyKind::updated)) {
@@ -663,7 +636,6 @@ MessageEventPumpConsumeResult message_event_pump_consume(MessageEventPump* pump,
                                         (cache_badge ? message_presentation_read_badge_known : 0u) |
                                         (cache_badge && read_badge != MessageReadBadge::none
                                              ? message_presentation_read_badge : 0u);
-                // The store has nothing to change for flags that stay the same.
                 if (!presentation ||
                     (flags != presentation->presentation_flags &&
                      !message_store_set_presentation_flags(pump->timeline->store, result.apply.mutation.handle,
@@ -679,24 +651,14 @@ MessageEventPumpConsumeResult message_event_pump_consume(MessageEventPump* pump,
             }
             if (message_validated && pump->message_create_observe)
                 pump->message_create_observe(pump->message_create_context, event, payload);
-            if (decoded_message)
-                observe_message_source(pump, *decoded_message, true);
-            if (!observe_message_deletions(pump, event, payload)) {
-                reject_resync(pump, &result, MessageEventPumpRejectReason::message_deletions);
-                return result;
-            }
+            if (!observe_source(true)) return result;
             result.kind = MessageEventPumpConsumeKind::applied;
             merge_invalidation(&result.invalidation, result.apply.invalidation);
             result.repaint = result.repaint || result.invalidation.count != 0;
             return result;
         }
         if (is_not_resident(result.apply)) {
-            if (decoded_message)
-                observe_message_source(pump, *decoded_message, false);
-            if (!observe_message_deletions(pump, event, payload)) {
-                reject_resync(pump, &result, MessageEventPumpRejectReason::message_deletions);
-                return result;
-            }
+            if (!observe_source(false)) return result;
             result.kind = MessageEventPumpConsumeKind::not_resident;
             return result;
         }
@@ -748,9 +710,7 @@ MessageEventPumpDrainResult message_event_pump_drain(MessageEventPump* pump, voi
         GatewayClientEvent event;
         Slice<u8> payload = pump->payload_scratch;
         GatewayClientPopResult popped = pop(source, &event, payload);
-        if (popped.error == GatewayClientPopError::empty) {
-            break;
-        }
+        if (popped.error == GatewayClientPopError::empty) break;
         if (popped.error == GatewayClientPopError::output_too_small &&
             popped.payload_bytes <= kGatewayClientGuildRecordCapacity &&
             (pump->large_payload.base ||
@@ -759,7 +719,6 @@ MessageEventPumpDrainResult message_event_pump_drain(MessageEventPump* pump, voi
             payload = {pump->large_payload.base, pump->large_payload.committed};
             popped = pop(source, &event, payload);
         }
-        // Only the record that needed it keeps the large pages committed.
         const auto settle = [pump]() noexcept { reserved_bytes_decommit(&pump->large_payload); };
         if (popped.error == GatewayClientPopError::output_too_small) {
             settle();
@@ -776,8 +735,7 @@ MessageEventPumpDrainResult message_event_pump_drain(MessageEventPump* pump, voi
         ++result.popped;
         const MessageEventPumpConsumeResult consumed =
             message_event_pump_consume(pump, event, ConstSlice<u8>{payload.data, popped.payload_bytes});
-        if (payload.data != pump->payload_scratch.data)
-            settle();
+        if (payload.data != pump->payload_scratch.data) settle();
         if (consumed.kind == MessageEventPumpConsumeKind::applied) {
             ++result.applied;
         } else if (consumed.kind == MessageEventPumpConsumeKind::deferred) {
@@ -789,8 +747,7 @@ MessageEventPumpDrainResult message_event_pump_drain(MessageEventPump* pump, voi
         }
         result.repaint = result.repaint || consumed.repaint;
         merge_invalidation(&result.invalidation, consumed.invalidation);
-        if (consumed.ok() && event.kind == GatewayClientEventKind::ready)
-            result.ready_applied = true;
+        if (consumed.ok() && event.kind == GatewayClientEventKind::ready) result.ready_applied = true;
         if (consumed.error == MessageEventPumpError::apply) {
             // One event that cannot apply is skipped, never a stop for the
             // session; consume has already requested the matching resync.
@@ -811,4 +768,4 @@ MessageEventPumpDrainResult message_event_pump_drain(MessageEventPump* pump, voi
     return result;
 }
 
-} // namespace maicord
+}

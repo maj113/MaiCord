@@ -23,5 +23,5 @@ bool queue_message_delete(u64 message_id) noexcept;
 bool application_message_delete_request(u64 message_id, bool skip_confirmation) noexcept;
 bool accept_message_delete_response(const RestClientResponse& response) noexcept;
 
-} // namespace app_detail
-} // namespace maicord
+}
+}

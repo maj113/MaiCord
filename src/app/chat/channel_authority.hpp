@@ -24,6 +24,12 @@ inline bool application_channel_readable(const Application& application, u64 cha
     const auto* channel = chat_state_store_find_channel(state, channel_id);
     return channel && application_channel_record_readable(state, *channel);
 }
+// READY clears the guilds and selects nothing until the shown channel is back (restore_channel_id): its page stays
+// shown and waits for the selection to settle.
+inline bool application_shown_channel_restoring(const AccountUiRuntime& ui) noexcept {
+    const ChatStateStore& state = ui.chat_state;
+    return !state.selected_channel_id && state.restore_channel_id && state.restore_channel_id == ui.active_channel_id;
+}
 inline bool application_rich_url_owned(const MessageRichStore& store, const MessageRichRecord* rich, Utf8View url) noexcept {
     if (!rich) return false;
     for (u32 i = 0; i < rich->attachment_count; ++i)
@@ -75,5 +81,17 @@ inline bool application_media_url_authorized(const Application& application, Utf
         }
     }
     return false;
+}
+// The self may open a thread from a message of `parent` (a text or announcement channel), or a post in it when `forum`
+// (a forum or media channel).
+inline bool application_thread_parent_authorized(const ChannelRecord* parent, bool forum) noexcept {
+    if (!parent || !parent->occupied || (parent->type != (forum ? 15 : 0) && parent->type != (forum ? 16 : 5)) ||
+        !parent->guild_id || !parent->permissions_resolved || (parent->flags & kChannelObfuscatedFlag)) return false;
+    const u32 required = channel_action_view | channel_action_read_history |
+        (forum ? channel_action_send_messages : channel_action_create_public_threads);
+    const auto& state = g_app.account_ui->chat_state;
+    const auto* guild = chat_state_store_find_guild(state, parent->guild_id);
+    return guild && guild->occupied && !guild->unavailable && (parent->actions & required) == required &&
+        chat_state_store_channel_visible(state, *parent);
 }
 }

@@ -36,4 +36,4 @@ void application_member_query_cancel() noexcept;
 void stop_local_typing(u64 channel_id) noexcept;
 bool composer_apply_result(MessageComposerResult result, bool content_input = false) noexcept;
 
-} // namespace maicord::app_detail
+}

@@ -1,17 +1,9 @@
-// Offline fixture over the shipping REST owner. IOCP and its mailbox are real;
-// plaintext responses are supplied at the existing transport callback boundary.
-// No credential, worker thread, socket, DNS lookup or live HTTP is created.
-// Part of rest_client_fixtures.cpp.
 #include "../../../support/rest_client_probe.hpp"
 #include "maicord/app/chat/messages/account_bulk_message_ack.hpp"
-#include "../../../support/test_output.hpp"
+#include "../../../support/test_check.hpp"
 
 namespace maicord {
 namespace bulk_read_transport {
-u32 failures;
-void check(bool pass, const char* label) noexcept {
-    test_check(&failures, pass, label);
-}
 
 void admission() noexcept {
     RestClientProbe p;
@@ -47,7 +39,7 @@ void admission() noexcept {
 }
 u32 run() noexcept {
     admission();
-    return failures;
+    return g_failures;
 }
 } // namespace bulk_read_transport
 } // namespace maicord

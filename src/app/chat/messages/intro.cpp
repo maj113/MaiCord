@@ -3,14 +3,13 @@
 #include "../../shell/state.hpp"
 #include "maicord/model/user/private_channel_store.hpp"
 #include "maicord/ui/chat/messages/scene.hpp"
+#include "maicord/ui/chat/private_channel_title.hpp"
 #include "../../account/account_ui_runtime.hpp"
 
 namespace maicord::app_detail {
 namespace {
-// The resident window begins at the channel's first message.
 bool window_at_channel_start(const ChannelRecord& channel) noexcept {
-    if (g_app.pending_message_jump_message_id)
-        return false;
+    if (g_app.pending_message_jump_message_id) return false;
     const MessageTimeline& timeline = g_app.message_view.timeline;
     const MessageHistoryCatchup& catchup = g_app.message_catchup;
     const MessageHistoryOlder& older = g_app.message_older;
@@ -19,27 +18,22 @@ bool window_at_channel_start(const ChannelRecord& channel) noexcept {
     if (!first) // An empty channel (local sends only) once its latest page is known.
         return settled && catchup.state == MessageHistoryCatchupState::complete &&
                !timeline.newer_refetch_required;
-    if (older.channel_id != channel.id || older.state != MessageHistoryOlderState::exhausted)
-        return false;
+    if (older.channel_id != channel.id || older.state != MessageHistoryOlderState::exhausted) return false;
     // A zero cursor proved an empty channel; everything resident arrived after.
     return older.cursor_before ? first->id <= older.cursor_before : settled;
 }
 
 MessageSceneIntroKind intro_kind(const ChannelRecord& channel) noexcept {
     switch (channel.type) {
-    case 1:
-        return MessageSceneIntroKind::direct_message;
-    case 3:
-        return MessageSceneIntroKind::group_direct_message;
+    case 1: return MessageSceneIntroKind::direct_message;
+    case 3: return MessageSceneIntroKind::group_direct_message;
     case 10:
     case 11:
-    case 12:
-        return MessageSceneIntroKind::thread;
-    default:
-        return MessageSceneIntroKind::channel;
+    case 12: return MessageSceneIntroKind::thread;
+    default: return MessageSceneIntroKind::channel;
     }
 }
-} // namespace
+}
 
 void application_message_intro_synchronize() noexcept {
     AccountUiRuntime* ui = g_app.account_ui;
@@ -52,7 +46,11 @@ void application_message_intro_synchronize() noexcept {
         const ChatStateStore& state = ui->chat_state;
         const ChannelRecord* channel = chat_state_store_find_channel(state, ui->active_channel_id);
         if (channel) {
-            const Utf8View name = chat_state_store_channel_name(state, *channel);
+            // A conversation has no name of its own unless a group was given one: its title names its people.
+            char title[256];
+            const Utf8View name = channel_is_private(channel->type)
+                                      ? private_channel_title(state, &ui->user_store, *channel, {title, sizeof(title)})
+                                      : chat_state_store_channel_name(state, *channel);
             if ((channel->actions & channel_action_read_history) == 0) {
                 visible = g_app.message_view.store.count == 0 &&
                           message_scene_intro_compose(&intro, MessageSceneIntroKind::no_history, channel->id, name,
@@ -80,4 +78,4 @@ void application_message_intro_synchronize() noexcept {
         g_app.message_scene.dirty = true;
 }
 
-} // namespace maicord::app_detail
+}

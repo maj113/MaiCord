@@ -10,21 +10,12 @@ inline constexpr u32 kMessageViewItemCapacity = 256;
 // commits as content needs it (message_store_initialize_growing).
 inline constexpr u32 kMessageViewTextCapacity = kMessageViewItemCapacity * kMaximumMessageContentBytes;
 
-enum class MessageViewRuntimeError : u8 {
-    none,
-    invalid_input,
-    store,
-    variable_list,
-    timeline,
-    rich_store,
-};
+enum class MessageViewRuntimeError : u8 { none, invalid_input, store, variable_list, timeline, rich_store };
 
 struct MessageViewRuntimeResult {
     MessageViewRuntimeError error;
 
-    constexpr bool ok() const noexcept {
-        return error == MessageViewRuntimeError::none;
-    }
+    constexpr bool ok() const noexcept { return error == MessageViewRuntimeError::none; }
 };
 
 struct MessageViewRuntime {
@@ -57,4 +48,4 @@ void message_view_runtime_release(MessageViewRuntime* runtime) noexcept;
 
 static_assert(sizeof(MessageViewRuntime) < 384);
 
-} // namespace maicord
+}

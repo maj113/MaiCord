@@ -7,4 +7,4 @@ namespace maicord {
 // synchronously copied by that owner. No additional worker or queue is created.
 RestClientSubmitResult account_thread_creation_submit(
     RestClient*, const ThreadCreationRequest*, u64 request_id) noexcept;
-} // namespace maicord
+}

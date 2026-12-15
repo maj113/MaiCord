@@ -39,4 +39,4 @@ bool bulk_read_ack_complete(BulkReadAckController*, BulkReadAckTicket, bool succ
 void bulk_read_ack_floor(BulkReadAckController*, u64 not_before_ms) noexcept;
 bool bulk_read_ack_cancel(BulkReadAckController*, u64 channel_id, u64 action_serial = 0) noexcept;
 void bulk_read_ack_reset(BulkReadAckController*, bool retain_floor = false) noexcept;
-} // namespace maicord
+}

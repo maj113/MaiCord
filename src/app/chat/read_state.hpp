@@ -38,5 +38,5 @@ struct ApplicationReadEchoProof {
 bool application_read_state_echo_prepare(ConstSlice<ApplicationReadEchoProof>) noexcept;
 void application_read_state_echo_admitted(ConstSlice<ApplicationReadEchoProof>, u64 request_id) noexcept;
 void application_read_state_echo_rejected(u64 request_id) noexcept;
-} // namespace app_detail
-} // namespace maicord
+}
+}

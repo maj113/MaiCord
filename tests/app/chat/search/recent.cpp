@@ -11,10 +11,8 @@ bool entry(const SearchRecentList& list, u32 index, Utf8View text) noexcept {
 bool temporary_path(wchar_t* path, u32 capacity) noexcept {
     const DWORD length = GetTempPathW(capacity, path);
     constexpr wchar_t name[] = L"maicord-search-recent-test.bin";
-    if (!length || length + sizeof(name) / sizeof(wchar_t) > capacity)
-        return false;
-    for (u32 i = 0; i < sizeof(name) / sizeof(wchar_t); ++i)
-        path[length + i] = name[i];
+    if (!length || length + sizeof(name) / sizeof(wchar_t) > capacity) return false;
+    for (u32 i = 0; i < sizeof(name) / sizeof(wchar_t); ++i) path[length + i] = name[i];
     return true;
 }
 } // namespace
@@ -28,8 +26,7 @@ void test_search_recent(void (*check)(bool, const char*) noexcept) noexcept {
               !search_recent_push(&list, {"\xff", 1}) && list.count == 1,
           "search_recent_rejects_empty_control_and_invalid_text");
     const char* names[] = {"beta", "gamma", "delta", "epsilon", "zeta"};
-    for (const char* name : names)
-        search_recent_push(&list, {name, c_string_length(name)});
+    for (const char* name : names) search_recent_push(&list, {name, c_string_length(name)});
     check(list.count == kSearchRecentCapacity && entry(list, 0, utf8_literal("zeta")) &&
               entry(list, 4, utf8_literal("beta")),
           "search_recent_keeps_the_five_newest");
@@ -53,7 +50,6 @@ void test_search_recent(void (*check)(bool, const char*) noexcept) noexcept {
     check(!search_recent_decode({record, bytes - 1}, &untouched) &&
               !search_recent_decode({record, kSearchRecentFileBytes + 1}, &untouched),
           "search_recent_rejects_truncated_and_oversized_records");
-    // A well-formed record that repeats an entry is still rejected.
     SearchRecentList twice{};
     twice.count = 2;
     copy_bytes(twice.text[0], "same", 4);
@@ -76,8 +72,7 @@ void test_search_recent(void (*check)(bool, const char*) noexcept) noexcept {
         DWORD written = 0;
         const bool rewritten =
             file != INVALID_HANDLE_VALUE && WriteFile(file, "MCSR\x01\x09garbage", 13, &written, nullptr);
-        if (file != INVALID_HANDLE_VALUE)
-            CloseHandle(file);
+        if (file != INVALID_HANDLE_VALUE) CloseHandle(file);
         check(rewritten && !search_recent_load_file(path, &loaded) && loaded.count == 0,
               "search_recent_corrupt_file_loads_empty");
         DeleteFileW(path);

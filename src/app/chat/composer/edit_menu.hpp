@@ -1,14 +1,7 @@
 #pragma once
 #include "maicord/ui/text/edit_menu.hpp"
-#include "maicord/platform/window/clipboard.hpp"
 namespace maicord::app_detail {
-struct ComposerEditClipboard {
-    void* context;
-    ClipboardTextResult (*read)(void*, Slice<char>) noexcept;
-    bool (*write)(void*, Utf8View) noexcept;
-    bool has_text;
-};
-bool application_composer_edit_command(TextEditCommand command, const ComposerEditClipboard* clipboard = nullptr) noexcept;
+bool application_composer_edit_command(TextEditCommand command) noexcept;
 // spell_offset: model byte offset under the pointer for spelling suggestions;
 // the caret when opened from the keyboard.
 inline constexpr u32 kComposerEditMenuAtCaret = 0xFFFFFFFFu;

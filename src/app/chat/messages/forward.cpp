@@ -12,7 +12,6 @@
 #include "../../shell/state.hpp"
 #include "../../account/account_presentation.hpp"
 #include "../composer/text_input.hpp"
-#include "../../account/friends.hpp"
 #include "../../media/picker.hpp"
 #include "../search/search.hpp"
 #include "pinned_messages.hpp"
@@ -30,6 +29,10 @@
 #include "maicord/core/deadline.hpp"
 #include "maicord/render/text/form_surface.hpp"
 #include "../../account/account_ui_runtime.hpp"
+#if defined(MAICORD_TOUCH_SHELL)
+#include "../../shell/touch_layout.hpp"
+#include "maicord/ui/theme/touch_table.hpp"
+#endif
 
 #include "maicord/platform/window/key.hpp"
 
@@ -49,16 +52,8 @@ struct ApplicationMessageForward {
     bool active, focused, caption_focused, caret_visible, captured, dragging, resumed_existing;
 };
 namespace {
-QuickSwitcherScope scope() noexcept {
-    return {g_app.plugin_account_scope_serial, g_app.account.status.profile_id,
-            g_app.account_ui ? g_app.account_ui->chat_state.self_user_id : 0};
-}
-QuickSwitcherSources sources() noexcept {
-    return g_app.account_ui ? QuickSwitcherSources{&g_app.account_ui->chat_state,
-        &g_app.account_ui->user_store, application_friends_relationships()} : QuickSwitcherSources{};
-}
 bool available() noexcept {
-    const auto s = scope();
+    const auto s = quick_switcher_scope();
     return g_app.renderer_ready && g_app.account_ui && g_app.account.instance && !g_app.account.stop_failed &&
         s.account_serial && s.profile_key && s.self_user_id && !g_app.login.visible &&
         !(g_app.renderer.text_form && g_app.renderer.text_form->scene && g_app.renderer.text_form->scene->active) &&
@@ -69,14 +64,14 @@ bool available() noexcept {
 bool source_current(void* opaque) noexcept {
     const auto* q = static_cast<const ApplicationMessageForward*>(opaque);
     return q && q == g_app.message_forward && q->active && available() &&
-        message_forward_current(q->controller, scope(), sources()) &&
-        quick_switcher_current(q->controller.candidates, scope(), sources(), q->source.revision);
+        message_forward_current(q->controller, quick_switcher_scope(), quick_switcher_sources()) &&
+        quick_switcher_current(q->controller.candidates, quick_switcher_scope(), quick_switcher_sources(), q->source.revision);
 }
 bool resolve_row(void* opaque, u32 index, UiMessageForwardRow* out) noexcept {
     auto* q = static_cast<ApplicationMessageForward*>(opaque);
     QuickSwitcherTarget target{};
     if (!source_current(q) || !quick_switcher_resolve(q->controller.candidates,
-        scope(), sources(), index, q->source.revision, &target)) return false;
+        quick_switcher_scope(), quick_switcher_sources(), index, q->source.revision, &target)) return false;
     const auto& row = q->controller.candidates.rows[index];
     // Forwarding lists only text channels and conversations (quick_switcher_channel_forwardable).
     *out = {target.id, target.guild_id, target.channel_id, target.user_id, static_cast<UiQuickSwitcherKind>(target.kind),
@@ -89,13 +84,9 @@ void revoke_capture(ApplicationMessageForward& q) noexcept {
     ui_widget_manager_capture(&q.scene.widgets, ui_widget_invalid_handle());
     application_release_capture();
 }
-u64 blink_deadline(u64 now) noexcept {
-    const u32 interval = application_caret_blink_ms();
-    return interval && interval != INFINITE ? deadline_after(now, interval) : 0;
-}
 void caret_reset(ApplicationMessageForward& q) noexcept {
     q.caret_visible = true;
-    q.blink_at = blink_deadline(clock_monotonic_milliseconds());
+    q.blink_at = application_caret_blink_deadline(clock_monotonic_milliseconds());
 }
 bool edit_ready(const TextInputTarget& target) noexcept {
     const auto* q = g_app.message_forward;
@@ -135,7 +126,7 @@ bool activate(ApplicationMessageForward& q, UiMessageForwardTarget target) noexc
     case UiMessageForwardAction::edit: return focus_field(q, false);
     case UiMessageForwardAction::caption: return focus_field(q, true);
     case UiMessageForwardAction::toggle:
-        message_forward_toggle(&q.controller, scope(), sources(), target.index, target.source_revision); break;
+        message_forward_toggle(&q.controller, quick_switcher_scope(), quick_switcher_sources(), target.index, target.source_revision); break;
     case UiMessageForwardAction::remove: message_forward_remove(&q.controller, target.channel_id); break;
     case UiMessageForwardAction::send:
     case UiMessageForwardAction::retry:
@@ -144,9 +135,9 @@ bool activate(ApplicationMessageForward& q, UiMessageForwardTarget target) noexc
         application_composer_text_input_suspend();
         message_forward_set_caption(&q.controller, message_composer_text(q.caption));
         if (target.action == UiMessageForwardAction::retry)
-            message_forward_retry_failed(&q.controller, scope(), sources(), &g_app.account_ui->message_composer_controller,
+            message_forward_retry_failed(&q.controller, quick_switcher_scope(), quick_switcher_sources(), &g_app.account_ui->message_composer_controller,
                 clock_unix_milliseconds(), clock_monotonic_milliseconds(), target.channel_id);
-        else message_forward_confirm(&q.controller, scope(), sources(), &g_app.account_ui->message_composer_controller,
+        else message_forward_confirm(&q.controller, quick_switcher_scope(), quick_switcher_sources(), &g_app.account_ui->message_composer_controller,
                 clock_unix_milliseconds(), clock_monotonic_milliseconds());
         if (q.controller.committed) q.focused = q.edit.focused = q.caption.focused = false;
         pump_message_history();
@@ -156,7 +147,7 @@ bool activate(ApplicationMessageForward& q, UiMessageForwardTarget target) noexc
     ++q.content_revision;
     return application_message_forward_synchronize() && application_request_frame();
 }
-} // namespace
+}
 bool application_message_forward_active() noexcept {
     const auto* q = g_app.message_forward;
     return q && q->active;
@@ -167,7 +158,7 @@ bool application_message_forward_available(u64 id) noexcept {
     const auto* record = found.ok() ? message_store_resolve(g_app.message_view.store, found.handle) : nullptr;
     if (!record || record->delivery != MessageDeliveryState::authoritative ||
         record->channel_id != g_app.account_ui->active_channel_id) return false;
-    return message_forward_source_available(sources(), g_app.message_view.store, found.handle);
+    return message_forward_source_available(quick_switcher_sources(), g_app.message_view.store, found.handle);
 }
 MessageComposer* application_message_forward_edit_model() noexcept {
     auto* q = g_app.message_forward;
@@ -175,7 +166,7 @@ MessageComposer* application_message_forward_edit_model() noexcept {
 }
 bool application_message_forward_edit_focused() noexcept {
     const auto* q = g_app.message_forward;
-    return q && q->active && q->focused && !q->controller.committed && available() && quick_switcher_scope_equal(q->controller.scope, scope());
+    return q && q->active && q->focused && !q->controller.committed && available() && quick_switcher_scope_equal(q->controller.scope, quick_switcher_scope());
 }
 bool application_message_forward_caption_focused() noexcept {
     return application_message_forward_edit_focused() && g_app.message_forward->caption_focused;
@@ -190,9 +181,8 @@ UiRect application_message_forward_edit_bounds() noexcept {
 }
 void application_message_forward_edit_cancel_native_group(const TextInputTarget& t) noexcept {
     const auto* q = g_app.message_forward;
-    if (q && (t.context == &q->edit || t.context == &q->caption) && t.operations == &EditInput::operations && t.identity == q->identity) {
+    if (q && (t.context == &q->edit || t.context == &q->caption) && t.operations == &EditInput::operations && t.identity == q->identity)
         EditInput::abandon(t);
-    }
 }
 void application_message_forward_close() noexcept {
     auto* q = g_app.message_forward;
@@ -220,7 +210,7 @@ bool application_message_forward_synchronize() noexcept {
     auto* q = g_app.message_forward;
     if (!q) return true;
     if (!g_app.account_ui) { application_message_forward_close(); return true; }
-    const QuickSwitcherScope current = scope();
+    const QuickSwitcherScope current = quick_switcher_scope();
     if (!quick_switcher_scope_equal(q->controller.scope, current)) {
         // Never apply an old account's nonces to another account's outbox.
         if (q->account_ui == g_app.account_ui && q->account_instance == g_app.account.instance &&
@@ -232,7 +222,7 @@ bool application_message_forward_synchronize() noexcept {
         return true;
     }
     const u32 previous = q->controller.candidates.revision;
-    message_forward_synchronize(&q->controller, current, sources(), message_composer_text(q->edit),
+    message_forward_synchronize(&q->controller, current, quick_switcher_sources(), message_composer_text(q->edit),
         &g_app.account_ui->message_composer_controller);
     if (!q->controller.initialized || !available()) { application_message_forward_close(); return true; }
     if (!q->active) return true;
@@ -264,6 +254,11 @@ bool application_message_forward_synchronize() noexcept {
         q->content.selected[i] = {d.row.target.channel_id, {d.row.label, d.row.label_bytes}, message_forward_destination_status(d),
             kStates[static_cast<u32>(d.state)]};
     }
+#if defined(MAICORD_TOUCH_SHELL)
+    // The touch layout shows Discord's Forward To sheet, clear of the system bars and the keyboard.
+    q->scene.touch = application_touch_layout();
+    q->scene.touch_insets = q->scene.touch ? application_touch_insets() : UiInsets{};
+#endif
     if (!ui_message_forward_scene_update(&q->scene, &q->source, &q->content, application_viewport_dips())) return false;
     g_app.renderer.message_forward_scene = &q->scene;
     g_app.context_focus = &q->scene.widgets;
@@ -289,7 +284,6 @@ bool application_message_forward_open(u64 id) noexcept {
         if (g_app.window) window_focus(g_app.window);
         return application_message_forward_synchronize() && application_request_frame();
     }
-    // Retire a completed publication before replacing its source/candidate bank.
     application_message_forward_close();
     const auto found = message_store_find(g_app.message_view.store, id);
     const auto* record = message_store_resolve(g_app.message_view.store, found.handle);
@@ -313,7 +307,7 @@ bool application_message_forward_open(u64 id) noexcept {
     Utf8View summary = rich && rich->attachment_count ? utf8_literal("Attachments included") :
         rich && rich->embed_count ? utf8_literal("Embedded content included") :
         rich && rich->has_forwarded_snapshot ? utf8_literal("Forwarded content included") : Utf8View{};
-    if (!message_forward_open(&q->controller, scope(), sources(), &g_app.message_view.store, found.handle,
+    if (!message_forward_open(&q->controller, quick_switcher_scope(), quick_switcher_sources(), &g_app.message_view.store, found.handle,
         author ? user_store_name(g_app.account_ui->user_store, *author) : utf8_literal("Message"), summary)) return true;
     if (!record->content_bytes && rich && rich->message_revision == record->revision && rich->has_forwarded_snapshot) {
         const auto* child = message_rich_store_snapshot(g_app.account_ui->message_rich_store, id);
@@ -346,7 +340,7 @@ bool application_message_forward_input(UiInputKind kind, u32 key, bool repeated)
     if (ui_input_consume_key_tail(&g_app.message_forward_held_key, {kind, key, repeated})) return true;
     auto* q = g_app.message_forward;
     if (!q || !q->active) return false;
-    if (!available() || !quick_switcher_scope_equal(q->controller.scope, scope())) {
+    if (!available() || !quick_switcher_scope_equal(q->controller.scope, quick_switcher_scope())) {
         if (kind == UiInputKind::key_down || kind == UiInputKind::system_key_down)
             g_app.message_forward_held_key = key;
         application_message_forward_close(); return true;
@@ -405,11 +399,11 @@ bool application_message_forward_window_event(const WindowEvent& event) noexcept
     if (input_press(event) && (!q || !q->active)) g_app.message_forward_pointer_tail = false;
     if (input_release(event) && g_app.message_forward_pointer_tail && (!q || !q->active)) { g_app.message_forward_pointer_tail = false; return true; }
     if (!q || !q->active) return false;
-    if (!available() || !quick_switcher_scope_equal(q->controller.scope, scope())) {
+    if (!available() || !quick_switcher_scope_equal(q->controller.scope, quick_switcher_scope())) {
         if (input_key_down(event)) g_app.message_forward_held_key = event.key.key;
         application_message_forward_close(); return true;
     }
-    if (event.type == EventType::cursor_query) {
+    if (window_event_sent(EventType::cursor_query) && event.type == EventType::cursor_query) {
         UiPoint point{};
         if (!client_cursor_dip(event, &point)) return false;
         application_set_cursor(ui_message_forward_scene_cursor(q->scene, point.x, point.y));
@@ -449,6 +443,27 @@ bool application_message_forward_window_event(const WindowEvent& event) noexcept
         pressed.source_revision == hit.source_revision && pressed.index == hit.index) activate(*q, hit);
     return true;
 }
+#if defined(MAICORD_TOUCH_SHELL)
+UiScrollBinding application_message_forward_scroll_list(float x, float y) noexcept {
+    const auto* q = g_app.message_forward;
+    if (!q || !q->active || !ui_message_forward_scene_current(q->scene) || !ui_rect_contains(q->scene.body, x, y))
+        return {};
+    const auto read = [](void* context, u64, UiScrollRange* range) noexcept {
+        const auto& s = static_cast<ApplicationMessageForward*>(context)->scene;
+        if (!ui_message_forward_scene_current(s)) return false;
+        *range = {s.body, s.scroll_dips, ui_message_forward_scene_scroll_maximum(s), kUiTouchRowTallHeight, 1};
+        return true;
+    };
+    const auto write = [](void* context, u64, double offset, bool* changed) noexcept {
+        auto& s = static_cast<ApplicationMessageForward*>(context)->scene;
+        const float before = s.scroll_dips;
+        if (!ui_message_forward_scene_scroll(&s, static_cast<float>(offset))) return false;
+        *changed = s.scroll_dips != before;
+        return !*changed || application_request_frame();
+    };
+    return {g_app.message_forward, 0, read, write};
+}
+#endif
 u64 application_message_forward_caret_wake() noexcept {
     return application_message_forward_edit_focused() && application_window_keyboard_focus() ? g_app.message_forward->blink_at : 0;
 }
@@ -456,15 +471,15 @@ void application_message_forward_tick(u64 now) noexcept {
     auto* q = g_app.message_forward;
     if (!q || !deadline_due(now, application_message_forward_caret_wake())) return;
     q->caret_visible = !q->caret_visible; ++q->content_revision;
-    q->blink_at = blink_deadline(now);
+    q->blink_at = application_caret_blink_deadline(now);
     application_request_frame();
 }
 void application_message_forward_completion(const MessageSendCompletion& completion) noexcept {
     auto* q = g_app.message_forward;
-    if (!q || !quick_switcher_scope_equal(q->controller.scope, scope())) return;
+    if (!q || !quick_switcher_scope_equal(q->controller.scope, quick_switcher_scope())) return;
     if (message_forward_observe_completion(&q->controller, completion)) {
         ++q->content_revision;
         if (q->active) application_request_frame();
     }
 }
-} // namespace maicord::app_detail
+}

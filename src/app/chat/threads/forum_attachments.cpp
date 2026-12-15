@@ -48,15 +48,12 @@ void size_status(ApplicationForumAttachments& owner, Utf8View name, u64 bytes, u
     status(owner, {text, used});
 }
 void failed(ApplicationForumAttachments& owner, u64 id, MessageAttachmentDraftFailure failure, u16 code = 0) noexcept {
-    auto* row = message_attachment_drafts_get(&owner.drafts, id);
-    if (!row) return;
-    if (row->phase == MessageAttachmentDraftPhase::failed && row->failure == failure && row->http_status == code) return;
-    row->phase = MessageAttachmentDraftPhase::failed; row->failure = failure; row->http_status = code;
-    ++owner.drafts.revision;
+    if (!message_attachment_drafts_fail(&owner.drafts, id, failure, code)) return;
     // Discord refused the file as too large: the allowance the client knows is named when the file is over it,
     // else Discord's own (an experiment or rule the client cannot see).
     if (failure == MessageAttachmentDraftFailure::size_limit) {
         const u64 limit = application_attachment_limit(owner.ticket.parent_id);
+        const auto* row = message_attachment_drafts_get(&owner.drafts, id);
         size_status(owner, message_attachment_drafts_filename(&owner.drafts, id), row->source.bytes,
                     row->source.bytes > limit ? limit : 0);
     } else changed(owner);
@@ -67,11 +64,11 @@ bool editable(const ApplicationForumAttachments& owner) noexcept {
 void cancel(ApplicationForumAttachments& owner) noexcept {
     owner.picker_cancelled = true;
     native_file_picker_cancel(&owner.picker);
-    if (owner.active_id) application_upload_lane_cancel(owner.lease);
+    if (owner.upload.active_id) application_upload_lane_cancel(owner.upload.lease);
 }
 bool reap(ApplicationForumAttachments& owner) noexcept {
     const bool picker = native_file_picker_release(&owner.picker, 0);
-    const bool upload = application_upload_lane_release(&owner.lease);
+    const bool upload = application_upload_lane_release(&owner.upload.lease);
     if (!picker || !upload) return false;
     const bool close = owner.close_window;
     message_attachment_drafts_release(&owner.drafts);
@@ -125,7 +122,7 @@ ApplicationForumAttachmentView application_forum_attachments_view(const Applicat
     if (!source(owner)) return {{}, {}, owner.revision, false, true, false, false};
     u64 ids[kAttachmentUploadMaximumCount]{};
     const u32 count = message_attachment_drafts_channel(&owner.drafts, ticket.parent_id, {ids, kAttachmentUploadMaximumCount});
-    bool ready = !owner.picker.runtime && !owner.active_id && !owner.url_id && (!count || authorized(ticket));
+    bool ready = !owner.picker.runtime && !owner.upload.active_id && !owner.upload.url_id && (!count || authorized(ticket));
     for (u32 i = 0; i < count; ++i) {
         const auto* row = message_attachment_drafts_get(&owner.drafts, ids[i]);
         const bool can_edit = host_edit && !owner.locked;
@@ -138,12 +135,15 @@ ApplicationForumAttachmentView application_forum_attachments_view(const Applicat
     }
     return {{owner.rows, count}, {owner.status, owner.status_bytes}, owner.revision + owner.drafts.revision,
         allowed && !owner.locked && !owner.picker.runtime && count < kAttachmentUploadMaximumCount,
-        owner.picker.runtime || owner.active_id || owner.url_id, ready, owner.error};
+        owner.picker.runtime || owner.upload.active_id || owner.upload.url_id, ready, owner.error};
 }
 bool application_forum_attachments_pick(const ApplicationForumPostTicket& ticket) noexcept {
     if (!authorized(ticket) || !application_forum_attachments_begin(ticket) || !application_forum_attachments_view(ticket).can_add) return false;
     auto& owner = *forum_attachments;
     const auto count = message_attachment_drafts_channel(&owner.drafts, ticket.parent_id, {});
+#if defined(__ANDROID__)
+    application_attachment_upload_terms(ticket.parent_id);
+#endif
     return picked_start(owner, native_file_picker_start(&owner.picker, g_app.window, kAttachmentUploadMaximumCount - count, utf8_literal("Attach files to this post")));
 }
 bool application_forum_attachments_drop(const ApplicationForumPostTicket& ticket, DroppedFiles* drop) noexcept {
@@ -163,14 +163,17 @@ bool application_forum_attachments_paste(const ApplicationForumPostTicket& ticke
     ClipboardCapture* input = clipboard_capture_attachment();
     if (!input) { status(owner, utf8_literal("Could not read the clipboard attachment.")); return false; }
     const auto count = message_attachment_drafts_channel(&owner.drafts, ticket.parent_id, {});
+#if defined(__ANDROID__)
+    application_attachment_upload_terms(ticket.parent_id);
+#endif
     const auto result = native_file_picker_take_clipboard(&owner.picker, input, kAttachmentUploadMaximumCount - count, application_attachment_limit(ticket.parent_id));
     clipboard_capture_release(input); return picked_start(owner, result);
 }
 bool application_forum_attachments_remove(const ApplicationForumPostTicket& ticket, u64 id) noexcept {
     if (!application_forum_attachments_current(ticket, id) || !editable(*forum_attachments)) return false;
     auto& owner = *forum_attachments;
-    if (owner.url_id == id && !application_forum_post_cancel_upload(ticket, id)) return false;
-    if (owner.active_id == id) application_upload_lane_cancel(owner.lease);
+    if (owner.upload.url_id == id && !application_forum_post_cancel_upload(ticket, id)) return false;
+    if (owner.upload.active_id == id) application_upload_lane_cancel(owner.upload.lease);
     application_forum_preview_retire(ticket, id);
     const bool removed = message_attachment_drafts_remove(&owner.drafts, id);
     if (removed) { owner.error = false; owner.status_bytes = 0; changed(owner); }
@@ -209,8 +212,8 @@ void application_forum_attachments_synchronize() noexcept {
     if (!source(owner)) { application_forum_preview_retire(owner.ticket); owner.closing = true; cancel(owner); reap(owner); return; }
     if (!authorized(owner.ticket)) {
         cancel(owner);
-        if (owner.active_id) failed(owner, owner.active_id, MessageAttachmentDraftFailure::request);
-        if (owner.url_id) failed(owner, owner.url_id, MessageAttachmentDraftFailure::request);
+        if (owner.upload.active_id) failed(owner, owner.upload.active_id, MessageAttachmentDraftFailure::request);
+        if (owner.upload.url_id) failed(owner, owner.upload.url_id, MessageAttachmentDraftFailure::request);
         if (!owner.error) status(owner, utf8_literal("You no longer have permission to attach files here."));
     }
 }
@@ -240,7 +243,6 @@ bool application_forum_attachments_pump() noexcept {
                 status(owner, utf8_literal("Couldn't attach these files. Posts can have up to 10 files."));
         } else if (!owner.picker_cancelled && picked.error != NativeFilePickerError::cancelled) {
             if (picked.native_error == ERROR_FILE_TOO_LARGE) {
-                // The paste worker named the refused file or image and measured it.
                 char name[kAttachmentUploadMaximumFilenameBytes];
                 const MessageAttachmentFile refused{native_file_picker_oversize_name(&owner.picker), {}, {}, {}};
                 size_status(owner, {name, message_attachment_file_name(refused, {name, sizeof(name)})}, picked.oversize_bytes,
@@ -250,30 +252,15 @@ bool application_forum_attachments_pump() noexcept {
         changed(owner);
     }
     if (owner.picker_consumed && owner.picker.runtime && native_file_picker_release(&owner.picker, 0)) changed(owner);
-    if (owner.active_id) {
-        const auto progress = application_upload_lane_operation(owner.lease, AccountUploadOperation::status);
-        auto* row = message_attachment_drafts_get(&owner.drafts, owner.active_id);
-        if (row && row->uploaded_bytes != progress.transfer.committed_bytes) { row->uploaded_bytes = progress.transfer.committed_bytes; changed(owner); }
-        if (!owner.finishing && (progress.transfer.phase == HttpsFileUploadPhase::complete || progress.submit_error != HttpsFileUploadError::none)) {
-            if (row && progress.submit_error == HttpsFileUploadError::none && progress.transfer.ok() && authorized(owner.ticket)) {
-                if (!message_attachment_drafts_uploaded(&owner.drafts, owner.active_id, {owner.uploaded_filename, owner.uploaded_bytes})) failed(owner, owner.active_id, MessageAttachmentDraftFailure::memory);
-            } else if (row) failed(owner, owner.active_id,
-                progress.transfer.error == HttpsFileUploadError::source_changed || progress.transfer.error == HttpsFileUploadError::file_size ?
-                    MessageAttachmentDraftFailure::source_changed : MessageAttachmentDraftFailure::upload, progress.transfer.status_code);
-            owner.finishing = true; changed(owner);
-        }
-        if (owner.finishing && application_upload_lane_release(&owner.lease)) {
-            owner.active_id = 0; owner.finishing = false; owner.uploaded_bytes = 0;
-            SecureZeroMemory(owner.uploaded_filename, sizeof(owner.uploaded_filename)); changed(owner);
-        }
-    }
+    if (owner.upload.active_id && application_upload_follow(&owner.upload, &owner.drafts, authorized(owner.ticket)))
+        changed(owner);
     return true;
 }
 bool application_forum_attachments_url_candidate(const ApplicationForumPostTicket& ticket, u64 now,
     ForumPostRequest* output, u64* draft_id) noexcept {
     if (!application_forum_attachments_current(ticket) || !authorized(ticket)) return false;
     auto& owner = *forum_attachments;
-    if (owner.locked || owner.url_id || owner.active_id || !application_upload_lane_available()) return false;
+    if (owner.locked || owner.upload.url_id || owner.upload.active_id || !application_upload_lane_available()) return false;
     for (u32 i = 0; i < owner.drafts.count; ++i) {
         const u32 slot = owner.drafts.order[i]; const auto& row = owner.drafts.records[slot];
         if (!row.occupied || row.phase != MessageAttachmentDraftPhase::waiting_url || row.retry_at_ms > now) continue;
@@ -289,44 +276,33 @@ bool application_forum_attachments_url_candidate(const ApplicationForumPostTicke
 bool application_forum_attachments_url_admitted(const ApplicationForumPostTicket& ticket, u64 id) noexcept {
     if (!application_forum_attachments_current(ticket, id) || !authorized(ticket)) return false;
     auto& owner = *forum_attachments;
-    if (!application_upload_lane_acquire(ApplicationUploadOwner::forum, &owner.lease)) {
-        return false;
-    }
-    owner.url_id = id; changed(owner); return true;
+    if (!application_upload_lane_acquire(ApplicationUploadOwner::forum, &owner.upload.lease)) return false;
+    owner.upload.url_id = id; changed(owner); return true;
 }
 void application_forum_attachments_url_unadmitted(const ApplicationForumPostTicket& ticket, u64 id) noexcept {
-    if (!forum_attachments || !key(*forum_attachments, ticket) || forum_attachments->url_id != id) return;
-    forum_attachments->url_id = 0; application_upload_lane_release(&forum_attachments->lease);
+    if (!forum_attachments || !key(*forum_attachments, ticket) || forum_attachments->upload.url_id != id) return;
+    forum_attachments->upload.url_id = 0; application_upload_lane_release(&forum_attachments->upload.lease);
 }
 void application_forum_attachments_url_response(const ApplicationForumPostTicket& ticket, u64 id,
     const RestClientResponse& response, Utf8View body) noexcept {
     if (!forum_attachments || !key(*forum_attachments, ticket)) return;
     auto& owner = *forum_attachments;
-    if (owner.url_id != id) return;
-    owner.url_id = 0;
+    if (owner.upload.url_id != id) return;
+    owner.upload.url_id = 0;
     auto* row = message_attachment_drafts_get(&owner.drafts, id);
     const bool valid = row && source(owner) && authorized(ticket);
     const auto decoded = valid && response.succeeded() &&
         body.data && body.bytes && body.bytes == response.body_bytes && body.bytes <= kForumPostMaximumResponseBytes ?
-        attachment_upload_parse_response(body, static_cast<u32>(id), {owner.url, sizeof(owner.url)}, {owner.uploaded_filename, sizeof(owner.uploaded_filename)}) : AttachmentUploadResponse{};
+        attachment_upload_parse_response(body, static_cast<u32>(id), {owner.upload.url, sizeof(owner.upload.url)}, {owner.upload.filename, sizeof(owner.upload.filename)}) : AttachmentUploadResponse{};
     if (!decoded.ok) {
         const bool too_large = valid && response.transport_ok() && api_rejection_too_large(response.status_code, response.rejection);
         failed(owner, id, too_large ? MessageAttachmentDraftFailure::size_limit : MessageAttachmentDraftFailure::request,
                response.status_code);
         if (response.status_code == 429 && row) row->retry_at_ms = response.retry_at_ms;
-        application_upload_lane_release(&owner.lease);
-    } else {
-        const AccountUploadRequest request{{owner.url, decoded.url_bytes}, message_attachment_drafts_path(&owner.drafts, id), row->source, row->content};
-        const auto started = application_upload_lane_operation(owner.lease, AccountUploadOperation::start, &request);
-        if (started.submit_error == HttpsFileUploadError::none) {
-            owner.active_id = id; owner.uploaded_bytes = decoded.uploaded_filename_bytes;
-            row->phase = MessageAttachmentDraftPhase::uploading; owner.finishing = false;
-        } else {
-            failed(owner, id, MessageAttachmentDraftFailure::upload);
-            if (!application_upload_lane_release(&owner.lease)) { owner.active_id = id; owner.finishing = true; }
-        }
-    }
-    SecureZeroMemory(owner.url, sizeof(owner.url)); changed(owner);
+        application_upload_lane_release(&owner.upload.lease);
+        SecureZeroMemory(owner.upload.url, sizeof(owner.upload.url));
+    } else application_upload_start(&owner.upload, &owner.drafts, id, decoded);
+    changed(owner);
 }
 bool application_forum_attachments_prepare(const ApplicationForumPostTicket& ticket,
     Slice<UploadedAttachment> refs, Slice<u64> sizes, u32* count) noexcept {
@@ -337,7 +313,7 @@ bool application_forum_attachments_prepare(const ApplicationForumPostTicket& tic
     auto& owner = *forum_attachments;
     u64 ids[kAttachmentUploadMaximumCount]{};
     const auto found = message_attachment_drafts_channel(&owner.drafts, ticket.parent_id, {ids, kAttachmentUploadMaximumCount});
-    if (owner.picker.runtime || owner.active_id || owner.url_id || (found && !authorized(ticket))) return false;
+    if (owner.picker.runtime || owner.upload.active_id || owner.upload.url_id || (found && !authorized(ticket))) return false;
     for (u32 i = 0; i < found; ++i) {
         const auto* row = message_attachment_drafts_get(&owner.drafts, ids[i]);
         if (!message_attachment_drafts_reference(&owner.drafts, ids[i], i, &refs[i])) return false;
@@ -377,7 +353,7 @@ u64 application_forum_attachments_next_wake() noexcept {
     if (!forum_attachments) return 0;
     const auto now = clock_monotonic_milliseconds();
     const auto& owner = *forum_attachments;
-    if (owner.closing || owner.active_id || (owner.picker.runtime && owner.picker_consumed)) return deadline_after(now, owner.closing ? 10 : 100);
+    if (owner.closing || owner.upload.active_id || (owner.picker.runtime && owner.picker_consumed)) return deadline_after(now, owner.closing ? 10 : 100);
     return 0;
 }
 u32 application_forum_attachments_wait_timeout(u64 now) noexcept {
@@ -398,4 +374,4 @@ bool application_forum_attachments_defer_close() noexcept {
     if (!forum_attachments) return false;
     forum_attachments->close_window = true; return !application_forum_attachments_release();
 }
-} // namespace maicord::app_detail
+}

@@ -72,5 +72,5 @@ bool copy_message_link(u64 message_id) noexcept;
 bool copy_message_id(u64 message_id, bool with_channel) noexcept;
 bool open_reaction_viewer(u64 message_id) noexcept;
 
-} // namespace interaction_detail
-} // namespace maicord::app_detail
+}
+}

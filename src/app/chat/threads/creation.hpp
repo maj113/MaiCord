@@ -63,4 +63,4 @@ void application_thread_creation_synchronize() noexcept;
 u64 application_thread_creation_next_wake() noexcept;
 void application_thread_creation_gateway(u64 guild_id = 0, u64 parent_id = 0) noexcept;
 void application_thread_creation_release() noexcept;
-} // namespace maicord::app_detail
+}

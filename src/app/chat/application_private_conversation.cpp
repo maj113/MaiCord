@@ -10,7 +10,6 @@
 #include "maicord/core/log.hpp"
 #include "../account/account_ui_runtime.hpp"
 
-
 namespace maicord::app_detail {
 bool private_navigation_changed() noexcept {
     application_friends_hide();
@@ -48,7 +47,7 @@ bool accept_private_conversation(const RestClientResponse& response, Utf8View bo
         ui.private_conversation.intent_revision == ui.chat_state.navigation_intent_revision;
     if (!private_conversation_accept(&ui.private_conversation, &ui.chat_state, &ui.user_store,
         response, body, {ui.message_history_object_structurals, kMessageHistoryObjectStructuralCount},
-        {reinterpret_cast<char*>(ui.event_payload_scratch), kGatewayClientDispatchPayloadCapacity},
+        {reinterpret_cast<char*>(ui.transient_scratch), kGatewayClientDispatchPayloadCapacity},
         {ui.guild_id_scratch, kChatStateGuildCapacity})) return false;
     if (ui.private_conversation.phase == PrivateConversationPhase::failed)
         log_u64(LogLevel::warning, "private", "request_http_status", ui.private_conversation.status_code);

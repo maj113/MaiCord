@@ -7,4 +7,4 @@ namespace maicord::app_detail {
 // application_message_send_confirmed(). True when the confirmation opened (the send waits for it).
 bool application_mention_confirmation_request() noexcept;
 
-} // namespace maicord::app_detail
+}

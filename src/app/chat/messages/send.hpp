@@ -16,5 +16,5 @@ bool consume_message_send_completions() noexcept;
 // Requeues the failed message whose CAPTCHA was just solved.
 void application_message_send_captcha_resume() noexcept;
 
-} // namespace app_detail
-} // namespace maicord
+}
+}

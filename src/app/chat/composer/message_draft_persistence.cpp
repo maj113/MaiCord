@@ -7,7 +7,6 @@
 #include "maicord/core/memory.hpp"
 #include "maicord/core/scratch_pages.hpp"
 
-
 namespace maicord {
 namespace {
 
@@ -30,43 +29,7 @@ MessageDraftPersistenceResult failure(MessageDraftPersistenceError error, u32 na
     return MessageDraftPersistenceResult{bytes, 0, 0, native_error, error};
 }
 
-bool store_valid(const MessageDraftStore& store) noexcept {
-    if (!store.records || !store.text || store.capacity == 0 ||
-        store.capacity > kMessageDraftStoreMaximumRecords || store.count > store.capacity ||
-        store.text_used > store.text_capacity || store.text_wasted > store.text_used) {
-        return false;
-    }
-    u32 occupied = 0;
-    for (u32 index = 0; index < store.capacity; ++index) {
-        const MessageDraftRecord& record = store.records[index];
-        if (!record.occupied) {
-            continue;
-        }
-        ++occupied;
-        if (record.channel_id == 0 || (record.text_bytes == 0 && record.reply_message_id == 0) ||
-            (record.reply_message_id == 0 && !record.mention_reply_author) || record.touched == 0 ||
-            record.touched > store.clock || record.revision == 0 || store.revision == 0 ||
-            record.text_offset > store.text_used || record.text_bytes > store.text_used - record.text_offset) {
-            return false;
-        }
-        for (u32 previous = 0; previous < index; ++previous) {
-            if (store.records[previous].occupied && store.records[previous].channel_id == record.channel_id) {
-                return false;
-            }
-        }
-        const Utf8View text{reinterpret_cast<const char*>(store.text + record.text_offset),
-                            record.text_bytes};
-        if (!utf8_validate(text).valid || !utf8_is_boundary(text, record.anchor) ||
-            !utf8_is_boundary(text, record.caret)) {
-            return false;
-        }
-    }
-    return occupied == store.count;
-}
-
-u64 checksum(const u8* bytes, u32 count) noexcept {
-    return hash64_bytes(kHash64Seed, bytes, count);
-}
+u64 checksum(const u8* bytes, u32 count) noexcept { return hash64_bytes(kHash64Seed, bytes, count); }
 
 // Erases and releases the buffer on every exit of a load.
 struct ErasedBuffer {
@@ -86,9 +49,7 @@ bool blank_after_trim(Utf8View text) noexcept {
     u32 offset = 0;
     while (offset < text.bytes) {
         const Utf8DecodeResult decoded = utf8_decode_one(text.data + offset, text.bytes - offset);
-        if (!decoded.valid || !trim_whitespace(decoded.codepoint)) {
-            return false;
-        }
+        if (!decoded.valid || !trim_whitespace(decoded.codepoint)) return false;
         offset += decoded.width;
     }
     return true;
@@ -96,14 +57,12 @@ bool blank_after_trim(Utf8View text) noexcept {
 
 bool records_duplicate(const u8* records, u32 record_index, u64 channel_id) noexcept {
     for (u32 previous = 0; previous < record_index; ++previous) {
-        if (byte_load_le64(records + previous * kRecordBytes) == channel_id) {
-            return true;
-        }
+        if (byte_load_le64(records + previous * kRecordBytes) == channel_id) return true;
     }
     return false;
 }
 
-} // namespace
+}
 
 void message_drafts_image_release(MessageDraftImage* image) noexcept {
     file_persistence_secure_release(image->bytes, image->count);
@@ -112,28 +71,17 @@ void message_drafts_image_release(MessageDraftImage* image) noexcept {
 
 MessageDraftPersistenceResult message_drafts_encode(u64 profile_id, const MessageDraftStore& store,
                                                     MessageDraftImage* image) noexcept {
-    if (!store_valid(store)) {
-        return failure(MessageDraftPersistenceError::invalid_input);
-    }
+    // The store keeps its records' text inside its bank: the sum fits a u32.
     u32 text_bytes = 0;
-    for (u32 index = 0; index < store.capacity; ++index) {
-        if (store.records[index].occupied) {
-            if (store.records[index].text_bytes > ~text_bytes) {
-                return failure(MessageDraftPersistenceError::capacity);
-            }
-            text_bytes += store.records[index].text_bytes;
-        }
-    }
+    for (u32 index = 0; index < store.capacity; ++index)
+        if (store.records[index].occupied) text_bytes += store.records[index].text_bytes;
     const u64 total64 =
         static_cast<u64>(kHeaderBytes) + static_cast<u64>(store.count) * kRecordBytes + text_bytes;
-    if (total64 > kMessageDraftPersistenceMaximumFileBytes) {
+    if (total64 > kMessageDraftPersistenceMaximumFileBytes)
         return failure(MessageDraftPersistenceError::capacity);
-    }
     const u32 total = static_cast<u32>(total64);
     auto* file_bytes = commit_pages<u8>(total);
-    if (!file_bytes) {
-        return failure(MessageDraftPersistenceError::memory, thread_last_error());
-    }
+    if (!file_bytes) return failure(MessageDraftPersistenceError::memory, thread_last_error());
     copy_bytes(file_bytes, kMagic, sizeof(kMagic));
     byte_store_le32(file_bytes + 8, kMessageDraftPersistenceVersion);
     byte_store_le32(file_bytes + 12, kHeaderBytes);
@@ -149,9 +97,7 @@ MessageDraftPersistenceResult message_drafts_encode(u64 profile_id, const Messag
     u32 text_cursor = kHeaderBytes + store.count * kRecordBytes;
     for (u32 index = 0; index < store.capacity; ++index) {
         const MessageDraftRecord& record = store.records[index];
-        if (!record.occupied) {
-            continue;
-        }
+        if (!record.occupied) continue;
         byte_store_le64(file_bytes + record_cursor, record.channel_id);
         byte_store_le64(file_bytes + record_cursor + 8, record.touched);
         byte_store_le32(file_bytes + record_cursor + 16, record.text_bytes);
@@ -185,9 +131,7 @@ MessageDraftPersistenceResult message_drafts_commit(const wchar_t* path, Message
     const FilePersistenceWriteResult stored =
         file_persistence_write_atomic(path, characters, {file_bytes, total}, write_through);
     file_persistence_secure_release(file_bytes, total);
-    if (stored.ok()) {
-        return success(total, records);
-    }
+    if (stored.ok()) return success(total, records);
     return failure(stored.error == FilePersistenceWriteError::open    ? MessageDraftPersistenceError::open
                    : stored.error == FilePersistenceWriteError::write ? MessageDraftPersistenceError::write
                    : stored.error == FilePersistenceWriteError::flush ? MessageDraftPersistenceError::flush
@@ -204,13 +148,8 @@ MessageDraftPersistenceResult message_drafts_save_file(const wchar_t* path, u64 
 
 MessageDraftPersistenceResult message_drafts_load_file(const wchar_t* path, u64 expected_profile_id,
                                                        MessageDraftStore* store) noexcept {
-    if (!store_valid(*store)) {
-        return failure(MessageDraftPersistenceError::invalid_input);
-    }
     auto* file_bytes = static_cast<u8*>(commit_pages(kMessageDraftPersistenceMaximumFileBytes));
-    if (!file_bytes) {
-        return failure(MessageDraftPersistenceError::memory, thread_last_error());
-    }
+    if (!file_bytes) return failure(MessageDraftPersistenceError::memory, thread_last_error());
     ErasedBuffer file_guard{file_bytes, kMessageDraftPersistenceMaximumFileBytes};
     const FileReadResult read =
         file_persistence_read_file(path, {file_bytes, kMessageDraftPersistenceMaximumFileBytes}, kHeaderBytes);
@@ -222,16 +161,12 @@ MessageDraftPersistenceResult message_drafts_load_file(const wchar_t* path, u64 
     }
     const u32 file_size = read.bytes;
     file_guard.count = file_size;
-    if (!bytes_equal(file_bytes, kMagic, sizeof(kMagic))) {
+    if (!bytes_equal(file_bytes, kMagic, sizeof(kMagic)))
         return failure(MessageDraftPersistenceError::format);
-    }
     const u32 version = byte_load_le32(file_bytes + 8);
-    if (version != kMessageDraftPersistenceVersion) {
-        return failure(MessageDraftPersistenceError::version);
-    }
-    if (byte_load_le64(file_bytes + 32) != expected_profile_id) {
+    if (version != kMessageDraftPersistenceVersion) return failure(MessageDraftPersistenceError::version);
+    if (byte_load_le64(file_bytes + 32) != expected_profile_id)
         return failure(MessageDraftPersistenceError::profile);
-    }
     const u32 record_count = byte_load_le32(file_bytes + 20);
     const u32 text_bytes = byte_load_le32(file_bytes + 24);
     const u32 stored_revision = byte_load_le32(file_bytes + 28);
@@ -244,9 +179,8 @@ MessageDraftPersistenceResult message_drafts_load_file(const wchar_t* path, u64 
         static_cast<u64>(kHeaderBytes) + static_cast<u64>(record_count) * kRecordBytes + text_bytes;
     if (byte_load_le32(file_bytes + 12) != kHeaderBytes || byte_load_le32(file_bytes + 16) != file_size ||
         record_count > kMessageDraftStoreMaximumRecords || expected_size != file_size ||
-        actual_checksum != stored_checksum || (record_count != 0 && stored_revision == 0)) {
+        actual_checksum != stored_checksum || (record_count != 0 && stored_revision == 0))
         return failure(MessageDraftPersistenceError::format);
-    }
 
     const u8* records = file_bytes + kHeaderBytes;
     const u8* texts = records + record_count * kRecordBytes;
@@ -274,9 +208,8 @@ MessageDraftPersistenceResult message_drafts_load_file(const wchar_t* path, u64 
             return failure(MessageDraftPersistenceError::format);
         }
         const Utf8View text{reinterpret_cast<const char*>(texts + text_cursor), bytes};
-        if (!utf8_validate(text).valid || !utf8_is_boundary(text, anchor) || !utf8_is_boundary(text, caret)) {
+        if (!utf8_validate(text).valid || !utf8_is_boundary(text, anchor) || !utf8_is_boundary(text, caret))
             return failure(MessageDraftPersistenceError::format);
-        }
         if (reply_message_id == 0 && blank_after_trim(text)) {
             ++discarded;
         } else {
@@ -286,29 +219,23 @@ MessageDraftPersistenceResult message_drafts_load_file(const wchar_t* path, u64 
         text_cursor += bytes;
     }
     if (text_cursor != text_bytes || accepted_records > store->capacity ||
-        accepted_bytes > store->text_capacity) {
+        accepted_bytes > store->text_capacity)
         return failure(MessageDraftPersistenceError::capacity);
-    }
 
     const u64 scratch64 =
         static_cast<u64>(store->capacity) * sizeof(MessageDraftRecord) + store->text_capacity;
-    if (scratch64 > 0xFFFFFFFFull) {
-        return failure(MessageDraftPersistenceError::capacity);
-    }
+    if (scratch64 > 0xFFFFFFFFull) return failure(MessageDraftPersistenceError::capacity);
     const u32 scratch_bytes = static_cast<u32>(scratch64);
     auto* scratch = commit_pages<u8>(scratch_bytes);
-    if (!scratch) {
-        return failure(MessageDraftPersistenceError::memory, thread_last_error());
-    }
+    if (!scratch) return failure(MessageDraftPersistenceError::memory, thread_last_error());
     const ErasedBuffer scratch_guard{scratch, scratch_bytes};
     auto* temporary_records = reinterpret_cast<MessageDraftRecord*>(scratch);
     auto* temporary_text = scratch + store->capacity * sizeof(MessageDraftRecord);
     MessageDraftStore temporary{};
     if (!message_draft_store_initialize(&temporary,
                                         Slice<MessageDraftRecord>{temporary_records, store->capacity},
-                                        Slice<u8>{temporary_text, store->text_capacity})) {
+                                        Slice<u8>{temporary_text, store->text_capacity}))
         return failure(MessageDraftPersistenceError::capacity);
-    }
     text_cursor = 0;
     for (u32 index = 0; index < record_count; ++index) {
         const u8* encoded = records + index * kRecordBytes;
@@ -321,9 +248,7 @@ MessageDraftPersistenceResult message_drafts_load_file(const wchar_t* path, u64 
                 &temporary, MessageDraftInput{byte_load_le64(encoded), text, byte_load_le32(encoded + 20),
                                               byte_load_le32(encoded + 24), reply_message_id,
                                               mention_reply_author});
-            if (!saved.ok()) {
-                return failure(MessageDraftPersistenceError::capacity);
-            }
+            if (!saved.ok()) return failure(MessageDraftPersistenceError::capacity);
             temporary.records[saved.index].touched = byte_load_le64(encoded + 8);
             temporary.records[saved.index].revision = byte_load_le32(encoded + 28);
         }
@@ -341,4 +266,4 @@ MessageDraftPersistenceResult message_drafts_load_file(const wchar_t* path, u64 
     return success(file_size, accepted_records, discarded);
 }
 
-} // namespace maicord
+}

@@ -52,7 +52,6 @@ bool private_channel_begin_accept_request(PrivateChannelActionController* contro
                                           u64 channel_id) noexcept;
 bool private_channel_begin_ignore_request(PrivateChannelActionController* controller, const ChatStateStore& state,
                                           u64 channel_id) noexcept;
-// Dismisses the channel's current safety warning banner.
 bool private_channel_begin_dismiss_safety(PrivateChannelActionController* controller, const ChatStateStore& state,
                                           u64 channel_id) noexcept;
 bool private_channel_action_due(const PrivateChannelActionController& controller, u64 now_ms) noexcept;
@@ -72,4 +71,4 @@ struct PrivateCallPrompt {
 // True when the prompt appeared, moved or cleared.
 bool private_call_observe(PrivateCallPrompt* prompt, const ChatStateStore& state, const GatewayClientEvent& event,
                           u64 voice_channel_id) noexcept;
-} // namespace maicord
+}

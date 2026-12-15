@@ -9,8 +9,7 @@ void test_command_autocomplete(void (*check)(bool, const char*) noexcept) noexce
     constexpr auto catalog = utf8_literal(
         R"({"applications":[{"id":"10","name":"Search"}],"application_commands":[{"id":"100","application_id":"10","version":"7","name":"find","type":1,"options":[{"name":"required","type":6,"required":true},{"name":"scope","type":3},{"name":"query","type":3,"autocomplete":true},{"name":"number","type":10,"autocomplete":true}]}]})");
     check(command_index_decode(catalog, &index), "autocomplete command index fixture");
-    if (index.command_count != 1)
-        return;
+    if (index.command_count != 1) return;
     u8 output[2048];
     ProtocolWriter writer{{output, sizeof(output)}, 0};
     Utf8View error{};
@@ -111,8 +110,7 @@ void test_command_autocomplete(void (*check)(bool, const char*) noexcept) noexce
     writer.used = 0;
     protocol_writer_append_literal(&writer, "{\"nonce\":4,\"choices\":[");
     for (u32 n = 0; n < 26; ++n) {
-        if (n)
-            protocol_writer_append_byte(&writer, ',');
+        if (n) protocol_writer_append_byte(&writer, ',');
         protocol_writer_append_literal(&writer, "{\"name\":\"x\",\"value\":\"y\"}");
     }
     protocol_writer_append_literal(&writer, "]}");

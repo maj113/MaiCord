@@ -24,8 +24,9 @@ struct MessageEventScratch {
     GatewayMessagePollAnswer poll_answers[kGatewayMessagePollMaximumAnswers];
     GatewayMessagePollAnswerCount poll_counts[kGatewayMessagePollMaximumAnswers];
 
-    GatewayMessageRichScratch view(bool polls) noexcept {
-        GatewayMessageRichScratch scratch{
+    // A message with a poll decodes only with the poll arrays, so every reader gets them.
+    GatewayMessageRichScratch view() noexcept {
+        return {
             {reactions, kGatewayMessageReactionMaximum},
             {attachments, kGatewayMessageAttachmentMaximum},
             {embeds, kGatewayMessageEmbedMaximum},
@@ -38,11 +39,7 @@ struct MessageEventScratch {
              {snapshot_stickers, kGatewayMessageStickerMaximum},
              {snapshot_components, kGatewayMessageComponentMaximum},
              {snapshot_users, kGatewayMessageMentionUserMaximum}},
-            {}};
-        if (polls)
-            scratch.poll = {{poll_answers, kGatewayMessagePollMaximumAnswers},
-                            {poll_counts, kGatewayMessagePollMaximumAnswers}};
-        return scratch;
+            {{poll_answers, kGatewayMessagePollMaximumAnswers}, {poll_counts, kGatewayMessagePollMaximumAnswers}}};
     }
 };
 extern MessageEventScratch g_message_event_scratch;
@@ -55,4 +52,4 @@ struct GatewayMessageDecodeScratch {
     u64 member_roles[kGatewayMessageMemberRoleMaximumIds];
 };
 
-} // namespace maicord
+}

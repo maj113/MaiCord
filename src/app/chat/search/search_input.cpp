@@ -14,16 +14,13 @@ namespace maicord::app_detail {
 
 bool application_search_input(UiInputKind kind, u32 key, bool repeated) noexcept {
     auto* s = g_app.search;
-    if (s && ui_input_consume_key_tail(&s->held_key, {kind, key, repeated}))
-        return true;
-    if (!front())
-        return false;
+    if (s && ui_input_consume_key_tail(&s->held_key, {kind, key, repeated})) return true;
+    if (!front()) return false;
     const bool raw = application_control_down(), alt = application_alt_down(),
                control = raw && !alt, shift = application_shift_down();
     if (kind == UiInputKind::key_down && shortcut_matches(ShortcutAction::search, shortcut_chord_from_keyboard(key))) {
         if (!s) {
-            if (!application_search_synchronize())
-                return true;
+            if (!application_search_synchronize()) return true;
             s = g_app.search;
         }
         current_scope(*s);
@@ -33,10 +30,8 @@ bool application_search_input(UiInputKind kind, u32 key, bool repeated) noexcept
             // scopes the field to its threads and selects the last query so
             // typing replaces it. Shift widens this session to the server.
             s->widened_thread_session = shift ? threads.session : 0;
-            if (shift)
-                message_composer_clear(&s->edit);
-            else
-                message_composer_select_all(&s->edit);
+            if (shift) message_composer_clear(&s->edit);
+            else message_composer_select_all(&s->edit);
             s->suggestions = shift;
             s->filters = s->sort_menu = false;
             focus(*s, true);
@@ -49,8 +44,7 @@ bool application_search_input(UiInputKind kind, u32 key, bool repeated) noexcept
             const auto n = decimal_write(prefill + 3, g_app.account_ui->active_channel_id);
             prefill[n + 3] = ' ';
             message_composer_restore(&s->edit, 0, {prefill, n + 4}, n + 4, n + 4);
-        } else if (shift)
-            message_composer_clear(&s->edit);
+        } else if (shift) message_composer_clear(&s->edit);
         s->panel = true;
         suggestions_open(*s);
         focus(*s, true);
@@ -60,8 +54,7 @@ bool application_search_input(UiInputKind kind, u32 key, bool repeated) noexcept
     }
     auto* rich_scene = s ? ui_search_scene_message_scene(&s->scene) : nullptr;
     const bool rich_focused = rich_scene && g_app.context_focus == &rich_scene->widgets;
-    if (!s || (!s->focused && g_app.context_focus != &s->scene.widgets && !rich_focused))
-        return false;
+    if (!s || (!s->focused && g_app.context_focus != &s->scene.widgets && !rich_focused)) return false;
     const auto activate_focused = [&]() noexcept {
         const auto h = s->scene.widgets.focused;
         if (rich_focused)
@@ -78,10 +71,8 @@ bool application_search_input(UiInputKind kind, u32 key, bool repeated) noexcept
             application_search_edit_changed();
         return true;
     }
-    if (kind == UiInputKind::key_up)
-        return true;
-    if (kind != UiInputKind::key_down)
-        return false;
+    if (kind == UiInputKind::key_up) return true;
+    if (kind != UiInputKind::key_down) return false;
     if (s->focused && !raw && !alt && !shift && application_composer_text_input_composing() &&
         (key == key::up || key == key::down || key == key::enter || key == key::tab))
         return true;
@@ -100,8 +91,6 @@ bool application_search_input(UiInputKind kind, u32 key, bool repeated) noexcept
                 return true;
             }
             if (key == key::tab) {
-                // An empty/unselected chooser has no completion to accept.
-                // Dismiss it before the ordinary editor-to-control focus move.
                 s->suggestions = false;
                 repaint();
             }
@@ -124,16 +113,13 @@ bool application_search_input(UiInputKind kind, u32 key, bool repeated) noexcept
         if (s->filters || s->suggestions || s->sort_menu) {
             menus_close(*s);
             repaint();
-        } else
-            activate(*s, {UiSearchAction::close, 0, 0});
+        } else activate(*s, {UiSearchAction::close, 0, 0});
         return true;
     }
     if (key == key::enter) {
         s->held_key = key;
-        if (s->focused)
-            commit(*s);
-        else
-            activate_focused();
+        if (s->focused) commit(*s);
+        else activate_focused();
         return true;
     }
     if (key == key::space && !s->focused) {
@@ -195,8 +181,7 @@ bool application_search_input(UiInputKind kind, u32 key, bool repeated) noexcept
         }
         focus(*s, false);
         const auto h = ui_widget_manager_move_focus(&s->scene.widgets, shift);
-        if (h.generation && s->scene.targets[h.slot].action == UiSearchAction::edit)
-            focus(*s, true);
+        if (h.generation && s->scene.targets[h.slot].action == UiSearchAction::edit) focus(*s, true);
         g_app.context_focus = &s->scene.widgets;
         repaint();
         return true;
@@ -213,29 +198,29 @@ bool application_search_input(UiInputKind kind, u32 key, bool repeated) noexcept
         }
         return true;
     }
-    if (!s->focused)
-        return true;
+    if (!s->focused) return true;
     MessageComposerResult result = MessageComposerResult::unchanged;
     if (key == key::backspace) {
         s->held_key = key;
         // Backspace in the empty field removes the scope chip, as with
         // other chip inputs; a held key never reaches past the query.
+#if defined(MAICORD_TOUCH_SHELL)
+        if (!repeated && !s->edit.bytes && (thread_scope(*s, nullptr) || s->scope_channel))
+#else
         if (!repeated && !s->edit.bytes && thread_scope(*s, nullptr))
+#endif
             return activate(*s, {UiSearchAction::scope, 0, 0});
     }
     if (control && key == 'V')
         result = message_composer_paste_line(
             &s->edit, kMessageSearchContentBytes, [](u32 scalar) noexcept { return scalar < 32; }, false);
-    else
-        message_composer_edit_key(&s->edit, key, control, shift, &result);
-    if (result == MessageComposerResult::changed)
-        application_search_edit_changed();
+    else message_composer_edit_key(&s->edit, key, control, shift, &result);
+    if (result == MessageComposerResult::changed) application_search_edit_changed();
     return true;
 }
 bool application_search_window_event(const WindowEvent& event) noexcept {
     auto* s = g_app.search;
-    if (!s)
-        return false;
+    if (!s) return false;
     if (input_focus_lost(event)) {
         menus_close(*s);
         focus(*s, false);
@@ -252,10 +237,9 @@ bool application_search_window_event(const WindowEvent& event) noexcept {
         return false;
     const float scale = 96.f / g_app.renderer.dpi;
     float x = 0, y = 0;
-    if (event.type == EventType::cursor_query) {
+    if (window_event_sent(EventType::cursor_query) && event.type == EventType::cursor_query) {
         UiPoint cursor{};
-        if (!client_cursor_dip(event, &cursor))
-            return false;
+        if (!client_cursor_dip(event, &cursor)) return false;
         x = cursor.x;
         y = cursor.y;
     } else if (event.type == EventType::wheel) {
@@ -263,8 +247,7 @@ bool application_search_window_event(const WindowEvent& event) noexcept {
         x = wheel.x;
         y = wheel.y;
     } else if (event.type == EventType::context_menu) {
-        if ((event.flags & ev_keyboard) != 0)
-            return g_app.context_focus == &s->scene.widgets;
+        if ((event.flags & ev_keyboard) != 0) return g_app.context_focus == &s->scene.widgets;
         const UiPoint context = client_context_dip(event);
         x = context.x;
         y = context.y;
@@ -277,12 +260,13 @@ bool application_search_window_event(const WindowEvent& event) noexcept {
     // A second press anywhere but the field is another press.
     const bool edit_double = input_double(event) && hit.action == UiSearchAction::edit;
     const bool press = input_press(event) || (input_double(event) && !edit_double);
-    if (event.type == EventType::cursor_query && inside) {
+    if (window_event_sent(EventType::cursor_query) && event.type == EventType::cursor_query && inside) {
         application_set_cursor(ui_search_scene_cursor(s->scene, x, y));
         return true;
     }
     if (event.type == EventType::pointer_leave) {
-        if (ui_widget_manager_hover(&s->scene.widgets, ui_widget_invalid_handle()))
+        if (!ui_widget_handle_equal(s->scene.widgets.hovered, ui_widget_invalid_handle()) &&
+            ui_widget_manager_hover(&s->scene.widgets, ui_widget_invalid_handle()))
             application_request_frame();
         return false;
     }
@@ -353,11 +337,9 @@ bool application_search_window_event(const WindowEvent& event) noexcept {
         if (hit.action == UiSearchAction::edit) {
             suggestions_open(*s);
             focus(*s, true);
-            // A third press after a double click selects the whole query.
             const bool triple = application_click_count(event, &s->edit, x, y, false) == 3;
             u32 position = 0;
-            if (triple)
-                message_composer_select_all(&s->edit);
+            if (triple) message_composer_select_all(&s->edit);
             else if (text_edit_layout_hit_test(g_app.renderer.search_layout, x, y, &position)) {
                 u32 byte = 0;
                 if (utf8_byte_offset_for_utf16_position(message_composer_text(s->edit), position, &byte))
@@ -366,8 +348,6 @@ bool application_search_window_event(const WindowEvent& event) noexcept {
             s->dragging = !triple;
             application_search_edit_changed();
         } else if (hit.action == UiSearchAction::filter_value) {
-            // The chooser is part of the current text edit; preserve its TSF
-            // target and selection throughout the pointer capture.
             focus(*s, true);
             if (choices_current(s) && hit.source_revision == s->choices->source.revision &&
                 hit.source_index < s->choices->source.rows.count) {
@@ -376,7 +356,13 @@ bool application_search_window_event(const WindowEvent& event) noexcept {
                 repaint();
             }
         } else {
+#if defined(MAICORD_TOUCH_SHELL)
+            // A touch tab keeps the keyboard and the suggestions until it acts (its release): blurring on the press
+            // laid the page out again under the finger, and the release found another layout.
+            if (!(touch_page.open && hit.action == UiSearchAction::tab)) focus(*s, false);
+#else
             focus(*s, false);
+#endif
             const auto h = ui_widget_manager_hit_test(s->scene.widgets, x, y);
             if (h.generation) {
                 ui_widget_manager_focus(&s->scene.widgets, h);
@@ -388,10 +374,8 @@ bool application_search_window_event(const WindowEvent& event) noexcept {
                 if (native.generation) {
                     ui_widget_manager_focus(&rich->widgets, native);
                     g_app.context_focus = &rich->widgets;
-                } else
-                    g_app.context_focus = &s->scene.widgets;
-            } else
-                g_app.context_focus = &s->scene.widgets;
+                } else g_app.context_focus = &s->scene.widgets;
+            } else g_app.context_focus = &s->scene.widgets;
             application_request_frame();
         }
         s->pressed_revision = s->scene.revision;
@@ -417,7 +401,8 @@ bool application_search_window_event(const WindowEvent& event) noexcept {
     if (event.type == EventType::pointer_move) {
         const auto h =
             inside ? ui_widget_manager_hit_test(s->scene.widgets, x, y) : ui_widget_invalid_handle();
-        if (ui_widget_manager_hover(&s->scene.widgets, h))
+        // Only a change of the hovered widget shows: an unchanged one needs no frame.
+        if (!ui_widget_handle_equal(s->scene.widgets.hovered, h) && ui_widget_manager_hover(&s->scene.widgets, h))
             application_request_frame();
     }
     if (input_release(event) && (s->captured || inside)) {
@@ -439,4 +424,4 @@ bool application_search_window_event(const WindowEvent& event) noexcept {
                       input_side_button(event) || input_double(event));
 }
 
-} // namespace maicord::app_detail
+}

@@ -22,8 +22,7 @@ ComposerPreviewOwner* owner;
 u32 publication;
 
 void changed() noexcept {
-    if (++publication == 0)
-        ++publication;
+    if (++publication == 0) ++publication;
     application_request_frame();
 }
 bool actor_current(const ComposerPreviewEntry& entry) noexcept {
@@ -43,8 +42,7 @@ bool source_current(const ComposerPreviewEntry& entry) noexcept {
     if (!record || record->phase == MessageAttachmentDraftPhase::queued ||
         record->channel_id != g_app.account_ui->active_channel_id)
         return false;
-    if (entry.failed && !entry.request.snapshot.bytes)
-        return true;
+    if (entry.failed && !entry.request.snapshot.bytes) return true;
     return local_draft_preview_snapshot_equal(record->source, entry.request.snapshot) &&
            record->content.context == entry.request.content.context &&
            record->content.ops == entry.request.content.ops;
@@ -60,27 +58,20 @@ void retire(ComposerPreviewEntry& entry, u64 now) noexcept {
     }
     local_preview_retire(entry, now, actor_current(entry));
 }
-} // namespace
+}
 
 MediaAttachmentFormat application_composer_preview_format(const Utf8View& filename) noexcept {
-    // H.264/HEVC movies get a GPU-decoded first-frame poster.
     switch (filename_extension_code(filename)) {
-    case extension_code("png"):
-        return MediaAttachmentFormat::png;
+    case extension_code("png"): return MediaAttachmentFormat::png;
     case extension_code("jpg"):
     case extension_code("jpeg"):
-    case extension_code("jfif"):
-        return MediaAttachmentFormat::jpeg;
-    case extension_code("webp"):
-        return MediaAttachmentFormat::webp;
-    case extension_code("gif"):
-        return MediaAttachmentFormat::gif;
+    case extension_code("jfif"): return MediaAttachmentFormat::jpeg;
+    case extension_code("webp"): return MediaAttachmentFormat::webp;
+    case extension_code("gif"): return MediaAttachmentFormat::gif;
     case extension_code("mp4"):
     case extension_code("m4v"):
-    case extension_code("mov"):
-        return MediaAttachmentFormat::mp4;
-    default:
-        return MediaAttachmentFormat::unknown;
+    case extension_code("mov"): return MediaAttachmentFormat::mp4;
+    default: return MediaAttachmentFormat::unknown;
     }
 }
 
@@ -107,22 +98,19 @@ void application_composer_preview_frame_uploaded(const AccountMediaFrame& frame)
         changed();
 }
 void application_composer_preview_rejected(MediaAssetKey key) noexcept {
-    if (auto* entry = find(key); entry && local_preview_rejected(*entry))
-        changed();
+    if (auto* entry = find(key); entry && local_preview_rejected(*entry)) changed();
 }
 
 bool application_composer_preview_request(u64 now, u64 unix_now) noexcept {
     if (owner)
         for (auto& entry : owner->entries) {
-            if (!entry.occupied)
-                continue;
+            if (!entry.occupied) continue;
             if (!actor_current(entry)) {
                 changed();
                 reset_value(&entry);
                 continue;
             }
-            if (!source_current(entry) && (!entry.retired || now >= entry.poll_at))
-                retire(entry, now);
+            if (!source_current(entry) && (!entry.retired || now >= entry.poll_at)) retire(entry, now);
         }
     auto* state = g_app.attachments;
     if (!state || state->closing || !g_app.account.instance ||
@@ -131,8 +119,7 @@ bool application_composer_preview_request(u64 now, u64 unix_now) noexcept {
     u64 ids[kAttachmentUploadMaximumCount];
     const u32 count = message_attachment_drafts_channel(&state->drafts, g_app.account_ui->active_channel_id,
                                                         {ids, kAttachmentUploadMaximumCount});
-    if (!count)
-        return true;
+    if (!count) return true;
     if (!owner_ensure(owner))
         return true; // Thumbnails are optional; uploads never wait for them.
     for (u32 index = 0; index < minimum(count, kAttachmentUploadMaximumCount); ++index) {
@@ -150,8 +137,7 @@ bool application_composer_preview_request(u64 now, u64 unix_now) noexcept {
                     entry = &slot;
                     break;
                 }
-            if (!entry || owner->next_generation >= 0x7fffffffu)
-                continue;
+            if (!entry || owner->next_generation >= 0x7fffffffu) continue;
             reset_value(entry);
             changed();
             entry->occupied = true;
@@ -174,7 +160,6 @@ bool application_composer_preview_request(u64 now, u64 unix_now) noexcept {
             if (!record->content.context)
                 entry->request.path = message_attachment_drafts_path(&state->drafts, id);
             if (!media_asset_key_valid(key) || !local_draft_preview_request_valid(entry->request)) {
-                // Unsupported formats and oversized sources keep the file card.
                 reset_value(&entry->request.snapshot);
                 reset_value(&entry->request.content);
                 reset_value(&entry->request.path);
@@ -182,15 +167,12 @@ bool application_composer_preview_request(u64 now, u64 unix_now) noexcept {
                 continue;
             }
         }
-        if (local_preview_evicted(*entry))
-            changed();
-        if (entry->ready || entry->failed || now < entry->poll_at)
-            continue;
+        if (local_preview_evicted(*entry)) changed();
+        if (entry->ready || entry->failed || now < entry->poll_at) continue;
         // The path view borrows draft payload storage; refresh it per admission.
         if (!entry->request.content.context)
             entry->request.path = message_attachment_drafts_path(&state->drafts, id);
-        if (local_preview_admit(*entry, now, unix_now))
-            changed();
+        if (local_preview_admit(*entry, now, unix_now)) changed();
     }
     return true;
 }
@@ -203,11 +185,9 @@ void application_composer_preview_retire(u64 draft_id) noexcept {
 }
 
 void application_composer_preview_release() noexcept {
-    if (!owner)
-        return;
+    if (!owner) return;
     for (auto& entry : owner->entries)
-        if (entry.occupied)
-            retire(entry, clock_monotonic_milliseconds());
+        if (entry.occupied) retire(entry, clock_monotonic_milliseconds());
     // Admitted lanes own their retained sources and copied paths.
     owner_release(owner);
     changed();
@@ -217,8 +197,6 @@ u64 application_composer_preview_next_wake() noexcept {
     return owner ? local_preview_next_wake(owner->entries) : 0;
 }
 
-u32 application_composer_preview_revision() noexcept {
-    return publication;
-}
+u32 application_composer_preview_revision() noexcept { return publication; }
 
-} // namespace maicord::app_detail
+}

@@ -18,7 +18,6 @@ bool application_private_channel_picker(u64 channel_id) noexcept;
 bool application_private_channel_rename(u64 channel_id) noexcept;
 // Asks before leaving the group (silent: without notifying the members).
 bool application_private_channel_leave(u64 channel_id, bool silent) noexcept;
-// Context-menu rows for a DM or group row and for a group member.
 u32 application_private_channel_menu_items(u64 channel_id, Slice<PopupItem> output) noexcept;
 u32 application_private_channel_member_items(u64 user_id, Slice<PopupItem> output) noexcept;
 // True when the action belonged to these menus (applied or not).
@@ -37,18 +36,21 @@ inline void application_private_call_prompt_items(Utf8View title, u32 join_actio
 }
 // CALL_CREATE/UPDATE/DELETE: an incoming DM or group call prompts Join or Decline.
 void application_private_channel_gateway(const GatewayClientEvent& event) noexcept;
+#if defined(__ANDROID__)
+// The call that rings this user now (0 for none), and its answer from the system's call surfaces (the notification, a
+// headset, a car): the prompt's Join call or Decline. False when that call no longer rings.
+u64 application_private_call_ringing() noexcept;
+bool application_private_call_answer(u64 channel_id, bool join) noexcept;
+#endif
 // Borrowed presence/typing source for conversation rows; null without an account.
 const UiPrivateRowSource* application_private_channel_rows() noexcept;
 // Joins the conversation's call and rings the other members once connected.
 bool application_private_channel_call(u64 channel_id) noexcept;
-// The group name in the conversation header opens the rename dialog.
 bool application_private_channel_title_hit(float x, float y) noexcept;
 // The row's close button: closes a DM, or asks before leaving a group.
 bool application_private_channel_row_close(u64 channel_id, float x, float y) noexcept;
-// Message requests: accept or ignore one.
 bool application_private_channel_accept_request(u64 channel_id) noexcept;
 bool application_private_channel_ignore_request(u64 channel_id) noexcept;
-// Dismisses the DM safety warning banner of a conversation.
 bool application_private_channel_dismiss_safety(u64 channel_id) noexcept;
 // Marks the sidebar's Message Requests row while its page shows; the caller synchronizes the navigation.
 void application_private_channel_set_requests_mode(bool requests) noexcept;
@@ -58,6 +60,5 @@ u64 application_private_channel_next_wake() noexcept;
 u32 application_private_channel_request_count() noexcept;
 // True while a request action for this channel is queued or in flight.
 bool application_private_channel_request_busy(u64 channel_id) noexcept;
-// Publishes the "Message requests" row and list mode to the navigation view.
 void application_private_channel_navigation(NavigationView* view) noexcept;
-} // namespace maicord::app_detail
+}

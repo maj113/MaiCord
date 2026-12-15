@@ -20,7 +20,6 @@ u64 private_conversation_cached(const ChatStateStore& state, u64 user_id) noexce
             found = found || recipients[j] == user_id;
             compatible = compatible && recipients[j] == user_id;
         }
-        // Only a matching conversation needs its channel record.
         if (!found || !compatible) continue;
         const auto* channel = chat_state_store_find_channel(state, metadata.id);
         if (channel && channel->type == 1) return channel->id;

@@ -64,4 +64,4 @@ bool message_forward_current(const MessageForwardController& controller, QuickSw
     QuickSwitcherSources sources) noexcept;
 Utf8View message_forward_status(const MessageForwardController& controller) noexcept;
 Utf8View message_forward_destination_status(const MessageForwardDestination& destination) noexcept;
-} // namespace maicord
+}

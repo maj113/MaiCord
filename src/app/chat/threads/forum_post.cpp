@@ -16,6 +16,7 @@
 #include "maicord/core/scratch_pages.hpp"
 #include "maicord/core/time.hpp"
 #include "../../account/account_access.hpp"
+#include "../channel_authority.hpp"
 
 namespace maicord::app_detail {
 namespace {
@@ -92,30 +93,18 @@ bool forum_actor_current(const ForumSource& source) noexcept {
            source.profile == g_app.account.status.profile_id &&
            source.self == g_app.account_ui->chat_state.self_user_id;
 }
-bool forum_parent_authorized(const ChannelRecord* parent) noexcept {
-    if (!parent || !parent->occupied || (parent->type != 15 && parent->type != 16) || !parent->guild_id ||
-        !parent->permissions_resolved || (parent->flags & kChannelObfuscatedFlag))
-        return false;
-    constexpr u32 required = channel_action_view | channel_action_read_history |
-                             channel_action_send_messages;
-    const auto& state = g_app.account_ui->chat_state;
-    const auto* guild = chat_state_store_find_guild(state, parent->guild_id);
-    return guild && guild->occupied && !guild->unavailable && (parent->actions & required) == required &&
-           chat_state_store_channel_visible(state, *parent);
-}
 bool forum_source_current(const ForumSource& source) noexcept {
     const auto* parent = forum_actor_current(source) ? application_channel_record(source.parent) : nullptr;
-    return forum_parent_authorized(parent) &&
+    return application_thread_parent_authorized(parent, true) &&
            parent->generation == source.parent_generation && parent->type == source.parent_type && parent->guild_id == source.guild &&
            g_app.account_ui->active_channel_id == source.origin_active &&
            g_app.account_ui->chat_state.selected_channel_id == source.origin_selected &&
            g_app.account_ui->chat_state.selected_guild_id == source.guild;
 }
 bool forum_owner_current(const ForumOwner& owner) noexcept {
-    if (forum_source_current(owner.source))
-        return true;
+    if (forum_source_current(owner.source)) return true;
     const auto* parent = forum_actor_current(owner.source) ? application_channel_record(owner.source.parent) : nullptr;
-    return owner.navigating && owner.known_created && forum_parent_authorized(parent) &&
+    return owner.navigating && owner.known_created && application_thread_parent_authorized(parent, true) &&
            parent->generation == owner.source.parent_generation && parent->type == owner.source.parent_type && parent->guild_id == owner.source.guild &&
            g_app.account_ui->chat_state.selected_guild_id == owner.source.guild &&
            g_app.account_ui->active_channel_id == owner.known_created &&
@@ -129,8 +118,7 @@ bool forum_ticket_equal(const ForumOwner& owner, const ApplicationForumPostTicke
            ticket.publication_revision == owner.publication;
 }
 void forum_publish(ForumOwner& owner, ForumPhase phase, Utf8View status = {}, bool error = false) noexcept {
-    if (owner.phase == phase && owner.error == error && utf8_equal(owner.status, status))
-        return;
+    if (owner.phase == phase && owner.error == error && utf8_equal(owner.status, status)) return;
     owner.phase = phase;
     owner.status = status;
     owner.error = error;
@@ -147,16 +135,13 @@ void forum_draft_changed(ForumOwner& owner) noexcept {
     application_request_frame();
 }
 bool forum_ledger_contains(const ForumOwner& owner, u64 parent) noexcept {
-    if (owner.uncertain_all)
-        return true;
+    if (owner.uncertain_all) return true;
     for (u64 value : owner.uncertain_parents)
-        if (value == parent)
-            return true;
+        if (value == parent) return true;
     return false;
 }
 void forum_ledger_add(ForumOwner& owner, u64 parent) noexcept {
-    if (forum_ledger_contains(owner, parent))
-        return;
+    if (forum_ledger_contains(owner, parent)) return;
     for (auto& value : owner.uncertain_parents)
         if (!value) {
             value = parent;
@@ -166,33 +151,28 @@ void forum_ledger_add(ForumOwner& owner, u64 parent) noexcept {
 }
 void forum_ledger_remove(ForumOwner& owner, u64 parent) noexcept {
     for (auto& value : owner.uncertain_parents)
-        if (value == parent)
-            value = 0;
+        if (value == parent) value = 0;
 }
 void forum_fail(ForumOwner& owner, Utf8View status, bool uncertain = false,
                 bool terminal = false) noexcept {
     owner.uncertain = owner.uncertain || uncertain;
     owner.terminal = terminal;
-    if (uncertain)
-        forum_ledger_add(owner, owner.source.parent);
+    if (uncertain) forum_ledger_add(owner, owner.source.parent);
     application_forum_attachments_lock(forum_ticket(owner), false);
     forum_publish(owner, ForumPhase::failed, status, true);
 }
 void forum_cancel_flight(ForumOwner& owner) noexcept {
     auto& flight = owner.flight;
-    if (!flight.active)
-        return;
+    if (!flight.active) return;
     flight.retired = true;
-    if (flight.request.operation == ForumOperation::create)
-        forum_ledger_add(owner, flight.source.parent);
+    if (flight.request.operation == ForumOperation::create) forum_ledger_add(owner, flight.source.parent);
     if (!flight.cancel_requested && flight.source.instance == g_app.account.instance && g_app.account.instance) {
         account_module_forum_post(g_app.account.instance, nullptr, flight.id);
         flight.cancel_requested = true;
     }
 }
 void forum_retire(ForumOwner& owner) noexcept {
-    if (owner.retired)
-        return;
+    if (owner.retired) return;
     owner.retired = true;
     forum_cancel_flight(owner);
     forum_publish(owner, ForumPhase::cancelled);
@@ -200,8 +180,7 @@ void forum_retire(ForumOwner& owner) noexcept {
     application_forum_attachments_retire(forum_ticket(owner));
 }
 void forum_free() noexcept {
-    if (!forum_owner)
-        return;
+    if (!forum_owner) return;
     if (forum_owner->flight.attachment_bank) {
         secure_clear_bytes(forum_owner->flight.attachment_bank, forum_owner->flight.attachment_bank_bytes);
         pages_release(forum_owner->flight.attachment_bank);
@@ -210,9 +189,7 @@ void forum_free() noexcept {
 }
 struct ForumPin {
     ForumOwner& owner;
-    explicit ForumPin(ForumOwner& value) noexcept : owner(value) {
-        ++owner.pins;
-    }
+    explicit ForumPin(ForumOwner& value) noexcept : owner(value) { ++owner.pins; }
     ~ForumPin() noexcept {
         --owner.pins;
         if (!owner.pins && owner.release_pending &&
@@ -239,8 +216,7 @@ void forum_tags(ForumOwner& owner) noexcept {
     for (u32 i = 0; i < owner.metadata.tag_count; ++i) {
         const auto& tag = owner.metadata.tags[i];
         bool selected{};
-        for (u32 j = 0; j < owner.selected_count; ++j)
-            selected = selected || owner.selected[j] == tag.id;
+        for (u32 j = 0; j < owner.selected_count; ++j) selected = selected || owner.selected[j] == tag.id;
         owner.tag_views[i] = {tag.id, forum_tag_name_view(tag), selected,
                               forum_metadata_fresh(owner) && (!tag.moderated || manage)};
     }
@@ -266,8 +242,7 @@ ForumPostRequest forum_request(ForumOwner& owner, ForumOperation operation) noex
         request.content = {owner.body, owner.body_bytes};
         request.auto_archive_duration = owner.metadata.default_auto_archive_duration;
         request.tag_count = owner.selected_count;
-        for (u32 i = 0; i < request.tag_count; ++i)
-            request.applied_tag_ids[i] = owner.selected[i];
+        for (u32 i = 0; i < request.tag_count; ++i) request.applied_tag_ids[i] = owner.selected[i];
         u32 count{};
         if (application_forum_attachments_prepare(forum_ticket(owner),
             {owner.prepared_attachments, kAttachmentUploadMaximumCount}, {owner.prepared_sizes, kAttachmentUploadMaximumCount}, &count))
@@ -277,11 +252,9 @@ ForumPostRequest forum_request(ForumOwner& owner, ForumOperation operation) noex
     return request;
 }
 bool forum_draft_text(Utf8View value, u32 bytes, u32 scalars, bool single_line) noexcept {
-    if (value.bytes > bytes)
-        return false;
+    if (value.bytes > bytes) return false;
     const auto validation = utf8_validate(value);
-    if (!validation.valid || validation.codepoints > scalars)
-        return false;
+    if (!validation.valid || validation.codepoints > scalars) return false;
     for (u32 at = 0; at < value.bytes;) {
         const auto scalar = utf8_decode_one(value.data + at, value.bytes - at);
         if (!scalar.codepoint ||
@@ -308,8 +281,7 @@ bool forum_publish_starter(ForumOwner& owner) noexcept {
         g_app.message_composer.channel_id != owner.known_created)
         return false;
     const auto& receipt = owner.candidate;
-    if (owner.starter_stale)
-        return true; // Normal navigation/history owns the fresher observation.
+    if (owner.starter_stale) return true;
     if (const auto* message = message_store_find_record(g_app.message_view.store, receipt.message_id))
         return message->delivery == MessageDeliveryState::authoritative &&
                message->channel_id == receipt.message_channel_id &&
@@ -333,8 +305,7 @@ bool forum_publish_starter(ForumOwner& owner) noexcept {
     return message_timeline_apply_created(&g_app.message_view.timeline, message).ok();
 }
 bool forum_navigate(ForumOwner& owner) noexcept {
-    if (!forum_source_current(owner.source) || !forum_known_created(owner))
-        return false;
+    if (!forum_source_current(owner.source) || !forum_known_created(owner)) return false;
     application_forum_form_close(forum_ticket(owner));
     owner.navigating = true;
     const bool navigated =
@@ -347,8 +318,7 @@ bool forum_navigate(ForumOwner& owner) noexcept {
     }
     const bool selected = g_app.account_ui->active_channel_id == owner.known_created &&
                           g_app.account_ui->chat_state.selected_channel_id == owner.known_created;
-    if (selected)
-        owner.source.origin_active = owner.source.origin_selected = owner.known_created;
+    if (selected) owner.source.origin_active = owner.source.origin_selected = owner.known_created;
     const bool presented =
         navigated && selected && forum_publish_starter(owner) && refresh_account_text(true);
     if (owner.retired || !forum_source_current(owner.source)) {
@@ -372,10 +342,8 @@ bool forum_publish_thread(ForumOwner& owner, const ForumFlight& flight) noexcept
     auto& state = g_app.account_ui->chat_state;
     const auto* old = application_channel_record(receipt.id);
     bool changed = flight.changed_all;
-    for (u64 id : flight.changed_threads)
-        changed = changed || id == receipt.id;
-    if (changed && !old)
-        return false;
+    for (u64 id : flight.changed_threads) changed = changed || id == receipt.id;
+    if (changed && !old) return false;
     if (old) {
         // An already retained Gateway publication wins; do not overwrite its
         // metadata with an HTTP observation whose relative order is unknown.
@@ -403,7 +371,7 @@ bool forum_phase_editable(const ForumOwner& owner) noexcept {
     return !owner.known_created && owner.phase != ForumPhase::queued && owner.phase != ForumPhase::creating &&
            owner.phase != ForumPhase::settled;
 }
-} // namespace
+}
 
 bool application_forum_post_available(u64 id) noexcept {
     if (!g_app.account_ui || !g_app.account.instance ||
@@ -412,19 +380,15 @@ bool application_forum_post_available(u64 id) noexcept {
         !g_app.account_ui->chat_state.self_user_id ||
         g_app.account.status.required_action != AccountRequirement::none)
         return false;
-    if (!id)
-        id = g_app.account_ui->chat_state.selected_channel_id;
+    if (!id) id = g_app.account_ui->chat_state.selected_channel_id;
     const auto* parent = application_channel_record(id);
-    return forum_parent_authorized(parent) &&
+    return application_thread_parent_authorized(parent, true) &&
            g_app.account_ui->chat_state.selected_guild_id == parent->guild_id;
 }
 bool application_forum_post_begin(u64 id, ApplicationForumPostTicket* output) noexcept {
-    if (!id && g_app.account_ui)
-        id = g_app.account_ui->chat_state.selected_channel_id;
-    if (!application_forum_post_available(id))
-        return false;
-    if (!owner_ensure(forum_owner))
-        return false;
+    if (!id && g_app.account_ui) id = g_app.account_ui->chat_state.selected_channel_id;
+    if (!application_forum_post_available(id)) return false;
+    if (!owner_ensure(forum_owner)) return false;
     auto& owner = *forum_owner;
     if (!owner.retired && owner.source.parent == id && owner.phase != ForumPhase::settled &&
         forum_source_current(owner.source)) {
@@ -471,10 +435,8 @@ bool application_forum_post_begin(u64 id, ApplicationForumPostTicket* output) no
 }
 bool application_forum_post_open(u64 id) noexcept {
     ApplicationForumPostTicket ticket{};
-    if (!application_forum_post_begin(id, &ticket))
-        return false;
-    if (application_forum_form_open(ticket))
-        return true;
+    if (!application_forum_post_begin(id, &ticket)) return false;
+    if (application_forum_form_open(ticket)) return true;
     application_forum_post_cancel(ticket);
     return false;
 }
@@ -497,8 +459,7 @@ void application_forum_post_attachment_changed(const ApplicationForumPostTicket&
     if (application_forum_post_editable(value)) forum_draft_changed(*forum_owner);
 }
 ApplicationForumPostView application_forum_post_view() noexcept {
-    if (!forum_owner)
-        return {};
+    if (!forum_owner) return {};
     auto& owner = *forum_owner;
     const bool current = !owner.retired && forum_owner_current(owner);
     const bool editable = current && forum_phase_editable(owner);
@@ -546,19 +507,16 @@ bool application_forum_post_draft_update(const ApplicationForumPostTicket& value
     return true;
 }
 bool application_forum_post_tag_toggle(const ApplicationForumPostTicket& value, u64 id) noexcept {
-    if (!application_forum_post_editable(value))
-        return false;
+    if (!application_forum_post_editable(value)) return false;
     auto& owner = *forum_owner;
     for (u32 i = 0; i < owner.selected_count; ++i)
         if (owner.selected[i] == id) {
-            for (u32 j = i + 1; j < owner.selected_count; ++j)
-                owner.selected[j - 1] = owner.selected[j];
+            for (u32 j = i + 1; j < owner.selected_count; ++j) owner.selected[j - 1] = owner.selected[j];
             owner.selected[--owner.selected_count] = 0;
             forum_draft_changed(owner);
             return true;
         }
-    if (!forum_metadata_fresh(owner) || owner.selected_count == kForumPostAppliedTagMaximum)
-        return false;
+    if (!forum_metadata_fresh(owner) || owner.selected_count == kForumPostAppliedTagMaximum) return false;
     for (u32 i = 0; i < owner.metadata.tag_count; ++i)
         if (owner.metadata.tags[i].id == id &&
             (!owner.metadata.tags[i].moderated || forum_manage_threads(owner))) {
@@ -569,8 +527,7 @@ bool application_forum_post_tag_toggle(const ApplicationForumPostTicket& value, 
     return false;
 }
 bool application_forum_post_draft_submit(const ApplicationForumPostTicket& value) noexcept {
-    if (!application_forum_post_current(value) || !application_forum_post_view().can_submit)
-        return false;
+    if (!application_forum_post_current(value) || !application_forum_post_view().can_submit) return false;
     auto& owner = *forum_owner;
     const auto request = forum_request(owner, ForumOperation::create);
     if (!forum_post_request_valid(request)) {
@@ -603,14 +560,11 @@ bool application_forum_post_draft_submit(const ApplicationForumPostTicket& value
     return true;
 }
 bool application_forum_post_retry(const ApplicationForumPostTicket& value, bool acknowledged) noexcept {
-    if (!application_forum_post_current(value) || !application_forum_post_view().can_retry)
-        return false;
+    if (!application_forum_post_current(value) || !application_forum_post_view().can_retry) return false;
     auto& owner = *forum_owner;
     ForumPin pin(owner);
-    if (owner.known_created)
-        return forum_navigate(owner);
-    if (owner.uncertain && !acknowledged)
-        return false;
+    if (owner.known_created) return forum_navigate(owner);
+    if (owner.uncertain && !acknowledged) return false;
     if (owner.uncertain) {
         owner.uncertain = false;
         forum_ledger_remove(owner, owner.source.parent);
@@ -622,13 +576,10 @@ bool application_forum_post_retry(const ApplicationForumPostTicket& value, bool 
     return true;
 }
 bool application_forum_post_inspect(const ApplicationForumPostTicket& value) noexcept {
-    if (!application_forum_post_current(value))
-        return false;
+    if (!application_forum_post_current(value)) return false;
     auto& owner = *forum_owner;
-    if (owner.phase == ForumPhase::creating || owner.phase == ForumPhase::queued)
-        return false;
-    if (!application_thread_browser_open(owner.source.parent))
-        return false;
+    if (owner.phase == ForumPhase::creating || owner.phase == ForumPhase::queued) return false;
+    if (!application_thread_browser_open(owner.source.parent)) return false;
     application_forum_form_close(value);
     return true;
 }
@@ -641,22 +592,19 @@ bool application_forum_post_cancel(const ApplicationForumPostTicket& value) noex
     return true;
 }
 void application_forum_post_synchronize() noexcept {
-    if (!forum_owner)
-        return;
+    if (!forum_owner) return;
     auto& owner = *forum_owner;
     ForumPin pin(owner);
     if (owner.release_pending) {
         forum_cancel_flight(owner);
         return;
     }
-    if (owner.retired || owner.phase == ForumPhase::settled)
-        return;
+    if (owner.retired || owner.phase == ForumPhase::settled) return;
     if (!forum_owner_current(owner)) {
         forum_retire(owner);
         return;
     }
-    if (owner.navigating)
-        return;
+    if (owner.navigating) return;
     if (forum_queued(owner) && g_app.account.status.required_action != AccountRequirement::none)
         forum_fail(owner, utf8_literal("Verify your account to post."), false,
                    true);
@@ -678,8 +626,7 @@ bool application_forum_post_pending(u64 now) noexcept {
         application_forum_attachments_url_candidate(forum_ticket(*forum_owner), now, &request, &draft);
 }
 bool application_forum_post_submit(u64 id, u64 now) noexcept {
-    if (!application_forum_post_pending(now))
-        return false;
+    if (!application_forum_post_pending(now)) return false;
     auto& owner = *forum_owner;
     ForumPin pin(owner);
     const auto operation = owner.phase == ForumPhase::metadata_queued ? ForumOperation::parent_metadata :
@@ -715,7 +662,7 @@ bool application_forum_post_submit(u64 id, u64 now) noexcept {
         admitted.request.content = {admitted.body, request.content.bytes};
         if (request.attachments.count) {
             const auto bytes = message_attachment_storage_bytes(request.attachments, {owner.prepared_sizes, request.attachments.count});
-            admitted.attachment_bank_bytes = (bytes + 4095u) & ~4095u;
+            admitted.attachment_bank_bytes = align_up<u32>(bytes, 4096u);
             if (!bytes || bytes > kForumPostMaximumBodyBytes) { forum_fail(owner, utf8_literal("Couldn't prepare attachments. Try again.")); return false; }
             admitted.attachment_bank = commit_pages<u8>(admitted.attachment_bank_bytes);
             u32 count{};
@@ -735,12 +682,10 @@ bool application_forum_post_submit(u64 id, u64 now) noexcept {
     if (!result.ok()) {
         if (admitted.attachment_bank) { secure_clear_bytes(admitted.attachment_bank, admitted.attachment_bank_bytes); pages_release(admitted.attachment_bank); }
         if (operation == ForumOperation::attachment_url) application_forum_attachments_url_unadmitted(forum_ticket(owner), attachment_id);
-        if (owner.serial != admitted.serial || owner.retired)
-            return false;
+        if (owner.serial != admitted.serial || owner.retired) return false;
         if (result.error == RestClientSubmitError::busy && ++owner.busy_count <= 20)
             owner.due = deadline_after(now, 50);
-        else
-            forum_fail(owner, utf8_literal("Something went wrong. Try again."));
+        else forum_fail(owner, utf8_literal("That did not work. Try again."));
         return false;
     }
     owner.flight = admitted;
@@ -792,8 +737,7 @@ bool application_forum_post_response(const RestClientResponse& response, Utf8Vie
     if (!same) {
         if (flight.request.operation == ForumOperation::attachment_url)
             application_forum_attachments_url_unadmitted({flight.serial, flight.source.parent, flight.publication}, flight.attachment_id);
-        if (!owner.release_pending)
-            application_forum_post_synchronize();
+        if (!owner.release_pending) application_forum_post_synchronize();
         return true;
     }
     const bool create = flight.request.operation == ForumOperation::create;
@@ -881,8 +825,7 @@ bool application_forum_post_response(const RestClientResponse& response, Utf8Vie
         }
         if (owner.known_created)
             forum_fail(owner, utf8_literal("Post created, but couldn't be opened. Try again or view posts."));
-        else
-            forum_fail(owner, utf8_literal("Couldn't open your post. Check the posts list."), true);
+        else forum_fail(owner, utf8_literal("Couldn't open your post. Check the posts list."), true);
         return true;
     }
     if (response.transport_ok() && response.status_code == 400 && response.rejection.has_code &&
@@ -890,8 +833,7 @@ bool application_forum_post_response(const RestClientResponse& response, Utf8Vie
          response.rejection.code == 40067)) {
         owner.metadata_ready = false;
         forum_fail(owner, utf8_literal("Couldn't create the post. Check the title, message and tags."));
-    } else
-        forum_fail(owner, utf8_literal("Your post may exist. Check posts before retrying."), true);
+    } else forum_fail(owner, utf8_literal("Your post may exist. Check posts before retrying."), true);
     return true;
 }
 u64 application_forum_post_next_wake() noexcept {
@@ -907,14 +849,12 @@ u64 application_forum_post_next_wake() noexcept {
     return 0;
 }
 void application_forum_post_gateway(u64 guild, u64 parent, u64 thread) noexcept {
-    if (!forum_owner)
-        return;
+    if (!forum_owner) return;
     auto& flight = forum_owner->flight;
     if (thread && flight.active && flight.request.operation == ForumOperation::create &&
         (!guild || guild == flight.source.guild) && (!parent || parent == flight.source.parent)) {
         for (u64 id : flight.changed_threads)
-            if (id == thread)
-                return;
+            if (id == thread) return;
         for (auto& id : flight.changed_threads)
             if (!id) {
                 id = thread;
@@ -930,16 +870,14 @@ void application_forum_post_gateway(u64 guild, u64 parent, u64 thread) noexcept 
     application_forum_post_synchronize();
 }
 bool application_forum_post_observation_needed() noexcept {
-    if (!forum_owner || forum_owner->retired || forum_owner->phase == ForumPhase::settled)
-        return false;
+    if (!forum_owner || forum_owner->retired || forum_owner->phase == ForumPhase::settled) return false;
     const auto& owner = *forum_owner;
     return (owner.flight.active && !owner.flight.retired &&
             owner.flight.request.operation == ForumOperation::create && forum_actor_current(owner.flight.source)) ||
            (owner.known_created && forum_actor_current(owner.source));
 }
 void application_forum_post_message_deleted(u64 channel_id, u64 message_id) noexcept {
-    if (!channel_id || !message_id || !application_forum_post_observation_needed())
-        return;
+    if (!channel_id || !message_id || !application_forum_post_observation_needed()) return;
     auto& owner = *forum_owner;
     if (owner.known_created == channel_id && owner.candidate.message_id == message_id &&
         forum_actor_current(owner.source))
@@ -953,8 +891,7 @@ void application_forum_post_message_deleted(u64 channel_id, u64 message_id) noex
                     channel->guild_id != flight.source.guild))
         return;
     for (const auto& changed : flight.changed_messages)
-        if (changed.channel == channel_id && changed.message == message_id)
-            return;
+        if (changed.channel == channel_id && changed.message == message_id) return;
     for (auto& changed : flight.changed_messages)
         if (!changed.message) {
             changed = {channel_id, message_id};
@@ -966,10 +903,9 @@ void application_forum_post_message_observe(const GatewayMessageEvent& message) 
     application_forum_post_message_deleted(message.channel_id, message.id);
 }
 void application_forum_post_release() noexcept {
-    if (!forum_owner)
-        return;
+    if (!forum_owner) return;
     ForumPin pin(*forum_owner);
     forum_retire(*forum_owner);
     forum_owner->release_pending = true;
 }
-} // namespace maicord::app_detail
+}

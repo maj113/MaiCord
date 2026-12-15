@@ -19,8 +19,7 @@ bool readable(const ChatStateStore& state, const ChannelRecord& channel) noexcep
 }
 bool eligible(const ChatStateStore& state, const ReadScopeSource& source,
               const ChannelRecord& channel) noexcept {
-    if (channel.guild_id != source.guild_id || !readable(state, channel))
-        return false;
+    if (channel.guild_id != source.guild_id || !readable(state, channel)) return false;
     const auto* parent =
         channel.parent_id ? chat_state_store_find_channel(state, channel.parent_id) : nullptr;
     if (channel.parent_id && (!parent || parent->guild_id != channel.guild_id ||
@@ -45,8 +44,7 @@ bool capture_eligible(const ChatStateStore& state, const ReadScopeSource& source
              (channel.last_message_id > channel.last_read_message_id || channel.mention_count)));
 }
 u64 clock_cursor(u64 time_ms) noexcept {
-    if (time_ms <= kSnowflakeEpochMilliseconds)
-        return 0;
+    if (time_ms <= kSnowflakeEpochMilliseconds) return 0;
     const u64 delta = time_ms - kSnowflakeEpochMilliseconds;
     constexpr u64 limit = ~u64{0} >> 22;
     return (delta > limit ? limit : delta) << 22;
@@ -73,11 +71,10 @@ ReadScopeTarget target(const ChatStateStore& state, const ReadScopeSource& sourc
     }
     return result;
 }
-} // namespace
+}
 bool read_scope_source(const ChatStateStore& state, ReadScopeKind kind, u64 id,
                        ReadScopeSource* output) noexcept {
-    if (!id)
-        return false;
+    if (!id) return false;
     const auto* category =
         kind == ReadScopeKind::category ? chat_state_store_find_channel(state, id) : nullptr;
     if (kind == ReadScopeKind::category &&
@@ -87,8 +84,7 @@ bool read_scope_source(const ChatStateStore& state, ReadScopeKind kind, u64 id,
          !(category->actions & channel_action_view)))
         return false;
     const auto* guild = chat_state_store_find_guild(state, category ? category->guild_id : id);
-    if (!guild || guild->unavailable || !guild->permissions_resolved)
-        return false;
+    if (!guild || guild->unavailable || !guild->permissions_resolved) return false;
     ReadScopeSource source{};
     source.id = id;
     source.guild_id = guild->id;
@@ -118,21 +114,17 @@ ReadScopePlanResult read_scope_plan_size(const ChatStateStore& state, ReadScopeK
     const u32 slots = chat_state_store_channel_slot_bound(state);
     for (u32 i = 0; i < slots; ++i) {
         const auto& channel = state.channels[i];
-        if (!channel.occupied)
-            continue;
-        if (!channel.id || ++occupied > kReadScopeTargetMaximum)
-            return {};
+        if (!channel.occupied) continue;
+        if (!channel.id || ++occupied > kReadScopeTargetMaximum) return {};
         // Core's canonical index must resolve every occupied record.
         // Duplicate or missing entries cannot silently truncate the inventory.
-        if (chat_state_store_find_channel(state, channel.id) != &channel)
-            return {};
+        if (chat_state_store_find_channel(state, channel.id) != &channel) return {};
         if (capture_eligible(state, result.source, channel)) {
             ++result.count;
             result.outbound_count += target(state, result.source, channel, cursor).outbound ? 1u : 0u;
         }
     }
-    if (occupied != state.channel_count)
-        return {};
+    if (occupied != state.channel_count) return {};
     result.valid = true;
     return result;
 }
@@ -140,25 +132,21 @@ ReadScopePlanResult read_scope_plan(const ChatStateStore& state, ReadScopeKind k
                                     u64 action_time_ms, Slice<ReadScopeTarget> output) noexcept {
     const auto result = read_scope_plan_size(state, kind, id, action_time_ms);
     // The only caller (scoped_read.cpp) writes into its own plan storage, never the chat state.
-    if (!result.valid || (result.count && (!output.data || output.count < result.count)))
-        return {};
+    if (!result.valid || (result.count && (!output.data || output.count < result.count))) return {};
     const u64 cursor = clock_cursor(action_time_ms);
     u32 used = 0;
     for (u32 i = 0; i < state.channel_count; ++i) {
         const auto& channel = state.channels[state.channel_order[i]];
-        if (!capture_eligible(state, result.source, channel))
-            continue;
+        if (!capture_eligible(state, result.source, channel)) continue;
         output[used++] = target(state, result.source, channel, cursor);
     }
     return result;
 }
 bool read_scope_target_current(const ChatStateStore& state, const ReadScopeSource& source,
                                const ReadScopeTarget& saved) noexcept {
-    if (!read_scope_source_current(state, source))
-        return false;
+    if (!read_scope_source_current(state, source)) return false;
     const auto* channel = chat_state_store_find_channel(state, saved.channel_id);
-    if (!channel || !eligible(state, source, *channel))
-        return false;
+    if (!channel || !eligible(state, source, *channel)) return false;
     const auto current = target(state, source, *channel, saved.message_id);
     return current.parent_id == saved.parent_id && current.parent_parent_id == saved.parent_parent_id &&
            current.generation == saved.generation && current.type == saved.type &&
@@ -168,4 +156,4 @@ bool read_scope_target_current(const ChatStateStore& state, const ReadScopeSourc
            current.parent_effective_permissions == saved.parent_effective_permissions &&
            current.parent_actions == saved.parent_actions && saved.outbound == (saved.message_id != 0);
 }
-} // namespace maicord
+}

@@ -6,10 +6,8 @@ namespace {
 bool temporary_path(wchar_t* path, u32 capacity) noexcept {
     const DWORD length = GetTempPathW(capacity, path);
     constexpr wchar_t name[] = L"maicord-link-trust-test.bin";
-    if (!length || length + sizeof(name) / sizeof(wchar_t) > capacity)
-        return false;
-    for (u32 i = 0; i < sizeof(name) / sizeof(wchar_t); ++i)
-        path[length + i] = name[i];
+    if (!length || length + sizeof(name) / sizeof(wchar_t) > capacity) return false;
+    for (u32 i = 0; i < sizeof(name) / sizeof(wchar_t); ++i) path[length + i] = name[i];
     return true;
 }
 LinkTrustStore store, loaded;
@@ -45,14 +43,10 @@ void test_link_trust(void (*check)(bool, const char*) noexcept) noexcept {
                                utf8_literal("images-ext-1.discordapp.net"), utf8_literal("spotify.com"),
                                utf8_literal("discord.media"),     utf8_literal("example.com")};
     bool builtin = true;
-    for (const auto host : trusted)
-        builtin = builtin && link_trust_builtin_host(host);
-    for (const auto host : untrusted)
-        builtin = builtin && !link_trust_builtin_host(host);
+    for (const auto host : trusted) builtin = builtin && link_trust_builtin_host(host);
+    for (const auto host : untrusted) builtin = builtin && !link_trust_builtin_host(host);
     check(builtin, "link_trust_builtin_hosts_match_official_client");
 
-    // Bare links open; masked links warn unless the host is trusted; other
-    // protocols warn until trusted, whatever the text.
     store = {};
     check(link_open_decision(&store, utf8_literal("https://example.com/x"), true) == LinkOpenDecision::open &&
               link_open_decision(&store, utf8_literal("https://example.com/x"), false) ==
@@ -107,8 +101,7 @@ void test_link_trust(void (*check)(bool, const char*) noexcept) noexcept {
               link_trust_has_host(loaded, utf8_literal("h126.test")) &&
               link_trust_has_host(loaded, utf8_literal("example.com")),
           "link_trust_persists_to_a_file");
-    if (path[0])
-        DeleteFileW(path);
+    if (path[0]) DeleteFileW(path);
     check(link_trust_load_file(path, &loaded) && loaded.host_count == 0, "link_trust_missing_file_is_empty");
 }
 

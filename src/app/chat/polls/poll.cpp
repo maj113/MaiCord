@@ -90,18 +90,13 @@ PollControllerActor actor() noexcept {
 }
 inline bool actor_current(const ApplicationPollSource& s) noexcept {
     const auto current = actor();
-    return current.instance && s.ui == g_app.account_ui && current.instance == s.source.actor.instance &&
-           current.account_scope == s.source.actor.account_scope &&
-           current.profile_id == s.source.actor.profile_id &&
-           current.self_user_id == s.source.actor.self_user_id;
+    return current.instance && s.ui == g_app.account_ui && poll_controller_actor_equal(current, s.source.actor);
 }
 bool readable(const ChannelRecord& c) noexcept {
     constexpr u32 required = channel_action_view | channel_action_read_history;
     const auto& state = g_app.account_ui->chat_state;
-    if (!application_channel_record_readable(state, c))
-        return false;
-    if (!c.guild_id || !channel_is_thread(c.type))
-        return true;
+    if (!application_channel_record_readable(state, c)) return false;
+    if (!c.guild_id || !channel_is_thread(c.type)) return true;
     const auto* parent = application_channel_record(c.parent_id);
     return parent && parent->guild_id == c.guild_id && parent->permissions_resolved &&
            !(parent->flags & kChannelObfuscatedFlag) && (parent->actions & required) == required &&
@@ -124,8 +119,7 @@ const MessagePollRecord* poll(const ApplicationPollSource& s) noexcept {
             view.store != s.store || view.handle.slot != s.source.handle.slot ||
             view.handle.generation != s.source.handle.generation)
             return nullptr;
-    } else
-        return nullptr;
+    } else return nullptr;
     const auto* c = application_channel_record(s.source.channel_id);
     const auto* message = message_store_resolve(*s.store, s.source.handle);
     if (!c || !readable(*c) || c->generation != s.source.channel_generation || c->guild_id != s.guild_id ||
@@ -137,8 +131,7 @@ const MessagePollRecord* poll(const ApplicationPollSource& s) noexcept {
         return nullptr;
     if (s.parent_id && channel_is_thread(c->type)) {
         const auto* parent = application_channel_record(s.parent_id);
-        if (!parent || parent->generation != s.parent_generation)
-            return nullptr;
+        if (!parent || parent->generation != s.parent_generation) return nullptr;
     }
     const auto* p = message_poll_store_find(g_app.account_ui->message_poll_store, message->id);
     return p && p->channel_id == c->id && p->content_revision == s.source.poll_content_revision ? p
@@ -147,8 +140,7 @@ const MessagePollRecord* poll(const ApplicationPollSource& s) noexcept {
 // The poll record of a timeline message and its source. Every check of poll() holds for the record it returns.
 const MessagePollRecord* capture(u64 id, ApplicationPollSource* out) noexcept {
     const auto a = actor();
-    if (!a.instance || !g_app.load_trace.channel_epoch)
-        return nullptr;
+    if (!a.instance || !g_app.load_trace.channel_epoch) return nullptr;
     const auto found = message_store_find(g_app.message_view.store, id);
     const auto* m = found.ok() ? message_store_resolve(g_app.message_view.store, found.handle) : nullptr;
     const auto* c = m ? application_channel_record(m->channel_id) : nullptr;
@@ -195,42 +187,32 @@ PollControllerSnapshot snapshot(const ApplicationPollSource& source, const Messa
     for (u32 i = 0; i < p.answer_count; ++i) {
         s.answer_ids[i] = p.answers[i].id;
         s.mine_known &= p.answers[i].me_known;
-        if (p.answers[i].me_voted)
-            s.mine_mask |= static_cast<u16>(1u << i);
+        if (p.answers[i].me_voted) s.mine_mask |= static_cast<u16>(1u << i);
     }
-    if (!s.mine_known)
-        s.mine_mask = 0;
+    if (!s.mine_known) s.mine_mask = 0;
     return s;
 }
 void project_card() noexcept;
-// Local state (a selected answer, a queued vote) reprojects the card at once;
-// waiting for the next account pump left clicks unpainted until network work.
 void changed() noexcept {
-    if (!owner)
-        return;
+    if (!owner) return;
     ++owner->revision;
     project_card();
     application_request_frame();
 }
 void clear_capture() noexcept {
-    if (!owner)
-        return;
+    if (!owner) return;
     const bool captured = owner->captured;
     owner->captured = false;
     reset_value(&owner->pressed);
     ui_poll_voters_scene_pointer(&owner->scene, UiPollPointerEvent::cancel, {});
     ui_poll_scene_pointer(&owner->card, UiPollPointerEvent::cancel, {});
-    if (captured)
-        application_release_capture();
+    if (captured) application_release_capture();
 }
 bool needs_reconcile(u64 id) noexcept {
-    if (!owner || owner->source_checked)
-        return false;
-    if (owner->reconcile_all)
-        return true;
+    if (!owner || owner->source_checked) return false;
+    if (owner->reconcile_all) return true;
     for (u64 value : owner->uncertain_messages)
-        if (value == id)
-            return true;
+        if (value == id) return true;
     return false;
 }
 void uncertain(u64 id) noexcept {
@@ -239,8 +221,7 @@ void uncertain(u64 id) noexcept {
         owner->reconcile_requested = false;
     }
     for (u64 value : owner->uncertain_messages)
-        if (value == id)
-            return;
+        if (value == id) return;
     for (auto& value : owner->uncertain_messages)
         if (!value) {
             value = id;
@@ -274,22 +255,18 @@ void drop_voter_work() noexcept {
         reset_value(&c.pending);
         c.pending_ready = false;
     }
-    if (c.flight.active && c.flight.command.kind == PollControllerWorkKind::voters)
-        c.flight.retired = true;
+    if (c.flight.active && c.flight.command.kind == PollControllerWorkKind::voters) c.flight.retired = true;
     cancel_retired();
 }
 bool aggregates_known(const MessagePollRecord& p) noexcept {
     bool known = p.results_known;
-    for (u32 i = 0; i < p.answer_count; ++i)
-        known &= p.answers[i].count_known;
+    for (u32 i = 0; i < p.answer_count; ++i) known &= p.answers[i].count_known;
     return known;
 }
 inline bool ensure_owner() noexcept {
-    if (owner)
-        return !owner->release_pending;
+    if (owner) return !owner->release_pending;
     owner = commit_pages<PollOwner>();
-    if (!owner)
-        return false;
+    if (!owner) return false;
     if (!ui_widget_manager_initialize(&owner->widgets, {owner->widget_storage, 1},
                                       {owner->layout_storage, 1})) {
         pages_release(owner);
@@ -305,7 +282,7 @@ inline bool ensure_owner() noexcept {
                                             {1,
                                              UiWidgetKind::container,
                                              ui_widget_enabled | ui_widget_hit_test | ui_widget_focusable,
-                                             {utf8_literal("PollVoters"), style, {}, 1}});
+                                             {utf8_literal("PollVoters"), style}});
     if (!root.ok()) {
         pages_release(owner);
         owner = nullptr;
@@ -315,18 +292,14 @@ inline bool ensure_owner() noexcept {
     return true;
 }
 void free_owner() noexcept {
-    if (!owner)
-        return;
+    if (!owner) return;
     clear_capture();
-    if (g_app.context_focus == &owner->widgets)
-        g_app.context_focus = nullptr;
+    if (g_app.context_focus == &owner->widgets) g_app.context_focus = nullptr;
     renderer_bind_poll_scene(&g_app.renderer, nullptr);
     renderer_bind_poll_voters_scene(&g_app.renderer, nullptr);
     for (auto* page : owner->pages)
-        if (page)
-            pages_release(page);
-    if (owner->voter_cache)
-        pages_release(owner->voter_cache);
+        if (page) pages_release(page);
+    if (owner->voter_cache) pages_release(owner->voter_cache);
     pages_release(owner);
     owner = nullptr;
 }
@@ -345,35 +318,28 @@ void copy_page(PollPage& to, const PollPage& from, u32 count) noexcept {
 }
 u32 cache_slot(const MessagePollRecord& p, u32 answer) noexcept {
     for (u32 i = 0; i < p.answer_count; ++i)
-        if (p.answers[i].id == answer)
-            return i;
+        if (p.answers[i].id == answer) return i;
     return kUiPollMaximumAnswers;
 }
 bool page_storage(u8 bank) noexcept {
-    if (!owner->pages[bank])
-        owner->pages[bank] = commit_pages<PollPage>();
+    if (!owner->pages[bank]) owner->pages[bank] = commit_pages<PollPage>();
     return owner->pages[bank] != nullptr;
 }
 Utf8View error_text(PollControllerError e) noexcept {
     switch (e) {
-    case PollControllerError::forbidden:
-        return utf8_literal("You cannot vote in this poll right now.");
+    case PollControllerError::forbidden: return utf8_literal("You cannot vote in this poll right now.");
     case PollControllerError::expired:
-    case PollControllerError::finalized:
-        return utf8_literal("This poll has closed.");
-    case PollControllerError::selection:
-        return utf8_literal("Choose an answer before voting.");
+    case PollControllerError::finalized: return utf8_literal("This poll has closed.");
+    case PollControllerError::selection: return utf8_literal("Choose an answer before voting.");
     case PollControllerError::uncertain:
         return utf8_literal("Your vote could not be confirmed. Refresh before trying again.");
     case PollControllerError::transport:
     case PollControllerError::http:
     case PollControllerError::decode:
         // The official client's vote failure alert falls back to this body text.
-        return utf8_literal("Seems like something's gone wrong. Sorry about that.");
-    case PollControllerError::busy:
-        return utf8_literal("Your vote is still being sent.");
-    default:
-        return {};
+        return utf8_literal("That did not work. Try again later.");
+    case PollControllerError::busy: return utf8_literal("Your vote is still being sent.");
+    default: return {};
     }
 }
 bool source_same(const ApplicationPollSource& a, const ApplicationPollSource& b) noexcept {
@@ -391,8 +357,7 @@ bool project_state(const ApplicationPollSource& source, const MessagePollRecord&
                           source_same(owner->source, source);
     if (selected && owner->label_publication != store.content_revision) {
         const auto question = message_poll_store_string(store, p.question);
-        if (question.bytes > sizeof(owner->question))
-            return false;
+        if (question.bytes > sizeof(owner->question)) return false;
         copy_bytes(owner->question, question.data, question.bytes);
         for (u32 i = 0; i < p.answer_count; ++i) {
             const auto text = message_poll_store_string(store, p.answers[i].text);
@@ -449,8 +414,7 @@ bool project_state(const ApplicationPollSource& source, const MessagePollRecord&
     // pending vote already shows its counts, own marks and the results view.
     const bool optimistic = selected && owner->controller.desired_active;
     const u16 desired = optimistic ? owner->controller.desired_mask : u16{0};
-    if (optimistic)
-        state.results = desired != 0;
+    if (optimistic) state.results = desired != 0;
     for (u32 i = 0; i < p.answer_count; ++i) {
         const auto& a = p.answers[i];
         u32 count = a.count;
@@ -475,16 +439,14 @@ bool project_state(const ApplicationPollSource& source, const MessagePollRecord&
                       me_known,
                       selected ? (owner->selection & (1u << i)) != 0 : a.me_known && a.me_voted};
         state.total_votes_known &= a.count_known;
-        if (a.count_known)
-            state.total_votes += count;
+        if (a.count_known) state.total_votes += count;
     }
     // Ended polls show counts without a vote or "Show results": voters stay open.
     state.can_view_voters = state.supported && ui_poll_counts_visible(state);
     return true;
 }
 bool project_voters() noexcept {
-    if (!owner || !owner->voters_active)
-        return true;
+    if (!owner || !owner->voters_active) return true;
     UiPollState state{};
     const auto* p = poll(owner->source);
     if (!p || !project_state(owner->source, *p, {owner->answers, kUiPollMaximumAnswers}, &state))
@@ -535,8 +497,7 @@ bool project_voters() noexcept {
     return projected;
 }
 inline MessageScene* source_scene(const ApplicationPollSource& source) noexcept {
-    if (source.surface == UiPollSourceSurface::timeline)
-        return &g_app.message_scene;
+    if (source.surface == UiPollSourceSurface::timeline) return &g_app.message_scene;
     auto* search = application_search_scene();
     return source.surface == UiPollSourceSurface::search && search ? ui_search_scene_message_scene(search)
                                                                    : nullptr;
@@ -550,8 +511,7 @@ void hide_card() noexcept {
 // convergence, so it is not consulted. A card that cannot be shown (scrolled
 // out, row gone, projection rejected) is hidden; this never fails the pump.
 void project_card() noexcept {
-    if (!owner || !owner->controller.source_active)
-        return;
+    if (!owner || !owner->controller.source_active) return;
     auto* scene = source_scene(owner->source);
     const MessageSceneRowWidget* row{};
     for (u32 i = 0; scene && scene->active && i < scene->count; ++i) {
@@ -571,8 +531,7 @@ void project_card() noexcept {
     if (!node || !handle.generation || !ui_widget_manager_input_enabled(scene->widgets, handle))
         return hide_card();
     const auto clip = ui_rect_intersection(node->clip_rectangle, scene->viewport);
-    if (!ui_rect_has_area(ui_rect_intersection(node->content_rectangle, clip)))
-        return hide_card();
+    if (!ui_rect_has_area(ui_rect_intersection(node->content_rectangle, clip))) return hide_card();
     UiPollState state{};
     const auto* p = poll(owner->source);
     if (!p || !project_state(owner->source, *p, {owner->answers, kUiPollMaximumAnswers}, &state))
@@ -594,12 +553,12 @@ void project_card() noexcept {
     owner->card_node_bounds = node->content_rectangle;
     owner->card_theme = theme;
     owner->card_dpi = g_app.renderer.dpi;
-    if (!renderer_bind_poll_scene(&g_app.renderer, &owner->card))
-        hide_card();
+    if (!renderer_bind_poll_scene(&g_app.renderer, &owner->card)) hide_card();
 }
 bool queue_page(u32 answer, u32 page, u64 after) noexcept {
-    if (!owner || !application_poll_synchronize() || !owner->controller.source_active)
-        return false;
+    if (!owner) return false;
+    application_poll_synchronize();
+    if (!owner->controller.source_active) return false;
     const auto queued = poll_controller_queue_voter_page(&owner->controller, answer, after, page_limit,
                                                          clock_monotonic_milliseconds());
     if (!queued.ok()) {
@@ -619,16 +578,11 @@ bool queue_page(u32 answer, u32 page, u64 after) noexcept {
     return project_voters();
 }
 bool pointer_event(const WindowEvent& event, UiPollPointerEvent* out) noexcept {
-    if (input_press(event))
-        *out = UiPollPointerEvent::down;
-    else if (input_release(event))
-        *out = UiPollPointerEvent::up;
-    else if (event.type == EventType::pointer_move)
-        *out = UiPollPointerEvent::move;
-    else if (event.type == EventType::pointer_leave)
-        *out = UiPollPointerEvent::leave;
-    else
-        return false;
+    if (input_press(event)) *out = UiPollPointerEvent::down;
+    else if (input_release(event)) *out = UiPollPointerEvent::up;
+    else if (event.type == EventType::pointer_move) *out = UiPollPointerEvent::move;
+    else if (event.type == EventType::pointer_leave) *out = UiPollPointerEvent::leave;
+    else return false;
     return true;
 }
 bool front() noexcept {
@@ -640,11 +594,9 @@ bool choose_card(MessageScene* scene, UiPoint point, bool keyboard) noexcept {
         return false;
     for (u32 i = 0; i < scene->count; ++i) {
         const auto& row = scene->rows[i];
-        if (row.redacted || row.forwarded_snapshot)
-            continue;
+        if (row.redacted || row.forwarded_snapshot) continue;
         const auto root = message_scene_rich_item_widget(row, MessageSceneRichItemKind::poll, 0);
-        if (!root.generation || !ui_widget_manager_input_enabled(scene->widgets, root))
-            continue;
+        if (!root.generation || !ui_widget_manager_input_enabled(scene->widgets, root)) continue;
         if (keyboard &&
             (g_app.context_focus != &scene->widgets || !ui_widget_handle_equal(scene->widgets.focused, root)))
             continue;
@@ -653,8 +605,7 @@ bool choose_card(MessageScene* scene, UiPoint point, bool keyboard) noexcept {
         if (!message_scene_poll_projection(*scene, row, application_theme(),
                                            {answers, kUiPollMaximumAnswers}, &projection))
             continue;
-        if (!keyboard && ui_poll_controls_hit(projection, point).control == UiPollControl::none)
-            continue;
+        if (!keyboard && ui_poll_controls_hit(projection, point).control == UiPollControl::none) continue;
         ApplicationPollSource source{};
         UiPollState state{};
         bool found{};
@@ -667,9 +618,9 @@ bool choose_card(MessageScene* scene, UiPoint point, bool keyboard) noexcept {
                     application_poll_search_state(row.message_id, ticket.publication_revision,
                                                   {answers, kUiPollMaximumAnswers}, &state, &source);
         }
-        if (!found || !application_poll_open(source) || !application_poll_synchronize() ||
-            !owner->card.active)
-            continue;
+        if (!found || !application_poll_open(source)) continue;
+        application_poll_synchronize();
+        if (!owner->card.active) continue;
         if (keyboard) {
             ui_poll_scene_key(&owner->card, UiPollKey::first);
             owner->card.keyboard_focus = true;
@@ -678,23 +629,20 @@ bool choose_card(MessageScene* scene, UiPoint point, bool keyboard) noexcept {
     }
     return false;
 }
-// Search results and the timeline are both live: either may hold the card.
 bool choose_card(UiPoint point, bool keyboard) noexcept {
     auto* search = application_search_active() ? application_search_scene() : nullptr;
     return (search && choose_card(ui_search_scene_message_scene(search), point, keyboard)) ||
            choose_card(&g_app.message_scene, point, keyboard);
 }
-} // namespace
+}
 
 // Projects a card source and its poll record, which the caller checked as poll() does (p may be null). The source
 // is handed back on success.
 static bool project_source(const ApplicationPollSource& s, const MessagePollRecord* p,
                            const Slice<UiPollAnswer>& answers, UiPollState* out,
                            ApplicationPollSource* source) noexcept {
-    if (!p || !project_state(s, *p, answers, out))
-        return false;
-    if (source)
-        *source = s;
+    if (!p || !project_state(s, *p, answers, out)) return false;
+    if (source) *source = s;
     return true;
 }
 bool application_poll_state(u64 id, const Slice<UiPollAnswer>& answers, UiPollState* out,
@@ -735,16 +683,13 @@ bool application_poll_search_state(u64 id, u32 source_publication, const Slice<U
 }
 bool application_poll_open(const ApplicationPollSource& source) noexcept {
     const auto* p = poll(source);
-    if (!p || !ensure_owner() || publication >= (~u64{0} / 2))
-        return false;
-    if (owner->controller.source_active && source_same(owner->source, source))
-        return true;
+    if (!p || !ensure_owner() || publication >= (~u64{0} / 2)) return false;
+    if (owner->controller.source_active && source_same(owner->source, source)) return true;
     clear_capture();
     if (owner->source.source.actor.account_scope &&
         (owner->source.source.actor.account_scope != source.source.actor.account_scope ||
          owner->source.source.actor.instance != source.source.actor.instance)) {
-        for (auto& value : owner->uncertain_messages)
-            value = 0;
+        for (auto& value : owner->uncertain_messages) value = 0;
         owner->reconcile_all = false;
     }
     owner->source = source;
@@ -761,8 +706,7 @@ bool application_poll_open(const ApplicationPollSource& source) noexcept {
     const auto observed = poll_controller_observe(&owner->controller, initial);
     cancel_retired();
     owner->selection = owner->controller.snapshot.mine_mask;
-    if (!observed.ok())
-        return false;
+    if (!observed.ok()) return false;
     changed();
     return true;
 }
@@ -777,21 +721,17 @@ bool application_poll_action(const ApplicationPollSource& source, const UiPollAc
         !project_state(source, *p, {answers, kUiPollMaximumAnswers}, &state) ||
         !ui_poll_action_current(state, action))
         return false;
-    if (!application_poll_open(source))
-        return false;
+    if (!application_poll_open(source)) return false;
     auto& c = owner->controller;
     const auto now = clock_monotonic_milliseconds(), unix_now = clock_unix_milliseconds();
     PollControllerResult queued{};
     switch (action.kind) {
     case UiPollActionKind::toggle_answer: {
-        if (!state.can_vote || state.results)
-            return false;
+        if (!state.can_vote || state.results) return false;
         u32 index = p->answer_count;
         for (u32 i = 0; i < p->answer_count; ++i)
-            if (p->answers[i].id == action.answer_id)
-                index = i;
-        if (index == p->answer_count)
-            return false;
+            if (p->answers[i].id == action.answer_id) index = i;
+        if (index == p->answer_count) return false;
         // As in the official client, tapping a selected answer clears it (single-select too);
         // otherwise single-select replaces the selection.
         const u16 bit = static_cast<u16>(1u << index);
@@ -803,47 +743,37 @@ bool application_poll_action(const ApplicationPollSource& source, const UiPollAc
         return true;
     }
     case UiPollActionKind::vote:
-        if (!state.can_vote || !owner->selection)
-            return false;
+        if (!state.can_vote || !owner->selection) return false;
         queued = poll_controller_queue_vote(&c, owner->selection, now, unix_now);
         break;
     case UiPollActionKind::remove_vote:
-        if (!state.can_remove_vote)
-            return false;
+        if (!state.can_remove_vote) return false;
         queued = poll_controller_queue_vote(&c, 0, now, unix_now);
         break;
     case UiPollActionKind::results:
-        if (!state.can_view_results)
-            return false;
+        if (!state.can_view_results) return false;
         // "Show results" / "Go back to vote" flip the local view and clear the
         // selection; nothing is sent.
         owner->results = !state.results;
         owner->selection = 0;
-        if (!p->results_known)
-            queued = poll_controller_queue_refresh(&c, now);
+        if (!p->results_known) queued = poll_controller_queue_refresh(&c, now);
         changed();
         return queued.ok();
     case UiPollActionKind::voters:
-        if (!state.can_view_voters)
-            return false;
-        return application_poll_voters(action.answer_id);
+        return state.can_view_voters && application_poll_voters(action.answer_id);
     case UiPollActionKind::retry:
-        if (!state.can_retry)
-            return false;
+        if (!state.can_retry) return false;
         queued = poll_controller_queue_refresh(&c, now);
-        if (queued.ok())
-            owner->reconcile_requested = true;
+        if (queued.ok()) owner->reconcile_requested = true;
         break;
-    default:
-        return false;
+    default: return false;
     }
     owner->status = queued.ok() ? Utf8View{} : error_text(queued.error);
     changed();
     return queued.ok();
 }
 bool application_poll_voters(u32 answer, bool more) noexcept {
-    if (!application_poll_active())
-        return false;
+    if (!application_poll_active()) return false;
     auto& value = *owner;
     if (more) {
         if (!value.voters_active || value.controller.voter_answer_id != answer || !value.voters_more ||
@@ -876,7 +806,6 @@ bool application_poll_voters(u32 answer, bool more) noexcept {
         cache->answer_id[slot] != answer || cache->result_revision[slot] != p->result_revision ||
         !page_storage(bank))
         return queue_page(answer, 0, 0);
-    // Cached first page: the inspector opens at once and no request is sent.
     auto& c = value.controller;
     drop_voter_work();
     clear_capture();
@@ -905,22 +834,17 @@ bool application_poll_voters_previous() noexcept {
                       owner->cursors[previous - owner->cursor_first]);
 }
 void application_poll_voters_close() noexcept {
-    if (!owner || !owner->voters_active)
-        return;
+    if (!owner || !owner->voters_active) return;
     clear_capture();
     owner->voters_active = owner->scene.active = false;
     renderer_bind_poll_voters_scene(&g_app.renderer, nullptr);
     drop_voter_work();
-    if (g_app.context_focus == &owner->widgets)
-        g_app.context_focus = nullptr;
+    if (g_app.context_focus == &owner->widgets) g_app.context_focus = nullptr;
     changed();
 }
-bool application_poll_voters_active() noexcept {
-    return application_poll_active() && owner->voters_active;
-}
+bool application_poll_voters_active() noexcept { return application_poll_active() && owner->voters_active; }
 static void application_poll_close() noexcept {
-    if (!owner)
-        return;
+    if (!owner) return;
     application_poll_voters_close();
     poll_controller_close(&owner->controller);
     owner->card.active = false;
@@ -928,32 +852,27 @@ static void application_poll_close() noexcept {
     cancel_retired();
     changed();
 }
-bool application_poll_synchronize() noexcept {
-    if (!actor().instance)
-        visible_expiry = 0;
+void application_poll_synchronize() noexcept {
+    if (!actor().instance) visible_expiry = 0;
     else if (visible_expiry && clock_unix_milliseconds() >= visible_expiry) {
         visible_expiry = 0;
         application_request_frame();
     }
-    if (!owner)
-        return true;
+    if (!owner) return;
     if (owner->release_pending) {
         cancel_retired();
-        if (!owner->controller.flight.active || !g_app.account.instance)
-            free_owner();
-        return true;
+        if (!owner->controller.flight.active || !g_app.account.instance) free_owner();
+        return;
     }
     const auto* p = owner->controller.source_active ? poll(owner->source) : nullptr;
     if (!p) {
-        if (owner->controller.source_active)
-            application_poll_close();
-        return true;
+        if (owner->controller.source_active) application_poll_close();
+        return;
     }
     const auto was_phase = owner->controller.vote_phase;
     const bool was_can_vote = owner->controller.snapshot.can_vote, was_desired = owner->controller.desired_active;
     const bool aggregates = aggregates_known(*p);
-    if (owner->aggregates_known && !aggregates)
-        owner->reconcile_requested = false;
+    if (owner->aggregates_known && !aggregates) owner->reconcile_requested = false;
     owner->aggregates_known = aggregates;
     poll_controller_observe(&owner->controller, snapshot(owner->source, *p));
     poll_controller_expire(&owner->controller, clock_unix_milliseconds());
@@ -985,25 +904,22 @@ bool application_poll_synchronize() noexcept {
     // Presentation failures degrade the poll surfaces; they never fail the
     // account pump.
     project_card();
-    if (!project_voters())
-        application_poll_voters_close();
+    if (!project_voters()) application_poll_voters_close();
     if (!renderer_bind_poll_voters_scene(&g_app.renderer, owner->voters_active ? &owner->scene : nullptr))
         application_poll_voters_close();
-    return true;
 }
 bool application_poll_pending(u64 now) noexcept {
-    if (!application_poll_synchronize() || !application_poll_active() || !connected())
-        return false;
+    application_poll_synchronize();
+    if (!application_poll_active() || !connected()) return false;
     PollControllerCommand command{};
     return poll_controller_prepare(owner->controller, now, clock_unix_milliseconds(), &command);
 }
 bool application_poll_submit(u64 id, u64 now) noexcept {
-    if (!application_poll_synchronize() || !application_poll_active() || !connected())
-        return false;
+    application_poll_synchronize();
+    if (!application_poll_active() || !connected()) return false;
     auto& value = *owner;
     PollControllerCommand command{};
-    if (!poll_controller_prepare(value.controller, now, clock_unix_milliseconds(), &command))
-        return false;
+    if (!poll_controller_prepare(value.controller, now, clock_unix_milliseconds(), &command)) return false;
     PollRequest request{};
     request.channel_id = command.snapshot.source.channel_id;
     request.message_id = command.snapshot.source.message_id;
@@ -1018,8 +934,7 @@ bool application_poll_submit(u64 id, u64 now) noexcept {
         request.answer_id = command.answer_id;
         request.after_user_id = command.after_user_id;
         request.limit = command.limit;
-    } else
-        request.operation = PollOperation::refresh;
+    } else request.operation = PollOperation::refresh;
     const auto result_ticket = message_poll_store_result_ticket(
         g_app.account_ui->message_poll_store, request.message_id, g_app.account_ui->poll_gateway_serial);
     const auto result = account_module_poll(g_app.account.instance, &request, id);
@@ -1033,8 +948,7 @@ bool application_poll_submit(u64 id, u64 now) noexcept {
             value.controller.desired_active = false;
             if (command.kind == PollControllerWorkKind::vote)
                 value.controller.vote_phase = PollControllerVotePhase::failed;
-            if (command.kind == PollControllerWorkKind::voters)
-                value.controller.voters_failed = true;
+            if (command.kind == PollControllerWorkKind::voters) value.controller.voters_failed = true;
             value.controller.last_error = PollControllerError::transport;
             value.status = error_text(value.controller.last_error);
         }
@@ -1050,24 +964,20 @@ bool application_poll_submit(u64 id, u64 now) noexcept {
     value.cancel_requested = false;
     const auto* p = poll(value.source);
     value.result_ticket = result_ticket;
-    if (!p)
-        value.controller.flight.retired = true;
+    if (!p) value.controller.flight.retired = true;
     cancel_retired();
     reset_value(&value.status);
     changed();
     return true;
 }
-// The decode branches of a poll response keep their scratch (several KB) out of the response handler's frame.
 static __declspec(noinline) bool decode_voter_page(PollOwner& value, Utf8View body, u8 bank,
                                                    ConstSlice<ReactionUser>* users) noexcept {
-    if (!page_storage(bank))
-        return false;
+    if (!page_storage(bank)) return false;
     auto& page = *value.pages[bank];
     const auto decoded = decode_poll_voters(
         body, {g_app.account_ui->message_history_page_structurals, kMessageHistoryPageStructuralCount},
         64, {page.users, page_limit}, {page.text, page_text_bytes});
-    if (!decoded.ok())
-        return false;
+    if (!decoded.ok()) return false;
     *users = {page.users, decoded.users.user_count};
     return true;
 }
@@ -1083,8 +993,7 @@ static __declspec(noinline) bool apply_poll_message(PollOwner& value, Utf8View b
         {g_app.account_ui->message_history_page_structurals, kMessageHistoryPageStructuralCount}, 64,
         {text, sizeof(text)},
         {{answers, kGatewayMessagePollMaximumAnswers}, {counts, kGatewayMessagePollMaximumAnswers}}, &dto);
-    if (!decoded.ok())
-        return false;
+    if (!decoded.ok()) return false;
     const auto applied = message_poll_store_apply(&g_app.account_ui->message_poll_store,
                                                   value.source.source.message_id,
                                                   value.source.source.channel_id, dto, 0, &value.result_ticket);
@@ -1095,12 +1004,10 @@ static __declspec(noinline) bool apply_poll_message(PollOwner& value, Utf8View b
         poll_controller_observe(&value.controller, authority, !applied.results_ignored);
         if (!applied.results_ignored && authority.mine_known) {
             for (auto& id : value.uncertain_messages)
-                if (id == p->message_id)
-                    id = 0;
+                if (id == p->message_id) id = 0;
             value.source_checked = true;
         }
-    } else if (!p)
-        application_poll_close();
+    } else if (!p) application_poll_close();
     return valid;
 }
 bool application_poll_response(const RestClientResponse& response, Utf8View body) noexcept {
@@ -1135,20 +1042,16 @@ bool application_poll_response(const RestClientResponse& response, Utf8View body
     const auto* voted_poll = g_app.account_ui ? message_poll_store_find(g_app.account_ui->message_poll_store,
                                                                          voted.message_id)
                                               : nullptr;
-    const auto voter = actor();
     if (!vote_accepted && flight.command.kind == PollControllerWorkKind::vote && accepted_2xx && voted_poll &&
         voted_poll->channel_id == voted.channel_id &&
-        voted_poll->content_revision == voted.poll_content_revision && voter.instance == voted.actor.instance &&
-        voter.account_scope == voted.actor.account_scope && voter.profile_id == voted.actor.profile_id &&
-        voter.self_user_id == voted.actor.self_user_id &&
+        voted_poll->content_revision == voted.poll_content_revision &&
+        poll_controller_actor_equal(actor(), voted.actor) &&
         message_poll_store_own_vote(&g_app.account_ui->message_poll_store, voted.message_id, voted.channel_id,
                                     voted.actor.self_user_id, flight.command.desired_mask)
             .ok())
         for (auto& id : value.uncertain_messages)
-            if (id == voted.message_id)
-                id = 0;
-    if (!fresh)
-        value.controller.flight.retired = true;
+            if (id == voted.message_id) id = 0;
+    if (!fresh) value.controller.flight.retired = true;
     const auto result =
         poll_controller_complete(&value.controller, flight.ticket, response, clock_monotonic_milliseconds(),
                                  clock_unix_milliseconds(), valid, users);
@@ -1180,8 +1083,7 @@ bool application_poll_response(const RestClientResponse& response, Utf8View body
         if (!flight.command.after_user_id && slot < kUiPollMaximumAnswers && value.voter_cache) {
             auto& cache = *value.voter_cache;
             if (cache.message_id != current->message_id) {
-                for (auto& id : cache.answer_id)
-                    id = 0;
+                for (auto& id : cache.answer_id) id = 0;
                 cache.message_id = current->message_id;
             }
             copy_page(cache.pages[slot], *value.pages[value.bank], users.count);
@@ -1212,13 +1114,11 @@ u64 application_poll_next_wake() noexcept {
     const u64 unix_now = clock_unix_milliseconds();
     u64 earliest{};
     const auto scan = [&](const MessageScene* scene) noexcept {
-        if (!scene || !scene->active)
-            return;
+        if (!scene || !scene->active) return;
         const u64 observed_now = scene->polls ? scene->polls->now_ms : 0;
         for (u32 i = 0; i < scene->count; ++i) {
             const auto& row = scene->rows[i];
-            if (row.redacted || row.forwarded_snapshot || !row.poll.generation)
-                continue;
+            if (row.redacted || row.forwarded_snapshot || !row.poll.generation) continue;
             // An expiry after observed_now is not zero, so earliest_deadline takes it as a deadline.
             const auto* p = message_poll_store_find(g_app.account_ui->message_poll_store, row.message_id);
             if (p && !p->expiry_null && !p->is_finalized && p->expiry_ms > observed_now)
@@ -1227,8 +1127,7 @@ u64 application_poll_next_wake() noexcept {
     };
     scan(&g_app.message_scene);
     auto* search = application_search_scene();
-    if (application_search_active() && search)
-        scan(ui_search_scene_message_scene(search));
+    if (application_search_active() && search) scan(ui_search_scene_message_scene(search));
     if (application_poll_active()) {
         const auto* p = poll(owner->source);
         if (p && !p->expiry_null && !p->is_finalized && p->expiry_ms > unix_now)
@@ -1258,17 +1157,13 @@ void application_poll_message_deleted(u64 channel_id, u64 message_id) noexcept {
         message_id == owner->source.source.message_id)
         application_poll_close();
 }
-void application_poll_gateway_reset() noexcept {
-    application_poll_close();
-}
+void application_poll_gateway_reset() noexcept { application_poll_close(); }
 void application_poll_release() noexcept {
     visible_expiry = 0;
-    if (!owner)
-        return;
+    if (!owner) return;
     application_poll_close();
     owner->release_pending = true;
-    if (!owner->controller.flight.active || !g_app.account.instance)
-        free_owner();
+    if (!owner->controller.flight.active || !g_app.account.instance) free_owner();
 }
 static bool application_poll_voters_action(const UiPollVotersAction& action) noexcept {
     if (!application_poll_voters_active() ||
@@ -1283,10 +1178,8 @@ static bool application_poll_voters_action(const UiPollVotersAction& action) noe
         return true;
     case UiPollVotersControl::answer:
         return action.id <= ~u32{0} && application_poll_voters(static_cast<u32>(action.id));
-    case UiPollVotersControl::previous:
-        return application_poll_voters_previous();
-    case UiPollVotersControl::next:
-        return application_poll_voters(owner->controller.voter_answer_id, true);
+    case UiPollVotersControl::previous: return application_poll_voters_previous();
+    case UiPollVotersControl::next: return application_poll_voters(owner->controller.voter_answer_id, true);
     case UiPollVotersControl::retry:
         return queue_page(owner->controller.voter_answer_id, owner->requested_page,
                           owner->cursors[owner->requested_page - owner->cursor_first]);
@@ -1294,18 +1187,15 @@ static bool application_poll_voters_action(const UiPollVotersAction& action) noe
         const auto anchor = ui_poll_voters_target_rectangle(owner->scene, {action.control, action.id});
         return application_profile_open(action.id, anchor);
     }
-    default:
-        return false;
+    default: return false;
     }
 }
 bool application_poll_consume_key_tail(UiInputKind kind, u32 code, bool repeated) noexcept {
     return owner && ui_input_consume_key_tail(&owner->held_key, {kind, code, repeated});
 }
 bool application_poll_input(UiInputKind kind, u32 code, bool repeated) noexcept {
-    if (application_poll_consume_key_tail(kind, code, repeated))
-        return true;
-    if (!front())
-        return false;
+    if (application_poll_consume_key_tail(kind, code, repeated)) return true;
+    if (!front()) return false;
     const bool voters = application_poll_voters_active();
     const bool focused =
         owner && owner->card.active && owner->card.owner.manager &&
@@ -1314,39 +1204,28 @@ bool application_poll_input(UiInputKind kind, u32 code, bool repeated) noexcept 
     if (!voters && !focused &&
         ((kind != UiInputKind::key_down && kind != UiInputKind::system_key_down) || !choose_card({}, true)))
         return false;
-    if (!voters)
-        owner->card.keyboard_focus = true;
-    if (!voters && !application_poll_active())
-        return false;
+    if (!voters) owner->card.keyboard_focus = true;
+    if (!voters && !application_poll_active()) return false;
     if (kind == UiInputKind::character || kind == UiInputKind::system_character ||
         kind == UiInputKind::key_up)
         return true;
-    if (kind != UiInputKind::key_down && kind != UiInputKind::system_key_down)
-        return false;
+    if (kind != UiInputKind::key_down && kind != UiInputKind::system_key_down) return false;
     if (code == key::escape) {
         owner->held_key = code;
-        if (voters)
-            application_poll_voters_close();
-        else
-            ui_poll_scene_blur(&owner->card);
+        if (voters) application_poll_voters_close();
+        else ui_poll_scene_blur(&owner->card);
         application_request_frame();
         return true;
     }
     UiPollKey key{};
-    if (code == key::enter || code == key::space)
-        key = UiPollKey::activate;
+    if (code == key::enter || code == key::space) key = UiPollKey::activate;
     else if (code == key::tab || code == key::down || code == key::right)
         key = code == key::tab && application_shift_down() ? UiPollKey::previous : UiPollKey::next;
-    else if (code == key::up || code == key::left)
-        key = UiPollKey::previous;
-    else if (code == key::home)
-        key = UiPollKey::first;
-    else if (code == key::end)
-        key = UiPollKey::last;
-    else
-        return true;
-    if (key == UiPollKey::activate && repeated)
-        return true;
+    else if (code == key::up || code == key::left) key = UiPollKey::previous;
+    else if (code == key::home) key = UiPollKey::first;
+    else if (code == key::end) key = UiPollKey::last;
+    else return true;
+    if (key == UiPollKey::activate && repeated) return true;
     if (voters) {
         const auto result = ui_poll_voters_scene_key(&owner->scene, key);
         if (result.action_requested) {
@@ -1364,9 +1243,7 @@ bool application_poll_input(UiInputKind kind, u32 code, bool repeated) noexcept 
     return true;
 }
 bool application_poll_cursor(UiPoint point, UiCursor* cursor) noexcept {
-    if (!front())
-        return false;
-    // The selected timeline card carries live pending/vote state.
+    if (!front()) return false;
     if (owner && owner->card.active && owner->card.surface == UiPollSourceSurface::timeline &&
         ui_rect_contains(ui_rect_intersection(owner->card.projection.geometry.bounds, owner->card.clip), point.x,
                          point.y)) {
@@ -1374,12 +1251,10 @@ bool application_poll_cursor(UiPoint point, UiCursor* cursor) noexcept {
         return true;
     }
     const auto& scene = g_app.message_scene;
-    if (!scene.active || !ui_rect_contains(scene.viewport, point.x, point.y))
-        return false;
+    if (!scene.active || !ui_rect_contains(scene.viewport, point.x, point.y)) return false;
     for (u32 i = 0; i < scene.count; ++i) {
         const auto& row = scene.rows[i];
-        if (row.redacted || row.forwarded_snapshot)
-            continue;
+        if (row.redacted || row.forwarded_snapshot) continue;
         const auto root = message_scene_rich_item_widget(row, MessageSceneRichItemKind::poll, 0);
         const auto* node = root.generation && ui_widget_manager_input_enabled(scene.widgets, root)
                                ? ui_widget_manager_layout_node(scene.widgets, root)
@@ -1404,27 +1279,22 @@ bool application_poll_window_event(const WindowEvent& event) noexcept {
     if (!input_pointer(event) && event.type != EventType::cursor_query && event.type != EventType::pointer_leave &&
         event.type != EventType::context_menu && event.type != EventType::drop_files)
         return false;
-    if (!front())
-        return false;
+    if (!front()) return false;
     const bool voters = application_poll_voters_active();
-    if (event.type == EventType::cursor_query) {
+    if (window_event_sent(EventType::cursor_query) && event.type == EventType::cursor_query) {
         // The voters modal owns the client; received cards resolve with the message pane.
         UiPoint pointer{};
-        if (!voters || !client_cursor_dip(event, &pointer))
-            return false;
+        if (!voters || !client_cursor_dip(event, &pointer)) return false;
         application_set_cursor(ui_poll_voters_scene_cursor(owner->scene, pointer));
         return true;
     }
     const bool positioned = input_pointer(event) || event.type == EventType::context_menu;
     const UiPoint point = positioned ? UiPoint{client_dip_x(event), client_dip_y(event)} : UiPoint{};
-    if (!voters && input_press(event))
-        choose_card(point, false);
-    if (!voters && (!application_poll_active() || !owner->card.active))
-        return false;
+    if (!voters && input_press(event)) choose_card(point, false);
+    if (!voters && (!application_poll_active() || !owner->card.active)) return false;
     if (!voters) {
         UiPollPointerEvent pointer{};
-        if (!pointer_event(event, &pointer))
-            return false;
+        if (!pointer_event(event, &pointer)) return false;
         const auto result = ui_poll_scene_pointer(&owner->card, pointer, point);
         if (pointer == UiPollPointerEvent::down && result.handled) {
             auto* manager = const_cast<UiWidgetManager*>(owner->card.owner.manager);
@@ -1437,15 +1307,12 @@ bool application_poll_window_event(const WindowEvent& event) noexcept {
             owner->captured = true;
             window_capture_pointer(g_app.window);
         }
-        if (result.action_requested)
-            application_poll_action(owner->source, result.action);
-        if (result.release_capture)
-            clear_capture();
-        if (result.handled)
-            application_request_frame();
+        if (result.action_requested) application_poll_action(owner->source, result.action);
+        if (result.release_capture) clear_capture();
+        if (result.handled) application_request_frame();
         return result.handled;
     }
-    if (event.type == EventType::drop_files) {
+    if (window_event_sent(EventType::drop_files) && event.type == EventType::drop_files) {
         dropped_files_release(event.drop.files);
         return true;
     }
@@ -1471,9 +1338,8 @@ bool application_poll_window_event(const WindowEvent& event) noexcept {
         owner->pressed_revision == owner->revision &&
         ui_poll_voters_target_equal(owner->pressed, {result.action.control, result.action.id}))
         application_poll_voters_action(result.action);
-    if (result.release_capture)
-        clear_capture();
+    if (result.release_capture) clear_capture();
     application_request_frame();
     return result.handled;
 }
-} // namespace maicord::app_detail
+}

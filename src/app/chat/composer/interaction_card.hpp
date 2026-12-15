@@ -21,4 +21,4 @@ bool application_interaction_card_target(u64 scope, UiTooltipTarget* target, UiT
 bool application_interaction_card_pending(u64 now) noexcept;
 bool application_interaction_card_submit(u64 request_id, u64 now) noexcept;
 bool application_interaction_card_response(const RestClientResponse& response, Utf8View body) noexcept;
-} // namespace maicord::app_detail
+}

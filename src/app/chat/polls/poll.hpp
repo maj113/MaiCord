@@ -42,7 +42,7 @@ bool application_poll_consume_key_tail(UiInputKind, u32 code, bool repeated) noe
 bool application_poll_pending(u64 now_ms) noexcept;
 bool application_poll_submit(u64 request_id, u64 now_ms) noexcept;
 bool application_poll_response(const RestClientResponse&, Utf8View) noexcept;
-bool application_poll_synchronize() noexcept;
+void application_poll_synchronize() noexcept;
 u64 application_poll_next_wake() noexcept;
 // Call after the authoritative lazy model has consumed a validated event.
 void application_poll_observe(const GatewayMessagePollVoteEvent&, bool model_applied) noexcept;
@@ -50,4 +50,4 @@ void application_poll_message_observe(const GatewayMessageEvent&, bool model_app
 void application_poll_message_deleted(u64 channel_id, u64 message_id) noexcept;
 void application_poll_gateway_reset() noexcept;
 void application_poll_release() noexcept;
-} // namespace maicord::app_detail
+}

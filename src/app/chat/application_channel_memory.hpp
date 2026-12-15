@@ -26,4 +26,4 @@ ConstSlice<u64> application_channel_memory_pinned() noexcept;
 bool application_channel_memory_pin(u64 channel_id, bool pinned) noexcept;
 bool application_channel_memory_move_pin(u64 channel_id, u64 target_id, bool after) noexcept;
 
-} // namespace maicord::app_detail
+}

@@ -3,10 +3,7 @@
 
 namespace maicord {
 inline constexpr u32 kReadScopeTargetMaximum = 4096;
-enum class ReadScopeKind : u8 {
-    guild,
-    category
-};
+enum class ReadScopeKind : u8 { guild, category };
 struct ReadScopeSource {
     u64 id, guild_id;
     u16 generation, guild_generation;
@@ -42,9 +39,8 @@ ReadScopePlanResult read_scope_plan(const ChatStateStore&, ReadScopeKind, u64 id
 bool read_scope_target_current(const ChatStateStore&, const ReadScopeSource&,
                                const ReadScopeTarget&) noexcept;
 
-// Host-owned availability/progress; default keeps existing menus unchanged.
 struct UiScopedReadMenuState {
     u32 mark_action, retry_action;
     bool available, pending, retry_available;
 };
-} // namespace maicord
+}

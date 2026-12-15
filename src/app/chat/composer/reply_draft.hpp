@@ -29,9 +29,7 @@ inline bool application_reply_draft_set(u64 message_id, bool mention_author = tr
     return true;
 }
 
-inline bool application_reply_draft_cancel() noexcept {
-    return application_reply_draft_set(0);
-}
+inline bool application_reply_draft_cancel() noexcept { return application_reply_draft_set(0); }
 
 inline bool application_reply_request_deleted(u64 channel_id, u64 nonce) noexcept {
     if (!g_app.account_ui) return false;
@@ -49,10 +47,9 @@ inline void application_reply_menu_deleted(u64 channel_id) noexcept {
         auto& item = popup.items[index];
         if (item.action != static_cast<u32>(MessageContextAction::retry_send) ||
             !(item.flags & popup_item_enabled)) continue;
-        item.label = utf8_literal("Original message was deleted");
+        item.label = utf8_literal("The original message is deleted");
         item.flags &= ~popup_item_enabled;
-        if (index < g_app.message_context.menu.count)
-            g_app.message_context.menu.items[index] = item;
+        if (index < g_app.message_context.menu.count) g_app.message_context.menu.items[index] = item;
         if (auto* widget = ui_widget_manager_resolve(&popup.widgets, popup.rows[index].widget))
             widget->flags &= ~ui_widget_enabled;
         ui_widget_manager_reconcile_input(&popup.widgets);
@@ -99,14 +96,23 @@ inline Utf8View application_reply_draft_label(Slice<char> storage) noexcept {
         }
     }
     copy_bytes(storage.data, prefix.data, prefix.bytes);
-    u32 copied = 0;
-    while (copied < name.bytes) {
-        const auto scalar = utf8_decode_one(name.data + copied, name.bytes - copied);
-        if (!scalar.valid || scalar.width > storage.count - prefix.bytes - copied) break;
-        copied += scalar.width;
-    }
-    copy_bytes(storage.data + prefix.bytes, name.data, copied);
+    const u32 copied = utf8_copy_truncated(storage.data + prefix.bytes, storage.count - prefix.bytes, name);
     return {storage.data, prefix.bytes + copied};
 }
 
-} // namespace maicord::app_detail
+#if defined(MAICORD_TOUCH_SHELL)
+// The reply author's role colour in its server (0xRRGGBB), for the touch composer's reply strip; 0 without one.
+inline u32 application_reply_draft_author_color() noexcept {
+    const auto reply = application_reply_draft();
+    if (!reply.message_id || !application_channel_readable(g_app, reply.channel_id)) return 0;
+    const auto& ui = *g_app.account_ui;
+    const auto* message = message_store_find_record(g_app.message_view.store, reply.message_id);
+    const auto* channel = chat_state_store_find_channel(ui.chat_state, reply.channel_id);
+    const auto* member = message && channel && channel->guild_id
+                             ? guild_member_store_find(ui.guild_member_store, channel->guild_id, message->author_id)
+                             : nullptr;
+    return member && member->color_role_id ? member->role_color : 0;
+}
+#endif
+
+}

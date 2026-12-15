@@ -29,6 +29,10 @@
 #include "maicord/platform/window/key.hpp"
 #include "maicord/ui/chat/threads/browser_scene.hpp"
 #include "../../shell/content_page.hpp"
+#if defined(MAICORD_TOUCH_SHELL)
+#include "../composer/composer.hpp"
+#include "../../account/account_presentation.hpp"
+#endif
 
 namespace maicord::app_detail {
 namespace {
@@ -52,7 +56,7 @@ struct BrowserFlight {
 };
 constexpr u32 bank_row_bytes = kThreadBrowserSearchMaximumRows * sizeof(ThreadBrowserRow);
 constexpr u32 bank_name_bytes = kThreadBrowserSearchMaximumRows * kThreadBrowserNameMaximumBytes;
-constexpr u32 bank_bytes = (bank_row_bytes + bank_name_bytes + 4095) & ~4095u;
+constexpr u32 bank_bytes = align_up(bank_row_bytes + bank_name_bytes, 4096u);
 // Active fallback pages (25 rows each) fetched per choice before it settles.
 constexpr u32 kThreadBrowserActiveFetchLimit = 10 * kThreadBrowserArchivedLimit;
 // Post metadata from every accepted page, keyed by thread ID (oldest evicted).
@@ -93,6 +97,11 @@ struct ForumState {
     UiForumChannelView view;
     UiForumSortKey keys[kForumOrderCapacity];
     ForumParentSnapshot meta;
+#if defined(MAICORD_TOUCH_SHELL)
+    // The touch layout's Sort & View and tag filter sheets: three titled radio groups, or a title and a row per tag.
+    PopupItem sheet[9 + kUiForumTagCapacity];
+    char subtitle[16]; // the tag filter sheet's "N Selected"
+#endif
 };
 }
 struct ApplicationThreadBrowser {
@@ -105,7 +114,6 @@ struct ApplicationThreadBrowser {
     UiThreadBrowserView view;
     UiThreadBrowserRow rows[kUiThreadBrowserPageCapacity];
     UiThreadBrowserTarget pressed;
-    // The thread-name query submitted from the header search bar.
     char query[kThreadBrowserNameMaximumBytes];
     // session identifies one open..close span for the header search scope.
     u64 choice, publication, gateway_serial, actor_floor, due, session;
@@ -196,13 +204,11 @@ void free_owner() noexcept {
     pages_release(value);
     browser_owner = nullptr;
 }
-bool ensure_owner() noexcept {
-    return owner_ensure(browser_owner) != nullptr;
-}
+bool ensure_owner() noexcept { return owner_ensure(browser_owner) != nullptr; }
 bool ensure_bank(BrowserBank& bank, u32 count) noexcept {
     if (!bank.storage) bank.storage = static_cast<u8*>(pages_reserve(bank_bytes));
     if (!bank.storage) return false;
-    const u32 bytes = (count * sizeof(ThreadBrowserRow) + count * kThreadBrowserNameMaximumBytes + 4095) & ~4095u;
+    const u32 bytes = align_up<u32>(count * sizeof(ThreadBrowserRow) + count * kThreadBrowserNameMaximumBytes, 4096u);
     if (bytes > bank.committed) {
         if (!pages_commit_at(bank.storage + bank.committed, bytes - bank.committed)) return false;
         bank.committed = bytes;
@@ -254,7 +260,7 @@ void fail_choice(ApplicationThreadBrowser& value, Utf8View notice, Utf8View save
     ++value.revision;
 }
 void fail_load(ApplicationThreadBrowser& value) noexcept {
-    fail_choice(value, utf8_literal("Couldn't load threads. Try again."),
+    fail_choice(value, utf8_literal("Threads did not load. Try again."),
                 utf8_literal("Showing saved threads. Couldn't refresh them."));
 }
 bool eligible(const ApplicationThreadBrowser& value, const ChannelRecord& row, bool active) noexcept {
@@ -282,8 +288,6 @@ void project(ApplicationThreadBrowser& value) noexcept {
         value.rows[value.row_count++] = thread_row(state, row);
     };
     if (value.tab == UiThreadBrowserTab::active) {
-        // Count and project one page directly. No fixed-size copy or truncation
-        // of the Core active inventory, and no unchanged-frame iteration.
         for (auto* row = chat_state_store_first_guild_channel(state, value.scope.guild); row;
              row = chat_state_store_next_guild_channel(state, *row))
             if (eligible(value, *row, true)) take(*row);
@@ -445,8 +449,6 @@ void project_forum(ApplicationThreadBrowser& value) noexcept {
     if (value.projected_channels == state.channel_mutations && value.projected_permissions == state.permission_mutations &&
         value.projected_forum == forum.revision) {
         if (!forum.activity_refresh_s || now_s < forum.activity_refresh_s) return;
-        // Only relative times moved on: same rows and publication (no scroll or
-        // focus reset), fresh activity labels.
         forum.activity_refresh_s = 0;
         for (u32 i = 0; i < value.row_count; ++i)
             if (const auto* row = application_channel_record(value.rows[i].thread_id)) forum_card(value, *row, i, now_s);
@@ -528,8 +530,7 @@ bool forum_meta_response(ApplicationThreadBrowser& value, const RestClientRespon
     const auto flight = forum.meta_flight;
     reset_value(&forum.meta_flight);
     const u64 retry_at = rest_rate_retry_deadline(response);
-    if (actor_current(flight.scope) && retry_at)
-        value.actor_floor = maximum(value.actor_floor, retry_at);
+    if (actor_current(flight.scope) && retry_at) value.actor_floor = maximum(value.actor_floor, retry_at);
     const bool same = !flight.retired && current(value) && value.forum_mode && forum.parent == flight.scope.parent &&
         flight.scope.parent == value.scope.parent && flight.scope.generation == value.scope.generation;
     if (!same) {
@@ -698,6 +699,11 @@ void application_thread_browser_release() noexcept {
 UiRect application_thread_browser_viewport() noexcept {
     auto viewport = ui_scene_content_rectangle(g_app.shell_scene, UiSemantic::content);
     viewport.top = ui_scene_content_rectangle(g_app.shell_scene, UiSemantic::title_bar).bottom;
+#if defined(MAICORD_TOUCH_SHELL)
+    // The touch shell lays its pages side by side, each in its own pane: the chat's pane ends at its own edge. Home's
+    // chat lies one page right of the window, so the window's edge would leave a page opened from Home no width.
+    if (g_app.shell_scene.layout_flags & ui_shell_layout_touch) return viewport;
+#endif
     viewport.right = static_cast<float>(g_app.renderer.width) * 96.f / maximum(g_app.renderer.dpi, 1u);
     return viewport;
 }
@@ -722,7 +728,6 @@ bool application_thread_browser_synchronize() noexcept {
             // The Gateway inventory arrived first; it is authoritative.
             value->queued = false;
         } else if (!value->active_requested && !value->queued) {
-            // The inventory became unsynced while the tab was open.
             value->active_requested = value->queued = true;
             value->active_offset = 0;
             value->active_loaded = false;
@@ -765,6 +770,13 @@ bool application_thread_browser_synchronize() noexcept {
         status, value->publication, value->revision, value->page_index, value->total,
         value->tab, loading, value->error, value->page_index > 0, value->has_more, inventory_synced,
         value->scope.parent, can_create, forum_view};
+#if defined(MAICORD_TOUCH_SHELL)
+    // The touch layout while the touch shell shows (below a tablet's 840 DIPs); a change lays the panel out again.
+    if (const bool touch = (g_app.shell_scene.layout_flags & ui_shell_layout_touch) != 0; touch != value->scene.touch) {
+        value->scene.touch = touch;
+        value->view.revision = ++value->revision;
+    }
+#endif
     if (!ui_thread_browser_scene_update(&value->scene, &value->view, application_thread_browser_viewport())) return false;
     renderer_bind_thread_browser_scene(&g_app.renderer, &value->scene);
     return true;
@@ -864,7 +876,6 @@ bool application_thread_browser_response(const RestClientResponse& response, Utf
         ThreadBrowserPage page{};
         ThreadBrowserPostPage posts{};
         bool accepted = ensure_bank(candidate, capacity);
-        // Forum parents also retain post metadata (tags, counts, starter preview).
         const bool forum = accepted && value.forum_mode && value.forum &&
             forum_commit(value.forum->scratch, &value.forum->scratch_committed,
                 forum_scratch_post_bytes + capacity * kThreadBrowserPostTextMaximumBytes, forum_scratch_bytes);
@@ -928,6 +939,104 @@ void application_thread_browser_gateway(u64 guild, u64 parent) noexcept {
         application_request_frame();
     }
 }
+#if defined(MAICORD_TOUCH_SHELL)
+namespace {
+// The forum sheets' rows (the mobile app's display and tag filter sheets): sort,
+// view and tag matching radios, Clear, then a tag's row by its index in the view.
+constexpr u32 kSheetBase = 0x4642'0000u; // "FB"
+constexpr u32 kSheetRecent = kSheetBase, kSheetPosted = kSheetBase + 1, kSheetList = kSheetBase + 2,
+              kSheetGallery = kSheetBase + 3, kSheetSome = kSheetBase + 4, kSheetAll = kSheetBase + 5,
+              kSheetClear = kSheetBase + 6, kSheetTag = kSheetBase + 0x100;
+void sheet_row(ForumState& forum, u32* count, Utf8View label, u32 action, u16 flags) noexcept {
+    popup_item_set(&forum.sheet[(*count)++], label, action, flags);
+}
+u16 sheet_radio(bool on) noexcept {
+    return static_cast<u16>(popup_item_enabled | popup_item_radio | (on ? popup_item_checked : 0));
+}
+// Sort & View: Sort by (Recently Active, Date Posted), View as (List, Gallery) and, in a forum with tags, Tag
+// Matching (Match Some, Match All); or Filter by tags (its subtitle "None Selected" or "N Selected"): a row per tag,
+// checked while it filters, and Clear in a card of its own while one does.
+bool forum_sheet_open(ApplicationThreadBrowser& value, bool tags) noexcept {
+    auto& forum = *value.forum;
+    u32 count = 0;
+    if (tags) {
+        for (u32 i = 0; i < forum.view.tags.count; ++i)
+            sheet_row(forum, &count, forum.view.tags[i].name.bytes ? forum.view.tags[i].name : utf8_literal("Unnamed tag"),
+                      kSheetTag + i,
+                      static_cast<u16>(popup_item_enabled | (forum.view.tags[i].selected ? popup_item_checked : 0)));
+        u32 bytes = 0;
+        if (const u32 selected = forum.selected_count) {
+            sheet_row(forum, &count, utf8_literal("Clear"), kSheetClear,
+                      static_cast<u16>(popup_item_enabled | popup_item_separator_before));
+            if (selected >= 10) forum.subtitle[bytes++] = static_cast<char>('0' + selected / 10);
+            forum.subtitle[bytes++] = static_cast<char>('0' + selected % 10);
+            constexpr Utf8View tail = utf8_literal(" Selected");
+            copy_bytes(forum.subtitle + bytes, tail.data, tail.bytes);
+            bytes += tail.bytes;
+        }
+        g_app.popup_scene.sheet_title = utf8_literal("Filter by tags");
+        g_app.popup_scene.sheet_subtitle = bytes ? Utf8View{forum.subtitle, bytes} : utf8_literal("None Selected");
+    } else {
+        sheet_row(forum, &count, utf8_literal("Sort by"), 0, popup_item_group_title);
+        sheet_row(forum, &count, utf8_literal("Recently Active"), kSheetRecent,
+                  sheet_radio(forum.sort == UiForumSort::latest_activity));
+        sheet_row(forum, &count, utf8_literal("Date Posted"), kSheetPosted,
+                  sheet_radio(forum.sort == UiForumSort::creation_date));
+        sheet_row(forum, &count, utf8_literal("View as"), 0,
+                  static_cast<u16>(popup_item_group_title | popup_item_separator_before));
+        sheet_row(forum, &count, utf8_literal("List"), kSheetList, sheet_radio(forum.layout == UiForumLayout::list));
+        sheet_row(forum, &count, utf8_literal("Gallery"), kSheetGallery,
+                  sheet_radio(forum.layout == UiForumLayout::gallery));
+        if (forum.view.tags.count) {
+            sheet_row(forum, &count, utf8_literal("Tag Matching"), 0,
+                      static_cast<u16>(popup_item_group_title | popup_item_separator_before));
+            sheet_row(forum, &count, utf8_literal("Match Some"), kSheetSome,
+                      sheet_radio(forum.match == UiForumTagMatch::some));
+            sheet_row(forum, &count, utf8_literal("Match All"), kSheetAll, sheet_radio(forum.match == UiForumTagMatch::all));
+        }
+        g_app.popup_scene.sheet_title = utf8_literal("Sort & View");
+    }
+    const UiWidgetHandle button = tags ? value.scene.forum_tags : value.scene.forum_sort;
+    if (!popup_scene_open(&g_app.popup_scene, PopupKind::context_menu, value.scope.parent, {forum.sheet, count},
+                          ui_widget_manager_rectangle(value.scene.widgets, button), application_viewport_dips(), 280)
+             .ok())
+        return false;
+    set_popup_owner(PopupOwnerKind::forum_sheet);
+    return refresh_popup_text();
+}
+}
+bool application_thread_browser_sheet_action(u32 action) noexcept {
+    if (g_app.popup_owner_kind != PopupOwnerKind::forum_sheet) return false;
+    // Every row of these sheets is theirs: the sheet closes, and a row of a browser that has gone does nothing.
+    dismiss_popup();
+    auto* value = browser_owner;
+    if (!value || !application_thread_browser_active() || !value->forum_mode || !value->forum) return true;
+    auto& forum = *value->forum;
+    // A changed filter starts from the first page of matching posts, as the desktop's chips.
+    bool filter = true;
+    if (action == kSheetRecent || action == kSheetPosted) {
+        forum.sort = action == kSheetRecent ? UiForumSort::latest_activity : UiForumSort::creation_date;
+        filter = false;
+    } else if (action == kSheetList || action == kSheetGallery) {
+        forum.layout = action == kSheetList ? UiForumLayout::list : UiForumLayout::gallery;
+        filter = false;
+    } else if (action == kSheetSome || action == kSheetAll)
+        forum.match = action == kSheetSome ? UiForumTagMatch::some : UiForumTagMatch::all;
+    else if (action == kSheetClear) forum.selected_count = 0;
+    else if (action >= kSheetTag && action - kSheetTag < forum.view.tags.count) {
+        const u64 id = forum.view.tags[action - kSheetTag].id;
+        u32 found = forum.selected_count;
+        for (u32 i = 0; i < forum.selected_count; ++i)
+            if (forum.selected[i] == id) found = i;
+        if (found < forum.selected_count) forum.selected[found] = forum.selected[--forum.selected_count];
+        else if (forum.selected_count < kUiForumTagCapacity) forum.selected[forum.selected_count++] = id;
+    } else return true;
+    if (filter && value->tab != UiThreadBrowserTab::archived) value->page_index = 0;
+    ++forum.revision;
+    ++value->revision;
+    return repaint();
+}
+#endif
 UiThreadBrowserScene* application_thread_browser_scene() noexcept { return application_thread_browser_active() ? &browser_owner->scene : nullptr; }
 bool application_thread_browser_activate(UiThreadBrowserTarget target) noexcept {
     if (!front() || !ui_thread_browser_scene_target_current(browser_owner->scene, target)) return false;
@@ -954,12 +1063,19 @@ bool application_thread_browser_activate(UiThreadBrowserTarget target) noexcept 
         break;
     }
     case UiThreadBrowserAction::retry: choose(value, value.tab, value.page_index); break;
+#if defined(MAICORD_TOUCH_SHELL)
+    case UiThreadBrowserAction::forum_tags: return value.forum_mode && value.forum && forum_sheet_open(value, true);
+#endif
     case UiThreadBrowserAction::forum_sort:
     case UiThreadBrowserAction::forum_list:
     case UiThreadBrowserAction::forum_gallery:
     case UiThreadBrowserAction::forum_tag: {
         if (!value.forum_mode || !value.forum) return false;
         auto& forum = *value.forum;
+#if defined(MAICORD_TOUCH_SHELL)
+        if (value.scene.touch && target.action == UiThreadBrowserAction::forum_sort)
+            return forum_sheet_open(value, false);
+#endif
         if (target.action == UiThreadBrowserAction::forum_sort)
             forum.sort = forum.sort == UiForumSort::latest_activity ? UiForumSort::creation_date : UiForumSort::latest_activity;
         else if (target.action == UiThreadBrowserAction::forum_list) forum.layout = UiForumLayout::list;
@@ -969,7 +1085,6 @@ bool application_thread_browser_activate(UiThreadBrowserTarget target) noexcept 
             for (u32 i = 0; i < forum.selected_count; ++i) if (forum.selected[i] == target.thread_id) found = i;
             if (found < forum.selected_count) forum.selected[found] = forum.selected[--forum.selected_count];
             else if (forum.selected_count < kUiForumTagCapacity) forum.selected[forum.selected_count++] = target.thread_id;
-            // A changed filter starts from the first page of matching posts.
             if (value.tab != UiThreadBrowserTab::archived) value.page_index = 0;
         }
         ++forum.revision;
@@ -1000,7 +1115,6 @@ bool application_thread_browser_search(Utf8View name) noexcept {
     while (name.bytes && (name.data[0] == ' ' || name.data[0] == '\t')) { ++name.data; --name.bytes; }
     while (name.bytes && (name.data[name.bytes - 1] == ' ' || name.data[name.bytes - 1] == '\t')) --name.bytes;
     if (!name.bytes) {
-        // A cleared header query returns from the results to the Active list.
         if (value.tab == UiThreadBrowserTab::search) choose(value, UiThreadBrowserTab::active, 0);
         return repaint();
     }
@@ -1080,10 +1194,8 @@ bool application_thread_browser_window_event(const WindowEvent& event) noexcept 
     if (event.type == EventType::context_menu && (event.flags & ev_keyboard) != 0)
         return g_app.context_focus == &value->scene.widgets;
     UiPoint point{client_x, client_y};
-    if (event.type == EventType::wheel)
-        point = client_wheel_dip(event);
-    else if (event.type == EventType::context_menu)
-        point = client_context_dip(event);
+    if (event.type == EventType::wheel) point = client_wheel_dip(event);
+    else if (event.type == EventType::context_menu) point = client_context_dip(event);
     const float x = point.x;
     const float y = point.y;
     const bool inside = ui_thread_browser_scene_contains(value->scene, x, y);
@@ -1107,8 +1219,6 @@ bool application_thread_browser_window_event(const WindowEvent& event) noexcept 
         if (changed) application_request_frame(); return true;
     }
     if (input_press(event)) {
-        // The header search bar (this panel's search field) gives up focus
-        // and any open suggestions to the panel.
         application_search_close_panel();
         value->pressed = ui_thread_browser_scene_hit_test(value->scene, x, y);
         const auto bar = ui_scrollbar_geometry(value->scene.body, value->scene.scroll_dips,
@@ -1166,4 +1276,4 @@ bool application_thread_browser_input(UiInputKind kind, u32 code, bool repeated)
 bool application_thread_browser_consume_key_tail(UiInputKind kind, u32 code, bool repeated) noexcept {
     return browser_owner && ui_input_consume_key_tail(&browser_owner->held_key, {kind, code, repeated});
 }
-} // namespace maicord::app_detail
+}

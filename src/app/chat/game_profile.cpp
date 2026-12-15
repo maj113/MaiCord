@@ -115,12 +115,8 @@ constexpr LinkKind kLinkKinds[] = {{1, 0, 0},  {4, 1, 0},  {5, 2, 0},  {8, 3, 0}
                                    {19, 5, 0}, {14, 6, 0}, {6, 7, 0},  {22, 8, 0}, {10, 9, 1},
                                    {10, 9, 2}, {11, 9, 1}, {11, 9, 2}, {12, 10, 3}};
 
-inline Utf8View literal(const char* text) noexcept {
-    return {text, c_string_length(text)};
-}
-Utf8View view(const char* text, u32 bytes) noexcept {
-    return {text, bytes};
-}
+inline Utf8View literal(const char* text) noexcept { return {text, c_string_length(text)}; }
+Utf8View view(const char* text, u32 bytes) noexcept { return {text, bytes}; }
 
 inline bool web_url(Utf8View url) noexcept {
     return (url.bytes > 8 && bytes_equal(url.data, "https://", 8)) ||
@@ -142,8 +138,7 @@ inline void order_links() noexcept {
     for (u32 k = 0; k < sizeof(kLinkKinds) / sizeof(kLinkKinds[0]); ++k) {
         const auto& kind = kLinkKinds[k];
         const bool store = kind.host != 0;
-        if (store && kind.category != 12 && app_store)
-            continue;
+        if (store && kind.category != 12 && app_store) continue;
         for (u32 i = 0; i < g.link_count; ++i) {
             const Utf8View url = view(g.links[i].url, g.links[i].url_bytes);
             if (g.links[i].category != kind.category || !web_url(url) ||
@@ -151,15 +146,13 @@ inline void order_links() noexcept {
                 continue;
             p.links[p.link_count++] = static_cast<u8>(i);
             app_store |= kind.category != 12 && store;
-            if (store)
-                break;
+            if (store) break;
         }
     }
 }
 inline Utf8View link_title(const GameProfileLink& link) noexcept {
     for (const auto& kind : kLinkKinds)
-        if (kind.category == link.category)
-            return c_string_list_entry(kLinkTitles, kind.title);
+        if (kind.category == link.category) return c_string_list_entry(kLinkTitles, kind.title);
     return {};
 }
 
@@ -192,8 +185,7 @@ void collect_friends() noexcept {
     auto& p = *owner;
     p.friend_count = 0;
     const auto* relationships = application_friends_relationships();
-    if (!relationships || !g_app.account_ui)
-        return;
+    if (!relationships || !g_app.account_ui) return;
     const auto& activities = g_app.account_ui->user_store.activities;
     p.activities_revision = activities.revision;
     for (u32 i = 0; i < relationships->count && p.friend_count < kFriendMaximum; ++i) {
@@ -236,8 +228,7 @@ void project_details() noexcept {
     u32 start = bank.used;
     for (u32 i = 0; i < g.genre_count; ++i)
         if (const Utf8View name = genre_name(g.genres[i]); name.bytes) {
-            if (bank.used != start)
-                bank.add(", ");
+            if (bank.used != start) bank.add(", ");
             bank.add(name);
         }
     detail(control_genres, plural("Genres", g.genre_count == 1), bank.since(start));
@@ -248,8 +239,7 @@ void project_details() noexcept {
     u32 platforms = 0;
     for (const auto& platform : kPlatforms)
         if (g.platforms & platform.mask) {
-            if (platforms++)
-                bank.add(", ");
+            if (platforms++) bank.add(", ");
             bank.add(literal(platform.name));
         }
     detail(control_platforms, plural("Platforms", platforms <= 1), bank.since(start));
@@ -267,14 +257,12 @@ void project_details() noexcept {
 }
 
 bool project() noexcept {
-    if (!owner || !owner->scene.active)
-        return true;
+    if (!owner || !owner->scene.active) return true;
     auto& p = *owner;
     p.control_count = 0;
     p.bank = {p.text, kTextBytes, 0};
     const GameRecord* record = known_game(p.game_id);
     p.games_revision = game_lookup_revision();
-    // The cover art leads, captioned with the game's name.
     if (record && game_cover_media(record->game, kCoverDips, g_app.renderer.dpi, &p.cover)) {
         const u32 index = add(control_cover, view(p.title, p.title_bytes), {}, UiSettingsControlKind::action, {},
                               {UiSettingsVariant::standard, ui_settings_presentation_avatar, kCoverColumns, 0, 0,
@@ -318,9 +306,7 @@ bool project() noexcept {
     ++p.content.revision;
     return settings_modal_update(p);
 }
-bool repaint() noexcept {
-    return settings_modal_present(project());
-}
+bool repaint() noexcept { return settings_modal_present(project()); }
 
 void request() noexcept {
     owner->phase = Phase::loading;
@@ -328,16 +314,14 @@ void request() noexcept {
 }
 
 void activate(SettingsLayer*, const SettingsLayerActivation& activation) noexcept {
-    if (!owner)
-        return;
+    if (!owner) return;
     auto& p = *owner;
     const auto target = activation.value.target;
     if (target.kind == UiSettingsTargetKind::close) {
         application_game_profile_close();
         return;
     }
-    if (target.kind != UiSettingsTargetKind::control)
-        return;
+    if (target.kind != UiSettingsTargetKind::control) return;
     const u64 id = target.control_id;
     if (id == control_retry && p.phase == Phase::failed && application_account_connected()) {
         request();
@@ -348,11 +332,9 @@ void activate(SettingsLayer*, const SettingsLayerActivation& activation) noexcep
         const auto& link = p.game.links[p.links[id - control_link_base]];
         application_open_content_url(view(link.url, link.url_bytes));
     } else if (id >= control_friend_base && id < control_friend_base + p.friend_count) {
-        // The friend's full profile, over the chat this modal leaves.
         const u64 user = p.friends[id - control_friend_base];
         application_game_profile_close(false);
-        if (application_profile_open(user, activation.anchor))
-            application_profile_expand(user);
+        if (application_profile_open(user, activation.anchor)) application_profile_expand(user);
     }
 }
 constexpr SettingsLayerHooks kHooks{settings_hook_editor_none,
@@ -370,17 +352,15 @@ bool open_not_found() noexcept {
                                         utf8_literal("The game is either missing or has been removed."));
 }
 
-} // namespace
+}
 
 bool application_game_profile_open(u64 game_id) noexcept {
     const GameRecord* record = known_game(game_id);
-    if (!record)
-        return open_not_found();
+    if (!record) return open_not_found();
     if (!application_account_available() || !g_app.renderer_ready || g_app.text_form ||
         application_channel_overview_active())
         return false;
-    if (!owner && !(owner = settings_modal_allocate<Owner>(kHooks)))
-        return false;
+    if (!owner && !(owner = settings_modal_allocate<Owner>(kHooks))) return false;
     settings_modal_yield();
     auto& p = *owner;
     p.game_id = game_id;
@@ -390,21 +370,16 @@ bool application_game_profile_open(u64 game_id) noexcept {
     p.link_count = 0;
     p.title_bytes = utf8_copy_truncated(p.title, sizeof(p.title), view(record->game.name, record->game.name_bytes));
     request();
-    if (!settings_dialog_begin(p, kPage, view(p.title, p.title_bytes)))
-        return false;
-    if (settings_dialog_show(p, kPage, 0, false, project) && repaint())
-        return true;
+    if (!settings_dialog_begin(p, kPage, view(p.title, p.title_bytes))) return false;
+    if (settings_dialog_show(p, kPage, 0, false, project) && repaint()) return true;
     application_game_profile_close(false);
     return false;
 }
 
-bool application_game_profile_active() noexcept {
-    return owner && owner->scene.active;
-}
+bool application_game_profile_active() noexcept { return owner && owner->scene.active; }
 
 void application_game_profile_close(bool restore_focus) noexcept {
-    if (!application_game_profile_active())
-        return;
+    if (!application_game_profile_active()) return;
     game_lookup_profile_cancel();
     settings_modal_suspend(*owner);
     settings_modal_close(*owner, restore_focus && application_account_available());
@@ -412,29 +387,21 @@ void application_game_profile_close(bool restore_focus) noexcept {
 
 void application_game_profile_release() noexcept {
     application_game_profile_close(false);
-    if (owner)
-        settings_modal_free(owner);
+    if (owner) settings_modal_free(owner);
 }
 
 bool application_game_profile_synchronize() noexcept {
-    if (!application_game_profile_active())
-        return true;
+    if (!application_game_profile_active()) return true;
     if (!scope_current()) {
         application_game_profile_close(false);
         return true;
     }
-    // A friend starting or stopping the game changes who plays it.
-    if (g_app.account_ui->user_store.activities.revision != owner->activities_revision)
-        return repaint();
+    if (g_app.account_ui->user_store.activities.revision != owner->activities_revision) return repaint();
     return settings_modal_refresh(*owner);
 }
 
 SettingsLayer* application_game_profile_settings_layer() noexcept {
     return owner ? &owner->layer : nullptr;
-}
-
-u64 application_game_profile_caret_wake() noexcept {
-    return application_game_profile_active() ? settings_layer_next_wake(owner->layer) : 0;
 }
 
 void application_game_profile_response(u64 game_id, bool ok, Utf8View body) noexcept {
@@ -457,8 +424,7 @@ void application_game_profile_response(u64 game_id, bool ok, Utf8View body) noex
 }
 
 void application_game_profile_games_changed() noexcept {
-    if (application_game_profile_active() && owner->games_revision != game_lookup_revision())
-        repaint();
+    if (application_game_profile_active() && owner->games_revision != game_lookup_revision()) repaint();
 }
 
-} // namespace maicord::app_detail
+}

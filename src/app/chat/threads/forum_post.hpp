@@ -3,7 +3,7 @@
 
 namespace maicord {
 struct RestClientResponse;
-} // namespace maicord
+}
 
 namespace maicord { struct GatewayMessageEvent; }
 
@@ -67,8 +67,7 @@ bool application_forum_post_observation_needed() noexcept;
 void application_forum_post_message_observe(const GatewayMessageEvent&) noexcept;
 void application_forum_post_message_deleted(u64 channel_id, u64 message_id) noexcept;
 void application_forum_post_release() noexcept;
-// Native two-field composer boundary, implemented by application_forum_form.
 bool application_forum_form_open(const ApplicationForumPostTicket&) noexcept;
 // Owner dismissal detaches without cancelling a different or completed intent.
 void application_forum_form_close(const ApplicationForumPostTicket&) noexcept;
-} // namespace maicord::app_detail
+}

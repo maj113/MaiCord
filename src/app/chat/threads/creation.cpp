@@ -13,6 +13,7 @@
 #include "maicord/core/memory.hpp"
 #include "maicord/core/time.hpp"
 #include "../../account/account_access.hpp"
+#include "../channel_authority.hpp"
 
 namespace maicord::app_detail {
 namespace {
@@ -64,16 +65,6 @@ bool actor_current(const CreationSource& source) noexcept {
         source.instance == g_app.account.instance && source.account_scope == g_app.plugin_account_scope_serial &&
         source.profile == g_app.account.status.profile_id && source.self == g_app.account_ui->chat_state.self_user_id;
 }
-bool parent_authorized(const ChannelRecord* parent) noexcept {
-    if (!parent || !parent->occupied || (parent->type != 0 && parent->type != 5) || !parent->guild_id ||
-        !parent->permissions_resolved || (parent->flags & kChannelObfuscatedFlag)) return false;
-    constexpr u32 required = channel_action_view | channel_action_read_history |
-        channel_action_create_public_threads;
-    const auto& state = g_app.account_ui->chat_state;
-    const auto* guild = chat_state_store_find_guild(state, parent->guild_id);
-    return guild && guild->occupied && !guild->unavailable && (parent->actions & required) == required &&
-        chat_state_store_channel_visible(state, *parent);
-}
 bool user_message(u16 type) noexcept { return type == 0 || type == 19 || type == 20 || type == 23; }
 const MessageRecord* resident(u64 id, MessageHandle* handle = nullptr) noexcept {
     const auto found = message_store_find(g_app.message_view.store, id);
@@ -88,7 +79,7 @@ u64 content_signature(MessageHandle handle) noexcept {
 }
 bool scope_current(const CreationSource& source) noexcept {
     const auto* parent = actor_current(source) ? application_channel_record(source.parent) : nullptr;
-    return parent_authorized(parent) && parent->generation == source.parent_generation &&
+    return application_thread_parent_authorized(parent, false) && parent->generation == source.parent_generation &&
         parent->guild_id == source.guild && source.store == &g_app.message_view.store &&
         g_app.account_ui->active_channel_id == source.parent &&
         g_app.account_ui->chat_state.selected_channel_id == source.parent &&
@@ -97,7 +88,7 @@ bool scope_current(const CreationSource& source) noexcept {
 const ChannelRecord* known_thread(const CreationSource& source) noexcept {
     if (!actor_current(source)) return nullptr;
     const auto* parent = application_channel_record(source.parent);
-    if (!parent_authorized(parent)) return nullptr;
+    if (!application_thread_parent_authorized(parent, false)) return nullptr;
     const auto* thread = application_channel_record(source.message);
     return parent->generation == source.parent_generation && parent->guild_id == source.guild &&
         thread && thread->occupied && thread->guild_id == source.guild && thread->parent_id == source.parent &&
@@ -180,9 +171,7 @@ void fail(CreationOwner& owner, Utf8View status, bool uncertain = false, bool te
     if (uncertain) ledger_add(owner, owner.source.message);
     publish(owner, Phase::failed, status, true);
 }
-void free_owner() noexcept {
-    owner_release(creation_owner);
-}
+void free_owner() noexcept { owner_release(creation_owner); }
 bool form_key(const CreationOwner& owner, TextFormOwnerKey key) noexcept {
     return key.scope == owner.form.scope && key.collection == owner.form.collection && key.item == owner.form.item;
 }
@@ -254,7 +243,7 @@ bool application_thread_creation_available(u64 id) noexcept {
     if (!message || !message->occupied || message->delivery != MessageDeliveryState::authoritative || !message->author_id ||
         !user_message(message->type) || (message->flags & has_thread)) return false;
     const auto* parent = application_channel_record(message->channel_id);
-    if (!parent_authorized(parent)) return false;
+    if (!application_thread_parent_authorized(parent, false)) return false;
     const auto* existing = application_channel_record(message->id);
     return !existing && g_app.account_ui->active_channel_id == parent->id &&
         g_app.account_ui->chat_state.selected_channel_id == parent->id &&
@@ -271,8 +260,6 @@ bool application_thread_creation_begin(u64 id) noexcept {
     const auto* message = resident(id, &handle);
     const auto* parent = message ? application_channel_record(message->channel_id) : nullptr;
     if (!parent || !message) return false;
-    // The form retains context across frames. Detach an older form before
-    // replacing the controller, then copy its origin label out of mutable Core banks.
     application_text_form_cancel_owner(form_valid);
     cancel_flight(owner);
     if (!actor_current(owner.source)) {
@@ -330,7 +317,6 @@ ApplicationThreadCreationView application_thread_creation_view() noexcept {
         {owner.name, owner.name_bytes}, owner.status, owner.revision, owner.phase, current, owner.error,
         can_submit, can_retry, current && owner.phase != Phase::settled && owner.phase != Phase::cancelled, owner.uncertain};
 }
-// Queues the creation, or fails it when the account cannot create a thread now.
 static bool admit(CreationOwner& owner, bool retry) noexcept {
     if (!g_app.account.status.running || g_app.account.stop_failed || !g_app.account.instance) {
         fail(owner, utf8_literal("Can't create threads while offline."), retry && owner.uncertain); return false;
@@ -521,4 +507,4 @@ void application_thread_creation_release() noexcept {
     creation_owner->release_pending = true;
     if (!creation_owner->flight.active || !g_app.account.instance || (!g_app.account.status.running && !g_app.account.stop_failed)) free_owner();
 }
-} // namespace maicord::app_detail
+}

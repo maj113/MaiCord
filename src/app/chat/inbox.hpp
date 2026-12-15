@@ -4,7 +4,19 @@
 #include "maicord/ui/layout/scroll_host.hpp"
 #include "maicord/platform/window/event.hpp"
 
+namespace maicord {
+struct GatewayMessageEvent;
+enum class MessageMarkdownEntityKind : u8;
+}
+
 namespace maicord::app_detail {
+// What application_mention_name needs to name the tags of a message's excerpt: the message and its server.
+struct MentionScope {
+    const GatewayMessageEvent* message;
+    u64 guild_id;
+};
+// The name of a tag of an excerpt (message_markdown_mention_text's callback; `context` is a MentionScope).
+Utf8View application_mention_name(void* context, MessageMarkdownEntityKind kind, u64 id) noexcept;
 // Inbox popout from the header toolbar: recent mentions (paged with Load more,
 // filtered by server, roles and @everyone) and unread channels by server.
 bool application_inbox_available() noexcept;
@@ -26,4 +38,11 @@ bool application_inbox_scroll_range(UiScrollRange*) noexcept;
 bool application_inbox_scroll_to(double offset) noexcept;
 // Changes on each open; keys the popout entrance motion.
 u64 application_inbox_opens() noexcept;
-} // namespace maicord::app_detail
+#if defined(MAICORD_TOUCH_SHELL)
+// The Notifications page's For Later lists (from the page's Bookmarks and Reminders buttons): the open page shows the
+// bookmarks or the reminders, and its back returns to Recent Activity.
+bool application_inbox_for_later(bool bookmarks) noexcept;
+bool application_inbox_for_later_shown() noexcept;
+void application_inbox_recent_activity() noexcept;
+#endif
+}

@@ -7,4 +7,4 @@ namespace maicord {
 // target and body synchronously.
 RestClientSubmitResult account_private_channel_submit(RestClient*, const PrivateChannelActionRequest*,
                                                       u64 request_id) noexcept;
-} // namespace maicord
+}

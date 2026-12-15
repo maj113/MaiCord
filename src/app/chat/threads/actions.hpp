@@ -24,14 +24,7 @@ enum class ApplicationThreadActionPhase : u8 {
     failed,
     cancelled
 };
-enum class ApplicationThreadMembershipStatus : u8 {
-    unknown,
-    pending,
-    joined,
-    not_joined,
-    failed,
-    stale
-};
+enum class ApplicationThreadMembershipStatus : u8 { unknown, pending, joined, not_joined, failed, stale };
 enum ApplicationThreadActionFlag : u8 {
     thread_action_fetch = 1u << 0,
     thread_action_join = 1u << 1,
@@ -82,4 +75,4 @@ u32 application_thread_actions_publication_revision() noexcept;
 // Fresh dispatch checks also used when queued or retried send/edit/delete requests are accepted.
 bool application_thread_actions_channel_readable(u64 channel_id) noexcept;
 bool application_thread_actions_channel_sendable(u64 channel_id) noexcept;
-} // namespace maicord::app_detail
+}

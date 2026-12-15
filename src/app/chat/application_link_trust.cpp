@@ -11,6 +11,9 @@
 #include "../account/account_ui_runtime.hpp"
 
 #include "maicord/platform/desktop/shell_open.hpp"
+#if defined(__ANDROID__)
+#include "../android/android.hpp"
+#endif
 
 namespace maicord::app_detail {
 namespace {
@@ -29,8 +32,7 @@ u64 pending_serial;
 
 LinkTrustStore* current_store() noexcept {
     const u64 profile = g_app.account.status.profile_id;
-    if (!profile)
-        return nullptr;
+    if (!profile) return nullptr;
     if (trust_profile != profile) {
         wchar_t path[512];
         reset_value(&trust);
@@ -44,11 +46,15 @@ LinkTrustStore* current_store() noexcept {
 void launch(const Utf8View& url) noexcept {
     wchar_t wide[2048];
     const u32 units = utf8_to_utf16(url.data, url.bytes, wide, sizeof(wide) / sizeof(wide[0]) - 1, true);
-    if (units == 0)
-        return;
+    if (units == 0) return;
     wide[units] = 0;
     // The official client shows nothing when the browser refuses a link; neither do we.
+#if defined(__ANDROID__)
+    // Discord's own links open in MaiCord, the rest in a Custom Tab.
+    if (!application_android_open_link(wide, units))
+#else
     if (!desktop_open_target(g_app.window, wide))
+#endif
         log_write(LogLevel::warning, "links", "link_launch_failed");
 }
 
@@ -58,8 +64,7 @@ bool pending_valid(TextFormOwnerKey key) noexcept {
 }
 
 bool pending_accept(TextFormOwnerKey key, bool trust_link) noexcept {
-    if (!pending_valid(key))
-        return true;
+    if (!pending_valid(key)) return true;
     const Utf8View url{pending.url, pending.bytes};
     if (trust_link) {
         auto* store = current_store();
@@ -75,15 +80,13 @@ bool pending_accept(TextFormOwnerKey key, bool trust_link) noexcept {
     launch(url);
     return true;
 }
-} // namespace
+}
 
 bool application_link_channel_trusted(u64 channel_id) noexcept {
-    if (!g_app.account_ui)
-        return false;
+    if (!g_app.account_ui) return false;
     const auto& state = g_app.account_ui->chat_state;
     const ChannelRecord* channel = chat_state_store_find_channel(state, channel_id);
-    if (!channel || channel->type != 1)
-        return true;
+    if (!channel || channel->type != 1) return true;
     const auto* record = state.private_channels ? private_channel_store_find(*state.private_channels, channel_id)
                                                 : nullptr;
     const auto recipients =
@@ -96,17 +99,14 @@ bool application_link_channel_trusted(u64 channel_id) noexcept {
 
 bool application_link_open(Utf8View url, bool trusted_text) noexcept {
     const auto decision = link_open_decision(current_store(), url, trusted_text);
-    if (decision == LinkOpenDecision::reject)
-        return true;
+    if (decision == LinkOpenDecision::reject) return true;
     if (decision == LinkOpenDecision::open) {
         launch(url);
         return true;
     }
-    if (!g_app.account_ui || url.bytes > sizeof(pending.url))
-        return true;
+    if (!g_app.account_ui || url.bytes > sizeof(pending.url)) return true;
     LinkTarget target{};
-    if (!link_target_parse(url, &target))
-        return true;
+    if (!link_target_parse(url, &target)) return true;
     const bool website = decision == LinkOpenDecision::warn_website;
     // The warning shows the URL without credentials; very long URLs end in
     // an ellipsis there (the accepted link is always the whole URL).
@@ -116,11 +116,10 @@ bool application_link_open(Utf8View url, bool trusted_text) noexcept {
     const u32 shown_bytes = utf8_truncated_length({shown, full_bytes}, kShownMaximum);
     char context_text[1700];
     TextBank context{context_text, sizeof(context_text), 0};
-    context.add(website ? utf8_literal("This link is taking you to the following website\n\n")
+    context.add(website ? utf8_literal("This link opens the website\n\n")
                         : utf8_literal("This link is trying to open an application on your device\n\n"));
     context.add({shown, shown_bytes});
-    if (shown_bytes < full_bytes)
-        context.add("\xE2\x80\xA6");
+    if (shown_bytes < full_bytes) context.add("\xE2\x80\xA6");
     char option_text[64 + kLinkTrustHostBytes];
     TextBank option{option_text, sizeof(option_text), 0};
     option.add("Trust ");
@@ -131,7 +130,7 @@ bool application_link_open(Utf8View url, bool trusted_text) noexcept {
     pending.bytes = url.bytes;
     pending.target = target;
     pending.serial = ++pending_serial;
-    ApplicationTextFormRequest request{utf8_literal("Leaving Discord"),
+    ApplicationTextFormRequest request{utf8_literal("Leaving MaiCord"),
                                        context.view(),
                                        {},
                                        website ? utf8_literal("Visit Site") : utf8_literal("Open Link"),
@@ -153,4 +152,4 @@ bool application_link_open(Utf8View url, bool trusted_text) noexcept {
     return true;
 }
 
-} // namespace maicord::app_detail
+}

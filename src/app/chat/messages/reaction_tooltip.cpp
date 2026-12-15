@@ -15,13 +15,7 @@ namespace {
 // Long names are cut so three of them and the emoji name fit the tooltip.
 constexpr u32 kNameBytes = 36;
 
-enum class Phase : u8 {
-    idle,
-    required,
-    submitted,
-    ready,
-    failed
-};
+enum class Phase : u8 { idle, required, submitted, ready, failed };
 struct ReactionTooltip {
     u64 scope, channel_id, message_id, emoji_id, epoch, channel_epoch;
     u32 count;
@@ -38,8 +32,7 @@ struct ReactionTooltip {
 static_assert(kReactionTooltipNames <= kUiTooltipMaximumBold);
 ReactionTooltip hovered{};
 bool source_current() noexcept {
-    if (!g_app.account_ui)
-        return false;
+    if (!g_app.account_ui) return false;
     const auto& ui = *g_app.account_ui;
     const u64 scope = application_account_scope();
     const auto* message = message_store_find_record(g_app.message_view.store, hovered.message_id);
@@ -50,8 +43,7 @@ bool source_current() noexcept {
            message->channel_id == hovered.channel_id;
 }
 void synchronize_source() noexcept {
-    if (hovered.phase != Phase::idle && !source_current())
-        hovered.phase = Phase::idle;
+    if (hovered.phase != Phase::idle && !source_current()) hovered.phase = Phase::idle;
 }
 
 // The label for the hovered reaction: its name until the reactors are known.
@@ -59,8 +51,7 @@ Utf8View compose(Utf8View name, u32* bold_count) noexcept {
     auto& s = hovered;
     Utf8View names[kReactionTooltipNames]{};
     const u32 known = s.phase == Phase::ready ? s.name_count : 0;
-    for (u32 i = 0; i < known; ++i)
-        names[i] = {s.names[i], s.name_bytes[i]};
+    for (u32 i = 0; i < known; ++i) names[i] = {s.names[i], s.name_bytes[i]};
     const auto label =
         message_reaction_tooltip_label(s.emoji_id, name, {names, known}, s.count,
                                        {s.label, sizeof(s.label)}, {s.bold, kReactionTooltipNames});
@@ -101,22 +92,19 @@ inline u8 copy_name(char* output, Utf8View name) noexcept {
         return static_cast<u8>(name.bytes);
     }
     u32 cut = kNameBytes;
-    while (cut && (static_cast<u8>(name.data[cut]) & 0xC0) == 0x80)
-        --cut;
+    while (cut && (static_cast<u8>(name.data[cut]) & 0xC0) == 0x80) --cut;
     copy_bytes(output, name.data, cut);
     copy_bytes(output + cut, "\xE2\x80\xA6", 3);
     return static_cast<u8>(cut + 3);
 }
-} // namespace
+}
 
 bool application_reaction_tooltip_target(UiPoint point, u64 scope, UiTooltipTarget* target) noexcept {
-    if (!target || !g_app.account_ui)
-        return false;
+    if (!target || !g_app.account_ui) return false;
     auto& ui = *g_app.account_ui;
     const auto hit = message_scene_hit_test(g_app.message_scene, point.x, point.y);
     const u32 index = message_scene_reaction_index(g_app.message_scene, hit);
-    if (index == kMessageSceneNoReaction)
-        return false;
+    if (index == kMessageSceneNoReaction) return false;
     const auto* record = message_store_find_record(g_app.message_view.store, hit.message_id);
     const auto* rich = message_rich_store_find(ui.message_rich_store, hit.message_id);
     if (!record || record->channel_id != ui.active_channel_id || !rich ||
@@ -138,16 +126,13 @@ bool application_reaction_tooltip_target(UiPoint point, u64 scope, UiTooltipTarg
     track(scope, record->channel_id, record->id, reaction.emoji_id, name, type, count);
     u32 bold_count = 0;
     const Utf8View label = compose(name, &bold_count);
-    if (!label.bytes)
-        return false;
+    if (!label.bytes) return false;
     const u16 flag = reaction.emoji_id ? 0 : regional_flag_sequence(name);
     UiTooltipEmoji emoji{};
     if (reaction.emoji_id)
         emoji.media = media_asset_custom_emoji(reaction.emoji_id, (reaction.flags & 4u) != 0);
-    else if (flag)
-        emoji.media = media_asset_regional_flag(flag);
-    else if (name.bytes <= kUiTooltipMaximumEmojiBytes)
-        emoji.glyph = name;
+    else if (flag) emoji.media = media_asset_regional_flag(flag);
+    else if (name.bytes <= kUiTooltipMaximumEmojiBytes) emoji.glyph = name;
     *target = {{{&g_app.message_scene.widgets, hit.widget}, scope, record->id, record->revision, 0x300u + index},
                anchor,
                label,
@@ -174,17 +159,14 @@ bool application_reaction_tooltip_query(ReactionTooltipQuery* query) noexcept {
     synchronize_source();
     auto& s = hovered;
     // Still submitted with the lane free: the lane was reset under the request.
-    if (s.phase == Phase::submitted)
-        s.phase = s.attempts < 2 ? Phase::required : Phase::failed;
-    if (s.phase != Phase::required)
-        return false;
+    if (s.phase == Phase::submitted) s.phase = s.attempts < 2 ? Phase::required : Phase::failed;
+    if (s.phase != Phase::required) return false;
     *query = {{s.emoji_name, s.emoji_name_bytes}, s.channel_id, s.message_id, s.emoji_id, s.epoch, s.type};
     return true;
 }
 
 void application_reaction_tooltip_submitted(u64 epoch) noexcept {
-    if (hovered.phase != Phase::required || hovered.epoch != epoch)
-        return;
+    if (hovered.phase != Phase::required || hovered.epoch != epoch) return;
     hovered.phase = Phase::submitted;
     ++hovered.attempts;
 }
@@ -199,8 +181,7 @@ void application_reaction_tooltip_response(const RestClientResponse& response, C
     auto& s = hovered;
     // A response for a reaction no longer hovered: the new one is required.
     synchronize_source();
-    if (s.phase != Phase::submitted)
-        return;
+    if (s.phase != Phase::submitted) return;
     s.phase = Phase::failed;
     if (!response.transport_ok() || response.status_code != 200 || !body.data || !body.count ||
         !g_app.account_ui)
@@ -210,8 +191,7 @@ void application_reaction_tooltip_response(const RestClientResponse& response, C
     const auto decoded =
         decode_reaction_users({reinterpret_cast<const char*>(body.data), body.count}, page_scratch, 16,
                               {users, kReactionTooltipNames}, {text, sizeof(text)});
-    if (!decoded.ok())
-        return;
+    if (!decoded.ok()) return;
     // In a server, members are named as the member list names them.
     const auto& ui = *g_app.account_ui;
     const auto* channel = chat_state_store_find_channel(ui.chat_state, s.channel_id);
@@ -220,11 +200,10 @@ void application_reaction_tooltip_response(const RestClientResponse& response, C
         const auto* member = guild_id ? guild_member_store_find(ui.guild_member_store, guild_id, users[i].id) : nullptr;
         const Utf8View nickname = member ? guild_member_store_nickname(*member) : Utf8View{};
         const Utf8View name = nickname.bytes ? nickname : users[i].display_name;
-        if (!name.data || !name.bytes)
-            continue;
+        if (!name.data || !name.bytes) continue;
         s.name_bytes[s.name_count] = copy_name(s.names[s.name_count], name);
         ++s.name_count;
     }
     s.phase = Phase::ready;
 }
-} // namespace maicord::app_detail
+}

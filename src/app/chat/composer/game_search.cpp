@@ -11,6 +11,9 @@
 #include "maicord/media/core/asset.hpp"
 #include "maicord/ui/chat/game_media.hpp"
 #include "maicord/ui/shell/popup_scene.hpp"
+#if defined(MAICORD_TOUCH_SHELL)
+#include "../../shell/touch_layout.hpp"
+#endif
 
 namespace maicord::app_detail {
 namespace {
@@ -43,14 +46,11 @@ inline bool has_marks(Utf8View text) noexcept {
     return false;
 }
 
-// Removes what is left of a token whose head or end was deleted.
 bool repair(MessageComposer& composer) noexcept {
     const Utf8View text = message_composer_text(composer);
-    if (!has_marks(text))
-        return true;
+    if (!has_marks(text)) return true;
     ScratchPages<char[kMessageComposerMaximumBytes]> scratch;
-    if (!scratch.data)
-        return false;
+    if (!scratch.data) return false;
     u32 bytes = 0, caret = composer.caret;
     if (!game_tokens_rewrite(text, false, {*scratch.data, kMessageComposerMaximumBytes}, &bytes, &caret))
         return true;
@@ -78,7 +78,8 @@ bool typed_game_space(MessageComposer& composer) noexcept {
 }
 
 // "Games matching @query" and a row per game: its icon (the placeholder glyph
-// without one) and name.
+// without one) and name. The touch suggestion card shows the title over its rows (popup_scene_suggestions); the
+// desktop list leads with it.
 bool show(const GameSearchResults& results, Utf8View query) noexcept {
     auto& s = g_search;
     const GameStore* games = application_games();
@@ -87,8 +88,7 @@ bool show(const GameSearchResults& results, Utf8View query) noexcept {
     s.shown_count = 0;
     for (u32 i = 0; i < results.count && s.shown_count < kRows; ++i) {
         const GameRecord* record = game_store_find(*games, results.ids[i]);
-        if (!record || record->state != GameState::known || !record->game.name_bytes)
-            continue;
+        if (!record || record->state != GameState::known || !record->game.name_bytes) continue;
         const u32 row = s.shown_count++;
         s.shown[row] = record->game.id;
         s.label_bytes[row] = record->game.name_bytes;
@@ -100,8 +100,13 @@ bool show(const GameSearchResults& results, Utf8View query) noexcept {
     }
     copy_bytes(s.title, kTitle.data, kTitle.bytes);
     copy_bytes(s.title + kTitle.bytes, query.data, query.bytes);
-    popup_item_set(&items[count++], {s.title, kTitle.bytes + query.bytes}, popup_action_game_first + kRows,
-                   popup_item_command_section);
+#if defined(MAICORD_TOUCH_SHELL)
+    const bool card = g_app.popup_scene.sheets;
+    g_app.popup_scene.suggestion_title = card ? Utf8View{s.title, kTitle.bytes + query.bytes} : Utf8View{};
+    if (!card)
+#endif
+        popup_item_set(&items[count++], {s.title, kTitle.bytes + query.bytes}, popup_action_game_first + kRows,
+                       popup_item_command_section);
     for (u32 row = 0; row < s.shown_count; ++row) {
         PopupItem& item = items[count++];
         popup_item_set(&item, {s.labels[row], s.label_bytes[row]}, popup_action_game_first + row,
@@ -118,18 +123,20 @@ bool show(const GameSearchResults& results, Utf8View query) noexcept {
     }
     const auto* surface =
         ui_widget_manager_layout_node(g_app.message_composer_scene.widgets, g_app.message_composer_scene.surface);
-    if (!surface)
-        return false;
+    if (!surface) return false;
     const UiRect anchor = surface->rectangle;
+#if defined(MAICORD_TOUCH_SHELL)
+    const UiRect viewport = application_touch_safe_dips();
+#else
     const UiRect viewport = application_viewport_dips();
+#endif
     const u64 owner_id = g_app.message_composer.channel_id ? g_app.message_composer.channel_id : 1;
     auto& popup = g_app.popup_scene;
     if (popup.active && g_app.popup_owner_kind == PopupOwnerKind::autocomplete && popup.kind == PopupKind::autocomplete &&
         popup.owner_id == owner_id && popup.item_count == count && popup.items[0].action == items[0].action &&
         ui_rect_equal(popup.anchor, anchor) && ui_rect_equal(popup.viewport, viewport)) {
         // Same rows: new views without losing the selection or the scroll.
-        for (u32 i = 0; i < count; ++i)
-            popup.items[i] = items[i];
+        for (u32 i = 0; i < count; ++i) popup.items[i] = items[i];
         ++popup.revision;
         return true;
     }
@@ -139,11 +146,15 @@ bool show(const GameSearchResults& results, Utf8View query) noexcept {
         return false;
     set_popup_owner(PopupOwnerKind::autocomplete);
     // The first game is selected, as the official list selects it.
+#if defined(MAICORD_TOUCH_SHELL)
+    popup.selected_index = card ? 0 : 1;
+#else
     popup.selected_index = 1;
+#endif
     return true;
 }
 
-} // namespace
+}
 
 bool application_game_search_sync(bool* handled) noexcept {
     *handled = false;
@@ -152,7 +163,6 @@ bool application_game_search_sync(bool* handled) noexcept {
     // "@game " becomes the token only while games show in autocomplete results (the setting's autoInsertOnSpace).
     if (!repair(composer) || (application_user_settings_game_mentions_autocomplete() && !typed_game_space(composer)))
         return false;
-    // A rewritten draft is an edit: it is saved and the composer syncs again.
     if (composer.text_revision != revision) {
         *handled = true;
         return composer_apply_result(MessageComposerResult::changed, false);
@@ -163,8 +173,7 @@ bool application_game_search_sync(bool* handled) noexcept {
     const Utf8View text = message_composer_text(composer);
     GameToken token{};
     if (composer.anchor != composer.caret || !game_token_around(text, composer.caret, &token)) {
-        if (g_search.shown_count)
-            close_popup();
+        if (g_search.shown_count) close_popup();
         return true;
     }
     *handled = true;
@@ -177,8 +186,7 @@ bool application_game_search_sync(bool* handled) noexcept {
 
 bool application_game_search_started() noexcept {
     MessageComposer& composer = g_app.message_composer;
-    if (composer.caret < kGameTokenEndBytes)
-        return true;
+    if (composer.caret < kGameTokenEndBytes) return true;
     const u32 inside = composer.caret - kGameTokenEndBytes;
     return composer_apply_result(message_composer_set_selection(&composer, inside, inside), true);
 }
@@ -190,8 +198,7 @@ bool application_game_search_pick(u32 row) noexcept {
         return false;
     char mention[32];
     const u32 bytes = game_mention_write(g_search.shown[row], {mention, sizeof(mention) - 1});
-    if (!bytes)
-        return false;
+    if (!bytes) return false;
     mention[bytes] = ' ';
     close_popup();
     return composer_apply_result(
@@ -210,4 +217,4 @@ u32 application_game_search_icon_url(u64 media_id, Slice<char> url) noexcept {
     return 0;
 }
 
-} // namespace maicord::app_detail
+}

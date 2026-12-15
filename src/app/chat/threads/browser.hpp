@@ -8,7 +8,7 @@ struct UiThreadBrowserScene;
 struct UiThreadBrowserTarget;
 
 struct RestClientResponse;
-} // namespace maicord
+}
 
 namespace maicord::app_detail {
 bool application_thread_browser_available(u64 parent_id = 0) noexcept;
@@ -51,4 +51,9 @@ bool application_thread_browser_search_scope(ApplicationThreadBrowserSearchScope
 bool application_thread_browser_search(Utf8View name) noexcept;
 bool application_thread_browser_scroll_range(UiScrollRange*) noexcept;
 bool application_thread_browser_scroll_to(double) noexcept;
-} // namespace maicord::app_detail
+#if defined(MAICORD_TOUCH_SHELL)
+// A row of the touch layout's Sort & View or tag filter sheet (the popup's owner is forum_sheet): applies it and
+// closes the sheet. False when the popup is another's.
+bool application_thread_browser_sheet_action(u32 action) noexcept;
+#endif
+}

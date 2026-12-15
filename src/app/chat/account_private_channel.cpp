@@ -15,7 +15,6 @@ RestClientSubmitResult account_private_channel_submit(RestClient* rest,
         private_channel_action_route(*request),
         request_id,
         written.body_bytes != 0);
-    secure_clear_bytes(body, sizeof(body));
     return submitted;
 }
-} // namespace maicord
+}

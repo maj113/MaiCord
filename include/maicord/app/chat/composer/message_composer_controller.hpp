@@ -36,25 +36,13 @@ enum class MessageComposerControllerError : u8 {
     reply_unavailable,
 };
 
-enum class MessageSendHttpDisposition : u8 {
-    success,
-    retry_wait,
-    terminal_failure,
-};
+enum class MessageSendHttpDisposition : u8 { success, retry_wait, terminal_failure };
 
-enum class MessageSendCompletionKind : u8 {
-    accepted,
-    expired,
-};
+enum class MessageSendCompletionKind : u8 { accepted, expired };
 
 // What confirmed a send by REST, for the send log.
-enum class MessageSendConfirmation : u8 {
-    none,
-    history,
-    response,
-};
+enum class MessageSendConfirmation : u8 { none, history, response };
 
-// A delivery outcome for the forward and attachment owners and the send log.
 struct MessageSendCompletion {
     u64 nonce;
     u64 channel_id;
@@ -135,9 +123,7 @@ struct MessageComposerControllerResult {
     MessageComposerControllerError error;
     bool changed;
 
-    constexpr bool ok() const noexcept {
-        return error == MessageComposerControllerError::none;
-    }
+    constexpr bool ok() const noexcept { return error == MessageComposerControllerError::none; }
 };
 
 // Captures the reply target for producers whose content is stored elsewhere.
@@ -169,7 +155,6 @@ struct MessageComposerController {
     u64 reply_message_id;
     u32 reply_revision;
     bool mention_reply_author;
-    u32 queued;
 };
 
 // Requires zero-filled request storage (a fresh committed allocation) and
@@ -266,11 +251,7 @@ bool message_composer_controller_take_completion(
 // The official client's confirmation before a large @everyone/@here mention. Counts are
 // the channel member list's members (all groups) and non-offline members,
 // or the thread's member count for threads.
-enum class MessageMentionWarningPlace : u8 {
-    channel,
-    thread,
-    forum_post,
-};
+enum class MessageMentionWarningPlace : u8 { channel, thread, forum_post };
 struct MessageMentionWarningInput {
     Utf8View content;
     u32 member_count;
@@ -296,4 +277,4 @@ u32 message_mention_warning_round(u32 count) noexcept;
 u32 message_mention_warning_body(const MessageMentionWarning& warning, MessageMentionWarningPlace place,
                                  Slice<char> output) noexcept;
 
-} // namespace maicord
+}

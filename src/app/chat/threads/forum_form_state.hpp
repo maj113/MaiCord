@@ -32,4 +32,4 @@ struct ApplicationForumForm {
     bool editable, risk_acknowledged, uncertain;
     bool child_suspended, closing;
 };
-} // namespace maicord::app_detail
+}

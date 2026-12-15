@@ -122,13 +122,11 @@ bool collect(MessageDraftSession& session, const MessageDraftStore& drafts, u64 
     return true;
 }
 
-} // namespace
+}
 
 void message_draft_session_observe(MessageDraftSession& session, const MessageDraftStore& drafts,
                                    u64 now_ms) noexcept {
-    if (session.profile_id == 0) {
-        return;
-    }
+    if (session.profile_id == 0) return;
     const bool dirty = session.cleanup_required || drafts.revision != session.persisted_revision;
     if (!dirty) {
         session.persist_at_ms = 0;
@@ -141,9 +139,7 @@ void message_draft_session_observe(MessageDraftSession& session, const MessageDr
 
 void message_draft_session_persist(MessageDraftSession& session, const MessageDraftStore& drafts,
                                    u64 now_ms, bool force) noexcept {
-    if (session.profile_id == 0) {
-        return;
-    }
+    if (session.profile_id == 0) return;
     if (!collect(session, drafts, now_ms, force ? kPersistDrainMs : 0)) {
         // Still in flight; a forced save cannot overtake an older commit. The writer's event wakes the owner.
         session.persist_at_ms = 0;
@@ -151,9 +147,7 @@ void message_draft_session_persist(MessageDraftSession& session, const MessageDr
     }
     message_draft_session_observe(session, drafts, now_ms);
     const bool dirty = session.cleanup_required || drafts.revision != session.persisted_revision;
-    if (!dirty || (!force && session.persist_at_ms > now_ms)) {
-        return;
-    }
+    if (!dirty || (!force && session.persist_at_ms > now_ms)) return;
     DraftWriter* writer = force ? nullptr : draft_writer();
     if (writer) {
         MessageDraftImage image{};
@@ -176,12 +170,15 @@ void message_draft_session_persist(MessageDraftSession& session, const MessageDr
         for (u32 index = 0; index <= characters; ++index) writer->path[index] = session.path[index];
         writer->image = image;
         writer->job_ready = true;
-        // A completion nobody collected (its session was discarded) must not
-        // be mistaken for this job's.
-        writer->job_done = false;
-        event_reset(writer->done_event);
-        event_set(writer->work_event);
+        // A completion nobody collected (its session was discarded) must not be mistaken for this job's. Under the
+        // lock, done_event is set exactly while job_done is: only such a completion needs the reset.
+        if (writer->job_done) {
+            writer->job_done = false;
+            event_reset(writer->done_event);
+        }
         ReleaseSRWLockExclusive(writer->lock.native());
+        // After the release: the writer takes the lock as it wakes.
+        event_set(writer->work_event);
         session.persist_in_flight = true;
         session.inflight_revision = drafts.revision;
         session.persist_at_ms = 0;
@@ -193,21 +190,13 @@ void message_draft_session_persist(MessageDraftSession& session, const MessageDr
 
 bool message_draft_session_configure(MessageDraftSession& session, MessageDraftStore& drafts,
                                      const wchar_t* path, u64 profile_id, u64 now_ms) noexcept {
-    if (profile_id == 0) {
-        return false;
-    }
+    if (profile_id == 0) return false;
     u32 characters = 0;
-    while (characters < kAccountProfileMaximumPathCharacters && path[characters] != 0) {
-        ++characters;
-    }
-    if (characters == 0 || characters >= kAccountProfileMaximumPathCharacters) {
-        return false;
-    }
+    while (characters < kAccountProfileMaximumPathCharacters && path[characters] != 0) ++characters;
+    if (characters == 0 || characters >= kAccountProfileMaximumPathCharacters) return false;
     // A pending commit belongs to the current scope; finish it before any
     // reload or scope change can reinterpret its revision.
-    if (!collect(session, drafts, now_ms, kPersistDrainMs)) {
-        return false;
-    }
+    if (!collect(session, drafts, now_ms, kPersistDrainMs)) return false;
     bool same_scope = session.profile_id == profile_id;
     for (u32 index = 0; same_scope && index <= characters; ++index)
         same_scope = session.path[index] == path[index];
@@ -217,9 +206,7 @@ bool message_draft_session_configure(MessageDraftSession& session, MessageDraftS
         if (!message_draft_store_reset(&drafts)) return false;
         reset_value(&session);
     }
-    for (u32 index = 0; index <= characters; ++index) {
-        session.path[index] = path[index];
-    }
+    for (u32 index = 0; index <= characters; ++index) session.path[index] = path[index];
     session.profile_id = profile_id;
     const MessageDraftPersistenceResult loaded =
         message_drafts_load_file(session.path, profile_id, &drafts);
@@ -245,4 +232,4 @@ Waitable message_draft_session_notification(const MessageDraftSession& session) 
     return session.persist_in_flight ? g_writer->done_event : nullptr;
 }
 
-} // namespace maicord
+}

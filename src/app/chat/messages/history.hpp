@@ -21,8 +21,7 @@ inline bool application_message_history_catchup_response(AccountUiRuntime& ui,
 }
 
 bool pump_message_history() noexcept;
-// Actor/lifecycle reset of the reaction-only PRIMARY admission turn.
 void application_message_history_reset_reaction_turn() noexcept;
 bool scroll_to_resident_message(u64 message_id) noexcept;
 
-} // namespace maicord::app_detail
+}

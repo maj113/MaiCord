@@ -36,4 +36,4 @@ void message_draft_session_persist(MessageDraftSession& session, const MessageDr
 // for it and then calls message_draft_session_persist: the session has no timer while a save is in flight.
 Waitable message_draft_session_notification(const MessageDraftSession& session) noexcept;
 
-} // namespace maicord
+}

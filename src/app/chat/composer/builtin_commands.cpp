@@ -145,27 +145,22 @@ void clear_action() noexcept {
     s.action = Action::none;
     s.sending = false;
     s.request_id = 0;
-    secure_clear_bytes(s.text, sizeof(s.text));
-    secure_clear_bytes(s.body, sizeof(s.body));
     s.text_bytes = s.tag_bytes = s.body_bytes = 0;
 }
 void clear_message() noexcept {
     auto& s = g_builtins;
     s.recipient = s.thread = s.origin = 0;
-    if (s.message.text)
-        message_composer_clear(&s.message);
+    if (s.message.text) message_composer_clear(&s.message);
 }
 bool hold_message(const Utf8View& text, u64 origin) noexcept {
     auto& s = g_builtins;
-    if (!s.message.text && !message_composer_initialize_owned(&s.message))
-        return false;
+    if (!s.message.text && !message_composer_initialize_owned(&s.message)) return false;
     s.origin = origin;
     return message_composer_restore(&s.message, 0, text, text.bytes, text.bytes);
 }
 inline Utf8View user_tag(u64 user_id) noexcept {
     const auto* user = g_app.account_ui ? user_store_find(g_app.account_ui->user_store, user_id) : nullptr;
-    if (!user)
-        return {};
+    if (!user) return {};
     const auto username = user_store_username(g_app.account_ui->user_store, *user);
     return username.bytes ? username : user_store_name(g_app.account_ui->user_store, *user);
 }
@@ -173,12 +168,9 @@ bool permitted(const ChannelRecord* channel, PermissionSet required) noexcept {
     return channel && channel->guild_id && channel->permissions_resolved &&
            permission_has(channel->effective_permissions, required);
 }
-// /kick, /ban and /timeout: the permission gate, then the action
-// on the lane, or its refusal notice at once.
 bool moderate(Action action, const Options& options, u64 channel_id) noexcept {
     const auto* channel = application_channel_record(channel_id);
-    if (!channel || !channel->guild_id || g_builtins.action != Action::none)
-        return false;
+    if (!channel || !channel->guild_id || g_builtins.action != Action::none) return false;
     const u64 user = option_number(options, utf8_literal("user"));
     const u8 needed = action == Action::kick ? moderation_action_kick
                       : action == Action::ban ? moderation_action_ban
@@ -191,7 +183,7 @@ bool moderate(Action action, const Options& options, u64 channel_id) noexcept {
                                                   : utf8_literal("time out");
     char line[160];
     if (!user || !(capabilities.allowed & needed)) {
-        notice(channel_id, join({line, sizeof(line)}, utf8_literal("You do not have the appropriate permissions to "),
+        notice(channel_id, join({line, sizeof(line)}, utf8_literal("You are not allowed to "),
                                 verb, utf8_literal(" that user.")));
         return true;
     }
@@ -199,7 +191,7 @@ bool moderate(Action action, const Options& options, u64 channel_id) noexcept {
     const auto tag = user_tag(user);
     // The client needs the user (only a ban names one it does not know).
     if (!tag.bytes && action != Action::ban) {
-        notice(channel_id, join({line, sizeof(line)}, utf8_literal("Oops! We encountered an error when trying to "),
+        notice(channel_id, join({line, sizeof(line)}, utf8_literal("MaiCord could not "),
                                 verb, utf8_literal(" that user.")));
         return true;
     }
@@ -215,7 +207,7 @@ bool moderate(Action action, const Options& options, u64 channel_id) noexcept {
     s.action = action;
     return true;
 }
-} // namespace
+}
 
 const CommandIndex* builtin_commands_index() noexcept {
     auto& s = g_builtins;
@@ -238,33 +230,24 @@ bool builtin_command_available(const ApplicationCommand& command, u64 channel_id
         // Public threads start in text and announcement channels.
         return channel && (channel->type == 0 || channel->type == 5) &&
                permitted(channel, kPermissionCreatePublicThreads | kPermissionReadMessageHistory);
-    case kick:
-        return permitted(channel, kPermissionKickMembers);
-    case ban:
-        return permitted(channel, kPermissionBanMembers);
-    case timeout:
-        return permitted(channel, kPermissionModerateMembers);
-    case leave:
-        return channel && channel->type == 3;
+    case kick: return permitted(channel, kPermissionKickMembers);
+    case ban: return permitted(channel, kPermissionBanMembers);
+    case timeout: return permitted(channel, kPermissionModerateMembers);
+    case leave: return channel && channel->type == 3;
     case tts:
         // Server channels only, while Notifications' /tts switch is on and the member may send them.
         return channel && channel->guild_id && application_user_settings_tts_command() &&
                permitted(channel, kPermissionSendSpeechMessages);
-    default:
-        return true;
+    default: return true;
     }
 }
-bool builtin_command_speaks(const ApplicationCommand& command) noexcept {
-    return command.id == tts;
-}
+bool builtin_command_speaks(const ApplicationCommand& command) noexcept { return command.id == tts; }
 
 BuiltinCommandRun builtin_command_run(const ApplicationCommand& command, Utf8View options_json, u64 channel_id,
                                       Slice<char> text_storage, Utf8View* text) noexcept {
-    if (!g_app.account_ui)
-        return BuiltinCommandRun::failed;
+    if (!g_app.account_ui) return BuiltinCommandRun::failed;
     const auto options = parse_options(options_json);
-    if (!options.ok)
-        return BuiltinCommandRun::failed;
+    if (!options.ok) return BuiltinCommandRun::failed;
     char value_storage[4096];
     const Slice<char> value_slice{value_storage, sizeof(value_storage)};
     const auto message = option_text(options, utf8_literal("message"), value_slice);
@@ -294,8 +277,7 @@ BuiltinCommandRun builtin_command_run(const ApplicationCommand& command, Utf8Vie
         // query sends the selected one (the first by default), waiting for
         // results still loading. With none to send the command is refused.
         bool handled = false;
-        if (!application_media_picker_inline_key(key::enter, &handled))
-            return BuiltinCommandRun::failed;
+        if (!application_media_picker_inline_key(key::enter, &handled)) return BuiltinCommandRun::failed;
         return handled ? BuiltinCommandRun::results : BuiltinCommandRun::rejected;
     }
     case leave: {
@@ -308,12 +290,11 @@ BuiltinCommandRun builtin_command_run(const ApplicationCommand& command, Utf8Vie
         // Open the DM (it becomes the selected conversation), then send there.
         const u64 user = option_number(options, utf8_literal("user"));
         clear_message();
-        if (!user || !hold_message(message, channel_id))
-            return BuiltinCommandRun::failed;
+        if (!user || !hold_message(message, channel_id)) return BuiltinCommandRun::failed;
         g_builtins.recipient = user;
         if (!queue_private_conversation(PrivateConversationOperation::open, user)) {
             clear_message();
-            notice(channel_id, utf8_literal("Oops! We encountered an error when trying to message that user."));
+            notice(channel_id, utf8_literal("MaiCord could not message that user."));
             return BuiltinCommandRun::handled;
         }
         return builtin_commands_tick() ? BuiltinCommandRun::handled : BuiltinCommandRun::failed;
@@ -322,8 +303,7 @@ BuiltinCommandRun builtin_command_run(const ApplicationCommand& command, Utf8Vie
     case thread: {
         auto& s = g_builtins;
         const auto* channel = application_channel_record(channel_id);
-        if (!channel || !channel->guild_id || s.action != Action::none)
-            return BuiltinCommandRun::failed;
+        if (!channel || !channel->guild_id || s.action != Action::none) return BuiltinCommandRun::failed;
         ProtocolWriter body{{reinterpret_cast<u8*>(s.body), sizeof(s.body)}, 0};
         bool ok;
         if (command.id == nick) {
@@ -363,8 +343,7 @@ BuiltinCommandRun builtin_command_run(const ApplicationCommand& command, Utf8Vie
                         options, channel_id)
                    ? BuiltinCommandRun::handled
                    : BuiltinCommandRun::failed;
-    default:
-        return BuiltinCommandRun::failed;
+    default: return BuiltinCommandRun::failed;
     }
 }
 
@@ -387,8 +366,7 @@ bool builtin_commands_submit(u64 request_id, bool* busy) noexcept {
         request.target_id = s.target;
         // The client always sends the reason, empty when none was given.
         request.reason = {s.text_bytes ? s.text : "", s.text_bytes};
-        if (s.action == Action::kick)
-            request.operation = GuildAdminOperation::member_kick;
+        if (s.action == Action::kick) request.operation = GuildAdminOperation::member_kick;
         else if (s.action == Action::ban) {
             request.operation = GuildAdminOperation::ban_add;
             request.delete_message_seconds = s.seconds;
@@ -420,8 +398,7 @@ bool builtin_commands_submit(u64 request_id, bool* busy) noexcept {
 
 bool builtin_commands_response(const RestClientResponse& response, Utf8View body) noexcept {
     auto& s = g_builtins;
-    if (!s.sending || response.request_id != s.request_id)
-        return true;
+    if (!s.sending || response.request_id != s.request_id) return true;
     const bool ok = response.succeeded();
     const Action action = s.action;
     const u64 channel = s.channel;
@@ -442,11 +419,11 @@ bool builtin_commands_response(const RestClientResponse& response, Utf8View body
                                   {nick_storage, sizeof(nick_storage)}, &nick);
         }
         text = !ok ? (response.transport_ok() && response.status_code == 403
-                          ? utf8_literal("You do not have the **Change Nickname** permission on this server.")
-                          : utf8_literal("Your nickname could not be changed on this server."))
-               : nick.bytes ? join(storage, utf8_literal("Your nickname on this server has been changed to **"), nick,
+                          ? utf8_literal("You need the **Change Nickname** permission in this server.")
+                          : utf8_literal("Your nickname did not change."))
+               : nick.bytes ? join(storage, utf8_literal("Your server nickname is now **"), nick,
                                    utf8_literal("**."))
-                            : utf8_literal("Your nickname on this server has been reset.");
+                            : utf8_literal("Your server nickname is cleared.");
         break;
     }
     case Action::thread: {
@@ -458,8 +435,7 @@ bool builtin_commands_response(const RestClientResponse& response, Utf8View body
                     command_member(parsed.document, {body, 0, JsonValueKind::object}, utf8_literal("id")), &id);
         }
         // The first message goes to the thread once its channel arrives.
-        if (id)
-            s.thread = id;
+        if (id) s.thread = id;
         else {
             log_u64(LogLevel::warning, "commands", "builtin_thread_status", response.status_code);
             clear_message();
@@ -467,12 +443,12 @@ bool builtin_commands_response(const RestClientResponse& response, Utf8View body
         break;
     }
     case Action::kick:
-        text = ok ? join(storage, named, utf8_literal(" was kicked from the server."))
-                  : utf8_literal("Oops! We encountered an error when trying to kick that user.");
+        text = ok ? join(storage, named, utf8_literal(" was kicked."))
+                  : utf8_literal("MaiCord could not kick that user.");
         break;
     case Action::ban:
-        text = ok ? join(storage, named, utf8_literal(" was banned from the server."))
-                  : utf8_literal("Oops! We encountered an error when trying to ban that user.");
+        text = ok ? join(storage, named, utf8_literal(" was banned."))
+                  : utf8_literal("MaiCord could not ban that user.");
         break;
     case Action::timeout: {
         // The client formats the seconds as a number: "86,400 seconds."
@@ -480,11 +456,10 @@ bool builtin_commands_response(const RestClientResponse& response, Utf8View body
         u32 digits = decimal_write_grouped(tail, s.seconds);
         digits += utf8_copy_truncated(tail + digits, 48u - digits, utf8_literal(" seconds."));
         text = ok ? join(storage, named, utf8_literal(" timed out for "), Utf8View{tail, digits})
-                  : utf8_literal("Oops! We encountered an error when trying to time out that user.");
+                  : utf8_literal("MaiCord could not time out that user.");
         break;
     }
-    default:
-        break;
+    default: break;
     }
     clear_action();
     notice(channel, text);
@@ -493,8 +468,7 @@ bool builtin_commands_response(const RestClientResponse& response, Utf8View body
 
 bool builtin_commands_tick() noexcept {
     auto& s = g_builtins;
-    if ((!s.recipient && !s.thread) || !g_app.account_ui)
-        return true;
+    if ((!s.recipient && !s.thread) || !g_app.account_ui) return true;
     auto& ui = *g_app.account_ui;
     u64 channel = 0;
     if (s.recipient) {
@@ -503,20 +477,18 @@ bool builtin_commands_tick() noexcept {
             request.operation == PrivateConversationOperation::open && request.target_id == s.recipient) {
             const u64 origin = s.origin;
             clear_message();
-            notice(origin, utf8_literal("Oops! We encountered an error when trying to message that user."));
+            notice(origin, utf8_literal("MaiCord could not message that user."));
             return true;
         }
         channel = private_conversation_cached(ui.chat_state, s.recipient);
-        if (!channel)
-            return true;
+        if (!channel) return true;
         // A navigation change while the DM opened must not send elsewhere.
         if (channel != ui.active_channel_id) {
             clear_message();
             return true;
         }
     } else {
-        if (!application_thread_actions_channel_sendable(s.thread))
-            return true;
+        if (!application_thread_actions_channel_sendable(s.thread)) return true;
         channel = s.thread;
     }
     s.message.channel_id = channel;
@@ -547,4 +519,4 @@ bool builtin_command_results(const ApplicationCommand* command, const Utf8View& 
     return application_media_picker_inline(command->id == gif ? UiMediaPickerKind::gif : UiMediaPickerKind::sticker,
                                            ascii_trim(query), anchor);
 }
-} // namespace maicord::app_detail
+}

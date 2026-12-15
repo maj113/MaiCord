@@ -1,14 +1,10 @@
 #include "maicord/app/chat/messages/account_pinned_messages.hpp"
 #include "../../../support/rest_submit_hook.hpp"
-#include "../../../support/test_output.hpp"
+#include "../../../support/test_check.hpp"
 
 namespace maicord {
 namespace pinned_transport_test {
 RestCapture capture;
-u32 failures{};
-void check(bool valid, const char* label) noexcept {
-    test_check(&failures, valid, label);
-}
 bool exact(RestClient* rest, u64 channel_id, u64 request_id, u64 route_id,
            RestMethod method, Utf8View target) noexcept {
     return capture.safe && !capture.json && !capture.body_bytes && capture.client == rest &&
@@ -52,5 +48,5 @@ void run() noexcept {
 extern "C" __declspec(noreturn) void WINAPI maicord_account_pinned_messages_test_entry() noexcept {
     maicord::rest_install_capture(maicord::pinned_transport_test::capture);
     maicord::pinned_transport_test::run();
-    maicord::test_exit(maicord::pinned_transport_test::failures, "pinned messages account transport");
+    maicord::test_exit(maicord::g_failures, "pinned messages account transport");
 }

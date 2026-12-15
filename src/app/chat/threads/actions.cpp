@@ -73,16 +73,12 @@ bool fetchable(const ChannelRecord& value) noexcept {
 }
 u8 available(const ChannelRecord& value) noexcept {
     u8 actions = fetchable(value) ? thread_action_fetch : 0;
-    if (g_app.account.status.required_action != AccountRequirement::none)
-        return actions;
-    if (!readable(value))
-        return actions;
+    if (g_app.account.status.required_action != AccountRequirement::none) return actions;
+    if (!readable(value)) return actions;
     const bool manage = (value.effective_permissions & kPermissionManageThreads) != 0;
     if (value.thread_archived_known && !value.thread_archived && value.thread_self_joined_known) {
-        if (value.thread_self_joined)
-            actions |= thread_action_leave;
-        else if (value.type != 12 || manage)
-            actions |= thread_action_join;
+        if (value.thread_self_joined) actions |= thread_action_leave;
+        else if (value.type != 12 || manage) actions |= thread_action_join;
     }
     if (value.thread_archived_known && value.thread_archived && value.thread_locked_known &&
         (manage ||
@@ -92,14 +88,10 @@ u8 available(const ChannelRecord& value) noexcept {
 }
 u8 flag(Operation operation) noexcept {
     switch (operation) {
-    case Operation::fetch_self:
-        return thread_action_fetch;
-    case Operation::join:
-        return thread_action_join;
-    case Operation::leave:
-        return thread_action_leave;
-    case Operation::unarchive:
-        return thread_action_unarchive;
+    case Operation::fetch_self: return thread_action_fetch;
+    case Operation::join: return thread_action_join;
+    case Operation::leave: return thread_action_leave;
+    case Operation::unarchive: return thread_action_unarchive;
     }
     return 0;
 }
@@ -115,8 +107,7 @@ ApplicationThreadActionTicket capture(const ChannelRecord& value) noexcept {
             value.generation};
 }
 void publish(Utf8View status, Phase phase, bool error = false) noexcept {
-    if (owner->phase == phase && owner->error == error && utf8_equal(owner->status, status))
-        return;
+    if (owner->phase == phase && owner->error == error && utf8_equal(owner->status, status)) return;
     owner->status = status;
     owner->phase = phase;
     owner->error = error;
@@ -127,8 +118,7 @@ inline bool queued() noexcept {
     return owner && (owner->phase == Phase::queued || owner->phase == Phase::retry_wait);
 }
 void cancel_flight() noexcept {
-    if (!owner || !owner->flight.active)
-        return;
+    if (!owner || !owner->flight.active) return;
     auto& flight = owner->flight;
     flight.retired = true;
     // Both stages use the same DETAILS transport. The nullable thread
@@ -153,28 +143,22 @@ void free_owner() noexcept {
 Admission queue(u64 id, Operation operation, ApplicationThreadActionTicket* output) noexcept {
     application_thread_actions_synchronize();
     const auto* value = actor_live() ? application_channel_record(id) : nullptr;
-    if (!value || !channel_is_thread(value->type))
-        return Admission::stale;
-    if (!(available(*value) & flag(operation)))
-        return Admission::permission;
-    if (owner && owner->closing)
-        return Admission::busy;
+    if (!value || !channel_is_thread(value->type)) return Admission::stale;
+    if (!(available(*value) & flag(operation))) return Admission::permission;
+    if (owner && owner->closing) return Admission::busy;
     if (owner && owner->source.thread_id == id && source_current(owner->source) &&
         owner->operation == operation && (queued() || owner->phase == Phase::submitting)) {
-        if (output)
-            *output = owner->source;
+        if (output) *output = owner->source;
         return Admission::coalesced;
     }
     if (!owner) {
         owner = commit_pages<ThreadOwner>();
-        if (!owner)
-            return Admission::storage;
+        if (!owner) return Admission::storage;
     }
     // One latest choice replaces any unsubmitted choice. An already accepted
     // request stays as a cancelled entry until its response is consumed.
     cancel_flight();
-    if (owner->flight.active)
-        invalidate_uncertain_membership(owner->flight);
+    if (owner->flight.active) invalidate_uncertain_membership(owner->flight);
     owner->source = capture(*value);
     owner->source.serial = ++next_serial;
     owner->operation = operation;
@@ -185,8 +169,7 @@ Admission queue(u64 id, Operation operation, ApplicationThreadActionTicket* outp
     ++owner->revision;
     publish(utf8_literal("Updating thread…"), Phase::queued);
     application_request_frame();
-    if (output)
-        *output = owner->source;
+    if (output) *output = owner->source;
     return Admission::accepted;
 }
 bool channel_receipt(const Flight& flight, const ChannelRecord& current, const Utf8View& body,
@@ -202,11 +185,10 @@ bool channel_receipt(const Flight& flight, const ChannelRecord& current, const U
     const bool valid = result.ok() && event.state.id == current.id &&
                        event.state.guild_id == current.guild_id &&
                        event.state.parent_id == current.parent_id && event.state.type == current.type;
-    if (valid)
-        *output = event.state;
+    if (valid) *output = event.state;
     return valid;
 }
-} // namespace
+}
 
 ApplicationThreadActionView application_thread_actions_view(u64 id) noexcept {
     ApplicationThreadActionView result{};
@@ -254,8 +236,7 @@ bool application_thread_actions_current(const ApplicationThreadActionTicket& sou
 }
 Admission application_thread_actions_activate(const ApplicationThreadActionTicket& source,
                                               Operation operation) noexcept {
-    if (!application_thread_actions_current(source))
-        return Admission::stale;
+    if (!application_thread_actions_current(source)) return Admission::stale;
     const auto result = queue(source.thread_id, operation, nullptr);
     if (result != Admission::accepted && result != Admission::coalesced)
         application_thread_actions_admission_status(source, result);
@@ -272,12 +253,9 @@ Membership application_thread_actions_membership(const ApplicationThreadActionTi
         return Membership::stale;
     if (value->revision != owner->source.channel_revision && value->thread_self_joined_known)
         return value->thread_self_joined ? Membership::joined : Membership::not_joined;
-    if (queued() || owner->phase == Phase::submitting)
-        return Membership::pending;
-    if (owner->phase == Phase::failed)
-        return Membership::failed;
-    if (owner->phase == Phase::cancelled)
-        return Membership::stale;
+    if (queued() || owner->phase == Phase::submitting) return Membership::pending;
+    if (owner->phase == Phase::failed) return Membership::failed;
+    if (owner->phase == Phase::cancelled) return Membership::stale;
     return value->thread_self_joined_known
                ? value->thread_self_joined ? Membership::joined : Membership::not_joined
                : Membership::unknown;
@@ -291,26 +269,19 @@ bool application_thread_actions_cancel(const ApplicationThreadActionTicket& sour
         (!queued() && owner->phase != Phase::submitting))
         return false;
     cancel_flight();
-    if (owner->flight.active)
-        invalidate_uncertain_membership(owner->flight);
+    if (owner->flight.active) invalidate_uncertain_membership(owner->flight);
     publish(Utf8View{}, Phase::cancelled);
     return true;
 }
 Utf8View application_thread_actions_admission_text(Admission value) noexcept {
     switch (value) {
     case Admission::accepted:
-    case Admission::coalesced:
-        return {};
-    case Admission::busy:
-        return utf8_literal("Still working on the previous action.");
-    case Admission::permission:
-        return utf8_literal("You don't have permission to do that.");
-    case Admission::stale:
-        return utf8_literal("This thread changed. Try again.");
-    case Admission::storage:
-        return utf8_literal("Something went wrong. Try again.");
-    default:
-        return utf8_literal("Thread actions aren't available right now.");
+    case Admission::coalesced: return {};
+    case Admission::busy: return utf8_literal("Still working on the previous action.");
+    case Admission::permission: return utf8_literal("You are not allowed to do that.");
+    case Admission::stale: return utf8_literal("This thread changed. Try again.");
+    case Admission::storage: return utf8_literal("That did not work. Try again.");
+    default: return utf8_literal("Thread actions aren't available right now.");
     }
 }
 bool application_thread_actions_admission_status(const ApplicationThreadActionTicket& source,
@@ -320,8 +291,7 @@ bool application_thread_actions_admission_status(const ApplicationThreadActionTi
         return false;
     if (!owner) {
         owner = commit_pages<ThreadOwner>();
-        if (!owner)
-            return false;
+        if (!owner) return false;
         owner->source = source;
     }
     if (owner->source.thread_id != source.thread_id || !source_current(owner->source)) {
@@ -340,15 +310,12 @@ bool application_thread_actions_admission_status(const ApplicationThreadActionTi
     return true;
 }
 bool application_thread_actions_synchronize() noexcept {
-    if (!owner)
-        return true;
-    // The thread record source_current found. The membership update below changes it in place.
+    if (!owner) return true;
     const auto* value = owner->closing ? nullptr : source_current(owner->source);
     if (!value) {
         owner->closing = true;
         cancel_flight();
-        if (!owner->flight.active)
-            free_owner();
+        if (!owner->flight.active) free_owner();
         return true; // A canceled in-flight request must still be consumable by the shared worker queue.
     }
     if (owner->phase == Phase::submitting && !fetchable(*value)) {
@@ -367,11 +334,9 @@ bool application_thread_actions_pending(u64 now) noexcept {
            now >= maximum(owner->due, owner->actor_floor);
 }
 bool application_thread_actions_submit(u64 id, u64 now) noexcept {
-    if (!application_thread_actions_pending(now))
-        return false;
+    if (!application_thread_actions_pending(now)) return false;
     const auto* value = application_channel_record(owner->source.thread_id);
-    if (!value || !(available(*value) & flag(owner->operation)))
-        return false;
+    if (!value || !(available(*value) & flag(owner->operation))) return false;
     ThreadActionRequest request{value->id, owner->source.self_user_id, owner->operation, {}};
     const bool metadata = owner->operation == Operation::fetch_self && !owner->metadata_checked &&
                           (!value->thread_archived_known || !value->thread_locked_known);
@@ -380,8 +345,7 @@ bool application_thread_actions_submit(u64 id, u64 now) noexcept {
                                                                       value->id, nullptr, id)
                                  : account_module_thread_action(g_app.account.instance, &request, id);
     if (!result.ok()) {
-        if (result.error == RestClientSubmitError::busy)
-            owner->due = deadline_after(now, 50);
+        if (result.error == RestClientSubmitError::busy) owner->due = deadline_after(now, 50);
         else
             publish(utf8_literal("Couldn't update the thread. Try again."),
                     Phase::failed, true);
@@ -394,8 +358,7 @@ bool application_thread_actions_submit(u64 id, u64 now) noexcept {
 }
 bool application_thread_actions_response(const RestClientResponse& response,
                                          Utf8View body) noexcept {
-    if (!owner || !owner->flight.active || response.request_id != owner->flight.request_id)
-        return false;
+    if (!owner || !owner->flight.active || response.request_id != owner->flight.request_id) return false;
     const auto flight = owner->flight;
     reset_value(&owner->flight);
     const auto* value = source_current(flight.source);
@@ -407,8 +370,7 @@ bool application_thread_actions_response(const RestClientResponse& response,
         owner->actor_floor =
             maximum(owner->actor_floor, maximum(response.retry_at_ms, deadline_after(now, 50)));
     if (!same) {
-        if (!owner->closing)
-            invalidate_uncertain_membership(flight);
+        if (!owner->closing) invalidate_uncertain_membership(flight);
         application_thread_actions_synchronize();
         return true;
     }
@@ -493,8 +455,7 @@ bool application_thread_actions_response(const RestClientResponse& response,
             chat_state_store_set_thread_join_time(&state, value->id, flight.source.self_user_id,
                                                   thread_join_seconds_from_ms(clock_unix_milliseconds()));
     }
-    if (!response.transport_ok())
-        invalidate_uncertain_membership(flight);
+    if (!response.transport_ok()) invalidate_uncertain_membership(flight);
     publish(success ? Utf8View{} : utf8_literal("Couldn't update the thread. Try again."),
             success ? Phase::settled : Phase::failed, !success);
     return true;
@@ -507,8 +468,7 @@ u64 application_thread_actions_next_wake() noexcept {
     return due ? due : 1;
 }
 void application_thread_actions_release() noexcept {
-    if (!owner)
-        return;
+    if (!owner) return;
     owner->closing = true;
     cancel_flight();
     if (owner->flight.active &&
@@ -517,9 +477,7 @@ void application_thread_actions_release() noexcept {
         return;
     free_owner();
 }
-u32 application_thread_actions_publication_revision() noexcept {
-    return owner ? owner->revision : 0;
-}
+u32 application_thread_actions_publication_revision() noexcept { return owner ? owner->revision : 0; }
 bool application_thread_actions_channel_readable(u64 id) noexcept {
     const auto* value = actor_live() ? application_channel_record(id) : nullptr;
     return value && readable(*value);
@@ -532,10 +490,9 @@ bool application_thread_actions_channel_sendable(u64 id) noexcept {
         !chat_state_store_channel_visible(g_app.account_ui->chat_state, *value) ||
         g_app.account.status.required_action != AccountRequirement::none)
         return false;
-    if (!value->guild_id)
-        return value->type == 1 || value->type == 3;
+    if (!value->guild_id) return value->type == 1 || value->type == 3;
     const auto* guild = chat_state_store_find_guild(g_app.account_ui->chat_state, value->guild_id);
     return guild && !guild->unavailable && value->permissions_resolved &&
            (!channel_is_thread(value->type) || (value->thread_archived_known && !value->thread_archived));
 }
-} // namespace maicord::app_detail
+}

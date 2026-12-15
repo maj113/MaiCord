@@ -42,6 +42,10 @@ struct ApplicationTextForm {
     // The status is an error: the field and status show the danger colour
     // until the next edit.
     bool error;
+#if defined(MAICORD_TOUCH_SHELL)
+    // A secret field on a touch page shows its text, not bullets (its eye, text_form_reveal_box).
+    bool revealed;
+#endif
     // The last text the request's check accepted and the colour it names.
     u32 swatch_rgba;
     u8 accepted_bytes;
@@ -57,4 +61,4 @@ struct ApplicationTextForm {
     TextFormElement color_drag;
     bool color_writing, color_picking;
 };
-} // namespace maicord::app_detail
+}

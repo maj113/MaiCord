@@ -66,6 +66,7 @@ struct ApplicationTextFormRequest {
     Utf8View choices_label;
     ConstSlice<Utf8View> choices;
     u32 choice_editor;
+    u32 choice_start; // the option chosen when the form opens, plus 1 (0: none)
     Utf8View select_label;
     ConstSlice<Utf8View> select_options;
     u32 select_selected;
@@ -134,6 +135,9 @@ bool application_text_form_open(const ApplicationTextFormRequest& request) noexc
 // The official client's notice dialog: a title, a sentence and one "Okay" button that closes it.
 bool application_text_form_notice(Utf8View title, Utf8View context) noexcept;
 void application_text_form_close(bool restore_focus = true, bool redraw = true) noexcept;
+// The open form's password field has the focus. Its edit takes no input method: a touch keyboard types into it as
+// keys and characters, as into the sign-in password.
+bool application_text_form_secret_focused() noexcept;
 void application_text_form_cancel_owner(TextFormOwnerValid validator) noexcept;
 bool application_text_form_input(UiInputKind kind, u32 code, bool repeated) noexcept;
 bool application_text_form_filter(const WindowEvent& event) noexcept;
@@ -143,4 +147,4 @@ bool application_text_form_synchronize() noexcept;
 void application_text_form_theme_changed() noexcept;
 void application_text_form_tick(u64 now_ms) noexcept;
 u64 application_text_form_next_wake() noexcept;
-} // namespace maicord::app_detail
+}

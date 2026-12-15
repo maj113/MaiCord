@@ -14,7 +14,6 @@ namespace maicord::app_detail {
 inline constexpr u64 kBuiltinCommandApplication = 1;
 // The section as a command index (application "Built-in"), decoded once.
 const CommandIndex* builtin_commands_index() noexcept;
-// Each command's availability in this channel.
 bool builtin_command_available(const ApplicationCommand&, u64 channel_id) noexcept;
 // /tts: its text is sent as a text-to-speech message.
 bool builtin_command_speaks(const ApplicationCommand&) noexcept;
@@ -35,7 +34,6 @@ enum class BuiltinCommandRun : u8 {
 // options_json: command_arguments' options array. Text storage holds *text.
 BuiltinCommandRun builtin_command_run(const ApplicationCommand&, Utf8View options_json, u64 channel_id,
                                       Slice<char> text_storage, Utf8View* text) noexcept;
-// The command lane carries the network built-ins.
 bool builtin_commands_pending() noexcept;
 // Submits the queued action with the lane's request id (nonzero) after builtin_commands_pending
 // reported it; false when nothing was sent.
@@ -50,4 +48,4 @@ void builtin_commands_release() noexcept;
 // media picker's (application_media_picker_inline_key and _message).
 bool builtin_command_results(const ApplicationCommand* command, const Utf8View& query,
                              const UiRect& anchor) noexcept;
-} // namespace maicord::app_detail
+}

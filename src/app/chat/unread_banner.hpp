@@ -11,4 +11,4 @@ u64 application_unread_banner_next_wake() noexcept;
 bool application_unread_banner_window_event(const WindowEvent& event) noexcept;
 // Plain Escape: marks the channel read and/or jumps to present when useful.
 bool application_unread_banner_escape() noexcept;
-} // namespace maicord::app_detail
+}

@@ -25,30 +25,23 @@ bool focus_message_composer_control(MessageComposerControl control) noexcept {
 
 bool application_composer_fill_command(Utf8View name) noexcept {
     char text[1 + 3 * 32 * 4 + 2 + 1];
-    if (!g_app.account_ui || !g_app.message_composer_scene.active || !name.bytes)
-        return true;
+    if (!g_app.account_ui || !g_app.message_composer_scene.active || !name.bytes) return true;
     MessageComposer& composer = g_app.message_composer;
     const u64 channel_id = g_app.account_ui->active_channel_id;
     if (!channel_id || composer.channel_id != channel_id ||
         !application_thread_actions_channel_sendable(channel_id))
         return true;
-    if (g_app.message_edit.editor_active && !cancel_message_edit_editor())
-        return false;
+    if (g_app.message_edit.editor_active && !cancel_message_edit_editor()) return false;
     text[0] = '/';
     copy_bytes(text + 1, name.data, name.bytes);
     text[name.bytes + 1] = ' ';
-    composer.focused = true;
-    ++composer.revision;
-    message_composer_scene_focus_edit(&g_app.message_composer_scene);
-    g_app.context_focus = &g_app.message_composer_scene.widgets;
+    take_message_composer_focus();
     return composer_apply_result(
         message_composer_replace_range(&composer, 0, composer.bytes, {text, name.bytes + 2}), true);
 }
 
 bool begin_message_reply(u64 message_id) noexcept {
-    if (!g_app.account_ui || message_id == 0) {
-        return false;
-    }
+    if (!g_app.account_ui || message_id == 0) return false;
     const MessageRecord* record = message_store_find_record(g_app.message_view.store, message_id);
     if (!record || record->delivery != MessageDeliveryState::authoritative ||
         record->content_availability != MessageContentAvailability::available ||
@@ -59,14 +52,9 @@ bool begin_message_reply(u64 message_id) noexcept {
         !application_thread_actions_channel_sendable(record->channel_id)) {
         return false;
     }
-    if (g_app.message_edit.editor_active && !cancel_message_edit_editor()) {
-        return false;
-    }
+    if (g_app.message_edit.editor_active && !cancel_message_edit_editor()) return false;
     if (!application_reply_draft_set(message_id)) return false;
-    g_app.message_composer.focused = true;
-    ++g_app.message_composer.revision;
-    message_composer_scene_focus_edit(&g_app.message_composer_scene);
-    g_app.context_focus = &g_app.message_composer_scene.widgets;
+    take_message_composer_focus();
     return true;
 }
 
@@ -86,4 +74,4 @@ bool application_reply_draft_activate(MessageComposerControl control) noexcept {
     return false;
 }
 
-} // namespace maicord::app_detail
+}

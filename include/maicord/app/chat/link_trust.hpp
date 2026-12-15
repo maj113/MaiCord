@@ -11,7 +11,7 @@ namespace maicord {
 // trusted host: the service's own (discord.com, discordapp.com,
 // discordmerch.com and their subdomains, discord.gg, discord.gift,
 // discord.new, the media proxy) and Spotify, or a host the user trusted from
-// the "Leaving Discord" warning. Other protocols (discord://) need a trusted
+// the "Leaving MaiCord" warning. Other protocols (discord://) need a trusted
 // protocol.
 inline constexpr u32 kLinkTrustHostCapacity = 128;
 inline constexpr u32 kLinkTrustHostBytes = 253;
@@ -79,4 +79,4 @@ bool link_trust_path(u64 profile_id, wchar_t* path, u32 capacity) noexcept;
 bool link_trust_load_file(const wchar_t* path, LinkTrustStore* store) noexcept;
 bool link_trust_save_file(const wchar_t* path, const LinkTrustStore& store) noexcept;
 
-} // namespace maicord
+}

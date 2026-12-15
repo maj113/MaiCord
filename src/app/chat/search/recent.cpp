@@ -2,7 +2,7 @@
 #include "maicord/app/net/file_persistence.hpp"
 #include "maicord/core/data_path.hpp"
 #include "maicord/core/hash.hpp"
-#include "maicord/core/byte_order.hpp"
+#include "maicord/core/record_writer.hpp"
 #include "maicord/core/memory.hpp"
 
 namespace maicord {
@@ -11,32 +11,24 @@ constexpr u8 kMagic[] = {'M', 'C', 'S', 'R'};
 constexpr u8 kVersion = 1;
 
 bool text_valid(Utf8View text) noexcept {
-    if (!text.bytes || text.bytes > kSearchRecentTextBytes || !utf8_validate(text).valid)
-        return false;
+    if (!text.bytes || text.bytes > kSearchRecentTextBytes || !utf8_validate(text).valid) return false;
     for (u32 i = 0; i < text.bytes; ++i)
-        if (static_cast<u8>(text.data[i]) < 0x20 || text.data[i] == 0x7f)
-            return false;
+        if (static_cast<u8>(text.data[i]) < 0x20 || text.data[i] == 0x7f) return false;
     return true;
 }
 bool same(const SearchRecentList& list, u32 index, const Utf8View& text) noexcept {
     return list.bytes[index] == text.bytes && bytes_equal(list.text[index], text.data, text.bytes);
 }
-} // namespace
+}
 
 bool search_recent_push(SearchRecentList* list, Utf8View text) noexcept {
-    while (text.bytes && text.data[0] == ' ')
-        text = {text.data + 1, text.bytes - 1};
-    while (text.bytes && text.data[text.bytes - 1] == ' ')
-        --text.bytes;
-    if (!text_valid(text))
-        return false;
+    while (text.bytes && text.data[0] == ' ') text = {text.data + 1, text.bytes - 1};
+    while (text.bytes && text.data[text.bytes - 1] == ' ') --text.bytes;
+    if (!text_valid(text)) return false;
     u32 found = list->count;
     for (u32 i = 0; i < list->count; ++i)
-        if (same(*list, i, text))
-            found = i;
-    if (found == 0 && list->count)
-        return true;
-    // Shift the newer entries down over the duplicate or the oldest slot.
+        if (same(*list, i, text)) found = i;
+    if (found == 0 && list->count) return true;
     u32 last = found < list->count ? found : minimum<u32>(list->count, kSearchRecentCapacity - 1);
     for (u32 i = last; i > 0; --i) {
         copy_bytes(list->text[i], list->text[i - 1], list->bytes[i - 1]);
@@ -44,8 +36,7 @@ bool search_recent_push(SearchRecentList* list, Utf8View text) noexcept {
     }
     copy_bytes(list->text[0], text.data, text.bytes);
     list->bytes[0] = static_cast<u16>(text.bytes);
-    if (found == list->count && list->count < kSearchRecentCapacity)
-        ++list->count;
+    if (found == list->count && list->count < kSearchRecentCapacity) ++list->count;
     ++list->revision;
     return true;
 }
@@ -62,33 +53,20 @@ Utf8View search_recent_entry(const SearchRecentList& list, u32 index) noexcept {
 
 u32 search_recent_encode(const SearchRecentList& list, Slice<u8> output) noexcept {
     // Push and decode keep count within kSearchRecentCapacity and only store text that text_valid accepts.
-    u32 used = 0;
-    const auto put = [&](const void* data, u32 bytes) noexcept {
-        if (bytes > output.count - used)
-            return false;
-        copy_bytes(output.data + used, data, bytes);
-        used += bytes;
-        return true;
-    };
+    RecordWriter w{output};
     const u8 header[] = {kMagic[0], kMagic[1], kMagic[2], kMagic[3], kVersion, list.count};
-    if (!put(header, sizeof(header)))
-        return 0;
+    if (!w.put(header, sizeof(header))) return 0;
     for (u32 i = 0; i < list.count; ++i) {
         const auto entry = search_recent_entry(list, i);
         u8 length[2];
         byte_store_le16(length, static_cast<u16>(entry.bytes));
-        if (!put(length, 2) || !put(entry.data, entry.bytes))
-            return 0;
+        if (!w.put(length, 2) || !w.put(entry.data, entry.bytes)) return 0;
     }
-    const u32 hash = hash32_bytes(output.data, used);
-    u8 tail[4];
-    byte_store_le32(tail, hash);
-    return put(tail, 4) ? used : 0;
+    return w.finish();
 }
 
 bool search_recent_decode(ConstSlice<u8> input, SearchRecentList* list) noexcept {
-    if (input.count < 10 || input.count > kSearchRecentFileBytes)
-        return false;
+    if (input.count < 10 || input.count > kSearchRecentFileBytes) return false;
     const u32 body = input.count - 4;
     const u32 stored = byte_load_le32(input.data + body);
     if (!bytes_equal(input.data, kMagic, 4) || input[4] != kVersion || input[5] > kSearchRecentCapacity ||
@@ -97,23 +75,19 @@ bool search_recent_decode(ConstSlice<u8> input, SearchRecentList* list) noexcept
     SearchRecentList decoded{};
     u32 at = 6;
     for (u32 i = 0; i < input[5]; ++i) {
-        if (body - at < 2)
-            return false;
+        if (body - at < 2) return false;
         const u32 bytes = byte_load_le16(input.data + at);
         at += 2;
         const Utf8View text{reinterpret_cast<const char*>(input.data + at), bytes};
-        if (bytes > body - at || !text_valid(text))
-            return false;
+        if (bytes > body - at || !text_valid(text)) return false;
         for (u32 j = 0; j < decoded.count; ++j)
-            if (same(decoded, j, text))
-                return false;
+            if (same(decoded, j, text)) return false;
         copy_bytes(decoded.text[i], text.data, bytes);
         decoded.bytes[i] = static_cast<u16>(bytes);
         decoded.count = static_cast<u8>(i + 1);
         at += bytes;
     }
-    if (at != body)
-        return false;
+    if (at != body) return false;
     decoded.revision = list->revision + 1;
     *list = decoded;
     return true;
@@ -137,4 +111,4 @@ bool search_recent_save_file(const wchar_t* path, const SearchRecentList& list) 
     return bytes && length && file_persistence_write_atomic(path, length, {record, bytes}).ok();
 }
 
-} // namespace maicord
+}

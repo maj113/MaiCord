@@ -96,4 +96,4 @@ bool pinned_message_controller_mutation_pending(const PinnedMessageController&) 
 void pinned_message_controller_cancel(PinnedMessageController*) noexcept;
 u64 pinned_message_controller_next_wake(const PinnedMessageController&) noexcept;
 
-} // namespace maicord
+}

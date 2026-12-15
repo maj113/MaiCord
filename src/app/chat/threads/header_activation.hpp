@@ -28,4 +28,4 @@ UiThreadHeaderView application_thread_header_projection(const ApplicationThreadA
 bool application_thread_header_activate(const ApplicationThreadHeaderActivationSource&,
                                         const UiThreadHeaderTarget&) noexcept;
 bool application_thread_menu_activate(const ApplicationThreadHeaderActivationSource&, u32 action) noexcept;
-} // namespace maicord::app_detail
+}

@@ -67,7 +67,7 @@ bool dispatch(const ApplicationThreadHeaderActivationSource& s, UiThreadAction a
     s.refresh(s.context);
     return true;
 }
-} // namespace
+}
 UiThreadHeaderView application_thread_header_projection(const ApplicationThreadActionView& h) noexcept {
     UiThreadHeaderView ui{};
     ui.thread_id = h.ticket.thread_id;
@@ -120,4 +120,4 @@ bool application_thread_menu_activate(const ApplicationThreadHeaderActivationSou
     if (!current_row) return refuse(s, ApplicationThreadActionEnqueueResult::stale);
     return dispatch(s, semantic);
 }
-} // namespace maicord::app_detail
+}

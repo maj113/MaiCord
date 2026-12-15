@@ -11,14 +11,7 @@ struct MessageRichStore;
 
 struct GatewayClientEvent;
 
-enum class GatewayMessageApplyKind : u8 {
-    none,
-    created,
-    updated,
-    deleted,
-    bulk_deleted,
-    deferred,
-};
+enum class GatewayMessageApplyKind : u8 { none, created, updated, deleted, bulk_deleted, deferred };
 
 enum class MessageTimelineError : u8 {
     none,
@@ -47,9 +40,7 @@ struct MessageTimelineApplyResult {
     GatewayMessageApplyKind kind;
     MessageTimelineError error;
 
-    constexpr bool ok() const noexcept {
-        return error == MessageTimelineError::none;
-    }
+    constexpr bool ok() const noexcept { return error == MessageTimelineError::none; }
 };
 
 // Whether a deleted message stays on screen as a tombstone (plugins that keep deletions); null when none do.
@@ -95,8 +86,8 @@ u64 message_timeline_maximum_scroll(const MessageTimeline& timeline) noexcept;
 const MessageRecord* message_timeline_authoritative_edge(const MessageStore& store, bool newest) noexcept;
 bool message_timeline_scroll_by(MessageTimeline* timeline, i64 delta_units, u64 bottom_tolerance_units,
                                 bool* changed) noexcept;
-bool message_timeline_scroll_to_start(MessageTimeline* timeline, bool* changed) noexcept;
-bool message_timeline_scroll_to_bottom(MessageTimeline* timeline, bool* changed) noexcept;
+// Scrolls to the start, or to the bottom and follows it.
+bool message_timeline_scroll_to_edge(MessageTimeline* timeline, bool bottom, bool* changed) noexcept;
 bool message_timeline_is_at_bottom(const MessageTimeline& timeline, u64 tolerance_units) noexcept;
 bool message_timeline_set_item_height(MessageTimeline* timeline, u32 index, u32 item_units) noexcept;
 MessageTimelineApplyResult message_timeline_insert_local(
@@ -131,5 +122,16 @@ MessageTimelineApplyResult message_timeline_apply(
     MessageTimeline* timeline, const GatewayClientEvent& event, const ConstSlice<u8>& payload,
     Slice<u64> bulk_ids,
     MessageContentAvailability content_availability = MessageContentAvailability::available) noexcept;
+#if defined(MAICORD_ACCOUNT_IMAGE)
+// The resident window against a latest history page (newest first; it reaches the channel start when shorter than a
+// page). Authoritative rows that it does not hold leave if they are at or below its newest message or `through`, the
+// window's newest message when the page was asked for: inside its range they were deleted (a message a plugin keeps
+// stays as a tombstone, as a live delete leaves it), below a full page they are unverified. Rows it holds take its
+// content and reactions where they differ. Newer rows arrived while it was in flight and stay; the page's other
+// messages are left to message_timeline_apply_history_page.
+MessageTimelineApplyResult message_timeline_reconcile_page(
+    MessageTimeline* timeline, ConstSlice<GatewayMessageEvent> page, bool reaches_start, u64 through,
+    MessageContentAvailability content_availability = MessageContentAvailability::available) noexcept;
+#endif
 
-} // namespace maicord
+}

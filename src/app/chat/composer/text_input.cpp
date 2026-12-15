@@ -2,6 +2,7 @@
 #include "../../shell/content_point.hpp"
 #include "text_geometry.hpp"
 #include "text_input_state.hpp"
+#include "text_input.hpp"
 #include "../../account/profile.hpp"
 #include "composer.hpp"
 #include "../../shell/state.hpp"
@@ -13,6 +14,8 @@
 #include "../../shell/quick_switcher.hpp"
 #include "../messages/forward.hpp"
 #include "../../guild/channel_overview.hpp"
+#include "../../settings/settings.hpp"
+#include "../../store/store_host.hpp"
 #include "../threads/browser.hpp"
 #include "maicord/core/log.hpp"
 #include "maicord/core/memory.hpp"
@@ -45,10 +48,8 @@ inline bool profile_edit() noexcept {
 }
 // The field that takes native text input. The first field that matches wins.
 enum class Field : u8 { forward, quick, overview, profile, friends, gallery, search, composer };
-// The field below the forward dialog, the quick switcher and the channel overview.
 Field base_field() noexcept {
-    if (profile_edit())
-        return Field::profile;
+    if (profile_edit()) return Field::profile;
     if (!(g_app.profile && g_app.profile->scene.active) && application_friends_active() &&
         application_friends_search_model())
         return Field::friends;
@@ -56,10 +57,20 @@ Field base_field() noexcept {
         return Field::gallery;
     return application_search_edit_focused() && application_search_edit_model() ? Field::search : Field::composer;
 }
+// Settings' own editor that has the focus: the store page's search editor, else the settings search. One copy: field()
+// and the field's model, target, bounds and refresh all ask.
+__declspec(noinline) MessageComposer* page_edit() noexcept {
+    MessageComposer* store = application_store_edit_model();
+    return store ? store : application_settings_search_model();
+}
+// Field::overview is the editor of Settings or of a modal: a modal's focused editor, else page_edit().
+__declspec(noinline) bool settings_edit() noexcept {
+    return application_channel_overview_edit_focused() || page_edit();
+}
 Field field() noexcept {
     return application_message_forward_edit_focused()      ? Field::forward
            : application_quick_switcher_edit_focused()     ? Field::quick
-           : application_channel_overview_edit_focused()   ? Field::overview
+           : settings_edit()                               ? Field::overview
                                                            : base_field();
 }
 const TextEditLayoutOwner& edit_layout(Field f) noexcept {
@@ -74,7 +85,9 @@ const TextEditLayoutOwner& edit_layout(Field f) noexcept {
 MessageComposer& edit_model(Field f) noexcept {
     return f == Field::forward    ? *application_message_forward_edit_model()
            : f == Field::quick    ? *application_quick_switcher_edit_model()
-           : f == Field::overview ? *application_channel_overview_edit_model()
+           : f == Field::overview ? (application_channel_overview_edit_focused()
+                                         ? *application_channel_overview_edit_model()
+                                         : *page_edit())
            : f == Field::profile  ? *application_profile_edit_model()
            : f == Field::friends  ? *application_friends_search_model()
            : f == Field::gallery  ? *application_media_picker_edit_model()
@@ -84,27 +97,29 @@ MessageComposer& edit_model(Field f) noexcept {
 TextInputTarget edit_target(Field f) noexcept {
     return f == Field::forward    ? application_message_forward_edit_target()
            : f == Field::quick    ? application_quick_switcher_edit_target()
-           : f == Field::overview ? application_channel_overview_edit_target()
+           : f == Field::overview && application_channel_overview_edit_focused()
+               ? application_channel_overview_edit_target()
            : f == Field::friends  ? application_friends_search_target()
            : f == Field::gallery  ? application_media_picker_edit_target()
            : f == Field::search   ? application_search_edit_target()
                                   : message_composer_input_target(&edit_model(f));
 }
 UiRect edit_bounds(Field f) noexcept {
-    if (f == Field::forward)
-        return application_message_forward_edit_bounds();
-    if (f == Field::quick)
-        return application_quick_switcher_edit_bounds();
-    if (f == Field::overview)
-        return application_channel_overview_edit_bounds();
-    if (f == Field::profile)
-        return g_app.profile->scene.edit_content;
+    if (f == Field::forward) return application_message_forward_edit_bounds();
+    if (f == Field::quick) return application_quick_switcher_edit_bounds();
+    // Settings' own editors are measured in the media picker's layout (d3d11_renderer_measure_settings_edit).
+    if (f == Field::overview) {
+        const auto& layout = g_app.renderer.media_picker_layout;
+        return application_channel_overview_edit_focused()
+                   ? application_channel_overview_edit_bounds()
+                   : UiRect{layout.viewport_left, layout.viewport_top, layout.viewport_left + layout.width,
+                            layout.viewport_top + layout.height};
+    }
+    if (f == Field::profile) return g_app.profile->scene.edit_content;
     if (f == Field::friends && g_app.renderer.friends_scene)
         return ui_friends_scene_edit_field(*g_app.renderer.friends_scene).text;
-    if (f == Field::gallery)
-        return application_media_picker_edit_bounds();
-    if (f == Field::search)
-        return application_search_edit_bounds();
+    if (f == Field::gallery) return application_media_picker_edit_bounds();
+    if (f == Field::search) return application_search_edit_bounds();
     const auto* node =
         message_composer_scene_layout_node(g_app.message_composer_scene, MessageComposerControl::edit);
     return node ? node->content_rectangle : UiRect{};
@@ -113,15 +128,13 @@ bool eligible() noexcept {
     if (g_app.renderer.forum_form && g_app.renderer.forum_form->scene &&
         g_app.renderer.forum_form->scene->active)
         return false;
-    if (application_downloads_active())
-        return false;
+    if (application_downloads_active()) return false;
     if (application_message_forward_active())
         return g_app.window && application_message_forward_edit_focused() && application_window_keyboard_focus();
     if (application_quick_switcher_active())
         return g_app.window && application_quick_switcher_edit_focused() && application_window_keyboard_focus();
     if (g_app.renderer.settings_scene && g_app.renderer.settings_scene->active)
-        return application_channel_overview_edit_focused() && !g_app.text_form && !g_app.popup_scene.active &&
-               application_window_keyboard_focus();
+        return settings_edit() && !g_app.text_form && !g_app.popup_scene.active && application_window_keyboard_focus();
     if (!g_app.window || !g_app.renderer_ready || !g_app.account_ui || g_app.login.visible ||
         g_app.text_form || g_app.image_viewer.scene.active || g_app.reaction_viewer.active)
         return false;
@@ -131,13 +144,16 @@ bool eligible() noexcept {
     if (application_friends_active())
         return base_field() == Field::friends && application_friends_search_focused() && !g_app.popup_scene.active &&
                application_window_keyboard_focus();
-    if (g_app.renderer.friends_scene && g_app.renderer.friends_scene->active)
-        return false;
+    if (g_app.renderer.friends_scene && g_app.renderer.friends_scene->active) return false;
     // The call view covers the composer: keys must not edit or send through
     // it. Beside its text chat (split) the composer is visible and editable.
-    if (g_app.renderer.call_scene && g_app.renderer.call_scene->active && !g_app.renderer.call_scene->chat_open)
-        return false;
+    if (g_app.renderer.call_scene && ui_call_scene_covers_chat(*g_app.renderer.call_scene)) return false;
+#if defined(__ANDROID__)
+    // The expression keyboard leaves the composer its text input until its own search field takes it.
+    if (application_media_picker_active() && (base_field() == Field::gallery || !application_media_picker_docked()))
+#else
     if (application_media_picker_active())
+#endif
         return base_field() == Field::gallery && application_window_keyboard_focus();
     // The thread browser covers the composer; the header search bar is the
     // only text field while it is open.
@@ -154,28 +170,23 @@ bool eligible() noexcept {
 }
 // Whether input still owns the focused field. *f receives that field.
 bool current_owner(const ApplicationComposerTextInput* input, Field* f) noexcept {
-    if (!input || input != g_app.composer_text_input || !eligible())
-        return false;
+    if (!input || input != g_app.composer_text_input || !eligible()) return false;
     *f = field();
     return input->target == edit_target(*f) && text_input_ready(input->target);
 }
 bool current_layout(Field f) noexcept {
     const auto& layout = edit_layout(f);
-    // The message draft is chat text; the other fields are the interface's.
     const bool plain = f != Field::composer;
     const auto system = plain ? g_app.renderer.glyph_text.system
                               : renderer_text_system(&g_app.renderer, ui_text_face_chat(UiTextFace::normal));
-    if (!text_edit_layout_current_font(layout, system))
-        return false;
+    if (!text_edit_layout_current_font(layout, system)) return false;
     if (!plain)
         return g_app.message_composer_scene.model == &g_app.message_composer &&
                text_composer_layout_current(layout, g_app.message_composer_scene, system);
     const auto& model = edit_model(f);
     const auto text = message_composer_text(model);
-    if (layout.text_bytes != text.bytes || layout.text_signature != text_edit_signature(text))
-        return false;
-    if (f == Field::profile)
-        return true;
+    if (layout.text_bytes != text.bytes || layout.text_signature != text_edit_signature(text)) return false;
+    if (f == Field::profile) return true;
     const auto bounds = edit_bounds(f);
     u32 anchor = 0, caret = 0;
     return ui_rect_has_area(bounds) && utf8_utf16_position_for_byte_offset(text, model.anchor, &anchor) &&
@@ -190,16 +201,14 @@ bool current_view(void* opaque, Field* f) noexcept {
 }
 void project(ApplicationComposerTextInput* input, Field f) noexcept {
     secure_text_store_composition(input->store, &input->composition);
-    if (f != Field::composer)
-        return;
+    if (f != Field::composer) return;
     auto& scene = g_app.message_composer_scene;
     scene.composition = {input->composition.spans,
                          input->composition.active ? input->composition.span_count : 0};
     ++scene.composition_revision;
 }
 bool field_geometry(void* opaque, Field* f, SecureTextStoreGeometry* output) noexcept {
-    if (!current_view(opaque, f))
-        return false;
+    if (!current_view(opaque, f)) return false;
     const auto bounds = edit_bounds(*f);
     return ui_rect_has_area(bounds) && g_app.renderer.dpi && text_store_geometry(bounds, output);
 }
@@ -209,15 +218,12 @@ bool geometry(void* opaque, SecureTextStoreGeometry* output) noexcept {
 }
 void changed(void* context) noexcept {
     auto* input = static_cast<ApplicationComposerTextInput*>(context);
-    if (input != g_app.composer_text_input)
-        return;
+    if (input != g_app.composer_text_input) return;
     input->dirty = true;
-    if (input->busy)
-        return;
+    if (input->busy) return;
     input->dirty = false;
     Field f;
-    if (!current_owner(input, &f))
-        return;
+    if (!current_owner(input, &f)) return;
     const u32 text_revision = edit_model(f).text_revision;
     const bool content = input->observed_text_revision != text_revision;
     input->observed_text_revision = text_revision;
@@ -225,22 +231,22 @@ void changed(void* context) noexcept {
     input->busy = true;
     const bool refreshed = f == Field::forward    ? application_message_forward_edit_changed(content)
                            : f == Field::quick    ? application_quick_switcher_edit_changed()
-                           : f == Field::overview ? application_channel_overview_edit_changed(content)
+                           : f == Field::overview ? (application_channel_overview_edit_focused()
+                                                         ? application_channel_overview_edit_changed(content)
+                                                         : application_store_edit_changed(content) ||
+                                                               application_settings_search_changed(content))
                            : f == Field::profile  ? application_profile_refresh_message()
                            : f == Field::friends  ? application_friends_search_changed(content)
                            : f == Field::gallery  ? application_media_picker_edit_changed(content)
                            : f == Field::search   ? application_search_edit_changed()
                                                   : composer_apply_result(MessageComposerResult::changed, content);
-    if (g_app.composer_text_input == input)
-        input->busy = false;
-    if (!refreshed)
-        log_write(LogLevel::warning, "ui", "composer_native_text_refresh_failed");
+    if (g_app.composer_text_input == input) input->busy = false;
+    if (!refreshed) log_write(LogLevel::warning, "ui", "composer_native_text_refresh_failed");
     application_request_frame();
 }
 bool point_geometry(void* opaque, SecureTextPoint client, bool round, u32* position, bool* inside) noexcept {
     Field f;
-    if (!current_view(opaque, &f))
-        return false;
+    if (!current_view(opaque, &f)) return false;
     const auto& scene = g_app.message_composer_scene;
     const auto& layout = edit_layout(f);
     const auto model = message_composer_text(edit_model(f));
@@ -250,19 +256,16 @@ bool point_geometry(void* opaque, SecureTextPoint client, bool round, u32* posit
     if (!text_store_point_geometry(layout, client, round, &hit, inside) ||
         !utf8_byte_offset_for_utf16_position(display, hit, &byte))
         return false;
-    if (!plain)
-        byte = message_composer_scene_model_offset_from_display(scene, byte);
+    if (!plain) byte = message_composer_scene_model_offset_from_display(scene, byte);
     return utf8_utf16_position_for_byte_offset(model, byte, position);
 }
 bool range_geometry(void* opaque, u32 first, u32 last, SecureTextRect* output, bool* clipped) noexcept {
     Field f;
-    if (!current_view(opaque, &f))
-        return false;
+    if (!current_view(opaque, &f)) return false;
     const auto& scene = g_app.message_composer_scene;
     const auto& layout = edit_layout(f);
     const auto bounds = edit_bounds(f);
-    if (!layout.active || !ui_rect_has_area(bounds))
-        return false;
+    if (!layout.active || !ui_rect_has_area(bounds)) return false;
     const bool plain = f != Field::composer;
     u32 begin = 0, end = 0;
     const auto model = message_composer_text(edit_model(f));
@@ -280,8 +283,7 @@ bool range_geometry(void* opaque, u32 first, u32 last, SecureTextRect* output, b
     UiRect rectangle{};
     if (a == b) {
         TextEditMetric metric{};
-        if (!text_edit_layout_position_geometry(layout, a, &metric))
-            return false;
+        if (!text_edit_layout_position_geometry(layout, a, &metric)) return false;
         const float left = minimum(maximum(metric.left, bounds.left), bounds.right - 1);
         *clipped = *clipped || left != metric.left;
         rectangle = {left, metric.top, left + 1, metric.top + metric.height};
@@ -295,8 +297,7 @@ bool range_geometry(void* opaque, u32 first, u32 last, SecureTextRect* output, b
         rectangle = text_metrics_bounds(metrics, count);
     }
     const auto visible = ui_rect_intersection(rectangle, bounds);
-    if (!ui_rect_has_area(visible))
-        return false;
+    if (!ui_rect_has_area(visible)) return false;
     *clipped = *clipped || !ui_rect_equal(rectangle, visible);
     POINT origin{};
     application_content_to_client(&origin);
@@ -307,12 +308,11 @@ bool range_geometry(void* opaque, u32 first, u32 last, SecureTextRect* output, b
     output->bottom = origin.y + static_cast<i32>(visible.bottom * scale + 0.999f);
     return true;
 }
-} // namespace
+}
 bool application_composer_text_input_range_bounds(Utf8View text, u32 begin, u32 end, UiRect* output) noexcept {
     auto* input = g_app.composer_text_input;
     Field f;
-    if (!output || !current_owner(input, &f) || !g_app.renderer.dpi)
-        return false;
+    if (!output || !current_owner(input, &f) || !g_app.renderer.dpi) return false;
     const auto model = message_composer_text(edit_model(f));
     u32 first = 0, last = 0;
     if (model.bytes != text.bytes || !bytes_equal(model.data, text.data, text.bytes) ||
@@ -321,8 +321,7 @@ bool application_composer_text_input_range_bounds(Utf8View text, u32 begin, u32 
         return false;
     SecureTextRect screen{};
     bool clipped = false;
-    if (!range_geometry(input, first, last, &screen, &clipped))
-        return false;
+    if (!range_geometry(input, first, last, &screen, &clipped)) return false;
     POINT origin{};
     application_content_to_client(&origin);
     const float scale = 96.0f / static_cast<float>(g_app.renderer.dpi);
@@ -333,8 +332,7 @@ bool application_composer_text_input_range_bounds(Utf8View text, u32 begin, u32 
 
 void application_composer_text_input_suspend() noexcept {
     auto* input = g_app.composer_text_input;
-    if (!input || !input->target)
-        return;
+    if (!input || !input->target) return;
     const bool busy = input->busy;
     input->busy = true;
     cancel_native_groups(input->target);
@@ -350,8 +348,7 @@ void application_composer_text_input_suspend() noexcept {
 }
 void application_composer_text_input_release() noexcept {
     auto* input = g_app.composer_text_input;
-    if (!input)
-        return;
+    if (!input) return;
     application_composer_text_input_suspend();
     g_app.composer_text_input = nullptr;
     secure_text_store_release(&input->store);
@@ -366,16 +363,13 @@ bool application_composer_text_input_synchronize() noexcept {
     auto* input = g_app.composer_text_input;
     if (!input) {
         input = commit_pages<ApplicationComposerTextInput>();
-        if (!input)
-            return false;
+        if (!input) return false;
         g_app.composer_text_input = input;
         input->failed = !secure_text_store_initialize(
             &input->store, {g_app.window, geometry, changed, input, range_geometry, point_geometry});
-        if (input->failed)
-            log_write(LogLevel::warning, "ui", "composer_native_text_unavailable");
+        if (input->failed) log_write(LogLevel::warning, "ui", "composer_native_text_unavailable");
     }
-    if (input->busy || input->failed)
-        return true;
+    if (input->busy || input->failed) return true;
     input->busy = true;
     const Field f = field();
     const auto& model = edit_model(f);
@@ -396,22 +390,18 @@ bool application_composer_text_input_synchronize() noexcept {
         }
     }
     // Application edits have already committed their draft/typing state.
-    if (!input->dirty)
-        input->observed_text_revision = model.text_revision;
+    if (!input->dirty) input->observed_text_revision = model.text_revision;
     secure_text_store_synchronize(&input->store);
     input->busy = false;
-    if (input->dirty)
-        changed(input);
+    if (input->dirty) changed(input);
     return true;
 }
 void application_composer_text_input_notify_layout() noexcept {
     auto* input = g_app.composer_text_input;
-    if (!input || !input->target || input->busy || input->failed)
-        return;
+    if (!input || !input->target || input->busy || input->failed) return;
     Field f;
     SecureTextStoreGeometry current{};
-    if (!field_geometry(input, &f, &current))
-        return;
+    if (!field_geometry(input, &f, &current)) return;
     const auto& layout = edit_layout(f);
     const u32 revision = f == Field::forward    ? g_app.renderer.message_forward_scene->revision
                          : f == Field::quick    ? g_app.renderer.quick_switcher_scene->revision
@@ -437,26 +427,18 @@ bool application_composer_text_input_composing() noexcept {
     return current_owner(input, &f) && secure_text_store_composing(input->store);
 }
 bool application_composer_text_input_filter(const WindowEvent& event) noexcept {
-    if (application_downloads_filter(event))
-        return true;
-    if (application_message_forward_filter(event))
-        return true;
-    if (application_quick_switcher_filter(event))
-        return true;
-    if (!input_plain_key(event))
-        return false;
+    if (application_downloads_filter(event)) return true;
+    if (application_message_forward_filter(event)) return true;
+    if (application_quick_switcher_filter(event)) return true;
+    if (!input_plain_key(event)) return false;
     application_composer_text_input_synchronize();
     auto* input = g_app.composer_text_input;
-    if (!input)
-        return false;
+    if (!input) return false;
     const bool down = event.type == EventType::key_down;
-    if (down && !input_key_was_down(event))
-        input->held_key = 0;
+    if (down && !input_key_was_down(event)) input->held_key = 0;
     const bool held = input->held_key && input->held_key == event.key.key;
-    if (!down && held)
-        input->held_key = 0;
-    if (!input->target || input->failed)
-        return held;
+    if (!down && held) input->held_key = 0;
+    if (!input->target || input->failed) return held;
     const bool composing = application_composer_text_input_composing();
     const bool eaten = secure_text_store_filter_key(&input->store, event);
     // Enter may finish composition during TestKeyDown without being marked
@@ -471,4 +453,27 @@ bool application_composer_text_input_filter(const WindowEvent& event) noexcept {
         input->held_key = code;
     return eaten || held || (composing && command);
 }
-} // namespace maicord::app_detail
+#if defined(__ANDROID__)
+ImeField application_composer_text_input_field() noexcept {
+    switch (field()) {
+    case Field::composer: return ImeField::message;
+    // The forward dialog's caption and the profile's message are one line sent by Enter.
+    case Field::forward:
+        return application_message_forward_caption_focused() ? ImeField::text : ImeField::search;
+    case Field::profile: return ImeField::text;
+    case Field::overview: {
+        if (!application_channel_overview_edit_focused()) return ImeField::search;
+        const UiSettingsScene* scene = g_app.renderer.settings_scene;
+        const UiSettingsControl* control =
+            scene ? ui_settings_scene_control(*scene, ui_settings_scene_focused(*scene)) : nullptr;
+        return control && control->kind == UiSettingsControlKind::multiline ? ImeField::lines : ImeField::text;
+    }
+    default: return ImeField::search;
+    }
+}
+bool application_composer_text_input_page() noexcept {
+    const Field f = field();
+    return f == Field::composer || f == Field::friends || f == Field::gallery || f == Field::search;
+}
+#endif
+}

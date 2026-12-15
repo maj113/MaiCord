@@ -21,4 +21,4 @@ void application_forum_form_theme_changed() noexcept;
 void application_forum_form_tick(u64 now_ms) noexcept;
 u64 application_forum_form_next_wake() noexcept;
 struct ApplicationForumForm;
-} // namespace maicord::app_detail
+}

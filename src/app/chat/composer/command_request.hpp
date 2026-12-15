@@ -76,4 +76,4 @@ inline RestClientRequest builtin_command_request(u8 operation, u64 guild, u64 ch
              nick ? RestMajorParameter::guild : RestMajorParameter::channel},
             request_id, kRestClientDefaultTimeoutMs, true};
 }
-} // namespace maicord::app_detail
+}

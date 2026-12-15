@@ -6,7 +6,7 @@ namespace maicord {
 struct UiScrollRange;
 
 struct RestClientResponse;
-} // namespace maicord
+}
 namespace maicord::app_detail {
 bool application_pinned_messages_active() noexcept;
 bool application_pinned_messages_available() noexcept;
@@ -26,4 +26,4 @@ bool application_pinned_messages_action(u64 message_id, bool pin, bool confirm =
 void application_pinned_messages_gateway(u64 channel_id) noexcept;
 bool application_pinned_messages_scroll_range(UiScrollRange*) noexcept;
 bool application_pinned_messages_scroll_to(double offset) noexcept;
-} // namespace maicord::app_detail
+}

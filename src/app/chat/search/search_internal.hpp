@@ -7,6 +7,10 @@
 #include "maicord/model/chat/message_poll_store.hpp"
 #include "maicord/ui/chat/search/filter_context.hpp"
 #include "maicord/app/chat/search/recent.hpp"
+#if defined(MAICORD_TOUCH_SHELL)
+#include "touch_search.hpp"
+#include "../../shell/touch_shell.hpp"
+#endif
 
 namespace maicord::app_detail {
 namespace search_detail {}
@@ -33,40 +37,50 @@ struct SearchTextOwner {
     u32 byte_styles[kMessageTextByteStyleScratchCapacity];
     u64 input_signature;
 };
+#if defined(MAICORD_TOUCH_SHELL)
+// The touch shell's results grow as their list scrolls (Discord's): a bank holds up to kSearchBankPages API pages of
+// the same search, decoded in order (search.cpp: the appended page). Committed pages hold only what is used.
+inline constexpr u32 kSearchBankPages = 8;
+#else
+inline constexpr u32 kSearchBankPages = 1;
+#endif
+inline constexpr u32 kSearchBankGroups = kMessageSearchMaximumGroups * kSearchBankPages,
+                     kSearchBankMessages = kMessageSearchMaximumMessages * kSearchBankPages;
+static_assert(kSearchBankMessages <= kUiSearchSourceMaximum, "The search scene lists every message of a bank.");
 struct SearchBank {
     MessageSearchPage page;
-    MessageSearchGroup groups[kMessageSearchMaximumGroups];
-    MessageSearchMessage messages[kMessageSearchMaximumMessages];
-    char channels[kMessageSearchMaximumGroups][128];
-    u8 channel_bytes[kMessageSearchMaximumGroups];
-    char details[kMessageSearchMaximumMessages][32];
-    u8 detail_bytes[kMessageSearchMaximumMessages];
+    MessageSearchGroup groups[kSearchBankGroups];
+    MessageSearchMessage messages[kSearchBankMessages];
+    char channels[kSearchBankGroups][128];
+    u8 channel_bytes[kSearchBankGroups];
+    char details[kSearchBankMessages][32];
+    u8 detail_bytes[kSearchBankMessages];
     MessageStore store;
-    MessageRecord records[kMessageSearchMaximumMessages];
-    u32 order[kMessageSearchMaximumMessages];
-    MessageHandle result_handles[kMessageSearchMaximumMessages];
+    MessageRecord records[kSearchBankMessages];
+    u32 order[kSearchBankMessages];
+    MessageHandle result_handles[kSearchBankMessages];
     MessageRichStore rich;
     MessagePollStore staged_polls;
     MessageScenePollBinding polls;
-    u8 poll_fields[kMessageSearchMaximumMessages]; // 0 omitted, 1 null, 2 present
+    u8 poll_fields[kSearchBankMessages]; // 0 omitted, 1 null, 2 present
     StableStorage content_storage, rich_storage;
     SearchTextBanks rich_text;
-    u16 rich_order[kMessageSearchMaximumMessages];
+    u16 rich_order[kSearchBankMessages];
     UserStore users;
     GuildMemberStore members;
-    GuildMemberRecord member_records[kMessageSearchMaximumMessages];
-    u32 member_order[kMessageSearchMaximumMessages];
+    GuildMemberRecord member_records[kSearchBankMessages];
+    u32 member_order[kSearchBankMessages];
     UiVariableList list;
-    u32 heights[kMessageSearchMaximumMessages];
-    u64 fenwick[kMessageSearchMaximumMessages];
+    u32 heights[kSearchBankMessages];
+    u64 fenwick[kSearchBankMessages];
     MessageTimeline timeline;
-    char author_names[kMessageSearchMaximumMessages][128];
-    char avatars[kMessageSearchMaximumMessages][34];
-    u8 author_bytes[kMessageSearchMaximumMessages],
-        avatar_bytes[kMessageSearchMaximumMessages];
-    u16 channel_generations[kMessageSearchMaximumMessages];
-    bool unavailable[kMessageSearchMaximumMessages];
-    bool access_checks[kMessageSearchMaximumMessages];
+    char author_names[kSearchBankMessages][128];
+    char avatars[kSearchBankMessages][34];
+    u8 author_bytes[kSearchBankMessages],
+        avatar_bytes[kSearchBankMessages];
+    u16 channel_generations[kSearchBankMessages];
+    bool unavailable[kSearchBankMessages];
+    bool access_checks[kSearchBankMessages];
     u64 action_epoch, account_scope, profile_id, self_id;
     const void* account_instance;
     const AccountUiRuntime* account_ui;
@@ -89,11 +103,29 @@ struct SearchFilterChoices {
     UiSearchFilterContext filter;
     UiSearchFilterChoiceSource source;
     SearchFilterStamp stamp;
-    u64 scans, copies, rebuilds;
     bool initialized, capacity_limited;
+#if defined(MAICORD_TOUCH_SHELL)
+    // The touch page's Suggested people for its empty field (no typed filter): each value is a whole from: filter.
+    bool suggested;
+    // The conversations that hold every DM's typed field (no filter): each value is "dm:" and the conversation's id,
+    // which a tap opens.
+    bool conversations;
+#endif
 };
 
-} // namespace search_detail
+}
+
+#if defined(MAICORD_TOUCH_SHELL)
+// A server page's Members or Channels tab (UiSearchContent::touch_list): its rows and their text, and the key of the
+// stores they came from (a new key builds them again).
+struct SearchTouchList {
+    UiSearchTouchListRow rows[kUiSearchTouchListMaximum];
+    char labels[kUiSearchTouchListMaximum][96], details[kUiSearchTouchListMaximum][40],
+        avatars[kUiSearchTouchListMaximum][kUserAvatarHashMaximumBytes];
+    u32 count;
+    u64 key, signature;
+};
+#endif
 
 struct ApplicationSearch {
     MessageComposer edit;
@@ -134,11 +166,64 @@ struct ApplicationSearch {
     // While the thread browser is open the field searches its thread names.
     // The browser session the user widened to the whole server, if any.
     u64 widened_thread_session;
+#if defined(MAICORD_TOUCH_SHELL)
+    // The touch page opened from a channel of a server: that channel is the field's chip ("#name", as Discord's
+    // mobile field shows it) and the search's in: filter, so the field holds no in: text. Zero: no chip.
+    u64 scope_channel;
+    char scope_channel_text[72];
+    u8 scope_channel_bytes;
+    // The Members or Channels tab (kUiSearchTabMembers, kUiSearchTabChannels) while it is selected, else 0.
+    u8 list_tab;
+    SearchTouchList* touch_list;
+    u64 list_signature; // the published list's (SearchTouchList::signature)
+#endif
 };
 
 namespace search_detail {
 
 extern u32 filter_publication_counter;
+#if defined(MAICORD_TOUCH_SHELL)
+// The touch shell's search page (touch_search.hpp): open while the stack shows it, with the scope it opened for (an
+// id of 0 with private_channels: every DM). With `details` the search is the details page's Media, Links or Files
+// (application_touch_search_details_want) rather than the page: its results fill `body`, the details page's list.
+struct SearchTouchPage {
+    MessageSearchScope scope;
+    u64 scope_id;
+    bool open;
+    bool details;
+    u64 details_channel;
+    UiRect body;
+    // The bodies of the API pages in the bank, in order: an appended page decodes after them again (pages_decode).
+    char* page_bodies[kSearchBankPages];
+    u32 page_bytes[kSearchBankPages];
+    u32 pages;
+    // A failed next page asks again by itself once (auto_retried) when the list comes back to its end after leaving
+    // it (retry_armed); a published page resets both.
+    bool retry_armed, auto_retried;
+};
+extern SearchTouchPage touch_page;
+// Opens the details page's wished results, or ends them when the page lets them go (application_search_tick).
+void details_follow() noexcept;
+// The touch list grows as it scrolls (Discord's): near its end the bank's next page loads (application_search_tick),
+// and a published page is kept for the next one (pages_keep; a search's first page drops the earlier search's).
+void pages_follow() noexcept;
+// Asks again for the bank's failed next page (the retry row's tap, or pages_follow once).
+bool pages_retry(ApplicationSearch& s) noexcept;
+// The submitted search is the bank's next page.
+bool appending(const ApplicationSearch& s) noexcept;
+#if defined(MAICORD_TOUCH_SHELL)
+// Builds the selected Members or Channels tab's rows into s.touch_list when their stores changed; false without room.
+bool touch_list_build(ApplicationSearch& s) noexcept;
+#endif
+// The bank's pages, then `body`, into s.candidate. The result's page counts them all; `last` is `body`'s own page.
+struct SearchDecodeScratch;
+MessageSearchDecodeResult pages_decode(const ApplicationSearch& s, Utf8View body, char* text,
+                                       SearchDecodeScratch& scratch, bool append, MessageSearchPage* last) noexcept;
+void pages_keep(Utf8View body, bool append) noexcept;
+void pages_drop() noexcept;
+// Opens a conversation the touch page listed: the page leaves and the chat shows it (Discord's DMRow, GroupDMRow).
+bool touch_open_conversation(u64 channel) noexcept;
+#endif
 Utf8View without_prefix(const Utf8View& value, char prefix) noexcept;
 __declspec(noinline) void menus_close(ApplicationSearch& s) noexcept;
 __declspec(noinline) void suggestions_open(ApplicationSearch& s) noexcept;
@@ -209,5 +294,5 @@ bool scroll_write(void* opaque, u64 key, double offset, bool* changed) noexcept;
 bool row_unavailable(const ApplicationSearch&, u32, const ChannelRecord** channel) noexcept;
 bool row_access_check(const ApplicationSearch&, u32, const ChannelRecord* channel) noexcept;
 
-} // namespace search_detail
-} // namespace maicord::app_detail
+}
+}

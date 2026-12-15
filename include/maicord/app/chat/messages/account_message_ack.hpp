@@ -8,4 +8,4 @@ inline constexpr u64 kMessageAckRouteId = 0x4D534741434B0001ull;
 // REST owner copies it synchronously; no view or second large body is retained.
 RestClientSubmitResult account_message_ack_submit(RestClient* rest,
     u64 channel_id, u64 message_id, ConstSlice<u8> body, u64 request_id) noexcept;
-} // namespace maicord
+}

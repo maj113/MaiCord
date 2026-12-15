@@ -34,7 +34,6 @@ struct HeaderUi {
 // Zero-filled in the PE (.bss), as the stream card: the entrance is reset with its scope before it ticks.
 HeaderUi header{.card = {{.entrance = {.style = {0, UiMotionCurve::linear}}}}};
 
-// Sign-in, settings, popups and modal surfaces own the pointer.
 bool blocked() noexcept {
     return !g_app.account_ui || g_app.login.visible || g_app.popup_scene.active || g_app.text_form ||
            g_app.image_viewer.scene.active || application_settings_active() ||
@@ -46,8 +45,7 @@ void close_card() noexcept {
         ui_hover_card_close(&header.card);
         application_repaint();
     }
-    if (g_app.renderer.names_card_scene == &header.card)
-        g_app.renderer.names_card_scene = nullptr;
+    if (g_app.renderer.names_card_scene == &header.card) g_app.renderer.names_card_scene = nullptr;
 }
 // Callers make sure g_app.account_ui is set.
 bool current_identity(UiPrivateHeaderIdentity* identity) noexcept {
@@ -64,8 +62,7 @@ bool project(u64 now) noexcept {
     auto& ui = *g_app.account_ui;
     const auto* user = user_store_find(ui.user_store, header.user);
     const auto* appearance = user_appearance_find(ui.user_store.appearance, header.user);
-    if (!user || (appearance && appearance->system))
-        return false;
+    if (!user || (appearance && appearance->system)) return false;
     const Utf8View display = user_store_name(ui.user_store, *user);
     UiNamesCardContent content{};
     content.username = user_store_username(ui.user_store, *user);
@@ -75,14 +72,11 @@ bool project(u64 now) noexcept {
         const GuildRecord& guild = ui.chat_state.guilds[ui.chat_state.guild_order[g]];
         const auto* member = guild_member_store_find(ui.guild_member_store, guild.id, header.user);
         const Utf8View nickname = member ? guild_member_store_nickname(*member) : Utf8View{};
-        if (!nickname.bytes || utf8_equal(nickname, display))
-            continue;
+        if (!nickname.bytes || utf8_equal(nickname, display)) continue;
         u32 row = 0;
-        while (row < content.row_count && !utf8_equal(content.rows[row].nickname, nickname))
-            ++row;
+        while (row < content.row_count && !utf8_equal(content.rows[row].nickname, nickname)) ++row;
         if (row == content.row_count) {
-            if (row == kUiNamesCardRows)
-                continue;
+            if (row == kUiNamesCardRows) continue;
             content.rows[content.row_count++].nickname = nickname;
         }
         auto& r = content.rows[row];
@@ -90,15 +84,13 @@ bool project(u64 now) noexcept {
             const u32 icon = r.server_count;
             const bool picture = guild.icon_variant && chat_state_store_guild_icon_hash(guild).bytes;
             r.icons[icon] = picture ? media_asset_guild_icon(guild.id, guild.icon_variant, false) : MediaAssetKey{};
-            // A server without a picture shows its name's first character.
             const Utf8View name = chat_state_store_guild_name(ui.chat_state, guild);
             const auto first = name.bytes ? utf8_decode_one(name.data, name.bytes) : Utf8DecodeResult{};
             r.initials[icon] = {name.data, first.valid ? first.width : 0u};
         }
         ++r.server_count;
     }
-    if (!content.row_count)
-        return false;
+    if (!content.row_count) return false;
     const u32 revision = header.card.revision;
     if (!ui_names_card_show(&header.card, header.user, content, header.anchor, application_viewport_dips(), now,
                             application_reduced_motion(), &ui.text_measure_cache)) {
@@ -106,8 +98,7 @@ bool project(u64 now) noexcept {
         return false;
     }
     g_app.renderer.names_card_scene = &header.card;
-    if (revision != header.card.revision)
-        application_repaint();
+    if (revision != header.card.revision) application_repaint();
     return true;
 }
 bool focused_identity() noexcept {
@@ -122,11 +113,10 @@ void open_card(const UiPrivateHeaderIdentity& identity, u64 now) noexcept {
     header.leave_ms = 0;
     project(now);
 }
-} // namespace
+}
 
 void application_private_header_pump() noexcept {
     if (g_app.account_ui) {
-        // Focus shows the popout as hover does and releases it with a grace when focus moves on.
         const u64 now = clock_monotonic_milliseconds();
         UiPrivateHeaderIdentity identity{};
         if (focused_identity() && !blocked()) {
@@ -138,14 +128,11 @@ void application_private_header_pump() noexcept {
             }
         } else if (header.by_focus) {
             header.by_focus = false;
-            if (!header.card.active)
-                header.user = 0;
-            else if (!header.leave_ms)
-                header.leave_ms = now;
+            if (!header.card.active) header.user = 0;
+            else if (!header.leave_ms) header.leave_ms = now;
         }
     }
-    if (!header.card.active && !header.user)
-        return;
+    if (!header.card.active && !header.user) return;
     if (blocked() || g_app.account_ui->chat_state.selected_channel_id != header.channel_id) {
         close_card();
         return;
@@ -155,22 +142,23 @@ void application_private_header_pump() noexcept {
         close_card();
         return;
     }
-    if (header.card.active && ui_names_card_tick(&header.card, now, application_reduced_motion()))
+    // A running entrance draws every display frame, also one its spring holds at the same value.
+    if (header.card.active &&
+        (ui_names_card_tick(&header.card, application_motion_now_ms(), application_reduced_motion()) ||
+         ui_names_card_next_wake(header.card, application_reduced_motion())))
         application_repaint();
 }
 
 u64 application_private_header_next_wake() noexcept {
     u64 wake = 0;
-    if (header.card.active && header.leave_ms)
-        wake = earliest_deadline(wake, header.leave_ms + kCloseMs);
+    if (header.card.active && header.leave_ms) wake = earliest_deadline(wake, header.leave_ms + kCloseMs);
     if (header.card.active)
         wake = earliest_deadline(wake, ui_names_card_next_wake(header.card, application_reduced_motion()));
     return wake;
 }
 
 bool application_private_header_window_event(const WindowEvent& event) noexcept {
-    if (!g_app.account_ui)
-        return false;
+    if (!g_app.account_ui) return false;
     if (event.type == EventType::pointer_leave) {
         if (header.card.active && !header.leave_ms && !header.by_focus)
             header.leave_ms = clock_monotonic_milliseconds();
@@ -180,24 +168,21 @@ bool application_private_header_window_event(const WindowEvent& event) noexcept 
         close_card();
         return false;
     }
-    const bool move = event.type == EventType::pointer_move, cursor = event.type == EventType::cursor_query;
+    const bool move = event.type == EventType::pointer_move;
+    const bool cursor = window_event_sent(EventType::cursor_query) && event.type == EventType::cursor_query;
     const bool press = input_press(event);
-    if (!move && !cursor && !press && !input_release(event))
-        return false;
+    if (!move && !cursor && !press && !input_release(event)) return false;
     if (blocked()) {
-        if (header.card.active)
-            close_card();
+        if (header.card.active) close_card();
         return false;
     }
     UiPoint point{};
-    if (!client_event_dip(event, &point))
-        return false;
+    if (!client_event_dip(event, &point)) return false;
     const bool over_card = ui_hover_card_contains(header.card, point.x, point.y);
     UiPrivateHeaderIdentity identity{};
     const bool over = !over_card && identity_at(point.x, point.y, &identity);
     if (cursor) {
-        if (over)
-            application_set_cursor(ui_action_cursor(true));
+        if (over) application_set_cursor(ui_action_cursor(true));
         return over;
     }
     if (move) {
@@ -208,13 +193,12 @@ bool application_private_header_window_event(const WindowEvent& event) noexcept 
         }
         if (over) {
             header.leave_ms = 0;
-            if (header.user != identity.user)
-                open_card(identity, now);
+            if (header.user != identity.user) open_card(identity, now);
         } else if (header.card.active && !header.leave_ms && !header.by_focus) {
             header.leave_ms = now;
             application_request_frame();
         } else if (!header.card.active) {
-            header.user = 0; // Nothing to show: look again on the next visit.
+            header.user = 0;
         }
         return false;
     }
@@ -226,24 +210,19 @@ bool application_private_header_window_event(const WindowEvent& event) noexcept 
     }
     return over_card;
 }
-bool application_private_header_focused() noexcept {
-    return g_app.account_ui && focused_identity();
-}
+bool application_private_header_focused() noexcept { return g_app.account_ui && focused_identity(); }
 
 bool application_private_header_activate() noexcept {
     UiPrivateHeaderIdentity identity{};
-    if (!g_app.account_ui || !current_identity(&identity))
-        return false;
+    if (!g_app.account_ui || !current_identity(&identity)) return false;
     close_card();
     return application_profile_view_full(identity.user, identity.avatar);
 }
 
 void application_private_header_popout(bool show) noexcept {
     UiPrivateHeaderIdentity identity{};
-    if (!show)
-        close_card();
-    else if (!blocked() && current_identity(&identity))
-        open_card(identity, clock_monotonic_milliseconds());
+    if (!show) close_card();
+    else if (!blocked() && current_identity(&identity)) open_card(identity, clock_monotonic_milliseconds());
 }
 
 void application_private_header_access(UiAccessWidgetInfo* info) noexcept {
@@ -260,8 +239,7 @@ void application_private_header_access(UiAccessWidgetInfo* info) noexcept {
                                                      {text, 512});
         // A group name or nickname is returned in place: take it into the buffer either way.
         used = utf8_truncated_length(title, 512);
-        if (title.data != text)
-            copy_bytes(text, title.data, used);
+        if (title.data != text) copy_bytes(text, title.data, used);
     }
     constexpr auto suffix = utf8_literal(", view profile");
     copy_bytes(text + used, suffix.data, suffix.bytes);
@@ -273,4 +251,4 @@ void application_private_header_access(UiAccessWidgetInfo* info) noexcept {
     info->item = kPrivateHeaderAccessItem;
     info->leaf = true;
 }
-} // namespace maicord::app_detail
+}

@@ -41,4 +41,4 @@ Utf8View poll_draft_issue_text(PollDraftIssue) noexcept;
 // Borrows the draft's text. A custom emoji is written as <:name:id> or
 // <a:name:id>; anything else is sent as a Unicode emoji name.
 bool poll_draft_build(const PollDraft&, PollCreate*) noexcept;
-} // namespace maicord
+}

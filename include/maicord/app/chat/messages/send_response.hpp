@@ -36,4 +36,4 @@ Utf8View message_send_rejection_system_notice(ApiRejection rejection) noexcept;
 // snowflake-ordered local id (unique per sequence).
 MessageInput message_send_rejection_notice_input(u64 channel_id, Utf8View text, u64 now_unix_ms,
                                                  u32 sequence) noexcept;
-} // namespace maicord
+}

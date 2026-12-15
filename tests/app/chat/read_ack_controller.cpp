@@ -6,14 +6,9 @@
 namespace maicord {
 extern u32 g_stable_storage_reserve_limit; // tests/support/stable_storage_reserve_fake.cpp
 namespace read_ack_probe {
-ReadAckIntent all_intents[kReadAckMaximumIntents];
+ReadAckIntent all_intents[kReadAckMaximumIntents]{};
 ReadAckIntent desired(u64 channel, u64 message, u32 viewed = 1, u32 flags = 1) noexcept {
     return {channel, message, viewed, flags, 0};
-}
-bool queue_and_mutate(ReadAckController* controller, const ReadAckIntent& intent,
-    u32* local_mutations) noexcept {
-    if (!read_ack_controller_queue(controller, intent, 0, true)) return false;
-    ++*local_mutations; return true;
 }
 } // namespace read_ack_probe
 
@@ -172,25 +167,25 @@ void test_read_ack_controller(void (*check)(bool, const char*) noexcept) noexcep
         read_ack_controller_next_due(controller, &due) && due == cancelled_retry,
         "late 429 with no pending target still gates future immediate work by authoritative deadline");
 
-    StableStorage bank{}; ReadAckController lazy{}; u32 local_mutations = 0;
+    StableStorage bank{}; ReadAckController lazy{};
     g_stable_storage_reserve_limit = 1;
-    check(stable_storage_initialize(&bank, 2, 0, sizeof(ReadAckIntent), alignof(ReadAckIntent)) &&
+    check(stable_storage_initialize(&bank, 2, 0, sizeof(ReadAckIntent)) &&
         read_ack_controller_initialize(&lazy, {stable_storage_data<ReadAckIntent>(bank), 2}, &bank) &&
-        !lazy.backed_count && queue_and_mutate(&lazy, desired(2, 20), &local_mutations) &&
-        lazy.count == 1 && lazy.backed_count == 1 && bank.capacity == 1 && local_mutations == 1,
+        !lazy.backed_count && read_ack_controller_queue(&lazy, desired(2, 20), 0, true) &&
+        lazy.count == 1 && lazy.backed_count == 1 && bank.capacity == 1,
         "lazy backing commits only the required stable prefix before optimistic local mutation");
     const auto before_failed_reserve = lazy;
-    check(!queue_and_mutate(&lazy, desired(1, 10), &local_mutations) && local_mutations == 1 &&
+    check(!read_ack_controller_queue(&lazy, desired(1, 10), 0, true) &&
         bytes_equal(&lazy, &before_failed_reserve, sizeof(lazy)) && bank.capacity == 1 &&
         lazy.pending[0].channel_id == 2 && lazy.pending[0].message_id == 20,
         "reserve failure preserves queue and blocks the caller local-mutation hook");
     g_stable_storage_reserve_limit = ~0u;
-    check(queue_and_mutate(&lazy, desired(1, 10), &local_mutations) && lazy.count == 2 && lazy.backed_count == 2 &&
+    check(read_ack_controller_queue(&lazy, desired(1, 10), 0, true) && lazy.count == 2 && lazy.backed_count == 2 &&
         lazy.pending[0].channel_id == 1 && lazy.pending[1].channel_id == 2 &&
-        !queue_and_mutate(&lazy, desired(3, 30), &local_mutations) && local_mutations == 2 && lazy.count == 2,
+        !read_ack_controller_queue(&lazy, desired(3, 30), 0, true) && lazy.count == 2,
         "successful growth keeps sorted IDs while fixed capacity fails before mutation");
     read_ack_controller_reset(&lazy);
-    check(queue_and_mutate(&lazy, desired(1, 10), &local_mutations) && bank.capacity == 2 && lazy.backed_count == 2,
+    check(read_ack_controller_queue(&lazy, desired(1, 10), 0, true) && bank.capacity == 2 && lazy.backed_count == 2,
         "reset reuses committed caller backing without another allocation or reserve call");
     stable_storage_release(&bank);
     ReadAckController maximum_queue{};

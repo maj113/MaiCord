@@ -34,4 +34,4 @@ void application_scoped_read_release() noexcept;
 void application_scoped_read_superseded(u64 channel_id, u64 latest_action_serial) noexcept;
 void application_scoped_read_individual_result(u64 channel_id, u64 action_serial, bool success,
                                                bool retry) noexcept;
-} // namespace maicord::app_detail
+}
