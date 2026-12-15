@@ -311,7 +311,11 @@ bool activate(const UiSettingsTarget& target, bool reverse, bool picker, u32 sel
         const bool result = application_theme_page_activate(binding, request.selected_choice, save);
         if (save) return settled(*settings, result);
         project(*settings);
-        return update_scene(*settings, settings->scene.viewport) && application_request_frame() && result;
+        const bool updated = update_scene(*settings, settings->scene.viewport);
+        // A drag's first change can turn a flat theme into the custom gradient, which builds the scene again: the drag
+        // goes on over the rebuilt slider.
+        if (settings->slider_dragging) settings->slider_generation = settings->scene.widgets.generation;
+        return updated && application_request_frame() && result;
     }
 #endif
     if (bool result = false; binding != SettingBinding::game_detection &&
