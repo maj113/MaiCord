@@ -22,7 +22,6 @@ struct AdmissionCapture {
     u32 candidate_calls, active_calls, candidate_count, active_count;
     bool reject_candidate, reject_active;
 };
-// The gateway path: decode one dispatch record, then apply it to the store.
 RelationshipStoreResult apply_event(RelationshipStore* store, RelationshipEvent event, Utf8View input,
                                     Slice<u32> scratch) noexcept {
     RelationshipMutation mutation{};
@@ -71,7 +70,7 @@ bool capture(void* opaque, const GatewayClientEvent& event, ConstSlice<u8> paylo
 }
 struct Producer {
     GatewayClientMailbox* mailbox;
-    HANDLE space, cancel, notification, entered;
+    HANDLE space, notification, entered;
     GatewayClientEvent event;
     ConstSlice<u8> payload;
     u64 deadline;
@@ -80,25 +79,25 @@ struct Producer {
 DWORD WINAPI producer(void* opaque) noexcept {
     auto& task = *static_cast<Producer*>(opaque);
     SetEvent(task.entered);
-    task.published = gateway_mailbox_publish(task.mailbox, task.space, task.cancel, task.notification,
-        task.deadline, task.event, task.payload);
+    task.published = gateway_mailbox_publish(task.mailbox, task.space, task.notification, task.deadline, task.event,
+        task.payload);
     return 0;
 }
 void test_backpressure(void (*check)(bool, const char*) noexcept) noexcept {
     auto* mailbox = static_cast<GatewayClientMailbox*>(VirtualAlloc(nullptr, sizeof(GatewayClientMailbox), MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE));
     auto* body = static_cast<u8*>(VirtualAlloc(nullptr, kGatewayClientDispatchPayloadCapacity, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE));
-    HANDLE space = CreateEventW(nullptr, FALSE, FALSE, nullptr), cancel = CreateEventW(nullptr, TRUE, FALSE, nullptr),
-        notification = CreateEventW(nullptr, FALSE, FALSE, nullptr), entered = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+    HANDLE space = CreateEventW(nullptr, FALSE, FALSE, nullptr), notification = CreateEventW(nullptr, FALSE, FALSE, nullptr),
+        entered = CreateEventW(nullptr, TRUE, FALSE, nullptr);
     struct Cleanup {
-        void* mailbox; void* body; HANDLE space, cancel, notification, entered;
+        void* mailbox; void* body; HANDLE space, notification, entered;
         ~Cleanup() noexcept {
             if (entered) CloseHandle(entered); if (notification) CloseHandle(notification);
-            if (cancel) CloseHandle(cancel); if (space) CloseHandle(space);
+            if (space) CloseHandle(space);
             if (body) VirtualFree(body, 0, MEM_RELEASE); if (mailbox) VirtualFree(mailbox, 0, MEM_RELEASE);
         }
-    } cleanup{mailbox, body, space, cancel, notification, entered};
-    check(mailbox && body && space && cancel && notification && entered, "friends Gateway: bounded real-mailbox fixture and control handles allocate");
-    if (!mailbox || !body || !space || !cancel || !notification || !entered) return;
+    } cleanup{mailbox, body, space, notification, entered};
+    check(mailbox && body && space && notification && entered, "friends Gateway: bounded real-mailbox fixture and control handles allocate");
+    if (!mailbox || !body || !space || !notification || !entered) return;
     GatewayClientEvent event{};
     event.kind = GatewayClientEventKind::dispatch;
     const u8 byte = 0x5A;
@@ -109,7 +108,7 @@ void test_backpressure(void (*check)(bool, const char*) noexcept) noexcept {
     };
     bool filled = true;
     for (u32 i = 0; i < kGatewayClientEventCapacity; ++i) filled = spsc_mailbox_push(mailbox, event, {}).ok() && filled;
-    Producer task{mailbox, space, cancel, notification, entered, event, {&byte, 1}};
+    Producer task{mailbox, space, notification, entered, event, {&byte, 1}};
     HANDLE thread = start(&task);
     check(filled && thread && WaitForSingleObject(entered, 1000) == WAIT_OBJECT_0 && WaitForSingleObject(thread, 20) == WAIT_TIMEOUT,
         "friends Gateway: actual producer blocks on descriptor capacity without dropping a record");
@@ -120,12 +119,12 @@ void test_backpressure(void (*check)(bool, const char*) noexcept) noexcept {
     const bool joined = WaitForSingleObject(thread, 3000) == WAIT_OBJECT_0;
     check(joined && task.published && spsc_mailbox_size(*mailbox) == kGatewayClientEventCapacity,
         "friends Gateway: consumer space wakes the real producer and preserves FIFO without capacity drops");
-    if (!joined) { SetEvent(cancel); WaitForSingleObject(thread, 3000); }
+    if (!joined) { gateway_mailbox_cancel(mailbox, space); WaitForSingleObject(thread, 3000); }
     CloseHandle(thread);
     for (u32 i = 0; i < kGatewayClientEventCapacity; ++i) spsc_mailbox_pop(mailbox, &event, {&copied, 1});
     check(copied == byte && !spsc_mailbox_size(*mailbox), "friends Gateway: waited producer payload survives at the FIFO tail");
 
-    secure_clear_bytes(mailbox, sizeof(*mailbox)); ResetEvent(space); ResetEvent(cancel);
+    secure_clear_bytes(mailbox, sizeof(*mailbox)); ResetEvent(space);
     check(spsc_mailbox_push(mailbox, event, {body, kGatewayClientDispatchPayloadCapacity}).ok(),
         "friends Gateway: one event can exhaust the actual bounded payload ring");
     task.published = false;
@@ -137,23 +136,23 @@ void test_backpressure(void (*check)(bool, const char*) noexcept) noexcept {
     const bool payload_joined = WaitForSingleObject(thread, 3000) == WAIT_OBJECT_0;
     check(payload_joined && task.published && spsc_mailbox_payload_used(*mailbox) == 1,
         "friends Gateway: discarding payload ownership releases pressure without losing the next record");
-    if (!payload_joined) { SetEvent(cancel); WaitForSingleObject(thread, 3000); }
+    if (!payload_joined) { gateway_mailbox_cancel(mailbox, space); WaitForSingleObject(thread, 3000); }
     CloseHandle(thread);
 
-    secure_clear_bytes(mailbox, sizeof(*mailbox)); ResetEvent(space); ResetEvent(cancel);
+    secure_clear_bytes(mailbox, sizeof(*mailbox)); ResetEvent(space);
     for (u32 i = 0; i < kGatewayClientEventCapacity; ++i) spsc_mailbox_push(mailbox, event, {});
     task.published = false;
     thread = start(&task);
     check(thread && WaitForSingleObject(entered, 1000) == WAIT_OBJECT_0 && WaitForSingleObject(thread, 20) == WAIT_TIMEOUT,
         "friends Gateway: cancellation fixture starts a blocked real producer");
     if (!thread) return;
-    SetEvent(cancel);
+    gateway_mailbox_cancel(mailbox, space);
     const bool cancelled = WaitForSingleObject(thread, 1000) == WAIT_OBJECT_0;
     check(cancelled && !task.published && spsc_mailbox_size(*mailbox) == kGatewayClientEventCapacity,
         "friends Gateway: stop cancellation wakes blocked publication promptly and preserves existing FIFO ownership");
     if (!cancelled) WaitForSingleObject(thread, 3000);
     CloseHandle(thread);
-    ResetEvent(cancel);
+    mailbox->cancelled = 0;
     spsc_mailbox_pop(mailbox, &event, {&copied, 1});
     SetEvent(space); // Consumer wins before producer enters its wait.
     task.published = false;
@@ -161,22 +160,14 @@ void test_backpressure(void (*check)(bool, const char*) noexcept) noexcept {
     const bool no_lost_wake = thread && WaitForSingleObject(thread, 1000) == WAIT_OBJECT_0;
     check(no_lost_wake && task.published,
         "friends Gateway: space published before the wait cannot be lost at the full-mailbox boundary");
-    if (thread) { if (!no_lost_wake) { SetEvent(cancel); WaitForSingleObject(thread, 3000); } CloseHandle(thread); }
-    ResetEvent(cancel);
-    check(!gateway_mailbox_publish(mailbox, space, cancel, notification, GetTickCount64(), event, {&byte, 1}),
-        "friends Gateway: a full mailbox honors its bounded deadline without a lossy push");
-    // The cancel event is polled once per clock tick, but a set one is never cached: with room available every
-    // publication reports it until it is reset, and a cleared one admits again.
+    if (thread) { if (!no_lost_wake) { gateway_mailbox_cancel(mailbox, space); WaitForSingleObject(thread, 3000); } CloseHandle(thread); }
+    // Nothing caches the flag: with room available every publication after the cancellation reports it.
     secure_clear_bytes(mailbox, sizeof(*mailbox));
-    SetEvent(cancel);
-    check(!gateway_mailbox_publish(mailbox, space, cancel, notification, GetTickCount64() + 1000, event, {&byte, 1}) &&
-              !gateway_mailbox_publish(mailbox, space, cancel, notification, GetTickCount64() + 1000, event, {&byte, 1}) &&
+    gateway_mailbox_cancel(mailbox, space);
+    check(!gateway_mailbox_publish(mailbox, space, notification, GetTickCount64() + 1000, event, {&byte, 1}) &&
+              !gateway_mailbox_publish(mailbox, space, notification, GetTickCount64() + 1000, event, {&byte, 1}) &&
               !spsc_mailbox_size(*mailbox),
-        "friends Gateway: a set cancel event refuses every publication even with room available");
-    ResetEvent(cancel);
-    check(gateway_mailbox_publish(mailbox, space, cancel, notification, GetTickCount64() + 1000, event, {&byte, 1}) &&
-              spsc_mailbox_size(*mailbox) == 1,
-        "friends Gateway: a cleared cancel event admits publication again");
+        "friends Gateway: a cancelled mailbox refuses every publication even with room available");
 }
 } // namespace
 
@@ -184,6 +175,7 @@ void test_relationship_sync(void (*check)(bool, const char*) noexcept) noexcept 
     RelationshipRecord records[8]{}, candidates[8]{};
     RelationshipStore store{};
     u32 scratch[1024]{}, object_scratch[512]{};
+    static char presence_scratch[kGatewayClientDispatchPayloadCapacity];
     check(relationship_store_initialize(&store, {records, 8}), "friends: caller-owned sorted relationship storage initializes");
     RelationshipRecord record{};
     record.user_id = 20; record.type = RelationshipType::friend_; record.presence = RelationshipPresence::online;
@@ -471,7 +463,8 @@ void test_relationship_sync(void (*check)(bool, const char*) noexcept) noexcept 
     check(decode_ready(ready_json) &&
         ready.relationships.kind == JsonValueKind::array && ready.merged_presences.kind == JsonValueKind::object &&
         gateway_client_publish_relationship_snapshot(ready.relationships, ready.merged_presences,
-            {scratch, 1024}, {object_scratch, 512}, 9, 100, capture, &stream).ok() && stream.active.count == 1 &&
+            {scratch, 1024}, {object_scratch, 512}, {presence_scratch, kGatewayClientDispatchPayloadCapacity}, 9, 100,
+            capture, &stream).ok() && stream.active.count == 1 &&
         relationship_store_find(stream.active, 20)->presence == RelationshipPresence::online,
         "friends Gateway: real READY decoder retains relationship and presence fields for atomic typed projection");
     const Utf8View bad_ready[]{
@@ -480,7 +473,8 @@ void test_relationship_sync(void (*check)(bool, const char*) noexcept) noexcept 
     for (const auto input : bad_ready) check(!decode_ready(input),
         "friends Gateway: READY rejects duplicate relationship fields and malformed merged presence shape");
     check(gateway_client_publish_relationship_snapshot({array, 0, JsonValueKind::array}, {merged, 0, JsonValueKind::object},
-        {scratch, 1024}, {object_scratch, 512}, 10, 100, capture, &stream).ok() && stream.completed && stream.active.count == 3 &&
+        {scratch, 1024}, {object_scratch, 512}, {presence_scratch, kGatewayClientDispatchPayloadCapacity}, 10, 100,
+        capture, &stream).ok() && stream.completed && stream.active.count == 3 &&
         relationship_store_find(stream.active, 20)->presence == RelationshipPresence::idle,
         "friends Gateway: pointer-free READY stream commits only after complete relationships and compressed initial presence");
     const auto supplemental_json = utf8_literal(R"({"merged_presences":{"friends":[{"user":{"id":"20"},"status":"dnd"}]}})");
@@ -489,24 +483,26 @@ void test_relationship_sync(void (*check)(bool, const char*) noexcept) noexcept 
     const JsonIndexedDocument supplemental{
         supplemental_json, {scratch, json_scan_structurals_avx1(supplemental_json, {scratch, 1024}).count}};
     check(gateway_relationship_merged_presences(supplemental, {supplemental_json, 0, JsonValueKind::object}, &supplemental_merged).ok() &&
-        gateway_client_publish_friend_presences(supplemental, supplemental_merged, 10, 101, capture, &stream).ok() &&
+        gateway_client_publish_friend_presences(supplemental, supplemental_merged,
+            {presence_scratch, kGatewayClientDispatchPayloadCapacity}, 10, 101, capture, &stream).ok() &&
         !stream.staging && stream.completed && stream.active.count == supplemental_count &&
         relationship_store_find(stream.active, 20)->presence == RelationshipPresence::dnd,
         "friends Gateway: supplemental nested-user presence changes active status without resetting relationships");
     const u32 stream_revision = stream.active.revision;
     stream.fail_after = 3; stream.calls = 0;
     check(!gateway_client_publish_relationship_snapshot({array, 0, JsonValueKind::array}, {}, {scratch, 1024}, {object_scratch, 512},
-        11, 100, capture, &stream).ok() && !stream.completed && stream.active.revision == stream_revision && stream.active.count == 3,
+        {presence_scratch, kGatewayClientDispatchPayloadCapacity}, 11, 100, capture, &stream).ok() && !stream.completed &&
+        stream.active.revision == stream_revision && stream.active.count == 3,
         "friends Gateway: publisher failure after a staged item cannot replace the last complete snapshot");
     stream.fail_after = 0;
-    // A relationship of a type this client does not know is left out of the snapshot rather than failing READY.
     check(gateway_client_publish_relationship_snapshot({bad[1], 0, JsonValueKind::array}, {}, {scratch, 1024}, {object_scratch, 512},
-        12, 100, capture, &stream).ok() && stream.completed && stream.active.count == 1 &&
+        {presence_scratch, kGatewayClientDispatchPayloadCapacity}, 12, 100, capture, &stream).ok() && stream.completed &&
+        stream.active.count == 1 &&
         relationship_store_find(stream.active, 1) && !relationship_store_find(stream.active, 2),
         "friends Gateway: an untypeable relationship is skipped and the snapshot completes");
     GatewayEnvelope envelope{};
     const auto live = utf8_literal(
-        R"({"id":"55","type":3,"since":"2020-09-13T12:26:40.000000+00:00","user":{"id":"55","username":"requester"}})");
+        R"({"id":"55","type":3,"since":"2020-09-13T12:26:40.000000+00:00","user":{"id":"55","username":"requester"},"should_notify":true})");
     envelope.event_name = {utf8_literal("RELATIONSHIP_ADD"), 0, false}; envelope.data = {live, 0, JsonValueKind::object};
     envelope.has_event_name = true; envelope.has_sequence = true; envelope.sequence = 15;
     char payload_storage[512]{}; GatewayClientEvent routed{}; ConstSlice<u8> payload{};
@@ -517,8 +513,8 @@ void test_relationship_sync(void (*check)(bool, const char*) noexcept) noexcept 
     if (payload.count == sizeof(mutation)) gateway_client_relationship_record(payload, &cursor, &mutation);
     check(cursor == sizeof(mutation) && mutation.record.user_id == 55 &&
         mutation.record.type == RelationshipType::incoming && mutation.user.username_bytes == 9 && !mutation.record.stranger_known &&
-        mutation.record.since_ms == 1'600'000'000'000ull,
-        "friends Gateway: typed payload keeps user identity, owned username and since after JSON buffer reuse");
+        mutation.record.since_ms == 1'600'000'000'000ull && mutation.should_notify,
+        "friends Gateway: typed payload keeps user identity, owned username, since and should_notify after JSON buffer reuse");
     test_backpressure(check);
 }
 } // namespace maicord

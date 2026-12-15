@@ -32,8 +32,7 @@ GatewayClientDispatchRouteResult gateway_client_publish_guild_folders(
         result.error = GatewayClientDispatchRouteError::decode;
         return result;
     }
-    if (partial && !present)
-        return result;
+    if (partial && !present) return result;
     GatewayClientEvent event = gateway_dispatch_event(GatewayClientDispatchKind::guild_folders, sequence, now_ms);
     event.has_sequence = has_sequence;
     event.dispatch_payload_bytes = bytes;
@@ -42,4 +41,4 @@ GatewayClientDispatchRouteResult gateway_client_publish_guild_folders(
     return result;
 }
 
-} // namespace maicord
+}

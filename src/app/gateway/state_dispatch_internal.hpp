@@ -93,8 +93,10 @@ struct StateObjectContext {
     bool unicode_emoji_seen;
     bool unicode_emoji_present;
     bool message_request, message_request_seen, spam, spam_seen, safety_warnings_seen;
-    // A guild's join time; the official client reads a guild without one as previewed.
+    // A guild's join time; the official client reads a guild without one as previewed. joined_seconds: the time in
+    // Unix seconds, zero when it does not parse.
     bool joined_at_seen, joined;
+    u32 joined_seconds;
     bool newly_created_seen, newly_created;
 };
 
@@ -201,5 +203,5 @@ bool visit_ready_guild(void* opaque, u32, JsonValue value) noexcept;
 GatewayClientDispatchRouteResult route_thread_sync(const GatewayEnvelope& envelope, Slice<u32> scratch,
     u32 depth, Slice<char> storage, u64 self, GatewayClientEvent* event, ConstSlice<u8>* payload) noexcept;
 
-} // namespace state_dispatch_detail
-} // namespace maicord
+}
+}

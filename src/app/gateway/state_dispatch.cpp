@@ -7,11 +7,9 @@
 #include "maicord/protocol/messages/thread_actions.hpp"
 
 namespace maicord {
-namespace {
-
 // Out of line: a private channel's recipient, nickname and safety-warning contexts would otherwise join the
 // frame of every channel event. The arrays are read through the object's own index.
-__declspec(noinline) GatewayClientDispatchRouteResult route_private_channel_parts(
+static __declspec(noinline) GatewayClientDispatchRouteResult route_private_channel_parts(
     const StateObjectContext& object, u32 maximum_depth, PayloadWriter& writer, GatewayClientEvent* event) noexcept {
     if ((object.mutation.fields & gateway_client_state_field_icon) && object.icon.encoded.bytes) {
         if (!append_icon(&writer, object.icon, &event->state.icon_bytes))
@@ -22,10 +20,8 @@ __declspec(noinline) GatewayClientDispatchRouteResult route_private_channel_part
         RecipientContext context{&writer, object.document, maximum_depth, 0, object.recipient_ids_seen, {}};
         const auto read =
             json_visit_indexed_array(*object.document, recipients, maximum_depth, append_recipient, &context);
-        if (!context.result.ok())
-            return context.result;
-        if (!read.ok())
-            return decode_route(GatewayEventDecodeError::invalid_json);
+        if (!context.result.ok()) return context.result;
+        if (!read.ok()) return decode_route(GatewayEventDecodeError::invalid_json);
         event->state.recipient_count = context.count;
         event->state.recipients_known = true;
     }
@@ -34,10 +30,8 @@ __declspec(noinline) GatewayClientDispatchRouteResult route_private_channel_part
         if (object.nicks.kind == JsonValueKind::array) {
             const auto read = json_visit_indexed_array(*object.document, object.nicks, maximum_depth,
                                                        append_nickname, &context);
-            if (!context.result.ok())
-                return context.result;
-            if (!read.ok())
-                return decode_route(GatewayEventDecodeError::invalid_json);
+            if (!context.result.ok()) return context.result;
+            if (!read.ok()) return decode_route(GatewayEventDecodeError::invalid_json);
         }
         event->state.record_count = context.count;
         event->state.private_nicknames_known = true;
@@ -53,8 +47,7 @@ __declspec(noinline) GatewayClientDispatchRouteResult route_private_channel_part
         if (object.safety_warnings.kind == JsonValueKind::array)
             json_visit_indexed_array(*object.document, object.safety_warnings, maximum_depth, safety_warning_item,
                                      &warning);
-        if (warning.id)
-            flags |= static_cast<u8>(warning.type << kGatewayClientPrivateSafetyShift);
+        if (warning.id) flags |= static_cast<u8>(warning.type << kGatewayClientPrivateSafetyShift);
     }
     if ((flags && !gateway_payload_append(&writer, reinterpret_cast<const char*>(&flags), 1)) ||
         (warning.id && !gateway_payload_append_u64(&writer, warning.id)))
@@ -62,16 +55,15 @@ __declspec(noinline) GatewayClientDispatchRouteResult route_private_channel_part
     return route_error(GatewayClientDispatchRouteError::none);
 }
 
-GatewayClientDispatchRouteResult route_channel_object(const StateObjectContext& object, u32 maximum_depth,
-                                                      PayloadWriter& writer, GatewayClientEvent* event,
-                                                      bool channel_create, bool channel_update,
-                                                      bool channel_delete) noexcept {
+static GatewayClientDispatchRouteResult route_channel_object(const StateObjectContext& object, u32 maximum_depth,
+                                                             PayloadWriter& writer, GatewayClientEvent* event,
+                                                             bool channel_create, bool channel_update,
+                                                             bool channel_delete) noexcept {
     const bool private_channel = object.mutation.type == 1 || object.mutation.type == 3;
     const u16 required = gateway_client_state_field_id | gateway_client_state_field_type |
                          (private_channel ? 0 : gateway_client_state_field_guild_id);
-    if ((object.mutation.fields & required) != required) {
+    if ((object.mutation.fields & required) != required)
         return decode_route(GatewayEventDecodeError::missing_required_field);
-    }
     if (private_channel && (object.mutation.guild_id != 0 || object.mutation.parent_id != 0 ||
                             object.permission_overwrites_seen))
         return decode_route(GatewayEventDecodeError::invalid_data);
@@ -79,39 +71,32 @@ GatewayClientDispatchRouteResult route_channel_object(const StateObjectContext& 
                                           : (channel_update ? GatewayClientDispatchKind::channel_update
                                                             : GatewayClientDispatchKind::channel_delete);
     if ((object.mutation.fields & gateway_client_state_field_name) != 0 && !object.name_null &&
-        !append_name(&writer, object.name, &event->state.name_bytes)) {
+        !append_name(&writer, object.name, &event->state.name_bytes))
         return route_error(GatewayClientDispatchRouteError::payload_capacity);
-    }
     if (private_channel && !channel_delete) {
         const auto parts = route_private_channel_parts(object, maximum_depth, writer, event);
-        if (!parts.ok())
-            return parts;
+        if (!parts.ok()) return parts;
     }
     if (!channel_delete && object.permission_overwrites_seen) {
         const GatewayEventDecodeResult appended = append_overwrite_array(
             object.permission_overwrites, maximum_depth, &writer, &event->state.overwrite_count, *object.document);
-        if (!appended.ok())
-            return append_failure(appended.error);
+        if (!appended.ok()) return append_failure(appended.error);
     }
     return route_error(GatewayClientDispatchRouteError::none);
 }
-
-} // namespace
 
 GatewayClientDispatchRouteResult gateway_client_route_channel_create(
     JsonValue data, Slice<u32> structural_scratch, u32 maximum_depth, Slice<char> storage,
     u64 self_user_id, GatewayClientEvent* event, ConstSlice<u8>* payload) noexcept {
     StateObjectContext object;
     const auto decoded = decode_state_object(data, structural_scratch, maximum_depth, &object, true);
-    if (!decoded.ok())
-        return decode_route(decoded.error);
+    if (!decoded.ok()) return decode_route(decoded.error);
     hydrate_self_member(&object, self_user_id);
     PayloadWriter writer{storage, 0};
     event->state = object.mutation;
     auto routed = route_channel_object(object, maximum_depth, writer, event, true, false, false);
     routed.payload_overflow = !routed.ok() && writer.overflow;
-    if (routed.ok())
-        *payload = {reinterpret_cast<const u8*>(writer.output.data), writer.used};
+    if (routed.ok()) *payload = {reinterpret_cast<const u8*>(writer.output.data), writer.used};
     return routed;
 }
 
@@ -120,8 +105,7 @@ GatewayClientDispatchRouteResult gateway_client_route_private_channel(
     GatewayClientEvent* event, ConstSlice<u8>* payload) noexcept {
     StateObjectContext object;
     const auto decoded = decode_state_object(data, structural_scratch, maximum_depth, &object, true);
-    if (!decoded.ok())
-        return decode_route(decoded.error);
+    if (!decoded.ok()) return decode_route(decoded.error);
     if (object.mutation.type != 1 && object.mutation.type != 3)
         return decode_route(GatewayEventDecodeError::invalid_data);
     reset_value(event);
@@ -129,48 +113,39 @@ GatewayClientDispatchRouteResult gateway_client_route_private_channel(
     event->state = object.mutation;
     PayloadWriter writer{storage, 0};
     const auto routed = route_channel_object(object, maximum_depth, writer, event, true, false, false);
-    if (!routed.ok())
-        return routed;
+    if (!routed.ok()) return routed;
     *payload = {reinterpret_cast<const u8*>(storage.data), writer.used};
     event->dispatch_payload_bytes = writer.used;
     return routed;
 }
 
-namespace {
-
 // The branches of route_state_dispatch that visit nested arrays or decode a second object, out of line so
 // their index and context locals do not join the frame of every state event. They read through the event's index.
-__declspec(noinline) GatewayClientDispatchRouteResult route_guild_emojis(
+static __declspec(noinline) GatewayClientDispatchRouteResult route_guild_emojis(
     StateObjectContext& object, u32 maximum_depth, PayloadWriter& writer, GatewayClientEvent* event) noexcept {
-    if ((object.mutation.fields & gateway_client_state_field_guild_id) == 0 || !object.emojis_seen) {
+    if ((object.mutation.fields & gateway_client_state_field_guild_id) == 0 || !object.emojis_seen)
         return decode_route(GatewayEventDecodeError::missing_required_field);
-    }
     const GatewayEventDecodeResult appended =
         append_emoji_array(object.emojis, maximum_depth, &writer, &event->state.emoji_count,
                            &event->state.emoji_role_count, *object.document);
-    if (!appended.ok())
-        return append_failure(appended.error);
+    if (!appended.ok()) return append_failure(appended.error);
     event->state.emojis_known = true;
     event->dispatch_kind = GatewayClientDispatchKind::guild_emojis_update;
     return route_error(GatewayClientDispatchRouteError::none);
 }
 
-__declspec(noinline) GatewayClientDispatchRouteResult route_role_object(
+static __declspec(noinline) GatewayClientDispatchRouteResult route_role_object(
     StateObjectContext& object, bool role_create, bool role_delete, u32 maximum_depth,
     PayloadWriter& writer, GatewayClientEvent* event) noexcept {
-    if ((object.mutation.fields & gateway_client_state_field_guild_id) == 0) {
+    if ((object.mutation.fields & gateway_client_state_field_guild_id) == 0)
         return decode_route(GatewayEventDecodeError::missing_required_field);
-    }
     if (role_delete) {
-        if ((object.mutation.fields & gateway_client_state_field_id) == 0) {
+        if ((object.mutation.fields & gateway_client_state_field_id) == 0)
             return decode_route(GatewayEventDecodeError::missing_required_field);
-        }
         event->dispatch_kind = GatewayClientDispatchKind::guild_role_delete;
         return route_error(GatewayClientDispatchRouteError::none);
     }
-    if (!object.role_seen) {
-        return decode_route(GatewayEventDecodeError::missing_required_field);
-    }
+    if (!object.role_seen) return decode_route(GatewayEventDecodeError::missing_required_field);
     StateObjectContext role;
     const GatewayEventDecodeResult role_decoded =
         decode_state_object(object.role, {}, maximum_depth, &role, false, object.document);
@@ -184,32 +159,27 @@ __declspec(noinline) GatewayClientDispatchRouteResult route_role_object(
     event->state.guild_id = object.mutation.guild_id;
     event->state.fields |= gateway_client_state_field_guild_id;
     if ((role.mutation.fields & gateway_client_state_field_name) != 0 &&
-        !append_name(&writer, role.name, &event->state.name_bytes)) {
+        !append_name(&writer, role.name, &event->state.name_bytes))
         return route_error(GatewayClientDispatchRouteError::payload_capacity);
-    }
     event->dispatch_kind = role_create ? GatewayClientDispatchKind::guild_role_create
                                        : GatewayClientDispatchKind::guild_role_update;
     return route_error(GatewayClientDispatchRouteError::none);
 }
 
 // `data` is the event's data, which object.document holds.
-__declspec(noinline) GatewayClientDispatchRouteResult route_member_update(
+static __declspec(noinline) GatewayClientDispatchRouteResult route_member_update(
     JsonValue data, StateObjectContext& object, u32 maximum_depth, u64 self_user_id, PayloadWriter& writer,
     bool* handled, GatewayClientEvent* event) noexcept {
-    if ((object.mutation.fields & gateway_client_state_field_guild_id) == 0 || self_user_id == 0) {
+    if ((object.mutation.fields & gateway_client_state_field_guild_id) == 0 || self_user_id == 0)
         return decode_route(GatewayEventDecodeError::missing_required_field);
-    }
     MemberIdentity identity{};
     if (!member_identity(*object.document, data, maximum_depth, &identity) ||
         (!identity.user_id_seen && !identity.user_seen) ||
-        (identity.user_id_seen && identity.user_seen && identity.user_id != identity.nested_id)) {
+        (identity.user_id_seen && identity.user_seen && identity.user_id != identity.nested_id))
         return decode_route(GatewayEventDecodeError::invalid_data);
-    }
     const u64 member_id = identity.user_id_seen ? identity.user_id : identity.nested_id;
     if (member_id != self_user_id) {
         event->dispatch_kind = GatewayClientDispatchKind::unknown;
-        // Non-self metadata belongs to the bounded member hydration route,
-        // while the self route above retains its permission-role authority.
         *handled = false;
         return route_error(GatewayClientDispatchRouteError::none);
     }
@@ -222,10 +192,8 @@ __declspec(noinline) GatewayClientDispatchRouteResult route_member_update(
         !object.roles_seen ? GatewayEventDecodeResult{}
                            : append_snowflake_array(object.roles, maximum_depth, &writer, &role_count,
                                                     kGatewayGuildRoleMaximum, *object.document);
-    if (!roles.ok())
-        return append_failure(roles.error);
-    if (object.roles_seen)
-        event->state.member_role_flags = gateway_client_member_roles_known;
+    if (!roles.ok()) return append_failure(roles.error);
+    if (object.roles_seen) event->state.member_role_flags = gateway_client_member_roles_known;
     event->state.id = member_id;
     event->state.fields |= gateway_client_state_field_id;
     event->state.member_role_count = role_count;
@@ -237,7 +205,7 @@ __declspec(noinline) GatewayClientDispatchRouteResult route_member_update(
 // Every part of the guild is read through object.document: nothing writes to an index while they are read. READY's
 // merged members lie outside the guild: they are read through `frame` (READY's document), else scanned into the
 // part of `structural_scratch` behind object.document's index.
-__declspec(noinline) GatewayClientDispatchRouteResult route_guild_object(
+static __declspec(noinline) GatewayClientDispatchRouteResult route_guild_object(
     StateObjectContext& object, Slice<u32> structural_scratch, const JsonIndexedDocument* frame, u32 maximum_depth,
     u64 self_user_id, JsonValue ready_members, bool ready_guild, bool guild_create, bool guild_update, bool largest,
     PayloadWriter& writer, GatewayClientEvent* event) noexcept {
@@ -264,6 +232,8 @@ __declspec(noinline) GatewayClientDispatchRouteResult route_guild_object(
         static_cast<u16>(~(guild_settings_self_timeout | guild_settings_self_member |
                            guild_settings_self_quarantine));
     event->state.self_member = 0;
+    // Only GUILD_CREATE (and READY's guilds) carries the join time.
+    event->state.guild_join_seconds = guild_create ? object.joined_seconds : 0;
     constexpr u16 guild_required = gateway_client_state_field_name | gateway_client_state_field_owner_id;
     if (((guild_create && !unavailable) || guild_update) &&
         ((object.mutation.fields & guild_required) != guild_required || !object.roles_seen)) {
@@ -280,20 +250,17 @@ __declspec(noinline) GatewayClientDispatchRouteResult route_guild_object(
                 (object.threads_seen ? 1u << 10 : 0));
     }
     if ((object.mutation.fields & gateway_client_state_field_name) != 0 &&
-        !append_name(&writer, object.name, &event->state.name_bytes)) {
+        !append_name(&writer, object.name, &event->state.name_bytes))
         return route_error(GatewayClientDispatchRouteError::payload_capacity);
-    }
     if ((object.mutation.fields & gateway_client_state_field_icon) != 0 && object.icon.encoded.bytes != 0 &&
-        !append_icon(&writer, object.icon, &event->state.icon_bytes)) {
+        !append_icon(&writer, object.icon, &event->state.icon_bytes))
         return route_error(GatewayClientDispatchRouteError::payload_capacity);
-    }
     // The banner follows the icon: guild_banner is 1 + its bytes (1: null).
     if (object.banner_seen && (guild_create || guild_update)) {
         u8 bytes = 0;
         const u32 mark = writer.used;
         if (object.banner.encoded.bytes != 0 && !append_icon(&writer, object.banner, &bytes)) {
-            if (writer.overflow)
-                return route_error(GatewayClientDispatchRouteError::payload_capacity);
+            if (writer.overflow) return route_error(GatewayClientDispatchRouteError::payload_capacity);
             writer.used = mark; // An oversized or undecodable hash is dropped.
         } else {
             event->state.guild_banner = static_cast<u8>(1u + bytes);
@@ -306,8 +273,7 @@ __declspec(noinline) GatewayClientDispatchRouteResult route_guild_object(
             return route_error(GatewayClientDispatchRouteError::payload_capacity);
         GatewayEventDecodeResult appended =
             append_role_array(object.roles, maximum_depth, &writer, &event->state.role_count, document);
-        if (!appended.ok())
-            return append_failure(appended.error, 4);
+        if (!appended.ok()) return append_failure(appended.error, 4);
         bool self_found = false;
         if (guild_create && object.members_seen) {
             const u32 used = document.structurals.data == structural_scratch.data ? document.structurals.count : 0;
@@ -315,8 +281,7 @@ __declspec(noinline) GatewayClientDispatchRouteResult route_guild_object(
                                                                  structural_scratch.count - used},
                                                 maximum_depth, self_user_id, &writer, &event->state.member_role_count,
                                                 &event->state, &self_found, members_document);
-            if (!appended.ok())
-                return append_failure(appended.error, 5);
+            if (!appended.ok()) return append_failure(appended.error, 5);
         }
         // A guild without a join time reads as previewed (lurked).
         if (guild_create && !ready_guild && !self_found && object.joined_at_seen && !object.joined) {
@@ -378,13 +343,13 @@ __declspec(noinline) GatewayClientDispatchRouteResult route_guild_object(
     return route_error(GatewayClientDispatchRouteError::none);
 }
 
-GatewayClientDispatchRouteResult route_state_dispatch(const GatewayEnvelope& envelope,
-                                                      Slice<u32> structural_scratch, u32 maximum_depth,
-                                                      Slice<char> payload_scratch, u64 self_user_id,
-                                                      GatewayClientEvent* event, ConstSlice<u8>* payload,
-                                                      bool* handled, bool* overflowed,
-                                                      JsonValue ready_members = {},
-                                                      const JsonIndexedDocument* frame = nullptr) noexcept {
+static GatewayClientDispatchRouteResult route_state_dispatch(const GatewayEnvelope& envelope,
+                                                             Slice<u32> structural_scratch, u32 maximum_depth,
+                                                             Slice<char> payload_scratch, u64 self_user_id,
+                                                             GatewayClientEvent* event, ConstSlice<u8>* payload,
+                                                             bool* handled, bool* overflowed,
+                                                             JsonValue ready_members = {},
+                                                             const JsonIndexedDocument* frame = nullptr) noexcept {
     const u32 event_index =
         skim_member_index<"READY_GUILD", "THREAD_LIST_SYNC", "THREAD_MEMBER_UPDATE", "GUILD_CREATE", "GUILD_UPDATE",
                           "GUILD_DELETE", "THREAD_CREATE", "CHANNEL_CREATE", "CHANNEL_UPDATE", "THREAD_UPDATE",
@@ -426,9 +391,7 @@ GatewayClientDispatchRouteResult route_state_dispatch(const GatewayEnvelope& env
     *handled = guild_create || guild_update || guild_delete || channel_create || channel_update ||
                channel_delete || role_create || role_update || role_delete || member_update ||
                guild_emojis_update;
-    if (!*handled) {
-        return route_error(GatewayClientDispatchRouteError::none);
-    }
+    if (!*handled) return route_error(GatewayClientDispatchRouteError::none);
 
     StateObjectContext object;
     // The frame's index (when the caller has it intact) covers the data: the object needs no scan of its own. The
@@ -438,10 +401,8 @@ GatewayClientDispatchRouteResult route_state_dispatch(const GatewayEnvelope& env
                             channel_create || channel_update || channel_delete, frame);
     // READY can grow its nested index and retry this record: it keeps the scan/read codes. The other state
     // and receipt routes keep their established error contract.
-    if (!decoded.ok())
-        return ready_guild ? route_decode_error(decoded) : decode_route(decoded.error);
-    if (channel_create || channel_update)
-        hydrate_self_member(&object, self_user_id);
+    if (!decoded.ok()) return ready_guild ? route_decode_error(decoded) : decode_route(decoded.error);
+    if (channel_create || channel_update) hydrate_self_member(&object, self_user_id);
     if ((guild_create || guild_update) && object.properties_seen) {
         StateObjectContext properties;
         const GatewayEventDecodeResult property_decoded = decode_state_object(
@@ -470,8 +431,7 @@ GatewayClientDispatchRouteResult route_state_dispatch(const GatewayEnvelope& env
             ? gateway_client_channel_new_thread : 0;
 
     GatewayClientDispatchRouteResult routed = route_error(GatewayClientDispatchRouteError::none);
-    if (guild_emojis_update)
-        routed = route_guild_emojis(object, maximum_depth, writer, event);
+    if (guild_emojis_update) routed = route_guild_emojis(object, maximum_depth, writer, event);
     else if (role_create || role_update || role_delete)
         routed = route_role_object(object, role_create, role_delete, maximum_depth, writer, event);
     else if (member_update)
@@ -482,13 +442,10 @@ GatewayClientDispatchRouteResult route_state_dispatch(const GatewayEnvelope& env
     else
         routed = route_channel_object(object, maximum_depth, writer, event, channel_create, channel_update,
                                       channel_delete);
-    if (!routed.ok())
-        return routed;
+    if (!routed.ok()) return routed;
     *payload = ConstSlice<u8>{reinterpret_cast<const u8*>(writer.output.data), writer.used};
     return route_error(GatewayClientDispatchRouteError::none);
 }
-
-} // namespace
 
 GatewayClientDispatchRouteResult gateway_client_route_state_dispatch(
     const GatewayEnvelope& envelope, Slice<u32> structural_scratch, u32 maximum_depth,
@@ -530,8 +487,7 @@ GatewayClientDispatchRouteResult gateway_client_route_ready_guild(const GatewayE
                                                        payload, document);
             return routed;
         }
-        if (!overflowed || !large.acquire || capacity >= kGatewayClientGuildRecordCapacity)
-            return routed;
+        if (!overflowed || !large.acquire || capacity >= kGatewayClientGuildRecordCapacity) return routed;
         capacity = grown_record_capacity(capacity);
         if (!large.acquire(large.context, capacity, &storage) || !storage.data || storage.count < capacity)
             return routed;
@@ -552,10 +508,8 @@ GatewayClientDispatchRouteResult gateway_client_route_self_members(JsonValue mem
     // At most kGatewayGuildRoleMaximum roles: only the first entry of the current member is read.
     const auto decoded = append_self_member_roles(members, scratch, 64, self_user_id, &writer,
                                                   &event->state.member_role_count, &event->state, &found);
-    if (!decoded.ok())
-        return decode_route(decoded.error);
-    if (!found)
-        return {};
+    if (!decoded.ok()) return decode_route(decoded.error);
+    if (!found) return {};
     event->kind = GatewayClientEventKind::dispatch;
     event->dispatch_kind = GatewayClientDispatchKind::guild_member_update;
     event->state.id = self_user_id;
@@ -576,14 +530,10 @@ GatewayClientDispatchRouteResult gateway_client_route_dispatch_large(
     u32 capacity = content_scratch.count;
     while (!routed.ok() && routed.payload_overflow && large.acquire &&
            capacity < kGatewayClientGuildRecordCapacity) {
-        // Grow geometrically: an oversized guild routes at most four more
-        // times, and only the pages its record touches are ever committed.
         capacity = grown_record_capacity(capacity);
         Slice<char> storage{};
         if (!large.acquire(large.context, capacity, &storage) || !storage.data || storage.count < capacity)
             return routed;
-        reset_value(event);
-        reset_value(payload);
         // The first route overwrote the frame's index in the scratch: the data is scanned again.
         GatewayEnvelope rescanned = envelope;
         rescanned.document = {};
@@ -600,8 +550,7 @@ bool gateway_client_route_guild_placeholder(JsonValue guild, Slice<u32> structur
         !structural_scratch.count || !maximum_depth)
         return false;
     const JsonScanResult scan = json_scan_structurals_avx1(guild.source, structural_scratch);
-    if (!scan.ok())
-        return false;
+    if (!scan.ok()) return false;
     struct Identity {
         u64 id;
         bool seen;
@@ -610,16 +559,13 @@ bool gateway_client_route_guild_placeholder(JsonValue guild, Slice<u32> structur
         guild, ConstSlice<u32>{structural_scratch.data, scan.count}, maximum_depth,
         +[](void* opaque, JsonString name, JsonValue value) noexcept {
             auto& found = *static_cast<Identity*>(opaque);
-            if (!json_name_is(name, utf8_literal("id")))
-                return true;
-            if (found.seen)
-                return false;
+            if (!json_name_is(name, utf8_literal("id"))) return true;
+            if (found.seen) return false;
             found.seen = true;
             return json_value_to_snowflake(value, &found.id);
         },
         &identity);
-    if (!read.ok() || !identity.seen || !identity.id)
-        return false;
+    if (!read.ok() || !identity.seen || !identity.id) return false;
     reset_value<GatewayClientEvent>(event);
     event->kind = GatewayClientEventKind::dispatch;
     event->dispatch_kind = GatewayClientDispatchKind::guild_create;
@@ -640,8 +586,8 @@ bool regional_content_field(void* opaque, JsonString name, JsonValue value) noex
     if (!bit) return true;
     if (policy.seen & bit) return false;
     policy.seen = static_cast<u8>(policy.seen | bit);
-    u64 flags = 0;
-    if (!json_value_to_u64(value, &flags) || flags > 0xffffffffu) return false;
+    u32 flags = 0;
+    if (!json_value_to_u32(value, &flags)) return false;
     if (bit == 1 && (flags & 1)) policy.flags |= account_content_teen_defaults;
     if (bit == 2 && (flags & 2)) policy.flags |= account_content_age_confirmation;
     return true;
@@ -663,7 +609,7 @@ bool ready_content_parent(JsonValue value, Slice<u32> scratch, u32 depth) noexce
     return gateway_client_linked_parent({value.source, {scratch.data, scan.count}}, value, depth, &parent) && parent;
 }
 
-} // namespace
+}
 
 GatewayClientDispatchRouteResult gateway_client_route_ready(
     const GatewayReady& ready, Slice<u32> structural_scratch, Slice<u32> object_scratch, u32 maximum_depth,
@@ -675,8 +621,7 @@ GatewayClientDispatchRouteResult gateway_client_route_ready(
     if (ready.read_state.source.data) {
         const auto decoded = gateway_client_read_state_metadata(ready.read_state, structural_scratch,
                                                                 maximum_depth, &read_state);
-        if (!decoded.ok())
-            return decoded;
+        if (!decoded.ok()) return decoded;
     }
     PayloadWriter writer{payload_scratch, 0};
     ReadyContext context{&writer, object_scratch, maximum_depth};
@@ -686,8 +631,7 @@ GatewayClientDispatchRouteResult gateway_client_route_ready(
     JsonReadResult read{};
     if (document) {
         read = json_visit_indexed_array(*document, ready.guilds, maximum_depth, visit_ready_guild, &context);
-        if (!read.ok() && read.error_offset >= context.base)
-            read.error_offset -= context.base;
+        if (!read.ok() && read.error_offset >= context.base) read.error_offset -= context.base;
     } else {
         const JsonScanResult scan = json_scan_structurals_avx1(ready.guilds.source, structural_scratch);
         if (!scan.ok()) {
@@ -708,12 +652,8 @@ GatewayClientDispatchRouteResult gateway_client_route_ready(
             context.error != GatewayEventDecodeError::none ? context.error
                                                            : GatewayEventDecodeError::invalid_json);
         result.read_error = read.error;
-        if (context.scan_error != JsonScanError::none) {
-            result.scan_error = context.scan_error;
-        }
-        if (context.read_error != JsonReadError::none) {
-            result.read_error = context.read_error;
-        }
+        if (context.scan_error != JsonScanError::none) result.scan_error = context.scan_error;
+        if (context.read_error != JsonReadError::none) result.read_error = context.read_error;
         result.error_offset = context.error_offset != 0 ? context.error_offset : read.error_offset;
         return result;
     }
@@ -741,4 +681,4 @@ GatewayClientDispatchRouteResult gateway_client_route_ready(
     return route_error(GatewayClientDispatchRouteError::none);
 }
 
-} // namespace maicord
+}

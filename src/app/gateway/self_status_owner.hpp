@@ -44,6 +44,15 @@ inline void gateway_self_status_observe(GatewaySelfStatusOwner* owner, GatewayUs
         if (++owner->revision == 0) owner->revision = 1;
     }
 }
+// A RESUME of a session that another process published (an account image's): its user and the status it holds.
+// The server keeps that status, so nothing sends it again.
+inline bool gateway_self_status_resume(GatewaySelfStatusOwner* owner, u64 self_user_id,
+                                       GatewayUserStatus status) noexcept {
+    if (status > GatewayUserStatus::invisible || !gateway_self_status_bind(owner, self_user_id)) return false;
+    gateway_self_status_observe(owner, status);
+    owner->transmitted_revision = owner->revision;
+    return true;
+}
 inline u64 gateway_self_status_deadline(GatewaySelfStatusOwner* owner, u64 now_ms) noexcept {
     while (owner->count && now_ms >= owner->timestamps[owner->head] &&
            now_ms - owner->timestamps[owner->head] >= kGatewayPresenceWindowMs) {
@@ -66,8 +75,8 @@ inline void gateway_self_status_admit(GatewaySelfStatusOwner* owner, u64 revisio
     owner->timestamps[(owner->head + owner->count++) % kGatewayPresenceSendLimit] = now_ms;
     owner->active_revision = revision;
 }
-inline void gateway_self_status_complete(GatewaySelfStatusOwner* owner, bool sent) noexcept {
-    if (sent && owner->active_revision) owner->transmitted_revision = owner->active_revision;
+inline void gateway_self_status_complete(GatewaySelfStatusOwner* owner) noexcept {
+    if (owner->active_revision) owner->transmitted_revision = owner->active_revision;
     owner->active_revision = 0;
 }
 inline void gateway_self_status_reset_connection(GatewaySelfStatusOwner* owner) noexcept {
@@ -76,4 +85,4 @@ inline void gateway_self_status_reset_connection(GatewaySelfStatusOwner* owner) 
     // across reconnects so interrupted sends cannot bypass its separate cap.
     owner->transmitted_revision = 0;
 }
-} // namespace maicord
+}

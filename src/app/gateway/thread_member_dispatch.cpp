@@ -215,7 +215,7 @@ void read_published_record(ConstSlice<u8> payload, u32* cursor, GatewayClientMem
     *guild_extra = {payload.data + at, m->member_appearance_bytes}; at += m->member_appearance_bytes;
     *cursor = at;
 }
-} // namespace
+}
 
 GatewayClientDispatchRouteResult gateway_client_route_thread_member_dispatch(const GatewayEnvelope& envelope,
     Slice<u32> scratch, u32 depth, Slice<char> storage, u64 self_user_id, GatewayClientEvent* event, ConstSlice<u8>* payload, bool* handled) noexcept {
@@ -316,6 +316,5 @@ bool gateway_client_apply_thread_members(const GatewayClientEvent& input_event, 
     return true;
 }
 static_assert(sizeof(GatewayClientMemberListMutation) == 40);
-} // namespace maicord
-
+}
 

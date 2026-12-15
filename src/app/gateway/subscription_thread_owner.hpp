@@ -32,4 +32,4 @@ inline void gateway_subscription_thread_owner_complete(GatewaySubscriptionThread
     if (sent && owner->active) owner->sent_guild_id = owner->active_guild_id;
     owner->active_guild_id = 0; owner->active = false;
 }
-} // namespace maicord
+}

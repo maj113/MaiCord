@@ -1,5 +1,4 @@
 #pragma once
-// Shared by client.cpp and its parts (client_*.cpp); private to them.
 #include "maicord/app/gateway/client.hpp"
 #include "maicord/app/gateway/client_event.hpp"
 #include "maicord/app/gateway/client_voice.hpp"
@@ -49,7 +48,9 @@ inline constexpr u32 kStructuralCount = kGatewaySessionMaximumStructuralCount;
 inline constexpr u32 kInitialStructuralCount = 1024;
 inline constexpr u32 kInitialDecodedMessageBytes = 4096;
 inline constexpr u32 kPlainOutputBytes = 64 * 1024;
-inline constexpr u32 kRecordOutputBytes = 20 * 1024;
+// One TLS record: the 5-byte header and at most 2^14 + 2048 bytes of ciphertext (RFC 5246 6.2.3, RFC 8446 5.2);
+// tls_client_encrypt takes at most one record's plaintext.
+inline constexpr u32 kRecordOutputBytes = 5 + 16 * 1024 + 2048;
 inline constexpr u64 kPhaseTimeoutMs = 15'000;
 // zstd-stream storage: the window plus one message's ETF, growing for a
 // large READY and trimmed back afterwards.
@@ -111,8 +112,8 @@ struct GatewayClientRuntime {
     // Compressed payloads beyond handshake_output's first half (a large READY);
     // committed only while such a payload is received and inflated.
     ReservedBytes compressed_spill;
-    HANDLE mailbox_space, mailbox_cancel;
-    // Records published since the consumer was last signaled. The worker
+    HANDLE mailbox_space;
+    // Records or snapshots published since the consumer was last signaled. The worker
     // signals once per handled network event (gateway_worker_handler).
     bool notify_pending;
     u64 mailbox_deadline_ms;
@@ -130,6 +131,34 @@ struct GatewayClientRuntime {
     SecureBuffer replacement_credential;
     SRWLOCK subscription_lock;
     NetworkSignal subscription_signal;
+#if defined(MAICORD_ACCOUNT_IMAGE)
+    // Connect now (gateway_client_connect_now): set by the owner, taken by the worker at the signal. The next HELLO
+    // then beats at once.
+    volatile LONG connect_now;
+    bool heartbeat_after_hello;
+    // The radio is up (gateway_client_beat_early): set by the owner, taken by the worker at the signal.
+    volatile LONG beat_early;
+    // The app is in the background (gateway_client_set_background): set by the owner, read by the worker, whose op 37
+    // frames wait while it is set. background_cleared: the frames that empty the held guilds went out since the app
+    // went to the background (drive_background_subscriptions).
+    volatile LONG background;
+    bool background_cleared;
+    // The member list the background frames park (GatewayParkedList), set with background. Under subscription_lock.
+    GatewayParkedList parked;
+    // The guilds the server may hold op 37 subscriptions of for this session: each guild a frame went to since the
+    // READY (a RESUME keeps the server's subscriptions, so a reconnect keeps the list), until a background frame
+    // empties them. Past 64 guilds the newest are not held (hold_guild).
+    u64 held_guilds[64];
+    u32 held_guild_count;
+    // The owner's stop is an account switch's (gateway_client_park): the close keeps the session resumable.
+    volatile LONG park;
+    // The session is an account image's (another process's), resumed: the server still holds that process's member
+    // list ranges, and answers an identical op 37 with no SYNC. Each guild's ranges are withdrawn once before this
+    // process asks for them (withdraw_inherited_channels); a READY ends the inherited session.
+    bool inherited_session;
+    u32 withdrawn_guild_count;
+    u64 withdrawn_guilds[16];
+#endif
     GatewayGuildSubscription desired_subscription;
     GatewaySubscriptionThreadOwner thread_subscription_owner;
     GatewaySelfStatusOwner self_status;
@@ -184,6 +213,14 @@ struct GatewayClientRuntime {
     GoLiveSnapshot go_live_snapshot; // Under voice_lock.
     void* go_live_backend;           // The producers' context; under voice_lock until the worker installs it.
     bool go_live_backend_dirty;
+#if defined(MAICORD_CAMERA_SEND)
+    // The call's camera stream (camera_send.hpp), worker-owned; its producers are set under voice_lock until the worker
+    // installs them.
+    CameraSend camera_send;
+    const CameraProducer* camera_backend;
+    void* camera_backend_context;
+    bool camera_backend_dirty;
+#endif
     struct GatewayUserRuntime* user;
     GatewayClient* owner;
     GatewayOutboundQueue outbound;
@@ -227,16 +264,16 @@ struct GatewayClientRuntime {
     u32 subscription_revision;
     u32 sent_subscription_revision;
     u32 active_subscription_revision;
-    // The members-only op 37 frame, under subscription_lock.
     GatewayGuildSubscription desired_members;
     u32 members_revision;
     u32 sent_members_revision;
     // Encoded-frame digests of the two desired op 37 slots: an identical request keeps its revision.
     u64 subscription_digest, members_digest;
-    // What this session's op 37 frames already told the server, per guild: its features (sent once a session) and
-    // its member list ranges (sent again only when they change), as the desktop client's subscription store keeps.
+    // What this session's op 37 frames already told the server, per guild: its features (sent once a session), its
+    // member list ranges (sent again only when they change) and its followed users (members_digest, an order-free
+    // digest; the server keeps them per guild), as the desktop client's subscription store keeps.
     struct SentGuildSubscription {
-        u64 guild_id, ranges_digest;
+        u64 guild_id, ranges_digest, members_digest;
     } sent_guilds[16];
     u32 sent_guild_count;
     // The followed users the server holds (the members key), and when a set that only dropped users may go out.
@@ -279,7 +316,10 @@ struct GatewayClientRuntime {
         u32 ready_object_scratch[kPlainOutputBytes / sizeof(u32)];
     };
     u8 gateway_payload[4096];
+#if !defined(__ANDROID__)
+    // Android sends the JSON text itself (send_control_command).
     u8 gateway_etf[kEtfCommandBytes];
+#endif
     u8 record_output[kRecordOutputBytes];
     // The arrays one message dispatch decodes into (~36 KB, committed when the first message arrives).
     GatewayMessageDecodeScratch message_scratch;
@@ -313,6 +353,11 @@ struct GatewayUserRuntime {
     GatewayUserTextStorage<kGatewayUserLaunchIdBytes> launch_signature;
 #if defined(_WIN32)
     GatewayUserTextStorage<kGatewayUserMaximumVersionBytes> os_build_revision;
+#elif defined(__ANDROID__)
+    // The Android client's device properties (the three texts at the end of GatewayUserProperties).
+    GatewayUserTextStorage<kGatewayUserMaximumDeviceBytes> device;
+    GatewayUserTextStorage<kGatewayUserMaximumDeviceBytes> device_model_name;
+    GatewayUserTextStorage<kGatewayUserLaunchIdBytes> device_vendor_id;
 #else
     // The Linux desktop client's host properties (GatewayUserProperties::linux_desktop and the four texts after it): an
     // identify without them is the Windows object, which needs an os_sdk_version the Linux client has none of.
@@ -322,7 +367,11 @@ struct GatewayUserRuntime {
     GatewayUserTextStorage<kGatewayUserMaximumRuntimeBytes> runtime_environment;
     GatewayUserTextStorage<kGatewayUserMaximumRuntimeBytes> display_server;
 #endif
+#if defined(__ANDROID__)
+    u64 client_build_number;
+#else
     u32 client_build_number;
+#endif
     u32 native_build_number;
     ClientSessionMetadata* session_metadata;
     GatewayUserStatus status;
@@ -358,6 +407,14 @@ void post_subscription_change(GatewayClient* client, GatewayClientRuntime* runti
 GatewayClientResult invalid_input_result() noexcept;
 
 bool take_fast_connect(char (&launch_id)[kGatewayUserLaunchIdBytes + 1]) noexcept;
+#if defined(MAICORD_ACCOUNT_IMAGE)
+// The first HELLO of the profile's client: the offered session (gateway_user_offer_resume), once.
+bool take_offered_resume(u64 profile_id, GatewayResumeState* session, u64* self_user_id, u8* self_status) noexcept;
+// The first HELLO of a client that has no session yet: takes the session offered for its profile (an account image's:
+// a start, or a switch back to the account) and prepares its RESUME, as another process's (inherited_session). False
+// without an offer for this profile.
+bool adopt_offered_resume(GatewayClientRuntime* runtime) noexcept;
+#endif
 // The presence status the page's store holds: unknown before the launch's first
 // session opened, then the last status sent after a READY.
 GatewayUserStatus launch_presence_status() noexcept;
@@ -370,9 +427,6 @@ void queue_ready_outputs(GatewayClientRuntime* runtime) noexcept;
 // The presence the session settles on after READY: the saved status (Online without
 // one) with the local idle state. Caller holds subscription_lock.
 GatewayPresenceUpdate ready_presence(const GatewayClientRuntime* runtime) noexcept;
-// True while the server does not hold ready_presence: the owner's revision is not sent. A status that is not
-// saved publishes too (Online, Idle while away), as the official client does. Caller holds subscription_lock.
-bool self_presence_due(const GatewayClientRuntime* runtime) noexcept;
 bool qos_active(const GatewayQosState& qos) noexcept;
 GatewayUserIdentify user_identify(const GatewayUserRuntime& user, Utf8View token,
                                   char (&heartbeat_id)[kGatewayUserLaunchIdBytes]) noexcept;
@@ -381,7 +435,6 @@ void store_user_configuration(GatewayUserRuntime* user,
 GatewayClientPhase load_phase(const GatewayClient* client) noexcept;
 void publish_phase(GatewayClient* client, GatewayClientPhase phase) noexcept;
 void publish_event(GatewayClientRuntime* runtime, const GatewayClientEvent& event) noexcept;
-// A zeroed event of `kind` at `now_ms`: one copy of the zeroing for every lifecycle event, not one per use.
 GatewayClientEvent bare_event(GatewayClientEventKind kind, u64 now_ms) noexcept;
 void publish_marker(GatewayClientRuntime* runtime, GatewayClientEventKind kind, u64 now_ms) noexcept;
 void publish_reconnecting(GatewayClientRuntime* runtime, u64 now_ms, u32 delay_ms) noexcept;
@@ -404,27 +457,27 @@ Slice<u32> object_scratch(GatewayClientRuntime* runtime) noexcept;
 void publish_resume(GatewayClientRuntime* runtime, const GatewayResumeState& state) noexcept;
 // Makes a token the owner replaced (gateway_client_replace_credential) the session's credential.
 void gateway_adopt_replacement_credential(GatewayClientRuntime* runtime) noexcept;
-// Two locked copies of a token (1..kGatewayUserMaximumTokenBytes visible ASCII bytes): `worker_slot` takes one, the
+// Two secure copies of a token (1..kGatewayUserMaximumTokenBytes visible ASCII bytes): `worker_slot` takes one, the
 // owner the other through gateway_client_take_refreshed_credential. The copies are made before either holder changes,
 // so a malformed token or a failed allocation leaves both on the old one.
 bool gateway_hand_over_token(GatewayClient* client, GatewayClientRuntime* runtime, SecureBuffer* worker_slot,
                              ConstSlice<u8> token) noexcept;
 void publish_failure(GatewayClient* client, GatewayClientError error, u32 native_error) noexcept;
-void publish_voice_snapshot(GatewayClient* client, GatewayClientRuntime* runtime) noexcept;
-void reset_voice(GatewayClient* client, GatewayClientRuntime* runtime) noexcept;
+void publish_voice_snapshot(GatewayClientRuntime* runtime) noexcept;
+void reset_voice(GatewayClientRuntime* runtime) noexcept;
 void apply_video_wants(GatewayClient* client, GatewayClientRuntime* runtime) noexcept;
+#if defined(MAICORD_CAMERA_SEND)
+// The camera's producers and Select Protocol's encode offer, before each voice drive.
+void apply_camera(GatewayClient* client, GatewayClientRuntime* runtime) noexcept;
+#endif
 // Worker: copies a changed user volume table into the playback.
 void apply_user_audio(GatewayClientRuntime* runtime) noexcept;
-// Worker: installs the Go Live producers and applies queued UI commands.
 void apply_go_live(GatewayClient* client, GatewayClientRuntime* runtime, u64 now_ms) noexcept;
 
 struct ReadyProjectionBinding {
     GatewayClient* client;
     GatewayClientRuntime* runtime;
     AccountRequirement required_action;
-    // The cancel event is polled once per tick (~16 ms), not per record.
-    u64 cancel_checked_ms;
-    bool cancelled;
 };
 
 bool ready_projection_work(void* opaque) noexcept;
@@ -446,12 +499,10 @@ struct SelfSettingsJson {
 
 bool self_settings_json(Utf8View source, SelfSettingsJson* parsed) noexcept;
 bool self_settings_observe_locked(GatewayClientRuntime* runtime, JsonValue value, bool partial) noexcept;
-// The status group of a settings message, or of the settings store, becomes the session's status group.
 bool self_settings_apply_locked(GatewayClientRuntime* runtime, ConstSlice<u8> group,
                                 const SelfStatusSettingsProjection& projection) noexcept;
 // USER_SETTINGS_PROTO_UPDATE, parsed once by self_settings_json for both.
-bool self_settings_dispatch(GatewayClient* client, GatewayClientRuntime* runtime,
-                            const SelfSettingsJson& parsed) noexcept;
+bool self_settings_dispatch(GatewayClientRuntime* runtime, const SelfSettingsJson& parsed) noexcept;
 void settings_stores_dispatch(GatewayClient* client, GatewayClientRuntime* runtime, const SelfSettingsJson& parsed,
                               const GatewayEnvelope& envelope, u64 now_ms) noexcept;
 bool begin_resolution(GatewayClient* client, GatewayClientRuntime* runtime, NetworkLoop* loop,
@@ -460,7 +511,13 @@ bool begin_resolution(GatewayClient* client, GatewayClientRuntime* runtime, Netw
 bool schedule_reconnect(GatewayClient* client, GatewayClientRuntime* runtime, GatewayLifecycleAction action,
                         u64 now_ms, u32 delay_ms, u32 close_code) noexcept;
 void begin_shutdown(GatewayClient* client, GatewayClientRuntime* runtime) noexcept;
-// Drops the connection whose close frame was written or timed out.
+#if defined(MAICORD_ACCOUNT_IMAGE)
+// The close of a stop: no frame for a failed connection, 4000 for an account switch's (gateway_client_park: the
+// session stays resumable), else the page's sign-out, an empty close frame (which ends the session).
+inline u32 shutdown_close_code(GatewayClientRuntime* runtime) noexcept {
+    return runtime->failed ? kCloseWithoutFrame : ReadAcquire(&runtime->park) ? kCloseReconnect : kCloseWithoutCode;
+}
+#endif
 void finish_close(GatewayClientRuntime* runtime) noexcept;
 // The per-session output state a new identify or resume restates.
 void reset_session_outputs(GatewayClientRuntime* runtime) noexcept;
@@ -478,12 +535,7 @@ bool drive_tls_handshake(GatewayClientRuntime* runtime) noexcept;
 bool queue_pong(GatewayClientRuntime* runtime, ConstSlice<u8> payload) noexcept;
 bool send_pending_pong(GatewayClientRuntime* runtime) noexcept;
 
-enum class OutboundDrive : u8 {
-    idle,
-    sending,
-    rate_limited,
-    failed,
-};
+enum class OutboundDrive : u8 { idle, sending, rate_limited, failed };
 
 OutboundDrive send_control_command(GatewayClientRuntime* runtime, GatewayCommandWriteResult command,
                                    SendPurpose purpose) noexcept;
@@ -491,15 +543,9 @@ OutboundDrive drive_gateway_outbound(GatewayClient* client, GatewayClientRuntime
                                      u64 now_ms) noexcept;
 OutboundDrive drive_application_output(GatewayClient* client, GatewayClientRuntime* runtime,
                                        u64 now_ms) noexcept;
-// A post-READY frame (send_identify_presence, send_idle_voice_state, send_ready_presence).
 OutboundDrive send_ready_output(GatewayClientRuntime* runtime, GatewayLifecycleAction action, u64 now_ms) noexcept;
 
-enum class PlaintextDrive : u8 {
-    receive,
-    sending,
-    reconnecting,
-    failed,
-};
+enum class PlaintextDrive : u8 { receive, sending, reconnecting, failed };
 
 PlaintextDrive fail_plaintext(GatewayClientRuntime* runtime, GatewayClientFailureStage stage) noexcept;
 PlaintextDrive fail_session_event(GatewayClientRuntime* runtime,
@@ -524,7 +570,6 @@ PlaintextDrive drive_queued_actions(GatewayClient* client, GatewayClientRuntime*
 PlaintextDrive resume_reconnect(GatewayClient* client, GatewayClientRuntime* runtime, u64 now_ms) noexcept;
 void checkpoint_resume_sequence(GatewayClientRuntime* runtime) noexcept;
 
-// A route failure's categorical codes, for the terminal failure report or the diagnostic event.
 template <class Target>
 void note_route_error(Target* target, const GatewayClientDispatchRouteResult& route) noexcept {
     target->event_decode_error = route.event_error;
@@ -547,5 +592,5 @@ GatewayClientResult start_client(GatewayClient* client, SecureBuffer* credential
                                  const GatewayUserClientConfiguration* user_configuration,
                                  const GatewayEndpoint* gateway_endpoint) noexcept;
 
-} // namespace client_detail
-} // namespace maicord
+}
+}

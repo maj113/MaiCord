@@ -4,16 +4,11 @@
 #include "maicord/protocol/encoding/base64.hpp"
 #include "maicord/protocol/user/self_status_settings.hpp"
 #include "maicord/core/memory.hpp"
-#include "maicord/os/wait.hpp"
-#include "../../support/test_output.hpp"
+#include "../../support/test_check.hpp"
 #include "maicord/core/win32_kernel.hpp"
 
 namespace maicord {
 namespace {
-u32 failures;
-void check(bool pass, const char* label) noexcept {
-    test_check(&failures, pass, label);
-}
 Utf8View observation(GatewayUserStatus status, char* output, bool partial = false, bool unrelated = false,
                      bool response = false) noexcept {
     constexpr const char* statuses[] = {"online", "idle", "dnd", "invisible"};
@@ -53,8 +48,7 @@ Utf8View observation(GatewayUserStatus status, char* output, bool partial = fals
 // A user runtime as a READY session leaves it, without a worker or a connection.
 bool gateway_self_status_test_create(GatewayClient* client, u64 profile, u64 self) noexcept {
     auto* runtime = commit_pages<GatewayClientRuntime>(kGatewayUserClientRuntimeBytes);
-    if (!runtime)
-        return false;
+    if (!runtime) return false;
     client->runtime = runtime;
     runtime->user =
         reinterpret_cast<GatewayUserRuntime*>(reinterpret_cast<u8*>(runtime) + kGatewayUserRuntimeOffset);
@@ -66,11 +60,10 @@ bool gateway_self_status_test_create(GatewayClient* client, u64 profile, u64 sel
     client->phase = static_cast<LONG>(GatewayClientPhase::ready);
     return true;
 }
-// The live session's typed settings dispatch classifier.
 bool gateway_self_status_test_observe(GatewayClient* client, Utf8View dispatch) noexcept {
     SelfSettingsJson parsed{};
     return self_settings_json(dispatch, &parsed) &&
-           self_settings_dispatch(client, static_cast<GatewayClientRuntime*>(client->runtime), parsed);
+           self_settings_dispatch(static_cast<GatewayClientRuntime*>(client->runtime), parsed);
 }
 void gateway_self_status_test_ready(GatewayClient* client, bool ready) noexcept {
     auto* runtime = static_cast<GatewayClientRuntime*>(client->runtime);
@@ -101,13 +94,11 @@ void run() noexcept {
     char json[512]{};
     check(gateway_self_status_test_create(&client, 7, 9),
           "self status runtime: isolated real backend owner creates");
-    if (!client.runtime)
-        return;
+    if (!client.runtime) return;
     auto snapshot = gateway_client_self_status_snapshot(&client);
     check(
         !snapshot.authoritative && snapshot.available && gateway_self_status_test_group_bytes(&client) == 0,
         "self status runtime: configuration seed publishes unknown and allocates no opaque settings bank");
-    // The status group the settings store holds: the user's choice shows at once.
     u8 idle[128]{}, invisible[128]{};
     const auto idle_bytes = self_status_settings_write_status({}, GatewayUserStatus::idle, 123, {idle, sizeof(idle)});
     check(idle_bytes.ok() && gateway_client_self_status_observe(&client, 7, 9, {idle, idle_bytes.bytes}) &&
@@ -120,7 +111,6 @@ void run() noexcept {
               !gateway_client_self_status_observe(&client, 7, 9, {malformed, sizeof(malformed)}) &&
               published(client) == GatewayUserStatus::idle,
           "self status runtime: another account or a malformed group changes nothing");
-    // A status the server refuses: the store gives the server's group back, and with it the presence.
     const auto invisible_bytes = self_status_settings_write_status({idle, idle_bytes.bytes}, GatewayUserStatus::invisible,
                                                                    124, {invisible, sizeof(invisible)});
     check(invisible_bytes.ok() &&
@@ -179,5 +169,5 @@ RestClientSubmitResult rest_client_submit(RestClient*, const RestClientRequest&)
 } // namespace maicord
 MAICORD_TEST_ENTRY(maicord_gateway_self_status_runtime_entry) {
     maicord::run();
-    maicord::test_exit(maicord::failures, "gateway self status runtime");
+    maicord::test_exit(maicord::g_failures, "gateway self status runtime");
 }

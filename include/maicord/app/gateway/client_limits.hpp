@@ -8,4 +8,4 @@ inline constexpr u32 kGatewayClientEventCapacity = 256;
 // Ordinary typed records, the mailbox ring and the UI pop scratch.
 inline constexpr u32 kGatewayClientDispatchPayloadCapacity = 128 * 1024;
 
-} // namespace maicord
+}

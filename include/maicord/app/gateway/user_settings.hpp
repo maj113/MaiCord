@@ -21,4 +21,4 @@ GatewayClientDispatchRouteResult gateway_client_publish_frecency_settings(
     bool has_sequence, u64 now_ms, bool (*publish)(void*, const GatewayClientEvent&, ConstSlice<u8>) noexcept,
     void* context) noexcept;
 
-} // namespace maicord
+}

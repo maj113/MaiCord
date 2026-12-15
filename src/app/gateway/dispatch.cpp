@@ -2,7 +2,6 @@
 #include "maicord/model/user/activity.hpp"
 #include "maicord/app/chat/messages/event_scratch.hpp"
 #include "dispatch_common.hpp"
-// Only static_asserts: the layout contract of the packer below. Keep this include.
 #include "message_mailbox.hpp"
 #include "user_payload.hpp"
 #include "maicord/protocol/media/upload_allowance.hpp"
@@ -24,7 +23,11 @@ static_assert(sizeof(GatewayMessagePollAnswer) == 56);
 static_assert(sizeof(GatewayMessagePollAnswerCount) == 12);
 static_assert(sizeof(GatewayMessagePollVoteEvent) == 40);
 static_assert(sizeof(GatewayClientMessageReactionMutation) == 32);
+#if defined(MAICORD_TOUCH_SHELL)
+static_assert(sizeof(GatewayClientMessageReactionEvent) == 48);
+#else
 static_assert(sizeof(GatewayClientMessageReactionEvent) == 40);
+#endif
 static_assert(sizeof(GatewayClientTypingStartEvent) == 32);
 static_assert(sizeof(GatewayClientMessageAttachmentMutation) == 88);
 static_assert(sizeof(GatewayClientMessageEmbedMediaMutation) == 48);
@@ -43,8 +46,7 @@ struct ChannelPinsUpdateContext {
 bool channel_pins_update_field(void* opaque, JsonString name, JsonValue value) noexcept {
     auto& context = *static_cast<ChannelPinsUpdateContext*>(opaque);
     const u32 field = protocol_detail::member_bit<"channel_id", "guild_id", "last_pin_timestamp">(name);
-    if (!field)
-        return true;
+    if (!field) return true;
     if (context.fields & field) {
         context.error = GatewayEventDecodeError::duplicate_field;
         return false;
@@ -73,8 +75,7 @@ GatewayClientDispatchRouteResult route_channel_pins_update(const GatewayEnvelope
         return route_error(GatewayClientDispatchRouteError::decode, GatewayEventDecodeError::invalid_data);
     JsonIndexedDocument frame;
     const GatewayClientDispatchRouteResult indexed = gateway_frame_index(envelope, scratch, &frame);
-    if (!indexed.ok())
-        return indexed;
+    if (!indexed.ok()) return indexed;
     ChannelPinsUpdateContext context{};
     const auto read = json_visit_indexed_object(frame, envelope.data, maximum_depth, channel_pins_update_field,
                                                &context);
@@ -95,8 +96,7 @@ GatewayClientDispatchRouteResult route_channel_pins_update(const GatewayEnvelope
 void route_command_index_update(const GatewayEnvelope& envelope, Slice<u32> scratch, u32 maximum_depth,
                                 GatewayClientEvent* event) noexcept {
     JsonIndexedDocument frame;
-    if (!gateway_frame_index(envelope, scratch, &frame).ok())
-        return;
+    if (!gateway_frame_index(envelope, scratch, &frame).ok()) return;
     struct Context {
         u64 guild_id;
         bool seen;
@@ -105,11 +105,9 @@ void route_command_index_update(const GatewayEnvelope& envelope, Slice<u32> scra
     const auto read = json_visit_indexed_object(
         frame, envelope.data, maximum_depth,
         [](void* opaque, JsonString name, JsonValue value) noexcept {
-            if (!json_name_is(name, utf8_literal("guild_id")))
-                return true;
+            if (!json_name_is(name, utf8_literal("guild_id"))) return true;
             auto& fields = *static_cast<Context*>(opaque);
-            if (fields.seen)
-                return false;
+            if (fields.seen) return false;
             fields.seen = true;
             return json_value_to_snowflake(value, &fields.guild_id);
         },
@@ -124,8 +122,7 @@ bool copy_event_name(JsonString source, GatewayClientEvent* destination) noexcep
     // One pass: the decoder checks the room before it writes. An empty name is no name.
     const JsonStringDecodeResult decoded = json_string_decode_utf8(
         source, Slice<char>{destination->event_name, kGatewayClientEventNameCapacity - 1});
-    if (!decoded.ok() || !decoded.bytes)
-        return false;
+    if (!decoded.ok() || !decoded.bytes) return false;
     destination->event_name[decoded.bytes] = 0;
     destination->event_name_bytes = static_cast<u8>(decoded.bytes);
     return true;
@@ -169,6 +166,9 @@ void copy_reaction(const GatewayMessageReactionEvent& source,
     destination->message_id = source.message_id;
     destination->channel_id = source.channel_id;
     destination->user_id = source.user_id;
+#if defined(MAICORD_TOUCH_SHELL)
+    destination->message_author_id = source.message_author_id;
+#endif
     destination->emoji_id = source.emoji_id;
     destination->name_bytes = static_cast<u16>(source.name.bytes);
     destination->type = static_cast<u8>(source.type);
@@ -185,9 +185,7 @@ struct Packer {
 };
 
 __declspec(noinline) bool put_bytes(const Packer& packer, const void* value, u32 bytes) noexcept {
-    if (bytes > packer.capacity - *packer.at) {
-        return false;
-    }
+    if (bytes > packer.capacity - *packer.at) return false;
     copy_bytes(packer.base + *packer.at, value, bytes);
     *packer.at += bytes;
     return true;
@@ -203,15 +201,10 @@ __declspec(noinline) bool put_texts(const Packer& packer, const Utf8View* views,
     const char* const end = packer.base + packer.text_bytes;
     for (u32 index = 0; index < count; ++index) {
         const Utf8View view = views[index];
-        if (view.bytes > 0xFFFFu) {
+        if (view.bytes > 0xFFFFu) return false;
+        if (view.bytes == 0) continue;
+        if (!view.data || view.data < packer.base || view.data > end || view.bytes > static_cast<u32>(end - view.data))
             return false;
-        }
-        if (view.bytes == 0) {
-            continue;
-        }
-        if (!view.data || view.data < packer.base || view.data > end || view.bytes > static_cast<u32>(end - view.data)) {
-            return false;
-        }
         ranges[index].offset = static_cast<u32>(view.data - packer.base);
         ranges[index].bytes = static_cast<u16>(view.bytes);
     }
@@ -238,8 +231,7 @@ bool put_poll(const Packer& packer, const GatewayMessagePoll& poll) noexcept {
     header.flags = static_cast<u8>((poll.present ? 1 : 0) | (poll.expiry_null ? 2 : 0) |
                                    (poll.allow_multiselect ? 4 : 0) | (poll.results_known ? 8 : 0) |
                                    (poll.is_finalized ? 16 : 0));
-    if (!put_texts(packer, &poll.question, &header.question, 1) || !put(packer, header))
-        return false;
+    if (!put_texts(packer, &poll.question, &header.question, 1) || !put(packer, header)) return false;
     for (u32 index = 0; index < poll.answers.count; ++index) {
         const auto& answer = poll.answers[index];
         GatewayClientMessagePollAnswerMutation packed{};
@@ -256,13 +248,12 @@ bool put_poll(const Packer& packer, const GatewayMessagePoll& poll) noexcept {
         packed.answer_id = count.answer_id;
         packed.count = count.count;
         packed.flags = count.me_voted ? 1 : 0;
-        if (!put(packer, packed))
-            return false;
+        if (!put(packer, packed)) return false;
     }
     return true;
 }
 
-} // namespace
+}
 namespace dispatch_detail {
 
 bool append_message_rich_metadata(Slice<char> output, const GatewayMessageEvent& message, u32* cursor,
@@ -305,9 +296,8 @@ bool append_message_rich_metadata(Slice<char> output, const GatewayMessageEvent&
     header.interaction_type = message.interaction.type;
     if (!put_texts(packer, &message.reference.author_name, &header.reference_author_name, 3) ||
         !put_texts(packer, &message.interaction.user_name, &header.interaction_user_name, 3) ||
-        !put(packer, header)) {
+        !put(packer, header))
         return false;
-    }
     for (u32 index = 0; index < message.reactions.count; ++index) {
         const GatewayMessageReaction& source = message.reactions[index];
         GatewayClientMessageReactionMutation packed{};
@@ -317,9 +307,7 @@ bool append_message_rich_metadata(Slice<char> output, const GatewayMessageEvent&
         packed.burst_count = source.burst_count;
         packed.flags = static_cast<u8>((source.me ? 1u : 0u) | (source.me_burst ? 2u : 0u) |
                                        (source.animated ? 4u : 0u));
-        if (!put_texts(packer, &source.name, &packed.name, 1) || !put(packer, packed)) {
-            return false;
-        }
+        if (!put_texts(packer, &source.name, &packed.name, 1) || !put(packer, packed)) return false;
     }
     for (u32 index = 0; index < message.attachments.count; ++index) {
         const GatewayMessageAttachment& source = message.attachments[index];
@@ -334,9 +322,8 @@ bool append_message_rich_metadata(Slice<char> output, const GatewayMessageEvent&
                                        (source.ephemeral ? 4u : 0u) | (source.has_duration ? 8u : 0u));
         // decode_attachments gives a checked waveform (or none), and a duration only with has_duration.
         if (!put_texts(packer, &source.waveform, &packed.waveform, 1) ||
-            !put_texts(packer, &source.filename, &packed.filename, 5) || !put(packer, packed)) {
+            !put_texts(packer, &source.filename, &packed.filename, 5) || !put(packer, packed))
             return false;
-        }
     }
     for (u32 index = 0; index < message.embeds.count; ++index) {
         const GatewayMessageEmbed& source = message.embeds[index];
@@ -352,27 +339,22 @@ bool append_message_rich_metadata(Slice<char> output, const GatewayMessageEvent&
         if (!put_texts(packer, &source.title, &packed.title, 10) ||
             !put_embed_media(packer, source.image, &packed.image) ||
             !put_embed_media(packer, source.thumbnail, &packed.thumbnail) ||
-            !put_embed_media(packer, source.video, &packed.video) || !put(packer, packed)) {
+            !put_embed_media(packer, source.video, &packed.video) || !put(packer, packed))
             return false;
-        }
     }
     for (u32 index = 0; index < message.embed_fields.count; ++index) {
         const GatewayMessageEmbedField& source = message.embed_fields[index];
         GatewayClientMessageEmbedFieldMutation packed{};
         packed.embed_index = source.embed_index;
         packed.flags = source.inline_field ? 1u : 0u;
-        if (!put_texts(packer, &source.name, &packed.name, 2) || !put(packer, packed)) {
-            return false;
-        }
+        if (!put_texts(packer, &source.name, &packed.name, 2) || !put(packer, packed)) return false;
     }
     for (u32 index = 0; index < message.stickers.count; ++index) {
         const GatewayMessageSticker& source = message.stickers[index];
         GatewayClientMessageStickerMutation packed{};
         packed.id = source.id;
         packed.format_type = source.format_type;
-        if (!put_texts(packer, &source.name, &packed.name, 1) || !put(packer, packed)) {
-            return false;
-        }
+        if (!put_texts(packer, &source.name, &packed.name, 1) || !put(packer, packed)) return false;
     }
     for (u32 index = 0; index < message.components.count; ++index) {
         const GatewayMessageComponent& source = message.components[index];
@@ -389,20 +371,16 @@ bool append_message_rich_metadata(Slice<char> output, const GatewayMessageEvent&
         packed.max_values = source.max_values;
         packed.component_flags = source.flags;
         // The component decoder builds the flags from the known bits only.
-        if (!put_texts(packer, &source.label, &packed.label, 5) || !put(packer, packed)) {
-            return false;
-        }
+        if (!put_texts(packer, &source.label, &packed.label, 5) || !put(packer, packed)) return false;
     }
     if (message.fields & gateway_message_field_call) {
         GatewayClientMessageCallMutation call{};
         call.ended_timestamp_ms = message.call.ended_timestamp_ms;
         call.flags = static_cast<u8>((message.call.present ? 1u : 0u) | (message.call.ended ? 2u : 0u) |
                                      (message.call.participated ? 4u : 0u));
-        if (!put(packer, call))
-            return false;
+        if (!put(packer, call)) return false;
     }
-    if ((message.fields & gateway_message_field_poll) && !put_poll(packer, message.poll))
-        return false;
+    if ((message.fields & gateway_message_field_poll) && !put_poll(packer, message.poll)) return false;
     if (message.fields & gateway_message_field_message_snapshots) {
         GatewayClientMessageSnapshotHeader snapshot{};
         const auto& source = message.snapshot;
@@ -419,20 +397,17 @@ bool append_message_rich_metadata(Slice<char> output, const GatewayMessageEvent&
                 return false;
             snapshot.mention_user_count = static_cast<u16>(source.mention_users.count);
         }
-        if (!put(packer, snapshot))
-            return false;
+        if (!put(packer, snapshot)) return false;
         if (source.present) {
             for (u32 index = 0; index < source.mention_users.count; ++index) {
                 const auto& user = source.mention_users[index];
                 GatewayClientNamedUserMutation packed{};
                 GatewayClientMessageTextRange range{};
-                if (!user.id || !put_texts(packer, &user.name, &range, 1))
-                    return false;
+                if (!user.id || !put_texts(packer, &user.name, &range, 1)) return false;
                 packed.id = user.id;
                 packed.name_offset = range.offset;
                 packed.name_bytes = range.bytes;
-                if (!put(packer, packed))
-                    return false;
+                if (!put(packer, packed)) return false;
             }
             GatewayMessageEvent body{};
             body.fields = source.fields;
@@ -453,7 +428,7 @@ bool append_message_rich_metadata(Slice<char> output, const GatewayMessageEvent&
     return true;
 }
 
-} // namespace dispatch_detail
+}
 namespace {
 
 using BatchPublish = bool (*)(void*, const GatewayClientEvent&, ConstSlice<u8>) noexcept;
@@ -475,8 +450,7 @@ BatchBinding batch_binding(const GatewayEnvelope& envelope, u64 now_ms, BatchPub
             cursor && cursor->active && cursor->sequence == envelope.sequence ? cursor->published : 0};
 }
 inline bool batch_skips_record(BatchBinding& binding) noexcept {
-    if (!binding.remaining_prefix)
-        return false;
+    if (!binding.remaining_prefix) return false;
     --binding.remaining_prefix;
     return true;
 }
@@ -485,8 +459,7 @@ GatewayReactionBatchVisitResult settle_batch(GatewayReactionBatchVisitResult res
     if (result.ok() && binding.remaining_prefix)
         result.decoded.error = GatewayEventDecodeError::invalid_data;
     if (cursor) {
-        if (result.ok())
-            reset_value(cursor);
+        if (result.ok()) reset_value(cursor);
         else if (result.cancelled)
             *cursor = {binding.envelope->sequence, result.visited, result.visited != 0};
     }
@@ -501,7 +474,7 @@ bool batch_frame(const GatewayEnvelope& envelope, Slice<u32> structural_scratch,
     return indexed.ok();
 }
 
-} // namespace
+}
 
 GatewayReactionBatchVisitResult gateway_client_publish_reaction_batch(
     const GatewayEnvelope& envelope, Slice<u32> structural_scratch, u32 maximum_depth,
@@ -512,14 +485,12 @@ GatewayReactionBatchVisitResult gateway_client_publish_reaction_batch(
     BatchBinding binding = batch_binding(envelope, now_ms, publish, context, cursor);
     JsonIndexedDocument frame;
     GatewayReactionBatchVisitResult failed{};
-    if (!batch_frame(envelope, structural_scratch, &frame, &failed))
-        return failed;
+    if (!batch_frame(envelope, structural_scratch, &frame, &failed)) return failed;
     const auto result = gateway_visit_message_reaction_add_many(
         frame, envelope.data, maximum_depth, name_scratch, &binding,
         [](void* opaque, const GatewayMessageReactionEvent& reaction) noexcept {
             auto& binding = *static_cast<BatchBinding*>(opaque);
-            if (batch_skips_record(binding))
-                return true;
+            if (batch_skips_record(binding)) return true;
             GatewayClientEvent event =
                 gateway_dispatch_event(GatewayClientDispatchKind::message_reaction_add,
                                        binding.envelope->sequence, binding.now_ms);
@@ -540,14 +511,12 @@ GatewayReactionBatchVisitResult gateway_client_publish_poll_vote_batch(
     BatchBinding binding = batch_binding(envelope, now_ms, publish, context, cursor);
     JsonIndexedDocument frame;
     GatewayReactionBatchVisitResult failed{};
-    if (!batch_frame(envelope, structural_scratch, &frame, &failed))
-        return failed;
+    if (!batch_frame(envelope, structural_scratch, &frame, &failed)) return failed;
     const auto result = gateway_visit_message_poll_vote_add_many(
         frame, envelope.data, maximum_depth, &binding,
         [](void* opaque, const GatewayMessagePollVoteEvent& vote) noexcept {
             auto& binding = *static_cast<BatchBinding*>(opaque);
-            if (batch_skips_record(binding))
-                return true;
+            if (batch_skips_record(binding)) return true;
             GatewayClientEvent event = gateway_dispatch_event(GatewayClientDispatchKind::message_poll_vote_add,
                                                               binding.envelope->sequence, binding.now_ms);
             event.has_sequence = binding.envelope->has_sequence;
@@ -571,33 +540,40 @@ GatewayClientDispatchRouteResult gateway_frame_index(const GatewayEnvelope& enve
     return route_error(GatewayClientDispatchRouteError::none);
 }
 
-namespace {
-
-// Out of line: the activity set (3.3 KB) would otherwise cost every dispatch route a stack probe. Appends
-// the rich-presence record behind the appearance bytes already written; false when it does not fit.
-__declspec(noinline) bool append_presence_activities(const JsonIndexedDocument& document, const JsonValue& listed,
-                                                     Slice<char> content_scratch, u64 user_id,
-                                                     u32* extra) noexcept {
-    UserActivitySet activities; // user_activities_decode resets it
-    bool has_activities = false;
-    if (user_activities_decode_list(document, listed, user_id, &activities, &has_activities) && has_activities &&
-        activities.count) {
-        const u32 tail = user_activities_write(
-            activities, {reinterpret_cast<u8*>(content_scratch.data) + *extra, content_scratch.count - *extra});
-        if (!tail)
-            return false;
+// Out of line: the activity set (3.3 KB) would otherwise cost every dispatch route a stack probe. Decodes the
+// presence's activities into *appearance (cleared, with its user and guild), then writes the appearance record and
+// the rich-presence record behind it; false when they do not fit.
+static __declspec(noinline) bool write_presence_extras(const JsonIndexedDocument& document, const JsonValue& listed,
+                                                       UserAppearance* appearance, Slice<char> content_scratch,
+                                                       u32* extra) noexcept {
+    UserActivitySet activities;
+    bool rich = false;
+    // As both official clients: activities that do not decode are dropped, and the status still applies.
+    if (!presence_activities_decode(document, listed, appearance, &activities, &rich)) {
+        const u64 user = appearance->user_id, guild = appearance->guild_id;
+        reset_value(appearance);
+        appearance->user_id = user;
+        appearance->guild_id = guild;
+    }
+    u8* const output = reinterpret_cast<u8*>(content_scratch.data);
+    *extra = user_appearance_write(*appearance, {output, content_scratch.count});
+    if (appearance->fields && !*extra) return false;
+    // Rich presence rides behind the appearance record (model/user/activity.hpp);
+    // an appearance with activities but no trailer means none are rich.
+    if (*extra && rich && activities.count) {
+        const u32 tail = user_activities_write(activities, {output + *extra, content_scratch.count - *extra});
+        if (!tail) return false;
         *extra += tail;
     }
     return true;
 }
 
-// Decodes a MESSAGE_CREATE/UPDATE of `frame` with the arrays of `scratch`.
-__declspec(noinline) GatewayClientDispatchRouteResult route_message_create_update(
+static __declspec(noinline) GatewayClientDispatchRouteResult route_message_create_update(
     const GatewayEnvelope& envelope, const JsonIndexedDocument& frame, u32 maximum_depth,
     Slice<char> content_scratch, Slice<u64> bulk_ids, u64 self_user_id, bool create, GatewayClientEvent* event,
     ConstSlice<u8>* payload, GatewayMessageDecodeScratch* scratch) noexcept {
     GatewayMessageEvent message;
-    const GatewayMessageRichScratch rich_scratch = scratch->rich.view(true);
+    const GatewayMessageRichScratch rich_scratch = scratch->rich.view();
     const Slice<u64> member_roles{scratch->member_roles, kGatewayMessageMemberRoleMaximumIds};
     const Slice<GatewayMessageNamedUser> mention_users{scratch->mention_users, kGatewayMessageMentionUserMaximum};
     const GatewayEventDecodeResult decoded =
@@ -605,8 +581,7 @@ __declspec(noinline) GatewayClientDispatchRouteResult route_message_create_updat
                                                member_roles, mention_users, rich_scratch, self_user_id, &message)
                : gateway_decode_message_update(frame, envelope.data, maximum_depth, content_scratch, bulk_ids,
                                                member_roles, mention_users, rich_scratch, self_user_id, &message);
-    if (!decoded.ok())
-        return route_decode_error(decoded);
+    if (!decoded.ok()) return route_decode_error(decoded);
     event->dispatch_kind =
         create ? GatewayClientDispatchKind::message_create : GatewayClientDispatchKind::message_update;
     copy_message(message, &event->message);
@@ -615,7 +590,16 @@ __declspec(noinline) GatewayClientDispatchRouteResult route_message_create_updat
     return route_error(GatewayClientDispatchRouteError::none);
 }
 
-} // namespace
+// Hands an object's data to the consumer as it arrived; data that is no object or does not fit routes as unknown.
+static void route_verbatim(const GatewayEnvelope& envelope, Slice<char> content_scratch, GatewayClientDispatchKind kind,
+                           GatewayClientEvent* event, ConstSlice<u8>* payload) noexcept {
+    const u32 bytes = envelope.data.source.bytes;
+    if (envelope.data.kind != JsonValueKind::object || bytes > content_scratch.count) return;
+    copy_bytes(content_scratch.data, envelope.data.source.data, bytes);
+    event->dispatch_kind = kind;
+    event->dispatch_payload_bytes = bytes;
+    *payload = {reinterpret_cast<const u8*>(content_scratch.data), bytes};
+}
 
 GatewayClientDispatchRouteResult gateway_client_route_dispatch(
     const GatewayEnvelope& envelope, Slice<u32> structural_scratch, u32 maximum_depth,
@@ -629,9 +613,21 @@ GatewayClientDispatchRouteResult gateway_client_route_dispatch(
     event->sequence = envelope.sequence;
     event->has_sequence = envelope.has_sequence;
     event->dispatch_kind = GatewayClientDispatchKind::unknown;
-    // One lookup for every event that is routed by name before the state, thread, administration and
-    // member list routes: the cursor, notification and acknowledgement events, the verbatim interaction
-    // kinds (positions 7-26 and 41-49), and the stage, call and user events.
+#if defined(MAICORD_TOUCH_SHELL)
+    if (const u32 saved =
+            protocol_detail::member_index<"SAVED_MESSAGE_CREATE", "SAVED_MESSAGE_DELETE">(envelope.event_name);
+        saved < 2) {
+        route_verbatim(envelope, content_scratch,
+                       saved ? GatewayClientDispatchKind::saved_message_delete
+                             : GatewayClientDispatchKind::saved_message_create,
+                       event, payload);
+        return {};
+    }
+#endif
+    // One lookup for every event that is routed by name before the relationship, state, thread, administration
+    // and member list routes: the cursor, notification and acknowledgement events, the verbatim interaction
+    // kinds (positions 7-26 and 41-49), the stage, call and user events, and the presence, typing, message,
+    // poll vote and reaction events (positions 50-61).
     const u32 early = protocol_detail::member_index<
         "PASSIVE_UPDATE_V2", "CHANNEL_UNREAD_UPDATE", "MESSAGE_ACK", "CHANNEL_PINS_UPDATE",
         "GUILD_APPLICATION_COMMAND_INDEX_UPDATE", "USER_REQUIRED_ACTION_UPDATE",
@@ -649,7 +645,90 @@ GatewayClientDispatchRouteResult gateway_client_route_dispatch(
         "NOTIFICATION_SETTINGS_UPDATE",
         "AUTO_MODERATION_RULE_CREATE", "AUTO_MODERATION_RULE_UPDATE", "AUTO_MODERATION_RULE_DELETE",
         "WEBHOOKS_UPDATE", "INTEGRATION_CREATE", "INTEGRATION_UPDATE", "INTEGRATION_DELETE",
-        "GUILD_INTEGRATIONS_UPDATE", "APPLICATION_COMMAND_PERMISSIONS_UPDATE">(envelope.event_name);
+        "GUILD_INTEGRATIONS_UPDATE", "APPLICATION_COMMAND_PERMISSIONS_UPDATE",
+        "PRESENCE_UPDATE", "TYPING_START", "MESSAGE_CREATE", "MESSAGE_UPDATE", "MESSAGE_POLL_VOTE_ADD",
+        "MESSAGE_POLL_VOTE_REMOVE", "MESSAGE_REACTION_ADD", "MESSAGE_REACTION_REMOVE",
+        "MESSAGE_REACTION_REMOVE_ALL", "MESSAGE_REACTION_REMOVE_EMOJI", "MESSAGE_DELETE",
+        "MESSAGE_DELETE_BULK">(envelope.event_name);
+    if (const u32 late = early - 50; late < 12) {
+        // No route before this one scans, so the envelope's index is intact: these events are decoded from it
+        // instead of being scanned again.
+        JsonIndexedDocument frame;
+        const GatewayClientDispatchRouteResult indexed = gateway_frame_index(envelope, structural_scratch, &frame);
+        if (!indexed.ok()) return indexed;
+        GatewayEventDecodeResult decoded{};
+        if (late == 0) {
+            UserAppearance appearance{};
+            JsonValue activities;
+            decoded = gateway_client_decode_presence(frame, envelope.data, maximum_depth, &event->presence,
+                                                     &activities);
+            if (!decoded.ok()) return route_decode_error(decoded);
+            appearance.user_id = event->presence.user_id;
+            appearance.guild_id = event->presence.guild_id;
+            u32 extra = 0;
+            if (!write_presence_extras(frame, activities, &appearance, content_scratch, &extra))
+                return route_error(GatewayClientDispatchRouteError::payload_capacity);
+            *payload = {reinterpret_cast<const u8*>(content_scratch.data), extra};
+            event->dispatch_kind = GatewayClientDispatchKind::presence_update;
+        } else if (late == 1) {
+            GatewayTypingStartEvent typing{};
+            decoded = gateway_decode_typing_start(frame, envelope.data, maximum_depth, &typing);
+            if (!decoded.ok()) return route_decode_error(decoded);
+            event->dispatch_kind = GatewayClientDispatchKind::typing_start;
+            event->typing = GatewayClientTypingStartEvent{typing.channel_id, typing.guild_id, typing.user_id,
+                                                          typing.timestamp_seconds};
+        } else if (late == 2 || late == 3) {
+            // Messages decode into the caller's scratch; without one the route cannot decode them.
+            const GatewayClientDispatchRouteResult routed_message =
+                message_scratch
+                    ? route_message_create_update(envelope, frame, maximum_depth, content_scratch, bulk_ids,
+                                                  self_user_id, late == 2, event, payload, message_scratch)
+                    : route_error(GatewayClientDispatchRouteError::invalid_input);
+            if (!routed_message.ok()) return routed_message;
+        } else if (late == 4 || late == 5) {
+            const bool add = late == 4;
+            GatewayMessagePollVoteEvent vote{};
+            decoded = gateway_decode_message_poll_vote(frame, envelope.data, maximum_depth, add, &vote);
+            if (!decoded.ok()) return route_decode_error(decoded);
+            event->dispatch_kind = add ? GatewayClientDispatchKind::message_poll_vote_add
+                                       : GatewayClientDispatchKind::message_poll_vote_remove;
+            event->poll_vote = vote;
+        } else if (late <= 9) {
+            // The four reaction events have the same order in the name list and in both enumerations.
+            static_assert(static_cast<u32>(GatewayMessageReactionEventKind::remove_emoji) == 3 &&
+                          static_cast<u32>(GatewayClientDispatchKind::message_reaction_remove_emoji) ==
+                              static_cast<u32>(GatewayClientDispatchKind::message_reaction_add) + 3);
+            GatewayMessageReactionEvent reaction{};
+            decoded = gateway_decode_message_reaction(frame, envelope.data, maximum_depth, content_scratch,
+                                                      static_cast<GatewayMessageReactionEventKind>(late - 6),
+                                                      &reaction);
+            if (!decoded.ok()) return route_decode_error(decoded);
+            event->dispatch_kind = static_cast<GatewayClientDispatchKind>(
+                static_cast<u32>(GatewayClientDispatchKind::message_reaction_add) + late - 6);
+            copy_reaction(reaction, &event->reaction);
+            *payload = ConstSlice<u8>{reinterpret_cast<const u8*>(content_scratch.data), reaction.name.bytes};
+        } else if (late == 10) {
+            GatewayMessageDeleteEvent message{};
+            decoded = gateway_decode_message_delete(frame, envelope.data, maximum_depth, &message);
+            if (!decoded.ok()) return route_decode_error(decoded);
+            event->dispatch_kind = GatewayClientDispatchKind::message_delete;
+            event->message.id = message.id;
+            event->message.channel_id = message.channel_id;
+            event->message.fields = gateway_message_field_id | gateway_message_field_channel_id;
+        } else {
+            GatewayMessageBulkDeleteEvent message{};
+            decoded = gateway_decode_message_bulk_delete(frame, envelope.data, maximum_depth, bulk_ids, &message);
+            if (!decoded.ok()) return route_decode_error(decoded);
+            event->dispatch_kind = GatewayClientDispatchKind::message_bulk_delete;
+            event->message.channel_id = message.channel_id;
+            event->message.fields = gateway_message_field_channel_id;
+            event->message.id_count = message.id_count;
+            *payload = ConstSlice<u8>{reinterpret_cast<const u8*>(bulk_ids.data),
+                                      message.id_count * static_cast<u32>(sizeof(u64))};
+        }
+        event->dispatch_payload_bytes = payload->count;
+        return route_error(GatewayClientDispatchRouteError::none);
+    }
     if (early <= 1)
         return gateway_client_route_channel_cursors(envelope, structural_scratch, maximum_depth,
                                                      content_scratch, event, payload);
@@ -659,8 +738,7 @@ GatewayClientDispatchRouteResult gateway_client_route_dispatch(
     }
     if (early == 2)
         return gateway_client_route_message_ack(envelope, structural_scratch, maximum_depth, event, payload);
-    if (early == 3)
-        return route_channel_pins_update(envelope, structural_scratch, maximum_depth, event);
+    if (early == 3) return route_channel_pins_update(envelope, structural_scratch, maximum_depth, event);
     if (early == 4) {
         // A cache hint is ancillary; malformed data never fails the session.
         route_command_index_update(envelope, structural_scratch, maximum_depth, event);
@@ -676,13 +754,7 @@ GatewayClientDispatchRouteResult gateway_client_route_dispatch(
     if (early == 6) {
         // Suggestions are ancillary: malformed/oversized responses must not
         // tear down the Gateway or invalidate channel history.
-        if (envelope.data.kind == JsonValueKind::object &&
-            envelope.data.source.bytes <= content_scratch.count) {
-            copy_bytes(content_scratch.data, envelope.data.source.data, envelope.data.source.bytes);
-            event->dispatch_kind = GatewayClientDispatchKind::command_autocomplete;
-            event->dispatch_payload_bytes = envelope.data.source.bytes;
-            *payload = {reinterpret_cast<const u8*>(content_scratch.data), envelope.data.source.bytes};
-        }
+        route_verbatim(envelope, content_scratch, GatewayClientDispatchKind::command_autocomplete, event, payload);
         return {};
     }
     if ((early >= 7 && early <= 26) || (early >= 41 && early <= 49)) {
@@ -694,13 +766,11 @@ GatewayClientDispatchRouteResult gateway_client_route_dispatch(
             GatewayClientDispatchKind::interaction_failure,
             GatewayClientDispatchKind::interaction_modal_create,
             GatewayClientDispatchKind::user_note_update,
-            // Scheduled events ride the same verbatim path (protocol/guild/community.hpp).
             GatewayClientDispatchKind::guild_scheduled_event_create,
             GatewayClientDispatchKind::guild_scheduled_event_update,
             GatewayClientDispatchKind::guild_scheduled_event_delete,
             GatewayClientDispatchKind::guild_scheduled_event_user_add,
             GatewayClientDispatchKind::guild_scheduled_event_user_remove,
-            // Soundboard (soundboard.hpp): effects in voice channels and sound lists.
             GatewayClientDispatchKind::voice_channel_effect_send,
             GatewayClientDispatchKind::guild_soundboard_sound_create,
             GatewayClientDispatchKind::guild_soundboard_sound_update,
@@ -708,7 +778,6 @@ GatewayClientDispatchRouteResult gateway_client_route_dispatch(
             GatewayClientDispatchKind::guild_soundboard_sounds_update,
             GatewayClientDispatchKind::soundboard_sounds,
             GatewayClientDispatchKind::guild_bulk_ban_update,
-            // Voice channel statuses and start times (protocol/voice/channel_info.hpp).
             GatewayClientDispatchKind::channel_info,
             GatewayClientDispatchKind::voice_channel_start_time_update,
             GatewayClientDispatchKind::voice_channel_status_update,
@@ -722,13 +791,7 @@ GatewayClientDispatchRouteResult gateway_client_route_dispatch(
             GatewayClientDispatchKind::integrations_update,
             GatewayClientDispatchKind::integrations_update,
             GatewayClientDispatchKind::command_permissions_update};
-        if (envelope.data.kind == JsonValueKind::object &&
-            envelope.data.source.bytes <= content_scratch.count) {
-            copy_bytes(content_scratch.data, envelope.data.source.data, envelope.data.source.bytes);
-            event->dispatch_kind = kinds[early <= 26 ? early - 7 : early - 21];
-            event->dispatch_payload_bytes = envelope.data.source.bytes;
-            *payload = {reinterpret_cast<const u8*>(content_scratch.data), envelope.data.source.bytes};
-        }
+        route_verbatim(envelope, content_scratch, kinds[early <= 26 ? early - 7 : early - 21], event, payload);
         return {};
     }
     if (early == 27) {
@@ -742,8 +805,7 @@ GatewayClientDispatchRouteResult gateway_client_route_dispatch(
     bool relationship_handled = false;
     const auto relationship = gateway_route_relationship(envelope, structural_scratch, content_scratch,
                                                          event, payload, &relationship_handled);
-    if (relationship_handled)
-        return relationship;
+    if (relationship_handled) return relationship;
     if (early == 28 || early == 29)
         return gateway_route_recipient(envelope, structural_scratch, maximum_depth, content_scratch, event,
                                        payload);
@@ -759,10 +821,8 @@ GatewayClientDispatchRouteResult gateway_client_route_dispatch(
         GatewayPayloadWriter writer{content_scratch, 0};
         JsonIndexedDocument frame;
         GatewayClientDispatchRouteResult result = gateway_frame_index(envelope, structural_scratch, &frame);
-        if (result.ok())
-            result = gateway_append_user(frame, envelope.data, maximum_depth, &writer);
-        if (!result.ok())
-            return result;
+        if (result.ok()) result = gateway_append_user(frame, envelope.data, maximum_depth, &writer);
+        if (!result.ok()) return result;
         event->dispatch_kind = GatewayClientDispatchKind::user_snapshot;
         event->state.record_count = 1;
         event->dispatch_payload_bytes = writer.used;
@@ -772,7 +832,6 @@ GatewayClientDispatchRouteResult gateway_client_route_dispatch(
         return {};
     }
 
-    // The state and thread member routes end the same way: one copy of that tail serves both.
     bool handled = false, thread = false;
     GatewayClientDispatchRouteResult routed =
         gateway_client_route_state_dispatch(envelope, structural_scratch, maximum_depth, content_scratch,
@@ -797,119 +856,17 @@ GatewayClientDispatchRouteResult gateway_client_route_dispatch(
     bool admin_handled = false;
     const auto admin = gateway_client_route_guild_admin_dispatch(envelope, structural_scratch, maximum_depth,
                                                                  content_scratch, event, payload, &admin_handled);
-    if (admin_handled)
-        return admin;
+    if (admin_handled) return admin;
     bool member_list_handled = false;
     const GatewayClientDispatchRouteResult member_list = gateway_client_route_member_list_dispatch(
         envelope, structural_scratch, maximum_depth, content_scratch, event, payload, &member_list_handled);
     if (member_list_handled) {
-        if (member_list.ok()) {
-            event->dispatch_payload_bytes = payload->count;
-        }
+        if (member_list.ok()) event->dispatch_payload_bytes = payload->count;
         return member_list;
     }
 
-    GatewayEventDecodeResult decoded{};
-    const u32 late = protocol_detail::member_index<
-        "PRESENCE_UPDATE", "TYPING_START", "MESSAGE_CREATE", "MESSAGE_UPDATE", "MESSAGE_POLL_VOTE_ADD",
-        "MESSAGE_POLL_VOTE_REMOVE", "MESSAGE_REACTION_ADD", "MESSAGE_REACTION_REMOVE",
-        "MESSAGE_REACTION_REMOVE_ALL", "MESSAGE_REACTION_REMOVE_EMOJI", "MESSAGE_DELETE",
-        "MESSAGE_DELETE_BULK">(envelope.event_name);
-    // The envelope's index is still intact here (every earlier route filters by name before it scans), so these
-    // events are decoded from it instead of being scanned again.
-    JsonIndexedDocument frame;
-    if (late < 12) {
-        const GatewayClientDispatchRouteResult indexed = gateway_frame_index(envelope, structural_scratch, &frame);
-        if (!indexed.ok())
-            return indexed;
-    }
-    if (late == 0) {
-        UserAppearance appearance{};
-        JsonValue activities;
-        decoded = gateway_client_decode_presence(frame, envelope.data, maximum_depth, &event->presence,
-                                                 &appearance, &activities);
-        if (!decoded.ok())
-            return route_decode_error(decoded);
-        u32 extra = user_appearance_write(
-            appearance, {reinterpret_cast<u8*>(content_scratch.data), content_scratch.count});
-        if (appearance.fields && !extra)
-            return route_error(GatewayClientDispatchRouteError::payload_capacity);
-        // Rich presence rides behind the appearance record (model/user/activity.hpp);
-        // an appearance with activities but no trailer means none are rich.
-        if (extra && !append_presence_activities(frame, activities, content_scratch, event->presence.user_id, &extra))
-            return route_error(GatewayClientDispatchRouteError::payload_capacity);
-        *payload = {reinterpret_cast<const u8*>(content_scratch.data), extra};
-        event->dispatch_kind = GatewayClientDispatchKind::presence_update;
-    } else if (late == 1) {
-        GatewayTypingStartEvent typing{};
-        decoded = gateway_decode_typing_start(frame, envelope.data, maximum_depth, &typing);
-        if (!decoded.ok()) {
-            return route_decode_error(decoded);
-        }
-        event->dispatch_kind = GatewayClientDispatchKind::typing_start;
-        event->typing = GatewayClientTypingStartEvent{typing.channel_id, typing.guild_id, typing.user_id,
-                                                      typing.timestamp_seconds};
-    } else if (late == 2 || late == 3) {
-        // Messages decode into the caller's scratch; without one the route cannot decode them.
-        const GatewayClientDispatchRouteResult routed_message =
-            message_scratch
-                ? route_message_create_update(envelope, frame, maximum_depth, content_scratch, bulk_ids,
-                                              self_user_id, late == 2, event, payload, message_scratch)
-                : route_error(GatewayClientDispatchRouteError::invalid_input);
-        if (!routed_message.ok())
-            return routed_message;
-    } else if (late == 4 || late == 5) {
-        const bool add = late == 4;
-        GatewayMessagePollVoteEvent vote{};
-        decoded = gateway_decode_message_poll_vote(frame, envelope.data, maximum_depth, add, &vote);
-        if (!decoded.ok())
-            return route_decode_error(decoded);
-        event->dispatch_kind = add ? GatewayClientDispatchKind::message_poll_vote_add
-                                   : GatewayClientDispatchKind::message_poll_vote_remove;
-        event->poll_vote = vote;
-    } else if (late >= 6 && late <= 9) {
-        // The four reaction events have the same order in the name list and in both enumerations.
-        static_assert(static_cast<u32>(GatewayMessageReactionEventKind::remove_emoji) == 3 &&
-                      static_cast<u32>(GatewayClientDispatchKind::message_reaction_remove_emoji) ==
-                          static_cast<u32>(GatewayClientDispatchKind::message_reaction_add) + 3);
-        GatewayMessageReactionEvent reaction{};
-        decoded = gateway_decode_message_reaction(frame, envelope.data, maximum_depth, content_scratch,
-                                                  static_cast<GatewayMessageReactionEventKind>(late - 6), &reaction);
-        if (!decoded.ok()) {
-            return route_decode_error(decoded);
-        }
-        event->dispatch_kind = static_cast<GatewayClientDispatchKind>(
-            static_cast<u32>(GatewayClientDispatchKind::message_reaction_add) + late - 6);
-        copy_reaction(reaction, &event->reaction);
-        *payload = ConstSlice<u8>{reinterpret_cast<const u8*>(content_scratch.data), reaction.name.bytes};
-    } else if (late == 10) {
-        GatewayMessageDeleteEvent message{};
-        decoded = gateway_decode_message_delete(frame, envelope.data, maximum_depth, &message);
-        if (!decoded.ok()) {
-            return route_decode_error(decoded);
-        }
-        event->dispatch_kind = GatewayClientDispatchKind::message_delete;
-        event->message.id = message.id;
-        event->message.channel_id = message.channel_id;
-        event->message.fields = gateway_message_field_id | gateway_message_field_channel_id;
-    } else if (late == 11) {
-        GatewayMessageBulkDeleteEvent message{};
-        decoded = gateway_decode_message_bulk_delete(frame, envelope.data, maximum_depth, bulk_ids, &message);
-        if (!decoded.ok()) {
-            return route_decode_error(decoded);
-        }
-        event->dispatch_kind = GatewayClientDispatchKind::message_bulk_delete;
-        event->message.channel_id = message.channel_id;
-        event->message.fields = gateway_message_field_channel_id;
-        event->message.id_count = message.id_count;
-        *payload = ConstSlice<u8>{reinterpret_cast<const u8*>(bulk_ids.data),
-                                  message.id_count * static_cast<u32>(sizeof(u64))};
-    } else if (!copy_event_name(envelope.event_name, event)) {
+    if (!copy_event_name(envelope.event_name, event))
         return route_error(GatewayClientDispatchRouteError::event_name_capacity);
-    }
-    event->dispatch_payload_bytes = payload->count;
-    gateway_client_append_notification_sidecar(envelope, structural_scratch, content_scratch,
-                                               self_user_id, event, payload);
     return route_error(GatewayClientDispatchRouteError::none);
 }
 
@@ -952,12 +909,14 @@ struct NotificationSnapshot {
     bool incomplete, interrupted;
     const JsonIndexedDocument* doc;
     JsonValue entries;
-    // An entry needs the visit of the entries before it to be complete: the whole array visits (entries_walk),
-    // no earlier entry failed its fields visit (prior_failed), and none named the same guild. prior_guilds has
-    // a bit for each guild an earlier entry named (a hash of the ID). Only an entry whose bit is set visits the
-    // earlier entries again to compare the IDs, so the snapshot is not quadratic in the entries.
-    bool entries_walk, prior_failed;
+    // An entry needs the visit of the entries before it to be complete: the whole array visits (entries_walk), and
+    // none named the same guild. prior_guilds has a bit for each guild an earlier entry named (a hash of the ID).
+    // Only an entry whose bit is set visits the earlier entries again to compare the IDs, so the snapshot is not
+    // quadratic in the entries. A dropped entry drops alone.
+    bool entries_walk;
     u64 prior_guilds[64];
+    // What the entries lost, for snapshot_complete (GatewayClientNotificationProjection).
+    u32 dropped_entries, dropped_overrides, ignored_values;
 };
 struct NotificationPrior {
     const JsonIndexedDocument* doc;
@@ -967,46 +926,35 @@ struct NotificationPrior {
 };
 bool notification_prior(void* opaque, u32 index, JsonValue value) noexcept {
     auto& p = *static_cast<NotificationPrior*>(opaque);
-    if (index >= p.before)
-        return true;
-    NotificationFields f{};
-    if (!json_visit_indexed_object(*p.doc, value, 64, notification_fields, &f).ok())
-        return false;
-    if ((f.seen & 2) && f.guild == p.guild)
-        p.duplicate = true;
+    if (index >= p.before) return true;
+    if (notification_entry_guild(*p.doc, value) == p.guild) p.duplicate = true;
     return true;
 }
-u32 prior_guild_bit(u64 guild) noexcept {
-    return static_cast<u32>((guild * 0x9E3779B97F4A7C15ull) >> 52);
-}
+u32 prior_guild_bit(u64 guild) noexcept { return static_cast<u32>((guild * 0x9E3779B97F4A7C15ull) >> 52); }
 bool snapshot_entry(void* opaque, u32 index, JsonValue value) noexcept {
     auto& s = *static_cast<NotificationSnapshot*>(opaque);
     auto e = gateway_dispatch_event(GatewayClientDispatchKind::notification_settings_entry, s.sequence,
                                     s.now);
     ConstSlice<u8> payload{};
-    // What a visit of the earlier entries finds about this one when later entries look back.
-    NotificationFields fields{};
-    const bool fields_ok = notification_entry(*s.doc, value, s.storage, &e, &payload, &fields);
+    const u64 guild = notification_entry_guild(*s.doc, value);
+    notification_entry(*s.doc, value, guild, s.storage, &e, &payload);
+    const u32 bit = prior_guild_bit(guild);
     if (e.dispatch_kind == GatewayClientDispatchKind::notification_settings_entry) {
-        const u64 guild = e.notification.guild_id;
-        const u32 bit = prior_guild_bit(guild);
-        bool complete = s.entries_walk && !s.prior_failed;
+        s.dropped_overrides += e.notification.dropped_overrides;
+        s.ignored_values += e.notification.ignored_values;
+        bool complete = s.entries_walk;
         if (complete && ((s.prior_guilds[bit >> 6] >> (bit & 63)) & 1)) {
             NotificationPrior prior{s.doc, index, guild, false};
             complete = json_visit_indexed_array(*s.doc, s.entries, 64, notification_prior, &prior).ok() &&
                        !prior.duplicate;
         }
-        if (!complete)
-            notification_incomplete(&e, &payload, guild);
+        if (!complete) notification_incomplete(&e, &payload, guild);
     }
-    if (!fields_ok) {
-        s.prior_failed = true;
-    } else if (fields.seen & 2) {
-        const u32 bit = prior_guild_bit(fields.guild);
-        s.prior_guilds[bit >> 6] |= 1ull << (bit & 63);
-    }
-    if (e.dispatch_kind == GatewayClientDispatchKind::notification_incomplete)
+    s.prior_guilds[bit >> 6] |= 1ull << (bit & 63);
+    if (e.dispatch_kind == GatewayClientDispatchKind::notification_incomplete) {
         s.incomplete = true;
+        ++s.dropped_entries;
+    }
     if (!s.publish(s.context, e, payload)) {
         s.interrupted = true;
         return false;
@@ -1014,7 +962,7 @@ bool snapshot_entry(void* opaque, u32 index, JsonValue value) noexcept {
     return true;
 }
 
-} // namespace
+}
 
 GatewayClientDispatchRouteResult gateway_client_publish_notification_snapshot(
     const GatewayReady& ready, Slice<u32> arrays, Slice<u32> objects, Slice<char> storage, u64 sequence,
@@ -1034,19 +982,18 @@ GatewayClientDispatchRouteResult gateway_client_publish_notification_snapshot(
     auto begin = gateway_dispatch_event(GatewayClientDispatchKind::notification_snapshot_begin, s.sequence,
                                         s.now);
     begin.notification = {0,
-                          0,
                           f.version,
                           0,
                           (f.partial ? gateway_notification_partial : 0u) |
                               (f.version_known ? gateway_notification_version_known : 0u) |
                               (s.incomplete ? gateway_notification_incomplete : 0u),
                           0,
+                          0,
+                          0,
                           0};
-    if (!publish(context, begin, {}))
-        return route_error(GatewayClientDispatchRouteError::payload_capacity);
+    if (!publish(context, begin, {})) return route_error(GatewayClientDispatchRouteError::payload_capacity);
     if (valid && !json_visit_indexed_array(doc, f.entries, 64, snapshot_entry, &s).ok()) {
-        if (s.interrupted)
-            return route_error(GatewayClientDispatchRouteError::payload_capacity);
+        if (s.interrupted) return route_error(GatewayClientDispatchRouteError::payload_capacity);
         s.incomplete = true;
     }
     auto global = gateway_dispatch_event(GatewayClientDispatchKind::notification_global, s.sequence, s.now);
@@ -1067,8 +1014,7 @@ GatewayClientDispatchRouteResult gateway_client_publish_notification_snapshot(
     if (notification_document(ready.user, objects, &user_doc, &user) &&
         restriction_inactive(user_doc, user, true))
         global.notification.flags |= gateway_notification_restricted_known;
-    if (storage.count < sizeof(g))
-        return route_error(GatewayClientDispatchRouteError::payload_capacity);
+    if (storage.count < sizeof(g)) return route_error(GatewayClientDispatchRouteError::payload_capacity);
     copy_bytes(storage.data, &g, sizeof(g));
     global.dispatch_payload_bytes = sizeof(g);
     if (!publish(context, global, {reinterpret_cast<const u8*>(storage.data), sizeof(g)}))
@@ -1084,11 +1030,13 @@ GatewayClientDispatchRouteResult gateway_client_publish_notification_snapshot(
     auto complete = gateway_dispatch_event(GatewayClientDispatchKind::notification_snapshot_complete,
                                            s.sequence, s.now);
     complete.notification = begin.notification;
-    if (s.incomplete)
-        complete.notification.flags |= gateway_notification_incomplete;
+    complete.notification.dropped_entries = s.dropped_entries;
+    complete.notification.dropped_overrides = s.dropped_overrides;
+    complete.notification.ignored_values = s.ignored_values;
+    if (s.incomplete) complete.notification.flags |= gateway_notification_incomplete;
     if (!publish(context, complete, {}))
         return route_error(GatewayClientDispatchRouteError::payload_capacity);
     return {};
 }
 
-} // namespace maicord
+}

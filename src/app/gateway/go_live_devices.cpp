@@ -5,15 +5,11 @@
 #include "maicord/gpu/api.hpp"
 
 namespace maicord {
-namespace {
-GoLiveDevices& of(void* context) noexcept {
-    return *static_cast<GoLiveDevices*>(context);
-}
+static GoLiveDevices& of(void* context) noexcept { return *static_cast<GoLiveDevices*>(context); }
 
 // Capture thread.
-void frame(void* context, const CaptureFrame& picture) noexcept {
+static void frame(void* context, const CaptureFrame& picture) noexcept {
     auto& d = of(context);
-    // The first picture shows that the capture runs, before any viewer can say so.
     if (!d.frames++)
         LogEvent("first_capture").field("width", picture.width).field("height", picture.height)
             .write(LogLevel::info, "go_live");
@@ -26,15 +22,12 @@ void frame(void* context, const CaptureFrame& picture) noexcept {
     AcquireSRWLockShared(d.lock.native());
     const bool taken = d.encoder && gpu_stream_encoder_submit(d.encoder, picture);
     ReleaseSRWLockShared(d.lock.native());
-    // A new self-preview picture, whether or not it is encoded (an unwatched stream's encoder holds).
-    if (taken && d.picture_event)
-        event_set(d.picture_event);
+    if (taken && d.picture_event) event_set(d.picture_event);
 }
-void capture_ended(void* context, CaptureEnd reason) noexcept {
+static void capture_ended(void* context, CaptureEnd reason) noexcept {
     auto& d = of(context);
     switch (reason) {
-    case CaptureEnd::stopped:
-        return;
+    case CaptureEnd::stopped: return;
     case CaptureEnd::closed:
         go_live_media_ended(d.media, GoLiveEnd::source_closed);
         return;
@@ -46,37 +39,33 @@ void capture_ended(void* context, CaptureEnd reason) noexcept {
         return;
     }
 }
-void minimized(void* context, bool value) noexcept {
+static void minimized(void* context, bool value) noexcept {
     go_live_media_minimized(of(context).media, value);
 }
 // Encoder thread.
-void unit(void* context, const GpuStreamAccessUnit& encoded) noexcept {
+static void unit(void* context, const GpuStreamAccessUnit& encoded) noexcept {
     auto& d = of(context);
-    // The first unit shows that the encoder makes output. Its bytes, not its content.
     if (!d.units++)
         LogEvent("first_unit").field("bytes", encoded.data.count).field("keyframe", encoded.keyframe)
             .write(LogLevel::info, "go_live");
     go_live_media_unit(d.media, encoded);
 }
-void encoder_ended(void* context, GpuStreamEncoderEnd) noexcept {
+static void encoder_ended(void* context, GpuStreamEncoderEnd) noexcept {
     go_live_media_ended(of(context).media, GoLiveEnd::encoder_failed);
 }
 // Stream audio thread.
-void audio_block(void* context, ConstSlice<i16> stereo, u64) noexcept {
+static void audio_block(void* context, ConstSlice<i16> stereo, u64) noexcept {
     go_live_media_audio(of(context).media, stereo);
 }
-// Setup, teardown and queries: once per stream or per snapshot, compiled for size.
 #pragma clang attribute push(__attribute__((minsize)), apply_to = function)
 // The encoding device with a reference of the caller's, or null.
-GpuDevice* retain_device(GoLiveDevices& d) noexcept {
+static GpuDevice* retain_device(GoLiveDevices& d) noexcept {
     AcquireSRWLockShared(d.lock.native());
     GpuDevice* device = d.device;
-    if (device)
-        gpu_retain(device);
+    if (device) gpu_retain(device);
     ReleaseSRWLockShared(d.lock.native());
     return device;
 }
-} // namespace
 
 u32 go_live_producer_encodable(void* context, bool* known) noexcept {
     auto& d = of(context);
@@ -86,13 +75,11 @@ u32 go_live_producer_encodable(void* context, bool* known) noexcept {
     }
     GpuDevice* device = retain_device(d);
     *known = device != nullptr;
-    if (!device)
-        return 0;
+    if (!device) return 0;
     const u32 codecs = gpu_stream_encoder_codecs(device);
     // The reference keeps the address of `device` its own, so an equal pointer is the device that was asked.
     AcquireSRWLockExclusive(d.lock.native());
-    if (d.device == device)
-        write_release(&d.encodable, static_cast<LONG>(codecs | 0x80000000u));
+    if (d.device == device) write_release(&d.encodable, static_cast<LONG>(codecs | 0x80000000u));
     ReleaseSRWLockExclusive(d.lock.native());
     gpu_release(device);
     return codecs;
@@ -112,16 +99,17 @@ bool go_live_producer_capture(void* context, GoLiveMedia* media, const CaptureSo
     options.kinds = system_picker ? static_cast<u8>(1u << static_cast<u8>(source.kind)) : 0;
     options.max_fps = max_fps;
     options.cursor = true;
+#if defined(__ANDROID__)
+    options.target = &d.target;
+#endif
     d.capture = capture_start(options, {&d, frame, capture_ended, minimized});
     return d.capture != nullptr;
 }
 void go_live_producer_capture_stop(void* context) noexcept {
     auto& d = of(context);
-    if (!d.capture)
-        return;
+    if (!d.capture) return;
     capture_stop(d.capture);
     d.capture = nullptr;
-    // Counts only, to see where pictures stop between capture, encoder and the wire.
     LogEvent("capture_stopped").field("frames", d.frames).write(LogLevel::info, "go_live");
 }
 bool go_live_producer_sound(void* context, GoLiveMedia* media, u32 process_id) noexcept {
@@ -136,21 +124,22 @@ bool go_live_producer_sound(void* context, GoLiveMedia* media, u32 process_id) n
 }
 void go_live_producer_sound_stop(void* context) noexcept {
     auto& d = of(context);
-    if (d.audio_running)
-        stream_audio_stop(&d.audio);
+    if (d.audio_running) stream_audio_stop(&d.audio);
     d.audio_running = false;
 }
 bool go_live_producer_encoder(void* context, GoLiveMedia* media, GpuStreamCodec codec,
                               const GpuStreamEncoderSettings& settings) noexcept {
     auto& d = of(context);
     GpuDevice* device = retain_device(d);
-    if (!device)
-        return false;
+    if (!device) return false;
     d.media = media;
-    GpuStreamEncoder* created = gpu_stream_encoder_create({device, codec, settings, {&d, unit, encoder_ended}});
+    GpuStreamEncoder* created = gpu_stream_encoder_create({device, codec, settings, {&d, unit, encoder_ended},
+#if defined(__ANDROID__)
+                                                           &d.target // the capture draws into the encoder's window
+#endif
+    });
     gpu_release(device); // The encoder keeps its own reference.
-    if (!created)
-        return false;
+    if (!created) return false;
     AcquireSRWLockExclusive(d.lock.native());
     GpuStreamEncoder* previous = d.encoder;
     d.encoder = created;
@@ -161,29 +150,25 @@ bool go_live_producer_encoder(void* context, GoLiveMedia* media, GpuStreamCodec 
 void go_live_producer_configure(void* context, const GpuStreamEncoderSettings& settings) noexcept {
     auto& d = of(context);
     AcquireSRWLockShared(d.lock.native());
-    if (d.encoder)
-        gpu_stream_encoder_configure(d.encoder, settings);
+    if (d.encoder) gpu_stream_encoder_configure(d.encoder, settings);
     ReleaseSRWLockShared(d.lock.native());
 }
 void go_live_producer_bitrate(void* context, u32 bits_per_second) noexcept {
     auto& d = of(context);
     AcquireSRWLockShared(d.lock.native());
-    if (d.encoder)
-        gpu_stream_encoder_set_bitrate(d.encoder, bits_per_second);
+    if (d.encoder) gpu_stream_encoder_set_bitrate(d.encoder, bits_per_second);
     ReleaseSRWLockShared(d.lock.native());
 }
 void go_live_producer_keyframe(void* context) noexcept {
     auto& d = of(context);
     AcquireSRWLockShared(d.lock.native());
-    if (d.encoder)
-        gpu_stream_encoder_request_keyframe(d.encoder);
+    if (d.encoder) gpu_stream_encoder_request_keyframe(d.encoder);
     ReleaseSRWLockShared(d.lock.native());
 }
 void go_live_producer_hold(void* context, bool hold) noexcept {
     auto& d = of(context);
     AcquireSRWLockShared(d.lock.native());
-    if (d.encoder)
-        gpu_stream_encoder_hold(d.encoder, hold);
+    if (d.encoder) gpu_stream_encoder_hold(d.encoder, hold);
     ReleaseSRWLockShared(d.lock.native());
 }
 void go_live_producer_encoder_stop(void* context) noexcept {
@@ -210,15 +195,13 @@ bool go_live_producer_preview(void* context, GpuVideoFrame* output, u32* sequenc
 }
 
 void go_live_devices_set_device(GoLiveDevices* devices, GpuDevice* device) noexcept {
-    if (device)
-        gpu_retain(device);
+    if (device) gpu_retain(device);
     AcquireSRWLockExclusive(devices->lock.native());
     GpuDevice* previous = devices->device;
     devices->device = device;
     write_release(&devices->encodable, 0);
     ReleaseSRWLockExclusive(devices->lock.native());
-    if (previous)
-        gpu_release(previous);
+    if (previous) gpu_release(previous);
 }
 
 void go_live_devices_release(GoLiveDevices* devices) noexcept {
@@ -227,4 +210,4 @@ void go_live_devices_release(GoLiveDevices* devices) noexcept {
     go_live_producer_encoder_stop(devices);
     go_live_devices_set_device(devices, nullptr);
 }
-} // namespace maicord
+}

@@ -5,7 +5,6 @@
 #include "../../protocol/encoding/json_field_lists.hpp"
 
 #include "dispatch_common.hpp"
-#include "maicord/model/user/profile.hpp"
 
 namespace maicord {
 namespace {
@@ -48,8 +47,7 @@ bool visit_presence(void* opaque, JsonString key, JsonValue value) noexcept {
         if (!mark(context, 4)) return false;
         JsonString status{};
         valid = json_value_as_string(value, &status);
-        if (valid)
-            context->value.status = gateway_member_status(true, status);
+        if (valid) context->value.status = gateway_member_status(true, status);
         break;
     }
     case 3:
@@ -88,11 +86,11 @@ GatewayEventDecodeResult read_object(const JsonIndexedDocument& document, JsonVa
     return {};
 }
 
-} // namespace
+}
 
-GatewayEventDecodeResult gateway_client_decode_presence(
-    const JsonIndexedDocument& document, JsonValue data, u32 maximum_depth,
-    GatewayClientPresenceUpdate* output, UserAppearance* appearance, JsonValue* activities) noexcept {
+GatewayEventDecodeResult gateway_client_decode_presence(const JsonIndexedDocument& document, JsonValue data,
+                                                        u32 maximum_depth, GatewayClientPresenceUpdate* output,
+                                                        JsonValue* activities) noexcept {
     reset_value(output);
     PresenceContext context{&document};
     auto decoded = read_object(document, data, maximum_depth, false, &context);
@@ -102,18 +100,10 @@ GatewayEventDecodeResult gateway_client_decode_presence(
     decoded = read_object(document, context.user, maximum_depth, true, &context);
     if (!decoded.ok()) return decoded;
     if ((context.fields & 8) == 0) return {0, GatewayEventDecodeError::missing_required_field};
-    const auto clear = [&]() noexcept {
-        reset_value(appearance); appearance->user_id = context.value.user_id; appearance->guild_id = context.value.guild_id;
-    };
-    clear();
-    if (context.activities_repeated || !activity_decode_list(document, context.activities, appearance)) {
-        // As both official clients: activities that do not decode are dropped, and the status still applies.
-        clear();
-        context.activities = {};
-    }
-    *activities = context.activities;
+    // As both official clients: repeated activities are dropped, and the status still applies.
+    *activities = context.activities_repeated ? JsonValue{} : context.activities;
     *output = context.value;
     return {};
 }
 
-} // namespace maicord
+}

@@ -23,8 +23,7 @@ struct MembershipRoot {
 
 // A guild sticker list: an array, or a CLIENT_STATE_V2 {"items": [...]} set.
 JsonValue sticker_array(JsonValue value, const Slice<u32>& scratch) noexcept {
-    if (value.kind != JsonValueKind::object)
-        return value;
+    if (value.kind != JsonValueKind::object) return value;
     JsonValue items{};
     GatewayNamedMember target{utf8_literal("items"), &items};
     const auto scan = json_scan_structurals_avx1(value.source, scratch);
@@ -40,8 +39,7 @@ bool visit_root(void* opaque, JsonString name, JsonValue value) noexcept {
     const bool guild = index == 0;
     const bool user = index == 1;
     if (!guild && !user) {
-        if (index == 2)
-            root.stickers = value;
+        if (index == 2) root.stickers = value;
         return true;
     }
     bool& seen = guild ? root.guild_seen : root.user_seen;
@@ -56,12 +54,11 @@ bool visit_root(void* opaque, JsonString name, JsonValue value) noexcept {
         root.error = GatewayEventDecodeError::invalid_data;
         return false;
     }
-    if (user)
-        root.user = value;
+    if (user) root.user = value;
     return true;
 }
 
-} // namespace
+}
 
 GatewayClientDispatchRouteResult gateway_client_route_guild_admin_dispatch(
     const GatewayEnvelope& envelope, Slice<u32> structural_scratch, u32 maximum_depth,
@@ -72,14 +69,12 @@ GatewayClientDispatchRouteResult gateway_client_route_guild_admin_dispatch(
     const bool ban_add = event_index == 1;
     const bool stickers = event_index == 3;
     *handled = event_index < 4;
-    if (!*handled)
-        return {};
+    if (!*handled) return {};
     if (envelope.data.kind != JsonValueKind::object)
         return route_error(GatewayClientDispatchRouteError::decode, GatewayEventDecodeError::invalid_data);
     JsonIndexedDocument frame;
     const auto indexed = gateway_frame_index(envelope, structural_scratch, &frame);
-    if (!indexed.ok())
-        return indexed;
+    if (!indexed.ok()) return indexed;
     MembershipRoot root{};
     const auto read = json_visit_indexed_object(frame, envelope.data, maximum_depth, visit_root, &root);
     if (stickers) {
@@ -94,8 +89,7 @@ GatewayClientDispatchRouteResult gateway_client_route_guild_admin_dispatch(
         const u32 bytes = list.kind == JsonValueKind::array && list.source.bytes <= payload_scratch.count
                               ? list.source.bytes
                               : 0;
-        if (bytes)
-            copy_bytes(payload_scratch.data, list.source.data, bytes);
+        if (bytes) copy_bytes(payload_scratch.data, list.source.data, bytes);
         event->dispatch_kind = GatewayClientDispatchKind::guild_stickers_update;
         reset_value(&event->member_list);
         event->member_list.guild_id = root.guild_id;
@@ -110,8 +104,7 @@ GatewayClientDispatchRouteResult gateway_client_route_guild_admin_dispatch(
                                        : GatewayEventDecodeError::invalid_json);
     GatewayPayloadWriter writer{payload_scratch, 0};
     const auto user = gateway_append_user(frame, root.user, maximum_depth, &writer);
-    if (!user.ok())
-        return user;
+    if (!user.ok()) return user;
     event->dispatch_kind = member_remove ? GatewayClientDispatchKind::guild_member_remove
                            : ban_add     ? GatewayClientDispatchKind::guild_ban_add
                                          : GatewayClientDispatchKind::guild_ban_remove;
@@ -131,8 +124,7 @@ void gateway_client_event_guild_membership(const GatewayClientEvent& event, Cons
     gateway_client_user_record(payload, &cursor, &record);
     *guild_id = event.member_list.guild_id;
     *user_id = record.user.id;
-    if (name)
-        *name = record.name.bytes ? record.name : record.username;
+    if (name) *name = record.name.bytes ? record.name : record.username;
 }
 
 bool gateway_client_publish_guild_stickers(JsonValue stickers, u64 guild_id, Slice<u32> scratch, Slice<char> payload,
@@ -150,4 +142,4 @@ bool gateway_client_publish_guild_stickers(JsonValue stickers, u64 guild_id, Sli
     return publish(context, event, {reinterpret_cast<const u8*>(payload.data), list.source.bytes});
 }
 
-} // namespace maicord
+}

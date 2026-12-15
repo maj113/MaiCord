@@ -12,13 +12,7 @@ enum class ChatStateStoreError : u8;
 enum class GatewayClientDispatchKind : u8;
 struct GatewayClientEvent;
 
-enum class ChatStateApplyError : u8 {
-    none,
-    invalid_input,
-    unsupported_event,
-    invalid_payload,
-    capacity,
-};
+enum class ChatStateApplyError : u8 { none, invalid_input, unsupported_event, invalid_payload, capacity };
 
 struct ChatStateApplyResult {
     ChatStateStoreError store_error;
@@ -30,9 +24,7 @@ struct ChatStateApplyResult {
     u32 emojis;
     bool selection_changed;
 
-    constexpr bool ok() const noexcept {
-        return error == ChatStateApplyError::none;
-    }
+    constexpr bool ok() const noexcept { return error == ChatStateApplyError::none; }
 };
 
 bool gateway_client_dispatch_is_state(GatewayClientDispatchKind kind) noexcept;
@@ -48,6 +40,14 @@ ChatStateApplyResult chat_state_apply_gateway_event(ChatStateStore* store,
                                                           ConstSlice<u8> payload,
                                                           Slice<u64> guild_id_scratch,
                                                           UserStore* users = nullptr) noexcept;
+#if defined(MAICORD_ACCOUNT_IMAGE)
+// READY as a diff, once the stores hold an account image: a guild READY does not list goes,
+// a listed one keeps its records (and the screen its rows) until its READY guild record replaces them, and the
+// selection and the private channels stay (the end of READY removes those it did not list:
+// application_account_images_observe). Off (the default), READY clears the guilds and private channels first.
+void chat_state_apply_ready_as_diff(bool on) noexcept;
+bool chat_state_ready_as_diff() noexcept;
+#endif
 // Server details of a guild create/update, applied after `state` took the
 // same event so its permissions decide whether the raw feature names are
 // kept: with Manage Server, or while permissions are still unresolved. A
@@ -56,4 +56,4 @@ ChatStateApplyResult chat_state_apply_gateway_event(ChatStateStore* store,
 bool guild_detail_store_apply_gateway_event(GuildDetailStore* store, const ChatStateStore& state,
                                             const GatewayClientEvent& event, ConstSlice<u8> payload) noexcept;
 
-} // namespace maicord
+}

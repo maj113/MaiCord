@@ -1,5 +1,6 @@
 #pragma once
 #include "maicord/app/gateway/client_event.hpp"
+#include "maicord/model/guild/detail_store.hpp"
 #include "maicord/model/notifications/message_notifications.hpp"
 #include "maicord/protocol/gateway/typing_events.hpp"
 
@@ -41,9 +42,7 @@ struct GatewayClientDispatchRouteResult {
     // same record may fit a larger scratch.
     bool payload_overflow;
 
-    constexpr bool ok() const noexcept {
-        return error == GatewayClientDispatchRouteError::none;
-    }
+    constexpr bool ok() const noexcept { return error == GatewayClientDispatchRouteError::none; }
 };
 
 // The pointer-free relationship record at *cursor of a relationship event's payload, as the route or the snapshot
@@ -55,9 +54,10 @@ using GatewayRelationshipPublish = bool (*)(void* context, const GatewayClientEv
 // completion is queued only after every relationship and initial presence
 // record validates and is queued. Consumers stage rows until that completion. `document`: null, or a document
 // that holds both values (READY's), which they are then read through.
+// payload: kGatewayClientDispatchPayloadCapacity bytes of scratch for the presences' records.
 GatewayClientDispatchRouteResult gateway_client_publish_relationship_snapshot(
     JsonValue relationships, JsonValue merged_presences, Slice<u32> array_scratch,
-    Slice<u32> object_scratch, u64 sequence, u64 now_ms, GatewayRelationshipPublish publish,
+    Slice<u32> object_scratch, Slice<char> payload, u64 sequence, u64 now_ms, GatewayRelationshipPublish publish,
     void* context, const JsonIndexedDocument* document = nullptr) noexcept;
 enum class GatewayVoiceStateSource : u8 {
     guild,  // The voice_states value of a READY guild or GUILD_CREATE object: replaces guild_id's states.
@@ -116,15 +116,17 @@ bool gateway_client_publish_supplemental_voice_states(const JsonIndexedDocument&
                                                       GatewayRelationshipPublish publish, void* context) noexcept;
 // The friends' presences of `merged_presences`, read through `document`, which holds it.
 GatewayClientDispatchRouteResult gateway_client_publish_friend_presences(
-    const JsonIndexedDocument& document, JsonValue merged_presences, u64 sequence, u64 now_ms,
-    GatewayRelationshipPublish publish, void* context) noexcept;
+    const JsonIndexedDocument& document, JsonValue merged_presences, Slice<char> payload, u64 sequence,
+    u64 now_ms, GatewayRelationshipPublish publish, void* context) noexcept;
 // READY_SUPPLEMENTAL merged_presences.guilds, aligned with its guilds array:
-// each presence that carries activities or a custom status is published as a
-// PRESENCE_UPDATE of its guild; the rest add nothing the member list lacks.
+// each presence is published as a PRESENCE_UPDATE of its guild (a user account
+// gets them only for its friends and the users it has an open DM with, whose
+// status the DM rows show even without an activity).
 // `data` and each presence are read through `document`, which holds them.
 // Malformed rows are skipped; only a full mailbox fails.
+// payload: kGatewayClientDispatchPayloadCapacity bytes of scratch, as for the friends' presences.
 GatewayClientDispatchRouteResult gateway_client_publish_guild_presences(
-    const JsonIndexedDocument& document, JsonValue data, u64 sequence, u64 now_ms,
+    const JsonIndexedDocument& document, JsonValue data, Slice<char> payload, u64 sequence, u64 now_ms,
     GatewayRelationshipPublish publish, void* context) noexcept;
 
 // Shared unread-channel normalization. Staging storage may be touched on error;
@@ -229,42 +231,12 @@ constexpr u32 gateway_client_guild_strings_bytes(const GatewayClientStateMutatio
 // banner key or the payload is malformed.
 bool gateway_client_event_guild_banner(const GatewayClientEvent& event, ConstSlice<u8> payload,
                                        Utf8View* banner_hash) noexcept;
-// Server details after the banner: this header, then the description, the
-// vanity code and the feature names. Each name is one length byte and its
-// UTF-8 bytes, in the order the server sent them. Fields are valid only
-// where `known` (GuildDetailField) has their bit.
-struct GatewayGuildDetails {
-    u64 rules_channel_id;
-    u64 public_updates_channel_id;
-    u64 safety_alerts_channel_id;
-    u32 system_channel_flags;
-    u32 premium_subscription_count;
-    u32 member_count;
-    u16 known;
-    u16 description_bytes;
-    u16 feature_names_bytes;
-    u16 feature_count;
-    u8 vanity_bytes;
-    u8 premium_tier;
-    bool premium_progress_bar_enabled;
-    // The invite splash hash; empty for none.
-    u8 splash_bytes;
-    char splash[34];
-    // preferred_locale (en-US, es-419) and the content levels.
-    u8 preferred_locale_bytes;
-    u8 owner_configured_content_level;
-    u8 nsfw_level;
-    char preferred_locale[8];
-    // The Discovery banner hash; empty for none.
-    u8 discovery_splash_bytes;
-    char discovery_splash[34];
-    // The Server Hub's gate (GuildSpaceBit).
-    u8 space;
-};
-static_assert(sizeof(GatewayGuildDetails) == 136);
+// Server details after the banner: the GuildDetails header (model/guild/detail_store.hpp), then the description, the
+// vanity code and the feature names. Each name is one length byte and its UTF-8 bytes, in the order the server sent
+// them. Fields are valid only where `known` (GuildDetailField) has their bit.
 // False when the event carries no details record or it is malformed.
 bool gateway_client_event_guild_details(const GatewayClientEvent& event, ConstSlice<u8> payload,
-                                        GatewayGuildDetails* details, Utf8View* description,
+                                        GuildDetails* details, Utf8View* description,
                                         Utf8View* vanity_url_code, ConstSlice<u8>* feature_names) noexcept;
 // A GUILD_CREATE channel record; the walk starts at zero *cursor and *index and moves both past each record.
 struct GatewayClientGuildChannelRecord {
@@ -295,7 +267,6 @@ bool gateway_client_event_channel_overwrites(const GatewayClientEvent& event, Co
 bool gateway_client_permission_overwrite_at(ConstSlice<u8> overwrite_payload, u32 overwrite_count,
                                             u32 index,
                                             GatewayClientPermissionOverwriteMutation* overwrite) noexcept;
-// One record of a member list event's payload: its header and the slices behind it.
 struct GatewayClientMemberListRecord {
     GatewayClientMemberListMutation mutation;
     ConstSlice<u8> roles, user_appearance, member_appearance;
@@ -320,6 +291,10 @@ bool gateway_client_event_message_interaction_user(const GatewayClientEvent& eve
 // message without a loaded referenced message gives 0 and an empty name.
 bool gateway_client_event_message_reference_author(const GatewayClientEvent& event, ConstSlice<u8> payload,
                                                    u64* user_id, Utf8View* name) noexcept;
+// The label of the message's first Checkpoint card (gateway_checkpoint_label), read from the copied component records
+// alone; empty for a message without a card.
+bool gateway_client_event_message_checkpoint(const GatewayClientEvent& event, ConstSlice<u8> payload,
+                                             Utf8View* label) noexcept;
 // Mention roles remain little-endian packed after message.content_bytes; the
 // reconstructed GatewayMessageEvent carries no unaligned u64 view.
 bool gateway_client_event_message_mention_role_at(const GatewayClientEvent& event, ConstSlice<u8> payload,
@@ -353,8 +328,7 @@ inline bool gateway_client_event_message_system_target(const GatewayClientEvent&
         return true;
     u64 id = 0;
     Utf8View name{};
-    if (!gateway_client_event_message_mention_user_at(event, payload, 0, &id, &name))
-        return false;
+    if (!gateway_client_event_message_mention_user_at(event, payload, 0, &id, &name)) return false;
     *storage = {id, name};
     message->mention_users = {storage, 1};
     return true;
@@ -369,5 +343,4 @@ bool gateway_client_event_as_message_reaction(const GatewayClientEvent& event, C
 bool gateway_client_event_as_typing_start(const GatewayClientEvent& event, ConstSlice<u8> payload,
                                           GatewayTypingStartEvent* typing) noexcept;
 
-
-} // namespace maicord
+}

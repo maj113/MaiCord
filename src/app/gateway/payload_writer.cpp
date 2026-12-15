@@ -22,4 +22,4 @@ bool gateway_payload_append_u64(GatewayPayloadWriter* writer, u64 value) noexcep
     return gateway_payload_append(writer, encoded, sizeof(encoded));
 }
 
-} // namespace maicord
+}

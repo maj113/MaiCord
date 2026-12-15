@@ -8,35 +8,33 @@
 namespace maicord {
 namespace {
 constexpr u32 kDepth = 32;
-constexpr u32 kSnapshotRecords = kGatewayClientDispatchPayloadCapacity / sizeof(GatewayClientStageInstanceRecord);
+constexpr u32 kSnapshotRecords = kGatewayClientDispatchPayloadCapacity / sizeof(StageInstance);
 
 // Copies a decoded instance; the topic is truncated on a code point boundary.
-bool make_record(const GatewayStageInstance& instance, u64 guild_id, GatewayClientStageInstanceRecord* record) noexcept {
+bool make_record(const GatewayStageInstance& instance, u64 guild_id, StageInstance* record) noexcept {
     reset_value(record);
     record->id = instance.id;
     record->guild_id = instance.guild_id ? instance.guild_id : guild_id;
     record->channel_id = instance.channel_id;
     record->privacy_level = instance.privacy_level;
-    if (!instance.topic.encoded.data)
-        return record->guild_id != 0;
-    char decoded[kGatewayClientStageTopicBytes * 2];
+    if (!instance.topic.encoded.data) return record->guild_id != 0;
+    char decoded[kStageInstanceTopicBytes * 2];
     const auto text = json_string_decode_utf8(instance.topic, {decoded, sizeof(decoded)});
-    if (!text.ok())
-        return false;
-    const u32 bytes = utf8_copy_truncated(record->topic, kGatewayClientStageTopicBytes, {decoded, text.bytes});
+    if (!text.ok()) return false;
+    const u32 bytes = utf8_copy_truncated(record->topic, kStageInstanceTopicBytes, {decoded, text.bytes});
     record->topic_bytes = static_cast<u16>(bytes);
     return record->guild_id != 0;
 }
 struct GuildPass {
-    JsonIndexedDocument instances; // The array's index: each row is read through it.
-    GatewayClientStageInstanceRecord* records;
+    JsonIndexedDocument instances;
+    StageInstance* records;
     u64 guild_id;
     u32 count;
 };
 bool guild_row(void* opaque, u32, JsonValue value) noexcept {
     auto& pass = *static_cast<GuildPass*>(opaque);
     GatewayStageInstance instance{};
-    GatewayClientStageInstanceRecord record{};
+    StageInstance record{};
     // A malformed row only skips that instance.
     if (pass.count >= kSnapshotRecords ||
         !gateway_decode_stage_instance(pass.instances, value, kDepth, &instance).ok() || !instance.id ||
@@ -45,24 +43,21 @@ bool guild_row(void* opaque, u32, JsonValue value) noexcept {
     copy_bytes(pass.records + pass.count++, &record, sizeof(record));
     return true;
 }
-} // namespace
+}
 
 bool gateway_client_publish_stage_instances(JsonValue instances, u64 guild_id, Slice<u32> scratch,
                                             Slice<char> payload, u64 sequence, u64 now_ms,
                                             GatewayRelationshipPublish publish, void* context) noexcept {
-    if (instances.kind != JsonValueKind::array)
-        return true;
+    if (instances.kind != JsonValueKind::array) return true;
     const auto scan = json_scan_structurals_avx1(instances.source, scratch);
-    if (!scan.ok())
-        return true;
+    if (!scan.ok()) return true;
     GuildPass pass{{instances.source, {scratch.data, scan.count}},
-                   reinterpret_cast<GatewayClientStageInstanceRecord*>(payload.data), guild_id, 0};
-    if (!json_visit_indexed_array(pass.instances, instances, kDepth, guild_row, &pass).ok())
-        return true;
+                   reinterpret_cast<StageInstance*>(payload.data), guild_id, 0};
+    if (!json_visit_indexed_array(pass.instances, instances, kDepth, guild_row, &pass).ok()) return true;
     GatewayClientEvent event =
         gateway_dispatch_event(GatewayClientDispatchKind::stage_instance_snapshot, sequence, now_ms);
     event.voice_states = {guild_id, pass.count, true};
-    event.dispatch_payload_bytes = pass.count * static_cast<u32>(sizeof(GatewayClientStageInstanceRecord));
+    event.dispatch_payload_bytes = pass.count * static_cast<u32>(sizeof(StageInstance));
     return publish(context, event, {reinterpret_cast<const u8*>(payload.data), event.dispatch_payload_bytes});
 }
 
@@ -72,7 +67,7 @@ GatewayClientDispatchRouteResult gateway_client_route_stage_instance(const Gatew
                                                                      GatewayClientEvent* event,
                                                                      ConstSlice<u8>* payload) noexcept {
     GatewayStageInstance instance{};
-    GatewayClientStageInstanceRecord record{};
+    StageInstance record{};
     JsonIndexedDocument frame;
     if (!gateway_frame_index(envelope, scratch, &frame).ok() ||
         !gateway_decode_stage_instance(frame, envelope.data, maximum_depth, &instance).ok() || !instance.id ||
@@ -89,4 +84,4 @@ GatewayClientDispatchRouteResult gateway_client_route_stage_instance(const Gatew
     *payload = {reinterpret_cast<const u8*>(payload_scratch.data), static_cast<u32>(sizeof(record))};
     return {};
 }
-} // namespace maicord
+}

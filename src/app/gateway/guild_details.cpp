@@ -30,9 +30,7 @@ constexpr u16 kFields[] = {
     guild_detail_discovery_splash,
 };
 
-bool is_null(JsonValue value) noexcept {
-    return value.kind == JsonValueKind::null_value;
-}
+bool is_null(JsonValue value) noexcept { return value.kind == JsonValueKind::null_value; }
 
 bool nullable_id(JsonValue value, u64* id) noexcept {
     if (is_null(value)) {
@@ -43,23 +41,20 @@ bool nullable_id(JsonValue value, u64* id) noexcept {
 }
 
 bool nullable_u32(JsonValue value, u32* output) noexcept {
-    u64 number = 0;
-    if (!is_null(value) && (!json_value_to_u64(value, &number) || number > 0xFFFFFFFFull))
-        return false;
-    *output = static_cast<u32>(number);
-    return true;
+    if (is_null(value)) {
+        *output = 0;
+        return true;
+    }
+    return json_value_to_u32(value, output);
 }
 
 enum class Put : u8 { invalid, ok, full };
 
-// A JSON string (null as empty) decoded into the writer.
 Put put_text(GatewayPayloadWriter* writer, JsonValue value, u32 maximum, u32* bytes) noexcept {
     *bytes = 0;
-    if (is_null(value))
-        return Put::ok;
+    if (is_null(value)) return Put::ok;
     JsonString text{};
-    if (!json_value_as_string(value, &text))
-        return Put::invalid;
+    if (!json_value_as_string(value, &text)) return Put::invalid;
     // One pass: the decoder validates the whole string and sizes it before it writes, and writes nothing that
     // does not fit. The output ends at `maximum` bytes, so a longer string writes nothing either.
     const auto decoded = json_string_decode_utf8(
@@ -113,8 +108,7 @@ struct SpaceGate {
     bool status;      // publish_status 1 (PUBLISHED)
 };
 bool visit_space_field(void* opaque, u32 index, JsonValue value) noexcept {
-    if (index < 3)
-        json_value_to_u64(value, &static_cast<SpaceGate*>(opaque)->fields[index]);
+    if (index < 3) json_value_to_u64(value, &static_cast<SpaceGate*>(opaque)->fields[index]);
     return true;
 }
 // An assignment used only as an eligibility gate (flag 8) leaves the experiment at its default (off).
@@ -137,8 +131,7 @@ bool visit_space_member(void* opaque, JsonString name, JsonValue value) noexcept
             json_visit_indexed_array(g.document, value, 4, visit_space_assignment, &g);
         break;
     case 1:
-        if (json_value_to_bool(value, &on))
-            g.enabled = on ? 1 : 2;
+        if (json_value_to_bool(value, &on)) g.enabled = on ? 1 : 2;
         break;
     case 2: g.status = json_value_to_u64(value, &status) && status == 1; break;
     default: break;
@@ -147,37 +140,31 @@ bool visit_space_member(void* opaque, JsonString name, JsonValue value) noexcept
 }
 // The bits of one object, with `known` when the object is there. Null settings count as an empty object.
 u8 space_bits(const JsonIndexedDocument& document, JsonValue value, u8 known) noexcept {
-    if (!value.source.bytes)
-        return 0;
+    if (!value.source.bytes) return 0;
     SpaceGate g{document};
     if (value.kind == JsonValueKind::object)
         json_visit_indexed_object(document, value, 4, visit_space_member, &g);
-    if (g.enabled == 2)
-        g.bits |= guild_space_disabled;
-    else if (g.enabled && g.status)
-        g.bits |= guild_space_published;
+    if (g.enabled == 2) g.bits |= guild_space_disabled;
+    else if (g.enabled && g.status) g.bits |= guild_space_published;
     return static_cast<u8>(g.bits | known);
 }
 
-} // namespace
+}
 
 void gateway_guild_detail_visit(GatewayGuildDetailValues* d, u32 index, JsonValue value) noexcept {
     if (index >= 15) {
         JsonValue& kept = index == 15 ? d->space_settings : d->experiments;
-        if (!kept.source.bytes)
-            kept = value;
+        if (!kept.source.bytes) kept = value;
         return;
     }
     u64 number = 0;
     const u16 field = kFields[index];
-    if (d->seen & field)
-        return;
+    if (d->seen & field) return;
     bool valid = true;
     switch (field) {
     case guild_detail_premium_tier:
         valid = json_value_to_u64(value, &number) && number <= 255;
-        if (valid)
-            d->premium_tier = static_cast<u8>(number);
+        if (valid) d->premium_tier = static_cast<u8>(number);
         break;
     case guild_detail_boost_count: valid = nullable_u32(value, &d->premium_subscription_count); break;
     case guild_detail_member_count: valid = nullable_u32(value, &d->member_count); break;
@@ -208,51 +195,36 @@ void gateway_guild_detail_visit(GatewayGuildDetailValues* d, u32 index, JsonValu
         break;
     case guild_detail_content_level:
         valid = json_value_to_u64(value, &number) && number <= 3;
-        if (valid)
-            d->owner_configured_content_level = static_cast<u8>(number);
+        if (valid) d->owner_configured_content_level = static_cast<u8>(number);
         break;
     default: break;
     }
-    if (valid)
-        d->seen = static_cast<u16>(d->seen | field);
+    if (valid) d->seen = static_cast<u16>(d->seen | field);
 }
 
 void gateway_guild_detail_merge(GatewayGuildDetailValues* to, const GatewayGuildDetailValues& from) noexcept {
     const u16 take = from.seen & ~to->seen;
-    if (take & guild_detail_premium_tier)
-        to->premium_tier = from.premium_tier;
-    if (take & guild_detail_boost_count)
-        to->premium_subscription_count = from.premium_subscription_count;
-    if (take & guild_detail_member_count)
-        to->member_count = from.member_count;
-    if (take & guild_detail_system_channel_flags)
-        to->system_channel_flags = from.system_channel_flags;
-    if (take & guild_detail_rules_channel)
-        to->rules_channel_id = from.rules_channel_id;
+    if (take & guild_detail_premium_tier) to->premium_tier = from.premium_tier;
+    if (take & guild_detail_boost_count) to->premium_subscription_count = from.premium_subscription_count;
+    if (take & guild_detail_member_count) to->member_count = from.member_count;
+    if (take & guild_detail_system_channel_flags) to->system_channel_flags = from.system_channel_flags;
+    if (take & guild_detail_rules_channel) to->rules_channel_id = from.rules_channel_id;
     if (take & guild_detail_public_updates_channel)
         to->public_updates_channel_id = from.public_updates_channel_id;
     if (take & guild_detail_safety_alerts_channel)
         to->safety_alerts_channel_id = from.safety_alerts_channel_id;
     if (take & guild_detail_progress_bar)
         to->premium_progress_bar_enabled = from.premium_progress_bar_enabled;
-    if (take & guild_detail_description)
-        to->description = from.description;
-    if (take & guild_detail_vanity)
-        to->vanity_url_code = from.vanity_url_code;
-    if (take & guild_detail_splash)
-        to->splash = from.splash;
-    if (take & guild_detail_discovery_splash)
-        to->discovery_splash = from.discovery_splash;
-    if (take & guild_detail_preferred_locale)
-        to->preferred_locale = from.preferred_locale;
+    if (take & guild_detail_description) to->description = from.description;
+    if (take & guild_detail_vanity) to->vanity_url_code = from.vanity_url_code;
+    if (take & guild_detail_splash) to->splash = from.splash;
+    if (take & guild_detail_discovery_splash) to->discovery_splash = from.discovery_splash;
+    if (take & guild_detail_preferred_locale) to->preferred_locale = from.preferred_locale;
     if (take & guild_detail_content_level)
         to->owner_configured_content_level = from.owner_configured_content_level;
-    if (!to->nsfw_level)
-        to->nsfw_level = from.nsfw_level;
-    if (!to->space_settings.source.bytes)
-        to->space_settings = from.space_settings;
-    if (!to->experiments.source.bytes)
-        to->experiments = from.experiments;
+    if (!to->nsfw_level) to->nsfw_level = from.nsfw_level;
+    if (!to->space_settings.source.bytes) to->space_settings = from.space_settings;
+    if (!to->experiments.source.bytes) to->experiments = from.experiments;
     to->seen = static_cast<u16>(to->seen | take);
 }
 
@@ -265,7 +237,7 @@ bool gateway_guild_details_append(const GatewayGuildDetailValues& v, JsonValue f
         writer->used = mark;
         return result;
     };
-    GatewayGuildDetails header{};
+    GuildDetails header{};
     constexpr u16 counts = guild_detail_boost_count | guild_detail_member_count;
     // The locale and content levels only when the object carried them.
     constexpr u16 optional = guild_detail_preferred_locale | guild_detail_content_level;
@@ -302,10 +274,8 @@ bool gateway_guild_details_append(const GatewayGuildDetailValues& v, JsonValue f
                                  ? json_string_decode_utf8(text, {header.splash, sizeof(header.splash)})
                                  : JsonStringDecodeResult{};
         if (v.splash.kind != JsonValueKind::null_value) {
-            if (decoded.ok())
-                header.splash_bytes = static_cast<u8>(decoded.bytes);
-            else
-                header.known = static_cast<u16>(header.known & ~guild_detail_splash);
+            if (decoded.ok()) header.splash_bytes = static_cast<u8>(decoded.bytes);
+            else header.known = static_cast<u16>(header.known & ~guild_detail_splash);
         }
     }
     if ((v.seen & guild_detail_discovery_splash) && v.discovery_splash.kind != JsonValueKind::null_value) {
@@ -314,20 +284,16 @@ bool gateway_guild_details_append(const GatewayGuildDetailValues& v, JsonValue f
         const auto decoded = json_value_as_string(v.discovery_splash, &text)
                                  ? json_string_decode_utf8(text, hash)
                                  : JsonStringDecodeResult{0, JsonStringDecodeError::invalid_input};
-        if (decoded.ok())
-            header.discovery_splash_bytes = static_cast<u8>(decoded.bytes);
-        else
-            header.known = static_cast<u16>(header.known & ~guild_detail_discovery_splash);
+        if (decoded.ok()) header.discovery_splash_bytes = static_cast<u8>(decoded.bytes);
+        else header.known = static_cast<u16>(header.known & ~guild_detail_discovery_splash);
     }
-    if (!gateway_payload_append(writer, &header, sizeof(header)))
-        return rollback(false);
+    if (!gateway_payload_append(writer, &header, sizeof(header))) return rollback(false);
 
     u32 text = 0;
     Put put = (v.seen & guild_detail_description)
                   ? put_text(writer, v.description, kGuildDetailDescriptionMaximumBytes, &text)
                   : Put::ok;
-    if (put == Put::full)
-        return rollback(false);
+    if (put == Put::full) return rollback(false);
     if (put == Put::ok) {
         header.known |= guild_detail_description;
         header.description_bytes = static_cast<u16>(text);
@@ -335,52 +301,46 @@ bool gateway_guild_details_append(const GatewayGuildDetailValues& v, JsonValue f
     text = 0;
     put = (v.seen & guild_detail_vanity) ? put_text(writer, v.vanity_url_code, kGuildDetailVanityMaximumBytes, &text)
                                          : Put::ok;
-    if (put == Put::full)
-        return rollback(false);
+    if (put == Put::full) return rollback(false);
     if (put == Put::ok) {
         header.known |= guild_detail_vanity;
         header.vanity_bytes = static_cast<u8>(text);
     }
 
     const u32 names_mark = writer->used;
-    if (!features_seen)
-        header.known |= guild_detail_features;
+    if (!features_seen) header.known |= guild_detail_features;
     else if (features.kind == JsonValueKind::array) {
         FeatureNames names{writer, 0, Put::ok};
         const bool read = json_visit_indexed_array(document, features, maximum_depth, visit_feature, &names).ok();
-        if (names.result == Put::full)
-            return rollback(false);
+        if (names.result == Put::full) return rollback(false);
         if (read && names.result == Put::ok && names.count <= 0xFFFF && writer->used - names_mark <= 0xFFFF) {
             header.known |= guild_detail_features;
             header.feature_count = static_cast<u16>(names.count);
             header.feature_names_bytes = static_cast<u16>(writer->used - names_mark);
-        } else
-            writer->used = names_mark;
+        } else writer->used = names_mark;
     }
     const u32 total = writer->used - mark;
-    if (total > 0xFFFF)
-        return rollback(true);
+    if (total > 0xFFFF) return rollback(true);
     copy_bytes(writer->output.data + mark, &header, sizeof(header));
     *bytes = static_cast<u16>(total);
     return true;
 }
 
 bool gateway_client_event_guild_details(const GatewayClientEvent& event, ConstSlice<u8> payload,
-                                        GatewayGuildDetails* details, Utf8View* description,
+                                        GuildDetails* details, Utf8View* description,
                                         Utf8View* vanity_url_code, ConstSlice<u8>* feature_names) noexcept {
     if (event.kind != GatewayClientEventKind::dispatch ||
         (event.dispatch_kind != GatewayClientDispatchKind::guild_create &&
          event.dispatch_kind != GatewayClientDispatchKind::guild_update) ||
-        event.dispatch_payload_bytes != payload.count || event.state.guild_details_bytes < sizeof(GatewayGuildDetails) ||
+        event.dispatch_payload_bytes != payload.count || event.state.guild_details_bytes < sizeof(GuildDetails) ||
         gateway_client_guild_strings_bytes(event.state) > payload.count)
         return false;
     const u32 offset = static_cast<u32>(event.state.name_bytes) + event.state.icon_bytes +
                        gateway_client_guild_banner_bytes(event.state);
-    GatewayGuildDetails header{};
+    GuildDetails header{};
     copy_bytes(&header, payload.data + offset, sizeof(header));
     const u32 text = static_cast<u32>(header.description_bytes) + header.vanity_bytes + header.feature_names_bytes;
-    if (sizeof(header) + text != event.state.guild_details_bytes)
-        return false;
+    if (sizeof(header) + text != event.state.guild_details_bytes) return false;
     const char* base = reinterpret_cast<const char*>(payload.data) + offset + sizeof(header);
     const Utf8View text_description{base, header.description_bytes};
     const Utf8View text_vanity{base + header.description_bytes, header.vanity_bytes};
@@ -396,4 +356,4 @@ bool gateway_client_event_guild_details(const GatewayClientEvent& event, ConstSl
     return true;
 }
 
-} // namespace maicord
+}

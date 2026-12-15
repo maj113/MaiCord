@@ -162,4 +162,4 @@ bool gateway_client_user_record(ConstSlice<u8> payload, u32* cursor, GatewayClie
     *cursor = first + bytes;
     return true;
 }
-} // namespace maicord
+}

@@ -20,11 +20,11 @@ enum class GatewayStreamPhase : u8 {
     connecting,      // Credentials ready; the stream voice connection negotiates.
     active,          // Stream media is attached.
     reconnecting,    // The stream connection is reconnecting (STREAM_PING sent).
-    ended,           // See GatewayStreamEnd.
+    ended,
 };
 enum class GatewayStreamEnd : u8 {
     none,
-    stopped,      // Local stop.
+    stopped,
     deleted,      // STREAM_DELETE (see the delete reason).
     left_channel, // The local user left or moved out of the stream's voice channel.
     session,      // A fresh Gateway session invalidated the stream connection.
@@ -112,8 +112,7 @@ struct GatewayClientStreamSnapshot {
     u64 generation;       // Stream credential generation.
     u64 rtc_server_id;
     u32 viewer_count;
-    u32 video_ssrc;   // Tagged SSRC for voice_video_frame; zero until announced.
-    u32 video_frames; // Frames assembled for it so far.
+    u32 video_ssrc; // Tagged SSRC for voice_video_frame; zero until announced.
     u16 volume_percent;
     u16 voice_close_code;
     GatewayStreamPhase phase;
@@ -126,4 +125,4 @@ struct GatewayClientStreamSnapshot {
     constexpr bool operator==(const GatewayClientStreamSnapshot&) const noexcept = default;
 };
 static_assert(sizeof(GatewayClientStreamSnapshot) == 72);
-} // namespace maicord
+}

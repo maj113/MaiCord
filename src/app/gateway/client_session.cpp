@@ -6,15 +6,12 @@
 #include "maicord/app/gateway/user_settings.hpp"
 
 namespace maicord {
-namespace {
-
 // READY's replacement token (AUTH_TOKEN_REFRESH): the worker identifies and resumes with it from now on, and the
 // owner takes a copy for REST and the saved profile. A malformed or unchanged one is ignored.
-inline void adopt_refreshed_token(GatewayClient* client, GatewayClientRuntime* runtime, JsonValue value) noexcept {
-    JsonString text{};
-    if (!json_value_as_string(value, &text) || text.has_escapes)
-        return;
-    const ConstSlice<u8> token{reinterpret_cast<const u8*>(text.encoded.data), text.encoded.bytes};
+static inline void adopt_refreshed_token(GatewayClient* client, GatewayClientRuntime* runtime, JsonValue value) noexcept {
+    Utf8View text{};
+    if (!json_value_as_plain_string(value, &text)) return;
+    const ConstSlice<u8> token{reinterpret_cast<const u8*>(text.data), text.bytes};
     const ConstSlice<u8> current = secure_buffer_view(runtime->credential);
     if (current.count != token.count || !bytes_equal(current.data, token.data, token.count))
         gateway_hand_over_token(client, runtime, &runtime->credential, token);
@@ -22,8 +19,8 @@ inline void adopt_refreshed_token(GatewayClient* client, GatewayClientRuntime* r
 
 // AUTH_SESSION_CHANGE {auth_session_id_hash}: the settings store's session hash (the Devices list's current
 // session) follows it, as a partial settings update that carries the hash alone. Read through the frame's index.
-void publish_auth_session_change(GatewayClient* client, GatewayClientRuntime* runtime,
-                                 const GatewayEnvelope& envelope, Slice<u32> index, u64 now_ms) noexcept {
+static void publish_auth_session_change(GatewayClient* client, GatewayClientRuntime* runtime,
+                                        const GatewayEnvelope& envelope, Slice<u32> index, u64 now_ms) noexcept {
     JsonIndexedDocument frame;
     JsonValue hash{};
     GatewayNamedMember member{utf8_literal("auth_session_id_hash"), &hash};
@@ -39,7 +36,7 @@ void publish_auth_session_change(GatewayClient* client, GatewayClientRuntime* ru
 // Out of line: its resume capture would otherwise join process_session's stack frame. Once per session:
 // compiled for size.
 // receive means the READY was handled and the session loop continues.
-__declspec(noinline) __attribute__((minsize)) PlaintextDrive process_ready(GatewayClient* client,
+static __declspec(noinline) __attribute__((minsize)) PlaintextDrive process_ready(GatewayClient* client,
                                                                           GatewayClientRuntime* runtime,
                                                                           const GatewaySessionEvent& event,
                                                                           u64 now_ms) noexcept {
@@ -47,23 +44,21 @@ __declspec(noinline) __attribute__((minsize)) PlaintextDrive process_ready(Gatew
     // held while producer backpressure waits for the UI consumer.
     runtime->mailbox_deadline_ms = clock_monotonic_milliseconds() + kPhaseTimeoutMs;
     // The normal-user contract is v9 and unsharded.
-    if (event.ready.api_version != 9) {
+    if (event.ready.api_version != 9)
         return fail_plaintext(runtime, GatewayClientFailureStage::ready_identity);
-    }
     adopt_refreshed_token(client, runtime, event.ready.auth_token);
     // A READY without one drops the stored data, as the client does.
-    JsonString qos{};
+    Utf8View qos{};
     GatewayUserRuntime& user = *runtime->user;
     user.has_qos_derived =
-        json_value_as_string(event.ready.qos_token, &qos) && !qos.has_escapes &&
-        gateway_qos_derived_from_ready(qos.encoded, {user.qos_derived, kGatewayQosDerivedMaximumBytes},
+        json_value_as_plain_string(event.ready.qos_token, &qos) &&
+        gateway_qos_derived_from_ready(qos, {user.qos_derived, kGatewayQosDerivedMaximumBytes},
                                        &user.qos_derived_bytes);
     GatewayResumeState captured_state{};
     const GatewayResumeCaptureError captured = gateway_resume_capture(
         &captured_state, event.ready, runtime->session.lifecycle.last_sequence);
-    if (captured != GatewayResumeCaptureError::none) {
+    if (captured != GatewayResumeCaptureError::none)
         return fail_plaintext(runtime, GatewayClientFailureStage::ready_resume_capture);
-    }
     ReadyProjectionBinding binding{client, runtime, event.ready.required_action};
     // The envelope's index stays intact (gateway_decode_ready read through it) while the projection indexes its
     // arrays into their own storage: every scan of a large container inside READY is then answered from it.
@@ -77,14 +72,10 @@ __declspec(noinline) __attribute__((minsize)) PlaintextDrive process_ready(Gatew
         stable_storage_grow(&runtime->ready_arrays, arrays.count)) {
         arrays = ready_arrays_view(runtime);
         source.set(document);
-        // The projection visits READY's arrays through the document. A table of bracket ends behind the index (the
-        // transcoder's, or one built here in room committed for the projection only) lets each visit step over a
-        // nested value instead of walking it.
         const u32 count = document.structurals.count;
         if (!ready_document.ends && stable_storage_reserve(&runtime->structural_scratch, 2 * count)) {
             u32* const ends = stable_storage_data<u32>(runtime->structural_scratch) + count;
-            if (json_index_ends(document.input, document.structurals, ends))
-                ready_document.ends = ends;
+            if (json_index_ends(document.input, document.structurals, ends)) ready_document.ends = ends;
         }
         visited = &ready_document;
     }
@@ -103,7 +94,6 @@ __declspec(noinline) __attribute__((minsize)) PlaintextDrive process_ready(Gatew
          visited},
         captured_state.sequence, now_ms, publish_ready_projection, ready_projection_work, &binding);
     settle_large_record(runtime);
-    // The session's index view never covered the table room: return it.
     stable_storage_shrink(&runtime->structural_scratch, index_capacity);
     if (!projection.ok()) {
         note_route_error(runtime, projection.route);
@@ -113,10 +103,8 @@ __declspec(noinline) __attribute__((minsize)) PlaintextDrive process_ready(Gatew
         // An accepted READY prefix may already have replaced model
         // state. No prior resume checkpoint can certify that prefix,
         // so the next attempt is always a fresh IDENTIFY.
-        if (projection.publication_started)
-            clear_resume(runtime);
-        // Owner shutdown (stop or mailbox cancel) ends the worker as before.
-        if (runtime->stopping || wait_one(runtime->mailbox_cancel, 0) == WAIT_OBJECT_0)
+        if (projection.publication_started) clear_resume(runtime);
+        if (runtime->stopping || read_acquire(&runtime->events.cancelled))
             return fail_plaintext(runtime, stage);
         // A READY that cannot be projected is not an authentication
         // failure: report the categorical reason, keep the session and
@@ -129,8 +117,7 @@ __declspec(noinline) __attribute__((minsize)) PlaintextDrive process_ready(Gatew
         note_route_error(&diagnostic, projection.route);
         publish_event(runtime, diagnostic);
         u32 random = 0;
-        if (!secure_random_u32(&random).ok())
-            return fail_plaintext(runtime, stage);
+        if (!secure_random_u32(&random).ok()) return fail_plaintext(runtime, stage);
         const u32 failures = runtime->ready_failures < 16 ? ++runtime->ready_failures : 16;
         const u32 floor_ms = gateway_ready_failure_delay(failures);
         const u32 jitter_ms = gateway_reconnect_next(&runtime->reconnect_backoff, random).delay_ms;
@@ -162,8 +149,7 @@ __declspec(noinline) __attribute__((minsize)) PlaintextDrive process_ready(Gatew
     // resume into an empty shell.
     publish_resume(runtime, captured_state);
     runtime->resume_on_main_gateway = false;
-    if (runtime->follows_resume_url)
-        remember_gateway_url(captured_state);
+    if (runtime->follows_resume_url) remember_gateway_url(captured_state);
     AcquireSRWLockExclusive(&runtime->subscription_lock);
     gateway_state_recovery_ready(&runtime->state_recovery);
     reset_value(&runtime->thread_subscription_owner);
@@ -177,6 +163,12 @@ __declspec(noinline) __attribute__((minsize)) PlaintextDrive process_ready(Gatew
     runtime->sent_subscription_revision = 0;
     runtime->sent_members_revision = 0;
     runtime->active_subscription_revision = 0;
+#if defined(MAICORD_ACCOUNT_IMAGE)
+    // A session of this process: the server holds only what it sends.
+    runtime->inherited_session = false;
+    runtime->withdrawn_guild_count = 0;
+    runtime->held_guild_count = 0;
+#endif
     ReleaseSRWLockExclusive(&runtime->subscription_lock);
     gateway_reconnect_reset(&runtime->reconnect_backoff);
     runtime->deadline_ms = 0;
@@ -186,7 +178,18 @@ __declspec(noinline) __attribute__((minsize)) PlaintextDrive process_ready(Gatew
     return PlaintextDrive::receive;
 }
 
-PlaintextDrive process_session(GatewayClient* client, GatewayClientRuntime* runtime, u64 now_ms) noexcept {
+#if defined(MAICORD_ACCOUNT_IMAGE)
+// The radio is up: a heartbeat at least half an interval old goes now (gateway_lifecycle_beat_early). A full queue
+// sends none, so that the tick at the deadline does not take a heartbeat never sent for one never answered.
+static void beat_early(GatewayClientRuntime* runtime, u64 now_ms) noexcept {
+    if (runtime->outbound.count < kGatewayOutboundActionCapacity &&
+        gateway_lifecycle_beat_early(&runtime->session.lifecycle, now_ms).action ==
+            GatewayLifecycleAction::send_heartbeat)
+        gateway_outbound_enqueue(&runtime->outbound, GatewayLifecycleAction::send_heartbeat);
+}
+#endif
+
+static PlaintextDrive process_session(GatewayClient* client, GatewayClientRuntime* runtime, u64 now_ms) noexcept {
     for (;;) {
         trim_message_banks(runtime);
         // Reuse the owner's deadline field during bounded envelope rescans;
@@ -195,14 +198,17 @@ PlaintextDrive process_session(GatewayClient* client, GatewayClientRuntime* runt
         GatewaySessionEvent event;
         gateway_session_next(&event, &runtime->session, runtime->heartbeat_jitter, now_ms);
         runtime->mailbox_deadline_ms = 0;
-        if (event.kind == GatewaySessionEventKind::need_input) {
-            return PlaintextDrive::receive;
-        }
+        if (event.kind == GatewaySessionEventKind::need_input) return PlaintextDrive::receive;
         // A heartbeat that a starved timer let fall more than 5 s behind goes with this frame.
         if (runtime->outbound.count < kGatewayOutboundActionCapacity &&
             gateway_lifecycle_frame_received(&runtime->session.lifecycle, now_ms).action ==
                 GatewayLifecycleAction::send_heartbeat)
             gateway_outbound_enqueue(&runtime->outbound, GatewayLifecycleAction::send_heartbeat);
+#if defined(MAICORD_ACCOUNT_IMAGE)
+        // Without the window's focus (Android in the background) the frame has the radio up: a heartbeat it allows
+        // goes with it, and the next one does not wake the radio by itself.
+        else if (!client_session_metadata_focused(session_metadata(runtime))) beat_early(runtime, now_ms);
+#endif
         if (event.kind == GatewaySessionEventKind::opened || event.kind == GatewaySessionEventKind::pong) {
             if (event.kind == GatewaySessionEventKind::opened) {
                 runtime->last_ack_ms = now_ms;
@@ -211,9 +217,8 @@ PlaintextDrive process_session(GatewayClient* client, GatewayClientRuntime* runt
             continue;
         }
         if (event.kind == GatewaySessionEventKind::ping) {
-            if (!queue_pong(runtime, event.control_payload)) {
+            if (!queue_pong(runtime, event.control_payload))
                 return fail_plaintext(runtime, GatewayClientFailureStage::pong_queue);
-            }
             if (runtime->send_purpose == SendPurpose::none) {
                 return send_pending_pong(runtime)
                            ? PlaintextDrive::sending
@@ -225,31 +230,41 @@ PlaintextDrive process_session(GatewayClient* client, GatewayClientRuntime* runt
             GatewayClientEvent hello = bare_event(GatewayClientEventKind::hello, now_ms);
             hello.heartbeat_interval_ms = event.hello.heartbeat_interval_ms;
             publish_event(runtime, hello);
-            InterlockedExchange64(&client->hello_elapsed_us,
+            write_release(&client->hello_elapsed_us,
                                   static_cast<LONG64>(clock_microseconds(
                                       runtime->clock, runtime->start_counter, clock_now())));
-            const GatewayLifecycleAction session_action = event.lifecycle_step.action;
+            GatewayLifecycleAction session_action = event.lifecycle_step.action;
+#if defined(MAICORD_ACCOUNT_IMAGE)
+            // The first HELLO of a client whose account image equals a resumable session RESUMEs it.
+            if (session_action == GatewayLifecycleAction::send_identify && adopt_offered_resume(runtime)) {
+                session_action = GatewayLifecycleAction::send_resume;
+                // The voice snapshot names the session's user, which a voice join needs (no READY resets it).
+                publish_voice_snapshot(runtime);
+            }
+            // A connection the client asked for at once (connect now) checks itself with a heartbeat right away.
+            if (runtime->heartbeat_after_hello) {
+                runtime->heartbeat_after_hello = false;
+                runtime->session.lifecycle.next_heartbeat_ms = now_ms;
+            }
+#endif
             if (runtime->session.lifecycle.next_heartbeat_ms <= now_ms) {
                 const GatewayLifecycleStep heartbeat =
                     gateway_lifecycle_tick(&runtime->session.lifecycle, now_ms);
                 if (!heartbeat.ok() || heartbeat.action != GatewayLifecycleAction::send_heartbeat ||
-                    !gateway_outbound_enqueue(&runtime->outbound, heartbeat.action)) {
+                    !gateway_outbound_enqueue(&runtime->outbound, heartbeat.action))
                     return fail_plaintext(runtime, GatewayClientFailureStage::hello_heartbeat);
-                }
             }
             if ((session_action != GatewayLifecycleAction::send_identify &&
                  session_action != GatewayLifecycleAction::send_resume) ||
-                !gateway_outbound_enqueue(&runtime->outbound, session_action)) {
+                !gateway_outbound_enqueue(&runtime->outbound, session_action))
                 return fail_plaintext(runtime, GatewayClientFailureStage::hello_action);
-            }
             runtime->deadline_ms = now_ms + kPhaseTimeoutMs;
             return drive_queued_actions(client, runtime, now_ms);
         }
         if (event.kind == GatewaySessionEventKind::heartbeat_requested) {
             if (event.lifecycle_step.action != GatewayLifecycleAction::send_heartbeat ||
-                !gateway_outbound_enqueue(&runtime->outbound, event.lifecycle_step.action)) {
+                !gateway_outbound_enqueue(&runtime->outbound, event.lifecycle_step.action))
                 return fail_plaintext(runtime, GatewayClientFailureStage::heartbeat_request);
-            }
             return drive_queued_actions(client, runtime, now_ms);
         }
         if (event.kind == GatewaySessionEventKind::heartbeat_acknowledged) {
@@ -259,15 +274,14 @@ PlaintextDrive process_session(GatewayClient* client, GatewayClientRuntime* runt
         }
         if (event.kind == GatewaySessionEventKind::ready) {
             const PlaintextDrive handled = process_ready(client, runtime, event, now_ms);
-            if (handled != PlaintextDrive::receive)
-                return handled;
+            if (handled != PlaintextDrive::receive) return handled;
             continue;
         }
         if (event.kind == GatewaySessionEventKind::resumed) {
             AcquireSRWLockExclusive(&runtime->subscription_lock);
             gateway_channel_info_reset_session(&runtime->channel_info);
             ReleaseSRWLockExclusive(&runtime->subscription_lock);
-            publish_voice_snapshot(client, runtime);
+            publish_voice_snapshot(runtime);
             runtime->deadline_ms = 0;
             gateway_reconnect_reset(&runtime->reconnect_backoff);
             GatewayClientEvent resumed = bare_event(GatewayClientEventKind::resumed, now_ms);
@@ -308,7 +322,7 @@ PlaintextDrive process_session(GatewayClient* client, GatewayClientRuntime* runt
             if (named == Named::user_settings) {
                 SelfSettingsJson settings{};
                 if (self_settings_json(event.envelope.data.source, &settings)) {
-                    self_settings_dispatch(client, runtime, settings);
+                    self_settings_dispatch(runtime, settings);
                     settings_stores_dispatch(client, runtime, settings, event.envelope, now_ms);
                 }
             }
@@ -316,13 +330,12 @@ PlaintextDrive process_session(GatewayClient* client, GatewayClientRuntime* runt
             // Each control takes the events of its own key (watched / ours).
             if (gateway_stream_dispatch(&runtime->stream.control, event.envelope, index, 64, now_ms) &&
                 gateway_stream_dispatch(&runtime->go_live.control, event.envelope, index, 64, now_ms)) {
-                publish_voice_snapshot(client, runtime);
+                publish_voice_snapshot(runtime);
                 checkpoint_resume_sequence(runtime);
                 continue;
             }
             if (gateway_voice_dispatch(&runtime->voice, event.envelope, 64, now_ms)) {
-                publish_voice_snapshot(client, runtime);
-                // Other members' rows, read through the frame's index.
+                publish_voice_snapshot(runtime);
                 const bool batch = named == Named::voice_batch;
                 JsonIndexedDocument frame;
                 if ((batch || named == Named::voice_update) &&
@@ -372,8 +385,7 @@ PlaintextDrive process_session(GatewayClient* client, GatewayClientRuntime* runt
                                kMessageReactionMaximumEmojiNameBytes},
                               now_ms, publish_relationship_stream, &binding, &runtime->reaction_batch);
                 runtime->mailbox_deadline_ms = 0;
-                if (batch.cancelled)
-                    return resume_reconnect(client, runtime, now_ms);
+                if (batch.cancelled) return resume_reconnect(client, runtime, now_ms);
                 if (batch.ok()) {
                     checkpoint_resume_sequence(runtime);
                     continue;
@@ -381,8 +393,6 @@ PlaintextDrive process_session(GatewayClient* client, GatewayClientRuntime* runt
                 routed = route_decode_error(batch.decoded);
             } else if (named == Named::supplemental) {
                 runtime->mailbox_deadline_ms = clock_monotonic_milliseconds() + kPhaseTimeoutMs;
-                // Each part is read through the frame's index; only the private channel routes scan (each its
-                // channel, into the object scratch).
                 JsonIndexedDocument frame;
                 JsonValue channels{};
                 routed = gateway_frame_index(event.envelope, index, &frame);
@@ -395,8 +405,7 @@ PlaintextDrive process_session(GatewayClient* client, GatewayClientRuntime* runt
                         const auto published = publish_private_channels(client, runtime, frame, channels,
                                                                         event.envelope.sequence, now_ms);
                         routed = published.route;
-                        if (published.publish_failed)
-                            return resume_reconnect(client, runtime, now_ms);
+                        if (published.publish_failed) return resume_reconnect(client, runtime, now_ms);
                     }
                 }
                 if (routed.ok()) {
@@ -404,14 +413,15 @@ PlaintextDrive process_session(GatewayClient* client, GatewayClientRuntime* runt
                     routed = gateway_relationship_merged_presences(frame, event.envelope.data, &merged);
                     if (routed.ok()) {
                         routed = gateway_client_publish_friend_presences(
-                            frame, merged, event.envelope.sequence, now_ms, publish_relationship_stream, &binding);
+                            frame, merged, scratch, event.envelope.sequence, now_ms, publish_relationship_stream,
+                            &binding);
                     }
                 }
-                // Server presences' rich activities; the member list carries their status.
+                // Server presences: the friends' and open DMs' peers' status and activities.
                 if (routed.ok()) {
                     routed = gateway_client_publish_guild_presences(
-                        frame, event.envelope.data, event.envelope.sequence, now_ms, publish_relationship_stream,
-                        &binding);
+                        frame, event.envelope.data, scratch, event.envelope.sequence, now_ms,
+                        publish_relationship_stream, &binding);
                 }
                 // Initial voice states of the other members arrive only here;
                 // READY guilds carry none. Malformed guild rows are skipped.
@@ -464,11 +474,10 @@ PlaintextDrive process_session(GatewayClient* client, GatewayClientRuntime* runt
                 gateway_client_route_failure_event(event.envelope, routed, now_ms, &dispatch);
                 if (!publish_event_payload(client, runtime, dispatch, ConstSlice<u8>{}))
                     return resume_reconnect(client, runtime, now_ms);
-                if (reaction_batch)
-                    reset_value(&runtime->reaction_batch);
+                if (reaction_batch) reset_value(&runtime->reaction_batch);
                 // A joined guild that cannot be projected is still listed,
                 // as unavailable, instead of silently missing.
-                GatewayClientEvent placeholder{};
+                GatewayClientEvent placeholder;
                 if (named == Named::guild_create &&
                     gateway_client_route_guild_placeholder(event.envelope.data, index, 64,
                                                            &placeholder)) {
@@ -482,7 +491,7 @@ PlaintextDrive process_session(GatewayClient* client, GatewayClientRuntime* runt
                 continue;
             }
             if (dispatch.dispatch_kind == GatewayClientDispatchKind::account_required_action)
-                InterlockedExchange(&client->required_action, static_cast<LONG>(dispatch.required_action));
+                write_release(&client->required_action, static_cast<LONG>(dispatch.required_action));
             if (dispatch.dispatch_kind == GatewayClientDispatchKind::guild_members_chunk) {
                 GatewayMemberChunkReceipt receipt{};
                 if (gateway_decode_member_chunk_receipt(event.envelope.document, event.envelope.data, 64,
@@ -497,8 +506,7 @@ PlaintextDrive process_session(GatewayClient* client, GatewayClientRuntime* runt
             const bool dispatch_published =
                 publish_event_payload(client, runtime, dispatch, dispatch_payload);
             settle_large_record(runtime);
-            if (!dispatch_published)
-                return resume_reconnect(client, runtime, now_ms);
+            if (!dispatch_published) return resume_reconnect(client, runtime, now_ms);
             if (dispatch.dispatch_kind == GatewayClientDispatchKind::guild_create) {
                 AcquireSRWLockExclusive(&runtime->subscription_lock);
                 gateway_channel_info_forget(&runtime->channel_info, dispatch.state.id);
@@ -514,15 +522,13 @@ PlaintextDrive process_session(GatewayClient* client, GatewayClientRuntime* runt
         if (event.kind == GatewaySessionEventKind::closed) {
             GatewayClientEvent closed = bare_event(GatewayClientEventKind::closed, now_ms);
             closed.close_code = event.close_code;
-            InterlockedExchange(&client->close_code, event.close_code);
+            write_release(&client->close_code, static_cast<LONG>(event.close_code));
             publish_event(runtime, closed);
-            if (event.lifecycle_step.action == GatewayLifecycleAction::stop) {
+            if (event.lifecycle_step.action == GatewayLifecycleAction::stop)
                 return fail_plaintext(runtime, GatewayClientFailureStage::close_stop);
-            }
             u32 random = 0;
-            if (!secure_random_u32(&random).ok()) {
+            if (!secure_random_u32(&random).ok())
                 return fail_plaintext(runtime, GatewayClientFailureStage::close_random);
-            }
             const GatewayReconnectDelay delay = gateway_reconnect_next(&runtime->reconnect_backoff, random);
             const GatewayLifecycleAction action =
                 delay.reidentify ? GatewayLifecycleAction::reconnect_identify : event.lifecycle_step.action;
@@ -540,7 +546,7 @@ PlaintextDrive process_session(GatewayClient* client, GatewayClientRuntime* runt
         if (event.kind == GatewaySessionEventKind::invalid_session) {
             // As the desktop client does: a resume, or a fresh identify, on the same socket at once.
             if (event.lifecycle_step.action == GatewayLifecycleAction::reconnect_identify) {
-                reset_voice(client, runtime);
+                reset_voice(runtime);
                 clear_resume(runtime);
             }
             reset_session_outputs(runtime);
@@ -551,46 +557,38 @@ PlaintextDrive process_session(GatewayClient* client, GatewayClientRuntime* runt
             runtime->deadline_ms = now_ms + kPhaseTimeoutMs;
             return drive_queued_actions(client, runtime, now_ms);
         }
-        if (event.kind == GatewaySessionEventKind::error) {
-            return fail_session_event(runtime, event);
-        }
+        if (event.kind == GatewaySessionEventKind::error) return fail_session_event(runtime, event);
     }
 }
 
-PlaintextDrive process_encrypted_input(GatewayClient* client, GatewayClientRuntime* runtime,
-                                       u64 now_ms) noexcept {
+static PlaintextDrive process_encrypted_input(GatewayClient* client, GatewayClientRuntime* runtime,
+                                              u64 now_ms) noexcept {
     while (byte_queue_size(runtime->encrypted_input) != 0) {
         const ConstSlice<u8> readable = byte_queue_readable(runtime->encrypted_input);
         const TlsDecryptResult decrypted =
             tls_client_decrypt(&runtime->tls, Slice<u8>{const_cast<u8*>(readable.data), readable.count});
-        if (!decrypted.ok() || decrypted.state == TlsDecryptState::peer_closed) {
+        if (!decrypted.ok() || decrypted.state == TlsDecryptState::peer_closed)
             return fail_plaintext(runtime, GatewayClientFailureStage::tls_decrypt);
-        }
-        if (decrypted.state == TlsDecryptState::need_receive) {
-            return PlaintextDrive::receive;
-        }
+        if (decrypted.state == TlsDecryptState::need_receive) return PlaintextDrive::receive;
         if (!gateway_session_push(&runtime->session,
                                   ConstSlice<u8>{decrypted.plaintext.data, decrypted.plaintext.count}) ||
-            !byte_queue_consume(&runtime->encrypted_input, decrypted.consumed)) {
+            !byte_queue_consume(&runtime->encrypted_input, decrypted.consumed))
             return fail_plaintext(runtime, GatewayClientFailureStage::session_push);
-        }
         const PlaintextDrive session = process_session(client, runtime, now_ms);
-        if (session != PlaintextDrive::receive) {
-            return session;
-        }
+        if (session != PlaintextDrive::receive) return session;
     }
     return PlaintextDrive::receive;
 }
 
-PlaintextDrive resume_gateway_input(GatewayClient* client, GatewayClientRuntime* runtime,
-                                    u64 now_ms) noexcept {
+static PlaintextDrive resume_gateway_input(GatewayClient* client, GatewayClientRuntime* runtime,
+                                           u64 now_ms) noexcept {
     const PlaintextDrive buffered = process_session(client, runtime, now_ms);
     return buffered == PlaintextDrive::receive ? process_encrypted_input(client, runtime, now_ms)
                                                : buffered;
 }
 
 // Sends what is queued; a failed send or receive restart ends the worker.
-NetworkWorkerStep drive_output_step(GatewayClient* client, GatewayClientRuntime* runtime, u64 now_ms) noexcept {
+static NetworkWorkerStep drive_output_step(GatewayClient* client, GatewayClientRuntime* runtime, u64 now_ms) noexcept {
     if (drive_application_output(client, runtime, now_ms) == OutboundDrive::failed)
         return fail_and_drain(client, runtime, GatewayClientError::session, 0);
     if (runtime->session.opened && !ensure_receive(runtime))
@@ -598,26 +596,23 @@ NetworkWorkerStep drive_output_step(GatewayClient* client, GatewayClientRuntime*
     return NetworkWorkerStep{next_worker_wait(client, runtime, now_ms), false};
 }
 
-NetworkWorkerStep fail_send(GatewayClient* client, GatewayClientRuntime* runtime, u32 native_error,
-                            u64 now_ms) noexcept {
+static NetworkWorkerStep fail_send(GatewayClient* client, GatewayClientRuntime* runtime, u32 native_error,
+                                   u64 now_ms) noexcept {
     if (runtime->send_purpose == SendPurpose::guild_subscription)
         gateway_subscription_thread_owner_complete(&runtime->thread_subscription_owner, false);
     return reconnect_or_fail(client, runtime, GatewayClientError::send, native_error, now_ms);
 }
 
-// Delivers a completion the connection owns. Inlined so the test stays the plain ownership call per connection.
-__forceinline bool voice_completion(VoiceConnection* connection, const VoiceConnectionSetup& setup, NetworkLoop* loop,
-                                    const NetworkWorkerEvent& event) noexcept {
-    if (!voice_connection_owns(*connection, event.poll.completion))
-        return false;
+static __forceinline bool voice_completion(VoiceConnection* connection, const VoiceConnectionSetup& setup, NetworkLoop* loop,
+                                           const NetworkWorkerEvent& event) noexcept {
+    if (!voice_connection_owns(*connection, event.poll.completion)) return false;
     voice_connection_completion(connection, setup, loop, event.poll.completion, event.now_ms);
     return true;
 }
 
-NetworkWorkerStep handle_completion(GatewayClient* client, GatewayClientRuntime* runtime, NetworkLoop* loop,
-                                    const NetworkWorkerEvent& event) noexcept {
+static NetworkWorkerStep handle_completion(GatewayClient* client, GatewayClientRuntime* runtime, NetworkLoop* loop,
+                                           const NetworkWorkerEvent& event) noexcept {
     const NetworkCompletion& completion = event.poll.completion;
-    // Voice, stream and Go Live completions and capture wake-ups only need the voice drive that follows every event.
     if (voice_completion(&runtime->voice_connection, runtime->voice.setup, loop, event) ||
         voice_completion(&runtime->stream.connection, runtime->stream.control.setup, loop, event) ||
         voice_completion(&runtime->go_live.connection, runtime->go_live.control.setup, loop, event) ||
@@ -627,18 +622,35 @@ NetworkWorkerStep handle_completion(GatewayClient* client, GatewayClientRuntime*
           completion.kind == NetworkOperationKind::receive ||
           completion.kind == NetworkOperationKind::send) &&
          completion.connection != &runtime->connection) ||
-        (completion.kind == NetworkOperationKind::resolve && completion.resolver != &runtime->resolver)) {
+        (completion.kind == NetworkOperationKind::resolve && completion.resolver != &runtime->resolver))
         return {next_worker_wait(client, runtime, event.now_ms), false};
-    }
     if (completion.kind == NetworkOperationKind::signal &&
         (completion.signal == &runtime->subscription_signal ||
          completion.signal == &runtime->voice_signal)) {
-        if (runtime->stopping) {
-            return NetworkWorkerStep{INFINITE, shutdown_drained(runtime)};
-        }
+        if (runtime->stopping) return NetworkWorkerStep{INFINITE, shutdown_drained(runtime)};
         AcquireSRWLockExclusive(&runtime->subscription_lock);
         gateway_state_recovery_schedule(&runtime->state_recovery, event.now_ms);
         ReleaseSRWLockExclusive(&runtime->subscription_lock);
+#if defined(MAICORD_ACCOUNT_IMAGE)
+        if (InterlockedExchange(&runtime->connect_now, 0)) {
+            gateway_reconnect_reset(&runtime->reconnect_backoff);
+            GatewayLifecycle& lifecycle = runtime->session.lifecycle;
+            if (runtime->reconnecting) {
+                // The system cut the socket (the cached-app freezer, a network change): the reconnect starts now and
+                // its HELLO beats at once.
+                runtime->reconnect_deadline_ms = event.now_ms;
+                runtime->heartbeat_after_hello = true;
+            } else if (lifecycle.heartbeat_interval_ms && !lifecycle.awaiting_heartbeat_ack &&
+                       (lifecycle.phase == GatewayLifecyclePhase::awaiting_session ||
+                        lifecycle.phase == GatewayLifecyclePhase::ready) &&
+                       gateway_outbound_enqueue(&runtime->outbound, GatewayLifecycleAction::send_heartbeat)) {
+                // A socket that looks alive proves it: without an ACK in 5 s the tick reconnects and resumes.
+                lifecycle.awaiting_heartbeat_ack = true;
+                lifecycle.next_heartbeat_ms = event.now_ms + 5'000;
+            }
+        }
+        if (InterlockedExchange(&runtime->beat_early, 0)) beat_early(runtime, event.now_ms);
+#endif
         return drive_output_step(client, runtime, event.now_ms);
     }
     if (completion.kind == NetworkOperationKind::resolve && completion.resolver == &runtime->resolver) {
@@ -666,26 +678,20 @@ NetworkWorkerStep handle_completion(GatewayClient* client, GatewayClientRuntime*
 
     if (completion.kind == NetworkOperationKind::connect ||
         completion.kind == NetworkOperationKind::receive || completion.kind == NetworkOperationKind::send) {
-        if (runtime->outstanding_socket_operations != 0) {
-            --runtime->outstanding_socket_operations;
-        }
+        if (runtime->outstanding_socket_operations != 0) --runtime->outstanding_socket_operations;
         // The close frame is written: the connection goes (its receive ends as a stale completion).
-        if (completion.kind == NetworkOperationKind::send && runtime->closing)
-            finish_close(runtime);
-        if (runtime->stopping) {
+        if (completion.kind == NetworkOperationKind::send && runtime->closing) finish_close(runtime);
+        if (runtime->stopping)
             return NetworkWorkerStep{next_worker_wait(client, runtime, event.now_ms), shutdown_drained(runtime)};
-        }
-        if (runtime->reconnecting) {
+        if (runtime->reconnecting)
             return NetworkWorkerStep{next_worker_wait(client, runtime, event.now_ms), false};
-        }
     }
 
     if (completion.kind == NetworkOperationKind::connect) {
         if (!completion.succeeded || completion.stale) {
             network_connection_close(&runtime->connection);
-            if (start_connect_candidate(loop, runtime)) {
+            if (start_connect_candidate(loop, runtime))
                 return NetworkWorkerStep{next_worker_wait(client, runtime, event.now_ms), false};
-            }
             return reconnect_or_fail(client, runtime, GatewayClientError::connect,
                                      static_cast<u32>(completion.native_error), event.now_ms);
         }
@@ -698,9 +704,8 @@ NetworkWorkerStep handle_completion(GatewayClient* client, GatewayClientRuntime*
         runtime->tls_initialized = true;
         publish_phase(client, GatewayClientPhase::tls_handshake);
         runtime->deadline_ms = event.now_ms + kPhaseTimeoutMs;
-        if (!drive_tls_handshake(runtime)) {
+        if (!drive_tls_handshake(runtime))
             return reconnect_or_fail(client, runtime, GatewayClientError::tls, 0, event.now_ms);
-        }
         return NetworkWorkerStep{next_worker_wait(client, runtime, event.now_ms), false};
     }
 
@@ -722,11 +727,10 @@ NetworkWorkerStep handle_completion(GatewayClient* client, GatewayClientRuntime*
         }
         if (purpose == SendPurpose::self_status) {
             AcquireSRWLockExclusive(&runtime->subscription_lock);
-            gateway_self_status_complete(&runtime->self_status, true);
+            gateway_self_status_complete(&runtime->self_status);
             ++runtime->self_status.revision_serial;
             ReleaseSRWLockExclusive(&runtime->subscription_lock);
-            if (client->notification_event)
-                event_set(client->notification_event);
+            runtime->notify_pending = true;
         }
         if (purpose == SendPurpose::tls_handshake) {
             if (runtime->after_tls_send == TlsHandshakeState::complete_and_send) {
@@ -748,17 +752,14 @@ NetworkWorkerStep handle_completion(GatewayClient* client, GatewayClientRuntime*
             }
         } else if (purpose >= SendPurpose::pong) {
             const OutboundDrive outbound = drive_application_output(client, runtime, event.now_ms);
-            if (outbound == OutboundDrive::failed) {
+            if (outbound == OutboundDrive::failed)
                 return fail_and_drain(client, runtime, GatewayClientError::session, 0);
-            }
             if (outbound != OutboundDrive::sending) {
                 const PlaintextDrive driven = resume_gateway_input(client, runtime, event.now_ms);
-                if (driven == PlaintextDrive::failed) {
+                if (driven == PlaintextDrive::failed)
                     return fail_and_drain(client, runtime, GatewayClientError::session, 0);
-                }
-                if (driven == PlaintextDrive::receive && !ensure_receive(runtime)) {
+                if (driven == PlaintextDrive::receive && !ensure_receive(runtime))
                     return fail_and_drain(client, runtime, GatewayClientError::receive, network_last_error());
-                }
             }
         }
         return NetworkWorkerStep{next_worker_wait(client, runtime, event.now_ms), false};
@@ -771,33 +772,29 @@ NetworkWorkerStep handle_completion(GatewayClient* client, GatewayClientRuntime*
                                      static_cast<u32>(completion.native_error), event.now_ms);
         }
         if (!runtime->tls.handshake_complete) {
-            if (!drive_tls_handshake(runtime)) {
+            if (!drive_tls_handshake(runtime))
                 return reconnect_or_fail(client, runtime, GatewayClientError::tls, 0, event.now_ms);
-            }
             return NetworkWorkerStep{next_worker_wait(client, runtime, event.now_ms), false};
         }
         const PlaintextDrive driven = process_encrypted_input(client, runtime, event.now_ms);
-        if (driven == PlaintextDrive::failed) {
+        if (driven == PlaintextDrive::failed)
             return fail_and_drain(client, runtime, GatewayClientError::session, 0);
-        }
-        if (driven == PlaintextDrive::receive && !ensure_receive(runtime)) {
+        if (driven == PlaintextDrive::receive && !ensure_receive(runtime))
             return fail_and_drain(client, runtime, GatewayClientError::receive, network_last_error());
-        }
     }
     return NetworkWorkerStep{next_worker_wait(client, runtime, event.now_ms), false};
 }
 
-NetworkWorkerStep gateway_worker_dispatch(void* opaque, NetworkLoop* loop,
-                                          const NetworkWorkerEvent& event) noexcept {
+static NetworkWorkerStep gateway_worker_dispatch(void* opaque, NetworkLoop* loop,
+                                                 const NetworkWorkerEvent& event) noexcept {
     auto* client = static_cast<GatewayClient*>(opaque);
     auto* runtime = static_cast<GatewayClientRuntime*>(client->runtime);
     if (event.kind == NetworkWorkerEventKind::started) {
         runtime->clock = clock_initialize();
         runtime->start_counter = clock_now();
         network_connection_reset(&runtime->connection);
-        if (!begin_resolution(client, runtime, loop, event.now_ms)) {
+        if (!begin_resolution(client, runtime, loop, event.now_ms))
             return fail_and_drain(client, runtime, GatewayClientError::resolve, WSAEINVAL);
-        }
         return NetworkWorkerStep{next_worker_wait(client, runtime, event.now_ms), false};
     }
     if (event.kind == NetworkWorkerEventKind::stop_requested) {
@@ -807,27 +804,22 @@ NetworkWorkerStep gateway_worker_dispatch(void* opaque, NetworkLoop* loop,
     if (event.kind == NetworkWorkerEventKind::deadline) {
         // A close frame that is not written in time goes with its connection.
         if (runtime->closing) {
-            if (event.now_ms >= runtime->closing_deadline_ms)
-                finish_close(runtime);
+            if (event.now_ms >= runtime->closing_deadline_ms) finish_close(runtime);
             if (runtime->stopping || runtime->closing)
                 return NetworkWorkerStep{next_worker_wait(client, runtime, event.now_ms),
                                          runtime->stopping && shutdown_drained(runtime)};
         }
         if (runtime->reconnecting) {
-            if (runtime->resolver.pending || runtime->outstanding_socket_operations != 0) {
+            if (runtime->resolver.pending || runtime->outstanding_socket_operations != 0)
                 return NetworkWorkerStep{INFINITE, false};
-            }
             release_resolver(runtime);
-            if (event.now_ms < runtime->reconnect_deadline_ms) {
+            if (event.now_ms < runtime->reconnect_deadline_ms)
                 return NetworkWorkerStep{next_worker_wait(client, runtime, event.now_ms), false};
-            }
-            if (!begin_resolution(client, runtime, loop, event.now_ms)) {
+            if (!begin_resolution(client, runtime, loop, event.now_ms))
                 return fail_and_drain(client, runtime, GatewayClientError::resolve, WSAEINVAL);
-            }
             return NetworkWorkerStep{next_worker_wait(client, runtime, event.now_ms), false};
         }
-        if (gateway_voice_expire(&runtime->voice, event.now_ms))
-            publish_voice_snapshot(client, runtime);
+        if (gateway_voice_expire(&runtime->voice, event.now_ms)) publish_voice_snapshot(runtime);
         AcquireSRWLockExclusive(&runtime->subscription_lock);
         const bool recover = gateway_state_recovery_due(
             &runtime->state_recovery, load_phase(client) == GatewayClientPhase::ready && !runtime->stopping,
@@ -839,41 +831,34 @@ NetworkWorkerStep gateway_worker_dispatch(void* opaque, NetworkLoop* loop,
                 return fail_and_drain(client, runtime, GatewayClientError::session, 0);
             return NetworkWorkerStep{next_worker_wait(client, runtime, event.now_ms), false};
         }
-        if (!runtime->stopping && runtime->deadline_ms != 0 && event.now_ms >= runtime->deadline_ms) {
+        if (!runtime->stopping && runtime->deadline_ms != 0 && event.now_ms >= runtime->deadline_ms)
             return reconnect_or_fail(client, runtime, GatewayClientError::timeout, WAIT_TIMEOUT, event.now_ms);
-        }
         if (runtime->session.lifecycle.heartbeat_interval_ms != 0 &&
             event.now_ms >= runtime->session.lifecycle.next_heartbeat_ms) {
             const GatewayLifecycleStep heartbeat =
                 gateway_lifecycle_tick(&runtime->session.lifecycle, event.now_ms);
-            if (!heartbeat.ok()) {
-                return fail_and_drain(client, runtime, GatewayClientError::session, 0);
-            }
+            if (!heartbeat.ok()) return fail_and_drain(client, runtime, GatewayClientError::session, 0);
             if (heartbeat.action == GatewayLifecycleAction::send_heartbeat) {
-                if (!gateway_outbound_enqueue(&runtime->outbound, heartbeat.action)) {
+                if (!gateway_outbound_enqueue(&runtime->outbound, heartbeat.action))
                     return fail_and_drain(client, runtime, GatewayClientError::session, 0);
-                }
             } else if (heartbeat.action == GatewayLifecycleAction::reconnect_identify ||
                        heartbeat.action == GatewayLifecycleAction::reconnect_resume) {
                 u32 random = 0;
-                if (!secure_random_u32(&random).ok()) {
+                if (!secure_random_u32(&random).ok())
                     return fail_and_drain(client, runtime, GatewayClientError::random, 0);
-                }
                 const GatewayReconnectDelay delay =
                     gateway_reconnect_next(&runtime->reconnect_backoff, random);
                 if (!schedule_reconnect(client, runtime,
                                         delay.reidentify ? GatewayLifecycleAction::reconnect_identify
                                                          : heartbeat.action,
                                         event.now_ms, delay.delay_ms,
-                                        kCloseReconnect)) {
+                                        kCloseReconnect))
                     return fail_and_drain(client, runtime, GatewayClientError::session, 0);
-                }
                 return NetworkWorkerStep{next_worker_wait(client, runtime, event.now_ms), false};
             }
         }
-        if (runtime->rate_deadline_ms != 0 && event.now_ms >= runtime->rate_deadline_ms) {
+        if (runtime->rate_deadline_ms != 0 && event.now_ms >= runtime->rate_deadline_ms)
             runtime->rate_deadline_ms = 0;
-        }
         return drive_output_step(client, runtime, event.now_ms);
     }
     if (event.kind == NetworkWorkerEventKind::poll_error) {
@@ -883,15 +868,13 @@ NetworkWorkerStep gateway_worker_dispatch(void* opaque, NetworkLoop* loop,
     return handle_completion(client, runtime, loop, event);
 }
 
-NetworkWorkerStep gateway_worker_handler(void* opaque, NetworkLoop* loop,
-                                         const NetworkWorkerEvent& event) noexcept {
+static NetworkWorkerStep gateway_worker_handler(void* opaque, NetworkLoop* loop,
+                                                const NetworkWorkerEvent& event) noexcept {
     auto* client = static_cast<GatewayClient*>(opaque);
     auto* runtime = static_cast<GatewayClientRuntime*>(client->runtime);
     const auto step = gateway_worker_dispatch(opaque, loop, event);
-    // One consumer wake for everything this network event published.
     notify_consumer(client, runtime);
-    if (step.exit)
-        return step;
+    if (step.exit) return step;
     // User volumes apply also outside a call: the playback keeps them for the next one.
     apply_user_audio(runtime);
     // Main dispatch first: an endpoint/token replacement or leave in this
@@ -901,9 +884,12 @@ NetworkWorkerStep gateway_worker_handler(void* opaque, NetworkLoop* loop,
                        runtime->voice_connection.command.data || runtime->voice_receive.media_revision || sending;
     if (voice) {
         runtime->voice_connection.video_decodable = voice_video_sink_decodable(runtime->voice_receive.video);
+#if defined(MAICORD_CAMERA_SEND)
+        apply_camera(client, runtime);
+#endif
         voice_connection_drive(&runtime->voice_connection, runtime->voice.setup, loop, event.now_ms);
         apply_video_wants(client, runtime);
-        voice_receive_drive(&runtime->voice_receive, &runtime->voice_connection, runtime->voice, event.now_ms);
+        voice_receive_drive(&runtime->voice_receive, &runtime->voice_connection, runtime->voice, event.now_ms, false);
         if (!runtime->stopping) {
             const auto& receive = runtime->voice_receive;
             voice_send_drive(&runtime->voice_send, &runtime->voice_connection, runtime->voice,
@@ -917,39 +903,30 @@ NetworkWorkerStep gateway_worker_handler(void* opaque, NetworkLoop* loop,
         gateway_stream_session_drive(&runtime->stream, runtime->voice, loop, runtime->voice_send.applied,
                                      event.now_ms);
     const bool live = gateway_go_live_busy(runtime->go_live);
-    if (live)
-        gateway_go_live_drive(&runtime->go_live, runtime->voice, loop, event.now_ms);
+    if (live) gateway_go_live_drive(&runtime->go_live, runtime->voice, loop, event.now_ms);
     // One snapshot for the three drives of this event. A published `transmitting` always gets its end (the wake of
     // transmit_check comes here).
-    if (voice || watching || live || runtime->voice_snapshot.transmitting)
-        publish_voice_snapshot(client, runtime);
+    if (voice || watching || live || runtime->voice_snapshot.transmitting) publish_voice_snapshot(runtime);
     drive_client_activity(runtime, event.now_ms);
     notify_consumer(client, runtime);
     return {next_worker_wait(client, runtime, event.now_ms),
             runtime->stopping && shutdown_drained(runtime)};
 }
 
-// Frees the runtime of a start that failed after allocating it and records the error.
-GatewayClientResult fail_start(GatewayClient* client, GatewayClientError error, u32 native_error) noexcept {
+static GatewayClientResult fail_start(GatewayClient* client, GatewayClientError error, u32 native_error) noexcept {
     release_runtime_allocation(client);
     client->runtime = nullptr;
-    InterlockedExchange(&client->error, static_cast<LONG>(error));
-    InterlockedExchange(&client->native_error, static_cast<LONG>(native_error));
+    write_release(&client->error, static_cast<LONG>(error));
+    write_release(&client->native_error, static_cast<LONG>(native_error));
     return gateway_client_status(client);
 }
 
 // Closes the events a failed start created so far; the ones not created yet are null.
-void close_start_events(GatewayClient* client, GatewayClientRuntime* runtime) noexcept {
-    if (runtime->mailbox_space)
-        waitable_close(runtime->mailbox_space);
-    if (runtime->mailbox_cancel)
-        waitable_close(runtime->mailbox_cancel);
-    if (client->notification_event)
-        waitable_close(client->notification_event);
+static void close_start_events(GatewayClient* client, GatewayClientRuntime* runtime) noexcept {
+    if (runtime->mailbox_space) waitable_close(runtime->mailbox_space);
+    if (client->notification_event) waitable_close(client->notification_event);
     client->notification_event = nullptr;
 }
-
-} // namespace
 namespace client_detail {
 
 GatewayClientResult start_client(GatewayClient* client, SecureBuffer* credential,
@@ -957,7 +934,7 @@ GatewayClientResult start_client(GatewayClient* client, SecureBuffer* credential
                                  const GatewayUserClientConfiguration* user_configuration,
                                  const GatewayEndpoint* gateway_endpoint) noexcept {
     const bool valid_credential =
-        credential && credential->data && credential->locked && credential->bytes != 0 &&
+        credential && credential->data && credential->bytes != 0 &&
         credential->bytes <= kGatewayUserMaximumTokenBytes &&
         utf8_validate(Utf8View{reinterpret_cast<const char*>(credential->data), credential->bytes}).valid;
     if (!client || client->worker.thread || client->runtime ||
@@ -972,26 +949,26 @@ GatewayClientResult start_client(GatewayClient* client, SecureBuffer* credential
     const u32 allocation_bytes = kGatewayUserClientRuntimeBytes;
     client->runtime = commit_pages(allocation_bytes);
     if (!client->runtime) {
-        InterlockedExchange(&client->error, static_cast<LONG>(GatewayClientError::memory));
-        InterlockedExchange(&client->native_error, static_cast<LONG>(thread_last_error()));
+        write_release(&client->error, static_cast<LONG>(GatewayClientError::memory));
+        write_release(&client->native_error, static_cast<LONG>(thread_last_error()));
         return gateway_client_status(client);
     }
     auto* runtime = static_cast<GatewayClientRuntime*>(client->runtime);
     runtime->allocation_bytes = allocation_bytes;
     runtime->owner = client;
     if (!stable_storage_initialize(&runtime->structural_scratch, kStructuralCount, kInitialStructuralCount,
-                                   sizeof(u32), alignof(u32)) ||
+                                   sizeof(u32)) ||
         // Address space only: nothing is committed until an oversized guild.
         !reserved_bytes_initialize(&runtime->large_record, kGatewayClientGuildRecordCapacity) ||
         !stable_storage_initialize(&runtime->decoded_message, kGatewaySessionMaximumDecodedMessageBytes,
-                                   kInitialDecodedMessageBytes, sizeof(u8), alignof(u8)) ||
+                                   kInitialDecodedMessageBytes, sizeof(u8)) ||
         !stable_storage_initialize(&runtime->ready_record_index, kStructuralCount, kInitialStructuralCount,
-                                   sizeof(u32), alignof(u32)) ||
+                                   sizeof(u32)) ||
         !stable_storage_initialize(&runtime->ready_arrays, kStructuralCount, kInitialStructuralCount,
-                                   sizeof(u32), alignof(u32)) ||
+                                   sizeof(u32)) ||
         !reserved_bytes_initialize(&runtime->compressed_spill, kGatewaySessionMaximumDecodedMessageBytes) ||
         !stable_storage_initialize(&runtime->zstd_storage, kZstdStorageBytes, kZstdInitialStorageBytes,
-                                   sizeof(u8), alignof(u8))) {
+                                   sizeof(u8))) {
         return fail_start(client, GatewayClientError::memory, thread_last_error());
     }
     runtime->user = reinterpret_cast<GatewayUserRuntime*>(static_cast<u8*>(client->runtime) +
@@ -1032,9 +1009,7 @@ GatewayClientResult start_client(GatewayClient* client, SecureBuffer* credential
         return fail_start(client, GatewayClientError::event, native_error);
     }
     runtime->mailbox_space = event_create(FALSE, FALSE);
-    runtime->mailbox_cancel =
-        runtime->mailbox_space ? event_create(TRUE, FALSE) : nullptr;
-    if (!runtime->mailbox_space || !runtime->mailbox_cancel) {
+    if (!runtime->mailbox_space) {
         const u32 native_error = thread_last_error();
         close_start_events(client, runtime);
         return fail_start(client, GatewayClientError::event, native_error);
@@ -1051,5 +1026,5 @@ GatewayClientResult start_client(GatewayClient* client, SecureBuffer* credential
     return gateway_client_status(client);
 }
 
-} // namespace client_detail
-} // namespace maicord
+}
+}

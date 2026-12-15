@@ -24,7 +24,7 @@ bool arrays_field(void* opaque, JsonString name, JsonValue value) noexcept {
     }
     return true;
 }
-} // namespace
+}
 
 bool gateway_client_publish_guild_arrays(JsonValue guild, u64 guild_id, Slice<u32> scratch, Slice<char> payload,
                                          u64 sequence, u64 now_ms, GatewayRelationshipPublish publish,
@@ -34,8 +34,7 @@ bool gateway_client_publish_guild_arrays(JsonValue guild, u64 guild_id, Slice<u3
         index = *document;
     } else {
         const auto scan = json_scan_structurals_avx1(guild.source, scratch);
-        if (!scan.ok())
-            return true;
+        if (!scan.ok()) return true;
         index = {guild.source, {scratch.data, scan.count}};
     }
     GuildArrays arrays{};
@@ -73,4 +72,4 @@ bool gateway_client_publish_scheduled_events(JsonValue events, u64 guild_id, Sli
     event.dispatch_payload_bytes = events.source.bytes;
     return publish(context, event, {reinterpret_cast<const u8*>(payload.data), events.source.bytes});
 }
-} // namespace maicord
+}

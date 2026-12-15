@@ -61,9 +61,9 @@ struct GatewayGoLive {
     GatewayStreamControl control;
     VoiceConnection connection;
     GoLiveSender sender;
-    void* backend_context; // The producers' context.
+    void* backend_context;
     GoLiveMedia* media;
-    u8* seal; // Video DAVE staging: prepared, then scratch.
+    u8* seal; // Video DAVE staging: the prepared unit.
     // Worker wake-up for producers (posted from their threads).
     void (*wake)(void* context) noexcept;
     void* wake_context;
@@ -90,8 +90,6 @@ struct GatewayGoLive {
 // the first time. False for a command that does not apply.
 bool gateway_go_live_command(GatewayGoLive* live, const GoLiveCommand& command, u64 self_user_id,
                              Utf8View session, u64 now_ms) noexcept;
-// After the call's drive: the voice-channel guard, the connection, media
-// attachment, producers' output, DAVE, RTP and RTCP.
 void gateway_go_live_drive(GatewayGoLive* live, const GatewayVoiceControl& voice, NetworkLoop* loop,
                            u64 now_ms) noexcept;
 bool gateway_go_live_busy(const GatewayGoLive& live) noexcept;
@@ -102,4 +100,4 @@ bool gateway_go_live_publish(GatewayGoLive* live, GoLiveSnapshot* output) noexce
 void gateway_go_live_reset(GatewayGoLive* live, GatewayStreamEnd end) noexcept;
 // Shutdown, after the connection drained.
 void gateway_go_live_release(GatewayGoLive* live) noexcept;
-} // namespace maicord
+}

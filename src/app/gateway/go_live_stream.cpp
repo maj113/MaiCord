@@ -10,12 +10,10 @@
 #include "maicord/platform/crypto/random.hpp"
 
 namespace maicord {
-namespace {
-constexpr u32 kSlots = kGoLiveUnitQueue; // Encoded units waiting for the worker.
-constexpr u32 kAudioPackets = 8;   // Opus packets waiting for the worker (160 ms).
+static constexpr u32 kSlots = kGoLiveUnitQueue; // Encoded units waiting for the worker.
+static constexpr u32 kAudioPackets = 8;   // Opus packets waiting for the worker (160 ms).
 constexpr u32 kStageBytes = kGoLiveFrameBytes + kGoLiveFrameBytes / 4 + 4;
-constexpr u32 kSoundshare = 2;     // Speaking flag of stream audio.
-}
+static constexpr u32 kSoundshare = 2;     // Speaking flag of stream audio.
 
 struct GoLiveSlot {
     u32 offset, bytes, rtp_timestamp; // offset: in GoLiveMedia::units
@@ -44,40 +42,32 @@ struct GoLiveMedia {
     OpusEncoder opus;
 };
 
-namespace {
-void wake(GoLiveMedia* media) noexcept {
-    if (media->wake)
-        media->wake(media->wake_context);
+static void wake(GoLiveMedia* media) noexcept {
+    if (media->wake) media->wake(media->wake_context);
 }
-u64 microseconds() noexcept {
-    return clock_now_microseconds();
-}
-constexpr GpuStreamCodec kCodecs[]{GpuStreamCodec::h264, GpuStreamCodec::h265, GpuStreamCodec::av1};
-VoiceVideoCodec voice_codec(GpuStreamCodec codec) noexcept {
+static constexpr GpuStreamCodec kCodecs[]{GpuStreamCodec::h264, GpuStreamCodec::h265, GpuStreamCodec::av1};
+static VoiceVideoCodec voice_codec(GpuStreamCodec codec) noexcept {
     return codec == GpuStreamCodec::av1    ? VoiceVideoCodec::av1
            : codec == GpuStreamCodec::h265 ? VoiceVideoCodec::h265
                                            : VoiceVideoCodec::h264;
 }
-u32 voice_bits(u32 encodable) noexcept {
+static u32 voice_bits(u32 encodable) noexcept {
     u32 bits = 0;
     for (const auto codec : kCodecs)
-        if (encodable & gpu_stream_codec_bit(codec))
-            bits |= voice_video_codec_bit(voice_codec(codec));
+        if (encodable & gpu_stream_codec_bit(codec)) bits |= voice_video_codec_bit(voice_codec(codec));
     return bits;
 }
-bool active(const GatewayGoLive& live) noexcept {
+static bool active(const GatewayGoLive& live) noexcept {
     return live.state != GoLiveState::idle && live.state != GoLiveState::ended;
 }
-StreamBitrate bounds(const GoLiveSettings& settings) noexcept {
+static StreamBitrate bounds(const GoLiveSettings& settings) noexcept {
     return stream_quality_bitrate({settings.resolution, settings.fps});
 }
 
-// Once per stream (buffers, teardown, end reasons), compiled for size.
 #pragma clang attribute push(__attribute__((minsize)), apply_to = function)
-inline GoLiveMedia* media_create(GatewayGoLive& live) noexcept {
+static inline GoLiveMedia* media_create(GatewayGoLive& live) noexcept {
     auto* block = static_cast<u8*>(pages_allocate(sizeof(GoLiveMedia) + kGoLiveUnitRingBytes));
-    if (!block)
-        return nullptr;
+    if (!block) return nullptr;
     auto* media = reinterpret_cast<GoLiveMedia*>(block);
     media->units = block + sizeof(GoLiveMedia);
     media->wake = live.wake;
@@ -88,29 +78,20 @@ inline GoLiveMedia* media_create(GatewayGoLive& live) noexcept {
     opus_encoder_start(&media->opus, profile);
     return media;
 }
-void media_release(GoLiveMedia* media) noexcept {
-    if (media)
-        pages_release(media);
-}
-
-void stop_producers(GatewayGoLive& live) noexcept {
-    if (live.capturing)
-        go_live_producer_capture_stop(live.backend_context);
-    if (live.sounding)
-        go_live_producer_sound_stop(live.backend_context);
-    if (live.encoding)
-        go_live_producer_encoder_stop(live.backend_context);
+static void stop_producers(GatewayGoLive& live) noexcept {
+    if (live.capturing) go_live_producer_capture_stop(live.backend_context);
+    if (live.sounding) go_live_producer_sound_stop(live.backend_context);
+    if (live.encoding) go_live_producer_encoder_stop(live.backend_context);
     live.capturing = live.sounding = live.encoding = false;
 }
-void free_buffers(GatewayGoLive& live) noexcept {
-    media_release(live.media);
+static void free_buffers(GatewayGoLive& live) noexcept {
+    if (live.media) pages_release(live.media);
     live.media = nullptr;
-    if (live.seal)
-        pages_release(live.seal);
+    if (live.seal) pages_release(live.seal);
     live.seal = nullptr;
     go_live_sender_stop(&live.sender);
 }
-void end_session(GatewayGoLive& live, GoLiveEnd end) noexcept {
+static void end_session(GatewayGoLive& live, GoLiveEnd end) noexcept {
     stop_producers(live);
     free_buffers(live);
     voice_connection_stop(&live.connection);
@@ -120,63 +101,57 @@ void end_session(GatewayGoLive& live, GoLiveEnd end) noexcept {
     live.pump_due_ms = 0;
 }
 // Leaves the stream (the server hears of it) and ends the session.
-void stop_session(GatewayGoLive& live, GoLiveEnd end) noexcept {
+static void stop_session(GatewayGoLive& live, GoLiveEnd end) noexcept {
     gateway_stream_stop(&live.control, GatewayStreamEnd::stopped);
     end_session(live, end);
 }
-GoLiveEnd end_of(const GatewayStreamControl& control) noexcept {
+static GoLiveEnd end_of(const GatewayStreamControl& control) noexcept {
     switch (control.end) {
-    case GatewayStreamEnd::stopped:
-        return GoLiveEnd::stopped;
+    case GatewayStreamEnd::stopped: return GoLiveEnd::stopped;
     case GatewayStreamEnd::deleted:
         return control.delete_reason == GatewayStreamDeleteReason::stream_full    ? GoLiveEnd::stream_full
                : control.delete_reason == GatewayStreamDeleteReason::unauthorized ? GoLiveEnd::not_allowed
                                                                                    : GoLiveEnd::deleted;
-    case GatewayStreamEnd::left_channel:
-        return GoLiveEnd::left_channel;
-    case GatewayStreamEnd::timeout:
-        return GoLiveEnd::timeout;
-    default:
-        return GoLiveEnd::connection_failed;
+    case GatewayStreamEnd::left_channel: return GoLiveEnd::left_channel;
+    case GatewayStreamEnd::timeout: return GoLiveEnd::timeout;
+    default: return GoLiveEnd::connection_failed;
     }
 }
 #pragma clang attribute pop
-GpuStreamEncoderSettings encoder_settings(const GatewayGoLive& live) noexcept {
+static GpuStreamEncoderSettings encoder_settings(const GatewayGoLive& live) noexcept {
     const auto extent = stream_encode_extent(live.settings.resolution, live.capture_width, live.capture_height);
     return {extent.width, extent.height, live.settings.fps,
             live.sender.history ? live.sender.bandwidth.target : bounds(live.settings).start};
 }
-void apply_pause(GatewayGoLive& live) noexcept {
+static void apply_pause(GatewayGoLive& live) noexcept {
     const bool paused = live.user_paused || live.minimized;
-    if (paused == live.paused)
-        return;
+    if (paused == live.paused) return;
     live.paused = paused;
     gateway_stream_set_paused(&live.control, paused);
-    if (!paused)
-        live.awaiting_keyframe = live.keyframes.wanted = true;
+    if (!paused) live.awaiting_keyframe = live.keyframes.wanted = true;
 }
 // The process stream audio follows: the shared window's, none for a screen (every process).
-inline u32 sound_process(const CaptureSource& source) noexcept {
+static inline u32 sound_process(const CaptureSource& source) noexcept {
     return source.kind == CaptureSourceKind::window ? source.process_id : 0;
 }
-void start_sound(GatewayGoLive& live) noexcept {
+static void start_sound(GatewayGoLive& live) noexcept {
     live.sounding = live.backend_context && go_live_producer_sound(live.backend_context, live.media, live.sound_process);
 }
 
 // RTCP from the stream server (receiver reports, NACK, PLI/FIR, REMB, transport feedback).
-bool receive(void* context, ConstSlice<u8> packet, const VoiceReceivedPacket& received) noexcept {
+static bool receive(void* context, ConstSlice<u8> packet, const VoiceReceivedPacket& received) noexcept {
     auto& live = *static_cast<GatewayGoLive*>(context);
     if (received.transport.layout.kind == MediaPacketKind::rtcp && live.sender.history)
-        go_live_sender_rtcp(&live.sender, packet, microseconds());
+        go_live_sender_rtcp(&live.sender, packet, clock_now_microseconds());
     return true;
 }
-VoiceUdpMediaSend send_packet(void* context, ConstSlice<u8> packet) noexcept {
+static VoiceUdpMediaSend send_packet(void* context, ConstSlice<u8> packet) noexcept {
     auto& live = *static_cast<GatewayGoLive*>(context);
     return voice_connection_media_send(&live.connection, live.media_revision, packet);
 }
 
 // The codec the server asked us to send, or the best common one without an answer.
-bool negotiated(const GatewayGoLive& live, GpuStreamCodec* codec) noexcept {
+static bool negotiated(const GatewayGoLive& live, GpuStreamCodec* codec) noexcept {
     switch (live.connection.media.video_codec) {
     case VoiceVideoCodec::h264: *codec = GpuStreamCodec::h264; break;
     case VoiceVideoCodec::h265: *codec = GpuStreamCodec::h265; break;
@@ -191,21 +166,16 @@ bool negotiated(const GatewayGoLive& live, GpuStreamCodec* codec) noexcept {
     }
     return (live.encodable & gpu_stream_codec_bit(*codec)) != 0;
 }
-// (Re)creates the encoder for the negotiated codec once the picture size is known.
-bool ensure_encoder(GatewayGoLive& live) noexcept {
+static bool ensure_encoder(GatewayGoLive& live) noexcept {
     GpuStreamCodec codec{};
-    if (!negotiated(live, &codec))
-        return false;
-    if (live.encoding && codec == live.codec)
-        return true;
+    if (!negotiated(live, &codec)) return false;
+    if (live.encoding && codec == live.codec) return true;
     if (!live.capture_width || !live.capture_height || live.sender.frame_active)
         return true; // Not yet: no picture, or the old codec's frame is still on the wire.
-    if (live.encoding)
-        go_live_producer_encoder_stop(live.backend_context);
+    if (live.encoding) go_live_producer_encoder_stop(live.backend_context);
     live.encoding = live.backend_context &&
                     go_live_producer_encoder(live.backend_context, live.media, codec, encoder_settings(live));
-    if (!live.encoding)
-        return false;
+    if (!live.encoding) return false;
     live.codec = codec;
     live.encoder_held = false; // A new encoder encodes until live_media holds it.
     live.bitrate_applied = encoder_settings(live).bitrate;
@@ -219,31 +189,27 @@ bool ensure_encoder(GatewayGoLive& live) noexcept {
               payload);
     return payload != 0;
 }
-bool attach(GatewayGoLive& live, u64 now_us) noexcept {
+static bool attach(GatewayGoLive& live, u64 now_us) noexcept {
     auto& media = live.connection.media;
     if (!media.video_ssrc)
         return false; // The server assigned no video stream.
     if (!voice_connection_media_start(&live.connection, {live.receive_buffer, sizeof(live.receive_buffer)},
                                       {live.send_buffer, sizeof(live.send_buffer)}, receive, &live,
                                       kVoiceUdpMediaReceiveSlots))
-        return true; // Not yet current; the next drive retries.
+        return true;
     const GoLiveSendStreams streams{media.ssrc, media.video_ssrc, media.video_rtx_ssrc, 0, 0, RtpVideoPacketCodec::h264};
-    if (!go_live_sender_start(&live.sender, streams, bounds(live.settings), now_us))
-        return false;
+    if (!go_live_sender_start(&live.sender, streams, bounds(live.settings), now_us)) return false;
     live.media_revision = live.connection.ready_revision;
     live.announced = {};
     live.speaking_sent = 0;
-    // A new connection renegotiated the codec: the encoder starts again for it.
-    if (live.encoding)
-        go_live_producer_encoder_stop(live.backend_context);
+    if (live.encoding) go_live_producer_encoder_stop(live.backend_context);
     live.encoding = false;
     return true;
 }
 // Op 5 then op 12 whenever they changed, one per idle socket.
-void signal(GatewayGoLive& live, u64 now_ms) noexcept {
+static void signal(GatewayGoLive& live, u64 now_ms) noexcept {
     auto& connection = live.connection;
-    if (connection.socket.sending != VoiceSocketOutput::none || !connection.identify_submitted)
-        return;
+    if (connection.socket.sending != VoiceSocketOutput::none || !connection.identify_submitted) return;
     const u32 flags = live.sounding && !live.paused ? kSoundshare : 0;
     if (live.speaking_sent != flags + 1) {
         if (voice_connection_speaking(&connection, flags, now_ms) == VoiceSocketSend::accepted)
@@ -266,8 +232,7 @@ void signal(GatewayGoLive& live, u64 now_ms) noexcept {
     if (voice_connection_video(&connection, stream, now_ms) == VoiceSocketSend::accepted)
         live.announced = stream;
 }
-// Producer events: end, minimize, picture size.
-void media_events(GatewayGoLive& live) noexcept {
+static void media_events(GatewayGoLive& live) noexcept {
     auto& m = *live.media;
     AcquireSRWLockExclusive(m.lock.native());
     const GoLiveEnd ended = m.ended;
@@ -292,26 +257,22 @@ void media_events(GatewayGoLive& live) noexcept {
     if (width && height && (width != live.capture_width || height != live.capture_height)) {
         live.capture_width = width;
         live.capture_height = height;
-        if (live.encoding)
-            go_live_producer_configure(live.backend_context, encoder_settings(live));
+        if (live.encoding) go_live_producer_configure(live.backend_context, encoder_settings(live));
     }
 }
-void drain_video(GatewayGoLive& live, u64 now_ms) noexcept {
+static void drain_video(GatewayGoLive& live, u64 now_ms) noexcept {
     auto& m = *live.media;
     for (;;) {
         const Slice<u8> output = go_live_sender_frame_buffer(&live.sender);
-        if (!output.data)
-            return;
+        if (!output.data) return;
         AcquireSRWLockExclusive(m.lock.native());
         const bool any = m.slot_count != 0;
         const u32 index = m.slot_head;
         const GoLiveSlot slot = m.slots[index];
         ReleaseSRWLockExclusive(m.lock.native());
-        if (!any)
-            return;
+        if (!any) return;
         const ConstSlice<u8> unit{m.units + slot.offset, slot.bytes};
-        if (slot.keyframe)
-            live.keyframes.pending = false;
+        if (slot.keyframe) live.keyframes.pending = false;
         // Nothing goes out paused, before DAVE allows it, in another codec,
         // or (after a gap) until a keyframe.
         bool send = !live.paused && live.dave_ready && live.encoding && slot.codec == live.codec;
@@ -320,17 +281,16 @@ void drain_video(GatewayGoLive& live, u64 now_ms) noexcept {
             live.keyframes.wanted = true;
         }
         if (send) {
-            const auto sealed = dave_session_encrypt_video(
-                &live.connection.dave_session, static_cast<DaveVideoCodec>(slot.codec), unit,
-                {live.seal, kStageBytes}, {live.seal + kStageBytes, kStageBytes}, output);
+            const auto sealed =
+                dave_session_encrypt_video(&live.connection.dave_session, static_cast<DaveVideoCodec>(slot.codec),
+                                           unit, {live.seal, kStageBytes}, output);
             if (sealed.ok() && go_live_sender_frame(&live.sender, sealed.bytes,
                                                     slot.rtp_timestamp + live.video_timestamp_offset, slot.keyframe)) {
                 if (slot.keyframe) {
                     live.awaiting_keyframe = false;
                     live.last_keyframe_ms = now_ms;
                 }
-            } else
-                live.awaiting_keyframe = live.keyframes.wanted = true;
+            } else live.awaiting_keyframe = live.keyframes.wanted = true;
         }
         AcquireSRWLockExclusive(m.lock.native());
         m.slot_head = (m.slot_head + 1) % kSlots;
@@ -343,7 +303,7 @@ void drain_video(GatewayGoLive& live, u64 now_ms) noexcept {
 // receiver first, and that receiver's replay window would then refuse the video frame as a replay (the first one
 // under a key it has just been given, or the first it sees after joining). So audio is sealed only while no video
 // frame is on the wire; it waits in the producer's queue (160 ms) meanwhile.
-void drain_audio(GatewayGoLive& live) noexcept {
+static void drain_audio(GatewayGoLive& live) noexcept {
     auto& m = *live.media;
     while (!live.sender.frame_active) {
         GoLiveOpusPacket packet;
@@ -355,10 +315,8 @@ void drain_audio(GatewayGoLive& live) noexcept {
             --m.audio_count;
         }
         ReleaseSRWLockExclusive(m.lock.native());
-        if (!any)
-            return;
-        if (live.paused || !live.dave_ready || !live.sounding)
-            continue;
+        if (!any) return;
+        if (live.paused || !live.dave_ready || !live.sounding) continue;
         u8 sealed[kOpusEncoderMaximumPacketBytes + 64];
         const auto result = dave_session_encrypt(&live.connection.dave_session, {packet.data, packet.bytes},
                                                  {sealed, sizeof(sealed)});
@@ -367,8 +325,8 @@ void drain_audio(GatewayGoLive& live) noexcept {
                                  live.audio_timestamp_base + packet.frame * kOpusEncoderFrameSamples);
     }
 }
-void live_media(GatewayGoLive& live, u64 now_ms) noexcept {
-    const u64 now_us = microseconds();
+static void live_media(GatewayGoLive& live, u64 now_ms) noexcept {
+    const u64 now_us = clock_now_microseconds();
     const bool ready =
         dave_session_can_encrypt(live.connection.dave_session) && !live.connection.dave_recovering;
     if (ready && !live.dave_ready)
@@ -392,8 +350,7 @@ void live_media(GatewayGoLive& live, u64 now_ms) noexcept {
     signal(live, now_ms);
     drain_audio(live);
     drain_video(live, now_ms);
-    if (go_live_sender_take_keyframe(&live.sender))
-        live.keyframes.wanted = true;
+    if (go_live_sender_take_keyframe(&live.sender)) live.keyframes.wanted = true;
     const u32 interval = live.connection.media.keyframe_interval_ms;
     if (interval && live.last_keyframe_ms && now_ms - live.last_keyframe_ms >= interval)
         live.keyframes.wanted = true;
@@ -410,7 +367,6 @@ void live_media(GatewayGoLive& live, u64 now_ms) noexcept {
     const u64 next_us = go_live_sender_pump(&live.sender, {&live, send_packet}, now_us);
     live.pump_due_ms = next_us ? now_ms + (next_us > now_us ? (next_us - now_us + 999) / 1000 : 0) : 0;
 }
-} // namespace
 
 void go_live_media_unit(GoLiveMedia* media, const GpuStreamAccessUnit& unit) noexcept {
     AcquireSRWLockExclusive(media->lock.native());
@@ -421,8 +377,7 @@ void go_live_media_unit(GoLiveMedia* media, const GpuStreamAccessUnit& unit) noe
                            ? go_live_unit_place(media->slots[media->slot_head].offset, newest.offset + newest.bytes,
                                                 media->slot_count, bytes)
                            : kGoLiveNoRoom;
-    if (offset == kGoLiveNoRoom)
-        ++media->dropped;
+    if (offset == kGoLiveNoRoom) ++media->dropped;
     ReleaseSRWLockExclusive(media->lock.native());
     if (offset != kGoLiveNoRoom) {
         // Only this producer writes the ring outside the queued units, which the worker only ever frees.
@@ -442,8 +397,7 @@ void go_live_media_audio(GoLiveMedia* media, ConstSlice<i16> stereo) noexcept {
         copy_bytes(media->pcm + media->pcm_count, stereo.data + at, take * 2u);
         media->pcm_count += take;
         at += take;
-        if (media->pcm_count != kFrame)
-            continue;
+        if (media->pcm_count != kFrame) continue;
         media->pcm_count = 0;
         GoLiveOpusPacket packet;
         packet.bytes = static_cast<u16>(opus_encode(&media->opus, media->pcm, packet.data));
@@ -463,8 +417,7 @@ void go_live_media_audio(GoLiveMedia* media, ConstSlice<i16> stereo) noexcept {
 
 void go_live_media_ended(GoLiveMedia* media, GoLiveEnd reason) noexcept {
     AcquireSRWLockExclusive(media->lock.native());
-    if (media->ended == GoLiveEnd::none)
-        media->ended = reason;
+    if (media->ended == GoLiveEnd::none) media->ended = reason;
     ReleaseSRWLockExclusive(media->lock.native());
     wake(media);
 }
@@ -485,17 +438,14 @@ void go_live_media_capture_size(GoLiveMedia* media, u32 width, u32 height) noexc
     wake(media);
 }
 
-// Once per stream or user command.
 #pragma clang attribute push(__attribute__((minsize)), apply_to = function)
 bool gateway_go_live_command(GatewayGoLive* live, const GoLiveCommand& command, u64 self_user_id,
                              Utf8View session, u64 now_ms) noexcept {
     switch (command.kind) {
     case GoLiveCommandKind::start: {
-        if (active(*live))
-            stop_session(*live, GoLiveEnd::stopped);
+        if (active(*live)) stop_session(*live, GoLiveEnd::stopped);
         const auto key = gateway_stream_key_for(command.guild_id, command.channel_id, self_user_id);
-        if (!gateway_stream_key_valid(key) || !command.settings.fps)
-            return false;
+        if (!gateway_stream_key_valid(key) || !command.settings.fps) return false;
         bool known = false;
         live->encodable =
             live->backend_context ? go_live_producer_encodable(live->backend_context, &known) : 0;
@@ -515,7 +465,7 @@ bool gateway_go_live_command(GatewayGoLive* live, const GoLiveCommand& command, 
         }
         u32 random[2]{};
         live->media = media_create(*live);
-        live->seal = static_cast<u8*>(pages_allocate(u64{kStageBytes} * 2));
+        live->seal = static_cast<u8*>(pages_allocate(kStageBytes));
         if (!live->media || !live->seal || !secure_random_fill({reinterpret_cast<u8*>(random), 8}).ok()) {
             free_buffers(*live);
             live->end = GoLiveEnd::capture_unavailable;
@@ -531,10 +481,8 @@ bool gateway_go_live_command(GatewayGoLive* live, const GoLiveCommand& command, 
             live->end = GoLiveEnd::capture_unavailable;
             return true;
         }
-        if (command.settings.sound)
-            start_sound(*live);
-        if (!live->control.setup.user_id)
-            gateway_stream_bind(&live->control, self_user_id, session);
+        if (command.settings.sound) start_sound(*live);
+        if (!live->control.setup.user_id) gateway_stream_bind(&live->control, self_user_id, session);
         if (!gateway_stream_create_own(&live->control, key, now_ms)) {
             end_session(*live, GoLiveEnd::connection_failed);
             return false;
@@ -544,17 +492,14 @@ bool gateway_go_live_command(GatewayGoLive* live, const GoLiveCommand& command, 
         return true;
     }
     case GoLiveCommandKind::stop:
-        if (!active(*live))
-            return false;
+        if (!active(*live)) return false;
         stop_session(*live, GoLiveEnd::stopped);
         return true;
     case GoLiveCommandKind::update: {
-        if (!active(*live) || !command.settings.fps)
-            return false;
+        if (!active(*live) || !command.settings.fps) return false;
         const bool sound = command.settings.sound;
         live->settings = command.settings;
-        if (sound && !live->sounding)
-            start_sound(*live);
+        if (sound && !live->sounding) start_sound(*live);
         else if (!sound && live->sounding) {
             go_live_producer_sound_stop(live->backend_context);
             live->sounding = false;
@@ -565,17 +510,13 @@ bool gateway_go_live_command(GatewayGoLive* live, const GoLiveCommand& command, 
             go_live_bandwidth_remb(&live->sender.bandwidth, live->sender.bandwidth.remb); // Re-clamps the target.
             live->bitrate_applied = target == live->sender.bandwidth.target ? live->bitrate_applied : 0;
         }
-        if (live->encoding)
-            go_live_producer_configure(live->backend_context, encoder_settings(*live));
+        if (live->encoding) go_live_producer_configure(live->backend_context, encoder_settings(*live));
         return true;
     }
     case GoLiveCommandKind::change_source:
-        if (!active(*live))
-            return false;
-        if (live->capturing)
-            go_live_producer_capture_stop(live->backend_context);
-        if (live->sounding)
-            go_live_producer_sound_stop(live->backend_context);
+        if (!active(*live)) return false;
+        if (live->capturing) go_live_producer_capture_stop(live->backend_context);
+        if (live->sounding) go_live_producer_sound_stop(live->backend_context);
         live->sounding = false;
         live->sound_process = sound_process(command.source);
         live->capturing = live->backend_context &&
@@ -585,16 +526,14 @@ bool gateway_go_live_command(GatewayGoLive* live, const GoLiveCommand& command, 
             stop_session(*live, GoLiveEnd::capture_unavailable);
             return true;
         }
-        if (live->settings.sound)
-            start_sound(*live);
+        if (live->settings.sound) start_sound(*live);
         live->minimized = false;
         apply_pause(*live);
         live->awaiting_keyframe = live->keyframes.wanted = true;
         return true;
     case GoLiveCommandKind::pause:
     case GoLiveCommandKind::resume:
-        if (!active(*live))
-            return false;
+        if (!active(*live)) return false;
         live->user_paused = command.kind == GoLiveCommandKind::pause;
         apply_pause(*live);
         return true;
@@ -608,21 +547,18 @@ void gateway_go_live_drive(GatewayGoLive* live, const GatewayVoiceControl& voice
     auto& control = live->control;
     gateway_stream_voice(&control, voice.setup.channel_id, voice.setup.phase != VoiceSetupPhase::idle);
     gateway_stream_expire(&control, now_ms);
-    if (active(*live) && live->media)
-        media_events(*live);
-    if (active(*live) && control.phase == GatewayStreamPhase::ended)
-        end_session(*live, end_of(control));
+    if (active(*live) && live->media) media_events(*live);
+    if (active(*live) && control.phase == GatewayStreamPhase::ended) end_session(*live, end_of(control));
     live->connection.video_encodable = voice_bits(live->encodable);
     live->connection.video_decodable = live->decodable;
     voice_connection_drive(&live->connection, control.setup, loop, now_ms);
-    if (!active(*live))
-        return;
+    if (!active(*live)) return;
     auto& connection = live->connection;
     if (live->media_revision && live->media_revision != connection.ready_revision) {
-        go_live_sender_stop(&live->sender); // The transport went away; a new one starts afresh.
+        go_live_sender_stop(&live->sender);
         live->media_revision = 0;
     }
-    if (!live->media_revision && connection.media.has_description && !attach(*live, microseconds())) {
+    if (!live->media_revision && connection.media.has_description && !attach(*live, clock_now_microseconds())) {
         stop_session(*live, GoLiveEnd::connection_failed);
         return;
     }
@@ -648,8 +584,7 @@ void gateway_go_live_drive(GatewayGoLive* live, const GatewayVoiceControl& voice
         end_session(*live, end_of(control));
         return;
     }
-    if (attached)
-        live_media(*live, now_ms);
+    if (attached) live_media(*live, now_ms);
 }
 
 bool gateway_go_live_busy(const GatewayGoLive& live) noexcept {
@@ -706,4 +641,4 @@ void gateway_go_live_release(GatewayGoLive* live) noexcept {
     live->end = GoLiveEnd::none;
 }
 #pragma clang attribute pop
-} // namespace maicord
+}

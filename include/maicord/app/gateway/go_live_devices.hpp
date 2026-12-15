@@ -26,10 +26,13 @@ struct GoLiveDevices {
     // Borrowed, set by the owner: signaled for every picture the encoder takes (encoded or, while it holds, only
     // converted), so the self-preview shows the new picture at once (the call view's video notification).
     HANDLE picture_event;
+#if defined(__ANDROID__)
+    CaptureTarget target; // the encoder's input window, which the capture draws into
+#endif
     bool audio_running;
 };
 // Any thread: the renderer's device (null detaches it; a running stream keeps its own).
 void go_live_devices_set_device(GoLiveDevices* devices, GpuDevice* device) noexcept;
 // After the session stopped every producer.
 void go_live_devices_release(GoLiveDevices* devices) noexcept;
-} // namespace maicord
+}

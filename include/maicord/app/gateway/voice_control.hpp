@@ -3,13 +3,7 @@
 #include "maicord/app/voice/connection_setup.hpp"
 
 namespace maicord {
-enum class GatewayVoiceError : u8 {
-    none,
-    state_timeout,
-    invalid_event,
-    storage,
-    session_replaced
-};
+enum class GatewayVoiceError : u8 { none, state_timeout, invalid_event, storage, session_replaced };
 // Worker-only command/acknowledgement state. The UI posts a desired value, not
 // a queue of obsolete channel selections. Never copy this credential owner.
 struct GatewayVoiceControl {
@@ -35,4 +29,4 @@ void gateway_voice_release(GatewayVoiceControl* voice) noexcept;
 // voice event cancels voice setup, never the main Gateway or its message state.
 bool gateway_voice_dispatch(GatewayVoiceControl* voice, const GatewayEnvelope& envelope, u32 maximum_depth,
                             u64 now_ms) noexcept;
-} // namespace maicord
+}

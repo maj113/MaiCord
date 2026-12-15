@@ -3,14 +3,10 @@
 #include "dispatch_common.hpp"
 
 namespace maicord {
-namespace {
-
 static_assert(sizeof(GatewayClientStateMutation) == 168);
 static_assert(sizeof(GatewayClientRoleMutation) == 40);
 static_assert(sizeof(GatewayClientPermissionOverwriteMutation) == 32);
 static_assert(sizeof(GatewayClientEmojiMutation) == 16);
-
-} // namespace
 namespace state_dispatch_detail {
 
 GatewayClientDispatchRouteResult route_detail(GatewayClientDispatchRouteError error,
@@ -43,87 +39,71 @@ GatewayEventDecodeResult visit_array(JsonValue array, Slice<u32> scratch, u32 ma
                                      const JsonIndexedDocument* frame) noexcept {
     JsonReadResult read;
     if (frame) {
-        if (document)
-            *document = *frame;
+        if (document) *document = *frame;
         read = json_visit_indexed_array(*frame, array, maximum_depth, visit, context);
         const u32 base = static_cast<u32>(array.source.data - frame->input.data);
-        if (!read.ok() && read.error_offset >= base)
-            read.error_offset -= base;
+        if (!read.ok() && read.error_offset >= base) read.error_offset -= base;
     } else {
         const JsonScanResult scan = json_scan_structurals_avx1(array.source, scratch);
         if (!scan.ok())
             return decode_failure(GatewayEventDecodeError::scan_failed, scan.error_offset, scan.error);
-        if (document)
-            *document = {array.source, {scratch.data, scan.count}};
+        if (document) *document = {array.source, {scratch.data, scan.count}};
         read = json_visit_value_array(array, ConstSlice<u32>{scratch.data, scan.count}, maximum_depth, visit, context);
     }
     return read.ok() ? decode_failure(GatewayEventDecodeError::none) : read_failure(error, read, fallback);
 }
 
-} // namespace state_dispatch_detail
-namespace {
-
-bool mark_field(StateObjectContext* context, u16 field) noexcept {
-    if ((context->mutation.fields & field) != 0)
-        return gateway_duplicate_member(&context->error);
+static bool mark_field(StateObjectContext* context, u16 field) noexcept {
+    if ((context->mutation.fields & field) != 0) return gateway_duplicate_member(&context->error);
     context->mutation.fields |= field;
     return true;
 }
 
-bool value_to_permission(JsonValue value, u64* output) noexcept {
+static bool value_to_permission(JsonValue value, u64* output) noexcept {
     JsonString string{};
     return json_value_as_string(value, &string) && json_string_to_u64(string, output);
 }
 
-bool reject(StateObjectContext* context) noexcept {
-    if (context->error == GatewayEventDecodeError::none) {
+static bool reject(StateObjectContext* context) noexcept {
+    if (context->error == GatewayEventDecodeError::none)
         context->error = GatewayEventDecodeError::invalid_data;
-    }
     return false;
 }
 
 // A snowflake member recorded once; `nullable` accepts null as "none".
-bool snowflake_member(StateObjectContext* context, u16 field, JsonValue value, u64* output,
-                      bool nullable = false) noexcept {
+static bool snowflake_member(StateObjectContext* context, u16 field, JsonValue value, u64* output,
+                             bool nullable = false) noexcept {
     return (mark_field(context, field) &&
             ((nullable && value.kind == JsonValueKind::null_value) || json_value_to_snowflake(value, output))) ||
            reject(context);
 }
 
-bool flag_member(StateObjectContext* context, u16 field, JsonValue value, bool* output) noexcept {
+static bool flag_member(StateObjectContext* context, u16 field, JsonValue value, bool* output) noexcept {
     return (mark_field(context, field) && json_value_to_bool(value, output)) || reject(context);
 }
 
 // A number within `maximum`; any other value leaves the field absent for that record.
-bool bounded_member(StateObjectContext* context, u16 field, JsonValue value, u64 maximum,
-                    u32* output) noexcept {
+static bool bounded_member(StateObjectContext* context, u16 field, JsonValue value, u64 maximum,
+                           u32* output) noexcept {
     u64 decoded = 0;
-    if (!mark_field(context, field))
-        return false;
+    if (!mark_field(context, field)) return false;
     if (!json_value_to_u64(value, &decoded) || decoded > maximum)
         context->mutation.fields = static_cast<u16>(context->mutation.fields & ~field);
-    else
-        *output = static_cast<u32>(decoded);
+    else *output = static_cast<u32>(decoded);
     return true;
 }
-
-} // namespace
-namespace state_dispatch_detail {
 
 // The current member's GuildSelfMember bits: "pending" is read with the
 // settings keys below, the member flags here once the object is decoded.
 void member_state_from_flags(GatewayClientStateMutation* m) noexcept {
-    if ((m->fields & gateway_client_state_field_flags) == 0)
-        return;
+    if ((m->fields & gateway_client_state_field_flags) == 0) return;
     m->guild_settings_known = static_cast<u16>(m->guild_settings_known | guild_settings_self_member |
                                                guild_settings_self_quarantine);
-    if (m->flags & 2u)
-        m->self_member |= guild_self_member_onboarding_completed;
-    if (guild_member_flags_quarantined(m->flags))
-        m->self_member |= guild_self_member_quarantined;
+    if (m->flags & 2u) m->self_member |= guild_self_member_onboarding_completed;
+    if (guild_member_flags_quarantined(m->flags)) m->self_member |= guild_self_member_quarantined;
 }
 
-} // namespace state_dispatch_detail
+}
 namespace {
 
 // Guild settings and member timeout keys, by position: pending, mfa_level, verification_level,
@@ -132,21 +112,17 @@ namespace {
 bool visit_guild_setting(StateObjectContext* context, u32 index, JsonValue value) noexcept {
     if (index == 0) {
         bool pending = false;
-        if (value.kind == JsonValueKind::null_value)
-            return true;
-        if (!json_value_to_bool(value, &pending))
-            return reject(context);
+        if (value.kind == JsonValueKind::null_value) return true;
+        if (!json_value_to_bool(value, &pending)) return reject(context);
         auto& m = context->mutation;
         m.guild_settings_known = static_cast<u16>(m.guild_settings_known | guild_settings_self_member);
-        if (pending)
-            m.self_member |= guild_self_member_pending;
+        if (pending) m.self_member |= guild_self_member_pending;
         return true;
     }
     struct Key {
         u16 field;
         u8 maximum;
     };
-    // Runs for every setting member of every visited state object.
     static constexpr Key keys[] = {
         {guild_settings_mfa_level, 1},
         {guild_settings_verification_level, 4},
@@ -159,8 +135,7 @@ bool visit_guild_setting(StateObjectContext* context, u32 index, JsonValue value
     };
     const Key& key = keys[index - 1];
     auto& m = context->mutation;
-    if (m.guild_settings_known & key.field)
-        return gateway_duplicate_member(&context->error);
+    if (m.guild_settings_known & key.field) return gateway_duplicate_member(&context->error);
     m.guild_settings_known = static_cast<u16>(m.guild_settings_known | key.field);
     u64 number = 0;
     switch (key.field) {
@@ -170,7 +145,6 @@ bool visit_guild_setting(StateObjectContext* context, u32 index, JsonValue value
         return value.kind == JsonValueKind::null_value || json_value_to_snowflake(value, &id) || reject(context);
     }
     case guild_settings_afk_timeout:
-        // Presentation-only setting: an unexpected value stays unknown.
         if (!json_value_to_u64(value, &number) || number > 86'400) {
             m.guild_settings_known = static_cast<u16>(m.guild_settings_known & ~key.field);
             return true;
@@ -178,8 +152,7 @@ bool visit_guild_setting(StateObjectContext* context, u32 index, JsonValue value
         m.afk_timeout = static_cast<u32>(number);
         return true;
     case guild_settings_self_timeout: {
-        if (value.kind == JsonValueKind::null_value)
-            return true;
+        if (value.kind == JsonValueKind::null_value) return true;
         JsonString stamp{};
         u64 milliseconds = 0;
         if (!json_value_as_string(value, &stamp) || !parse_iso_timestamp(stamp, &milliseconds) ||
@@ -233,8 +206,7 @@ bool visit_state_member(void* opaque, JsonString name, JsonValue value) noexcept
             gateway_guild_detail_visit(&context->details, index - kStateKeys - kSettingKeys, value);
         return true;
     }
-    if (index >= kStateKeys)
-        return visit_guild_setting(context, index - kStateKeys, value);
+    if (index >= kStateKeys) return visit_guild_setting(context, index - kStateKeys, value);
     // A kept member: the first occurrence of a value with the expected shape. The cases share one copy.
     struct Kept {
         bool* seen;
@@ -243,11 +215,9 @@ bool visit_state_member(void* opaque, JsonString name, JsonValue value) noexcept
     } kept;
     switch (index) {
     case 0:
-    case 20:
-        return snowflake_member(context, gateway_client_state_field_id, value, &context->mutation.id);
+    case 20: return snowflake_member(context, gateway_client_state_field_id, value, &context->mutation.id);
     case 1:
-        if (!mark_field(context, gateway_client_state_field_name))
-            return false;
+        if (!mark_field(context, gateway_client_state_field_name)) return false;
         if (value.kind == JsonValueKind::null_value) {
             context->name_null = true;
             return true;
@@ -256,9 +226,8 @@ bool visit_state_member(void* opaque, JsonString name, JsonValue value) noexcept
     case 2: {
         u64 decoded = 0;
         if (!mark_field(context, gateway_client_state_field_type) || !json_value_to_u64(value, &decoded) ||
-            decoded > 0xFFu) {
+            decoded > 0xFFu)
             return reject(context);
-        }
         context->mutation.type = static_cast<u8>(decoded);
         return true;
     }
@@ -294,30 +263,22 @@ bool visit_state_member(void* opaque, JsonString name, JsonValue value) noexcept
         context->permission_overwrites = value;
         return true;
     case 16:
-        if (context->features_seen)
-            return reject(context);
-        if (!array)
-            return true;
+        if (context->features_seen) return reject(context);
+        if (!array) return true;
         context->features_seen = true;
         context->features = value;
         return true;
     case 17:
-        if (!mark_field(context, gateway_client_state_field_icon)) {
-            return false;
-        }
-        if (value.kind == JsonValueKind::null_value) {
-            return true;
-        }
+        if (!mark_field(context, gateway_client_state_field_icon)) return false;
+        if (value.kind == JsonValueKind::null_value) return true;
         return json_value_as_string(value, &context->icon) ? true : reject(context);
     case 18:
         // Presentation only (guilds; users and members carry their own): a
         // repeated or non-string banner is ignored rather than rejecting.
-        if (context->banner_seen)
-            return true;
+        if (context->banner_seen) return true;
         context->banner_seen = value.kind == JsonValueKind::null_value ||
                                json_value_as_string(value, &context->banner);
-        if (!context->banner_seen)
-            reset_value(&context->banner);
+        if (!context->banner_seen) reset_value(&context->banner);
         return true;
     case 19:
         return snowflake_member(context, gateway_client_state_field_owner_id, value, &context->mutation.owner_id);
@@ -326,38 +287,28 @@ bool visit_state_member(void* opaque, JsonString name, JsonValue value) noexcept
                               &context->mutation.color);
     case 22: kept = {&context->colors_seen, &context->colors, object}; break;
     case 23:
-        // Only an object carries role tags; other shapes are ignored.
-        if (!object)
-            return true;
-        if (context->tags_seen)
-            return gateway_duplicate_member(&context->error);
+        if (!object) return true;
+        if (context->tags_seen) return gateway_duplicate_member(&context->error);
         context->tags_seen = true;
         context->tags = value;
         return true;
-    case 24:
-        return flag_member(context, gateway_client_state_field_hoist, value, &context->mutation.hoist);
+    case 24: return flag_member(context, gateway_client_state_field_hoist, value, &context->mutation.hoist);
     case 25:
         return flag_member(context, gateway_client_state_field_managed, value, &context->mutation.managed);
     case 26: {
         bool mentionable = false;
-        if (context->mentionable_seen)
-            return gateway_duplicate_member(&context->error);
+        if (context->mentionable_seen) return gateway_duplicate_member(&context->error);
         context->mentionable_seen = true;
-        if (!json_value_to_bool(value, &mentionable))
-            return reject(context);
-        if (mentionable)
-            context->mutation.role_flags |= gateway_client_role_mentionable;
+        if (!json_value_to_bool(value, &mentionable)) return reject(context);
+        if (mentionable) context->mutation.role_flags |= gateway_client_role_mentionable;
         return true;
     }
     case 27: {
         JsonString emoji{};
-        if (context->unicode_emoji_seen)
-            return gateway_duplicate_member(&context->error);
+        if (context->unicode_emoji_seen) return gateway_duplicate_member(&context->error);
         context->unicode_emoji_seen = true;
-        if (value.kind == JsonValueKind::null_value)
-            return true;
-        if (!json_value_as_string(value, &emoji))
-            return reject(context);
+        if (value.kind == JsonValueKind::null_value) return true;
+        if (!json_value_as_string(value, &emoji)) return reject(context);
         context->unicode_emoji_present = emoji.encoded.bytes != 0;
         return true;
     }
@@ -373,8 +324,7 @@ bool visit_state_member(void* opaque, JsonString name, JsonValue value) noexcept
         return true;
     }
     case 31: {
-        if (context->mutation.content_policy_known)
-            return gateway_duplicate_member(&context->error);
+        if (context->mutation.content_policy_known) return gateway_duplicate_member(&context->error);
         bool age_restricted = false;
         if (!json_value_to_bool(value, &age_restricted)) return reject(context);
         context->mutation.content_policy_known = true;
@@ -385,34 +335,28 @@ bool visit_state_member(void* opaque, JsonString name, JsonValue value) noexcept
         // An unknown future level leaves the guild classification unknown. The guild details keep the level too.
         u64 level = 0;
         const bool known = json_value_to_u64(value, &level) && level <= 3;
-        if (known)
-            context->details.nsfw_level = static_cast<u8>(level);
-        if (context->guild_nsfw_level_seen)
-            return gateway_duplicate_member(&context->error);
+        if (known) context->details.nsfw_level = static_cast<u8>(level);
+        if (context->guild_nsfw_level_seen) return gateway_duplicate_member(&context->error);
         if (!known) return true;
         context->guild_nsfw_level = static_cast<u8>(level);
         context->guild_nsfw_level_seen = true;
         return true;
     }
     case 33:
-        if (context->thread_member_seen)
-            return reject(context);
+        if (context->thread_member_seen) return reject(context);
         // Only an object can describe the current thread member; other
         // shapes are advisory and ignored.
-        if (!object && value.kind != JsonValueKind::null_value)
-            return true;
+        if (!object && value.kind != JsonValueKind::null_value) return true;
         context->thread_member_seen = true;
         context->thread_member = value;
         return true;
     case 34: kept = {&context->thread_metadata_seen, &context->thread_metadata, object}; break;
     case 35:
-        if (context->newly_created_seen)
-            return gateway_duplicate_member(&context->error);
+        if (context->newly_created_seen) return gateway_duplicate_member(&context->error);
         context->newly_created_seen = true;
         return json_value_to_bool(value, &context->newly_created) || reject(context);
     case 36:
-        if (context->mutation.member_list_id_known)
-            return gateway_duplicate_member(&context->error);
+        if (context->mutation.member_list_id_known) return gateway_duplicate_member(&context->error);
         context->mutation.member_list_id_known = true;
         return value.kind == JsonValueKind::null_value ||
                        json_value_to_member_list_id(value, &context->mutation.member_list_id)
@@ -426,11 +370,14 @@ bool visit_state_member(void* opaque, JsonString name, JsonValue value) noexcept
         return gateway_once_member(&context->error, &context->require_colons_seen,
                                    json_value_to_bool(value, &context->require_colons));
     case 40: {
-        if (context->joined_at_seen)
-            return gateway_duplicate_member(&context->error);
+        if (context->joined_at_seen) return gateway_duplicate_member(&context->error);
         JsonString joined{};
+        u64 milliseconds = 0;
         context->joined_at_seen = true;
         context->joined = json_value_as_string(value, &joined) && joined.encoded.bytes != 0;
+        // The read baseline only: a malformed time leaves it unknown.
+        if (context->joined && parse_iso_timestamp(joined, &milliseconds))
+            context->joined_seconds = thread_join_seconds_from_ms(milliseconds);
         return true;
     }
     case 41:
@@ -457,7 +404,6 @@ bool visit_state_member(void* opaque, JsonString name, JsonValue value) noexcept
         }
         return true;
     case 50: {
-        // Presentation-only like slowmode: an unexpected value keeps the default.
         u64 minutes = 0;
         if (json_value_to_u64(value, &minutes))
             context->mutation.default_archive_code = channel_archive_code(minutes);
@@ -492,16 +438,14 @@ bool safety_warning_member(void* opaque, JsonString name, JsonValue value) noexc
     return true;
 }
 
-} // namespace
+}
 namespace state_dispatch_detail {
 
 bool safety_warning_item(void* opaque, u32, JsonValue value) noexcept {
     auto& c = *static_cast<SafetyWarningContext*>(opaque);
-    if (c.id || value.kind != JsonValueKind::object)
-        return true;
+    if (c.id || value.kind != JsonValueKind::object) return true;
     SafetyWarningFields f{};
-    if (!json_visit_indexed_object(*c.document, value, 8, safety_warning_member, &f).ok())
-        return true;
+    if (!json_visit_indexed_object(*c.document, value, 8, safety_warning_member, &f).ok()) return true;
     if (f.id_seen && f.id && !f.dismissed && f.type >= 1 && f.type <= 4) {
         c.id = f.id;
         c.type = static_cast<u8>(f.type);
@@ -509,7 +453,7 @@ bool safety_warning_item(void* opaque, u32, JsonValue value) noexcept {
     return true;
 }
 
-} // namespace state_dispatch_detail
+}
 namespace {
 
 struct NicknameFields {
@@ -531,7 +475,7 @@ bool nickname_member(void* opaque, JsonString key, JsonValue value) noexcept {
     return true;
 }
 
-} // namespace
+}
 namespace state_dispatch_detail {
 
 bool append_nickname(void* opaque, u32, JsonValue value) noexcept {
@@ -566,8 +510,7 @@ bool append_nickname(void* opaque, u32, JsonValue value) noexcept {
         context.result = decode_route(GatewayEventDecodeError::invalid_data);
         return false;
     }
-    if (!decoded.bytes)
-        return true;
+    if (!decoded.bytes) return true;
     const GatewayClientUserMutation item{fields.id, static_cast<u16>(decoded.bytes), 0, 1, 0};
     if (!gateway_payload_append(context.writer, &item, sizeof(item)) ||
         !gateway_payload_append(context.writer, name, decoded.bytes)) {
@@ -585,13 +528,12 @@ bool append_recipient(void* opaque, u32, JsonValue value) noexcept {
     }
     context.result =
         gateway_append_user(*context.document, value, context.depth, context.writer, context.ids);
-    if (!context.result.ok())
-        return false;
+    if (!context.result.ok()) return false;
     ++context.count;
     return true;
 }
 
-} // namespace state_dispatch_detail
+}
 namespace {
 
 struct EmojiSetContext {
@@ -632,31 +574,25 @@ struct RoleColorsContext {
 bool visit_role_color(void* opaque, JsonString name, JsonValue value) noexcept {
     auto* context = static_cast<RoleColorsContext*>(opaque);
     const u32 index = member_index<"primary_color", "secondary_color", "tertiary_color">(name);
-    if (index > 2) {
-        return true;
-    }
+    if (index > 2) return true;
     const bool primary = index == 0;
     const bool secondary = index == 1;
     bool& seen = primary ? context->primary_seen : secondary ? context->secondary_seen : context->tertiary_seen;
-    if (seen)
-        return gateway_duplicate_member(&context->error);
+    if (seen) return gateway_duplicate_member(&context->error);
     seen = true;
-    if (!primary && value.kind == JsonValueKind::null_value) {
-        return true;
-    }
+    if (!primary && value.kind == JsonValueKind::null_value) return true;
     u64 decoded = 0;
     if (!json_value_to_u64(value, &decoded) || decoded > 0xFFFFFFu) {
         context->error = GatewayEventDecodeError::invalid_data;
         return false;
     }
-    if (primary)
-        context->primary = static_cast<u32>(decoded);
+    if (primary) context->primary = static_cast<u32>(decoded);
     else
         (secondary ? context->secondary : context->tertiary) = static_cast<u32>(decoded) | kRoleColorPresent;
     return true;
 }
 
-} // namespace
+}
 namespace state_dispatch_detail {
 
 GatewayEventDecodeResult decode_state_object(JsonValue value, Slice<u32> scratch, u32 maximum_depth,
@@ -680,8 +616,7 @@ GatewayEventDecodeResult decode_state_object(JsonValue value, Slice<u32> scratch
     if (!read.ok()) {
         // Offsets count from the object's start, as with a scan of the object alone.
         const u32 begin = static_cast<u32>(value.source.data - index.input.data);
-        if (begin <= read.error_offset)
-            read.error_offset -= begin;
+        if (begin <= read.error_offset) read.error_offset -= begin;
         return read_failure(context.error, read);
     }
     if (context.name_null &&
@@ -699,15 +634,21 @@ GatewayEventDecodeResult decode_state_object(JsonValue value, Slice<u32> scratch
             bool seen;
             bool locked;
             bool locked_seen;
+            u8 archive_code;
             GatewayEventDecodeError error;
         } metadata{};
         const auto metadata_read = json_visit_indexed_object(
             index, context.thread_metadata, maximum_depth,
             +[](void* opaque, JsonString name, JsonValue item) noexcept {
                 auto* target = static_cast<ThreadMetadataContext*>(opaque);
-                const u32 index = member_index<"archived", "locked">(name);
-                if (index > 1)
+                const u32 index = member_index<"archived", "locked", "auto_archive_duration">(name);
+                if (index == 2) {
+                    u64 minutes = 0;
+                    if (json_value_to_u64(item, &minutes))
+                        target->archive_code = channel_archive_code(minutes);
                     return true;
+                }
+                if (index > 1) return true;
                 const bool locked = index == 1;
                 if (locked ? target->locked_seen : target->seen)
                     return gateway_duplicate_member(&target->error);
@@ -733,6 +674,8 @@ GatewayEventDecodeResult decode_state_object(JsonValue value, Slice<u32> scratch
             context.mutation.thread_archived = metadata.archived;
             context.mutation.thread_archived_known = true;
         }
+        if (metadata.archive_code && channel_is_thread(context.mutation.type))
+            context.mutation.default_archive_code = metadata.archive_code;
         if (metadata.locked_seen) {
             if ((context.mutation.fields & gateway_client_state_field_type) &&
                 !channel_is_thread(context.mutation.type))
@@ -745,9 +688,7 @@ GatewayEventDecodeResult decode_state_object(JsonValue value, Slice<u32> scratch
         EmojiSetContext emoji_set{};
         const JsonReadResult emoji_set_read = json_visit_indexed_object(
             index, context.emojis, maximum_depth, visit_emoji_set_member, &emoji_set);
-        if (!emoji_set_read.ok()) {
-            return read_failure(emoji_set.error, emoji_set_read);
-        }
+        if (!emoji_set_read.ok()) return read_failure(emoji_set.error, emoji_set_read);
         if (emoji_set.items_seen) {
             context.emojis = emoji_set.items;
         } else {
@@ -761,9 +702,7 @@ GatewayEventDecodeResult decode_state_object(JsonValue value, Slice<u32> scratch
         RoleColorsContext colors{};
         const JsonReadResult colors_read =
             json_visit_indexed_object(index, context.colors, maximum_depth, visit_role_color, &colors);
-        if (!colors_read.ok()) {
-            return read_failure(colors.error, colors_read);
-        }
+        if (!colors_read.ok()) return read_failure(colors.error, colors_read);
         if (colors.primary_seen) {
             context.mutation.color = colors.primary;
             context.mutation.fields |= gateway_client_state_field_color;
@@ -774,8 +713,7 @@ GatewayEventDecodeResult decode_state_object(JsonValue value, Slice<u32> scratch
     }
     if (context.tags_seen) {
         const JsonMemberVisitor linked = +[](void* opaque, JsonString name, JsonValue) noexcept {
-            if (json_name_is(name, utf8_literal("guild_connections")))
-                *static_cast<bool*>(opaque) = true;
+            if (json_name_is(name, utf8_literal("guild_connections"))) *static_cast<bool*>(opaque) = true;
             return true;
         };
         if (!json_visit_indexed_object(index, context.tags, maximum_depth, linked, &context.role_linked).ok())
@@ -787,9 +725,7 @@ GatewayEventDecodeResult decode_state_object(JsonValue value, Slice<u32> scratch
                  +[](void* opaque, u32, JsonValue value) noexcept {
                      auto* guild = static_cast<GatewayClientStateMutation*>(opaque);
                      JsonString name{};
-                     // Unknown feature shapes are ignored like unknown names.
-                     if (!json_value_as_string(value, &name))
-                         return true;
+                     if (!json_value_as_string(value, &name)) return true;
                      static constexpr u8 bits[] = {1, 2, 4, guild_record_community, guild_record_onboarding,
                                                    guild_record_verification_gate, guild_record_onboarding_prompts,
                                                    guild_record_animated_banner};
@@ -798,8 +734,7 @@ GatewayEventDecodeResult decode_state_object(JsonValue value, Slice<u32> scratch
                                                     "MEMBER_VERIFICATION_GATE_ENABLED",
                                                     "GUILD_ONBOARDING_HAS_PROMPTS", "ANIMATED_BANNER",
                                                     "ENHANCED_ROLE_COLORS">(name);
-                     if (index < 8)
-                         guild->upload_features |= bits[index];
+                     if (index < 8) guild->upload_features |= bits[index];
                      guild->enhanced_role_colors |= index == 8;
                      return true;
                  },
@@ -818,8 +753,7 @@ bool merge_guild_properties(StateObjectContext* object, const StateObjectContext
         object->mutation.content_policy_known = true;
     }
     if (properties.mutation.upload_features_known) {
-        if (object->mutation.upload_features_known)
-            return false;
+        if (object->mutation.upload_features_known) return false;
         object->mutation.upload_features = properties.mutation.upload_features;
         object->mutation.enhanced_role_colors = properties.mutation.enhanced_role_colors;
         object->mutation.upload_features_known = true;
@@ -830,24 +764,20 @@ bool merge_guild_properties(StateObjectContext* object, const StateObjectContext
     const u16 flags = gateway_client_state_field_flags;
     const u16 icon = gateway_client_state_field_icon;
     if ((properties.mutation.fields & id) != 0) {
-        if ((object->mutation.fields & id) != 0 && object->mutation.id != properties.mutation.id) {
+        if ((object->mutation.fields & id) != 0 && object->mutation.id != properties.mutation.id)
             return false;
-        }
         object->mutation.id = properties.mutation.id;
         object->mutation.fields |= id;
     }
     if ((properties.mutation.fields & owner) != 0) {
         if ((object->mutation.fields & owner) != 0 &&
-            object->mutation.owner_id != properties.mutation.owner_id) {
+            object->mutation.owner_id != properties.mutation.owner_id)
             return false;
-        }
         object->mutation.owner_id = properties.mutation.owner_id;
         object->mutation.fields |= owner;
     }
     if ((properties.mutation.fields & name) != 0) {
-        if ((object->mutation.fields & name) != 0) {
-            return false;
-        }
+        if ((object->mutation.fields & name) != 0) return false;
         object->name = properties.name;
         object->mutation.fields |= name;
     }
@@ -856,9 +786,7 @@ bool merge_guild_properties(StateObjectContext* object, const StateObjectContext
         object->mutation.fields |= flags;
     }
     if ((properties.mutation.fields & icon) != 0) {
-        if ((object->mutation.fields & icon) != 0) {
-            return false;
-        }
+        if ((object->mutation.fields & icon) != 0) return false;
         object->icon = properties.icon;
         object->mutation.fields |= icon;
     }
@@ -888,23 +816,18 @@ bool merge_guild_properties(StateObjectContext* object, const StateObjectContext
         ((both & guild_settings_afk_channel) && to.afk_channel_id != from.afk_channel_id) ||
         ((both & guild_settings_afk_timeout) && to.afk_timeout != from.afk_timeout))
         return false;
-    if (settings & guild_settings_mfa_level)
-        to.mfa_level = from.mfa_level;
-    if (settings & guild_settings_verification_level)
-        to.verification_level = from.verification_level;
+    if (settings & guild_settings_mfa_level) to.mfa_level = from.mfa_level;
+    if (settings & guild_settings_verification_level) to.verification_level = from.verification_level;
     if (settings & guild_settings_default_notifications)
         to.default_message_notifications = from.default_message_notifications;
     if (settings & guild_settings_explicit_content_filter)
         to.explicit_content_filter = from.explicit_content_filter;
-    if (settings & guild_settings_system_channel)
-        to.system_channel_id = from.system_channel_id;
-    if (settings & guild_settings_afk_channel)
-        to.afk_channel_id = from.afk_channel_id;
-    if (settings & guild_settings_afk_timeout)
-        to.afk_timeout = from.afk_timeout;
+    if (settings & guild_settings_system_channel) to.system_channel_id = from.system_channel_id;
+    if (settings & guild_settings_afk_channel) to.afk_channel_id = from.afk_channel_id;
+    if (settings & guild_settings_afk_timeout) to.afk_timeout = from.afk_timeout;
     to.guild_settings_known = static_cast<u16>(to.guild_settings_known | settings);
     return true;
 }
 
-} // namespace state_dispatch_detail
-} // namespace maicord
+}
+}

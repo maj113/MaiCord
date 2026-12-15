@@ -31,7 +31,7 @@ struct GatewayStreamSession {
     GatewayStreamControl control;
     VoiceConnection connection;
     VoiceReceive receive;
-    VideoFrameSink target; // The call decoders; tagged stream frames go here.
+    VideoFrameSink target;
     u32 volume_percent;    // Stream bus volume, 0..200 once volume_set.
     bool volume_set;       // False: kGatewayStreamVolumeDefault.
 };
@@ -65,4 +65,4 @@ void gateway_stream_session_release(GatewayStreamSession* session) noexcept;
 
 GatewayClientStreamSnapshot gateway_stream_session_snapshot(const GatewayStreamSession& session,
                                                             u64 self_user_id) noexcept;
-} // namespace maicord
+}

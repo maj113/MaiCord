@@ -33,13 +33,15 @@ bool notification_document(JsonValue source, Slice<u32> scratch, JsonIndexedDocu
                            NotificationFields* fields) noexcept;
 bool restriction_inactive(const JsonIndexedDocument& doc, const NotificationFields& f, bool full) noexcept;
 void notification_incomplete(GatewayClientEvent* e, ConstSlice<u8>* payload, u64 guild) noexcept;
-// The entry `source` of `doc` as a notification_settings_entry (or notification_incomplete) event. False when the
-// visit of its fields into `f` failed.
-bool notification_entry(const JsonIndexedDocument& doc, JsonValue source, Slice<char> storage, GatewayClientEvent* e,
-                        ConstSlice<u8>* payload, NotificationFields* f) noexcept;
+// The guild_id of the user guild settings entry `source` (0: none, or the direct messages' settings).
+u64 notification_entry_guild(const JsonIndexedDocument& doc, JsonValue source) noexcept;
+// The entry `source` of `doc` (of server `guild`) as a notification_settings_entry event, with the malformed overrides
+// and values it dropped, or as a notification_incomplete event that drops the entry.
+void notification_entry(const JsonIndexedDocument& doc, JsonValue source, u64 guild, Slice<char> storage,
+                        GatewayClientEvent* e, ConstSlice<u8>* payload) noexcept;
 bool notification_proto(JsonValue value, Slice<char> storage, MessageNotificationGlobal* g) noexcept;
 void notification_route(const GatewayEnvelope& env, Slice<u32> scratch, Slice<char> storage,
                         GatewayClientEvent* e, ConstSlice<u8>* payload, u32 kind) noexcept;
 
-} // namespace dispatch_detail
-} // namespace maicord
+}
+}

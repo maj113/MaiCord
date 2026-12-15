@@ -72,8 +72,6 @@ ChatStateApplyResult store_error(const ChatStateStoreResult& mutation) noexcept 
     return result;
 }
 
-// A full table is reported by name so a rejection's log detail says which
-// one (channels, roles, overwrites, emojis) ran out.
 ChatStateApplyResult table_full(ChatStateStoreError table) noexcept {
     return store_error(ChatStateStoreResult{0, table, false, false});
 }
@@ -133,6 +131,7 @@ GuildInput guild_input(const GatewayClientEvent& event, ConstSlice<u8> payload, 
                              settings && settings->known ? settings : nullptr};
     // Presentation only: a malformed banner leaves the stored one unchanged.
     input.banner_known = gateway_client_event_guild_banner(event, payload, &input.banner_hash);
+    input.joined_seconds = state.guild_join_seconds;
     return input;
 }
 
@@ -178,9 +177,7 @@ bool validate_channel_state(const GatewayClientStateMutation& state) noexcept {
 }
 
 bool read_u64(const ConstSlice<u8>& payload, u32 offset, u64* value) noexcept {
-    if (offset > payload.count || 8 > payload.count - offset) {
-        return false;
-    }
+    if (offset > payload.count || 8 > payload.count - offset) return false;
     const u64 decoded = byte_load_le64(payload.data + offset);
     *value = decoded;
     return decoded != 0;
@@ -240,9 +237,7 @@ bool read_guild_role_input(const void* opaque, u32 index, RoleInput* output) noe
 // role.
 bool guild_roles_valid(const GatewayClientEvent& event, ConstSlice<u8> payload, ConstSlice<u32> offsets, u64* ids,
                        u32* end) noexcept {
-    if (event.state.role_count == 0) {
-        return false;
-    }
+    if (event.state.role_count == 0) return false;
     bool everyone = false;
     for (u32 index = 0; index < event.state.role_count; ++index) {
         GatewayClientRoleMutation role;
@@ -260,9 +255,7 @@ bool guild_roles_valid(const GatewayClientEvent& event, ConstSlice<u8> payload, 
 inline bool guild_self_roles(const GatewayClientEvent& event, ConstSlice<u8> payload,
                       u64* roles, ConstSlice<u64> role_ids, u32 roles_end) noexcept {
     for (u32 index = 0; index < event.state.member_role_count; ++index) {
-        if (!read_u64(payload, roles_end + index * 8u, &roles[index])) {
-            return false;
-        }
+        if (!read_u64(payload, roles_end + index * 8u, &roles[index])) return false;
         u32 listed = 0;
         while (listed < role_ids.count && role_ids[listed] != roles[index]) ++listed;
         if (listed == role_ids.count) return false;
@@ -275,14 +268,11 @@ inline bool member_roles(const GatewayClientEvent& event, ConstSlice<u8> payload
     if (event.dispatch_kind != GatewayClientDispatchKind::guild_member_update ||
         event.state.name_bytes != 0 || event.state.member_role_count > roles.count ||
         event.state.record_count != event.state.member_role_count ||
-        payload.count != event.state.member_role_count * 8u) {
+        payload.count != event.state.member_role_count * 8u)
         return false;
-    }
     // append_snowflake_array (route_member_update) keeps the ids distinct.
     for (u32 index = 0; index < event.state.member_role_count; ++index) {
-        if (!read_u64(payload, index * 8, &roles[index])) {
-            return false;
-        }
+        if (!read_u64(payload, index * 8, &roles[index])) return false;
     }
     return true;
 }
@@ -303,16 +293,12 @@ bool guild_emojis_payload(
     u32 index = 0;
     GatewayClientGuildEmojiRecord record;
     while (index < event.state.emoji_count) {
-        if (!gateway_client_event_next_guild_emoji(event, payload, &cursor, &index, &record)) {
-            return false;
-        }
+        if (!gateway_client_event_next_guild_emoji(event, payload, &cursor, &index, &record)) return false;
         // The wire flag bits are the store's.
         const auto& emoji = record.emoji;
         emojis[index - 1] = CustomEmojiInput{emoji.id, record.name, record.roles, emoji.role_count, emoji.flags, 0};
     }
-    if (cursor != payload.count) {
-        return false;
-    }
+    if (cursor != payload.count) return false;
     *count = index;
     return true;
 }
@@ -325,10 +311,8 @@ bool apply_overwrites(ChatStateStore* store, u64 channel_id, ConstSlice<u8> payl
         if (!gateway_client_permission_overwrite_at(payload, count, index, &overwrite) ||
             !chat_state_store_append_channel_overwrite(
                 store, channel_id,
-                PermissionOverwriteInput{overwrite.id, overwrite.allow, overwrite.deny,
-                                                overwrite.type})) {
+                PermissionOverwriteRecord{overwrite.id, overwrite.allow, overwrite.deny, overwrite.type}))
             return false;
-        }
     }
     return true;
 }
@@ -353,7 +337,7 @@ u32 resident_guild_roles(const ChatStateStore& store, u64 guild_id) noexcept {
     return run.end - run.first;
 }
 
-} // namespace
+}
 
 bool gateway_client_dispatch_is_state(GatewayClientDispatchKind kind) noexcept {
     return kind == GatewayClientDispatchKind::guild_create ||
@@ -370,6 +354,14 @@ bool gateway_client_dispatch_is_state(GatewayClientDispatchKind kind) noexcept {
            kind == GatewayClientDispatchKind::channel_recipient_add || kind == GatewayClientDispatchKind::channel_recipient_remove ||
            kind == GatewayClientDispatchKind::thread_self_update || kind == GatewayClientDispatchKind::thread_list_sync;
 }
+
+#if defined(MAICORD_ACCOUNT_IMAGE)
+static bool g_ready_as_diff;
+
+void chat_state_apply_ready_as_diff(bool on) noexcept { g_ready_as_diff = on; }
+
+bool chat_state_ready_as_diff() noexcept { return g_ready_as_diff; }
+#endif
 
 namespace {
 struct ThreadSyncInputs {
@@ -520,8 +512,7 @@ ChatStateApplyResult chat_state_apply_thread_authority(
             input.thread_self_joined = input.thread_self_joined || listed_joined;
             input.thread_self_joined_known = true;
         }
-        if (listed_joined && join_seconds)
-            input.thread_join_seconds = join_seconds;
+        if (listed_joined && join_seconds) input.thread_join_seconds = join_seconds;
         const auto applied = chat_state_store_upsert_channel(store, input);
         if (!applied.ok()) return store_error(applied);
     }
@@ -539,8 +530,7 @@ ChatStateApplyResult chat_state_apply_thread_authority(
             chat_state_store_set_thread_listing_synced(store, channel.id, sync.self_user_id);
             continue;
         }
-        if (!channel_is_thread(channel.type))
-            continue;
+        if (!channel_is_thread(channel.type)) continue;
         bool listed = false;
         for (u32 r = 0; r < sync.thread_count; ++r) if (byte_load_le64(payload.data + offsets[r]) == channel.id) listed = true;
         if (!listed) {
@@ -557,9 +547,8 @@ ChatStateApplyResult chat_state_apply_gateway_event(ChatStateStore* store,
                                                           const GatewayClientEvent& input_event,
                                                           ConstSlice<u8> input_payload,
                                                           Slice<u64> guild_id_scratch, UserStore* users) noexcept {
-    if (!store || (!input_payload.data && input_payload.count != 0) || input_event.dispatch_payload_bytes != input_payload.count) {
+    if (!store || (!input_payload.data && input_payload.count != 0) || input_event.dispatch_payload_bytes != input_payload.count)
         return apply_error(ChatStateApplyError::invalid_input);
-    }
     // Pump-normalized events borrow their descriptor and body. Direct routed
     // events validate metadata before ordinary state mutation and copy only
     // the descriptor whose payload length must change.
@@ -577,23 +566,18 @@ ChatStateApplyResult chat_state_apply_gateway_event(ChatStateStore* store,
     if (event.kind == GatewayClientEventKind::ready) {
         if ((event.state.account_content_flags &
              ~(account_content_teen_defaults | account_content_age_confirmation | account_content_parent_managed)) || event.state.id == 0 ||
-            (store->self_user_id != 0 && store->self_user_id != event.state.id)) {
+            (store->self_user_id != 0 && store->self_user_id != event.state.id))
             return apply_error(ChatStateApplyError::invalid_payload);
-        }
         u32 guild_count = 0;
-        if (!gateway_client_event_as_ready_guilds(event, payload, guild_id_scratch, &guild_count)) {
+        if (!gateway_client_event_as_ready_guilds(event, payload, guild_id_scratch, &guild_count))
             return apply_error(ChatStateApplyError::invalid_payload);
-        }
         for (u32 first = 0; first < guild_count; ++first) {
             for (u32 second = first + 1; second < guild_count; ++second) {
-                if (guild_id_scratch[first] == guild_id_scratch[second]) {
+                if (guild_id_scratch[first] == guild_id_scratch[second])
                     return apply_error(ChatStateApplyError::invalid_payload);
-                }
             }
         }
-        if (guild_count > store->guild_capacity) {
-            return apply_error(ChatStateApplyError::capacity);
-        }
+        if (guild_count > store->guild_capacity) return apply_error(ChatStateApplyError::capacity);
         // All READY guild IDs are validated before its partial read-state carry
         // can reserve backing or any old channel is removed.
         if (store->read_state && !read_state_prepare_ready(store,
@@ -604,22 +588,37 @@ ChatStateApplyResult chat_state_apply_gateway_event(ChatStateStore* store,
         store->content_policy = {AccountContentEligibility::unknown, AccountAgeVerification::unknown,
                                  event.state.account_content_flags};
         store->upload_policy = event.state.upload_policy;
-        const u64 restore_channel = store->restore_channel_id ? store->restore_channel_id : store->selected_channel_id;
-        const u64 restore_guild = store->restore_channel_id ? store->restore_guild_id : store->selected_guild_id;
-        store->restore_channel_id = store->restore_guild_id = store->restore_deadline_ms = 0;
-        result.channels = chat_state_store_clear_private_channels(store);
-        chat_state_store_clear_guilds(store);
-        read_state_finish_ready(store);
-        store->restore_channel_id = restore_channel;
-        store->restore_guild_id = restore_guild;
-        store->restore_deadline_ms = restore_channel ? deadline_after(event.timestamp_ms, 10'000) : 0;
-        for (u32 index = 0; index < guild_count; ++index) {
-            const ChatStateStoreResult applied = chat_state_store_upsert_guild(
-                store, GuildInput{guild_id_scratch[index], {},
-                                         GuildMutationKind::unavailable, 0});
-            if (!applied.ok()) {
-                return store_error(applied);
+        bool diff = false;
+#if defined(MAICORD_ACCOUNT_IMAGE)
+        diff = g_ready_as_diff;
+        if (diff) {
+            for (u32 index = store->guild_count; index != 0; --index) {
+                const u64 id = store->guilds[store->guild_order[index - 1]].id;
+                bool listed = false;
+                for (u32 ready = 0; ready < guild_count && !listed; ++ready)
+                    listed = guild_id_scratch[ready] == id;
+                if (!listed) chat_state_store_remove_guild(store, id, false);
             }
+            read_state_finish_ready(store);
+        }
+#endif
+        if (!diff) {
+            const bool restoring = store->restore_channel_id != 0;
+            const u64 restore_channel = restoring ? store->restore_channel_id : store->selected_channel_id;
+            const u64 restore_guild = restoring ? store->restore_guild_id : store->selected_guild_id;
+            store->restore_channel_id = store->restore_guild_id = store->restore_deadline_ms = 0;
+            result.channels = chat_state_store_clear_private_channels(store);
+            chat_state_store_clear_guilds(store);
+            read_state_finish_ready(store);
+            store->restore_channel_id = restore_channel;
+            store->restore_guild_id = restore_guild;
+            store->restore_deadline_ms = restore_channel ? deadline_after(event.timestamp_ms, 10'000) : 0;
+        }
+        for (u32 index = 0; index < guild_count; ++index) {
+            if (diff && chat_state_store_find_guild(*store, guild_id_scratch[index])) continue;
+            const ChatStateStoreResult applied = chat_state_store_upsert_guild(
+                store, GuildInput{guild_id_scratch[index], {}, GuildMutationKind::unavailable, 0});
+            if (!applied.ok()) return store_error(applied);
         }
         result.guilds = guild_count;
         result.selection_changed = selection_revision != store->selection_revision;
@@ -627,9 +626,8 @@ ChatStateApplyResult chat_state_apply_gateway_event(ChatStateStore* store,
     }
 
     if (event.kind != GatewayClientEventKind::dispatch ||
-        !gateway_client_dispatch_is_state(event.dispatch_kind)) {
+        !gateway_client_dispatch_is_state(event.dispatch_kind))
         return apply_error(ChatStateApplyError::unsupported_event);
-    }
 
     const bool recipient_event = event.dispatch_kind == GatewayClientDispatchKind::channel_recipient_add ||
                                  event.dispatch_kind == GatewayClientDispatchKind::channel_recipient_remove;
@@ -642,8 +640,6 @@ ChatStateApplyResult chat_state_apply_gateway_event(ChatStateStore* store,
                                   event.dispatch_kind == GatewayClientDispatchKind::guild_role_update ||
                                   event.dispatch_kind == GatewayClientDispatchKind::guild_role_delete ||
                                   event.dispatch_kind == GatewayClientDispatchKind::channel_delete;
-    // Mirror the branches below. Only the final private-channel branch needs
-    // private scratch after the explicitly handled event groups.
     const usize scratch_bytes = guild_event ? sizeof(GuildStateScratch)
         : member_event ? sizeof(MemberRoleScratch)
         : recipient_event || (!no_scratch_event && channel_is_private(event.state.type))
@@ -714,45 +710,36 @@ ChatStateApplyResult chat_state_apply_gateway_event(ChatStateStore* store,
         return result;
     }
     if (guild_event) {
-        // Start only the selected trivial member. Every decoder writes its used
-        // prefix, and synchronous consumers finish before this lifetime ends.
-        // Default construction leaves every unused scalar untouched.
         auto& guild_scratch = *::new (scratch) GuildStateScratch;
         if (event.dispatch_kind == GatewayClientDispatchKind::guild_emojis_update) {
             auto& emojis = (::new (static_cast<void*>(&guild_scratch.transient.emojis)) GuildEmojiScratch)->values;
             u32 emoji_count = 0;
             // route_guild_emojis requires the guild id (a nonzero snowflake) and sets emojis_known.
             if (!chat_state_store_find_guild(*store, event.state.guild_id) ||
-                !guild_emojis_payload(event, payload, 0, emojis, &emoji_count)) {
+                !guild_emojis_payload(event, payload, 0, emojis, &emoji_count))
                 return apply_error(ChatStateApplyError::invalid_payload);
-            }
             const auto emoji_admission = chat_state_store_guild_emoji_admission(
                 *store, event.state.guild_id, emoji_count, event.state.emoji_role_count);
             if (emoji_admission != ChatStateStoreError::none)
                 return admission_error(emoji_admission, ChatStateApplyError::invalid_payload);
             if (!chat_state_store_replace_guild_emojis(
                     store, event.state.guild_id,
-                    ConstSlice<CustomEmojiInput>{emojis, emoji_count})) {
+                    ConstSlice<CustomEmojiInput>{emojis, emoji_count}))
                 return apply_error(ChatStateApplyError::capacity);
-            }
             result.emojis = emoji_count;
         } else if (event.dispatch_kind == GatewayClientDispatchKind::guild_create) {
             Utf8View name{};
             Utf8View icon_hash{};
-            if (!gateway_client_event_state_name(event, payload, &name)) {
+            if (!gateway_client_event_state_name(event, payload, &name))
                 return apply_error(ChatStateApplyError::invalid_payload);
-            }
             if ((event.state.fields & gateway_client_state_field_icon) != 0 &&
-                !gateway_client_event_guild_icon(event, payload, &icon_hash)) {
+                !gateway_client_event_guild_icon(event, payload, &icon_hash))
                 return apply_error(ChatStateApplyError::invalid_payload);
-            }
             if (event.state.unavailable) {
                 const ChatStateStoreResult applied = chat_state_store_upsert_guild(
                     store, guild_input(event, payload, name, icon_hash,
                                        GuildMutationKind::unavailable));
-                if (!applied.ok()) {
-                    return store_error(applied);
-                }
+                if (!applied.ok()) return store_error(applied);
                 result.guilds = 1;
             } else {
                 auto& role_offsets = guild_scratch.role_offsets;
@@ -761,18 +748,16 @@ ChatStateApplyResult chat_state_apply_gateway_event(ChatStateStore* store,
                 u32 roles_end = 0;
                 if (store->self_user_id == 0 ||
                     !gateway_client_event_guild_role_offsets(event, payload, {role_offsets, kGuildRoleMaximum}) ||
-                    !guild_roles_valid(event, payload, offsets, role_ids, &roles_end)) {
+                    !guild_roles_valid(event, payload, offsets, role_ids, &roles_end))
                     return apply_error(ChatStateApplyError::invalid_payload);
-                }
                 // append_self_member_roles (state_dispatch_records.cpp) writes roles only for a member with a roles
                 // field, and then sets gateway_client_member_roles_known.
                 if (event.state.member_role_count > (payload.count - roles_end) / 8u)
                     return apply_error(ChatStateApplyError::invalid_payload);
                 const u32 channels_begin = roles_end + event.state.member_role_count * 8u;
                 auto& self_roles = guild_scratch.self_roles;
-                if (!guild_self_roles(event, payload, self_roles, {role_ids, event.state.role_count}, roles_end)) {
+                if (!guild_self_roles(event, payload, self_roles, {role_ids, event.state.role_count}, roles_end))
                     return apply_error(ChatStateApplyError::invalid_payload);
-                }
                 u32 cursor = channels_begin;
                 u32 index = 0;
                 u64 largest_prior_id = 0;
@@ -785,16 +770,11 @@ ChatStateApplyResult chat_state_apply_gateway_event(ChatStateStore* store,
                     // channel of another guild and gives every channel that is no thread the overwrite field.
                     if (!gateway_client_event_next_guild_channel(event, payload, &cursor, &index, &record) ||
                         !validate_channel_state(channel) ||
-                        (!(channel.fields & gateway_client_state_field_permission_overwrites) && channel.overwrite_count != 0)) {
+                        (!(channel.fields & gateway_client_state_field_permission_overwrites) && channel.overwrite_count != 0))
                         return apply_error(ChatStateApplyError::invalid_payload);
-                    }
                     const auto* resident = chat_state_store_find_channel(*store, channel.id);
                     if (resident && resident->guild_id != event.state.id)
                         return apply_error(ChatStateApplyError::invalid_payload);
-                    // Admission precedes every ID write. This transient prefix
-                    // borrows the later emoji lifetime without changing packet
-                    // order or the public typed-payload capacity. Larger callers
-                    // keep the exact prior-record check beyond the scratch bound.
                     if (index <= kGuildChannelIdCapacity) {
                         if (index > 1 && channel.id <= channel_ids.values[index - 2]) ids_increasing = false;
                         channel_ids.values[index - 1] = channel.id;
@@ -822,9 +802,8 @@ ChatStateApplyResult chat_state_apply_gateway_event(ChatStateStore* store,
                 u32 emoji_count = 0;
                 // route_guild_object counts the overwrites it writes and writes no emoji counts without the emojis.
                 if (event.state.emojis_known ? !guild_emojis_payload(event, payload, cursor, emojis, &emoji_count)
-                                             : cursor != payload.count) {
+                                             : cursor != payload.count)
                     return apply_error(ChatStateApplyError::invalid_payload);
-                }
                 u32 resident_overwrites = 0;
                 const u32 resident_channels = resident_guild_channels(*store, event.state.id, &resident_overwrites);
                 if (event.state.record_count >
@@ -850,16 +829,13 @@ ChatStateApplyResult chat_state_apply_gateway_event(ChatStateStore* store,
                     event.state.record_count, read_guild_channel_input, &channel_input_context);
                 if (admission == ChatStateStoreError::invalid_input)
                     return apply_error(ChatStateApplyError::invalid_payload);
-                if (admission != ChatStateStoreError::none)
-                    return table_full(admission);
+                if (admission != ChatStateStoreError::none) return table_full(admission);
                 if (!chat_state_store_prepare_permissions(store,
                     store->role_count - resident_guild_roles(*store, event.state.id) + event.state.role_count,
                     store->overwrite_count - resident_overwrites + event.state.overwrite_count))
                     return apply_error(ChatStateApplyError::capacity);
                 const ChatStateStoreResult guild = chat_state_store_upsert_guild(store, input);
-                if (!guild.ok()) {
-                    return store_error(guild);
-                }
+                if (!guild.ok()) return store_error(guild);
                 // The selected channel is briefly absent while the guild is
                 // rebuilt; choose a default only once it is complete.
                 struct SelectionHold {
@@ -883,27 +859,22 @@ ChatStateApplyResult chat_state_apply_gateway_event(ChatStateStore* store,
                     read_checked_channel(payload, &cursor, &channel, &channel_name, &overwrites);
                     const ChatStateStoreResult applied =
                         chat_state_store_upsert_channel(store, channel_input(channel, channel_name));
-                    if (!applied.ok()) {
-                        return store_error(applied);
-                    }
+                    if (!applied.ok()) return store_error(applied);
                     if ((channel.fields & gateway_client_state_field_permission_overwrites) != 0 &&
-                        !apply_overwrites(store, channel.id, overwrites, channel.overwrite_count)) {
+                        !apply_overwrites(store, channel.id, overwrites, channel.overwrite_count))
                         return apply_error(ChatStateApplyError::capacity);
-                    }
                 }
                 if ((event.state.member_role_flags & gateway_client_member_roles_known) &&
                     !chat_state_store_set_self_roles(
                         store, event.state.id, event.state.owner_id, store->self_user_id,
-                        ConstSlice<u64>{self_roles, event.state.member_role_count})) {
+                        ConstSlice<u64>{self_roles, event.state.member_role_count}))
                     return apply_error(ChatStateApplyError::invalid_payload);
-                }
                 chat_state_store_recompute_guild_permissions(store, event.state.id);
                 if (event.state.emojis_known &&
                     !chat_state_store_replace_guild_emojis(
                         store, event.state.id,
-                        ConstSlice<CustomEmojiInput>{emojis, emoji_count})) {
+                        ConstSlice<CustomEmojiInput>{emojis, emoji_count}))
                     return apply_error(ChatStateApplyError::capacity);
-                }
                 result.guilds = 1;
                 result.channels = event.state.record_count;
                 result.roles = event.state.role_count;
@@ -947,40 +918,33 @@ ChatStateApplyResult chat_state_apply_gateway_event(ChatStateStore* store,
             const auto admission = chat_state_store_preflight_guild_role_update(
                 *store, guild, event.state.role_count, read_guild_role_input, &role_input);
             if (admission == ChatStateStoreError::invalid_input) return apply_error(ChatStateApplyError::invalid_payload);
-            if (admission != ChatStateStoreError::none)
-                return table_full(admission);
+            if (admission != ChatStateStoreError::none) return table_full(admission);
             if (!chat_state_store_prepare_permissions(store,
                 store->role_count - old_roles + event.state.role_count, store->overwrite_count))
                 return apply_error(ChatStateApplyError::capacity);
             const ChatStateStoreResult applied = chat_state_store_upsert_guild(store, guild);
-            if (!applied.ok()) {
-                return store_error(applied);
-            }
+            if (!applied.ok()) return store_error(applied);
             // guild_roles_valid wrote the incoming role ids into self_roles.
             for (u32 index = store->role_count; index != 0; --index) {
                 const RoleRecord& role = store->roles[index - 1];
-                if (role.guild_id != event.state.id)
-                    continue;
+                if (role.guild_id != event.state.id) continue;
                 u32 at = 0;
                 while (at < offsets.count && guild_scratch.self_roles[at] != role.id) ++at;
-                if (at == offsets.count)
-                    chat_state_store_remove_role(store, event.state.id, role.id);
+                if (at == offsets.count) chat_state_store_remove_role(store, event.state.id, role.id);
             }
             for (u32 index = 0; index < event.state.role_count; ++index) {
                 GatewayClientRoleMutation role;
                 Utf8View role_name;
                 gateway_client_event_guild_role_at(payload, offsets[index], &role, &role_name);
-                if (!chat_state_store_upsert_role(store, packed_role_input(event.state.id, role, role_name))) {
+                if (!chat_state_store_upsert_role(store, packed_role_input(event.state.id, role, role_name)))
                     return apply_error(ChatStateApplyError::capacity);
-                }
             }
             chat_state_store_recompute_guild_permissions(store, event.state.id);
             if (event.state.emojis_known &&
                 !chat_state_store_replace_guild_emojis(
                     store, event.state.id,
-                    ConstSlice<CustomEmojiInput>{emojis, emoji_count})) {
+                    ConstSlice<CustomEmojiInput>{emojis, emoji_count}))
                 return apply_error(ChatStateApplyError::capacity);
-            }
             result.guilds = 1;
             result.roles = event.state.role_count;
             result.emojis = emoji_count;
@@ -988,9 +952,8 @@ ChatStateApplyResult chat_state_apply_gateway_event(ChatStateStore* store,
     } else if (event.dispatch_kind == GatewayClientDispatchKind::guild_delete) {
         const bool unavailable =
             (event.state.fields & gateway_client_state_field_unavailable) != 0 && event.state.unavailable;
-        if (event.state.id == 0 || !chat_state_store_remove_guild(store, event.state.id, unavailable)) {
+        if (event.state.id == 0 || !chat_state_store_remove_guild(store, event.state.id, unavailable))
             return apply_error(ChatStateApplyError::invalid_payload);
-        }
         result.guilds = 1;
     } else if (event.dispatch_kind == GatewayClientDispatchKind::guild_role_create ||
                event.dispatch_kind == GatewayClientDispatchKind::guild_role_update) {
@@ -1019,9 +982,8 @@ ChatStateApplyResult chat_state_apply_gateway_event(ChatStateStore* store,
         result.roles = 1;
     } else if (event.dispatch_kind == GatewayClientDispatchKind::guild_role_delete) {
         if (event.state.id == 0 || event.state.guild_id == 0 || payload.count != 0 ||
-            !chat_state_store_remove_role(store, event.state.guild_id, event.state.id)) {
+            !chat_state_store_remove_role(store, event.state.guild_id, event.state.id))
             return apply_error(ChatStateApplyError::invalid_payload);
-        }
         chat_state_store_recompute_guild_permissions(store, event.state.guild_id);
         result.roles = 1;
     } else if (member_event) {
@@ -1055,13 +1017,11 @@ ChatStateApplyResult chat_state_apply_gateway_event(ChatStateStore* store,
             chat_state_store_find_channel(*store, event.state.id);
         if (!channel && validate_channel_state(event.state) && channel_is_private(event.state.type)) return result;
         if (!validate_channel_state(event.state) || !channel || channel->guild_id != event.state.guild_id ||
-            channel->type != event.state.type) {
+            channel->type != event.state.type)
             return apply_error(ChatStateApplyError::invalid_payload);
-        }
         const u64 guild_id = channel->guild_id;
-        if (!chat_state_store_remove_channel(store, event.state.id)) {
+        if (!chat_state_store_remove_channel(store, event.state.id))
             return apply_error(ChatStateApplyError::invalid_payload);
-        }
         chat_state_store_recompute_guild_permissions(store, guild_id);
         result.channels = 1;
     } else {
@@ -1088,8 +1048,7 @@ ChatStateApplyResult chat_state_apply_gateway_event(ChatStateStore* store,
         const auto admission = chat_state_store_preflight_channel(*store, input);
         if (admission == ChatStateStoreError::invalid_input)
             return apply_error(ChatStateApplyError::invalid_payload);
-        if (admission != ChatStateStoreError::none)
-            return table_full(admission);
+        if (admission != ChatStateStoreError::none) return table_full(admission);
         if (has_overwrites && !chat_state_store_prepare_permissions(store, store->role_count,
             store->overwrite_count - (resident ? resident->overwrite_count : 0u) + event.state.overwrite_count))
             return apply_error(ChatStateApplyError::capacity);
@@ -1153,9 +1112,7 @@ ChatStateApplyResult chat_state_apply_gateway_event(ChatStateStore* store,
         }
         const ChatStateStoreResult applied =
             chat_state_store_upsert_channel(store, input);
-        if (!applied.ok()) {
-            return store_error(applied);
-        }
+        if (!applied.ok()) return store_error(applied);
         if (private_channel && store->private_channels && !private_channel_store_replace(store->private_channels, private_input))
             return apply_error(ChatStateApplyError::capacity);
         if (private_channel && event.state.private_nicknames_known && !private_channel_store_replace_nicknames(
@@ -1163,9 +1120,8 @@ ChatStateApplyResult chat_state_apply_gateway_event(ChatStateStore* store,
             return apply_error(ChatStateApplyError::capacity);
         if (private_channel) private_channel_store_touch_sort(store->private_channels, event.state.id);
         if (has_overwrites &&
-            !apply_overwrites(store, event.state.id, overwrites, event.state.overwrite_count)) {
+            !apply_overwrites(store, event.state.id, overwrites, event.state.overwrite_count))
             return apply_error(ChatStateApplyError::capacity);
-        }
         if (!channel_is_thread(input.type))
             chat_state_store_recompute_guild_permissions(store, event.state.guild_id);
         if (event.state.channel_event_flags & gateway_client_channel_new_thread)
@@ -1180,50 +1136,26 @@ ChatStateApplyResult chat_state_apply_gateway_event(ChatStateStore* store,
 
 bool guild_detail_store_apply_gateway_event(GuildDetailStore* store, const ChatStateStore& state,
                                             const GatewayClientEvent& event, ConstSlice<u8> payload) noexcept {
-    if (!store || !store->records)
-        return false;
+    if (!store || !store->records) return false;
     if (event.kind == GatewayClientEventKind::ready) {
         const u32 revision = store->revision;
         guild_detail_store_clear(store);
         return revision != store->revision;
     }
-    if (event.kind != GatewayClientEventKind::dispatch)
-        return false;
+    if (event.kind != GatewayClientEventKind::dispatch) return false;
     if (event.dispatch_kind == GatewayClientDispatchKind::guild_delete)
         return !(event.state.unavailable && (event.state.fields & gateway_client_state_field_unavailable)) &&
                guild_detail_store_remove(store, event.state.id);
-    GatewayGuildDetails details{};
-    Utf8View description{}, vanity{};
-    ConstSlice<u8> names{};
-    if (!gateway_client_event_guild_details(event, payload, &details, &description, &vanity, &names))
+    GuildDetailInput input{};
+    if (!gateway_client_event_guild_details(event, payload, &input.details, &input.description,
+                                            &input.vanity_url_code, &input.feature_names))
         return false;
     const GuildRecord* guild = chat_state_store_find_guild(state, event.state.id);
     constexpr u64 manage = kPermissionManageGuild | kPermissionAdministrator;
-    GuildDetailInput input{};
     input.guild_id = event.state.id;
-    input.rules_channel_id = details.rules_channel_id;
-    input.public_updates_channel_id = details.public_updates_channel_id;
-    input.safety_alerts_channel_id = details.safety_alerts_channel_id;
-    input.description = description;
-    input.vanity_url_code = vanity;
-    // gateway_guild_details_append decodes the splash, the locale and the discovery splash into these arrays.
-    input.splash = {details.splash, details.splash_bytes};
-    input.feature_names = names;
-    input.system_channel_flags = details.system_channel_flags;
-    input.premium_subscription_count = details.premium_subscription_count;
-    input.member_count = details.member_count;
-    input.feature_count = details.feature_count;
-    input.known = details.known;
-    input.premium_tier = details.premium_tier;
-    input.premium_progress_bar_enabled = details.premium_progress_bar_enabled;
-    input.preferred_locale = {details.preferred_locale, details.preferred_locale_bytes};
-    input.owner_configured_content_level = details.owner_configured_content_level;
-    input.nsfw_level = details.nsfw_level;
-    input.space = details.space;
-    input.discovery_splash = {details.discovery_splash, details.discovery_splash_bytes};
     input.keep_feature_names = !guild || !guild->permissions_resolved || (guild->base_permissions & manage);
     return guild_detail_store_apply(store, input);
 }
 
-} // namespace maicord
+}
 #pragma clang attribute pop

@@ -47,19 +47,18 @@ constexpr u64 gateway_voice_call_channel(const GatewayClientVoiceSnapshot& voice
 // does as soon as it sends speech.
 constexpr bool gateway_voice_self_speaking(const GatewayClientVoiceSnapshot& voice) noexcept {
     for (u32 i = 0; voice.user_id && i < voice.speaking_count && i < kGatewayVoiceSpeakingUsers; ++i)
-        if (voice.speaking_users[i] == voice.user_id)
-            return true;
+        if (voice.speaking_users[i] == voice.user_id) return true;
     return false;
 }
 inline constexpr u32 kGatewayVoiceVideoUsers = 16;
 // A remote participant announcing an active camera or screen stream (op 12):
-// the UI's "video available" flag. frames stays zero until media arrives.
+// the UI's "video available" flag.
 struct GatewayVoiceVideoUser {
     u64 user_id;
-    u32 ssrc, frames;
+    u32 ssrc;
     VoiceSourceKind kind; // video (camera) or screen.
     u8 quality;
-    u8 reserved[6];
+    u8 reserved[2];
     constexpr bool operator==(const GatewayVoiceVideoUser&) const noexcept = default;
 };
 struct GatewayClientVoiceVideoSnapshot {
@@ -72,7 +71,7 @@ struct GatewayClientVoiceVideoSnapshot {
         return bytes_equal(this, &other, sizeof(*this));
     }
 };
-static_assert(sizeof(GatewayVoiceVideoUser) == 24 && sizeof(GatewayClientVoiceVideoSnapshot) == 400); // ABI.
+static_assert(sizeof(GatewayVoiceVideoUser) == 16 && sizeof(GatewayClientVoiceVideoSnapshot) == 272); // ABI.
 static_assert(__has_unique_object_representations(GatewayClientVoiceVideoSnapshot));
 
-} // namespace maicord
+}

@@ -1,6 +1,5 @@
 #include "maicord/app/gateway/user_store_dispatch.hpp"
 #include "maicord/core/decimal.hpp"
-#include "maicord/app/gateway/client_dispatch.hpp"
 
 namespace maicord {
 bool user_store_apply_gateway_snapshots(UserStore* store, ConstSlice<u8> payload, u32 count) noexcept {
@@ -24,7 +23,6 @@ bool user_store_apply_gateway_snapshots(UserStore* store, ConstSlice<u8> payload
         if (name.bytes) {
             if (!user_store_upsert(store, user.id, name, username).ok()) return false;
         } else if (!user_store_find(*store, user.id)) {
-            // An avatar-only snapshot still needs an identity-bearing cache entry.
             if (!user_store_upsert(store, user.id, {fallback, decimal_write(fallback, user.id)}).ok()) return false;
         }
         if ((user.flags & 2) && !user_store_set_avatar(store, user.id, avatar)) return false;

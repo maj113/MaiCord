@@ -37,7 +37,7 @@ bool select_gateway_endpoint(GatewayClientRuntime* runtime) noexcept {
 bool begin_resolution(GatewayClient* client, GatewayClientRuntime* runtime, NetworkLoop* loop,
                       u64 now_ms) noexcept {
     if (runtime->resume.valid && gateway_resume_expired(runtime->last_ack_ms, now_ms)) {
-        reset_voice(client, runtime);
+        reset_voice(runtime);
         clear_resume(runtime);
     }
     runtime->failure_stage = GatewayClientFailureStage::none;
@@ -54,12 +54,8 @@ bool begin_resolution(GatewayClient* client, GatewayClientRuntime* runtime, Netw
     runtime->route_detail = 0;
     byte_queue_clear(&runtime->encrypted_input, true);
     byte_queue_initialize(&runtime->encrypted_input, Slice<u8>{runtime->encrypted_storage, kEncryptedInputBytes});
-    if (!secure_random_u32(&runtime->heartbeat_jitter).ok()) {
-        return false;
-    }
-    if (runtime->session.input.data) {
-        byte_queue_clear(&runtime->session.input, true);
-    }
+    if (!secure_random_u32(&runtime->heartbeat_jitter).ok()) return false;
+    if (runtime->session.input.data) byte_queue_clear(&runtime->session.input, true);
     clear_user_transport(runtime);
     gateway_outbound_reset(&runtime->outbound);
     runtime->qos.has_immediate = false;
@@ -74,14 +70,11 @@ bool begin_resolution(GatewayClient* client, GatewayClientRuntime* runtime, Netw
     runtime->has_pending_pong = false;
     SecureZeroMemory(runtime->pending_pong, sizeof(runtime->pending_pong));
 
-    if (!select_gateway_endpoint(runtime))
-        return false;
+    if (!select_gateway_endpoint(runtime)) return false;
     runtime->resolver_released = false;
     const NetworkResult resolving = network_resolver_start(
         loop, &runtime->resolver, runtime->endpoint.host_wide, runtime->endpoint.service_wide);
-    if (!resolving.ok()) {
-        return false;
-    }
+    if (!resolving.ok()) return false;
     runtime->reconnecting = false;
     runtime->reconnect_deadline_ms = 0;
     publish_phase(client, GatewayClientPhase::resolving);
@@ -89,18 +82,14 @@ bool begin_resolution(GatewayClient* client, GatewayClientRuntime* runtime, Netw
     return true;
 }
 
-} // namespace client_detail
-namespace {
-
-bool start_send(GatewayClientRuntime* runtime, const ConstSlice<u8>& bytes, SendPurpose purpose) noexcept;
+static bool start_send(GatewayClientRuntime* runtime, const ConstSlice<u8>& bytes, SendPurpose purpose) noexcept;
 
 // Masks payload into one final frame, encrypts it into record_output and starts its send. The plaintext
 // frame is erased. The record holds only the TLS header, ciphertext and trailer, so it is not erased.
-bool send_frame(GatewayClientRuntime* runtime, WebSocketOpcode opcode, ConstSlice<u8> payload,
-                SendPurpose purpose) noexcept {
+static bool send_frame(GatewayClientRuntime* runtime, WebSocketOpcode opcode, ConstSlice<u8> payload,
+                       SendPurpose purpose) noexcept {
     u32 masking_key = 0;
-    if (!secure_random_u32(&masking_key).ok())
-        return false;
+    if (!secure_random_u32(&masking_key).ok()) return false;
     const WebSocketWriteResult framed = websocket_write_client_frame(
         opcode, payload, masking_key, Slice<u8>{runtime->plain_output, kPlainOutputBytes});
     u32 encrypted_bytes = 0;
@@ -116,9 +105,8 @@ bool send_frame(GatewayClientRuntime* runtime, WebSocketOpcode opcode, ConstSlic
 // (kCloseWithoutCode: no status, as WebSocket.close() sends; else the code), and the
 // connection drops once it is written (finish_close) or after kCloseFrameTimeoutMs.
 // A connection with a frame in flight, a failed one or close_code kCloseWithoutFrame drops at once.
-void close_transport(GatewayClientRuntime* runtime, u32 close_code, u64 now_ms) noexcept {
-    if (runtime->closing)
-        return;
+static void close_transport(GatewayClientRuntime* runtime, u32 close_code, u64 now_ms) noexcept {
+    if (runtime->closing) return;
     const u8 code[2] = {static_cast<u8>(close_code >> 8), static_cast<u8>(close_code)};
     if (close_code != kCloseWithoutFrame && runtime->session.opened && runtime->tls_initialized &&
         runtime->send_purpose == SendPurpose::none &&
@@ -131,14 +119,10 @@ void close_transport(GatewayClientRuntime* runtime, u32 close_code, u64 now_ms) 
     finish_close(runtime);
 }
 
-} // namespace
-namespace client_detail {
-
 // Drops the connection and its TLS state; the worker keeps its loop.
 void finish_close(GatewayClientRuntime* runtime) noexcept {
     runtime->closing = false;
-    if (runtime->resolver.pending)
-        network_resolver_cancel(&runtime->resolver);
+    if (runtime->resolver.pending) network_resolver_cancel(&runtime->resolver);
     network_connection_close(&runtime->connection);
     if (runtime->tls_initialized) {
         tls_client_release(&runtime->tls);
@@ -147,8 +131,6 @@ void finish_close(GatewayClientRuntime* runtime) noexcept {
     clear_user_transport(runtime);
 }
 
-// The reconnecting event: the wait before the next attempt, and the sequence a resume would continue from, when
-// there is one.
 void publish_reconnecting(GatewayClientRuntime* runtime, u64 now_ms, u32 delay_ms) noexcept {
     GatewayClientEvent event = bare_event(GatewayClientEventKind::reconnecting, now_ms);
     event.retry_delay_ms = delay_ms;
@@ -161,11 +143,10 @@ bool schedule_reconnect(GatewayClient* client, GatewayClientRuntime* runtime, Ga
                         u64 now_ms, u32 delay_ms, u32 close_code) noexcept {
     runtime->mailbox_deadline_ms = 0;
     if (action != GatewayLifecycleAction::reconnect_identify &&
-        action != GatewayLifecycleAction::reconnect_resume) {
+        action != GatewayLifecycleAction::reconnect_resume)
         return false;
-    }
     if (action == GatewayLifecycleAction::reconnect_identify) {
-        reset_voice(client, runtime);
+        reset_voice(runtime);
         clear_resume(runtime);
     }
     runtime->reconnecting = true;
@@ -180,14 +161,10 @@ bool schedule_reconnect(GatewayClient* client, GatewayClientRuntime* runtime, Ga
     return true;
 }
 
-} // namespace client_detail
-namespace {
-
-inline bool schedule_backoff_reconnect(GatewayClient* client, GatewayClientRuntime* runtime, u64 now_ms) noexcept {
+static inline bool schedule_backoff_reconnect(GatewayClient* client, GatewayClientRuntime* runtime,
+                                              u64 now_ms) noexcept {
     u32 random = 0;
-    if (!secure_random_u32(&random).ok()) {
-        return false;
-    }
+    if (!secure_random_u32(&random).ok()) return false;
     const GatewayReconnectDelay delay = gateway_reconnect_next(&runtime->reconnect_backoff, random);
     const GatewayLifecycleAction action = runtime->resume.valid && !delay.reidentify
                                               ? GatewayLifecycleAction::reconnect_resume
@@ -197,39 +174,36 @@ inline bool schedule_backoff_reconnect(GatewayClient* client, GatewayClientRunti
     return schedule_reconnect(client, runtime, action, now_ms, delay.delay_ms, kCloseWithoutFrame);
 }
 
-} // namespace
-namespace client_detail {
-
 void begin_shutdown(GatewayClient* client, GatewayClientRuntime* runtime) noexcept {
-    if (runtime->mailbox_cancel)
-        event_set(runtime->mailbox_cancel);
+    // The worker's own stop: none of its producers is blocked, so the flag alone refuses their later publications.
+    write_release(&runtime->events.cancelled, 1);
     if (!runtime->stopping) {
         runtime->stopping = true;
-        reset_voice(client, runtime);
-        if (!runtime->failed) {
-            publish_phase(client, GatewayClientPhase::stopping);
-        }
+        reset_voice(runtime);
+        if (!runtime->failed) publish_phase(client, GatewayClientPhase::stopping);
+#if defined(MAICORD_ACCOUNT_IMAGE)
+        close_transport(runtime, shutdown_close_code(runtime), clock_monotonic_milliseconds());
+#else
         // The page's sign-out closes its socket without a status code.
         close_transport(runtime, runtime->failed ? kCloseWithoutFrame : kCloseWithoutCode,
                         clock_monotonic_milliseconds());
+#endif
     }
 }
 
 bool shutdown_drained(GatewayClientRuntime* runtime) noexcept {
     if (runtime->resolver.pending || runtime->outstanding_socket_operations != 0 ||
         !voice_connection_drained(runtime->voice_connection) || !voice_connection_drained(runtime->stream.connection) ||
-        !voice_connection_drained(runtime->go_live.connection)) {
+        !voice_connection_drained(runtime->go_live.connection))
         return false;
-    }
     release_resolver(runtime);
     return true;
 }
 
 NetworkWorkerStep fail_and_drain(GatewayClient* client, GatewayClientRuntime* runtime,
                                  GatewayClientError error, u32 native_error) noexcept {
-    if (error == GatewayClientError::session && runtime->failure_stage == GatewayClientFailureStage::none) {
+    if (error == GatewayClientError::session && runtime->failure_stage == GatewayClientFailureStage::none)
         runtime->failure_stage = GatewayClientFailureStage::application_output;
-    }
     runtime->failed = true;
     GatewayClientEvent event = bare_event(GatewayClientEventKind::failed, clock_monotonic_milliseconds());
     event.native_error = native_error;
@@ -250,26 +224,23 @@ NetworkWorkerStep fail_and_drain(GatewayClient* client, GatewayClientRuntime* ru
     // A consumer woken by the event above may run before the terminal status
     // is visible (or the mailbox was full): record the failure, then wake it again.
     publish_failure(client, error, native_error);
-    if (client->notification_event)
-        event_set(client->notification_event);
+    if (client->notification_event) event_set(client->notification_event);
     begin_shutdown(client, runtime);
     return NetworkWorkerStep{INFINITE, shutdown_drained(runtime)};
 }
 
 NetworkWorkerStep reconnect_or_fail(GatewayClient* client, GatewayClientRuntime* runtime,
                                     GatewayClientError error, u32 native_error, u64 now_ms) noexcept {
-    if (schedule_backoff_reconnect(client, runtime, now_ms)) {
+    if (schedule_backoff_reconnect(client, runtime, now_ms))
         return NetworkWorkerStep{next_worker_wait(client, runtime, now_ms), false};
-    }
     return fail_and_drain(client, runtime, error, native_error);
 }
 
 bool start_receive(GatewayClientRuntime* runtime) noexcept {
     const Slice<u8> writable = byte_queue_writable(&runtime->encrypted_input);
     if (!writable.data || writable.count == 0 ||
-        !network_connection_receive(&runtime->connection, writable).ok()) {
+        !network_connection_receive(&runtime->connection, writable).ok())
         return false;
-    }
     ++runtime->outstanding_socket_operations;
     return true;
 }
@@ -278,31 +249,21 @@ bool ensure_receive(GatewayClientRuntime* runtime) noexcept {
     return runtime->connection.receive_pending || start_receive(runtime);
 }
 
-} // namespace client_detail
-namespace {
-
 // The callers send a TLS record that encrypt made or the handshake bytes a step produced: never empty.
-bool start_send(GatewayClientRuntime* runtime, const ConstSlice<u8>& bytes, SendPurpose purpose) noexcept {
+static bool start_send(GatewayClientRuntime* runtime, const ConstSlice<u8>& bytes, SendPurpose purpose) noexcept {
     runtime->send_data = bytes.data;
     runtime->send_bytes = bytes.count;
     runtime->send_offset = 0;
     runtime->send_purpose = purpose;
-    if (!network_connection_send(&runtime->connection, bytes).ok()) {
-        return false;
-    }
+    if (!network_connection_send(&runtime->connection, bytes).ok()) return false;
     ++runtime->outstanding_socket_operations;
     return true;
 }
 
-} // namespace
-namespace client_detail {
-
 bool continue_send(GatewayClientRuntime* runtime) noexcept {
     const ConstSlice<u8> remaining{runtime->send_data + runtime->send_offset,
                                    runtime->send_bytes - runtime->send_offset};
-    if (!network_connection_send(&runtime->connection, remaining).ok()) {
-        return false;
-    }
+    if (!network_connection_send(&runtime->connection, remaining).ok()) return false;
     ++runtime->outstanding_socket_operations;
     return true;
 }
@@ -319,12 +280,9 @@ bool start_connect_candidate(NetworkLoop* loop, GatewayClientRuntime* runtime) n
     return false;
 }
 
-} // namespace client_detail
-namespace {
-
 // The account's cookies for this endpoint: the page reaches the Gateway
 // cross-site, so only its SameSite=None cookies apply.
-CookieJar* endpoint_cookies(const GatewayClientRuntime* runtime, CookieRequest* request) noexcept {
+static CookieJar* endpoint_cookies(const GatewayClientRuntime* runtime, CookieRequest* request) noexcept {
     const ClientSessionMetadata* metadata = session_metadata(runtime);
     const GatewayEndpoint& endpoint = runtime->endpoint;
     if (!metadata || !metadata->cookies || !endpoint.host_bytes || endpoint.authority[0] == '[')
@@ -333,7 +291,7 @@ CookieJar* endpoint_cookies(const GatewayClientRuntime* runtime, CookieRequest* 
     return metadata->cookies;
 }
 
-inline bool initialize_session(GatewayClientRuntime* runtime,
+static inline bool initialize_session(GatewayClientRuntime* runtime,
                         const u8 client_key[kWebSocketClientKeyBytes]) noexcept {
     // A connection lost while a large payload was spilled leaves its pages behind.
     reserved_bytes_decommit(&runtime->compressed_spill);
@@ -360,28 +318,23 @@ inline bool initialize_session(GatewayClientRuntime* runtime,
                                                      grow_compressed_message, runtime));
 }
 
-} // namespace
-namespace client_detail {
-
 bool begin_websocket_opening(GatewayClientRuntime* runtime) noexcept {
     u8 nonce[kWebSocketNonceBytes]{};
     u8 client_key[kWebSocketClientKeyBytes]{};
-    if (!secure_random_fill(Slice<u8>{nonce, kWebSocketNonceBytes}).ok()) {
-        return false;
-    }
+    if (!secure_random_fill(Slice<u8>{nonce, kWebSocketNonceBytes}).ok()) return false;
     const WebSocketHandshakeWriteResult encoded = websocket_encode_client_key(
         ConstSlice<u8>{nonce, kWebSocketNonceBytes}, Slice<u8>{client_key, kWebSocketClientKeyBytes});
     SecureZeroMemory(runtime->handshake_output, kMessageBytes);
-    if (!encoded.ok() || !initialize_session(runtime, client_key)) {
-        return false;
-    }
+    if (!encoded.ok() || !initialize_session(runtime, client_key)) return false;
     const ClientSessionMetadata* metadata = session_metadata(runtime);
     CookieRequest cookie_request{};
     CookieJar* cookies = endpoint_cookies(runtime, &cookie_request);
-    u8 cookie[kCookieHeaderMaximumBytes];
-    const u32 cookie_bytes =
-        cookies ? cookie_jar_header(cookies, cookie_request, clock_unix_milliseconds(), {cookie, sizeof(cookie)})
-                : 0;
+    // The cookie header is built in record_output, which the request's encryption below writes over.
+    static_assert(kCookieHeaderMaximumBytes <= kRecordOutputBytes);
+    u8* const cookie = runtime->record_output;
+    const u32 cookie_bytes = cookies ? cookie_jar_header(cookies, cookie_request, clock_unix_milliseconds(),
+                                                         {cookie, kCookieHeaderMaximumBytes})
+                                     : 0;
     // Chromium's WebSocket handshake carries the primary language alone (en-GB), not the weighted list XHRs send.
     u32 language_bytes = metadata ? metadata->accept_language.bytes : 0;
     for (u32 i = 0; i < language_bytes; ++i)
@@ -399,9 +352,7 @@ bool begin_websocket_opening(GatewayClientRuntime* runtime) noexcept {
         ConstSlice<u8>{client_key, kWebSocketClientKeyBytes},
         Slice<u8>{runtime->plain_output, kPlainOutputBytes}, &page);
     secure_clear_bytes(cookie, cookie_bytes);
-    if (!request.ok()) {
-        return false;
-    }
+    if (!request.ok()) return false;
     u32 encrypted_bytes = 0;
     const bool encrypted =
         tls_client_encrypt(&runtime->tls, ConstSlice<u8>{runtime->plain_output, request.bytes},
@@ -409,9 +360,7 @@ bool begin_websocket_opening(GatewayClientRuntime* runtime) noexcept {
             .ok();
     // The request carries cookies.
     secure_clear_bytes(runtime->plain_output, request.bytes);
-    if (!encrypted) {
-        return false;
-    }
+    if (!encrypted) return false;
     return start_send(runtime, ConstSlice<u8>{runtime->record_output, encrypted_bytes},
                       SendPurpose::websocket_opening);
 }
@@ -420,24 +369,18 @@ bool drive_tls_handshake(GatewayClientRuntime* runtime) noexcept {
     const ConstSlice<u8> incoming = byte_queue_readable(runtime->encrypted_input);
     const TlsHandshakeStep step = tls_client_handshake(
         &runtime->tls, incoming, Slice<u8>{runtime->handshake_output, kHandshakeBytes});
-    if (!step.ok() || !byte_queue_consume(&runtime->encrypted_input, step.consumed)) {
-        return false;
-    }
+    if (!step.ok() || !byte_queue_consume(&runtime->encrypted_input, step.consumed)) return false;
     if (step.produced != 0) {
         runtime->after_tls_send = step.state;
         return start_send(runtime, ConstSlice<u8>{runtime->handshake_output, step.produced},
                           SendPurpose::tls_handshake);
     }
-    if (step.state == TlsHandshakeState::complete) {
-        return begin_websocket_opening(runtime);
-    }
+    if (step.state == TlsHandshakeState::complete) return begin_websocket_opening(runtime);
     return step.state == TlsHandshakeState::need_receive && start_receive(runtime);
 }
 
 bool queue_pong(GatewayClientRuntime* runtime, ConstSlice<u8> payload) noexcept {
-    if (runtime->has_pending_pong || payload.count > sizeof(runtime->pending_pong)) {
-        return false;
-    }
+    if (runtime->has_pending_pong || payload.count > sizeof(runtime->pending_pong)) return false;
     copy_bytes(runtime->pending_pong, payload.data, payload.count);
     runtime->pending_pong_bytes = static_cast<u8>(payload.count);
     runtime->has_pending_pong = true;
@@ -445,21 +388,18 @@ bool queue_pong(GatewayClientRuntime* runtime, ConstSlice<u8> payload) noexcept 
 }
 
 bool send_pending_pong(GatewayClientRuntime* runtime) noexcept {
-    if (!runtime->has_pending_pong || runtime->send_purpose != SendPurpose::none) {
-        return false;
-    }
+    if (!runtime->has_pending_pong || runtime->send_purpose != SendPurpose::none) return false;
     if (!send_frame(runtime, WebSocketOpcode::pong, ConstSlice<u8>{runtime->pending_pong, runtime->pending_pong_bytes},
-                    SendPurpose::pong)) {
+                    SendPurpose::pong))
         return false;
-    }
-    SecureZeroMemory(runtime->pending_pong, runtime->pending_pong_bytes);
     runtime->pending_pong_bytes = 0;
     runtime->has_pending_pong = false;
     return true;
 }
 
 // Frames and sends the command written to gateway_payload (as ETF on the user
-// Gateway); the plaintext copies are erased. A writer that succeeds wrote a nonempty command that fits.
+// Gateway; as the JSON text itself on Android); the plaintext copies are erased. A writer that succeeds wrote a
+// nonempty command that fits.
 OutboundDrive send_control_command(GatewayClientRuntime* runtime, GatewayCommandWriteResult command,
                                    SendPurpose purpose) noexcept {
     if (!command.ok()) {
@@ -467,6 +407,11 @@ OutboundDrive send_control_command(GatewayClientRuntime* runtime, GatewayCommand
         SecureZeroMemory(runtime->gateway_payload, sizeof(runtime->gateway_payload));
         return OutboundDrive::failed;
     }
+#if defined(__ANDROID__)
+    const bool sent = send_frame(runtime, WebSocketOpcode::text, ConstSlice<u8>{runtime->gateway_payload, command.bytes},
+                                 purpose);
+    SecureZeroMemory(runtime->gateway_payload, command.bytes);
+#else
     const EtfResult packed =
         etf_from_json({reinterpret_cast<const char*>(runtime->gateway_payload), command.bytes},
                       {runtime->gateway_etf, kEtfCommandBytes});
@@ -477,18 +422,17 @@ OutboundDrive send_control_command(GatewayClientRuntime* runtime, GatewayCommand
     }
     const bool sent =
         send_frame(runtime, WebSocketOpcode::binary, ConstSlice<u8>{runtime->gateway_etf, packed.bytes}, purpose);
-    SecureZeroMemory(runtime->gateway_etf, kEtfCommandBytes);
+    // A packing that succeeds writes the command's bytes alone (a failed one is erased whole above).
+    SecureZeroMemory(runtime->gateway_etf, packed.bytes);
+#endif
     return sent ? OutboundDrive::sending : OutboundDrive::failed;
 }
-
-} // namespace client_detail
-namespace {
 
 // The user identify into gateway_payload: a launch that starts with a stored token
 // fast-connects first; every other identify carries the connect reasons and QoS token.
 // The presence is the page's: the saved status once a READY gave it, else the
 // launch's (unknown before its first session opened). It is kept for after READY.
-GatewayCommandWriteResult write_user_identify_command(GatewayClientRuntime* runtime, Utf8View token) noexcept {
+static GatewayCommandWriteResult write_user_identify_command(GatewayClientRuntime* runtime, Utf8View token) noexcept {
     char heartbeat_id[kGatewayUserLaunchIdBytes];
     char fast_connect_id[kGatewayUserLaunchIdBytes + 1];
     char qos_token[kGatewayQosTokenMaximumBytes];
@@ -521,14 +465,9 @@ GatewayCommandWriteResult write_user_identify_command(GatewayClientRuntime* runt
     return command;
 }
 
-} // namespace
-namespace client_detail {
-
 OutboundDrive drive_gateway_outbound(GatewayClient* client, GatewayClientRuntime* runtime,
                                      u64 now_ms) noexcept {
-    if (runtime->send_purpose != SendPurpose::none) {
-        return OutboundDrive::sending;
-    }
+    if (runtime->send_purpose != SendPurpose::none) return OutboundDrive::sending;
     const GatewayOutboundStep next = gateway_outbound_take(&runtime->outbound, now_ms);
     if (next.state == GatewayOutboundState::idle) {
         runtime->rate_deadline_ms = 0;
@@ -540,10 +479,8 @@ OutboundDrive drive_gateway_outbound(GatewayClient* client, GatewayClientRuntime
     }
     if (next.action == GatewayLifecycleAction::send_identify || next.action == GatewayLifecycleAction::send_resume)
         gateway_adopt_replacement_credential(runtime);
-    if (next.state != GatewayOutboundState::action || !runtime->credential.data ||
-        !runtime->credential.locked) {
+    if (next.state != GatewayOutboundState::action || !runtime->credential.data)
         return OutboundDrive::failed;
-    }
     if (next.action == GatewayLifecycleAction::send_identify_presence ||
         next.action == GatewayLifecycleAction::send_idle_voice_state ||
         next.action == GatewayLifecycleAction::send_ready_presence) {
@@ -602,5 +539,5 @@ OutboundDrive drive_gateway_outbound(GatewayClient* client, GatewayClientRuntime
     return OutboundDrive::sending;
 }
 
-} // namespace client_detail
-} // namespace maicord
+}
+}

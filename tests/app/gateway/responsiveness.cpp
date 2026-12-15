@@ -11,6 +11,7 @@
 #include "maicord/core/win32_kernel.hpp"
 #include "maicord/model/guild/member_store.hpp"
 #include "../../support/test_user_bank.hpp"
+#include "../../support/message_timeline_fixture.hpp"
 
 namespace maicord {
 namespace {
@@ -20,7 +21,7 @@ namespace {
 // blocks at capacity, and the UI later drains every event in order.
 struct FakeWorker {
     GatewayClientMailbox* mailbox;
-    HANDLE space, cancel, notification;
+    HANDLE space, notification;
     u32 events;
     volatile LONG published;
     bool failed;
@@ -34,8 +35,7 @@ DWORD WINAPI fake_worker(void* context) noexcept {
         event.sequence = index + 1;
         event.has_sequence = true;
         const u64 body = 0x5EED0000ull + index;
-        if (!gateway_mailbox_publish(worker.mailbox, worker.space, worker.cancel, worker.notification,
-                                     GetTickCount64() + 5'000, event,
+        if (!gateway_mailbox_publish(worker.mailbox, worker.space, worker.notification, GetTickCount64() + 5'000, event,
                                      {reinterpret_cast<const u8*>(&body), sizeof(body)})) {
             worker.failed = true;
             return 1;
@@ -48,16 +48,14 @@ DWORD WINAPI fake_worker(void* context) noexcept {
 void test_startup_buffered_worker(void (*check)(bool, const char*) noexcept) noexcept {
     auto* mailbox = static_cast<GatewayClientMailbox*>(
         VirtualAlloc(nullptr, sizeof(GatewayClientMailbox), MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE));
-    FakeWorker worker{mailbox, CreateEventW(nullptr, FALSE, FALSE, nullptr),
-                      CreateEventW(nullptr, TRUE, FALSE, nullptr), CreateEventW(nullptr, FALSE, FALSE, nullptr),
+    FakeWorker worker{mailbox, CreateEventW(nullptr, FALSE, FALSE, nullptr), CreateEventW(nullptr, FALSE, FALSE, nullptr),
                       kGatewayClientEventCapacity * 2 + 7, 0, false};
-    const HANDLE thread = mailbox && worker.space && worker.cancel && worker.notification
+    const HANDLE thread = mailbox && worker.space && worker.notification
                               ? CreateThread(nullptr, 64 * 1024, fake_worker, &worker, 0, nullptr)
                               : nullptr;
     check(thread != nullptr, "startup: fake account worker starts before the UI");
     if (!thread) {
-        if (mailbox)
-            VirtualFree(mailbox, 0, MEM_RELEASE);
+        if (mailbox) VirtualFree(mailbox, 0, MEM_RELEASE);
         return;
     }
     // The UI is still initializing: the producer fills the mailbox and waits. Every push and the
@@ -68,7 +66,6 @@ void test_startup_buffered_worker(void (*check)(bool, const char*) noexcept) noe
     check(ReadAcquire(&worker.published) == LONG{kGatewayClientEventCapacity} &&
               WaitForSingleObject(thread, 0) == WAIT_TIMEOUT,
           "startup: worker buffers up to capacity and waits without dropping events");
-    // Attach: the UI drains in order, signaling space like the Gateway pop.
     bool ordered = true;
     u32 received = 0;
     while (received < worker.events) {
@@ -76,8 +73,7 @@ void test_startup_buffered_worker(void (*check)(bool, const char*) noexcept) noe
         u64 body = 0;
         const auto popped = spsc_mailbox_pop(mailbox, &event, {reinterpret_cast<u8*>(&body), sizeof(body)});
         if (popped.error == SpscMailboxError::empty) {
-            if (WaitForSingleObject(worker.notification, 5'000) != WAIT_OBJECT_0)
-                break;
+            if (WaitForSingleObject(worker.notification, 5'000) != WAIT_OBJECT_0) break;
             continue;
         }
         ordered = ordered && popped.ok() && event.sequence == received + 1 && body == 0x5EED0000ull + received;
@@ -88,25 +84,16 @@ void test_startup_buffered_worker(void (*check)(bool, const char*) noexcept) noe
     check(joined && !worker.failed && ordered && received == worker.events,
           "startup: buffered dispatches reach the UI complete and in order");
     if (!joined) {
-        SetEvent(worker.cancel);
+        gateway_mailbox_cancel(mailbox, worker.space);
         WaitForSingleObject(thread, INFINITE);
     }
     CloseHandle(thread);
     CloseHandle(worker.space);
-    CloseHandle(worker.cancel);
     CloseHandle(worker.notification);
     VirtualFree(mailbox, 0, MEM_RELEASE);
 }
 
-struct PresenceFixture {
-    MessageRecord records[4];
-    u32 order[4];
-    u8 text[128];
-    u32 heights[4];
-    u64 fenwick[4];
-    MessageStore store;
-    UiVariableList list;
-    MessageTimeline timeline;
+struct PresenceFixture : MessageTimelineStorage<4, 128> {
     MessageEventPump pump;
     GuildMemberRecord member_records[64];
     u32 member_order[64];
@@ -149,11 +136,10 @@ MessageEventPumpConsumeResult presence(PresenceFixture& f, u64 user, GatewayClie
 
 void test_presence_visibility(void (*check)(bool, const char*) noexcept) noexcept {
     auto& f = g_presence;
-    f = {};
-    bool ready = message_store_initialize(&f.store, {f.records, 4}, {f.order, 4}, {f.text, 128}) &&
+    reset_value(&f);
+    bool ready = f.open_store() &&
                  message_store_upsert(&f.store, MessageInput{300, 7, 11, 300, 0, utf8_literal("seed"), 0}).ok() &&
-                 ui_variable_list_initialize(&f.list, {f.heights, 4}, {f.fenwick, 4}, 1, 100) &&
-                 message_timeline_initialize(&f.timeline, &f.store, &f.list, 100, 50, false) &&
+                 f.open_timeline(1, 100, 50, false) &&
                  guild_member_store_initialize(&f.members, {f.member_records, 64}, {f.member_order, 64}) &&
                  f.user_bank.init(&f.users) &&
                  chat_state_store_initialize(&f.state, {f.guilds, 2}, {f.guild_order, 2}, {f.channels, 2},
@@ -173,10 +159,10 @@ void test_presence_visibility(void (*check)(bool, const char*) noexcept) noexcep
     f.pump.timeline = &f.timeline;
     f.pump.users = &f.users;
     f.pump.members = &f.members;
-    message_event_pump_set_presence_visibility(&f.pump, visible_user, &f);
+    f.pump.presence_visible = visible_user;
+    f.pump.presence_visible_context = &f;
     check(ready && f.projection.count == 41 && f.projection.rebuilds == 1, "presence: dense member fixture");
 
-    // Off-screen appearance and status changes update the model only.
     f.visible_user = 3;
     const u32 user_revision = f.users.revision, member_revision = f.members.revision,
               presence_revision = f.members.presence_revision;
@@ -189,7 +175,6 @@ void test_presence_visibility(void (*check)(bool, const char*) noexcept) noexcep
               activity && activity->activity.bytes == 9,
           "presence: off-screen member applies to the model without invalidating text");
 
-    // A visible author's appearance change is deferred to the coalesced flush.
     const auto shown = presence(f, 3, GatewayClientMemberListStatus::online, utf8_literal("Playing B"));
     check(shown.ok() && !shown.repaint && f.pump.presence_visible_dirty && f.users.revision == user_revision,
           "presence: visible appearance marks the coalesced repaint instead of repainting");
@@ -218,8 +203,6 @@ void test_presence_visibility(void (*check)(bool, const char*) noexcept) noexcep
                            f.rows[f.projection.count - 2].kind == MemberListRowKind::group;
     check(regrouped, "presence: leaving the online group requests one sorted rebuild");
 
-    // Per-platform presence (client_status) follows the same policy: an
-    // off-screen change updates the user only, a visible one joins the flush.
     const u8 mobile = client_status_with(0, ClientPlatform::mobile, ClientPlatformStatus::online);
     presence(f, 31, GatewayClientMemberListStatus::online, utf8_literal("Playing E"));
     f.pump.presence_visible_dirty = false;
@@ -249,8 +232,7 @@ void test_presence_visibility(void (*check)(bool, const char*) noexcept) noexcep
     f.pump.state = nullptr;
     f.state.self_user_id = 0;
 
-    // Without a predicate (legacy owners), presence still repaints directly.
-    message_event_pump_set_presence_visibility(&f.pump, nullptr, nullptr);
+    f.pump.presence_visible = nullptr;
     const auto legacy = presence(f, 30, GatewayClientMemberListStatus::idle, utf8_literal("Playing D"));
     check(legacy.ok() && legacy.repaint && f.users.revision == user_revision + 1,
           "presence: owners without visibility keep immediate repaint");

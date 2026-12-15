@@ -11,6 +11,7 @@
 #include "maicord/protocol/gateway/session.hpp"
 #include "../../support/gateway_message_scratch.hpp"
 #include "maicord/model/guild/permission_bits.hpp"
+#include "maicord/core/hash.hpp"
 
 namespace maicord {
 namespace ready_projection_probe {
@@ -28,7 +29,6 @@ struct Probe {
     u8 content_region_flags;
     GatewayClientUserMutation self_content;
     GatewayClientStateMutation huge;
-    u64 digest = 14695981039346656037ull;
 };
 bool work(void* opaque) noexcept {
     auto& probe = *static_cast<Probe*>(opaque);
@@ -39,9 +39,6 @@ bool publish(void* opaque, const GatewayClientEvent& event, ConstSlice<u8> bytes
     probe.valid = probe.valid && event.sequence == 88 && event.has_sequence && event.timestamp_ms == 99 &&
         event.dispatch_payload_bytes == bytes.count;
     if (probe.admitted == probe.fail_admission) return false;
-    probe.digest = (probe.digest ^ static_cast<u8>(event.dispatch_kind) ^ (u64{event.state.record_count} << 8)) *
-                   1099511628211ull;
-    for (u32 i = 0; i < bytes.count; ++i) probe.digest = (probe.digest ^ bytes[i]) * 1099511628211ull;
     if (probe.admitted < 32) probe.order[probe.admitted] = event.dispatch_kind;
     ++probe.admitted;
     if (event.kind == GatewayClientEventKind::ready)
@@ -80,11 +77,7 @@ bool decode(Utf8View input, GatewayReady* ready, Slice<u32> index = {arrays, 327
     return scan.ok() &&
            gateway_decode_ready({input, {index.data, scan.count}}, {input, 0, JsonValueKind::object}, 64, ready).ok();
 }
-u64 hash(Utf8View input) noexcept {
-    u64 value = 14695981039346656037ull;
-    for (u32 i = 0; i < input.bytes; ++i) value = (value ^ static_cast<u8>(input.data[i])) * 1099511628211ull;
-    return value;
-}
+u64 hash(Utf8View input) noexcept { return hash64_bytes(kHash64Seed, input.data, input.bytes); }
 Utf8View fixture(u32 users, Utf8View tail = utf8_literal(""), bool bad_last_user = false) noexcept {
     ProtocolWriter writer{{source, sizeof(source)}, 0};
     if (!protocol_writer_append_literal(&writer,
@@ -153,7 +146,7 @@ void nested_record_growth(void (*check)(bool, const char*) noexcept) noexcept {
         check(decode(dense_guild(mode == 2), &ready), "READY nested typed fixture resets immutable source per case");
         RecordIndex index{};
         check(stable_storage_initialize(&index.storage, kGatewaySessionMaximumStructuralCount,
-            1024, sizeof(u32), alignof(u32)), "READY nested stable index reserves bounded 4 MiB with 4 KiB initial backing");
+            1024, sizeof(u32)), "READY nested stable index reserves bounded 4 MiB with 4 KiB initial backing");
         if (!index.storage.arena.base) return;
         auto growing = scratch();
         growing.records = {stable_storage_data<u32>(index.storage), index.storage.capacity};
@@ -422,7 +415,6 @@ void huge_community_guild(void (*check)(bool, const char*) noexcept) noexcept {
               holographic.tertiary_color == (0x0000FFu | kRoleColorPresent),
           "enhanced role colours keep secondary and tertiary colours; null stays a flat colour, black stays present");
     reserved_bytes_decommit(&huge_large);
-    // An ordinary guild never touches the large storage.
     huge_acquires = 0;
     const auto small_text = utf8_literal(R"({"id":"9","name":"small","owner_id":"1","roles":[],"channels":[]})");
     GatewayEnvelope small = envelope;
@@ -453,10 +445,8 @@ void huge_community_guild(void (*check)(bool, const char*) noexcept) noexcept {
 // Every byte of each published event and payload, for comparing two projections of one READY.
 u64 stream_digest;
 bool digest_publish(void*, const GatewayClientEvent& event, ConstSlice<u8> bytes) noexcept {
-    const auto* raw = reinterpret_cast<const u8*>(&event);
-    for (u32 i = 0; i < sizeof(event); ++i) stream_digest = (stream_digest ^ raw[i]) * 1099511628211ull;
-    stream_digest = (stream_digest ^ bytes.count) * 1099511628211ull;
-    for (u32 i = 0; i < bytes.count; ++i) stream_digest = (stream_digest ^ bytes[i]) * 1099511628211ull;
+    stream_digest = hash64_bytes(stream_digest, &event, sizeof(event));
+    stream_digest = hash64_bytes(hash64_mix(stream_digest, bytes.count), bytes.data, bytes.count);
     return true;
 }
 bool same_route(const GatewayClientDispatchRouteResult& a, const GatewayClientDispatchRouteResult& b) noexcept {
@@ -464,8 +454,6 @@ bool same_route(const GatewayClientDispatchRouteResult& a, const GatewayClientDi
            a.read_error == b.read_error && a.error_offset == b.error_offset && a.detail == b.detail;
 }
 u32 document_index[1u << 19];
-// A projection through READY's document, with or without its table of bracket ends, publishes the same events and
-// bytes, and reports the same failures, as one that scans each array.
 void document_projection(void (*check)(bool, const char*) noexcept) noexcept {
     check(reserved_bytes_initialize(&huge_large, kGatewayClientGuildRecordCapacity), "document READY large storage");
     for (u32 shape = 0; shape < 4; ++shape) {
@@ -485,7 +473,7 @@ void document_projection(void (*check)(bool, const char*) noexcept) noexcept {
                                     : nullptr;
             auto scratch = huge_scratch(kGatewayClientDispatchPayloadCapacity, true);
             scratch.document = mode ? &document : nullptr;
-            stream_digest = 14695981039346656037ull;
+            stream_digest = kHash64Seed;
             results[mode] = gateway_ready_project(ready, scratch, 88, 99, digest_publish, nullptr, nullptr);
             digests[mode] = stream_digest;
             reserved_bytes_decommit(&huge_large);
@@ -500,7 +488,6 @@ void document_projection(void (*check)(bool, const char*) noexcept) noexcept {
     }
     reserved_bytes_release(&huge_large);
 }
-// Individually malformed or unknown-shaped records cost only themselves.
 void tolerant_guild_records(void (*check)(bool, const char*) noexcept) noexcept {
     const auto text = utf8_literal(R"({"id":"8","name":"guild","owner_id":"99","roles":[],)"
         R"("verification_level":9,"nsfw_level":7,"afk_timeout":-5,"features":[1,"COMMUNITY"],"emojis":[{"id":"5"}],)"

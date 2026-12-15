@@ -2,39 +2,37 @@
 #include "maicord/core/deadline.hpp"
 
 namespace maicord {
-namespace {
-bool push_tagged(void* context, u32 ssrc, VoiceVideoCodec codec, ConstSlice<u8> frame, u32 rtp_timestamp,
-                 bool keyframe, bool intact) noexcept {
+static bool push_tagged(void* context, u32 ssrc, VoiceVideoCodec codec, ConstSlice<u8> frame, u32 rtp_timestamp,
+                        bool keyframe, bool intact, u8 rotation) noexcept {
     auto& session = *static_cast<GatewayStreamSession*>(context);
     if (ssrc & kGatewayStreamVideoSsrcTag)
         return false; // A stream SSRC already carrying the tag is dropped.
     return session.target.push_frame &&
            session.target.push_frame(session.target.context, ssrc | kGatewayStreamVideoSsrcTag, codec, frame,
-                                     rtp_timestamp, keyframe, intact);
+                                     rtp_timestamp, keyframe, intact, rotation);
 }
-u32 decodable_target(void* context) noexcept {
+static u32 decodable_target(void* context) noexcept {
     const auto& target = static_cast<GatewayStreamSession*>(context)->target;
     return target.decodable ? target.decodable(target.context) : 0;
 }
-void end_tagged(void* context, u32 ssrc) noexcept {
+static void end_tagged(void* context, u32 ssrc) noexcept {
     auto& session = *static_cast<GatewayStreamSession*>(context);
     if (!(ssrc & kGatewayStreamVideoSsrcTag) && session.target.end_stream)
         session.target.end_stream(session.target.context, ssrc | kGatewayStreamVideoSsrcTag);
 }
-bool decoded_tagged(void* context, u32 ssrc) noexcept {
+static bool decoded_tagged(void* context, u32 ssrc) noexcept {
     const auto& target = static_cast<GatewayStreamSession*>(context)->target;
     return !(ssrc & kGatewayStreamVideoSsrcTag) && target.decoded &&
            target.decoded(target.context, ssrc | kGatewayStreamVideoSsrcTag);
 }
-void stalled_tagged(void* context, u32 ssrc) noexcept {
+static void stalled_tagged(void* context, u32 ssrc) noexcept {
     const auto& target = static_cast<GatewayStreamSession*>(context)->target;
     if (!(ssrc & kGatewayStreamVideoSsrcTag) && target.stalled)
         target.stalled(target.context, ssrc | kGatewayStreamVideoSsrcTag);
 }
-u32 volume(const GatewayStreamSession& session) noexcept {
+static u32 volume(const GatewayStreamSession& session) noexcept {
     return session.volume_set ? session.volume_percent : kGatewayStreamVolumeDefault;
 }
-} // namespace
 
 void gateway_stream_session_drive(GatewayStreamSession* session, const GatewayVoiceControl& voice, NetworkLoop* loop,
                                   const VoiceAudioSettings& output, u64 now_ms) noexcept {
@@ -46,7 +44,7 @@ void gateway_stream_session_drive(GatewayStreamSession* session, const GatewayVo
     session->connection.video_decodable = voice_video_sink_decodable(session->receive.video);
     voice_connection_drive(&session->connection, control.setup, loop, now_ms);
     voice_receive_configure(&session->receive, gateway_stream_bus_settings(output, volume(*session)));
-    voice_receive_drive(&session->receive, &session->connection, voice, now_ms);
+    voice_receive_drive(&session->receive, &session->connection, voice, now_ms, true);
     const auto& connection = session->connection;
     gateway_stream_observe(
         &control, {session->receive.media_revision && session->receive.media_revision == connection.ready_revision,
@@ -101,8 +99,7 @@ void gateway_stream_session_want_video(GatewayStreamSession* session, u64 owner_
 void gateway_stream_session_keyframe(VoiceVideoSink* call, GatewayStreamSession* session, u32 ssrc) noexcept {
     if (ssrc & kGatewayStreamVideoSsrcTag)
         voice_video_sink_request_keyframe(&session->receive.video, ssrc & ~kGatewayStreamVideoSsrcTag);
-    else
-        voice_video_sink_request_keyframe(call, ssrc);
+    else voice_video_sink_request_keyframe(call, ssrc);
 }
 
 void gateway_stream_session_reset(GatewayStreamSession* session, GatewayStreamEnd end) noexcept {
@@ -131,18 +128,15 @@ GatewayClientStreamSnapshot gateway_stream_session_snapshot(const GatewayStreamS
     snapshot.end = control.end;
     snapshot.delete_reason = control.delete_reason;
     snapshot.paused = control.paused;
-    if (!gateway_stream_active(control))
-        return snapshot;
+    if (!gateway_stream_active(control)) return snapshot;
     snapshot.voice_close_code = connection.socket.close_code;
     snapshot.connection_error = connection.error;
     snapshot.udp_phase = connection.udp.phase;
     VoiceVideoUser users[kVoiceVideoMaximumUsers];
-    const u32 count = voice_video_users(connection, &session.receive.video, self_user_id, {users, kVoiceVideoMaximumUsers});
+    const u32 count = voice_video_users(connection, self_user_id, {users, kVoiceVideoMaximumUsers});
     for (u32 i = 0; i != count; ++i)
-        if (users[i].user_id == control.key.owner_id && !(users[i].ssrc & kGatewayStreamVideoSsrcTag)) {
+        if (users[i].user_id == control.key.owner_id && !(users[i].ssrc & kGatewayStreamVideoSsrcTag))
             snapshot.video_ssrc = users[i].ssrc | kGatewayStreamVideoSsrcTag;
-            snapshot.video_frames = users[i].frames;
-        }
     const auto& participants = connection.participants;
     for (u32 i = 0; i != participants.source_count && participants.sources; ++i) {
         const auto& source = participants.sources[i];
@@ -151,4 +145,4 @@ GatewayClientStreamSnapshot gateway_stream_session_snapshot(const GatewayStreamS
     }
     return snapshot;
 }
-} // namespace maicord
+}

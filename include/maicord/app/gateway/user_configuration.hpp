@@ -23,4 +23,4 @@ struct GatewayUserClientConfiguration {
 bool gateway_user_client_configuration_validate(
     const GatewayUserClientConfiguration& configuration) noexcept;
 
-} // namespace maicord
+}

@@ -26,7 +26,7 @@ bool append_text(PayloadWriter* writer, JsonString source, u32 maximum, Size* by
     return true;
 }
 
-} // namespace
+}
 namespace state_dispatch_detail {
 
 bool append_name(PayloadWriter* writer, JsonString source, u16* bytes) noexcept {
@@ -44,7 +44,7 @@ u32 grown_record_capacity(u32 capacity) noexcept {
                                                               : capacity * 2;
 }
 
-} // namespace state_dispatch_detail
+}
 namespace {
 
 struct RoleArrayContext {
@@ -53,10 +53,10 @@ struct RoleArrayContext {
     u64 ids[kGatewayGuildRoleMaximum];
     u32 count;
     GatewayEventDecodeError error;
-    const JsonIndexedDocument* document; // Holds the array: each role is read through it.
+    const JsonIndexedDocument* document;
 };
 
-} // namespace
+}
 namespace state_dispatch_detail {
 
 u8 role_flags(const StateObjectContext& object) noexcept {
@@ -69,10 +69,7 @@ u8 role_flags(const StateObjectContext& object) noexcept {
                            (object.role_linked ? gateway_client_role_linked : 0u));
 }
 
-} // namespace state_dispatch_detail
-namespace {
-
-bool visit_role(void* opaque, u32, JsonValue value) noexcept {
+static bool visit_role(void* opaque, u32, JsonValue value) noexcept {
     auto* context = static_cast<RoleArrayContext*>(opaque);
     StateObjectContext object;
     const GatewayEventDecodeResult decoded =
@@ -89,15 +86,6 @@ bool visit_role(void* opaque, u32, JsonValue value) noexcept {
             return false;
         }
     }
-    JsonStringDecodeResult sized{};
-    if ((object.mutation.fields & gateway_client_state_field_name) != 0) {
-        sized = json_string_decode_utf8(object.name, Slice<char>{nullptr, 0});
-        if ((sized.error != JsonStringDecodeError::output_too_small && !sized.ok()) || sized.bytes > 400 ||
-            sized.bytes > 0xFFFFu) {
-            context->error = GatewayEventDecodeError::invalid_data;
-            return false;
-        }
-    }
     GatewayClientRoleMutation role{};
     role.id = object.mutation.id;
     role.permissions = object.mutation.permissions;
@@ -105,20 +93,20 @@ bool visit_role(void* opaque, u32, JsonValue value) noexcept {
     role.color = object.mutation.color;
     role.secondary_color = object.mutation.secondary_color;
     role.tertiary_color = object.mutation.tertiary_color;
-    role.name_bytes = static_cast<u16>(sized.bytes);
     role.flags = role_flags(object);
+    // The name follows the record, whose name_bytes are written once the name is.
+    const u32 header_offset = context->writer->used;
     if (!gateway_payload_append(context->writer, &role, sizeof(role)) ||
-        (role.name_bytes != 0 && !append_name(context->writer, object.name, &role.name_bytes))) {
+        ((object.mutation.fields & gateway_client_state_field_name) &&
+         !append_name(context->writer, object.name, &role.name_bytes))) {
         context->error = GatewayEventDecodeError::invalid_data;
         return false;
     }
+    copy_bytes(context->writer->output.data + header_offset, &role, sizeof(role));
     context->ids[context->count] = role.id;
     ++context->count;
     return true;
 }
-
-} // namespace
-namespace state_dispatch_detail {
 
 GatewayEventDecodeResult append_role_array(JsonValue array, u32 maximum_depth, PayloadWriter* writer, u32* count,
                                            const JsonIndexedDocument& document) noexcept {
@@ -131,12 +119,11 @@ GatewayEventDecodeResult append_role_array(JsonValue array, u32 maximum_depth, P
     const GatewayEventDecodeResult result =
         visit_array(array, {}, maximum_depth, visit_role, &context, context.error,
                     GatewayEventDecodeError::invalid_json, nullptr, &document);
-    if (result.ok())
-        *count = context.count;
+    if (result.ok()) *count = context.count;
     return result;
 }
 
-} // namespace state_dispatch_detail
+}
 namespace {
 
 struct SnowflakeArrayContext {
@@ -171,7 +158,7 @@ bool visit_snowflake(void* opaque, u32, JsonValue value) noexcept {
     return true;
 }
 
-} // namespace
+}
 namespace state_dispatch_detail {
 
 GatewayEventDecodeResult append_snowflake_array(JsonValue array, u32 maximum_depth, PayloadWriter* writer,
@@ -180,12 +167,11 @@ GatewayEventDecodeResult append_snowflake_array(JsonValue array, u32 maximum_dep
     const GatewayEventDecodeResult result = visit_array(array, {}, maximum_depth, visit_snowflake, &context,
                                                         context.error, GatewayEventDecodeError::invalid_json, nullptr,
                                                         &document);
-    if (result.ok())
-        *count = context.count;
+    if (result.ok()) *count = context.count;
     return result;
 }
 
-} // namespace state_dispatch_detail
+}
 namespace {
 
 struct EmojiArrayContext {
@@ -195,7 +181,7 @@ struct EmojiArrayContext {
     u32 count;
     u32 role_count;
     GatewayEventDecodeError error;
-    const JsonIndexedDocument* document; // Holds the array: each emoji is read through it.
+    const JsonIndexedDocument* document;
 };
 
 bool visit_emoji(void* opaque, u32, JsonValue value) noexcept {
@@ -255,7 +241,7 @@ bool visit_emoji(void* opaque, u32, JsonValue value) noexcept {
     return true;
 }
 
-} // namespace
+}
 namespace state_dispatch_detail {
 
 GatewayEventDecodeResult append_emoji_array(JsonValue array, u32 maximum_depth, PayloadWriter* writer, u32* count,
@@ -276,7 +262,7 @@ GatewayEventDecodeResult append_emoji_array(JsonValue array, u32 maximum_depth, 
     return result;
 }
 
-} // namespace state_dispatch_detail
+}
 namespace {
 
 struct OverwriteArrayContext {
@@ -297,15 +283,13 @@ bool visit_overwrite(void* opaque, u32, JsonValue value) noexcept {
     constexpr u16 required = gateway_client_state_field_id | gateway_client_state_field_type;
     if (!decoded.ok() || (object.mutation.fields & required) != required || context->count == 0xFFFFu) {
         context->error = decoded.ok() ? GatewayEventDecodeError::invalid_data : decoded.error;
-        if (!decoded.ok())
-            context->failure = decoded;
+        if (!decoded.ok()) context->failure = decoded;
         return false;
     }
     // The official client keys overwrites by target, reads absent bits as
     // zero and leaves unknown target types out of permission math. Mirror that
     // instead of rejecting the channel (and with it the whole guild).
-    if (object.mutation.type > 1)
-        return true;
+    if (object.mutation.type > 1) return true;
     const GatewayClientPermissionOverwriteMutation overwrite{
         object.mutation.id, object.allow_seen ? object.allow : 0, object.deny_seen ? object.deny : 0,
         object.mutation.type, {}};
@@ -326,7 +310,7 @@ bool visit_overwrite(void* opaque, u32, JsonValue value) noexcept {
     return true;
 }
 
-} // namespace
+}
 namespace state_dispatch_detail {
 
 GatewayEventDecodeResult append_overwrite_array(JsonValue array, u32 maximum_depth, PayloadWriter* writer,
@@ -334,23 +318,21 @@ GatewayEventDecodeResult append_overwrite_array(JsonValue array, u32 maximum_dep
     OverwriteArrayContext context{writer, maximum_depth, writer->used, 0, GatewayEventDecodeError::none, &document};
     JsonReadResult read = json_visit_indexed_array(document, array, maximum_depth, visit_overwrite, &context);
     if (!read.ok()) {
-        if (!context.failure.ok())
-            return context.failure;
+        if (!context.failure.ok()) return context.failure;
         const u32 begin = static_cast<u32>(array.source.data - document.input.data);
-        if (begin <= read.error_offset)
-            read.error_offset -= begin;
+        if (begin <= read.error_offset) read.error_offset -= begin;
         return read_failure(context.error, read);
     }
     *count = context.count;
     return decode_failure(GatewayEventDecodeError::none);
 }
 
-} // namespace state_dispatch_detail
+}
 namespace {
 
 struct SelfMemberContext {
     PayloadWriter* writer;
-    JsonIndexedDocument document; // The array's index: each member is read through it.
+    JsonIndexedDocument document;
     u64 self_user_id;
     u32 maximum_depth;
     u32 role_count;
@@ -365,10 +347,8 @@ struct SelfMemberContext {
 
 bool visit_member_identity_id(void* opaque, JsonString name, JsonValue value) noexcept {
     auto& identity = *static_cast<MemberIdentity*>(opaque);
-    if (!json_name_is(name, utf8_literal("id")))
-        return true;
-    if (identity.nested_id_seen)
-        return false;
+    if (!json_name_is(name, utf8_literal("id"))) return true;
+    if (identity.nested_id_seen) return false;
     identity.nested_id_seen = true;
     return json_value_to_snowflake(value, &identity.nested_id);
 }
@@ -376,21 +356,18 @@ bool visit_member_identity(void* opaque, JsonString name, JsonValue value) noexc
     auto& identity = *static_cast<MemberIdentity*>(opaque);
     const u32 index = member_index<"user_id", "user">(name);
     if (index == 0) {
-        if (identity.user_id_seen)
-            return false;
+        if (identity.user_id_seen) return false;
         identity.user_id_seen = true;
         return json_value_to_snowflake(value, &identity.user_id);
     }
-    if (index != 1)
-        return true;
-    if (identity.user_seen || value.kind != JsonValueKind::object)
-        return false;
+    if (index != 1) return true;
+    if (identity.user_seen || value.kind != JsonValueKind::object) return false;
     identity.user_seen = true;
     return json_visit_indexed_object(*identity.document, value, 64, visit_member_identity_id, &identity).ok() &&
            identity.nested_id_seen;
 }
 
-} // namespace
+}
 namespace state_dispatch_detail {
 
 bool member_identity(const JsonIndexedDocument& document, JsonValue value, u32 maximum_depth,
@@ -399,12 +376,9 @@ bool member_identity(const JsonIndexedDocument& document, JsonValue value, u32 m
     return json_visit_indexed_object(document, value, maximum_depth, visit_member_identity, identity).ok();
 }
 
-} // namespace state_dispatch_detail
-namespace {
-
 // Out of line: its StateObjectContext would otherwise join the frame of every member of the array, while only the
 // current user's entry reaches it.
-__declspec(noinline) bool visit_self_member(SelfMemberContext* context, JsonValue value) noexcept {
+static __declspec(noinline) bool visit_self_member(SelfMemberContext* context, JsonValue value) noexcept {
     StateObjectContext member;
     const GatewayEventDecodeResult decoded =
         decode_state_object(value, {}, context->maximum_depth, &member, false, &context->document);
@@ -432,7 +406,7 @@ __declspec(noinline) bool visit_self_member(SelfMemberContext* context, JsonValu
     return true;
 }
 
-bool visit_member(void* opaque, u32, JsonValue value) noexcept {
+static bool visit_member(void* opaque, u32, JsonValue value) noexcept {
     auto* context = static_cast<SelfMemberContext*>(opaque);
     // Only the current member's roles and state are read here. Any other entry
     // (voice members, a member without roles) is skipped rather than costing
@@ -443,8 +417,7 @@ bool visit_member(void* opaque, u32, JsonValue value) noexcept {
     const bool identified = member_identity(context->document, value, context->maximum_depth, &identity);
     const bool self =
         identity.user_id == context->self_user_id || identity.nested_id == context->self_user_id;
-    if (!self || context->found)
-        return true;
+    if (!self || context->found) return true;
     if (!identified ||
         (identity.user_id_seen && identity.user_seen && identity.user_id != identity.nested_id)) {
         context->error = GatewayEventDecodeError::invalid_data;
@@ -452,9 +425,6 @@ bool visit_member(void* opaque, u32, JsonValue value) noexcept {
     }
     return visit_self_member(context, value);
 }
-
-} // namespace
-namespace state_dispatch_detail {
 
 // The current member is optional: a previewed guild has none, and a pending
 // one may still lack roles. *found reports whether it was present.
@@ -466,12 +436,10 @@ GatewayEventDecodeResult append_self_member_roles(JsonValue members, Slice<u32> 
     const GatewayEventDecodeResult result =
         visit_array(members, array_scratch, maximum_depth, visit_member, &context, context.error,
                     GatewayEventDecodeError::invalid_data, &context.document, frame);
-    if (!result.ok())
-        return result;
+    if (!result.ok()) return result;
     *found = context.found;
     *count = context.role_count;
-    if (context.roles_known)
-        guild->member_role_flags |= gateway_client_member_roles_known;
+    if (context.roles_known) guild->member_role_flags |= gateway_client_member_roles_known;
     if (context.timeout_known) {
         guild->guild_settings_known = static_cast<u16>(guild->guild_settings_known | guild_settings_self_timeout);
         guild->self_communication_disabled_until = context.timeout_until;
@@ -495,7 +463,7 @@ void hydrate_self_member(StateObjectContext* object, u64 self_user_id) noexcept 
     object->mutation.thread_join_seconds = thread_join_seconds_from_ms(member.join_timestamp_ms);
 }
 
-} // namespace state_dispatch_detail
+}
 namespace {
 
 GatewayEventDecodeResult append_channel_record(PayloadWriter* writer, StateObjectContext* object,
@@ -507,14 +475,12 @@ GatewayEventDecodeResult append_channel_record(PayloadWriter* writer, StateObjec
     const u32 header_offset = writer->used;
     const bool has_name = (mutation.fields & gateway_client_state_field_name) != 0;
     if (!gateway_payload_append(writer, &mutation, sizeof(mutation)) ||
-        (has_name && !append_name(writer, object->name, &mutation.name_bytes))) {
+        (has_name && !append_name(writer, object->name, &mutation.name_bytes)))
         return decode_failure(GatewayEventDecodeError::invalid_data);
-    }
     if (object->permission_overwrites_seen) {
         const GatewayEventDecodeResult appended = append_overwrite_array(
             object->permission_overwrites, maximum_depth, writer, &mutation.overwrite_count, *object->document);
-        if (!appended.ok())
-            return appended;
+        if (!appended.ok()) return appended;
     }
     copy_bytes(writer->output.data + header_offset, &mutation, sizeof(mutation));
     object->mutation.name_bytes = mutation.name_bytes;
@@ -529,7 +495,7 @@ struct ChannelArrayContext {
     u32 count;
     u32 overwrite_count;
     GatewayEventDecodeError error;
-    const JsonIndexedDocument* document; // Holds the array: each channel is read through it.
+    const JsonIndexedDocument* document;
     GatewayEventDecodeResult failure{};
     u64 self_user_id{};
     u32 skipped{};
@@ -550,8 +516,7 @@ bool visit_channel(void* opaque, u32, JsonValue value) noexcept {
     const auto skip = [context, mark](GatewayEventDecodeError error, const GatewayEventDecodeResult* failure) noexcept {
         if (!context->tolerant || context->writer->overflow) {
             context->error = error;
-            if (failure)
-                context->failure = *failure;
+            if (failure) context->failure = *failure;
             return false;
         }
         context->writer->used = mark;
@@ -561,8 +526,7 @@ bool visit_channel(void* opaque, u32, JsonValue value) noexcept {
     StateObjectContext object;
     const GatewayEventDecodeResult decoded =
         decode_state_object(value, {}, context->maximum_depth, &object, false, context->document);
-    if (!decoded.ok())
-        return skip(decoded.error, &decoded);
+    if (!decoded.ok()) return skip(decoded.error, &decoded);
     constexpr u16 required = gateway_client_state_field_id | gateway_client_state_field_type;
     if ((object.mutation.fields & required) != required)
         return skip(GatewayEventDecodeError::missing_required_field, nullptr);
@@ -580,14 +544,13 @@ bool visit_channel(void* opaque, u32, JsonValue value) noexcept {
             object.mutation.fields |= gateway_client_state_field_permission_overwrites;
     }
     const GatewayEventDecodeResult appended = append_channel_record(context->writer, &object, context->maximum_depth);
-    if (!appended.ok())
-        return skip(appended.error, &appended);
+    if (!appended.ok()) return skip(appended.error, &appended);
     ++context->count;
     context->overwrite_count += object.mutation.overwrite_count;
     return true;
 }
 
-} // namespace
+}
 namespace state_dispatch_detail {
 
 GatewayEventDecodeResult append_channel_array(JsonValue array, u32 maximum_depth, u64 guild_id,
@@ -601,12 +564,10 @@ GatewayEventDecodeResult append_channel_array(JsonValue array, u32 maximum_depth
     const GatewayEventDecodeResult visited =
         visit_array(array, {}, maximum_depth, visit_channel, &context, context.error,
                     GatewayEventDecodeError::invalid_json, nullptr, &document);
-    if (!visited.ok())
-        return context.failure.ok() ? visited : context.failure;
+    if (!visited.ok()) return context.failure.ok() ? visited : context.failure;
     *count += context.count;
     *overwrite_count += context.overwrite_count;
-    if (skipped)
-        *skipped += context.skipped;
+    if (skipped) *skipped += context.skipped;
     return decode_failure(GatewayEventDecodeError::none);
 }
 
@@ -627,8 +588,7 @@ bool visit_ready_guild(void* opaque, u32, JsonValue value) noexcept {
     }
     // An unreadable guild header is left out of READY instead of failing the
     // session; its full record is skipped by the same check later.
-    if (!decoded.ok() || (object.mutation.fields & gateway_client_state_field_id) == 0)
-        return true;
+    if (!decoded.ok() || (object.mutation.fields & gateway_client_state_field_id) == 0) return true;
     if (!gateway_payload_append_u64(context->writer, object.mutation.id)) {
         context->error = GatewayEventDecodeError::invalid_data;
         return false;
@@ -637,7 +597,7 @@ bool visit_ready_guild(void* opaque, u32, JsonValue value) noexcept {
     return true;
 }
 
-} // namespace state_dispatch_detail
+}
 namespace {
 
 struct ThreadSyncRoot {
@@ -693,7 +653,7 @@ bool thread_sync_member(void* opaque, u32, JsonValue value) noexcept {
     return true;
 }
 
-} // namespace
+}
 namespace state_dispatch_detail {
 
 GatewayClientDispatchRouteResult route_thread_sync(const GatewayEnvelope& envelope, Slice<u32> scratch,
@@ -731,5 +691,5 @@ GatewayClientDispatchRouteResult route_thread_sync(const GatewayEnvelope& envelo
     return {};
 }
 
-} // namespace state_dispatch_detail
-} // namespace maicord
+}
+}

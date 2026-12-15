@@ -83,8 +83,6 @@ void test_forwarded_message_snapshots(void (*check)(bool, const char*) noexcept)
     GatewayClientEvent routed{};
     ConstSlice<u8> payload{};
     u64 ids[100]{};
-    // Wraps the body in a MESSAGE_CREATE envelope, routes it into the pointer-free mailbox, poisons the
-    // source and rebuilds the event from the mailbox alone.
     const auto transport = [&](Utf8View body, u64 sequence) noexcept {
         envelope_writer.used = 0;
         const bool routed_ok =
@@ -99,8 +97,7 @@ void test_forwarded_message_snapshots(void (*check)(bool, const char*) noexcept)
             gateway_client_route_dispatch(envelope, {fixture.structurals, 4096}, 32, {mailbox, 16384},
                                           {ids, 100}, 7, &routed, &payload, gateway_test_message_scratch())
                 .ok();
-        for (auto& byte : envelope_text)
-            byte = 0xa5;
+        for (auto& byte : envelope_text) byte = 0xa5;
         return routed_ok && gateway_client_event_as_message(routed, payload, rich_scratch(), &event);
     };
     bool transported = transport(forward, 1);
@@ -140,8 +137,7 @@ void test_forwarded_message_snapshots(void (*check)(bool, const char*) noexcept)
               !message_rich_has_header(*outer) && !message_rich_has_header(*child) &&
               !message_rich_header_user(*child),
           "snapshot child shares text/record owner while keeping full media and no reply author header");
-    if (!outer || !child)
-        return;
+    if (!outer || !child) return;
     bool changed = false;
     check(message_rich_store_set_attachment_dimensions(&store, 900, 1, 902, 64, 48, &changed, true) &&
               changed &&
@@ -259,8 +255,7 @@ void test_forwarded_message_snapshots(void (*check)(bool, const char*) noexcept)
               message_rich_record_voice(*message_rich_store_snapshot(store, 950)),
           "voice authority is retained independently in outer and forwarded rich records without size "
           "growth");
-    for (auto& byte : mailbox)
-        byte = '!';
+    for (auto& byte : mailbox) byte = '!';
     check(message_rich_store_find(store, 950) && message_rich_store_snapshot(store, 950) &&
               utf8_equal(message_rich_store_string(
                              store, message_rich_store_find(store, 950)->attachments[0].waveform),

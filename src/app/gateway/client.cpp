@@ -1,5 +1,4 @@
 #include "client_internal.hpp"
-#include "maicord/app/net/rest_client.hpp"
 #include "maicord/core/hash.hpp"
 
 namespace maicord {
@@ -21,21 +20,16 @@ GatewayClientResult gateway_client_start_user(GatewayClient* client, AccountProf
     const AccountProfileMetadata metadata = profile->metadata;
     const GatewayClientResult started =
         start_client(client, &profile->credential, &metadata, configuration, gateway_endpoint);
-    if (!profile->credential.data) {
-        reset_value<AccountProfile>(profile);
-    }
+    if (!profile->credential.data) reset_value<AccountProfile>(profile);
     return started;
 }
 
 GatewayClientResult gateway_client_stop_return_user_profile(GatewayClient* client, u32 timeout_milliseconds,
                                                             AccountProfile* returned_profile) noexcept {
-    // Both release callers (user_account_coordinator.cpp) pass their coordinator's client and an empty local profile.
-    const auto* initial_runtime = static_cast<const GatewayClientRuntime*>(client->runtime);
-    if (!client->worker.thread || !initial_runtime || !initial_runtime->user) {
-        return invalid_input_result();
-    }
+    auto* initial_runtime = static_cast<GatewayClientRuntime*>(client->runtime);
+    if (!client->worker.thread || !initial_runtime || !initial_runtime->user) return invalid_input_result();
     if (!thread_wait(static_cast<Thread*>(client->worker.thread), 0)) {
-        event_set(initial_runtime->mailbox_cancel);
+        gateway_mailbox_cancel(&initial_runtime->events, initial_runtime->mailbox_space);
         network_worker_request_stop(&client->worker);
     }
     const NetworkWorkerResult joined = network_worker_join(&client->worker, timeout_milliseconds);
@@ -45,12 +39,9 @@ GatewayClientResult gateway_client_stop_return_user_profile(GatewayClient* clien
         value.native_error = joined.native_error;
         return value;
     }
-    if (client->notification_event) {
-        waitable_close(client->notification_event);
-    }
+    if (client->notification_event) waitable_close(client->notification_event);
     auto* runtime = static_cast<GatewayClientRuntime*>(client->runtime);
     waitable_close(runtime->mailbox_space);
-    waitable_close(runtime->mailbox_cancel);
     voice_receive_stop(&runtime->voice_receive);
     // Decode threads must stop asking a freed receive path for keyframes.
     if (runtime->video_frames.bind_keyframes)
@@ -58,6 +49,9 @@ GatewayClientResult gateway_client_stop_return_user_profile(GatewayClient* clien
     gateway_voice_release(&runtime->voice);
     gateway_stream_session_release(&runtime->stream);
     gateway_go_live_release(&runtime->go_live);
+#if defined(MAICORD_CAMERA_SEND)
+    camera_send_stop(&runtime->camera_send);
+#endif
     // A replaced token the worker had not sent yet is the one the profile keeps.
     gateway_adopt_replacement_credential(runtime);
     if (runtime->credential.data &&
@@ -74,17 +68,14 @@ GatewayClientResult gateway_client_stop_return_user_profile(GatewayClient* clien
     return value;
 }
 
-// The callers (account_module.cpp, user_account_coordinator.cpp) pass their coordinator's client.
 AccountRequirement gateway_client_required_action(const GatewayClient* client) noexcept {
     return static_cast<AccountRequirement>(ReadAcquire(&client->required_action));
 }
 
-// The account pumps pop from a nonzero account_module_gateway_source into a local event.
 GatewayClientPopResult gateway_client_pop_event_payload(GatewayClient* client, GatewayClientEvent* event,
                                                         Slice<u8> payload_output) noexcept {
-    if (!client->runtime || (!payload_output.data && payload_output.count != 0)) {
+    if (!client->runtime || (!payload_output.data && payload_output.count != 0))
         return GatewayClientPopResult{0, GatewayClientPopError::invalid_input};
-    }
     auto* runtime = static_cast<GatewayClientRuntime*>(client->runtime);
     const u32 before = spsc_mailbox_load_u32(&runtime->events.read_sequence);
     // Only after the head descriptor is visible: the worker sets the lease
@@ -94,44 +85,27 @@ GatewayClientPopResult gateway_client_pop_event_payload(GatewayClient* client, G
             ? ConstSlice<u8>{runtime->large_record.base, runtime->large_record.committed}
             : ConstSlice<u8>{};
     const SpscMailboxResult popped = spsc_mailbox_pop(&runtime->events, event, payload_output, large);
-    if (popped.ok() && popped.external)
-        release_large_record(runtime);
+    if (popped.ok() && popped.external) release_large_record(runtime);
     if (spsc_mailbox_load_u32(&runtime->events.read_sequence) != before)
         gateway_mailbox_signal_space(&runtime->events, runtime->mailbox_space);
-    GatewayClientPopError error = GatewayClientPopError::none;
-    switch (popped.error) {
-    case SpscMailboxError::none:
-        break;
-    case SpscMailboxError::empty:
-        error = GatewayClientPopError::empty;
-        break;
-    case SpscMailboxError::output_too_small:
-        error = GatewayClientPopError::output_too_small;
-        break;
-    case SpscMailboxError::corrupt:
-        error = GatewayClientPopError::corrupt;
-        break;
-    default:
-        error = GatewayClientPopError::invalid_input;
-        break;
-    }
-    return GatewayClientPopResult{popped.payload_bytes, error};
+    // By SpscMailboxError: none, empty, event_capacity, payload_capacity, output_too_small, corrupt.
+    static_assert(static_cast<u8>(SpscMailboxError::corrupt) == 5);
+    static constexpr GatewayClientPopError kErrors[] = {
+        GatewayClientPopError::none,          GatewayClientPopError::empty,
+        GatewayClientPopError::invalid_input, GatewayClientPopError::invalid_input,
+        GatewayClientPopError::output_too_small, GatewayClientPopError::corrupt};
+    return GatewayClientPopResult{popped.payload_bytes, kErrors[static_cast<u8>(popped.error)]};
 }
 
 HANDLE gateway_client_notification_handle(const GatewayClient* client) noexcept {
     return client->notification_event;
 }
 
-// The callers pass their coordinator's client and a local snapshot (user_account_coordinator_stop only a nonzero one).
 bool gateway_client_snapshot_user_session(const GatewayClient* client,
                                           GatewayUserSessionSnapshot* session) noexcept {
-    if (!client->runtime) {
-        return false;
-    }
+    if (!client->runtime) return false;
     const auto* runtime = static_cast<const GatewayClientRuntime*>(client->runtime);
-    if (!runtime->user || runtime->user->metadata.profile_id == 0) {
-        return false;
-    }
+    if (!runtime->user || runtime->user->metadata.profile_id == 0) return false;
     // Written in place: a local copy and a zeroed snapshot would each move the 2.3 KB resume state again.
     AcquireSRWLockShared(const_cast<SRWLOCK*>(&runtime->resume_lock));
     session->resume = runtime->resume;
@@ -175,12 +149,8 @@ bool gateway_client_replace_credential(GatewayClient* client, ConstSlice<u8> tok
 
 bool gateway_client_subscribe_guild_members(GatewayClient* client,
                                             const GatewayGuildSubscription& subscription) noexcept {
-    // The three callers (application_account_module.cpp twice, author_hydration.cpp) give a nonzero guild and no
-    // thread cleanup; the writer's notes name the rest of what they make sure of.
     auto* runtime = live_user_runtime(client);
-    if (!runtime) {
-        return false;
-    }
+    if (!runtime) return false;
     // The largest frame (a cleanup, 50 members, 5 channels of 5 ranges, a thread) is about 2.1 KB: it always fits.
     u8 command[kGatewayUserMaximumCommandBytes];
     const GatewayCommandWriteResult written = gateway_write_guild_subscriptions_bulk(
@@ -215,8 +185,7 @@ bool gateway_client_subscribe_guild_members(GatewayClient* client,
 bool gateway_client_request_guild_members(GatewayClient* client,
                                           const GatewayGuildMemberRequest& request) noexcept {
     auto* runtime = live_user_runtime(client);
-    if (!runtime || !gateway_guild_member_request_valid(request))
-        return false;
+    if (!runtime || !gateway_guild_member_request_valid(request)) return false;
     AcquireSRWLockExclusive(&runtime->subscription_lock);
     const auto prior = runtime->member_requests;
     bool admitted = gateway_member_request_admit(&runtime->member_requests, request);
@@ -230,8 +199,7 @@ bool gateway_client_request_guild_members(GatewayClient* client,
 
 bool gateway_client_request_channel_info(GatewayClient* client, u64 guild_id) noexcept {
     auto* runtime = live_user_runtime(client);
-    if (!runtime || !guild_id)
-        return false;
+    if (!runtime || !guild_id) return false;
     AcquireSRWLockExclusive(&runtime->subscription_lock);
     bool admitted = gateway_channel_info_admit(&runtime->channel_info, guild_id);
     if (admitted && !wake_worker(client, &runtime->subscription_signal)) {
@@ -242,29 +210,19 @@ bool gateway_client_request_channel_info(GatewayClient* client, u64 guild_id) no
     return admitted;
 }
 
-void gateway_client_cancel_guild_member_request(GatewayClient* client) noexcept {
-    if (!client || !client->runtime)
-        return;
+void gateway_client_cancel_guild_member_request(GatewayClient* client, bool query) noexcept {
+    if (!client || !client->runtime) return;
     auto* runtime = static_cast<GatewayClientRuntime*>(client->runtime);
     AcquireSRWLockExclusive(&runtime->subscription_lock);
-    gateway_member_request_cancel_batch(&runtime->member_requests);
-    ReleaseSRWLockExclusive(&runtime->subscription_lock);
-}
-
-void gateway_client_cancel_guild_member_query(GatewayClient* client) noexcept {
-    if (!client || !client->runtime)
-        return;
-    auto* runtime = static_cast<GatewayClientRuntime*>(client->runtime);
-    AcquireSRWLockExclusive(&runtime->subscription_lock);
-    gateway_member_request_cancel_query(&runtime->member_requests);
+    if (query) gateway_member_request_cancel_query(&runtime->member_requests);
+    else gateway_member_request_cancel_batch(&runtime->member_requests);
     ReleaseSRWLockExclusive(&runtime->subscription_lock);
 }
 
 GatewayClientSelfStatusSnapshot gateway_client_self_status_snapshot(const GatewayClient* client) noexcept {
     GatewayClientSelfStatusSnapshot result{};
     auto* runtime = user_runtime(client);
-    if (!runtime)
-        return result;
+    if (!runtime) return result;
     AcquireSRWLockShared(&runtime->subscription_lock);
     const auto& owner = runtime->self_status;
     result.profile_id = owner.profile_id;
@@ -285,43 +243,36 @@ GatewayClientSelfStatusSnapshot gateway_client_self_status_snapshot(const Gatewa
 bool gateway_client_self_status_observe(GatewayClient* client, u64 profile, u64 self, ConstSlice<u8> group) noexcept {
     auto* runtime = user_runtime(client);
     SelfStatusSettingsProjection projection{};
-    if (!runtime || !self_status_settings_project(group, &projection))
-        return false;
+    if (!runtime || !self_status_settings_project(group, &projection)) return false;
     AcquireSRWLockExclusive(&runtime->subscription_lock);
     const bool current = runtime->self_status.profile_id == profile && runtime->self_status.self_user_id == self &&
                          self_settings_apply_locked(runtime, group, projection);
     ReleaseSRWLockExclusive(&runtime->subscription_lock);
-    if (current)
-        post_subscription_change(client, runtime);
+    if (current) post_subscription_change(client, runtime);
     return current;
 }
 
 bool gateway_client_local_presence(GatewayClient* client, const GatewayLocalPresence* input,
                                    GatewayActivitySharing* output) noexcept {
-    if (output)
-        reset_value(output);
+    if (output) reset_value(output);
     auto* runtime = user_runtime(client);
-    if (!runtime || (input && !gateway_local_presence_valid(*input)))
-        return false;
+    if (!runtime || (input && !gateway_local_presence_valid(*input))) return false;
     bool changed = false;
     AcquireSRWLockExclusive(&runtime->subscription_lock);
     auto& owner = runtime->self_status;
     if (input && !gateway_local_presence_equal(runtime->local_presence, *input)) {
         copy_value(&runtime->local_presence, *input);
-        if (++owner.revision == 0)
-            owner.revision = 1;
+        if (++owner.revision == 0) owner.revision = 1;
         changed = true;
     }
     if (output) {
         output->known = owner.authoritative && runtime->self_status_group &&
                         self_status_settings_read_show_game(
                             {runtime->self_status_group, runtime->self_status_group_bytes}, &output->share);
-        if (!output->known)
-            output->share = false;
+        if (!output->known) output->share = false;
     }
     ReleaseSRWLockExclusive(&runtime->subscription_lock);
-    if (changed)
-        post_subscription_change(client, runtime);
+    if (changed) post_subscription_change(client, runtime);
     return true;
 }
 void gateway_client_activity_changed(GatewayClient* client) noexcept {
@@ -333,8 +284,7 @@ void gateway_client_activity_changed(GatewayClient* client) noexcept {
 bool gateway_client_request_voice_state(GatewayClient* client,
                                         const GatewayVoiceStateUpdate& state) noexcept {
     auto* runtime = user_runtime(client);
-    if (!runtime || !client->worker.thread || load_phase(client) != GatewayClientPhase::ready)
-        return false;
+    if (!runtime || !client->worker.thread || load_phase(client) != GatewayClientPhase::ready) return false;
     AcquireSRWLockExclusive(&runtime->voice_lock);
     if (!runtime->voice_snapshot.user_id) {
         ReleaseSRWLockExclusive(&runtime->voice_lock);
@@ -354,19 +304,16 @@ bool gateway_client_request_voice_state(GatewayClient* client,
 }
 
 namespace {
-// A copy of one snapshot that the worker publishes under the voice lock. The snapshot callers (account_pump.cpp,
-// call.cpp, stream.cpp, go_live.cpp through account_module_*) pass a local.
 template <class Snapshot>
 bool copy_snapshot(const GatewayClient* client, Snapshot GatewayClientRuntime::* snapshot, Snapshot* output) noexcept {
     auto* runtime = user_runtime(client);
-    if (!runtime)
-        return false;
+    if (!runtime) return false;
     AcquireSRWLockShared(&runtime->voice_lock);
     copy_value(output, runtime->*snapshot);
     ReleaseSRWLockShared(&runtime->voice_lock);
     return true;
 }
-} // namespace
+}
 
 bool gateway_client_voice_snapshot(const GatewayClient* client,
                                    GatewayClientVoiceSnapshot* output) noexcept {
@@ -379,35 +326,29 @@ u32 gateway_client_voice_revision(const GatewayClient* client) noexcept {
 
 bool gateway_client_voice_user_audio(GatewayClient* client, u64 user_id, u32 gain_percent, bool muted) noexcept {
     auto* runtime = user_runtime(client);
-    if (!runtime)
-        return false;
+    if (!runtime) return false;
     // The table and its word change under voice_lock, which the audio thread never takes. The worker copies the
     // table into the playback after this wake (apply_user_audio). A worker that starts later finds the word set.
     AcquireSRWLockExclusive(&runtime->voice_lock);
     const bool stored =
         voice_user_audio_set(runtime->desired_users, &runtime->desired_user_count, user_id, gain_percent, muted);
-    if (stored)
-        write_release(&runtime->users_pending, 1);
+    if (stored) write_release(&runtime->users_pending, 1);
     ReleaseSRWLockExclusive(&runtime->voice_lock);
-    if (stored && client->worker.thread)
-        wake_worker(client, &runtime->voice_signal);
+    if (stored && client->worker.thread) wake_worker(client, &runtime->voice_signal);
     return stored;
 }
 
 bool gateway_client_voice_audio_configure(GatewayClient* client, const VoiceAudioSettings& settings) noexcept {
     auto* runtime = user_runtime(client);
-    if (!runtime || !client->worker.thread)
-        return false;
+    if (!runtime || !client->worker.thread) return false;
     voice_send_configure(&runtime->voice_send, settings);
     wake_worker(client, &runtime->voice_send_signal);
     return true;
 }
 
-// voice.cpp passes a local through account_module_voice_audio_status.
 bool gateway_client_voice_audio_status(GatewayClient* client, VoiceAudioStatus* output) noexcept {
     auto* runtime = user_runtime(client);
-    if (!runtime)
-        return false;
+    if (!runtime) return false;
     *output = voice_send_status(&runtime->voice_send);
     return true;
 }
@@ -451,8 +392,7 @@ bool gateway_client_stream_snapshot(const GatewayClient* client, GatewayClientSt
 
 bool gateway_client_stream_volume(GatewayClient* client, u32 percent) noexcept {
     auto* runtime = user_runtime(client);
-    if (!runtime || percent > kGatewayStreamVolumeMaximum)
-        return false;
+    if (!runtime || percent > kGatewayStreamVolumeMaximum) return false;
     AcquireSRWLockExclusive(&runtime->voice_lock);
     runtime->desired_stream_volume = percent;
     runtime->stream_volume_pending = true;
@@ -463,8 +403,7 @@ bool gateway_client_stream_volume(GatewayClient* client, u32 percent) noexcept {
 
 bool gateway_client_voice_video_wanted(GatewayClient* client, u64 user_id, bool wanted) noexcept {
     auto* runtime = user_runtime(client);
-    if (!runtime || !client->worker.thread || !user_id)
-        return false;
+    if (!runtime || !client->worker.thread || !user_id) return false;
     bool ok = true;
     AcquireSRWLockExclusive(&runtime->voice_lock);
     if (gateway_stream_video_user_tagged(user_id)) {
@@ -480,20 +419,17 @@ bool gateway_client_voice_video_wanted(GatewayClient* client, u64 user_id, bool 
         return owner != 0;
     }
     u32 at = 0;
-    while (at != runtime->video_unwanted_count && runtime->video_unwanted[at] != user_id)
-        ++at;
+    while (at != runtime->video_unwanted_count && runtime->video_unwanted[at] != user_id) ++at;
     if (wanted && at != runtime->video_unwanted_count)
         runtime->video_unwanted[at] = runtime->video_unwanted[--runtime->video_unwanted_count];
     else if (!wanted && at == runtime->video_unwanted_count) {
         ok = at != kVoiceVideoUnwantedUsers;
-        if (ok)
-            runtime->video_unwanted[runtime->video_unwanted_count++] = user_id;
+        if (ok) runtime->video_unwanted[runtime->video_unwanted_count++] = user_id;
     }
     runtime->video_unwanted_dirty = true;
     write_release(&runtime->video_wants_pending, 1);
     ReleaseSRWLockExclusive(&runtime->voice_lock);
-    if (ok)
-        wake_worker(client, &runtime->voice_send_signal);
+    if (ok) wake_worker(client, &runtime->voice_send_signal);
     return ok;
 }
 
@@ -513,10 +449,43 @@ GatewayStateRecoveryResult gateway_client_request_fresh_state(GatewayClient* cli
     return result;
 }
 
+#if defined(MAICORD_ACCOUNT_IMAGE)
+bool gateway_client_connect_now(GatewayClient* client) noexcept {
+    auto* runtime = user_runtime(client);
+    if (!runtime || !client->worker.thread) return false;
+    InterlockedExchange(&runtime->connect_now, 1);
+    return wake_worker(client, &runtime->subscription_signal);
+}
+
+void gateway_client_beat_early(GatewayClient* client) noexcept {
+    auto* runtime = user_runtime(client);
+    if (!runtime || !client->worker.thread) return;
+    InterlockedExchange(&runtime->beat_early, 1);
+    wake_worker(client, &runtime->subscription_signal);
+}
+
+// The flag holds before the worker starts too: a client started without an activity begins in the background. The
+// parked list goes in before the flag, so the worker that sees the flag sees the list.
+void gateway_client_set_background(GatewayClient* client, bool background, const GatewayParkedList& parked) noexcept {
+    auto* runtime = user_runtime(client);
+    if (!runtime || runtime->background == (background ? 1 : 0)) return;
+    if (background) {
+        AcquireSRWLockExclusive(&runtime->subscription_lock);
+        copy_value(&runtime->parked, parked);
+        ReleaseSRWLockExclusive(&runtime->subscription_lock);
+    }
+    InterlockedExchange(&runtime->background, background ? 1 : 0);
+    if (client->worker.thread) wake_worker(client, &runtime->subscription_signal);
+}
+
+void gateway_client_park(GatewayClient* client) noexcept {
+    if (auto* runtime = user_runtime(client)) write_release(&runtime->park, 1);
+}
+#endif
+
 void gateway_client_set_video_frames(GatewayClient* client, const GatewayVideoFrames& frames) noexcept {
     auto* runtime = user_runtime(client);
-    if (!runtime || !client->worker.thread)
-        return;
+    if (!runtime || !client->worker.thread) return;
     AcquireSRWLockExclusive(&runtime->voice_lock);
     runtime->video_frames = frames;
     runtime->video_frames_dirty = true;
@@ -533,19 +502,16 @@ bool gateway_client_has_video_frames(const GatewayClient* client, const void* co
 
 bool gateway_client_go_live(GatewayClient* client, const GoLiveCommand& command) noexcept {
     auto* runtime = user_runtime(client);
-    if (!runtime || !client->worker.thread || load_phase(client) != GatewayClientPhase::ready)
-        return false;
+    if (!runtime || !client->worker.thread || load_phase(client) != GatewayClientPhase::ready) return false;
     AcquireSRWLockExclusive(&runtime->voice_lock);
     const auto& voice = runtime->voice_snapshot;
     // Streaming needs the local call in the stream's channel; the worker re-checks.
     const bool allowed = command.kind != GoLiveCommandKind::start ||
                          (voice.phase != VoiceSetupPhase::idle && voice.channel_id == command.channel_id);
     const bool queued = allowed && runtime->go_live_command_count != kGatewayGoLiveCommands;
-    if (queued)
-        runtime->go_live_commands[runtime->go_live_command_count++] = command;
+    if (queued) runtime->go_live_commands[runtime->go_live_command_count++] = command;
     ReleaseSRWLockExclusive(&runtime->voice_lock);
-    if (queued)
-        wake_worker(client, &runtime->voice_signal);
+    if (queued) wake_worker(client, &runtime->voice_signal);
     return queued;
 }
 
@@ -555,8 +521,7 @@ bool gateway_client_go_live_snapshot(const GatewayClient* client, GoLiveSnapshot
 
 bool gateway_client_set_go_live_backend(GatewayClient* client, void* context) noexcept {
     auto* runtime = user_runtime(client);
-    if (!runtime || !client->worker.thread)
-        return false;
+    if (!runtime || !client->worker.thread) return false;
     AcquireSRWLockExclusive(&runtime->voice_lock);
     runtime->go_live_backend = context;
     runtime->go_live_backend_dirty = true;
@@ -569,16 +534,32 @@ bool gateway_client_has_go_live_backend(const GatewayClient* client) noexcept {
     return client && client->runtime && static_cast<GatewayClientRuntime*>(client->runtime)->go_live_backend;
 }
 
-bool gateway_client_attach_soundboard(GatewayClient* client, SoundboardMixer* mixer) noexcept {
+#if defined(MAICORD_CAMERA_SEND)
+bool gateway_client_set_camera(GatewayClient* client, const CameraProducer* producer, void* context) noexcept {
     auto* runtime = user_runtime(client);
-    if (!runtime || !client->worker.thread)
-        return false;
-    auto& playback = runtime->voice_receive.playback;
-    if (voice_playback_effects(&playback) != mixer)
-        voice_playback_set_effects(&playback, mixer);
-    // One pointer that only the worker writes: the UI thread reads it with no lock, so the audio thread never waits
-    // behind this read. The lock gave no newer value: the worker can change the pointer after the release.
-    return *static_cast<u8* const volatile*>(&playback.block) != nullptr;
+    if (!runtime || !client->worker.thread) return false;
+    AcquireSRWLockExclusive(&runtime->voice_lock);
+    runtime->camera_backend = producer;
+    runtime->camera_backend_context = context;
+    runtime->camera_backend_dirty = true;
+    ReleaseSRWLockExclusive(&runtime->voice_lock);
+    wake_worker(client, &runtime->voice_signal);
+    return true;
 }
 
-} // namespace maicord
+bool gateway_client_has_camera(const GatewayClient* client) noexcept {
+    return client && client->runtime && static_cast<GatewayClientRuntime*>(client->runtime)->camera_backend;
+}
+#endif
+
+bool gateway_client_attach_soundboard(GatewayClient* client, SoundboardMixer* mixer) noexcept {
+    auto* runtime = user_runtime(client);
+    if (!runtime || !client->worker.thread) return false;
+    auto& playback = runtime->voice_receive.playback;
+    if (voice_playback_effects(&playback) != mixer) voice_playback_set_effects(&playback, mixer);
+    // One pointer that only the worker writes: the UI thread reads it with no lock, so the audio thread never waits
+    // behind this read. The lock gave no newer value: the worker can change the pointer after the release.
+    return *static_cast<VoicePlaybackStream* const volatile*>(&playback.streams) != nullptr;
+}
+
+}

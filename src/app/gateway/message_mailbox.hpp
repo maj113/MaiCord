@@ -16,7 +16,6 @@ template <typename... Offsets> consteval bool run(u32 stride, u32 first, Offsets
 
 static_assert(sizeof(Utf8View) == 16 && sizeof(GatewayClientMessageTextRange) == 8);
 
-// GatewayMessageReference and GatewayMessageInteraction against the header's six ranges.
 static_assert(run(16, MAICORD_MEMBER_OFFSET(GatewayMessageReference, author_name),
                   MAICORD_MEMBER_OFFSET(GatewayMessageReference, author_avatar_hash),
                   MAICORD_MEMBER_OFFSET(GatewayMessageReference, content)));
@@ -96,5 +95,5 @@ static_assert(run(8, MAICORD_MEMBER_OFFSET(GatewayClientMessageComponentMutation
 
 #undef MAICORD_MEMBER_OFFSET
 
-} // namespace mailbox_layout
-} // namespace maicord
+}
+}

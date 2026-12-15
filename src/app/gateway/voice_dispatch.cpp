@@ -17,10 +17,8 @@ struct Batch {
 };
 bool field(void* opaque, JsonString name, JsonValue value) noexcept {
     auto& batch = *static_cast<Batch*>(opaque);
-    if (!json_name_is(name, utf8_literal("voice_states")))
-        return true;
-    if (batch.found || value.kind != JsonValueKind::array)
-        return false;
+    if (!json_name_is(name, utf8_literal("voice_states"))) return true;
+    if (batch.found || value.kind != JsonValueKind::array) return false;
     batch.found = true;
     batch.states = value;
     return true;
@@ -28,8 +26,7 @@ bool field(void* opaque, JsonString name, JsonValue value) noexcept {
 bool item(void* opaque, u32, JsonValue value) noexcept {
     auto& batch = *static_cast<Batch*>(opaque);
     GatewayVoiceState state{};
-    if (!gateway_decode_voice_state(*batch.document, value, batch.depth, &state).ok())
-        return false;
+    if (!gateway_decode_voice_state(*batch.document, value, batch.depth, &state).ok()) return false;
     gateway_voice_state(batch.voice, state, batch.now_ms);
     return true;
 }
@@ -39,7 +36,7 @@ inline bool decode_batch(GatewayVoiceControl* voice, const JsonIndexedDocument& 
     return json_visit_indexed_object(document, data, depth, field, &batch).ok() && batch.found &&
            json_visit_indexed_array(document, batch.states, depth, item, &batch).ok();
 }
-} // namespace
+}
 
 bool gateway_voice_dispatch(GatewayVoiceControl* voice, const GatewayEnvelope& envelope, u32 maximum_depth,
                             u64 now_ms) noexcept {
@@ -47,37 +44,30 @@ bool gateway_voice_dispatch(GatewayVoiceControl* voice, const GatewayEnvelope& e
                                                                "VOICE_STATE_UPDATE_BATCH">(envelope.event_name);
     const bool state_event = event_index == 0;
     const bool server_event = event_index == 1;
-    if (event_index > 2)
-        return false;
-    // Nothing from these documents belongs in the UI mailbox, even while idle.
-    if (!voice->requested)
-        return true;
+    if (event_index > 2) return false;
+    if (!voice->requested) return true;
     // The envelope's index of the frame is still intact: the earlier Gateway steps only scan other events.
     const JsonIndexedDocument& frame = envelope.document;
     bool valid = false;
     if (state_event) {
         GatewayVoiceState state{};
         valid = gateway_decode_voice_state(frame, envelope.data, maximum_depth, &state).ok();
-        if (valid)
-            gateway_voice_state(voice, state, now_ms);
+        if (valid) gateway_voice_state(voice, state, now_ms);
     } else if (server_event) {
         GatewayVoiceServer server{};
         valid = gateway_decode_voice_server(frame, envelope.data, maximum_depth, &server).ok();
-        if (valid)
-            gateway_voice_server(voice, server);
-    } else
-        valid = decode_batch(voice, frame, envelope.data, maximum_depth, now_ms);
+        if (valid) gateway_voice_server(voice, server);
+    } else valid = decode_batch(voice, frame, envelope.data, maximum_depth, now_ms);
     // Batch callbacks cannot start a transport. Retire all partial setup if a
     // later member is invalid, before the caller can consume credentials.
-    if (!valid)
-        gateway_voice_cancel(voice, GatewayVoiceError::invalid_event);
+    if (!valid) gateway_voice_cancel(voice, GatewayVoiceError::invalid_event);
     return true;
 }
 namespace {
 // Voice rows use the first region; embedded member users the rest, flushed in
 // the same 64-record batches as READY users.
 constexpr u32 kVoiceRecordBytes = 32 * 1024;
-constexpr u32 kVoiceChunkRecords = kVoiceRecordBytes / sizeof(GatewayClientVoiceStateRecord);
+constexpr u32 kVoiceChunkRecords = kVoiceRecordBytes / sizeof(VoiceState);
 constexpr u32 kUserBatchRecords = 64;
 constexpr u32 kUserRecordMaximumBytes = sizeof(GatewayClientUserMutation) + 256 + 34 + 1024;
 static_assert(kVoiceRecordBytes + kUserBatchRecords * kUserRecordMaximumBytes <=
@@ -93,14 +83,12 @@ struct Projection {
     bool publishing, replace, publish_failed;
 };
 bool emit(Projection& p, const GatewayClientEvent& event, ConstSlice<u8> payload) noexcept {
-    if (p.publish(p.context, event, payload))
-        return true;
+    if (p.publish(p.context, event, payload)) return true;
     p.publish_failed = true;
     return false;
 }
 bool flush_users(Projection& p) noexcept {
-    if (!p.users)
-        return true;
+    if (!p.users) return true;
     auto event = gateway_dispatch_event(GatewayClientDispatchKind::user_snapshot, p.sequence, p.now_ms);
     event.state.record_count = p.users;
     event.dispatch_payload_bytes = p.user_bytes;
@@ -110,15 +98,13 @@ bool flush_users(Projection& p) noexcept {
     return ok;
 }
 bool flush_records(Projection& p, bool final) noexcept {
-    if (!p.records && !(final && p.replace))
-        return true;
+    if (!p.records && !(final && p.replace)) return true;
     // Users precede the rows that reference them.
-    if (!flush_users(p))
-        return false;
+    if (!flush_users(p)) return false;
     auto event =
         gateway_dispatch_event(GatewayClientDispatchKind::voice_state_snapshot, p.sequence, p.now_ms);
     event.voice_states = {p.guild_id, p.records, p.replace};
-    event.dispatch_payload_bytes = p.records * static_cast<u32>(sizeof(GatewayClientVoiceStateRecord));
+    event.dispatch_payload_bytes = p.records * static_cast<u32>(sizeof(VoiceState));
     const auto ok = emit(p, event, {reinterpret_cast<const u8*>(p.payload.data), event.dispatch_payload_bytes});
     p.records = 0;
     p.replace = false;
@@ -136,39 +122,33 @@ struct MemberLookup {
 };
 bool find_member(void* opaque, JsonString name, JsonValue value) noexcept {
     auto& lookup = *static_cast<MemberLookup*>(opaque);
-    if (!json_name_is(name, utf8_literal("member")) || value.kind != JsonValueKind::object)
-        return true;
+    if (!json_name_is(name, utf8_literal("member")) || value.kind != JsonValueKind::object) return true;
     return json_visit_indexed_object(*lookup.document, value, lookup.depth, find_user, &lookup.user).ok();
 }
 bool append_user(Projection& p, JsonValue user) noexcept {
     GatewayPayloadWriter writer{{p.payload.data + kVoiceRecordBytes, p.payload.count - kVoiceRecordBytes},
                                 p.user_bytes};
-    if (!gateway_append_user(p.array, user, p.depth, &writer).ok())
-        return false;
+    if (!gateway_append_user(p.array, user, p.depth, &writer).ok()) return false;
     p.user_bytes = writer.used;
     if (++p.users == kUserBatchRecords ||
         p.payload.count - kVoiceRecordBytes - p.user_bytes < kUserRecordMaximumBytes)
         return flush_users(p);
     return true;
 }
-bool append_record(Projection& p, const GatewayClientVoiceStateRecord& record) noexcept {
+bool append_record(Projection& p, const VoiceState& record) noexcept {
     copy_bytes(p.payload.data + p.records * sizeof(record), &record, sizeof(record));
     return ++p.records < kVoiceChunkRecords || flush_records(p, false);
 }
 bool project_item(void* opaque, u32, JsonValue value) noexcept {
     auto& p = *static_cast<Projection*>(opaque);
     GatewayVoiceState state{};
-    // Other users' rows need no session; only the local connection compares it.
     if (!gateway_decode_voice_state_row(p.array, value, p.depth, &state).ok() ||
         (state.guild_id && p.guild_id && state.guild_id != p.guild_id))
         return false;
     MemberLookup member{&p.array, {}, p.depth};
-    if (!json_visit_indexed_object(p.array, value, p.depth, find_member, &member).ok())
-        return false;
-    if (!p.publishing)
-        return true;
-    if (member.user.source.data && !append_user(p, member.user))
-        return false;
+    if (!json_visit_indexed_object(p.array, value, p.depth, find_member, &member).ok()) return false;
+    if (!p.publishing) return true;
+    if (member.user.source.data && !append_user(p, member.user)) return false;
     const u32 hand = (state.flags & gateway_voice_request_to_speak)
                          ? static_cast<u32>(minimum<u64>(state.request_to_speak_ms / 1000, ~u32{0}))
                          : 0;
@@ -188,8 +168,7 @@ bool project_member(void* opaque, u32, JsonValue value) noexcept {
 bool project_removed(void* opaque, u32, JsonValue value) noexcept {
     auto& p = *static_cast<Projection*>(opaque);
     u64 user_id = 0;
-    if (!json_value_to_snowflake(value, &user_id) || !user_id)
-        return false;
+    if (!json_value_to_snowflake(value, &user_id) || !user_id) return false;
     return !p.publishing || append_record(p, {p.guild_id, 0, user_id, 0, 0});
 }
 // An absent or non-array value has no rows.
@@ -246,7 +225,7 @@ bool supplemental_guild(void* opaque, u32, JsonValue value) noexcept {
     pass.failed = true;
     return false;
 }
-} // namespace
+}
 
 bool gateway_client_publish_voice_states(const JsonIndexedDocument& document, JsonValue data,
                                          GatewayVoiceStateSource source, u64 guild_id, Slice<char> payload,
@@ -261,8 +240,7 @@ bool gateway_client_publish_voice_states(const JsonIndexedDocument& document, Js
             return true;
     }
     const bool update = source == GatewayVoiceStateSource::update;
-    if (states.kind != (update ? JsonValueKind::object : JsonValueKind::array))
-        return true;
+    if (states.kind != (update ? JsonValueKind::object : JsonValueKind::array)) return true;
     Projection p{};
     p.array = document;
     p.payload = payload;
@@ -275,12 +253,10 @@ bool gateway_client_publish_voice_states(const JsonIndexedDocument& document, Js
     const auto visit = [&]() noexcept {
         return update ? project_item(&p, 0, states) : visit_array(p, states, project_item);
     };
-    if (!visit())
-        return true;
+    if (!visit()) return true;
     p.publishing = true;
     p.replace = source == GatewayVoiceStateSource::guild;
-    if (!visit())
-        return !p.publish_failed;
+    if (!visit()) return !p.publish_failed;
     return flush_records(p, true) && flush_users(p);
 }
 
@@ -309,12 +285,9 @@ bool gateway_client_publish_passive_voice_states(const GatewayEnvelope& envelope
         return visit_array(p, fields.members, project_member) && visit_array(p, fields.states, project_item) &&
                visit_array(p, fields.removed, project_removed);
     };
-    // Validate everything before queueing, as for the other sources.
-    if (!visit())
-        return true;
+    if (!visit()) return true;
     p.publishing = true;
-    if (!visit())
-        return !p.publish_failed;
+    if (!visit()) return !p.publish_failed;
     return flush_records(p, true) && flush_users(p);
 }
 
@@ -330,4 +303,4 @@ bool gateway_client_publish_supplemental_voice_states(const JsonIndexedDocument&
     json_visit_indexed_array(document, guilds, 64, supplemental_guild, &pass);
     return !pass.failed;
 }
-} // namespace maicord
+}

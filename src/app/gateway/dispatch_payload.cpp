@@ -2,6 +2,7 @@
 #include "maicord/app/gateway/client_event.hpp"
 
 #include "maicord/core/byte_order.hpp"
+#include "maicord/core/byte_range.hpp"
 #include "maicord/core/memory.hpp"
 
 #include "dispatch_common.hpp"
@@ -24,9 +25,7 @@ struct Reader {
 };
 
 __declspec(noinline) bool read_bytes(Reader& reader, void* value, u32 bytes) noexcept {
-    if (bytes > reader.end - reader.at) {
-        return false;
-    }
+    if (bytes > reader.end - reader.at) return false;
     copy_bytes(value, reader.data + reader.at, bytes);
     reader.at += bytes;
     return true;
@@ -92,8 +91,7 @@ MessageOffsets message_offsets(const GatewayClientEvent& event, ConstSlice<u8> p
         roles_end + static_cast<u64>(event.message.member_role_count) * sizeof(u64);
     const u64 users_end = member_roles_end + static_cast<u64>(event.message.mention_user_count) *
                                                  sizeof(GatewayClientNamedUserMutation);
-    if (users_end + event.message.rich_payload_bytes != payload.count)
-        return {};
+    if (users_end + event.message.rich_payload_bytes != payload.count) return {};
     return {transient_bytes, static_cast<u32>(member_roles_end), static_cast<u32>(users_end), true};
 }
 
@@ -111,18 +109,8 @@ u32 rich_descriptor_bytes(const GatewayClientMessageRichHeader& header) noexcept
     u16 counts[6];
     copy_bytes(counts, &header.reaction_count, sizeof(counts));
     u32 bytes = 0;
-    for (u32 index = 0; index < 6; ++index) {
-        bytes += counts[index] * kRichRecordBytes[index];
-    }
+    for (u32 index = 0; index < 6; ++index) bytes += counts[index] * kRichRecordBytes[index];
     return bytes;
-}
-
-bool poll_span_overlap(const void* left, u64 left_bytes, const void* right, u64 right_bytes) noexcept {
-    if (!left_bytes || !right_bytes)
-        return false;
-    const auto a = reinterpret_cast<usize>(left), b = reinterpret_cast<usize>(right);
-    return !left || !right || left_bytes > ~static_cast<usize>(0) - a ||
-           right_bytes > ~static_cast<usize>(0) - b || (a < b + right_bytes && b < a + left_bytes);
 }
 
 // Reads a poll block at reader.at. With scratch and output it fills them (neither may overlap the other or the
@@ -143,12 +131,11 @@ bool read_poll_metadata(Reader& reader, const GatewayMessagePollScratch* scratch
             {reader.data, reader.count}};
         for (u32 left = 0; left < 3; ++left)
             for (u32 right = left + 1; right < 4; ++right)
-                if (poll_span_overlap(spans[left].data, spans[left].bytes, spans[right].data, spans[right].bytes))
+                if (byte_ranges_overlap(spans[left].data, spans[left].bytes, spans[right].data, spans[right].bytes))
                     return false;
     }
     GatewayClientMessagePollHeader header;
-    if (!read_packed(reader, &header))
-        return false;
+    if (!read_packed(reader, &header)) return false;
     GatewayMessagePoll candidate{};
     candidate.present = (header.flags & 1) != 0;
     candidate.expiry_null = (header.flags & 2) != 0;
@@ -163,8 +150,7 @@ bool read_poll_metadata(Reader& reader, const GatewayMessagePollScratch* scratch
     GatewayMessagePollAnswerCount counts[kGatewayMessagePollMaximumAnswers]{};
     for (u32 index = 0; index < header.answer_count; ++index) {
         GatewayClientMessagePollAnswerMutation packed;
-        if (!read_packed(reader, &packed))
-            return false;
+        if (!read_packed(reader, &packed)) return false;
         auto& answer = answers[index];
         answer.answer_id = packed.answer_id;
         answer.emoji_id = packed.emoji_id;
@@ -174,8 +160,7 @@ bool read_poll_metadata(Reader& reader, const GatewayMessagePollScratch* scratch
     }
     for (u32 index = 0; index < header.count_count; ++index) {
         GatewayClientMessagePollCountMutation packed;
-        if (!read_packed(reader, &packed))
-            return false;
+        if (!read_packed(reader, &packed)) return false;
         counts[index] = {packed.answer_id, packed.count, (packed.flags & 1) != 0};
     }
     if (scratch) {
@@ -184,8 +169,7 @@ bool read_poll_metadata(Reader& reader, const GatewayMessagePollScratch* scratch
             (header.answer_count && !scratch->answers.data) ||
             (header.count_count && !scratch->answer_counts.data))
             return false;
-        for (u32 index = 0; index < header.answer_count; ++index)
-            scratch->answers[index] = answers[index];
+        for (u32 index = 0; index < header.answer_count; ++index) scratch->answers[index] = answers[index];
         for (u32 index = 0; index < header.count_count; ++index)
             scratch->answer_counts[index] = counts[index];
         candidate.answers = {header.answer_count ? scratch->answers.data : nullptr, header.answer_count};
@@ -196,7 +180,7 @@ bool read_poll_metadata(Reader& reader, const GatewayMessagePollScratch* scratch
     return true;
 }
 
-} // namespace
+}
 
 bool gateway_client_event_message_valid(const GatewayClientEvent& event, ConstSlice<u8> payload) noexcept {
     return message_offsets(event, payload).valid;
@@ -204,12 +188,11 @@ bool gateway_client_event_message_valid(const GatewayClientEvent& event, ConstSl
 
 bool gateway_client_event_as_message(const GatewayClientEvent& event, const ConstSlice<u8>& payload_view,
                                      GatewayMessageEvent* message) noexcept {
-    const ConstSlice<u8> payload = payload_view; // *message is written throughout
+    const ConstSlice<u8> payload = payload_view;
     // The message decoder (message_events.cpp) keeps every count and text within its maximum and gives content,
     // mention roles and the member's roles and nick only with their message fields.
     const MessageOffsets offsets = message_offsets(event, payload);
-    if (!offsets.valid)
-        return false;
+    if (!offsets.valid) return false;
     reset_value<GatewayMessageEvent>(message);
     message->id = event.message.id;
     message->nonce = event.message.nonce;
@@ -261,12 +244,10 @@ bool gateway_client_event_as_message(const GatewayClientEvent& event, const Cons
 // that `fields` announce.
 bool skip_rich_descriptors(Reader& reader, const GatewayClientMessageRichHeader& header, u32 fields) noexcept {
     const u32 bytes = rich_descriptor_bytes(header);
-    if (bytes > reader.end - reader.at)
-        return false;
+    if (bytes > reader.end - reader.at) return false;
     reader.at += bytes;
     if (fields & gateway_message_field_call) {
-        if (sizeof(GatewayClientMessageCallMutation) > reader.end - reader.at)
-            return false;
+        if (sizeof(GatewayClientMessageCallMutation) > reader.end - reader.at) return false;
         reader.at += static_cast<u32>(sizeof(GatewayClientMessageCallMutation));
     }
     return !(fields & gateway_message_field_poll) || read_poll_metadata(reader);
@@ -278,8 +259,7 @@ bool skip_rich_descriptors(Reader& reader, const GatewayClientMessageRichHeader&
 static bool message_rich_header(const GatewayClientEvent& event, ConstSlice<u8> payload,
                                 GatewayClientMessageRichHeader* header, Utf8View (&reference)[3]) noexcept {
     const MessageOffsets offsets = message_offsets(event, payload);
-    if (!offsets.valid)
-        return false;
+    if (!offsets.valid) return false;
     const u32 rich_fields = event.message.fields & kGatewayMessageRichFieldMask;
     if (!event.message.rich_payload_bytes) {
         reset_value(header);
@@ -287,7 +267,6 @@ static bool message_rich_header(const GatewayClientEvent& event, ConstSlice<u8> 
         return true;
     }
     Reader reader{payload.data, payload.count, payload.count, offsets.rich};
-    // Descriptor lengths are checked without decoding unrelated arrays.
     if (!read_packed(reader, header) || !skip_rich_descriptors(reader, *header, rich_fields) ||
         reader.at != reader.end)
         return false;
@@ -299,8 +278,7 @@ bool gateway_client_event_message_interaction_user(const GatewayClientEvent& eve
                                                    u64* user_id) noexcept {
     GatewayClientMessageRichHeader header;
     Utf8View reference[3];
-    if (!message_rich_header(event, payload, &header, reference))
-        return false;
+    if (!message_rich_header(event, payload, &header, reference)) return false;
     *user_id = header.interaction_user_id;
     return true;
 }
@@ -309,10 +287,34 @@ bool gateway_client_event_message_reference_author(const GatewayClientEvent& eve
                                                    u64* user_id, Utf8View* name) noexcept {
     GatewayClientMessageRichHeader header;
     Utf8View reference[3];
-    if (!message_rich_header(event, payload, &header, reference))
-        return false;
+    if (!message_rich_header(event, payload, &header, reference)) return false;
     *user_id = header.reference_author_id;
     *name = reference[0];
+    return true;
+}
+
+bool gateway_client_event_message_checkpoint(const GatewayClientEvent& event, ConstSlice<u8> payload,
+                                             Utf8View* label) noexcept {
+    const MessageOffsets offsets = message_offsets(event, payload);
+    if (!offsets.valid) return false;
+    *label = Utf8View{};
+    if (!event.message.rich_payload_bytes) return true;
+    Reader reader{payload.data, payload.count, payload.count, offsets.rich};
+    GatewayClientMessageRichHeader header;
+    if (!read_packed(reader, &header)) return false;
+    // The components are the last of the descriptor arrays.
+    constexpr u32 kComponentBytes = sizeof(GatewayClientMessageComponentMutation);
+    const u32 before = rich_descriptor_bytes(header) - header.component_count * kComponentBytes;
+    if (before > reader.end - reader.at) return false;
+    reader.at += before;
+    for (u32 index = 0; index < header.component_count; ++index) {
+        GatewayClientMessageComponentMutation packed;
+        if (!read_packed(reader, &packed)) return false;
+        if (packed.type == gateway_component_checkpoint_card) {
+            *label = gateway_checkpoint_label(packed.style);
+            break;
+        }
+    }
     return true;
 }
 
@@ -360,9 +362,7 @@ static bool unpack_message_rich_metadata(Reader& reader, u32 rich_fields,
     // 24 bits (a media item's size is no colour).
     for (u32 index = 0; index < header.reaction_count; ++index) {
         GatewayClientMessageReactionMutation packed;
-        if (!read_packed(reader, &packed)) {
-            return false;
-        }
+        if (!read_packed(reader, &packed)) return false;
         GatewayMessageReaction& destination = rich_scratch.reactions[index];
         reset_value<GatewayMessageReaction>(&destination);
         destination.emoji_id = packed.emoji_id;
@@ -376,9 +376,7 @@ static bool unpack_message_rich_metadata(Reader& reader, u32 rich_fields,
     }
     for (u32 index = 0; index < header.attachment_count; ++index) {
         GatewayClientMessageAttachmentMutation packed;
-        if (!read_packed(reader, &packed)) {
-            return false;
-        }
+        if (!read_packed(reader, &packed)) return false;
         GatewayMessageAttachment& destination = rich_scratch.attachments[index];
         reset_value<GatewayMessageAttachment>(&destination);
         destination.id = packed.id;
@@ -396,9 +394,7 @@ static bool unpack_message_rich_metadata(Reader& reader, u32 rich_fields,
     }
     for (u32 index = 0; index < header.embed_count; ++index) {
         GatewayClientMessageEmbedMutation packed;
-        if (!read_packed(reader, &packed)) {
-            return false;
-        }
+        if (!read_packed(reader, &packed)) return false;
         GatewayMessageEmbed& destination = rich_scratch.embeds[index];
         reset_value<GatewayMessageEmbed>(&destination);
         destination.color = packed.color;
@@ -415,9 +411,7 @@ static bool unpack_message_rich_metadata(Reader& reader, u32 rich_fields,
     }
     for (u32 index = 0; index < header.embed_field_count; ++index) {
         GatewayClientMessageEmbedFieldMutation packed;
-        if (!read_packed(reader, &packed)) {
-            return false;
-        }
+        if (!read_packed(reader, &packed)) return false;
         GatewayMessageEmbedField& destination = rich_scratch.embed_fields[index];
         reset_value<GatewayMessageEmbedField>(&destination);
         destination.embed_index = packed.embed_index;
@@ -426,9 +420,7 @@ static bool unpack_message_rich_metadata(Reader& reader, u32 rich_fields,
     }
     for (u32 index = 0; index < header.sticker_count; ++index) {
         GatewayClientMessageStickerMutation packed;
-        if (!read_packed(reader, &packed)) {
-            return false;
-        }
+        if (!read_packed(reader, &packed)) return false;
         GatewayMessageSticker& destination = rich_scratch.stickers[index];
         reset_value<GatewayMessageSticker>(&destination);
         destination.id = packed.id;
@@ -437,9 +429,7 @@ static bool unpack_message_rich_metadata(Reader& reader, u32 rich_fields,
     }
     for (u32 index = 0; index < header.component_count; ++index) {
         GatewayClientMessageComponentMutation packed;
-        if (!read_packed(reader, &packed)) {
-            return false;
-        }
+        if (!read_packed(reader, &packed)) return false;
         GatewayMessageComponent& destination = rich_scratch.components[index];
         reset_value<GatewayMessageComponent>(&destination);
         destination.id = packed.id;
@@ -458,8 +448,7 @@ static bool unpack_message_rich_metadata(Reader& reader, u32 rich_fields,
     }
     if (rich_fields & gateway_message_field_call) {
         GatewayClientMessageCallMutation call;
-        if (!read_packed(reader, &call))
-            return false;
+        if (!read_packed(reader, &call)) return false;
         message->call = {call.ended_timestamp_ms, (call.flags & 1u) != 0, (call.flags & 2u) != 0,
                          (call.flags & 4u) != 0};
     }
@@ -476,16 +465,14 @@ static bool unpack_message_rich_metadata(Reader& reader, u32 rich_fields,
         unpack_texts(reader, &snapshot.content, &body.content, 1);
         for (u32 index = 0; index < snapshot.mention_user_count; ++index) {
             GatewayClientNamedUserMutation user;
-            if (!read_packed(reader, &user) || !rich_scratch.snapshot.mention_users.data)
-                return false;
+            if (!read_packed(reader, &user) || !rich_scratch.snapshot.mention_users.data) return false;
             auto& target = rich_scratch.snapshot.mention_users[index];
             target.id = user.id;
             const TextRange name{user.name_offset, user.name_bytes, 0};
             unpack_texts(reader, &name, &target.name, 1);
         }
         const u64 child_end = static_cast<u64>(reader.at) + snapshot.rich_payload_bytes;
-        if (child_end > reader.end)
-            return false;
+        if (child_end > reader.end) return false;
         const GatewayMessageRichScratch child{{},
                                               rich_scratch.snapshot.attachments,
                                               rich_scratch.snapshot.embeds,
@@ -516,9 +503,7 @@ static bool unpack_message_rich_metadata(Reader& reader, u32 rich_fields,
                              snapshot.type,
                              snapshot.present != 0};
     }
-    if (reader.at != reader.end) {
-        return false;
-    }
+    if (reader.at != reader.end) return false;
     message->reactions =
         ConstSlice<GatewayMessageReaction>{rich_scratch.reactions.data, header.reaction_count};
     message->attachments =
@@ -535,14 +520,12 @@ static bool unpack_message_rich_metadata(Reader& reader, u32 rich_fields,
 bool gateway_client_event_as_message(const GatewayClientEvent& event, const ConstSlice<u8>& payload,
                                      const GatewayMessageRichScratch& scratch,
                                      GatewayMessageEvent* message) noexcept {
-    if (!gateway_client_event_as_message(event, payload, message))
-        return false;
+    if (!gateway_client_event_as_message(event, payload, message)) return false;
     // A message without rich fields or truncations has no rich block (append_message_rich_metadata, dispatch.cpp).
     // A block with truncation marks only (a dropped thread name) holds a header and no arrays.
     // message_offsets proves that the rich block ends the payload.
     const u32 fields = event.message.fields & kGatewayMessageRichFieldMask;
-    if (!event.message.rich_payload_bytes)
-        return true;
+    if (!event.message.rich_payload_bytes) return true;
     Reader reader{payload.data, payload.count, payload.count, message_offsets(event, payload).rich};
     return unpack_message_rich_metadata(reader, fields, scratch, message);
 }
@@ -550,12 +533,10 @@ bool gateway_client_event_as_message(const GatewayClientEvent& event, const Cons
 static bool snapshot_user_offsets(const GatewayClientEvent& event, ConstSlice<u8> payload, u32* users,
                                   u32* count) noexcept {
     const MessageOffsets offsets = message_offsets(event, payload);
-    if (!offsets.valid)
-        return false;
+    if (!offsets.valid) return false;
     *count = 0;
     *users = 0;
-    if (!(event.message.fields & gateway_message_field_message_snapshots))
-        return true;
+    if (!(event.message.fields & gateway_message_field_message_snapshots)) return true;
     Reader reader{payload.data, payload.count, payload.count, offsets.rich};
     GatewayClientMessageRichHeader outer;
     GatewayClientMessageSnapshotHeader snapshot;
@@ -572,55 +553,46 @@ bool gateway_client_event_visit_message_snapshot_mention_users(
     const GatewayClientEvent& event, ConstSlice<u8> payload, void* context,
     bool (*visit)(void*, u64, Utf8View) noexcept) noexcept {
     u32 offset = 0, count = 0;
-    if (!visit || !snapshot_user_offsets(event, payload, &offset, &count))
-        return false;
+    if (!visit || !snapshot_user_offsets(event, payload, &offset, &count)) return false;
     Reader reader{payload.data, payload.count, payload.count, offset};
     for (u32 index = 0; index < count; ++index) {
         GatewayClientNamedUserMutation user;
         Utf8View name;
-        if (!read_packed(reader, &user))
-            return false;
+        if (!read_packed(reader, &user)) return false;
         const TextRange range{user.name_offset, user.name_bytes, 0};
         unpack_texts(reader, &range, &name, 1);
-        if (!visit(context, user.id, name))
-            return false;
+        if (!visit(context, user.id, name)) return false;
     }
     return true;
 }
-bool gateway_client_event_message_mention_role_at(const GatewayClientEvent& event, ConstSlice<u8> payload,
-                                                  u32 index, u64* role_id) noexcept {
+
+// The index-th mention role, or with `member` the index-th role of the author's member: both arrays lie between the
+// transient text and the mention users, which message_offsets proves.
+static bool message_role_at(const GatewayClientEvent& event, ConstSlice<u8> payload, bool member, u32 index,
+                            u64* role_id) noexcept {
     const MessageOffsets offsets = message_offsets(event, payload);
-    if (!role_id || index >= event.message.mention_role_count || !offsets.valid)
+    if (!role_id || index >= (member ? event.message.member_role_count : event.message.mention_role_count) ||
+        !offsets.valid)
         return false;
-    const u64 offset = static_cast<u64>(offsets.roles) + static_cast<u64>(index) * sizeof(u64);
-    if (offset + sizeof(u64) > payload.count) {
-        return false;
-    }
-    const u64 value = byte_load_le64(payload.data + static_cast<u32>(offset));
+    const u32 first = offsets.roles + (member ? event.message.mention_role_count : 0u) * static_cast<u32>(sizeof(u64));
+    const u64 value = byte_load_le64(payload.data + first + index * sizeof(u64));
     *role_id = value;
     return value != 0;
+}
+
+bool gateway_client_event_message_mention_role_at(const GatewayClientEvent& event, ConstSlice<u8> payload,
+                                                  u32 index, u64* role_id) noexcept {
+    return message_role_at(event, payload, false, index, role_id);
 }
 
 bool gateway_client_event_message_member_role_at(const GatewayClientEvent& event, ConstSlice<u8> payload,
                                                  u32 index, u64* role_id) noexcept {
-    const MessageOffsets offsets = message_offsets(event, payload);
-    if (!role_id || index >= event.message.member_role_count || !offsets.valid)
-        return false;
-    const u64 offset = static_cast<u64>(offsets.roles) +
-                       static_cast<u64>(event.message.mention_role_count) * sizeof(u64) +
-                       static_cast<u64>(index) * sizeof(u64);
-    if (offset + sizeof(u64) > offsets.users) {
-        return false;
-    }
-    const u64 value = byte_load_le64(payload.data + static_cast<u32>(offset));
-    *role_id = value;
-    return value != 0;
+    return message_role_at(event, payload, true, index, role_id);
 }
 
 bool gateway_client_event_message_author_name(const GatewayClientEvent& event, ConstSlice<u8> payload,
                                               Utf8View* name) noexcept {
-    if (!message_offsets(event, payload).valid)
-        return false;
+    if (!message_offsets(event, payload).valid) return false;
     *name = Utf8View{reinterpret_cast<const char*>(payload.data) + event.message.content_bytes,
                      event.message.author_name_bytes};
     return true;
@@ -629,8 +601,7 @@ bool gateway_client_event_message_author_name(const GatewayClientEvent& event, C
 bool gateway_client_event_message_author_avatar_hash(const GatewayClientEvent& event,
                                                      ConstSlice<u8> payload,
                                                      Utf8View* avatar_hash) noexcept {
-    if (!message_offsets(event, payload).valid)
-        return false;
+    if (!message_offsets(event, payload).valid) return false;
     *avatar_hash = Utf8View{reinterpret_cast<const char*>(payload.data) + event.message.content_bytes +
                                 event.message.author_name_bytes,
                             event.message.author_avatar_hash_bytes};
@@ -639,8 +610,7 @@ bool gateway_client_event_message_author_avatar_hash(const GatewayClientEvent& e
 
 bool gateway_client_event_message_member_nick(const GatewayClientEvent& event, ConstSlice<u8> payload,
                                               Utf8View* nick) noexcept {
-    if (!message_offsets(event, payload).valid)
-        return false;
+    if (!message_offsets(event, payload).valid) return false;
     *nick = Utf8View{reinterpret_cast<const char*>(payload.data) + event.message.content_bytes +
                          event.message.author_name_bytes + event.message.author_avatar_hash_bytes,
                      event.message.member_nick_bytes};
@@ -650,8 +620,7 @@ bool gateway_client_event_message_member_nick(const GatewayClientEvent& event, C
 bool gateway_client_event_message_mention_user_at(const GatewayClientEvent& event, ConstSlice<u8> payload,
                                                   u32 index, u64* user_id, Utf8View* name) noexcept {
     const MessageOffsets offsets = message_offsets(event, payload);
-    if (!user_id || !name || index >= event.message.mention_user_count || !offsets.valid)
-        return false;
+    if (!user_id || !name || index >= event.message.mention_user_count || !offsets.valid) return false;
     GatewayClientNamedUserMutation packed{};
     copy_bytes(&packed, payload.data + offsets.users + index * static_cast<u32>(sizeof(packed)),
                sizeof(packed));
@@ -666,9 +635,8 @@ bool gateway_client_event_as_message_delete(const GatewayClientEvent& event, Con
                                             GatewayMessageDeleteEvent* message) noexcept {
     if (event.kind != GatewayClientEventKind::dispatch ||
         event.dispatch_kind != GatewayClientDispatchKind::message_delete ||
-        event.dispatch_payload_bytes != 0 || payload.count != 0) {
+        event.dispatch_payload_bytes != 0 || payload.count != 0)
         return false;
-    }
     *message = GatewayMessageDeleteEvent{event.message.id, event.message.channel_id};
     return event.message.id != 0 && event.message.channel_id != 0;
 }
@@ -676,7 +644,7 @@ bool gateway_client_event_as_message_delete(const GatewayClientEvent& event, Con
 bool gateway_client_event_as_message_bulk_delete(const GatewayClientEvent& event, const ConstSlice<u8>& payload_view,
                                                  const Slice<u64>& ids_view,
                                                  GatewayMessageBulkDeleteEvent* message) noexcept {
-    const ConstSlice<u8> payload = payload_view; // *message is written throughout
+    const ConstSlice<u8> payload = payload_view;
     const Slice<u64> ids = ids_view;
     if (event.kind != GatewayClientEventKind::dispatch ||
         event.dispatch_kind != GatewayClientDispatchKind::message_bulk_delete ||
@@ -688,9 +656,7 @@ bool gateway_client_event_as_message_bulk_delete(const GatewayClientEvent& event
     }
     for (u32 index = 0; index < event.message.id_count; ++index) {
         const u64 id = byte_load_le64(payload.data + index * sizeof(u64));
-        if (id == 0) {
-            return false;
-        }
+        if (id == 0) return false;
         ids[index] = id;
     }
     *message = GatewayMessageBulkDeleteEvent{event.message.channel_id, event.message.id_count};
@@ -717,12 +683,14 @@ bool gateway_client_event_as_message_reaction(const GatewayClientEvent& event, C
     // where the kind needs one, an emoji name (at most kMessageReactionMaximumEmojiNameBytes) or ID where it needs one,
     // and a known type. It passes a user or emoji ID that Discord sends with a remove-all.
     const bool needs_emoji = kind != GatewayMessageReactionEventKind::remove_all;
-    if (!needs_emoji && (event.reaction.user_id != 0 || event.reaction.emoji_id != 0))
-        return false;
+    if (!needs_emoji && (event.reaction.user_id != 0 || event.reaction.emoji_id != 0)) return false;
     reset_value<GatewayMessageReactionEvent>(reaction);
     reaction->message_id = event.reaction.message_id;
     reaction->channel_id = event.reaction.channel_id;
     reaction->user_id = event.reaction.user_id;
+#if defined(MAICORD_TOUCH_SHELL)
+    reaction->message_author_id = event.reaction.message_author_id;
+#endif
     reaction->emoji_id = event.reaction.emoji_id;
     reaction->name =
         needs_emoji ? Utf8View{reinterpret_cast<const char*>(payload.data), payload.count} : Utf8View{};
@@ -737,12 +705,11 @@ bool gateway_client_event_as_typing_start(const GatewayClientEvent& event, Const
     if (event.kind != GatewayClientEventKind::dispatch ||
         event.dispatch_kind != GatewayClientDispatchKind::typing_start ||
         event.dispatch_payload_bytes != 0 || payload.count != 0 || event.typing.channel_id == 0 ||
-        event.typing.user_id == 0 || event.typing.timestamp_seconds == 0) {
+        event.typing.user_id == 0 || event.typing.timestamp_seconds == 0)
         return false;
-    }
     *typing = GatewayTypingStartEvent{event.typing.channel_id, event.typing.guild_id, event.typing.user_id,
                                       event.typing.timestamp_seconds};
     return true;
 }
 
-} // namespace maicord
+}

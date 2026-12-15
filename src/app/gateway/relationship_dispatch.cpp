@@ -6,6 +6,7 @@
 #include "maicord/protocol/encoding/json_ids.hpp"
 #include "../../protocol/encoding/json_field_lists.hpp"
 #include "maicord/core/byte_range.hpp"
+#include "maicord/core/byte_order.hpp"
 #include "maicord/protocol/gateway/client_status.hpp"
 #include "maicord/model/user/activity.hpp"
 #include "maicord/model/user/profile.hpp"
@@ -27,12 +28,17 @@ struct Stream {
     u64 sequence, now_ms;
     u32 count;
     GatewayClientDispatchRouteResult error;
-    // Guild presences (zero for friends): rows without activities are skipped
-    // and malformed rows do not fail the stream.
+    // Guild presences (zero for friends): malformed rows do not fail the stream. A user account gets them only for
+    // its friends and the users it has an open DM with (Userdoccers, Ready: guild presences), so every row counts,
+    // a status alone too.
     u64 guild_id;
-    // The document that holds the presences: each one is read through it.
     const JsonIndexedDocument* document;
+    // The caller's payload scratch: each presence's appearance and activities records (kPresenceExtraBytes), which
+    // the publication copies out.
+    u8* extra;
 };
+// A presence's extra records: the appearance record, then the activities trailer.
+constexpr u32 kPresenceExtraBytes = 1024 + kUserActivityRecordMaximumBytes;
 GatewayClientEvent event_for(const Stream& stream, GatewayClientDispatchKind kind) noexcept {
     return gateway_dispatch_event(kind, stream.sequence, stream.now_ms);
 }
@@ -96,6 +102,19 @@ bool user_id_member(void* opaque, JsonString name, JsonValue value) noexcept {
     presence.value.user_id = id;
     return true;
 }
+// Out of line: the decoded activity set (3.3 KB) stays out of each row's frame, so neither frame needs a stack probe.
+// The appearance record, then the activities trailer when they are rich, into `extra`; zero when the presence has
+// no appearance or its activities do not decode.
+__declspec(noinline) u32 write_presence_extra(const JsonIndexedDocument& document, JsonValue value,
+                                              UserAppearance* appearance, u8* extra) noexcept {
+    UserActivitySet activities;
+    bool rich = false;
+    if (!activity_decode(document, value, appearance, &activities, &rich) || !appearance->fields) return 0;
+    u32 bytes = user_appearance_write(*appearance, {extra, kPresenceExtraBytes});
+    if (bytes && rich && activities.count)
+        bytes += user_activities_write(activities, {extra + bytes, kPresenceExtraBytes - bytes});
+    return bytes;
+}
 bool publish_presence(void* opaque, u32, JsonValue value) noexcept {
     if (value.kind == JsonValueKind::null_value) return true; // compressed payload permits empty positions
     auto& stream = *static_cast<Stream*>(opaque);
@@ -110,36 +129,20 @@ bool publish_presence(void* opaque, u32, JsonValue value) noexcept {
         if (!user.ok() || !presence.valid || !(presence.seen & 16)) return true;
     }
     if (!presence.value.user_id) return true;
-    const bool guild = stream.guild_id != 0;
     auto event = event_for(stream, GatewayClientDispatchKind::presence_update);
     event.presence = presence.value;
     event.presence.guild_id = stream.guild_id;
     // Friends' custom status and rich presence travel like PRESENCE_UPDATE:
     // the appearance record, then the activities trailer. Malformed
     // activities only drop the extra; the status still applies.
-    u8 extra[1024 + kUserActivityRecordMaximumBytes];
-    u32 extra_bytes = 0;
     UserAppearance appearance{};
     appearance.user_id = presence.value.user_id;
     appearance.guild_id = stream.guild_id;
-    if (activity_decode(document, value, &appearance) && appearance.fields)
-        extra_bytes = user_appearance_write(appearance, {extra, sizeof(extra)});
-    u32 rich = 0;
-    if (extra_bytes) {
-        UserActivitySet activities; // user_activities_decode resets it
-        bool has_activities = false;
-        if (user_activities_decode(document, value, presence.value.user_id, &activities, &has_activities) &&
-            has_activities && activities.count) {
-            rich = user_activities_write(activities, {extra + extra_bytes, static_cast<u32>(sizeof(extra) - extra_bytes)});
-            extra_bytes += rich;
-        }
-    }
-    if (guild && !rich && !appearance.activity.bytes && !appearance.status_emoji.bytes && !appearance.status_emoji_id)
-        return true;
+    const u32 extra_bytes = write_presence_extra(document, value, &appearance, stream.extra);
     // The descriptor must describe the payload it travels with: consumers
     // reject a dispatch whose byte count disagrees with its mailbox payload.
     event.dispatch_payload_bytes = extra_bytes;
-    if (!stream.publish(stream.context, event, {extra, extra_bytes})) { stream.error = fail(GatewayClientDispatchRouteError::payload_capacity); return false; }
+    if (!stream.publish(stream.context, event, {stream.extra, extra_bytes})) { stream.error = fail(GatewayClientDispatchRouteError::payload_capacity); return false; }
     return true;
 }
 // The single member `name` of an object, which must be `kind` or null.
@@ -193,10 +196,11 @@ bool within_bounds(JsonValue relationships, JsonValue merged) noexcept {
     return relationships.source.bytes <= kRelationshipsMaximumBytes && merged.source.bytes <= kRelationshipsMaximumBytes;
 }
 // The producer found no room. It announces the wait, re-checks, then wakes the consumer and blocks.
-// Returns true when room appeared (re-checked or signaled), false on cancellation, timeout or failure.
+// Returns true when room appeared (re-checked or signaled) or a cancellation signaled `space` (the caller's loop sees
+// the flag next), false on timeout or failure.
 template <typename Room>
-bool wait_for_space(GatewayClientMailbox* mailbox, HANDLE space, HANDLE cancel, HANDLE notification,
-    u64 deadline_ms, Room room) noexcept {
+bool wait_for_space(GatewayClientMailbox* mailbox, HANDLE space, HANDLE notification, u64 deadline_ms,
+    Room room) noexcept {
     // The interlocked store is the barrier between the flag and the consumer's ownership store.
     InterlockedExchange(&mailbox->space_waiting, 1);
     if (room()) {
@@ -206,70 +210,55 @@ bool wait_for_space(GatewayClientMailbox* mailbox, HANDLE space, HANDLE cancel, 
     event_set(notification);
     const u64 now = clock_monotonic_milliseconds();
     bool woken = false;
-    if (now < deadline_ms) {
-        const HANDLE waits[]{cancel, space};
-        const DWORD timeout = static_cast<DWORD>(minimum<u64>(deadline_ms - now, INFINITE - 1ull));
-        woken = wait_any(waits, 2, timeout) == WAIT_OBJECT_0 + 1;
-    }
+    if (now < deadline_ms)
+        woken = wait_one(space, static_cast<DWORD>(minimum<u64>(deadline_ms - now, INFINITE - 1ull))) == WAIT_OBJECT_0;
     // Only the consumer's wake clears it otherwise; a cancelled or timed-out wait must not leave a stale flag.
     InterlockedExchange(&mailbox->space_waiting, 0);
     return woken;
 }
-// Producer only. A set cancel event is never cached (it stays set, so every later call reports it); a clear one
-// is polled once per clock tick (~16 ms, the READY projection's cadence) rather than with a kernel call per
-// published record. A producer that has to block still sees cancellation at once: the wait includes the event.
-bool cancel_requested(GatewayClientMailbox* mailbox, HANDLE cancel) noexcept {
-    const u32 tick = static_cast<u32>(clock_monotonic_milliseconds());
-    if (mailbox->cancel_checked_tick == tick) return false;
-    if (wait_one(cancel, 0) != WAIT_TIMEOUT) return true;
-    mailbox->cancel_checked_tick = tick;
-    return false;
 }
-} // namespace
 void gateway_mailbox_signal_space(GatewayClientMailbox* mailbox, HANDLE space) noexcept {
-    if (InterlockedExchange(&mailbox->space_waiting, 0))
-        event_set(space);
+    if (InterlockedExchange(&mailbox->space_waiting, 0)) event_set(space);
 }
-bool gateway_mailbox_publish(GatewayClientMailbox* mailbox, HANDLE space, HANDLE cancel, HANDLE notification,
-    u64 deadline_ms, const GatewayClientEvent& event, ConstSlice<u8> payload, bool* deferred) noexcept {
-    if (!space || !cancel || !notification || !byte_range_valid(payload) || payload.count > kGatewayClientDispatchPayloadCapacity)
-        return false;
+void gateway_mailbox_cancel(GatewayClientMailbox* mailbox, HANDLE space) noexcept {
+    write_release(&mailbox->cancelled, 1);
+    event_set(space);
+}
+// The worker passes the handles start_client made before it ran, and a routed payload that fits the ring (its
+// scratch has the ring's size; larger records go through gateway_mailbox_publish_external). The push itself finds
+// a full ring.
+bool gateway_mailbox_publish(GatewayClientMailbox* mailbox, HANDLE space, HANDLE notification, u64 deadline_ms,
+    const GatewayClientEvent& event, ConstSlice<u8> payload, bool* deferred) noexcept {
     const auto room = [&]() noexcept {
         const u32 write = spsc_mailbox_load_u32(&mailbox->write_sequence), read = spsc_mailbox_load_u32(&mailbox->read_sequence);
         const u64 payload_write = spsc_mailbox_load_u64(&mailbox->payload_write_sequence), payload_read = spsc_mailbox_load_u64(&mailbox->payload_read_sequence);
-        return payload_write >= payload_read && payload_write - payload_read <= kGatewayClientDispatchPayloadCapacity &&
-               write - read < kGatewayClientEventCapacity &&
+        return write - read < kGatewayClientEventCapacity &&
                payload.count <= kGatewayClientDispatchPayloadCapacity - (payload_write - payload_read);
     };
     for (;;) {
-        if (cancel_requested(mailbox, cancel)) return false;
-        const u32 write = spsc_mailbox_load_u32(&mailbox->write_sequence), read = spsc_mailbox_load_u32(&mailbox->read_sequence);
-        const u64 payload_write = spsc_mailbox_load_u64(&mailbox->payload_write_sequence), payload_read = spsc_mailbox_load_u64(&mailbox->payload_read_sequence);
-        if (payload_write < payload_read || payload_write - payload_read > kGatewayClientDispatchPayloadCapacity || write - read > kGatewayClientEventCapacity)
-            return false;
-        if (write - read < kGatewayClientEventCapacity && payload.count <= kGatewayClientDispatchPayloadCapacity - (payload_write - payload_read)) {
-            if (!spsc_mailbox_push(mailbox, event, payload).ok()) return false;
+        if (read_acquire(&mailbox->cancelled)) return false;
+        if (spsc_mailbox_push(mailbox, event, payload).ok()) {
             if (deferred) *deferred = true;
             else event_set(notification);
             return true;
         }
-        if (!wait_for_space(mailbox, space, cancel, notification, deadline_ms, room)) return false;
+        if (!wait_for_space(mailbox, space, notification, deadline_ms, room)) return false;
     }
 }
-bool gateway_mailbox_wait_lease(GatewayClientMailbox* mailbox, HANDLE space, HANDLE cancel, HANDLE notification,
-    u64 deadline_ms, const volatile LONG* lease) noexcept {
-    if (!space || !cancel || !notification) return false;
+bool gateway_mailbox_wait_lease(GatewayClientMailbox* mailbox, HANDLE space, HANDLE notification, u64 deadline_ms,
+    const volatile LONG* lease) noexcept {
+    if (!space || !notification) return false;
     const auto room = [&]() noexcept { return !read_acquire(lease); };
     for (;;) {
-        if (cancel_requested(mailbox, cancel)) return false;
+        if (read_acquire(&mailbox->cancelled)) return false;
         if (!read_acquire(lease)) return true;
-        if (!wait_for_space(mailbox, space, cancel, notification, deadline_ms, room)) return false;
+        if (!wait_for_space(mailbox, space, notification, deadline_ms, room)) return false;
     }
 }
-bool gateway_mailbox_publish_external(GatewayClientMailbox* mailbox, HANDLE space, HANDLE cancel,
-    HANDLE notification, u64 deadline_ms, const GatewayClientEvent& event, u32 payload_bytes,
-    volatile LONG* lease, bool* deferred) noexcept {
-    if (!space || !cancel || !notification || !payload_bytes ||
+bool gateway_mailbox_publish_external(GatewayClientMailbox* mailbox, HANDLE space, HANDLE notification,
+    u64 deadline_ms, const GatewayClientEvent& event, u32 payload_bytes, volatile LONG* lease,
+    bool* deferred) noexcept {
+    if (!space || !notification || !payload_bytes ||
         payload_bytes > kGatewayClientGuildRecordCapacity || read_acquire(lease))
         return false;
     const auto room = [&]() noexcept {
@@ -277,7 +266,7 @@ bool gateway_mailbox_publish_external(GatewayClientMailbox* mailbox, HANDLE spac
         return write - read < kGatewayClientEventCapacity;
     };
     for (;;) {
-        if (cancel_requested(mailbox, cancel)) return false;
+        if (read_acquire(&mailbox->cancelled)) return false;
         const u32 write = spsc_mailbox_load_u32(&mailbox->write_sequence), read = spsc_mailbox_load_u32(&mailbox->read_sequence);
         if (write - read > kGatewayClientEventCapacity) return false;
         if (write - read < kGatewayClientEventCapacity) {
@@ -290,7 +279,7 @@ bool gateway_mailbox_publish_external(GatewayClientMailbox* mailbox, HANDLE spac
             else event_set(notification);
             return true;
         }
-        if (!wait_for_space(mailbox, space, cancel, notification, deadline_ms, room)) return false;
+        if (!wait_for_space(mailbox, space, notification, deadline_ms, room)) return false;
     }
 }
 void gateway_client_relationship_record(ConstSlice<u8> payload, u32* cursor, RelationshipMutation* output) noexcept {
@@ -331,11 +320,11 @@ GatewayClientDispatchRouteResult gateway_relationship_merged_presences(const Jso
     return {};
 }
 GatewayClientDispatchRouteResult gateway_client_publish_relationship_snapshot(JsonValue relationships, JsonValue merged,
-    Slice<u32> array_scratch, Slice<u32> object_scratch, u64 sequence, u64 now_ms,
+    Slice<u32> array_scratch, Slice<u32> object_scratch, Slice<char> payload, u64 sequence, u64 now_ms,
     GatewayRelationshipPublish publish, void* opaque, const JsonIndexedDocument* document) noexcept {
-    if (!within_bounds(relationships, merged))
-        return fail(GatewayClientDispatchRouteError::invalid_input);
+    if (!within_bounds(relationships, merged)) return fail(GatewayClientDispatchRouteError::invalid_input);
     Stream stream{publish, opaque, object_scratch, sequence, now_ms};
+    stream.extra = reinterpret_cast<u8*>(payload.data);
     auto begin = event_for(stream, GatewayClientDispatchKind::relationship_snapshot_begin);
     if (!publish(opaque, begin, {})) return fail(GatewayClientDispatchRouteError::payload_capacity);
     if (!visit_array(relationships, document, array_scratch, publish_relationship, &stream)) return stream.error;
@@ -355,10 +344,13 @@ bool named_members(void* opaque, JsonString name, JsonValue value) noexcept {
     return true;
 }
 constexpr u32 kGuildPresenceGuilds = 512;
+// The guild IDs lie in the payload scratch behind the presence records.
+constexpr u32 kGuildPresenceIdsOffset = (kPresenceExtraBytes + 7) & ~7u;
+static_assert(kGuildPresenceIdsOffset + kGuildPresenceGuilds * 8 <= kGatewayClientDispatchPayloadCapacity);
 struct GuildPresences {
     const JsonIndexedDocument* document;
     Stream* stream;
-    u64 ids[kGuildPresenceGuilds];
+    u8* ids;
     u32 id_count;
 };
 bool guild_id_item(void* opaque, u32 index, JsonValue value) noexcept {
@@ -369,21 +361,24 @@ bool guild_id_item(void* opaque, u32 index, JsonValue value) noexcept {
     if (value.kind == JsonValueKind::object && json_visit_indexed_object(*g.document, value, 64, named_members, &m).ok() &&
         !json_value_to_snowflake(m.va, &id))
         id = 0;
-    g.ids[index] = id;
+    byte_store_le64(g.ids + index * 8, id);
     g.id_count = index + 1;
     return true;
 }
 bool guild_presences_item(void* opaque, u32 index, JsonValue value) noexcept {
     auto& g = *static_cast<GuildPresences*>(opaque);
-    if (index >= g.id_count || !g.ids[index] || value.kind != JsonValueKind::array) return true;
-    g.stream->guild_id = g.ids[index];
+    if (index >= g.id_count || value.kind != JsonValueKind::array) return true;
+    const u64 id = byte_load_le64(g.ids + index * 8);
+    if (!id) return true;
+    g.stream->guild_id = id;
     json_visit_indexed_array(*g.document, value, 64, publish_presence, g.stream);
     return g.stream->error.ok();
 }
-} // namespace
+}
 // Both read the data that gateway_relationship_merged_presences bounded.
 GatewayClientDispatchRouteResult gateway_client_publish_guild_presences(const JsonIndexedDocument& document,
-    JsonValue data, u64 sequence, u64 now_ms, GatewayRelationshipPublish publish, void* opaque) noexcept {
+    JsonValue data, Slice<char> payload, u64 sequence, u64 now_ms, GatewayRelationshipPublish publish,
+    void* opaque) noexcept {
     NamedMembers root{utf8_literal("guilds"), utf8_literal("merged_presences")};
     NamedMembers merged{utf8_literal("guilds"), {}};
     if (!json_visit_indexed_object(document, data, 64, named_members, &root).ok() ||
@@ -393,18 +388,18 @@ GatewayClientDispatchRouteResult gateway_client_publish_guild_presences(const Js
         return {};
     Stream stream{publish, opaque, {}, sequence, now_ms};
     stream.document = &document;
+    stream.extra = reinterpret_cast<u8*>(payload.data);
     // About 4 KiB of guild IDs, written before they are read; READY_SUPPLEMENTAL lists at most a few hundred.
-    GuildPresences guilds;
-    guilds.document = &document;
-    guilds.stream = &stream;
-    guilds.id_count = 0;
+    GuildPresences guilds{&document, &stream, stream.extra + kGuildPresenceIdsOffset, 0};
     if (!json_visit_indexed_array(document, root.va, 64, guild_id_item, &guilds).ok()) return {};
     json_visit_indexed_array(document, merged.va, 64, guild_presences_item, &guilds);
     return stream.error;
 }
 GatewayClientDispatchRouteResult gateway_client_publish_friend_presences(const JsonIndexedDocument& document,
-    JsonValue merged, u64 sequence, u64 now_ms, GatewayRelationshipPublish publish, void* opaque) noexcept {
+    JsonValue merged, Slice<char> payload, u64 sequence, u64 now_ms, GatewayRelationshipPublish publish,
+    void* opaque) noexcept {
     Stream stream{publish, opaque, {}, sequence, now_ms};
+    stream.extra = reinterpret_cast<u8*>(payload.data);
     return publish_merged(merged, &document, {}, &stream);
 }
-} // namespace maicord
+}

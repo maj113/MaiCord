@@ -13,15 +13,13 @@ struct PresenceCoalescer {
 };
 
 inline void presence_coalescer_note(PresenceCoalescer* coalescer, u64 now_ms) noexcept {
-    if (coalescer->flush_at_ms == 0)
-        coalescer->flush_at_ms = now_ms + kPresenceCoalesceMilliseconds;
+    if (coalescer->flush_at_ms == 0) coalescer->flush_at_ms = now_ms + kPresenceCoalesceMilliseconds;
 }
 
 inline bool presence_coalescer_take(PresenceCoalescer* coalescer, u64 now_ms) noexcept {
-    if (coalescer->flush_at_ms == 0 || now_ms < coalescer->flush_at_ms)
-        return false;
+    if (coalescer->flush_at_ms == 0 || now_ms < coalescer->flush_at_ms) return false;
     coalescer->flush_at_ms = 0;
     return true;
 }
 
-} // namespace maicord
+}

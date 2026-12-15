@@ -23,11 +23,9 @@ inline bool gateway_member_request_equal(const GatewayGuildMemberRequest& a,
         a.user_count != b.user_count || a.limit != b.limit || a.query_bytes != b.query_bytes)
         return false;
     for (u32 index = 0; index < a.user_count; ++index)
-        if (a.user_ids[index] != b.user_ids[index])
-            return false;
+        if (a.user_ids[index] != b.user_ids[index]) return false;
     for (u32 index = 0; index < a.query_bytes; ++index)
-        if (a.query[index] != b.query[index])
-            return false;
+        if (a.query[index] != b.query[index]) return false;
     return true;
 }
 // request is valid (gateway_client_request_guild_members tests gateway_guild_member_request_valid first).
@@ -51,8 +49,7 @@ inline bool gateway_member_request_admit(GatewayMemberRequestOwner* owner,
         if (owner->pending.nonce != request.nonce || owner->pending.user_count != request.user_count)
             return false;
         for (u32 i = 0; i < request.user_count; ++i)
-            if (owner->pending.user_ids[i] != request.user_ids[i])
-                return false;
+            if (owner->pending.user_ids[i] != request.user_ids[i]) return false;
         return true;
     }
     copy_value(&owner->pending, request);
@@ -63,17 +60,14 @@ inline bool gateway_member_request_admit(GatewayMemberRequestOwner* owner,
 }
 // The next request to send: an interactive name search first.
 inline const GatewayGuildMemberRequest* gateway_member_request_next(const GatewayMemberRequestOwner& owner) noexcept {
-    if (owner.query_pending)
-        return &owner.query;
-    if (owner.occupied)
-        return &owner.pending;
+    if (owner.query_pending) return &owner.query;
+    if (owner.occupied) return &owner.pending;
     return nullptr;
 }
 // Retires the request gateway_member_request_next returned once it is sent.
 inline void gateway_member_request_sent(GatewayMemberRequestOwner* owner,
                                         const GatewayGuildMemberRequest* sent = nullptr) noexcept {
-    if (!sent)
-        sent = gateway_member_request_next(*owner);
+    if (!sent) sent = gateway_member_request_next(*owner);
     if (sent == &owner->query) {
         owner->query_pending = false;
         owner->query_sent_nonce = owner->query.nonce;
@@ -95,8 +89,7 @@ inline void gateway_member_request_cancel_query(GatewayMemberRequestOwner* owner
 }
 inline void gateway_member_request_complete(GatewayMemberRequestOwner* owner,
                                             const GatewayMemberChunkReceipt& receipt) noexcept {
-    if (!receipt.nonce || !receipt.chunk_count || receipt.chunk_index != receipt.chunk_count - 1)
-        return;
+    if (!receipt.nonce || !receipt.chunk_count || receipt.chunk_index != receipt.chunk_count - 1) return;
     if (owner->query_current && owner->query.guild_id == receipt.guild_id &&
         owner->query_sent_nonce == receipt.nonce)
         gateway_member_request_cancel_query(owner);
@@ -104,9 +97,8 @@ inline void gateway_member_request_complete(GatewayMemberRequestOwner* owner,
         owner->batch_sent_nonce == receipt.nonce)
         gateway_member_request_cancel_batch(owner);
 }
-// A new connection retires the UI work of the old one.
 inline void gateway_member_request_reset_connection(GatewayMemberRequestOwner* owner) noexcept {
     gateway_member_request_cancel_batch(owner);
     gateway_member_request_cancel_query(owner);
 }
-} // namespace maicord
+}

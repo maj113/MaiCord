@@ -154,12 +154,10 @@ void test_gateway_voice_control(void (*check)(bool, const char*) noexcept) noexc
     check(!voice.requested && voice.setup.phase == VoiceSetupPhase::idle,
           "server disconnect cancels the desired join rather than automatically rejoining");
 
-    // Actual wire-envelope parsing feeds the production dispatcher and owner.
     u32 scratch[512]{};
     auto dispatch = [&](Utf8View json, u64 now) noexcept {
         GatewayEnvelope envelope{};
-        if (!gateway_decode_envelope(json, {scratch, 512}, 32, &envelope).ok())
-            return false;
+        if (!gateway_decode_envelope(json, {scratch, 512}, 32, &envelope).ok()) return false;
         return gateway_voice_dispatch(&voice, envelope, 32, now);
     };
     gateway_voice_request(&voice, join);
@@ -210,7 +208,6 @@ void test_gateway_voice_control(void (*check)(bool, const char*) noexcept) noexc
     gateway_voice_release(&voice);
     check(!voice.setup.login_session.data && !voice.setup.server_credentials.data && !voice.requested,
           "worker teardown releases protected voice state");
-    // Decoded-session overload must not interpret a literal backslash as JSON.
     check(voice_setup_bind_utf8(&voice.setup, 30, utf8_literal("literal\\n-é")) ==
                   VoiceSetupResult::updated &&
               voice.setup.login_session.bytes == utf8_literal("literal\\n-é").bytes &&

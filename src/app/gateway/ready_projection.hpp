@@ -61,4 +61,4 @@ GatewayClientDispatchRouteResult gateway_client_route_self_members(JsonValue mem
                                                                    Slice<char> storage,
                                                                    GatewayClientEvent* event,
                                                                    ConstSlice<u8>* payload) noexcept;
-} // namespace maicord
+}

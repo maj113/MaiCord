@@ -69,7 +69,6 @@ struct GatewayMemberUser {
     // Receives the members that the appearance of the user reads. Null: the visitor does not gather them.
     UserAppearanceMembers* appearance;
 };
-// JsonMemberVisitor filling a GatewayMemberUser.
 bool gateway_visit_member_user(void* opaque, JsonString name, JsonValue value) noexcept;
 // A member object as a member-list item and a thread member carry it; field_detail as in GatewayMemberUser. A
 // thread member's presence must be an object, and its flags and communication_disabled_until are not read.
@@ -93,7 +92,6 @@ struct GatewayMemberObject {
     // Receives the members that the guild appearance of the member reads. Null: the visitor does not gather them.
     UserAppearanceMembers* appearance;
 };
-// JsonMemberVisitor filling a GatewayMemberObject.
 bool gateway_visit_member_object(void* opaque, JsonString name, JsonValue value) noexcept;
 // A member's presence: its status, client_status and activities, and for a thread member the user object it carries.
 // activities_repeated: the presence holds `activities` two times, and `activities` is the first.
@@ -112,7 +110,6 @@ struct GatewayMemberPresence {
     bool thread;
     bool activities_repeated;
 };
-// JsonMemberVisitor filling a GatewayMemberPresence.
 bool gateway_visit_member_presence(void* opaque, JsonString name, JsonValue value) noexcept;
 // The role ids of a member: distinct snowflakes, at most `capacity`, stored in `roles`.
 struct GatewayMemberRoles {
@@ -121,7 +118,6 @@ struct GatewayMemberRoles {
     u32 count;
     GatewayEventDecodeError error;
 };
-// JsonArrayVisitor filling a GatewayMemberRoles.
 bool gateway_visit_member_roles(void* opaque, u32 index, JsonValue value) noexcept;
 // json_visit_indexed_object that records invalid_json in *error when the visit fails.
 bool gateway_visit_object(JsonValue value, const JsonIndexedDocument& document, u32 maximum_depth,
@@ -139,7 +135,6 @@ inline GatewayClientDispatchRouteResult route_error(
     return GatewayClientDispatchRouteResult{event_error, error};
 }
 
-// A decode failure as a route failure, with its scan/read codes and offset.
 inline GatewayClientDispatchRouteResult route_decode_error(const GatewayEventDecodeResult& decoded) noexcept {
     GatewayClientDispatchRouteResult result = route_error(GatewayClientDispatchRouteError::decode, decoded.error);
     result.scan_error = decoded.scan_error;
@@ -169,25 +164,21 @@ inline bool gateway_once_member(GatewayEventDecodeError* error, bool* seen, bool
 // Keeps the first occurrence of a member whose value has the expected shape.
 inline bool gateway_keep_member(GatewayEventDecodeError* error, bool* seen, JsonValue* slot,
                                 JsonValue value, bool shape_ok) noexcept {
-    if (!gateway_once_member(error, seen, shape_ok))
-        return false;
+    if (!gateway_once_member(error, seen, shape_ok)) return false;
     *slot = value;
     return true;
 }
 
-// Where to store the value of one named member; the context of gateway_store_named_member.
 struct GatewayNamedMember {
     Utf8View name;
     JsonValue* value;
 };
 inline bool gateway_store_named_member(void* opaque, JsonString name, JsonValue value) noexcept {
     const auto& target = *static_cast<const GatewayNamedMember*>(opaque);
-    if (json_name_is(name, target.name))
-        *target.value = value;
+    if (json_name_is(name, target.name)) *target.value = value;
     return true;
 }
 
-// Out of line: the zeroed descriptor (232 bytes) would otherwise be filled at each of its callers.
 __declspec(noinline) inline GatewayClientEvent gateway_dispatch_event(GatewayClientDispatchKind kind, u64 sequence,
                                                                      u64 now_ms) noexcept {
     GatewayClientEvent event{};
@@ -201,15 +192,12 @@ __declspec(noinline) inline GatewayClientEvent gateway_dispatch_event(GatewayCli
 
 // An empty avatar hash, or 32 hexadecimal digits optionally prefixed "a_" for an animated one.
 inline bool gateway_avatar_hash_valid(Utf8View hash) noexcept {
-    if (!hash.bytes)
-        return true;
+    if (!hash.bytes) return true;
     const u32 first = hash.bytes == 34 && hash.data[0] == 'a' && hash.data[1] == '_' ? 2u : 0u;
-    if (hash.bytes - first != 32)
-        return false;
+    if (hash.bytes - first != 32) return false;
     for (u32 i = first; i < hash.bytes; ++i) {
         const char digit = hash.data[i];
-        if (!ascii_is_hex_digit(digit))
-            return false;
+        if (!ascii_is_hex_digit(digit)) return false;
     }
     return true;
 }
@@ -221,4 +209,4 @@ inline constexpr u32 kGatewayMessageRichFieldMask =
     gateway_message_field_interaction | gateway_message_field_message_snapshots |
     gateway_message_field_poll | gateway_message_field_call;
 
-} // namespace maicord
+}

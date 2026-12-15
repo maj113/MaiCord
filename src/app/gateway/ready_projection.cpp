@@ -20,20 +20,16 @@ struct MemberArrayCursor {
         reset_value(this);
         array = value;
         offset = 1;
-        if (value.kind != JsonValueKind::array || !value.source.data)
-            return false;
+        if (value.kind != JsonValueKind::array || !value.source.data) return false;
         if (!value.validated) {
             const auto scan = json_scan_structurals_avx1(value.source, scratch);
-            if (!scan.ok())
-                return false;
+            if (!scan.ok()) return false;
             const auto read = json_visit_value_array(value, {scratch.data, scan.count}, 64, nullptr, nullptr);
-            if (!read.ok())
-                return false;
+            if (!read.ok()) return false;
         }
         valid = true;
         JsonValue row{};
-        while (next(&row))
-            ++count;
+        while (next(&row)) ++count;
         offset = 1;
         return true;
     }
@@ -43,35 +39,28 @@ struct MemberArrayCursor {
                (source.data[offset] == ' ' || source.data[offset] == '\r' || source.data[offset] == '\n' ||
                 source.data[offset] == '\t' || source.data[offset] == ','))
             ++offset;
-        if (!valid || offset >= source.bytes || source.data[offset] == ']')
-            return false;
+        if (!valid || offset >= source.bytes || source.data[offset] == ']') return false;
         const u32 begin = offset;
         u32 depth = 0;
         bool quoted = false, escaped = false;
         for (; offset < source.bytes; ++offset) {
             const char ch = source.data[offset];
             if (quoted) {
-                if (escaped)
-                    escaped = false;
-                else if (ch == '\\')
-                    escaped = true;
-                else if (ch == '"')
-                    quoted = false;
+                if (escaped) escaped = false;
+                else if (ch == '\\') escaped = true;
+                else if (ch == '"') quoted = false;
                 continue;
             }
-            if (ch == '"')
-                quoted = true;
+            if (ch == '"') quoted = true;
             else if (ch == '[' || ch == '{')
                 ++depth;
             else if (ch == ']' || ch == '}') {
-                if (!depth)
-                    break;
+                if (!depth) break;
                 if (!--depth) {
                     ++offset;
                     break;
                 }
-            } else if (!depth && (ch == ',' || ch == ' ' || ch == '\r' || ch == '\n' || ch == '\t'))
-                break;
+            } else if (!depth && (ch == ',' || ch == ' ' || ch == '\r' || ch == '\n' || ch == '\t')) break;
         }
         const char first = source.data[begin];
         *value = {{source.data + begin, offset - begin},
@@ -163,8 +152,7 @@ bool record(void* opaque, u32, JsonValue value) noexcept {
         // A user the typed route cannot hold is left out (its name shows as unknown) rather than failing READY;
         // a failed append wrote nothing.
         if (!pass.result.route.ok()) {
-            if (pass.result.route.error == GatewayClientDispatchRouteError::payload_capacity)
-                return false;
+            if (pass.result.route.error == GatewayClientDispatchRouteError::payload_capacity) return false;
             reset_value(&pass.result.route);
             return true;
         }
@@ -325,14 +313,15 @@ bool run(Pass& pass) noexcept {
     }
     if (!allowed(pass)) return false;
     pass.result.route = gateway_client_publish_relationship_snapshot(ready.relationships, ready.merged_presences,
-        pass.scratch.arrays, pass.scratch.records, pass.sequence, pass.now_ms, relay, &pass, pass.scratch.document);
+        pass.scratch.arrays, pass.scratch.records, pass.scratch.payload, pass.sequence, pass.now_ms, relay, &pass,
+        pass.scratch.document);
     if (!pass.result.route.ok() || pass.result.interrupted) return false;
     const auto complete = descriptor(pass, GatewayClientDispatchKind::ready_state_complete);
     if (!emit(pass, complete, {})) return false;
     pass.result.completed = true; pass.result.failure_stage = GatewayClientFailureStage::none;
     return true;
 }
-} // namespace
+}
 // One pass: READY is routed and published record by record. A guild or private channel that its typed route refuses
 // is degraded, not fatal. Another failure stops READY with the published prefix (publication_started).
 GatewayReadyProjectionResult gateway_ready_project(const GatewayReady& ready,
@@ -352,8 +341,7 @@ GatewayClientDispatchRouteResult gateway_ready_publish_supplemental_members(
     u64 sequence, u64 now_ms, GatewayReadyPublish publish, void* context) noexcept {
     GatewayClientDispatchRouteResult invalid{};
     invalid.error = GatewayClientDispatchRouteError::invalid_input;
-    if (!self_user_id)
-        return invalid;
+    if (!self_user_id) return invalid;
     // Optional authority stays unchanged on an unsupported shape.
     protocol_detail::FieldSet<"guilds", "merged_members"> fields;
     MemberArrayCursor guilds, members;
@@ -370,14 +358,12 @@ GatewayClientDispatchRouteResult gateway_ready_publish_supplemental_members(
         ConstSlice<u8> payload{};
         const auto routed = gateway_client_route_self_members(member_rows, identity.state.id, self_user_id,
                                                               records, storage, &event, &payload);
-        if (!routed.ok() || event.dispatch_kind != GatewayClientDispatchKind::guild_member_update)
-            continue;
+        if (!routed.ok() || event.dispatch_kind != GatewayClientDispatchKind::guild_member_update) continue;
         event.sequence = sequence;
         event.has_sequence = true;
         event.timestamp_ms = now_ms;
-        if (!publish(context, event, payload))
-            return invalid;
+        if (!publish(context, event, payload)) return invalid;
     }
     return {};
 }
-} // namespace maicord
+}

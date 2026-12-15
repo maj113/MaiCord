@@ -2,6 +2,7 @@
 #include "maicord/app/gateway/client_event.hpp"
 #include "maicord/core/byte_order.hpp"
 #include "maicord/core/memory.hpp"
+#include "maicord/core/heap_sort.hpp"
 #include "maicord/protocol/encoding/json_ids.hpp"
 #include "../../protocol/encoding/json_field_lists.hpp"
 #include "dispatch_common.hpp"
@@ -10,7 +11,7 @@ namespace maicord {
 
 using protocol_detail::member_bit;
 using protocol_detail::member_index;
-static_assert(kGatewayReadStateMaximumEntries * sizeof(GatewayClientReadStateMutation) == kGatewayClientGuildRecordCapacity);
+static_assert(kGatewayReadStateMaximumEntries * sizeof(ReadStateEntry) == kGatewayClientGuildRecordCapacity);
 namespace {
 GatewayClientDispatchRouteResult failure(GatewayEventDecodeError error,
     u32 offset = 0, JsonScanError scan = JsonScanError::none,
@@ -90,13 +91,8 @@ bool cursor(JsonValue value, u64* output) noexcept {
     JsonString encoded{};
     return json_value_as_string(value, &encoded) && json_string_to_u64(encoded, output);
 }
-bool uint32(JsonValue value, u32* output) noexcept {
-    u64 number = 0;
-    if (!json_value_to_u64(value, &number) || number > 0xffffffffull) return false;
-    *output = static_cast<u32>(number); return true;
-}
 GatewayClientDispatchRouteResult normalize(const Entry& source,
-    GatewayClientReadStateMutation* output, bool* ignored) noexcept {
+    ReadStateEntry* output, bool* ignored) noexcept {
     *ignored = false;
     if (!source.ack && (source.seen & (1u << 5)) && source.values[5].kind != JsonValueKind::null_value) {
         u64 type = 0;
@@ -105,33 +101,33 @@ GatewayClientDispatchRouteResult normalize(const Entry& source,
     }
     if (!(source.seen & 1) || !json_value_to_snowflake(source.values[0], &output->channel_id))
         return failure(GatewayEventDecodeError::invalid_channel_id);
-    output->fields = gateway_read_state_cursor;
+    output->fields = read_state_cursor;
     if (source.seen & 2) {
         if (!cursor(source.values[1], &output->message_id)) return failure(GatewayEventDecodeError::invalid_message_id);
     } else if (source.ack) return failure(GatewayEventDecodeError::missing_required_field);
     // READY's mention_count ?? 0 is the server-confirmed value. ACK null/absent count has
     // different meaning: manual events rebuild from locally available messages.
     if (!source.ack || ((source.seen & 4) && source.values[2].kind != JsonValueKind::null_value)) {
-        output->fields |= gateway_read_state_mentions;
+        output->fields |= read_state_mentions;
         if ((source.seen & 4) && source.values[2].kind != JsonValueKind::null_value &&
-            !uint32(source.values[2], &output->mention_count)) return failure(GatewayEventDecodeError::invalid_data);
+            !json_value_to_u32(source.values[2], &output->mention_count)) return failure(GatewayEventDecodeError::invalid_data);
     }
     if (source.seen & (1u << 3)) {
         if (source.values[3].kind != JsonValueKind::null_value) {
-            if (!uint32(source.values[3], &output->last_viewed)) return failure(GatewayEventDecodeError::invalid_data);
-            output->fields |= gateway_read_state_last_viewed;
+            if (!json_value_to_u32(source.values[3], &output->last_viewed)) return failure(GatewayEventDecodeError::invalid_data);
+            output->fields |= read_state_last_viewed;
         }
     }
     if (source.seen & (1u << 4)) {
         if (source.values[4].kind != JsonValueKind::null_value) {
-            if (!uint32(source.values[4], &output->flags)) return failure(GatewayEventDecodeError::invalid_data);
-            output->fields |= gateway_read_state_flags;
+            if (!json_value_to_u32(source.values[4], &output->flags)) return failure(GatewayEventDecodeError::invalid_data);
+            output->fields |= read_state_flags;
         }
     }
     if (source.seen & (1u << 6)) {
         bool manual = false;
         if (!json_value_to_bool(source.values[6], &manual)) return failure(GatewayEventDecodeError::invalid_data);
-        if (manual) output->fields |= gateway_read_state_manual;
+        if (manual) output->fields |= read_state_manual;
     }
     return {};
 }
@@ -155,7 +151,7 @@ bool visit_array(void* opaque, u32, JsonValue value) noexcept {
         context.result = failure(entry.error != GatewayEventDecodeError::none ? entry.error :
             GatewayEventDecodeError::invalid_json, read.error_offset, JsonScanError::none, read.error); return false;
     }
-    GatewayClientReadStateMutation record{}; bool ignored = false;
+    ReadStateEntry record{}; bool ignored = false;
     context.result = normalize(entry, &record, &ignored);
     if (!context.result.ok()) { context.result.error_offset = value.source_offset; return false; }
     if (ignored) return true;
@@ -168,26 +164,6 @@ bool visit_array(void* opaque, u32, JsonValue value) noexcept {
 }
 inline u64 channel_at(Slice<char> output, u32 index) noexcept {
     return byte_load_le64(reinterpret_cast<const u8*>(output.data + index * 32));
-}
-void swap_records(Slice<char> output, u32 a, u32 b) noexcept {
-    GatewayClientReadStateMutation temporary{};
-    copy_bytes(&temporary, output.data + a * 32, 32);
-    copy_bytes(output.data + a * 32, output.data + b * 32, 32);
-    copy_bytes(output.data + b * 32, &temporary, 32);
-}
-void sift(Slice<char> output, u32 root, u32 count) noexcept {
-    while (root < count / 2) {
-        u32 child = root * 2 + 1;
-        if (child + 1 < count && channel_at(output, child) < channel_at(output, child + 1)) ++child;
-        if (channel_at(output, root) >= channel_at(output, child)) return;
-        swap_records(output, root, child); root = child;
-    }
-}
-void sort_records(Slice<char> output, u32 count) noexcept {
-    for (u32 root = count / 2; root; --root) sift(output, root - 1, count);
-    for (u32 end = count; end > 1; --end) {
-        swap_records(output, 0, end - 1); sift(output, 0, end - 1);
-    }
 }
 struct CursorRoot {
     JsonValue rows;
@@ -259,7 +235,7 @@ bool cursor_row(void* opaque, u32, JsonValue value) noexcept {
     ++rows.count;
     return true;
 }
-} // namespace
+}
 
 GatewayClientDispatchRouteResult gateway_client_route_channel_cursors(const GatewayEnvelope& envelope,
     Slice<u32> scratch, u32 depth, Slice<char> storage,
@@ -268,8 +244,7 @@ GatewayClientDispatchRouteResult gateway_client_route_channel_cursors(const Gate
     CursorRoot root{};
     root.unread_update =
         member_index<"PASSIVE_UPDATE_V2", "CHANNEL_UNREAD_UPDATE">(envelope.event_name) == 1;
-    if (envelope.data.kind != JsonValueKind::object)
-        return failure(GatewayEventDecodeError::invalid_data);
+    if (envelope.data.kind != JsonValueKind::object) return failure(GatewayEventDecodeError::invalid_data);
     JsonIndexedDocument document;
     const auto indexed = gateway_frame_index(envelope, scratch, &document);
     if (!indexed.ok()) return indexed;
@@ -316,8 +291,6 @@ GatewayClientDispatchRouteResult gateway_client_route_read_state_snapshot(JsonVa
     Entries entries{&document, storage, depth, 0, false, {}};
     auto read = json_visit_indexed_array(document, root.entries, depth, visit_array, &entries);
     if (entries.result.ok() && read.ok() && entries.overflow) {
-        // Accounts with many channels: the whole validated snapshot goes to the
-        // large record instead of the mailbox ring.
         const u32 bytes = entries.count * 32u;
         Slice<char> grown{};
         if (!large.acquire || !large.acquire(large.context, bytes, &grown) || !grown.data || grown.count < bytes) {
@@ -337,7 +310,10 @@ GatewayClientDispatchRouteResult gateway_client_route_read_state_snapshot(JsonVa
         capacity.error = GatewayClientDispatchRouteError::payload_capacity;
         return capacity;
     }
-    sort_records(storage, entries.count);
+    // By channel: the records are packed 32-byte ReadStateEntry rows of a char buffer, compared by bytes.
+    heap_sort_core(storage.data, entries.count, 32, [](const void*, const void* a, const void* b) noexcept {
+        return byte_load_le64(static_cast<const u8*>(a)) < byte_load_le64(static_cast<const u8*>(b));
+    }, nullptr);
     for (u32 index = 1; index < entries.count; ++index)
         if (channel_at(storage, index - 1) == channel_at(storage, index))
             return failure(GatewayEventDecodeError::duplicate_field, root.entries.source_offset);
@@ -376,9 +352,9 @@ GatewayClientDispatchRouteResult gateway_client_route_message_ack(const GatewayE
     event->dispatch_payload_bytes = 0;
     return {};
 }
-GatewayClientReadStateMutation gateway_client_read_state_record(ConstSlice<u8> payload, u32 index) noexcept {
-    GatewayClientReadStateMutation record;
+ReadStateEntry gateway_client_read_state_record(ConstSlice<u8> payload, u32 index) noexcept {
+    ReadStateEntry record;
     copy_bytes(&record, payload.data + index * 32, 32);
     return record;
 }
-} // namespace maicord
+}

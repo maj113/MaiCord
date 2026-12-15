@@ -15,9 +15,8 @@ bool append_message_metadata(Slice<char> output, const GatewayMessageEvent& mess
     if (message.content.bytes > message.transient_bytes ||
         message.transient_bytes > output.count || role_bytes > output.count - message.transient_bytes ||
         member_role_bytes > output.count - message.transient_bytes - role_bytes ||
-        user_bytes > output.count - message.transient_bytes - role_bytes - member_role_bytes) {
+        user_bytes > output.count - message.transient_bytes - role_bytes - member_role_bytes)
         return false;
-    }
     u32 cursor = message.transient_bytes;
     // The mailbox stores role ids as little-endian u64s, which is what this target's arrays hold.
     copy_bytes(output.data + cursor, role_ids.data, static_cast<u32>(role_bytes));
@@ -32,9 +31,8 @@ bool append_message_metadata(Slice<char> output, const GatewayMessageEvent& mess
         if (user.id == 0 || user.name.bytes > kGatewayMessageUserNameMaximumBytes ||
             (named && (!user.name.data || user.name.data < output.data ||
                        user.name.data > output.data + message.transient_bytes ||
-                       user.name.bytes > static_cast<u32>(output.data + message.transient_bytes - user.name.data)))) {
+                       user.name.bytes > static_cast<u32>(output.data + message.transient_bytes - user.name.data))))
             return false;
-        }
         GatewayClientNamedUserMutation packed{};
         packed.id = user.id;
         packed.name_offset = named ? static_cast<u32>(user.name.data - output.data) : 0;
@@ -42,9 +40,8 @@ bool append_message_metadata(Slice<char> output, const GatewayMessageEvent& mess
         copy_bytes(output.data + cursor, &packed, static_cast<u32>(sizeof(packed)));
         cursor += sizeof(packed);
     }
-    if (!append_message_rich_metadata(output, message, &cursor, &mutation->rich_payload_bytes)) {
+    if (!append_message_rich_metadata(output, message, &cursor, &mutation->rich_payload_bytes))
         return false;
-    }
     *payload = ConstSlice<u8>{reinterpret_cast<const u8*>(output.data), cursor};
     return true;
 }
@@ -55,8 +52,7 @@ bool notification_fields(void* opaque, JsonString name, JsonValue v) noexcept {
         "settings", "threads", "member", "added_members", "removed_member_ids", "flags", "default_message_notifications",
         "lurking", "joined_at", "application_id", "is_message_request", "unavailable", "members", "type", "is_spam",
         "restricted_schedule", "rules", "channels", "nsfw", "nsfw_level", "owner_configured_content_level">(name);
-    if (!bit)
-        return true;
+    if (!bit) return true;
     if (f.seen & bit) {
         f.bad = true;
         return false;
@@ -115,18 +111,15 @@ bool notification_fields(void* opaque, JsonString name, JsonValue v) noexcept {
         bool yes = false;
         ok = json_value_to_bool(v, &yes);
         f.known_gates |= notification_gate_lurking;
-        if (yes)
-            f.gates |= notification_gate_lurking;
+        if (yes) f.gates |= notification_gate_lurking;
         break;
     }
     case 32768:
-        if (v.kind == JsonValueKind::string)
-            f.known_gates |= notification_gate_lurking;
+        if (v.kind == JsonValueKind::string) f.known_gates |= notification_gate_lurking;
         break;
     case 65536:
         f.known_gates |= notification_gate_managed;
-        if (v.kind != JsonValueKind::null_value)
-            f.gates |= notification_gate_managed;
+        if (v.kind != JsonValueKind::null_value) f.gates |= notification_gate_managed;
         break;
     case 131072:
         ok = json_value_to_bool(v, &f.request);
@@ -134,50 +127,52 @@ bool notification_fields(void* opaque, JsonString name, JsonValue v) noexcept {
     case 262144:
         ok = json_value_to_bool(v, &f.unavailable);
         break;
-    default:
-        break;
-    }
-    if (bit == 524288)
+    case 524288:
         f.members = v;
-    if (bit == 1048576) {
+        break;
+    case 1048576:
         ok = json_value_to_u64(v, &number) && number <= ~u32{0};
         f.type = static_cast<u32>(number);
-    }
-    if (bit == 2097152)
+        break;
+    case 2097152:
         ok = json_value_to_bool(v, &f.spam);
-    if (bit == 4194304)
+        break;
+    case 4194304:
         f.schedule = v;
-    if (bit == 8388608)
+        break;
+    case 8388608:
         f.rules = v;
-    if (bit == 16777216)
+        break;
+    case 16777216:
         f.channels = v;
-    if (bit == 33554432)
-        ok = v.kind == JsonValueKind::null_value || (json_value_to_bool(v, &f.nsfw));
-    if (bit == 67108864) {
+        break;
+    case 33554432:
+        ok = v.kind == JsonValueKind::null_value || json_value_to_bool(v, &f.nsfw);
+        break;
+    case 67108864:
         ok = v.kind == JsonValueKind::null_value || (json_value_to_u64(v, &number) && number <= 3);
         f.nsfw_level = static_cast<u8>(number);
-    }
-    if (bit == 134217728) {
+        break;
+    case 134217728:
         ok = v.kind == JsonValueKind::null_value || (json_value_to_u64(v, &number) && number <= 3);
         f.owner_content_level = static_cast<u8>(number);
+        break;
     }
     f.bad |= !ok;
     return ok;
 }
 bool notification_document(JsonValue source, Slice<u32> scratch, JsonIndexedDocument* doc,
                            NotificationFields* fields) noexcept {
-    if (source.kind != JsonValueKind::object)
-        return false;
+    if (source.kind != JsonValueKind::object) return false;
     if (!doc->structurals.data) {
         const auto scan = json_scan_structurals_avx1(source.source, scratch);
-        if (!scan.ok())
-            return false;
+        if (!scan.ok()) return false;
         *doc = {source.source, {scratch.data, scan.count}};
     }
     return json_visit_indexed_object(*doc, source, 64, notification_fields, fields).ok() && !fields->bad;
 }
 
-} // namespace dispatch_detail
+}
 namespace {
 
 struct RestrictionRules {
@@ -188,11 +183,9 @@ struct RestrictionRule {
     bool seen = false, enabled = false;
 };
 bool restriction_enabled(void* opaque, JsonString name, JsonValue v) noexcept {
-    if (!json_name_is(name, utf8_literal("enabled")))
-        return true;
+    if (!json_name_is(name, utf8_literal("enabled"))) return true;
     auto& r = *static_cast<RestrictionRule*>(opaque);
-    if (r.seen)
-        return false;
+    if (r.seen) return false;
     r.seen = true;
     return json_value_to_bool(v, &r.enabled);
 }
@@ -202,21 +195,17 @@ bool restriction_rule(void* opaque, u32, JsonValue v) noexcept {
     if (v.kind != JsonValueKind::object ||
         !json_visit_indexed_object(*r.doc, v, 64, restriction_enabled, &rule).ok())
         return false;
-    if (!rule.seen || rule.enabled)
-        r.inactive = false;
+    if (!rule.seen || rule.enabled) r.inactive = false;
     return true;
 }
 
-} // namespace
+}
 namespace dispatch_detail {
 
 bool restriction_inactive(const JsonIndexedDocument& doc, const NotificationFields& f, bool full) noexcept {
-    if (!(f.seen & 4194304))
-        return full;
-    if (f.schedule.kind == JsonValueKind::null_value)
-        return true;
-    if (f.schedule.kind != JsonValueKind::object)
-        return false;
+    if (!(f.seen & 4194304)) return full;
+    if (f.schedule.kind == JsonValueKind::null_value) return true;
+    if (f.schedule.kind != JsonValueKind::object) return false;
     NotificationFields schedule{};
     if (!json_visit_indexed_object(doc, f.schedule, 64, notification_fields, &schedule).ok() ||
         schedule.rules.kind != JsonValueKind::array)
@@ -227,36 +216,38 @@ bool restriction_inactive(const JsonIndexedDocument& doc, const NotificationFiel
 }
 void notification_incomplete(GatewayClientEvent* e, ConstSlice<u8>* payload, u64 guild) noexcept {
     e->dispatch_kind = GatewayClientDispatchKind::notification_incomplete;
-    e->notification = {guild, 0, 0, 0, gateway_notification_incomplete, 0, 0};
+    e->notification = {guild, 0, 0, gateway_notification_incomplete, 0, 0, 0, 0};
     e->dispatch_payload_bytes = 0;
     reset_value(payload);
 }
 
-} // namespace dispatch_detail
-namespace {
-
-void notification_global_incomplete(GatewayClientEvent* e, ConstSlice<u8>* payload) noexcept {
+static void notification_global_incomplete(GatewayClientEvent* e, ConstSlice<u8>* payload) noexcept {
     e->dispatch_kind = GatewayClientDispatchKind::notification_global;
-    e->notification = {0, 0, 0, 0, gateway_notification_incomplete, 0, 0};
+    e->notification = {0, 0, 0, gateway_notification_incomplete, 0, 0, 0, 0};
     e->dispatch_payload_bytes = 0;
     reset_value(payload);
 }
 
-} // namespace
-namespace dispatch_detail {
+static bool entry_guild(void* opaque, JsonString name, JsonValue v) noexcept {
+    if (json_name_is(name, utf8_literal("guild_id")) && !json_value_to_u64_or_string(v, static_cast<u64*>(opaque)))
+        *static_cast<u64*>(opaque) = 0;
+    return true;
+}
 
-bool notification_entry(const JsonIndexedDocument& doc, JsonValue source, Slice<char> storage, GatewayClientEvent* e,
-                        ConstSlice<u8>* payload, NotificationFields* fields) noexcept {
-    NotificationFields& f = *fields;
-    if (!json_visit_indexed_object(doc, source, 64, notification_fields, &f).ok() || f.bad) {
-        notification_incomplete(e, payload, f.guild);
-        return false;
-    }
+u64 notification_entry_guild(const JsonIndexedDocument& doc, JsonValue source) noexcept {
+    u64 guild = 0;
+    if (source.kind == JsonValueKind::object)
+        json_visit_indexed_object(doc, source, 64, entry_guild, &guild);
+    return guild;
+}
+
+void notification_entry(const JsonIndexedDocument& doc, JsonValue source, u64 guild_id, Slice<char> storage,
+                        GatewayClientEvent* e, ConstSlice<u8>* payload) noexcept {
     const usize address = reinterpret_cast<usize>(storage.data);
     const u32 padding = static_cast<u32>((8 - (address & 7)) & 7);
     if (padding > storage.count || sizeof(MessageNotificationGuildSetting) > storage.count - padding) {
-        notification_incomplete(e, payload, f.guild);
-        return true;
+        notification_incomplete(e, payload, guild_id);
+        return;
     }
     char* start = storage.data + padding;
     const u32 available = storage.count - padding;
@@ -268,33 +259,32 @@ bool notification_entry(const JsonIndexedDocument& doc, JsonValue source, Slice<
     NotificationSettingsPacket packet{};
     const auto err = decode_notification_settings(doc, source, {&guild, 1}, {overrides, capacity}, &packet);
     if (err != NotificationSettingsDecodeError::none) {
-        notification_incomplete(e, payload, f.guild);
-        return true;
+        notification_incomplete(e, payload, guild_id);
+        e->notification.dropped_entries = 1;
+        return;
     }
     copy_bytes(start, &guild, sizeof(guild));
     const u32 bytes =
         static_cast<u32>(sizeof(guild)) + packet.override_count * static_cast<u32>(sizeof(*overrides));
     e->dispatch_kind = GatewayClientDispatchKind::notification_settings_entry;
     e->notification = {guild.guild_id,
-                       0,
                        packet.version,
                        packet.override_count,
                        packet.version_known ? gateway_notification_version_known : 0u,
                        0,
-                       0};
+                       0,
+                       packet.dropped,
+                       packet.ignored};
     e->dispatch_payload_bytes = bytes;
     *payload = {reinterpret_cast<const u8*>(start), bytes};
-    return true;
 }
 bool notification_proto(JsonValue value, Slice<char> storage, MessageNotificationGlobal* g) noexcept {
     JsonString text{};
-    if (!json_value_as_string(value, &text))
-        return false;
+    if (!json_value_as_string(value, &text)) return false;
     Utf8View encoded = text.encoded;
     if (text.has_escapes) {
         const auto decoded = json_string_decode_utf8(text, storage);
-        if (!decoded.ok())
-            return false;
+        if (!decoded.ok()) return false;
         encoded = {storage.data, decoded.bytes};
     }
     return decode_notification_global_base64(encoded, g) == NotificationSettingsDecodeError::none;
@@ -306,9 +296,8 @@ void notification_route(const GatewayEnvelope& env, Slice<u32> scratch, Slice<ch
     const bool indexed = gateway_frame_index(env, scratch, &doc).ok();
     if (kind == 0) {
         if (indexed)
-            notification_entry(doc, env.data, storage, e, payload, &f);
-        else
-            notification_incomplete(e, payload, 0);
+            notification_entry(doc, env.data, notification_entry_guild(doc, env.data), storage, e, payload);
+        else notification_incomplete(e, payload, 0);
         return;
     }
     const bool proto_update = kind == 1;
@@ -326,8 +315,7 @@ void notification_route(const GatewayEnvelope& env, Slice<u32> scratch, Slice<ch
             notification_global_incomplete(e, payload);
             return;
         }
-        if ((nested.seen & 1048576) && nested.type != 1)
-            return;
+        if ((nested.seen & 1048576) && nested.type != 1) return;
         if (!(nested.seen & 1048576) || !notification_proto(nested.proto, storage, &global)) {
             notification_global_incomplete(e, payload);
             return;
@@ -346,12 +334,12 @@ void notification_route(const GatewayEnvelope& env, Slice<u32> scratch, Slice<ch
     }
     copy_bytes(storage.data, &global, sizeof(global));
     e->dispatch_kind = GatewayClientDispatchKind::notification_global;
-    e->notification = {0, 0, 0, 0, flags, account_flags, 0};
+    e->notification = {0, 0, 0, flags, account_flags, 0, 0, 0};
     e->dispatch_payload_bytes = sizeof(global);
     *payload = {reinterpret_cast<const u8*>(storage.data), sizeof(global)};
 }
 
-} // namespace dispatch_detail
+}
 namespace {
 
 struct NotificationSide {
@@ -362,131 +350,96 @@ struct NotificationSide {
     u32 cursor;
     bool bad;
 };
-bool notification_channel_meta(void* opaque, u32, JsonValue value) noexcept {
-    auto& s = *static_cast<NotificationSide*>(opaque);
-    NotificationFields f{};
-    if (!json_visit_indexed_object(*s.doc, value, 64, notification_fields, &f).ok()) {
-        s.bad = true;
-        return false;
-    }
-    if (f.nsfw && !(f.seen & 1)) {
-        s.bad = true;
-        return false;
-    }
-    if (!(f.seen & 1048576) && f.nsfw) {
-        s.bad = true;
-        return false;
-    }
-    if (!f.nsfw && (!(f.seen & 1048576) || f.type != 18))
-        return true;
+bool side_failed(NotificationSide& s) noexcept {
+    s.bad = true;
+    return false;
+}
+bool side_fields(NotificationSide& s, JsonValue value, NotificationFields* f) noexcept {
+    return json_visit_indexed_object(*s.doc, value, 64, notification_fields, f).ok() || side_failed(s);
+}
+bool append_row(NotificationSide& s, const GatewayClientNotificationThreadRecord& row) noexcept {
+    if (sizeof(row) > s.storage.count - s.cursor) return side_failed(s);
+    copy_bytes(s.storage.data + s.cursor, &row, sizeof(row));
+    s.cursor += sizeof(row);
+    ++s.header.thread_count;
+    return true;
+}
+bool channel_meta(NotificationSide& s, const NotificationFields& f) noexcept {
+    if (f.nsfw && (!(f.seen & 1) || !(f.seen & 1048576))) return side_failed(s);
+    if (!f.nsfw && (!(f.seen & 1048576) || f.type != 18)) return true;
+    if (!f.id) return side_failed(s);
     GatewayClientNotificationThreadRecord row{};
     row.thread.guild_id = s.header.guild_id;
     row.thread.thread_id = f.id;
     row.flags = gateway_notification_channel_metadata;
     row.known_gates = notification_gate_age_access;
-    if (f.nsfw)
-        row.gates |= notification_gate_age_access;
+    if (f.nsfw) row.gates |= notification_gate_age_access;
     if (f.type == 18) {
         row.known_gates |= notification_gate_managed | notification_gate_request;
         row.gates |= f.gates & notification_gate_managed;
     }
-    if (!f.id || sizeof(row) > s.storage.count - s.cursor) {
-        s.bad = true;
-        return false;
-    }
-    copy_bytes(s.storage.data + s.cursor, &row, sizeof(row));
-    s.cursor += sizeof(row);
-    ++s.header.thread_count;
-    return true;
+    return append_row(s, row);
 }
-bool append_notification_thread(NotificationSide& s, JsonValue value, u64 fallback_thread,
-                                bool remove = false) noexcept {
+bool notification_channel_meta(void* opaque, u32, JsonValue value) noexcept {
+    auto& s = *static_cast<NotificationSide*>(opaque);
+    NotificationFields f{};
+    return side_fields(s, value, &f) && channel_meta(s, f);
+}
+// `check_user`: the thread member object may be another user's, which is skipped (the callers of the other kind have
+// checked that themselves).
+bool append_notification_thread(NotificationSide& s, JsonValue value, u64 fallback_thread, bool check_user) noexcept {
     GatewayClientNotificationThreadRecord row{};
-    row.flags = remove ? gateway_notification_thread_remove : 0u;
-    if (remove) {
-        row.thread = {s.header.guild_id, fallback_thread, {}};
-    } else if (decode_notification_thread(*s.doc, value, s.header.guild_id, &row.thread, fallback_thread) !=
-               NotificationSettingsDecodeError::none) {
-        s.bad = true;
-        return false;
-    }
-    if (!remove) {
+    if (decode_notification_thread(*s.doc, value, s.header.guild_id, &row.thread, fallback_thread) !=
+            NotificationSettingsDecodeError::none ||
+        row.thread.guild_id != s.header.guild_id || !(row.thread.setting.fields & notification_flags))
+        return side_failed(s);
+    if (check_user) {
         NotificationFields member{};
-        if (!json_visit_indexed_object(*s.doc, value, 64, notification_fields, &member).ok() ||
-            row.thread.guild_id != s.header.guild_id || !(row.thread.setting.fields & notification_flags)) {
-            s.bad = true;
-            return false;
-        }
-        if ((member.seen & 4) && member.user != s.self)
-            return true;
-        if (!(row.thread.setting.fields & notification_muted)) {
-            row.thread.setting.fields |= notification_muted;
-            row.thread.setting.muted = false;
-        }
-        if (!(row.thread.setting.fields & notification_mute_end)) {
-            row.thread.setting.fields |= notification_mute_end;
-            row.thread.setting.mute_end_ms = 0;
-        }
+        if (!side_fields(s, value, &member)) return false;
+        if ((member.seen & 4) && member.user != s.self) return true;
     }
-    if (sizeof(row) > s.storage.count - s.cursor) {
-        s.bad = true;
-        return false;
+    if (!(row.thread.setting.fields & notification_muted)) {
+        row.thread.setting.fields |= notification_muted;
+        row.thread.setting.muted = false;
     }
-    copy_bytes(s.storage.data + s.cursor, &row, sizeof(row));
-    s.cursor += sizeof(row);
-    ++s.header.thread_count;
-    return true;
+    if (!(row.thread.setting.fields & notification_mute_end)) {
+        row.thread.setting.fields |= notification_mute_end;
+        row.thread.setting.mute_end_ms = 0;
+    }
+    return append_row(s, row);
 }
 bool notification_joined(void* opaque, u32, JsonValue value) noexcept {
     auto& s = *static_cast<NotificationSide*>(opaque);
     NotificationFields f{};
-    if (!json_visit_indexed_object(*s.doc, value, 64, notification_fields, &f).ok()) {
-        s.bad = true;
-        return false;
-    }
-    if (!notification_channel_meta(opaque, 0, value))
-        return false;
-    if (!f.member.source.data || f.member.kind == JsonValueKind::null_value)
-        return true;
-    return append_notification_thread(s, f.member, f.id);
+    if (!side_fields(s, value, &f) || !channel_meta(s, f)) return false;
+    if (!f.member.source.data || f.member.kind == JsonValueKind::null_value) return true;
+    return append_notification_thread(s, f.member, f.id, true);
 }
 bool notification_added(void* opaque, u32, JsonValue value) noexcept {
     auto& s = *static_cast<NotificationSide*>(opaque);
     NotificationFields f{};
-    if (!json_visit_indexed_object(*s.doc, value, 64, notification_fields, &f).ok()) {
-        s.bad = true;
-        return false;
-    }
-    if (!(f.seen & 4)) {
-        s.bad = true;
-        return false;
-    }
-    if (f.user != s.self)
-        return true;
-    return append_notification_thread(s, value, s.header.channel_id);
+    if (!side_fields(s, value, &f)) return false;
+    if (!(f.seen & 4)) return side_failed(s);
+    return f.user != s.self || append_notification_thread(s, value, s.header.channel_id, false);
 }
 bool notification_removed(void* opaque, u32, JsonValue value) noexcept {
     auto& s = *static_cast<NotificationSide*>(opaque);
     u64 user = 0;
-    if (!json_value_to_snowflake(value, &user)) {
-        s.bad = true;
-        return false;
-    }
-    return user != s.self || append_notification_thread(s, {}, s.header.channel_id, true);
+    if (!json_value_to_snowflake(value, &user)) return side_failed(s);
+    if (user != s.self) return true;
+    GatewayClientNotificationThreadRecord row{};
+    row.flags = gateway_notification_thread_remove;
+    row.thread = {s.header.guild_id, s.header.channel_id, {}};
+    return append_row(s, row);
 }
 bool notification_sync(void* opaque, u32, JsonValue value) noexcept {
     auto& s = *static_cast<NotificationSide*>(opaque);
     NotificationFields f{};
-    if (!json_visit_indexed_object(*s.doc, value, 64, notification_fields, &f).ok()) {
-        s.bad = true;
-        return false;
-    }
-    if ((f.seen & 4) && f.user != s.self)
-        return true;
-    return append_notification_thread(s, value, f.id);
+    if (!side_fields(s, value, &f)) return false;
+    return ((f.seen & 4) && f.user != s.self) || append_notification_thread(s, value, f.id, false);
 }
 
-} // namespace
+}
 
 void gateway_client_append_notification_sidecar(const GatewayEnvelope& env, Slice<u32> scratch,
                                                 Slice<char> storage, u64 self, GatewayClientEvent* e,
@@ -494,8 +447,7 @@ void gateway_client_append_notification_sidecar(const GatewayEnvelope& env, Slic
     const u32 named = protocol_detail::skim_member_index<
         "GUILD_CREATE", "READY_GUILD", "GUILD_UPDATE", "THREAD_MEMBER_UPDATE", "THREAD_CREATE", "THREAD_UPDATE",
         "THREAD_MEMBERS_UPDATE", "THREAD_LIST_SYNC", "CHANNEL_CREATE", "CHANNEL_UPDATE", "USER_UPDATE">(env.event_name);
-    if (named >= 11)
-        return;
+    if (named >= 11) return;
     const bool guild = named <= 2;
     const bool self_thread = named == 3;
     const bool thread = named >= 3 && named <= 5;
@@ -506,8 +458,7 @@ void gateway_client_append_notification_sidecar(const GatewayEnvelope& env, Slic
     JsonIndexedDocument doc = document ? *document : JsonIndexedDocument{};
     NotificationFields f{};
     bool valid = notification_document(env.data, scratch, &doc, &f);
-    if (user && (f.id != self || !(f.seen & 4194304)))
-        return;
+    if (user && (f.id != self || !(f.seen & 4194304))) return;
     const u32 base = payload->count;
     const auto* original = payload->data;
     // Existing payload bytes are copied unchanged. The appended descriptors are
@@ -530,8 +481,7 @@ void gateway_client_append_notification_sidecar(const GatewayEnvelope& env, Slic
     if (user && f.id == self && (f.seen & 4194304)) {
         if (restriction_inactive(doc, f, false))
             side.header.known_gates |= notification_gate_restricted_hours;
-        else
-            side.header.flags |= gateway_notification_incomplete;
+        else side.header.flags |= gateway_notification_incomplete;
     }
     const bool full_channel = channel && (named == 4 || named == 8);
     const bool full_guild = guild && named <= 1;
@@ -543,10 +493,8 @@ void gateway_client_append_notification_sidecar(const GatewayEnvelope& env, Slic
     }
     if (channel && (full_channel || (f.seen & 33554432))) {
         side.header.known_gates |= notification_gate_age_access;
-        if (f.nsfw)
-            side.header.gates |= notification_gate_age_access;
-        else
-            side.header.gates &= ~notification_gate_age_access;
+        if (f.nsfw) side.header.gates |= notification_gate_age_access;
+        else side.header.gates &= ~notification_gate_age_access;
     }
     if (channel && (f.seen & 1048576)) {
         if ((f.type != 3 && f.type != 18) || (full_channel && !(f.seen & 65536))) {
@@ -561,15 +509,12 @@ void gateway_client_append_notification_sidecar(const GatewayEnvelope& env, Slic
     if (channel && (full_channel || ((f.seen & 131072) && !f.request) || ((f.seen & 2097152) && f.spam) ||
                     ((f.seen & (131072 | 2097152)) == (131072 | 2097152)))) {
         side.header.known_gates |= notification_gate_request;
-        if (f.request && !f.spam)
-            side.header.gates |= notification_gate_request;
-        else
-            side.header.gates &= ~notification_gate_request;
+        if (f.request && !f.spam) side.header.gates |= notification_gate_request;
+        else side.header.gates &= ~notification_gate_request;
     }
     if (guild && (f.seen & 8192)) {
         side.header.flags |= gateway_notification_guild_default_known;
-        if (f.default_mentions)
-            side.header.flags |= gateway_notification_guild_default_mentions;
+        if (f.default_mentions) side.header.flags |= gateway_notification_guild_default_mentions;
     }
     if (guild && f.threads.kind == JsonValueKind::array)
         valid = valid && json_visit_indexed_array(doc, f.threads, 64, notification_joined, &side).ok();
@@ -584,9 +529,8 @@ void gateway_client_append_notification_sidecar(const GatewayEnvelope& env, Slic
         }
     }
     if (thread && (f.seen & 512) && f.member.kind == JsonValueKind::object)
-        valid = valid && append_notification_thread(side, f.member, f.id);
-    if (self_thread)
-        valid = valid && append_notification_thread(side, env.data, f.id);
+        valid = valid && append_notification_thread(side, f.member, f.id, true);
+    if (self_thread) valid = valid && append_notification_thread(side, env.data, f.id, true);
     if (delta) {
         if (f.added.kind == JsonValueKind::array)
             valid = valid && json_visit_indexed_array(doc, f.added, 64, notification_added, &side).ok();
@@ -608,4 +552,4 @@ void gateway_client_append_notification_sidecar(const GatewayEnvelope& env, Slic
     *payload = {reinterpret_cast<const u8*>(storage.data), side.cursor};
 }
 
-} // namespace maicord
+}

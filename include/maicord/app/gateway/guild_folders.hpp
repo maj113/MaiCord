@@ -12,4 +12,4 @@ GatewayClientDispatchRouteResult gateway_client_publish_guild_folders(
     JsonValue settings_proto, bool partial, Slice<char> storage, u64 sequence, bool has_sequence, u64 now_ms,
     bool (*publish)(void*, const GatewayClientEvent&, ConstSlice<u8>) noexcept, void* context) noexcept;
 
-} // namespace maicord
+}

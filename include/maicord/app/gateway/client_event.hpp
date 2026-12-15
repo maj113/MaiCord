@@ -4,10 +4,10 @@
 #include "maicord/app/gateway/read_state.hpp"
 #include "maicord/protocol/gateway/events.hpp"
 #include "maicord/protocol/gateway/message_data.hpp"
+#include "maicord/model/voice/state_store.hpp"
+#include "maicord/model/voice/stage_instance_store.hpp"
 
 namespace maicord {
-
-struct UserAppearance;
 
 enum class GatewaySessionError : u8;
 enum class WebSocketError : u8;
@@ -153,7 +153,7 @@ enum class GatewayClientDispatchKind : u8 {
     thread_list_sync,
     message_poll_vote_add,
     message_poll_vote_remove,
-    // Session-free voice states; payload is GatewayClientVoiceStateRecord[record_count].
+    // Session-free voice states; payload is VoiceState[record_count].
     voice_state_snapshot,
     // member_list.guild_id plus one GatewayClientUserMutation record.
     guild_member_remove,
@@ -173,7 +173,7 @@ enum class GatewayClientDispatchKind : u8 {
     // did not fit; the list is then refetched).
     guild_stickers_update,
     // Stage instances: voice_states header (guild_id, record_count, replace)
-    // and GatewayClientStageInstanceRecord[record_count]. A record with a zero
+    // and StageInstance[record_count]. A record with a zero
     // id ends the stage of its channel (STAGE_INSTANCE_DELETE).
     stage_instance_snapshot,
     // Interaction lifecycle for requests this session sent: the payload is
@@ -227,6 +227,12 @@ enum class GatewayClientDispatchKind : u8 {
     command_permissions_update,
     // USER_SETTINGS_PROTO_UPDATE of type 2: its base64 text and a partial flag byte (user_settings.hpp).
     frecency_settings,
+#if defined(MAICORD_TOUCH_SHELL)
+    // For Later (protocol/messages/saved.hpp), verbatim JSON: SAVED_MESSAGE_CREATE (a saved message) and
+    // SAVED_MESSAGE_DELETE ({"channel_id","message_id"}).
+    saved_message_create,
+    saved_message_delete,
+#endif
 };
 
 enum class GatewayClientDispatchRouteError : u8 {
@@ -237,13 +243,7 @@ enum class GatewayClientDispatchRouteError : u8 {
     decode,
 };
 
-enum class GatewayClientPopError : u8 {
-    none,
-    invalid_input,
-    empty,
-    output_too_small,
-    corrupt,
-};
+enum class GatewayClientPopError : u8 { none, invalid_input, empty, output_too_small, corrupt };
 
 struct GatewayClientChannelCursor {
     u64 channel_id;
@@ -313,14 +313,14 @@ struct GatewayClientMessageMutation {
     u16 member_role_count;
     u8 mention_flags;
     u8 author_avatar_hash_bytes;
-    u16 type; // occupies two bytes of alignment padding
+    u16 type;
     u32 transient_bytes;
     u16 mention_user_count;
     u8 author_name_bytes;
     // The author's server nickname, after the avatar hash in the payload text.
     u8 member_nick_bytes;
     u32 rich_payload_bytes;
-    u32 author_public_flags; // occupies four bytes of nonce alignment padding
+    u32 author_public_flags;
     u64 nonce;
 };
 
@@ -328,6 +328,9 @@ struct GatewayClientMessageReactionEvent {
     u64 message_id;
     u64 channel_id;
     u64 user_id;
+#if defined(MAICORD_TOUCH_SHELL)
+    u64 message_author_id;
+#endif
     u64 emoji_id;
     u16 name_bytes;
     u8 type;
@@ -341,27 +344,11 @@ struct GatewayClientTypingStartEvent {
     u64 timestamp_seconds;
 };
 
-// Pointer-free voice-state rows. A snapshot with replace set first removes every
-// state of guild_id (zero: private calls); continuation chunks only apply rows.
-struct GatewayClientVoiceStateRecord {
-    u64 guild_id;
-    u64 channel_id; // Zero removes the user's state.
-    u64 user_id;
-    u32 flags;      // GatewayVoiceFlag
-    u32 request_to_speak_s; // Unix seconds while gateway_voice_request_to_speak is set.
-};
-static_assert(sizeof(GatewayClientVoiceStateRecord) == 32);
-inline constexpr u32 kGatewayClientStageTopicBytes = 480; // 120 code points.
-struct GatewayClientStageInstanceRecord {
-    u64 id; // Zero: the channel's stage ended.
-    u64 guild_id;
-    u64 channel_id;
-    u16 topic_bytes;
-    u8 privacy_level;
-    u8 reserved[5];
-    char topic[kGatewayClientStageTopicBytes];
-};
-static_assert(sizeof(GatewayClientStageInstanceRecord) == 512);
+// Voice-state rows are VoiceState records (channel_id zero removes the user's state; flags are GatewayVoiceFlag). A
+// snapshot with replace set first removes every state of guild_id (zero: private calls); continuation chunks only
+// apply rows.
+static_assert(sizeof(VoiceState) == 32);
+static_assert(sizeof(StageInstance) == 512);
 struct GatewayClientVoiceStateSnapshot {
     u64 guild_id;
     u32 record_count;
@@ -393,7 +380,6 @@ struct GatewayClientUserMutation {
     u16 reserved;
 };
 static_assert(sizeof(GatewayClientUserMutation) == 24);
-// One user record of a payload and the texts and appearance behind it.
 struct GatewayClientUserRecord {
     GatewayClientUserMutation user;
     Utf8View name, avatar, username;
@@ -612,6 +598,8 @@ struct GatewayClientStateMutation {
         u32 thread_join_seconds;
         // Voice and stage channel records: user_limit plus one (1 is no limit); zero means absent.
         u32 user_limit;
+        // Guild create/update: the current member's join time (joined_at) in Unix seconds; zero when unknown.
+        u32 guild_join_seconds;
     };
     u32 record_count;
     u32 role_count;
@@ -654,7 +642,7 @@ struct GatewayClientStateMutation {
     union {
         // Channel: slowmode seconds plus one (0 through 21601); zero means absent.
         u16 rate_limit_per_user;
-        // Guild create/update: bytes of the GatewayGuildDetails record that
+        // Guild create/update: bytes of the GuildDetails record that
         // follows the banner; zero when the record has none.
         u16 guild_details_bytes;
     };
@@ -682,8 +670,8 @@ struct GatewayClientStateMutation {
     union {
         // The current member's GuildSelfMember bits (with guild_settings_self_member).
         u8 self_member;
-        // Channel: default_auto_archive_duration as a channel_archive_code (1
-        // hour, 1 day, 3 days, 1 week: 1..4); zero when absent or unsupported.
+        // Channel: default_auto_archive_duration (a thread: thread_metadata.auto_archive_duration) as a
+        // channel_archive_code (1 hour, 1 day, 3 days, 1 week: 1..4); zero when absent or unsupported.
         u8 default_archive_code;
     };
     // Role objects: enhanced colours (colors.secondary_color/tertiary_color),
@@ -706,9 +694,7 @@ constexpr u8 gateway_client_private_safety_type(u8 flags) noexcept {
     return static_cast<u8>(flags >> kGatewayClientPrivateSafetyShift);
 }
 
-enum GatewayClientMemberRoleFlag : u8 {
-    gateway_client_member_roles_known = 1u << 0,
-};
+enum GatewayClientMemberRoleFlag : u8 { gateway_client_member_roles_known = 1u << 0 };
 enum GatewayClientRoleFlag : u8 {
     gateway_client_role_hoist = 1u << 0,
     gateway_client_role_managed = 1u << 1,
@@ -771,13 +757,7 @@ enum class GatewayClientMemberListOperation : u8 {
     group_summary,
 };
 
-enum class GatewayClientMemberListStatus : u8 {
-    unknown,
-    online,
-    idle,
-    dnd,
-    offline,
-};
+enum class GatewayClientMemberListStatus : u8 { unknown, online, idle, dnd, offline };
 
 struct GatewayClientPresenceUpdate {
     u64 guild_id;
@@ -787,18 +767,13 @@ struct GatewayClientPresenceUpdate {
     u8 client_status;
 };
 
-// Decodes a PRESENCE_UPDATE value of an indexed document (no scan) and the activities of its appearance.
-// *activities receives the `activities` member (no source text: absent).
+// Decodes a PRESENCE_UPDATE value of an indexed document (no scan). *activities receives the `activities` member (no
+// source text: absent, or present twice).
 GatewayEventDecodeResult gateway_client_decode_presence(const JsonIndexedDocument& document, JsonValue data,
-                                                        u32 maximum_depth,
-                                                        GatewayClientPresenceUpdate* output,
-                                                        UserAppearance* appearance, JsonValue* activities) noexcept;
+                                                        u32 maximum_depth, GatewayClientPresenceUpdate* output,
+                                                        JsonValue* activities) noexcept;
 
-enum class GatewayClientMemberListItemKind : u8 {
-    member,
-    group,
-    summary
-};
+enum class GatewayClientMemberListItemKind : u8 { member, group, summary };
 // Pointer-free member-list record. Records are packed sequentially, followed
 // by role IDs, nickname bytes, then display-name bytes. SYNC is represented by
 // an INVALIDATE range followed by its indexed member/group records, so the UI
@@ -832,9 +807,7 @@ struct GatewayClientMemberListMutation {
 };
 static_assert(sizeof(GatewayClientMemberListMutation) == 40);
 
-enum GatewayClientMemberListGroupFlag : u8 {
-    gateway_member_group_count_omitted = 1u << 7,
-};
+enum GatewayClientMemberListGroupFlag : u8 { gateway_member_group_count_omitted = 1u << 7 };
 
 enum GatewayClientMemberListHydrationFlag : u8 {
     gateway_member_quarantine_known = 1u << 0,
@@ -878,10 +851,7 @@ struct GatewayClientThreadSelfUpdate {
     u8 reserved[3];
     u32 join_seconds;
 };
-enum class GatewayClientThreadSyncScope : u8 {
-    guild,
-    parents
-};
+enum class GatewayClientThreadSyncScope : u8 { guild, parents };
 // THREAD_LIST_SYNC payload: parent ids, thread records, then one entry per
 // joined thread: its id (u64 LE) and join time in seconds (u32 LE).
 inline constexpr u32 kGatewayThreadSyncMemberBytes = 12;
@@ -929,8 +899,12 @@ enum GatewayClientNotificationFlag : u32 {
 // policy metadata for the copied event's scope; ordinary apply remains valid.
 inline constexpr u32 kGatewayNotificationMetadataIncomplete = ~u32{0};
 struct GatewayClientNotificationProjection {
-    u64 guild_id, channel_id, version;
-    u32 override_count, flags, account_flags, reserved;
+    u64 guild_id, version;
+    u32 override_count, flags, account_flags;
+    // What the user guild settings lost, counts only (the client logs them): the dropped entries (a dropped USER_GUILD_
+    // SETTINGS_UPDATE's notification_incomplete, READY's snapshot_complete), malformed overrides and ignored malformed
+    // values (a live entry; snapshot_complete totals READY's).
+    u32 dropped_entries, dropped_overrides, ignored_values;
 };
 // Fixed sidecar header followed by thread records. Existing dispatch consumers
 // strip notification_payload_bytes from the tail before their normal apply.
@@ -993,9 +967,7 @@ struct GatewayClientPopResult {
     u32 payload_bytes;
     GatewayClientPopError error;
 
-    constexpr bool ok() const noexcept {
-        return error == GatewayClientPopError::none;
-    }
+    constexpr bool ok() const noexcept { return error == GatewayClientPopError::none; }
 };
 
 struct GatewayClientResult {
@@ -1005,9 +977,7 @@ struct GatewayClientResult {
     GatewayClientPhase phase;
     u16 close_code;
 
-    constexpr bool ok() const noexcept {
-        return error == GatewayClientError::none;
-    }
+    constexpr bool ok() const noexcept { return error == GatewayClientError::none; }
 };
 
-} // namespace maicord
+}
