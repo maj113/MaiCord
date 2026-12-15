@@ -183,6 +183,8 @@ figures 0.6.6's. Other machines and drivers differ, Linux memory most of all.
 - The Server Hub as a page: the server's banner, Most Game Time and Popular Games
 - Server folders: opening one closes the others
 - Hidden channels are listed with a lock and a summary of who can see them; nothing is fetched from them
+- Announcement channels you cannot post in offer *Follow*: pick a channel of a server where you can manage webhooks,
+  and the announcements post there too
 
 **Accounts**
 - Password sign-in with two-factor authentication (security keys, Windows Hello on Windows, authenticator apps, backup
@@ -201,7 +203,7 @@ figures 0.6.6's. Other machines and drivers differ, Linux memory most of all.
 **System integration**
 - Native notifications, a tray icon and an unread badge: Windows toasts, the taskbar and the Win32 tray; on Linux the
   desktop portal or D-Bus, a StatusNotifier tray icon and the launcher badge
-- Spellcheck and IME input through the Windows text services; Hunspell or Enchant and the Wayland text-input protocol
+- Spellcheck and IME input through the Windows text services; Enchant and the Wayland text-input protocol
   on Linux
 - Screen reader support through UI Automation on Windows and AT-SPI (Orca) on Linux
 - Accessibility settings as in Discord: a live preview, UI density, text size in chat (messages, replies, embeds and the
@@ -211,7 +213,7 @@ figures 0.6.6's. Other machines and drivers differ, Linux memory most of all.
   and "Speak all messages out loud" read through the system voice
 - Streamer Mode: hides invite links and personal information, silences sounds and notifications, has its own keybind,
   can turn itself on while OBS or XSplit runs (opt-in), and on Windows keeps the window out of screen captures
-- Custom keybinds in Settings > Keybinds
+- Custom keybinds in Settings > Keybinds, on keys or the middle and side mouse buttons
 - The window opens where you closed it: size, place and maximized state (on Linux the size and maximized state)
 - Signed automatic updates from GitHub releases (see [Install](#install) for what updates itself on Linux)
 
@@ -324,9 +326,9 @@ details.
   AlmaLinux 9, Fedora, Arch, NixOS, Alpine, Void and Chimera
 - A Wayland compositor: there is no X11 backend. MaiCord draws its own title bar, so it needs no server-side
   decorations. It has been run on sway, Weston and KDE Plasma (KWin)
-- A GPU driver with OpenGL ES 3.1 over EGL, `GL_EXT_blend_func_extended` and image copies (Mesa, or NVIDIA)
+- A GPU driver with OpenGL ES 3.1 over EGL and image copies (Mesa, or NVIDIA)
 - OpenSSL 3 or 4, libwayland, libxkbcommon and EGL/GLES; used when present: PulseAudio or PipeWire's Pulse server
-  (sound), fontconfig, Hunspell or Enchant (spellcheck), libfido2 (security keys), VA-API, OpenH264 and dav1d (video),
+  (sound), fontconfig, Enchant (spellcheck), libfido2 (security keys), VA-API, OpenH264 and dav1d (video),
   PipeWire (screen sharing), speech-dispatcher, and the desktop portals and a Secret Service (notifications, file
   dialogs, saved sign-ins)
 
@@ -335,27 +337,27 @@ details.
 ## Building from source
 
 **Windows** needs two Visual Studio 2026 Build Tools components, the MSVC x64 toolset and the Windows SDK (import
-`.vsconfig` in the Visual Studio Installer; no IDE or developer shell), CMake 3.28+ and Ninja on `PATH`, Python 3.10+ and
-Windows PowerShell 5.1; the build fetches its pinned LLVM toolchain on first use.
+`.vsconfig` in the Visual Studio Installer; no IDE or developer shell) and Python 3.10+; the first build fetches its
+pinned LLVM toolchain and compiles the build tool.
 
-```powershell
+```bat
 git clone https://github.com/maj113/MaiCord.git
 cd MaiCord
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File tools\build.ps1
+tools\build.cmd
 ```
 
-**Linux** needs Ubuntu 24.04+, Debian 13+ or similar (glibc 2.38; WSL2 works) with CMake 3.28+, Ninja, Python 3, git and
-rsync; the build fetches its pinned LLVM toolchain on first use, and `tools/install_linux_toolchain.sh` installs everything
-on Debian and Ubuntu. Older systems build with a stock LLVM ([CONTRIBUTING.md](CONTRIBUTING.md#linux)).
+**Linux** needs Ubuntu 24.04+, Debian 13+ or similar (glibc 2.38; WSL2 works) with Python 3, git, curl and rsync; the
+first build fetches its pinned LLVM toolchain, and `sh tools/build.sh --install` installs everything on Debian and
+Ubuntu. Older systems build with a stock LLVM ([CONTRIBUTING.md](CONTRIBUTING.md#linux)).
 
 ```sh
 git clone https://github.com/maj113/MaiCord.git
 cd MaiCord
-tools/build_linux.sh
+sh tools/build.sh
 ```
 
-Add `-Test` (Windows) or `--test` (Linux) to build and run the test suite. Toolchain details, build outputs, tests and
-the project layout are in [CONTRIBUTING.md](CONTRIBUTING.md#building-and-testing).
+Add `-Test` (or `--test`) to build and run the test suite. Toolchain details, build outputs, tests and the project
+layout are in [CONTRIBUTING.md](CONTRIBUTING.md#building-and-testing).
 
 ## FAQ
 

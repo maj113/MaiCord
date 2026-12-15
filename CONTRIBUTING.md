@@ -14,32 +14,39 @@ design notes are in the `README.md` beside its code ([Per-system seams](#per-sys
 
 ## Building and testing
 
-One script per system builds the client, audits it and, with `-Test` / `--test`, builds and runs the test suite:
+One command per system builds the client, audits it and, with `-Test`, builds and runs the test suite:
 
-```powershell
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File tools\build.ps1 -Test
+```bat
+tools\build.cmd -Test
 ```
 
 ```sh
-tools/build_linux.sh --test
+sh tools/build.sh --test
 ```
 
-Both take the same options, `-PascalCase` on Windows and `--kebab-case` on Linux: [AGENTS.md](AGENTS.md#build-and-test) has
-the table and the rules of a run. `build.ps1`'s parameter block and `build_linux.sh`'s header document every option
-(`-NoUpdater`, `-TestHooks`, the [`tools/perf`](tools/perf/README.md) probes, CI's shards and deadlines), and
-[tools/README.md](tools/README.md) lists every tool.
+Both run the build tool (`tools/build.cpp`, the rules in `rules/`) and take the same options, in either spelling (`-Test` or
+`--test`, `-TestNames a,b` or `--test-names a,b`): [AGENTS.md](AGENTS.md#build-and-test) has the table and the rules of a
+run. The others: `-NoUpdater`, `-TestHooks`, `-ExcludeTestLabels a,b`, `-ExcludeTestNames a,b`, `-TestShard core|app`
+(Linux CI), `-TestDeadlineSeconds N`, `-ClientWaitSeconds N` (with `-SkipClient`: wait for a client that CI copies in),
+`-ProbeCaptureDirectory DIR`, the [`tools/perf`](tools/perf/README.md) probes (`-PerfProbe`, `-StartupProbe`) and
+`-Android`. [tools/README.md](tools/README.md) lists every tool.
 
-A run with `-TestNames` links and audits the client only when a named test uses it (`USES_CLIENT` or
-`maicord_test_runs_client` in `cmake/test_registry.cmake`), and says so when it does not; it then compiles none of the
-client's objects. A `-KeepIntermediates` run on Windows configures again only when an option, the commit, a tag, a file
-name, the presets or the environment changed.
+A run with `-TestNames` links and audits the client only when a named test uses it (`CLIENT` in the rules' `test`
+statement), and says so when it does not. A `-KeepIntermediates` run compiles only what changed; an object that compiles
+to the same bytes keeps its time, so nothing that reads it runs again.
+
+A full `-Test` run starts each test once every test program is built, while the client's link (most of the run) still
+goes on, and runs the tests that use the client after it. `-Test -SkipClient` is the quick test-only run: it builds
+neither the client nor its objects and needs no client in the build directory; without one, the tests that use the
+client do not run (it names them), and naming one of them with `-TestNames` is an error.
 
 ### Windows
 
 - [Building from source](README.md#building-from-source) lists what to install: two Build Tools components (import
-  `.vsconfig`; no IDE and no developer shell), CMake and Ninja (`winget install Kitware.CMake Ninja-build.Ninja`), Python.
-- Close MaiCord before rebuilding. If it is running from the build directory (`..\MaiCord-build\Release`), add `-SkipClient`
-  to a `-Test` run; otherwise the script refuses to rebuild over it.
+  `.vsconfig`; no IDE and no developer shell) and Python. The first run fetches the pinned toolchain (curl and tar, which
+  Windows has) and compiles the build tool.
+- Close MaiCord before rebuilding. The tool never replaces a `MaiCord.exe` that runs from the build directory
+  (`..\MaiCord-build\Release`): a `-Test` run then uses it as with `-SkipClient`, any other run stops.
 - A local build numbers itself from git as CI numbers master builds
   ([client configuration](tools/release/README.md#client-configuration)), so the updater never offers it an older build, and
   nothing is installed until you choose **Restart to update**. `-NoUpdater` builds a client that never checks for or downloads
@@ -47,21 +54,51 @@ name, the presets or the environment changed.
 
 ### Linux
 
-- [Building from source](README.md#building-from-source) lists what to install; `tools/install_linux_toolchain.sh` does it
-  on Debian and Ubuntu (`--tests` adds what the suite uses, `--integration` what the integration scripts use).
+- [Building from source](README.md#building-from-source) lists what to install; `sh tools/build.sh --install` does it on
+  Debian and Ubuntu (`--install tests` adds what the suite uses, `--install integration` what the integration scripts use).
 - Older hosts (Ubuntu 22.04, Debian 12) build with a stock LLVM, as distribution packages do:
-  `MAICORD_LLVM_MAJOR=23 tools/build_linux.sh --llvm-bin /usr/lib/llvm-23/bin` (apt.llvm.org's clang 23).
+  `MAICORD_LLVM_MAJOR=23 sh tools/build.sh --llvm-bin /usr/lib/llvm-23/bin` (apt.llvm.org's clang 23).
 - The build directory is `~/mc-build` (`MAICORD_LINUX_BUILD`); a checkout on a Windows or network mount is rsynced to `~/mc`
   (`MAICORD_LINUX_SOURCE`) first. From Windows, run the script in WSL:
-  `wsl -d Ubuntu-Preview --cd <checkout> -- bash -l tools/build_linux.sh --test`.
+  `wsl -d Ubuntu-Preview --cd <checkout> -- sh tools/build.sh --test`.
+
+### Android
+
+`tools\build.cmd -Android` builds `libmaicord.so` for arm64-v8a (Android 13, API 33) into `..\MaiCord-build\Android`
+(target names build other targets, such as `MaiCordCryptoTests`). It needs an LLVM with the AArch64 target and ld.lld
+(`-LlvmBin DIR` or `MAICORD_LLVM_BIN`; the pinned llvm-pe release has both). No NDK sysroot is linked: the image links
+against stub libraries made from `src/core/android/imports.txt`, and
+`python tools/check_android_abi.py [--ndk DIR]` compares MaiCord's declarations of those imports, the AArch64 system
+call numbers, the kernel constants and the shared structures with the NDK's headers.
+
+`-Test` also builds the Android tests (`rules/android.txt`) and runs each over adb on the device or emulator it reaches
+(`ANDROID_SERIAL` picks one), in `/data/local/tmp/maicord-tests`. A test executable starts at
+`tests/support/test_start_android.cpp`: Bionic's linker has already run libc's constructors. The image of such a build
+has the test hooks; the next build without `-Test` builds it again. On the API 37 x86_64 emulator image (`mc37`) the
+arm64 tests run under translation.
+
+The same run packs `MaiCord.apk` beside the image: the manifest and resources of `android/` (aapt2), the adapter's
+`classes.dex` (`android/java`, javac and d8) and the image stored and 16 KiB aligned, written and signed with scheme v2
+by `tools/pack_apk.java` with a debug key made once in `..\MaiCord-build\Android\apk`. The APK trusts the system's
+certificate authorities alone: a `networkSecurityConfig`, `<trust-anchors>` or `<certificates>` in `android/` stops the
+run. It needs the Android SDK (`ANDROID_HOME`, else `C:\Android`: build-tools and `platforms\android-36`) and a JDK on
+PATH. Its `versionName` is the build's version and its `versionCode` the updater's number of it
+(`MAICORD_UPDATE_VERSION`, else the checkout's tags, as on the desktop:
+[`tools/release/README.md`](tools/release/README.md)), so a newer build installs over an older one.
+`python tools/check_android_apk.py APK` checks the budget (8,000,000 bytes), the library's data at 16 KiB with
+everything else in the gap before it, and its one initializer; CI runs it with the ABI check. A release is signed
+with the release key by `tools/release/sign_android.ps1`, never with the debug key. `adb install -r
+..\MaiCord-build\Android\MaiCord.apk` puts it on a device or
+the emulator. The client's start and loop on Android are in [`src/app/android`](src/app/android/README.md), the window
+backend in [`src/platform/window/android`](src/platform/window/android/README.md).
 
 ### Toolchain
 
 Both systems build with LLVM 24 from the [maj113/llvm-pe](https://github.com/maj113/llvm-pe/releases) release pinned in
-`tools/llvm_toolchain.json`. The build downloads and checks it on first use, and CI fetches the same pin. Another LLVM:
-`-LlvmBin DIR` / `--llvm-bin DIR` or `MAICORD_LLVM_BIN`, and on Linux `MAICORD_LLVM_MAJOR` for a major other than 24. A
-stock LLVM builds a bigger client. [tools/README.md](tools/README.md#the-llvm-toolchain) has the cache, the contents of a
-toolchain release, a new pin and the Windows build environment.
+`tools/llvm_toolchain.json`. The first run of `tools\build.cmd` or `tools/build.sh` downloads and checks it, and CI caches
+the same pin. Another LLVM: `-LlvmBin DIR` or `MAICORD_LLVM_BIN`, and on Linux `MAICORD_LLVM_MAJOR` for a major other than
+24. A stock LLVM builds a bigger client. [tools/README.md](tools/README.md#the-llvm-toolchain) has the cache, the contents
+of a toolchain release and a new pin.
 
 ### Test hooks and the fake Discord
 
@@ -69,7 +106,7 @@ toolchain release, a new pin and the Windows build environment.
   shipped client compiles it away. `--test` on Linux and `-TestHooks` on Windows define `MAICORD_TEST_HOOKS`; such an image
   carries a marker string that `tools/audit_image.py --no-test-hooks` rejects (run when a client without hooks links, and by
   `packaging/build_tarball.py`). Ship, package and measure size only from a build without them.
-- `.\tools\build.ps1 -TestHooks` builds the Windows client alone with the hooks, in place of the shipping client.
+- `tools\build.cmd -TestHooks` builds the Windows client alone with the hooks, in place of the shipping client.
   `tools\run_fake_server_client.ps1 [-Executable PATH] [-World DIR]` runs it against `tools/fake_discord_server.py` with a
   private profile and no account (sign in with any e-mail and password; `-Stop` ends both; redirect its output to a file, not
   a pipe). On Linux `tools/test_discord_wayland.sh --binary <client> STEP...` does the same on headless sway.
@@ -85,7 +122,6 @@ Overrides a user or an operator may want are not hooks: every build reads them, 
 | `MAICORD_VAAPI=off`, `MAICORD_VAAPI_DEVICE=/dev/dri/renderD128` | Linux | Disable VA-API hardware decode; pick the render node |
 | `MAICORD_SECRET_SERVICE=off` | Linux | Keep the master key in the 0600 key file instead of the Secret Service |
 | `MAICORD_NOTIFICATION_BACKEND=portal\|direct` | Linux | Force the notification route |
-| `MAICORD_SPELLCHECK_BACKEND=hunspell\|enchant` | Linux | Force the spell-check library |
 | `MAICORD_PLUGIN_DEV`, `MAICORD_EFFECT_DEV` | both | Developer Mode folders |
 | `MAICORD_FPS_TITLE=1` | both | Frame rate in the window title |
 | `MAICORD_OPUS_VECTORS=DIR` | both | Runs `maicord_opus_conformance` (else skipped): `DIR` is `opus_newvectors` from [opus_testvectors-rfc8251.tar.gz](https://opus-codec.org/docs/opus_testvectors-rfc8251.tar.gz). Run it for every change to the Opus decoder: `-Test -TestNames maicord_opus_conformance` (`--test --test-names` on Linux) |
@@ -95,6 +131,8 @@ Overrides a user or an operator may want are not hooks: every build reads them, 
 Tests that need an environment the suite cannot assume (a compositor, a sound server, namespaces) are registered disabled and
 run through their script, which sets the opt-in variable at configure time (`MAICORD_WAYLAND_INTEGRATION`,
 `MAICORD_PULSE_INTEGRATION`, `MAICORD_SPEECHD_INTEGRATION`, `MAICORD_FAKE_DISCORD_INTEGRATION`); status 77 is a skip.
+Such a test, and any other opt-in test run by name (`maicord_opus_conformance`), has the label `integration`: it keeps
+its own `TIMEOUT`, where every other test stops at 20 s (`-TestTimeoutScale` multiplies both).
 `tools/test_linux_integration.sh` runs the CI set; [tools/README.md](tools/README.md#linux-integration-runs) lists the others.
 
 ### CI
@@ -105,64 +143,59 @@ run through their script, which sets the opt-in variable at configure time (`MAI
 `MAICORD_LINUX_INTEGRATION_BLOCKING` is `true`); `distros` runs the portable tests in glibc and musl distribution containers
 (`tools/test_linux_distros.sh --list`).
 
-- To reproduce a distribution in WSL: build with `tools/build_linux.sh --test --keep-intermediates`, install podman, run
+- To reproduce a distribution in WSL: build with `sh tools/build.sh --test --keep-intermediates`, install podman, run
   `sudo mount --make-rshared /`, then `tools/test_linux_distros.sh --build ~/mc-build debian-12`.
 - A test that belongs in the portable set is added to `tools/linux_portable_tests.txt`. It must hold on any host: no
-  installed-package assumptions, no `MAICORD_TEST_FONT_SET` or `MAICORD_TEST_SPELL_SET`, skips return 77.
+  installed-package assumptions, no `MAICORD_TEST_FONT_SET`, skips return 77.
 - Validate workflow changes with `actionlint` and `zizmor`, at the versions `workflow-lint.yml` pins (it runs both on every
   change under `.github`). Keep actions pinned by SHA, permissions minimal and concurrency as it is.
-- Jobs use the Python of the hosted images (`windows-2025`, `ubuntu-24.04`), and the Windows jobs also use the image's
-  CMake and Ninja. Do not add `actions/setup-python` or pip packages to a job that builds or ships.
+- Jobs use the Python of the hosted images (`windows-2025`, `ubuntu-24.04`). Do not add `actions/setup-python` or pip
+  packages to a job that builds or ships.
 
 ## Build files
 
-`CMakeLists.txt` includes the modules in `cmake/`:
+`rules/build.txt` describes the rules that `tools/build.cpp` reads (statements, tags, patterns) and includes the others:
 
-| Module | Contents |
+| File | Contents |
 | --- | --- |
-| `build_contract.cmake` | The compiler and linker contract, `maicord_library()`, `maicord_program()` |
-| `packed_data.cmake`, `generated_sources.cmake` | Generated inputs: the packed UI data (`tools/pack_*.py`), the Windows shaders (`maicord_shader()`) and sounds, the Linux GLSL shader pack and Wayland bindings |
-| `libraries.cmake`, `windows_libraries.cmake`, `linux_libraries.cmake` | The static libraries both clients link (a source prefixed `windows:` or `linux:` belongs to that system only) and those one system builds |
-| `client.cmake`, `update_config.cmake`, `runtime_assets.cmake` | The client, its updater identity, the image audit, the source rules (`tools/check_source_rules.py`), and the licenses and fonts beside the executable |
-| `size_policy.cmake` | The one list of size-compiled sources, Windows and Linux paths side by side |
-| `tests.cmake`, `test_support.cmake`, `test_registry.cmake` | The test configuration, its helpers, and every test executable and CTest case |
-| `perf_probe.cmake`, `build_outputs.cmake` | Windows only: the perf probe, the cleanup's list of build products |
+| `build.txt` | The compiler and linker contract, the optimisation tiers and the order of the other files |
+| `generated.txt` | Generated inputs: the packed UI data (`tools/pack_*.py`), the Windows shaders and sounds, the GLSL shader pack (Linux and Android) and the Wayland bindings |
+| `libraries.txt`, `windows.txt`, `linux.txt`, `android.txt` | The static libraries the clients share (a source prefixed `windows:`, `linux:`, `android:` or `linux,android:` belongs to those systems only) and those one system builds, with that system's client |
+| `client.txt` | The Windows client, its updater identity, the image audit, the source rules (`tools/check_source_rules.py`), and the licenses and fonts beside the executable |
+| `size_policy.txt` | The one list of size-compiled sources, Windows and Linux paths side by side (Android takes the Linux policy) |
+| `tests.txt`, `linux_tests.txt` | Every test program and case of each system |
 
-- Source order in the library files is the archive member order: append new files instead of re-sorting the lists.
-- **Size.** `size_policy.cmake` sets the optimisation level per source: on Linux a new `src/app` unit is size-compiled by
+- Source order in the library statements is the archive member order: append new files instead of re-sorting the lists.
+- **Size.** `size_policy.txt` sets the optimisation level per source: on Linux a new `src/app` unit is size-compiled by
   default, and any other new `src` unit compiles `-Os` instead of `-O2` unless that file's list of hot code names it. A unit
   goes on that list only for a measurement (instructions and best-of-five wall time at both levels) that shows `-Os` more than
   2% slower; record the method and the numbers in the file.
-- A generated input listed as a source (or `OBJECT_DEPENDS`) of `MaiCord` holds back every object of the client until its
-  generator has run: link such inputs through an object library, like `maicord_client_resources`.
 
 ### Registering tests
 
-```cmake
-maicord_test(MaiCordFooTests ENTRY maicord_foo_tests_entry
-    SOURCES tests/foo.cpp
-    LIBS maicord_core kernel32
-    TIMEOUT 10
-    TEST maicord_foo)
+```
+program MaiCordFooTests TEST tests/ foo
+    ENTRY maicord_foo_tests_entry LIBS maicord_core kernel32
+test MaiCordFooTests TIMEOUT 10 CASE maicord_foo
 ```
 
-- A test is one `maicord_test()` call in `cmake/test_registry.cmake`; more cases on the same executable use
-  `maicord_add_tests()`. A test keeps one name, labels and sources everywhere it runs; a platform difference inside one is an
-  `#if` in the test.
-- Both systems register it unless `ONLY WINDOWS` or `ONLY LINUX` names one: a test of code one system builds, or a fixture
-  that calls Windows API directly (BCrypt, Winsock, GDI, UI Automation, the registry, a real window). After `WINDOWS` or
-  `LINUX` the arguments belong to that system until the next `WINDOWS`, `LINUX` or `BOTH` (or the test properties); the
-  Windows import libraries (`kernel32`, `user32`, ...) in `LIBS` are dropped on Linux.
-- Tests link non-LTO copies of the shipping libraries: list a library in `LIBS`, never in `DEPENDS`, which would build the
-  shipping one too. On Windows `tests/` sources compile at `-O1` but for the pixel-heavy ones `cmake/tests.cmake` lists (code
-  from `src/` stays `-O3`; Linux compiles both at `-O2`).
-- Small tests share an executable with `BUNDLE <name>`, which needs no `LIBS`: `maicord_test_bundle()` at the top of
-  `test_registry.cmake` declares the executable's libraries and include directories (add what a new member needs there). Each
-  case runs its own entry symbol (`MAICORD_TEST_ENTRY`), so a bundled test must not define symbols another member or library
-  defines.
-- Application and UI fixtures that need no Win32 window run on Linux over the headless window
-  (`maicord_linux_app_test_libs`); `tests/support/win32_test_compat.hpp` supplies the few Win32 file, console and process
-  calls shared tests make, for tests only.
+- A test is a `program ... TEST` statement and one `test` statement per set of cases in `rules/tests.txt` (Windows) and
+  `rules/linux_tests.txt` (Linux). A test keeps one name, labels and sources on every system it runs on; a platform
+  difference inside one is an `#if` in the test. A test of code one system builds, or a fixture that calls Windows API
+  directly (BCrypt, Winsock, GDI, UI Automation, the registry, a real window), is in that system's file alone.
+- `test` takes `TIMEOUT s`, `SKIP status`, `LOCK name`, `LABELS ...`, `ENV NAME=value...`, `DEPENDS target...`, `CLIENT`
+  (the case uses the client), `DISABLED VARIABLE` (it runs only when the variable is set) and then `CASE name argument...`
+  for each case.
+- Tests link non-LTO copies of the shipping libraries (`TEST`): list a library in `LIBS`, the whole link line in order.
+  On Windows `tests/` sources compile at `-O1` but for the pixel-heavy ones the end of `rules/tests.txt` lists (code from
+  `src/` keeps its shipping `-O3`; Linux compiles both at `-O2`). The `src/` sources the client compiles for size (`-Oz`,
+  `rules/size_policy.txt`) compile at `-O0` in the tests.
+- Small tests share a program: a `bundle` statement lists the members' sources, libraries and include directories (add
+  what a new member needs there), and each case runs its own entry symbol (`test BUNDLE ENTRY symbol CASE ...`), so a
+  bundled test must not define symbols another member or library defines.
+- Application and UI fixtures that need no Win32 window run on Linux over the headless window;
+  `tests/support/win32_test_compat.hpp` supplies the few Win32 file, console and process calls shared tests make, for tests
+  only.
 - Tests live in `tests/<module>/<folder>/`, mirroring the code under test, with shared helpers in `tests/support/` and data in
   `tests/fixtures/`. A test or probe too large for one file is split beside itself into `<stem>_<part>.cpp` files that share a
   private `<stem>_internal.hpp`; the core suite's cases live in the `core_*.cpp` parts listed in
@@ -188,7 +221,7 @@ src/media/         decoders: image, video, audio, containers, compression
 src/platform/      per-system services (table below)
 tests/             unit tests mirroring src/, shared support/, fixtures/, generated/ data and integration/ probes
 samples/           example plugins and background effects
-cmake/, config/    build modules; application manifest and resource scripts
+rules/, config/    build rules; application manifest and resource scripts
 tools/             build scripts, PE and ELF audits, QA scripts, perf harness, release scripts, the maicord-plugin tool
 packaging/         Linux packages, AppImage, installer and repositories
 third_party/       Lucide icons, Wayland protocol XML
@@ -205,16 +238,16 @@ with the area's design and test notes.
 | Files, threads, waits, processes, text, paths, local time | `os/*.hpp` | inline forwarders, `os/windows/*.inl` | [`src/os/linux`](src/os/linux/README.md) |
 | Memory, app paths, environment, images, resources, clock, libraries | `core/{virtual_memory,heap,data_path,module,resource,time,shared_library}.hpp` | | [`src/core/linux`](src/core/linux/README.md): runtime, libc and ELF contract |
 | Sockets, I/O loop | `platform/net` | completion ports | io_uring, [`src/platform/net/linux`](src/platform/net/linux/README.md) |
-| Window service | `platform/window/{window,event,key,pump}.hpp` | `src/platform/window/win32`; glue `src/app/windows` | [`src/platform/window/wayland`](src/platform/window/wayland/README.md) ([`third_party/wayland`](third_party/wayland/README.md)); glue `src/app/linux` |
+| Window service | `platform/window/{window,event,key,pump}.hpp` | `src/platform/window/win32`; glue `src/app/windows` | [`src/platform/window/wayland`](src/platform/window/wayland/README.md) ([`third_party/wayland`](third_party/wayland/README.md)); glue `src/app/linux`. Android: [`src/platform/window/android`](src/platform/window/android/README.md), glue `src/app/android` |
 | GPU | `gpu/api.hpp` | Direct3D 11, `src/gpu/d3d11` | OpenGL ES 3.1 over EGL, [`src/gpu/gles`](src/gpu/gles/README.md) |
 | Client shaders | | HLSL, `src/render/shaders` | GLSL ES 3.10 twins packed with Python, [`src/render/shaders/gles`](src/render/shaders/gles/README.md); only plugin effects use DXC and SPIRV-Cross |
 | Renderer, effects, Lottie geometry | [`src/render`](src/render/README.md), shared | | |
 | Text input | `ui/text/secure_text_store.hpp` | TSF | text-input-v3, `src/ui/text/linux` |
 | Audio, speech | `platform/audio` | WASAPI, SAPI; in-house AAC | [`src/platform/audio`](src/platform/audio/README.md): `pulse`, `speechd`; in-house AAC |
-| Video decode | `platform/decode/gpu_stream_decoder.hpp` | DXVA | [`src/platform/decode`](src/platform/decode/README.md): `vaapi`, `software`, `linux` |
+| Video decode | `platform/decode/gpu_stream_decoder.hpp` | DXVA | [`src/platform/decode`](src/platform/decode/README.md): `vaapi`, `software`, `linux`; Android: AMediaCodec, `android` |
 | Go Live encode | `platform/encode/gpu_stream_encoder.hpp` | Media Foundation hardware transforms | VA-API, [`src/platform/encode`](src/platform/encode/README.md) |
 | Go Live capture | `platform/capture/screen_capture.hpp`, `platform/audio/stream_audio.hpp` | Windows.Graphics.Capture, DXGI Desktop Duplication, WASAPI process loopback | ScreenCast portal and PipeWire, [`src/platform/capture`](src/platform/capture/README.md) |
-| Crypto, TLS | `platform/crypto`, `platform/net` | CNG, SChannel; AES-GCM and ChaCha20-Poly1305 in-house | system OpenSSL 3 or 4, `src/platform/crypto/openssl`; AES-GCM in-house |
+| Crypto, TLS | `platform/crypto`, `platform/net` | CNG, SChannel; AES-GCM and ChaCha20-Poly1305 in-house | system OpenSSL 3 or 4, `src/platform/crypto/openssl`; AES-GCM in-house. Android: Conscrypt through JNI, [`src/platform/crypto/android`](src/platform/crypto/android/README.md) |
 | Desktop: shell open, notifications, spell checker, security keys | `platform/desktop` | | [`src/platform/desktop`](src/platform/desktop/README.md) over the in-house D-Bus client, [`src/platform/dbus`](src/platform/dbus/README.md) |
 | Accessibility | | UI Automation, `src/platform/uia` | AT-SPI, [`src/platform/atspi`](src/platform/atspi/README.md) |
 | System fonts | `platform/font` | GDI | fontconfig, [`src/platform/font`](src/platform/font/README.md) |
@@ -222,6 +255,12 @@ with the area's design and test notes.
 | Plugin loader, catalog | [`src/app/plugins`](src/app/plugins/README.md) | PE | ELF |
 | Client entry, identity, updater, OS text | `src/app/shell`, `src/app/update` | `src/app/windows` | [`src/app/linux`](src/app/linux/README.md), `src/app/update/linux` |
 | Packaging, release | | [`tools/release`](tools/release/README.md) | [`packaging`](packaging/README.md) |
+
+Android (`rules/android.txt`) builds the Linux sources where they are pure or need only the kernel, and its own
+backends beside them: system fonts from `fonts.xml` (`src/platform/font/android`), AAudio (`src/platform/audio/android`),
+the clipboard, links and notifications over JNI (`src/platform/desktop/android`), video decode through AMediaCodec
+(`src/platform/decode/android`). D-Bus, AT-SPI, fontconfig, PulseAudio, VA-API and PipeWire are not built; a seam that needs
+the Java adapter (file picker, capture, speech) reports unavailable.
 
 - A Windows forwarder must compile to the same code as the Win32 call it replaces.
 - Shared code never calls `VirtualAlloc` or `HeapAlloc`: page-granular memory is `pages_*`, heap blocks are
@@ -307,8 +346,9 @@ with the area's design and test notes.
   `log_u64` per value, and keep user names, paths and account ids out of it. The log is `maicord.log` in
   `%LOCALAPPDATA%\MaiCord\logs` or `$XDG_STATE_HOME/maicord/logs` (at 16 MiB it moves to `maicord.previous.log`);
   `core/log.hpp` documents the line format, `src/app/shell/startup_record.hpp` each session's `[start]` record,
-  `memory_summary.hpp` the `[memory] summary` line and `protocol/media/embed_player.hpp` the `[media] playback_quality`
-  line of a YouTube playback start (with Developer Mode on, a `playback_format` line for each offered format follows it).
+  `memory_summary.hpp` the `[memory] summary` line (and Android's per-surface `[memory] gpu` line) and
+  `protocol/media/embed_player.hpp` the `[media] playback_quality` line of a YouTube playback start (with Developer
+  Mode on, a `playback_format` line for each offered format follows it).
   A `[media] audio_fallback from=opus to=aac` line follows when the client cannot read the WebM file of the Opus
   format and plays the AAC format of the same list.
 - **Source layout.** Each module (`app`, `ui`, `render`, `gpu`, `protocol`, `model`, `text`, `media`, `platform`) is split
