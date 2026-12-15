@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The launch theme: the splash and the window behind the first frame have the colour of that frame, so the splash goes
+     without a visible change (the splash takes the window background's colour when the theme sets no
+     windowSplashScreenBackground); the brand tile's colours for the icon. -->
+<resources>
+    <color name="background">#FF2A2A2E</color>
+    <color name="brand">#FF8B5CF6</color>
+    <style name="Launch" parent="@android:style/Theme.DeviceDefault.NoActionBar">
+        <item name="android:windowBackground">@color/background</item>
+    </style>
+</resources>

@@ -1,0 +1,190 @@
+# The Android build (tools/build.cmd -Android): libmaicord.so for arm64-v8a, which NativeActivity loads (the manifest's
+# android.app.lib_name "maicord"), and MaiCord.apk beside it in ../MaiCord-build/Android. Its platform layers are
+# src/core/android, the Linux sources Android shares (the android: and linux,android: entries of libraries.txt) and the
+# backends below. The network layer: the completion-port model on epoll (an app may not use io_uring) with the Linux
+# sources it shares (addresses, datagrams, the getaddrinfo pool, files, loopback sockets) and the shared TLS stream.
+library maicord_net src/platform/net/ linux/address android/network linux/datagram linux/resolver linux/file
+    linux/socket tls_stream worker
+# The platform crypto and the TLS client over the platform's Conscrypt through JNI (src/platform/crypto/android: the
+# SSLEngine, MessageDigest, Mac, KeyFactory/KeyAgreement/Signature, KeyPairGenerator/Cipher and the Android Keystore
+# behind the user-bound secrets), with the random bytes and the secure buffer of the Linux build. aes_gcm.cpp and
+# xchacha20_poly1305.cpp are the in-house ciphers Windows also compiles: they run per media frame and voice packet.
+library maicord_crypto src/platform/ crypto/aes_gcm crypto/xchacha20_poly1305 crypto/linux/random
+    crypto/linux/secure_buffer crypto/android/java crypto/android/keystore crypto/android/kdf_sha256
+    crypto/android/hash_stream crypto/android/p256 crypto/android/remote_auth_crypto net/android/tls_client
+# The OpenGL ES backend of the Linux build over Android's EGL: surface.cpp's Android branch makes its EGL window surface
+# on the activity's ANativeWindow, which comes and goes with the activity.
+library maicord_gpu_gles src/gpu/gles/ loader device resources draw surface sync video_planes INCLUDES src
+library maicord_gpu_gles_shaders src/gpu/gles/shader_pack INCLUDES src ${generated}
+library maicord_gpu_gles_video src/gpu/gles/video_frame INCLUDES src
+# The window backend (src/platform/window/android): the activity's window, input queue, Choreographer frames.
+library maicord_window_android src/platform/window/android/ window input pump frame
+# What the shell asks the system for: the time zone, links through ACTION_VIEW intents (Custom Tabs for the web), the
+# clipboard (text and content URIs) through ClipboardManager and finished saves through DownloadManager
+# (src/platform/desktop/android, over JNI), with the PNG encoder of Copy Image that the application also uses. No spell
+# checker: Hunspell and Enchant are absent, and the keyboard checks spelling.
+library maicord_desktop_system src/platform/desktop/ linux/timezone android/shell_open android/clipboard clipboard_image
+    android/download
+# The system font locator: fonts.xml and /system/fonts (src/platform/font/android), and the default families.
+library maicord_font_system src/platform/font/ android/system_font_locator android/font_configuration
+    linux/default_fonts
+library maicord_text_catalog src/ui/text/native_text_catalog
+library maicord_text_system src/ui/ text/text text/native_text_candidate media/emoji_presentation theme/styles
+# Colour bitmap glyphs (CBLC/CBDT): Noto Color Emoji of AOSP and the vendors that ship that format.
+library maicord_font_color src/text/opentype/ cbdt_font bitmap_color_raster
+library maicord_render_colr_paint src/render/effects/colr_paint
+library maicord_effect_host src/ render/d3d11/effect_renderer render/d3d11/effect_inputs app/packages/mcfx
+    app/packages/link
+library maicord_theme src/ui/theme/theme
+# The audio backend (src/platform/audio/android, behind include/maicord/platform/audio): AAudio streams for voice output
+# and capture, media and notification sounds; media_audio_ring.cpp and notification_audio_mixer.cpp are the
+# transport-free halves every system shares. Text to speech needs the Java adapter and reports itself unavailable.
+library maicord_audio_aaudio src/platform/audio/ android/voice_audio_output android/voice_audio_capture media_audio_ring
+    android/media_audio notification_audio_mixer android/notification_audio android/speech
+# Video decoding (src/platform/decode/android): AMediaCodec decoders chosen per codec at run time, rendering into image
+# readers whose hardware buffers the OpenGL ES backend samples, under the shared stream queue and movie plumbing.
+library maicord_video_decode src/platform/decode/ gpu_stream_decoder android/codec android/stream mp4_decoder
+    android/movie h264_gpu_configuration
+library maicord_app_net src/app/net/ file_persistence rest_client rest_client_transaction rest_client_trace
+    rest_client_worker cdn_client https_file_upload https_file_download signed_out_session src/app/gateway/ client
+    client_storage client_transport client_outputs client_session src/platform/desktop/ staged_file src/app/account/
+    account_logout client_session_metadata user_client_configuration android/client_identity
+library maicord_app_update src/app/ update/manifest update/artifact update/acceptance update/fetch update/https
+    update/service update/changelog account/login/acceptance_record update/android/package update/android/install
+library maicord_app_packages src/app/packages/ link mcfx install
+library maicord_app_catalog_index src/app/plugins/catalog_index
+# The application proper, as on Linux: every unit of src/app the libraries above do not hold, but the shell, the entries,
+# the window glue (src/app/android is the client's own) and the other systems' units. src/app/android/accessibility.cpp
+# replaces the AT-SPI host; src/platform/dbus/android/absent.cpp answers for the notification area, the launcher entry
+# and the single-instance guard as a session without a bus. Out under __ANDROID__: game detection, Registered Games, the
+# composer's misspelling marks, the taskbar badge and the plugin runtime (a plugin is an x86-64 image;
+# src/app/plugins/android/absent.cpp answers for it). The effect and theme catalog stays. The desktop integration:
+# launch and link parsing, notifications, the documents and photo pickers and the Download folder; the services that
+# need more of the Java adapter (eyedropper, security keys) report themselves unavailable.
+library maicord_app_client src/app/**.cpp src/app/plugins/ catalog_app catalog_service catalog_state catalog_worker
+    dev_console http pipeline_host src/platform/desktop/ integration android/integration browser_sign_in_launcher
+    android/notifications linux/notification_identity android/unavailable android/file_picker android/upload_image
+    android/upload_video src/ platform/dbus/android/absent model/chat/message_reconcile EXCLUDE
+    src/app/{shell,windows,linux,android,update/linux,account/linux,accessibility/linux}/**
+    src/app/accessibility/accessibility src/app/update/package
+    src/app/account/{game_detection,game_detection_system,detectable_list}.cpp src/app/chat/composer/spellcheck
+    src/app/notifications/taskbar_attention src/app/plugins/*.cpp maicord_app_net maicord_app_update
+    maicord_app_packages maicord_app_catalog_index
+# The secure text field; the Linux text store drives the window backend's text input (the soft keyboard).
+library maicord_ui_secure_text src/ui/text/ secure_edit secure_edit_history secure_edit_target linux/secure_text_store
+# The stub libraries: one for each Bionic or NDK library in src/core/android/imports.txt, defining the names the image
+# imports from it. The image links against them and the dynamic linker maps the device's libraries, so the link needs no
+# NDK sysroot (as the Linux libc stub).
+stubs src/core/android/imports.txt ${tree}/android-stubs RUN ${cc} ${target} -shared -O0 -nostdlib -nostdinc
+    -fuse-ld=lld -fno-asynchronous-unwind-tables -Wl,--build-id=none
+# The link contract: -z relro and -z noexecstack are ld.lld's defaults. DT_RELR (Bionic applies it from API level 30),
+# 16 KiB pages, only the GNU hash table, no unused DT_NEEDED, no check of the merged LTO module. The functions of a start
+# lead .text in the order of their first call (android_startup.order): ~100 pages of code instead of ~270. The machine
+# outliner runs twice; the fork adds shared prologues and epilogues and IPRA. No .comment (discard_comment.ld).
+link ${target} -fuse-ld=lld -nostdlib -Xlinker -z -Xlinker now -Xlinker -z -Xlinker max-page-size=16384 -Xlinker
+    --hash-style=gnu -Xlinker --build-id=none -Xlinker --gc-sections -Xlinker --icf=all -Xlinker -O2 -Xlinker
+    --disable-verify -Xlinker --pack-dyn-relocs=relr -Xlinker --no-undefined -Xlinker --as-needed
+    -Xlinker -T -Xlinker ${source}/rules/discard_comment.ld @${source}/rules/discard_comment.ld
+    -L${tree}/android-stubs ${stub_libs}
+    @${stub_files} -Xlinker --symbol-ordering-file=${source}/rules/android_startup.order
+    @${source}/rules/android_startup.order -Xlinker --no-warn-symbol-ordering -Xlinker --mllvm=-enable-machine-outliner
+    -Xlinker --mllvm=-machine-outliner-reruns=1 fork:-Wl,--mllvm=${android_fork} fork:-Xlinker
+    fork:--lto-cg-threads=${codegen_threads}
+# The image: the application's shell over the libraries, with the activity's entry and lifecycle, the window glue, Stay
+# connected and the calls of src/app/android. It exports ANativeActivity_onCreate alone and has no symbol table, no
+# caption bar, title bar tabs or program icon. --option startup_trace builds the never-shipped image that records the
+# order of a start's first calls (tools/android_startup_trace.cpp, tools/android_startup_order.py).
+flags startup_trace:-finstrument-functions-after-inlining
+program MaiCord SHARED src/app/shell/*.cpp src/app/android/ entry platform_window accessibility touch touch_shell
+    touch_messages touch_viewer touch_text stay_connected adapter autofill call share picker_keyboard media_sheet
+    system_settings qr_scanner in_app_notice permissions startup_trace:${source}/tools/android_startup_trace.cpp OUTPUT
+    libmaicord EXCLUDE src/app/shell/{caption,tabs,app_icon}.cpp LINK !startup_trace:-Xlinker !startup_trace:--strip-all
+    LIBS maicord_app_client maicord_touch_shell maicord_motion maicord_qr maicord_nodeinfo maicord_ui_secure_text
+    maicord_ui maicord_text_system maicord_text_catalog maicord_font_system maicord_font maicord_font_color
+    maicord_theme maicord_unicode maicord_renderer maicord_atlas_gpu maicord_render_colr_paint maicord_paint_program
+    maicord_render_core maicord_effect_host maicord_gpu_gles_video maicord_gpu_gles_shaders maicord_gpu_gles
+    maicord_window_android maicord_audio_aaudio maicord_aac_decoder maicord_video_decode maicord_desktop_system
+    maicord_model maicord_protocol maicord_voice_encoder maicord_media_core maicord_media_codec maicord_compression
+    maicord_crypto maicord_net maicord_capture maicord_video_encode maicord_core maicord_app_update maicord_app_packages
+    maicord_app_net maicord_desktop_system maicord_net maicord_app_catalog_index maicord_protocol maicord_edit_history
+    maicord_crypto maicord_theme maicord_font maicord_unicode maicord_media_core maicord_vector_geometry
+    maicord_gpu_gles maicord_media_codec maicord_compression maicord_core
+# The text the image shows names no other system: no Windows, Linux or desktop wording.
+check MaiCord RUN ${python} -B ${source}/tools/check_linux_ui_text.py --android ${out}/libmaicord.so
+# The crypto and TLS tests on a device (tests/platform/crypto/crypto_tests_android.cpp): a NativeActivity library of
+# their own, built only when named (tests/platform/crypto/run_crypto_tests_android.py packs it).
+program MaiCordCryptoTests SHARED tests/platform/ crypto/crypto_tests_android crypto/crypto_vectors
+    crypto/remote_auth_crypto_linux net/tls_client_android OUTPUT libmaicord_crypto_tests LIBS maicord_crypto
+    maicord_core
+# The APK beside the image: the manifest and the resources of android/ (aapt2), classes.dex of android/java
+# (tools/pack_apk.java --dex: javac and d8 in one process), then tools/pack_apk.java zips and signs it (scheme v2) with
+# the debug key made once in ../MaiCord-build/Android/apk (tools/release/sign_android.ps1 signs releases). versionName is
+# the build's version, versionCode the updater's number of it. --no-xml-namespaces: the framework reads the attributes by
+# resource id. -XX:TieredStopAtLevel=1: a run of about a second ends before the optimizing JIT pays for itself.
+set apk ${tree}/apk
+set aapt2 ${android_build_tools}/aapt2
+set key ${out}/apk/debug.keystore
+# The key's password, pass:android (a word starting with "pass:" would read as a tag).
+set pass pass
+generate ${apk}/resources.zip FROM android/res/** RUN ${aapt2} compile --dir ${source}/android/res -o $out
+generate ${apk}/linked.apk FROM ${apk}/resources.zip android/AndroidManifest.xml ${android_platform} RUN ${aapt2} link
+    -o $out -I ${android_platform} --manifest ${source}/android/AndroidManifest.xml --min-sdk-version 33
+    --target-sdk-version 36 --version-code ${update_number} --version-name ${update_version} --no-xml-namespaces $in
+generate ${apk}/packer/PackApk.class FROM tools/pack_apk.java RUN javac --release 17 -d ${apk}/packer $in
+generate ${apk}/classes.dex FROM android/java/**.java DEPENDS ${apk}/packer/PackApk.class ${android_platform} RUN java
+    -XX:TieredStopAtLevel=1 -cp ${apk}/packer PackApk --dex ${android_build_tools}/lib/d8.jar ${android_platform} ${apk}
+    $inputs
+generate ${key} RUN =unless_exists $out keytool -genkeypair -keystore $out -storepass android -keypass android -alias
+    debug -keyalg EC -groupname secp256r1 -validity 10000 -dname "CN=MaiCord Debug"
+generate ${out}/MaiCord.apk FROM ${apk}/linked.apk ${apk}/classes.dex ${out}/libmaicord.so ${key} DEPENDS
+    ${apk}/packer/PackApk.class ${tree}/identity.stamp RUN java -cp ${apk}/packer PackApk $inputs ${pass}:android $out
+# The Android tests (--test): executables that tests/support/test_start_android.cpp starts, each running its ENTRY,
+# linked into the tree and run one at a time on the device adb reaches (=android_test). A test build compiles the
+# test-only switches into the image too (build.txt): it is not a shipping build.
+objects maicord_test_start_android tests/support/ test_start test_start_android
+set test_runner =android_test
+set start OBJECTS maicord_test_start_android ENTRY
+set gles maicord_gpu_gles_video maicord_gpu_gles_shaders maicord_gpu_gles maicord_compression maicord_media_codec
+    maicord_core
+program MaiCordNetworkLoopTests tests/platform/net/network_loop ${start} maicord_network_loop_entry OUTPUT
+    tree/MaiCordNetworkLoopTests LIBS maicord_net maicord_core maicord_crypto
+program MaiCordClientIdentityAndroidTests tests/app/account/ client_identity_android src/
+    app/account/android/client_identity app/account/user_client_configuration app/net/file_persistence
+    platform/desktop/linux/timezone ${start} maicord_client_identity_android_entry OUTPUT
+    tree/MaiCordClientIdentityAndroidTests LIBS maicord_protocol maicord_compression maicord_core maicord_media_core
+program MaiCordPagesCommitTests tests/core/pages_commit ${start} maicord_pages_commit_entry OUTPUT
+    tree/MaiCordPagesCommitTests LIBS maicord_core
+program MaiCordSimdNeonTests tests/core/simd_neon ${start} maicord_simd_neon_entry OUTPUT tree/MaiCordSimdNeonTests LIBS
+    maicord_core
+program MaiCordThaiBreakAndroidTests tests/text/unicode/thai_break_android ${start} maicord_thai_break_android_entry
+    OUTPUT tree/MaiCordThaiBreakAndroidTests LIBS maicord_unicode maicord_compression maicord_core
+program MaiCordVideoStreamTests tests/platform/decode/video_stream_software ${start} maicord_video_stream_software_entry
+    OUTPUT tree/MaiCordVideoStreamTests LIBS maicord_video_decode ${gles}
+program MaiCordMp4DecoderTests tests/platform/decode/mp4_decoder_linux ${start} maicord_mp4_decoder_linux_entry OUTPUT
+    tree/MaiCordMp4DecoderTests LIBS maicord_video_decode maicord_aac_decoder ${gles}
+program MaiCordGpuUiQuadsTests tests/gpu/ui_quads ${start} maicord_gpu_ui_quads_entry OUTPUT tree/MaiCordGpuUiQuadsTests
+    LIBS ${gles}
+program MaiCordGpuGlyphsTests tests/gpu/glyphs ${start} maicord_gpu_glyphs_entry OUTPUT tree/MaiCordGpuGlyphsTests LIBS
+    maicord_atlas_gpu maicord_render_core ${gles}
+program MaiCordGpuMediaTests tests/gpu/media ${start} maicord_gpu_media_entry OUTPUT tree/MaiCordGpuMediaTests LIBS
+    ${gles}
+program MaiCordGpuSurfaceTrimTests tests/gpu/surface_trim_android ${start} maicord_gpu_surface_trim_entry OUTPUT
+    tree/MaiCordGpuSurfaceTrimTests LIBS ${gles}
+program MaiCordStreamEncoderAndroidTests tests/platform/encode/stream_encoder_android ${start}
+    maicord_stream_encoder_android_entry OUTPUT tree/MaiCordStreamEncoderAndroidTests LIBS maicord_video_encode
+    maicord_video_decode ${gles}
+program MaiCordCameraAndroidTests tests/platform/capture/camera_android ${start} maicord_camera_android_entry OUTPUT
+    tree/MaiCordCameraAndroidTests LIBS maicord_capture maicord_video_encode maicord_video_decode ${gles}
+test MaiCordNetworkLoopTests CASE MaiCordNetworkLoopTests
+test MaiCordClientIdentityAndroidTests CASE MaiCordClientIdentityAndroidTests
+test MaiCordPagesCommitTests CASE MaiCordPagesCommitTests
+test MaiCordSimdNeonTests CASE MaiCordSimdNeonTests
+test MaiCordThaiBreakAndroidTests CASE MaiCordThaiBreakAndroidTests
+test MaiCordVideoStreamTests CASE MaiCordVideoStreamTests
+test MaiCordMp4DecoderTests CASE MaiCordMp4DecoderTests
+test MaiCordGpuUiQuadsTests CASE MaiCordGpuUiQuadsTests
+test MaiCordGpuGlyphsTests CASE MaiCordGpuGlyphsTests
+test MaiCordGpuMediaTests CASE MaiCordGpuMediaTests
+test MaiCordGpuSurfaceTrimTests CASE MaiCordGpuSurfaceTrimTests
+test MaiCordStreamEncoderAndroidTests CASE MaiCordStreamEncoderAndroidTests
+test MaiCordCameraAndroidTests CASE MaiCordCameraAndroidTests

@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Direct share: the conversation shortcuts the notifications push carry this category, so the share sheet offers
+     each conversation, and a pick sends the share to MainActivity with the shortcut's id (src/app/android/share.cpp). -->
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <share-target android:targetClass="io.github.maj113.MaiCord.MainActivity">
+        <data android:mimeType="*/*" />
+        <category android:name="io.github.maj113.MaiCord.SHARE" />
+    </share-target>
+</shortcuts>

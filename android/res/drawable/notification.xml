@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The notifications' small icon: the launcher icon's mark alone (res/mipmap/ic_launcher.xml), which the system draws
+     by its alpha in the status bar and as the badge on a conversation's picture; the launcher icon's opaque tile would
+     show there as a plain disc. The mark's 108 dp layer cropped to 48 units around it. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp"
+    android:viewportWidth="48" android:viewportHeight="48">
+    <group android:translateX="-30" android:translateY="-30.7">
+        <path android:strokeColor="#FFFFFFFF" android:strokeWidth="10.4" android:strokeLineCap="round"
+            android:strokeLineJoin="round" android:pathData="M38.2,69.1V40.3L54,57.6L69.8,40.3V69.1" />
+    </group>
+</vector>

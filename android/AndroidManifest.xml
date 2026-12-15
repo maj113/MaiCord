@@ -1,0 +1,128 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The APK's manifest (tools\build.cmd -Android links it with aapt2). One activity, MainActivity: NativeActivity with
+     the adapter's forwards (android/java); libmaicord.so stays stored in the APK, mapped from it, never extracted.
+     configChanges keeps the activity (and the native client in it) through rotation, resizing, density, theme and
+     keyboard changes: the window backend handles them. prefer_angle asks Android 17+ for ANGLE as the GLES driver, which
+     has the dual-source blend that most Mali and PowerVR drivers lack (without it the background-effect composite
+     draws an adapted screen or add's cross-fade twice); Android only honours it where the vendor software is level
+     202604 or newer (ro.vendor.api_level: GraphicsEnvironment's queryAngleChoice), so a phone that shipped with an
+     older Android keeps its native driver. No backup: a restored key file sealed by the Keystore of another device cannot be
+     opened. Back reaches the adapter's OnBackInvokedCallback (predictive
+     back), never onBackPressed. A video call's page shrinks into picture-in-picture when the user leaves it. The
+     activity is not hardware accelerated: the client draws its own surface with EGL (NativeActivity takes the window's
+     surface, so no view of it is drawn), and the framework then does not start its renderer thread and GPU device for
+     the activity (ActivityThread preloads them only for hardware-accelerated activities). -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="io.github.maj113.MaiCord">
+    <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Data Saving Mode asks whether the active network is cellular (src/platform/desktop/android/upload_image.cpp). -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <!-- Notifications; the microphone is asked for at the first voice use, not at start. -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <!-- Calls (src/app/android/call.cpp): Telecom's self-managed calls, the communication audio mode without Telecom,
+         the call's foreground service types and the incoming call's full-screen ring. -->
+    <uses-permission android:name="android.permission.MANAGE_OWN_CALLS" />
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CAMERA" />
+    <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
+    <!-- Stay connected (src/app/android/stay_connected.cpp): the foreground service, the battery-optimization
+         exemption it asks for once (a chat app whose service offers it no push channel: Android's documented
+         acceptable case), the wake lock that holds the processor from a heartbeat alarm to the heartbeat's answer, and
+         the boot, after which the service starts again when it ran before (Broadcasts). -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <!-- Screen share (src/platform/capture/android): the call's service runs with the mediaProjection type while the
+         screen is shared. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
+    <!-- The call's camera (src/platform/capture/android/camera.cpp), asked for at its first use (also by the media
+         sheet's camera tile); a device without a camera still installs MaiCord. -->
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-feature android:name="android.hardware.camera.any" android:required="false" />
+    <!-- The composer's media sheet (src/app/android/media_sheet.cpp): the recent photos and videos, asked for at its
+         first open; Android 14 may give the user's selection alone (READ_MEDIA_VISUAL_USER_SELECTED). -->
+    <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
+    <uses-permission android:name="android.permission.READ_MEDIA_VIDEO" />
+    <uses-permission android:name="android.permission.READ_MEDIA_VISUAL_USER_SELECTED" />
+    <!-- The updater (src/app/update/android): a ready update goes to the package installer, which asks the user. -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <application android:label="MaiCord" android:icon="@mipmap/ic_launcher" android:theme="@style/Launch"
+        android:extractNativeLibs="false" android:allowBackup="false" android:localeConfig="@xml/locales"
+        android:enableOnBackInvokedCallback="true">
+        <!-- simpleperf and Perfetto's heap and CPU profilers may sample the release build from adb shell; this does
+             not make it debuggable (no run-as, no debugger). -->
+        <profileable android:shell="true" />
+        <meta-data android:name="com.android.graphics.driver.prefer_angle" android:value="true" />
+        <activity android:name=".MainActivity" android:exported="true" android:launchMode="singleTask"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|density|keyboard|keyboardHidden|navigation|uiMode|fontScale|locale|layoutDirection|colorMode"
+            android:supportsPictureInPicture="true" android:hardwareAccelerated="false">
+            <meta-data android:name="android.app.lib_name" android:value="maicord" />
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <!-- Shares from other apps (src/app/android/share.cpp); the conversation shortcuts are direct-share targets
+                 (res/xml/shortcuts.xml). -->
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <action android:name="android.intent.action.SEND_MULTIPLE" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="*/*" />
+            </intent-filter>
+            <!-- Discord's invite and message links. Only Discord can verify its domains (no autoVerify), so Android
+                 gives them to MaiCord once the user adds them in the app's "Open by default" settings; discord://
+                 links (the web's "Open in app") come at once. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" android:host="discord.gg" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" android:host="discord.com" />
+                <data android:pathPrefix="/invite/" />
+                <data android:pathPrefix="/channels/" />
+            </intent-filter>
+            <!-- Login links (Scan QR Code's code, src/app/android/share.cpp), on discord.com and its subdomains as
+                 Discord's app takes them. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" />
+                <data android:host="discord.com" />
+                <data android:host="*.discord.com" />
+                <data android:pathPrefix="/ra/" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="discord" />
+            </intent-filter>
+            <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
+        </activity>
+        <!-- The service and the provider have no intent filter, so they are not exported (the default). -->
+        <service android:name=".StayService"
+            android:foregroundServiceType="specialUse|microphone|camera|mediaProjection">
+            <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Stay connected: keeps the user's own chat session open while the app is in the background, so that direct messages and mentions are notified at once. The chat service gives this app no push messaging (FCM) channel. The user turns it off in Settings, Notifications." />
+        </service>
+        <!-- Not exported: the system's broadcasts reach it all the same. -->
+        <receiver android:name=".Broadcasts" android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
+        <!-- The files MaiCord shares (a picture from the media viewer), each read granted with its share. -->
+        <provider android:name=".Files" android:authorities="io.github.maj113.MaiCord.files"
+            android:grantUriPermissions="true" />
+    </application>
+</manifest>

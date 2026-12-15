@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The adaptive icon: the mark on the brand colour; the same mark is the themed (monochrome) icon. The mark
+     (include/maicord/ui/shell/brand_mark.hpp: the "M" of two posts and a centre valley with round caps, stroke 0.144 of
+     the tile) sits inside the 72 dp safe zone of its 108 dp layer. Each layer holds its own copy of the vector: a
+     drawable resource of its own would be one more file in the APK, and each file's record in the central directory
+     (after the library) is a byte of the APK. -->
+<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+    <background android:drawable="@color/brand" />
+    <foreground>
+        <vector android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+            <path android:strokeColor="#FFFFFFFF" android:strokeWidth="10.4" android:strokeLineCap="round"
+                android:strokeLineJoin="round" android:pathData="M38.2,69.1V40.3L54,57.6L69.8,40.3V69.1" />
+        </vector>
+    </foreground>
+    <monochrome>
+        <vector android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+            <path android:strokeColor="#FFFFFFFF" android:strokeWidth="10.4" android:strokeLineCap="round"
+                android:strokeLineJoin="round" android:pathData="M38.2,69.1V40.3L54,57.6L69.8,40.3V69.1" />
+        </vector>
+    </monochrome>
+</adaptive-icon>
