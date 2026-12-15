@@ -21,12 +21,8 @@ extern "C" __declspec(dllimport) BOOL WINAPI GetWindowCompositionAttribute(HWND 
 
 namespace maicord {
 
-inline Window win32_window(HWND window) noexcept {
-    return reinterpret_cast<Window>(window);
-}
-inline HWND win32_hwnd(Window window) noexcept {
-    return reinterpret_cast<HWND>(window);
-}
+inline Window win32_window(HWND window) noexcept { return reinterpret_cast<Window>(window); }
+inline HWND win32_hwnd(Window window) noexcept { return reinterpret_cast<HWND>(window); }
 // The window win32_window_create made; the clipboard is owned by it. Null before it exists.
 HWND win32_main_window() noexcept;
 
@@ -53,8 +49,7 @@ HICON win32_create_icon(const u32* pixels, u32 extent) noexcept;
 // area that extends over the system caption: WM_NCCALCSIZE, WM_NCHITTEST, the non-client mouse messages of the
 // maximize button, WM_NCACTIVATE, the window menu and the snap layouts flyout. Client pixels are relative to the
 // client origin; the glue converts to and from screen coordinates.
-// False: no caption controller, the system frame and client coordinates from the window's corner.
-bool win32_caption_enabled() noexcept;
+// Without a bar (win32_caption_hidden, zero height) the system frame is kept.
 u32 win32_caption_height() noexcept;  // rows of the bar above the content; zero without one
 bool win32_caption_hidden() noexcept; // fullscreen: the system frame again
 FrameHit win32_caption_hit(float x, float y) noexcept; // the frame part under a client pixel
@@ -77,17 +72,13 @@ bool win32_caption_title_bar(FrameBarRects* rectangles) noexcept; // false witho
 bool win32_shell_message(HWND window, UINT message, WPARAM wparam, LPARAM lparam, LRESULT* result) noexcept;
 bool win32_input_blocked() noexcept;
 
-struct Win32WindowOptions {
-    u32 extra_extended_style; // WS_EX_* bits added to the application's own (probe windows)
-    bool dark_frame;          // the system frame follows the dark scheme
-};
-
 // Registers the window class and creates the main window with the window procedure of this backend, which
-// translates every message into a WindowEvent for `sink` (win32_translate) and runs the hooks around it. Messages
-// sent while the window is being created reach the sink too, before `*out` is set. False when the class or the
-// window cannot be created; `*reason` then names the step that failed ("register_class_failed",
+// translates every message into a WindowEvent for `sink` (win32_translate) and runs the hooks around it; its system
+// frame follows the dark scheme. `extra_extended_style`: WS_EX_* bits added to the application's own (probe windows).
+// Messages sent while the window is being created reach the sink too, before `*out` is set. False when the class or
+// the window cannot be created; `*reason` then names the step that failed ("register_class_failed",
 // "adjust_initial_bounds_failed", "create_window_failed") for the caller's log.
-bool win32_window_create(const WindowCreateInfo& info, const Win32WindowOptions& options, WindowSink sink, Window* out,
+bool win32_window_create(const WindowCreateInfo& info, u32 extra_extended_style, WindowSink sink, Window* out,
                          const char** reason) noexcept;
 
 // Translates one message into the event it stands for and returns true when the message is modeled

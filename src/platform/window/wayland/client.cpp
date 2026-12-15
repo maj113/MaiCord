@@ -49,8 +49,7 @@ static_assert(shared_library_name_count(kCursorSymbols) * sizeof(void*) == sizeo
 } // namespace
 
 bool client_load() noexcept {
-    if (g_client_loaded)
-        return true;
+    if (g_client_loaded) return true;
     if (!shared_library_open(&g_client_library, kClientSoname)) {
         log_write(LogLevel::warning, "wayland", "libwayland-client.so.0 is not installed");
         return false;
@@ -66,11 +65,9 @@ bool client_load() noexcept {
 }
 
 const CursorApi* cursor_api() noexcept {
-    if (g_cursor_tried)
-        return g_cursor_loaded ? &g_cursor_api : nullptr;
+    if (g_cursor_tried) return g_cursor_loaded ? &g_cursor_api : nullptr;
     g_cursor_tried = true;
-    if (!shared_library_open(&g_cursor_library, kCursorSoname))
-        return nullptr;
+    if (!shared_library_open(&g_cursor_library, kCursorSoname)) return nullptr;
     if (const char* missing = shared_library_resolve(g_cursor_library, &g_cursor_api, sizeof(g_cursor_api), kCursorSymbols)) {
         shared_library_log_missing("wayland", kCursorSoname, missing);
         shared_library_close(&g_cursor_library);

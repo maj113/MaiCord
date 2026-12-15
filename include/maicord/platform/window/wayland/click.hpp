@@ -24,9 +24,7 @@ struct ClickTracker {
     float y;
 };
 
-inline void click_tracker_reset(ClickTracker* tracker) noexcept {
-    tracker->armed = false;
-}
+inline void click_tracker_reset(ClickTracker* tracker) noexcept { tracker->armed = false; }
 
 // Records a press and returns whether it is the second of a double click.
 inline bool click_tracker_press(ClickTracker* tracker, u8 button, u32 time_ms, float x, float y,

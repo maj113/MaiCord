@@ -31,23 +31,17 @@ constexpr u32 kSizedStates =
     (1u << xdg_toplevel_state_maximized) | (1u << xdg_toplevel_state_fullscreen) | kTiledStates;
 
 void on_seat_capabilities(void*, wl_seat* seat, u32 capabilities) noexcept {
-    if (capabilities & wl_seat_capability_pointer)
-        pointer_attach(seat);
-    else
-        pointer_detach();
-    if (capabilities & wl_seat_capability_keyboard)
-        keyboard_attach(seat);
-    else
-        keyboard_detach();
+    if (capabilities & wl_seat_capability_pointer) pointer_attach(seat);
+    else pointer_detach();
+    if (capabilities & wl_seat_capability_keyboard) keyboard_attach(seat);
+    else keyboard_detach();
 }
 
 void on_seat_name(void*, wl_seat*, const char*) noexcept {}
 
 const wl_seat_listener kSeatListener = {on_seat_capabilities, on_seat_name};
 
-void on_wm_base_ping(void*, xdg_wm_base* base, u32 serial) noexcept {
-    xdg_wm_base_pong(base, serial);
-}
+void on_wm_base_ping(void*, xdg_wm_base* base, u32 serial) noexcept { xdg_wm_base_pong(base, serial); }
 
 const xdg_wm_base_listener kWmBaseListener = {on_wm_base_ping};
 
@@ -72,7 +66,7 @@ struct Binding {
             destroy, fractional}
 
 constexpr Binding kBindings[] = {
-    MAICORD_BINDING(wl_data_device_manager, data_manager, 3, 1, kPlainDestroy, false),
+    MAICORD_BINDING(wl_data_device_manager, data_manager, 3, 3, kPlainDestroy, false),  // 3: drop actions
     MAICORD_BINDING(zwp_text_input_manager_v3, text_input_manager, 1, 1, 0, false),
     MAICORD_BINDING(xdg_activation_v1, activation_manager, 1, 1, 0, false),
     MAICORD_BINDING(zwp_idle_inhibit_manager_v1, idle_manager, 1, 1, 0, false),
@@ -80,7 +74,7 @@ constexpr Binding kBindings[] = {
     MAICORD_BINDING(ext_idle_notifier_v1, idle_notifier, 2, 1, 0, false),
     MAICORD_BINDING(xdg_system_bell_v1, bell, 1, 1, 0, false),
     MAICORD_BINDING(xdg_toplevel_icon_manager_v1, icon_manager, 1, 1, 0, false),
-    MAICORD_BINDING(wl_seat, seat, kSeatVersion, 1, 3, false),  // wl_seat.release, from version 5
+    MAICORD_BINDING(wl_seat, seat, kSeatVersion, 5, 3, false),  // 5: release requests and pointer frames
     MAICORD_BINDING(zxdg_decoration_manager_v1, decoration_manager, 1, 1, 0, false),
     MAICORD_BINDING(wp_cursor_shape_manager_v1, cursor_shape_manager, 1, 1, 0, false),
     MAICORD_BINDING(wp_fractional_scale_manager_v1, fractional_manager, 1, 1, 0, true),
@@ -94,8 +88,7 @@ constexpr Binding kBindings[] = {
 
 void on_global(void*, wl_registry* registry, u32 name, const char* interface, u32 version) noexcept {
     for (const Binding& binding : kBindings) {
-        if (!c_string_equal(interface, binding.interface->name))
-            continue;
+        if (!c_string_equal(interface, binding.interface->name)) continue;
         // The slot is a member of another pointer type: read and written as bytes.
         u8* const slot = reinterpret_cast<u8*>(&g) + binding.slot;
         void* proxy;
@@ -108,7 +101,6 @@ void on_global(void*, wl_registry* registry, u32 name, const char* interface, u3
         if (binding.interface == &xdg_wm_base_interface) {
             xdg_wm_base_add_listener(g.wm_base, &kWmBaseListener, nullptr);
         } else if (binding.interface == &wl_seat_interface) {
-            g.seat_version = bound;
             wl_seat_add_listener(g.seat, &kSeatListener, nullptr);
         } else if (binding.interface == &ext_idle_notifier_v1_interface) {
             g.idle_notifier_version = bound;
@@ -116,8 +108,9 @@ void on_global(void*, wl_registry* registry, u32 name, const char* interface, u3
         return;
     }
     if (c_string_equal(interface, "wl_output")) {
-        // Version 2 reports the integer scale; the output is only tracked when the window needs it.
-        if (version >= 2)
+        // Version 2 reports the integer scale and version 3 has wl_output.release; the output is only tracked when the
+        // window needs it.
+        if (version >= 3)
             extras_output_added(static_cast<wl_output*>(
                 wl_registry_bind(registry, name, &wl_output_interface, minimum(version, 3u))));
     }
@@ -127,24 +120,16 @@ void on_global_remove(void*, wl_registry*, u32) noexcept {}
 
 const wl_registry_listener kRegistryListener = {on_global, on_global_remove};
 
-u32 to_pixels(u32 logical) noexcept {
-    return (logical * g.window.dpi + kDefaultDpi / 2) / kDefaultDpi;
-}
+u32 to_pixels(u32 logical) noexcept { return (logical * g.window.dpi + kDefaultDpi / 2) / kDefaultDpi; }
 
 u32 state_bits_of(u32 states) noexcept {
     u32 bits = 0;
-    if (states & (1u << xdg_toplevel_state_maximized))
-        bits |= state_maximized;
-    if (states & (1u << xdg_toplevel_state_fullscreen))
-        bits |= state_fullscreen;
-    if (states & (1u << xdg_toplevel_state_suspended))
-        bits |= state_suspended;
-    if (states & kTiledStates)
-        bits |= state_tiled;
-    if (!g.caps.csd)
-        bits |= state_decorated;
-    if (g.window.visible && !(states & (1u << xdg_toplevel_state_suspended)))
-        bits |= state_visible;
+    if (states & (1u << xdg_toplevel_state_maximized)) bits |= state_maximized;
+    if (states & (1u << xdg_toplevel_state_fullscreen)) bits |= state_fullscreen;
+    if (states & (1u << xdg_toplevel_state_suspended)) bits |= state_suspended;
+    if (states & kTiledStates) bits |= state_tiled;
+    if (!g.csd) bits |= state_decorated;
+    if (g.window.visible && !(states & (1u << xdg_toplevel_state_suspended))) bits |= state_visible;
     return bits;
 }
 
@@ -154,8 +139,7 @@ void emit_state_changed(u32 geometry = 0) noexcept {
     const u32 bits = state_bits_of(g.window.states);
     const u32 changed = (bits ^ g.window.state_bits) | geometry;
     g.window.state_bits = bits;
-    if (!changed)
-        return;
+    if (!changed) return;
     WindowEvent& event = ring_add(EventType::state_changed, now_ms32());
     event.window_state.changed = changed;
     event.window_state.state = bits | geometry;
@@ -178,15 +162,12 @@ void on_toplevel_configure(void*, xdg_toplevel*, i32 width, i32 height, Array* s
         // A configure carries 0 to 13 states. Four lanes and no interleave are faster than the default width there.
 #pragma clang loop vectorize_width(4) interleave_count(1)
         for (usize i = 0; i < count; ++i)
-            if (state[i] < 32)
-                bits |= 1u << state[i];
+            if (state[i] < 32) bits |= 1u << state[i];
     }
     window.pending_states = bits;
 }
 
-void on_toplevel_close(void*, xdg_toplevel*) noexcept {
-    ring_add(EventType::close_requested, now_ms32());
-}
+void on_toplevel_close(void*, xdg_toplevel*) noexcept { ring_add(EventType::close_requested, now_ms32()); }
 
 void on_toplevel_configure_bounds(void*, xdg_toplevel*, i32, i32) noexcept {}
 
@@ -202,12 +183,18 @@ void on_toplevel_wm_capabilities(void*, xdg_toplevel*, Array* capabilities) noex
             fullscreen |= value[i] == xdg_toplevel_wm_capabilities_fullscreen;
         }
     }
-    g.caps.window_menu = menu;
-    g.caps.fullscreen = fullscreen;
+    g.window_menu = menu;
+    g.fullscreen = fullscreen;
 }
 
 const xdg_toplevel_listener kToplevelListener = {on_toplevel_configure, on_toplevel_close,
                                                  on_toplevel_configure_bounds, on_toplevel_wm_capabilities};
+
+// The frame clock's tick: the listener grants the next frame, and the loop's next wait does not sleep (frame_ticked).
+void frame_tick(u32 time_ms) noexcept {
+    g.frame_ticked = true;
+    if (g.window.frame_listener) g.window.frame_listener(time_ms);
+}
 
 // The configure that answers a reveal's initial commit is acked: buffers may reach the surface again. The hide dropped
 // the pending frame callback, so the frame clock ticks once here and the app draws.
@@ -215,8 +202,7 @@ void finish_reveal() noexcept {
     WindowState& window = g.window;
     window.remapping = false;
     window.hidden = false;
-    if (window.frame_listener)
-        window.frame_listener(now_ms32());
+    frame_tick(now_ms32());
 }
 
 // The configure sequence: the toplevel events describe the new state, the xdg_surface event completes it. Apply
@@ -226,8 +212,7 @@ void on_surface_configure(void*, xdg_surface* surface, u32 serial) noexcept {
     // A configure that comes while the surface is unmapped and before the reveal's initial commit was sent before the
     // null buffer: that commit reset the surface, the compositor forgot the serial, and an ack of it is the protocol
     // error xdg_wm_base.invalid_surface_state ("wrong configure serial"). The reveal's commit brings a new one.
-    if (window.unmapped && !window.answer_pending)
-        return;
+    if (window.unmapped && !window.answer_pending) return;
     const u32 states = window.pending_states;
     const bool floating = (states & kSizedStates) == 0;
     u32 width = window.pending_width;
@@ -257,39 +242,32 @@ void on_surface_configure(void*, xdg_surface* surface, u32 serial) noexcept {
     const bool was_resizing = window.resizing;
     const bool now_resizing = (states & (1u << xdg_toplevel_state_resizing)) != 0;
     window.resizing = now_resizing;
-    if (now_resizing && !was_resizing)
-        emit_resize(EventType::resize_begin);
-    if (first || size_changed)
-        emit_resize(EventType::resize);
+    if (now_resizing && !was_resizing) emit_resize(EventType::resize_begin);
+    if (first || size_changed) emit_resize(EventType::resize);
     const bool was_active = (previous_states & (1u << xdg_toplevel_state_activated)) != 0;
     const bool now_active = (states & (1u << xdg_toplevel_state_activated)) != 0;
     if (now_active != was_active || (first && now_active))
         ring_add(EventType::activation_changed, now_ms32()).focus.gained = now_active;
     emit_state_changed((first || size_changed) ? state_geometry : 0);
-    if (was_resizing && !now_resizing)
-        emit_resize(EventType::resize_end);
+    if (was_resizing && !now_resizing) emit_resize(EventType::resize_end);
     surface_sync();
     // An unmapped surface takes a buffer again once the answer to its initial commit is acked: at once when a reveal
     // waits for it.
     window.unmapped = false;
     window.answer_pending = false;
-    if (window.remapping)
-        finish_reveal();
+    if (window.remapping) finish_reveal();
 }
 
 const xdg_surface_listener kSurfaceListener = {on_surface_configure};
 
 void on_decoration_configure(void*, zxdg_toplevel_decoration_v1*, u32 mode) noexcept {
-    g.caps.csd = mode != zxdg_toplevel_decoration_v1_mode_server_side;
-    if (g.window.configured)
-        emit_state_changed();
+    g.csd = mode != zxdg_toplevel_decoration_v1_mode_server_side;
+    if (g.window.configured) emit_state_changed();
 }
 
 const zxdg_toplevel_decoration_v1_listener kDecorationListener = {on_decoration_configure};
 
-void on_preferred_scale(void*, wp_fractional_scale_v1*, u32 scale) noexcept {
-    window_scale_changed(scale);
-}
+void on_preferred_scale(void*, wp_fractional_scale_v1*, u32 scale) noexcept { window_scale_changed(scale); }
 
 const wp_fractional_scale_v1_listener kFractionalListener = {on_preferred_scale};
 
@@ -297,8 +275,7 @@ void on_frame_done(void*, wl_callback* callback, u32 time) noexcept {
     wl_callback_destroy(callback);
     g.window.frame_callback = nullptr;
     ring_add(EventType::frame_done, time);
-    if (g.window.frame_listener)
-        g.window.frame_listener(time);
+    frame_tick(time);
 }
 
 const wl_callback_listener kFrameListener = {on_frame_done};
@@ -306,33 +283,20 @@ const wl_callback_listener kFrameListener = {on_frame_done};
 void destroy_window_objects() noexcept {
     extras_shutdown();  // the idle inhibitor, the export, the idle watch and an activation token belong to the surface
     WindowState& window = g.window;
-    if (window.frame_callback)
-        wl_callback_destroy(window.frame_callback);
-    if (window.fractional)
-        wp_fractional_scale_v1_destroy(window.fractional);
-    if (window.viewport)
-        wp_viewport_destroy(window.viewport);
-    if (window.margin_viewport)
-        wp_viewport_destroy(window.margin_viewport);
-    if (window.margin_subsurface)
-        wl_subsurface_destroy(window.margin_subsurface);
-    if (window.margin_surface)
-        wl_surface_destroy(window.margin_surface);
-    if (window.margin_buffer)
-        wl_buffer_destroy(window.margin_buffer);
-    if (window.decoration)
-        zxdg_toplevel_decoration_v1_destroy(window.decoration);
-    if (window.toplevel)
-        xdg_toplevel_destroy(window.toplevel);
-    if (window.shell_surface)
-        xdg_surface_destroy(window.shell_surface);
-    if (window.surface)
-        wl_surface_destroy(window.surface);
+    if (window.frame_callback) wl_callback_destroy(window.frame_callback);
+    if (window.fractional) wp_fractional_scale_v1_destroy(window.fractional);
+    if (window.viewport) wp_viewport_destroy(window.viewport);
+    if (window.margin_viewport) wp_viewport_destroy(window.margin_viewport);
+    if (window.margin_subsurface) wl_subsurface_destroy(window.margin_subsurface);
+    if (window.margin_surface) wl_surface_destroy(window.margin_surface);
+    if (window.margin_buffer) wl_buffer_destroy(window.margin_buffer);
+    if (window.decoration) zxdg_toplevel_decoration_v1_destroy(window.decoration);
+    if (window.toplevel) xdg_toplevel_destroy(window.toplevel);
+    if (window.shell_surface) xdg_surface_destroy(window.shell_surface);
+    if (window.surface) wl_surface_destroy(window.surface);
 }
 
-bool window_configured() noexcept {
-    return g.window.configured;
-}
+bool window_configured() noexcept { return g.window.configured; }
 
 void disconnect() noexcept {
     data_shutdown();
@@ -342,45 +306,18 @@ void disconnect() noexcept {
     for (const Binding& binding : kBindings) {
         Proxy* proxy;
         copy_bytes(&proxy, reinterpret_cast<u8*>(&g) + binding.slot, sizeof(proxy));
-        if (!proxy)
-            continue;
-        if (binding.destroy == kPlainDestroy || (binding.interface == &wl_seat_interface && g.seat_version < wl_seat_release_since))
-            g_client.proxy_destroy(proxy);
+        if (!proxy) continue;
+        if (binding.destroy == kPlainDestroy) g_client.proxy_destroy(proxy);
         else
             g_client.proxy_marshal_array_flags(proxy, binding.destroy, nullptr, 0, kMarshalFlagDestroy, nullptr);
     }
-    if (g.registry)
-        wl_registry_destroy(g.registry);
+    if (g.registry) wl_registry_destroy(g.registry);
     if (g.display) {
-        if (g.read_prepared)
-            g_client.display_cancel_read(g.display);
+        if (g.read_prepared) g_client.display_cancel_read(g.display);
         g_client.display_disconnect(g.display);
     }
     waitable_close(g.display_waitable);
     clear_bytes(&g, static_cast<u32>(sizeof(g)));
-}
-
-xdg_toplevel_resize_edge resize_edge(FrameHit edge) noexcept {
-    switch (edge) {
-    case FrameHit::left:
-        return xdg_toplevel_resize_edge_left;
-    case FrameHit::right:
-        return xdg_toplevel_resize_edge_right;
-    case FrameHit::top:
-        return xdg_toplevel_resize_edge_top;
-    case FrameHit::bottom:
-        return xdg_toplevel_resize_edge_bottom;
-    case FrameHit::top_left:
-        return xdg_toplevel_resize_edge_top_left;
-    case FrameHit::top_right:
-        return xdg_toplevel_resize_edge_top_right;
-    case FrameHit::bottom_left:
-        return xdg_toplevel_resize_edge_bottom_left;
-    case FrameHit::bottom_right:
-        return xdg_toplevel_resize_edge_bottom_right;
-    default:
-        return xdg_toplevel_resize_edge_none;
-    }
 }
 
 u32 latest_input_serial() noexcept {
@@ -389,9 +326,7 @@ u32 latest_input_serial() noexcept {
 
 } // namespace
 
-float pixel_scale() noexcept {
-    return static_cast<float>(g.window.dpi) / static_cast<float>(kDefaultDpi);
-}
+float pixel_scale() noexcept { return static_cast<float>(g.window.dpi) / static_cast<float>(kDefaultDpi); }
 
 void window_pixel_size(u32* width, u32* height) noexcept {
     *width = to_pixels(g.window.logical_width);
@@ -399,39 +334,32 @@ void window_pixel_size(u32* width, u32* height) noexcept {
 }
 
 void sink_call(const WindowEvent& event, WindowEventResult* result) noexcept {
-    if (g.window.sink)
-        g.window.sink(event, result);
+    if (g.window.sink) g.window.sink(event, result);
 }
 
 void set_min_size_px(u32 width_px, u32 height_px) noexcept {
     WindowState& window = g.window;
-    if (!window.toplevel)
-        return;
+    if (!window.toplevel) return;
     // Logical units, rounded up: a window the compositor sizes to the minimum must still hold the layout.
     const u32 width = (width_px * kDefaultDpi + window.dpi - 1) / window.dpi;
     const u32 height = (height_px * kDefaultDpi + window.dpi - 1) / window.dpi;
-    if (width == window.min_logical_width && height == window.min_logical_height)
-        return;
+    if (width == window.min_logical_width && height == window.min_logical_height) return;
     window.min_logical_width = width;
     window.min_logical_height = height;
     xdg_toplevel_set_min_size(window.toplevel, static_cast<i32>(width), static_cast<i32>(height));
 }
 
 void apply_size_limits() noexcept {
-    if (!g.window.sink || !g.window.configured)
-        return;
+    if (!g.window.sink || !g.window.configured) return;
     WindowEventResult answer{};
     sink_call(make_event(EventType::size_limits, now_ms32()), &answer);
-    if (answer.handled)
-        set_min_size_px(answer.width_px, answer.height_px);
+    if (answer.handled) set_min_size_px(answer.width_px, answer.height_px);
 }
 
 void connection_check() noexcept {
-    if (g.failed || !g.display)
-        return;
+    if (g.failed || !g.display) return;
     const int error = g_client.display_get_error(g.display);
-    if (error == 0)
-        return;
+    if (error == 0) return;
     g.failed = true;
     g.quit = true;
     g.exit_code = 1;
@@ -447,10 +375,8 @@ void connection_check() noexcept {
 bool dispatch_until(bool (*done)() noexcept, u32 timeout_ms) noexcept {
     const u64 start = clock_monotonic_milliseconds();
     while (!done()) {
-        if (g.failed)
-            return false;
-        while (g_client.display_prepare_read(g.display) != 0)
-            g_client.display_dispatch_pending(g.display);
+        if (g.failed) return false;
+        while (g_client.display_prepare_read(g.display) != 0) g_client.display_dispatch_pending(g.display);
         g_client.display_flush(g.display);
         const u64 elapsed = clock_monotonic_milliseconds() - start;
         if (elapsed >= timeout_ms) {
@@ -474,8 +400,7 @@ bool dispatch_until(bool (*done)() noexcept, u32 timeout_ms) noexcept {
                 return false;
             }
         }
-        if (g_client.display_dispatch_pending(g.display) < 0)
-            connection_check();
+        if (g_client.display_dispatch_pending(g.display) < 0) connection_check();
     }
     return true;
 }
@@ -488,8 +413,7 @@ static void apply_opaque_region() noexcept {
     WindowState& window = g.window;
     const i32 width = static_cast<i32>(window.logical_width);
     const i32 height = static_cast<i32>(window.logical_height);
-    if (window.opaque_sent && width == window.opaque_width && height == window.opaque_height)
-        return;
+    if (window.opaque_sent && width == window.opaque_width && height == window.opaque_height) return;
     window.opaque_width = width;
     window.opaque_height = height;
     window.opaque_sent = true;
@@ -498,8 +422,7 @@ static void apply_opaque_region() noexcept {
         return;
     }
     wl_region* region = wl_compositor_create_region(g.compositor);
-    if (!region)
-        return;
+    if (!region) return;
     wl_region_add(region, 0, 0, width, height);
     wl_surface_set_opaque_region(window.surface, region);
     wl_region_destroy(region);
@@ -514,18 +437,16 @@ static void apply_margin() noexcept {
     WindowState& window = g.window;
     const i32 width = static_cast<i32>(window.logical_width);
     const i32 height = static_cast<i32>(window.logical_height);
-    if (!window.margin_surface || width <= 0 || height <= 0)
-        return;
+    if (!window.margin_surface || width <= 0 || height <= 0) return;
     if (width != window.geometry_width || height != window.geometry_height) {
         window.geometry_width = width;
         window.geometry_height = height;
         xdg_surface_set_window_geometry(window.shell_surface, 0, 0, width, height);
     }
-    const bool shown = g.caps.csd && (window.states & kSizedStates) == 0;
+    const bool shown = g.csd && (window.states & kSizedStates) == 0;
     const i32 margin_width = shown ? width + 2 * kResizeBand : 0;
     const i32 margin_height = shown ? height + 2 * kResizeBand : 0;
-    if (margin_width == window.margin_width && margin_height == window.margin_height)
-        return;
+    if (margin_width == window.margin_width && margin_height == window.margin_height) return;
     if (!shown) {
         wl_surface_attach(window.margin_surface, nullptr, 0, 0);
     } else {
@@ -534,6 +455,14 @@ static void apply_margin() noexcept {
             wl_surface_damage_buffer(window.margin_surface, 0, 0, 1, 1);
         }
         wp_viewport_set_destination(window.margin_viewport, margin_width, margin_height);
+        // The margin takes input only on its band outside the window. Over the window the pointer goes to the window
+        // also where the compositor puts the margin above it (issue #52; KWin before 5.23 ignores place_below with the
+        // parent).
+        wl_region* band = wl_compositor_create_region(g.compositor);
+        wl_region_add(band, 0, 0, margin_width, margin_height);
+        wl_region_subtract(band, kResizeBand, kResizeBand, width, height);
+        wl_surface_set_input_region(window.margin_surface, band);
+        wl_region_destroy(band);
     }
     window.margin_width = margin_width;
     window.margin_height = margin_height;
@@ -569,12 +498,10 @@ void window_scale_changed(u64 scale_120) noexcept {
     // accepts) is refused, so the DPI every reader divides by is never 0 and the pixel sizes made from it do not wrap.
     constexpr u32 kMinimum = kWindowPlacementDpiMinimum * 120 / kDefaultDpi;
     constexpr u32 kMaximum = kWindowPlacementDpiMaximum * 120 / kDefaultDpi;
-    if (scale_120 < kMinimum || scale_120 > kMaximum || scale_120 == g.window.scale_120)
-        return;
+    if (scale_120 < kMinimum || scale_120 > kMaximum || scale_120 == g.window.scale_120) return;
     g.window.scale_120 = static_cast<u32>(scale_120);
     g.window.dpi = (kDefaultDpi * g.window.scale_120 + 60) / 120;
-    if (!g.window.configured)
-        return;
+    if (!g.window.configured) return;
     emit_resize(EventType::scale_changed);
     // The same logical size is another pixel size: the app sizes its surface again.
     emit_state_changed(state_geometry);
@@ -583,20 +510,28 @@ void window_scale_changed(u64 scale_120) noexcept {
 }
 
 void surface_sync() noexcept {
-    if (g.window.configured && g.window.surface)
-        apply_surface_geometry();
+    if (g.window.configured && g.window.surface) apply_surface_geometry();
 }
 
 void begin_move() noexcept {
     const u32 serial = latest_input_serial();
-    if (g.seat && serial != 0)
-        xdg_toplevel_move(g.window.toplevel, g.seat, serial);
+    if (g.seat && serial != 0) xdg_toplevel_move(g.window.toplevel, g.seat, serial);
 }
 
-void begin_resize(FrameHit edge) noexcept {
+bool begin_resize(FrameHit edge) noexcept {
+    // The resize_edge of each FrameHit from left to bottom_right, in the order of the enumeration.
+    constexpr xdg_toplevel_resize_edge kEdges[] = {
+        xdg_toplevel_resize_edge_left,        xdg_toplevel_resize_edge_right,
+        xdg_toplevel_resize_edge_top,         xdg_toplevel_resize_edge_bottom,
+        xdg_toplevel_resize_edge_top_left,    xdg_toplevel_resize_edge_top_right,
+        xdg_toplevel_resize_edge_bottom_left, xdg_toplevel_resize_edge_bottom_right};
+    static_assert(static_cast<u32>(FrameHit::bottom_right) - static_cast<u32>(FrameHit::left) + 1 ==
+                  sizeof(kEdges) / sizeof(kEdges[0]));
+    const u32 index = static_cast<u32>(edge) - static_cast<u32>(FrameHit::left);
+    if (index >= sizeof(kEdges) / sizeof(kEdges[0])) return false;
     const u32 serial = latest_input_serial();
-    if (g.seat && serial != 0)
-        xdg_toplevel_resize(g.window.toplevel, g.seat, serial, resize_edge(edge));
+    if (g.seat && serial != 0) xdg_toplevel_resize(g.window.toplevel, g.seat, serial, kEdges[index]);
+    return true;
 }
 
 } // namespace maicord::wayland
@@ -606,10 +541,8 @@ namespace maicord {
 using namespace wayland;
 
 namespace {
-
-// Copies `text` into `destination` as a C string, cut to the capacity.
 void copy_text(char* destination, u32 capacity, Utf8View text) noexcept {
-    const u32 length = minimum<u32>(static_cast<u32>(text.bytes), capacity - 1);
+    const u32 length = minimum<u32>(text.bytes, capacity - 1);
     copy_bytes(destination, text.data, length);
     destination[length] = 0;
 }
@@ -618,9 +551,7 @@ void copy_text(char* destination, u32 capacity, Utf8View text) noexcept {
 // compositor that does not answer in time leaves the window hidden until its configure comes through the pump.
 constexpr u32 kRevealWaitMs = 500;
 
-bool reveal_answered() noexcept {
-    return !g.window.remapping;
-}
+bool reveal_answered() noexcept { return !g.window.remapping; }
 
 // xdg-shell has no hidden toplevel: a null buffer unmaps the surface, and the compositor takes the window off the screen
 // and out of the task bar. From here until a reveal's configure is acked, window_frame_callback_request refuses every
@@ -629,8 +560,7 @@ bool reveal_answered() noexcept {
 void hide_surface() noexcept {
     WindowState& window = g.window;
     window.remapping = false;
-    if (window.hidden)
-        return;
+    if (window.hidden) return;
     window.hidden = true;
     if (window.frame_callback) {
         wl_callback_destroy(window.frame_callback);
@@ -653,8 +583,7 @@ void hide_surface() noexcept {
 // xdg_surface.unconfigured_buffer, which ends the connection.
 void reveal_surface() noexcept {
     WindowState& window = g.window;
-    if (!window.hidden || window.remapping)
-        return;
+    if (!window.hidden || window.remapping) return;
     if (!window.unmapped) {
         finish_reveal();
         return;
@@ -694,12 +623,10 @@ void reveal_surface() noexcept {
 // the band inside the top of the window resizes it.
 void create_margin() noexcept {
     WindowState& window = g.window;
-    if (!g.subcompositor || !g.viewporter)
-        return;
+    if (!g.subcompositor || !g.viewporter) return;
     // One transparent pixel: a new memfd reads as zeros, and ARGB 0 is transparent.
     const long fd = sys_memfd_create("maicord-margin", kMemfdCloseOnExec);
-    if (syscall_failed(fd))
-        return;
+    if (syscall_failed(fd)) return;
     if (syscall_failed(sys_ftruncate(static_cast<int>(fd), 4))) {
         sys_close(static_cast<int>(fd));
         return;
@@ -717,14 +644,11 @@ void create_margin() noexcept {
 
 } // namespace
 
-const WindowCaps& window_caps() noexcept {
-    return g.caps;
-}
+bool window_native_caption_buttons() noexcept { return false; }
 
 // The portal's settings changed (or were first read): the app reads PlatformSettings again for these areas.
 static void on_desktop_settings(u32 areas) noexcept {
-    if (!g.window_exists)
-        return;
+    if (!g.window_exists) return;
     ring_add(EventType::settings_changed, now_ms32()).settings.areas = areas;
     if (areas & dbus::desktop_cursor) {
         // The cursor theme or size changed: the next cursor is loaded afresh.
@@ -736,10 +660,8 @@ static void on_desktop_settings(u32 areas) noexcept {
 // Connects to the compositor and reads its globals; a second call finds the connection made. Separate from the window
 // so the GPU backend can open EGL on the display before the window exists (the device start-up overlaps window creation).
 static bool connect_display() noexcept {
-    if (g.display)
-        return true;
-    if (!client_load())
-        return false;
+    if (g.display) return true;
+    if (!client_load()) return false;
     g.display = g_client.display_connect(nullptr);
     if (!g.display) {
         log_write(LogLevel::error, "wayland", "cannot connect to the Wayland display (WAYLAND_DISPLAY, XDG_RUNTIME_DIR)");
@@ -761,15 +683,12 @@ static bool connect_display() noexcept {
     return true;
 }
 
-void* window_wayland_connect() noexcept {
-    return connect_display() ? g.display : nullptr;
-}
+void* window_wayland_connect() noexcept { return connect_display() ? g.display : nullptr; }
 
 bool window_create(const WindowCreateInfo& info, WindowSink sink, Window* out) noexcept {
     if (g.window_exists || !out || info.client_width_dips == 0 || info.client_height_dips == 0)
         return false;
-    if (!connect_display())
-        return false;
+    if (!connect_display()) return false;
     g.display_waitable = waitable_borrow_fd(g_client.display_get_fd(g.display));
     post_queue_init(&g.post);
     __atomic_store_n(&g.post_ready, 1u, __ATOMIC_RELEASE);
@@ -795,10 +714,9 @@ bool window_create(const WindowCreateInfo& info, WindowSink sink, Window* out) n
     window.scale_120 = 120;
     window.dpi = kDefaultDpi;
 
-    g.caps = WindowCaps{};
-    g.caps.csd = true;
-    g.caps.window_menu = true;
-    g.caps.fullscreen = true;
+    g.csd = true;
+    g.window_menu = true;
+    g.fullscreen = true;
 
     copy_text(window.title, sizeof(window.title), info.title);
     copy_text(window.app_id, sizeof(window.app_id), info.app_id);
@@ -823,8 +741,7 @@ bool window_create(const WindowCreateInfo& info, WindowSink sink, Window* out) n
         }
     }
     // Before the initial commit, so the first configure is already the maximized one: no frame at the floating size.
-    if (placement && placement->maximized)
-        xdg_toplevel_set_maximized(window.toplevel);
+    if (placement && placement->maximized) xdg_toplevel_set_maximized(window.toplevel);
     create_margin();
     extras_attach_surface();
     g.window_exists = true;
@@ -845,8 +762,7 @@ bool window_create(const WindowCreateInfo& info, WindowSink sink, Window* out) n
 }
 
 void window_destroy(Window window) noexcept {
-    if (!is_window(window))
-        return;
+    if (!is_window(window)) return;
     dbus::desktop_settings_set_handler(nullptr);
     destroy_window_objects();
     disconnect();
@@ -857,8 +773,7 @@ NativeWindow window_surface_native(Window window) noexcept {
 }
 
 void window_show(Window window, ShowMode mode) noexcept {
-    if (!is_window(window))
-        return;
+    if (!is_window(window)) return;
     switch (mode) {
     case ShowMode::hide:
         g.window.visible = false;
@@ -878,72 +793,57 @@ void window_show(Window window, ShowMode mode) noexcept {
 }
 
 void window_set_title(Window window, Utf8View title) noexcept {
-    if (!is_window(window))
-        return;
+    if (!is_window(window)) return;
     copy_text(g.window.title, sizeof(g.window.title), title);
     xdg_toplevel_set_title(g.window.toplevel, g.window.title);
 }
 
 void window_minimize(Window window) noexcept {
-    if (is_window(window))
-        xdg_toplevel_set_minimized(g.window.toplevel);
+    if (is_window(window)) xdg_toplevel_set_minimized(g.window.toplevel);
 }
 
 void window_toggle_maximize(Window window) noexcept {
-    if (!is_window(window))
-        return;
+    if (!is_window(window)) return;
     if (g.window.states & (1u << xdg_toplevel_state_maximized))
         xdg_toplevel_unset_maximized(g.window.toplevel);
-    else
-        xdg_toplevel_set_maximized(g.window.toplevel);
+    else xdg_toplevel_set_maximized(g.window.toplevel);
 }
 
 void window_request_close(Window window) noexcept {
-    if (!is_window(window))
-        return;
+    if (!is_window(window)) return;
     ring_add(EventType::close_requested, now_ms32());
     loop_wake();
 }
 
 // No Wayland protocol lets a client keep its surface out of captures: the compositor and the portal decide.
-bool window_set_capture_excluded(Window, bool) noexcept {
-    return false;
-}
+bool window_set_capture_excluded(Window, bool) noexcept { return false; }
 
 bool window_set_fullscreen(Window window, bool fullscreen) noexcept {
-    if (!is_window(window) || !g.caps.fullscreen)
-        return false;
-    if (fullscreen)
-        xdg_toplevel_set_fullscreen(g.window.toplevel, nullptr);
-    else
-        xdg_toplevel_unset_fullscreen(g.window.toplevel);
+    if (!is_window(window) || !g.fullscreen) return false;
+    if (fullscreen) xdg_toplevel_set_fullscreen(g.window.toplevel, nullptr);
+    else xdg_toplevel_unset_fullscreen(g.window.toplevel);
     return true;
 }
 
 void window_show_system_menu(Window window, float x, float y) noexcept {
     const u32 serial = latest_input_serial();
-    if (!is_window(window) || !g.caps.window_menu || !g.seat || serial == 0)
-        return;
+    if (!is_window(window) || !g.window_menu || !g.seat || serial == 0) return;
     const float scale = pixel_scale();
     xdg_toplevel_show_window_menu(g.window.toplevel, g.seat, serial, static_cast<i32>(x / scale),
                                   static_cast<i32>(y / scale));
 }
 
 void window_set_min_size(Window window, u32 width_px, u32 height_px) noexcept {
-    if (is_window(window))
-        set_min_size_px(width_px, height_px);
+    if (is_window(window)) set_min_size_px(width_px, height_px);
 }
 
 void window_invalidate(Window) noexcept {}
 
-bool window_focus(Window window) noexcept {
-    return is_window(window) && g.keyboard.focused;
-}
+bool window_focus(Window window) noexcept { return is_window(window) && g.keyboard.focused; }
 
 WindowMetrics window_metrics(Window window) noexcept {
     WindowMetrics metrics{};
-    if (!is_window(window))
-        return metrics;
+    if (!is_window(window)) return metrics;
     window_pixel_size(&metrics.width_px, &metrics.height_px);
     metrics.dpi = g.window.dpi;
     metrics.scale_120 = g.window.dpi * 120 / 96;
@@ -952,19 +852,15 @@ WindowMetrics window_metrics(Window window) noexcept {
 
 u32 window_display_count() noexcept {
     u32 count = 0;
-    for (const wl_output* output : g.extras.outputs)
-        count += output != nullptr;
+    for (const wl_output* output : g.extras.outputs) count += output != nullptr;
     return count;
 }
 
-u32 window_state(Window window) noexcept {
-    return is_window(window) ? g.window.state_bits : 0;
-}
+u32 window_state(Window window) noexcept { return is_window(window) ? g.window.state_bits : 0; }
 
 // Wayland gives no position: the floating size in logical units, and the maximized state.
 bool window_placement(Window window, WindowPlacement* placement) noexcept {
-    if (!is_window(window))
-        return false;
+    if (!is_window(window)) return false;
     *placement = {0, 0, static_cast<i32>(g.window.floating_width), static_cast<i32>(g.window.floating_height), kDefaultDpi,
                   (g.window.states & (1u << xdg_toplevel_state_maximized)) != 0};
     return window_placement_valid(*placement);
@@ -982,8 +878,7 @@ bool window_frame_inset(Window window, u32* pixels) noexcept {
 }
 
 bool window_frame_callback_request(Window window) noexcept {
-    if (!is_window(window))
-        return true;
+    if (!is_window(window)) return true;
     WindowState& state = g.window;
     if (state.hidden)
         return false;  // unmapped, or never shown: no buffer until a reveal (hide_surface)
@@ -996,8 +891,7 @@ bool window_frame_callback_request(Window window) noexcept {
 }
 
 void window_set_frame_listener(Window window, FrameListener listener) noexcept {
-    if (!is_window(window))
-        return;
+    if (!is_window(window)) return;
     g.window.frame_listener = listener;
 }
 
@@ -1017,8 +911,7 @@ PlatformSettings platform_settings_read() noexcept {
 }
 
 bool window_inject(Window window, const WindowEvent& event, WindowEventResult* result) noexcept {
-    if (!is_window(window) || !g.window.sink)
-        return false;
+    if (!is_window(window) || !g.window.sink) return false;
     // As a real event goes: the pointer and capture bookkeeping around the sink (not the decoration filter: an
     // accessibility action is not a click on the frame).
     WindowEvent synthetic = event;
@@ -1031,8 +924,7 @@ bool window_inject(Window window, const WindowEvent& event, WindowEventResult* r
         g.quit = true;
         g.exit_code = 0;
     }
-    if (result)
-        *result = local;
+    if (result) *result = local;
     return true;
 }
 

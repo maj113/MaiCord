@@ -1,40 +1,27 @@
 #include "maicord/core/shared_library.hpp"
 #include "maicord/platform/dbus/file_chooser.hpp"
-#include "maicord/platform/window/wayland/click.hpp"
 #include "maicord/core/time.hpp"
-#include "maicord/os/thread.hpp"
 #include "maicord/platform/window/wayland/keymap.hpp"
-#include "maicord/platform/window/wayland/post_queue.hpp"
-#include "maicord/platform/window/wayland/repeat.hpp"
 #include "maicord/platform/window/wayland/uri.hpp"
 #include "maicord/platform/window/wayland/xkb.hpp"
-#include "maicord/platform/window/wayland/settings_map.hpp"
 #include "wayland_protocols.hpp"
 #include "xkb_test_api.hpp"
-#include "../../support/test_output.hpp"
+#include "../../support/test_check.hpp"
 #include "../../../src/platform/window/wayland/backend.hpp"
 
-// The pure parts of the Wayland backend (src/platform/window/wayland): the key table, the character filter, the
-// double-click synthesiser and key repeat timing with an injected clock, the compositor's scale before a window exists,
-// the generated protocol tables against libwayland-client's own, and the key table over real xkb keymaps (US, German,
-// French, Dvorak, Russian, Japanese).
-// The last two need libwayland-client and libxkbcommon with xkeyboard-config; without them they report SKIP.
+// The Wayland backend against the real libraries (src/platform/window/wayland): the generated protocol tables against
+// libwayland-client's own, the key table over real xkb keymaps (US, German, French, Dvorak, Russian, Japanese), and the
+// file URIs another client drops.
+// The first two need libwayland-client and libxkbcommon with xkeyboard-config; without them they report SKIP.
 
 namespace maicord {
 namespace {
 
 using namespace wayland;
-using dbus::uri_percent_decode;
-
-u32 g_failures = 0;
-
-void check(bool valid, const char* label) noexcept {
-    test_check(&g_failures, valid, label);
-}
+using dbus::file_uri_to_path;
 
 bool text_equal(const char* left, const char* right) noexcept {
-    if (!left || !right)
-        return left == right;
+    if (!left || !right) return left == right;
     while (*left && *left == *right) {
         ++left;
         ++right;
@@ -42,230 +29,37 @@ bool text_equal(const char* left, const char* right) noexcept {
     return *left == *right;
 }
 
-// The key table ------------------------------------------------------------------------------------------------------
-
-// The key of a press as xkb_key_for decides it: the fixed keysym, else the levels.
-void check_key(u32 evdev, u32 active, u32 level0, u32 level1, Key expected, const char* label) noexcept {
-    const Key fixed = key_from_fixed_keysym(active);
-    check((fixed ? fixed : key_from_levels(evdev, level0, level1)) == expected, label);
-}
-
-void test_key_table() noexcept {
-    // Position codes: the US layout of a 105-key board.
-    check(key_from_position(30) == 'A' && key_from_position(44) == 'Z' && key_from_position(16) == 'Q', "position letters");
-    check(key_from_position(2) == '1' && key_from_position(11) == '0', "position digits");
-    check(key_from_position(12) == key::minus && key_from_position(13) == key::equals &&
-              key_from_position(26) == key::left_bracket && key_from_position(27) == key::right_bracket &&
-              key_from_position(39) == key::semicolon && key_from_position(40) == key::quote &&
-              key_from_position(41) == key::grave && key_from_position(43) == key::backslash &&
-              key_from_position(51) == key::comma && key_from_position(52) == key::period &&
-              key_from_position(53) == key::slash,
-          "position punctuation");
-    check(key_from_position(59) == key::f1 && key_from_position(68) == key::f10 && key_from_position(87) == key::f11 &&
-              key_from_position(88) == key::f12 && key_from_position(183) == key::f13 &&
-              key_from_position(194) == key::f24,
-          "position function keys");
-    check(key_from_position(103) == key::up && key_from_position(108) == key::down &&
-              key_from_position(105) == key::left && key_from_position(106) == key::right &&
-              key_from_position(104) == key::page_up && key_from_position(109) == key::page_down,
-          "position navigation");
-    check(key_from_position(86) == 0xE2 && key_from_position(0) == key::none && key_from_position(500) == key::none,
-          "position extra and unknown keys");
-
-    // US: the VK is the label.
-    check_key(30, 'a', 'a', 'A', 'A', "us a");
-    check_key(30, 'A', 'a', 'A', 'A', "us shifted a");
-    check_key(2, '1', '1', '!', '1', "us 1");
-    check_key(12, keysym::minus, keysym::minus, '_', key::minus, "us minus");
-    check_key(57, keysym::space, keysym::space, keysym::space, key::space, "space");
-
-    // German: Z and Y trade places, the umlaut keys keep their position.
-    check_key(21, 'z', 'z', 'Z', 'Z', "de y position types z");
-    check_key(26, 0xFC, 0xFC, 0xDC, key::left_bracket, "de u-umlaut by position");
-
-    // French AZERTY: the digit row types symbols unshifted; the digit is the shifted level.
-    check_key(2, '&', '&', '1', '1', "fr digit 1 from level 1");
-
-    // Dvorak: the VK follows the label, punctuation included.
-    check_key(12, keysym::bracketleft, keysym::bracketleft, '{', key::left_bracket, "dvorak minus position types [");
-
-    // Russian: letters fall back to the physical key; the digit row and the shared punctuation are Latin.
-    check_key(30, 0x6C6, 0x6C6, 0x6E6, 'A', "ru ef on the a key");
-
-    // Japanese: yen and ro keep their positions; the kana have no key of their own.
-    check_key(124, 0xA5, 0xA5, '|', key::backslash, "jp yen key");
-    check_key(89, 0xFF2C, 0xFF2C, 0xFF2C, 0xE2, "jp ro key by position");
-
-    // Fixed keysyms win over the layout: keypad, modifiers, navigation.
-    check_key(79, 0xFFB1, 0xFF9C, 0xFFB1, key::numpad1, "keypad 1 with Num Lock");
-    check_key(79, keysym::kp_end, keysym::kp_end, 0xFFB1, key::end, "keypad 1 without Num Lock");
-    check_key(83, keysym::kp_delete, keysym::kp_delete, keysym::kp_decimal, key::del, "keypad dot without Num Lock");
-    check_key(83, keysym::kp_decimal, keysym::kp_delete, keysym::kp_decimal, key::decimal, "keypad dot with Num Lock");
-    check_key(42, keysym::shift_l, keysym::shift_l, keysym::shift_l, key::shift, "left shift is the generic shift");
-    check_key(54, keysym::shift_r, keysym::shift_r, keysym::shift_r, key::shift, "right shift is the generic shift");
-    check_key(100, keysym::iso_level3_shift, keysym::iso_level3_shift, keysym::iso_level3_shift, key::right_alt,
-              "AltGr is right alt");
-    check_key(15, keysym::iso_left_tab, keysym::tab, keysym::iso_left_tab, key::tab, "shift tab is tab");
-    check_key(194, keysym::f24, keysym::f24, keysym::f24, key::f24, "f24");
-    check_key(99, keysym::print, keysym::print, keysym::sys_req, key::print_screen, "print");
-
-    check(specific_modifier_key(42) == key::left_shift && specific_modifier_key(54) == key::right_shift &&
-              specific_modifier_key(29) == key::left_ctrl && specific_modifier_key(97) == key::right_ctrl &&
-              specific_modifier_key(56) == key::left_alt && specific_modifier_key(100) == key::right_alt &&
-              specific_modifier_key(30) == key::none,
-          "side-specific modifiers");
-}
-
-// Characters ---------------------------------------------------------------------------------------------------------
-
-void test_characters() noexcept {
-    check(is_message_character('a') && is_message_character(' ') && is_message_character('~'), "printable ascii");
-    check(is_message_character('\b') && is_message_character('\t') && is_message_character('\r') &&
-              is_message_character('\n') && is_message_character(0x1B),
-          "editing controls");
-    check(is_message_character(0x01) && is_message_character(0x1A), "ctrl+letter codes");
-    check(!is_message_character(0x7F), "delete types no text");
-    check(!is_message_character(0) && !is_message_character(0x80) && !is_message_character(0x9F), "nul and C1 controls");
-    check(is_message_character(0xA0) && is_message_character(0xE9) && is_message_character(0x20AC) &&
-              is_message_character(0x1F600) && is_message_character(0x10FFFF),
-          "non-ascii text");
-    check(!is_message_character(0xD800) && !is_message_character(0xDFFF) && !is_message_character(0x110000),
-          "surrogates and beyond unicode");
-
-    u16 units[2] = {0, 0};
-    check(utf16_units(0xFFFF, units) == 1 && units[0] == 0xFFFF, "utf16 last single unit");
-    check(utf16_units(0x10000, units) == 2 && units[0] == 0xD800 && units[1] == 0xDC00, "utf16 first pair");
-    check(utf16_units(0x10FFFF, units) == 2 && units[0] == 0xDBFF && units[1] == 0xDFFF, "utf16 last pair");
-}
-
-// Double click -------------------------------------------------------------------------------------------------------
-
-void test_double_click() noexcept {
-    const ClickPolicy policy{500, 4.0f, 4.0f};
-    ClickTracker tracker{};
-    check(!click_tracker_press(&tracker, 0, 1000, 50, 50, policy), "first press is single");
-    check(click_tracker_press(&tracker, 0, 1400, 51, 49, policy), "second press within time and rectangle");
-    check(!click_tracker_press(&tracker, 0, 1450, 51, 49, policy), "after a double click the sequence starts again");
-    check(click_tracker_press(&tracker, 0, 1900, 50, 50, policy), "the press that follows a plain one can double");
-
-    click_tracker_reset(&tracker);
-    check(!click_tracker_press(&tracker, 0, 0, 10, 10, policy), "press after reset");
-    check(!click_tracker_press(&tracker, 1, 100, 10, 10, policy), "another button is no double click");
-    check(!click_tracker_press(&tracker, 0, 200, 10, 10, policy), "the other button replaced the first press");
-
-    check(!click_tracker_press(&tracker, 0, 10000, 10, 10, policy), "restart");
-    check(!click_tracker_press(&tracker, 0, 10501, 10, 10, policy), "one millisecond too late");
-    check(click_tracker_press(&tracker, 0, 11001, 10, 10, policy), "exactly the interval is in time");
-
-    check(!click_tracker_press(&tracker, 0, 20000, 10, 10, policy), "restart far");
-    check(!click_tracker_press(&tracker, 0, 20100, 13, 10, policy), "1.5 px either side is the rectangle: 3 px is out");
-    check(click_tracker_press(&tracker, 0, 20200, 14, 10, policy), "within the rectangle of the second press");
-
-    check(!click_tracker_press(&tracker, 0, 30000, 10, 10, policy), "restart tall");
-    check(!click_tracker_press(&tracker, 0, 30100, 10, 12.5f, policy), "vertical distance outside");
-
-    // The millisecond clock wraps.
-    check(!click_tracker_press(&tracker, 2, 0xFFFFFFF0u, 5, 5, policy), "wrap first");
-    check(click_tracker_press(&tracker, 2, 0x10u, 5, 5, policy), "wrap second within the interval");
-}
-
-// Key repeat ---------------------------------------------------------------------------------------------------------
-
-void test_key_repeat() noexcept {
-    KeyRepeat repeat{};
-    check(key_repeat_wait_ms(repeat, 0) == kRepeatNever && !key_repeat_fire(&repeat, 0), "idle repeat");
-
-    key_repeat_start(&repeat, 30, 1000, 500, 25);  // 25 per second: every 40 ms after 500 ms
-    check(key_repeat_wait_ms(repeat, 1000) == 500, "waits the delay");
-    check(!key_repeat_fire(&repeat, 1499), "not due before the delay");
-    check(key_repeat_wait_ms(repeat, 1499) == 1, "one millisecond left");
-    check(key_repeat_fire(&repeat, 1500), "first repeat at the delay");
-    check(!key_repeat_fire(&repeat, 1500), "one repeat per call");
-    check(key_repeat_wait_ms(repeat, 1500) == 40, "the interval follows");
-    check(!key_repeat_fire(&repeat, 1539) && key_repeat_fire(&repeat, 1540), "second repeat on the interval");
-
-    // A late loop gets one repeat and the cadence stays on the 40 ms grid after the delay.
-    check(key_repeat_fire(&repeat, 1700), "late repeat fires once");
-    check(key_repeat_wait_ms(repeat, 1700) == 40 && !key_repeat_fire(&repeat, 1739) && key_repeat_fire(&repeat, 1740),
-          "the cadence is kept after a late repeat");
-
-    key_repeat_release(&repeat, 31);
-    check(repeat.armed, "another key's release keeps repeating");
-    key_repeat_release(&repeat, 30);
-    check(!repeat.armed && key_repeat_wait_ms(repeat, 5000) == kRepeatNever, "the repeating key's release stops it");
-
-    key_repeat_start(&repeat, 30, 0, 100, 0);
-    check(!repeat.armed, "a rate of 0 disables repeat");
-    key_repeat_start(&repeat, 30, 0, 100, 10);
-    key_repeat_start(&repeat, 44, 50, 100, 10);
-    check(repeat.token == 44 && key_repeat_wait_ms(repeat, 50) == 100, "a new key replaces the repeating one");
-    key_repeat_stop(&repeat);
-    check(!key_repeat_fire(&repeat, 100000), "stopped");
-
-    key_repeat_start(&repeat, 1, 0, 0, 5000);
-    check(key_repeat_fire(&repeat, 0) && key_repeat_wait_ms(repeat, 0) == 1, "a rate above 1000 per second repeats every millisecond");
-}
-
-// File URIs and uri-lists ------------------------------------------------------------------------------------------------
-
-bool decodes_to(const char* text, const char* expected) noexcept {
-    u32 length = 0;
-    while (text[length])
-        ++length;
-    char output[64];
-    u32 written = 0;
-    if (!uri_percent_decode(text, length, output, sizeof(output) - 1, &written))
-        return false;
-    output[written] = 0;
-    return text_equal(output, expected);
-}
-
 bool path_of(const char* uri, const char* expected) noexcept {
-    u32 length = 0;
-    while (uri[length])
-        ++length;
     char output[64];
-    u32 written = 0;
-    if (!uri_file_path(uri, length, output, sizeof(output) - 1, &written))
-        return false;
-    output[written] = 0;
-    return text_equal(output, expected);
+    return file_uri_to_path(uri, c_string_length(uri), output, sizeof(output)) && text_equal(output, expected);
 }
 
 bool rejected(const char* uri) noexcept {
-    u32 length = 0;
-    while (uri[length])
-        ++length;
     char output[64];
-    u32 written = 0;
-    return !uri_file_path(uri, length, output, sizeof(output), &written);
+    return !file_uri_to_path(uri, c_string_length(uri), output, sizeof(output));
 }
 
 bool wide_equals(const DroppedFiles* files, u32 index, const wchar_t* expected) noexcept {
     wchar_t buffer[128];
     const u32 length = dropped_files_path(files, index, Slice<wchar_t>{buffer, 128});
     u32 expected_length = 0;
-    while (expected[expected_length])
-        ++expected_length;
-    if (length != expected_length)
-        return false;
+    while (expected[expected_length]) ++expected_length;
+    if (length != expected_length) return false;
     for (u32 i = 0; i < length; ++i)
-        if (buffer[i] != expected[i])
-            return false;
+        if (buffer[i] != expected[i]) return false;
     return true;
 }
 
 void test_uri() noexcept {
-    check(decodes_to("plain", "plain") && decodes_to("a%20b", "a b") && decodes_to("%C3%A9", "\xC3\xA9") && decodes_to("%2f%2F", "//"),
+    check(path_of("file:///a%20b", "/a b") && path_of("file:///%C3%A9", "/\xC3\xA9") && path_of("file:///%2f%2F", "///"),
           "percent decoding");
-    char output[8];
-    u32 written = 0;
-    check(!uri_percent_decode("%zz", 3, output, sizeof(output), &written) && !uri_percent_decode("%4", 2, output, sizeof(output), &written) &&
-              !uri_percent_decode("a%", 2, output, sizeof(output), &written) && !uri_percent_decode("%00", 3, output, sizeof(output), &written),
+    check(rejected("file:///%zz") && rejected("file:///%4") && rejected("file:///a%") && rejected("file:///%00"),
           "malformed and NUL escapes are refused");
-    check(!uri_percent_decode("0123456789", 10, output, sizeof(output), &written), "a result that does not fit is refused");
+    char output[8];
+    check(!file_uri_to_path("file:///0123456789", 18, output, sizeof(output)), "a result that does not fit is refused");
 
-    check(path_of("file:///tmp/a%20b.txt", "/tmp/a b.txt") && path_of("file://localhost/x/y", "/x/y") && path_of("file:///", "/"),
+    check(path_of("file:///tmp/a%20b.txt", "/tmp/a b.txt") && path_of("file://localhost/x/y", "/x/y") && path_of("file:///", "/") &&
+              path_of("FILE://LocalHost/up", "/up"),
           "file URIs become local paths");
     check(rejected("http://example.org/x") && rejected("file://otherhost/x") && rejected("file://") && rejected("/tmp/plain") &&
               rejected("file://localhost") && rejected("file:///bad%zz"),
@@ -300,8 +94,7 @@ void test_uri() noexcept {
     for (u32 i = 0; i < 300; ++i) {
         const char line[] = "file:///f";
         for (const char c : line)
-            if (c)
-                many[used++] = c;
+            if (c) many[used++] = c;
         many[used++] = static_cast<char>('0' + i % 10);
         many[used++] = '\n';
     }
@@ -309,79 +102,6 @@ void test_uri() noexcept {
     check(files && dropped_files_count(files) == kMaxDroppedFiles, "a drop holds at most kMaxDroppedFiles files");
     dropped_files_release(files);
 }
-
-// The queue behind window_post --------------------------------------------------------------------------------------------
-
-struct PostProducer {
-    PostQueue* queue;
-    u32 id;
-    u32 count;
-};
-
-u32 produce(void* argument) noexcept {
-    const PostProducer& producer = *static_cast<const PostProducer*>(argument);
-    for (u32 i = 0; i < producer.count; ++i) {
-        const PostEntry entry{producer.id, i, ~static_cast<u64>(i)};
-        while (!post_queue_push(producer.queue, entry))
-            thread_sleep(0);
-    }
-    return 0;
-}
-
-void test_post_queue() noexcept {
-    static PostQueue queue;
-    post_queue_init(&queue);
-    PostEntry entry{};
-    check(!post_queue_pop(&queue, &entry), "an empty queue pops nothing");
-    for (u32 i = 0; i < kPostCapacity; ++i)
-        check(post_queue_push(&queue, PostEntry{1, i, i * 2}), "a push into a queue with room");
-    check(!post_queue_push(&queue, PostEntry{1, 0, 0}), "a full queue refuses the post");
-    bool ordered = true;
-    for (u32 i = 0; i < kPostCapacity; ++i)
-        ordered = ordered && post_queue_pop(&queue, &entry) && entry.cause == 1 && entry.a == i && entry.b == i * 2;
-    check(ordered && !post_queue_pop(&queue, &entry), "entries pop in the order they were pushed, then none");
-    // The positions wrap: push and pop many more than the capacity.
-    ordered = true;
-    for (u32 i = 0; i < kPostCapacity * 5 + 7; ++i)
-        ordered = ordered && post_queue_push(&queue, PostEntry{2, i, 0}) && post_queue_pop(&queue, &entry) && entry.a == i;
-    check(ordered, "the queue keeps working past its capacity");
-
-    // Four threads post while this one drains: nothing is lost, and each thread's posts keep their order.
-    constexpr u32 kThreads = 4;
-    constexpr u32 kEach = 3000;
-    PostProducer producers[kThreads];
-    Thread* threads[kThreads] = {};
-    for (u32 i = 0; i < kThreads; ++i) {
-        producers[i] = PostProducer{&queue, i + 10, kEach};
-        threads[i] = thread_start(produce, &producers[i], 128 * 1024, nullptr);
-        check(threads[i] != nullptr, "a producer thread starts");
-    }
-    u32 next[kThreads] = {};
-    u32 received = 0;
-    bool intact = true;
-    const u64 start = clock_monotonic_milliseconds();
-    while (received < kThreads * kEach && clock_monotonic_milliseconds() - start < 8000) {
-        if (!post_queue_pop(&queue, &entry)) {
-            thread_sleep(0);
-            continue;
-        }
-        const u32 producer = entry.cause - 10;
-        if (producer >= kThreads || entry.a != next[producer] || entry.b != ~entry.a)
-            intact = false;
-        else
-            ++next[producer];
-        ++received;
-    }
-    check(received == kThreads * kEach && intact, "posts from several threads all arrive, in order per thread");
-    for (Thread* thread : threads) {
-        if (thread) {
-            thread_wait(thread, 2000);
-            thread_close(thread);
-        }
-    }
-}
-
-// The generated protocol tables --------------------------------------------------------------------------------------
 
 u32 signature_arguments(const char* signature) noexcept {
     u32 count = 0;
@@ -398,8 +118,7 @@ bool same_messages(const Message* ours, const Message* theirs, int count) noexce
         for (u32 j = 0; j < arguments; ++j) {
             const Interface* a = ours[i].types ? ours[i].types[j] : nullptr;
             const Interface* b = theirs[i].types ? theirs[i].types[j] : nullptr;
-            if ((a == nullptr) != (b == nullptr) || (a && !text_equal(a->name, b->name)))
-                return false;
+            if ((a == nullptr) != (b == nullptr) || (a && !text_equal(a->name, b->name))) return false;
         }
     }
     return true;
@@ -409,8 +128,7 @@ const Message* find_message(const Interface& interface, bool request, const char
     const Message* messages = request ? interface.methods : interface.events;
     const int count = request ? interface.method_count : interface.event_count;
     for (int i = 0; i < count; ++i)
-        if (text_equal(messages[i].name, name))
-            return &messages[i];
+        if (text_equal(messages[i].name, name)) return &messages[i];
     return nullptr;
 }
 
@@ -448,8 +166,7 @@ void test_protocol_tables() noexcept {
                 symbol[length++] = *part;
         symbol[length] = 0;
         const Interface* theirs = static_cast<const Interface*>(dlsym(library.handle, symbol));
-        if (!theirs)
-            continue;
+        if (!theirs) continue;
         ++compared;
         const int requests = minimum(ours.method_count, theirs->method_count);
         const int events = minimum(ours.event_count, theirs->event_count);
@@ -464,8 +181,6 @@ void test_protocol_tables() noexcept {
     shared_library_close(&library);
 }
 
-// Real xkb layouts ---------------------------------------------------------------------------------------------------
-
 struct Layout {
     XkbKeymap* keymap;
     XkbState* state;
@@ -476,16 +191,13 @@ Layout make_layout(const XkbApi& api, XkbContext* context, const char* layout, c
     Layout result{};
     const XkbTestApi* extra = xkb_test_api();
     result.keymap = extra ? extra->keymap_new_from_names(context, &names, 0) : nullptr;
-    if (result.keymap)
-        result.state = api.state_new(result.keymap);
+    if (result.keymap) result.state = api.state_new(result.keymap);
     return result;
 }
 
 void release_layout(const XkbApi& api, Layout* layout) noexcept {
-    if (layout->state)
-        api.state_unref(layout->state);
-    if (layout->keymap)
-        api.keymap_unref(layout->keymap);
+    if (layout->state) api.state_unref(layout->state);
+    if (layout->keymap) api.keymap_unref(layout->keymap);
 }
 
 struct Press {
@@ -497,8 +209,7 @@ Press press(const XkbApi& api, const Layout& layout, u32 evdev, const char* modi
     u32 mask = 0;
     if (modifier) {
         const u32 index = api.keymap_mod_get_index(layout.keymap, modifier);
-        if (index != kXkbModifierInvalid)
-            mask = 1u << index;
+        if (index != kXkbModifierInvalid) mask = 1u << index;
     }
     api.state_update_mask(layout.state, mask, 0, 0, 0, 0, 0);
     u32 active = 0;
@@ -557,76 +268,12 @@ void test_xkb_layouts() noexcept {
     api->context_unref(context);
 }
 
-// The desktop settings as PlatformSettings ----------------------------------------------------------------------------
-
-void test_settings_map() noexcept {
-    dbus::DesktopSettings desktop;
-    dbus::desktop_settings_defaults(&desktop);
-    PlatformSettings settings = platform_settings_from_desktop(desktop);
-    check(settings.double_click_ms == 500 && settings.double_click_dx_px == 4 && settings.caret_blink_ms == 530 &&
-              settings.wheel_lines == 3 && settings.client_area_animation && !settings.dark_scheme &&
-              settings.system_idle_ms == kSystemIdleUnknown,
-          "settings: a desktop that publishes nothing keeps the defaults");
-
-    desktop.loaded = true;
-    desktop.color_scheme = dbus::ColorScheme::dark;
-    desktop.double_click_ms = 350;
-    desktop.cursor_blink_ms = 1000;
-    settings = platform_settings_from_desktop(desktop);
-    check(settings.dark_scheme && settings.double_click_ms == 350 && settings.caret_blink_ms == 500,
-          "settings: the dark scheme, the double-click time, and the blink cycle halved");
-    desktop.color_scheme = dbus::ColorScheme::light;
-    check(!platform_settings_from_desktop(desktop).dark_scheme, "settings: light is not dark");
-    desktop.color_scheme = dbus::ColorScheme::no_preference;
-    check(!platform_settings_from_desktop(desktop).dark_scheme, "settings: no preference is not dark");
-
-    desktop.cursor_blink = false;
-    check(platform_settings_from_desktop(desktop).caret_blink_ms == kCaretNoBlink, "settings: no blink is INFINITE");
-    desktop.cursor_blink = true;
-    desktop.cursor_blink_ms = 120;
-    check(platform_settings_from_desktop(desktop).caret_blink_ms == 100, "settings: the blink time has a floor");
-
-    desktop.animations = true;
-    desktop.reduced_motion = true;
-    check(!platform_settings_from_desktop(desktop).client_area_animation, "settings: reduced motion turns animation off");
-    desktop.reduced_motion = false;
-    desktop.animations = false;
-    check(!platform_settings_from_desktop(desktop).client_area_animation, "settings: enable-animations off turns it off");
-    desktop.animations = true;
-    check(platform_settings_from_desktop(desktop).client_area_animation, "settings: animation on");
-}
-
-// The compositor's scale ---------------------------------------------------------------------------------------------
-
-// A scale outside 50% to 1000% keeps the DPI. 2^27 120ths once wrapped the DPI to 0, and the next focus of a text field
-// divided by it.
-void test_scale() noexcept {
-    window_scale_changed(240);
-    check(g.window.scale_120 == 240 && g.window.dpi == 192, "scale: 2.0 is DPI 192");
-    window_scale_changed(1u << 27);
-    window_scale_changed(0);
-    window_scale_changed(59);
-    window_scale_changed(1201);
-    check(g.window.scale_120 == 240 && g.window.dpi == 192, "scale: the window refuses a scale outside 60 to 1200");
-    window_scale_changed(60);
-    check(g.window.dpi == 48, "scale: 0.5 is DPI 48");
-    window_scale_changed(1200);
-    check(g.window.dpi == 960, "scale: 10.0 is DPI 960");
-}
-
 } // namespace
 } // namespace maicord
 
 MAICORD_TEST_ENTRY(maicord_wayland_input_entry) {
-    maicord::test_key_table();
-    maicord::test_characters();
-    maicord::test_double_click();
-    maicord::test_key_repeat();
     maicord::test_protocol_tables();
     maicord::test_xkb_layouts();
     maicord::test_uri();
-    maicord::test_post_queue();
-    maicord::test_scale();
-    maicord::test_settings_map();
     maicord::test_exit(maicord::g_failures, "wayland_input");
 }

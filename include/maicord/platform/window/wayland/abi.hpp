@@ -53,9 +53,7 @@ union Argument {
 static_assert(sizeof(Argument) == 8 && sizeof(Interface) == 40 && sizeof(Message) == 24 && sizeof(Array) == 24);
 
 // wl_fixed_t: 24.8 signed fixed point.
-constexpr float fixed_to_float(i32 value) noexcept {
-    return static_cast<float>(value) * (1.0f / 256.0f);
-}
+constexpr float fixed_to_float(i32 value) noexcept { return static_cast<float>(value) * (1.0f / 256.0f); }
 
 // The entry points of libwayland-client used by the backend and the generated wrappers. Filled by client_load().
 struct ClientApi {

@@ -28,30 +28,24 @@ inline void key_repeat_start(KeyRepeat* repeat, u32 token, u64 now_ms, u32 delay
     repeat->interval_ms = rate_per_second > 1000 ? 1 : rate_per_second ? 1000 / rate_per_second : 1;
 }
 
-inline void key_repeat_stop(KeyRepeat* repeat) noexcept {
-    repeat->armed = false;
-}
+inline void key_repeat_stop(KeyRepeat* repeat) noexcept { repeat->armed = false; }
 
 // Stops only when `token` is the repeating key (its release).
 inline void key_repeat_release(KeyRepeat* repeat, u32 token) noexcept {
-    if (repeat->armed && repeat->token == token)
-        repeat->armed = false;
+    if (repeat->armed && repeat->token == token) repeat->armed = false;
 }
 
 // Milliseconds until the next repeat (0 when it is due), kRepeatNever when nothing repeats.
 inline u32 key_repeat_wait_ms(const KeyRepeat& repeat, u64 now_ms) noexcept {
-    if (!repeat.armed)
-        return kRepeatNever;
-    if (repeat.due_ms <= now_ms)
-        return 0;
+    if (!repeat.armed) return kRepeatNever;
+    if (repeat.due_ms <= now_ms) return 0;
     const u64 wait = repeat.due_ms - now_ms;
     return wait >= kRepeatNever ? kRepeatNever - 1 : static_cast<u32>(wait);
 }
 
 // True when one repeat is due at `now_ms`; the next is scheduled on the original cadence, after `now_ms`.
 inline bool key_repeat_fire(KeyRepeat* repeat, u64 now_ms) noexcept {
-    if (!repeat->armed || repeat->due_ms > now_ms)
-        return false;
+    if (!repeat->armed || repeat->due_ms > now_ms) return false;
     const u64 late = now_ms - repeat->due_ms;
     repeat->due_ms += (late / repeat->interval_ms + 1) * repeat->interval_ms;
     return true;

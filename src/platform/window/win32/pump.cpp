@@ -45,8 +45,7 @@ WindowWaitResult window_wait(const Waitable* set, u32 count, u32 timeout_ms, u32
                              timer_arm(g_wake_timer, timeout_ms, tolerance_ms))) {
             g_wake_due_ms = due;
             g_wake_tolerance_ms = tolerance_ms;
-            for (u32 i = 0; i < count; ++i)
-                joined[i] = set[i];
+            for (u32 i = 0; i < count; ++i) joined[i] = set[i];
             joined[count] = g_wake_timer;
             handles = joined;
             timer_index = count;
@@ -103,16 +102,13 @@ WindowPumpResult window_pump(u32 max_events, u32 soft_budget_us, const WindowPum
             }
         }
         if (!consumed) {
-            if (key_message(message.message))
-                TranslateMessage(&message);
+            if (key_message(message.message)) TranslateMessage(&message);
             DispatchMessageW(&message);
         }
-        if (hooks.after_event)
-            hooks.after_event(hooks.context);
+        if (hooks.after_event) hooks.after_event(hooks.context);
         // Include IME-consumed input in the soft fairness budget. A slow handler cannot be preempted; pending
         // messages remain queued.
-        if ((handled & 7u) == 7u && clock_microseconds(clock, start, clock_now()) >= soft_budget_us)
-            break;
+        if ((handled & 7u) == 7u && clock_microseconds(clock, start, clock_now()) >= soft_budget_us) break;
     }
     return result;
 }

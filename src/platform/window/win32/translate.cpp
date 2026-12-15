@@ -15,16 +15,11 @@ using win32_detail::kBeginWebAuthnMessage, win32_detail::kPhoneVerifyMessage, wi
 // Which buttons the MK_ flags of a pointer message say are down.
 u8 buttons_of(WPARAM wparam) noexcept {
     u32 buttons = 0;
-    if (wparam & MK_LBUTTON)
-        buttons |= pointer_button_bit(PointerButton::left);
-    if (wparam & MK_RBUTTON)
-        buttons |= pointer_button_bit(PointerButton::right);
-    if (wparam & MK_MBUTTON)
-        buttons |= pointer_button_bit(PointerButton::middle);
-    if (wparam & MK_XBUTTON1)
-        buttons |= pointer_button_bit(PointerButton::back);
-    if (wparam & MK_XBUTTON2)
-        buttons |= pointer_button_bit(PointerButton::forward);
+    if (wparam & MK_LBUTTON) buttons |= pointer_button_bit(PointerButton::left);
+    if (wparam & MK_RBUTTON) buttons |= pointer_button_bit(PointerButton::right);
+    if (wparam & MK_MBUTTON) buttons |= pointer_button_bit(PointerButton::middle);
+    if (wparam & MK_XBUTTON1) buttons |= pointer_button_bit(PointerButton::back);
+    if (wparam & MK_XBUTTON2) buttons |= pointer_button_bit(PointerButton::forward);
     return static_cast<u8>(buttons);
 }
 
@@ -66,18 +61,14 @@ constexpr u8 kButtonMessages[]{0, 1, 2, 4, 5, 6, 8, 9, 10, 0, 12, 13, 14};
 static_assert(WM_LBUTTONDOWN + 9 == WM_MOUSEWHEEL && WM_XBUTTONDBLCLK - WM_LBUTTONDOWN + 1 == sizeof kButtonMessages);
 static_assert(static_cast<u32>(PointerButton::back) == 3 && static_cast<u32>(PointerButton::forward) == 4);
 
-u32 scale_of_dpi(u32 dpi) noexcept {
-    return dpi * 120 / 96;
-}
+u32 scale_of_dpi(u32 dpi) noexcept { return dpi * 120 / 96; }
 
 bool settings_area_is(LPARAM lparam, const wchar_t* area) noexcept {
     const auto* text = reinterpret_cast<const wchar_t*>(lparam);
-    if (!text)
-        return false;
+    if (!text) return false;
     u32 i = 0;
     for (; area[i]; ++i)
-        if (text[i] != area[i])
-            return false;
+        if (text[i] != area[i]) return false;
     return text[i] == 0;
 }
 
@@ -119,8 +110,7 @@ bool win32_translate(HWND window, UINT message, WPARAM wparam, LPARAM lparam, Wi
         if (button == static_cast<u32>(PointerButton::back) && HIWORD(wparam) != XBUTTON1)
             button = static_cast<u32>(PointerButton::forward);
         event.type = (code & 3) == 1 ? EventType::pointer_up : EventType::pointer_down;
-        if ((code & 3) == 2)
-            event.flags = ev_double_click;
+        if ((code & 3) == 2) event.flags = ev_double_click;
         event.button = static_cast<u8>(button);
         set_pointer(&event, wparam, lparam);
         // The press and release times (one system call each) count multi-clicks; no other event's time is read.
@@ -134,17 +124,14 @@ bool win32_translate(HWND window, UINT message, WPARAM wparam, LPARAM lparam, Wi
     case WM_MOUSEHWHEEL: {
         // A screen point the window cannot map is not a notch over the client: the default path takes it.
         POINT point{static_cast<short>(LOWORD(lparam)), static_cast<short>(HIWORD(lparam))};
-        if (!ScreenToClient(window, &point))
-            break;
+        if (!ScreenToClient(window, &point)) break;
         event.type = EventType::wheel;
         event.modifiers = modifiers_of(wparam);
         event.wheel.x = static_cast<float>(point.x);
         event.wheel.y = static_cast<float>(point.y);
         const auto delta = static_cast<i32>(static_cast<short>(HIWORD(wparam)));
-        if (message == WM_MOUSEWHEEL)
-            event.wheel.dy120 = delta;
-        else
-            event.wheel.dx120 = delta;
+        if (message == WM_MOUSEWHEEL) event.wheel.dy120 = delta;
+        else event.wheel.dx120 = delta;
         break;
     }
     case WM_CAPTURECHANGED:
@@ -164,8 +151,7 @@ bool win32_translate(HWND window, UINT message, WPARAM wparam, LPARAM lparam, Wi
         const bool hit = g_hit_window == window;
         g_hit_window = nullptr;
         // Only the client area is the application's; the frame's cursors stay the system's.
-        if (LOWORD(lparam) != HTCLIENT)
-            break;
+        if (LOWORD(lparam) != HTCLIENT) break;
         event.type = EventType::cursor_query;
         if ((hit || GetCursorPos(&point)) && ScreenToClient(window, &point)) {
             event.pointer.x = static_cast<float>(point.x);
@@ -192,8 +178,7 @@ bool win32_translate(HWND window, UINT message, WPARAM wparam, LPARAM lparam, Wi
         event.type = message == WM_KEYDOWN || message == WM_SYSKEYDOWN ? EventType::key_down : EventType::key_up;
         event.key.key = static_cast<u32>(wparam);
         event.modifiers = keyboard_modifiers();
-        if (message == WM_SYSKEYDOWN || message == WM_SYSKEYUP)
-            event.flags |= ev_system;
+        if (message == WM_SYSKEYDOWN || message == WM_SYSKEYUP) event.flags |= ev_system;
         if ((message == WM_KEYDOWN || message == WM_SYSKEYDOWN) && (lparam & (1ll << 30)))
             event.flags |= ev_repeat;
         break;
@@ -201,14 +186,12 @@ bool win32_translate(HWND window, UINT message, WPARAM wparam, LPARAM lparam, Wi
     case WM_SYSCHAR:
         event.type = EventType::character;
         event.character.unit = static_cast<u32>(wparam);
-        if (message == WM_SYSCHAR)
-            event.flags = ev_system;
+        if (message == WM_SYSCHAR) event.flags = ev_system;
         break;
     case WM_UNICHAR:
         // A BMP scalar from a text-injecting tool is the character it names; the rest takes the default path
         // (DefWindowProc turns it into WM_CHARs).
-        if (wparam == 0 || wparam >= UNICODE_NOCHAR)
-            break;
+        if (wparam == 0 || wparam >= UNICODE_NOCHAR) break;
         event.type = EventType::character;
         event.character.unit = static_cast<u32>(wparam);
         break;
@@ -224,8 +207,7 @@ bool win32_translate(HWND window, UINT message, WPARAM wparam, LPARAM lparam, Wi
         event.type = EventType::activation_changed;
         event.focus.gained = LOWORD(wparam) != WA_INACTIVE;
         event.focus.other = reinterpret_cast<NativeWindow>(lparam);
-        if (HIWORD(wparam))
-            event.flags = ev_minimized;
+        if (HIWORD(wparam)) event.flags = ev_minimized;
         break;
     case WM_WINDOWPOSCHANGED: {
         event.type = EventType::state_changed;
@@ -293,8 +275,7 @@ bool win32_translate(HWND window, UINT message, WPARAM wparam, LPARAM lparam, Wi
         event.wake.a = wparam;
         event.wake.b = static_cast<u64>(lparam);
         break;
-    default:
-        break;
+    default: break;
     }
     return event.type != EventType::none;
 }

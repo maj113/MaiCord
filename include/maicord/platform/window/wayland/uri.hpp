@@ -23,10 +23,6 @@ struct DroppedFiles {
 
 namespace maicord::wayland {
 
-// The local path of a file: URI ("file:///a%20b" and "file://localhost/a%20b" are "/a b"); false for another scheme or
-// another host, or when it does not fit.
-bool uri_file_path(const char* uri, u32 length, char* output, u32 capacity, u32* written) noexcept;
-
 // The files of a uri-list body (comment lines and a leading "copy" or "cut" line are skipped), at most
 // kMaxDroppedFiles of them, in a heap block the caller releases with dropped_files_release; null when it names none.
 DroppedFiles* uri_list_files(const u8* text, u32 bytes) noexcept;

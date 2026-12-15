@@ -29,8 +29,7 @@ struct PostQueue {
 
 // Sets every slot free; call once before any thread posts.
 inline void post_queue_init(PostQueue* queue) noexcept {
-    for (u32 i = 0; i < kPostCapacity; ++i)
-        queue->slots[i].sequence = i;
+    for (u32 i = 0; i < kPostCapacity; ++i) queue->slots[i].sequence = i;
     queue->enqueue_position = 0;
     queue->dequeue_position = 0;
 }
@@ -62,8 +61,7 @@ inline bool post_queue_pop(PostQueue* queue, PostEntry* entry) noexcept {
     const u32 position = queue->dequeue_position;
     PostQueue::Slot& slot = queue->slots[position & (kPostCapacity - 1)];
     const u32 sequence = __atomic_load_n(&slot.sequence, __ATOMIC_ACQUIRE);
-    if (static_cast<i32>(sequence - (position + 1)) < 0)
-        return false;
+    if (static_cast<i32>(sequence - (position + 1)) < 0) return false;
     *entry = slot.entry;
     __atomic_store_n(&slot.sequence, position + kPostCapacity, __ATOMIC_RELEASE);
     queue->dequeue_position = position + 1;

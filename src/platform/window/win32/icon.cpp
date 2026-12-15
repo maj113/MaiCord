@@ -17,11 +17,9 @@ void window_set_icon(Window window, const IconImage* images, u32 count) noexcept
     const IconImage* const slots[2] = {&images[0], &images[count - 1]};
     for (u32 i = 0; i < 2; ++i) {
         const HICON icon = win32_create_icon(slots[i]->pixels, slots[i]->extent);
-        if (!icon)
-            continue;
+        if (!icon) continue;
         SendMessageW(win32_hwnd(window), WM_SETICON, i ? ICON_BIG : ICON_SMALL, reinterpret_cast<LPARAM>(icon));
-        if (g_window_icons[i])
-            DestroyIcon(g_window_icons[i]);
+        if (g_window_icons[i]) DestroyIcon(g_window_icons[i]);
         g_window_icons[i] = icon;
     }
 }
@@ -30,8 +28,7 @@ void window_set_icon(Window window, const IconImage* images, u32 count) noexcept
 ConstSlice<u8> window_app_icon_png(u32 extent, u32 largest, u32* side) noexcept {
     const ConstSlice<u8> group = program_resource(module_image(), 1, 14); // RT_GROUP_ICON
     const u8* directory = group.data;
-    if (!directory || group.count < 6)
-        return {};
+    if (!directory || group.count < 6) return {};
     // GRPICONDIR: three WORDs, then 14-byte entries ending in the RT_ICON id.
     const u32 count = minimum<u32>(directory[4] | directory[5] << 8, (group.count - 6) / 14);
     u32 best = 0, best_id = 0;
@@ -42,8 +39,7 @@ ConstSlice<u8> window_app_icon_png(u32 extent, u32 largest, u32* side) noexcept 
             best = size, best_id = static_cast<u32>(entry[12] | entry[13] << 8);
     }
     const ConstSlice<u8> encoded = best ? program_resource(module_image(), best_id, 3) : ConstSlice<u8>{}; // RT_ICON
-    if (encoded.data)
-        *side = best;
+    if (encoded.data) *side = best;
     return encoded;
 }
 

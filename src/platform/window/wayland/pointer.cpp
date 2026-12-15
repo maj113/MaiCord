@@ -45,12 +45,10 @@ bool pointer_button_of(u32 code, PointerButton* button) noexcept {
     case kButtonForward:
         *button = PointerButton::forward;
         return true;
-    default:
-        return false;
+    default: return false;
     }
 }
 
-// Appends a pointer event at the pointer's position and buttons.
 WindowEvent& add_pointer_event(EventType type, u32 time_ms) noexcept {
     WindowEvent& event = ring_add(type, time_ms);
     event.pointer.x = g.pointer.x;
@@ -61,8 +59,7 @@ WindowEvent& add_pointer_event(EventType type, u32 time_ms) noexcept {
 
 void flush_motion() noexcept {
     PointerState& pointer = g.pointer;
-    if (!pointer.motion_pending)
-        return;
+    if (!pointer.motion_pending) return;
     pointer.motion_pending = false;
     // A move that the pump did not take yet has no reader. The newer position replaces it, as Windows does with
     // WM_MOUSEMOVE: a fast mouse sends many moves while one frame draws.
@@ -88,8 +85,7 @@ i32 whole_notches(float units, float* remainder) noexcept {
 
 void flush_axis() noexcept {
     PointerState& pointer = g.pointer;
-    if (!pointer.axis_pending)
-        return;
+    if (!pointer.axis_pending) return;
     pointer.axis_pending = false;
     // Windows reports a positive vertical delta for a scroll away from the user (up) and a positive horizontal one
     // for right; Wayland's axis is positive down and right.
@@ -108,8 +104,7 @@ void flush_axis() noexcept {
     pointer.axis_px_x = pointer.axis_px_y = 0;
     pointer.axis_value120_x = pointer.axis_value120_y = 0;
     pointer.axis_discrete_x = pointer.axis_discrete_y = 0;
-    if (dx120 == 0 && dy120 == 0 && dx_units == 0 && dy_units == 0)
-        return;
+    if (dx120 == 0 && dy120 == 0 && dx_units == 0 && dy_units == 0) return;
     WindowEvent& event = ring_add(EventType::wheel, pointer.axis_time);
     event.modifiers = g.keyboard.modifiers;
     event.wheel.x = pointer.x;
@@ -185,8 +180,6 @@ void on_motion(void*, wl_pointer*, u32 time, i32 x, i32 y) noexcept {
     pointer.y = fixed_to_float(y) * scale;
     pointer.motion_pending = true;
     pointer.motion_time = time;
-    if (g.seat_version < wl_pointer_frame_since)
-        flush_motion();  // no frame events: every motion is its own frame
 }
 
 void on_button(void*, wl_pointer*, u32 serial, u32 time, u32 code, u32 state) noexcept {
@@ -202,8 +195,7 @@ void on_button(void*, wl_pointer*, u32 serial, u32 time, u32 code, u32 state) no
     }
     flush_motion();
     PointerButton button;
-    if (!pointer_button_of(code, &button))
-        return;
+    if (!pointer_button_of(code, &button)) return;
     const bool pressed = state == wl_pointer_button_state_pressed;
     if (pressed) {
         pointer.buttons |= pointer_button_bit(button);
@@ -225,14 +217,10 @@ void on_axis(void*, wl_pointer*, u32 time, u32 axis, i32 value) noexcept {
     if (pointer.margin)
         return;  // the margin does not scroll
     const float units = fixed_to_float(value);
-    if (axis == wl_pointer_axis_vertical_scroll)
-        pointer.axis_px_y += units;
-    else
-        pointer.axis_px_x += units;
+    if (axis == wl_pointer_axis_vertical_scroll) pointer.axis_px_y += units;
+    else pointer.axis_px_x += units;
     pointer.axis_pending = true;
     pointer.axis_time = time;
-    if (g.seat_version < wl_pointer_frame_since)
-        flush_axis();
 }
 
 void on_frame(void*, wl_pointer*) noexcept {
@@ -246,16 +234,14 @@ void on_axis_stop(void*, wl_pointer*, u32, u32) noexcept {}
 
 void on_axis_discrete(void*, wl_pointer*, u32 axis, i32 discrete) noexcept {
     PointerState& pointer = g.pointer;
-    if (pointer.margin)
-        return;
+    if (pointer.margin) return;
     (axis == wl_pointer_axis_vertical_scroll ? pointer.axis_discrete_y : pointer.axis_discrete_x) += discrete;
     pointer.axis_pending = true;
 }
 
 void on_axis_value120(void*, wl_pointer*, u32 axis, i32 value120) noexcept {
     PointerState& pointer = g.pointer;
-    if (pointer.margin)
-        return;
+    if (pointer.margin) return;
     (axis == wl_pointer_axis_vertical_scroll ? pointer.axis_value120_y : pointer.axis_value120_x) += value120;
     pointer.axis_pending = true;
 }
@@ -306,25 +292,20 @@ constexpr char kCursorNames[] =
     "se-resize\0bottom_right_corner\0lr_angle";
 static_assert([]() constexpr {
     u32 names = 0;
-    for (const char c : kCursorNames)
-        names += c == 0;
+    for (const char c : kCursorNames) names += c == 0;
     return names;
 }() == 3 * sizeof(kCursors) / sizeof(kCursors[0]), "three names to a row");
 
-// The row of `code` in kCursors.
 u32 cursor_row(u8 code) noexcept {
     for (u32 row = 1; row < sizeof(kCursors) / sizeof(kCursors[0]); ++row)
-        if (kCursors[row].code == code)
-            return row;
+        if (kCursors[row].code == code) return row;
     return 0;
 }
 
 u32 parse_unsigned(const char* text) noexcept {
     u32 value = 0;
-    if (!text)
-        return 0;
-    for (; *text >= '0' && *text <= '9'; ++text)
-        value = value * 10 + static_cast<u32>(*text - '0');
+    if (!text) return 0;
+    for (; *text >= '0' && *text <= '9'; ++text) value = value * 10 + static_cast<u32>(*text - '0');
     return value;
 }
 
@@ -339,14 +320,11 @@ void choose_cursor_theme(char (&name)[64], u32* size) noexcept {
     dbus::DesktopSettings desktop;
     dbus::desktop_settings_get(&desktop);
     const char* theme = environment_get("XCURSOR_THEME");
-    if (!theme || !*theme)
-        theme = desktop.cursor_theme;
+    if (!theme || !*theme) theme = desktop.cursor_theme;
     c_string_copy(name, sizeof(name), theme);
     *size = parse_unsigned(environment_get("XCURSOR_SIZE"));
-    if (*size == 0)
-        *size = desktop.cursor_size;
-    if (*size == 0)
-        *size = kDefaultCursorSize;
+    if (*size == 0) *size = desktop.cursor_size;
+    if (*size == 0) *size = kDefaultCursorSize;
 }
 
 // Gives the cursor surface the theme's image of `code`; false when the theme has none.
@@ -354,22 +332,17 @@ bool draw_cursor(const CursorApi& api, u8 code, u32 scale) noexcept {
     PointerState& pointer = g.pointer;
     Cursor* shape = nullptr;
     const char* candidate = kCursorNames;
-    for (u32 skip = 3 * cursor_row(code); skip; --skip)
-        candidate += c_string_length(candidate) + 1;
+    for (u32 skip = 3 * cursor_row(code); skip; --skip) candidate += c_string_length(candidate) + 1;
     for (u32 tried = 0; tried < 3; ++tried, candidate += c_string_length(candidate) + 1) {
         shape = api.theme_get_cursor(pointer.theme, candidate);
-        if (shape && shape->image_count > 0)
-            break;
+        if (shape && shape->image_count > 0) break;
         shape = nullptr;
     }
-    if (!shape)
-        return false;
+    if (!shape) return false;
     CursorImage* image = shape->images[0];
     wl_buffer* buffer = api.image_get_buffer(image);
-    if (!buffer)
-        return false;
-    if (!pointer.cursor_surface)
-        pointer.cursor_surface = wl_compositor_create_surface(g.compositor);
+    if (!buffer) return false;
+    if (!pointer.cursor_surface) pointer.cursor_surface = wl_compositor_create_surface(g.compositor);
     wl_surface_set_buffer_scale(pointer.cursor_surface, static_cast<i32>(scale));
     wl_surface_attach(pointer.cursor_surface, buffer, 0, 0);
     wl_surface_damage_buffer(pointer.cursor_surface, 0, 0, static_cast<i32>(image->width),
@@ -385,8 +358,7 @@ bool draw_cursor(const CursorApi& api, u8 code, u32 scale) noexcept {
 void apply_cursor_theme(u8 code) noexcept {
     PointerState& pointer = g.pointer;
     const CursorApi* api = cursor_api();
-    if (!api || !g.shm)
-        return;
+    if (!api || !g.shm) return;
     const u32 scale = integer_scale();
     char name[64];
     u32 size = 0;
@@ -401,21 +373,13 @@ void apply_cursor_theme(u8 code) noexcept {
         pointer.theme_scale = scale;
         pointer.theme_size = size;
         copy_bytes(pointer.theme_name, name, sizeof(name));
-        if (!pointer.theme)
-            return;
+        if (!pointer.theme) return;
     }
     // The cursor surface keeps the image it was given: a pointer that enters again only names it with the new serial.
     if ((!pointer.cursor_surface_valid || pointer.cursor_surface_code != code) && !draw_cursor(*api, code, scale))
         return;
     wl_pointer_set_cursor(pointer.pointer, pointer.enter_serial, pointer.cursor_surface, pointer.cursor_hotspot_x,
                           pointer.cursor_hotspot_y);
-}
-
-void release_pointer(wl_pointer* pointer) noexcept {
-    if (g.seat_version >= wl_pointer_release_since)
-        wl_pointer_release(pointer);
-    else
-        g_client.proxy_destroy(reinterpret_cast<Proxy*>(pointer));
 }
 
 void send_capture_lost(u32 time_ms) noexcept {
@@ -426,8 +390,7 @@ void send_capture_lost(u32 time_ms) noexcept {
 } // namespace
 
 void pointer_attach(wl_seat* seat) noexcept {
-    if (g.pointer.pointer)
-        return;
+    if (g.pointer.pointer) return;
     g.pointer.pointer = wl_seat_get_pointer(seat);
     wl_pointer_add_listener(g.pointer.pointer, &kPointerListener, nullptr);
     if (g.cursor_shape_manager)
@@ -436,15 +399,11 @@ void pointer_attach(wl_seat* seat) noexcept {
 
 void pointer_detach() noexcept {
     PointerState& pointer = g.pointer;
-    if (pointer.shape_device)
-        wp_cursor_shape_device_v1_destroy(pointer.shape_device);
-    if (pointer.pointer)
-        release_pointer(pointer.pointer);
-    if (pointer.cursor_surface)
-        wl_surface_destroy(pointer.cursor_surface);
+    if (pointer.shape_device) wp_cursor_shape_device_v1_destroy(pointer.shape_device);
+    if (pointer.pointer) wl_pointer_release(pointer.pointer);
+    if (pointer.cursor_surface) wl_surface_destroy(pointer.cursor_surface);
     if (pointer.theme) {
-        if (const CursorApi* api = cursor_api())
-            api->theme_destroy(pointer.theme);
+        if (const CursorApi* api = cursor_api()) api->theme_destroy(pointer.theme);
     }
     clear_bytes(&pointer, static_cast<u32>(sizeof(pointer)));
 }
@@ -460,8 +419,7 @@ void pointer_before_dispatch(const WindowEvent& event) noexcept {
 
 void pointer_after_dispatch(const WindowEvent& event) noexcept {
     PointerState& pointer = g.pointer;
-    if (event.type == EventType::pointer_leave)
-        pointer.app_buttons = 0;
+    if (event.type == EventType::pointer_leave) pointer.app_buttons = 0;
     const bool grab_ended = (event.type == EventType::pointer_up && pointer.app_buttons == 0) ||
                             event.type == EventType::pointer_leave;
     if (grab_ended && pointer.captured) {
@@ -472,10 +430,9 @@ void pointer_after_dispatch(const WindowEvent& event) noexcept {
 
 void pointer_cursor_query(const WindowEvent& move) noexcept {
     PointerState& pointer = g.pointer;
-    if (!pointer.inside)
-        return;
+    if (!pointer.inside) return;
     // Over the frame the cursor is the frame's: an edge resizes, the caption is an arrow. Only the client area asks the app.
-    if (g.caps.csd && g.frame.hover != FrameHit::client) {
+    if (g.csd && g.frame.hover != FrameHit::client) {
         pointer.desired_cursor = static_cast<u8>(kFrameCursorBase + static_cast<u8>(g.frame.hover));
         cursor_apply();
         return;
@@ -493,17 +450,14 @@ void pointer_cursor_query(const WindowEvent& move) noexcept {
 
 void cursor_apply() noexcept {
     PointerState& pointer = g.pointer;
-    if (!pointer.pointer || !(pointer.inside || pointer.margin) || pointer.enter_serial == 0)
-        return;
-    if (pointer.applied_valid && pointer.applied_cursor == pointer.desired_cursor)
-        return;
+    if (!pointer.pointer || !(pointer.inside || pointer.margin) || pointer.enter_serial == 0) return;
+    if (pointer.applied_valid && pointer.applied_cursor == pointer.desired_cursor) return;
     const u8 code = pointer.desired_cursor;
     if (code == static_cast<u8>(UiCursor::hidden))
         wl_pointer_set_cursor(pointer.pointer, pointer.enter_serial, nullptr, 0, 0);
     else if (pointer.shape_device)
         wp_cursor_shape_device_v1_set_shape(pointer.shape_device, pointer.enter_serial, kCursors[cursor_row(code)].shape);
-    else
-        apply_cursor_theme(code);
+    else apply_cursor_theme(code);
     pointer.applied_cursor = pointer.desired_cursor;
     pointer.applied_valid = true;
 }
@@ -511,8 +465,7 @@ void cursor_apply() noexcept {
 // A cursor-shape cursor is drawn by the compositor at the output's scale; only the wl_cursor fallback's image is ours.
 void pointer_scale_changed() noexcept {
     PointerState& pointer = g.pointer;
-    if (pointer.shape_device)
-        return;
+    if (pointer.shape_device) return;
     pointer.applied_valid = false;
     cursor_apply();
 }
@@ -525,14 +478,12 @@ using namespace wayland;
 
 void window_set_cursor(Window, UiCursor cursor) noexcept {
     g.pointer.desired_cursor = static_cast<u8>(cursor);
-    if (!g.pointer.in_cursor_query)
-        cursor_apply();
+    if (!g.pointer.in_cursor_query) cursor_apply();
 }
 
 void window_request_cursor_refresh(Window) noexcept {
     PointerState& pointer = g.pointer;
-    if (!pointer.inside)
-        return;
+    if (!pointer.inside) return;
     WindowEvent move = make_event(EventType::pointer_move, now_ms32());
     move.flags = ev_synthetic;
     move.pointer.x = pointer.x;
@@ -550,20 +501,16 @@ bool window_pointer_position(Window, float* x_px, float* y_px) noexcept {
 void window_capture_pointer(Window) noexcept {
     // The implicit grab already delivers motion and the release while a button is held; the call records that the
     // app wants it. With no button down there is nothing to hold, which is the "system may refuse" case.
-    if (g.pointer.app_buttons != 0)
-        g.pointer.captured = true;
+    if (g.pointer.app_buttons != 0) g.pointer.captured = true;
 }
 
 void window_release_capture(Window) noexcept {
     PointerState& pointer = g.pointer;
-    if (!pointer.captured)
-        return;
+    if (!pointer.captured) return;
     pointer.captured = false;
     send_capture_lost(now_ms32());
 }
 
-bool window_pointer_captured(Window) noexcept {
-    return g.pointer.captured;
-}
+bool window_pointer_captured(Window) noexcept { return g.pointer.captured; }
 
 } // namespace maicord

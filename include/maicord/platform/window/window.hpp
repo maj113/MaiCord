@@ -13,14 +13,9 @@ enum class UiCursor : u8;
 struct WindowObject;
 using Window = WindowObject*;
 
-// What the backend can do; portable code branches on these, never on the operating system.
-struct WindowCaps {
-    bool csd;                     // the app draws the frame
-    bool native_caption_buttons;  // caption buttons need non-client hit-test answers (snap layouts)
-    bool window_menu;             // window_show_system_menu works
-    bool fullscreen;
-};
-const WindowCaps& window_caps() noexcept;
+// The window's caption buttons need non-client hit-test answers (Windows' snap layouts); portable code asks this,
+// never the operating system.
+bool window_native_caption_buttons() noexcept;
 
 enum class ShowMode : u8 { hide, show, show_default, minimize_no_activate };
 enum class Attention : u8 { stop, flash };
@@ -73,7 +68,6 @@ bool window_frame_inset(Window window, u32* pixels) noexcept;
 // full screen. False where the backend has none.
 bool window_placement(Window window, WindowPlacement* placement) noexcept;
 
-// Input.
 void window_set_cursor(Window window, UiCursor cursor) noexcept;
 void window_request_cursor_refresh(Window window) noexcept;
 bool window_pointer_position(Window window, float* x_px, float* y_px) noexcept;

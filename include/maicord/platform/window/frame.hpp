@@ -22,16 +22,14 @@ struct FrameBarRects {
 constexpr FrameHit window_frame_hit(i32 x, i32 y, i32 client_width, i32 client_height, i32 border, bool maximized,
                                     FrameHit part) noexcept {
     const bool inside = x >= 0 && y >= 0 && x < client_width && y < client_height;
-    if (!inside && maximized)
-        return FrameHit::nowhere;
+    if (!inside && maximized) return FrameHit::nowhere;
     if (!maximized) {
         // Corners extend one border along each edge, as on the system frame.
         const bool left = x < border, right = x >= client_width - border;
         if (y >= client_height)
             return left ? FrameHit::bottom_left : right ? FrameHit::bottom_right : FrameHit::bottom;
         const bool top = y < border, bottom = y >= client_height - border;
-        if (x < 0)
-            return top ? FrameHit::top_left : bottom ? FrameHit::bottom_left : FrameHit::left;
+        if (x < 0) return top ? FrameHit::top_left : bottom ? FrameHit::bottom_left : FrameHit::left;
         if (x >= client_width)
             return top ? FrameHit::top_right : bottom ? FrameHit::bottom_right : FrameHit::right;
         if (y < 0 || (top && (part < FrameHit::minimize || part > FrameHit::close)))

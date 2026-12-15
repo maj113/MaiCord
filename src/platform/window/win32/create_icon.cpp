@@ -16,8 +16,7 @@ constexpr u32 kIconMaximumExtent = 64;
 HICON win32_create_icon(const u32* pixels, u32 extent) noexcept {
     ScratchPages<u8[sizeof(BITMAPINFOHEADER) + kIconMaximumExtent * kIconMaximumExtent * 4 + kIconMaximumExtent * 8]>
         scratch;
-    if (!scratch.data)
-        return nullptr;
+    if (!scratch.data) return nullptr;
     u8* resource = *scratch.data;
     BITMAPINFOHEADER header{};
     header.biSize = sizeof(header);

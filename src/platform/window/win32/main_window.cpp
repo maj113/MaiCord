@@ -12,14 +12,10 @@ HWND g_main_window;
 
 namespace win32_detail {
 
-void set_main_window(HWND window) noexcept {
-    g_main_window = window;
-}
+void set_main_window(HWND window) noexcept { g_main_window = window; }
 
 } // namespace win32_detail
 
-HWND win32_main_window() noexcept {
-    return g_main_window;
-}
+HWND win32_main_window() noexcept { return g_main_window; }
 
 } // namespace maicord

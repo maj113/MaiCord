@@ -27,8 +27,7 @@ const char* compose_locale() noexcept {
     const char* const names[] = {"LC_ALL", "LC_CTYPE", "LANG"};
     for (const char* name : names) {
         const char* value = environment_get(name);
-        if (value && *value)
-            return value;
+        if (value && *value) return value;
     }
     return "C";
 }
@@ -54,8 +53,7 @@ void resolve_modifier_masks(const XkbApi& api, XkbKeymap* keymap) noexcept {
 // The index of a portable modifier bit in kModifierNames and KeyboardState::modifier_masks.
 consteval u32 modifier_index(u8 bit) noexcept {
     u32 i = 0;
-    while (kModifierNames[i].bit != bit)
-        ++i;
+    while (kModifierNames[i].bit != bit) ++i;
     return i;
 }
 
@@ -63,15 +61,12 @@ consteval u32 modifier_index(u8 bit) noexcept {
 u8 compute_modifiers() noexcept {
     KeyboardState& keyboard = g.keyboard;
     const XkbApi* api = xkb_api();
-    if (!api || !keyboard.state)
-        return keyboard.altgr_count ? mod_altgr : 0;
+    if (!api || !keyboard.state) return keyboard.altgr_count ? mod_altgr : 0;
     const u32 effective = api->state_serialize_mods(keyboard.state, kXkbStateModsEffective);
     u8 mods = 0;
     for (u32 i = 0; i < kModifierNameCount; ++i)
-        if (effective & keyboard.modifier_masks[i])
-            mods |= kModifierNames[i].bit;
-    if (keyboard.altgr_count)
-        mods |= mod_altgr;
+        if (effective & keyboard.modifier_masks[i]) mods |= kModifierNames[i].bit;
+    if (keyboard.altgr_count) mods |= mod_altgr;
     return mods;
 }
 
@@ -94,8 +89,7 @@ void push_key(EventType type, Key key, u32 time, u8 extra_flags) noexcept {
 }
 
 void push_character(u32 code_point, u32 time, u8 flags) noexcept {
-    if (!is_message_character(code_point))
-        return;
+    if (!is_message_character(code_point)) return;
     u16 units[2];
     const u32 count = utf16_units(code_point, units);
     for (u32 i = 0; i < count; ++i) {
@@ -118,26 +112,20 @@ void set_down(u32 evdev, Key key, bool down, bool altgr = false) noexcept {
         keyboard.down_specific[evdev] = specific;
         keyboard.down_altgr[evdev] = altgr;
         keyboard.altgr_count = static_cast<u8>(keyboard.altgr_count + (altgr ? 1 : 0));
-        if (keyboard.held_count[key] != 0xFF)
-            ++keyboard.held_count[key];
-        if (specific && keyboard.held_count[specific] != 0xFF)
-            ++keyboard.held_count[specific];
+        if (keyboard.held_count[key] != 0xFF) ++keyboard.held_count[key];
+        if (specific && keyboard.held_count[specific] != 0xFF) ++keyboard.held_count[specific];
     } else {
         specific = keyboard.down_specific[evdev];
         keyboard.down_key[evdev] = key::none;
         keyboard.down_specific[evdev] = key::none;
-        if (keyboard.down_altgr[evdev] && keyboard.altgr_count)
-            --keyboard.altgr_count;
+        if (keyboard.down_altgr[evdev] && keyboard.altgr_count) --keyboard.altgr_count;
         keyboard.down_altgr[evdev] = false;
-        if (keyboard.held_count[key])
-            --keyboard.held_count[key];
-        if (specific && keyboard.held_count[specific])
-            --keyboard.held_count[specific];
+        if (keyboard.held_count[key]) --keyboard.held_count[key];
+        if (specific && keyboard.held_count[specific]) --keyboard.held_count[specific];
     }
     keyboard.modifiers = static_cast<u8>((keyboard.modifiers & ~mod_altgr) | (keyboard.altgr_count ? mod_altgr : 0));
     global_keys_set(key, keyboard.held_count[key] != 0);
-    if (specific)
-        global_keys_set(specific, keyboard.held_count[specific] != 0);
+    if (specific) global_keys_set(specific, keyboard.held_count[specific] != 0);
 }
 
 // The characters of a key press: through compose when the keymap's locale has a table, else the keysym's own.
@@ -158,8 +146,7 @@ u32 press_text(u32 evdev, u32 active_symbol, bool* plain) noexcept {
                 *plain = false;
                 const int length = api->compose_state_get_utf8(keyboard.compose_state, text, sizeof(text));
                 api->compose_state_reset(keyboard.compose_state);
-                if (length <= 0)
-                    return 0;
+                if (length <= 0) return 0;
                 // The table's text is UTF-8; its first scalar is the character (0 for a malformed one).
                 return utf8_decode_one(text, minimum<u32>(static_cast<u32>(length), sizeof(text) - 1)).codepoint;
             }
@@ -193,13 +180,11 @@ void on_keymap(void*, wl_keyboard*, u32 format, i32 fd, u32 size) noexcept {
     if (!syscall_failed(address)) {
         if (!keyboard.context) {
             keyboard.context = api->context_new(0);
-            if (keyboard.context)
-                api->context_set_log_level(keyboard.context, kXkbLogLevelCritical);
+            if (keyboard.context) api->context_set_log_level(keyboard.context, kXkbLogLevelCritical);
         }
         const char* text = reinterpret_cast<const char*>(address);
         u32 length = size;
-        if (length > 0 && text[length - 1] == 0)
-            --length;
+        if (length > 0 && text[length - 1] == 0) --length;
         XkbKeymap* keymap = keyboard.context ? api->keymap_new_from_buffer(keyboard.context, text, length,
                                                                           kXkbKeymapFormatTextV1, 0)
                                              : nullptr;
@@ -207,12 +192,9 @@ void on_keymap(void*, wl_keyboard*, u32 format, i32 fd, u32 size) noexcept {
         if (state) {
             // The old layout's keys mean nothing under the new one: stop what repeats and what composes.
             key_repeat_stop(&keyboard.repeat);
-            if (keyboard.compose_state)
-                api->compose_state_reset(keyboard.compose_state);
-            if (keyboard.state)
-                api->state_unref(keyboard.state);
-            if (keyboard.keymap)
-                api->keymap_unref(keyboard.keymap);
+            if (keyboard.compose_state) api->compose_state_reset(keyboard.compose_state);
+            if (keyboard.state) api->state_unref(keyboard.state);
+            if (keyboard.keymap) api->keymap_unref(keyboard.keymap);
             keyboard.keymap = keymap;
             keyboard.state = state;
             keyboard.level_three_modifier = api->keymap_mod_get_index(keymap, "LevelThree");
@@ -244,12 +226,10 @@ void on_enter(void*, wl_keyboard*, u32 serial, wl_surface*, Array* keys) noexcep
         const u32* held = static_cast<const u32*>(keys->data);
         for (usize i = 0; i < keys->size / sizeof(u32); ++i) {
             const u32 evdev = held[i];
-            if (evdev >= kMaxEvdev || keyboard.down_key[evdev])
-                continue;
+            if (evdev >= kMaxEvdev || keyboard.down_key[evdev]) continue;
             u32 active = 0;
             const Key key = map_key(evdev, &active);
-            if (key != key::none)
-                set_down(evdev, key, true, active == keysym::iso_level3_shift);
+            if (key != key::none) set_down(evdev, key, true, active == keysym::iso_level3_shift);
         }
     }
     ring_add(EventType::focus_changed, now_ms32()).focus.gained = true;
@@ -259,14 +239,12 @@ void on_leave(void*, wl_keyboard*, u32 serial, wl_surface*) noexcept {
     KeyboardState& keyboard = g.keyboard;
     keyboard.serial = serial;
     key_repeat_stop(&keyboard.repeat);
-    if (keyboard.compose_state)
-        xkb_api()->compose_state_reset(keyboard.compose_state);
+    if (keyboard.compose_state) xkb_api()->compose_state_reset(keyboard.compose_state);
     // The compositor sends no releases for keys that were down: the app's held-key tails would never end.
     const u32 time = now_ms32();
     for (u32 evdev = 0; evdev < kMaxEvdev; ++evdev) {
         const Key key = keyboard.down_key[evdev];
-        if (!key)
-            continue;
+        if (!key) continue;
         set_down(evdev, key, false);
         push_key(EventType::key_up, key, time, ev_synthetic);
     }
@@ -279,12 +257,10 @@ void on_key(void*, wl_keyboard*, u32 serial, u32 time, u32 evdev, u32 state_valu
     KeyboardState& keyboard = g.keyboard;
     keyboard.serial = serial;
     g.input_serial = serial;
-    if (!keyboard.state || evdev >= kMaxEvdev)
-        return;
+    if (!keyboard.state || evdev >= kMaxEvdev) return;
     if (state_value != wl_keyboard_key_state_pressed) {
         const Key key = keyboard.down_key[evdev];
-        if (!key)
-            return;
+        if (!key) return;
         set_down(evdev, key, false);
         key_repeat_release(&keyboard.repeat, evdev);
         push_key(EventType::key_up, key, time, 0);
@@ -303,19 +279,16 @@ void on_key(void*, wl_keyboard*, u32 serial, u32 time, u32 evdev, u32 state_valu
     if (code_point != 0 && !(keyboard.modifiers & mod_super))
         push_character(code_point, time, event_flags(key, keyboard.modifiers));
     // A modifier or a lock does not interrupt what repeats; any other key replaces it.
-    if (is_modifier_key(key))
-        return;
+    if (is_modifier_key(key)) return;
     key_repeat_stop(&keyboard.repeat);
-    if (key == key::none || !plain)
-        return;
+    if (key == key::none || !plain) return;
     arm_repeat(evdev, clock_monotonic_milliseconds());
 }
 
 void on_modifiers(void*, wl_keyboard*, u32 serial, u32 depressed, u32 latched, u32 locked, u32 group) noexcept {
     KeyboardState& keyboard = g.keyboard;
     keyboard.serial = serial;
-    if (!keyboard.state)
-        return;
+    if (!keyboard.state) return;
     keyboard.group = group;
     xkb_api()->state_update_mask(keyboard.state, depressed, latched, locked, 0, 0, group);
     keyboard.modifiers = compute_modifiers();
@@ -324,25 +297,16 @@ void on_modifiers(void*, wl_keyboard*, u32 serial, u32 depressed, u32 latched, u
 void on_repeat_info(void*, wl_keyboard*, i32 rate, i32 delay) noexcept {
     g.keyboard.repeat_rate = rate;
     g.keyboard.repeat_delay = delay;
-    if (rate <= 0)
-        key_repeat_stop(&g.keyboard.repeat);
+    if (rate <= 0) key_repeat_stop(&g.keyboard.repeat);
 }
 
 const wl_keyboard_listener kKeyboardListener = {on_keymap, on_enter, on_leave, on_key, on_modifiers, on_repeat_info};
-
-void release_keyboard(wl_keyboard* keyboard) noexcept {
-    if (g.seat_version >= wl_keyboard_release_since)
-        wl_keyboard_release(keyboard);
-    else
-        g_client.proxy_destroy(reinterpret_cast<Proxy*>(keyboard));
-}
 
 } // namespace
 
 void keyboard_attach(wl_seat* seat) noexcept {
     KeyboardState& keyboard = g.keyboard;
-    if (keyboard.keyboard || !xkb_api())
-        return;
+    if (keyboard.keyboard || !xkb_api()) return;
     keyboard.keyboard = wl_seat_get_keyboard(seat);
     keyboard.repeat_rate = kDefaultRate;
     keyboard.repeat_delay = kDefaultDelay;
@@ -351,9 +315,8 @@ void keyboard_attach(wl_seat* seat) noexcept {
 
 void keyboard_detach() noexcept {
     KeyboardState& keyboard = g.keyboard;
-    if (!keyboard.keyboard)
-        return;
-    release_keyboard(keyboard.keyboard);
+    if (!keyboard.keyboard) return;
+    wl_keyboard_release(keyboard.keyboard);
     keyboard.keyboard = nullptr;
     key_repeat_stop(&keyboard.repeat);
     keyboard.focused = false;
@@ -364,29 +327,21 @@ void keyboard_shutdown() noexcept {
     const XkbApi* api = xkb_api();
     keyboard_detach();
     if (api) {
-        if (keyboard.compose_state)
-            api->compose_state_unref(keyboard.compose_state);
-        if (keyboard.compose_table)
-            api->compose_table_unref(keyboard.compose_table);
-        if (keyboard.state)
-            api->state_unref(keyboard.state);
-        if (keyboard.keymap)
-            api->keymap_unref(keyboard.keymap);
-        if (keyboard.context)
-            api->context_unref(keyboard.context);
+        if (keyboard.compose_state) api->compose_state_unref(keyboard.compose_state);
+        if (keyboard.compose_table) api->compose_table_unref(keyboard.compose_table);
+        if (keyboard.state) api->state_unref(keyboard.state);
+        if (keyboard.keymap) api->keymap_unref(keyboard.keymap);
+        if (keyboard.context) api->context_unref(keyboard.context);
     }
     global_keys_clear();
     clear_bytes(&keyboard, static_cast<u32>(sizeof(keyboard)));
 }
 
-u32 keyboard_repeat_wait_ms(u64 now_ms) noexcept {
-    return key_repeat_wait_ms(g.keyboard.repeat, now_ms);
-}
+u32 keyboard_repeat_wait_ms(u64 now_ms) noexcept { return key_repeat_wait_ms(g.keyboard.repeat, now_ms); }
 
 void keyboard_poll_repeat(u64 now_ms) noexcept {
     KeyboardState& keyboard = g.keyboard;
-    if (!key_repeat_fire(&keyboard.repeat, now_ms))
-        return;
+    if (!key_repeat_fire(&keyboard.repeat, now_ms)) return;
     const u32 evdev = keyboard.repeat.token;
     if (!keyboard.down_key[evdev]) {
         key_repeat_stop(&keyboard.repeat);
@@ -407,33 +362,24 @@ namespace maicord {
 
 using namespace wayland;
 
-u8 window_modifiers() noexcept {
-    return g.keyboard.modifiers;
-}
+u8 window_modifiers() noexcept { return g.keyboard.modifiers; }
 
 bool window_key_down(Key key_code) noexcept {
     const u8 buttons = g.pointer.app_buttons;
     switch (key_code) {
-    case key::lbutton:
-        return (buttons & pointer_button_bit(PointerButton::left)) != 0;
-    case key::rbutton:
-        return (buttons & pointer_button_bit(PointerButton::right)) != 0;
-    case key::mbutton:
-        return (buttons & pointer_button_bit(PointerButton::middle)) != 0;
-    case key::xbutton1:
-        return (buttons & pointer_button_bit(PointerButton::back)) != 0;
-    case key::xbutton2:
-        return (buttons & pointer_button_bit(PointerButton::forward)) != 0;
-    default:
-        return g.keyboard.held_count[key_code] != 0;
+    case key::lbutton: return (buttons & pointer_button_bit(PointerButton::left)) != 0;
+    case key::rbutton: return (buttons & pointer_button_bit(PointerButton::right)) != 0;
+    case key::mbutton: return (buttons & pointer_button_bit(PointerButton::middle)) != 0;
+    case key::xbutton1: return (buttons & pointer_button_bit(PointerButton::back)) != 0;
+    case key::xbutton2: return (buttons & pointer_button_bit(PointerButton::forward)) != 0;
+    default: return g.keyboard.held_count[key_code] != 0;
     }
 }
 
 bool window_toggle_state(Key key_code) noexcept {
     const KeyboardState& keyboard = g.keyboard;
     const XkbApi* api = xkb_api();
-    if (!api || !keyboard.state)
-        return false;
+    if (!api || !keyboard.state) return false;
     const u32 mask = key_code == key::caps_lock  ? keyboard.modifier_masks[modifier_index(mod_caps)]
                      : key_code == key::num_lock ? keyboard.modifier_masks[modifier_index(mod_num)]
                                                  : 0;
@@ -443,11 +389,9 @@ bool window_toggle_state(Key key_code) noexcept {
 bool window_layout_types_text(Key wanted, u8 modifiers) noexcept {
     KeyboardState& keyboard = g.keyboard;
     const XkbApi* api = xkb_api();
-    if (!api || !keyboard.keymap || !keyboard.state)
-        return false;
+    if (!api || !keyboard.keymap || !keyboard.state) return false;
     XkbState* probe = api->state_new(keyboard.keymap);
-    if (!probe)
-        return false;
+    if (!probe) return false;
     u32 mask = 0;
     for (u32 i = 0; i < kModifierNameCount; ++i)
         if (modifiers & kModifierNames[i].bit & (mod_shift | mod_ctrl | mod_alt | mod_super))
@@ -455,16 +399,14 @@ bool window_layout_types_text(Key wanted, u8 modifiers) noexcept {
     if (modifiers & mod_altgr) {
         // What the virtual level-three modifier maps to in every standard keymap.
         const u32 index = api->keymap_mod_get_index(keyboard.keymap, "Mod5");
-        if (index != kXkbModifierInvalid)
-            mask |= 1u << index;
+        if (index != kXkbModifierInvalid) mask |= 1u << index;
         if (keyboard.level_three_modifier != kXkbModifierInvalid)
             mask |= 1u << keyboard.level_three_modifier;
     }
     api->state_update_mask(probe, mask, 0, 0, 0, 0, keyboard.group);
     bool types = false;
     for (u32 evdev = 1; evdev < 256 && !types; ++evdev) {
-        if (map_key(evdev, nullptr) != wanted)
-            continue;
+        if (map_key(evdev, nullptr) != wanted) continue;
         const u32 code_point = api->state_key_get_utf32(probe, evdev + kEvdevToXkb);
         types = code_point >= 0x20 && code_point != 0x7F;
     }

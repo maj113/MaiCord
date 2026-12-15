@@ -43,8 +43,7 @@ static_assert(shared_library_name_count(kSymbols) * sizeof(void*) == sizeof(XkbA
 } // namespace
 
 const XkbApi* xkb_api() noexcept {
-    if (g_tried)
-        return g_loaded ? &g_api : nullptr;
+    if (g_tried) return g_loaded ? &g_api : nullptr;
     g_tried = true;
     if (!shared_library_open(&g_library, kSoname)) {
         log_write(LogLevel::warning, "wayland", "libxkbcommon.so.0 is not installed");
@@ -63,11 +62,9 @@ const XkbApi* xkb_api() noexcept {
 Key xkb_key_for(const XkbApi& api, XkbKeymap* keymap, XkbState* state, u32 evdev, u32* active_symbol) noexcept {
     const u32 code = evdev + kEvdevToXkb;
     const u32 active = api.state_key_get_one_sym(state, code);
-    if (active_symbol)
-        *active_symbol = active;
+    if (active_symbol) *active_symbol = active;
     // A fixed keysym names its key in every layout: the key's levels are not read.
-    if (const Key fixed = key_from_fixed_keysym(active))
-        return fixed;
+    if (const Key fixed = key_from_fixed_keysym(active)) return fixed;
     const u32 layout = api.state_key_get_layout(state, code);
     u32 level0 = 0;
     u32 level1 = 0;

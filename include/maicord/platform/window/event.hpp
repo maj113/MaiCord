@@ -23,14 +23,12 @@ enum class EventType : u8 {
     cancel_input,  // WM_CANCELMODE
     cursor_query,  // WM_SETCURSOR over the client area; result.handled = a layer answered
     context_menu,  // pointer or keyboard (ev_keyboard), WM_CONTEXTMENU
-    // Keyboard and text.
     key_down,
     key_up,
     character,  // one UTF-16 code unit
     ime_preedit,
     ime_commit,
     ime_delete_surrounding,  // Linux text-input-v3 only
-    // Focus and state.
     focus_changed,       // keyboard focus (WM_SETFOCUS/KILLFOCUS, wl_keyboard enter/leave)
     activation_changed,  // foreground (WM_ACTIVATE, xdg_toplevel activated)
     state_changed,       // StateFlag bits
@@ -40,19 +38,52 @@ enum class EventType : u8 {
     scale_changed,
     close_requested,  // result.handled = veto
     destroyed,
-    // Presentation.
     paint,       // Windows WM_PAINT damage; never on Wayland
     frame_done,  // wl_callback.done; never on Windows
-    // Data.
     drop_files,
     clipboard_changed,
-    // System and loop.
     settings_changed,
     wake,
     // Synchronous queries; the answer goes in WindowEventResult.
     hit_test,
     size_limits,
+    // Touch (Android): one event per contact and sample, with the contact's id. A contact begins with touch_down and
+    // ends with touch_up, or with touch_cancel when the system took the gesture over; a move's history (the samples the
+    // screen took since the last frame) comes as touch_move events of their own, oldest first. A mouse stays pointer_*.
+    touch_down,
+    touch_move,
+    touch_up,
+    touch_cancel,
 };
+
+// Whether this system's window sends events of `type`. Android's (src/platform/window/android) has no pointer shape,
+// caption, move-size loop or paint message, takes no dropped files, tells of no clipboard change, gives the keyboard's
+// text to the text store itself (src/app/android/adapter.cpp) and has no other mode that cancels the input: it sends
+// none of those. A handler tests window_event_sent(kind) before the event's type, so the Android image leaves its code
+// out; a constant expression, it leaves no test on the other systems.
+constexpr bool window_event_sent(EventType type) noexcept {
+#if defined(__ANDROID__)
+    switch (type) {
+    case EventType::cancel_input:
+    case EventType::cursor_query:
+    case EventType::ime_preedit:
+    case EventType::ime_commit:
+    case EventType::ime_delete_surrounding:
+    case EventType::resize:
+    case EventType::resize_begin:
+    case EventType::resize_end:
+    case EventType::paint:
+    case EventType::frame_done:
+    case EventType::drop_files:
+    case EventType::clipboard_changed:
+    case EventType::hit_test:
+    case EventType::size_limits: return false;
+    default: return true;
+    }
+#else
+    return static_cast<void>(type), true;
+#endif
+}
 
 enum EventFlag : u8 {
     ev_repeat = 1,        // auto-repeat (WM_KEYDOWN bit 30; Linux: the backend's own repeat)
@@ -65,7 +96,6 @@ enum EventFlag : u8 {
     ev_owned_focus = 128, // focus_changed (lost): the window gaining focus is one this window owns (a dialog or menu)
 };
 
-// state_changed bits.
 enum StateFlag : u32 {
     state_minimized = 1,
     state_visible = 2,
@@ -160,6 +190,11 @@ struct WindowEvent {
         struct {
             u32 areas;  // SettingsArea
         } settings;
+        struct {
+            float x, y;   // client pixels
+            u32 id;       // the contact, the same from its touch_down to its touch_up or touch_cancel
+            i64 time_ns;  // when the screen took the sample (CLOCK_MONOTONIC)
+        } touch;
     };
     NativeWindow window;  // the platform window the event is for (the HWND on Windows; null where it is not needed)
     const void* native;  // Windows: the MSG being dispatched, for the text-services key filter; null elsewhere

@@ -13,8 +13,8 @@
 // starts in the compositor's layout and how large the layout is; written by the script, which asks sway) and
 // `injected` (lifecycle: the script has taken its screenshot).
 //
-// Exit status: 0 pass, 1 fail, 77 skipped (no compositor, or one without the protocols needed), as ctest's
-// SKIP_RETURN_CODE expects.
+// Exit status: 0 pass, 1 fail, 77 skipped (no compositor, or one without the protocols needed), the case's SKIP
+// status.
 #include "maicord/core/memory.hpp"
 #include "maicord/platform/dbus/connection.hpp"
 #include "maicord/platform/dbus/global_shortcuts.hpp"
@@ -32,6 +32,7 @@
 #include "maicord/ui/core/cursor.hpp"
 #include "wayland_helper.hpp"
 #include "wayland_inject.hpp"
+#include "../../support/test_arguments.hpp"
 #include "../../support/test_output.hpp"
 #include "../../support/wayland_backend_state.hpp"
 
@@ -75,24 +76,15 @@ bool g_veto_close;
 u32 g_frame_callbacks;
 u32 g_listener_calls;
 
-void check(bool valid, const char* label) noexcept {
-    test_check(&g_failures, valid, label);
-}
-
-// The events ---------------------------------------------------------------------------------------------------------
+void check(bool valid, const char* label) noexcept { test_check(&g_failures, valid, label); }
 
 Key key_of_button(u8 button) noexcept {
     switch (static_cast<PointerButton>(button)) {
-    case PointerButton::left:
-        return key::lbutton;
-    case PointerButton::right:
-        return key::rbutton;
-    case PointerButton::middle:
-        return key::mbutton;
-    case PointerButton::back:
-        return key::xbutton1;
-    default:
-        return key::xbutton2;
+    case PointerButton::left: return key::lbutton;
+    case PointerButton::right: return key::rbutton;
+    case PointerButton::middle: return key::mbutton;
+    case PointerButton::back: return key::xbutton1;
+    default: return key::xbutton2;
     }
 }
 
@@ -123,8 +115,7 @@ void sink(const WindowEvent& event, WindowEventResult* result) noexcept {
     case EventType::scale_changed:
         g_repaint_pending = true;
         break;
-    default:
-        break;
+    default: break;
     }
     if (record) {
         record->event = event;
@@ -138,33 +129,23 @@ void sink(const WindowEvent& event, WindowEventResult* result) noexcept {
     }
 }
 
-void frame_listener(u32) noexcept {
-    ++g_listener_calls;
-}
+void frame_listener(u32) noexcept { ++g_listener_calls; }
 
 template <typename Predicate> u32 find_event(u32 from, EventType type, Predicate predicate) noexcept {
     for (u32 i = from; i < g_count; ++i)
-        if (g_log[i].event.type == type && predicate(g_log[i]))
-            return i;
+        if (g_log[i].event.type == type && predicate(g_log[i])) return i;
     return kNone;
 }
 
 u32 count_events(u32 from, EventType type) noexcept {
     u32 count = 0;
-    for (u32 i = from; i < g_count; ++i)
-        count += g_log[i].event.type == type;
+    for (u32 i = from; i < g_count; ++i) count += g_log[i].event.type == type;
     return count;
 }
 
-float absolute(float value) noexcept {
-    return value < 0 ? -value : value;
-}
+float absolute(float value) noexcept { return value < 0 ? -value : value; }
 
-float width_px() noexcept {
-    return static_cast<float>(window_metrics(g_window).width_px);
-}
-
-// Files shared with the driver script ---------------------------------------------------------------------------------
+float width_px() noexcept { return static_cast<float>(window_metrics(g_window).width_px); }
 
 struct Paths {
     char directory[256];
@@ -174,55 +155,45 @@ struct Paths {
 Paths g_paths;
 
 bool path_in_directory(char* output, u32 capacity, const char* name) noexcept {
-    if (!g_paths.enabled)
-        return false;
+    if (!g_paths.enabled) return false;
     u32 length = 0;
     for (const char* part = g_paths.directory; *part && length + 1 < capacity; ++part)
         output[length++] = *part;
-    if (length + 1 < capacity)
-        output[length++] = '/';
-    for (const char* part = name; *part && length + 1 < capacity; ++part)
-        output[length++] = *part;
+    if (length + 1 < capacity) output[length++] = '/';
+    for (const char* part = name; *part && length + 1 < capacity; ++part) output[length++] = *part;
     output[length] = 0;
     return true;
 }
 
 bool file_exists(const char* name) noexcept {
     char path[320];
-    if (!path_in_directory(path, sizeof(path), name))
-        return false;
+    if (!path_in_directory(path, sizeof(path), name)) return false;
     const long fd = sys_open(path, kOpenReadOnly);
-    if (syscall_failed(fd))
-        return false;
+    if (syscall_failed(fd)) return false;
     sys_close(static_cast<int>(fd));
     return true;
 }
 
 void touch_file(const char* name) noexcept {
     char path[320];
-    if (!path_in_directory(path, sizeof(path), name))
-        return;
+    if (!path_in_directory(path, sizeof(path), name)) return;
     const long fd = sys_open(path, kOpenWriteOnly | kOpenCreate | kOpenTruncate, 0644);
-    if (!syscall_failed(fd))
-        sys_close(static_cast<int>(fd));
+    if (!syscall_failed(fd)) sys_close(static_cast<int>(fd));
 }
 
 // A request to the driver that names this process: the input and lifecycle tests run at the same time, each with a
 // window of the same app_id, and sway's tree tells them apart by pid.
 void write_pid_file(const char* name) noexcept {
     char path[320];
-    if (!path_in_directory(path, sizeof(path), name))
-        return;
+    if (!path_in_directory(path, sizeof(path), name)) return;
     char digits[24];
     u32 count = 0;
     for (u64 pid = static_cast<u64>(sys_getpid()); pid || !count; pid /= 10)
         digits[count++] = static_cast<char>('0' + pid % 10);
     char text[24];
-    for (u32 i = 0; i < count; ++i)
-        text[i] = digits[count - 1 - i];
+    for (u32 i = 0; i < count; ++i) text[i] = digits[count - 1 - i];
     const long fd = sys_open(path, kOpenWriteOnly | kOpenCreate | kOpenTruncate, 0644);
-    if (syscall_failed(fd))
-        return;
+    if (syscall_failed(fd)) return;
     sys_write(static_cast<int>(fd), text, count);
     sys_close(static_cast<int>(fd));
 }
@@ -230,11 +201,9 @@ void write_pid_file(const char* name) noexcept {
 // The whitespace-separated integers of a small file; how many there were.
 u32 read_numbers(const char* name, i32* values, u32 capacity) noexcept {
     char path[320];
-    if (!path_in_directory(path, sizeof(path), name))
-        return 0;
+    if (!path_in_directory(path, sizeof(path), name)) return 0;
     const long fd = sys_open(path, kOpenReadOnly);
-    if (syscall_failed(fd))
-        return 0;
+    if (syscall_failed(fd)) return 0;
     char text[128] = {};
     const long length = sys_read(static_cast<int>(fd), text, sizeof(text) - 1);
     sys_close(static_cast<int>(fd));
@@ -259,8 +228,6 @@ u32 read_numbers(const char* name, i32* values, u32 capacity) noexcept {
     return count;
 }
 
-// Pumping ------------------------------------------------------------------------------------------------------------
-
 bool g_quit;
 int g_exit_code;
 
@@ -282,19 +249,15 @@ void pump_once(u32 wait_ms) noexcept {
 template <typename Done> bool pump_until(Done done, u32 timeout_ms) noexcept {
     const u64 start = clock_monotonic_milliseconds();
     while (!done()) {
-        if (clock_monotonic_milliseconds() - start >= timeout_ms)
-            return false;
+        if (clock_monotonic_milliseconds() - start >= timeout_ms) return false;
         pump_once(20);
-        if (g_quit && !done())
-            return false;
+        if (g_quit && !done()) return false;
     }
     return true;
 }
 
 // Lets the compositor's events arrive: for the assertions that something did not happen.
-void settle(u32 milliseconds) noexcept {
-    pump_until([] { return false; }, milliseconds);
-}
+void settle(u32 milliseconds) noexcept { pump_until([] { return false; }, milliseconds); }
 
 [[noreturn]] void skip(const char* reason) noexcept {
     test_write_text("SKIP ");
@@ -335,8 +298,7 @@ void on_painter_global(void*, wl_registry* registry, u32 name, const char* inter
 // Whether the compositor advertised `wanted` (the globals of the last painter_open).
 bool has_global(const char* wanted) noexcept {
     for (u32 i = 0; i < g_global_count; ++i)
-        if (c_string_equal(g_globals[i].name, wanted))
-            return true;
+        if (c_string_equal(g_globals[i].name, wanted)) return true;
     return false;
 }
 
@@ -353,8 +315,7 @@ const wl_registry_listener kPainterListener = {on_painter_global, on_painter_glo
 // Binds wl_shm on the window's connection (the backend binds its own and keeps it) and records the globals.
 bool painter_open(Window window) noexcept {
     WaylandSurfaceInfo info{};
-    if (!window_wayland_info(window, &info))
-        return false;
+    if (!window_wayland_info(window, &info)) return false;
     wl_display* display = static_cast<wl_display*>(info.display);
     g_global_count = 0;
     wl_registry* registry = wl_display_get_registry(display);
@@ -371,14 +332,12 @@ void paint(Window window) noexcept {
     const usize stride = static_cast<usize>(info.width_px) * 4;
     const usize bytes = stride * info.height_px;
     const long fd = sys_memfd_create("maicord-test-clear", kMemfdCloseOnExec);
-    if (syscall_failed(fd))
-        return;
+    if (syscall_failed(fd)) return;
     if (!syscall_failed(sys_ftruncate(static_cast<int>(fd), bytes))) {
         const long address = sys_mmap_file(static_cast<int>(fd), bytes, kProtectRead | kProtectWrite, kMapShared);
         if (!syscall_failed(address)) {
             u32* pixels = reinterpret_cast<u32*>(address);
-            for (usize i = 0; i < bytes / 4; ++i)
-                pixels[i] = 0xFF000000u | g_painter.color;
+            for (usize i = 0; i < bytes / 4; ++i) pixels[i] = 0xFF000000u | g_painter.color;
             wl_shm_pool* pool = wl_shm_create_pool(g_painter.shm, static_cast<i32>(fd), static_cast<i32>(bytes));
             wl_buffer* buffer = wl_shm_pool_create_buffer(pool, 0, static_cast<i32>(info.width_px),
                                                           static_cast<i32>(info.height_px), static_cast<i32>(stride),
@@ -389,23 +348,19 @@ void paint(Window window) noexcept {
             wl_surface_attach(surface, buffer, 0, 0);
             wl_surface_damage_buffer(surface, 0, 0, static_cast<i32>(info.width_px), static_cast<i32>(info.height_px));
             wl_surface_commit(surface);
-            if (g_painter.buffer)
-                wl_buffer_destroy(g_painter.buffer);
+            if (g_painter.buffer) wl_buffer_destroy(g_painter.buffer);
             g_painter.buffer = buffer;
         }
     }
     sys_close(static_cast<int>(fd));
 }
 
-void painter_close() noexcept {
-    g_painter = Painter{};
-}
+void painter_close() noexcept { g_painter = Painter{}; }
 
 // A frame callback rides the next commit; in the client that is the GPU backend's swap, here a repaint. A hidden window
 // refuses the frame, and the client's swap is dropped then: no buffer reaches the unmapped surface.
 bool request_frame() noexcept {
-    if (!window_frame_callback_request(g_window))
-        return false;
+    if (!window_frame_callback_request(g_window)) return false;
     paint(g_window);
     return true;
 }
@@ -418,12 +373,10 @@ bool create_window(const WindowPlacement* placement = nullptr) noexcept {
     info.client_height_dips = kClientHeight;
     info.visible = true;
     info.placement = placement;
-    if (!window_create(info, sink, &g_window))
-        return false;
+    if (!window_create(info, sink, &g_window)) return false;
     painter_close();
     g_painter.color = 0x1E1F22;
-    if (painter_open(g_window))
-        paint(g_window);
+    if (painter_open(g_window)) paint(g_window);
     return true;
 }
 
@@ -446,10 +399,8 @@ void test_window_up() noexcept {
     // xdg-toplevel-icon: pixel buffers in a wl_shm pool, straight alpha in, premultiplied out.
     static u32 icon_small[32 * 32];
     static u32 icon_large[64 * 64];
-    for (u32& pixel : icon_small)
-        pixel = 0x80FF4020u;
-    for (u32& pixel : icon_large)
-        pixel = 0xFF2040FFu;
+    for (u32& pixel : icon_small) pixel = 0x80FF4020u;
+    for (u32& pixel : icon_large) pixel = 0xFF2040FFu;
     const IconImage icons[] = {{icon_small, 32}, {icon_large, 64}};
     window_set_icon(g_window, icons, 2);
     settle(50);
@@ -512,7 +463,7 @@ void test_window_up() noexcept {
         return around ? width == now.logical_width + 16 && height == now.logical_height + 16 : width == 0 && height == 0;
     };
     const bool floating =
-        window_caps().csd && (window_state(g_window) & (state_maximized | state_fullscreen | state_tiled)) == 0;
+        (window_state(g_window) & (state_decorated | state_maximized | state_fullscreen | state_tiled)) == 0;
     if (has_margin)
         check(margin_is_around(floating), "the resize margin surrounds a floating window with a frame of its own");
     window_wayland_info(g_window, &surface);
@@ -523,8 +474,7 @@ void test_window_up() noexcept {
                          region_is_surface();
               }, 5000),
               "the opaque region follows a resize");
-        if (has_margin)
-            check(margin_is_around(false), "a full-screen window has no resize margin");
+        if (has_margin) check(margin_is_around(false), "a full-screen window has no resize margin");
         window_set_fullscreen(g_window, false);
         check(pump_until([&] {
                   WaylandSurfaceInfo now{};
@@ -548,16 +498,13 @@ void test_hide_reveal() noexcept {
     };
     check(drawn(), "the window draws before it is hidden");
     const auto on_screen = [](const char* name) noexcept {
-        if (!g_paths.enabled)
-            return -1;
+        if (!g_paths.enabled) return -1;
         write_pid_file(name);
         char result[64];
         u32 length = 0;
-        for (; name[length]; ++length)
-            result[length] = name[length];
+        for (; name[length]; ++length) result[length] = name[length];
         const char suffix[] = ".result";
-        for (u32 i = 0; i < sizeof(suffix); ++i)
-            result[length + i] = suffix[i];
+        for (u32 i = 0; i < sizeof(suffix); ++i) result[length + i] = suffix[i];
         i32 answer[1] = {-1};
         pump_until([&] { return read_numbers(result, answer, 1) == 1; }, 5000);
         return answer[0];
@@ -567,15 +514,13 @@ void test_hide_reveal() noexcept {
     for (u32 i = 0; i < 50 && !g_quit; ++i) {
         window_show(g_window, ShowMode::hide);
         refused += !request_frame();
-        if (i == 0)
-            check(on_screen("hidden") != 1, "a hidden window is not on screen");
+        if (i == 0) check(on_screen("hidden") != 1, "a hidden window is not on screen");
         settle(2);
         window_show(g_window, ShowMode::show);
         revealed += drawn();
         // The reveal sent the toplevel's state again (the null buffer reset it): sway shows the window under its
         // app id as at the first map.
-        if (i == 0)
-            check(on_screen("revealed") != 0, "the first reveal is on screen under its app id");
+        if (i == 0) check(on_screen("revealed") != 0, "the first reveal is on screen under its app id");
     }
     check(refused == 50, "a hidden window refuses every frame");
     check(revealed == 50, "every reveal draws and gets its frame callback");
@@ -627,8 +572,7 @@ void mock_call(dbus::Connection* control, const char* method, dbus::Builder* bod
     const dbus::Status status = dbus::connection_call_sync(control, target, body, 3000, &reply);
     dbus::builder_release(body);
     check(status == dbus::Status::ok, label);
-    if (status == dbus::Status::ok || status == dbus::Status::error_reply)
-        dbus::message_release(&reply);
+    if (status == dbus::Status::ok || status == dbus::Status::error_reply) dbus::message_release(&reply);
 }
 
 // The desktop settings reach the window through the session bus (tools/test_dbus.sh's mock portal, when the script
@@ -665,8 +609,7 @@ void test_desktop_settings() noexcept {
 
     dbus::Connection* control = dbus::connection_open_address(address);
     check(control != nullptr, "a control connection to the mock");
-    if (!control)
-        return;
+    if (!control) return;
     const u32 before = g_count;
     set_mock_setting(control, "org.freedesktop.appearance", "color-scheme", false, 2);
     // The signal wakes the loop: a wait of seconds ends at once.
@@ -693,8 +636,7 @@ void test_global_shortcut() noexcept {
     }
     dbus::Connection* control = dbus::connection_open_address(address);
     check(control != nullptr, "a control connection to the mock");
-    if (!control)
-        return;
+    if (!control) return;
     check(window_wayland_global_shortcut('P', mod_ctrl | mod_alt, "Push to talk"), "a push-to-talk key is bound");
     check(!global_key_down('P') && !global_key_down('O'), "nothing is held yet");
     const auto set_state = [&](bool active) {
@@ -751,8 +693,7 @@ void test_recreate() noexcept {
     g_count = 0;
     const WindowPlacement saved{0, 0, 700, 500, 96, true};
     check(create_window(&saved), "the window can be created with a saved placement");
-    if (!g_window)
-        return;
+    if (!g_window) return;
     const u32 state = window_state(g_window);
     const bool maximized = (state & state_maximized) != 0;
     const bool floating = (state & (state_maximized | state_fullscreen | state_tiled)) == 0;
@@ -771,8 +712,6 @@ void test_recreate() noexcept {
     window_destroy(g_window);
     g_window = nullptr;
 }
-
-// The input scenario -------------------------------------------------------------------------------------------------
 
 const char* type_name(EventType type) noexcept {
     switch (type) {
@@ -805,8 +744,7 @@ void dump_log() noexcept {
     test_write_line("-- event trace (type, then key/button/unit, x y, flags, modifiers):");
     for (u32 i = 0; i < g_count && i < 800; ++i) {
         const WindowEvent& e = g_log[i].event;
-        if (e.type == EventType::frame_done || e.type == EventType::cursor_query)
-            continue;
+        if (e.type == EventType::frame_done || e.type == EventType::cursor_query) continue;
         test_write_text("  ");
         test_write_u64(i);
         test_write_text(" ");
@@ -844,8 +782,7 @@ void dump_log() noexcept {
         case EventType::activation_changed:
             test_write_text(e.focus.gained ? " gained" : " lost");
             break;
-        default:
-            break;
+        default: break;
         }
         test_write_text(" flags=");
         test_write_u64(e.flags);
@@ -869,9 +806,7 @@ u32 expect(const char* label, EventType type, Predicate predicate, u32 timeout_m
     return index;
 }
 
-void mark() noexcept {
-    g_mark = g_count;
-}
+void mark() noexcept { g_mark = g_count; }
 
 // Client pixels of the window's content, moved into layout coordinates (the compositor's, in logical units).
 void pointer_to(i32 x, i32 y) noexcept {
@@ -904,8 +839,7 @@ void test_pointer() noexcept {
 
     // Moves that arrive between two pumps are one event at the newest position (17 events without the merge).
     mark();
-    for (i32 step = 16; step >= 0; --step)
-        pointer_to(100 + step * 4, 80);
+    for (i32 step = 16; step >= 0; --step) pointer_to(100 + step * 4, 80);
     thread_sleep(100);
     expect("the newest of the queued moves arrives", EventType::pointer_move, [](const Record& r) { return near_point(r, 100, 80); });
     check(count_events(g_mark, EventType::pointer_move) == 1, "queued pointer moves are one event");
@@ -969,7 +903,6 @@ void test_pointer() noexcept {
     });
     settle(100);
 
-    // The other buttons.
     const struct {
         u32 code;
         PointerButton button;
@@ -1077,8 +1010,7 @@ bool use_layout(const char* layout, const char* variant) noexcept {
     const wayland::XkbApi* api = wayland::xkb_api();
     const wayland::XkbTestApi* extra = wayland::xkb_test_api();
     wayland::XkbContext* context = api && extra ? api->context_new(0) : nullptr;
-    if (!context)
-        return false;
+    if (!context) return false;
     api->context_set_log_level(context, wayland::kXkbLogLevelCritical);
     const wayland::XkbRuleNames names{"evdev", "pc105", layout, variant, nullptr};
     wayland::XkbKeymap* keymap = extra->keymap_new_from_names(context, &names, 0);
@@ -1086,13 +1018,11 @@ bool use_layout(const char* layout, const char* variant) noexcept {
     bool ok = false;
     if (text) {
         u32 length = 0;
-        while (text[length])
-            ++length;
+        while (text[length]) ++length;
         ok = inject::keyboard_set_keymap(&g_injector, text, length);
         free(text);
     }
-    if (keymap)
-        api->keymap_unref(keymap);
+    if (keymap) api->keymap_unref(keymap);
     api->context_unref(context);
     return ok;
 }
@@ -1117,11 +1047,9 @@ Typed type_key(u32 evdev, Key expected) noexcept {
 
 // The text a key produced between its press and release.
 u32 text_of(const Typed& typed) noexcept {
-    if (typed.down == kNone || typed.up == kNone)
-        return 0;
+    if (typed.down == kNone || typed.up == kNone) return 0;
     for (u32 i = typed.down + 1; i < typed.up; ++i)
-        if (g_log[i].event.type == EventType::character)
-            return g_log[i].event.character.unit;
+        if (g_log[i].event.type == EventType::character) return g_log[i].event.character.unit;
     return 0;
 }
 
@@ -1160,7 +1088,6 @@ void test_context_menu_keys() noexcept {
 }
 
 void test_keyboard() noexcept {
-    // US.
     check(use_layout("us", nullptr), "the US keymap reaches the compositor");
     mark();
     inject::keyboard_key(&g_injector, 30, true);
@@ -1350,34 +1277,22 @@ void test_keyboard() noexcept {
     settle(50);
 }
 
-// Client-side decorations -------------------------------------------------------------------------------------------
-
 // The app's frame as the sink reports it: an 8 px band on the edges, a 32 px caption with a 24 px system-menu corner.
 FrameHit frame_hit_at(float x, float y) noexcept {
     const float w = width_px();
     const float h = static_cast<float>(window_metrics(g_window).height_px);
-    if (x < 0 || y < 0 || x >= w || y >= h)
-        return FrameHit::client;
+    if (x < 0 || y < 0 || x >= w || y >= h) return FrameHit::client;
     constexpr float band = 8;
     const bool left = x < band, right = x >= w - band, top = y < band, bottom = y >= h - band;
-    if (top && left)
-        return FrameHit::top_left;
-    if (top && right)
-        return FrameHit::top_right;
-    if (bottom && left)
-        return FrameHit::bottom_left;
-    if (bottom && right)
-        return FrameHit::bottom_right;
-    if (left)
-        return FrameHit::left;
-    if (right)
-        return FrameHit::right;
-    if (top)
-        return FrameHit::top;
-    if (bottom)
-        return FrameHit::bottom;
-    if (y < 32)
-        return x < 24 ? FrameHit::system_menu : FrameHit::caption;
+    if (top && left) return FrameHit::top_left;
+    if (top && right) return FrameHit::top_right;
+    if (bottom && left) return FrameHit::bottom_left;
+    if (bottom && right) return FrameHit::bottom_right;
+    if (left) return FrameHit::left;
+    if (right) return FrameHit::right;
+    if (top) return FrameHit::top;
+    if (bottom) return FrameHit::bottom;
+    if (y < 32) return x < 24 ? FrameHit::system_menu : FrameHit::caption;
     return FrameHit::client;
 }
 
@@ -1385,7 +1300,7 @@ void test_frame() noexcept {
     g_frame_hits = true;
     g_capture_on_press = false;
     settle(300);
-    check(window_caps().csd, "the compositor left the frame to the app (client-side decorations)");
+    check(!(window_state(g_window) & state_decorated), "the compositor left the frame to the app (client-side decorations)");
     const u32 original_width = static_cast<u32>(width_px());
 
     // A press on the caption belongs to the window: it starts the compositor's move, the app sees no press and no
@@ -1568,8 +1483,6 @@ void test_resize_margin() noexcept {
            [](const Record& r) { return near_point(r, 100, 80); });
 }
 
-// The clipboard, against the helper client (a clipboard manager) ---------------------------------------------------------
-
 // Pumps the window while reading the pipe `fd` to its end: what a selection the window owns answers through its own events.
 u32 read_pumped(int fd, u8* buffer, u32 capacity, u32 timeout_ms) noexcept {
     u32 used = 0;
@@ -1578,17 +1491,14 @@ u32 read_pumped(int fd, u8* buffer, u32 capacity, u32 timeout_ms) noexcept {
         pump_once(10);
         PollFd poll{fd, kPollIn, 0};
         const TimeSpec none{0, 0};
-        if (sys_ppoll(&poll, 1, &none) <= 0)
-            continue;
-        if (used == capacity)
-            break;
+        if (sys_ppoll(&poll, 1, &none) <= 0) continue;
+        if (used == capacity) break;
         const long count = sys_read(fd, buffer + used, capacity - used);
         if (count <= 0)
             break;  // 0: the writer closed the pipe
         used += static_cast<u32>(count);
     }
-    if (fd >= 0)
-        sys_close(fd);
+    if (fd >= 0) sys_close(fd);
     return used;
 }
 
@@ -1599,12 +1509,10 @@ bool text_matches(const u8* bytes, u32 count, const char* expected) noexcept {
 bool wide_path_is(const DroppedFiles* files, u32 index, const char* ascii_expected, u32 extra_unit = 0, u32 extra_at = 0xFFFFFFFF) noexcept {
     wchar_t buffer[256];
     const u32 length = dropped_files_path(files, index, Slice<wchar_t>{buffer, 256});
-    if (length != c_string_length(ascii_expected))
-        return false;
+    if (length != c_string_length(ascii_expected)) return false;
     for (u32 i = 0; i < length; ++i) {
         const u32 want = i == extra_at ? extra_unit : static_cast<u8>(ascii_expected[i]);
-        if (static_cast<u16>(buffer[i]) != want)
-            return false;
+        if (static_cast<u16>(buffer[i]) != want) return false;
     }
     return true;
 }
@@ -1715,8 +1623,7 @@ void test_clipboard_large_copy() noexcept {
         return;  // test_clipboard reported the skip
     constexpr u32 kBytes = 256u << 10;  // four default pipes
     static char text[kBytes];
-    for (u32 i = 0; i < kBytes; ++i)
-        text[i] = i % 64 == 63 ? '\n' : static_cast<char>('a' + i % 26);
+    for (u32 i = 0; i < kBytes; ++i) text[i] = i % 64 == 63 ? '\n' : static_cast<char>('a' + i % 26);
     // The input that chooses Copy Text gives the serial of the copy (its shortcut is Ctrl+C on a focused message). The
     // manager set the clipboard after the last input, and the compositor rejects a selection with an older serial than
     // the current one (wlroots: "superseded"). A Shift press is new input that types nothing.
@@ -1757,8 +1664,6 @@ void test_clipboard_large_copy() noexcept {
     check(result.ok() && result.bytes == kBytes && bytes_equal(pasted, text, kBytes),
           "the window pastes the manager's copy back through a pipe");
 }
-
-// Text input: the helper plays the input method ---------------------------------------------------------------------------
 
 bool units_match(const u16* units, u32 count, const u16* expected, u32 expected_count) noexcept {
     return count == expected_count && bytes_equal(units, expected, count * 2u);
@@ -1824,8 +1729,6 @@ void test_text_input() noexcept {
     check(inject::helper_wait([&] { return helper.ime_active == 0; }, 3000), "and deactivates again");
 }
 
-// window_post, attention and idle inhibit -----------------------------------------------------------------------------------
-
 struct PostJob {
     Waker waker;
     u32 count;
@@ -1834,8 +1737,7 @@ struct PostJob {
 u32 post_thread(void* argument) noexcept {
     const PostJob& job = *static_cast<const PostJob*>(argument);
     for (u32 i = 0; i < job.count; ++i) {
-        while (!window_post(job.waker, i, ~static_cast<u64>(i)))
-            thread_sleep(1);
+        while (!window_post(job.waker, i, ~static_cast<u64>(i))) thread_sleep(1);
     }
     return 0;
 }
@@ -1851,8 +1753,7 @@ void test_extras() noexcept {
     bool ordered = true;
     for (u32 i = g_mark; i < g_count; ++i) {
         const WindowEvent& e = g_log[i].event;
-        if (e.type != EventType::wake)
-            continue;
+        if (e.type != EventType::wake) continue;
         ordered = ordered && e.wake.cause == wake_notifications && e.wake.a == expected && e.wake.b == ~static_cast<u64>(expected);
         ++expected;
     }
@@ -1940,15 +1841,8 @@ void run_input() noexcept {
 
 MAICORD_TEST_ENTRY(maicord_wayland_window_entry) {
     using namespace maicord;
-    const ProcessStartup& startup = process_startup();
-    bool input = false;
-    bool lifecycle = false;
-    for (int i = 1; i < startup.argc; ++i) {
-        input |= c_string_equal(startup.argv[i], "--input");
-        lifecycle |= c_string_equal(startup.argv[i], "--lifecycle");
-    }
-    if (!input && !lifecycle)
-        test_exit(1, "usage: --lifecycle or --input");
+    const bool input = test_has_argument("--input"), lifecycle = test_has_argument("--lifecycle");
+    if (!input && !lifecycle) test_exit(1, "usage: --lifecycle or --input");
     const char* directory = environment_get("MAICORD_WAYLAND_SYNC_DIR");
     if (directory && *directory) {
         c_string_copy(g_paths.directory, sizeof(g_paths.directory), directory);
@@ -1965,8 +1859,7 @@ MAICORD_TEST_ENTRY(maicord_wayland_window_entry) {
     test_window_up();
     if (input) {
         run_input();
-        if (g_failures)
-            dump_log();
+        if (g_failures) dump_log();
     }
     if (lifecycle) {
         test_desktop_settings();
@@ -1984,10 +1877,8 @@ MAICORD_TEST_ENTRY(maicord_wayland_window_entry) {
         }
         test_lifecycle();
     }
-    if (g_window)
-        window_destroy(g_window);
+    if (g_window) window_destroy(g_window);
     g_window = nullptr;
-    if (lifecycle)
-        test_recreate();
+    if (lifecycle) test_recreate();
     test_exit(g_failures, input ? "wayland_window_input" : "wayland_window_lifecycle");
 }

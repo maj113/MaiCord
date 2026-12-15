@@ -46,16 +46,14 @@ constexpr u32 kMimeBits[] = {mime_text_utf8, mime_utf8_string, mime_text_plain, 
 u32 mime_bit(const char* mime) noexcept {
     u32 index = 0;
     for (NameList list{kMimes}; list; list.next(), ++index)
-        if (c_string_equal(mime, list.at))
-            return kMimeBits[index];
+        if (c_string_equal(mime, list.at)) return kMimeBits[index];
     return 0;
 }
 
 const char* mime_name(u32 bit) noexcept {
     u32 index = 0;
     for (NameList list{kMimes}; list; list.next(), ++index)
-        if (kMimeBits[index] == bit)
-            return list.at;
+        if (kMimeBits[index] == bit) return list.at;
     return nullptr;
 }
 
@@ -63,8 +61,7 @@ const char* mime_name(u32 bit) noexcept {
 u32 text_bit_of(u32 mimes) noexcept {
     const u32 preferred[] = {mime_text_utf8, mime_utf8_string, mime_text_plain};
     for (const u32 bit : preferred)
-        if (mimes & bit)
-            return bit;
+        if (mimes & bit) return bit;
     return 0;
 }
 
@@ -88,37 +85,29 @@ bool make_pipe(int fds[2]) noexcept {
 bool read_pipe(int fd, u32 timeout_ms, u32 limit, u8** out, u32* bytes) noexcept {
     u32 capacity = 4096;
     u8* data = static_cast<u8*>(heap_allocate(capacity));
-    if (!data)
-        return false;
+    if (!data) return false;
     u32 used = 0;
     const u64 deadline = clock_monotonic_milliseconds() + timeout_ms;
     const Waitable waitable = waitable_borrow_fd(fd);
     bool done = false;
     while (!done) {
         const u64 now = clock_monotonic_milliseconds();
-        if (now >= deadline)
-            break;
+        if (now >= deadline) break;
         const WaitManyResult waited = wait_many(&waitable, 1, static_cast<u32>(deadline - now), 0);
-        if (waited.failed || waited.timed_out)
-            break;
+        if (waited.failed || waited.timed_out) break;
         if (used == capacity) {
-            if (capacity >= limit)
-                break;
+            if (capacity >= limit) break;
             u8* grown = static_cast<u8*>(heap_allocate(capacity * 2));
-            if (!grown)
-                break;
+            if (!grown) break;
             copy_bytes(grown, data, used);
             heap_free(data);
             data = grown;
             capacity *= 2;
         }
         const long count = sys_read(fd, data + used, capacity - used);
-        if (count == 0)
-            done = true;
-        else if (count > 0)
-            used += static_cast<u32>(count);
-        else if (count != -kErrorInterrupted && count != -kErrorAgain)
-            break;
+        if (count == 0) done = true;
+        else if (count > 0) used += static_cast<u32>(count);
+        else if (count != -kErrorInterrupted && count != -kErrorAgain) break;
     }
     waitable_close(waitable);
     if (!done) {
@@ -135,12 +124,9 @@ u32 write_now(int fd, const u8* data, u32 bytes) noexcept {
     u32 written = 0;
     while (written < bytes) {
         const long count = sys_write(fd, data + written, bytes - written);
-        if (count > 0)
-            written += static_cast<u32>(count);
-        else if (count == -kErrorAgain)
-            break;
-        else if (count != -kErrorInterrupted)
-            return kWriteFailed;
+        if (count > 0) written += static_cast<u32>(count);
+        else if (count == -kErrorAgain) break;
+        else if (count != -kErrorInterrupted) return kWriteFailed;
     }
     return written;
 }
@@ -151,21 +137,16 @@ bool make_nonblocking(int fd) noexcept {
 }
 
 OfferSlot* slot_of(wl_data_offer* offer) noexcept {
-    if (!offer)
-        return nullptr;
+    if (!offer) return nullptr;
     for (OfferSlot& slot : g.data.offers)
-        if (slot.offer == offer)
-            return &slot;
+        if (slot.offer == offer) return &slot;
     return nullptr;
 }
 
-bool slot_in_use(const OfferSlot* slot) noexcept {
-    return slot == g.data.selection || slot == g.data.drag;
-}
+bool slot_in_use(const OfferSlot* slot) noexcept { return slot == g.data.selection || slot == g.data.drag; }
 
 void destroy_slot(OfferSlot* slot) noexcept {
-    if (!slot || !slot->offer)
-        return;
+    if (!slot || !slot->offer) return;
     wl_data_offer_destroy(slot->offer);
     slot->offer = nullptr;
     slot->mimes = 0;
@@ -179,11 +160,9 @@ OfferSlot* new_slot(wl_data_offer* offer) noexcept {
             chosen = &slot;
             break;
         }
-        if (!chosen && !slot_in_use(&slot))
-            chosen = &slot;
+        if (!chosen && !slot_in_use(&slot)) chosen = &slot;
     }
-    if (!chosen)
-        return nullptr;
+    if (!chosen) return nullptr;
     destroy_slot(chosen);
     chosen->offer = offer;
     chosen->mimes = 0;
@@ -201,8 +180,7 @@ const wl_data_offer_listener kOfferListener = {on_offer_mime, on_offer_source_ac
 bool read_offer(const OfferSlot* slot, u32 bit, u32 timeout_ms, u32 limit, u8** out, u32* bytes) noexcept {
     const char* mime = mime_name(bit);
     int fds[2];
-    if (!make_pipe(fds))
-        return false;
+    if (!make_pipe(fds)) return false;
     wl_data_offer_receive(slot->offer, mime, fds[1]);
     sys_close(fds[1]);  // libwayland sent its own copy
     g_client.display_flush(g.display);
@@ -212,35 +190,29 @@ bool read_offer(const OfferSlot* slot, u32 bit, u32 timeout_ms, u32 limit, u8** 
 }
 
 void on_data_offer(void*, wl_data_device*, wl_data_offer* offer) noexcept {
-    if (OfferSlot* slot = new_slot(offer))
-        wl_data_offer_add_listener(offer, &kOfferListener, slot);
-    else
-        wl_data_offer_destroy(offer);
+    if (OfferSlot* slot = new_slot(offer)) wl_data_offer_add_listener(offer, &kOfferListener, slot);
+    else wl_data_offer_destroy(offer);
 }
 
 void on_selection(void*, wl_data_device*, wl_data_offer* offer) noexcept {
     DataState& data = g.data;
     OfferSlot* slot = slot_of(offer);
-    if (data.selection && data.selection != slot)
-        destroy_slot(data.selection);
+    if (data.selection && data.selection != slot) destroy_slot(data.selection);
     data.selection = slot;
     ring_add(EventType::clipboard_changed, now_ms32());
 }
 
 void on_drag_enter(void*, wl_data_device*, u32 serial, wl_surface* surface, i32, i32, wl_data_offer* offer) noexcept {
     DataState& data = g.data;
-    if (data.drag)
-        destroy_slot(data.drag);
+    if (data.drag) destroy_slot(data.drag);
     data.drag = slot_of(offer);
     // The resize margin is outside the window: a drop there is not a drop on the window.
     data.drag_accepts = data.drag && data.drop_target && (data.drag->mimes & mime_uri_list) &&
                         surface != g.window.margin_surface;
-    if (!data.drag)
-        return;
+    if (!data.drag) return;
     wl_data_offer* wl_offer = data.drag->offer;
     wl_data_offer_accept(wl_offer, serial, data.drag_accepts ? "text/uri-list" : nullptr);
-    if (data.drag_accepts && g_client.proxy_get_version(reinterpret_cast<Proxy*>(wl_offer)) >= wl_data_offer_set_actions_since)
-        wl_data_offer_set_actions(wl_offer, kDropActionCopy, kDropActionCopy);
+    if (data.drag_accepts) wl_data_offer_set_actions(wl_offer, kDropActionCopy, kDropActionCopy);
 }
 
 void on_drag_leave(void*, wl_data_device*) noexcept {
@@ -255,8 +227,7 @@ void on_drag_motion(void*, wl_data_device*, u32, i32, i32) noexcept {}
 void on_drop(void*, wl_data_device*) noexcept {
     DataState& data = g.data;
     OfferSlot* slot = data.drag;
-    if (!slot || !data.drag_accepts)
-        return;
+    if (!slot || !data.drag_accepts) return;
     u8* list = nullptr;
     u32 bytes = 0;
     DroppedFiles* files = nullptr;
@@ -265,25 +236,20 @@ void on_drop(void*, wl_data_device*) noexcept {
         heap_free(list);
     }
     wl_data_offer* wl_offer = slot->offer;
-    if (g_client.proxy_get_version(reinterpret_cast<Proxy*>(wl_offer)) >= wl_data_offer_finish_since)
-        wl_data_offer_finish(wl_offer);
+    wl_data_offer_finish(wl_offer);
     destroy_slot(slot);
     data.drag = nullptr;
     data.drag_accepts = false;
-    if (!files)
-        return;
-    if (ring_full())
-        dropped_files_release(files);
-    else
-        ring_add(EventType::drop_files, now_ms32()).drop.files = files;
+    if (!files) return;
+    if (ring_full()) dropped_files_release(files);
+    else ring_add(EventType::drop_files, now_ms32()).drop.files = files;
 }
 
 const wl_data_device_listener kDeviceListener = {on_data_offer, on_drag_enter, on_drag_leave,
                                                  on_drag_motion, on_drop,       on_selection};
 
 void release_payload(Payload* payload) noexcept {
-    if (!payload || --payload->references != 0)
-        return;
+    if (!payload || --payload->references != 0) return;
     heap_free(payload->text);
     heap_free(payload->png);
     heap_free(payload->html);
@@ -292,19 +258,15 @@ void release_payload(Payload* payload) noexcept {
 
 u8* copy_block(const u8* data, u32 bytes) noexcept {
     u8* block = static_cast<u8*>(heap_allocate(bytes ? bytes : 1));
-    if (block && bytes)
-        copy_bytes(block, data, bytes);
+    if (block && bytes) copy_bytes(block, data, bytes);
     return block;
 }
 
 // The bytes `payload` holds for a mime type; empty for a type it does not offer.
 ConstSlice<u8> payload_bytes(const Payload* payload, u32 bit) noexcept {
-    if ((bit & mime_any_text) && payload->text)
-        return ConstSlice<u8>{payload->text, payload->text_bytes};
-    if (bit == mime_png && payload->png)
-        return ConstSlice<u8>{payload->png, payload->png_bytes};
-    if (bit == mime_html && payload->html)
-        return ConstSlice<u8>{payload->html, payload->html_bytes};
+    if ((bit & mime_any_text) && payload->text) return ConstSlice<u8>{payload->text, payload->text_bytes};
+    if (bit == mime_png && payload->png) return ConstSlice<u8>{payload->png, payload->png_bytes};
+    if (bit == mime_html && payload->html) return ConstSlice<u8>{payload->html, payload->html_bytes};
     return {};
 }
 
@@ -312,8 +274,7 @@ ConstSlice<u8> payload_bytes(const Payload* payload, u32 bit) noexcept {
 bool start_transfer(Payload* payload, int fd, const u8* next, u32 left) noexcept {
     DataState& data = g.data;
     for (Transfer& transfer : data.transfers) {
-        if (transfer.payload)
-            continue;
+        if (transfer.payload) continue;
         ++payload->references;
         transfer = Transfer{payload, next, left, fd, clock_monotonic_milliseconds() + kWriteMs};
         ++data.transfer_count;
@@ -345,8 +306,7 @@ void on_source_send(void* data, wl_data_source*, const char* mime, i32 fd) noexc
 }
 void on_source_cancelled(void* data, wl_data_source* source) noexcept {
     DataState& state = g.data;
-    if (data != state.payload)
-        return;
+    if (data != state.payload) return;
     wl_data_source_destroy(source);
     state.source = nullptr;
     release_payload(state.payload);
@@ -372,8 +332,7 @@ bool own_clipboard(Payload* payload, const u32* mimes, u32 count) noexcept {
     data.source = wl_data_device_manager_create_data_source(g.data_manager);
     data.payload = payload;
     wl_data_source_add_listener(data.source, &kSourceListener, payload);
-    for (u32 i = 0; i < count; ++i)
-        wl_data_source_offer(data.source, mime_name(mimes[i]));
+    for (u32 i = 0; i < count; ++i) wl_data_source_offer(data.source, mime_name(mimes[i]));
     wl_data_device_set_selection(data.device, data.source, g.input_serial);
     g_client.display_flush(g.display);
     return true;
@@ -381,8 +340,7 @@ bool own_clipboard(Payload* payload, const u32* mimes, u32 count) noexcept {
 
 Payload* new_payload() noexcept {
     Payload* payload = static_cast<Payload*>(heap_allocate(sizeof(Payload), true));
-    if (payload)
-        payload->references = 1;
+    if (payload) payload->references = 1;
     return payload;
 }
 
@@ -391,11 +349,9 @@ constexpr u32 kTextMimes[] = {mime_text_utf8, mime_text_plain, mime_utf8_string}
 
 // A payload holding a copy of `text`; null for invalid UTF-8 or without memory.
 Payload* text_payload(const Utf8View& text) noexcept {
-    if (!utf8_validate(text).valid)
-        return nullptr;
+    if (!utf8_validate(text).valid) return nullptr;
     Payload* payload = new_payload();
-    if (!payload)
-        return nullptr;
+    if (!payload) return nullptr;
     payload->text = copy_block(reinterpret_cast<const u8*>(text.data), text.bytes);
     payload->text_bytes = text.bytes;
     if (!payload->text) {
@@ -405,7 +361,6 @@ Payload* text_payload(const Utf8View& text) noexcept {
     return payload;
 }
 
-// Reads the clipboard text into `output`.
 ClipboardTextResult read_text(const OfferSlot* slot, const Payload* own, const Slice<char>& output) noexcept {
     ClipboardTextResult result{};
     const u8* text = nullptr;
@@ -426,8 +381,7 @@ ClipboardTextResult read_text(const OfferSlot* slot, const Payload* own, const S
     }
     if (!utf8_validate(Utf8View{reinterpret_cast<const char*>(text), bytes}).valid)
         result.error = ClipboardTextError::invalid_text;
-    else if (bytes > output.count)
-        result.error = ClipboardTextError::capacity;
+    else if (bytes > output.count) result.error = ClipboardTextError::capacity;
     else {
         copy_bytes(output.data, text, bytes);
         result.bytes = bytes;
@@ -440,11 +394,9 @@ ClipboardTextResult read_text(const OfferSlot* slot, const Payload* own, const S
 
 void data_transfers_run(u64 now_ms) noexcept {
     DataState& data = g.data;
-    if (data.transfer_count == 0)
-        return;
+    if (data.transfer_count == 0) return;
     for (Transfer& transfer : data.transfers) {
-        if (!transfer.payload)
-            continue;
+        if (!transfer.payload) continue;
         const u32 written = write_now(transfer.fd, transfer.next, transfer.left);
         if (written < transfer.left && now_ms < transfer.deadline_ms) {
             transfer.next += written;
@@ -457,8 +409,7 @@ void data_transfers_run(u64 now_ms) noexcept {
 
 void data_attach() noexcept {
     DataState& data = g.data;
-    if (!g.seat)
-        return;
+    if (!g.seat) return;
     ignore_sigpipe();
     if (g.data_manager) {
         data.device = wl_data_device_manager_get_data_device(g.data_manager, g.seat);
@@ -468,19 +419,14 @@ void data_attach() noexcept {
 
 void data_shutdown() noexcept {
     DataState& data = g.data;
-    for (OfferSlot& slot : data.offers)
-        destroy_slot(&slot);
+    for (OfferSlot& slot : data.offers) destroy_slot(&slot);
     for (Transfer& transfer : data.transfers)
-        if (transfer.payload)
-            end_transfer(&transfer);
-    if (data.source)
-        wl_data_source_destroy(data.source);
+        if (transfer.payload) end_transfer(&transfer);
+    if (data.source) wl_data_source_destroy(data.source);
     release_payload(data.payload);
     if (data.device) {
-        if (g.data_manager && g_client.proxy_get_version(reinterpret_cast<Proxy*>(data.device)) >= wl_data_device_release_since)
-            wl_data_device_release(data.device);
-        else
-            g_client.proxy_destroy(reinterpret_cast<Proxy*>(data.device));
+        if (g.data_manager) wl_data_device_release(data.device);
+        else g_client.proxy_destroy(reinterpret_cast<Proxy*>(data.device));
     }
     clear_bytes(&data, static_cast<u32>(sizeof(data)));
 }
@@ -498,31 +444,26 @@ struct ClipboardCapture {
     u32 png_bytes;
 };
 
-u32 dropped_files_count(const DroppedFiles* files) noexcept {
-    return files->count;
-}
+u32 dropped_files_count(const DroppedFiles* files) noexcept { return files->count; }
 
 u32 dropped_files_path_length(const DroppedFiles* files, u32 index) noexcept {
     return files->length[index];
 }
 
 u32 dropped_files_path(const DroppedFiles* files, u32 index, const Slice<wchar_t>& output) noexcept {
-    if (files->length[index] > output.count)
-        return 0;
+    if (files->length[index] > output.count) return 0;
     copy_bytes(output.data, files->characters + files->start[index], files->length[index] * sizeof(wchar_t));
     return files->length[index];
 }
 
 void dropped_files_release(DroppedFiles* files) noexcept {
-    if (!files)
-        return;
+    if (!files) return;
     heap_free(files->characters);
     heap_free(files);
 }
 
 void window_set_drop_target(Window window, bool accept_files) noexcept {
-    if (is_window(window))
-        g.data.drop_target = accept_files;
+    if (is_window(window)) g.data.drop_target = accept_files;
 }
 
 ClipboardTextResult clipboard_read_utf8(const Slice<char>& output) noexcept {
@@ -542,8 +483,7 @@ bool clipboard_write_utf8(const Utf8View& text) noexcept {
 bool clipboard_write_image(const u8* rgba, u32 width, u32 height, u32 stride, const Utf8View& source_url) noexcept {
     const u64 bound = png_encode_bound(width, height);
     const u64 workspace_bytes = png_encode_workspace_bytes(width, height);
-    if (!bound)
-        return false;
+    if (!bound) return false;
     // The encoder takes tightly packed rows.
     const u64 packed_bytes = static_cast<u64>(width) * height * 4;
     u8* packed = static_cast<u8*>(heap_allocate(packed_bytes));
@@ -581,20 +521,17 @@ bool clipboard_write_image(const u8* rgba, u32 width, u32 height, u32 stride, co
         u8* html = static_cast<u8*>(heap_allocate(capacity));
         if (html) {
             u32 used = 0;
-            for (u32 i = 0; i < sizeof(head) - 1; ++i)
-                html[used++] = static_cast<u8>(head[i]);
+            for (u32 i = 0; i < sizeof(head) - 1; ++i) html[used++] = static_cast<u8>(head[i]);
             for (u32 i = 0; i < source_url.bytes; ++i) {
                 const char c = source_url.data[i];
                 const char* replacement = c == '"' ? "&quot;" : c == '&' ? "&amp;" : c == '<' ? "&lt;" : nullptr;
                 if (replacement) {
-                    for (; *replacement; ++replacement)
-                        html[used++] = static_cast<u8>(*replacement);
+                    for (; *replacement; ++replacement) html[used++] = static_cast<u8>(*replacement);
                 } else {
                     html[used++] = static_cast<u8>(c);
                 }
             }
-            for (u32 i = 0; i < sizeof(tail) - 1; ++i)
-                html[used++] = static_cast<u8>(tail[i]);
+            for (u32 i = 0; i < sizeof(tail) - 1; ++i) html[used++] = static_cast<u8>(tail[i]);
             payload->html = html;
             payload->html_bytes = used;
             mimes[count++] = mime_html;
@@ -644,8 +581,7 @@ ClipboardCapture* clipboard_capture_attachment() noexcept {
 }
 
 void clipboard_capture_release(ClipboardCapture* capture) noexcept {
-    if (!capture)
-        return;
+    if (!capture) return;
     dropped_files_release(capture->files);
     heap_free(capture->png);
     heap_free(capture);

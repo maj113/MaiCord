@@ -11,17 +11,12 @@
 namespace maicord::wayland {
 namespace {
 
-bool is_edge(FrameHit hit) noexcept {
-    return hit >= FrameHit::left && hit <= FrameHit::bottom_right;
-}
-
 FrameHit hit_test(const WindowEvent& pointer_event) noexcept {
     WindowEvent query = make_event(EventType::hit_test, pointer_event.time_ms);
     query.pointer = pointer_event.pointer;
     WindowEventResult result{};
     sink_call(query, &result);
-    if (!result.handled)
-        return FrameHit::client;
+    if (!result.handled) return FrameHit::client;
     return static_cast<FrameHit>(result.value);
 }
 
@@ -32,15 +27,14 @@ bool frame_filter(const WindowEvent& event) noexcept {
     if (event.type != EventType::pointer_move && event.type != EventType::pointer_down &&
         event.type != EventType::pointer_up)
         return false;
-    if (!g.caps.csd) {
+    if (!g.csd) {
         frame.hover = FrameHit::client;  // the compositor draws the frame
         return false;
     }
     const Window window = reinterpret_cast<Window>(&g.window);
     if (event.type == EventType::pointer_up) {
         const u8 bit = pointer_button_bit(static_cast<PointerButton>(event.button));
-        if (!(frame.consumed_buttons & bit))
-            return false;
+        if (!(frame.consumed_buttons & bit)) return false;
         frame.consumed_buttons = static_cast<u8>(frame.consumed_buttons & ~bit);
         return true;
     }
@@ -49,19 +43,15 @@ bool frame_filter(const WindowEvent& event) noexcept {
         frame.hover = hit;
         return false;
     }
-    // A press.
     const PointerButton button = static_cast<PointerButton>(event.button);
     bool taken = false;
     if (button == PointerButton::left) {
         if (hit == FrameHit::caption) {
             taken = true;
-            if (event.flags & ev_double_click)
-                window_toggle_maximize(window);
-            else
-                begin_move();
-        } else if (is_edge(hit)) {
+            if (event.flags & ev_double_click) window_toggle_maximize(window);
+            else begin_move();
+        } else if (begin_resize(hit)) {
             taken = true;
-            begin_resize(hit);
         } else if (hit == FrameHit::system_menu) {
             taken = true;
             window_show_system_menu(window, event.pointer.x, event.pointer.y);
@@ -70,8 +60,7 @@ bool frame_filter(const WindowEvent& event) noexcept {
         taken = true;
         window_show_system_menu(window, event.pointer.x, event.pointer.y);
     }
-    if (taken)
-        frame.consumed_buttons |= pointer_button_bit(button);
+    if (taken) frame.consumed_buttons |= pointer_button_bit(button);
     return taken;
 }
 

@@ -8,10 +8,8 @@
 namespace maicord {
 
 bool clipboard_system_open() noexcept {
-    if (!OpenClipboard(win32_main_window()))
-        return false;
-    if (EmptyClipboard())
-        return true;
+    if (!OpenClipboard(win32_main_window())) return false;
+    if (EmptyClipboard()) return true;
     CloseClipboard();
     return false;
 }
@@ -20,8 +18,6 @@ bool clipboard_system_publish(UINT format, HGLOBAL data) noexcept {
     return SetClipboardData(format, data) != nullptr;
 }
 
-void clipboard_system_close() noexcept {
-    CloseClipboard();
-}
+void clipboard_system_close() noexcept { CloseClipboard(); }
 
 } // namespace maicord

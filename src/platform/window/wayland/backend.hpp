@@ -165,7 +165,6 @@ struct TextState {
     char surrounding[4004];
     u32 surrounding_bytes;
     u32 cursor_byte;
-    // The pending transaction.
     char preedit[kImeBytes];
     u32 preedit_bytes;
     bool preedit_present;
@@ -245,8 +244,9 @@ struct WindowState {
     i32 viewport_width, viewport_height;
     u32 buffer_scale;
     // The resize margin: a band of kResizeBand logical units around the window, outside its geometry. It is a subsurface
-    // below the window, with a transparent 1x1 buffer that the viewport stretches. It takes the pointer where the side
-    // and bottom resize borders of a Windows frame are, which a client-side frame has no other place for.
+    // below the window, with a transparent 1x1 buffer that the viewport stretches, and its input region is the band
+    // alone. It takes the pointer where the side and bottom resize borders of a Windows frame are, which a client-side
+    // frame has no other place for.
     wl_surface* margin_surface;
     wl_subsurface* margin_subsurface;
     wp_viewport* margin_viewport;
@@ -271,9 +271,10 @@ struct Backend {
     wp_fractional_scale_manager_v1* fractional_manager;
     wp_cursor_shape_manager_v1* cursor_shape_manager;
     zxdg_decoration_manager_v1* decoration_manager;
-    u32 seat_version;
 
-    WindowCaps caps;
+    bool csd;          // the app draws the frame (no server-side decoration)
+    bool window_menu;  // the compositor's xdg_toplevel wm_capabilities
+    bool fullscreen;
     EventRing ring;
     PointerState pointer;
     KeyboardState keyboard;
@@ -281,6 +282,9 @@ struct Backend {
     bool window_exists;
 
     bool quit;
+    // The frame listener ran since the last window_wait: the frame permit is a flag (gpu_surface_frame_callback), so
+    // the next wait must not sleep.
+    bool frame_ticked;
     int exit_code;
     u32 wake_pending;  // atomic: window_wake was called since the last pump
     u32 input_serial;  // the serial of the latest key or button press: what selections and activation ask for
@@ -309,17 +313,13 @@ inline bool is_window(Window window) noexcept {
     return g.window_exists && window == reinterpret_cast<Window>(&g.window);
 }
 
-// Events -------------------------------------------------------------------------------------------------------------
-
 // The low 32 bits of the monotonic millisecond clock: the time of events the backend raises itself.
 u32 now_ms32() noexcept;
 WindowEvent make_event(EventType type, u32 time_ms) noexcept;
 // Appends an event of `type` at `time_ms`, its other fields zero, for the caller to fill in place. A full ring drops
 // the event: the caller then fills a slot that nobody reads.
 WindowEvent& ring_add(EventType type, u32 time_ms) noexcept;
-inline bool ring_full() noexcept {
-    return g.ring.tail - g.ring.head >= kRingCapacity;
-}
+inline bool ring_full() noexcept { return g.ring.tail - g.ring.head >= kRingCapacity; }
 
 // window.cpp ---------------------------------------------------------------------------------------------------------
 
@@ -346,9 +346,11 @@ void window_scale_changed(u64 scale_120) noexcept;
 // Dispatches until `done()` is true, the connection fails or `timeout_ms` passes.
 bool dispatch_until(bool (*done)() noexcept, u32 timeout_ms) noexcept;
 void connection_check() noexcept;
-// The compositor's interactive move and resize, for the frame the app draws (frame.cpp).
+// The compositor's interactive move and resize, for the frame the app draws (frame.cpp) and the resize margin
+// (pointer.cpp). begin_resize returns false, and sends nothing, when `edge` is no edge or corner: a resize with no
+// edge is a protocol error on some compositors.
 void begin_move() noexcept;
-void begin_resize(FrameHit edge) noexcept;
+bool begin_resize(FrameHit edge) noexcept;
 
 // pump.cpp -----------------------------------------------------------------------------------------------------------
 
@@ -356,7 +358,6 @@ void begin_resize(FrameHit edge) noexcept;
 void display_poll_nonblocking() noexcept;
 
 // pointer.cpp --------------------------------------------------------------------------------------------------------
-
 void pointer_attach(wl_seat* seat) noexcept;
 void pointer_detach() noexcept;
 // Capture and button bookkeeping in step with what the app has seen: before the sink gets a pointer event (the
@@ -370,7 +371,6 @@ void cursor_apply() noexcept;
 void pointer_scale_changed() noexcept;
 
 // keyboard.cpp -------------------------------------------------------------------------------------------------------
-
 void keyboard_attach(wl_seat* seat) noexcept;
 void keyboard_detach() noexcept;
 void keyboard_shutdown() noexcept;
@@ -379,7 +379,6 @@ void keyboard_poll_repeat(u64 now_ms) noexcept;
 u32 keyboard_repeat_wait_ms(u64 now_ms) noexcept;
 
 // global_keys.cpp ----------------------------------------------------------------------------------------------------
-
 void global_keys_set(Key key, bool down) noexcept;
 void global_keys_clear() noexcept;
 
@@ -405,7 +404,6 @@ void data_shutdown() noexcept;
 void data_transfers_run(u64 now_ms) noexcept;
 
 // text_input.cpp -----------------------------------------------------------------------------------------------------
-
 void text_attach() noexcept;
 void text_shutdown() noexcept;
 

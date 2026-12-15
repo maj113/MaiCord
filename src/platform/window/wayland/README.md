@@ -36,10 +36,13 @@ kept in `Backend` (`backend.hpp`), destroyed in `disconnect`.
 - Resize margin: the app's frame resizes from a band inside the top of the window and, as on Windows, from borders
   outside the other edges (`window_frame_hit`). A Wayland surface gets no pointer events outside itself. So a
   subsurface below the window reaches 8 logical units past every edge: a transparent 1x1 `wl_shm` buffer that a
-  `wp_viewport` stretches (`window.cpp`). `xdg_surface.set_window_geometry` keeps it out of the window's size. It is mapped
-  only while the window is floating with a frame of its own. Its pointer events never reach the app: `pointer.cpp` names
-  the edge with `window_frame_hit`, sets the resize cursor and starts `xdg_toplevel.resize` on a left press. Without
-  `wl_subcompositor` or `wp_viewporter` there is no margin.
+  `wp_viewport` stretches (`window.cpp`). Its input region is that band alone, so the pointer over the window never
+  reaches it, also on a compositor that puts it above the window (issue #52; KWin before 5.23 ignores `place_below`
+  with the parent); libdecor's shadow surface does the same. `xdg_surface.set_window_geometry` keeps it out of the
+  window's size. It is mapped only while the window is floating with a frame of its own. Its pointer events never reach
+  the app: `pointer.cpp` names the edge with `window_frame_hit`, sets the resize cursor and starts `xdg_toplevel.resize`
+  on a left press. `begin_resize` sends a resize only with an edge or a corner: some compositors end the connection on
+  `resize_edge.none`. Without `wl_subcompositor` or `wp_viewporter` there is no margin.
 - Frame clock: swap interval 0, and one `wl_surface.frame` per present (`window_frame_callback_request` queues it, the swap
   commits it); `frame_done` feeds `gpu_surface_frame_callback`. Do not create objects on the surface that the EGL driver owns:
   NVIDIA's egl-wayland makes the surface's `wp_linux_drm_syncobj_surface_v1` (a second one is the protocol error
@@ -66,7 +69,7 @@ kept in `Backend` (`backend.hpp`), destroyed in `disconnect`.
 - A pointer move replaces the last queued event when that event is a move with the same buttons (`pointer.cpp`), so a
   pump gets one move at the newest position. Any other event between two moves keeps them apart.
 - `window_pump` after a `window_wait` reads only what that wait saw ready: the wait read the display itself, and the session
-  bus, instance socket and bus extras it saw idle are not read again (`connection_process(..., readable)`). Descriptors are
+  bus and bus extras it saw idle are not read again (`connection_process(..., readable)`). Descriptors are
   level-triggered, so whatever arrives later makes the next wait return at once; a pump without a wait before it reads all.
   After a wait the pump does not flush either: what the listeners asked goes out with the swap's commit or the next wait's
   flush. Calls whose contract is "at once" (text input, selections, activation, the bell, the icon) flush themselves.
@@ -112,7 +115,8 @@ Evaluated and not used (support from wayland.app, Mutter 51, KWin 6.7, Sway 1.11
 
 ## Tests
 
-- `maicord_wayland_input` (normal suite): key table, characters, double click, repeat, generated tables against libwayland-client's.
+- `maicord_wayland_input` (normal suite): generated tables against libwayland-client's, the key table over real xkb layouts,
+  dropped file URIs.
 - `tools/test_wayland_window.sh [--compositor headless|nested|current] [--scale S] [--integer]`: headless sway runs
   `maicord_wayland_window_lifecycle` (window, frame callbacks, xdg-foreign handle, bell, icon, opaque region, resize
   margin, 50 hides and reveals with sway's tree checked for the window, a window made with a saved maximized

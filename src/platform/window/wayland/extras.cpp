@@ -16,22 +16,19 @@ constexpr u32 kMaxOutputs = 8;
 
 u32 output_slot(wl_output* output) noexcept {
     for (u32 i = 0; i < kMaxOutputs; ++i)
-        if (g.extras.outputs[i] == output)
-            return i;
+        if (g.extras.outputs[i] == output) return i;
     return kMaxOutputs;
 }
 
 // The scale the window gets when the compositor has no fractional scale: what the compositor prefers for the surface
 // (wl_surface version 6), else the largest scale of the outputs the surface is on.
 void update_integer_scale() noexcept {
-    if (g.fractional_manager)
-        return;
+    if (g.fractional_manager) return;
     ExtrasState& extras = g.extras;
     u32 scale = extras.preferred_integer;
     if (scale == 0) {
         for (u32 i = 0; i < kMaxOutputs; ++i)
-            if (extras.output_entered[i] && extras.output_scale[i] > scale)
-                scale = extras.output_scale[i];
+            if (extras.output_entered[i] && extras.output_scale[i] > scale) scale = extras.output_scale[i];
     }
     window_scale_changed(u64{scale} * 120);
 }
@@ -44,8 +41,7 @@ void on_output_description(void*, wl_output*, const char*) noexcept {}
 
 void on_output_scale(void*, wl_output* output, i32 factor) noexcept {
     const u32 slot = output_slot(output);
-    if (slot == kMaxOutputs || factor < 1)
-        return;
+    if (slot == kMaxOutputs || factor < 1) return;
     g.extras.output_scale[slot] = static_cast<u32>(factor);
     update_integer_scale();
 }
@@ -55,16 +51,14 @@ const wl_output_listener kOutputListener = {on_output_geometry, on_output_mode, 
 
 void on_surface_enter(void*, wl_surface*, wl_output* output) noexcept {
     const u32 slot = output_slot(output);
-    if (slot == kMaxOutputs)
-        return;
+    if (slot == kMaxOutputs) return;
     g.extras.output_entered[slot] = true;
     update_integer_scale();
 }
 
 void on_surface_leave(void*, wl_surface*, wl_output* output) noexcept {
     const u32 slot = output_slot(output);
-    if (slot == kMaxOutputs)
-        return;
+    if (slot == kMaxOutputs) return;
     g.extras.output_entered[slot] = false;
     update_integer_scale();
 }
@@ -91,10 +85,8 @@ const xdg_activation_token_v1_listener kTokenListener = {on_token_done};
 void on_exported_handle(void*, zxdg_exported_v2*, const char* handle) noexcept {
     char text[96];
     u32 length = 0;
-    for (const char* scheme = "wayland:"; *scheme; ++scheme)
-        text[length++] = *scheme;
-    for (; *handle && length + 1 < sizeof(text); ++handle)
-        text[length++] = *handle;
+    for (const char* scheme = "wayland:"; *scheme; ++scheme) text[length++] = *scheme;
+    for (; *handle && length + 1 < sizeof(text); ++handle) text[length++] = *handle;
     text[*handle ? 0 : length] = 0;  // a handle that does not fit is no handle
     dbus::portal_set_parent_window(text);
 }
@@ -107,19 +99,14 @@ void idle_word(bool idle) noexcept {
     g.extras.idle_mark_ms = clock_monotonic_milliseconds();
 }
 
-void on_idled(void*, ext_idle_notification_v1*) noexcept {
-    idle_word(true);
-}
+void on_idled(void*, ext_idle_notification_v1*) noexcept { idle_word(true); }
 
-void on_resumed(void*, ext_idle_notification_v1*) noexcept {
-    idle_word(false);
-}
+void on_resumed(void*, ext_idle_notification_v1*) noexcept { idle_word(false); }
 
 const ext_idle_notification_v1_listener kIdleListener = {on_idled, on_resumed};
 
 void export_toplevel() noexcept {
-    if (!g.exporter_manager)
-        return;
+    if (!g.exporter_manager) return;
     g.extras.exported = zxdg_exporter_v2_export_toplevel(g.exporter_manager, g.window.surface);
     zxdg_exported_v2_add_listener(g.extras.exported, &kExportedListener, nullptr);
 }
@@ -127,8 +114,7 @@ void export_toplevel() noexcept {
 // The icon from the kept buffers: the compositor takes what the icon object holds when set_icon arrives.
 void apply_icon() noexcept {
     ExtrasState& extras = g.extras;
-    if (!g.icon_manager || !extras.icon_buffer_count)
-        return;
+    if (!g.icon_manager || !extras.icon_buffer_count) return;
     xdg_toplevel_icon_v1* icon = xdg_toplevel_icon_manager_v1_create_icon(g.icon_manager);
     for (u32 i = 0; i < extras.icon_buffer_count; ++i)
         xdg_toplevel_icon_v1_add_buffer(icon, extras.icon_buffers[i], 1);
@@ -138,11 +124,9 @@ void apply_icon() noexcept {
 
 void release_icon_buffers() noexcept {
     ExtrasState& extras = g.extras;
-    for (u32 i = 0; i < extras.icon_buffer_count; ++i)
-        wl_buffer_destroy(extras.icon_buffers[i]);
+    for (u32 i = 0; i < extras.icon_buffer_count; ++i) wl_buffer_destroy(extras.icon_buffers[i]);
     extras.icon_buffer_count = 0;
-    if (extras.icon_pool)
-        wl_shm_pool_destroy(extras.icon_pool);
+    if (extras.icon_pool) wl_shm_pool_destroy(extras.icon_pool);
     extras.icon_pool = nullptr;
 }
 
@@ -180,25 +164,15 @@ void extras_output_added(wl_output* output) noexcept {
 void extras_shutdown() noexcept {
     ExtrasState& extras = g.extras;
     release_icon_buffers();
-    if (extras.token)
-        xdg_activation_token_v1_destroy(extras.token);
-    if (extras.inhibitor)
-        zwp_idle_inhibitor_v1_destroy(extras.inhibitor);
+    if (extras.token) xdg_activation_token_v1_destroy(extras.token);
+    if (extras.inhibitor) zwp_idle_inhibitor_v1_destroy(extras.inhibitor);
     if (extras.exported) {
         zxdg_exported_v2_destroy(extras.exported);
         dbus::portal_set_parent_window(nullptr);
     }
-    if (extras.idle)
-        ext_idle_notification_v1_destroy(extras.idle);
-    for (u32 i = 0; i < kMaxOutputs; ++i) {
-        wl_output* output = extras.outputs[i];
-        if (!output)
-            continue;
-        if (g_client.proxy_get_version(reinterpret_cast<Proxy*>(output)) >= wl_output_release_since)
-            wl_output_release(output);
-        else
-            g_client.proxy_destroy(reinterpret_cast<Proxy*>(output));
-    }
+    if (extras.idle) ext_idle_notification_v1_destroy(extras.idle);
+    for (wl_output* output : extras.outputs)
+        if (output) wl_output_release(output);
     clear_bytes(&extras, static_cast<u32>(sizeof(extras)));
 }
 
@@ -207,10 +181,8 @@ void extras_shutdown() noexcept {
 // than the timeout").
 u32 extras_system_idle_ms() noexcept {
     const ExtrasState& extras = g.extras;
-    if (!extras.idle)
-        return kSystemIdleUnknown;
-    if (!extras.idle_now)
-        return 0;
+    if (!extras.idle) return kSystemIdleUnknown;
+    if (!extras.idle_now) return 0;
     const u64 total = extras.idle_timeout_ms + (clock_monotonic_milliseconds() - extras.idle_mark_ms);
     return total >= kSystemIdleUnknown ? kSystemIdleUnknown - 1 : static_cast<u32>(total);
 }
@@ -236,8 +208,7 @@ void window_request_attention(Window window, Attention attention) noexcept {
 }
 
 bool window_wayland_activate(const char* token) noexcept {
-    if (!g.window_exists || !g.activation_manager || !token || !*token)
-        return false;
+    if (!g.window_exists || !g.activation_manager || !token || !*token) return false;
     xdg_activation_v1_activate(g.activation_manager, token, g.window.surface);
     g_client.display_flush(g.display);
     return true;
@@ -245,11 +216,9 @@ bool window_wayland_activate(const char* token) noexcept {
 
 bool window_wayland_set_idle_inhibit(Window window, bool inhibit) noexcept {
     ExtrasState& extras = g.extras;
-    if (!is_window(window))
-        return false;
+    if (!is_window(window)) return false;
     if (inhibit && !extras.inhibitor) {
-        if (!g.idle_manager)
-            return false;
+        if (!g.idle_manager) return false;
         extras.inhibitor = zwp_idle_inhibit_manager_v1_create_inhibitor(g.idle_manager, g.window.surface);
     } else if (!inhibit && extras.inhibitor) {
         zwp_idle_inhibitor_v1_destroy(extras.inhibitor);
@@ -261,10 +230,8 @@ bool window_wayland_set_idle_inhibit(Window window, bool inhibit) noexcept {
 
 bool window_wayland_watch_idle(Window window, u32 timeout_ms) noexcept {
     ExtrasState& extras = g.extras;
-    if (!is_window(window) || !g.idle_notifier || !g.seat || timeout_ms == 0)
-        return false;
-    if (extras.idle)
-        ext_idle_notification_v1_destroy(extras.idle);
+    if (!is_window(window) || !g.idle_notifier || !g.seat || timeout_ms == 0) return false;
+    if (extras.idle) ext_idle_notification_v1_destroy(extras.idle);
     // Version 2 has the notification that counts input alone: our own idle inhibitor (a call) must not hide the user's absence.
     extras.idle = g.idle_notifier_version >= ext_idle_notifier_v1_get_input_idle_notification_since
                       ? ext_idle_notifier_v1_get_input_idle_notification(g.idle_notifier, timeout_ms, g.seat)
@@ -276,13 +243,10 @@ bool window_wayland_watch_idle(Window window, u32 timeout_ms) noexcept {
     return true;
 }
 
-u32 window_wayland_idle_changes() noexcept {
-    return g.extras.idle_changes;
-}
+u32 window_wayland_idle_changes() noexcept { return g.extras.idle_changes; }
 
 bool window_wayland_system_bell() noexcept {
-    if (!g.bell)
-        return false;
+    if (!g.bell) return false;
     xdg_system_bell_v1_ring(g.bell, g.window_exists ? g.window.surface : nullptr);
     g_client.display_flush(g.display);
     return true;
@@ -292,24 +256,20 @@ bool window_wayland_system_bell() noexcept {
 void window_set_icon(Window window, const IconImage* images, u32 count) noexcept {
     constexpr u32 kMaxIcons = 4;
     constexpr u32 kMaxExtent = 256;
-    if (!is_window(window) || !g.icon_manager)
-        return;
+    if (!is_window(window) || !g.icon_manager) return;
     const IconImage* chosen[kMaxIcons];
     usize offsets[kMaxIcons];
     u32 used = 0;
     usize bytes = 0;
     for (u32 i = 0; i < count && used < kMaxIcons; ++i) {
-        if (!images[i].pixels || images[i].extent == 0 || images[i].extent > kMaxExtent)
-            continue;
+        if (!images[i].pixels || images[i].extent == 0 || images[i].extent > kMaxExtent) continue;
         chosen[used] = &images[i];
         offsets[used++] = bytes;
         bytes += static_cast<usize>(images[i].extent) * images[i].extent * 4;
     }
-    if (!used)
-        return;
+    if (!used) return;
     const long fd = sys_memfd_create("maicord-icon", kMemfdCloseOnExec);
-    if (syscall_failed(fd))
-        return;
+    if (syscall_failed(fd)) return;
     const long address = syscall_failed(sys_ftruncate(static_cast<int>(fd), bytes))
                              ? -1
                              : sys_mmap_file(static_cast<int>(fd), bytes, kProtectRead | kProtectWrite, kMapShared);

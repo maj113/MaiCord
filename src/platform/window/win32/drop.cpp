@@ -24,13 +24,10 @@ u32 dropped_files_path_length(const DroppedFiles* files, u32 index) noexcept {
 // The system writes a terminator after the path, so the path must be shorter than `output`.
 u32 dropped_files_path(const DroppedFiles* files, u32 index, const Slice<wchar_t>& output) noexcept {
     const u32 units = DragQueryFileW(drop_of(files), index, nullptr, 0);
-    if (!units || units >= output.count)
-        return 0;
+    if (!units || units >= output.count) return 0;
     return DragQueryFileW(drop_of(files), index, output.data, output.count) == units ? units : 0;
 }
 
-void dropped_files_release(DroppedFiles* files) noexcept {
-    DragFinish(drop_of(files));
-}
+void dropped_files_release(DroppedFiles* files) noexcept { DragFinish(drop_of(files)); }
 
 } // namespace maicord

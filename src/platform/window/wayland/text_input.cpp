@@ -16,13 +16,10 @@ constexpr u32 kSurroundingMaximum = 4000;  // bytes the protocol allows
 const u16* store_units(const char* text, u32 bytes, u32* count) noexcept {
     TextState& state = g.text;
     *count = 0;
-    if (bytes == 0)
-        return state.units;
+    if (bytes == 0) return state.units;
     const u32 need = utf8_utf16_units(Utf8View{text, bytes});
-    if (need > kImeUnits)
-        return nullptr;
-    if (state.unit_cursor + need > kImeUnits)
-        state.unit_cursor = 0;
+    if (need > kImeUnits) return nullptr;
+    if (state.unit_cursor + need > kImeUnits) state.unit_cursor = 0;
     u32 written = 0;
     u32 next = 0;
     u16* destination = state.units + state.unit_cursor;
@@ -37,8 +34,7 @@ const u16* store_units(const char* text, u32 bytes, u32* count) noexcept {
 // A byte offset into the preedit as a UTF-16 position; -1 where the IME sent none.
 i32 preedit_position(i32 byte_offset) noexcept {
     TextState& state = g.text;
-    if (byte_offset < 0 || static_cast<u32>(byte_offset) > state.preedit_bytes)
-        return -1;
+    if (byte_offset < 0 || static_cast<u32>(byte_offset) > state.preedit_bytes) return -1;
     u32 position = 0;
     if (!utf8_utf16_position_for_byte_offset(Utf8View{state.preedit, state.preedit_bytes}, static_cast<u32>(byte_offset),
                                              &position))
@@ -150,7 +146,6 @@ u32 purpose_of(TextInputPurpose purpose) noexcept {
                                                : zwp_text_input_v3_content_purpose_normal;
 }
 
-// Sends the whole input state and commits it.
 void send_request(const TextInputRequest& request) noexcept {
     TextState& state = g.text;
     zwp_text_input_v3* input = state.input;
@@ -167,10 +162,8 @@ void send_request(const TextInputRequest& request) noexcept {
         const Utf8View whole = request.surrounding;
         length = minimum(whole.bytes, kSurroundingMaximum);
         if (whole.bytes > kSurroundingMaximum) {
-            // Centre the window on the caret and keep it on character boundaries.
             start = request.cursor_byte > kSurroundingMaximum / 2 ? request.cursor_byte - kSurroundingMaximum / 2 : 0;
-            while (start < whole.bytes && !utf8_is_boundary(whole, start))
-                ++start;
+            while (start < whole.bytes && !utf8_is_boundary(whole, start)) ++start;
             length = minimum(whole.bytes - start, kSurroundingMaximum);
             length = utf8_truncated_length(Utf8View{whole.data + start, whole.bytes - start}, length);
         }
@@ -200,15 +193,13 @@ void send_request(const TextInputRequest& request) noexcept {
 } // namespace
 
 void text_attach() noexcept {
-    if (!g.seat || !g.text_input_manager)
-        return;
+    if (!g.seat || !g.text_input_manager) return;
     g.text.input = zwp_text_input_manager_v3_get_text_input(g.text_input_manager, g.seat);
     zwp_text_input_v3_add_listener(g.text.input, &kListener, nullptr);
 }
 
 void text_shutdown() noexcept {
-    if (g.text.input)
-        zwp_text_input_v3_destroy(g.text.input);
+    if (g.text.input) zwp_text_input_v3_destroy(g.text.input);
     clear_bytes(&g.text, static_cast<u32>(sizeof(g.text)));
 }
 
@@ -223,8 +214,7 @@ bool text_input_enable(const TextInputRequest& request) noexcept {
         g_wanted.surrounding = Utf8View{g_wanted_text, length};
     }
     state.wanted = true;
-    if (state.entered)
-        send_request(request);
+    if (state.entered) send_request(request);
     return true;
 }
 
@@ -254,8 +244,7 @@ bool window_wayland_text_input_enable(Window window, const TextInputRequest& req
 }
 
 void window_wayland_text_input_disable(Window window) noexcept {
-    if (window_wayland_text_input_available(window))
-        text_input_disable();
+    if (window_wayland_text_input_available(window)) text_input_disable();
 }
 
 } // namespace maicord

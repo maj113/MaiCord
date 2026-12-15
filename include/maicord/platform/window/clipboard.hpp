@@ -4,22 +4,13 @@
 
 namespace maicord {
 
-enum class ClipboardTextError : u8 {
-    none,
-    unavailable,
-    open_failed,
-    data_failed,
-    invalid_text,
-    capacity,
-};
+enum class ClipboardTextError : u8 { none, unavailable, open_failed, data_failed, invalid_text, capacity };
 
 struct ClipboardTextResult {
     u32 bytes;
     ClipboardTextError error;
 
-    constexpr bool ok() const noexcept {
-        return error == ClipboardTextError::none;
-    }
+    constexpr bool ok() const noexcept { return error == ClipboardTextError::none; }
 };
 
 // The system clipboard of the main window; no window handle or native memory in the interface. The callers give

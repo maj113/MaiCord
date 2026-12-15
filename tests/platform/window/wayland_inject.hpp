@@ -56,19 +56,16 @@ inline const wl_registry_listener kListener = {on_global, on_global_remove};
 // Connects and creates the devices; false when the compositor serves neither protocol (Weston, WSLg's Weston).
 inline bool open(Injector* injector, u32 extent_x, u32 extent_y) noexcept {
     clear_bytes(injector, static_cast<u32>(sizeof(*injector)));
-    if (!client_load())
-        return false;
+    if (!client_load()) return false;
     injector->display = g_client.display_connect(nullptr);
-    if (!injector->display)
-        return false;
+    if (!injector->display) return false;
     injector->extent_x = extent_x;
     injector->extent_y = extent_y;
     injector->registry = wl_display_get_registry(injector->display);
     detail::g_target = injector;
     wl_registry_add_listener(injector->registry, &detail::kListener, nullptr);
     g_client.display_roundtrip(injector->display);
-    if (!injector->seat || !injector->pointer_manager || !injector->keyboard_manager)
-        return false;
+    if (!injector->seat || !injector->pointer_manager || !injector->keyboard_manager) return false;
     injector->pointer = zwlr_virtual_pointer_manager_v1_create_virtual_pointer(injector->pointer_manager, injector->seat);
     injector->keyboard =
         zwp_virtual_keyboard_manager_v1_create_virtual_keyboard(injector->keyboard_manager, injector->seat);
@@ -76,9 +73,7 @@ inline bool open(Injector* injector, u32 extent_x, u32 extent_y) noexcept {
     return injector->pointer && injector->keyboard;
 }
 
-inline void sync(Injector* injector) noexcept {
-    g_client.display_roundtrip(injector->display);
-}
+inline void sync(Injector* injector) noexcept { g_client.display_roundtrip(injector->display); }
 
 inline u32 now(Injector* injector) noexcept {
     // One tick per request keeps the compositor's event times strictly ordered even inside one millisecond.
@@ -88,23 +83,16 @@ inline u32 now(Injector* injector) noexcept {
 }
 
 inline void close(Injector* injector) noexcept {
-    if (injector->pointer)
-        zwlr_virtual_pointer_v1_destroy(injector->pointer);
-    if (injector->keyboard)
-        zwp_virtual_keyboard_v1_destroy(injector->keyboard);
-    if (injector->pointer_manager)
-        zwlr_virtual_pointer_manager_v1_destroy(injector->pointer_manager);
+    if (injector->pointer) zwlr_virtual_pointer_v1_destroy(injector->pointer);
+    if (injector->keyboard) zwp_virtual_keyboard_v1_destroy(injector->keyboard);
+    if (injector->pointer_manager) zwlr_virtual_pointer_manager_v1_destroy(injector->pointer_manager);
     if (injector->keyboard_manager)
         g_client.proxy_destroy(reinterpret_cast<Proxy*>(injector->keyboard_manager));
-    if (injector->seat)
-        g_client.proxy_destroy(reinterpret_cast<Proxy*>(injector->seat));
-    if (injector->registry)
-        wl_registry_destroy(injector->registry);
+    if (injector->seat) g_client.proxy_destroy(reinterpret_cast<Proxy*>(injector->seat));
+    if (injector->registry) wl_registry_destroy(injector->registry);
     if (const XkbApi* api = xkb_api()) {
-        if (injector->state)
-            api->state_unref(injector->state);
-        if (injector->context)
-            api->context_unref(injector->context);
+        if (injector->state) api->state_unref(injector->state);
+        if (injector->context) api->context_unref(injector->context);
     }
     if (injector->display) {
         g_client.display_roundtrip(injector->display);
@@ -154,8 +142,7 @@ inline bool keyboard_set_keymap(Injector* injector, const char* text, u32 length
     constexpr long kSysMemfdCreate = 319;
     constexpr long kSysFtruncate = 77;
     const long fd = syscall2(kSysMemfdCreate, reinterpret_cast<long>("maicord-keymap"), 1);
-    if (syscall_failed(fd))
-        return false;
+    if (syscall_failed(fd)) return false;
     const u32 size = length + 1;
     bool ok = !syscall_failed(syscall2(kSysFtruncate, fd, size));
     if (ok) {
@@ -173,17 +160,14 @@ inline bool keyboard_set_keymap(Injector* injector, const char* text, u32 length
         // The injector's own copy of the keymap and its state.
         const XkbApi* api = xkb_api();
         if (api) {
-            if (!injector->context)
-                injector->context = api->context_new(0);
+            if (!injector->context) injector->context = api->context_new(0);
             if (injector->context) {
                 api->context_set_log_level(injector->context, kXkbLogLevelCritical);
                 XkbKeymap* keymap =
                     api->keymap_new_from_buffer(injector->context, text, length, kXkbKeymapFormatTextV1, 0);
-                if (injector->state)
-                    api->state_unref(injector->state);
+                if (injector->state) api->state_unref(injector->state);
                 injector->state = keymap ? api->state_new(keymap) : nullptr;
-                if (keymap)
-                    api->keymap_unref(keymap);
+                if (keymap) api->keymap_unref(keymap);
             }
         }
     }

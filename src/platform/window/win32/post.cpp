@@ -11,20 +11,13 @@ namespace {
 // application's window procedure handles itself (kApplicationAccessibilityMessage and the tray message).
 UINT wake_message(u32 cause) noexcept {
     switch (cause) {
-    case wake_poke:
-        return WM_NULL;
-    case wake_begin_webauthn:
-        return win32_detail::kBeginWebAuthnMessage;
-    case wake_phone_verify:
-        return win32_detail::kPhoneVerifyMessage;
-    case wake_notifications:
-        return win32_detail::kNotificationMessage;
-    case wake_accessibility:
-        return kWindowMessageApp + 0x3A;
-    case wake_tray:
-        return kWindowMessageApp + 0x3C;
-    default:
-        return 0;
+    case wake_poke: return WM_NULL;
+    case wake_begin_webauthn: return win32_detail::kBeginWebAuthnMessage;
+    case wake_phone_verify: return win32_detail::kPhoneVerifyMessage;
+    case wake_notifications: return win32_detail::kNotificationMessage;
+    case wake_accessibility: return kWindowMessageApp + 0x3A;
+    case wake_tray: return kWindowMessageApp + 0x3C;
+    default: return 0;
     }
 }
 
@@ -34,8 +27,7 @@ UINT wake_message(u32 cause) noexcept {
 // the system's.
 bool window_post(const Waker& waker, u64 a, u64 b) noexcept {
     const UINT message = wake_message(waker.cause);
-    if (!waker.window || (!message && waker.cause != wake_poke))
-        return false;
+    if (!waker.window || (!message && waker.cause != wake_poke)) return false;
     return PostMessageW(static_cast<HWND>(waker.window), message, static_cast<WPARAM>(a), static_cast<LPARAM>(b)) != 0;
 }
 

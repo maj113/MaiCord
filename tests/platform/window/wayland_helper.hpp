@@ -84,8 +84,7 @@ inline const wl_registry_listener kRegistryListener = {on_global, on_global_remo
 inline void on_offer_mime(void* data, zwlr_data_control_offer_v1*, const char* mime) noexcept {
     HelperOffer* offer = static_cast<HelperOffer*>(data);
     for (u32 i = 0; i < kMimeBits; ++i)
-        if (c_string_equal(mime, kMimeNames[i]))
-            offer->mimes = offer->mimes | (1u << i);
+        if (c_string_equal(mime, kMimeNames[i])) offer->mimes = offer->mimes | (1u << i);
 }
 inline const zwlr_data_control_offer_v1_listener kOfferListener = {on_offer_mime};
 
@@ -104,8 +103,7 @@ inline void on_data_offer(void*, zwlr_data_control_device_v1*, zwlr_data_control
 
 inline HelperOffer* offer_slot(Helper& helper, zwlr_data_control_offer_v1* offer) noexcept {
     for (HelperOffer& slot : helper.offers)
-        if (offer && slot.offer == offer)
-            return &slot;
+        if (offer && slot.offer == offer) return &slot;
     return nullptr;
 }
 
@@ -143,13 +141,10 @@ inline void write_all(int fd, const u8* data, u32 bytes) noexcept {
     while (written < bytes && clock_monotonic_milliseconds() < deadline) {
         PollFd poll{fd, 0x4, 0};
         const TimeSpec timeout{0, 50'000'000};
-        if (sys_ppoll(&poll, 1, &timeout) <= 0)
-            continue;
+        if (sys_ppoll(&poll, 1, &timeout) <= 0) continue;
         const long count = sys_write(fd, data + written, bytes - written < 4096 ? bytes - written : 4096);
-        if (count > 0)
-            written += static_cast<u32>(count);
-        else if (count != -kErrorAgain && count != -kErrorInterrupted)
-            break;
+        if (count > 0) written += static_cast<u32>(count);
+        else if (count != -kErrorAgain && count != -kErrorInterrupted) break;
     }
 }
 
@@ -163,12 +158,8 @@ inline void on_send(void*, zwlr_data_control_source_v1*, const char* mime, i32 f
 inline void on_cancelled(void*, zwlr_data_control_source_v1*) noexcept {}
 inline const zwlr_data_control_source_v1_listener kSourceListener = {on_send, on_cancelled};
 
-inline void on_ime_activate(void*, zwp_input_method_v2*) noexcept {
-    g_target->ime_active = 1;
-}
-inline void on_ime_deactivate(void*, zwp_input_method_v2*) noexcept {
-    g_target->ime_active = 0;
-}
+inline void on_ime_activate(void*, zwp_input_method_v2*) noexcept { g_target->ime_active = 1; }
+inline void on_ime_deactivate(void*, zwp_input_method_v2*) noexcept { g_target->ime_active = 0; }
 inline void on_ime_surrounding(void*, zwp_input_method_v2*, const char* text, u32 cursor, u32 anchor) noexcept {
     Helper& helper = *g_target;
     u32 length = 0;
@@ -205,8 +196,7 @@ inline u32 serve(void* argument) noexcept {
         const TimeSpec timeout{0, 20'000'000};
         if (sys_ppoll(&poll, 1, &timeout) > 0 && (poll.revents & kPollIn))
             g_client.display_read_events(helper.display);
-        else
-            g_client.display_cancel_read(helper.display);
+        else g_client.display_cancel_read(helper.display);
         g_client.display_dispatch_pending(helper.display);
     }
     return 0;
@@ -217,17 +207,14 @@ inline u32 serve(void* argument) noexcept {
 // Connects and starts serving. What a compositor lacks is simply absent: check data_manager and ime_manager.
 inline bool helper_open(Helper* helper) noexcept {
     clear_bytes(helper, static_cast<u32>(sizeof(*helper)));
-    if (!client_load())
-        return false;
+    if (!client_load()) return false;
     helper->display = g_client.display_connect(nullptr);
-    if (!helper->display)
-        return false;
+    if (!helper->display) return false;
     helper_detail::g_target = helper;
     helper->registry = wl_display_get_registry(helper->display);
     wl_registry_add_listener(helper->registry, &helper_detail::kRegistryListener, nullptr);
     g_client.display_roundtrip(helper->display);
-    if (!helper->seat)
-        return false;
+    if (!helper->seat) return false;
     if (helper->data_manager) {
         helper->data_device = zwlr_data_control_manager_v1_get_data_device(helper->data_manager, helper->seat);
         zwlr_data_control_device_v1_add_listener(helper->data_device, &helper_detail::kDeviceListener, nullptr);
@@ -258,8 +245,7 @@ inline void helper_close(Helper* helper) noexcept {
 template <typename Done> bool helper_wait(Done done, u32 timeout_ms) noexcept {
     const u64 start = clock_monotonic_milliseconds();
     while (!done()) {
-        if (clock_monotonic_milliseconds() - start >= timeout_ms)
-            return false;
+        if (clock_monotonic_milliseconds() - start >= timeout_ms) return false;
         thread_sleep(5);
     }
     return true;
@@ -267,10 +253,8 @@ template <typename Done> bool helper_wait(Done done, u32 timeout_ms) noexcept {
 
 // The helper owns the clipboard with these formats until it sets another.
 inline void helper_set_selection(Helper* helper, const Offered* offered, u32 count) noexcept {
-    if (helper->source)
-        zwlr_data_control_source_v1_destroy(helper->source);
-    for (u32 i = 0; i < count && i < kMaxOffered; ++i)
-        helper->offered[i] = offered[i];
+    if (helper->source) zwlr_data_control_source_v1_destroy(helper->source);
+    for (u32 i = 0; i < count && i < kMaxOffered; ++i) helper->offered[i] = offered[i];
     helper->offered_count = count < kMaxOffered ? count : kMaxOffered;
     helper->source = zwlr_data_control_manager_v1_create_data_source(helper->data_manager);
     zwlr_data_control_source_v1_add_listener(helper->source, &helper_detail::kSourceListener, nullptr);

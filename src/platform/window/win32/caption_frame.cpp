@@ -26,19 +26,13 @@ RECT window_frame_client(const RECT& window, i32 border, bool maximized, const R
             client.right = minimum(client.right, work_area.right);
             client.bottom = minimum(client.bottom, work_area.bottom);
         }
-        if (autohide_edges & window_frame_edge_left)
-            client.left += kWindowFrameAutohideReserve;
-        if (autohide_edges & window_frame_edge_top)
-            client.top += kWindowFrameAutohideReserve;
-        if (autohide_edges & window_frame_edge_right)
-            client.right -= kWindowFrameAutohideReserve;
-        if (autohide_edges & window_frame_edge_bottom)
-            client.bottom -= kWindowFrameAutohideReserve;
+        if (autohide_edges & window_frame_edge_left) client.left += kWindowFrameAutohideReserve;
+        if (autohide_edges & window_frame_edge_top) client.top += kWindowFrameAutohideReserve;
+        if (autohide_edges & window_frame_edge_right) client.right -= kWindowFrameAutohideReserve;
+        if (autohide_edges & window_frame_edge_bottom) client.bottom -= kWindowFrameAutohideReserve;
     }
-    if (client.right < client.left)
-        client.right = client.left;
-    if (client.bottom < client.top)
-        client.bottom = client.top;
+    if (client.right < client.left) client.right = client.left;
+    if (client.bottom < client.top) client.bottom = client.top;
     return client;
 }
 
@@ -61,27 +55,20 @@ static_assert(sizeof(kHitCodes) == static_cast<usize>(FrameHit::nowhere) + 1 &&
               kHitCodes[static_cast<usize>(FrameHit::bottom_right)] == HTBOTTOMRIGHT);
 
 // win32_caption_hit answers an enumerator, and each has its code.
-LRESULT hit_code(FrameHit hit) noexcept {
-    return kHitCodes[static_cast<usize>(hit)];
-}
+LRESULT hit_code(FrameHit hit) noexcept { return kHitCodes[static_cast<usize>(hit)]; }
 
 FrameHit button_part(WPARAM hit) noexcept {
     switch (hit) {
-    case HTMINBUTTON:
-        return FrameHit::minimize;
-    case HTMAXBUTTON:
-        return FrameHit::maximize;
-    case HTCLOSE:
-        return FrameHit::close;
-    default:
-        return FrameHit::client;
+    case HTMINBUTTON: return FrameHit::minimize;
+    case HTMAXBUTTON: return FrameHit::maximize;
+    case HTCLOSE: return FrameHit::close;
+    default: return FrameHit::client;
     }
 }
 
 LRESULT hit_test(HWND window, LPARAM lparam) noexcept {
     POINT point{static_cast<short>(LOWORD(lparam)), static_cast<short>(HIWORD(lparam))};
-    if (!ScreenToClient(window, &point))
-        return HTNOWHERE;
+    if (!ScreenToClient(window, &point)) return HTNOWHERE;
     return hit_code(win32_caption_hit(static_cast<float>(point.x), static_cast<float>(point.y)));
 }
 
@@ -94,8 +81,7 @@ u8 autohide_edges(const RECT& monitor) noexcept {
         bar.cbSize = sizeof(bar);
         bar.uEdge = kEdges[i];
         bar.rc = monitor;
-        if (SHAppBarMessage(ABM_GETAUTOHIDEBAREX, &bar))
-            edges = static_cast<u8>(edges | (1u << i));
+        if (SHAppBarMessage(ABM_GETAUTOHIDEBAREX, &bar)) edges = static_cast<u8>(edges | (1u << i));
     }
     return edges;
 }
@@ -117,8 +103,7 @@ void calculate_client(HWND window, RECT* rectangle) noexcept {
 }
 
 void track_leave(HWND window) noexcept {
-    if (!g_tracking)
-        g_tracking = request_pointer_leave(window, TME_LEAVE | TME_NONCLIENT);
+    if (!g_tracking) g_tracking = request_pointer_leave(window, TME_LEAVE | TME_NONCLIENT);
 }
 
 RECT screen_rect(const POINT& origin, const i32 (&rectangle)[4]) noexcept {
@@ -130,8 +115,7 @@ RECT screen_rect(const POINT& origin, const i32 (&rectangle)[4]) noexcept {
 bool caption_frame_message(HWND window, UINT message, WPARAM wparam, LPARAM lparam, LRESULT* result) noexcept {
     switch (message) {
     case WM_NCCALCSIZE: {
-        if (win32_caption_hidden())
-            return false;
+        if (win32_caption_hidden()) return false;
         // Both forms begin with the proposed window rectangle; the creation-time FALSE form applies the frame without
         // a later SWP_FRAMECHANGED.
         RECT* rectangle = wparam ? &reinterpret_cast<NCCALCSIZE_PARAMS*>(lparam)->rgrc[0]
@@ -139,14 +123,12 @@ bool caption_frame_message(HWND window, UINT message, WPARAM wparam, LPARAM lpar
         calculate_client(window, rectangle);
         // Prepare the composition surface before Windows commits the new origin, as for the system frame
         // (left-edge drags): the sink gets the client the frame leaves.
-        if (wparam)
-            deliver_provisional_resize(window, *rectangle);
+        if (wparam) deliver_provisional_resize(window, *rectangle);
         *result = 0;
         return true;
     }
     case WM_NCHITTEST:
-        if (!win32_caption_height())
-            return false;
+        if (!win32_caption_height()) return false;
         *result = hit_test(window, lparam);
         return true;
     case WM_NCACTIVATE:
@@ -157,16 +139,14 @@ bool caption_frame_message(HWND window, UINT message, WPARAM wparam, LPARAM lpar
     case WM_NCMOUSEMOVE: {
         const FrameHit part = button_part(wparam);
         win32_caption_hover(part);
-        if (part == FrameHit::client)
-            return false;
+        if (part == FrameHit::client) return false;
         track_leave(window);
         *result = 0;
         return true;
     }
     case WM_NCMOUSEHOVER:
         // No system tooltip over the maximize button; the bar shows its own.
-        if (button_part(wparam) == FrameHit::client)
-            return false;
+        if (button_part(wparam) == FrameHit::client) return false;
         *result = 0;
         return true;
     case WM_NCMOUSELEAVE:
@@ -176,8 +156,7 @@ bool caption_frame_message(HWND window, UINT message, WPARAM wparam, LPARAM lpar
     case WM_NCLBUTTONDOWN:
     case WM_NCLBUTTONDBLCLK: {
         const FrameHit part = button_part(wparam);
-        if (part == FrameHit::client)
-            return false;
+        if (part == FrameHit::client) return false;
         // The system's own button tracking would run a modal loop for a caption it does not draw.
         track_leave(window);
         win32_caption_press(part);
@@ -185,14 +164,12 @@ bool caption_frame_message(HWND window, UINT message, WPARAM wparam, LPARAM lpar
         return true;
     }
     case WM_NCLBUTTONUP:
-        if (!win32_caption_release(button_part(wparam)))
-            return false;
+        if (!win32_caption_release(button_part(wparam))) return false;
         *result = 0;
         return true;
     case WM_CONTEXTMENU:
         // A right click on the caption opens the window menu, as on a system caption.
-        if (lparam == -1 || hit_test(window, lparam) == HTCLIENT)
-            return false;
+        if (lparam == -1 || hit_test(window, lparam) == HTCLIENT) return false;
         *result = DefWindowProcW(window, message, wparam, lparam);
         return true;
     case WM_GETTITLEBARINFOEX: {
@@ -214,15 +191,14 @@ bool caption_frame_message(HWND window, UINT message, WPARAM wparam, LPARAM lpar
         }
         return true;
     }
-    default:
-        return false;
+    default: return false;
     }
 }
 
 // The outer size of the window for a client of this size: the frame the glue keeps, or the system's.
 void frame_outer_size(HWND window, u32 client_width, u32 client_height, u32* width, u32* height) noexcept {
     const u32 dpi = window_dpi(window);
-    if (!win32_caption_enabled() || win32_caption_hidden()) {
+    if (win32_caption_hidden()) {
         RECT frame{0, 0, static_cast<LONG>(client_width), static_cast<LONG>(client_height)};
         const auto style = static_cast<DWORD>(GetWindowLongPtrW(window, GWL_STYLE));
         const auto extended = static_cast<DWORD>(GetWindowLongPtrW(window, GWL_EXSTYLE));

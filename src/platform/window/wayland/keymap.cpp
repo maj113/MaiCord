@@ -55,36 +55,22 @@ bool is_latin_letter(u32 symbol) noexcept {
     return (symbol >= 'a' && symbol <= 'z') || (symbol >= 'A' && symbol <= 'Z');
 }
 
-bool is_digit(u32 symbol) noexcept {
-    return symbol >= '0' && symbol <= '9';
-}
+bool is_digit(u32 symbol) noexcept { return symbol >= '0' && symbol <= '9'; }
 
 Key punctuation_key(u32 symbol) noexcept {
     switch (symbol) {
-    case keysym::semicolon:
-        return key::semicolon;
-    case keysym::equal:
-        return key::equals;
-    case keysym::comma:
-        return key::comma;
-    case keysym::minus:
-        return key::minus;
-    case keysym::period:
-        return key::period;
-    case keysym::slash:
-        return key::slash;
-    case keysym::grave:
-        return key::grave;
-    case keysym::bracketleft:
-        return key::left_bracket;
-    case keysym::backslash:
-        return key::backslash;
-    case keysym::bracketright:
-        return key::right_bracket;
-    case keysym::apostrophe:
-        return key::quote;
-    default:
-        return key::none;
+    case keysym::semicolon: return key::semicolon;
+    case keysym::equal: return key::equals;
+    case keysym::comma: return key::comma;
+    case keysym::minus: return key::minus;
+    case keysym::period: return key::period;
+    case keysym::slash: return key::slash;
+    case keysym::grave: return key::grave;
+    case keysym::bracketleft: return key::left_bracket;
+    case keysym::backslash: return key::backslash;
+    case keysym::bracketright: return key::right_bracket;
+    case keysym::apostrophe: return key::quote;
+    default: return key::none;
     }
 }
 
@@ -131,66 +117,42 @@ constexpr FixedKeys kFixedKeys = [] {
         {keysym::meta_l, key::alt},           {keysym::meta_r, key::alt},
         {keysym::super_l, key::left_super},   {keysym::super_r, key::right_super},
     };
-    for (const auto& pair : pairs)
-        table.key[pair.symbol & 0xFF] = pair.key;
+    for (const auto& pair : pairs) table.key[pair.symbol & 0xFF] = pair.key;
     return table;
 }();
 
 } // namespace
 
 Key key_from_position(u32 evdev) noexcept {
-    if (evdev < kPositionTableCount)
-        return kPositionTable[evdev];
+    if (evdev < kPositionTableCount) return kPositionTable[evdev];
     switch (evdev) {
     case kKey102nd:
     case kKeyRo:
         return 0xE2; // VK_OEM_102: the extra key of ISO and JIS boards
-    case kKeyYen:
-        return key::backslash;
-    case 87:
-        return key::f11;
-    case 88:
-        return key::f12;
+    case kKeyYen: return key::backslash;
+    case 87: return key::f11;
+    case 88: return key::f12;
     case 96:
         return key::enter; // keypad Enter
-    case 97:
-        return key::ctrl;
-    case 98:
-        return key::divide;
-    case 99:
-        return key::print_screen;
-    case 100:
-        return key::alt;
-    case 102:
-        return key::home;
-    case 103:
-        return key::up;
-    case 104:
-        return key::page_up;
-    case 105:
-        return key::left;
-    case 106:
-        return key::right;
-    case 107:
-        return key::end;
-    case 108:
-        return key::down;
-    case 109:
-        return key::page_down;
-    case 110:
-        return key::insert;
-    case 111:
-        return key::del;
-    case 119:
-        return key::pause;
-    case 125:
-        return key::left_super;
-    case 126:
-        return key::right_super;
-    case 127:
-        return key::menu;
-    default:
-        break;
+    case 97: return key::ctrl;
+    case 98: return key::divide;
+    case 99: return key::print_screen;
+    case 100: return key::alt;
+    case 102: return key::home;
+    case 103: return key::up;
+    case 104: return key::page_up;
+    case 105: return key::left;
+    case 106: return key::right;
+    case 107: return key::end;
+    case 108: return key::down;
+    case 109: return key::page_down;
+    case 110: return key::insert;
+    case 111: return key::del;
+    case 119: return key::pause;
+    case 125: return key::left_super;
+    case 126: return key::right_super;
+    case 127: return key::menu;
+    default: break;
     }
     if (evdev >= 183 && evdev <= 194)
         return static_cast<Key>(key::f13 + (evdev - 183)); // KEY_F13..KEY_F24
@@ -198,60 +160,43 @@ Key key_from_position(u32 evdev) noexcept {
 }
 
 Key key_from_fixed_keysym(u32 symbol) noexcept {
-    if ((symbol >> 8) == 0xFF)
-        return kFixedKeys.key[symbol & 0xFF];
+    if ((symbol >> 8) == 0xFF) return kFixedKeys.key[symbol & 0xFF];
     switch (symbol) {
-    case keysym::space:
-        return key::space;
-    case keysym::iso_left_tab:
-        return key::tab;
-    case keysym::iso_level3_shift:
-        return key::right_alt;
-    default:
-        return key::none;
+    case keysym::space: return key::space;
+    case keysym::iso_left_tab: return key::tab;
+    case keysym::iso_level3_shift: return key::right_alt;
+    default: return key::none;
     }
 }
 
 Key key_from_levels(u32 evdev, u32 level0, u32 level1) noexcept {
     if (is_latin_letter(level0))
         return static_cast<Key>(level0 & ~0x20u); // upper case
-    if (is_digit(level0))
-        return static_cast<Key>(level0);
-    if (is_digit(level1))
-        return static_cast<Key>(level1);
-    if (const Key punctuation = punctuation_key(level0))
-        return punctuation;
+    if (is_digit(level0)) return static_cast<Key>(level0);
+    if (is_digit(level1)) return static_cast<Key>(level1);
+    if (const Key punctuation = punctuation_key(level0)) return punctuation;
     return key_from_position(evdev);
 }
 
 Key specific_modifier_key(u32 evdev) noexcept {
     switch (evdev) {
-    case 42:
-        return key::left_shift;
-    case 54:
-        return key::right_shift;
-    case 29:
-        return key::left_ctrl;
-    case 97:
-        return key::right_ctrl;
-    case 56:
-        return key::left_alt;
-    case 100:
-        return key::right_alt;
-    default:
-        return key::none;
+    case 42: return key::left_shift;
+    case 54: return key::right_shift;
+    case 29: return key::left_ctrl;
+    case 97: return key::right_ctrl;
+    case 56: return key::left_alt;
+    case 100: return key::right_alt;
+    default: return key::none;
     }
 }
 
 bool is_message_character(u32 code_point) noexcept {
-    if (code_point == 0 || code_point == 0x7F)
-        return false;
+    if (code_point == 0 || code_point == 0x7F) return false;
     if (code_point < 0x7F)
         return true; // controls below U+0020 included: \b \t \n \r, Escape and the Ctrl+letter codes
     if (code_point < 0xA0)
         return false; // C1 controls
-    if (code_point >= 0xD800 && code_point <= 0xDFFF)
-        return false;
+    if (code_point >= 0xD800 && code_point <= 0xDFFF) return false;
     return code_point <= 0x10FFFF;
 }
 

@@ -42,13 +42,10 @@ void read_cached() noexcept {
 
 } // namespace
 
-void win32_settings_reset() noexcept {
-    g_cached_valid = false;
-}
+void win32_settings_reset() noexcept { g_cached_valid = false; }
 
 PlatformSettings platform_settings_read() noexcept {
-    if (!g_cached_valid)
-        read_cached();
+    if (!g_cached_valid) read_cached();
     PlatformSettings settings = g_cached;
     LASTINPUTINFO input{sizeof(input), 0};
     // dwTime is the low half of the tick count that clock_monotonic_milliseconds returns whole.
@@ -61,11 +58,9 @@ PlatformSettings platform_settings_read() noexcept {
 void window_fatal_message(Utf8View title, Utf8View text) noexcept {
     u16 wide_title[64], wide_text[256];
     u32 written = 0, next = 0;
-    if (!utf8_copy_utf16_range(title, 0, title.bytes, {wide_title, 63}, &written, &next))
-        written = 0;
+    if (!utf8_copy_utf16_range(title, 0, title.bytes, {wide_title, 63}, &written, &next)) written = 0;
     wide_title[written] = 0;
-    if (!utf8_copy_utf16_range(text, 0, text.bytes, {wide_text, 255}, &written, &next))
-        written = 0;
+    if (!utf8_copy_utf16_range(text, 0, text.bytes, {wide_text, 255}, &written, &next)) written = 0;
     wide_text[written] = 0;
     MessageBoxW(nullptr, reinterpret_cast<const wchar_t*>(wide_text), reinterpret_cast<const wchar_t*>(wide_title),
                 MB_OK | MB_ICONERROR);

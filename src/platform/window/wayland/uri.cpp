@@ -11,36 +11,15 @@ constexpr u32 kPathCapacity = 4096;
 bool starts_with(const char* text, u32 length, const char* prefix) noexcept {
     u32 i = 0;
     for (; prefix[i]; ++i)
-        if (i >= length || text[i] != prefix[i])
-            return false;
+        if (i >= length || text[i] != prefix[i]) return false;
     return true;
 }
 
 } // namespace
 
-bool uri_file_path(const char* uri, u32 length, char* output, u32 capacity, u32* written) noexcept {
-    if (!starts_with(uri, length, "file://"))
-        return false;
-    const char* rest = uri + 7;
-    u32 left = length - 7;
-    if (left == 0)
-        return false;
-    if (rest[0] != '/') {
-        u32 host = 0;
-        while (host < left && rest[host] != '/')
-            ++host;
-        if (host == left || !(host == 9 && starts_with(rest, host, "localhost")))
-            return false;
-        rest += host;
-        left -= host;
-    }
-    return dbus::uri_percent_decode(rest, left, output, capacity, written) && *written > 0;
-}
-
 DroppedFiles* uri_list_files(const u8* text, u32 bytes) noexcept {
     DroppedFiles* files = static_cast<DroppedFiles*>(heap_allocate(sizeof(DroppedFiles), true));
-    if (!files)
-        return nullptr;
+    if (!files) return nullptr;
     // UTF-16 never has more units than the UTF-8 it came from has bytes.
     files->characters = static_cast<wchar_t*>(heap_allocate((bytes + 1) * sizeof(wchar_t)));
     if (!files->characters) {
@@ -52,8 +31,7 @@ DroppedFiles* uri_list_files(const u8* text, u32 bytes) noexcept {
     bool first_line = true;
     while (line < bytes && files->count < kMaxDroppedFiles) {
         u32 end = line;
-        while (end < bytes && text[end] != '\n' && text[end] != '\r')
-            ++end;
+        while (end < bytes && text[end] != '\n' && text[end] != '\r') ++end;
         const char* entry = reinterpret_cast<const char*>(text + line);
         const u32 length = end - line;
         // x-special/gnome-copied-files starts with its verb line.
@@ -61,9 +39,7 @@ DroppedFiles* uri_list_files(const u8* text, u32 bytes) noexcept {
         first_line = false;
         if (length != 0 && entry[0] != '#' && !gnome_verb) {
             char path[kPathCapacity];
-            u32 path_bytes = 0;
-            if (uri_file_path(entry, length, path, kPathCapacity - 1, &path_bytes)) {
-                path[path_bytes] = 0;
+            if (dbus::file_uri_to_path(entry, length, path, kPathCapacity)) {
                 const u32 units = path_from_utf8(path, files->characters + used, bytes + 1 - used);
                 if (units != 0) {
                     files->start[files->count] = used;
@@ -74,8 +50,7 @@ DroppedFiles* uri_list_files(const u8* text, u32 bytes) noexcept {
             }
         }
         line = end;
-        while (line < bytes && (text[line] == '\n' || text[line] == '\r'))
-            ++line;
+        while (line < bytes && (text[line] == '\n' || text[line] == '\r')) ++line;
     }
     if (files->count == 0) {
         heap_free(files->characters);
