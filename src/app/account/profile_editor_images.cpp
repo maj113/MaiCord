@@ -38,14 +38,9 @@ bool read_image(Pick pick, ConstSlice<wchar_t> path, FileSnapshot snapshot, Utf8
     const u32 bytes = static_cast<u32>(content.bytes);
     auto* data = static_cast<u8*>(commit_pages(bytes));
     if (!data) return false;
-    for (u32 done = 0; done < bytes;) {
-        const auto part = content.ops->read(content.context, done, {data + done, bytes - done});
-        if (!part.count || part.count > bytes - done) {
-            pages_release(data);
-            return false;
-        }
-        if (part.data != data + done) copy_bytes(data + done, part.data, part.count);
-        done += part.count;
+    if (!upload_source_read_all(content, {data, bytes})) {
+        pages_release(data);
+        return false;
     }
     copy_bytes(staged.path, path.data, path.count * static_cast<u32>(sizeof(wchar_t)));
     staged.path[path.count] = 0;

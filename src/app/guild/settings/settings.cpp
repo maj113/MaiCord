@@ -893,8 +893,15 @@ namespace {
 inline bool read_picked_file(ConstSlice<wchar_t> path, Picked* out, Utf8View* error) noexcept {
     u8* data = nullptr;
     u32 bytes = 0;
+#if defined(__ANDROID__)
+    // An Android choice has no path (`path` is its display name): the picker's source holds its contents.
+    if (!application_image_source_read(native_file_picker_source(&owner->picker, 0), path, &data, &bytes, error,
+                                       {owner->size_error, sizeof(owner->size_error)}))
+        return false;
+#else
     if (!application_image_file_read(path, &data, &bytes, error, {owner->size_error, sizeof(owner->size_error)}))
         return false;
+#endif
     release_picked(out);
     out->data = data;
     out->bytes = out->capacity = bytes;
@@ -1021,7 +1028,12 @@ void poll_picker() noexcept {
         const Pick pick = p.pick;
         p.pick = Pick::none;
         if (status.ok() && status.count == 1 && pick != Pick::none && p.scene.active && scope_current())
+#if defined(__ANDROID__)
+            // An Android choice has no path: its display name stands in where the editor names the file.
+            accept_pick(pick, native_file_picker_filename(&p.picker, 0), native_file_picker_filename(&p.picker, 0));
+#else
             accept_pick(pick, native_file_picker_path(&p.picker, 0), native_file_picker_filename(&p.picker, 0));
+#endif
         else if (!status.ok() && status.error != NativeFilePickerError::cancelled && p.scene.active)
             show_failure(utf8_literal("Couldn't open that file."));
     }
@@ -1285,6 +1297,27 @@ bool application_image_file_read(const ConstSlice<wchar_t>& path, u8** data, u32
     *bytes = static_cast<u32>(size);
     return true;
 }
+#if defined(__ANDROID__)
+bool application_image_source_read(UploadSource source, ConstSlice<wchar_t> name, u8** data, u32* bytes,
+                                   Utf8View* error, Slice<char> error_storage) noexcept {
+    *error = utf8_literal("Couldn't read that file.");
+    if (!upload_source_valid(source)) return false;
+    if (source.bytes > kGuildImageSourceMaximumBytes) {
+        *error = application_file_over_limit_text(name, source.bytes, kGuildImageSourceMaximumBytes, error_storage);
+        return false;
+    }
+    const u32 size = static_cast<u32>(source.bytes);
+    auto* contents = static_cast<u8*>(commit_pages(size));
+    if (!contents) return false;
+    if (!upload_source_read_all(source, {contents, size})) {
+        pages_release(contents);
+        return false;
+    }
+    *data = contents;
+    *bytes = size;
+    return true;
+}
+#endif
 
 bool application_guild_image_probe(GuildImageProfile profile, ConstSlice<u8> image, GuildImageInfo* info,
                                    Slice<u8> data_uri) noexcept {

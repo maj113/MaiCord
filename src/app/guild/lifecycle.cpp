@@ -283,8 +283,17 @@ void release_icon() noexcept {
 bool read_icon(ConstSlice<wchar_t> path, Utf8View* error) noexcept {
     u8* data = nullptr;
     u32 total = 0;
+#if defined(__ANDROID__)
+    // An Android choice has no path (`path` is empty): the picker gives its contents as an upload source, and its
+    // display name stands in where the error names the file.
+    path = native_file_picker_filename(&owner->picker, 0);
+    if (!application_image_source_read(native_file_picker_source(&owner->picker, 0), path, &data, &total, error,
+                                       {owner->size_error, sizeof(owner->size_error)}))
+        return false;
+#else
     if (!application_image_file_read(path, &data, &total, error, {owner->size_error, sizeof(owner->size_error)}))
         return false;
+#endif
     // The module prepares (crops/resizes) the image the same way at submit.
     Picked picked{data, total, {}};
     if (!application_guild_image_probe(GuildImageProfile::icon, {data, total}, &picked.info)) {

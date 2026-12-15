@@ -1,4 +1,5 @@
 #pragma once
+#include "maicord/core/memory.hpp"
 #include "maicord/core/slice.hpp"
 namespace maicord {
 struct UploadSourceOps {
@@ -22,4 +23,15 @@ inline bool upload_source_valid(UploadSource source) noexcept {
 }
 inline void upload_source_retain(UploadSource source) noexcept { if (source.context) source.ops->retain(source.context); }
 inline void upload_source_release(UploadSource source) noexcept { if (source.context) source.ops->release(source.context); }
+// Reads the source's first output.count bytes into `output`, in as many reads as that takes. False when a read comes
+// short. The calling thread must be one that may read the source (any thread for an Android choice, a pread).
+inline bool upload_source_read_all(UploadSource source, Slice<u8> output) noexcept {
+    for (u32 done = 0; done < output.count;) {
+        const ConstSlice<u8> part = source.ops->read(source.context, done, {output.data + done, output.count - done});
+        if (!part.count || part.count > output.count - done) return false;
+        if (part.data != output.data + done) copy_bytes(output.data + done, part.data, part.count);
+        done += part.count;
+    }
+    return true;
+}
 }

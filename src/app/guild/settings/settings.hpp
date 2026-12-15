@@ -6,6 +6,9 @@ namespace maicord { struct GatewayClientEvent; }
 #include "maicord/ui/chat/unread_banner_scene.hpp"
 #include "maicord/core/win32_types.hpp"
 #include "maicord/media/core/asset_key.hpp"
+#if defined(__ANDROID__)
+#include "maicord/platform/desktop/upload_source.hpp"
+#endif
 
 namespace maicord::app_detail {
 // Server Settings: a full-window layer over the shell with permission-gated
@@ -15,6 +18,12 @@ namespace maicord::app_detail {
 // *error says why (a file over the source limit names its size, written to `error_storage`).
 bool application_image_file_read(const ConstSlice<wchar_t>& path, u8** data, u32* bytes, Utf8View* error,
                                  Slice<char> error_storage) noexcept;
+#if defined(__ANDROID__)
+// The same for an Android choice, which has no path: its contents from the picker's upload source, its display name
+// `name` where the error names the file.
+bool application_image_source_read(UploadSource source, ConstSlice<wchar_t> name, u8** data, u32* bytes,
+                                   Utf8View* error, Slice<char> error_storage) noexcept;
+#endif
 // Probes a picked image for `profile` the way the account module prepares it at submit; `info` says why it fails.
 // A `data_uri` buffer, sized by guild_image_data_uri_bytes, receives the prepared image's data URI.
 bool application_guild_image_probe(GuildImageProfile profile, ConstSlice<u8> image, GuildImageInfo* info,
