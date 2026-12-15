@@ -1,6 +1,5 @@
 #include "dev_console.hpp"
 #include "maicord/core/decimal.hpp"
-#include "maicord/core/memory.hpp"
 #include "maicord/core/scratch_pages.hpp"
 #include "maicord/core/name_list.hpp"
 #include "maicord/core/utf.hpp"
@@ -16,20 +15,12 @@ struct Console {
 };
 Console g;
 
-Utf8View owner_name(const PluginRuntime* runtime, u64 owner_id) noexcept {
-    for (u32 i = 0; i < runtime->binding_count; ++i) {
-        const PluginBinding& b = *runtime->bindings[i];
-        if (b.owner_id == owner_id) return {b.image.info.name, b.image.info.name_bytes};
-    }
-    return utf8_literal("plugin");
-}
-
 constexpr char kCallNames[] =
     "a call\0query\0start\0stop\0a settings call\0a menu call\0pre_send\0observe\0a command\0a button\0a timer\0"
     "a keybind\0an event\0decorate\0a modal\0pre_edit\0";
 static_assert(name_list_count(kCallNames) == static_cast<u32>(PluginCallKind::last) + 1);
 
-} // namespace
+}
 
 void DevText::add(const Utf8View& text) noexcept {
     used += utf8_copy_truncated(data + used, kDevLineTextBytes - used, text);
@@ -79,7 +70,7 @@ void application_dev_console_add(DevLineKind kind, const Utf8View& name, const U
 u32 application_dev_console_count() noexcept { return g.count; }
 
 const DevLine* application_dev_console_line(u32 index) noexcept {
-    return index < g.count ? &g.lines[(g.first + index) % kDevConsoleLines] : nullptr;
+    return &g.lines[(g.first + index) % kDevConsoleLines];
 }
 
 u32 application_dev_console_revision() noexcept { return g.revision; }
@@ -87,25 +78,6 @@ u32 application_dev_console_revision() noexcept { return g.revision; }
 void application_dev_console_clear() noexcept {
     g.count = g.first = 0;
     ++g.revision;
-}
-
-void application_dev_console_log(void* runtime, u64 owner_id, u32 level, Utf8View text) noexcept {
-    if (!g.enabled) return;
-    application_dev_console_add(static_cast<DevLineKind>(level), owner_name(static_cast<const PluginRuntime*>(runtime), owner_id), text);
-}
-
-void application_dev_console_strike(void* runtime, u64 owner_id, PluginCallKind kind, u32 strike, u64 elapsed_us) noexcept {
-    if (!g.enabled) return;
-    DevText w{};
-    w.add(name_list_at(kCallNames, static_cast<u32>(kind)));
-    w.add(" ran past its time budget: ");
-    w.number(elapsed_us / 1000);
-    w.add(" ms. Strike ");
-    w.number(strike < kPluginCallOverrunLimit ? strike : kPluginCallOverrunLimit);
-    w.add(" of ");
-    w.number(kPluginCallOverrunLimit);
-    w.add(strike >= kPluginCallOverrunLimit ? utf8_literal("; it is turned off.") : utf8_literal("."));
-    application_dev_console_add(DevLineKind::strike, owner_name(static_cast<const PluginRuntime*>(runtime), owner_id), w.view());
 }
 
 void application_dev_load_error_text(const PluginLoadResult& load, DevText* text) noexcept {
@@ -173,4 +145,28 @@ void application_dev_enable_error_text(const PluginEnableResult& result, DevText
     }
 }
 
-} // namespace maicord::app_detail
+}
+
+namespace maicord {
+using namespace app_detail;
+
+void plugin_runtime_log(const PluginBinding& binding, u32 level, Utf8View text) noexcept {
+    if (!g.enabled) return;
+    application_dev_console_add(static_cast<DevLineKind>(level), {binding.image.info.name, binding.image.info.name_bytes}, text);
+}
+
+void plugin_runtime_strike(const PluginBinding& binding, PluginCallKind kind, u32 strike, u64 elapsed_us) noexcept {
+    if (!g.enabled) return;
+    DevText w{};
+    w.add(name_list_at(kCallNames, static_cast<u32>(kind)));
+    w.add(" ran past its time budget: ");
+    w.number(elapsed_us / 1000);
+    w.add(" ms. Strike ");
+    w.number(strike < kPluginCallOverrunLimit ? strike : kPluginCallOverrunLimit);
+    w.add(" of ");
+    w.number(kPluginCallOverrunLimit);
+    w.add(strike >= kPluginCallOverrunLimit ? utf8_literal("; it is turned off.") : utf8_literal("."));
+    application_dev_console_add(DevLineKind::strike, {binding.image.info.name, binding.image.info.name_bytes}, w.view());
+}
+
+}

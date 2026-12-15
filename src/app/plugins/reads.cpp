@@ -108,4 +108,4 @@ mc_status read_shared_group_dms(u64 user_id, u64* out, u32 capacity, u32* count)
     return *count ? MC_OK : MC_E_NOT_FOUND;
 }
 
-} // namespace maicord::plugin_surfaces_detail
+}

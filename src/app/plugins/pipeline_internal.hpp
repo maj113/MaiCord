@@ -3,10 +3,8 @@
 #include "maicord/app/plugins/binding.hpp"
 #include "maicord/app/plugins/pipeline.hpp"
 
-// Shared by pipeline.cpp (hooks, events, timers) and pipeline_api.cpp (the mc_api entries).
 namespace maicord::plugin_runtime_detail {
 
-// range-for over a hook's subscribers.
 struct SubscriberRange {
     const PluginSubscriber *first, *last;
     const PluginSubscriber* begin() const noexcept { return first; }
@@ -20,7 +18,6 @@ inline SubscriberRange subscribers(PluginHook hook) noexcept {
 // True when the plugin may take one more action of this kind now (and counts it).
 bool plugin_take(PluginBinding*, PluginBucket) noexcept;
 
-// The mc_api entries of this slice (pipeline_api.cpp); api.cpp lists them in kApi.
 mc_status MC_CALL api_local_message(mc_ctx*, uint64_t channel, mc_str text, uint64_t* message_id) noexcept;
 mc_status MC_CALL api_local_message_remove(mc_ctx*, uint64_t channel, uint64_t message) noexcept;
 mc_status MC_CALL api_composer_text(mc_ctx*, void* out, uint32_t capacity, uint32_t* bytes) noexcept;
@@ -45,4 +42,4 @@ mc_status MC_CALL api_read_open_channel(mc_ctx*, mc_open_channel* out) noexcept;
 mc_status MC_CALL api_read_messages(mc_ctx*, uint64_t channel, uint64_t before, mc_message_ref* out,
                                     uint32_t capacity, uint32_t* count) noexcept;
 
-} // namespace maicord::plugin_runtime_detail
+}

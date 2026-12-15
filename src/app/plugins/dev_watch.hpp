@@ -15,6 +15,7 @@ struct DevWatch {
     DirWatch watch;
     HANDLE handle; // the watch's waitable; null while closed
     u64 settle_at_ms; // 0: nothing pending
+    bool signaled; // the loop's wait saw handle set since the last read (dev_watch_settled)
 };
 
 // Watches folder (which must exist) for files created, renamed, resized or written. False when it can't.
@@ -31,11 +32,13 @@ inline void dev_watch_close(DevWatch* watch) noexcept {
     *watch = {};
 }
 
-// True once, kDevWatchSettleMilliseconds after the folder's last change.
+// True once, kDevWatchSettleMilliseconds after the folder's last change. The watch is read only after the loop's
+// wait saw its handle set: each read is a system call, and the loop turns for each frame.
 inline bool dev_watch_settled(DevWatch* watch, u64 now_ms) noexcept {
     if (!watch->handle) return false;
-    if (dir_watch_changed(&watch->watch)) {
-        watch->settle_at_ms = now_ms + kDevWatchSettleMilliseconds;
+    if (watch->signaled) {
+        watch->signaled = false;
+        if (dir_watch_changed(&watch->watch)) watch->settle_at_ms = now_ms + kDevWatchSettleMilliseconds;
     }
     if (!watch->settle_at_ms || now_ms < watch->settle_at_ms) return false;
     watch->settle_at_ms = 0;
@@ -48,4 +51,4 @@ inline u32 dev_watch_timeout(const DevWatch& watch, u64 now_ms) noexcept {
     return watch.settle_at_ms <= now_ms ? 0 : static_cast<u32>(watch.settle_at_ms - now_ms);
 }
 
-} // namespace maicord::app_detail
+}

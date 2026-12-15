@@ -16,26 +16,17 @@ void store_idle(volatile u8* view) noexcept {
     for (u32 i = 0; i < 8; ++i) view[i] = kMagic[i];
     for (u32 i = 8; i < 32; ++i) view[i] = 0;
 }
-inline PluginCallLedgerEntry* entry(PluginCallLedger* ledger, u64 owner, bool create) noexcept {
+// The owner's record, made at its first overrun; null when every record holds another owner.
+inline PluginCallLedgerEntry* entry(PluginCallLedger* ledger, u64 owner) noexcept {
     PluginCallLedgerEntry* empty = nullptr;
     for (auto& candidate : ledger->entries) {
         if (candidate.owner_id == owner) return &candidate;
         if (!empty && !candidate.owner_id) empty = &candidate;
     }
-    if (!create || !empty) return nullptr;
+    if (!empty) return nullptr;
     reset_value(empty);
     empty->owner_id = owner;
     return empty;
-}
-void initialize_timing(PluginCallLedger* ledger) noexcept {
-    const i64 frequency = clock_initialize().frequency;
-    ledger->frequency = frequency > 0 ? frequency : 1;
-    if (!ledger->budget_us) ledger->budget_us = kPluginCallBudgetUs;
-    if (!ledger->lifecycle_budget_us) ledger->lifecycle_budget_us = kPluginCallLifecycleBudgetUs;
-    if (!ledger->decorate_budget_us) ledger->decorate_budget_us = kPluginCallDecorateBudgetUs;
-    if (!ledger->pre_budget_us) ledger->pre_budget_us = kPluginCallPreBudgetUs;
-    if (!ledger->event_budget_us) ledger->event_budget_us = kPluginCallEventBudgetUs;
-    if (!ledger->overrun_limit) ledger->overrun_limit = kPluginCallOverrunLimit;
 }
 inline u64 class_budget(const PluginCallLedger& ledger, PluginCallClass call_class) noexcept {
     switch (call_class) {
@@ -56,12 +47,19 @@ inline void read_marker(const u8* bytes, PluginCallMarker* leftover) noexcept {
     leftover->present = leftover->owner_id != 0;
     leftover->hung = leftover->present && bytes[21] == 1;
 }
-} // namespace
+}
 
 bool plugin_call_ledger_open(PluginCallLedger* ledger, const wchar_t* path, PluginCallMarker* leftover) noexcept {
     reset_value(leftover);
     if (ledger->view) return false;
-    initialize_timing(ledger);
+    ledger->frequency = clock_initialize().frequency;
+    ledger->budget_us = kPluginCallBudgetUs;
+    ledger->lifecycle_budget_us = kPluginCallLifecycleBudgetUs;
+    ledger->decorate_budget_us = kPluginCallDecorateBudgetUs;
+    ledger->pre_budget_us = kPluginCallPreBudgetUs;
+    ledger->event_budget_us = kPluginCallEventBudgetUs;
+    ledger->overrun_limit = kPluginCallOverrunLimit;
+    ledger->hang_limit_ms = kPluginCallHangMilliseconds;
     if (!path) return true;
     HANDLE file = file_open(path, {FileAccess::read_write, FileCreate::open_always, kFileShareRead, kFileNoFollow});
     if (file == INVALID_HANDLE_VALUE) return false;
@@ -89,8 +87,6 @@ bool plugin_call_ledger_open(PluginCallLedger* ledger, const wchar_t* path, Plug
 
 PluginCallTicket plugin_call_begin(PluginCallLedger* ledger, u64 owner, PluginCallKind kind,
                                    PluginCallClass call_class) noexcept {
-    if (!ledger) return {owner, 0, kind, call_class, false};
-    if (!ledger->frequency) initialize_timing(ledger);
     PluginCallTicket ticket{owner, 0, kind, call_class, ledger->depth == 0};
     ++ledger->depth;
     ticket.started = clock_now();
@@ -98,7 +94,7 @@ PluginCallTicket plugin_call_begin(PluginCallLedger* ledger, u64 owner, PluginCa
     // attributed to the plugin that is already on the stack. The record's words are
     // aligned in the page-aligned view and stored whole (the marker is little endian,
     // as both hosts are); the in-call flag goes last.
-    if (volatile u8* view = ledger->view; ticket.outer && view && owner) {
+    if (volatile u8* view = ledger->view; ticket.outer && view) {
         *reinterpret_cast<volatile u64*>(view + 8) = owner;
         view[16] = static_cast<u8>(kind);
         *reinterpret_cast<volatile u64*>(view + 24) = static_cast<u64>(ticket.started);
@@ -131,20 +127,18 @@ void plugin_call_ledger_close(PluginCallLedger* ledger) noexcept {
 }
 
 PluginCallOutcome plugin_call_finish(PluginCallLedger* ledger, const PluginCallTicket& ticket_view) noexcept {
-    const PluginCallTicket ticket = ticket_view; // the ledger is written below
-    if (!ledger) return {};
+    const PluginCallTicket ticket = ticket_view;
     const i64 now = clock_now();
-    if (ledger->depth) --ledger->depth;
+    --ledger->depth;
     if (volatile u8* view = ledger->view; ticket.outer && view) {
         view[20] = 0;
         view[21] = 0;
     }
-    if (!ticket.owner_id) return {};
     const i64 ticks = now > ticket.started ? now - ticket.started : 0;
     PluginCallOutcome outcome{static_cast<u64>(ticks) * 1'000'000ull / static_cast<u64>(ledger->frequency), false, false};
     if (outcome.elapsed_us <= class_budget(*ledger, ticket.call_class)) return outcome;
     // An owner is recorded at its first overrun.
-    auto* record = entry(ledger, ticket.owner_id, true);
+    auto* record = entry(ledger, ticket.owner_id);
     if (!record) return outcome;
     outcome.overran = true;
     saturating_increment(record->overruns);
@@ -155,16 +149,14 @@ PluginCallOutcome plugin_call_finish(PluginCallLedger* ledger, const PluginCallT
 }
 
 bool plugin_call_ledger_disable_requested(const PluginCallLedger* ledger, u64 owner) noexcept {
-    if (!ledger || !owner) return false;
     for (const auto& candidate : ledger->entries)
         if (candidate.owner_id == owner) return candidate.disable_requested;
     return false;
 }
 
 void plugin_call_ledger_forget(PluginCallLedger* ledger, u64 owner) noexcept {
-    if (!ledger) return;
     for (auto& candidate : ledger->entries)
-        if (owner && candidate.owner_id == owner) reset_value(&candidate);
+        if (candidate.owner_id == owner) reset_value(&candidate);
 }
 
-} // namespace maicord
+}

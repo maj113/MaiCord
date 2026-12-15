@@ -43,7 +43,7 @@ Worker* g_worker;
 void release(void* memory) noexcept {
     if (memory) pages_release(memory);
 }
-u64 now_unix(const Worker& w) noexcept { return w.options.clock_unix ? w.options.clock_unix() : clock_unix_milliseconds() / 1000; }
+u64 now_unix() noexcept { return clock_unix_milliseconds() / 1000; }
 ConstSlice<wchar_t> base(const Worker& w) noexcept { return w.options.base; }
 
 void hex(const u8* bytes, u32 count, char* out) noexcept {
@@ -97,7 +97,6 @@ bool write_file(const wchar_t* path, const ConstSlice<u8>& bytes) noexcept {
     file_remove(staged);
     return false;
 }
-// <base>\<directory> exists.
 bool ensure(const Worker& w, const wchar_t* directory, wchar_t (&path)[600]) noexcept {
     return directory_ensure(w.options.base.data) && catalog_path(base(w), directory, path) && directory_ensure(path);
 }
@@ -189,7 +188,7 @@ CatalogError fetch(Worker& w, Network& net, const Utf8View& relative, Slice<u8> 
     ProgressSink sink{{into.data, into.count, 0}, &w};
     write_release(&w.progress_bytes, 0);
     write_release(&w.progress_total, exact);
-    const auto result = update_fetch(net.transport, start, into.count, exact, progress_sink, &sink, now_unix(w));
+    const auto result = update_fetch(net.transport, start, into.count, exact, progress_sink, &sink, now_unix());
     if (!result.ok()) {
         if (retry_at) *retry_at = result.retry_at_unix;
         UpdateLog(kLog, "fetch").field("error", static_cast<u8>(result.error)).field("status", result.status).write(LogLevel::warning);
@@ -210,6 +209,20 @@ struct Keys {
         return count != 0;
     }
 };
+// A verified index keeps the pages its document filled: each large table's pages past its last entry, and the text's
+// past its last byte, go back to the system. Every reader stays below the counts.
+void trim(CatalogIndex& index) noexcept {
+    const auto cut = [](const void* used, const void* end) {
+        const usize page = pages_page_size(), from = align_up(reinterpret_cast<usize>(used), page),
+                    to = reinterpret_cast<usize>(end) & ~(page - 1);
+        if (from < to) pages_decommit(reinterpret_cast<void*>(from), to - from);
+    };
+    cut(index.items + index.item_count, index.versions);
+    cut(index.versions + index.version_count, index.knobs);
+    cut(index.knobs + index.knob_count, index.hosts);
+    cut(index.hosts + index.host_count, index.revoked);
+    cut(index.text + index.text_bytes, &index + 1);
+}
 // Verifies sig || document against the compiled keys and the replay floor.
 CatalogError verify(Worker& w, Crypto& crypto, const CatalogJob& job, const ConstSlice<u8>& signature,
                     const Utf8View& document, bool accept_expired, CatalogIndex** out) noexcept {
@@ -221,7 +234,7 @@ CatalogError verify(Worker& w, Crypto& crypto, const CatalogJob& job, const Cons
     if (!index || !scratch) {
         error = CatalogError::storage;
     } else {
-        const auto verified = catalog_index_verify(document, signature, {keys.list, keys.count}, crypto.workspace, now_unix(w),
+        const auto verified = catalog_index_verify(document, signature, {keys.list, keys.count}, crypto.workspace, now_unix(),
                                                    accept_expired, {scratch, kCatalogIndexStructuralCapacity}, index);
         if (!verified.ok()) {
             UpdateLog(kLog, "index_refused").field("error", static_cast<u8>(verified.error)).write(LogLevel::warning);
@@ -240,6 +253,7 @@ CatalogError verify(Worker& w, Crypto& crypto, const CatalogJob& job, const Cons
         release(index);
         return error;
     }
+    trim(*index);
     *out = index;
     return CatalogError::none;
 }
@@ -341,7 +355,6 @@ void download(Worker& w, const CatalogJob& job, CatalogJobResult& r) noexcept {
 inline void trim_assets(const Worker& w) noexcept {
     wchar_t directory[600];
     if (!catalog_path(base(w), L"catalog-cache\\", directory)) return;
-    // Oldest first until the cache is under its cap; at most a few hundred files.
     for (u32 round = 0; round < 64; ++round) {
         DirIter scan;
         if (!dir_open(&scan, directory)) return;
@@ -423,17 +436,13 @@ void copy(Worker& w, CatalogJobResult& r) noexcept {
     u32 count = 0;
     u8* bytes = read_file(w.copy_path, kPluginDllMaximumBytes, &count);
     Crypto crypto{};
-    wchar_t path[600], leaf[69];
+    wchar_t path[600];
+    // Content-addressed: a file of this name is this build (the loader checks the digest), and one that is loaded
+    // right now (a dev folder build that did not change) can't be written over.
     if (!bytes || !crypto.digest({bytes, count}, r.sha256)) r.error = CatalogError::plugin_load;
-    else {
-        catalog_plugin_leaf(r.sha256, leaf);
-        // Content-addressed: a file of this name is this build (the loader checks the digest), and one that is
-        // loaded right now (a dev folder build that did not change) can't be written over.
-        if (!ensure(w, L"plugins", path) || !catalog_path(base(w), L"plugins\\", path) ||
-            !append(path, wide_length(path, 600), leaf) ||
-            (!file_path_kind(path, nullptr) && !write_file(path, {bytes, count})))
-            r.error = CatalogError::storage;
-    }
+    else if (!ensure(w, L"plugins", path) || !file_path(w, CatalogKind::plugin, {}, r.sha256, path) ||
+             (!file_path_kind(path, nullptr) && !write_file(path, {bytes, count})))
+        r.error = CatalogError::storage;
     release(bytes);
 }
 
@@ -483,7 +492,7 @@ u32 worker_main(void* parameter) noexcept {
         event_set(w.notify);
     }
 }
-} // namespace
+}
 
 u32 catalog_path(const ConstSlice<wchar_t>& base, const wchar_t* relative,
                  wchar_t (&output)[600]) noexcept {
@@ -596,4 +605,4 @@ void catalog_worker_progress(u64* bytes, u64* total) noexcept {
 
 void catalog_worker_free(void* memory) noexcept { release(memory); }
 
-} // namespace maicord::app_detail
+}

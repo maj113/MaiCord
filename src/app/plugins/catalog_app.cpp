@@ -5,7 +5,7 @@
 #include "maicord/core/data_path.hpp"
 #include "maicord/os/file.hpp"
 
-// The client's catalog configuration and the hosts the service calls. Build inputs from CMake:
+// The client's catalog configuration and the hosts the service calls. Build inputs (rules/client.txt):
 // MAICORD_PLUGIN_CATALOG_REPOSITORY and the catalog keys (current, and the next one held offline for
 // rotation). Only this translation unit sees them. No key: the catalog is not configured for this build.
 
@@ -22,7 +22,7 @@ static_assert(sizeof(kCurrentKey) == 1 || sizeof(kRepository) > 1, "A catalog ke
 PackageLinkKind link_kind(CatalogKind kind) noexcept { return static_cast<PackageLinkKind>(kind); }
 static_assert(static_cast<u32>(PackageLinkKind::theme) == static_cast<u32>(CatalogKind::theme) &&
               static_cast<u32>(PackageLinkKind::effect) == static_cast<u32>(CatalogKind::effect));
-} // namespace
+}
 
 bool catalog_host_developer_mode() noexcept { return g_app.preferences.developer_mode; }
 void catalog_host_toast(Utf8View text) noexcept { application_toast_show(UiToastKind::failure, text); }
@@ -49,7 +49,7 @@ inline void remove_retired_files() noexcept {
         if (data_path(path, 480, name).ok()) file_remove(path);
     }
 }
-} // namespace
+}
 
 bool application_catalog_initialize_default() noexcept {
     remove_retired_files();
@@ -70,4 +70,4 @@ bool application_catalog_initialize_default() noexcept {
     return application_catalog_initialize(options);
 }
 
-} // namespace maicord::app_detail
+}

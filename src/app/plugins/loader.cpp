@@ -45,9 +45,7 @@ PluginLoadResult failure(PluginLoadError error, DWORD win32_error = 0) noexcept 
 PluginLoadResult problem(PluginDescriptorProblem which, u16 index = 0) noexcept {
     return {PluginLoadError::descriptor, which, index, 0};
 }
-PluginLoadResult success() noexcept {
-    return {};
-}
+PluginLoadResult success() noexcept { return {}; }
 
 // The longest file name a plugin may have, in characters.
 constexpr u32 kLeafMaximumCharacters = 128;
@@ -91,7 +89,6 @@ inline const Section* section_of(const Section* sections, u32 count, u32 rva) no
 }
 #endif
 
-// Descriptor-side string and pointer checks, relative to the mapped image.
 struct Image {
     const u8* base;
     u32 bytes;
@@ -130,7 +127,7 @@ u32 setting_bytes(u32 type) noexcept {
     case MC_SET_TOGGLE: return 1;
     case MC_SET_INT:
     case MC_SET_SLIDER:
-    case MC_SET_CHOICE: return 4;
+    case MC_SET_CHOICE:
     case MC_SET_COLOUR:
     case MC_SET_KEYBIND: return 4;
     case MC_SET_CHANNEL: return 8;
@@ -174,15 +171,13 @@ bool setting_ok(const mc_setting_def& s, u32 index, const mc_setting_def* all, u
     const u32 bytes = setting_bytes(type);
     if (!bytes || s.offset % setting_alignment(type) || s.offset > block_bytes || bytes > block_bytes - s.offset)
         return false;
-    // Settings must not share bytes: a write for one would corrupt another.
     for (u32 j = 0; j < index; ++j) {
         const u32 other = setting_bytes(all[j].type);
         if (other && s.offset < all[j].offset + other && all[j].offset < s.offset + bytes) return false;
         if (all[j].key.bytes == s.key.bytes && bytes_equal(all[j].key.data, s.key.data, s.key.bytes)) return false;
     }
     switch (type) {
-    case MC_SET_TOGGLE:
-        return s.default_int == 0 || s.default_int == 1;
+    case MC_SET_TOGGLE: return s.default_int == 0 || s.default_int == 1;
     case MC_SET_INT:
         return s.minimum <= s.maximum && s.default_int >= s.minimum && s.default_int <= s.maximum;
     case MC_SET_SLIDER:
@@ -193,16 +188,13 @@ bool setting_ok(const mc_setting_def& s, u32 index, const mc_setting_def* all, u
         for (u32 i = 0; i < s.item_count; ++i)
             if (!image.text(s.items[i], 1, MC_SETTING_LABEL_MAX)) return false;
         return true;
-    case MC_SET_TEXT:
-        return image.text(s.default_text, 0, maximum_text, s.flags & MC_SET_MULTILINE);
+    case MC_SET_TEXT: return image.text(s.default_text, 0, maximum_text, s.flags & MC_SET_MULTILINE);
     case MC_SET_SECRET: // no default, never multi-line
         return !s.default_text.bytes && !s.default_text.data && !(s.flags & MC_SET_MULTILINE);
-    case MC_SET_COLOUR:
-        return s.default_int >= 0 && s.default_int <= 0xFFFFFF;
+    case MC_SET_COLOUR: return s.default_int >= 0 && s.default_int <= 0xFFFFFF;
     case MC_SET_KEYBIND: return plugin_keybind_valid(static_cast<u32>(s.default_int));
     case MC_SET_CHANNEL:
-    case MC_SET_USER_LIST:
-        return !s.default_int;
+    case MC_SET_USER_LIST: return !s.default_int;
     default: { // MC_SET_TEXT_LIST
         u32 total = 0;
         for (u32 i = 0; i < s.item_count; ++i) {
@@ -454,7 +446,6 @@ bool image_free(HMODULE module, DWORD* error) noexcept {
 }
 inline void file_close(PinnedFile* file, PluginImage*) noexcept {
     if (file->view) pages_release(file->view);
-    // A failed handle close cannot be acted on here: the image is already mapped or already refused.
     if (file->file) CloseHandle(file->file);
 }
 
@@ -552,7 +543,6 @@ PluginLoadResult image_check(const u8* file, u64 file_bytes, PluginImage* output
 }
 
 #else
-// Linux: the pinned directory, the sealed copy and the ELF checks.
 
 // ELF64 little-endian fields (System V x86-64), read as bytes for the same reason as the PE headers: nothing here
 // overlays a struct on an untrusted file.
@@ -578,20 +568,14 @@ constexpr u64 kDtNull = 0, kDtNeeded = 1, kDtPltRelSize = 2, kDtHash = 4, kDtStr
               kDtVerNeed = 0x6ffffffe, kDtAuxiliary = 0x7ffffffd, kDtFilter = 0x7fffffff;
 constexpr u64 kDfTextRel = 4;
 
-u64 page_up(u64 value) noexcept {
-    return (value + (kPageBytes - 1)) & ~u64{kPageBytes - 1};
-}
-u64 page_down(u64 value) noexcept {
-    return value & ~u64{kPageBytes - 1};
-}
+u64 page_up(u64 value) noexcept { return (value + (kPageBytes - 1)) & ~u64{kPageBytes - 1}; }
+u64 page_down(u64 value) noexcept { return value & ~u64{kPageBytes - 1}; }
 
 // Descriptors are held in a PluginDirectory as the descriptor plus one, so that zero is no handle.
 HANDLE descriptor_token(int descriptor) noexcept {
     return reinterpret_cast<HANDLE>(static_cast<usize>(descriptor) + 1);
 }
-int token_descriptor(HANDLE token) noexcept {
-    return static_cast<int>(reinterpret_cast<usize>(token) - 1);
-}
+int token_descriptor(HANDLE token) noexcept { return static_cast<int>(reinterpret_cast<usize>(token) - 1); }
 
 // "/proc/self/fd/<descriptor>": the name under which an open file is opened again, or loaded.
 u32 descriptor_path(int descriptor, char (&output)[32]) noexcept {
@@ -685,7 +669,7 @@ struct PinnedFile {
     int descriptor = -1;
     u64 bytes;
     int copy = -1;
-    const u8* view; // the copy, mapped for the checks
+    const u8* view;
 };
 // A plain name: printable ASCII without '/' or '\\', no leading dot, short.
 bool leaf_valid(ConstSlice<wchar_t> leaf) noexcept {
@@ -784,9 +768,7 @@ PluginLoadResult image_map(const PinnedFile& file, u64 export_offset, HMODULE* m
     *base = found - export_offset;
     return reinterpret_cast<usize>(*base) & (kPageBytes - 1) ? failure(PluginLoadError::exports) : success();
 }
-bool image_free(HMODULE module, i32*) noexcept {
-    return dlclose(module) == 0;
-}
+bool image_free(HMODULE module, i32*) noexcept { return dlclose(module) == 0; }
 void file_close(PinnedFile* file, PluginImage* image) noexcept {
     if (file->view) sys_munmap(const_cast<u8*>(file->view), file->bytes);
     // The system loader remembers a module by the name it was opened under, and a second open of the same name
@@ -797,13 +779,12 @@ void file_close(PinnedFile* file, PluginImage* image) noexcept {
     if (file->descriptor >= 0) sys_close(file->descriptor);
 }
 
-// One PT_LOAD: where it lies in the file and in memory.
 struct Segment {
     u64 vaddr, offset, file_bytes, memory_bytes;
     u32 flags;
 };
 struct Elf {
-    const u8* file; // the sealed copy, mapped
+    const u8* file;
     u64 file_bytes;
     u32 load_count;
     Segment loads[kPluginMaximumSections];
@@ -883,7 +864,6 @@ PluginLoadResult elf_headers(Elf* elf, Segment* dynamic, PluginImage* output) no
     return success();
 }
 
-// What the dynamic section names that the checks use.
 enum DynamicSlot : u32 { d_symtab, d_strtab, d_strsize, d_hash, d_gnu_hash, d_rela, d_rela_size, d_jmprel, d_jmprel_size, d_slots };
 struct Dynamic {
     u64 value[d_slots];
@@ -945,7 +925,7 @@ PluginLoadResult elf_dynamic(const Elf& elf, const Segment& segment, Dynamic* dy
         default: break;
         }
         if (slot == d_slots) continue;
-        if (dynamic->seen & (1u << slot)) return failure(PluginLoadError::sections); // which one would the loader use?
+        if (dynamic->seen & (1u << slot)) return failure(PluginLoadError::sections);
         dynamic->seen |= 1u << slot;
         dynamic->value[slot] = value;
     }
@@ -1056,9 +1036,8 @@ PluginLoadResult image_check(const u8* file, u64 file_bytes, PluginImage* output
     return result;
 }
 #endif
-} // namespace
+}
 
-// Unbound, or a key that cannot be typing: with Ctrl or Alt, or a function key.
 bool plugin_keybind_valid(u32 key) noexcept {
     const u32 vk = key & 0xFFu;
     return !key || (vk && !(key & ~(0xFFu | MC_KEY_CTRL | MC_KEY_SHIFT | MC_KEY_ALT)) &&
@@ -1159,7 +1138,6 @@ static PluginLoadResult plugin_descriptor_check(const u8* base, const PluginImag
         (d->stop && !image.code(reinterpret_cast<const void*>(d->stop))))
         return problem(PluginDescriptorProblem::location);
 
-    // Everything validated; keep the text the host shows after the image is gone.
     reset_value(info);
     const auto keep = [](char* destination, u32 capacity, mc_str source) noexcept {
         copy_bytes(destination, capacity, source.data, source.bytes);
@@ -1177,7 +1155,6 @@ PluginLoadResult plugin_directory_open(PluginDirectory* directory, ConstSlice<wc
     if (directory->ancestor_count) return failure(PluginLoadError::already_loaded);
     SystemError error = 0;
     if (directory_pin(directory, absolute_path, &error)) return success();
-    // A failed pin keeps the handles it acquired; give them back before reporting.
     SystemError release_error = 0;
     if (!directory_release(directory, &release_error)) return failure(PluginLoadError::release, static_cast<DWORD>(release_error));
     return failure(PluginLoadError::directory, static_cast<DWORD>(error));
@@ -1240,4 +1217,4 @@ PluginLoadResult plugin_image_unload(PluginImage* image) noexcept {
     reset_value(image);
     return success();
 }
-} // namespace maicord
+}

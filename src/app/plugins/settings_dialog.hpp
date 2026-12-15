@@ -17,6 +17,5 @@ void application_plugin_settings_release() noexcept;
 bool application_plugin_settings_synchronize() noexcept;
 // Inline editor engine while the dialog is open (accessibility SetValue).
 SettingsLayer* application_plugin_settings_settings_layer() noexcept;
-u64 application_plugin_settings_caret_wake() noexcept;
 
-} // namespace maicord::app_detail
+}

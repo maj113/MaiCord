@@ -1,5 +1,6 @@
 #pragma once
 
+#include "maicord/app/plugins/surfaces.hpp"
 #include "maicord/core/slice.hpp"
 #include "maicord/sdk/maicord_plugin.h"
 
@@ -11,12 +12,24 @@
 // Kept (deleted and edited) messages live in keep.hpp. UI thread only.
 namespace maicord {
 
-// A message as hooks see it; flags are MC_MESSAGE_*.
-struct PluginMessage {
-    u64 message_id, channel_id, guild_id, author_id, reply_to, timestamp_ms, edited_ms;
-    Utf8View content, author_name;
-    u32 flags, type, revision, relationship, attachment_count, embed_count;
-};
+// A message (surfaces.hpp) as the ABI hands it to a hook.
+inline mc_message plugin_message_abi(const PluginMessage& message) noexcept {
+    return {message.message_id,
+            message.channel_id,
+            message.guild_id,
+            message.author_id,
+            message.reply_to,
+            message.timestamp_ms,
+            message.edited_ms,
+            {message.content.data, message.content.bytes, 0},
+            {message.author_name.data, message.author_name.bytes, 0},
+            message.flags,
+            message.type,
+            message.revision,
+            message.relationship,
+            message.attachment_count,
+            message.embed_count};
+}
 
 struct PluginClick {
     u32 button, count, modifiers; // MC_CLICK_LEFT/MIDDLE, 1 or 2, MC_MOD_*
@@ -96,4 +109,4 @@ mc_status plugin_host_read_messages(u64 channel_id, u64 before, mc_message_ref* 
 inline constexpr u32 kPluginActionWindowMilliseconds = 5000;
 inline constexpr u32 kPluginActionsPerWindow = 5;
 
-} // namespace maicord
+}

@@ -10,8 +10,6 @@
 #include "pipeline_host.hpp"
 #include "maicord/model/chat/message_composer.hpp"
 
-// Composer integration for plugins: the pre-send and pre-edit hooks, run before application commands, the
-// ordinary send and the ordinary edit save, and the notice a stopped send leaves under the composer.
 namespace maicord::app_detail {
 namespace {
 constexpr u64 kComposerNoticeMs = 8000;
@@ -23,17 +21,12 @@ struct ComposerNotice {
 };
 ComposerNotice g_notice;
 
-inline u64 channel_guild(u64 channel) noexcept {
-    const auto* record = g_app.account_ui && channel ?
-        chat_state_store_find_channel(g_app.account_ui->chat_state, channel) : nullptr;
-    return record ? record->guild_id : 0;
-}
 inline void set_composer_notice(Utf8View text) noexcept {
     g_notice.bytes = utf8_copy_truncated(g_notice.text, text);
     g_notice.until = g_notice.bytes ? clock_monotonic_milliseconds() + kComposerNoticeMs : 0;
 }
 
-} // namespace
+}
 
 // The ABI-6 hooks rewrite, cancel or question the text in the composer (the editor's text while a
 // message is being edited); the ordinary send or save then uses it. A send's flags travel as the
@@ -54,7 +47,7 @@ bool application_plugins_compose(bool* handled) noexcept {
         if (message_silent_prefix(text, &body)) flags |= kPluginDraftSilent;
         if (reply.message_id && reply.mention_reply_author) flags |= kPluginDraftReplyPing;
     }
-    PluginDraft draft{composer.channel_id, channel_guild(composer.channel_id),
+    PluginDraft draft{composer.channel_id, plugin_guild_of_channel(*g_app.account_ui, composer.channel_id),
                       editing ? g_app.message_edit.message_id : 0, reply.message_id, text, flags};
     if (const MessageRecord* replied = reply.message_id ? application_message_record(reply.message_id) : nullptr)
         draft.reply_author_id = replied->author_id;
@@ -99,9 +92,7 @@ bool application_plugins_compose(bool* handled) noexcept {
     return true;
 }
 
-Utf8View application_plugins_composer_notice() noexcept {
-    return {g_notice.text, g_notice.bytes};
-}
+Utf8View application_plugins_composer_notice() noexcept { return {g_notice.text, g_notice.bytes}; }
 
 u32 application_plugins_composer_notice_wait(u64 now_ms) noexcept {
     if (!g_notice.bytes) return INFINITE;
@@ -114,4 +105,4 @@ void application_plugins_composer_notice_poll() noexcept {
     if (g_app.account_ui) refresh_message_composer_ui();
 }
 
-} // namespace maicord::app_detail
+}

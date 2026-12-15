@@ -1,6 +1,7 @@
 #pragma once
 
 #include "maicord/core/slice.hpp"
+#include "maicord/ui/plugins/render.hpp"
 
 // What the application calls for the plugin surfaces that ask the user something or show
 // them something: context menu items, slash commands, banners, modals and the navigation
@@ -65,16 +66,15 @@ PluginMenuRun plugin_menu_activate(const PluginMenuTarget&, u64 owner_id, u32 it
 u32 plugin_ui_revision() noexcept;
 
 // Plugin commands live in the composer's command index as applications whose ids have this
-// bit set; Discord ids never do.
+// bit set; Discord ids never do. A client without plugins (kUiPlugins) has none.
 inline constexpr u64 kPluginCommandApplicationFlag = 1ull << 63;
 constexpr bool plugin_command_application(u64 application_id) noexcept {
-    return (application_id & kPluginCommandApplicationFlag) != 0;
+    return kUiPlugins && (application_id & kPluginCommandApplicationFlag) != 0;
 }
 // Enabled plugins' commands as an application command index (the JSON the composer decodes):
 // one application per plugin, one command per declared command. Returns the bytes written, 0
 // when there are none or output is too small.
 u32 plugin_command_index_json(Slice<char> output) noexcept;
-// Declared commands across enabled plugins.
 u32 plugin_command_count() noexcept;
 
 enum class PluginCommandOutcome : u8 {
@@ -144,7 +144,6 @@ enum class PluginUiStatus : u8 { ok, busy, not_found, denied };
 // links runtime objects links a .cpp of its own that defines all nine, in place of ui_host.cpp.
 // Shows the modal. False: not now (another dialog is open); the plugin sees MC_E_BUSY.
 bool plugin_host_open_modal(const PluginModalRequest&) noexcept;
-// A banner appeared, changed or went.
 void plugin_host_banner_changed() noexcept;
 // The modal went away without an answer (its plugin was disabled).
 void plugin_host_close_modal() noexcept;
@@ -158,4 +157,4 @@ bool plugin_host_local_notice(u64 channel_id, Utf8View text, u64* message_id) no
 // A toast; tone is MC_TONE_*.
 void plugin_host_toast(u64 owner_id, Utf8View text, u32 tone) noexcept;
 
-} // namespace maicord
+}

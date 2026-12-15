@@ -6,9 +6,6 @@
 #include "maicord/platform/window/window.hpp"
 #include "maicord/sdk/maicord_plugin.h"
 
-// The application's side of the plugin message pipeline (include/maicord/app/plugins/pipeline.hpp):
-// it feeds gateway changes, clicks and typing to the hooks, answers the actions plugins take (the plugin_host_*
-// functions of pipeline.hpp, defined in pipeline_host.cpp), and keeps the kept messages (keep.hpp) on screen.
 namespace maicord {
 struct GatewayClientEvent;
 namespace app_detail {
@@ -31,7 +28,6 @@ inline u32 application_plugins_click_modifiers() noexcept {
 // A click on the message under the pointer (a left press, a left double click or a middle press).
 // True when a plugin handled it and the application must skip its own handling.
 bool application_plugins_message_click(const WindowEvent& event, bool middle, u32 count) noexcept;
-// True when a plugin suppresses the typing notice for the channel.
 bool application_plugins_typing_suppressed(u64 channel_id) noexcept;
 // A plugin asked the user to confirm the send of the composer's text; the send continues when accepted.
 void application_plugins_send_confirm(Utf8View question) noexcept;
@@ -43,5 +39,5 @@ bool application_plugins_take_suppress_embeds() noexcept;
 enum class PluginOwnRemoval : u8 { channel = 10, guild = 13, relationship = 18 }; // MC_EVENT_* kinds
 void application_plugins_own_removal(PluginOwnRemoval kind, u64 id) noexcept;
 
-} // namespace app_detail
-} // namespace maicord
+}
+}

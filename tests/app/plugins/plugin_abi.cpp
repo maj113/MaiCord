@@ -1,7 +1,3 @@
-// ABI 6 SDK: the C++ layer's helpers and wrappers, the sample plugins in
-// samples/plugins and the plain C fixture DLL: their PE shape (no entry point,
-// no TLS, no imports, one export), their descriptors, and their entry points
-// called directly against a recording host table.
 #include "maicord/sdk/plugin.hpp"
 
 #include "maicord/core/byte_order.hpp"
@@ -13,7 +9,7 @@
 #include "maicord/sys/linux/path.hpp"
 #include "plugin_fixture.hpp"
 #endif
-#include "../../support/test_output.hpp"
+#include "../../support/test_check.hpp"
 
 // Frozen layouts (the C fixture asserts every field; these guard the C++ view).
 static_assert(sizeof(mc_ctx) == 32 && sizeof(mc_setting_def) == 128 && sizeof(mc_hook) == 24);
@@ -27,22 +23,12 @@ static_assert(sizeof(mc_message) == 112 && sizeof(mc_decoration) == 1208 && size
 namespace maicord::plugin_abi_tests {
 namespace {
 
-u32 failures;
-void check(bool valid, const char* label) noexcept {
-    test_check(&failures, valid, label);
-}
-
 mc::Str view(const char* text) noexcept {
     u32 bytes = 0;
-    while (text[bytes])
-        ++bytes;
+    while (text[bytes]) ++bytes;
     return mc::Str(text, bytes);
 }
-bool same(mc::Str text, const char* expected) noexcept {
-    return text == view(expected);
-}
-
-// ---- url::strip_params, url::encode, json ---------------------------------------
+bool same(mc::Str text, const char* expected) noexcept { return text == view(expected); }
 
 void strip(const char* input, const char* expected, const char* label,
            const mc::StrList& extra = {}) noexcept {
@@ -106,11 +92,9 @@ void url_cases() noexcept {
     check(mc::json::skip(view(R"([1,"]",{"a":[2]}],3)"), at) && at == 17, "json::skip: one nested value");
 }
 
-// ---- A recording host table ------------------------------------------------------
-
 struct Host {
-    u32 logs, toasts, sets, gets, removes, setting_writes, https, inserts, opens, copies, buttons, invalidates;
-    u32 level, tone, setting_index, setting_bytes, button_index, button_flags, invalidate_what;
+    u32 logs, toasts, sets, gets, removes, setting_writes, https, inserts, opens, buttons, invalidates;
+    u32 level, tone, setting_index, setting_bytes, button_flags, invalidate_what;
     u8 setting_value[8];
     char key[16];
     u32 key_bytes;
@@ -121,7 +105,7 @@ struct Host {
     u32 http_method, http_headers;
     mc::Text<256> text; // the last toast, inserted or opened text
     mc::Text<256> url, body, header_name, header_value, button_tooltip;
-} g_host;
+} g_host{};
 
 void keep(mc::Text<256>& out, mc_str text) noexcept {
     out.clear();
@@ -138,24 +122,20 @@ mc_status MC_CALL host_set_setting(mc_ctx*, uint32_t index, const void* value, u
     ++g_host.setting_writes;
     g_host.setting_index = index;
     g_host.setting_bytes = bytes;
-    if (bytes <= sizeof(g_host.setting_value))
-        copy_bytes(g_host.setting_value, value, bytes);
+    if (bytes <= sizeof(g_host.setting_value)) copy_bytes(g_host.setting_value, value, bytes);
     return MC_OK;
 }
 mc_status MC_CALL host_store_get(mc_ctx*, mc_str key, void* out, uint32_t capacity, uint32_t* bytes) {
     ++g_host.gets;
-    if (!host_key_is(key))
-        return MC_E_NOT_FOUND;
+    if (!host_key_is(key)) return MC_E_NOT_FOUND;
     *bytes = g_host.value_bytes;
-    if (g_host.value_bytes > capacity)
-        return MC_E_TRUNCATED;
+    if (g_host.value_bytes > capacity) return MC_E_TRUNCATED;
     copy_bytes(out, g_host.value, g_host.value_bytes);
     return MC_OK;
 }
 mc_status MC_CALL host_store_set(mc_ctx*, mc_str key, const void* value, uint32_t bytes) {
     ++g_host.sets;
-    if (key.bytes > sizeof(g_host.key) || bytes > sizeof(g_host.value))
-        return MC_E_CAPACITY;
+    if (key.bytes > sizeof(g_host.key) || bytes > sizeof(g_host.value)) return MC_E_CAPACITY;
     copy_bytes(g_host.key, key.data, key.bytes);
     g_host.key_bytes = key.bytes;
     copy_bytes(g_host.value, value, bytes);
@@ -165,8 +145,7 @@ mc_status MC_CALL host_store_set(mc_ctx*, mc_str key, const void* value, uint32_
 }
 mc_status MC_CALL host_store_remove(mc_ctx*, mc_str key) {
     ++g_host.removes;
-    if (!host_key_is(key))
-        return MC_E_NOT_FOUND;
+    if (!host_key_is(key)) return MC_E_NOT_FOUND;
     g_host.stored = false;
     return MC_OK;
 }
@@ -182,9 +161,8 @@ mc_status MC_CALL host_invalidate(mc_ctx*, uint32_t what, uint64_t id) {
     g_host.invalidate_id = id;
     return MC_OK;
 }
-mc_status MC_CALL host_button_state(mc_ctx*, uint32_t button, const mc_button_state* state) {
+mc_status MC_CALL host_button_state(mc_ctx*, uint32_t, const mc_button_state* state) {
     ++g_host.buttons;
-    g_host.button_index = button;
     g_host.button_flags = state->flags;
     keep(g_host.button_tooltip, state->tooltip);
     return MC_OK;
@@ -195,7 +173,6 @@ mc_status MC_CALL host_open_url(mc_ctx*, mc_str url) {
     return MC_OK;
 }
 mc_status MC_CALL host_copy_text(mc_ctx*, mc_str text) {
-    ++g_host.copies;
     keep(g_host.text, text);
     return MC_OK;
 }
@@ -267,10 +244,8 @@ void decorate_from_local(mc::Decoration& d) noexcept {
     d.prefix(text);
     d.card(mc::card().title(text));
     // What the host would read if the decoration still pointed here.
-    for (u32 i = 0; i < text.size(); ++i)
-        text.data()[i] = '#';
-    for (u32 i = 0; i < tip.size(); ++i)
-        tip.data()[i] = '#';
+    for (u32 i = 0; i < text.size(); ++i) text.data()[i] = '#';
+    for (u32 i = 0; i < tip.size(); ++i) tip.data()[i] = '#';
 }
 void ctx_wrappers() noexcept {
     g_host = {};
@@ -325,8 +300,7 @@ void ctx_wrappers() noexcept {
     d.suffix("x", mc::Tone::role);
     d.replace_content("**y**");
     bool badges = true;
-    for (u32 i = 0; i < MC_DECORATION_BADGES; ++i)
-        badges = badges && d.badge(mc::badge("b"));
+    for (u32 i = 0; i < MC_DECORATION_BADGES; ++i) badges = badges && d.badge(mc::badge("b"));
     check(d.visibility == MC_VIS_COLLAPSED && same(d.collapsed_label, "Hidden") && same(d.name_suffix, "x") &&
               d.name_tone == MC_TONE_ROLE && (d.flags & MC_DECO_REPLACE_CONTENT) && badges &&
               !d.badge(mc::badge("one too many")) && d.badge_count == MC_DECORATION_BADGES,
@@ -354,24 +328,17 @@ void ctx_wrappers() noexcept {
     check(kept, "Ctx: every entry point starts the decoration text over");
 }
 
-// ---- Plugin DLLs ---------------------------------------------------------------
-
 #if defined(_WIN32)
 HMODULE load_sibling(const wchar_t* leaf) noexcept {
     wchar_t path[1024];
     const DWORD count = GetModuleFileNameW(nullptr, path, 1024);
-    if (!count || count >= 1024)
-        return nullptr;
+    if (!count || count >= 1024) return nullptr;
     u32 at = count;
-    while (at && path[at - 1] != L'\\')
-        --at;
+    while (at && path[at - 1] != L'\\') --at;
     u32 length = 0;
-    while (leaf[length])
-        ++length;
-    if (at + length >= 1024)
-        return nullptr;
-    for (u32 i = 0; i <= length; ++i)
-        path[at + i] = leaf[i];
+    while (leaf[length]) ++length;
+    if (at + length >= 1024) return nullptr;
+    for (u32 i = 0; i <= length; ++i) path[at + i] = leaf[i];
     return LoadLibraryExW(path, nullptr, 0);
 }
 #else
@@ -381,8 +348,7 @@ bool sibling_path(const wchar_t* leaf, wchar_t (&path)[MAX_PATH]) noexcept {
     const u32 length = plugin_fixture::length(leaf);
     if (length < 5 || length >= MAX_PATH || leaf[length - 4] != L'.' || !plugin_fixture::test_directory(directory))
         return false;
-    for (u32 i = 0; i + 3 < length; ++i)
-        shared_object[i] = leaf[i];
+    for (u32 i = 0; i + 3 < length; ++i) shared_object[i] = leaf[i];
     shared_object[length - 3] = L's';
     shared_object[length - 2] = L'o';
     shared_object[length - 1] = 0;
@@ -440,15 +406,11 @@ void check_pe(HMODULE module, const char* label) noexcept {
                        shape.functions == 1 && shape.descriptor_export;
     check(valid, label);
 }
-void check_shape(HMODULE module, const wchar_t*, const char* label) noexcept {
-    check_pe(module, label);
-}
+void check_shape(HMODULE module, const wchar_t*, const char* label) noexcept { check_pe(module, label); }
 void* module_symbol(HMODULE module, const char* name) noexcept {
     return reinterpret_cast<void*>(GetProcAddress(module, name));
 }
-void close_module(HMODULE module) noexcept {
-    FreeLibrary(module);
-}
+void close_module(HMODULE module) noexcept { FreeLibrary(module); }
 #else
 // The shared object's shape, read from its section headers and program headers: what the host's ELF check rejects
 // (no entry point, no PT_TLS, no DT_NEEDED, no undefined symbol) and exactly one exported symbol, the descriptor.
@@ -466,8 +428,7 @@ struct ElfShape {
 constexpr u32 kShtDynamic = 6, kShtDynsym = 11, kPtTls = 7;
 ElfShape elf_shape(const u8* file, u32 size) noexcept {
     ElfShape shape{};
-    if (size < 64 || file[0] != 0x7F || file[1] != 'E' || file[2] != 'L' || file[3] != 'F')
-        return shape;
+    if (size < 64 || file[0] != 0x7F || file[1] != 'E' || file[2] != 'L' || file[3] != 'F') return shape;
     shape.x86_64 = file[4] == 2 && file[5] == 1 && byte_load_le16(file + 16) == 3 && byte_load_le16(file + 18) == 62;
     shape.entry = byte_load_le64(file + 24) != 0;
     const u64 program = byte_load_le64(file + 32), sections = byte_load_le64(file + 40);
@@ -482,19 +443,16 @@ ElfShape elf_shape(const u8* file, u32 size) noexcept {
         const u8* header = file + sections + u64{i} * section_size;
         const u32 type = byte_load_le32(header + 4), link = byte_load_le32(header + 40);
         const u64 offset = byte_load_le64(header + 24), bytes = byte_load_le64(header + 32);
-        if ((type != kShtDynamic && type != kShtDynsym) || offset > size || bytes > size - offset)
-            continue;
+        if ((type != kShtDynamic && type != kShtDynsym) || offset > size || bytes > size - offset) continue;
         if (type == kShtDynamic) {
             for (u64 at = 0; at + 16 <= bytes; at += 16)
                 shape.needed += byte_load_le64(file + offset + at) == 1; // DT_NEEDED
             continue;
         }
-        if (link >= section_count)
-            return ElfShape{};
+        if (link >= section_count) return ElfShape{};
         const u8* names = file + sections + u64{link} * section_size;
         const u64 names_at = byte_load_le64(names + 24), names_bytes = byte_load_le64(names + 32);
-        if (names_at > size || names_bytes > size - names_at)
-            return ElfShape{};
+        if (names_at > size || names_bytes > size - names_at) return ElfShape{};
         for (u64 at = 24; at + 24 <= bytes; at += 24) { // symbol 0 is the null symbol
             const u8* symbol = file + offset + at;
             if (byte_load_le16(symbol + 6) == 0) {
@@ -520,8 +478,7 @@ void check_shape(HMODULE, const wchar_t* leaf, const char* label) noexcept {
     if (!syscall_failed(file)) {
         for (long got = 1; got > 0 && size < sizeof(g_image);) {
             got = sys_read(static_cast<int>(file), g_image + size, sizeof(g_image) - size);
-            if (got > 0)
-                size += static_cast<u32>(got);
+            if (got > 0) size += static_cast<u32>(got);
         }
         sys_close(static_cast<int>(file));
     }
@@ -530,21 +487,17 @@ void check_shape(HMODULE, const wchar_t* leaf, const char* label) noexcept {
               shape.tls == 0 && shape.exports == 1 && shape.descriptor_export,
           label);
 }
-void* module_symbol(HMODULE module, const char* name) noexcept {
-    return dlsym(module, name);
-}
+void* module_symbol(HMODULE module, const char* name) noexcept { return dlsym(module, name); }
 void close_module(HMODULE module) noexcept {
     SharedLibrary library{module};
     shared_library_close(&library);
 }
 #endif
 
-// Loads a sample and checks its image shape; null (and a failed check) when it can't.
 const mc_descriptor* open(const wchar_t* leaf, HMODULE* module, const char* label) noexcept {
     *module = load_sibling(leaf);
     check(*module != nullptr, label);
-    if (!*module)
-        return nullptr;
+    if (!*module) return nullptr;
     check_shape(*module, leaf, label);
     const auto* d = reinterpret_cast<const mc_descriptor*>(module_symbol(*module, MC_DESCRIPTOR_EXPORT));
     check(d && d->size == sizeof(mc_descriptor) && d->abi == MC_ABI && d->api_level == MC_API_LEVEL && !d->flags,
@@ -553,11 +506,9 @@ const mc_descriptor* open(const wchar_t* leaf, HMODULE* module, const char* labe
 }
 const mc_hook* hook_of(const mc_descriptor* d, u32 kind) noexcept {
     for (u32 i = 0; i < d->hook_count; ++i)
-        if (d->hooks[i].kind == kind)
-            return &d->hooks[i];
+        if (d->hooks[i].kind == kind) return &d->hooks[i];
     return nullptr;
 }
-// A settings block filled at the descriptor's offsets.
 struct Block {
     alignas(8) u8 bytes[MC_SETTINGS_BYTES_MAX];
     template <class T> void put(const mc_descriptor* d, u32 index, T value) noexcept {
@@ -607,8 +558,7 @@ void clear_urls() noexcept {
     g_host = {};
     HMODULE module = nullptr;
     const mc_descriptor* d = open(L"clear-urls.dll", &module, "clear-urls: loads as a one-export image");
-    if (!d)
-        return;
+    if (!d) return;
     check(d->owner_id == 0x6D63'636C'7572'6C73ull && same(d->name, "Clear URLs") && same(d->version, "1.0.0") &&
               same(d->summary, "Removes tracking parameters from links you send.") && d->author.bytes == 0,
           "clear-urls: descriptor metadata");
@@ -662,8 +612,6 @@ void clear_urls() noexcept {
     close_module(module);
 }
 
-// ---- Translate -----------------------------------------------------------------
-
 mc_message message(u64 id, const char* content) noexcept {
     mc_message m{};
     m.message_id = id;
@@ -689,8 +637,7 @@ void translate() noexcept {
     clear_bytes(g_state, sizeof(g_state));
     HMODULE module = nullptr;
     const mc_descriptor* d = open(L"translate.dll", &module, "translate: loads as a one-export image");
-    if (!d)
-        return;
+    if (!d) return;
     const mc_setting_def* s = d->settings;
     check(d->setting_count == 4 && s[0].type == MC_SET_CHOICE && s[0].item_count == 5 &&
               same(s[0].items[3], "Japanese") && s[1].type == MC_SET_TOGGLE && s[2].type == MC_SET_CHOICE &&
@@ -787,20 +734,16 @@ void translate() noexcept {
     close_module(module);
 }
 
-// ---- Show Me Your Name, Reverse Image Search, Silent Toggle --------------------------
-
 void show_me_your_name() noexcept {
     g_host = {};
     HMODULE module = nullptr;
     const mc_descriptor* d = open(L"show-me-your-name.dll", &module, "show-me-your-name: loads as a one-export image");
-    if (!d)
-        return;
+    if (!d) return;
     const mc_hook* decorate = hook_of(d, MC_HOOK_DECORATE_USER);
     check(decorate && decorate->filter == ((1u << MC_USER_MESSAGE_AUTHOR) | (1u << MC_USER_MEMBER_ROW)) &&
               d->permissions == 0 && d->setting_count == 3,
           "show-me-your-name: a user decoration for authors and member rows, no permissions");
-    if (!decorate)
-        return;
+    if (!decorate) return;
     Block settings{};
     settings.put(d, 0, u32{0});
     settings.put(d, 1, u8{1});
@@ -837,16 +780,14 @@ void reverse_image_search() noexcept {
     HMODULE module = nullptr;
     const mc_descriptor* d =
         open(L"reverse-image-search.dll", &module, "reverse-image-search: loads as a one-export image");
-    if (!d)
-        return;
+    if (!d) return;
     const mc_menu_def* m = d->menus;
     check(d->menu_count == 5 && m[0].flags == MC_MENU_SUBMENU && !m[0].select && m[0].visible &&
               m[0].targets == MC_MENU_IMAGE && same(m[0].label, "Search image") && m[1].parent == 1 &&
               m[4].parent == 1 && same(m[1].label, "Google Lens") && same(m[4].label, "TinEye") && m[4].visible &&
               !m[1].visible && m[1].select && d->permissions == 0,
           "reverse-image-search: a submenu with one item per engine");
-    if (d->menu_count != 5)
-        return;
+    if (d->menu_count != 5) return;
     Block settings{};
     settings.put(d, 0, u8{0});
     mc_ctx ctx{&kApi, nullptr, settings.bytes, MC_CTX_GESTURE, 1};
@@ -866,8 +807,7 @@ void silent_toggle() noexcept {
     g_host = {};
     HMODULE module = nullptr;
     const mc_descriptor* d = open(L"silent-toggle.dll", &module, "silent-toggle: loads as a one-export image");
-    if (!d)
-        return;
+    if (!d) return;
     const mc_hook* pre_send = hook_of(d, MC_HOOK_PRE_SEND);
     check(pre_send && d->button_count == 1 && d->buttons[0].flags == MC_BUTTON_TOGGLE &&
               d->buttons[0].surface == MC_SURFACE_CHAT_BAR && d->command_count == 1 &&
@@ -875,8 +815,7 @@ void silent_toggle() noexcept {
               d->commands[0].args[0].type == MC_ARG_BOOL && d->commands[0].args[0].flags == 0 &&
               (d->settings[0].flags & MC_SET_HIDDEN) && d->start && d->permissions == MC_PERM_MESSAGE_SEND,
           "silent-toggle: a toggle button, an optional-argument command and pre_send");
-    if (!pre_send || !d->command_count || !d->button_count || !d->start)
-        return;
+    if (!pre_send || !d->command_count || !d->button_count || !d->start) return;
     Block settings{};
     mc_ctx ctx{&kApi, nullptr, settings.bytes, MC_CTX_GESTURE, 1};
     check(d->start(&ctx) == MC_OK && g_host.buttons == 1 && g_host.button_flags == 0 &&
@@ -903,22 +842,18 @@ void silent_toggle() noexcept {
     close_module(module);
 }
 
-// ---- The plain C fixture ----------------------------------------------------------
-
 void c_fixture() noexcept {
     g_host = {};
     HMODULE module = nullptr;
     const mc_descriptor* d = open(L"MaiCordPluginAbiCFixture.dll", &module, "C fixture: loads as a one-export image");
-    if (!d)
-        return;
+    if (!d) return;
     check(same(d->name, "C fixture") && d->setting_count == 3 && d->settings_bytes == 24 &&
               d->settings[1].type == MC_SET_CHOICE && d->settings[1].item_count == 2 &&
               same(d->settings[1].items[1], "Long") && d->settings[2].visible_if == 2 &&
               d->settings[2].visible_value == 1 && d->hook_count == 2 && d->state_bytes == 16 && d->start &&
               d->stop && d->command_count == 1 && d->menu_count == 2 && d->button_count == 1,
           "C fixture: descriptor");
-    if (d->hook_count != 2 || !d->command_count || d->menu_count != 2 || !d->button_count)
-        return;
+    if (d->hook_count != 2 || !d->command_count || d->menu_count != 2 || !d->button_count) return;
     u32 state[4] = {};
     const u8 settings[24] = {1, 0, 0, 0, 1};
     mc_ctx ctx{&kApi, state, settings, MC_CTX_FIRST_START, 1};
@@ -964,5 +899,5 @@ extern "C" __declspec(noreturn) void WINAPI maicord_plugin_abi_tests_entry() noe
     reverse_image_search();
     silent_toggle();
     c_fixture();
-    maicord::test_exit(failures, "plugin_abi");
+    maicord::test_exit(maicord::g_failures, "plugin_abi");
 }

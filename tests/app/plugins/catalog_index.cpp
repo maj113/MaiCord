@@ -6,19 +6,11 @@
 #include "maicord/core/time.hpp"
 #include "maicord/sdk/maicord_plugin.h"
 #include "catalog_fixture.hpp"
-#include "../../support/test_output.hpp"
+#include "../../support/test_check.hpp"
 
 namespace maicord::catalog_index_tests {
 using namespace catalog_fixture;
 using E = CatalogIndexError;
-
-u32 failures;
-void check(bool value, const char* label) noexcept {
-    if (value) return;
-    ++failures;
-    test_write_text("FAIL catalog_index: ");
-    test_write_line(label);
-}
 
 constexpr u64 kNow = 1760400000;
 constexpr char kErrorNames[] = "none\0invalid_input\0size\0signature\0json\0depth\0duplicate_field\0"
@@ -195,7 +187,6 @@ void test_document(Utf8View document, ConstSlice<u8> signature) noexcept {
               g_work->index.item_count == 0,
           "a bad or short signature refuses the document and leaves nothing behind");
     check(verify({document.data, 0}, signature, kNow).error == E::size, "an empty document is refused before hashing");
-    // index-3.json names the interface an item needs, on any kind; it reads into the item, absent as 0.
     const Utf8View marks[][2]{
         {utf8_literal("\"kind\":\"effect\",\"slug\":\"aurora\""), utf8_literal("\"kind\":\"effect\",\"interface\":4,\"slug\":\"aurora\"")},
         {utf8_literal("\"kind\":\"theme\",\"slug\":\"obsidian\""), utf8_literal("\"kind\":\"theme\",\"interface\":5,\"slug\":\"obsidian\"")},
@@ -407,5 +398,5 @@ void run() noexcept {
 
 extern "C" __declspec(noreturn) void WINAPI maicord_catalog_index_tests_entry() noexcept {
     maicord::catalog_index_tests::run();
-    maicord::test_process_exit(maicord::catalog_index_tests::failures ? 1 : 0);
+    maicord::test_process_exit(maicord::g_failures ? 1 : 0);
 }

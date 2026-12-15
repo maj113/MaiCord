@@ -132,11 +132,9 @@ typedef struct state_block {
 
 static int is_cancel(mc_str text) {
     static const char word[] = "cancel";
-    if (text.bytes != sizeof(word) - 1u)
-        return 0;
+    if (text.bytes != sizeof(word) - 1u) return 0;
     for (uint32_t i = 0; i < text.bytes; ++i)
-        if (text.data[i] != word[i])
-            return 0;
+        if (text.data[i] != word[i]) return 0;
     return 1;
 }
 
@@ -148,12 +146,9 @@ static mc_status MC_CALL pre_send(mc_ctx* ctx, mc_draft* draft) {
         draft->verdict = MC_DRAFT_CANCEL;
         return MC_OK;
     }
-    if (draft->text.bytes > draft->buffer_capacity - prefix_bytes)
-        return MC_E_CAPACITY;
-    for (uint32_t i = 0; i < prefix_bytes; ++i)
-        draft->buffer[i] = prefix[i];
-    for (uint32_t i = 0; i < draft->text.bytes; ++i)
-        draft->buffer[prefix_bytes + i] = draft->text.data[i];
+    if (draft->text.bytes > draft->buffer_capacity - prefix_bytes) return MC_E_CAPACITY;
+    for (uint32_t i = 0; i < prefix_bytes; ++i) draft->buffer[i] = prefix[i];
+    for (uint32_t i = 0; i < draft->text.bytes; ++i) draft->buffer[prefix_bytes + i] = draft->text.data[i];
     draft->replaced_bytes = prefix_bytes + draft->text.bytes;
     draft->verdict = MC_DRAFT_REPLACE;
     return MC_OK;
@@ -162,8 +157,7 @@ static mc_status MC_CALL pre_send(mc_ctx* ctx, mc_draft* draft) {
 static mc_status MC_CALL decorate(mc_ctx* ctx, const mc_message* message, mc_decoration* out) {
     static const char badge[] = "C";
     (void)ctx;
-    if (!message->content.bytes)
-        return MC_OK;
+    if (!message->content.bytes) return MC_OK;
     out->badges[0].kind = MC_NODE_BADGE;
     out->badges[0].tone = MC_TONE_ACCENT;
     out->badges[0].text.data = badge;
@@ -206,9 +200,7 @@ static mc_status MC_CALL start(mc_ctx* ctx) {
     return MC_OK;
 }
 
-static void MC_CALL stop(mc_ctx* ctx) {
-    ++((state_block*)ctx->state)->stops;
-}
+static void MC_CALL stop(mc_ctx* ctx) { ++((state_block*)ctx->state)->stops; }
 
 /* Settings block: prefix (TOGGLE) at 0, style (CHOICE) at 4, note (TEXT) at 8.
    style shows while prefix is on; note while style is "Long". */

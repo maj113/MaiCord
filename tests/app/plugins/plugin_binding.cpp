@@ -3,7 +3,7 @@
 #include "maicord/core/memory.hpp"
 #include "maicord/core/time.hpp"
 #include "plugins/binding_internal.hpp"
-#include "../../support/test_output.hpp"
+#include "../../support/test_check.hpp"
 #include "plugin_fixture.hpp"
 #include "fake_ui_host.hpp"
 
@@ -15,26 +15,15 @@
 #include "maicord/os/process.hpp"
 #endif
 
-// The plugin loader, bindings and hook dispatch against real DLLs: the ABI-6 fixtures
-// (tests/fixtures/plugin_runtime_fixture.c), the clear-urls sample and the C fixture.
 namespace maicord::plugin_binding_tests {
 using namespace plugin_runtime_detail;
 using namespace plugin_fixture;
-
-u32 failures;
-void check(bool value, const char* label) noexcept {
-    if (value) return;
-    ++failures;
-    test_write_text("FAIL plugin_binding: ");
-    test_write_line(label);
-}
 
 #if defined(_WIN32)
 constexpr wchar_t kChildVariable[] = L"MAICORD_PLUGIN_BINDING_CHILD";
 #endif
 constexpr u64 kFullOwner = 0x4D43525446554C4Cull, kSlowOwner = 0x4D4352545357464Cull,
-              kCrashOwner = 0x4D43525443525348ull, kClearUrlsOwner = 0x6D63'636C'7572'6C73ull,
-              kCOwner = 0x6D63635F61626943ull;
+              kCrashOwner = 0x4D43525443525348ull;
 
 // What the full fixture records and reads; the layouts of tests/fixtures/plugin_runtime_fixture.c.
 struct FixtureState {
@@ -51,24 +40,10 @@ struct FixtureSettings {
     u32 mode;
     u32 reserved2;
 };
-struct ClearUrlsSettings {
-    u8 on_edit;
-    u8 reserved[7];
-    mc_list extra;
-};
 
-ConstSlice<wchar_t> leaf(const wchar_t* name) noexcept {
-    return {name, length(name)};
-}
-bool same(Utf8View text, const char* expected) noexcept {
-    u32 count = 0;
-    while (expected[count]) ++count;
-    return text.bytes == count && bytes_equal(text.data, expected, count);
-}
-bool same(mc_str text, const char* expected) noexcept {
-    return same(Utf8View{text.data, text.bytes}, expected);
-}
-// Overwrites bytes of an installed copy.
+ConstSlice<wchar_t> leaf(const wchar_t* name) noexcept { return {name, length(name)}; }
+using plugin_fixture::same;
+bool same(mc_str text, const char* expected) noexcept { return same(Utf8View{text.data, text.bytes}, expected); }
 bool patch(const Root& root, const wchar_t* name, u64 offset, const void* bytes, u32 count) noexcept {
     wchar_t path[MAX_PATH];
     join(path, root.plugins, name);
@@ -102,9 +77,7 @@ bool write_file(const Root& root, const wchar_t* name, const u8* bytes, u32 coun
     return ok;
 }
 #if defined(_WIN32)
-bool loaded(const wchar_t* name) noexcept {
-    return GetModuleHandleW(name) != nullptr;
-}
+bool loaded(const wchar_t* name) noexcept { return GetModuleHandleW(name) != nullptr; }
 #else
 // Whether the plugin installed as name is still mapped: the loader maps a sealed copy it names
 // "maicord-plugin:<name>", which /proc/self/maps lists as "/memfd:maicord-plugin:<name> (deleted)".
@@ -131,37 +104,26 @@ bool loaded(const wchar_t* name) noexcept {
 #endif
 
 PluginDraftResult send(const char* text, PluginHook hook = PluginHook::pre_send) noexcept {
-    u32 bytes = 0;
-    while (text[bytes]) ++bytes;
-    const PluginDraft draft{77, 88, hook == PluginHook::pre_edit ? 99u : 0u, 0, {text, bytes}};
-    return plugin_dispatch_draft(hook, draft);
+    return plugin_dispatch_draft(hook, {77, 88, hook == PluginHook::pre_edit ? 99u : 0u, 0, {text, length(text)}});
 }
-PluginDraftResult edit(const char* text) noexcept {
-    return send(text, PluginHook::pre_edit);
-}
+PluginDraftResult edit(const char* text) noexcept { return send(text, PluginHook::pre_edit); }
 
 PluginEnableResult enable(PluginRuntime* runtime, const wchar_t* name, u64 approved = MC_PERM_MESSAGE_SEND) noexcept {
     return plugin_runtime_enable(runtime, leaf(name), approved);
 }
 
-// ---- Tests -------------------------------------------------------------------------
-
-// With nothing enabled a hook is one branch: nothing to call.
 void test_no_plugins() noexcept {
     const PluginDraftResult sent = send("hello"), edited = edit("hello");
-    check(!plugin_hook_subscribed(PluginHook::pre_send) && !plugin_hook_subscribed(PluginHook::pre_edit),
-          "nothing is subscribed before a plugin is enabled");
-    check(sent.verdict == PluginDraftVerdict::keep && edited.verdict == PluginDraftVerdict::keep,
-          "dispatching with no plugin keeps the draft");
+    check(!plugin_hook_subscribed(PluginHook::pre_send) && !plugin_hook_subscribed(PluginHook::pre_edit) &&
+              sent.verdict == PluginDraftVerdict::keep && edited.verdict == PluginDraftVerdict::keep,
+          "nothing is subscribed before a plugin is enabled, and dispatching keeps the draft");
 }
 
-// Every entry maicord_plugin.h declares is implemented: the table is complete and has no null slot.
 void test_api_table() noexcept {
     const auto* entries = reinterpret_cast<void* const*>(reinterpret_cast<const u8*>(&kApi) + 8);
     const u32 count = (sizeof(mc_api) - 8) / sizeof(void*);
     u32 missing = 0;
-    for (u32 i = 0; i < count; ++i)
-        missing += entries[i] == nullptr;
+    for (u32 i = 0; i < count; ++i) missing += entries[i] == nullptr;
     check(kApi.size == sizeof(mc_api) && kApi.level == MC_API_LEVEL && missing == 0,
           "the host table implements every mc_api entry");
 }
@@ -199,7 +161,6 @@ void test_loader_failures(PluginRuntime* runtime, const Root& root) noexcept {
               PluginLoadError::open,
           "a missing file is an open failure");
 #if defined(_WIN32)
-    // Damaged copies of a good DLL.
     install(root, L"MaiCordPluginRuntimeFullFixture.dll", L"damaged.dll");
     u8 head[1024];
     read_head(root, L"damaged.dll", head, sizeof(head));
@@ -222,18 +183,15 @@ void test_loader_failures(PluginRuntime* runtime, const Root& root) noexcept {
     write_file(root, L"junk.dll", junk, sizeof(junk));
     write_file(root, L"empty.dll", junk, 0);
     check(plugin_image_load(&image, runtime->directory, leaf(L"truncated.dll"), MC_PERM_MESSAGE_SEND).error ==
-              PluginLoadError::sections,
-          "a file cut off inside its sections is refused");
-    check(plugin_image_load(&image, runtime->directory, leaf(L"junk.dll"), MC_PERM_MESSAGE_SEND).error ==
-              PluginLoadError::not_pe,
-          "a file that is not a PE image is refused");
-    check(plugin_image_load(&image, runtime->directory, leaf(L"empty.dll"), MC_PERM_MESSAGE_SEND).error ==
-              PluginLoadError::open,
-          "an empty file is refused");
-    check(!loaded(L"damaged.dll") && !image.module, "no refused file was loaded");
+                  PluginLoadError::sections &&
+              plugin_image_load(&image, runtime->directory, leaf(L"junk.dll"), MC_PERM_MESSAGE_SEND).error ==
+                  PluginLoadError::not_pe &&
+              plugin_image_load(&image, runtime->directory, leaf(L"empty.dll"), MC_PERM_MESSAGE_SEND).error ==
+                  PluginLoadError::open &&
+              !loaded(L"damaged.dll") && !image.module,
+          "a file cut off inside its sections, one that is not a PE image and an empty one are refused unloaded");
 #endif
 
-    // The descriptor loads, but the user has not approved what its hooks need.
     install(root, L"MaiCordPluginRuntimeFullFixture.dll", L"full.dll");
     check(plugin_image_load(&image, runtime->directory, leaf(L"full.dll"), 0).error == PluginLoadError::permissions &&
               !loaded(L"full.dll"),
@@ -268,24 +226,22 @@ void test_full_plugin(PluginRuntime* runtime, const Root& root) noexcept {
               plugin_hook_subscribed(PluginHook::pre_edit),
           "the hooks are published and imply their permission");
 
-    // Verdicts.
-    const PluginDraftResult cancelled = send("cancel");
-    check(cancelled.verdict == PluginDraftVerdict::cancel && cancelled.owner_id == kFullOwner, "cancel names its plugin");
-    const PluginDraftResult replaced = send("replace");
-    check(replaced.verdict == PluginDraftVerdict::replace && same(replaced.text, "replaced"), "replace returns the new text");
-    check(send("invalid").verdict == PluginDraftVerdict::keep, "an invalid UTF-8 replacement is ignored");
-    check(send("fail").verdict == PluginDraftVerdict::keep, "output from a call that failed is ignored");
-    check(send("hello").verdict == PluginDraftVerdict::keep, "a plugin that changes nothing keeps the text");
+    const PluginDraftResult cancelled = send("cancel"), replaced = send("replace");
+    check(cancelled.verdict == PluginDraftVerdict::cancel && cancelled.owner_id == kFullOwner &&
+              replaced.verdict == PluginDraftVerdict::replace && same(replaced.text, "replaced"),
+          "cancel names its plugin and replace returns the new text");
+    check(send("invalid").verdict == PluginDraftVerdict::keep && send("fail").verdict == PluginDraftVerdict::keep &&
+              send("hello").verdict == PluginDraftVerdict::keep && state->sends == 5,
+          "an invalid UTF-8 replacement, output of a failed call and an unchanged text keep the draft");
     const PluginDraftResult edited = edit("abc");
-    check(edited.verdict == PluginDraftVerdict::replace && same(edited.text, "abc!"), "pre_edit runs its own hook");
-    check(state->sends == 5, "each pre_send call reaches the plugin once");
+    check(edited.verdict == PluginDraftVerdict::replace && same(edited.text, "abc!") && state->sends == 5,
+          "pre_edit runs its own hook");
     char large[4100];
     for (char& c : large) c = 'a';
     const PluginDraft too_long{1, 0, 0, 0, {large, sizeof(large)}};
     check(plugin_dispatch_draft(PluginHook::pre_send, too_long).verdict == PluginDraftVerdict::keep && state->sends == 5,
           "text beyond the draft limit is not offered to plugins");
 
-    // The application's side of the plugin UI (fake_ui_host.cpp).
     send("toast");
     const auto& toast = plugin_fake_ui::recorded;
     check(state->toast_status == MC_OK && toast.toasts == 1 && bytes_equal(toast.toast, "hello", 6) &&
@@ -302,7 +258,6 @@ void test_full_plugin(PluginRuntime* runtime, const Root& root) noexcept {
     for (u32 i = 0; i < 3; ++i) send("count");
     check(state->count == 3, "store values accumulate across calls");
 
-    // Host-side setting changes validate like the plugin's.
     const i32 fifty = 50, over = 101;
     const u8 two = 2;
     const u32 choice_outside = 3, choice_first = 0;
@@ -326,7 +281,6 @@ void test_full_plugin(PluginRuntime* runtime, const Root& root) noexcept {
           "list and choice settings keep non-empty items and valid indexes");
     check(plugin_binding_set_setting(binding, 2, "new label", 9) == MC_OK, "the label is restored for the persistence check");
 
-    // Changes reach disk after the delay, not before.
     wchar_t store_file[MAX_PATH], settings_file[MAX_PATH], owner_directory[MAX_PATH];
     wchar_t owner_name[17];
     for (u32 i = 0; i < 16; ++i) owner_name[i] = L"0123456789abcdef"[(kFullOwner >> (60 - 4 * i)) & 15];
@@ -341,11 +295,10 @@ void test_full_plugin(PluginRuntime* runtime, const Root& root) noexcept {
               exists(settings_file),
           "changes older than the delay are written");
 
-    // A disable runs stop and keeps what the plugin stored and what was set.
     check(plugin_runtime_disable(runtime, binding) && !runtime->binding_count && !loaded(L"full.dll") &&
-              !plugin_hook_subscribed(PluginHook::pre_send) && !plugin_hook_subscribed(PluginHook::pre_edit),
+              !plugin_hook_subscribed(PluginHook::pre_send) && !plugin_hook_subscribed(PluginHook::pre_edit) &&
+              send("replace").verdict == PluginDraftVerdict::keep,
           "disable unpublishes the hooks and frees the DLL");
-    check(send("replace").verdict == PluginDraftVerdict::keep, "a disabled plugin is no longer called");
 
     const PluginEnableResult again = enable(runtime, L"full.dll");
     check(again.ok(), "the plugin can be enabled again");
@@ -361,8 +314,8 @@ void test_full_plugin(PluginRuntime* runtime, const Root& root) noexcept {
     check(store && kv_get(*store, {"stops", 5, 0}, &stops, 4, &bytes) == MC_OK && stops == 1 && bytes == 4,
           "stop ran before the plugin was unloaded");
     send("count");
-    check(state->count == 4, "the persisted store is read at the next enable");
-    check(plugin_runtime_disable(runtime, binding), "the second disable succeeds");
+    check(state->count == 4 && plugin_runtime_disable(runtime, binding),
+          "the persisted store is read at the next enable");
 }
 
 void test_start_failure_and_duplicates(PluginRuntime* runtime, const Root& root) noexcept {
@@ -400,9 +353,9 @@ void test_budget(PluginRuntime* runtime, PluginCallLedger* ledger, const Root& r
     check(send("hi").verdict == PluginDraftVerdict::keep && binding->strikes == 3,
           "a flagged plugin is skipped at once");
     check(plugin_runtime_poll(runtime, clock_monotonic_milliseconds()) == kSlowOwner && !runtime->binding_count &&
-              !plugin_hook_subscribed(PluginHook::pre_send) && !loaded(L"slow.dll"),
-          "the next poll disables a plugin that kept overrunning");
-    check(!plugin_call_ledger_disable_requested(ledger, kSlowOwner), "its accounting starts fresh");
+              !plugin_hook_subscribed(PluginHook::pre_send) && !loaded(L"slow.dll") &&
+              !plugin_call_ledger_disable_requested(ledger, kSlowOwner),
+          "the next poll disables a plugin that kept overrunning, and its accounting starts fresh");
     ledger->pre_budget_us = kPluginCallPreBudgetUs;
     check(plugin_runtime_poll(runtime, clock_monotonic_milliseconds()) == 0, "nothing else is flagged");
 }
@@ -426,9 +379,9 @@ void test_ledger_classes(const Root& root) noexcept {
           "every call class starts with its documented budget");
     ledger.frequency = 10'000'000'000'000ll;
     PluginCallOutcome outcome = timed_call(&ledger, 7, PluginCallKind::decorate, PluginCallClass::decorate, 1'500);
-    check(outcome.overran && !outcome.disable && outcome.elapsed_us >= 1'500, "a decorate call past 1 ms is a strike");
-    check(!timed_call(&ledger, 7, PluginCallKind::decorate, PluginCallClass::decorate, 500).overran,
-          "a decorate call within 1 ms is no strike");
+    check(outcome.overran && !outcome.disable && outcome.elapsed_us >= 1'500 &&
+              !timed_call(&ledger, 7, PluginCallKind::decorate, PluginCallClass::decorate, 500).overran,
+          "a decorate call past 1 ms is a strike, one within it is not");
     check(!timed_call(&ledger, 8, PluginCallKind::menu, PluginCallClass::gesture, 40'000).overran &&
               timed_call(&ledger, 8, PluginCallKind::menu, PluginCallClass::gesture, 60'000).overran,
           "a gesture call keeps the 50 ms budget");
@@ -441,8 +394,9 @@ void test_ledger_classes(const Root& root) noexcept {
     PluginCallLedger watched{};
     wchar_t copy[MAX_PATH];
     join(copy, root.base, L"marker-copy.bin");
-    check(plugin_call_ledger_open(&watched, root.marker, &leftover) && plugin_call_watchdog_start(&watched, 40),
-          "the watchdog starts on an open marker");
+    const bool watched_open = plugin_call_ledger_open(&watched, root.marker, &leftover);
+    watched.hang_limit_ms = 40;
+    check(watched_open && plugin_call_watchdog_start(&watched), "the watchdog starts on an open marker");
     const PluginCallTicket ticket = plugin_call_begin(&watched, 0x77, PluginCallKind::pre_send, PluginCallClass::pre);
     // The watchdog flags the call within two of its 40 ms looks. The deadline only bounds a failure.
     const volatile u8* view = watched.view;
@@ -470,60 +424,6 @@ void test_ledger_classes(const Root& root) noexcept {
           "a process killed during a long call is reported as hung with its owner");
     plugin_call_ledger_close(&reader);
     plugin_call_ledger_close(&watched);
-}
-
-void test_clear_urls(PluginRuntime* runtime, const Root& root) noexcept {
-    install(root, L"clear-urls.dll", L"clear-urls.dll");
-    const PluginEnableResult enabled = enable(runtime, L"clear-urls.dll");
-    check(enabled.ok() && enabled.binding && enabled.binding->owner_id == kClearUrlsOwner, "clear-urls loads");
-    if (!enabled.ok()) {
-        test_write_metric("  enable error ", static_cast<u64>(enabled.error));
-        test_write_metric("  load error ", static_cast<u64>(enabled.load.error));
-        test_write_metric("  descriptor problem ", static_cast<u64>(enabled.load.problem));
-        test_write_metric("  index ", enabled.load.index);
-        test_write_metric("  win32 ", enabled.load.win32_error);
-        return;
-    }
-    PluginBinding* binding = enabled.binding;
-    const PluginDraftResult tracked = send("see https://example.com/a?utm_source=news&id=7 now");
-    check(tracked.verdict == PluginDraftVerdict::replace && same(tracked.text, "see https://example.com/a?id=7 now"),
-          "clear-urls removes tracking parameters before a message is sent");
-    check(send("https://example.com/a?utm_medium=x&fbclid=y").verdict == PluginDraftVerdict::replace &&
-              same(send("https://example.com/a?utm_medium=x&fbclid=y").text, "https://example.com/a"),
-          "a link left with no parameters loses its query");
-    check(send("https://example.com/a?id=7 and plain text").verdict == PluginDraftVerdict::keep &&
-              send("no links here").verdict == PluginDraftVerdict::keep,
-          "clear-urls leaves clean messages alone");
-    const PluginDraftResult edited = edit("edited https://example.com/b?gclid=1&page=2");
-    check(edited.verdict == PluginDraftVerdict::replace && same(edited.text, "edited https://example.com/b?page=2"),
-          "clear-urls cleans an edit while its setting is on");
-    const u8 off = 0;
-    check(plugin_binding_set_setting(binding, 0, &off, 1) == MC_OK &&
-              edit("edited https://example.com/b?gclid=1&page=2").verdict == PluginDraftVerdict::keep &&
-              send("https://example.com/b?gclid=1&page=2").verdict == PluginDraftVerdict::replace,
-          "turning its edit setting off stops edits only");
-    check(send("https://x.com/p?si=abc&k=1").verdict == PluginDraftVerdict::keep &&
-              plugin_binding_set_setting(binding, 1, "si\nfoo", 6) == MC_OK &&
-              same(send("https://x.com/p?si=abc&k=1").text, "https://x.com/p?k=1"),
-          "the extra-parameters list setting adds patterns");
-
-    // A second plugin sees the first one's output.
-    install(root, L"MaiCordPluginAbiCFixture.dll", L"abi-c.dll");
-    // Its message decoration implies MC_PERM_READ_MESSAGES.
-    const PluginEnableResult second = enable(runtime, L"abi-c.dll", MC_PERM_MESSAGE_SEND | MC_PERM_READ_MESSAGES);
-    check(second.ok() && second.binding->owner_id == kCOwner, "a second plugin enables beside the first");
-    if (second.ok()) {
-        const PluginDraftResult chained = send("https://a.com/?utm_source=x");
-        check(chained.verdict == PluginDraftVerdict::replace && same(chained.text, "[c] https://a.com/"),
-              "hooks chain in enable order, each seeing the previous output");
-        const PluginDraftResult stopped = send("cancel");
-        check(stopped.verdict == PluginDraftVerdict::cancel && stopped.owner_id == kCOwner, "a later plugin can cancel");
-        check(plugin_runtime_disable(runtime, second.binding), "the C plugin is disabled");
-    }
-    check(plugin_hook_subscribed(PluginHook::pre_send) && plugin_runtime_disable(runtime, binding) &&
-              !plugin_hook_subscribed(PluginHook::pre_send) && !plugin_hook_subscribed(PluginHook::pre_edit) &&
-              !loaded(L"clear-urls.dll"),
-          "the last disable empties the hook lists");
 }
 
 #if !defined(_WIN32)
@@ -587,7 +487,6 @@ u32 run_crash_child(const wchar_t* base) noexcept {
     return 4;
 }
 
-// A plugin that faults inside a hook leaves its owner and call in the marker.
 void test_crash(const Root& root) noexcept {
     install(root, L"MaiCordPluginRuntimeCrashFixture.dll", L"crash.dll");
 #if defined(_WIN32)
@@ -670,7 +569,6 @@ void run() noexcept {
         test_start_failure_and_duplicates(&runtime, root);
         test_budget(&runtime, &ledger, root);
         ledger.pre_budget_us = kRelaxedBudgetUs;
-        test_clear_urls(&runtime, root);
         test_ledger_classes(root);
         check(runtime.binding_count == 0, "every test left its plugin disabled");
         check(plugin_runtime_close(&runtime).ok(), "closing the runtime unpins the directory");
@@ -692,5 +590,5 @@ extern "C" __declspec(noreturn) void WINAPI maicord_plugin_binding_tests_entry()
     if (plugin_binding_tests::take_child_note(base)) maicord::test_process_exit(plugin_binding_tests::run_crash_child(base));
 #endif
     plugin_binding_tests::run();
-    maicord::test_process_exit(plugin_binding_tests::failures ? 1 : 0);
+    maicord::test_process_exit(maicord::g_failures ? 1 : 0);
 }

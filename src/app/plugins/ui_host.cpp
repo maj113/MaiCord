@@ -13,9 +13,6 @@
 #include "maicord/core/log.hpp"
 #include "maicord/core/time.hpp"
 
-// The application's side of the plugin UI: modals through the text form, banners through the
-// conversation notice card (unread_banner.cpp asks plugin_banner_current), links through the link
-// trust confirmation, and the clipboard and navigation actions.
 namespace maicord::app_detail {
 namespace {
 
@@ -49,12 +46,11 @@ bool save_choices(TextFormOwnerKey key, Utf8View text, bool, u32, u32 select) no
 void modal_closed(TextFormOwnerKey key) noexcept {
     if (key.item != g_serial) return;
     plugin_modal_resolve(g_answer.accepted, {g_answer.text, g_answer.text_bytes}, g_answer.toggle, g_answer.select);
-    // What the user typed does not stay behind.
     secure_clear_bytes(&g_answer, sizeof(g_answer));
 }
 
-} // namespace
-} // namespace maicord::app_detail
+}
+}
 
 namespace maicord {
 using namespace app_detail;
@@ -80,7 +76,6 @@ bool plugin_host_open_modal(const PluginModalRequest& modal) noexcept {
         request.save = save_text;
         break;
     case PluginModalKind::text:
-        // Read-only text: a confirmation that shows it, with no editor, caret or text store.
         request.confirmation_only = true;
         request.accept_focused = true;
         request.label = modal.input_label;
@@ -112,13 +107,9 @@ bool plugin_host_open_modal(const PluginModalRequest& modal) noexcept {
     return application_text_form_open(request);
 }
 
-void plugin_host_close_modal() noexcept {
-    application_text_form_cancel_owner(modal_valid);
-}
+void plugin_host_close_modal() noexcept { application_text_form_cancel_owner(modal_valid); }
 
-void plugin_host_banner_changed() noexcept {
-    application_request_frame();
-}
+void plugin_host_banner_changed() noexcept { application_request_frame(); }
 
 PluginUiStatus plugin_host_open_url(Utf8View url) noexcept {
     if (!plugin_account_ready()) return PluginUiStatus::busy;
@@ -153,7 +144,7 @@ void plugin_host_toast(u64, Utf8View text, u32 tone) noexcept {
 }
 
 bool plugin_host_local_notice(u64 channel_id, Utf8View text, u64* message_id) noexcept {
-    if (!g_app.account_ui || !text.bytes) return false;
+    if (!g_app.account_ui) return false;
     if (!channel_id) channel_id = g_app.account_ui->active_channel_id;
     if (!channel_id || g_app.account_ui->active_channel_id != channel_id) return false;
     // Local notice ids share one 22-bit sequence space: send refusals count up from zero and the
@@ -172,4 +163,4 @@ bool plugin_host_local_notice(u64 channel_id, Utf8View text, u64* message_id) no
     return true;
 }
 
-} // namespace maicord
+}

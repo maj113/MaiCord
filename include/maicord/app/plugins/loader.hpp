@@ -36,7 +36,6 @@ enum class PluginLoadError : u8 {
     relocations,  // ELF: a relocation other than relative ones inside the image
 };
 
-// Which descriptor rule failed.
 enum class PluginDescriptorProblem : u8 {
     none,
     location,  // a pointer or the table leaves the image or the executable sections
@@ -137,4 +136,4 @@ PluginLoadResult plugin_image_unload(PluginImage*) noexcept;
 // Alt held, or a function key).
 bool plugin_keybind_valid(u32 key) noexcept;
 
-} // namespace maicord
+}

@@ -10,7 +10,7 @@
 // thread only unless it says otherwise.
 namespace maicord {
 struct PluginRuntime;
-struct PluginConsentRequest; // maicord/app/plugins/consent.hpp
+struct PluginConsentRequest;
 namespace app_detail {
 
 enum class CatalogStatus : u8 {
@@ -101,8 +101,10 @@ bool application_catalog_sideload(ConstSlice<wchar_t> dll_path) noexcept;
 // plugins' log lines and budget strikes, goes to the Developer console (dev_console.hpp).
 // The effects dev folder (effects\\dev, or %MAICORD_EFFECT_DEV%) is watched too: a settled change calls
 // catalog_host_library_changed, so the effect library scans again and keeps the selection and knob values.
-// The two change notifications (0: plugins, 1: effects) join the UI wait set; null outside Developer Mode.
+// The two change notifications (0: plugins, 1: effects) join the UI wait set; null outside Developer Mode. The loop
+// passes each one its wait saw set to application_catalog_dev_signaled: the next poll reads only those watches.
 HANDLE application_catalog_dev_notification(u32 folder) noexcept;
+void application_catalog_dev_signaled(HANDLE notification) noexcept;
 // Scans the dev folder now and loads every DLL in it again ("Reload" on the Developer page).
 bool application_catalog_dev_reload() noexcept;
 // A dev folder as UTF-8 (0: plugins, 1: effects; empty until Developer Mode has opened it).
@@ -133,13 +135,10 @@ bool application_catalog_asset_request(CatalogAssetKind, const CatalogBlob&) noe
 bool application_catalog_asset_take(const u8 (&sha256)[32], CatalogAsset*) noexcept;
 void application_catalog_asset_release(CatalogAsset*) noexcept;
 
-// The package installer (link and file installs).
 bool application_catalog_record_unreviewed(CatalogKind, const Utf8View& slug, const u8 (&sha256)[32], const Utf8View& version) noexcept;
 bool application_catalog_forget(CatalogKind, const Utf8View& slug) noexcept;
 
-// What the service needs from the rest of the client: catalog_app.cpp defines these, a test of the service its own.
 bool catalog_host_developer_mode() noexcept;
-// A failure toast.
 void catalog_host_toast(Utf8View text) noexcept;
 // Worker thread: checks a downloaded theme or effect before it is written (slug: the catalog's).
 bool catalog_host_validate_package(CatalogKind, ConstSlice<u8> bytes, Utf8View slug) noexcept;
@@ -152,7 +151,6 @@ struct CatalogServiceOptions {
     Utf8View repository;                 // "<owner>/<repo>": the catalog lives at https://<owner>.github.io/<repo>/
     ConstSlice<const u8*> keys;          // the compiled 65-byte public keys; empty: not configured
     UpdateTransport transport;           // null get: the HTTPS stack
-    u64 (*clock_unix)() noexcept;        // null: the system clock
 };
 // Allocates nothing until something is installed or the store is opened.
 bool application_catalog_initialize(const CatalogServiceOptions&) noexcept;
@@ -170,5 +168,5 @@ u32 application_catalog_wait_timeout(u64 now_ms) noexcept;
 // The plugin runtime, null until a plugin is enabled.
 PluginRuntime* application_catalog_runtime() noexcept;
 
-} // namespace app_detail
-} // namespace maicord
+}
+}

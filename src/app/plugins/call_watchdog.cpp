@@ -30,10 +30,8 @@ u32 watchdog_main(void* argument) noexcept {
             // Dekker handshake, with no fence in begin). A wake that both sides send costs one spare look.
             ledger->watchdog_parked = true;
             thread_process_barrier();
-            if (view[20] != 1)
-                wait_ms = INFINITE;
-            else
-                ledger->watchdog_parked = false;
+            if (view[20] != 1) wait_ms = INFINITE;
+            else ledger->watchdog_parked = false;
             continue;
         }
         if (view[21] == 1) continue;
@@ -69,18 +67,16 @@ void stop_watchdog(PluginCallLedger* ledger) noexcept {
     ledger->close_watchdog = nullptr;
 }
 
-} // namespace
+}
 
-bool plugin_call_watchdog_start(PluginCallLedger* ledger, u32 limit_ms) noexcept {
-    if (!ledger->view || ledger->watchdog || !limit_ms) return false;
-    ledger->hang_limit_ms = limit_ms;
+bool plugin_call_watchdog_start(PluginCallLedger* ledger) noexcept {
+    if (!ledger->view || ledger->watchdog) return false;
     ledger->close_watchdog = stop_watchdog;
     ledger->watchdog_wake = event_create(false, false);
-    if (ledger->watchdog_wake)
-        ledger->watchdog = thread_start(watchdog_main, ledger, 64 * 1024, nullptr);
+    if (ledger->watchdog_wake) ledger->watchdog = thread_start(watchdog_main, ledger, 64 * 1024, nullptr);
     if (ledger->watchdog) return true;
     stop_watchdog(ledger);
     return false;
 }
 
-} // namespace maicord
+}

@@ -18,13 +18,11 @@ UpdateTransportError plugin_http_network_exchange(UpdateHttpsTransport* https, c
     return https_exchange(https, request, options, response);
 }
 
-void plugin_http_network_cancel(UpdateHttpsTransport* https) noexcept {
-    update_https_cancel(https);
-}
+void plugin_http_network_cancel(UpdateHttpsTransport* https) noexcept { update_https_cancel(https); }
 
 void plugin_http_network_close(UpdateHttpsTransport* https) noexcept {
     update_https_release(https);
     pages_release(https);
 }
 
-} // namespace maicord
+}

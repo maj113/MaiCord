@@ -90,7 +90,6 @@ struct PluginCompletion {
     // http: when the gesture of the request that started this stops counting (0 = none); the completion
     // call counts as a gesture until then, and requests it makes keep the same deadline.
     u64 inherited_gesture_until_ms;
-    // modal
     u32 accepted, toggle, select_index;
     Utf8View text; // the input, valid for the call
     // banner: 1 = the action was clicked, 2 = dismissed
@@ -109,4 +108,4 @@ bool plugin_dispatch_completion(u64 owner_id, const PluginCompletion&) noexcept;
 struct PluginBinding;
 bool plugin_binding_complete(PluginBinding*, const PluginCompletion&) noexcept;
 
-} // namespace maicord
+}

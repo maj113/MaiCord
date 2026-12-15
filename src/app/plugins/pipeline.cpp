@@ -6,7 +6,6 @@
 #include "maicord/core/time.hpp"
 #include "maicord/core/utf.hpp"
 
-
 namespace maicord {
 
 static_assert(MC_MESSAGE_OWN == 1 && MC_EVENT_KIND_COUNT <= 64);
@@ -21,7 +20,7 @@ struct BucketPolicy {
 constexpr BucketPolicy kBuckets[bucket_count]{{kPluginActionsPerWindow, kPluginActionWindowMilliseconds},
                                               {10, 10000}, {10, 10000}, {2, 10000}, {10, 10000}};
 
-} // namespace
+}
 
 bool plugin_take(PluginBinding* binding, PluginBucket bucket) noexcept {
     PluginSide* side = &binding->side;
@@ -36,36 +35,17 @@ bool plugin_take(PluginBinding* binding, PluginBucket bucket) noexcept {
     return true;
 }
 
-} // namespace plugin_runtime_detail
+}
 
 using namespace plugin_runtime_detail;
 
 namespace {
-
-mc_message to_abi(const PluginMessage& message) noexcept {
-    return {message.message_id,
-            message.channel_id,
-            message.guild_id,
-            message.author_id,
-            message.reply_to,
-            message.timestamp_ms,
-            message.edited_ms,
-            {message.content.data, message.content.bytes, 0},
-            {message.author_name.data, message.author_name.bytes, 0},
-            message.flags,
-            message.type,
-            message.revision,
-            message.relationship,
-            message.attachment_count,
-            message.embed_count};
-}
 
 KeepMessage to_keep(const PluginMessage& message) noexcept {
     return {message.channel_id, message.message_id, message.author_id, message.timestamp_ms,
             message.edited_ms,  message.content,    message.author_name};
 }
 
-// One call into a hook that returns a number; the verdict lands in result.
 struct Verdict {
     const mc_message* first;
     const mc_message* second;
@@ -155,7 +135,6 @@ void deliver_to(const PluginSubscriber& subscriber) noexcept {
     for (u32 calls = 0; calls < kPluginEventCallsPerPass && !subscriber.binding->struck_out; ++calls) {
         u32 count = 0;
         if (g_head - side->cursor > kPluginEventSlots) {
-            // The plugin was too slow: it learns how many events it missed.
             const u64 lost = g_head - kPluginEventSlots - side->cursor;
             side->cursor = g_head - kPluginEventSlots;
             reset_value(&batch[count]);
@@ -175,11 +154,11 @@ void deliver_to(const PluginSubscriber& subscriber) noexcept {
     }
 }
 
-} // namespace
+}
 
 bool plugin_dispatch_deleted(const PluginMessage& message) noexcept {
     if (!plugin_hook_subscribed(PluginHook::message_deleted)) return false;
-    const mc_message abi = to_abi(message);
+    const mc_message abi = plugin_message_abi(message);
     const bool keep = run_verdicts(PluginHook::message_deleted, PluginCallKind::event, PluginCallClass::pre, 0,
                                    run_deleted, Verdict{&abi, nullptr, nullptr, 0, {}, 0}, MC_KEEP, false, 0);
     return keep && keep_deleted(to_keep(message));
@@ -187,7 +166,7 @@ bool plugin_dispatch_deleted(const PluginMessage& message) noexcept {
 
 bool plugin_dispatch_edited(const PluginMessage& before, const PluginMessage& after) noexcept {
     if (!plugin_hook_subscribed(PluginHook::message_edited)) return false;
-    const mc_message abi_before = to_abi(before), abi_after = to_abi(after);
+    const mc_message abi_before = plugin_message_abi(before), abi_after = plugin_message_abi(after);
     const bool keep = run_verdicts(PluginHook::message_edited, PluginCallKind::event, PluginCallClass::pre, 0,
                                    run_edited, Verdict{&abi_before, &abi_after, nullptr, 0, {}, 0}, MC_KEEP, false, 0);
     return keep && keep_edited(to_keep(before), after.content, after.edited_ms);
@@ -198,7 +177,7 @@ bool plugin_dispatch_click(const PluginMessage& message, const PluginClick& clic
     const u32 bit = click.button == MC_CLICK_MIDDLE ? MC_CLICK_FILTER_MIDDLE
                     : click.count >= 2               ? MC_CLICK_FILTER_DOUBLE
                                                      : MC_CLICK_FILTER_LEFT;
-    const mc_message abi = to_abi(message);
+    const mc_message abi = plugin_message_abi(message);
     const mc_click abi_click{click.button, click.count, click.modifiers, 0};
     return run_verdicts(PluginHook::message_click, PluginCallKind::slot_action, PluginCallClass::gesture,
                         MC_CTX_GESTURE, run_click, Verdict{&abi, nullptr, &abi_click, 0, {}, 0}, MC_CLICK_HANDLED,
@@ -211,9 +190,7 @@ bool plugin_dispatch_typing(u64 channel_id) noexcept {
                         Verdict{nullptr, nullptr, nullptr, channel_id, {}, 0}, MC_SUPPRESS, true, 0);
 }
 
-u64 plugin_events_interest() noexcept {
-    return g_interest;
-}
+u64 plugin_events_interest() noexcept { return g_interest; }
 
 bool plugin_events_push(const PluginEvent& event) noexcept {
     if (!g_ring) return false;
@@ -265,7 +242,7 @@ mc_status run_timer(mc_ctx* ctx, void* argument) noexcept {
     call.function(ctx, call.id);
     return MC_OK;
 }
-} // namespace
+}
 
 u32 plugin_timers_poll(u64 now_ms) noexcept {
     u32 total = 0;
@@ -290,9 +267,7 @@ u32 plugin_timers_poll(u64 now_ms) noexcept {
 
 void plugin_pipeline_add(PluginBinding* binding) noexcept {
     if (plugin_binding_hook(*binding, MC_HOOK_EVENTS)) {
-        if (!g_ring) {
-            g_ring = static_cast<EventSlot*>(commit_pages(kPluginEventSlots * sizeof(EventSlot)));
-        }
+        if (!g_ring) g_ring = static_cast<EventSlot*>(commit_pages(kPluginEventSlots * sizeof(EventSlot)));
         binding->side.cursor = g_head;
     }
     recompute_events();
@@ -305,4 +280,4 @@ void plugin_pipeline_remove(PluginBinding* binding) noexcept {
     if (binding->permissions & MC_PERM_ACT_PRESENCE) plugin_host_set_activity(binding->owner_id, nullptr);
 }
 
-} // namespace maicord
+}

@@ -1,9 +1,3 @@
-// The catalog service (src/app/plugins/catalog_service.cpp and catalog_worker.cpp) against a fake catalog
-// server: a signed format-2 index naming the clear-urls sample plugin (and a patched 1.1.0 build of it), a
-// theme and an effect. Covers install with consent, the plugin then stripping links through the pre-send
-// hook, digest failures, automatic update, rollback, startup enabling from catalog-state.bin, replayed and
-// unsigned indexes, revocation, removal, a declined consent, a refresh while the consent dialog is open, the
-// Developer Mode gate on sideloads and a sideloaded plugin's host switches surviving a restart (the translate sample).
 #include "plugins/catalog_service.hpp"
 // The worker's source is compiled here so the test can wait on its thread.
 #include "../../../src/app/plugins/catalog_worker.cpp"
@@ -17,26 +11,17 @@
 #include "catalog_fixture.hpp"
 #include "fake_transport.hpp"
 #include "fake_actions.hpp"
-#include "../../support/test_output.hpp"
+#include "../../support/test_check.hpp"
 #include "../../support/test_pages.hpp"
 
 namespace maicord::catalog_service_tests {
 using namespace app_detail;
 using namespace catalog_fixture;
 
-u32 failures;
-void check(bool value, const char* label) noexcept {
-    if (value) return;
-    ++failures;
-    test_write_text("FAIL catalog_service: ");
-    test_write_line(label);
-}
-
 constexpr char kOrigin[] = "maj113.github.io";
 constexpr Utf8View kSlug = utf8_literal("clear-urls");
 constexpr u64 kDay = 86400;
 
-// The catalog: two builds of the plugin, a theme, an effect and a details page.
 struct Blob {
     u8* data;
     u32 bytes;
@@ -54,8 +39,8 @@ struct Catalog {
 };
 Catalog* g;
 SigningKey g_key;
-u64 g_now = 1760400000;
-u64 clock() noexcept { return g_now; }
+// The fixtures' times follow the clock the service reads.
+u64 g_now;
 
 } // namespace maicord::catalog_service_tests
 // Host stubs: the catalog_host_* functions the client defines in catalog_app.cpp.
@@ -215,7 +200,6 @@ void publish(const Publish& p) noexcept {
     plugin_fake::serve(s, UpdateHost::pages, g->details.target, 200, g->details.data, g->details.bytes);
 }
 
-// Polls until done says so (or about ten seconds pass).
 template <typename F> bool settle(F&& done) noexcept {
     for (u32 i = 0; i < 400; ++i) {
         application_catalog_poll();
@@ -290,7 +274,6 @@ bool initialize(const wchar_t* base) noexcept {
     options.repository = utf8_literal("maj113/MaiCord-plugins");
     options.keys = {keys, 1};
     options.transport = plugin_fake::transport(g->server);
-    options.clock_unix = clock;
     return application_catalog_initialize(options);
 }
 
@@ -298,7 +281,6 @@ PluginBinding* only_binding() noexcept {
     PluginRuntime* r = application_catalog_runtime();
     return r && r->binding_count == 1 ? r->bindings[0] : nullptr;
 }
-// The approved hosts catalog-state.bin holds for one plugin, read straight from the file.
 bool saved_hosts(const wchar_t* base, u64 owner, u32* hosts) noexcept {
     wchar_t path[MAX_PATH];
     wide_copy(path, wide_copy(path, 0, base), L"\\catalog-state.bin");
@@ -331,7 +313,6 @@ void run_hosts(const wchar_t* base) noexcept {
     u32 saved = 0;
     check(saved_hosts(base, owner, &saved) && saved == 7, "hosts: the install is saved with all three");
 
-    // A switch the poll saw is on disk while the plugin still runs.
     check(plugin_binding_set_host(binding, 1, false), "hosts: the second host is switched off");
     application_catalog_poll();
     check(saved_hosts(base, owner, &saved) && saved == 5, "hosts: the poll saves a switch");
@@ -341,7 +322,6 @@ void run_hosts(const wchar_t* base) noexcept {
     check(only_binding() && only_binding()->owner_id == owner && only_binding()->approved_hosts == 5,
           "hosts: after a restart the plugin has the hosts the user left on");
 
-    // A switch made just before exit, with no poll in between, is saved by release.
     binding = only_binding();
     if (!binding) return;
     check(plugin_binding_set_host(binding, 1, true) && plugin_binding_set_host(binding, 2, false), "hosts: two more switches");
@@ -359,7 +339,6 @@ void run_flow(const wchar_t* base) noexcept {
     check(!application_catalog_runtime() && !application_catalog_notification() && g->server.requests == 0,
           "nothing installed: no runtime, no worker and no traffic");
 
-    // Browse fetches and verifies the signed index. The worker thread runs for it and ends after it.
     publish({100});
     application_catalog_browse();
     check(settle([] { return application_catalog_view().status == CatalogStatus::ok; }) && application_catalog_view().index &&
@@ -367,7 +346,6 @@ void run_flow(const wchar_t* base) noexcept {
           "browsing fetches the signed index");
     check(worker_ended(), "the worker thread ends when it has no job");
 
-    // Install: download, verify, consent, enable.
     check(application_catalog_install(CatalogKind::plugin, kSlug) && settle(consent_or_finished) && phase() == CatalogPhase::consent,
           "install asks for consent after the download verifies");
     const CatalogConsent* consent = application_catalog_consent();
@@ -394,8 +372,6 @@ void run_flow(const wchar_t* base) noexcept {
               application_catalog_hold_index() == current,
           "a held index stays readable after a refresh replaces it, until the holder takes the next one");
     application_catalog_release_index();
-    // A theme whose download doesn't match the index is refused; the right bytes install. An effect whose package
-    // needs a newer .mcfx interface is listed but can't be installed.
     check(application_catalog_install(CatalogKind::theme, utf8_literal("fjord")) && settle(finished) && phase() == CatalogPhase::failed &&
               application_catalog_view().operation.error == CatalogError::digest &&
               !application_catalog_item_state(CatalogKind::theme, utf8_literal("fjord")).installed,
@@ -416,7 +392,6 @@ void run_flow(const wchar_t* base) noexcept {
     check(exists(path) && g_library_changes == changes + 2 && application_catalog_item_state(CatalogKind::effect, utf8_literal("rain")).installed,
           "their files are written and the library told");
 
-    // Details are fetched once, verified and cached.
     const CatalogItem& listed = application_catalog_view().index->items[0];
     CatalogAsset asset{};
     check(application_catalog_asset_request(CatalogAssetKind::details, listed.details) &&
@@ -434,7 +409,6 @@ void run_flow(const wchar_t* base) noexcept {
               plugin_file(base, g->plugin[1].sha256),
           "the previous build is kept for rollback");
 
-    // Startup: the next process enables the approved plugin from catalog-state.bin without any traffic.
     application_catalog_release();
     check(!plugin_hook_subscribed(PluginHook::pre_send), "release disables the plugin");
     const u32 requests = g->server.requests;
@@ -444,7 +418,6 @@ void run_flow(const wchar_t* base) noexcept {
     check(settle([] { return application_catalog_view().index != nullptr; }) && application_catalog_view().installable,
           "the cached index is read back");
 
-    // A plugin file whose bytes changed on disk is not loaded.
     application_catalog_release();
     wchar_t leaf[69], dll[MAX_PATH];
     catalog_plugin_leaf(g->plugin[1].sha256, leaf);
@@ -458,7 +431,6 @@ void run_flow(const wchar_t* base) noexcept {
     check(running_version("1.1.0"), "the right bytes load again");
     check(settle([] { return application_catalog_view().index != nullptr; }), "the cache is read again");
 
-    // Rollback, then a replayed and an unsigned index change nothing.
     check(application_catalog_rollback(CatalogKind::plugin, kSlug) && phase() == CatalogPhase::done && running_version("1.0.0") && strips(),
           "rollback runs the previous build");
     publish({50, true});
@@ -469,7 +441,6 @@ void run_flow(const wchar_t* base) noexcept {
     check(check_now() && application_catalog_view().error == CatalogError::signature && application_catalog_view().index->sequence == 103,
           "an index with a bad signature is refused");
 
-    // Revocation: the running build is malicious, the effect broken.
     const u32 toasts = g_toasts;
     publish({105, true, false, false, g->plugin[0].sha256, g->effect.sha256});
     check(check_now() && !running() && !plugin_hook_subscribed(PluginHook::pre_send) && g_deactivated == 1 && g_toasts >= toasts + 2,
@@ -482,7 +453,6 @@ void run_flow(const wchar_t* base) noexcept {
           "a revoked plugin can't be turned back on");
     check(state.update != kCatalogNone && !state.needs_review, "an update past the revoked build is offered");
 
-    // Remove everything.
     check(application_catalog_remove(CatalogKind::plugin, kSlug, true) && !application_catalog_item_state(CatalogKind::plugin, kSlug).installed &&
               !plugin_file(base, g->plugin[0].sha256) && !plugin_file(base, g->plugin[1].sha256),
           "remove deletes the plugin's files");
@@ -497,7 +467,6 @@ void run_flow(const wchar_t* base) noexcept {
               application_catalog_view().operation.error == CatalogError::incompatible,
           "a theme needing a newer interface is listed as needing a newer MaiCord and isn't downloaded");
 
-    // A declined consent leaves nothing behind.
     check(application_catalog_install(CatalogKind::plugin, kSlug) && settle(consent_or_finished) && phase() == CatalogPhase::consent &&
               !application_catalog_consent_answer(false, false) && application_catalog_view().operation.error == CatalogError::declined &&
               !application_catalog_item_state(CatalogKind::plugin, kSlug).installed && !plugin_file(base, g->plugin[1].sha256),
@@ -544,7 +513,6 @@ void run_flow(const wchar_t* base) noexcept {
               !application_catalog_item_state(CatalogKind::plugin, kSlug).installed,
           "the newer listed build then updates it within the approval, and it is removed");
 
-    // Sideloads need Developer Mode.
     check(!application_catalog_sideload({L"C:\\x.dll", 8}) &&
               application_catalog_view().operation.error == CatalogError::developer_mode,
           "sideloading needs Developer Mode");
@@ -562,6 +530,7 @@ void run_flow(const wchar_t* base) noexcept {
 
 void run() noexcept {
     g = static_cast<Catalog*>(VirtualAlloc(nullptr, sizeof(Catalog), MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE));
+    g_now = clock_unix_milliseconds() / 1000;
     wchar_t directory[MAX_PATH], base[MAX_PATH];
     const DWORD temp = GetTempPathW(MAX_PATH - 40, base);
     check(g && g_key.open() && test_directory(directory) && temp && setup(directory), "setup");
@@ -573,7 +542,7 @@ void run() noexcept {
     base[at] = 0;
     remove_tree(base);
     CreateDirectoryW(base, nullptr);
-    if (!failures) run_flow(base);
+    if (!g_failures) run_flow(base);
     remove_tree(base);
     g_key.close();
 }
@@ -582,5 +551,5 @@ void run() noexcept {
 
 extern "C" __declspec(noreturn) void WINAPI maicord_catalog_service_tests_entry() noexcept {
     maicord::catalog_service_tests::run();
-    maicord::test_process_exit(maicord::catalog_service_tests::failures ? 1 : 0);
+    maicord::test_process_exit(maicord::g_failures ? 1 : 0);
 }

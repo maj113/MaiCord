@@ -17,7 +17,6 @@ inline constexpr u32 kCatalogStateRecordBytes =
     kCatalogStateHeaderBytes + kCatalogStateMaximumEntries * kCatalogStateEntryBytes;
 inline constexpr u32 kCatalogStateHostSlots = 8;
 
-// Entry flags.
 inline constexpr u32 kCatalogEntryEnabled = 1u << 0;        // plugins: enable at startup
 inline constexpr u32 kCatalogEntryAutoUpdateOff = 1u << 1;
 inline constexpr u32 kCatalogEntryUnreviewed = 1u << 2;     // themes and effects from a link or file: never updated
@@ -29,7 +28,6 @@ inline constexpr u32 kCatalogEntryRevoked = 1u << 7;        // revoked as malici
 inline constexpr u32 kCatalogEntryBroken = 1u << 8;         // a broken revocation turned it off once; a new build clears it
 inline constexpr u32 kCatalogEntryKnownFlags = (1u << 9) - 1;
 inline constexpr u32 kCatalogEntryOffFlags = kCatalogEntryCrashed | kCatalogEntryOverran | kCatalogEntryHung | kCatalogEntryRevoked;
-// Header flags.
 inline constexpr u32 kCatalogStateAutoUpdateOff = 1u << 0; // "Update official plugins automatically" is off
 inline constexpr u32 kCatalogStateKnownFlags = 1;
 
@@ -82,11 +80,10 @@ CatalogStateEntry* catalog_state_add(CatalogState&, CatalogKind, const Utf8View&
 void catalog_state_remove(CatalogState&, CatalogStateEntry*) noexcept;
 // Records version and sha256 as installed now, keeping the replaced ones for rollback when keep_previous.
 void catalog_state_install(CatalogStateEntry*, const Utf8View& version, const u8* sha256, u64 now_unix, bool keep_previous) noexcept;
-// Swaps the installed and previous versions (rollback).
 void catalog_state_swap_previous(CatalogStateEntry*) noexcept;
 // Bit i set when hosts[i] was approved.
 u32 catalog_state_approved_hosts(const CatalogStateEntry&, ConstSlice<Utf8View> hosts) noexcept;
 // Adds permissions and the hosts of bits to the approval; hosts not listed now go first when the slots run out.
 void catalog_state_approve(CatalogStateEntry*, u64 permissions, ConstSlice<Utf8View> hosts, u32 bits) noexcept;
 
-} // namespace maicord
+}

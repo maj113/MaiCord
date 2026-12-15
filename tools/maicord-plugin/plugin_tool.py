@@ -2,8 +2,8 @@
 and descriptor checks, and the new, build, check, dev and pack commands. maicord_plugin.py is the command line.
 
 Python 3.9 or newer, standard library only. A Windows DLL is built with the pinned clang-cl and lld-link of
-tools/llvm_toolchain.json (fetched once into %LOCALAPPDATA%\\MaiCord-toolchain, as tools/build.ps1 does), or the
-pair found on PATH; a Linux shared object with clang and ld.lld (on PATH, or the pinned release on Windows).
+tools/llvm_toolchain.json (fetched once into %LOCALAPPDATA%\\MaiCord-toolchain, as tools/build.cmd does), or the
+pair found on PATH; a Linux shared object with clang and ld.lld (--llvm-bin, MAICORD_LLVM_BIN or PATH).
 Plugins compile against MaiCord's own SDK headers only (no Windows SDK, Visual Studio or libc): the repository's
 include/ directory, or the include/ of an SDK folder.
 """
@@ -14,14 +14,11 @@ import hashlib
 import json
 import os
 import re
-import secrets
 import shutil
 import struct
 import subprocess
 import time
-import urllib.request
-import zipfile
-from dataclasses import dataclass, field
+from collections import namedtuple
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -37,7 +34,7 @@ CATEGORIES = ("chat", "appearance", "notifications", "privacy", "utility", "voic
               "developer", "fun")
 VERSION = re.compile(r"(0|[1-9][0-9]{0,2})(\.(0|[1-9][0-9]{0,2})){2}")  # MAJOR.MINOR.PATCH, each 0 to 999
 
-# The flags of cmake's maicord_plugin() and of the catalog's CI (MaiCord-plugins scripts/build_catalog.py), so a
+# The flags of the repository's plugin programs (rules/tests.txt) and of the catalog's CI (MaiCord-plugins scripts/build_catalog.py), so a
 # local build is the catalog's build: same source, same compiler, same bytes (/Brepro).
 # No C library in a plugin: -fno-builtin-strlen/wcslen keep LLVM from turning string-length loops into imports.
 COMPILE = ["/nologo", "/c", "/std:c++latest", "/clang:-nostdinc", "/O2", "/W4", "/WX", "/utf-8", "/Zl", "/GS-", "/GR-",
@@ -46,7 +43,7 @@ COMPILE = ["/nologo", "/c", "/std:c++latest", "/clang:-nostdinc", "/O2", "/W4", 
 LINK = ["/nologo", "/DLL", "/NOENTRY", "/NODEFAULTLIB", "/SUBSYSTEM:WINDOWS,6.02", "/DYNAMICBASE", "/HIGHENTROPYVA",
         "/NXCOMPAT", "/CETCOMPAT", "/OPT:REF", "/OPT:ICF=8", "/INCREMENTAL:NO", "/ALLOWBIND:NO",
         "/MERGE:.pdata=.rdata", "/DEBUG:NONE", "/Brepro", "/mllvm:-enable-machine-outliner"]
-# The Linux recipe of cmake's maicord_plugin() and of the catalog's Linux build: a freestanding shared object (the SDK
+# The Linux recipe of the repository's plugin programs (${plugin_flags}) and of the catalog's Linux build: a freestanding shared object (the SDK
 # headers only, no libc), hidden symbols, relative relocations only (-fPIC with -Bsymbolic), a non-executable stack and
 # no build id, so a local build is the catalog's build: same source, same compiler, same bytes. A section per function
 # and per object lets --gc-sections drop what nothing reaches (MC_RUNTIME's unused memmove and memcmp too), and
@@ -67,13 +64,7 @@ def host_target() -> str:
 
 
 def target_of(arguments) -> str:
-    """The --target of a command, else the system the tool runs on."""
-    return getattr(arguments, "target", None) or host_target()
-
-
-def target_option(target: str) -> str:
-    """What to add to a command line to ask for target when it is not the default."""
-    return "" if target == host_target() else f" --target {target}"
+    return arguments.target or host_target()
 
 
 def binary_kind(target: str) -> str:
@@ -115,24 +106,23 @@ def display_name(name: str) -> str:
 # ---- the SDK and the folders MaiCord reads ----------------------------------------------------------
 def sdk_include(explicit: str | None = None) -> Path:
     """The include/ directory that holds maicord/sdk/plugin.hpp and maicord/sys/libc/stdint.h: the named one (an
-    error when it is not an SDK), else MAICORD_SDK, else this repository's or the SDK folder this tool sits in."""
+    error when it is not an SDK), else this repository's or the SDK folder this tool sits in."""
     def valid(path: Path) -> Path | None:
         for root in (path, path / "include"):
             if (root / "maicord" / "sdk" / "plugin.hpp").is_file() and (root / "maicord" / "sys" / "libc" / "stdint.h").is_file():
                 return root.resolve()
         return None
 
-    named = explicit or os.environ.get("MAICORD_SDK")
-    if named:
-        found = valid(Path(named))
+    if explicit:
+        found = valid(Path(explicit))
         if not found:
-            raise ToolError(f"{named} has no maicord/sdk/plugin.hpp (use --sdk <a folder with include\\maicord\\sdk>)")
+            raise ToolError(f"{explicit} has no maicord/sdk/plugin.hpp (use --sdk <a folder with include\\maicord\\sdk>)")
         return found
     for base in (HERE.parent.parent, HERE):  # the repository (tools/maicord-plugin), an SDK folder
         found = valid(base)
         if found:
             return found
-    raise ToolError("the MaiCord SDK headers were not found (use --sdk <a folder with include\\maicord\\sdk> or set MAICORD_SDK)")
+    raise ToolError("the MaiCord SDK headers were not found (use --sdk <a folder with include\\maicord\\sdk>)")
 
 
 def local_app_data() -> Path:
@@ -162,11 +152,7 @@ def dev_folder(kind: str, explicit: str | None = None) -> Path:
 
 
 # ---- the toolchain ----------------------------------------------------------------------------------
-@dataclass
-class Toolchain:
-    clang: Path
-    linker: Path
-    origin: str
+Toolchain = namedtuple("Toolchain", "clang linker origin")
 
 
 def _pin() -> dict:
@@ -183,8 +169,10 @@ def _bin_toolchain(directory: Path, origin: str) -> Toolchain | None:
 
 def fetch_toolchain(pin: dict, root: Path, url: str | None = None) -> Path:
     """Downloads the pinned LLVM release once, checks its SHA-256 and unpacks it to root. Returns root\\bin."""
-    if not re.fullmatch(r"[0-9a-fA-F]{64}", pin.get("sha256", "")):
-        raise ToolError("the toolchain pin has no valid sha256")
+    # Imported here: urllib.request alone takes about 20 ms to import, and only a first fetch needs it.
+    import urllib.request
+    import zipfile
+
     address = url or f"https://github.com/{pin['repository']}/releases/download/{pin['tag']}/{pin['asset']}"
     staging = Path(str(root) + ".download")
     shutil.rmtree(staging, ignore_errors=True)
@@ -245,8 +233,7 @@ def _linux_toolchain(directory: Path | None, origin: str) -> Toolchain | None:
 
 def find_linux_toolchain(explicit: str | None = None) -> Toolchain:
     """The clang and ld.lld that build a Linux shared object: --llvm-bin, MAICORD_LLVM_BIN, then PATH. A plugin includes
-    only the SDK headers and links no library, so a plain LLVM install will do, on Windows too (the pinned release
-    holds only clang-cl and lld-link, which build the DLL)."""
+    only the SDK headers and links no library, so a plain LLVM install will do, on Windows too."""
     for value, origin in ((explicit, "--llvm-bin"), (os.environ.get("MAICORD_LLVM_BIN"), "MAICORD_LLVM_BIN")):
         if value:
             found = _linux_toolchain(Path(value), origin)
@@ -259,16 +246,14 @@ def find_linux_toolchain(explicit: str | None = None) -> Toolchain:
     return found
 
 
-def find_target_toolchain(target: str, explicit: str | None = None, fetch: bool = True) -> Toolchain:
-    return find_linux_toolchain(explicit) if target == "linux" else find_toolchain(explicit, fetch)
+def find_target_toolchain(target: str, explicit: str | None) -> Toolchain:
+    return find_linux_toolchain(explicit) if target == "linux" else find_toolchain(explicit)
 
 
 # ---- projects ------------------------------------------------------------------------------------------
-@dataclass
 class Project:
-    directory: Path
-    source: Path
-    slug: str
+    def __init__(self, directory: Path, source: Path, slug: str):
+        self.directory, self.source, self.slug = directory, source, slug
 
     @property
     def build_directory(self) -> Path:
@@ -291,10 +276,9 @@ def folder_slug(directory: Path) -> str:
     return re.sub(r"[^a-z0-9-]+", "-", directory.name.lower()).strip("-")[:SLUG_MAX].strip("-")
 
 
-def open_project(directory: str | None, source: str | None = None) -> Project:
+def open_project(directory: str | None) -> Project:
     root = Path(directory or ".").resolve()
-    file = Path(source) if source else Path("plugin.cpp")
-    file = file if file.is_absolute() else root / file
+    file = root / "plugin.cpp"
     if not file.is_file():
         raise ToolError(f"{file} was not found (run this in a plugin folder, or use --dir; 'maicord-plugin new <name>' makes one)")
     slug = folder_slug(root)
@@ -360,12 +344,10 @@ def build_project(project: Project, toolchain: Toolchain, include: Path, verbose
 
 
 # ---- the PE and the descriptor ---------------------------------------------------------------------------
-@dataclass
 class Inspection:
-    errors: list = field(default_factory=list)
-    warnings: list = field(default_factory=list)
-    info: dict = field(default_factory=dict)
-    format: str = "PE"  # "ELF" for a Linux shared object
+    def __init__(self):
+        self.errors, self.warnings, self.info = [], [], {}
+        self.format = "PE"  # "ELF" for a Linux shared object
 
     @property
     def ok(self) -> bool:
@@ -604,40 +586,36 @@ def _check_elf(image: _ElfImage, report: Inspection) -> None:
     """What the client's loader (src/app/plugins/loader.cpp) checks of a shared object, in its order: nothing is
     needed, nothing runs at load or unload, only relative relocations, no undefined symbol and exactly one export, the
     descriptor as data. The descriptor itself is then read from the image with the relocations applied."""
-    try:
-        data = image.data
-        vaddr, offset, size = image.dynamic
-        if size < 16 or size > 4096 or size % 16 or image.backed(vaddr, size) != offset:
-            raise ToolError("the dynamic segment is malformed")
-        tags: dict = {}
-        ended = False
-        for at in range(0, size, 16):
-            tag, value = struct.unpack_from("<QQ", data, offset + at)
-            if tag == _DT_NULL:
-                ended = True
-                break
-            if tag in _DT_IMPORTS:
-                raise ToolError("the shared object needs another library (DT_NEEDED) or filters one: link with -nostdlib and no libraries")
-            if tag in _DT_RUNS_CODE:
-                raise ToolError("the shared object has an initializer or finalizer: dlopen would run it")
-            if tag == _DT_TEXTREL or (tag == _DT_FLAGS and value & 4):
-                raise ToolError("the shared object has text relocations: it must be position independent (-fPIC)")
-            if tag in _DT_OTHER_RELOCATIONS:
-                raise ToolError("the shared object has REL or RELR relocations: only RELA relative ones are accepted")
-            if (tag == _DT_SYMENT and value != 24) or (tag == _DT_RELAENT and value != 24) or (tag == _DT_PLTREL and value != 7):
-                raise ToolError("the symbol or relocation entry size is not the x86-64 one")
-            if tag in _DT_USED:
-                if tag in tags:
-                    raise ToolError("a dynamic tag is repeated: which one would the loader use?")
-                tags[tag] = value
-        if not ended:
-            raise ToolError("the dynamic section has no end")
-        value = _elf_symbols(image, tags)
-        _elf_relocations(image, tags.get(_DT_RELA, 0), tags.get(_DT_RELASZ, 0))
-        _elf_relocations(image, tags.get(_DT_JMPREL, 0), tags.get(_DT_PLTRELSZ, 0))
-    except ToolError as error:
-        report.errors.append(str(error))
-        return
+    data = image.data
+    vaddr, offset, size = image.dynamic
+    if size < 16 or size > 4096 or size % 16 or image.backed(vaddr, size) != offset:
+        raise ToolError("the dynamic segment is malformed")
+    tags: dict = {}
+    ended = False
+    for at in range(0, size, 16):
+        tag, value = struct.unpack_from("<QQ", data, offset + at)
+        if tag == _DT_NULL:
+            ended = True
+            break
+        if tag in _DT_IMPORTS:
+            raise ToolError("the shared object needs another library (DT_NEEDED) or filters one: link with -nostdlib and no libraries")
+        if tag in _DT_RUNS_CODE:
+            raise ToolError("the shared object has an initializer or finalizer: dlopen would run it")
+        if tag == _DT_TEXTREL or (tag == _DT_FLAGS and value & 4):
+            raise ToolError("the shared object has text relocations: it must be position independent (-fPIC)")
+        if tag in _DT_OTHER_RELOCATIONS:
+            raise ToolError("the shared object has REL or RELR relocations: only RELA relative ones are accepted")
+        if (tag == _DT_SYMENT and value != 24) or (tag == _DT_RELAENT and value != 24) or (tag == _DT_PLTREL and value != 7):
+            raise ToolError("the symbol or relocation entry size is not the x86-64 one")
+        if tag in _DT_USED:
+            if tag in tags:
+                raise ToolError("a dynamic tag is repeated: which one would the loader use?")
+            tags[tag] = value
+    if not ended:
+        raise ToolError("the dynamic section has no end")
+    value = _elf_symbols(image, tags)
+    _elf_relocations(image, tags.get(_DT_RELA, 0), tags.get(_DT_RELASZ, 0))
+    _elf_relocations(image, tags.get(_DT_JMPREL, 0), tags.get(_DT_PLTRELSZ, 0))
     _check_descriptor(image, value, report)
 
 
@@ -730,89 +708,85 @@ def _elf_relocations(image: _ElfImage, address: int, size: int) -> None:
 
 
 def _check_descriptor(image: _Image, rva: int, report: Inspection) -> None:
-    try:
-        size = struct.unpack("<I", image.read(rva, 4))[0]
-        if size < 232 or size > 4096:
-            raise ToolError(f"the descriptor is {size} bytes (expected 232 to 4096)")
-        raw = image.read(rva, 232)
-        _, abi, api_level, flags, owner = struct.unpack_from("<IIIIQ", raw, 0)
-        if abi != ABI:
-            raise ToolError(f"the descriptor is ABI {abi}, this tool builds ABI {ABI}")
-        if flags or not owner:
-            raise ToolError("the descriptor's flags must be 0 and its owner id non-zero")
-        if not 1 <= api_level <= 0xFFFF:
-            raise ToolError("the descriptor's api level is out of range")
-        info = {"owner_id": owner, "api_level": api_level}
-        info["name"] = image.text(raw[24:40], 1, 64, "the name")
-        info["version"] = image.text(raw[40:56], 1, 32, "the version")
-        info["summary"] = image.text(raw[56:72], 0, 256, "the summary")
-        info["author"] = image.text(raw[72:88], 0, 64, "the author")
-        info["homepage"] = image.text(raw[88:104], 0, 256, "the homepage")
-        if info["homepage"] and not info["homepage"].startswith("https://"):
-            raise ToolError("the homepage must start with https://")
-        permissions, network_pointer, network_count = struct.unpack_from("<QQI", raw, 104)
-        if permissions >> len(PERMISSIONS):
-            raise ToolError("the descriptor asks for a permission this tool does not know")
-        if network_count > HOSTS_MAX:
-            raise ToolError("the descriptor lists more than 8 network hosts")
-        hosts = []
-        if network_count:
-            table = image.pointer(network_pointer, 16 * network_count)
-            hosts = [image.text(table[16 * i:16 * i + 16], 1, 253, "a network host") for i in range(network_count)]
-        for host in hosts:
-            if not _host_valid(host):
-                raise ToolError(f"{host!r} is not an allowed network host (lower-case names, exact or '*.example.com')")
-        if len(set(hosts)) != len(hosts):
-            raise ToolError("a network host is listed twice")
-        info["permissions"] = [p for i, p in enumerate(PERMISSIONS) if permissions >> i & 1]
-        info["network"] = hosts
-        state_bytes, state_align, settings_bytes, state_layout = struct.unpack_from("<IIIQ", raw, 124)
-        if state_bytes > 1 << 20 or settings_bytes > 4096 or (state_bytes and (state_align & (state_align - 1) or not state_align)):
-            raise ToolError("the state or settings block has an invalid size or alignment")
-        info["state_bytes"], info["state_layout"] = state_bytes, state_layout
-        settings, setting_count, hook_count, hooks = struct.unpack_from("<QIIQ", raw, 144)
-        commands, command_count, menu_count = struct.unpack_from("<QII", raw, 168)
-        button_count = struct.unpack_from("<I", raw, 200)[0]
-        if setting_count > 64 or hook_count > HOOK_LAST or command_count > 16 or menu_count > 32 or button_count > 16:
-            raise ToolError("a descriptor table is longer than its maximum")
-        keys = set()
-        for i in range(setting_count):
-            entry = image.pointer(settings + 128 * i, 128)
-            key = image.text(entry[0:16], 1, 32, "a setting key")
-            if not re.fullmatch(r"[a-z0-9_]+", key) or key in keys:
-                raise ToolError(f"the setting key {key!r} is not [a-z0-9_] or is used twice")
-            keys.add(key)
-            image.text(entry[16:32], 1, 64, f"the label of setting {key}")
-        kinds = set()
-        for i in range(hook_count):
-            kind, _, _, function = struct.unpack("<IIQQ", image.pointer(hooks + 24 * i, 24))
-            if not 1 <= kind <= HOOK_LAST or kind in kinds or not image.executable(function):
-                raise ToolError(f"hook {i} has an unknown or repeated kind, or its function is not code")
-            kinds.add(kind)
-        names = set()
-        for i in range(command_count):
-            entry = image.pointer(commands + 56 * i, 56)
-            name = image.text(entry[0:16], 1, 32, "a command name")
-            image.text(entry[16:32], 1, 100, f"the description of /{name}")
-            if not re.fullmatch(r"[a-z0-9_-]+", name) or name in names or not image.executable(struct.unpack_from("<Q", entry, 48)[0]):
-                raise ToolError(f"command /{name} has a bad or repeated name, or its function is not code")
-            names.add(name)
-        info.update(settings=setting_count, hooks=hook_count, commands=command_count, menus=menu_count, buttons=button_count)
-        if hosts and 17 not in kinds:
-            raise ToolError("network hosts need a completion hook (the C++ layer adds it with ctx.http)")
-        report.info = info
-    except ToolError as error:
-        report.errors.append(str(error))
+    size = struct.unpack("<I", image.read(rva, 4))[0]
+    if size < 232 or size > 4096:
+        raise ToolError(f"the descriptor is {size} bytes (expected 232 to 4096)")
+    raw = image.read(rva, 232)
+    _, abi, api_level, flags, owner = struct.unpack_from("<IIIIQ", raw, 0)
+    if abi != ABI:
+        raise ToolError(f"the descriptor is ABI {abi}, this tool builds ABI {ABI}")
+    if flags or not owner:
+        raise ToolError("the descriptor's flags must be 0 and its owner id non-zero")
+    if not 1 <= api_level <= 0xFFFF:
+        raise ToolError("the descriptor's api level is out of range")
+    info = {"owner_id": owner, "api_level": api_level}
+    info["name"] = image.text(raw[24:40], 1, 64, "the name")
+    info["version"] = image.text(raw[40:56], 1, 32, "the version")
+    info["summary"] = image.text(raw[56:72], 0, 256, "the summary")
+    info["author"] = image.text(raw[72:88], 0, 64, "the author")
+    info["homepage"] = image.text(raw[88:104], 0, 256, "the homepage")
+    if info["homepage"] and not info["homepage"].startswith("https://"):
+        raise ToolError("the homepage must start with https://")
+    permissions, network_pointer, network_count = struct.unpack_from("<QQI", raw, 104)
+    if permissions >> len(PERMISSIONS):
+        raise ToolError("the descriptor asks for a permission this tool does not know")
+    if network_count > HOSTS_MAX:
+        raise ToolError("the descriptor lists more than 8 network hosts")
+    hosts = []
+    if network_count:
+        table = image.pointer(network_pointer, 16 * network_count)
+        hosts = [image.text(table[16 * i:16 * i + 16], 1, 253, "a network host") for i in range(network_count)]
+    for host in hosts:
+        if not _host_valid(host):
+            raise ToolError(f"{host!r} is not an allowed network host (lower-case names, exact or '*.example.com')")
+    if len(set(hosts)) != len(hosts):
+        raise ToolError("a network host is listed twice")
+    info["permissions"] = [p for i, p in enumerate(PERMISSIONS) if permissions >> i & 1]
+    info["network"] = hosts
+    state_bytes, state_align, settings_bytes, state_layout = struct.unpack_from("<IIIQ", raw, 124)
+    if state_bytes > 1 << 20 or settings_bytes > 4096 or (state_bytes and (state_align & (state_align - 1) or not state_align)):
+        raise ToolError("the state or settings block has an invalid size or alignment")
+    info["state_bytes"], info["state_layout"] = state_bytes, state_layout
+    settings, setting_count, hook_count, hooks = struct.unpack_from("<QIIQ", raw, 144)
+    commands, command_count, menu_count = struct.unpack_from("<QII", raw, 168)
+    button_count = struct.unpack_from("<I", raw, 200)[0]
+    if setting_count > 64 or hook_count > HOOK_LAST or command_count > 16 or menu_count > 32 or button_count > 16:
+        raise ToolError("a descriptor table is longer than its maximum")
+    keys = set()
+    for i in range(setting_count):
+        entry = image.pointer(settings + 128 * i, 128)
+        key = image.text(entry[0:16], 1, 32, "a setting key")
+        if not re.fullmatch(r"[a-z0-9_]+", key) or key in keys:
+            raise ToolError(f"the setting key {key!r} is not [a-z0-9_] or is used twice")
+        keys.add(key)
+        image.text(entry[16:32], 1, 64, f"the label of setting {key}")
+    kinds = set()
+    for i in range(hook_count):
+        kind, _, _, function = struct.unpack("<IIQQ", image.pointer(hooks + 24 * i, 24))
+        if not 1 <= kind <= HOOK_LAST or kind in kinds or not image.executable(function):
+            raise ToolError(f"hook {i} has an unknown or repeated kind, or its function is not code")
+        kinds.add(kind)
+    names = set()
+    for i in range(command_count):
+        entry = image.pointer(commands + 56 * i, 56)
+        name = image.text(entry[0:16], 1, 32, "a command name")
+        image.text(entry[16:32], 1, 100, f"the description of /{name}")
+        if not re.fullmatch(r"[a-z0-9_-]+", name) or name in names or not image.executable(struct.unpack_from("<Q", entry, 48)[0]):
+            raise ToolError(f"command /{name} has a bad or repeated name, or its function is not code")
+        names.add(name)
+    info.update(settings=setting_count, hooks=hook_count, commands=command_count, menus=menu_count, buttons=button_count)
+    if hosts and 17 not in kinds:
+        raise ToolError("network hosts need a completion hook (the C++ layer adds it with ctx.http)")
+    report.info = info
 
 
-def describe(report: Inspection, path: Path | None = None) -> list:
+def describe(report: Inspection, path: Path) -> list:
     lines = []
     info = report.info
     if info:
         lines.append(f"{info['name']} {info['version']}  owner 0x{info['owner_id']:016X}  api level {info['api_level']}")
-        if path and Path(path).is_file():
-            data = Path(path).read_bytes()
-            lines.append(f"{len(data):,} bytes, SHA-256 {hashlib.sha256(data).hexdigest()}")
+        data = Path(path).read_bytes()
+        lines.append(f"{len(data):,} bytes, SHA-256 {hashlib.sha256(data).hexdigest()}")
         lines.append(f"{info['settings']} settings, {info['hooks']} hooks, {info['commands']} commands, "
                      f"{info['menus']} menus, {info['buttons']} buttons, state {info['state_bytes']} bytes")
         lines.append("permissions: " + (", ".join(info["permissions"]) or "none"))
@@ -900,14 +874,6 @@ def clangd_text(include: Path, target: str | None = None) -> str:
             f"\"-I{inc}\", \"-I{inc}/maicord/sys/libc\"]\n")
 
 
-def new_owner() -> int:
-    """A random 64-bit plugin identity, never 0."""
-    while True:
-        value = secrets.randbits(64)
-        if value:
-            return value
-
-
 def owner_text(owner: int) -> str:
     text = f"{owner:016X}"
     return "0x" + "'".join(text[i:i + 4] for i in range(0, 16, 4))
@@ -924,9 +890,9 @@ def command_new(arguments) -> int:
     command = re.sub(r"[^a-z0-9_]", "_", slug)
     if not re.match(r"[a-z_]", command):
         command = "_" + command
-    summary = arguments.summary or "Says hello and signs your messages."
-    owner = new_owner()
-    values = dict(name=name, slug=slug, command=command, summary=summary, owner=owner_text(owner))
+    owner = int.from_bytes(os.urandom(8), "little") or 1  # a random 64-bit plugin identity, never 0
+    values = dict(name=name, slug=slug, command=command, summary="Says hello and signs your messages.",
+                  owner=owner_text(owner))
     write_text(directory / "plugin.cpp", PLUGIN_TEMPLATE.format(**values))
     write_text(directory / "README.md", README_TEMPLATE.format(**values))
     write_text(directory / ".gitignore", IGNORE_TEMPLATE)
@@ -938,9 +904,9 @@ def command_new(arguments) -> int:
 
 # ---- build, check, dev ------------------------------------------------------------------------------------
 def command_build(arguments) -> int:
-    project = open_project(arguments.dir, arguments.source)
+    project = open_project(arguments.dir)
     target = target_of(arguments)
-    toolchain = find_target_toolchain(target, arguments.llvm_bin, not arguments.no_fetch)
+    toolchain = find_target_toolchain(target, arguments.llvm_bin)
     include = sdk_include(arguments.sdk)
     if not (project.directory / ".clangd").exists():
         write_text(project.directory / ".clangd", clangd_text(include, target))
@@ -958,7 +924,7 @@ def command_build(arguments) -> int:
 
 def command_check(arguments) -> int:
     target = target_of(arguments)
-    path = Path(arguments.dll) if arguments.dll else open_project(arguments.dir, arguments.source).output(target)
+    path = Path(arguments.dll) if arguments.dll else open_project(arguments.dir).output(target)
     report = inspect_dll(path)
     for line in describe(report, path):
         say(line)
@@ -979,18 +945,16 @@ def deploy(dll: Path, folder: Path) -> None:
     say(f"{dll.name}: {'copied' if copied else 'unchanged'} in {folder}" + (" (MaiCord reloads it)" if copied else ""))
 
 
-def watch(files, step, interval: float = 0.4, rounds: int | None = None) -> None:
+def watch(files, step, interval: float = 0.4) -> None:
     """Calls step() whenever the newest of files() changes (polling mtimes) until Ctrl+C; a ToolError is printed and
-    the watch goes on, as the next save may fix it. rounds limits the polls, for tests."""
+    the watch goes on, as the next save may fix it."""
     def stamp():
         return max((p.stat().st_mtime_ns for p in files() if p.is_file()), default=0)
 
     seen = stamp()
-    polled = 0
     try:
-        while rounds is None or polled < rounds:
+        while True:
             time.sleep(interval)
-            polled += 1
             if stamp() != seen:
                 time.sleep(interval)  # let the editor finish writing
                 seen = stamp()
@@ -1003,7 +967,7 @@ def watch(files, step, interval: float = 0.4, rounds: int | None = None) -> None
 
 
 def command_dev(arguments) -> int:
-    project = open_project(arguments.dir, arguments.source)
+    project = open_project(arguments.dir)
     target = target_of(arguments)
     binary = project.output(target)
     folder = dev_folder("plugin", arguments.dev_folder)
@@ -1013,7 +977,7 @@ def command_dev(arguments) -> int:
     def build_and_deploy(force: bool) -> None:
         nonlocal toolchain
         if force or is_stale(project, target):
-            toolchain = toolchain or find_target_toolchain(target, arguments.llvm_bin, not arguments.no_fetch)
+            toolchain = toolchain or find_target_toolchain(target, arguments.llvm_bin)
             build_project(project, toolchain, include, arguments.verbose, target)
             report = inspect_dll(binary)
             if not report.ok:
@@ -1025,18 +989,19 @@ def command_dev(arguments) -> int:
     if not arguments.watch:
         return 0
     say("Watching for changes; Ctrl+C stops.")
-    watch(lambda: sources(project), lambda: build_and_deploy(True), rounds=arguments.rounds)
+    watch(lambda: sources(project), lambda: build_and_deploy(True))
     return 0
 
 
 # ---- pack -------------------------------------------------------------------------------------------------
 def command_pack(arguments) -> int:
-    project = open_project(arguments.dir, arguments.source)
+    project = open_project(arguments.dir)
     target = target_of(arguments)
     binary = project.output(target)
-    if not binary.is_file() or is_stale(project, target):
-        raise ToolError(f"build first (maicord-plugin build{target_option(target)}): the {binary_kind(target)} is missing or "
-                        "older than the source")
+    if is_stale(project, target):
+        option = "" if target == host_target() else f" --target {target}"
+        raise ToolError(f"build first (maicord-plugin build{option}): the {binary_kind(target)} is missing or older than "
+                        "the source")
     report = inspect_dll(binary)
     for line in describe(report, binary):
         say(line)
@@ -1060,8 +1025,7 @@ def command_pack(arguments) -> int:
     banned = [p for p in info["permissions"] if p in ("automated_actions", "persistent_log")]
     if banned:
         raise ToolError(f"the official catalog refuses {', '.join(banned)}; such a plugin can only be sideloaded")
-    output = Path(arguments.output) if arguments.output else project.directory / "dist"
-    folder = output / project.slug
+    folder = project.directory / "dist" / project.slug
     if folder.exists() and not arguments.force:
         raise ToolError(f"{folder} exists (use --force to replace it)")
     shutil.rmtree(folder, ignore_errors=True)

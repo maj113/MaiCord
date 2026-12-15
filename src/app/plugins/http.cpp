@@ -29,7 +29,7 @@ Utf8View pattern_base(const Utf8View& pattern) noexcept {
                : pattern;
 }
 
-} // namespace
+}
 
 bool plugin_network_host_denied(Utf8View host) noexcept {
     for (NameList list{kDeniedDomains}; list; list.next()) {
@@ -59,16 +59,21 @@ bool plugin_network_pattern_matches(const Utf8View& pattern, const Utf8View& hos
 }
 
 bool plugin_network_hosts_valid(const mc_str* hosts, u32 count, bool has_completion_hook) noexcept {
-    if (!count) return !hosts;
-    if (!hosts || count > MC_NETWORK_HOSTS_MAX || !has_completion_hook) return false;
+    if (count && !has_completion_hook) return false;
     for (u32 i = 0; i < count; ++i) {
-        if (!hosts[i].data || !plugin_network_pattern_valid({hosts[i].data, hosts[i].bytes})) return false;
+        if (!plugin_network_pattern_valid({hosts[i].data, hosts[i].bytes})) return false;
         for (u32 j = 0; j < i; ++j)
             if (utf8_equal({hosts[i].data, hosts[i].bytes}, {hosts[j].data, hosts[j].bytes})) return false;
     }
     return true;
 }
 
+#if defined(__ANDROID__)
+// Android loads no plugin (src/app/plugins/android/absent.cpp), so no plugin request is made: the host checks above
+// stay for the catalog's index (catalog_index.cpp), the request worker is not built.
+HANDLE plugin_http_notification(PluginRuntime*) noexcept { return nullptr; }
+u32 plugin_http_deliver(PluginRuntime*) noexcept { return 0; }
+#else
 namespace {
 
 constexpr u32 kSlots = 8;
@@ -94,7 +99,6 @@ struct Slot {
     u32 generation;
     u64 owner_id, tag, gesture_until_ms;
     u32 max_response, body_bytes;
-    // The result.
     u32 error, status;
     u8* response;
     u32 response_reserved, response_committed, response_used;
@@ -107,15 +111,15 @@ struct Slot {
     u8 body[MC_HTTP_BODY_MAX];
 };
 
-}  // namespace
+}
 
 struct PluginHttp {
     SrwLock lock;
     Thread* thread;
     Waitable notify;
-    // The HTTPS transport a request is using, so that close can cancel it.
-    UpdateHttpsTransport* volatile active;
-    volatile Atomic32 stopping;
+    // Guarded by lock: the HTTPS transport a request is using, so that close can cancel it, and close's stop.
+    UpdateHttpsTransport* active;
+    bool stopping;
     // Set, under the lock, when a slot becomes done. The UI thread clears it before it looks at the slots.
     volatile Atomic32 done;
     // Guarded by lock: a worker thread is alive and will look for queued slots before it exits.
@@ -125,9 +129,7 @@ struct PluginHttp {
 
 namespace {
 
-u32 align_page(u32 bytes) noexcept {
-    return (bytes + 4095u) & ~4095u;
-}
+u32 align_page(u32 bytes) noexcept { return align_up(bytes, 4096u); }
 
 void release_response(Slot& slot) noexcept {
     if (slot.response) pages_release(slot.response);
@@ -135,8 +137,8 @@ void release_response(Slot& slot) noexcept {
     slot.response_reserved = slot.response_committed = slot.response_used = 0;
 }
 
-PluginHttp* http_of(PluginRuntime* runtime, bool create) noexcept {
-    if (runtime->http || !create) return runtime->http;
+PluginHttp* http_of(PluginRuntime* runtime) noexcept {
+    if (runtime->http) return runtime->http;
     auto* http = commit_pages<PluginHttp>();
     if (!http) return nullptr;
     http->notify = event_create(false, false);
@@ -147,8 +149,6 @@ PluginHttp* http_of(PluginRuntime* runtime, bool create) noexcept {
     runtime->http = http;
     return http;
 }
-
-// Validation (UI thread).
 
 // An absolute https URL -> the request location. No userinfo, port or fragment: the host must be a DNS
 // name and the target made of path and query characters.
@@ -219,7 +219,6 @@ bool sink(void* context, ConstSlice<u8> bytes) noexcept {
     }
     const u32 need = slot.response_used + bytes.count;
     if (need > slot.response_committed) {
-        // Commit in steps so a small response stays small.
         u32 target = slot.response_committed + 64 * 1024;
         if (target < need) target = need;
         target = align_page(target);
@@ -314,7 +313,7 @@ void run(Slot& slot, UpdateHttpsTransport* https) noexcept {
 Slot* take(PluginHttp* http, bool leave) noexcept {
     Slot* slot = nullptr;
     AcquireSRWLockExclusive(http->lock.native());
-    if (!read_acquire(&http->stopping)) {
+    if (!http->stopping) {
         for (u32 i = 0; i < kSlots && !slot; ++i)
             if (http->slots[i].state == State::queued) slot = &http->slots[i];
     }
@@ -339,7 +338,6 @@ u32 worker_main(void* parameter) noexcept {
     for (;;) {
         Slot* slot = take(http, false);
         if (!slot) {
-            // Idle: give the network stack back, then look once more before leaving.
             release_https();
             slot = take(http, true);
             if (!slot) break;
@@ -381,7 +379,7 @@ bool ensure_worker(PluginHttp* http) noexcept {
     return http->thread != nullptr;
 }
 
-}  // namespace
+}
 
 mc_status plugin_http_submit(PluginBinding* binding, const mc_http_request& request, u64 tag) noexcept {
     if (!(binding->permissions & MC_PERM_NETWORK)) return MC_E_DENIED;
@@ -396,7 +394,6 @@ mc_status plugin_http_submit(PluginBinding* binding, const mc_http_request& requ
         return MC_E_INVALID;
     const Utf8View host{location.origin, location.origin_bytes};
 
-    // The hosts the user approved, and whether this request's host is one of them.
     const mc_descriptor& descriptor = *binding->image.descriptor;
     bool allowed = false;
     for (u32 i = 0; i < descriptor.network_count; ++i) {
@@ -413,7 +410,7 @@ mc_status plugin_http_submit(PluginBinding* binding, const mc_http_request& requ
     }
     if (binding->http_window_count >= MC_HTTP_REQUESTS_PER_MINUTE) return MC_E_RATE_LIMITED;
 
-    PluginHttp* http = http_of(runtime, true);
+    PluginHttp* http = http_of(runtime);
     if (!http) return MC_E_BUSY;
     // Only the UI thread takes a free slot, so it stays ours until it is queued below.
     Slot* slot = nullptr;
@@ -472,14 +469,13 @@ u32 plugin_http_deliver(PluginRuntime* runtime) noexcept {
     if (!http || !read_acquire(&http->done)) return 0;
     write_release(&http->done, 0);
     u32 delivered = 0;
-    for (u32 i = 0; i < kSlots; ++i) {
-        Slot& slot = http->slots[i];
-        AcquireSRWLockShared(http->lock.native());
-        const bool done = slot.state == State::done;
-        ReleaseSRWLockShared(http->lock.native());
-        if (!done) continue;
-        // Leave the slot before the plugin runs: its handler may start the next request.
+    for (Slot& slot : http->slots) {
+        // One look under the lock; a done slot is left before the plugin runs: its handler may start the next request.
         AcquireSRWLockExclusive(http->lock.native());
+        if (slot.state != State::done) {
+            ReleaseSRWLockExclusive(http->lock.native());
+            continue;
+        }
         const u64 owner = slot.owner_id, tag = slot.tag, gesture_until = slot.gesture_until_ms;
         const u32 generation = slot.generation, error = slot.error, status = slot.status;
         const bool discard = slot.discard;
@@ -537,8 +533,8 @@ void plugin_http_cancel(PluginRuntime* runtime, const PluginBinding* binding, bo
 void plugin_http_close(PluginRuntime* runtime) noexcept {
     PluginHttp* http = runtime->http;
     if (!http) return;
-    InterlockedExchange(&http->stopping, 1);
     AcquireSRWLockExclusive(http->lock.native());
+    http->stopping = true;
     if (UpdateHttpsTransport* https = http->active) plugin_http_network_cancel(https);
     ReleaseSRWLockExclusive(http->lock.native());
     if (http->thread && !thread_wait(http->thread, kStopWaitMilliseconds)) return;
@@ -550,4 +546,5 @@ void plugin_http_close(PluginRuntime* runtime) noexcept {
     pages_release(http);
 }
 
-} // namespace maicord
+#endif
+}

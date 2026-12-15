@@ -17,16 +17,14 @@
 #include "maicord/gpu/glsl_shader.hpp"
 #include "maicord/os/file.hpp"
 #include "../../gpu/capture_io.hpp"
-#include "../../support/test_output.hpp"
+#include "../../support/test_check.hpp"
 #include "catalog_signing.hpp"
 
 namespace maicord {
 
 // The index reader asks the plugin runtime (src/app/plugins/http.cpp, which this test does not link) whether a plugin's
 // network host is acceptable; no effect lists one, so nothing here is asked.
-bool plugin_network_pattern_valid(const Utf8View&) noexcept {
-    return false;
-}
+bool plugin_network_pattern_valid(const Utf8View&) noexcept { return false; }
 
 namespace {
 using namespace catalog_fixture;
@@ -55,7 +53,6 @@ Embedded g_embedded[]{{{k_aurora_package, sizeof(k_aurora_package)}, {}},
                       {{k_film_grain_package, sizeof(k_film_grain_package)}, {}},
                       {{k_silk_waves_package, sizeof(k_silk_waves_package)}, {}}};
 
-u32 g_failures;
 SigningKey g_key;
 CatalogIndex g_index;
 u32 g_scratch[kCatalogIndexStructuralCapacity];
@@ -65,15 +62,8 @@ u8 g_download[kMcfxMaximumBytes];
 u8 g_plain[kMcfxMaximumBytes];
 wchar_t g_root[512];
 
-void check(bool valid, const char* label) noexcept {
-    test_check(&g_failures, valid, label);
-}
+bool same_digest(const u8* left, const u8* right) noexcept { return bytes_equal(left, right, 32); }
 
-bool same_digest(const u8* left, const u8* right) noexcept {
-    return bytes_equal(left, right, 32);
-}
-
-// What the client downloads for a listed file: `bytes` of it, or an empty slice.
 struct Source {
     const char* directory; // nullptr: the embedded packages
     ConstSlice<u8> fetch(const CatalogBlob& blob) const noexcept {
@@ -95,8 +85,7 @@ struct Source {
         for (const char* c = ".mcfx"; *c; ++c) path[at++] = static_cast<wchar_t>(*c);
         path[at] = 0;
         const FileHandle file = file_open(path, {FileAccess::read, FileCreate::existing, kFileShareRead, 0});
-        if (file == INVALID_HANDLE_VALUE)
-            return {};
+        if (file == INVALID_HANDLE_VALUE) return {};
         u32 read = 0;
         const bool ok = file_read(file, g_download, sizeof(g_download), &read);
         file_close(file);
@@ -127,8 +116,7 @@ u32 strip_glsl(ConstSlice<u8> package, u8* out) noexcept {
         if (type == 1) manifest_offset = offset;
         if (type == 10) glsl_offset = offset;
     }
-    if (!glsl_offset || !manifest_offset || count < 2)
-        return 0;
+    if (!glsl_offset || !manifest_offset || count < 2) return 0;
     const u32 rows = 16 + 16 * (count - 1);
     copy_bytes(out, package.data, rows);
     out[6] = static_cast<u8>(count - 1);
@@ -150,13 +138,11 @@ u32 strip_glsl(ConstSlice<u8> package, u8* out) noexcept {
     return 0;
 }
 
-// Lists the effects of `index` and takes each through download, parse, install and removal.
 void list_and_install(const CatalogIndex& index, const Source& source, u32 expected_effects, const char* where) noexcept {
     u32 effects = 0, installed = 0;
     for (u32 i = 0; i < index.item_count; ++i) {
         const CatalogItem& item = index.items[i];
-        if (item.kind != CatalogKind::effect)
-            continue;
+        if (item.kind != CatalogKind::effect) continue;
         ++effects;
         const Utf8View slug = catalog_text(index, item.slug);
         // The client shows an effect above its own interface as needing a newer MaiCord (catalog_service.cpp).
@@ -167,25 +153,21 @@ void list_and_install(const CatalogIndex& index, const Source& source, u32 expec
         u8 actual[32]{};
         check(file.count == version.file.bytes && g_key.digest(file, actual) && same_digest(actual, version.file.sha256),
               "the download has the listed size and SHA-256");
-        if (!file.count)
-            continue;
+        if (!file.count) continue;
         const McfxResult parsed = mcfx_parse(file, &g_workspace);
         check(parsed.ok(), "the package parses on this system (its GLSL section is there)");
-        if (!parsed.ok())
-            continue;
+        if (!parsed.ok()) continue;
         const McfxPackage& package = g_workspace.package;
         const Utf8View listed_version = catalog_text(index, version.text);
         check(package.interface_version == item.interface_level && utf8_equal({package.slug, c_string_length(package.slug)}, slug) &&
                   utf8_equal({package.version, c_string_length(package.version)}, listed_version),
               "the package is the listed interface, slug and version");
         check(glsl_entries_valid(package), "every shader is a GLSL entry of its stage");
-        if (!file.count || file.count > sizeof(g_plain))
-            continue;
+        if (!file.count || file.count > sizeof(g_plain)) continue;
         // The same effect as index-3.json lists it: no GLSL section, a Linux client says there is no payload for it.
         const u32 plain = strip_glsl(file, g_plain);
         check(plain && mcfx_parse({g_plain, plain}, &g_workspace).error == McfxError::payload,
               "the DXBC package of index-3.json is refused on Linux (no payload for this system)");
-        // Install under the data root, read the file back, remove it.
         u8 digest[32]{};
         check(package_install(g_root, PackageLinkKind::effect, slug, file, digest) && same_digest(digest, version.file.sha256),
               "the package installs under the data root");
@@ -209,7 +191,6 @@ void list_and_install(const CatalogIndex& index, const Source& source, u32 expec
     check(effects == expected_effects && installed == effects, where);
 }
 
-// The in-memory catalog: three effects, each listed with its interface 4 package.
 void test_fixture_catalog() noexcept {
     g_document.bytes = 0;
     g_document.add("{\"format\":2,\"sequence\":7,\"issued\":").number(kNow - 60).add(",\"expires\":").number(kNow + 30 * 86400)
@@ -244,15 +225,13 @@ void test_fixture_catalog() noexcept {
 
 bool parse_key(const char* text, u32 length, P256Key* key) noexcept {
     u8 point[65]{};
-    if (length != 130)
-        return false;
+    if (length != 130) return false;
     for (u32 i = 0; i < 65; ++i) {
         u32 byte = 0;
         for (u32 k = 0; k < 2; ++k) {
             const char c = text[i * 2 + k];
             const i32 n = c >= '0' && c <= '9' ? c - '0' : c >= 'a' && c <= 'f' ? c - 'a' + 10 : c >= 'A' && c <= 'F' ? c - 'A' + 10 : -1;
-            if (n < 0)
-                return false;
+            if (n < 0) return false;
             byte = byte << 4 | static_cast<u32>(n);
         }
         point[i] = static_cast<u8>(byte);

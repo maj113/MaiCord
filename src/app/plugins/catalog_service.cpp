@@ -18,6 +18,7 @@
 #include "maicord/core/win32_kernel.hpp"
 #include "maicord/os/file.hpp"
 #include "maicord/sdk/maicord_plugin.h"
+#include "maicord/ui/plugins/render.hpp"
 #include "maicord/core/utf.hpp"
 
 namespace maicord::app_detail {
@@ -40,8 +41,8 @@ struct Operation {
     u8 slug_bytes;
     char slug[kCatalogSlugMaximumBytes];
     u32 version;     // into index->versions
-    u64 job;         // the worker job in flight
-    u8 sha256[32];   // the file being installed
+    u64 job;
+    u8 sha256[32];
     bool update;
     // A refresh replaced the build the user was reviewing: this one asks again even within the approval.
     bool reask;
@@ -52,7 +53,6 @@ struct Operation {
     u8 dev_name_bytes;
     u64 dev_started_ms;
 };
-// A DLL seen in the dev folder.
 struct DevFile {
     wchar_t name[64];
     u64 modified;
@@ -74,7 +74,6 @@ struct Service {
     u8 keys[2][65];
     u32 key_count;
     UpdateTransport transport;
-    u64 (*clock_unix)() noexcept;
     wchar_t state_path[600];
     u32 state_path_characters;
     CatalogState state;
@@ -112,7 +111,7 @@ struct Service {
 };
 Service* g;
 
-u64 now_unix() noexcept { return g->clock_unix ? g->clock_unix() : clock_unix_milliseconds() / 1000; }
+u64 now_unix() noexcept { return clock_unix_milliseconds() / 1000; }
 ConstSlice<wchar_t> base() noexcept { return {g->base, g->base_characters}; }
 bool configured() noexcept { return g->key_count != 0 && g->repository_bytes != 0; }
 void bump() noexcept { ++g->view.revision; }
@@ -139,8 +138,7 @@ u64 entry_code(const CatalogStateEntry& e) noexcept {
 
 bool ensure_worker() noexcept {
     if (g->worker) return true;
-    g->worker = catalog_worker_start({base(), {g->repository, g->repository_bytes}, {g->keys[0], g->key_count * 65u}, g->transport,
-                                      g->clock_unix});
+    g->worker = catalog_worker_start({base(), {g->repository, g->repository_bytes}, {g->keys[0], g->key_count * 65u}, g->transport});
     return g->worker;
 }
 // Stamps the job with its serial and the replay floor and queues it; the serial, or 0 when it could not be queued.
@@ -166,8 +164,12 @@ __declspec(noinline) bool check() noexcept {
     return g->check_job != 0;
 }
 
+// The open runtime; never one on a client without plugins (kUiPlugins), where nothing opens it.
+Runtime* open_runtime() noexcept {
+    return kUiPlugins && g->runtime && g->runtime->open ? g->runtime : nullptr;
+}
 __declspec(noinline) Runtime* runtime() noexcept {
-    if (g->runtime && g->runtime->open) return g->runtime;
+    if (!kUiPlugins || open_runtime()) return open_runtime();
     if (!g->runtime && !(g->runtime = commit_pages<Runtime>())) return nullptr;
     wchar_t plugins[600], data[600], ledger[600];
     const u32 plugins_characters = catalog_path(base(), L"plugins", plugins);
@@ -192,20 +194,16 @@ __declspec(noinline) Runtime* runtime() noexcept {
         plugin_call_ledger_close(&r.ledger);
         return nullptr;
     }
-    // Log lines and budget strikes reach the Developer console (which holds them only in Developer Mode).
-    r.runtime.sink_context = &r.runtime;
-    r.runtime.log = application_dev_console_log;
-    r.runtime.strike = application_dev_console_strike;
     r.open = true;
     return &r;
 }
 PluginBinding* binding_of(u64 owner) noexcept {
-    if (!g->runtime || !g->runtime->open || !owner) return nullptr;
-    PluginRuntime& r = g->runtime->runtime;
+    Runtime* live = open_runtime();
+    if (!live || !owner) return nullptr;
+    PluginRuntime& r = live->runtime;
     for (u32 i = 0; i < r.binding_count; ++i) if (r.bindings[i]->owner_id == owner) return r.bindings[i];
     return nullptr;
 }
-// The host switches of the plugin's settings page are remembered here.
 void sync_hosts(CatalogStateEntry& e) noexcept {
     if (const PluginBinding* b = binding_of(e.owner_id)) e.host_bits = static_cast<u8>(b->approved_hosts);
 }
@@ -314,8 +312,7 @@ void apply_revocations() noexcept {
         if (e.kind == CatalogKind::plugin) {
             disable(e);
             e.flags &= static_cast<u16>(~kCatalogEntryEnabled);
-        } else
-            catalog_host_package_removed(e.kind, catalog_entry_slug(e), true);
+        } else catalog_host_package_removed(e.kind, catalog_entry_slug(e), true);
         e.flags |= malicious ? kCatalogEntryRevoked : kCatalogEntryBroken;
         changed = true;
         UpdateLog(kLog, "revoked").field("kind", static_cast<u8>(e.kind)).field("severity", static_cast<u8>(severity)).write(LogLevel::warning);
@@ -360,7 +357,6 @@ void begin(CatalogAction action, CatalogKind kind, const Utf8View& slug) noexcep
     g->dev_detail_bytes = 0;
     bump();
 }
-// Developer Mode: the dev folder.
 void dev_line(DevLineKind kind, const Utf8View& text) noexcept {
     application_dev_console_add(kind, {g->op.dev_name, g->op.dev_name_bytes}, text);
 }
@@ -377,7 +373,6 @@ void dev_detail_set(const DevText& text) noexcept {
     g->dev_detail_bytes = text.used;
     copy_bytes(g->dev_detail, text.data, text.used);
 }
-// "Reloaded in 12 ms. State kept." after a rebuild replaced a running build; "Loaded" when none was running.
 void dev_reloaded(bool was_running) noexcept {
     DevText t{};
     t.add(was_running ? utf8_literal("Reloaded in ") : utf8_literal("Loaded in "));
@@ -416,7 +411,6 @@ void unload_consent_image() noexcept {
     if (g->consent_image.module) plugin_image_unload(&g->consent_image);
     reset_value(&g->consent);
 }
-// Starts a download of a listed version.
 bool download(CatalogAction action, CatalogKind kind, const Utf8View& slug, u32 version) noexcept {
     if (busy()) return false;
     begin(action, kind, slug);
@@ -436,7 +430,6 @@ bool download(CatalogAction action, CatalogKind kind, const Utf8View& slug, u32 
     bump();
     return true;
 }
-// Records an approved plugin build and runs it.
 bool apply_plugin(u64 permissions, u32 host_bits, bool enable_now) noexcept {
     const u64 owner = g->consent_image.owner_id;
     Utf8View version = {};
@@ -490,7 +483,6 @@ bool apply_plugin(u64 permissions, u32 host_bits, bool enable_now) noexcept {
     }
     const CatalogError enabled = enable(*e);
     if (enabled != CatalogError::none && keep_previous && catalog_entry_has_previous(*e)) {
-        // The new build would not start: go back to the one that did.
         catalog_state_swap_previous(e);
         save_state();
         enable(*e);
@@ -533,16 +525,14 @@ bool review_plugin() noexcept {
         return finish(loaded.error == PluginLoadError::digest ? CatalogError::digest : CatalogError::plugin_load);
     }
     const PluginImage& image = g->consent_image;
-    if (g->op.reload) {
+    if (g->op.reload)
         g->op.dev_name_bytes = static_cast<u8>(utf8_copy_truncated(g->op.dev_name, {image.info.name, image.info.name_bytes}));
-    }
     CatalogStateEntry* e = catalog_state_find(g->state, CatalogKind::plugin, slug_of(g->op));
     CatalogStateEntry* same_owner = catalog_state_find_owner(g->state, image.owner_id);
     bool matches = true;
     if (g->op.action != CatalogAction::sideload) {
         matches = listing_matches(image, g->index->versions[g->op.version]);
     } else {
-        // A sideloaded build is recorded under its owner.
         char slug[20] = "dev-";
         for (u32 i = 0; i < 16; ++i) slug[4 + i] = ascii_hex_digit(static_cast<u32>(image.owner_id >> (60 - i * 4)));
         g->op.slug_bytes = 20;
@@ -551,7 +541,6 @@ bool review_plugin() noexcept {
         copy_bytes(g->view.operation.slug, slug, 20);
         e = catalog_state_find(g->state, CatalogKind::plugin, slug_of(g->op));
         g->op.update = e != nullptr;
-        // The build this folder already has running: nothing to do.
         if (g->op.reload && e && bytes_equal(e->sha256, g->op.sha256, 32)) {
             unload_consent_image();
             return finish(CatalogError::none);
@@ -604,7 +593,6 @@ void downloaded(const CatalogJobResult& r) noexcept {
     if (g->op.action == CatalogAction::sideload) copy_bytes(g->op.sha256, r.sha256, 32);
     g->view.operation.phase = CatalogPhase::verifying;
     bump();
-    // The index may have changed while the file came in: the version must still be the one offered.
     if (g->op.action != CatalogAction::sideload &&
         (!g->index || g->op.version >= g->index->version_count || !bytes_equal(g->index->versions[g->op.version].file.sha256, g->op.sha256, 32))) {
         finish(CatalogError::not_listed);
@@ -614,7 +602,6 @@ void downloaded(const CatalogJobResult& r) noexcept {
     else apply_data();
 }
 
-// The next automatic update, one at a time.
 __declspec(noinline) void auto_update() noexcept {
     if (!g->auto_due || busy() || !g->index || !g->view.installable) return;
     const bool plugins_off = g->state.flags & kCatalogStateAutoUpdateOff;
@@ -688,7 +675,6 @@ __declspec(noinline) void take_results() noexcept {
     }
 }
 
-// Developer Mode: watching the dev folder.
 constexpr u32 kNoDevFile = 0xFFFFFFFFu;
 
 // Copies a DLL into plugins\ and reviews it. file is the dev folder entry for a reload (a plugin the user
@@ -705,6 +691,8 @@ bool sideload_file(const wchar_t* path, u32 characters, u32 file) noexcept {
         for (u32 i = 0; i < stem && g->op.dev_name_bytes < kDevLineNameBytes; ++i)
             g->op.dev_name[g->op.dev_name_bytes++] = name[i] < 0x80 ? static_cast<char>(name[i]) : '?';
     }
+    // No runtime reviews the copy on a client without plugins: it fails there as its review would.
+    if (!kUiPlugins) return finish(CatalogError::storage);
     CatalogJob job{CatalogJobKind::copy};
     g->op.job = submit(job, {path, characters});
     if (!g->op.job) return finish(CatalogError::busy);
@@ -730,7 +718,6 @@ u32 dev_utf8(const wchar_t* path, u32 length, char (&text)[1440]) noexcept {
     return bytes > 0 ? static_cast<u32>(bytes) : 0;
 }
 
-// plugins\dev, or %MAICORD_PLUGIN_DEV%.
 __declspec(noinline) bool dev_folder_resolve() noexcept {
     wchar_t path[600];
     u32 length = 0;
@@ -773,8 +760,7 @@ __declspec(noinline) void dev_scan(bool force) noexcept {
     DirEntry found;
     while (dir_next(&scan, &found)) {
         const u32 name_length = wide_length(found.name, 64);
-        if (found.kind != FileKind::regular || !dev_dll(found.name, name_length) || count == 8)
-            continue;
+        if (found.kind != FileKind::regular || !dev_dll(found.name, name_length) || count == 8) continue;
         DevFile& file = seen[count++];
         copy_bytes(file.name, found.name, (name_length + 1) * 2);
         file.modified = found.last_write;
@@ -791,7 +777,6 @@ __declspec(noinline) void dev_scan(bool force) noexcept {
     g->dev_count = count;
 }
 
-// The next pending build, once nothing else is in progress.
 __declspec(noinline) void dev_next() noexcept {
     for (u32 i = 0; i < g->dev_count && !busy(); ++i) {
         DevFile& file = g->dev_files[i];
@@ -828,7 +813,7 @@ void dev_poll() noexcept {
     }
     dev_next();
 }
-} // namespace
+}
 
 // The sentence of each error from busy on, in CatalogError order, but declined (none and declined have none).
 constexpr char kErrorTexts[] =
@@ -888,7 +873,7 @@ bool version_runs(const CatalogItem& item, const CatalogVersion& v) noexcept {
     return item.interface_level <= kInterfaces[static_cast<u32>(item.kind)] &&
            (item.kind != CatalogKind::plugin || v.api_level <= MC_API_LEVEL);
 }
-} // namespace
+}
 
 // The newest version of a listed item this client can install (api_level and revocations), or kCatalogNone.
 static u32 application_catalog_installable_version(u32 item) noexcept {
@@ -982,7 +967,6 @@ bool application_catalog_update(CatalogKind kind, const Utf8View& slug) noexcept
 
 u32 application_catalog_update_all() noexcept {
     if (!g || busy() || !g->view.installable) return 0;
-    // Updates run one after another; the ones that need review wait for the user.
     g->attempted_count = 0;
     u32 count = 0;
     for (u32 i = 0; i < g->state.count; ++i) {
@@ -1000,7 +984,7 @@ u32 application_catalog_update_all() noexcept {
 bool application_catalog_rollback(CatalogKind kind, const Utf8View& slug) noexcept {
     if (!g || busy()) return false;
     CatalogStateEntry* e = catalog_state_find(g->state, kind, slug);
-    if (!e || kind != CatalogKind::plugin || !catalog_entry_has_previous(*e)) return false;
+    if (!kUiPlugins || !e || kind != CatalogKind::plugin || !catalog_entry_has_previous(*e)) return false;
     begin(CatalogAction::rollback, kind, slug);
     if (g->index && catalog_index_revocation(*g->index, e->previous_sha256) == CatalogRevocationSeverity::malicious)
         return finish(CatalogError::revoked);
@@ -1026,7 +1010,7 @@ bool application_catalog_remove(CatalogKind kind, const Utf8View& slug, bool del
     CatalogStateEntry* e = catalog_state_find(g->state, kind, slug);
     if (!e) return false;
     begin(CatalogAction::remove, kind, slug);
-    if (kind == CatalogKind::plugin) {
+    if (kUiPlugins && kind == CatalogKind::plugin) {
         if (!disable(*e)) return finish(CatalogError::busy);
         u8 current[32], previous[32];
         copy_bytes(current, e->sha256, 32);
@@ -1103,6 +1087,12 @@ HANDLE application_catalog_dev_notification(u32 folder) noexcept {
     return g ? (folder == 0 ? g->dev_watch.handle : folder == 1 ? g->effect_watch.handle : nullptr) : nullptr;
 }
 
+void application_catalog_dev_signaled(HANDLE handle) noexcept {
+    if (!g) return;
+    if (handle == g->dev_watch.handle) g->dev_watch.signaled = true;
+    if (handle == g->effect_watch.handle) g->effect_watch.signaled = true;
+}
+
 bool application_catalog_dev_reload() noexcept {
     if (!g || !g->restored || !catalog_host_developer_mode()) return false;
     g->dev_scan = g->dev_force = true;
@@ -1115,7 +1105,7 @@ Utf8View application_catalog_dev_folder(u32 folder) noexcept {
 }
 
 const CatalogConsent* application_catalog_consent() noexcept {
-    return g && g->view.operation.phase == CatalogPhase::consent ? &g->consent : nullptr;
+    return kUiPlugins && g && g->view.operation.phase == CatalogPhase::consent ? &g->consent : nullptr;
 }
 
 namespace {
@@ -1152,10 +1142,10 @@ bool review_again() noexcept {
     if (next != kCatalogNone && download(action, kind, listed, next)) g->op.reask = true;
     return false;
 }
-} // namespace
+}
 
 bool application_catalog_consent_answer(bool accepted, bool enable_now) noexcept {
-    if (!g || g->view.operation.phase != CatalogPhase::consent) return false;
+    if (!kUiPlugins || !g || g->view.operation.phase != CatalogPhase::consent) return false;
     if (!accepted) {
         unload_consent_image();
         delete_plugin_file(g->op.sha256);
@@ -1182,7 +1172,6 @@ bool application_catalog_asset_request(CatalogAssetKind kind, const CatalogBlob&
         if (!slot.used && !free_slot) free_slot = &slot;
     }
     if (!free_slot) {
-        // The oldest failed request makes room.
         for (AssetSlot& slot : g->assets)
             if (slot.failed) { free_slot = &slot; break; }
         if (!free_slot) return false;
@@ -1252,7 +1241,6 @@ bool application_catalog_initialize(const CatalogServiceOptions& options) noexce
         for (u32 i = 0; i < options.keys.count; ++i) copy_bytes(s->keys[s->key_count++], options.keys[i], 65);
     }
     s->transport = options.transport;
-    s->clock_unix = options.clock_unix;
     s->view.status = s->key_count ? CatalogStatus::none : CatalogStatus::not_configured;
     g = s;
     g->state_path_characters = catalog_path(base(), L"catalog-state.bin", g->state_path);
@@ -1266,7 +1254,7 @@ void application_catalog_restore() noexcept {
     if (!loaded.ok()) UpdateLog(kLog, "state_unreadable").field("error", static_cast<u8>(loaded.error)).write(LogLevel::error);
     g->view.state = &g->state;
     g->view.checked_unix = g->view.fetched_unix = g->state.checked_unix;
-    delete_unreferenced_plugins();
+    if (kUiPlugins) delete_unreferenced_plugins();
     const bool developer_on = catalog_host_developer_mode();
     for (u32 i = 0; i < g->state.count; ++i) {
         CatalogStateEntry& e = g->state.entries[i];
@@ -1292,7 +1280,7 @@ void application_catalog_release() noexcept {
     dev_watch_close(&g->dev_watch);
     dev_watch_close(&g->effect_watch);
     application_dev_console_enable(false);
-    if (g->runtime && g->runtime->open) {
+    if (Runtime* live = open_runtime()) {
         bool changed = false;
         for (u32 i = 0; i < g->state.count; ++i) {
             CatalogStateEntry& e = g->state.entries[i];
@@ -1301,9 +1289,9 @@ void application_catalog_release() noexcept {
             changed = changed || before != e.host_bits;
         }
         if (changed) save_state();
-        plugin_runtime_close(&g->runtime->runtime);
-        plugin_call_ledger_close(&g->runtime->ledger);
-        g->runtime->open = false;
+        plugin_runtime_close(&live->runtime);
+        plugin_call_ledger_close(&live->ledger);
+        live->open = false;
     }
     // A worker that did not stop still reads the base, repository and keys here: the service keeps its memory then.
     const bool stopped = catalog_worker_stop();
@@ -1319,14 +1307,14 @@ void application_catalog_release() noexcept {
 HANDLE application_catalog_notification() noexcept { return g && g->worker ? catalog_worker_notification() : nullptr; }
 
 HANDLE application_catalog_http_notification() noexcept {
-    return g && g->runtime && g->runtime->open ? plugin_http_notification(&g->runtime->runtime) : nullptr;
+    return g && open_runtime() ? plugin_http_notification(&g->runtime->runtime) : nullptr;
 }
 
 void application_catalog_poll() noexcept {
     if (!g) return;
     if (g->worker) take_results();
-    if (g->runtime && g->runtime->open) {
-        PluginRuntime& r = g->runtime->runtime;
+    if (Runtime* live = open_runtime()) {
+        PluginRuntime& r = live->runtime;
         plugin_http_deliver(&r);
         while (const u64 owner = plugin_runtime_poll(&r, clock_monotonic_milliseconds())) {
             if (CatalogStateEntry* e = catalog_state_find_owner(g->state, owner)) e->flags |= kCatalogEntryOverran;
@@ -1334,7 +1322,6 @@ void application_catalog_poll() noexcept {
             catalog_host_toast(utf8_literal("MaiCord turned off a plugin that kept running too long."));
             save_state();
         }
-        // Host switches changed on the plugin's settings page.
         for (u32 i = 0; i < r.binding_count; ++i) {
             const u32 hosts = r.bindings[i]->approved_hosts;
             if (g->host_snapshot[i] == hosts) continue;
@@ -1368,8 +1355,8 @@ u32 application_catalog_wait_timeout(u64 now_ms) noexcept {
     if (!g) return INFINITE;
     u64 wait = INFINITE;
     if (g->view.operation.phase == CatalogPhase::downloading) wait = 100;
-    if (g->runtime && g->runtime->open) {
-        const PluginRuntime& r = g->runtime->runtime;
+    if (const Runtime* live = open_runtime()) {
+        const PluginRuntime& r = live->runtime;
         for (u32 i = 0; i < r.binding_count; ++i) {
             const PluginBinding& b = *r.bindings[i];
             const u64 since[]{b.store.dirty ? b.store.dirty_since : ~0ull, b.settings_dirty ? b.settings_dirty_since : ~0ull};
@@ -1388,11 +1375,11 @@ u32 application_catalog_wait_timeout(u64 now_ms) noexcept {
         wait = minimum<u64>(wait, minimum<u64>(dev_watch_timeout(g->dev_watch, now_ms), dev_watch_timeout(g->effect_watch, now_ms)));
         bool ready = g->dev_scan;
         for (u32 i = 0; i < g->dev_count; ++i) ready = ready || g->dev_files[i].pending;
-        if (ready && !busy()) wait = 0; // a build is waiting for its turn (a consent in progress holds it)
+        if (ready && !busy()) wait = 0;
     }
     return static_cast<u32>(minimum<u64>(wait, INFINITE));
 }
 
-PluginRuntime* application_catalog_runtime() noexcept { return g && g->runtime && g->runtime->open ? &g->runtime->runtime : nullptr; }
+PluginRuntime* application_catalog_runtime() noexcept { return g && open_runtime() ? &g->runtime->runtime : nullptr; }
 
-} // namespace maicord::app_detail
+}

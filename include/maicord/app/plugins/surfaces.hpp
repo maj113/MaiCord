@@ -32,14 +32,15 @@ inline constexpr u32 kPluginChannelNsfw = 1, kPluginChannelUnread = 2, kPluginCh
 inline constexpr u32 kPluginGuildUnread = 1, kPluginGuildMuted = 2;
 inline constexpr u32 kPluginHeaderChannel = 1, kPluginHeaderMemberList = 2;
 // The entities the application decorates. Fields are what the matching mc_* struct of the ABI carries.
-struct PluginMessageInput {
-    u64 channel_id, guild_id, message_id, author_id, reply_to, timestamp_ms, edited_ms;
-    u32 flags;     // MC_MESSAGE_*
-    u32 type;      // Discord message type
-    u32 revision;  // the message store's revision of this message
-    u32 relationship, attachment_count, embed_count;
-    // Only what the installed hooks asked for (g_plugin_message_needs); empty otherwise.
+// A message, also as the message hooks see it (pipeline.hpp).
+struct PluginMessage {
+    u64 message_id, channel_id, guild_id, author_id, reply_to, timestamp_ms, edited_ms;
+    // A decorate pass fills only what the installed hooks asked for (g_plugin_message_needs).
     Utf8View content, author_name;
+    u32 flags;    // MC_MESSAGE_*
+    u32 type;     // Discord message type
+    u32 revision; // the message store's revision of this message
+    u32 relationship, attachment_count, embed_count;
 };
 struct PluginUserInput {
     u64 user_id, guild_id, channel_id;
@@ -92,18 +93,18 @@ inline constinit u32 g_plugin_surface_wants = 0;
 // The union of MC_NEED_* over the enabled DECORATE_MESSAGE hooks: which message fields to fill.
 inline constinit u32 g_plugin_message_needs = 0;
 // Each returns true when every plugin's verdict for the entity is current, false when a call waited for budget.
-bool plugin_decorate_message(PluginDecoratePass*, const PluginMessageInput&) noexcept;
+bool plugin_decorate_message(PluginDecoratePass*, const PluginMessage&) noexcept;
 bool plugin_decorate_user(PluginDecoratePass*, const PluginUserInput&) noexcept;
 bool plugin_decorate_channel(PluginDecoratePass*, const PluginChannelInput&) noexcept;
 bool plugin_decorate_guild(PluginDecoratePass*, const PluginGuildInput&) noexcept;
 bool plugin_decorate_header(PluginDecoratePass*, const PluginHeaderInput&) noexcept;
 // Runs the message hover bar's `visible` predicates for one message (cached per message revision).
-bool plugin_decorate_popover(PluginDecoratePass*, const PluginMessageInput&) noexcept;
+bool plugin_decorate_popover(PluginDecoratePass*, const PluginMessage&) noexcept;
 // Runs the click of a plugin control: a descriptor button (action_id from the slot node) or a decoration
 // button or card button (its tag). Gesture context. `message` is the clicked or hovered message for the
 // hover bar and message accessories (with its content), else null. False when nothing handled it.
 bool plugin_surfaces_activate(u64 owner_id, const PluginSurfaceTarget&, u64 action_id,
-                              const PluginMessageInput* message) noexcept;
+                              const PluginMessage* message) noexcept;
 // Runs the `visible` predicates of the buttons that don't depend on a message, with the open channel
 // (channel switch, enable).
 void plugin_surfaces_refresh_buttons(u64 channel_id, u64 guild_id) noexcept;
@@ -134,4 +135,4 @@ inline u64 g_plugin_surface_revision = 0;
 // reveal state): changes with every message decoration change.
 inline u64 g_plugin_message_revision = 0;
 
-} // namespace maicord
+}

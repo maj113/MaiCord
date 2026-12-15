@@ -21,4 +21,4 @@ struct PluginConsentRequest {
 // hold MC_NETWORK_HOSTS_MAX entries and is valid while the image is loaded.
 PluginConsentRequest plugin_consent_request(const PluginImage&, Utf8View (&hosts)[MC_NETWORK_HOSTS_MAX]) noexcept;
 
-} // namespace maicord
+}

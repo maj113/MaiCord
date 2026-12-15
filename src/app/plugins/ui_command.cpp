@@ -5,8 +5,6 @@
 #include "maicord/core/utf.hpp"
 #include "maicord/protocol/encoding/writer.hpp"
 
-// Slash commands: the composer's command index built from the enabled plugins' declared
-// commands, and running one with the options the composer collected.
 namespace maicord {
 using namespace plugin_ui_detail;
 namespace {
@@ -15,12 +13,8 @@ static_assert(MC_ARG_TEXT == 1 && MC_ARG_INT == 2 && MC_ARG_BOOL == 3 && MC_ARG_
 
 // A command's id: its owner's id with the low byte replaced by its 1-based position. Ids are unique across plugins
 // as long as no two owners agree in their upper 56 bits.
-constexpr u64 command_id(u64 owner_id, u32 item) noexcept {
-    return (owner_id & ~0xFFull) | (item + 1);
-}
-constexpr u64 application_id(u64 owner_id) noexcept {
-    return owner_id | kPluginCommandApplicationFlag;
-}
+constexpr u64 command_id(u64 owner_id, u32 item) noexcept { return (owner_id & ~0xFFull) | (item + 1); }
+constexpr u64 application_id(u64 owner_id) noexcept { return owner_id | kPluginCommandApplicationFlag; }
 
 // Discord's application command option types.
 constexpr u32 option_type(u32 type) noexcept {
@@ -190,7 +184,7 @@ mc_status invoke_run(mc_ctx* context, void* argument) noexcept {
     return run.def->run(context, run.call);
 }
 
-} // namespace
+}
 
 u32 plugin_command_count() noexcept {
     u32 count = 0;
@@ -292,4 +286,4 @@ PluginCommandResult plugin_command_run(u64 application, u64 command, u64 channel
     return result;
 }
 
-} // namespace maicord
+}

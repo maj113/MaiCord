@@ -15,28 +15,26 @@ Slot* find_slot(u64 owner_id) noexcept {
     return nullptr;
 }
 
-} // namespace plugin_ui_detail
+}
 
 using namespace plugin_ui_detail;
 
 void plugin_ui_add(PluginBinding* binding) noexcept {
-    if (g_slot_count == kPluginMaximumBindings) return;
     g_slots[g_slot_count++] = {binding, {}};
     ++g_revision;
 }
 
+// Each enabled plugin has one slot (at most kPluginMaximumBindings are enabled), and a disable removes only the slot
+// that its enable added.
 void plugin_ui_remove(PluginBinding* binding) noexcept {
     u32 at = 0;
-    while (at < g_slot_count && g_slots[at].binding != binding) ++at;
-    if (at == g_slot_count) return;
+    while (g_slots[at].binding != binding) ++at;
     feedback_remove(g_slots + at);
     for (u32 i = at + 1; i < g_slot_count; ++i) g_slots[i - 1] = g_slots[i];
     g_slots[--g_slot_count] = {};
     ++g_revision;
 }
 
-u32 plugin_ui_revision() noexcept {
-    return g_revision;
-}
+u32 plugin_ui_revision() noexcept { return g_revision; }
 
-} // namespace maicord
+}

@@ -22,7 +22,7 @@ void MC_CALL api_log(mc_ctx* ctx, uint32_t level, mc_str text) noexcept {
     if (!binding || !text.data || level > MC_LOG_ERROR) return;
     // Longer text is cut on a character boundary.
     const Utf8View view{text.data, utf8_truncated_length({text.data, text.bytes}, MC_LOG_TEXT_MAX)};
-    binding->runtime->log(binding->runtime->sink_context, binding->owner_id, level, view);
+    plugin_runtime_log(*binding, level, view);
 }
 
 mc_status MC_CALL api_set_setting(mc_ctx* ctx, uint32_t index, const void* value, uint32_t bytes) noexcept {
@@ -127,16 +127,12 @@ mc_status MC_CALL api_read_permissions(mc_ctx* ctx, uint64_t guild, uint64_t cha
     return active(ctx) ? plugin_surfaces_detail::read_permissions(guild, channel, user, bits) : MC_E_INACTIVE;
 }
 mc_status MC_CALL api_read_voice_channel(mc_ctx* ctx, uint64_t user, uint64_t guild, uint64_t* channel) noexcept {
-    PluginBinding* binding = active(ctx);
-    if (!binding) return MC_E_INACTIVE;
-    if (!(binding->permissions & MC_PERM_READ_ACTIVITY)) return MC_E_DENIED;
+    if (const mc_status gate = permission_gate(ctx, MC_PERM_READ_ACTIVITY); gate != MC_OK) return gate;
     return plugin_surfaces_detail::read_voice_channel(user, guild, channel);
 }
 mc_status MC_CALL api_read_shared_group_dms(mc_ctx* ctx, uint64_t user, uint64_t* out, uint32_t capacity,
                                             uint32_t* count) noexcept {
-    PluginBinding* binding = active(ctx);
-    if (!binding) return MC_E_INACTIVE;
-    if (!(binding->permissions & MC_PERM_READ_MESSAGES)) return MC_E_DENIED;
+    if (const mc_status gate = permission_gate(ctx, MC_PERM_READ_MESSAGES); gate != MC_OK) return gate;
     return plugin_surfaces_detail::read_shared_group_dms(user, out, capacity, count);
 }
 
@@ -154,9 +150,8 @@ mc_status MC_CALL api_local_offset(mc_ctx* ctx, int64_t unix_seconds, int32_t* s
     return local_time_from_unix(unix_seconds, &local, seconds_east) ? MC_OK : MC_E_INVALID;
 }
 
-} // namespace
+}
 
-// Designated, one line per entry: each runtime file adds its own entries here.
 const mc_api kApi{
     .size = sizeof(mc_api),
     .level = MC_API_LEVEL,
@@ -207,4 +202,4 @@ const mc_api kApi{
     .read_messages = api_read_messages,
 };
 
-} // namespace maicord::plugin_runtime_detail
+}

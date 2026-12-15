@@ -3,7 +3,7 @@
 #include "maicord/app/plugins/surfaces.hpp"
 #include "maicord/ui/chat/messages/text_presentation.hpp"
 
-namespace maicord { enum class RelationshipType : u8; } // maicord/model/user/relationship_store.hpp
+namespace maicord { enum class RelationshipType : u8; }
 
 // The application's side of plugin decorations and buttons (decorations.cpp and buttons.cpp are the runtime's):
 // what the scenes show goes to the plugin runtime in a bounded prepare pass, and clicks on plugin
@@ -17,7 +17,6 @@ void application_plugin_surfaces_prepare() noexcept;
 // What plugins changed (a push, an invalidation, a button state) since the UI last built from it.
 bool application_plugin_surfaces_stale() noexcept;
 void application_plugin_surfaces_rendered() noexcept;
-// Polls the plugin side for changes that need a rebuild and asks for one.
 void application_plugin_surfaces_poll() noexcept;
 // The message under the pointer: runs the hover bar's `visible` predicates for it before the bar builds.
 void application_plugin_surfaces_hover(u64 message_id) noexcept;
@@ -31,4 +30,4 @@ bool application_plugin_surfaces_text_click(const MessageTextHit& hit) noexcept;
 u32 application_plugin_relationship(RelationshipType type) noexcept;
 u32 application_plugin_relationship_of(u64 user_id) noexcept;
 
-} // namespace maicord::app_detail
+}

@@ -3,7 +3,6 @@
 #include "maicord/core/scratch_pages.hpp"
 #include "maicord/core/utf.hpp"
 
-
 namespace maicord {
 
 static_assert(static_cast<u32>(PluginHook::pre_send) == MC_HOOK_PRE_SEND &&
@@ -43,7 +42,7 @@ bool replacement_valid(const char* buffer, u32 bytes) noexcept {
     return bytes && bytes <= MC_DRAFT_TEXT_MAX && utf8_validate({buffer, bytes}).valid;
 }
 
-} // namespace
+}
 
 bool plugin_dispatch_add(PluginBinding* binding) noexcept {
     const mc_descriptor& descriptor = *binding->image.descriptor;
@@ -65,7 +64,8 @@ bool plugin_dispatch_add(PluginBinding* binding) noexcept {
 void plugin_dispatch_remove(PluginBinding* binding) noexcept {
     const mc_descriptor& descriptor = *binding->image.descriptor;
     if (!descriptor.hook_count) return;
-    for (u32 kind = 1; kind < static_cast<u32>(PluginHook::count); ++kind) {
+    for (u32 i = 0; i < descriptor.hook_count; ++i) {
+        const u32 kind = descriptor.hooks[i].kind;
         remove_from(g_lists[kind], binding);
         g_plugin_hook_subscribers[kind] = g_lists[kind].count;
     }
@@ -93,8 +93,7 @@ PluginDraftResult plugin_dispatch_draft(PluginHook hook, const PluginDraft& draf
                       draft.reply_author_id};
         const PluginCallResult ran = plugin_binding_run_draft(subscriber.binding, static_cast<u32>(hook),
                                                               subscriber.function.draft, &call);
-        if (ran.overran) continue;
-        if (ran.status != MC_OK) continue;
+        if (ran.overran || ran.status != MC_OK) continue;
         if (hook == PluginHook::pre_send) flags = call.flags & kFlagsMask;
         if (call.verdict == MC_DRAFT_CANCEL)
             return {PluginDraftVerdict::cancel, {}, subscriber.binding->owner_id, draft.flags, {}};
@@ -129,4 +128,4 @@ ConstSlice<PluginSubscriber> plugin_dispatch_subscribers(PluginHook hook) noexce
     return {list.entries, list.count};
 }
 
-} // namespace maicord
+}

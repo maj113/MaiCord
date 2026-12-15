@@ -1,7 +1,4 @@
 #pragma once
-// Scripted HTTP server for the plugin catalog tests: exact host + target
-// routes with in-memory bodies, everything else 404. A request naming the
-// wrong host for its origin counts as wrong_host.
 #include "maicord/app/update/fetch.hpp"
 #include "maicord/core/decimal.hpp"
 #include "maicord/core/memory.hpp"

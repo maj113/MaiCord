@@ -93,16 +93,17 @@ bool integer(Parse& p, JsonValue value, Integer* out) noexcept {
     }
     return true;
 }
-bool unsigned_in(Parse& p, JsonValue value, u64 low, u64 high, E code, u64* out) noexcept {
+// An integer from 1 to `high`.
+bool positive_in(Parse& p, JsonValue value, u64 high, E code, u64* out) noexcept {
     Integer n{};
     if (!integer(p, value, &n)) return false;
-    if (n.overflow || (n.negative && n.magnitude) || n.magnitude < low || n.magnitude > high) return fail(p, code);
+    if (n.overflow || (n.negative && n.magnitude) || !n.magnitude || n.magnitude > high) return fail(p, code);
     *out = n.magnitude;
     return true;
 }
-bool u32_in(Parse& p, JsonValue value, u32 low, u32 high, E code, u32* out) noexcept {
+bool positive_u32(Parse& p, JsonValue value, u32 high, E code, u32* out) noexcept {
     u64 n = 0;
-    if (!unsigned_in(p, value, low, high, code, &n)) return false;
+    if (!positive_in(p, value, high, code, &n)) return false;
     *out = static_cast<u32>(n);
     return true;
 }
@@ -131,7 +132,7 @@ bool decimal(Parse& p, JsonValue value, i64* out) noexcept {
     if (!digits || (digits > 1 && t.data[digits_start] == '0')) return fail(p, E::type);
     u64 fraction = 0;
     if (at < t.bytes) {
-        if (t.data[at++] != '.') return fail(p, E::type); // an exponent
+        if (t.data[at++] != '.') return fail(p, E::type);
         u32 places = 0;
         while (at < t.bytes && t.data[at] >= '0' && t.data[at] <= '9' && places < 4) {
             fraction = fraction * 10 + static_cast<u64>(t.data[at++] - '0');
@@ -149,7 +150,6 @@ bool decimal(Parse& p, JsonValue value, i64* out) noexcept {
     return true;
 }
 
-// One string decoded at the end of the text pool; keep() makes it part of the index.
 struct Text {
     CatalogString ref;
     Utf8View view;
@@ -186,7 +186,6 @@ bool display_text(Utf8View text, u32 maximum, bool required) noexcept {
     }
     return true;
 }
-// A display text member kept in the index.
 bool display(Parse& p, JsonValue value, u32 maximum, bool needed, CatalogString* target) noexcept {
     Text t{};
     if (!decode(p, value, &t)) return false;
@@ -252,8 +251,7 @@ bool color(Utf8View t, u32* rgb) noexcept {
 // A string that must satisfy valid, kept in the index; code otherwise.
 bool grammar(Parse& p, JsonValue value, bool (*valid)(Utf8View), E code, CatalogString* target) noexcept {
     Text t{};
-    if (!decode(p, value, &t)) return false;
-    return valid(t.view) ? keep(p, t, target) : fail(p, code);
+    return decode(p, value, &t) && (valid(t.view) ? keep(p, t, target) : fail(p, code));
 }
 bool category_member(Utf8View t) noexcept { return slug_valid(t, kCategoryMaximumBytes); }
 // The position of a string among names, or code (choice) when it is not one.
@@ -267,8 +265,7 @@ bool lookup(Parse& p, JsonValue value, const char* names, u32* index) noexcept {
 }
 bool digest(Parse& p, JsonValue value, u8* output, u32 bytes) noexcept {
     Text t{};
-    if (!decode(p, value, &t)) return false;
-    return hex_bytes(t.view, output, bytes) || fail(p, E::digest);
+    return decode(p, value, &t) && (hex_bytes(t.view, output, bytes) || fail(p, E::digest));
 }
 bool version_text(Parse& p, JsonValue value, CatalogVersion* v) noexcept {
     Text t{};
@@ -276,7 +273,7 @@ bool version_text(Parse& p, JsonValue value, CatalogVersion* v) noexcept {
     if (t.view.bytes > kCatalogVersionTextMaximumBytes || !catalog_version_code(t.view, &v->code)) return fail(p, E::version);
     return keep(p, t, &v->text);
 }
-bool time(Parse& p, JsonValue value, u64* out) noexcept { return unsigned_in(p, value, 1, kTimeMaximum, E::time, out); }
+bool time(Parse& p, JsonValue value, u64* out) noexcept { return positive_in(p, value, kTimeMaximum, E::time, out); }
 
 struct BlobContext {
     Parse* p;
@@ -288,7 +285,7 @@ bool blob_member(void* context, JsonString name, JsonValue value) noexcept {
     const u32 field = member(*c.p, name, "sha256\0bytes\0", 3, &c.seen);
     if (field == ~0u) return ignored(*c.p);
     if (field == 0) return digest(*c.p, value, c.blob->sha256, 32);
-    return u32_in(*c.p, value, 1, c.maximum, E::file, &c.blob->bytes);
+    return positive_u32(*c.p, value, c.maximum, E::file, &c.blob->bytes);
 }
 bool blob(Parse& p, JsonValue value, u32 maximum, CatalogBlob* out) noexcept {
     BlobContext c{&p, out, maximum, 0};
@@ -307,17 +304,17 @@ bool image_member(void* context, JsonString name, JsonValue value) noexcept {
     auto& c = *static_cast<ImageContext*>(context);
     Parse& p = *c.p;
     CatalogImage& im = *c.image;
-    u32 range_only = 0; // fps and seconds are validated but nothing reads them
+    u32 range_only = 0;
     switch (member(p, name, kImageNames, c.allowed, &c.seen)) {
     case im_sha256: return digest(p, value, im.blob.sha256, 32);
     case im_bytes:
-        return u32_in(p, value, 1, c.allowed == kLoopFields ? kCatalogIndexLoopMaximumBytes : kCatalogIndexPreviewMaximumBytes,
+        return positive_u32(p, value, c.allowed == kLoopFields ? kCatalogIndexLoopMaximumBytes : kCatalogIndexPreviewMaximumBytes,
                       E::file, &im.blob.bytes);
-    case im_width: return u32_in(p, value, 1, kImageMaximumExtent, E::limit, &im.width);
-    case im_height: return u32_in(p, value, 1, kImageMaximumExtent, E::limit, &im.height);
+    case im_width: return positive_u32(p, value, kImageMaximumExtent, E::limit, &im.width);
+    case im_height: return positive_u32(p, value, kImageMaximumExtent, E::limit, &im.height);
     case im_alt: return display(p, value, kAltMaximumBytes, true, nullptr);
-    case im_fps: return u32_in(p, value, 1, 60, E::limit, &range_only);
-    case im_seconds: return u32_in(p, value, 1, 10, E::limit, &range_only);
+    case im_fps: return positive_u32(p, value, 60, E::limit, &range_only);
+    case im_seconds: return positive_u32(p, value, 10, E::limit, &range_only);
     default: return ignored(p);
     }
 }
@@ -359,7 +356,6 @@ struct DerivedContext {
     Parse* p;
     u32 seen;
 };
-// derived_from is validated; no reader needs it kept.
 bool derived_member(void* context, JsonString name, JsonValue value) noexcept {
     auto& c = *static_cast<DerivedContext*>(context);
     switch (member(*c.p, name, "url\0author\0license\0", 7, &c.seen)) {
@@ -432,7 +428,7 @@ bool version_member(void* context, JsonString name, JsonValue value) noexcept {
     case ve_released: return time(p, value, &v.released);
     case ve_changelog: return display(p, value, kChangelogMaximumBytes, false, &v.changelog);
     case ve_commit: return digest(p, value, v.commit, 20) && (v.has_commit = true);
-    case ve_api_level: return u32_in(p, value, 1, 0xFFFF, E::api_level, &v.api_level);
+    case ve_api_level: return positive_u32(p, value, 0xFFFF, E::api_level, &v.api_level);
     case ve_permissions: {
         PermissionContext permissions{&p, &v.permissions, 0};
         return array(p, value, permission_entry, &permissions, 0);
@@ -474,7 +470,7 @@ struct KnobContext {
     Parse* p;
     CatalogKnob* knob;
     u32 seen, choice_count;
-    CatalogString choices[kCatalogIndexMaximumChoices]; // kept to refuse repeats within the knob
+    CatalogString choices[kCatalogIndexMaximumChoices];
 };
 bool choice_entry(void* context, u32 index, JsonValue value) noexcept {
     auto& c = *static_cast<KnobContext*>(context);
@@ -526,8 +522,7 @@ bool knob_member(void* context, JsonString name, JsonValue value) noexcept {
             k.value = rgb;
             return true;
         }
-    case kn_choices:
-        return array(p, value, choice_entry, &c, 2);
+    case kn_choices: return array(p, value, choice_entry, &c, 2);
     default: return ignored(p);
     }
     if (type == CatalogKnobType::float_value) {
@@ -633,8 +628,7 @@ bool swatch_member(void* context, JsonString name, JsonValue value) noexcept {
     const u32 field = member(*c.p, name, "background\0surface\0text\0accent\0", 0xF, &c.seen);
     if (field == ~0u) return ignored(*c.p);
     Text t{};
-    if (!decode(*c.p, value, &t)) return false;
-    return color(t.view, &c.swatches[field]) || fail(*c.p, E::text);
+    return decode(*c.p, value, &t) && (color(t.view, &c.swatches[field]) || fail(*c.p, E::text));
 }
 
 enum ItemField : u32 { it_kind, it_slug, it_name, it_summary, it_authors, it_license, it_source, it_homepage, it_categories,
@@ -648,7 +642,6 @@ constexpr u32 kCommonFields = (1u << (it_previews + 1)) - 1;
 constexpr u32 kCommonRequired = kCommonFields & ~(bit(it_homepage) | bit(it_derived));
 constexpr u32 kDataFields = bit(it_version) | bit(it_released) | bit(it_changelog) | bit(it_file);
 constexpr u32 kDataRequired = kDataFields & ~bit(it_changelog);
-// Every kind may carry an interface (CatalogItem::interface).
 constexpr u32 kItemFields[]{
     kCommonFields | bit(it_interface) | bit(it_versions),
     kCommonFields | bit(it_interface) | kDataFields | bit(it_base) | bit(it_effect) | bit(it_swatches),
@@ -669,7 +662,7 @@ bool item_member(void* context, JsonString name, JsonValue value) noexcept {
     Parse& p = *c.p;
     CatalogItem& item = *c.item;
     const u32 kind = static_cast<u32>(item.kind);
-    CatalogVersion& data = p.out->versions[item.first_version]; // themes and effects
+    CatalogVersion& data = p.out->versions[item.first_version];
     void* pair[]{&p, &item};
     u32 index = 0;
     switch (member(p, name, kItemNames, kItemFields[kind], &c.seen)) {
@@ -721,7 +714,7 @@ bool item_member(void* context, JsonString name, JsonValue value) noexcept {
     case it_loop: return image(p, value, kLoopFields, &item.loop) && (item.has_loop = true);
     // What the item needs of the client (CatalogItem::interface_level). index-3.json names it on any kind,
     // index-full.json on effects only, and index.json never: 0.6.0 to 0.6.3 refuse it where they don't expect it.
-    case it_interface: return u32_in(p, value, 1, 0xFFFF, E::api_level, &item.interface_level);
+    case it_interface: return positive_u32(p, value, 0xFFFF, E::api_level, &item.interface_level);
     default: return ignored(p);
     }
 }
@@ -760,7 +753,7 @@ bool revoked_member(void* context, JsonString name, JsonValue value) noexcept {
     Parse& p = *c.p;
     CatalogRevocation& e = *c.entry;
     u32 severity = 0;
-    u64 since = 0; // validated; nothing reads it
+    u64 since = 0;
     switch (member(p, name, "sha256\0reason\0since\0severity\0", c.blocklist ? 7u : 0xFu, &c.seen)) {
     case 0: return digest(p, value, e.sha256, 32);
     case 1: return display(p, value, kReasonMaximumBytes, false, &e.reason);
@@ -800,7 +793,7 @@ bool root_member(void* context, JsonString name, JsonValue value) noexcept {
     u64 format = 0;
     switch (member(p, name, kRootNames, 0x7F, &c.seen)) {
     case r_format: return (json_value_to_u64(value, &format) && format == 2) || fail(p, E::format);
-    case r_sequence: return unsigned_in(p, value, 1, ~0ull, E::sequence, &out.sequence);
+    case r_sequence: return positive_in(p, value, ~0ull, E::sequence, &out.sequence);
     case r_issued: return time(p, value, &out.issued);
     case r_expires: return time(p, value, &out.expires);
     case r_items: return array(p, value, item_entry, &p, 0);
@@ -813,7 +806,7 @@ CatalogIndexResult finish(CatalogIndex* output, E error) noexcept {
     if (error != E::none) clear_bytes(output, sizeof(*output));
     return {error};
 }
-} // namespace
+}
 
 CatalogIndexResult catalog_index_verify(Utf8View document, ConstSlice<u8> signature, ConstSlice<const P256Key*> keys,
                                         KdfSha256Workspace& workspace, u64 now, bool accept_expired, Slice<u32> scratch,
@@ -906,4 +899,4 @@ CatalogRevocationSeverity catalog_index_revocation(const CatalogIndex& index, co
     return found ? found->severity : CatalogRevocationSeverity::none;
 }
 
-} // namespace maicord
+}

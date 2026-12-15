@@ -1,6 +1,4 @@
 #pragma once
-// Shared by the plugin runtime tests: C string lengths and comparisons, paths, a temporary base directory with
-// plugins\ and data\ folders, and the copy of a built fixture DLL (they sit beside the test executable).
 #include "maicord/core/data_path.hpp"
 #include "maicord/core/memory.hpp"
 #include "maicord/core/win32_kernel.hpp"
@@ -69,7 +67,6 @@ inline void remove_tree(const wchar_t* directory) noexcept {
 struct Root {
     wchar_t base[MAX_PATH], plugins[MAX_PATH], data[MAX_PATH], marker[MAX_PATH];
 };
-// The folders of a root at base.
 inline void make_paths(Root* root, const wchar_t* base) noexcept {
     u32 at = 0;
     for (; base[at] && at < MAX_PATH - 1; ++at) root->base[at] = base[at];
@@ -78,7 +75,6 @@ inline void make_paths(Root* root, const wchar_t* base) noexcept {
     join(root->data, root->base, L"data");
     join(root->marker, root->base, L"marker.bin");
 }
-// A new temporary directory (named from the three-letter prefix) holding empty plugins and data folders.
 inline bool make_root(Root* root, const wchar_t* prefix) noexcept {
     wchar_t temp[MAX_PATH], path[MAX_PATH];
     const DWORD count = GetTempPathW(MAX_PATH, temp);

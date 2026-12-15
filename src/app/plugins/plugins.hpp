@@ -4,8 +4,6 @@
 #include "maicord/ui/account/friends_scene.hpp"
 #include "maicord/ui/core/input_router.hpp"
 #include "maicord/ui/shell/popup_scene.hpp"
-// What the application calls for the plugin runtime (src/app/plugins). The runtime's own entry points
-// (enable, disable, hooks) are in include/maicord/app/plugins; this file is the application's side.
 namespace maicord::app_detail {
 inline constexpr u32 kApplicationPluginPopupActionFirst = 0xF200;
 // Plugin rows one native menu shows, across every plugin and target.
@@ -73,10 +71,7 @@ void application_plugins_composer_notice_poll() noexcept;
 // overlay is open or the window is in the background. True when a plugin handled the chord.
 bool application_plugins_keybind_input(UiInputKind, u32 code, bool repeated) noexcept;
 
-// Slot surfaces (surfaces.cpp).
-// Slot revision changed: re-layout surfaces that cache plugin items.
 void application_plugins_surfaces_changed() noexcept;
-// Channel/DM row badges, server rail badges and account panel buttons.
 struct ApplicationPluginSurfaceHit {
     PluginSurfaceTarget target;
     u64 owner_id, action_id;

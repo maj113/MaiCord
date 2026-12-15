@@ -1,8 +1,3 @@
-// Plugin slot surfaces in the application.
-//
-// Scenes paint plugin decorations from host-copied slot nodes; this file owns
-// their input: hit testing for channel/DM row badges, server rail badges and
-// account panel buttons, and the message hover bar's plugin buttons.
 #include "plugins.hpp"
 #include "surface_host.hpp"
 #include "maicord/core/memory.hpp"
@@ -50,7 +45,7 @@ Utf8View badge_tooltip(u64 channel_id) noexcept {
     return {};
 }
 
-} // namespace
+}
 
 bool application_plugins_surface_hit(float x, float y, ApplicationPluginSurfaceHit* out) noexcept {
     reset_value(out);
@@ -150,10 +145,8 @@ Utf8View application_plugins_hover_label(u32 index) noexcept {
 }
 
 void application_plugins_surfaces_changed() noexcept {
-    // Rows, rail and account panel paint from the slot query; the hover bar
-    // caches its plugin items and reconfigures when their count changed.
     g_app.renderer.retained_presentation.valid = false;
     if (g_app.account_ui && g_app.message_action_bar.active) application_message_action_bar_modifiers_changed();
 }
 
-} // namespace maicord::app_detail
+}

@@ -7,7 +7,6 @@
 #include "maicord/core/time.hpp"
 #include "maicord/core/utf.hpp"
 
-
 namespace maicord {
 using namespace plugin_runtime_detail;
 namespace {
@@ -22,17 +21,11 @@ constexpr u32 kSecretBytes = MC_SETTING_TEXT_MAX + 1024;
 
 static_assert(kPluginKeyControl == MC_KEY_CTRL && kPluginKeyShift == MC_KEY_SHIFT && kPluginKeyAlt == MC_KEY_ALT);
 
-constexpr u32 align_up(u32 value, u32 alignment) noexcept {
-    return (value + alignment - 1) & ~(alignment - 1);
-}
-
 // Every binding holds a validated descriptor from load to unload.
 const mc_setting_def* setting_defs(const PluginBinding& binding) noexcept {
     return binding.image.descriptor->settings;
 }
-u32 setting_total(const PluginBinding& binding) noexcept {
-    return binding.image.descriptor->setting_count;
-}
+u32 setting_total(const PluginBinding& binding) noexcept { return binding.image.descriptor->setting_count; }
 u32 text_capacity(const mc_setting_def& setting) noexcept {
     return setting.max_bytes ? setting.max_bytes : MC_SETTING_TEXT_MAX;
 }
@@ -178,7 +171,7 @@ u32 encode_setting(const PluginBinding& binding, u32 index, u8* output) noexcept
         if (ids.count) copy_bytes(output, ids.items, ids.count * 8);
         return ids.count * 8;
     }
-    default: { // TEXT_LIST
+    default: {
         mc_list list;
         copy_bytes(&list, at, sizeof(list));
         u32 used = 0;
@@ -192,9 +185,7 @@ u32 encode_setting(const PluginBinding& binding, u32 index, u8* output) noexcept
     }
 }
 
-bool has_value(u32 type) noexcept {
-    return type != MC_SET_HEADER;
-}
+bool has_value(u32 type) noexcept { return type != MC_SET_HEADER; }
 
 void apply_defaults(PluginBinding& binding) noexcept {
     const mc_setting_def* defs = setting_defs(binding);
@@ -296,11 +287,10 @@ bool save_settings(PluginBinding& binding) noexcept {
     return ok;
 }
 
-// A change reaches disk after the delay, or at once when forced.
 void flush(PluginBinding& binding, u64 now_ms, bool force) noexcept {
     if (binding.settings_dirty && (force || now_ms - binding.settings_dirty_since >= kPluginFlushDelayMilliseconds)) {
         if (save_settings(binding)) binding.settings_dirty = false;
-        else binding.settings_dirty_since = now_ms; // try again after another delay
+        else binding.settings_dirty_since = now_ms;
     }
     PluginKeyValue& store = binding.store;
     if (store.memory && store.dirty && (force || now_ms - store.dirty_since >= kPluginFlushDelayMilliseconds)) {
@@ -347,11 +337,7 @@ struct Call {
         b.ctx.call = 0;
         b.ctx.flags = 0;
         b.last_call_us = outcome.elapsed_us;
-        if (outcome.overran) {
-            ++b.strikes;
-            const PluginRuntime& runtime = *b.runtime;
-            if (runtime.strike) runtime.strike(runtime.sink_context, b.owner_id, ticket.kind, b.strikes, outcome.elapsed_us);
-        }
+        if (outcome.overran) plugin_runtime_strike(b, ticket.kind, ++b.strikes, outcome.elapsed_us);
         if (outcome.disable) b.struck_out = true;
         return outcome;
     }
@@ -381,7 +367,7 @@ u32 reserve_text(PluginBinding& binding, u32 cursor) noexcept {
         else if (defs[i].type == MC_SET_TEXT_LIST) bytes = kItemTableBytes + MC_SETTING_LIST_BYTES_MAX;
         else if (defs[i].type == MC_SET_USER_LIST) bytes = MC_SETTING_ITEM_MAX * 8;
         binding.text_offsets[i] = cursor;
-        cursor += align_up(bytes, 8);
+        cursor += align_up<u32>(bytes, 8);
     }
     return cursor;
 }
@@ -394,11 +380,11 @@ void destroy(PluginBinding* binding) noexcept {
 
 bool allocate_data(PluginBinding& binding) noexcept {
     const mc_descriptor& descriptor = *binding.image.descriptor;
-    const u32 settings_at = align_up(descriptor.state_bytes, kAlignment);
-    const u32 text_at = settings_at + align_up(descriptor.settings_bytes, kAlignment);
+    const u32 settings_at = align_up<u32>(descriptor.state_bytes, kAlignment);
+    const u32 text_at = settings_at + align_up<u32>(descriptor.settings_bytes, kAlignment);
     // The text offsets are relative to data, which starts on a page: every state alignment holds.
-    const u32 staging_at = align_up(reserve_text(binding, text_at), kAlignment);
-    binding.data = commit_pages<u8>(align_up(staging_at + kPluginStagedBytes, kPageBytes));
+    const u32 staging_at = align_up<u32>(reserve_text(binding, text_at), kAlignment);
+    binding.data = commit_pages<u8>(align_up<u32>(staging_at + kPluginStagedBytes, kPageBytes));
     if (!binding.data) return false;
     binding.staging = binding.data + staging_at;
     binding.ctx.api = &kApi;
@@ -427,7 +413,7 @@ struct CarryHold {
     }
 };
 
-} // namespace
+}
 
 namespace plugin_runtime_detail {
 
@@ -444,7 +430,7 @@ PluginKeyValue* store_table(PluginBinding* binding) noexcept {
     return &store;
 }
 
-} // namespace plugin_runtime_detail
+}
 
 mc_status plugin_binding_set_setting(PluginBinding* binding, u32 index, const void* value, u32 bytes) noexcept {
     if (index >= setting_total(*binding) || (bytes && !value)) return MC_E_INVALID;
@@ -497,7 +483,7 @@ mc_status invoke_completion(mc_ctx* ctx, void* argument) noexcept {
     return MC_OK;
 }
 
-} // namespace
+}
 
 const mc_hook* plugin_binding_hook(const PluginBinding& binding, u32 kind) noexcept {
     const mc_descriptor& descriptor = *binding.image.descriptor;
@@ -563,7 +549,7 @@ mc_status invoke_setting(mc_ctx* ctx, void* argument) noexcept {
     return MC_OK;
 }
 
-} // namespace
+}
 
 mc_status plugin_binding_change_setting(PluginBinding* binding, u32 index, const void* value, u32 bytes) noexcept {
     if (binding->ctx.call) return MC_E_BUSY;
@@ -642,7 +628,7 @@ PluginEnableResult plugin_runtime_enable(PluginRuntime* runtime, ConstSlice<wcha
     const CarryHold hold(runtime);
     const Carry& carry = hold.carry;
     if (runtime->binding_count == kPluginMaximumBindings) return enable_failed(PluginEnableError::capacity);
-    auto* binding = commit_pages<PluginBinding>(align_up(sizeof(PluginBinding), kPageBytes));
+    auto* binding = commit_pages<PluginBinding>(align_up<u32>(sizeof(PluginBinding), kPageBytes));
     if (!binding) return enable_failed(PluginEnableError::allocation);
     binding->runtime = runtime;
     const PluginLoadResult loaded = plugin_image_load(&binding->image, runtime->directory, leaf, approved_permissions, sha256);
@@ -699,17 +685,14 @@ PluginEnableResult plugin_runtime_enable(PluginRuntime* runtime, ConstSlice<wcha
             plugin_pipeline_add(binding);
         }
     }
-    if (failure != PluginEnableError::none) {
-        // Undo everything, exactly as a disable does.
+    if (failure != PluginEnableError::none)
         return enable_failed(plugin_runtime_disable(runtime, binding) ? failure : PluginEnableError::release);
-    }
     return {PluginEnableError::none, {}, binding, carried};
 }
 
 bool plugin_runtime_disable(PluginRuntime* runtime, PluginBinding* binding) noexcept {
     u32 slot = 0;
-    while (slot < runtime->binding_count && runtime->bindings[slot] != binding) ++slot;
-    if (slot == runtime->binding_count) return false;
+    while (runtime->bindings[slot] != binding) ++slot;
     if (binding->hooks_published) {
         plugin_dispatch_remove(binding);
         plugin_ui_remove(binding);
@@ -758,4 +741,4 @@ u64 plugin_runtime_poll(PluginRuntime* runtime, u64 now_ms) noexcept {
     return 0;
 }
 
-} // namespace maicord
+}

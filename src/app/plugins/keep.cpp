@@ -3,7 +3,6 @@
 #include "maicord/core/scratch_pages.hpp"
 #include "maicord/core/utf.hpp"
 
-
 namespace maicord {
 namespace {
 
@@ -15,7 +14,7 @@ struct Block {
 
 struct Record {
     u64 channel_id, message_id, author_id, timestamp_ms, edited_ms;
-    u64 stamp; // insertion order; the smallest is evicted first
+    u32 stamp; // insertion order; the smallest is evicted first (2^32 insertions in one run cannot happen)
     Block content, name;
     Block edits[kKeepEditsMax]; // edits[0] is the most recent earlier text
     u8 edit_count;
@@ -25,8 +24,7 @@ struct Record {
 struct Store {
     Record records[kKeepMessagesMax];
     u32 count;
-    u32 used, wasted;
-    u64 stamp;
+    u32 used, wasted, stamp;
     u8* pool;
 };
 
@@ -34,7 +32,7 @@ Store* g_store;
 
 bool ensure() noexcept {
     if (g_store) return true;
-    const u32 bytes = (static_cast<u32>(sizeof(Store)) + 4095u) & ~4095u;
+    const u32 bytes = align_up(static_cast<u32>(sizeof(Store)), 4096u);
     auto* store = static_cast<Store*>(commit_pages(bytes));
     if (!store) return false;
     store->pool = static_cast<u8*>(commit_pages(kKeepPoolBytes));
@@ -82,7 +80,6 @@ Record* oldest(u64 channel_id, const Record* protect) noexcept {
     return best;
 }
 
-// Moves every live block to the front of a fresh pool.
 bool compact() noexcept {
     auto* fresh = static_cast<u8*>(commit_pages(kKeepPoolBytes));
     if (!fresh) return false;
@@ -167,7 +164,7 @@ bool store_name(Record* record, Utf8View name) noexcept {
     return store_text(&record->name, name, record);
 }
 
-} // namespace
+}
 
 bool keep_deleted(const KeepMessage& message) noexcept {
     if (!valid(message) || !ensure()) return false;
@@ -195,7 +192,6 @@ bool keep_edited(const KeepMessage& before, const Utf8View& after, u64 edited_ms
     Block earlier{}, latest{};
     if (!store_text(&earlier, before.content, record) || !store_text(&latest, after, record) ||
         (!existing && !store_name(record, before.author_name))) {
-        // Blocks stored so far are dead weight until the next compaction.
         g_store->wasted += earlier.bytes + latest.bytes;
         if (!existing) release(record);
         return false;
@@ -240,7 +236,6 @@ u32 keep_tombstones(u64 channel_id, KeepMessage* output, u32 capacity) noexcept 
         if (!record.occupied || !record.deleted || record.channel_id != channel_id) continue;
         const KeepMessage message{record.channel_id, record.message_id, record.author_id, record.timestamp_ms,
                                   record.edited_ms,  view(record.content), view(record.name)};
-        // Insertion sort by id into the first `capacity` slots.
         u32 at = total < capacity ? total : capacity;
         while (at && output[at - 1].message_id > message.message_id) --at;
         if (at < capacity) {
@@ -255,9 +250,7 @@ u32 keep_tombstones(u64 channel_id, KeepMessage* output, u32 capacity) noexcept 
 
 bool keep_add_edit(u64 channel_id, u64 message_id, Utf8View text) noexcept {
     Record* record = find(channel_id, message_id);
-    if (!record || record->edit_count == kKeepEditsMax || !text.bytes || text.bytes > kKeepContentMax ||
-        !utf8_validate(text).valid)
-        return false;
+    if (!record || record->edit_count == kKeepEditsMax) return false;
     Block block{};
     if (!store_text(&block, text, record)) return false;
     record->edits[record->edit_count++] = block;
@@ -271,8 +264,6 @@ void keep_clear() noexcept {
     g_store = nullptr;
 }
 
-KeepStats keep_stats() noexcept {
-    return g_store ? KeepStats{g_store->count} : KeepStats{};
-}
+KeepStats keep_stats() noexcept { return g_store ? KeepStats{g_store->count} : KeepStats{}; }
 
-} // namespace maicord
+}

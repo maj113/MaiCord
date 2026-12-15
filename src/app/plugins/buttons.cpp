@@ -84,13 +84,13 @@ struct ClickCall {
     }
 };
 
-} // namespace
+}
 
 // A plugin may set a button's state in start, before the host has published its buttons.
 void buttons_init(Plugin& plugin) noexcept {
     const mc_descriptor& descriptor = *plugin.binding->image.descriptor;
     if (plugin.button_count) return;
-    plugin.button_count = descriptor.button_count < MC_BUTTON_MAX ? descriptor.button_count : MC_BUTTON_MAX;
+    plugin.button_count = descriptor.button_count;
     for (u32 i = 0; i < plugin.button_count; ++i) {
         const mc_str icon = descriptor.buttons[i].icon;
         ButtonState& state = plugin.buttons[i];
@@ -110,9 +110,8 @@ mc_status buttons_set_state(PluginBinding* binding, u32 button, const mc_button_
     Plugin* plugin = ensure_plugin(binding);
     if (!plugin) return MC_E_BUDGET;
     buttons_init(*plugin);
-    if (button >= plugin->button_count) return MC_E_INVALID;
     if ((state.flags & ~(MC_BUTTON_ACTIVE | MC_BUTTON_DISABLED | MC_BUTTON_HIDDEN)) || state.badge_count > 1'000'000 ||
-        !text_valid(state.tooltip, MC_NODE_TOOLTIP_MAX) || !text_valid(state.icon, 64))
+        !text_ok(state.tooltip, MC_NODE_TOOLTIP_MAX) || !text_ok(state.icon, 64))
         return MC_E_INVALID;
     ButtonState& target = plugin->buttons[button];
     ButtonState next{};
@@ -133,10 +132,8 @@ mc_status buttons_set_state(PluginBinding* binding, u32 button, const mc_button_
 u32 button_surfaces() noexcept {
     u32 mask = 0;
     for (u32 p = 0; p < g_plugin_count; ++p)
-        for (u32 i = 0; i < g_plugins[p].button_count; ++i) {
-            const u32 surface = slot_surface(definition(g_plugins[p], i).surface);
-            if (surface < 32) mask |= 1u << surface;
-        }
+        for (u32 i = 0; i < g_plugins[p].button_count; ++i)
+            mask |= 1u << slot_surface(definition(g_plugins[p], i).surface);
     return mask;
 }
 
@@ -164,18 +161,17 @@ u32 button_slots(u32 surface, u64 message_id, Slice<UiPluginSlotNode> output) no
 }
 
 bool buttons_activate(u64 owner_id, const PluginSurfaceTarget& target, u64 action_id,
-                      const PluginMessageInput* message) noexcept {
+                      const PluginMessage* message) noexcept {
     Plugin* plugin = find_plugin(owner_id);
     const u64 index = action_id & ~kButtonAction;
     if (!plugin || index >= plugin->button_count || plugin->binding->struck_out) return false;
     const mc_button_def& def = definition(*plugin, static_cast<u32>(index));
     const ButtonState& state = plugin->buttons[index];
     const bool popover = def.surface == MC_SURFACE_MESSAGE_POPOVER;
-    if (slot_surface(def.surface) != target.surface || !def.click || (state.flags & (MC_BUTTON_HIDDEN | MC_BUTTON_DISABLED)) ||
+    if (slot_surface(def.surface) != target.surface || (state.flags & (MC_BUTTON_HIDDEN | MC_BUTTON_DISABLED)) ||
         (popover && (!message || !popover_shown(*plugin, static_cast<u32>(index), message->message_id))))
         return false;
-    mc_message in{};
-    if (popover) fill_message(*message, &in);
+    const mc_message in = popover ? plugin_message_abi(*message) : mc_message{};
     const mc_button_event event{target.channel_id, target.guild_id, popover ? &in : nullptr, static_cast<u32>(index), 0};
     ClickCall call{def.click, &event};
     plugin_binding_call(plugin->binding, PluginCallKind::slot_action, PluginCallClass::gesture, MC_CTX_GESTURE,
@@ -183,11 +179,11 @@ bool buttons_activate(u64 owner_id, const PluginSurfaceTarget& target, u64 actio
     return true;
 }
 
-} // namespace plugin_surfaces_detail
+}
 
 using namespace plugin_surfaces_detail;
 
-bool plugin_decorate_popover(PluginDecoratePass* pass, const PluginMessageInput& message) noexcept {
+bool plugin_decorate_popover(PluginDecoratePass* pass, const PluginMessage& message) noexcept {
     if (!pass->budget_us) pass->budget_us = kPluginDecoratePassBudgetUs;
     bool complete = true;
     mc_message in{};
@@ -208,7 +204,7 @@ bool plugin_decorate_popover(PluginDecoratePass* pass, const PluginMessageInput&
             continue;
         }
         if (!built) {
-            fill_message(message, &in);
+            in = plugin_message_abi(message);
             built = true;
         }
         u32 bits = 0;
@@ -229,4 +225,4 @@ void plugin_surfaces_refresh_buttons(u64 channel_id, u64 guild_id) noexcept {
     changed(false);
 }
 
-} // namespace maicord
+}

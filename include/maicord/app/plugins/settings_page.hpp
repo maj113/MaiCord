@@ -54,11 +54,12 @@ enum class PluginSettingsOutcome : u8 {
 };
 // A toggle, choice or slider activation, or a network host switch (which is remembered).
 PluginSettingsOutcome plugin_settings_activate(PluginBinding*, PluginSettingsPage*, const UiSettingsActivation&) noexcept;
-// The text of an edit row, as the user typed it. A refusal marks the row (page->rejected).
+// The text of an edit row on the page (control_id is a typed setting's id), as the user typed it. A refusal marks
+// the row (page->rejected).
 PluginSettingsOutcome plugin_settings_commit(PluginBinding*, PluginSettingsPage*, u64 control_id, Utf8View text) noexcept;
 
 // The edit text of a setting's current value (what an editor shows). Numbers are decimal, colours "#RRGGBB", keys
 // "Ctrl+Shift+K", user lists one id per line. Secrets show their value; the editor masks it.
 u32 plugin_setting_format(const PluginBinding&, u32 setting, Slice<char> output) noexcept;
 
-} // namespace maicord
+}

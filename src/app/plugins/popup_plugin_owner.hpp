@@ -13,10 +13,9 @@ inline void application_popup_plugin_owner_transition(PopupOwnerKind owner) noex
     case PopupOwnerKind::message:
     case PopupOwnerKind::channel:
     case PopupOwnerKind::private_channel:
-    case PopupOwnerKind::guild:
-        return;
+    case PopupOwnerKind::guild: return;
     default:
         application_plugins_menu_dismissed();
     }
 }
-} // namespace maicord::app_detail
+}

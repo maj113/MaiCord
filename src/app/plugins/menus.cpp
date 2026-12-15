@@ -44,7 +44,6 @@ PopupOwnerKind channel_owner(u64 channel_id) noexcept {
     return channel && channel->type == 1 ? PopupOwnerKind::private_channel : PopupOwnerKind::channel;
 }
 
-// Copies the target's identity and the revision fences dispatch rechecks.
 inline bool capture(ApplicationPluginMenu& menu, Surface surface, u64 id, u64 guild_id) noexcept {
     if (!surfaces_available() || !id) return false;
     menu.surface = surface;
@@ -68,7 +67,6 @@ inline bool capture(ApplicationPluginMenu& menu, Surface surface, u64 id, u64 gu
         return true;
     }
     case Surface::friends: {
-        // A Friends row: the relationship kind is the fence.
         u8 relation = 0;
         if (!application_friends_active() || !application_friends_user_relation(id, &relation)) return false;
         menu.user_id = id;
@@ -118,8 +116,7 @@ inline bool capture(ApplicationPluginMenu& menu, Surface surface, u64 id, u64 gu
         menu.target_generation = record->generation;
         return true;
     }
-    case Surface::none:
-        break;
+    case Surface::none: break;
     }
     return false;
 }
@@ -155,8 +152,7 @@ bool target_current(const ApplicationPluginMenu& menu, bool popup_scope = true) 
     case Surface::guild:
         return guild_context_row_current(g_app.account_ui->navigation_view, g_app.guild_rail_scene, menu.guild_id) &&
                guild_context_target_current(chat, menu.guild_id, menu.target_generation, menu.target_revision);
-    case Surface::none:
-        break;
+    case Surface::none: break;
     }
     return false;
 }
@@ -169,7 +165,6 @@ inline bool menus_present() noexcept {
     return false;
 }
 
-// The target a row's plugin sees: the captured identity, per kind.
 PluginMenuTarget plugin_target(const ApplicationPluginMenu& menu, PluginMenuKind kind) noexcept {
     PluginMenuTarget target{};
     target.kind = kind;
@@ -225,7 +220,6 @@ void add_row(ApplicationPluginMenu& menu, const PluginMenuRow& source, u32 kind)
     row.label_bytes = source.label_bytes;
 }
 
-// Appends the plugins' items for kind while rows remain.
 void project(ApplicationPluginMenu& menu, PluginMenuKind kind, u32 capacity) noexcept {
     if (menu.count >= capacity) return;
     PluginMenuRow rows[kApplicationPluginMenuRows];
@@ -243,10 +237,9 @@ PopupItem popup_item(const ApplicationPluginMenuRow& row, u32 index) noexcept {
     return item;
 }
 
-// A submenu row opens its children in place of the menu, at the same anchor.
 inline bool open_submenu(const ApplicationPluginMenuRow& parent_row) noexcept {
     ApplicationPluginMenu& menu = g_menu;
-    const ApplicationPluginMenuRow parent = parent_row; // the rows are replaced below
+    const ApplicationPluginMenuRow parent = parent_row;
     PluginMenuRow children[kApplicationPluginMenuRows];
     const u32 count = plugin_menu_children(plugin_target(menu, static_cast<PluginMenuKind>(parent.target)),
                                            parent.owner_id, static_cast<u32>(parent.item_id),
@@ -278,7 +271,7 @@ inline void run(const ApplicationPluginMenu& menu, const ApplicationPluginMenuRo
                                                    row.owner_id, static_cast<u32>(row.item_id));
     if (ran != PluginMenuRun::ran) log_u64(LogLevel::warning, "plugins", "menu_activation_refused", row.owner_id);
 }
-} // namespace
+}
 
 bool application_plugins_menu_action_id(u32 action) noexcept {
     return action >= kApplicationPluginPopupActionFirst &&
@@ -380,4 +373,4 @@ bool application_plugins_menu_action(u32 action) noexcept {
     application_request_frame();
     return true;
 }
-} // namespace maicord::app_detail
+}

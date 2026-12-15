@@ -1,5 +1,7 @@
 // The application's side of the plugin message pipeline: gateway changes to hooks and the event feed,
-// clicks, typing, the actions a plugin may take, and kept messages on screen.
+// clicks, typing, the actions a plugin may take, and kept messages on screen. Android loads no plugin
+// (src/app/plugins/android/absent.cpp): there only the send and the mark read stay, which a notification's Reply and
+// Mark as read take (src/app/notifications/notifications.cpp).
 #include "pipeline_host.hpp"
 #include "plugins.hpp"
 #include "surface_host.hpp"
@@ -36,13 +38,11 @@
 #include "maicord/protocol/gateway/typing_events.hpp"
 #include "maicord/protocol/user/self_status_settings.hpp"
 
-
 namespace maicord::app_detail {
 namespace {
 
-u64 self_id() noexcept {
-    return g_app.account_ui ? g_app.account_ui->chat_state.self_user_id : 0;
-}
+#if !defined(__ANDROID__)
+u64 self_id() noexcept { return g_app.account_ui ? g_app.account_ui->chat_state.self_user_id : 0; }
 // The server nickname when the member is resident, else the user's display name.
 Utf8View display_name(const AccountUiRuntime& ui, u64 guild, u64 user) noexcept {
     if (const auto* member = guild && user ? guild_member_store_find(ui.guild_member_store, guild, user) : nullptr) {
@@ -75,7 +75,6 @@ const MessageRecord* resident(u64 channel_id, u64 message_id, Utf8View* content)
     return record;
 }
 
-// What hooks see of a resident message.
 PluginMessage to_plugin(const MessageRecord& record, Utf8View content) noexcept {
     PluginMessage message{};
     message.message_id = record.id;
@@ -136,7 +135,6 @@ bool own_removal(const PluginEvent& event) noexcept {
     return false;
 }
 
-// Queues an event for the feed; the common fields are filled here.
 void push(PluginEvent& event, const AccountUiRuntime* ui) noexcept { // fills the caller's event; none reuses it
     if (!(plugin_events_interest() & MC_EVENT_BIT(event.kind))) return;
     if (event.user_id && event.user_id == self_id()) event.flags |= MC_EVENT_OWN;
@@ -149,7 +147,6 @@ void push(PluginEvent& event, const AccountUiRuntime* ui) noexcept { // fills th
     plugin_events_push(event);
 }
 
-// Text, author and bot flag of a message about to change, from the cache.
 void fill_from_cache(PluginEvent* event, const AccountUiRuntime* ui, bool with_text) noexcept {
     Utf8View content{};
     const MessageRecord* record = resident(event->channel_id, event->message_id, &content);
@@ -167,7 +164,6 @@ void fill_from_cache(PluginEvent* event, const AccountUiRuntime* ui, bool with_t
 void deleted_message(u64 channel_id, u64 message_id, bool bulk, const AccountUiRuntime* ui) noexcept {
     Utf8View content{};
     const MessageRecord* record = resident(channel_id, message_id, &content);
-    // Only a confirmed message with its text can stay on screen.
     if (record && record->delivery == MessageDeliveryState::authoritative && content.bytes &&
         plugin_hook_subscribed(PluginHook::message_deleted)) {
         PluginMessage message = to_plugin(*record, content);
@@ -225,10 +221,10 @@ void message_changed(const GatewayClientEvent& event, ConstSlice<u8> payload, co
 void voice_changed(const GatewayClientEvent& event, ConstSlice<u8> payload, const AccountUiRuntime* ui) noexcept {
     const auto& snapshot = event.voice_states;
     // A guild snapshot is state discovery, not a change.
-    if (snapshot.replace || payload.count != snapshot.record_count * sizeof(GatewayClientVoiceStateRecord)) return;
+    if (snapshot.replace || payload.count != snapshot.record_count * sizeof(VoiceState)) return;
     constexpr u32 kGatewayFlags = 0x7Fu;
     for (u32 i = 0; i < snapshot.record_count; ++i) {
-        GatewayClientVoiceStateRecord record;
+        VoiceState record;
         copy_bytes(&record, payload.data + i * sizeof(record), sizeof(record));
         if (!record.user_id) continue;
         const auto* known = ui ? voice_state_store_find(ui->voice_states, record.guild_id, record.user_id) : nullptr;
@@ -322,7 +318,6 @@ void relationship_changed(const GatewayClientEvent& event, ConstSlice<u8> payloa
         // What ended: the relationship the store still holds.
         out.value = application_plugin_relationship_of(out.user_id);
     } else {
-        // An update that keeps the type is not a change.
         const u32 before = application_plugin_relationship_of(out.user_id);
         out.value = application_plugin_relationship(mutation.record.type);
         if (out.value == MC_RELATIONSHIP_NONE || before == out.value) return;
@@ -339,7 +334,6 @@ void relationship_changed(const GatewayClientEvent& event, ConstSlice<u8> payloa
     push(out, ui);
 }
 
-// Puts tombstones of the open channel back into the timeline once its history is resident.
 bool restore_tombstones() noexcept {
     if (!g_app.account_ui || !keep_stats().messages) return false;
     const u64 channel_id = g_app.account_ui->active_channel_id;
@@ -372,12 +366,14 @@ void drop_tombstone_rows() noexcept {
         if (record && record->delivery == MessageDeliveryState::retained) message_timeline_remove_local(&timeline, record->id);
     }
 }
+#endif
 
 const MessageRecord* cached_message(u64 channel_id, u64 message_id) noexcept {
     const auto* record = application_message_record(message_id);
     return record && record->channel_id == channel_id ? record : nullptr;
 }
 
+#if !defined(__ANDROID__)
 mc_status reaction_result(ApplicationMessageReactionEnqueueResult result) noexcept {
     switch (result) {
     case ApplicationMessageReactionEnqueueResult::accepted:
@@ -409,18 +405,24 @@ inline void split_emoji(Utf8View emoji, Utf8View* name, u64* id) noexcept {
         *id = *id * 10 + static_cast<u64>(emoji.data[i] - '0');
     }
 }
+#endif
 
 bool begin_scoped_read(ReadScopeKind kind, u64 id) noexcept {
     ApplicationScopedReadTicket ticket{};
     return application_scoped_read_capture(kind, id, &ticket) && application_scoped_read_begin(ticket);
 }
 
-bool composer_ready() noexcept {
-    return plugin_account_ready() && g_app.message_composer.channel_id;
+#if !defined(__ANDROID__)
+bool composer_ready() noexcept { return plugin_account_ready() && g_app.message_composer.channel_id; }
+#endif
+
 }
 
-} // namespace
-} // namespace maicord::app_detail
+bool plugin_account_ready() noexcept {
+    return g_app.account_ui && g_app.account.instance && !g_app.login.visible &&
+           g_app.account.status.required_action == AccountRequirement::none;
+}
+}
 
 namespace maicord {
 using namespace app_detail;
@@ -447,6 +449,7 @@ mc_status plugin_host_send(u64, const PluginSend& send) noexcept {
     return MC_OK;
 }
 
+#if !defined(__ANDROID__)
 mc_status plugin_host_edit(u64, u64 channel, u64 message, Utf8View text) noexcept {
     if (!plugin_account_ready()) return MC_E_BUSY;
     const auto* record = cached_message(channel, message);
@@ -491,6 +494,7 @@ mc_status plugin_host_delete_own(u64, u64 channel, u64 message) noexcept {
     if (record->author_id != g_app.account_ui->chat_state.self_user_id) return MC_E_DENIED;
     return application_message_delete_request(message, true) ? MC_OK : MC_E_BUSY;
 }
+#endif
 
 mc_status plugin_host_mark_read(u64, u32 scope, u64 id) noexcept {
     if (!plugin_account_ready()) return MC_E_BUSY;
@@ -503,12 +507,12 @@ mc_status plugin_host_mark_read(u64, u32 scope, u64 id) noexcept {
         if (!chat_state_store_find_guild(chat, id)) return MC_E_NOT_FOUND;
         return begin_scoped_read(ReadScopeKind::guild, id) ? MC_OK : MC_E_BUSY;
     }
-    // Every server, one after the other.
     bool any = false;
     for (u32 i = 0; i < chat.guild_count; ++i) any = begin_scoped_read(ReadScopeKind::guild, chat.guilds[chat.guild_order[i]].id) || any;
     return any ? MC_OK : MC_E_BUSY;
 }
 
+#if !defined(__ANDROID__)
 mc_status plugin_host_set_activity(u64 owner, const mc_activity* activity) noexcept {
     if (!activity) return application_activity_set_plugin(owner, nullptr) ? MC_OK : MC_E_NOT_FOUND;
     if (!plugin_account_ready()) return MC_E_BUSY;
@@ -591,9 +595,7 @@ mc_status plugin_host_composer_edit(u64 channel, u64 message) noexcept {
     return begin_message_edit(message) ? MC_OK : MC_E_DENIED;
 }
 
-void plugin_host_keep_changed() noexcept {
-    application_request_frame();
-}
+void plugin_host_keep_changed() noexcept { application_request_frame(); }
 
 mc_status plugin_host_read_open_channel(mc_open_channel* out) noexcept {
     const AccountUiRuntime* ui = plugin_account_ready() ? g_app.account_ui : nullptr;
@@ -625,9 +627,11 @@ mc_status plugin_host_read_messages(u64 channel_id, u64 before, mc_message_ref* 
     }
     return below ? MC_OK : MC_E_NOT_FOUND;
 }
+#endif
 
-} // namespace maicord
+}
 
+#if !defined(__ANDROID__)
 namespace maicord::app_detail {
 namespace {
 
@@ -642,7 +646,6 @@ bool confirm_valid(TextFormOwnerKey key) noexcept {
 }
 
 bool confirm_save(TextFormOwnerKey key, Utf8View) noexcept {
-    // The draft changed or the channel went away: closing is the answer.
     if (!confirm_valid(key)) return true;
     reset_value(&g_confirm);
     application_message_send_confirmed();
@@ -654,7 +657,7 @@ void install_pipeline() noexcept {
     g_message_retain_query = keep_is_deleted;
     g_app.message_view.timeline.retains = true;
 }
-} // namespace
+}
 
 void application_plugins_pipeline_gateway(const GatewayClientEvent& event, ConstSlice<u8> payload) noexcept {
     using K = GatewayClientDispatchKind;
@@ -741,7 +744,6 @@ void application_plugins_pipeline_gateway(const GatewayClientEvent& event, Const
 
 namespace {
 void poll_pipeline() noexcept {
-    // With no plugin keeping or listening this is a handful of loads.
     const bool keepers = plugin_hook_subscribed(PluginHook::message_deleted) ||
                          plugin_hook_subscribed(PluginHook::message_edited);
     if (!keepers && !plugin_hook_subscribed(PluginHook::events) && !plugin_hook_subscribed(PluginHook::timer) &&
@@ -780,10 +782,8 @@ void poll_pipeline() noexcept {
     }
     if (pending || due) application_request_frame();
 }
-} // namespace
+}
 
-// Once per loop pass: what plugins changed since the UI last built from it, the pipeline's queues and timers,
-// and the composer notice that has run out.
 void application_plugins_poll() noexcept {
     application_plugins_composer_notice_poll();
     application_plugin_surfaces_poll();
@@ -837,11 +837,9 @@ void application_plugins_send_confirm(Utf8View question) noexcept {
 
 namespace {
 bool g_suppress_embeds;
-} // namespace
-
-void application_plugins_suppress_embeds_next(bool suppress) noexcept {
-    g_suppress_embeds = suppress;
 }
+
+void application_plugins_suppress_embeds_next(bool suppress) noexcept { g_suppress_embeds = suppress; }
 
 bool application_plugins_take_suppress_embeds() noexcept {
     const bool suppress = g_suppress_embeds;
@@ -858,4 +856,5 @@ void application_plugins_own_removal(PluginOwnRemoval kind, u64 id) noexcept {
         if (removal.until < slot->until) slot = &removal;
     *slot = {id, clock_monotonic_milliseconds() + 60'000, event};
 }
-} // namespace maicord::app_detail
+}
+#endif

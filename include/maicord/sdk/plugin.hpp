@@ -90,8 +90,7 @@ namespace detail {
 // Copies text into a buffer: one memcpy call (MC_RUNTIME supplies it), where a byte loop is unrolled and
 // vectorized at every use. bytes may be 0 with a null source.
 inline void copy_bytes(char* to, const char* from, u32 bytes) {
-    if (bytes)
-        __builtin_memcpy(to, from, bytes);
+    if (bytes) __builtin_memcpy(to, from, bytes);
 }
 // copy_bytes for the hot text paths (Text::append, Draft::replace and confirm, the decoration copy): up to 16
 // bytes inline with overlapping word moves, no call, as fast as the byte loops it replaced; longer through memcpy.
@@ -134,34 +133,21 @@ struct Str : mc_str {
     constexpr Str(const char (&literal)[N]) : mc_str{literal, static_cast<u32>(N - 1), 0} {
     }
 
-    constexpr u32 size() const {
-        return bytes;
-    }
-    constexpr bool empty() const {
-        return bytes == 0;
-    }
-    constexpr char operator[](u32 index) const {
-        return data[index];
-    }
-    constexpr const char* begin() const {
-        return data;
-    }
-    constexpr const char* end() const {
-        return data + bytes;
-    }
+    constexpr u32 size() const { return bytes; }
+    constexpr bool empty() const { return bytes == 0; }
+    constexpr char operator[](u32 index) const { return data[index]; }
+    constexpr const char* begin() const { return data; }
+    constexpr const char* end() const { return data + bytes; }
     // Bytes [from, from + count), clamped to the view.
     constexpr Str sub(u32 from, u32 count = 0xFFFFFFFFu) const {
-        if (from > bytes)
-            from = bytes;
-        if (count > bytes - from)
-            count = bytes - from;
+        if (from > bytes) from = bytes;
+        if (count > bytes - from) count = bytes - from;
         return Str(data + from, count);
     }
     // The index of the first c at or after from; size() when there is none.
     constexpr u32 find(char c, u32 from = 0) const {
         for (u32 i = from; i < bytes; ++i)
-            if (data[i] == c)
-                return i;
+            if (data[i] == c) return i;
         return bytes;
     }
     constexpr bool starts_with(Str prefix) const {
@@ -169,33 +155,25 @@ struct Str : mc_str {
     }
     // Equality ignoring ASCII case.
     constexpr bool equals_ascii_nocase(Str other) const {
-        if (other.bytes != bytes)
-            return false;
+        if (other.bytes != bytes) return false;
         for (u32 i = 0; i < bytes; ++i)
-            if (lower(data[i]) != lower(other.data[i]))
-                return false;
+            if (lower(data[i]) != lower(other.data[i])) return false;
         return true;
     }
     // Without leading and trailing ASCII spaces and tabs.
     constexpr Str trimmed() const {
         u32 from = 0;
         u32 to = bytes;
-        while (from < to && (data[from] == ' ' || data[from] == '\t'))
-            ++from;
-        while (to > from && (data[to - 1] == ' ' || data[to - 1] == '\t'))
-            --to;
+        while (from < to && (data[from] == ' ' || data[from] == '\t')) ++from;
+        while (to > from && (data[to - 1] == ' ' || data[to - 1] == '\t')) --to;
         return Str(data + from, to - from);
     }
-    static constexpr char lower(char c) {
-        return c >= 'A' && c <= 'Z' ? static_cast<char>(c + 32) : c;
-    }
+    static constexpr char lower(char c) { return c >= 'A' && c <= 'Z' ? static_cast<char>(c + 32) : c; }
 
     friend constexpr bool operator==(const Str& a, const Str& b) {
-        if (a.bytes != b.bytes)
-            return false;
+        if (a.bytes != b.bytes) return false;
         for (u32 i = 0; i < a.bytes; ++i)
-            if (a.data[i] != b.data[i])
-                return false;
+            if (a.data[i] != b.data[i]) return false;
         return true;
     }
 };
@@ -204,32 +182,18 @@ struct Str : mc_str {
 struct StrList : mc_list {
     struct iterator {
         const mc_str* at;
-        constexpr Str operator*() const {
-            return Str(*at);
-        }
+        constexpr Str operator*() const { return Str(*at); }
         constexpr iterator& operator++() {
             ++at;
             return *this;
         }
-        constexpr bool operator!=(iterator other) const {
-            return at != other.at;
-        }
+        constexpr bool operator!=(iterator other) const { return at != other.at; }
     };
-    constexpr u32 size() const {
-        return count;
-    }
-    constexpr bool empty() const {
-        return count == 0;
-    }
-    constexpr Str operator[](u32 index) const {
-        return Str(items[index]);
-    }
-    constexpr iterator begin() const {
-        return {items};
-    }
-    constexpr iterator end() const {
-        return {items + count};
-    }
+    constexpr u32 size() const { return count; }
+    constexpr bool empty() const { return count == 0; }
+    constexpr Str operator[](u32 index) const { return Str(items[index]); }
+    constexpr iterator begin() const { return {items}; }
+    constexpr iterator end() const { return {items + count}; }
 };
 
 // Fixed-capacity text. Appends that don't fit change nothing and set overflowed().
@@ -239,30 +203,14 @@ template <u32 N> class Text {
   public:
     Text() = default;
 
-    static constexpr u32 capacity() {
-        return N;
-    }
-    u32 size() const {
-        return size_;
-    }
-    bool empty() const {
-        return size_ == 0;
-    }
-    bool overflowed() const {
-        return overflow_;
-    }
-    char* data() {
-        return data_;
-    }
-    const char* data() const {
-        return data_;
-    }
-    Str view() const {
-        return Str(data_, size_);
-    }
-    operator Str() const {
-        return view();
-    }
+    static constexpr u32 capacity() { return N; }
+    u32 size() const { return size_; }
+    bool empty() const { return size_ == 0; }
+    bool overflowed() const { return overflow_; }
+    char* data() { return data_; }
+    const char* data() const { return data_; }
+    Str view() const { return Str(data_, size_); }
+    operator Str() const { return view(); }
 
     void clear() {
         size_ = 0;
@@ -277,13 +225,9 @@ template <u32 N> class Text {
         size_ += text.bytes;
         return true;
     }
-    bool push(char c) {
-        return append(Str(&c, 1));
-    }
+    bool push(char c) { return append(Str(&c, 1)); }
     // After writing into data() directly: the first bytes are the text.
-    void set_size(u32 bytes) {
-        size_ = bytes < N ? bytes : N;
-    }
+    void set_size(u32 bytes) { size_ = bytes < N ? bytes : N; }
 
   private:
     u32 size_ = 0;
@@ -295,35 +239,22 @@ template <u32 N> class Text {
 
 // The text you're about to send (MC_HOOK_PRE_SEND).
 struct Draft : mc_draft {
-    Str text() const {
-        return Str(mc_draft::text);
-    }
-    u64 channel() const {
-        return channel_id;
-    }
-    u64 guild() const {
-        return guild_id;
-    }
+    Str text() const { return Str(mc_draft::text); }
+    u64 channel() const { return channel_id; }
+    u64 guild() const { return guild_id; }
     // PRE_SEND: the replied-to message and its author, or 0.
-    u64 reply() const {
-        return reply_to;
-    }
-    u64 reply_author() const {
-        return reply_author_id;
-    }
+    u64 reply() const { return reply_to; }
+    u64 reply_author() const { return reply_author_id; }
     // Replaces the text; false (nothing changes) when it's empty or longer than the host's buffer.
     bool replace(Str replacement) {
-        if (replacement.bytes == 0 || replacement.bytes > buffer_capacity)
-            return false;
+        if (replacement.bytes == 0 || replacement.bytes > buffer_capacity) return false;
         detail::copy_text(buffer, replacement.data, replacement.bytes);
         replaced_bytes = replacement.bytes;
         verdict = MC_DRAFT_REPLACE;
         return true;
     }
     // Doesn't send; the composer keeps the text.
-    void cancel() {
-        verdict = MC_DRAFT_CANCEL;
-    }
+    void cancel() { verdict = MC_DRAFT_CANCEL; }
     // PRE_SEND: asks the user first; the text is sent unchanged when they accept.
     bool confirm(Str question) {
         if (question.bytes == 0 || question.bytes > MC_CONFIRM_TEXT_MAX || question.bytes > buffer_capacity)
@@ -333,26 +264,19 @@ struct Draft : mc_draft {
         verdict = MC_DRAFT_CONFIRM;
         return true;
     }
-    bool flag(u32 bit) const {
-        return (flags & bit) != 0;
-    }
-    void set_flag(u32 bit, bool on) {
-        flags = on ? flags | bit : flags & ~bit;
-    }
+    bool flag(u32 bit) const { return (flags & bit) != 0; }
+    void set_flag(u32 bit, bool on) { flags = on ? flags | bit : flags & ~bit; }
 };
 
 // An edit of one of your messages (MC_HOOK_PRE_EDIT); flags are ignored.
 struct EditDraft : Draft {
-    u64 message() const {
-        return message_id;
-    }
+    u64 message() const { return message_id; }
 };
 
 static_assert(sizeof(Str) == sizeof(mc_str) && sizeof(StrList) == sizeof(mc_list));
 static_assert(sizeof(Draft) == sizeof(mc_draft) && sizeof(EditDraft) == sizeof(mc_draft));
 
 // ---- Context ------------------------------------------------------------------
-
 enum class Tone : u32 {
     neutral = MC_TONE_NEUTRAL,
     accent = MC_TONE_ACCENT,
@@ -369,105 +293,48 @@ enum class Level : u32 {
 };
 
 // ---- Views (host-written; valid for the call) ---------------------------------
-
 struct Message : mc_message {
-    u64 id() const {
-        return message_id;
-    }
-    u64 channel() const {
-        return channel_id;
-    }
-    u64 guild() const {
-        return guild_id;
-    }
-    u64 author() const {
-        return author_id;
-    }
-    Str content() const {
-        return Str(mc_message::content);
-    }
-    Str author_name() const {
-        return Str(mc_message::author_name);
-    }
-    bool has(u32 flag) const {
-        return (flags & flag) != 0;
-    }
-    bool own() const {
-        return has(MC_MESSAGE_OWN);
-    }
-    bool bot() const {
-        return has(MC_MESSAGE_BOT);
-    }
+    u64 id() const { return message_id; }
+    u64 channel() const { return channel_id; }
+    u64 guild() const { return guild_id; }
+    u64 author() const { return author_id; }
+    Str content() const { return Str(mc_message::content); }
+    Str author_name() const { return Str(mc_message::author_name); }
+    bool has(u32 flag) const { return (flags & flag) != 0; }
+    bool own() const { return has(MC_MESSAGE_OWN); }
+    bool bot() const { return has(MC_MESSAGE_BOT); }
 };
 // MESSAGE_DELETED's argument: the last copy the host has.
 struct DeletedMessage : Message {};
 
 struct User : mc_user {
-    u64 id() const {
-        return user_id;
-    }
-    u64 guild() const {
-        return guild_id;
-    }
-    Str name() const {
-        return Str(mc_user::name);
-    }
-    Str username() const {
-        return Str(mc_user::username);
-    }
-    bool bot() const {
-        return (flags & MC_USER_BOT) != 0;
-    }
-    bool self() const {
-        return (flags & MC_USER_SELF) != 0;
-    }
+    u64 id() const { return user_id; }
+    u64 guild() const { return guild_id; }
+    Str name() const { return Str(mc_user::name); }
+    Str username() const { return Str(mc_user::username); }
+    bool bot() const { return (flags & MC_USER_BOT) != 0; }
+    bool self() const { return (flags & MC_USER_SELF) != 0; }
 };
 struct Channel : mc_channel {
-    u64 id() const {
-        return channel_id;
-    }
-    u64 guild() const {
-        return guild_id;
-    }
-    Str name() const {
-        return Str(mc_channel::name);
-    }
-    bool has(u32 flag) const {
-        return (flags & flag) != 0;
-    }
+    u64 id() const { return channel_id; }
+    u64 guild() const { return guild_id; }
+    Str name() const { return Str(mc_channel::name); }
+    bool has(u32 flag) const { return (flags & flag) != 0; }
 };
 struct Guild : mc_guild {
-    u64 id() const {
-        return guild_id;
-    }
-    Str name() const {
-        return Str(mc_guild::name);
-    }
+    u64 id() const { return guild_id; }
+    Str name() const { return Str(mc_guild::name); }
 };
 struct Header : mc_header {
-    u64 channel() const {
-        return channel_id;
-    }
-    u64 guild() const {
-        return guild_id;
-    }
-    Str name() const {
-        return Str(mc_header::name);
-    }
-    bool member_list() const {
-        return where == MC_HEADER_MEMBER_LIST;
-    }
+    u64 channel() const { return channel_id; }
+    u64 guild() const { return guild_id; }
+    Str name() const { return Str(mc_header::name); }
+    bool member_list() const { return where == MC_HEADER_MEMBER_LIST; }
 };
 struct Click : mc_click {
-    bool double_click() const {
-        return count >= 2;
-    }
-    bool middle() const {
-        return button == MC_CLICK_MIDDLE;
-    }
-    bool with(u32 modifier) const {
-        return (modifiers & modifier) != 0;
-    }
+    bool double_click() const { return count >= 2; }
+    bool middle() const { return button == MC_CLICK_MIDDLE; }
+    bool with(u32 modifier) const { return (modifiers & modifier) != 0; }
 };
 struct NodeAction : mc_node_action {};
 struct TypingNotice {
@@ -485,46 +352,26 @@ struct Timer {
 
 // A button press or a visibility question (MC_BUTTON).
 struct ButtonEvent : mc_button_event {
-    u64 channel() const {
-        return channel_id;
-    }
-    u64 guild() const {
-        return guild_id;
-    }
+    u64 channel() const { return channel_id; }
+    u64 guild() const { return guild_id; }
     // MESSAGE_POPOVER buttons: the message.
-    const Message& message() const {
-        return *static_cast<const Message*>(mc_button_event::message);
-    }
+    const Message& message() const { return *static_cast<const Message*>(mc_button_event::message); }
 };
 // What a context menu opened on (MC_MENU).
 struct MenuTarget : mc_menu_target {
-    bool is(u32 menu_bit) const {
-        return kind == menu_bit;
-    }
-    Str url() const {
-        return Str(mc_menu_target::url);
-    }
-    Str text() const {
-        return Str(mc_menu_target::text);
-    }
-    bool own() const {
-        return (flags & MC_MENU_OWN) != 0;
-    }
+    bool is(u32 menu_bit) const { return kind == menu_bit; }
+    Str url() const { return Str(mc_menu_target::url); }
+    Str text() const { return Str(mc_menu_target::text); }
+    bool own() const { return (flags & MC_MENU_OWN) != 0; }
 };
 
 // EVENTS handlers take one of these; each kind is its own type.
 namespace ev {
 template <u32 Kind> struct Of : mc_event {
     static constexpr u32 event_kind = Kind;
-    Str text() const {
-        return Str(mc_event::text);
-    }
-    Str name() const {
-        return Str(mc_event::name);
-    }
-    bool has(u32 flag) const {
-        return (flags & flag) != 0;
-    }
+    Str text() const { return Str(mc_event::text); }
+    Str name() const { return Str(mc_event::name); }
+    bool has(u32 flag) const { return (flags & flag) != 0; }
 };
 using MessageCreate = Of<MC_EVENT_MESSAGE_CREATE>;
 using MessageUpdate = Of<MC_EVENT_MESSAGE_UPDATE>;
@@ -561,16 +408,13 @@ inline u32 g_kept_used;
 // every decoration call, the copy last so it is a tail call, and text read from the caller's source in
 // registers: reloading out just after the caller stored it misses store-to-load forwarding.
 MC_DETAIL_NOINLINE inline void keep(mc_str& out, const char* data, u32 bytes) {
-    if (!bytes || bytes > sizeof(g_kept) - g_kept_used)
-        return;
+    if (!bytes || bytes > sizeof(g_kept) - g_kept_used) return;
     char* const at = g_kept + g_kept_used;
     g_kept_used += bytes;
     out = {at, bytes, 0};
     copy_text(at, data, bytes);
 }
-inline void keep(mc_str& out, const mc_str& text) {
-    keep(out, text.data, text.bytes);
-}
+inline void keep(mc_str& out, const mc_str& text) { keep(out, text.data, text.bytes); }
 // Sets out to text, kept: inline, for the single texts a decorate hook sets on every visible row (prefix,
 // suffix, collapsed label, content), so a short name costs no call; the caller's other stores go first, so
 // nothing stays live across the memcpy of a long one.
@@ -661,25 +505,17 @@ struct Card : mc_card {
         return *this;
     }
 };
-inline Card card() {
-    return {};
-}
+inline Card card() { return {}; }
 
 // A decorate hook's output, zeroed by the host.
 struct Decoration : mc_decoration {
-    void hide() {
-        visibility = MC_VIS_HIDDEN;
-    }
+    void hide() { visibility = MC_VIS_HIDDEN; }
     void collapse(Str label = {}) {
         visibility = MC_VIS_COLLAPSED;
         detail::keep_here(collapsed_label, label);
     }
-    void blur_media() {
-        media = MC_MEDIA_BLUR;
-    }
-    void hide_media() {
-        media = MC_MEDIA_HIDE;
-    }
+    void blur_media() { media = MC_MEDIA_BLUR; }
+    void hide_media() { media = MC_MEDIA_HIDE; }
     void prefix(Str text, Tone tone = Tone::neutral) {
         name_tone = static_cast<u32>(tone);
         detail::keep_here(name_prefix, text);
@@ -697,16 +533,14 @@ struct Decoration : mc_decoration {
     // early-return path, with no callee-saved registers to save. accessory stays inline: out of line, it made
     // mutual-group-dms spill at entry (both measured end to end).
     MC_DETAIL_NOINLINE bool badge(const mc_node& node) {
-        if (badge_count >= MC_DECORATION_BADGES)
-            return false;
+        if (badge_count >= MC_DECORATION_BADGES) return false;
         mc_node& slot = badges[badge_count++];
         slot = node;
         detail::keep(slot, node);
         return true;
     }
     bool accessory(const mc_node& node) {
-        if (accessory_count >= MC_DECORATION_ACCESSORIES)
-            return false;
+        if (accessory_count >= MC_DECORATION_ACCESSORIES) return false;
         mc_node& slot = accessories[accessory_count++];
         slot = node;
         detail::keep(slot, node);
@@ -741,12 +575,8 @@ struct ChannelId {
 template <class T> struct Opt {
     T value;
     bool present;
-    explicit operator bool() const {
-        return present;
-    }
-    const T& operator*() const {
-        return value;
-    }
+    explicit operator bool() const { return present; }
+    const T& operator*() const { return value; }
 };
 
 namespace detail {
@@ -757,21 +587,11 @@ inline mc_command_call* g_command; // the command call in progress (UI thread)
 // when the Reply is made, so it may point at locals.
 struct Reply {
     u32 kind;
-    static Reply none() {
-        return {MC_REPLY_NONE};
-    }
-    static Reply send(Str text) {
-        return make(MC_REPLY_SEND, text, Tone::neutral);
-    }
-    static Reply insert(Str text) {
-        return make(MC_REPLY_INSERT, text, Tone::neutral);
-    }
-    static Reply local(Str text, Tone tone = Tone::neutral) {
-        return make(MC_REPLY_LOCAL, text, tone);
-    }
-    static Reply toast(Str text, Tone tone = Tone::neutral) {
-        return make(MC_REPLY_TOAST, text, tone);
-    }
+    static Reply none() { return {MC_REPLY_NONE}; }
+    static Reply send(Str text) { return make(MC_REPLY_SEND, text, Tone::neutral); }
+    static Reply insert(Str text) { return make(MC_REPLY_INSERT, text, Tone::neutral); }
+    static Reply local(Str text, Tone tone = Tone::neutral) { return make(MC_REPLY_LOCAL, text, tone); }
+    static Reply toast(Str text, Tone tone = Tone::neutral) { return make(MC_REPLY_TOAST, text, tone); }
 
   private:
     static Reply make(u32 kind, Str text, Tone tone) {
@@ -787,46 +607,27 @@ struct Reply {
 };
 
 // ---- Async results ----------------------------------------------------------------
-
 struct HttpResult {
     static constexpr u32 kind = MC_COMPLETION_HTTP;
     const mc_completion* raw;
     // A 2xx response arrived.
-    bool ok() const {
-        return raw->error == MC_HTTP_OK && raw->status >= 200 && raw->status < 300;
-    }
-    u32 status() const {
-        return raw->status;
-    }
-    u32 error() const {
-        return raw->error;
-    }
-    Str body() const {
-        return Str(static_cast<const char*>(raw->body), raw->body_bytes);
-    }
+    bool ok() const { return raw->error == MC_HTTP_OK && raw->status >= 200 && raw->status < 300; }
+    u32 status() const { return raw->status; }
+    u32 error() const { return raw->error; }
+    Str body() const { return Str(static_cast<const char*>(raw->body), raw->body_bytes); }
 };
 struct ModalResult {
     static constexpr u32 kind = MC_COMPLETION_MODAL;
     const mc_completion* raw;
-    bool accepted() const {
-        return raw->result == 1;
-    }
-    Str text() const {
-        return Str(raw->text);
-    }
-    bool toggled() const {
-        return raw->toggle != 0;
-    }
-    u32 selected() const {
-        return raw->select_index;
-    }
+    bool accepted() const { return raw->result == 1; }
+    Str text() const { return Str(raw->text); }
+    bool toggled() const { return raw->toggle != 0; }
+    u32 selected() const { return raw->select_index; }
 };
 struct BannerResult {
     static constexpr u32 kind = MC_COMPLETION_BANNER;
     const mc_completion* raw;
-    bool action() const {
-        return raw->result == MC_BANNER_ACTION;
-    }
+    bool action() const { return raw->result == MC_BANNER_ACTION; }
 };
 
 struct Modal : mc_modal {};
@@ -857,9 +658,7 @@ template <int> struct PluginSlot {
     static constexpr u32 hosts = 0;
     static constexpr int counter_end = 0; // __COUNTER__ at MC_PLUGIN
 };
-template <int D> consteval bool declared(u64 bits) {
-    return (PluginSlot<D>::permissions & bits) == bits;
-}
+template <int D> consteval bool declared(u64 bits) { return (PluginSlot<D>::permissions & bits) == bits; }
 template <int D> consteval bool may_write() {
     return declared<D>(MC_PERM_ACT_MESSAGES) || declared<D>(MC_PERM_AUTOMATED_ACTIONS);
 }
@@ -882,8 +681,7 @@ inline u64 g_pending_key;
 inline Pending* free_pending() {
     MC_DETAIL_NO_UNROLL
     for (Pending& slot : g_pending)
-        if (!slot.resume)
-            return &slot;
+        if (!slot.resume) return &slot;
     return nullptr;
 }
 // Calls start(key) with a fresh key and keeps the entry only when it returns MC_OK.
@@ -891,14 +689,12 @@ template <class Result, auto F, class Start> mc_status start_pending(u64 tag, St
     static_assert(same<decltype(F), void (*)(Ctx&, const Result&, u64)>,
                   "the result handler must be void (Ctx&, const HttpResult&/ModalResult&/BannerResult&, u64 tag)");
     Pending* const slot = free_pending();
-    if (!slot)
-        return MC_E_BUSY;
+    if (!slot) return MC_E_BUSY;
     *slot = {++g_pending_key, tag,
              [](Ctx& ctx, const mc_completion& done, u64 user_tag) { F(ctx, Result{&done}, user_tag); },
              Result::kind};
     const mc_status status = start(slot->key);
-    if (status != MC_OK)
-        *slot = {};
+    if (status != MC_OK) *slot = {};
     return status;
 }
 // Forgets every pending call of kind; returns the last key, or 0.
@@ -941,12 +737,8 @@ struct Store {
         static_assert(__is_trivially_copyable(T), "store values must be trivially copyable");
         return raw->api->store_set(raw, key, &value, sizeof(T));
     }
-    mc_status put(Str key, Str text) const {
-        return raw->api->store_set(raw, key, text.data, text.bytes);
-    }
-    mc_status remove(Str key) const {
-        return raw->api->store_remove(raw, key);
-    }
+    mc_status put(Str key, Str text) const { return raw->api->store_set(raw, key, text.data, text.bytes); }
+    mc_status remove(Str key) const { return raw->api->store_remove(raw, key); }
 };
 
 // HTTPS to the hosts in MC_PLUGIN's .network. F receives the result:
@@ -1028,15 +820,9 @@ struct Composer {
 template <class T> struct Found {
     T value;
     bool ok;
-    explicit operator bool() const {
-        return ok;
-    }
-    const T* operator->() const {
-        return &value;
-    }
-    const T& operator*() const {
-        return value;
-    }
+    explicit operator bool() const { return ok; }
+    const T* operator->() const { return &value; }
+    const T& operator*() const { return value; }
 };
 
 // Cache reads; they never fetch.
@@ -1075,10 +861,8 @@ struct Reader {
         static_assert(detail::declared<D>(MC_PERM_READ_MESSAGES),
                       "ctx.read.shared_group_dms needs .permissions = MC_PERM_READ_MESSAGES");
         u32 count = 0;
-        if (raw->api->read_shared_group_dms(raw, user, out, N, &count) != MC_OK)
-            count = 0;
-        if (total)
-            *total = count;
+        if (raw->api->read_shared_group_dms(raw, user, out, N, &count) != MC_OK) count = 0;
+        if (total) *total = count;
         return count < N ? count : N;
     }
     // The open channel with the composer's reply and edit targets.
@@ -1138,38 +922,24 @@ class Ctx {
         Kept kept;
     };
 
-    mc_ctx* raw() const {
-        return store.raw;
-    }
+    mc_ctx* raw() const { return store.raw; }
     // The values from MC_SETTINGS; plain loads.
-    const Settings& settings() const {
-        return *static_cast<const Settings*>(raw()->settings);
-    }
+    const Settings& settings() const { return *static_cast<const Settings*>(raw()->settings); }
     // The MC_STATE object, zeroed at first start.
     template <class T> T& state() const {
         static_assert(detail::same<T, typename detail::StateSlot<sizeof(T) * 0>::value_type>,
                       "ctx.state<T>(): T must be the type named by MC_STATE");
         return *static_cast<T*>(raw()->state);
     }
-    bool gesture() const {
-        return (raw()->flags & MC_CTX_GESTURE) != 0;
-    }
-    bool reloaded() const {
-        return (raw()->flags & MC_CTX_RELOADED) != 0;
-    }
-    bool first_start() const {
-        return (raw()->flags & MC_CTX_FIRST_START) != 0;
-    }
+    bool gesture() const { return (raw()->flags & MC_CTX_GESTURE) != 0; }
+    bool reloaded() const { return (raw()->flags & MC_CTX_RELOADED) != 0; }
+    bool first_start() const { return (raw()->flags & MC_CTX_FIRST_START) != 0; }
 
     mc_status toast(Str text, Tone tone = Tone::neutral) const {
         return raw()->api->toast(raw(), text, static_cast<u32>(tone), 0);
     }
-    void log(Str text) const {
-        raw()->api->log(raw(), MC_LOG_INFO, text);
-    }
-    void log(Level level, Str text) const {
-        raw()->api->log(raw(), static_cast<u32>(level), text);
-    }
+    void log(Str text) const { raw()->api->log(raw(), MC_LOG_INFO, text); }
+    void log(Level level, Str text) const { raw()->api->log(raw(), static_cast<u32>(level), text); }
 
     // Changes one of the plugin's settings (mc::Setting::<field>); visible from the next call.
     template <class Id> mc_status set_setting(Id id, bool value) const {
@@ -1203,12 +973,8 @@ class Ctx {
     mc_status invalidate_guild(u64 id) const {
         return raw()->api->invalidate(raw(), MC_INVALIDATE_GUILD, id);
     }
-    mc_status invalidate_headers() const {
-        return raw()->api->invalidate(raw(), MC_INVALIDATE_HEADER, 0);
-    }
-    mc_status invalidate_buttons() const {
-        return raw()->api->invalidate(raw(), MC_INVALIDATE_BUTTONS, 0);
-    }
+    mc_status invalidate_headers() const { return raw()->api->invalidate(raw(), MC_INVALIDATE_HEADER, 0); }
+    mc_status invalidate_buttons() const { return raw()->api->invalidate(raw(), MC_INVALIDATE_BUTTONS, 0); }
     // Decorations set without a pull hook; null clears.
     mc_status push_message(u64 channel, u64 message, const Decoration* d) const {
         return raw()->api->decorate_push(raw(), MC_HOOK_DECORATE_MESSAGE, message, channel, d);
@@ -1260,12 +1026,8 @@ class Ctx {
         return detail::start_pending<ModalResult, F>(tag, [&](u64 key) { return ctx->api->modal(ctx, &m, key); });
     }
     // In a gesture: a modal whose answer needs no handler, such as an information dialog (MC_MODAL_INFO).
-    mc_status modal(const Modal& m) const {
-        return raw()->api->modal(raw(), &m, 0);
-    }
-    mc_status open_url(Str url) const {
-        return raw()->api->open_url(raw(), url);
-    }
+    mc_status modal(const Modal& m) const { return raw()->api->modal(raw(), &m, 0); }
+    mc_status open_url(Str url) const { return raw()->api->open_url(raw(), url); }
     template <int D = 0> mc_status copy(Str text) const {
         static_assert(detail::declared<D>(MC_PERM_CLIPBOARD), "ctx.copy needs .permissions = MC_PERM_CLIPBOARD");
         return raw()->api->copy_text(raw(), text);
@@ -1322,9 +1084,7 @@ class Ctx {
     mc_status timer(u64 id, u32 interval_ms, bool repeat = false) const {
         return raw()->api->timer(raw(), id, interval_ms, repeat ? 1u : 0u);
     }
-    mc_status cancel_timer(u64 id) const {
-        return raw()->api->cancel_timer(raw(), id);
-    }
+    mc_status cancel_timer(u64 id) const { return raw()->api->cancel_timer(raw(), id); }
 
     // -- Time --
     // Unix milliseconds (UTC); 0 on failure.
@@ -1341,7 +1101,6 @@ class Ctx {
 static_assert(sizeof(Ctx) == sizeof(mc_ctx*));
 
 // ---- URLs ---------------------------------------------------------------------
-
 namespace url {
 
 // Common tracking parameters; a trailing '*' matches by prefix.
@@ -1382,18 +1141,15 @@ struct Writer {
 };
 inline bool any_matches(Str key, const StrList& a, const StrList& b) {
     for (Str pattern : a)
-        if (key_matches(key, pattern))
-            return true;
+        if (key_matches(key, pattern)) return true;
     for (Str pattern : b)
-        if (key_matches(key, pattern))
-            return true;
+        if (key_matches(key, pattern)) return true;
     return false;
 }
 // 7 or 8 when an http:// or https:// scheme starts at text[at], else 0. strip_params asks at every byte, so
 // "http" is compared once.
 inline u32 scheme_length(Str text, u32 at) {
-    if (!text.sub(at, 4).equals_ascii_nocase("http"))
-        return 0;
+    if (!text.sub(at, 4).equals_ascii_nocase("http")) return 0;
     const u32 secure = text.sub(at + 4, 1).equals_ascii_nocase("s") ? 1 : 0;
     return text.sub(at + 4 + secure, 3) == "://" ? 7 + secure : 0;
 }
@@ -1404,8 +1160,7 @@ inline u32 link_end(Str text, u32 at) {
     i32 open = 0; // '(' minus ')' in text[at, end)
     while (end < text.bytes) {
         const char c = text.data[end];
-        if (static_cast<u8>(c) <= 0x20 || c == '<' || c == '>' || c == '"' || c == '`')
-            break;
+        if (static_cast<u8>(c) <= 0x20 || c == '<' || c == '>' || c == '"' || c == '`') break;
         open += c == '(' ? 1 : c == ')' ? -1 : 0;
         ++end;
     }
@@ -1466,8 +1221,7 @@ inline u32 strip_params(Str text, const StrList& a, const StrList& b, char* out,
         }
         at = end;
     }
-    if (copied == 0)
-        return 0;
+    if (copied == 0) return 0;
     writer.put(text.sub(copied));
     return writer.overflow ? 0 : writer.size;
 }
@@ -1502,15 +1256,11 @@ template <u32 N> bool encode(Str text, Text<N>& out) {
 } // namespace url
 
 // ---- JSON (reading HTTP responses) ----------------------------------------------
-
 namespace json {
 
-constexpr bool space(char c) {
-    return c == ' ' || c == '\t' || c == '\n' || c == '\r';
-}
+constexpr bool space(char c) { return c == ' ' || c == '\t' || c == '\n' || c == '\r'; }
 inline void skip_space(Str body, u32& at) {
-    while (at < body.bytes && space(body.data[at]))
-        ++at;
+    while (at < body.bytes && space(body.data[at])) ++at;
 }
 
 namespace detail {
@@ -1518,13 +1268,11 @@ inline i32 hex_digit(char c) {
     return c >= '0' && c <= '9' ? c - '0' : c >= 'a' && c <= 'f' ? c - 'a' + 10 : c >= 'A' && c <= 'F' ? c - 'A' + 10 : -1;
 }
 inline bool hex4(Str body, u32 at, u32& value) {
-    if (at + 4 > body.bytes)
-        return false;
+    if (at + 4 > body.bytes) return false;
     value = 0;
     for (u32 i = 0; i < 4; ++i) {
         const i32 digit = hex_digit(body.data[at + i]);
-        if (digit < 0)
-            return false;
+        if (digit < 0) return false;
         value = value << 4 | static_cast<u32>(digit);
     }
     return true;
@@ -1532,39 +1280,31 @@ inline bool hex4(Str body, u32 at, u32& value) {
 // Reads the string whose opening quote is body[at] into out (null: skip it),
 // unescaping \uXXXX (surrogate pairs too) to UTF-8; at ends past the closing quote.
 inline bool read_string(Str body, u32& at, char* out, u32 capacity, u32* bytes) {
-    if (at >= body.bytes || body.data[at] != '"')
-        return false;
+    if (at >= body.bytes || body.data[at] != '"') return false;
     u32 size = 0;
     // Writes code as UTF-8 straight into out: the continuation bytes from the last, then the lead byte.
     const auto put = [&](u32 code) {
-        if (!out)
-            return true;
+        if (!out) return true;
         const u32 length = code < 0x80 ? 1 : code < 0x800 ? 2 : code < 0x10000 ? 3 : 4;
-        if (length > capacity - size)
-            return false;
+        if (length > capacity - size) return false;
         char* const at = out + size;
         size += length;
-        for (u32 i = length - 1; i > 0; --i, code >>= 6)
-            at[i] = static_cast<char>(0x80 | (code & 0x3F));
+        for (u32 i = length - 1; i > 0; --i, code >>= 6) at[i] = static_cast<char>(0x80 | (code & 0x3F));
         at[0] = static_cast<char>(length == 1 ? code : 0xF00u >> length | code); // 0xC0, 0xE0, 0xF0 | code
         return true;
     };
     for (++at; at < body.bytes;) {
         const char c = body.data[at++];
         if (c == '"') {
-            if (bytes)
-                *bytes = size;
+            if (bytes) *bytes = size;
             return true;
         }
         if (c != '\\') {
-            if (out && size == capacity)
-                return false;
-            if (out)
-                out[size++] = c;
+            if (out && size == capacity) return false;
+            if (out) out[size++] = c;
             continue;
         }
-        if (at >= body.bytes)
-            return false;
+        if (at >= body.bytes) return false;
         const char e = body.data[at++];
         u32 code = 0;
         switch (e) {
@@ -1575,8 +1315,7 @@ inline bool read_string(Str body, u32& at, char* out, u32 capacity, u32* bytes) 
         case 'f': code = '\f'; break;
         case '"': case '\\': case '/': code = static_cast<u8>(e); break;
         case 'u': {
-            if (!hex4(body, at, code))
-                return false;
+            if (!hex4(body, at, code)) return false;
             at += 4;
             u32 low = 0;
             if (code >= 0xD800 && code < 0xDC00 && at + 6 <= body.bytes && body.data[at] == '\\' &&
@@ -1590,8 +1329,7 @@ inline bool read_string(Str body, u32& at, char* out, u32 capacity, u32* bytes) 
         }
         default: return false;
         }
-        if (!put(code))
-            return false;
+        if (!put(code)) return false;
     }
     return false;
 }
@@ -1612,8 +1350,7 @@ inline bool skip(Str body, u32& at) {
     while (at < body.bytes) {
         const char c = body.data[at];
         if (c == '"') {
-            if (!detail::read_string(body, at, nullptr, 0, nullptr))
-                return false;
+            if (!detail::read_string(body, at, nullptr, 0, nullptr)) return false;
         } else if (c == '[' || c == '{') {
             ++depth;
             ++at;
@@ -1624,16 +1361,14 @@ inline bool skip(Str body, u32& at) {
             --depth;
             ++at;
         } else if (c == ',' || space(c)) {
-            if (!depth)
-                return true;
+            if (!depth) return true;
             ++at;
             continue;
         } else {
             ++at; // number or literal
             continue;
         }
-        if (!depth)
-            return true;
+        if (!depth) return true;
     }
     return depth == 0;
 }
@@ -1647,17 +1382,13 @@ template <u32 N> bool find(Str body, Str key, Text<N>& out) {
             continue;
         }
         const u32 start = at + 1;
-        if (!detail::read_string(body, at, nullptr, 0, nullptr))
-            return false;
-        if (Str(body.data + start, at - 1 - start) != key)
-            continue;
+        if (!detail::read_string(body, at, nullptr, 0, nullptr)) return false;
+        if (Str(body.data + start, at - 1 - start) != key) continue;
         skip_space(body, at);
-        if (at >= body.bytes || body.data[at] != ':')
-            continue;
+        if (at >= body.bytes || body.data[at] != ':') continue;
         ++at;
         skip_space(body, at);
-        if (at < body.bytes && body.data[at] == '"')
-            return read_string(body, at, out);
+        if (at < body.bytes && body.data[at] == '"') return read_string(body, at, out);
     }
     return false;
 }
@@ -1668,19 +1399,12 @@ template <u32 N> bool find(Str body, Str key, Text<N>& out) {
 
 // A list of ids (UserList settings); layout-identical to mc_ids.
 struct IdList : mc_ids {
-    u32 size() const {
-        return count;
-    }
-    const u64* begin() const {
-        return items;
-    }
-    const u64* end() const {
-        return items + count;
-    }
+    u32 size() const { return count; }
+    const u64* begin() const { return items; }
+    const u64* end() const { return items + count; }
     bool contains(u64 id) const {
         for (u64 item : *this)
-            if (item == id)
-                return true;
+            if (item == id) return true;
         return false;
     }
 };
@@ -1714,16 +1438,11 @@ void error_plugin_unknown_permissions();
 // The fields every row has: description, flags, visible_if, visible_value.
 template <const auto& O> consteval mc_setting_def setting_def(u32 type, Str key, Str label, u32 offset) {
     bool key_ok = key.bytes >= 1 && key.bytes <= MC_SETTING_KEY_MAX;
-    for (char c : key)
-        key_ok = key_ok && ((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_');
-    if (!key_ok)
-        error_setting_key_must_be_1_to_32_bytes_of_a_z_0_9_or_underscore();
-    if (label.bytes == 0 || label.bytes > MC_SETTING_LABEL_MAX)
-        error_setting_label_must_be_1_to_64_bytes();
-    if (O.description.bytes > MC_SETTING_TEXT_MAX)
-        error_setting_text_too_long();
-    if (O.flags & ~(MC_SET_HIDDEN | MC_SET_DANGER | MC_SET_MULTILINE))
-        error_setting_unknown_flags();
+    for (char c : key) key_ok = key_ok && ((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_');
+    if (!key_ok) error_setting_key_must_be_1_to_32_bytes_of_a_z_0_9_or_underscore();
+    if (label.bytes == 0 || label.bytes > MC_SETTING_LABEL_MAX) error_setting_label_must_be_1_to_64_bytes();
+    if (O.description.bytes > MC_SETTING_TEXT_MAX) error_setting_text_too_long();
+    if (O.flags & ~(MC_SET_HIDDEN | MC_SET_DANGER | MC_SET_MULTILINE)) error_setting_unknown_flags();
     mc_setting_def def{};
     def.key = key;
     def.label = label;
@@ -1737,8 +1456,7 @@ template <const auto& O> consteval mc_setting_def setting_def(u32 type, Str key,
 }
 consteval u32 count_items(const Str* list) {
     u32 count = 0;
-    while (count < MC_SETTING_ITEM_MAX && list[count].data != nullptr)
-        ++count;
+    while (count < MC_SETTING_ITEM_MAX && list[count].data != nullptr) ++count;
     return count;
 }
 template <u32 N> struct StrArray {
@@ -1749,8 +1467,7 @@ template <const auto& Options> struct RowItems {
     static constexpr u32 count = count_items(Options.list());
     static constexpr StrArray<count ? count : 1> array = [] {
         StrArray<count ? count : 1> out{};
-        for (u32 i = 0; i < count; ++i)
-            out.items[i] = Options.list()[i];
+        for (u32 i = 0; i < count; ++i) out.items[i] = Options.list()[i];
         return out;
     }();
     static constexpr const mc_str* items = count ? array.items : nullptr;
@@ -1835,14 +1552,11 @@ struct Choice {
         u32 value = 0;
         Str items[MC_SETTING_ITEM_MAX] = {};
         MC_DETAIL_ROW_COMMON;
-        constexpr const Str* list() const {
-            return items;
-        }
+        constexpr const Str* list() const { return items; }
     };
     template <const Options& O> static consteval mc_setting_def def(Str key, Str label, u32 offset) {
         using Items = detail::RowItems<O>;
-        if (Items::count == 0 || O.value >= Items::count)
-            detail::error_setting_default_out_of_range();
+        if (Items::count == 0 || O.value >= Items::count) detail::error_setting_default_out_of_range();
         for (u32 i = 0; i < Items::count; ++i)
             if (O.items[i].bytes == 0 || O.items[i].bytes > MC_SETTING_LABEL_MAX)
                 detail::error_setting_label_must_be_1_to_64_bytes();
@@ -1876,8 +1590,7 @@ struct Secret {
         MC_DETAIL_ROW_TEXT;
     };
     template <const Options& O> static consteval mc_setting_def def(Str key, Str label, u32 offset) {
-        if (O.flags & MC_SET_MULTILINE)
-            detail::error_setting_unknown_flags();
+        if (O.flags & MC_SET_MULTILINE) detail::error_setting_unknown_flags();
         mc_setting_def def = detail::setting_def<O>(MC_SET_SECRET, key, label, offset);
         detail::put_text_fields<O>(def);
         return def;
@@ -1888,9 +1601,7 @@ struct TextList {
     struct Options {
         Str value[MC_SETTING_ITEM_MAX] = {};
         MC_DETAIL_ROW_TEXT;
-        constexpr const Str* list() const {
-            return value;
-        }
+        constexpr const Str* list() const { return value; }
     };
     template <const Options& O> static consteval mc_setting_def def(Str key, Str label, u32 offset) {
         mc_setting_def def = detail::setting_def<O>(MC_SET_TEXT_LIST, key, label, offset);
@@ -1901,8 +1612,7 @@ struct TextList {
                 detail::error_setting_text_too_long();
             total += O.value[i].bytes;
         }
-        if (total > MC_SETTING_LIST_BYTES_MAX)
-            detail::error_setting_text_too_long();
+        if (total > MC_SETTING_LIST_BYTES_MAX) detail::error_setting_text_too_long();
         def.items = detail::RowItems<O>::items;
         def.item_count = detail::RowItems<O>::count;
         return def;
@@ -1916,8 +1626,7 @@ struct Colour {
         MC_DETAIL_ROW_COMMON;
     };
     template <const Options& O> static consteval mc_setting_def def(Str key, Str label, u32 offset) {
-        if (O.value > 0xFFFFFFu)
-            detail::error_setting_default_out_of_range();
+        if (O.value > 0xFFFFFFu) detail::error_setting_default_out_of_range();
         mc_setting_def def = detail::setting_def<O>(MC_SET_COLOUR, key, label, offset);
         def.default_int = static_cast<i32>(O.value);
         return def;
@@ -1979,7 +1688,6 @@ struct Header {
 } // namespace setting
 
 // ---- Descriptor assembly ------------------------------------------------------
-
 struct StateOptions {
     u32 version = 0; // bump to drop state kept across a reload when its meaning changes
 };
@@ -2145,8 +1853,7 @@ template <auto H> inline constexpr bool is_event = EventArg<__remove_cv(decltype
 template <auto H> consteval u64 event_bit() {
     if constexpr (is_event<H>)
         return EventArg<__remove_cv(decltype(hook_fn<H>))>::bit;
-    else
-        return 0;
+    else return 0;
 }
 
 template <class F> inline constexpr bool unknown_hook = false;
@@ -2199,20 +1906,17 @@ template <auto F, u64 Filter> consteval mc_hook hook() {
 template <auto F> void dispatch_event(Ctx& ctx, const mc_event& e) {
     using Arg = EventArg<decltype(F)>;
     if constexpr (Arg::is)
-        if (e.kind == Arg::kind)
-            F(ctx, static_cast<const ev::Of<Arg::kind>&>(e));
+        if (e.kind == Arg::kind) F(ctx, static_cast<const ev::Of<Arg::kind>&>(e));
 }
 template <auto... H> void MC_CALL events_hook(mc_ctx* raw, const mc_event* events, uint32_t count) {
     Ctx ctx(raw);
-    for (u32 i = 0; i < count; ++i)
-        (dispatch_event<hook_fn<H>>(ctx, events[i]), ...);
+    for (u32 i = 0; i < count; ++i) (dispatch_event<hook_fn<H>>(ctx, events[i]), ...);
 }
 
 consteval bool unique_kinds(const mc_hook* hooks, u32 count) {
     for (u32 i = 0; i < count; ++i)
         for (u32 j = i + 1; j < count; ++j)
-            if (hooks[i].kind == hooks[j].kind)
-                return false;
+            if (hooks[i].kind == hooks[j].kind) return false;
     return true;
 }
 
@@ -2222,8 +1926,7 @@ template <auto H> consteval void append_hook(mc_hook* out, u32& n) {
 }
 consteval u32 popcount(u64 bits) {
     u32 count = 0;
-    for (; bits; bits &= bits - 1)
-        ++count;
+    for (; bits; bits &= bits - 1) ++count;
     return count;
 }
 
@@ -2260,46 +1963,33 @@ template <int> struct Registry {
 template <class T> struct ArgOf;
 template <> struct ArgOf<Str> {
     static constexpr u32 type = MC_ARG_TEXT;
-    static Str get(const mc_arg& a) {
-        return Str(a.text);
-    }
+    static Str get(const mc_arg& a) { return Str(a.text); }
 };
 template <> struct ArgOf<i64> {
     static constexpr u32 type = MC_ARG_INT;
-    static i64 get(const mc_arg& a) {
-        return a.integer;
-    }
+    static i64 get(const mc_arg& a) { return a.integer; }
 };
 template <> struct ArgOf<bool> {
     static constexpr u32 type = MC_ARG_BOOL;
-    static bool get(const mc_arg& a) {
-        return a.integer != 0;
-    }
+    static bool get(const mc_arg& a) { return a.integer != 0; }
 };
 template <> struct ArgOf<UserId> {
     static constexpr u32 type = MC_ARG_USER;
-    static UserId get(const mc_arg& a) {
-        return {a.id};
-    }
+    static UserId get(const mc_arg& a) { return {a.id}; }
 };
 template <> struct ArgOf<ChannelId> {
     static constexpr u32 type = MC_ARG_CHANNEL;
-    static ChannelId get(const mc_arg& a) {
-        return {a.id};
-    }
+    static ChannelId get(const mc_arg& a) { return {a.id}; }
 };
 template <class T> struct ArgOf<Opt<T>> {
     static constexpr u32 type = ArgOf<T>::type;
     static constexpr bool optional = true;
-    static Opt<T> get(const mc_arg& a) {
-        return {ArgOf<T>::get(a), a.present != 0};
-    }
+    static Opt<T> get(const mc_arg& a) { return {ArgOf<T>::get(a), a.present != 0}; }
 };
 template <class T> consteval bool arg_optional() {
     if constexpr (requires { ArgOf<T>::optional; })
         return true;
-    else
-        return false;
+    else return false;
 }
 
 template <class> struct CommandFn {
@@ -2316,8 +2006,7 @@ template <class... A> struct CommandFn<Reply (*)(Ctx&, A...)> {
 };
 template <auto F> mc_status MC_CALL command_entry(mc_ctx* raw, mc_command_call* call) {
     using Fn = CommandFn<decltype(F)>;
-    if (call->arg_count != Fn::count)
-        return MC_E_INVALID;
+    if (call->arg_count != Fn::count) return MC_E_INVALID;
     Ctx ctx(raw);
     g_command = call;
     call->reply_bytes = 0;
@@ -2347,8 +2036,7 @@ template <const auto& Params, u32 Count> struct ArgNames {
             const char c = Params[i];
             const bool word = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_';
             if (word) {
-                if (i == 0 || word_end != i)
-                    word_start = i;
+                if (i == 0 || word_end != i) word_start = i;
                 word_end = i + 1;
             } else if (c == '<') {
                 ++depth;
@@ -2365,8 +2053,7 @@ template <const auto& Params, auto F, const CommandOptions& O> struct CommandArg
     using Fn = CommandFn<decltype(F)>;
     static_assert(Fn::valid, "MC_COMMAND: the handler takes (Ctx&, Str/i64/bool/UserId/ChannelId/Opt<...>...)");
     static constexpr Array<mc_arg_def, Fn::count ? Fn::count : 1> defs = [] {
-        if (Fn::count > MC_COMMAND_ARGS_MAX)
-            error_command_too_many_arguments();
+        if (Fn::count > MC_COMMAND_ARGS_MAX) error_command_too_many_arguments();
         Array<mc_arg_def, Fn::count ? Fn::count : 1> out{};
         bool optional_seen = false;
         for (u32 i = 0; i < Fn::count; ++i) {
@@ -2374,10 +2061,8 @@ template <const auto& Params, auto F, const CommandOptions& O> struct CommandArg
             if (!command_name_ok(name))
                 error_command_name_must_be_1_to_32_bytes_of_a_z_0_9_dash_or_underscore();
             const Str doc = O.args[i].bytes ? O.args[i] : name;
-            if (doc.bytes > MC_COMMAND_DESCRIPTION_MAX)
-                error_command_description_must_be_1_to_100_bytes();
-            if (optional_seen && !Fn::optional[i])
-                error_command_required_arguments_come_first();
+            if (doc.bytes > MC_COMMAND_DESCRIPTION_MAX) error_command_description_must_be_1_to_100_bytes();
+            if (optional_seen && !Fn::optional[i]) error_command_required_arguments_come_first();
             optional_seen = optional_seen || Fn::optional[i];
             out.items[i].name = name;
             out.items[i].description = doc;
@@ -2389,8 +2074,7 @@ template <const auto& Params, auto F, const CommandOptions& O> struct CommandArg
 };
 template <const auto& Params, auto F, const CommandOptions& O>
 consteval mc_command_def command_def(Str name, Str description) {
-    if (!command_name_ok(name))
-        error_command_name_must_be_1_to_32_bytes_of_a_z_0_9_dash_or_underscore();
+    if (!command_name_ok(name)) error_command_name_must_be_1_to_32_bytes_of_a_z_0_9_dash_or_underscore();
     if (description.bytes == 0 || description.bytes > MC_COMMAND_DESCRIPTION_MAX)
         error_command_description_must_be_1_to_100_bytes();
     using Args = CommandArgs<Params, F, O>;
@@ -2408,8 +2092,7 @@ uint32_t MC_CALL menu_state(mc_ctx* raw, const mc_menu_target* target) {
     Ctx ctx(raw);
     const MenuTarget& t = *static_cast<const MenuTarget*>(target);
     if constexpr (Visible != nullptr)
-        if (!Visible(ctx, t))
-            return MC_MENU_HIDE;
+        if (!Visible(ctx, t)) return MC_MENU_HIDE;
     if constexpr (Checked != nullptr)
         return Checked(ctx, t) ? MC_MENU_SHOW | MC_MENU_CHECKED : MC_MENU_SHOW;
     return MC_MENU_SHOW;
@@ -2417,10 +2100,8 @@ uint32_t MC_CALL menu_state(mc_ctx* raw, const mc_menu_target* target) {
 void error_menu_label_must_be_1_to_64_bytes();
 void error_menu_targets_unknown();
 template <const MenuOptions& O> consteval mc_menu_def menu_def(Str label, u32 targets, mc_menu_fn select) {
-    if (label.bytes == 0 || label.bytes > MC_MENU_LABEL_MAX)
-        error_menu_label_must_be_1_to_64_bytes();
-    if (!targets || (targets & ~MC_MENU_TARGETS))
-        error_menu_targets_unknown();
+    if (label.bytes == 0 || label.bytes > MC_MENU_LABEL_MAX) error_menu_label_must_be_1_to_64_bytes();
+    if (!targets || (targets & ~MC_MENU_TARGETS)) error_menu_targets_unknown();
     mc_menu_def def{};
     def.label = label;
     def.targets = targets;
@@ -2500,8 +2181,7 @@ template <int End> struct Registered {
         (
             [&] {
                 if constexpr (Registry<I>::kind == kButton) {
-                    if (Registry<I>::fn == F)
-                        found = index;
+                    if (Registry<I>::fn == F) found = index;
                     ++index;
                 }
             }(),
@@ -2514,8 +2194,7 @@ template <const Plugin& P> struct Hosts {
     static constexpr u32 count = count_items(P.network);
     static constexpr Array<mc_str, count ? count : 1> array = [] {
         Array<mc_str, count ? count : 1> out{};
-        for (u32 i = 0; i < count; ++i)
-            out.items[i] = P.network[i];
+        for (u32 i = 0; i < count; ++i) out.items[i] = P.network[i];
         return out;
     }();
 };
@@ -2523,8 +2202,7 @@ template <const Plugin& P> struct Hosts {
 consteval u64 implied_permissions(const mc_hook* hooks, u32 hook_count, const mc_button_def* buttons,
                                   u32 button_count, u32 hosts, u64 declared) {
     u64 implied = hosts ? MC_PERM_NETWORK : 0;
-    if (declared & MC_PERM_AUTOMATED_ACTIONS)
-        implied |= MC_PERM_ACT_MESSAGES;
+    if (declared & MC_PERM_AUTOMATED_ACTIONS) implied |= MC_PERM_ACT_MESSAGES;
     for (u32 i = 0; i < hook_count; ++i) {
         switch (hooks[i].kind) {
         case MC_HOOK_PRE_SEND:
@@ -2535,22 +2213,18 @@ consteval u64 implied_permissions(const mc_hook* hooks, u32 hook_count, const mc
         case MC_HOOK_MESSAGE_DELETED:
         case MC_HOOK_MESSAGE_EDITED: implied |= MC_PERM_READ_MESSAGES | MC_PERM_MESSAGE_HISTORY; break;
         case MC_HOOK_EVENTS:
-            if (hooks[i].filter & MC_EVENT_MESSAGE_KINDS)
-                implied |= MC_PERM_READ_MESSAGES;
-            if (hooks[i].filter & ~MC_EVENT_MESSAGE_KINDS)
-                implied |= MC_PERM_READ_ACTIVITY;
+            if (hooks[i].filter & MC_EVENT_MESSAGE_KINDS) implied |= MC_PERM_READ_MESSAGES;
+            if (hooks[i].filter & ~MC_EVENT_MESSAGE_KINDS) implied |= MC_PERM_READ_ACTIVITY;
             break;
         default: break;
         }
     }
     for (u32 i = 0; i < button_count; ++i)
-        if (buttons[i].surface == MC_SURFACE_MESSAGE_POPOVER)
-            implied |= MC_PERM_READ_MESSAGES;
+        if (buttons[i].surface == MC_SURFACE_MESSAGE_POPOVER) implied |= MC_PERM_READ_MESSAGES;
     return implied;
 }
 consteval u64 fnv1a(u64 hash, u64 value) {
-    for (u32 i = 0; i < 8; ++i)
-        hash = (hash ^ ((value >> (i * 8)) & 0xFF)) * 0x100000001B3ull;
+    for (u32 i = 0; i < 8; ++i) hash = (hash ^ ((value >> (i * 8)) & 0xFF)) * 0x100000001B3ull;
     return hash;
 }
 
@@ -2562,22 +2236,17 @@ template <const Plugin& P, int End, int Slot = 0> consteval mc_descriptor descri
     using State = typename StateSlot<Slot>::value_type;
     using Items = Registered<End>;
     using Network = Hosts<P>;
-    if (P.owner == 0)
-        error_plugin_owner_must_be_nonzero();
-    if (P.name.bytes == 0 || P.name.bytes > MC_NAME_MAX)
-        error_plugin_name_must_be_1_to_64_bytes();
+    if (P.owner == 0) error_plugin_owner_must_be_nonzero();
+    if (P.name.bytes == 0 || P.name.bytes > MC_NAME_MAX) error_plugin_name_must_be_1_to_64_bytes();
     if (P.version.bytes == 0 || P.version.bytes > MC_VERSION_MAX)
         error_plugin_version_must_be_1_to_32_bytes();
     if (P.summary.bytes > MC_SUMMARY_MAX || P.author.bytes > MC_NAME_MAX ||
         P.homepage.bytes > MC_SUMMARY_MAX)
         error_plugin_text_too_long();
-    if (P.api_level == 0 || P.api_level > MC_API_LEVEL)
-        error_plugin_api_level_unsupported();
-    if (P.permissions & ~MC_PERM_KNOWN)
-        error_plugin_unknown_permissions();
+    if (P.api_level == 0 || P.api_level > MC_API_LEVEL) error_plugin_api_level_unsupported();
+    if (P.permissions & ~MC_PERM_KNOWN) error_plugin_unknown_permissions();
     for (u32 i = 0; i < Network::count; ++i)
-        if (P.network[i].bytes > MC_HOST_MAX)
-            error_plugin_text_too_long();
+        if (P.network[i].bytes > MC_HOST_MAX) error_plugin_text_too_long();
     mc_descriptor d{};
     d.size = sizeof(mc_descriptor);
     d.abi = MC_ABI;
@@ -2896,8 +2565,7 @@ extern "C" __attribute__((no_builtin)) int memcmp(const void* a, const void* b, 
     const auto* left = static_cast<const unsigned char*>(a);
     const auto* right = static_cast<const unsigned char*>(b);
     for (size_t i = 0; i < bytes; ++i)
-        if (left[i] != right[i])
-            return left[i] < right[i] ? -1 : 1;
+        if (left[i] != right[i]) return left[i] < right[i] ? -1 : 1;
     return 0;
 }
 #if defined(_WIN32)

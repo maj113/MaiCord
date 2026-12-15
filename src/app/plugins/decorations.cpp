@@ -10,13 +10,12 @@
 #include "maicord/ui/plugins/render.hpp"
 #include "maicord/ui/plugins/slots.hpp"
 
-
 namespace maicord {
 
 namespace plugin_surfaces_detail {
 Plugin g_plugins[kMaximumPlugins];
 u32 g_plugin_count;
-} // namespace plugin_surfaces_detail
+}
 
 namespace {
 using namespace plugin_surfaces_detail;
@@ -121,16 +120,11 @@ void decode(const u8* record, u64 owner, Decoded* out) noexcept {
         view.link = take(card->link);
         view.thumbnail = take(card->thumbnail);
         view.button_count = card->buttons;
-        for (u32 i = 0; i < card->buttons; ++i) {
+        for (u32 i = 0; i < card->buttons; ++i)
             view.buttons[i] = {card->button[i].tag, take(card->button[i].label), card->button[i].tone};
-        }
     }
 }
 
-// UTF-8 without control characters (a line feed stays in multi-line text), at most maximum bytes.
-bool text_ok(const mc_str& text, u32 maximum, bool multiline = false) noexcept {
-    return text.bytes <= maximum && plugin_text_clean(text.data, text.bytes, multiline ? kPluginTextLines : 0);
-}
 bool url_ok(mc_str url, u32 maximum) noexcept {
     constexpr char kScheme[] = "https://";
     if (url.bytes <= sizeof(kScheme) - 1 || !text_ok(url, maximum)) return false;
@@ -186,7 +180,6 @@ bool decoration_ok(const mc_decoration& d) noexcept {
     return !d.has_card || card_ok(d.card);
 }
 
-// Whether the decoration changes anything on screen.
 bool decoration_empty(const mc_decoration& d) noexcept {
     return !d.visibility && !d.media && !d.name_prefix.bytes && !d.name_suffix.bytes && !d.badge_count &&
            !d.accessory_count && !d.has_card && !(d.flags & MC_DECO_REPLACE_CONTENT);
@@ -297,7 +290,6 @@ Entry* find(Cache& cache, u64 key, u64 scope, bool create) noexcept {
         if (entry.state && entry.key == key && entry.scope == scope && resident(cache, entry)) return &entry;
     }
     if (!create) return nullptr;
-    // The probe's lowest-ranked slot makes room.
     Entry* victim = nullptr;
     u64 lowest = ~0ull;
     for (u32 i = 0; i < kProbe; ++i) {
@@ -389,8 +381,13 @@ const Entry* current_entry(Plugin& plugin, u32 kind, u64 key, u64 scope, u32 rev
     return any_revision || (pulled->revision == revision) ? pulled : nullptr;
 }
 
-const u8* record_of(const Plugin& plugin, u32 kind, const Entry& entry) noexcept {
-    return entry.bytes ? plugin.caches[kind].arena + entry.offset : nullptr;
+// The current verdict (current_entry) decoded into *out; null when there is none or it decorates nothing.
+const Entry* verdict(Plugin& plugin, u32 kind, u64 key, u64 scope, u32 revision, bool any_revision,
+                     Decoded* out) noexcept {
+    const Entry* entry = current_entry(plugin, kind, key, scope, revision, any_revision);
+    if (!entry || !entry->bytes) return nullptr;
+    decode(plugin.caches[kind].arena + entry->offset, plugin.binding->owner_id, out);
+    return entry;
 }
 
 constexpr u32 kReveals = 64;
@@ -478,23 +475,16 @@ bool render_query(u64 message_id, u32 revision, UiPluginRenderDecoration* out) n
     bool any = false, affix = false;
     for (u32 i = 0; i < g_plugin_count; ++i) {
         Plugin& plugin = g_plugins[i];
-        const Entry* entry = current_entry(plugin, kKindMessage, message_id, 0, revision, false);
-        const u8* record = entry ? record_of(plugin, kKindMessage, *entry) : nullptr;
-        if (!record) continue;
         Decoded decoded;
-        decode(record, plugin.binding->owner_id, &decoded);
+        if (!verdict(plugin, kKindMessage, message_id, 0, revision, false, &decoded)) continue;
         merge(out, decoded, &affix);
         any = true;
     }
-    // The author's own decorations add their name prefix and suffix (a plugin that shows usernames).
     if (const u64 author = author_of(message_id)) {
         for (u32 i = 0; i < g_plugin_count; ++i) {
             Plugin& plugin = g_plugins[i];
-            const Entry* entry = current_entry(plugin, kKindUser, author, kPluginUserMessageAuthor, 0, true);
-            const u8* record = entry ? record_of(plugin, kKindUser, *entry) : nullptr;
-            if (!record) continue;
             Decoded decoded;
-            decode(record, plugin.binding->owner_id, &decoded);
+            if (!verdict(plugin, kKindUser, author, kPluginUserMessageAuthor, 0, true, &decoded)) continue;
             if (!decoded.prefix.bytes && !decoded.suffix.bytes) continue;
             merge_affix(out, decoded, &affix);
             any = true;
@@ -510,11 +500,8 @@ u32 entity_nodes(u32 kind, u64 key, u64 scope, bool accessories, Slice<UiPluginS
     u32 count = 0;
     for (u32 i = 0; i < g_plugin_count && count < output.count; ++i) {
         Plugin& plugin = g_plugins[i];
-        const Entry* entry = current_entry(plugin, kind, key, scope, 0, true);
-        const u8* record = entry ? record_of(plugin, kind, *entry) : nullptr;
-        if (!record) continue;
         Decoded decoded;
-        decode(record, plugin.binding->owner_id, &decoded);
+        if (!verdict(plugin, kind, key, scope, 0, true, &decoded)) continue;
         const UiPluginRenderNode* nodes = accessories ? decoded.accessories : decoded.badges;
         const u32 n = accessories ? decoded.accessory_count : decoded.badge_count;
         for (u32 j = 0; j < n && count < output.count; ++j)
@@ -531,11 +518,8 @@ u32 member_name_nodes(u64 user_id, Slice<UiPluginSlotNode> output) noexcept {
     u8 tone = 0;
     for (u32 i = 0; i < g_plugin_count; ++i) {
         Plugin& plugin = g_plugins[i];
-        const Entry* entry = current_entry(plugin, kKindUser, user_id, kPluginUserMemberRow, 0, true);
-        const u8* record = entry ? record_of(plugin, kKindUser, *entry) : nullptr;
-        if (!record) continue;
         Decoded decoded;
-        decode(record, plugin.binding->owner_id, &decoded);
+        if (!verdict(plugin, kKindUser, user_id, kPluginUserMemberRow, 0, true, &decoded)) continue;
         if (!prefix.bytes && !suffix.bytes) tone = decoded.name_tone;
         prefix = join(prefix, decoded.prefix);
         suffix = join(suffix, decoded.suffix);
@@ -696,13 +680,12 @@ struct ActionCall {
     }
 };
 
-} // namespace
+}
 
 using namespace plugin_surfaces_detail;
 
-bool plugin_decorate_message(PluginDecoratePass* pass, const PluginMessageInput& m) noexcept {
-    mc_message in{};
-    fill_message(m, &in);
+bool plugin_decorate_message(PluginDecoratePass* pass, const PluginMessage& m) noexcept {
+    const mc_message in = plugin_message_abi(m);
     const u32 facts = (m.guild_id ? MC_FILTER_GUILD_ONLY : MC_FILTER_DM_ONLY) |
                       ((m.flags & MC_MESSAGE_MEDIA) ? MC_FILTER_HAS_MEDIA : 0u) |
                       ((m.flags & MC_MESSAGE_OWN) ? 0u : MC_FILTER_NOT_OWN);
@@ -770,7 +753,7 @@ bool plugin_surfaces_reveal(u64 message_id) noexcept {
 }
 
 bool plugin_surfaces_activate(u64 owner_id, const PluginSurfaceTarget& target, u64 action_id,
-                              const PluginMessageInput* message) noexcept {
+                              const PluginMessage* message) noexcept {
     if (!action_id) return false;
     if (action_id & kButtonAction) return buttons_activate(owner_id, target, action_id, message);
     Plugin* plugin = find_plugin(owner_id);
@@ -780,11 +763,9 @@ bool plugin_surfaces_activate(u64 owner_id, const PluginSurfaceTarget& target, u
     for (u32 s = 0; s < source_count; ++s) {
         const NodeSource& source = sources[s];
         // The node must be in the plugin's current verdict: a click on something it no longer shows does nothing.
-        const Entry* entry = current_entry(*plugin, source.kind, source.key, source.scope, 0, true);
-        const u8* record = entry ? record_of(*plugin, source.kind, *entry) : nullptr;
-        if (!record) continue;
         Decoded decoded;
-        decode(record, owner_id, &decoded);
+        const Entry* entry = verdict(*plugin, source.kind, source.key, source.scope, 0, true, &decoded);
+        if (!entry) continue;
         bool card = false, found = false;
         for (u32 list = 0; list < 2 && !found; ++list) {
             if (!(source.lists >> list & 1u)) continue;
@@ -815,24 +796,8 @@ bool plugin_surfaces_activate(u64 owner_id, const PluginSurfaceTarget& target, u
 
 namespace plugin_surfaces_detail {
 
-bool text_valid(const mc_str& text, u32 maximum) noexcept { return text_ok(text, maximum); }
-
-void fill_message(const PluginMessageInput& m, mc_message* in) noexcept {
-    in->message_id = m.message_id;
-    in->channel_id = m.channel_id;
-    in->guild_id = m.guild_id;
-    in->author_id = m.author_id;
-    in->reply_to = m.reply_to;
-    in->timestamp_ms = m.timestamp_ms;
-    in->edited_ms = m.edited_ms;
-    in->content = {m.content.data, m.content.bytes, 0};
-    in->author_name = {m.author_name.data, m.author_name.bytes, 0};
-    in->flags = m.flags;
-    in->type = m.type;
-    in->revision = m.revision;
-    in->relationship = m.relationship;
-    in->attachment_count = m.attachment_count;
-    in->embed_count = m.embed_count;
+bool text_ok(const mc_str& text, u32 maximum, bool multiline) noexcept {
+    return text.bytes <= maximum && plugin_text_clean(text.data, text.bytes, multiline ? kPluginTextLines : 0);
 }
 
 Plugin* find_plugin(const PluginBinding* binding) noexcept {
@@ -900,7 +865,7 @@ void republish() noexcept {
     changed(true);
 }
 
-} // namespace plugin_surfaces_detail
+}
 
 bool plugin_surfaces_add(PluginBinding* binding) noexcept {
     const mc_descriptor& descriptor = *binding->image.descriptor;
@@ -960,7 +925,7 @@ mc_status plugin_surfaces_detail::plugin_surfaces_push(PluginBinding* binding, u
     }
     if (d && !decoration_empty(*d) && !(plugin->pushed & (1u << kind))) {
         plugin->pushed |= 1u << kind;
-        republish(); // a surface the UI skipped may now hold nodes
+        republish();
     }
     return MC_OK;
 }
@@ -972,7 +937,7 @@ mc_status plugin_surfaces_detail::plugin_surfaces_invalidate(PluginBinding* bind
         return MC_OK;
     }
     Plugin* plugin = find_plugin(binding);
-    if (!plugin) return MC_OK; // nothing cached
+    if (!plugin) return MC_OK;
     const u32 kind = what - MC_INVALIDATE_MESSAGE;
     if (!id) {
         ++plugin->generation[kind];
@@ -987,4 +952,4 @@ mc_status plugin_surfaces_detail::plugin_surfaces_invalidate(PluginBinding* bind
     return MC_OK;
 }
 
-} // namespace maicord
+}

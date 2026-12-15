@@ -37,7 +37,7 @@ struct HostState {
 };
 constinit HostState g_host{};
 
-} // namespace
+}
 
 u32 application_plugin_relationship(RelationshipType type) noexcept {
     switch (type) {
@@ -55,11 +55,6 @@ u32 application_plugin_relationship_of(u64 user_id) noexcept {
     return record ? application_plugin_relationship(record->type) : kPluginRelationshipNone;
 }
 
-// What the plugin host files (this one, pipeline_host.cpp, ui_host.cpp) read of the account alike.
-bool plugin_account_ready() noexcept {
-    return g_app.account_ui && g_app.account.instance && !g_app.login.visible &&
-           g_app.account.status.required_action == AccountRequirement::none;
-}
 u64 plugin_guild_of_channel(const AccountUiRuntime& ui, u64 channel_id) noexcept {
     const auto* channel = channel_id ? chat_state_store_find_channel(ui.chat_state, channel_id) : nullptr;
     return channel ? channel->guild_id : 0;
@@ -91,9 +86,9 @@ inline u32 platforms_of(u8 packed) noexcept {
 }
 
 // The message as the host describes it. Content and the author's name only when some hook asked for them.
-PluginMessageInput message_input(const AccountUiRuntime& ui, const MessageStore& store, MessageHandle handle,
+PluginMessage message_input(const AccountUiRuntime& ui, const MessageStore& store, MessageHandle handle,
                                  const MessageRecord& record, u32 needs) noexcept {
-    PluginMessageInput in{};
+    PluginMessage in{};
     in.channel_id = record.channel_id;
     in.message_id = record.id;
     in.author_id = record.author_id;
@@ -241,7 +236,6 @@ bool prepare_messages(const AccountUiRuntime& ui, PluginDecoratePass* pass) noex
         }
         return true;
     };
-    // Laid-out rows first, then the rest of the resident window, newest first.
     bool going = true;
     const auto& scene = g_app.message_scene;
     for (u32 i = 0; going && scene.active && i < scene.count; ++i) going = visit(scene.rows[i].message);
@@ -326,8 +320,7 @@ bool prepare_rows(const AccountUiRuntime& ui, PluginDecoratePass* pass) noexcept
     return complete;
 }
 
-// The message a click or hover refers to, as the plugin host wants it (with its content).
-bool message_for(u64 message_id, u32 needs, PluginMessageInput* out) noexcept {
+bool message_for(u64 message_id, u32 needs, PluginMessage* out) noexcept {
     if (!g_app.account_ui || !message_id) return false;
     const MessageStore& store = g_app.message_view.store;
     const MessageStoreResult found = message_store_find(store, message_id);
@@ -337,8 +330,8 @@ bool message_for(u64 message_id, u32 needs, PluginMessageInput* out) noexcept {
     return true;
 }
 
-} // namespace
-} // namespace maicord::app_detail
+}
+}
 
 namespace maicord {
 using namespace app_detail;
@@ -353,7 +346,7 @@ u64 group_dm_recency(const ChatStateStore& state, u64 channel_id) noexcept {
     return private_channel_recency(channel_id, channel ? channel->last_message_id : 0);
 }
 
-} // namespace
+}
 
 bool plugin_host_read_user(u64 user_id, u64 guild_id, PluginUserInput* out) noexcept {
     return g_app.account_ui && user_input(*g_app.account_ui, user_id, guild_id, 0, out);
@@ -363,7 +356,6 @@ bool plugin_host_read_channel(u64 channel_id, PluginChannelInput* out) noexcept 
     const auto* channel = ui ? chat_state_store_find_channel(ui->chat_state, channel_id) : nullptr;
     if (!channel) return false;
     channel_input(*ui, *channel, out, {g_reader_name, sizeof(g_reader_name)});
-    // The scene row, when it is laid out, knows what the cache alone doesn't.
     const auto& scene = g_app.shell_navigation_scene;
     for (u32 i = 0; scene.active && i < scene.count; ++i) {
         if (scene.rows[i].view.id != channel_id) continue;
@@ -395,7 +387,6 @@ bool plugin_host_read_guild(u64 guild_id, PluginGuildInput* out) noexcept {
     out->emoji_count = guild->emoji_count;
     return true;
 }
-// What a user can do in a server (or one of its channels): computed from the cached roles and overwrites.
 bool plugin_host_read_permissions(u64 guild_id, u64 channel_id, u64 user_id, u64* bits) noexcept {
     const auto* ui = g_app.account_ui;
     if (!ui || !guild_id || !user_id) return false;
@@ -458,7 +449,7 @@ u32 plugin_host_read_shared_group_dms(u64 user_id, Slice<u64> output) noexcept {
     return total;
 }
 
-} // namespace maicord
+}
 
 namespace maicord::app_detail {
 
@@ -492,7 +483,6 @@ void application_plugin_surfaces_rendered() noexcept {
 
 void application_plugin_surfaces_poll() noexcept {
     if (!g_app.account_ui) return;
-    // The open channel decides the buttons that depend on it: they are asked again when it changes.
     if (g_plugin_surfaces_active && g_host.context_channel != g_app.account_ui->active_channel_id) {
         const AccountUiRuntime& ui = *g_app.account_ui;
         g_host.context_channel = ui.active_channel_id;
@@ -503,7 +493,6 @@ void application_plugin_surfaces_poll() noexcept {
                                    g_host.prepared_signature != signature(*g_app.account_ui, g_app.message_view.store)
                              : g_host.rendered_revision != g_plugin_surface_revision;
     if (!changed) return;
-    // Buttons and badges paint from the slot query: the retained frame and the hover bar rebuild too.
     if (g_host.rendered_revision != g_plugin_surface_revision) application_plugins_surfaces_changed();
     if (refresh_account_text(false)) application_request_frame();
 }
@@ -515,7 +504,7 @@ void application_plugin_surfaces_hover(u64 message_id) noexcept {
     if (g_host.hover_message == message_id && g_host.hover_revision == record->revision &&
         g_host.hover_surface_revision == g_plugin_surface_revision)
         return;
-    PluginMessageInput in;
+    PluginMessage in;
     if (!message_for(message_id, kPluginNeedContent | kPluginNeedAuthor, &in)) return;
     PluginDecoratePass pass{};
     // A call that waited for budget is retried by the next pointer move: don't remember it.
@@ -528,7 +517,7 @@ void application_plugin_surfaces_hover(u64 message_id) noexcept {
 bool application_plugin_surfaces_activate(u64 owner_id, const PluginSurfaceTarget& target, u64 action_id) noexcept {
     if (!g_plugin_surfaces_active || !action_id) return false;
     PluginSurfaceTarget resolved = target;
-    PluginMessageInput message;
+    PluginMessage message;
     const bool has_message = message_for(target.message_id, kPluginNeedContent | kPluginNeedAuthor, &message);
     // A message's badges belong to its author.
     if (has_message && !resolved.user_id) resolved.user_id = message.author_id;
@@ -574,4 +563,4 @@ bool application_plugin_surfaces_text_click(const MessageTextHit& hit) noexcept 
                                                 node.action_id);
 }
 
-} // namespace maicord::app_detail
+}

@@ -35,9 +35,7 @@ inline const mc_descriptor& descriptor_of(const PluginBinding& binding) noexcept
 }
 
 // A plugin that struck out takes no further calls.
-inline bool callable(const PluginBinding& binding) noexcept {
-    return !binding.struck_out;
-}
+inline bool callable(const PluginBinding& binding) noexcept { return !binding.struck_out; }
 
 // The plugin's banner goes away with the plugin; its modal too (ui_feedback.cpp).
 void feedback_remove(Slot* slot) noexcept;
@@ -50,4 +48,4 @@ mc_status open_url(PluginBinding&, mc_str url) noexcept;
 mc_status copy_text(PluginBinding&, mc_str text) noexcept;
 mc_status open_target(PluginBinding&, u32 what, u64 id, u64 sub) noexcept;
 
-} // namespace maicord::plugin_ui_detail
+}

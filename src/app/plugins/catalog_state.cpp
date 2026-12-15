@@ -79,7 +79,7 @@ void copy_text(char* target, u8* target_bytes, u32 capacity, const Utf8View& tex
     copy_bytes(target, text.data, bytes);
     *target_bytes = static_cast<u8>(bytes);
 }
-} // namespace
+}
 
 bool catalog_state_valid(const CatalogState& state) noexcept {
     if (state.count > kCatalogStateMaximumEntries || (state.flags & ~kCatalogStateKnownFlags)) return false;
@@ -100,7 +100,7 @@ AcceptanceRecordResult catalog_state_encode(const CatalogState& state, Slice<u8>
     if (!catalog_state_valid(state)) return fail(RE::invalid_input);
     Writer w{record.data};
     w.bytes(kMagic, 8);
-    w.u32v(kCatalogStateVersion); w.u32v(state.count); w.u32v(state.flags); w.u32v(0); // checksum below
+    w.u32v(kCatalogStateVersion); w.u32v(state.count); w.u32v(state.flags); w.u32v(0);
     w.u64v(state.sequence); w.u64v(state.checked_unix);
     w.bytes(state.digest, 32);
     w.u64v(0);
@@ -231,7 +231,6 @@ void catalog_state_approve(CatalogStateEntry* e, u64 permissions, ConstSlice<Utf
     u32 count = 0;
     for (u32 i = 0; i < hosts.count && i < 32 && count < kCatalogStateHostSlots; ++i)
         if (bits & (1u << i)) current[count++] = catalog_state_host_hash(hosts[i]);
-    // Older approvals fill the slots left over.
     for (u64 old : e->approved_hosts) {
         bool listed = !old;
         for (u32 i = 0; i < count && !listed; ++i) listed = current[i] == old;
@@ -240,4 +239,4 @@ void catalog_state_approve(CatalogStateEntry* e, u64 permissions, ConstSlice<Utf
     copy_bytes(e->approved_hosts, current, sizeof(current));
 }
 
-} // namespace maicord
+}

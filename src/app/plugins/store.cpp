@@ -23,18 +23,12 @@ struct Entry {
     u32 key_bytes;
 };
 
-constexpr u32 round_page(u32 bytes) noexcept {
-    return (bytes + kPageBytes - 1) & ~(kPageBytes - 1);
-}
+constexpr u32 round_page(u32 bytes) noexcept { return align_up(bytes, kPageBytes); }
 u32 table_bytes(const PluginKeyValue& kv) noexcept {
     return round_page(kv.maximum_keys * static_cast<u32>(sizeof(Entry)));
 }
-Entry* entries(const PluginKeyValue& kv) noexcept {
-    return reinterpret_cast<Entry*>(kv.memory);
-}
-u8* heap(const PluginKeyValue& kv) noexcept {
-    return kv.memory + table_bytes(kv);
-}
+Entry* entries(const PluginKeyValue& kv) noexcept { return reinterpret_cast<Entry*>(kv.memory); }
+u8* heap(const PluginKeyValue& kv) noexcept { return kv.memory + table_bytes(kv); }
 
 // Makes the heap writable up to used bytes.
 bool ensure(PluginKeyValue* kv, u32 used) noexcept {
@@ -103,7 +97,7 @@ bool read_exact(HANDLE file, void* output, u32 bytes) noexcept {
     return file_read(file, output, bytes, &read) && read == bytes;
 }
 
-} // namespace
+}
 
 bool key_valid(mc_str key, u32 maximum_bytes) noexcept {
     if (!key.data || !key.bytes || key.bytes > maximum_bytes) return false;
@@ -231,7 +225,7 @@ bool kv_save(PluginKeyValue* kv, const wchar_t* path) noexcept {
     static constexpr wchar_t suffix[] = L".new";
     for (u32 i = 0; i < 5; ++i) temporary[length + i] = suffix[i];
     // Create <data>\<owner>: the two directories above the file.
-    u32 owner = length, data = length;
+    u32 owner = length, data;
     while (owner && path[owner - 1] != L'\\' && path[owner - 1] != L'/') --owner;
     data = owner ? owner - 1 : 0;
     while (data && path[data - 1] != L'\\' && path[data - 1] != L'/') --data;
@@ -277,4 +271,4 @@ bool kv_save(PluginKeyValue* kv, const wchar_t* path) noexcept {
     return true;
 }
 
-} // namespace maicord::plugin_runtime_detail
+}

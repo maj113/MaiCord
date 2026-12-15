@@ -151,11 +151,9 @@ struct CatalogItem {
     CatalogImage previews[kCatalogIndexMaximumPreviews];
     u32 preview_count;
     u32 first_version, version_count; // newest first, into CatalogIndex::versions
-    // Themes.
     CatalogString effect;
     u32 swatches[4]; // 0xRRGGBB: background, surface, text, accent
     bool has_swatches;
-    // Effects.
     bool has_loop;
     CatalogImage loop;
     u32 first_knob, knob_count;
@@ -205,4 +203,4 @@ u32 catalog_index_find(const CatalogIndex& index, CatalogKind kind, const Utf8Vi
 CatalogRevocationSeverity catalog_index_revocation(const CatalogIndex& index, const u8* sha256,
                                                    const CatalogRevocation** entry = nullptr) noexcept;
 
-} // namespace maicord
+}

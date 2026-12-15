@@ -16,4 +16,4 @@ UpdateTransportError plugin_http_network_exchange(UpdateHttpsTransport*, const U
 void plugin_http_network_cancel(UpdateHttpsTransport*) noexcept;
 void plugin_http_network_close(UpdateHttpsTransport*) noexcept;
 
-} // namespace maicord
+}

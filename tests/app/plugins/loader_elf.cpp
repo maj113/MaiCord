@@ -9,35 +9,22 @@
 #include "maicord/platform/crypto/hash_stream.hpp"
 #include "maicord/sys/linux/calls.hpp"
 #include "maicord/sys/linux/path.hpp"
-#include "../../support/test_output.hpp"
+#include "../../support/test_check.hpp"
 #include "plugin_fixture.hpp"
 
 namespace maicord::plugin_loader_elf_tests {
 using namespace plugin_fixture;
 
-u32 failures;
-void check(bool value, const char* label) noexcept {
-    if (value) return;
-    ++failures;
-    test_write_text("FAIL plugin_loader_elf: ");
-    test_write_line(label);
-}
-
 constexpr u64 kPermissions = ~0ull;
 constexpr long kSysSymlink = 88, kSysMknodat = 259;
 
-ConstSlice<wchar_t> leaf(const wchar_t* name) noexcept {
-    return {name, length(name)};
-}
-ConstSlice<wchar_t> directory_of(const wchar_t* path) noexcept {
-    return {path, length(path)};
-}
+ConstSlice<wchar_t> leaf(const wchar_t* name) noexcept { return {name, length(name)}; }
+ConstSlice<wchar_t> directory_of(const wchar_t* path) noexcept { return {path, length(path)}; }
 bool utf8(const wchar_t* path, char (&output)[1024]) noexcept {
     return path_to_utf8(path, output, sizeof(output)) != 0;
 }
 
 // ---- Files and links made with plain system calls, so a test may break any rule the loader checks --------
-
 bool make_directory(const wchar_t* path, u32 mode) noexcept {
     char text[1024];
     return utf8(path, text) && !syscall_failed(sys_mkdir(text, 0700)) && !syscall_failed(sys_chmod(text, mode));
@@ -106,7 +93,6 @@ bool patch(const wchar_t* path, u64 offset, const void* bytes, u32 count) noexce
     sys_close(static_cast<int>(file));
     return ok;
 }
-// The SHA-256 of a whole file, through the platform hash.
 bool digest_of(const wchar_t* path, u8 (&digest)[32]) noexcept {
     char text[1024];
     if (!utf8(path, text)) return false;
@@ -150,12 +136,8 @@ struct Place {
     bool pin() noexcept {
         return plugin_directory_open(&pinned, {root.plugins, length(root.plugins)}).ok();
     }
-    void unpin() noexcept {
-        plugin_directory_close(&pinned);
-    }
-    bool put(const wchar_t* built, const wchar_t* name) noexcept {
-        return install(root, built, name);
-    }
+    void unpin() noexcept { plugin_directory_close(&pinned); }
+    bool put(const wchar_t* built, const wchar_t* name) noexcept { return install(root, built, name); }
     PluginLoadResult load(const wchar_t* name, const u8* sha256 = nullptr, u64 approved = kPermissions) noexcept {
         PluginImage image{};
         const PluginLoadResult result = plugin_image_load(&image, pinned, leaf(name), approved, sha256);
@@ -163,8 +145,6 @@ struct Place {
         return result;
     }
 };
-
-// ---- The shared objects the build makes ----------------------------------------------------------------------
 
 void test_good_plugins(Place& place) noexcept {
     struct Good {
@@ -196,7 +176,6 @@ void test_good_plugins(Place& place) noexcept {
               "an image that holds a plugin is not loaded twice");
         check(plugin_image_unload(&image).ok() && !image.module && !mapped(L"good.so"), "unload frees the plugin");
     }
-    // The file on disk is not the mapped image: replacing it after the load changes nothing.
     place.put(L"clear-urls.dll", L"swap.so");
     PluginImage image{};
     check(plugin_image_load(&image, place.pinned, leaf(L"swap.so"), kPermissions).ok(), "a plugin loads for the swap");
@@ -244,14 +223,11 @@ void test_refused_fixtures(Place& place) noexcept {
         }
         if (image.module) plugin_image_unload(&image);
     }
-    // What the descriptor needs against what the user approved.
     place.put(L"MaiCordPluginRuntimeFullFixture.dll", L"full.so");
     check(place.load(L"full.so", nullptr, 0).error == PluginLoadError::permissions &&
               place.load(L"full.so", nullptr, MC_PERM_MESSAGE_SEND).ok(),
           "a hook's permission must be approved");
 }
-
-// ---- Damaged copies of a good shared object -----------------------------------------------------------
 
 void test_damaged_files(Place& place) noexcept {
     check(place.put(L"MaiCordPluginRuntimeFullFixture.dll", L"damaged.so"), "a good copy is installed");
@@ -329,8 +305,6 @@ void test_damaged_files(Place& place) noexcept {
           "a file above the size limit is refused before it is copied");
 }
 
-// ---- The digest ------------------------------------------------------------------------------------------
-
 void test_digest(Place& place) noexcept {
     check(place.put(L"clear-urls.dll", L"hashed.so"), "a plugin is installed to be hashed");
     u8 digest[32]{};
@@ -345,11 +319,8 @@ void test_digest(Place& place) noexcept {
           "another SHA-256 stops the load before anything is mapped");
 }
 
-// ---- Links, names and file modes ----------------------------------------------------------------------------
-
 void test_file_policy(Place& place) noexcept {
     check(place.put(L"clear-urls.dll", L"ok.so"), "a plugin is installed");
-    // A link that leaves the plugins directory, by a relative and by an absolute target, and a link inside it.
     wchar_t outside_copy[MAX_PATH], target[MAX_PATH];
     join(outside_copy, place.outside, L"copy.so");
     check(file_copy_new(place.path_of(L"ok.so"), outside_copy), "a plugin outside the plugins directory is made");
@@ -364,7 +335,6 @@ void test_file_policy(Place& place) noexcept {
           "a link to a file in the same directory is not followed either");
     check(place.load(L"ok.so").ok(), "the plain file itself loads");
 
-    // Names that are not plain names.
     check(place.load(L"..").error == PluginLoadError::open && place.load(L".").error == PluginLoadError::open &&
               place.load(L".hidden.so").error == PluginLoadError::open &&
               place.load(L"a/ok.so").error == PluginLoadError::open && place.load(L"..\\ok.so").error == PluginLoadError::open &&
@@ -377,15 +347,12 @@ void test_file_policy(Place& place) noexcept {
     check(make_directory(place.path_of(L"folder.so"), 0700) && place.load(L"folder.so").error == PluginLoadError::open,
           "a directory is refused");
 
-    // Only the user may write the file.
     const wchar_t* ok = place.path_of(L"ok.so");
     check(set_mode(ok, 0660) && place.load(L"ok.so").error == PluginLoadError::open, "a file the group can write is refused");
     check(set_mode(ok, 0602) && place.load(L"ok.so").error == PluginLoadError::open, "a file everyone can write is refused");
     check(set_mode(ok, 0644) && place.load(L"ok.so").ok(), "a file others only read loads");
     check(set_mode(ok, 0600) && place.load(L"ok.so").ok(), "a private file loads");
 }
-
-// ---- The directory --------------------------------------------------------------------------------------------
 
 void test_directory_policy(Place& place) noexcept {
     wchar_t path[MAX_PATH], child[MAX_PATH];
@@ -397,7 +364,6 @@ void test_directory_policy(Place& place) noexcept {
         plugin_directory_close(&pinned);
     };
 
-    // A pinned directory holds every ancestor, once, and is not pinned twice.
     check(open(place.root.plugins).ok() && pinned.ancestor_count >= 3 && pinned.path_characters == length(place.root.plugins),
           "the plugins directory is pinned with every ancestor");
     check(open(place.root.plugins).error == PluginLoadError::already_loaded, "a pinned directory is not pinned twice");
@@ -408,7 +374,6 @@ void test_directory_policy(Place& place) noexcept {
     check(plugin_image_load(&image, pinned, leaf(L"ok.so"), kPermissions).error == PluginLoadError::open,
           "a closed directory cannot open files");
 
-    // Paths that are not absolute, plain and made of ordinary names.
     refused(L"plugins", "a relative path is refused");
     refused(L"", "an empty path is refused");
     refused(L"C:\\plugins", "a Windows path is refused");
@@ -425,7 +390,6 @@ void test_directory_policy(Place& place) noexcept {
     join(path, place.root.plugins, L"ok.so");
     refused(path, "a file is not a directory");
 
-    // A link is not followed, in the directory or in any ancestor of it.
     wchar_t real[MAX_PATH], by_link[MAX_PATH];
     join(real, place.root.base, L"real");
     join(by_link, place.root.base, L"by-link");
@@ -437,7 +401,6 @@ void test_directory_policy(Place& place) noexcept {
     check(make_directory(sub, 0700), "a directory inside the real one is made");
     refused(child, "a directory below a linked ancestor is refused");
 
-    // Who may write.
     check(set_mode(place.root.plugins, 0770), "the plugins directory is made group-writable");
     refused(place.root.plugins, "a plugins directory the group can write is refused");
     check(set_mode(place.root.plugins, 0702), "the plugins directory is made world-writable");
@@ -490,12 +453,12 @@ void run() noexcept {
     place.unpin();
     test_directory_policy(place);
     remove_tree(place.root.base);
-    if (!failures) test_write_text("plugin_loader_elf_completed\n");
+    if (!g_failures) test_write_text("plugin_loader_elf_completed\n");
 }
 
 } // namespace maicord::plugin_loader_elf_tests
 
 MAICORD_TEST_ENTRY(maicord_plugin_loader_elf_entry) {
     maicord::plugin_loader_elf_tests::run();
-    maicord::test_process_exit(maicord::plugin_loader_elf_tests::failures ? 1 : 0);
+    maicord::test_process_exit(maicord::g_failures ? 1 : 0);
 }

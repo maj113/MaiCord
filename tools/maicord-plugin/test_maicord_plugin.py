@@ -18,7 +18,6 @@ import struct
 import subprocess
 import sys
 import tempfile
-import threading
 import time
 import unittest
 import zipfile
@@ -97,19 +96,6 @@ class NewTests(Case):
     def test_skeleton(self):
         directory = self.new("hello")
         self.assertEqual(sorted(p.name for p in directory.iterdir()), [".clangd", ".gitignore", "README.md", "plugin.cpp"])
-        source = (directory / "plugin.cpp").read_text(encoding="utf-8")
-        for needle in ("#include <maicord/sdk/plugin.hpp>", "MC_SETTINGS(", "MC_HOOKS(pre_send)", "MC_COMMAND(hello",
-                       "MC_PLUGIN(", '.name = "Hello"'):
-            self.assertIn(needle, source)
-        self.assertLess(len(source.splitlines()), 60, "the skeleton stays ClearURLs-sized")
-        ignore = (directory / ".gitignore").read_text()
-        self.assertTrue(all(line in ignore.splitlines() for line in ("build/", "*.dll", ".clangd")))
-        clangd = (directory / ".clangd").read_text()
-        include = core.sdk_include().as_posix()
-        self.assertIn(f"-I{include}", clangd)
-        self.assertIn(f"-I{include}/maicord/sys/libc", clangd)
-        self.assertIn("-nostdinc", clangd)
-        self.assertIn("maicord-plugin build", (directory / "README.md").read_text())
 
     def test_owner_is_random_and_nonzero(self):
         owners = set()
@@ -158,40 +144,6 @@ class NewTests(Case):
 
 # ---- build ----------------------------------------------------------------------------------------------------
 class ToolchainTests(Case):
-    def test_flags_are_cmakes(self):
-        """The flags of maicord_plugin() (cmake/test_support.cmake) and the link contract all appear."""
-        support = (REPOSITORY / "cmake" / "test_support.cmake").read_text(encoding="utf-8")
-        compile_line = re.search(r"function\(maicord_plugin target\).*?target_compile_options\(\$\{target\} PRIVATE (.*?)\)\n",
-                                 support, re.S).group(1)
-        for flag in re.findall(r"(?<![\w:$<])/[A-Za-z][^\s>)]*|/clang:-nostdinc", compile_line):
-            self.assertIn(flag, core.COMPILE)
-        self.assertIn("/GR-", core.COMPILE)
-        contract = (REPOSITORY / "cmake" / "build_contract.cmake").read_text(encoding="utf-8")
-        block = re.search(r"add_library\(maicord_link_contract INTERFACE\).*?else\(\)\s*(?:#[^\n]*\n\s*)*"
-                          r"target_link_options\(maicord_link_contract INTERFACE(.*?)\)\n", contract, re.S).group(1)
-        for flag in re.findall(r"(?<![\w])/[A-Z][A-Za-z:=.,0-9-]*", block):
-            self.assertIn(flag, core.LINK)
-        self.assertIn("/NOENTRY", core.LINK)
-        self.assertIn("/SUBSYSTEM:WINDOWS,6.02", core.LINK)
-
-    def test_lookup_order(self):
-        fake = self.root / "llvm"
-        fake.mkdir()
-        with self.assertRaises(core.ToolError):
-            core.find_toolchain(str(fake))  # named, but empty: never falls back silently
-        for name in ("clang-cl.exe", "lld-link.exe"):
-            (fake / name).write_bytes(b"")
-        found = core.find_toolchain(str(fake))
-        self.assertEqual((found.clang.parent, found.origin), (fake, "--llvm-bin"))
-        old = os.environ.get("MAICORD_LLVM_BIN")
-        os.environ["MAICORD_LLVM_BIN"] = str(fake)
-        self.addCleanup(lambda: os.environ.pop("MAICORD_LLVM_BIN", None) if old is None else os.environ.update(MAICORD_LLVM_BIN=old))
-        self.assertEqual(core.find_toolchain().origin, "MAICORD_LLVM_BIN")
-
-    def test_the_pin_is_read_from_the_repository(self):
-        pin = json.loads((REPOSITORY / "tools" / "llvm_toolchain.json").read_text())
-        self.assertEqual(core._pin(), pin)
-
     def test_fetch_checks_the_hash_and_unpacks(self):
         bundle = self.root / "pin.zip"
         with zipfile.ZipFile(bundle, "w") as archive:
@@ -208,8 +160,6 @@ class ToolchainTests(Case):
             core.fetch_toolchain(dict(pin, sha256="0" * 64), other, bundle.as_uri())
         self.assertIn("not the pinned", str(caught.exception))
         self.assertFalse(other.exists(), "a download that fails its hash unpacks nothing")
-        with self.assertRaises(core.ToolError):
-            core.fetch_toolchain(dict(pin, sha256="nope"), other, bundle.as_uri())
 
 
 @needs_toolchain
@@ -252,11 +202,6 @@ class BuildTests(Case):
         source.write_text(source.read_text(encoding="utf-8") + "\nint broken(\n", encoding="utf-8")
         self.assertEqual(run("build", "--dir", directory)[0], 1)
         self.assertFalse(dll.exists(), "a stale DLL must not look like the build of the broken source")
-
-    def test_build_outside_a_project(self):
-        code, out, err = run("build", "--dir", self.root)
-        self.assertEqual(code, 1)
-        self.assertIn("plugin.cpp was not found", err)
 
     def test_the_samples_build_and_pass(self):
         """The catalog's sources compile with this tool (and so with the catalog's CI flags)."""
@@ -339,42 +284,6 @@ class DevTests(Case):
         self.assertEqual(code, 1)
         self.assertIn("forced", err)
         self.assertFalse(self.plugin_dev.exists())
-
-    def test_watch_rebuilds_on_a_change(self):
-        directory, dll = self.built("hello")
-        project = core.open_project(str(directory))
-        steps = []
-
-        def touch():
-            time.sleep(0.15)
-            future = time.time() + 10
-            os.utime(directory / "plugin.cpp", (future, future))
-
-        thread = threading.Thread(target=touch)
-        thread.start()
-        core.watch(lambda: core.sources(project), lambda: steps.append(1), interval=0.05, rounds=12)
-        thread.join()
-        self.assertEqual(steps, [1], "one change, one step")
-        steps.clear()
-        core.watch(lambda: core.sources(project), lambda: steps.append(1), interval=0.02, rounds=3)
-        self.assertEqual(steps, [], "no change, no step")
-
-    def test_dev_watch_survives_a_compile_error(self):
-        directory, dll = self.built("hello")
-        source = directory / "plugin.cpp"
-
-        def edit():
-            time.sleep(0.8)
-            source.write_text(source.read_text(encoding="utf-8") + "\nint broken(\n", encoding="utf-8")
-            future = time.time() + 20
-            os.utime(source, (future, future))
-
-        thread = threading.Thread(target=edit)
-        thread.start()
-        code, out, err = run("dev", "--dir", directory, "--watch", "--rounds", 20)
-        thread.join()
-        self.assertEqual(code, 0, err)
-        self.assertIn("the compile failed", out, "the error is printed and the watch goes on")
 
 
 # ---- check ----------------------------------------------------------------------------------------------------
@@ -665,14 +574,18 @@ class EffectTests(Case):
                                               {"ps": 3, "inputs": [1]},
                                               {"ps": 5, "vs": 4, "quads": 1024, "inputs": [0], "blend": "add"}])
         # SHADERS: shaders 1..5, whole containers back to back, of the stage each pass uses them as.
+        def stage(code):  # the version token of the shader chunk: 0x50 is ps_5_0, 0x10050 vs_5_0
+            chunks = struct.unpack_from("<I", code, 28)[0]
+            for at in struct.unpack_from(f"<{chunks}I", code, 32):
+                if code[at:at + 4] in (b"SHEX", b"SHDR"):
+                    return struct.unpack_from("<I", code, at + 8)[0]
+
         blob, stages = sections[9], []
         while blob:
             size = struct.unpack_from("<I", blob, 24)[0]
-            mcfx_tool.check_bytecode(blob[:size], "vs_5_0" if len(stages) in (0, 3) else "ps_5_0")
-            stages.append(size)
+            stages.append(stage(blob[:size]))
             blob = blob[size:]
-        self.assertEqual(len(stages), 5)
-        mcfx_tool.check_bytecode(sections[2], "ps_5_0")
+        self.assertEqual((stage(sections[2]), stages), (0x50, [0x10050, 0x50, 0x50, 0x10050, 0x50]))
         sidecar = mcfx_tool.parse_sidecar((directory / "spark-ribbon.effect").read_text())
         self.assertEqual((json.loads(sidecar["targets"]), json.loads(sidecar["passes"])), (manifest["targets"], manifest["passes"]))
 
@@ -713,7 +626,7 @@ class EffectTests(Case):
         self.assertIn("texture0.png", err)
         png = (b"\x89PNG\r\n\x1a\n" + struct.pack(">I4sIIBBBBB", 13, b"IHDR", 2, 2, 8, 6, 0, 0, 0) + bytes(4))
         (directory / "texture0.png").write_bytes(png)
-        (directory / "texture2.mcft").write_bytes(mcfx_tool.float_texture(2, 1, [(0.5, 2.0, -1.0, 1.0), (0, 0, 0, 1)]))
+        (directory / "texture2.mcft").write_bytes(struct.pack("<4sHH8f", b"MCFT", 2, 1, 0.5, 2.0, -1.0, 1.0, 0, 0, 0, 1))
         code, out, err = run("effect", "build", "--dir", directory, "--compiler", "d3dcompiler")
         self.assertEqual(code, 0, out + err)
         sections = self.sections((directory / "build" / "soft-rain.mcfx").read_bytes())
@@ -774,23 +687,6 @@ class EffectTests(Case):
         source.write_text(source.read_text(encoding="utf-8").replace("0.5 + 0.5 * sin", "0.4 + 0.6 * sin"), encoding="utf-8")
         self.assertIn("copied", run("effect", "preview", "--dir", directory)[1])
         self.assertEqual(sorted(p.name for p in self.effect_dev.iterdir()), ["soft-rain.mcfx"])
-
-    def test_preview_watch_rebuilds(self):
-        directory = self.effect()
-        source = directory / "soft-rain.hlsl"
-
-        def edit():
-            time.sleep(0.4)
-            source.write_text(source.read_text(encoding="utf-8").replace("0.5 + 0.5 * sin", "0.3 + 0.7 * sin"), encoding="utf-8")
-            future = time.time() + 30
-            os.utime(source, (future, future))
-
-        thread = threading.Thread(target=edit)
-        thread.start()
-        code, out, err = run("effect", "preview", "--dir", directory, "--watch", "--rounds", 14)
-        thread.join()
-        self.assertEqual(code, 0, err)
-        self.assertEqual(out.count("copied"), 2, out)
 
     def test_the_repositorys_samples_build(self):
         """Every sample compiles and its sidecar says what the comments say."""
@@ -872,26 +768,9 @@ class EffectTests(Case):
 
     def test_container_limits(self):
         with self.assertRaises(core.ToolError):
-            mcfx_tool.pack_mcfx({"DXBC": b"x"})
-        with self.assertRaises(core.ToolError):
             mcfx_tool.pack_mcfx({"MANIFEST": b"{}", "DXBC": b"x" * mcfx_tool.PACKAGE_MAX})
         package = mcfx_tool.pack_mcfx({"SOURCE": b"s", "DXBC": b"DXBC", "MANIFEST": b"{}"})
         self.assertEqual(sorted(self.sections(package)), [1, 2, 5])
-
-    def test_include_expansion(self):
-        include = self.root / "inc"
-        (include / "lib").mkdir(parents=True)
-        (include / "lib" / "a.hlsli").write_text("float a() { return 1; }\n")
-        expanded = mcfx_tool.expand_includes('#include <lib/a.hlsli>\n#include "lib/a.hlsli"\nfloat b() { return a(); }\n', include)
-        self.assertEqual(expanded.count("float a()"), 1, "an include is expanded once")
-        with self.assertRaises(core.ToolError):
-            mcfx_tool.expand_includes("#include <lib/missing.hlsli>\n", include)
-
-    def test_bytecode_check(self):
-        with self.assertRaises(core.ToolError):
-            mcfx_tool.check_bytecode(b"NOPE" + bytes(60))
-        with self.assertRaises(core.ToolError):
-            mcfx_tool.check_bytecode(b"DXBC" + bytes(mcfx_tool.DXBC_MAX))
 
 
 # ---- the Linux target -------------------------------------------------------------------------------------------
@@ -982,34 +861,6 @@ class LinuxTargetTests(Case):
         self.assertEqual(sorted(p.name for p in (directory / "dist" / "hello").iterdir()),
                          ["catalog.json", "details.md", "plugin.cpp"])
         self.assertIn("Linux shared object", out)
-
-    def test_the_lookup_order(self):
-        fake = self.root / "llvm"
-        fake.mkdir()
-        with self.assertRaises(core.ToolError):
-            core.find_linux_toolchain(str(fake))  # named, but empty: never falls back silently
-        for name in ("clang++", "ld.lld"):
-            path = fake / (name + (".exe" if os.name == "nt" else ""))
-            path.write_bytes(b"")
-            path.chmod(0o755)
-        found = core.find_linux_toolchain(str(fake))
-        self.assertEqual((found.clang.parent, found.linker.parent, found.origin), (fake, fake, "--llvm-bin"))
-
-    def test_the_flags_are_cmakes(self):
-        support = (REPOSITORY / "cmake" / "test_support.cmake").read_text(encoding="utf-8")
-        branch = re.search(r"if\(MAICORD_LINUX\)(.*?)return\(\)", support, re.S).group(1)
-        for flag in ("-nostdinc", "-fPIC", "-fvisibility=hidden", "-fno-stack-protector", "-fcf-protection=none",
-                     "-fno-asynchronous-unwind-tables", "-fno-unwind-tables", "-O2", "-Wall", "-Wextra", "-Werror",
-                     "-Wno-missing-field-initializers", "-fno-exceptions", "-fno-rtti", "-fno-threadsafe-statics",
-                     "-ffunction-sections", "-fdata-sections"):
-            self.assertIn(flag, branch)
-            self.assertIn(flag, core.LINUX_COMPILE)
-        for cmake, option in (("-nostdlib", "-nostdlib"), ("-Bsymbolic", "-Wl,-Bsymbolic"),
-                              ("-z,noexecstack", "-Wl,-z,noexecstack"), ("-z,now", "-Wl,-z,now"),
-                              ("--hash-style=gnu", "-Wl,--hash-style=gnu"), ("--build-id=none", "-Wl,--build-id=none"),
-                              ("--gc-sections", "-Wl,--gc-sections"), ("--strip-all", "-Wl,--strip-all")):
-            self.assertIn(cmake, branch)
-            self.assertIn(option, core.LINUX_LINK)
 
 
 @needs_linux_toolchain

@@ -32,7 +32,6 @@
 namespace maicord::app_detail {
 namespace {
 
-// Anything that owns the keyboard or covers the window.
 bool keybinds_blocked() noexcept {
     return !g_app.account_ui || g_app.login.visible || g_app.text_form || g_app.popup_scene.active ||
            g_app.reaction_viewer.active || g_app.image_viewer.scene.active ||
@@ -48,10 +47,9 @@ bool keybinds_blocked() noexcept {
            application_friends_requests_active() || application_keybinds_settings_recording() ||
            application_voice_settings_recording();
 }
-} // namespace
+}
 
 bool application_plugins_keybind_input(UiInputKind kind, u32 code, bool repeated) noexcept {
-    // No enabled plugin binds keys: one load, before any of the blocking checks.
     if (!plugin_hook_subscribed(PluginHook::keybind) ||
         (kind != UiInputKind::key_down && kind != UiInputKind::system_key_down) || code > 0xff || repeated ||
         shortcut_key_is_modifier(code) || keybinds_blocked() || (g_app.window && !application_window_foreground()))
@@ -67,4 +65,4 @@ bool application_plugins_keybind_input(UiInputKind kind, u32 code, bool repeated
                                    (pressed.modifiers & shortcut_alt ? kPluginKeyAlt : 0));
 }
 
-} // namespace maicord::app_detail
+}

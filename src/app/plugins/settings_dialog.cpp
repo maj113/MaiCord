@@ -8,7 +8,6 @@
 #include "maicord/model/chat/bounded_edit.hpp"
 #include "maicord/ui/shell/popup_scene.hpp"
 
-
 namespace maicord::app_detail {
 namespace {
 
@@ -39,9 +38,7 @@ struct Form : SettingsDialog {
 Form* form;
 u64 lifetime_serial;
 
-PluginBinding* binding() noexcept {
-    return const_cast<PluginBinding*>(form->binding_address);
-}
+PluginBinding* binding() noexcept { return const_cast<PluginBinding*>(form->binding_address); }
 const mc_setting_def& setting_of(u32 index) noexcept {
     return binding()->image.descriptor->settings[index];
 }
@@ -58,9 +55,7 @@ inline u32 capacity_for(const mc_setting_def& setting) noexcept {
     default: return kShortBytes;
     }
 }
-bool secret(u32 index) noexcept {
-    return setting_of(index).type == MC_SET_SECRET;
-}
+bool secret(u32 index) noexcept { return setting_of(index).type == MC_SET_SECRET; }
 bool secret_set(u32 index) noexcept {
     mc_str text;
     copy_bytes(&text, static_cast<const u8*>(binding()->ctx.settings) + setting_of(index).offset, sizeof(text));
@@ -122,9 +117,7 @@ bool project() noexcept {
     ++f.content.revision;
     return settings_modal_update(f);
 }
-bool repaint() noexcept {
-    return settings_modal_present(project());
-}
+bool repaint() noexcept { return settings_modal_present(project()); }
 
 // Commits every typed row that changed; secrets only when something was typed.
 void save() noexcept {
@@ -172,7 +165,7 @@ void activate(SettingsLayer*, const SettingsLayerActivation& activation) noexcep
     }
     if (kind == UiSettingsControlKind::choice && index != ~0u) {
         const mc_setting_def& setting = setting_of(index);
-        const u32 count = setting.item_count < MC_SETTING_ITEM_MAX ? setting.item_count : MC_SETTING_ITEM_MAX;
+        const u32 count = setting.item_count; // at most MC_SETTING_ITEM_MAX (the loader)
         u32 current = 0;
         copy_bytes(&current, static_cast<const u8*>(binding()->ctx.settings) + setting.offset, 4);
         for (u32 i = 0; i < count; ++i) {
@@ -225,11 +218,11 @@ void free_storage() noexcept {
     form->storage = nullptr;
 }
 
-} // namespace
+}
 
 bool application_plugin_settings_open(PluginBinding* target) noexcept {
-    if (!target || !target->image.descriptor || !g_app.account_ui || g_app.login.visible || !g_app.renderer_ready ||
-        g_app.text_form || application_plugin_settings_active())
+    if (!g_app.account_ui || g_app.login.visible || !g_app.renderer_ready || g_app.text_form ||
+        application_plugin_settings_active())
         return false;
     settings_modal_yield();
     if (!form) {
@@ -266,9 +259,7 @@ bool application_plugin_settings_open(PluginBinding* target) noexcept {
     return false;
 }
 
-bool application_plugin_settings_active() noexcept {
-    return form && form->scene.active;
-}
+bool application_plugin_settings_active() noexcept { return form && form->scene.active; }
 
 void application_plugin_settings_close(bool restore_focus) noexcept {
     if (!application_plugin_settings_active()) return;
@@ -290,16 +281,12 @@ bool application_plugin_settings_synchronize() noexcept {
         application_plugin_settings_close(false);
         return true;
     }
-    if (settings_layer_choice_lapsed(f.layer))
-        return repaint();
+    if (settings_layer_choice_lapsed(f.layer)) return repaint();
     return settings_modal_refresh(f);
 }
 
 SettingsLayer* application_plugin_settings_settings_layer() noexcept {
     return form ? &form->layer : nullptr;
 }
-u64 application_plugin_settings_caret_wake() noexcept {
-    return application_plugin_settings_active() ? settings_layer_next_wake(form->layer) : 0;
-}
 
-} // namespace maicord::app_detail
+}

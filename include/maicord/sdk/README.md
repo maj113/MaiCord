@@ -133,9 +133,8 @@ lld-link /nologo /DLL /NOENTRY /NODEFAULTLIB /SUBSYSTEM:WINDOWS,6.02 /DYNAMICBAS
   /DEBUG:NONE /Brepro /mllvm:-enable-machine-outliner plugin.obj /OUT:my-plugin.dll
 ```
 
-With CMake, `cmake/test_support.cmake` has `maicord_plugin(<target> <source>)`,
-which this repository uses for its samples and fixtures (DLLs on Windows, shared
-objects on Linux).
+This repository builds its samples and fixtures (DLLs on Windows, shared objects on Linux) with the same options, as
+`SHARED BARE` programs of `rules/tests.txt` and `rules/linux_tests.txt`.
 
 ### On Linux
 

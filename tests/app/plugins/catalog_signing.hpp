@@ -14,7 +14,6 @@ inline void hex(const u8* bytes, u32 count, char* out) noexcept {
     }
 }
 
-// A growing text in one fixed buffer.
 struct Text {
     char data[256 * 1024];
     u32 bytes;

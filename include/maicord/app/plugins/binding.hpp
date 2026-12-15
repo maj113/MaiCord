@@ -50,7 +50,7 @@ struct PluginSide {
     u32 window_count[bucket_count];
     PluginTimer timers[MC_TIMERS_MAX];
 };
-} // namespace plugin_runtime_detail
+}
 
 // Allocated per enabled plugin and stable until disable. The first member is
 // the context handed to the plugin, so the host table finds the binding from it.
@@ -95,11 +95,6 @@ struct PluginRuntime {
     PluginDirectory directory;
     wchar_t data_directory[512];
     u32 data_directory_characters;
-    // Where plugin log lines go (sink_context is passed back). Required before a plugin that logs runs.
-    void (*log)(void* context, u64 owner_id, u32 level, Utf8View text) noexcept;
-    // A call that ran past its budget (the Developer console): strike counts toward kPluginCallOverrunLimit.
-    void (*strike)(void* context, u64 owner_id, PluginCallKind kind, u32 strike, u64 elapsed_us) noexcept;
-    void* sink_context;
     PluginBinding* bindings[kPluginMaximumBindings];
     u32 binding_count;
     u32 call_serial;
@@ -137,7 +132,7 @@ struct PluginEnableResult {
 
 // Pins plugins_directory once for every later enable. data_directory holds
 // <owner id>\store.bin and settings.bin per plugin and is created on first
-// write. ledger may be null: calls are then neither timed nor attributed.
+// write. ledger: opened by plugin_call_ledger_open (a failed open still times calls).
 PluginLoadResult plugin_runtime_open(PluginRuntime*, ConstSlice<wchar_t> plugins_directory,
                                      ConstSlice<wchar_t> data_directory, PluginCallLedger* ledger) noexcept;
 // Disables every plugin and unpins the directory.
@@ -152,8 +147,8 @@ PluginLoadResult plugin_runtime_close(PluginRuntime*) noexcept;
 PluginEnableResult plugin_runtime_enable(PluginRuntime*, ConstSlice<wchar_t> leaf, u64 approved_permissions,
                                          u32 approved_hosts = 0, const u8* sha256 = nullptr) noexcept;
 // Unpublishes the hooks, runs stop, flushes settings and store, then frees the DLL and the
-// binding. False when the DLL could not be freed: the plugin is stopped and silent, and a
-// later disable retries.
+// binding (one of the runtime's). False when the DLL could not be freed: the plugin is stopped and
+// silent, and a later disable retries.
 bool plugin_runtime_disable(PluginRuntime*, PluginBinding*) noexcept;
 // Developer Mode reload: copies the state of binding aside, to be given back to the next enable of the same
 // owner when its descriptor's state_layout, size and alignment are unchanged (the plugin then starts with
@@ -165,9 +160,6 @@ bool plugin_runtime_keep_state(PluginRuntime*, const PluginBinding*) noexcept;
 // call again until it returns 0.
 u64 plugin_runtime_poll(PluginRuntime*, u64 now_ms) noexcept;
 
-// Inside the runtime: dispatch.cpp and tests.
-
-// What one call into a plugin did.
 struct PluginCallResult {
     mc_status status;
     bool overran; // past its class budget: the call's output must be ignored
@@ -183,7 +175,11 @@ PluginCallResult plugin_binding_call(PluginBinding*, PluginCallKind, PluginCallC
 // checks it). The answer does not wait for the publication of the hooks, so it is valid while the plugin starts.
 const mc_hook* plugin_binding_hook(const PluginBinding&, u32 kind) noexcept;
 
-// Publishes or removes the binding's menus and commands (ui_registry.cpp).
+// The Developer console (dev_console.cpp): a plugin's log line (level at most MC_LOG_ERROR), and a call past its
+// budget, whose strike counts toward kPluginCallOverrunLimit.
+void plugin_runtime_log(const PluginBinding&, u32 level, Utf8View text) noexcept;
+void plugin_runtime_strike(const PluginBinding&, PluginCallKind, u32 strike, u64 elapsed_us) noexcept;
+
 void plugin_ui_add(PluginBinding*) noexcept;
 void plugin_ui_remove(PluginBinding*) noexcept;
 
@@ -192,7 +188,6 @@ void plugin_ui_remove(PluginBinding*) noexcept;
 bool plugin_surfaces_add(PluginBinding*) noexcept;
 void plugin_surfaces_remove(PluginBinding*) noexcept;
 
-// Publishes or removes the binding's hooks in the dispatch lists (dispatch.cpp).
 bool plugin_dispatch_add(PluginBinding*) noexcept;
 void plugin_dispatch_remove(PluginBinding*) noexcept;
 
@@ -205,7 +200,6 @@ struct PluginSubscriber {
 // The subscribers of hook in enable order; valid until a plugin is enabled or disabled.
 ConstSlice<PluginSubscriber> plugin_dispatch_subscribers(PluginHook) noexcept;
 
-// Publishes or removes the binding's timers and per-plugin pipeline state (pipeline.cpp).
 void plugin_pipeline_add(PluginBinding*) noexcept;
 void plugin_pipeline_remove(PluginBinding*) noexcept;
 
@@ -218,4 +212,4 @@ mc_status plugin_binding_change_setting(PluginBinding*, u32 index, const void* v
 // Approves or revokes descriptor.network[index]. A revoked host's waiting requests fail with MC_HTTP_E_DENIED.
 bool plugin_binding_set_host(PluginBinding*, u32 index, bool approved) noexcept;
 
-} // namespace maicord
+}

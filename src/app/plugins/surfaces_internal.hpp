@@ -1,13 +1,13 @@
 #pragma once
 
 #include "maicord/app/plugins/binding.hpp"
-#include "maicord/app/plugins/surfaces.hpp"
+#include "maicord/app/plugins/pipeline.hpp"
 
 namespace maicord {
 struct UiPluginSlotNode;
 // An icon pack name ("lucide/star") as a UiIcon value, or plugin_surfaces_detail::kNoIcon (icons.cpp).
 u16 plugin_icon(Utf8View name) noexcept;
-} // namespace maicord
+}
 // Shared by decorations.cpp (the per-plugin verdict caches, hooks and UI queries) and buttons.cpp (descriptor
 // buttons). UI thread only.
 namespace maicord::plugin_surfaces_detail {
@@ -55,8 +55,8 @@ struct Plugin {
     PluginBinding* binding;
     u8* memory;                          // the caches; committed on the first verdict
     Cache caches[kKinds];
-    const struct mc_hook* hooks[kKinds]; // the plugin's decorate hooks
-    const struct mc_hook* action;        // its NODE_ACTION hook
+    const struct mc_hook* hooks[kKinds];
+    const struct mc_hook* action;
     u32 generation[kKinds];              // bumped by invalidate(kind, 0): every pulled verdict is stale
     u32 pushed;                          // bit per kind: some entity has a pushed verdict
     u32 button_count;
@@ -79,10 +79,9 @@ void republish() noexcept;
 // A cached verdict or a button's state changed: the UI rebuilds. message: it was a message verdict.
 void changed(bool message) noexcept;
 
-// buttons.cpp
 void buttons_add(Plugin&) noexcept;
 u32 button_slots(u32 surface, u64 message_id, Slice<UiPluginSlotNode> output) noexcept;
-bool buttons_activate(u64 owner_id, const PluginSurfaceTarget&, u64 action_id, const PluginMessageInput* message) noexcept;
+bool buttons_activate(u64 owner_id, const PluginSurfaceTarget&, u64 action_id, const PluginMessage* message) noexcept;
 // plugin_surfaces_refresh_buttons again for the channel and guild last given (invalidate(MC_INVALIDATE_BUTTONS)).
 void buttons_refresh_remembered() noexcept;
 // mc_api.button_state
@@ -92,9 +91,8 @@ u32 button_surfaces() noexcept;
 // Called from api.cpp (decorations.cpp): mc_api.decorate_push and mc_api.invalidate.
 mc_status plugin_surfaces_push(PluginBinding*, u32 hook_kind, u64 id, u64 scope, const mc_decoration*) noexcept;
 mc_status plugin_surfaces_invalidate(PluginBinding*, u32 what, u64 id) noexcept;
-// decorations.cpp helpers the buttons use.
-bool text_valid(const mc_str& text, u32 maximum) noexcept;
-void fill_message(const PluginMessageInput&, mc_message*) noexcept;
+// UTF-8 without control characters (a line feed stays in multi-line text), at most maximum bytes.
+bool text_ok(const mc_str& text, u32 maximum, bool multiline = false) noexcept;
 // reads.cpp: the ABI form of a user (all but `where`) and a channel, into a zeroed record.
 void fill_user(const PluginUserInput&, mc_user*) noexcept;
 void fill_channel(const PluginChannelInput&, mc_channel*) noexcept;
@@ -108,4 +106,4 @@ mc_status read_shared_group_dms(u64 user_id, u64* out, u32 capacity, u32* count)
 // The id a descriptor button's slot node carries as action_id: bit 63 set, the button index below.
 inline constexpr u64 kButtonAction = 1ull << 63;
 
-} // namespace maicord::plugin_surfaces_detail
+}

@@ -37,8 +37,6 @@ host compiled. A MaiCord before an interface refuses such a package instead of r
 
 from __future__ import annotations
 
-import argparse
-import ctypes
 import datetime
 import json
 import os
@@ -81,7 +79,6 @@ TARGET_EXTENT, FIXED_BYTES, SCALED_BYTES = 512, 8 << 20, 16
 GRID_EXTENT, QUADS_MAX = 256, 16384
 TEXEL_BYTES = {"rgba8": 4, "rgba16f": 8, "rgba32f": 16}
 PASS_BLENDS = ("opaque", "alpha", "add", "premultiplied")
-VERSION_TOKENS = {"ps_5_0": 0x50, "vs_5_0": 0x10050}
 
 
 # ---- the HLSL header -------------------------------------------------------------------------------------
@@ -398,25 +395,21 @@ def expand_includes(source: str, include: Path, name: str = "", seen: set | None
     return "\n".join(lines) + "\n"
 
 
-class _Blob:
-    """An ID3DBlob returned by d3dcompiler_47."""
-
-    def __init__(self, pointer):
-        self.pointer = pointer
-
-    def _call(self, index: int, result, *args):
-        table = ctypes.cast(ctypes.cast(self.pointer, ctypes.POINTER(ctypes.c_void_p))[0], ctypes.POINTER(ctypes.c_void_p))
-        return ctypes.WINFUNCTYPE(result, ctypes.c_void_p, *[ctypes.c_void_p] * len(args))(table[index])(self.pointer, *args)
-
-    def read(self) -> bytes:
-        return ctypes.string_at(self._call(3, ctypes.c_void_p), self._call(4, ctypes.c_size_t))
-
-    def release(self) -> None:
-        self._call(2, ctypes.c_ulong)
-
-
-def compile_d3dcompiler(source: str, name: str, entry: str = "main", profile: str = "ps_5_0") -> tuple[bytes, str]:
+def compile_d3dcompiler(source: str, name: str, entry: str, profile: str) -> tuple[bytes, str]:
     """Bytecode and its disassembly from the in-box compiler, with fxc's /O3 /Ges /WX /Qstrip_*."""
+    import ctypes  # only this path needs it
+
+    def take(blob) -> bytes:
+        """The bytes of an ID3DBlob (GetBufferPointer, GetBufferSize), which is then released."""
+        table = ctypes.cast(ctypes.cast(blob, ctypes.POINTER(ctypes.c_void_p))[0], ctypes.POINTER(ctypes.c_void_p))
+
+        def call(index: int, result):
+            return ctypes.WINFUNCTYPE(result, ctypes.c_void_p)(table[index])(blob)
+
+        data = ctypes.string_at(call(3, ctypes.c_void_p), call(4, ctypes.c_size_t))
+        call(2, ctypes.c_ulong)
+        return data
+
     try:
         library = ctypes.WinDLL(str(Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32" / "d3dcompiler_47.dll"))
     except (OSError, AttributeError):
@@ -431,42 +424,27 @@ def compile_d3dcompiler(source: str, name: str, entry: str = "main", profile: st
     status = library.D3DCompile(data, len(data), name.encode(), None, None, entry.encode(), profile.encode(), flags, 0,
                                 ctypes.byref(code), ctypes.byref(errors))
     if status < 0 or not code.value:
-        message = ""
-        if errors.value:
-            blob = _Blob(errors)
-            message = blob.read().decode("utf-8", "replace").replace("\0", "")
-            blob.release()
+        message = take(errors).decode("utf-8", "replace").replace("\0", "") if errors.value else ""
         raise ToolError(f"the shader did not compile:\n{message.strip() or hex(status & 0xFFFFFFFF)}")
-    blob = _Blob(code)
-    bytecode = blob.read()
-    blob.release()
+    bytecode = take(code)
     if errors.value:
-        _Blob(errors).release()
+        take(errors)
     for function in (library.D3DDisassemble, library.D3DStripShader):
         function.restype = ctypes.c_long
     text = ctypes.c_void_p()
     library.D3DDisassemble.argtypes = [ctypes.c_char_p, ctypes.c_size_t, ctypes.c_uint, ctypes.c_char_p,
                                        ctypes.POINTER(ctypes.c_void_p)]
     library.D3DDisassemble(bytecode, len(bytecode), 0, None, ctypes.byref(text))
-    assembly = ""
-    if text.value:
-        blob = _Blob(text)
-        assembly = blob.read().decode("utf-8", "replace")
-        blob.release()
+    assembly = take(text).decode("utf-8", "replace") if text.value else ""
     stripped = ctypes.c_void_p()
     library.D3DStripShader.argtypes = [ctypes.c_char_p, ctypes.c_size_t, ctypes.c_uint, ctypes.POINTER(ctypes.c_void_p)]
     if library.D3DStripShader(bytecode, len(bytecode), 0x1 | 0x2, ctypes.byref(stripped)) >= 0 and stripped.value:
-        blob = _Blob(stripped)
-        bytecode = blob.read()
-        blob.release()
+        bytecode = take(stripped)
     return bytecode, assembly
 
 
-def compile_fxc(fxc: str, hlsl: Path, include: Path, work: Path, entry: str = "main",
-                profile: str = "ps_5_0") -> tuple[bytes, str]:
-    work.mkdir(parents=True, exist_ok=True)
-    stem = hlsl.stem if entry == "main" else f"{hlsl.stem}.{entry}"
-    cso, asm = work / (stem + ".cso"), work / (stem + ".asm")
+def compile_fxc(fxc: str, hlsl: Path, include: Path, work: Path, entry: str, profile: str) -> tuple[bytes, str]:
+    cso, asm = work / f"{hlsl.stem}.{entry}.cso", work / f"{hlsl.stem}.{entry}.asm"
     result = subprocess.run([fxc, "/nologo", "/T", profile, "/E", entry, "/O3", "/Ges", "/WX", "/I", str(include),
                              "/Qstrip_debug", "/Qstrip_reflect", "/Fo", str(cso), "/Fc", str(asm), str(hlsl)],
                             capture_output=True, text=True, errors="replace")
@@ -476,34 +454,6 @@ def compile_fxc(fxc: str, hlsl: Path, include: Path, work: Path, entry: str = "m
     cso.unlink()
     asm.unlink()
     return code, assembly
-
-
-def compile_effect(hlsl: Path, include: Path, work: Path, compiler: str = "auto", entry: str = "main",
-                   profile: str = "ps_5_0") -> tuple[bytes, str, str]:
-    """(bytecode, disassembly, which compiler) of one entry point."""
-    fxc = find_fxc() if compiler in ("auto", "fxc") else None
-    if compiler == "fxc" and not fxc:
-        raise ToolError("fxc.exe was not found (set MAICORD_FXC_EXECUTABLE or install the Windows SDK)")
-    if fxc:
-        return (*compile_fxc(fxc, hlsl, include, work, entry, profile), "fxc")
-    source = expand_includes(hlsl.read_text(encoding="utf-8"), include, hlsl.name)
-    return (*compile_d3dcompiler(source, hlsl.name, entry, profile), "d3dcompiler_47")
-
-
-def check_bytecode(code: bytes, profile: str = "ps_5_0") -> None:
-    if len(code) > DXBC_MAX:
-        raise ToolError(f"the bytecode is {len(code)} bytes, over {DXBC_MAX}")
-    if code[:4] != b"DXBC":
-        raise ToolError("the compiler did not produce DXBC")
-    count = struct.unpack_from("<I", code, 28)[0]
-    for index in range(count):
-        offset = struct.unpack_from("<I", code, 32 + 4 * index)[0]
-        tag, _ = struct.unpack_from("<4sI", code, offset)
-        if tag in (b"SHEX", b"SHDR"):
-            if struct.unpack_from("<I", code, offset + 8)[0] != VERSION_TOKENS[profile]:
-                raise ToolError(f"the shader is not {profile}")
-            return
-    raise ToolError("the bytecode has no shader chunk")
 
 
 def lint(assembly: str, textures: int = 4) -> dict:
@@ -677,15 +627,8 @@ def texture_sections(directory: Path, uses: list) -> tuple[dict, bool]:
     return sections, data
 
 
-def float_texture(width: int, height: int, texels: list) -> bytes:
-    """A float data texture (texture<N>.mcft): `texels` is width x height (r, g, b, a) tuples, rows top first."""
-    return struct.pack("<4sHH", b"MCFT", width, height) + b"".join(struct.pack("<4f", *texel) for texel in texels)
-
-
 def pack_mcfx(sections: dict) -> bytes:
     names = sorted(sections, key=lambda n: SECTION[n])
-    if "MANIFEST" not in sections or "DXBC" not in sections:
-        raise ToolError("a package needs MANIFEST and DXBC")
     offset = 16 + 16 * len(names)
     table, body = b"", b""
     for name in names:
@@ -717,13 +660,12 @@ def sidecar_text(header: dict, sidecar: dict) -> str:
 
 
 class Effect:
-    def __init__(self, directory: str | None, source: str | None = None):
+    def __init__(self, directory: str | None):
         self.directory = Path(directory or ".").resolve()
-        slug = core.folder_slug(self.directory)
-        self.hlsl = Path(source) if source else self.directory / f"{slug}.hlsl"
+        self.hlsl = self.directory / f"{core.folder_slug(self.directory)}.hlsl"
         if not self.hlsl.is_file():
             candidates = sorted(self.directory.glob("*.hlsl"))
-            if source or len(candidates) != 1:
+            if len(candidates) != 1:
                 raise ToolError(f"{self.hlsl} was not found (run this in an effect folder, or use --dir; "
                                 f"'maicord-plugin effect new <name>' makes one)")
             self.hlsl = candidates[0]
@@ -747,7 +689,6 @@ def build_effect(effect: Effect, include: Path, compiler: str = "auto", glsl: st
     existing = parse_sidecar(effect.sidecar.read_text(encoding="utf-8")) if effect.sidecar.is_file() else {}
     if int(existing.get("resolution", 50)) not in RESOLUTIONS or int(existing.get("fps", 24)) not in FRAME_RATES:
         raise ToolError(f"resolution is one of {RESOLUTIONS} and fps one of {FRAME_RATES} in {effect.sidecar.name}")
-    assign_slots(header["knobs"])
     check_defines(source, header["knobs"])
     work = effect.directory / "build"
     work.mkdir(exist_ok=True)
@@ -763,12 +704,19 @@ def build_effect(effect: Effect, include: Path, compiler: str = "auto", glsl: st
             raise ToolError(f"{dxbc_from} was not built from {effect.hlsl.name} (its SOURCE section differs)")
         dxbc, shaders_blob, counts, used = reused["DXBC"], reused.get("SHADERS"), None, f"the DXBC of {dxbc_from}"
     else:
-        interface = interface_of(header, data)
+        textures_bound = 10 if interface_of(header, data) == 3 else 4
+        fxc = None if compiler == "d3dcompiler" else find_fxc()
+        if compiler == "fxc" and not fxc:
+            raise ToolError("fxc.exe was not found (set MAICORD_FXC_EXECUTABLE or install the Windows SDK)")
+        expanded = None if fxc else expand_includes(source, include, effect.hlsl.name)
+        used = "fxc" if fxc else "d3dcompiler_47"
         codes = []
         for entry, profile in graph[2] if graph else [("main", "ps_5_0")]:
-            code, assembly, used = compile_effect(effect.hlsl, include, work, compiler, entry, profile)
-            check_bytecode(code, profile)
-            for key, value in lint(assembly, 10 if interface == 3 else 4).items():
+            code, assembly = (compile_fxc(fxc, effect.hlsl, include, work, entry, profile) if fxc else
+                              compile_d3dcompiler(expanded, effect.hlsl.name, entry, profile))
+            if len(code) > DXBC_MAX:
+                raise ToolError(f"the bytecode is {len(code)} bytes, over {DXBC_MAX}")
+            for key, value in lint(assembly, textures_bound).items():
                 counts[key] += value
             codes.append(code)
         dxbc, shaders_blob = codes[0], b"".join(codes[1:]) or None
@@ -788,8 +736,6 @@ def build_effect(effect: Effect, include: Path, compiler: str = "auto", glsl: st
         sections["GLSL"] = glsl_blob
     package = pack_mcfx(sections)
     effect.output.write_bytes(package)
-    for leftover in (work / f"{effect.slug}.cso", work / f"{effect.slug}.asm"):
-        leftover.unlink(missing_ok=True)
     return {"package": package, "manifest": document, "lint": counts, "compiler": used, "name": name,
             "shaders": len(graph[2]) if graph else 1, "glsl": glsl_shaders}
 
@@ -860,7 +806,7 @@ def command_effect_new(arguments) -> int:
 
 
 def command_effect_build(arguments) -> int:
-    effect = Effect(arguments.dir, arguments.source)
+    effect = Effect(arguments.dir)
     result = build_effect(effect, core.sdk_include(arguments.sdk), arguments.compiler, arguments.glsl,
                           arguments.dxbc_from)
     counts = result["lint"]
@@ -955,7 +901,7 @@ def apply_simulation(arguments, folder: Path, header: dict) -> None:
 
 
 def command_effect_preview(arguments) -> int:
-    effect = Effect(arguments.dir, arguments.source)
+    effect = Effect(arguments.dir)
     include = core.sdk_include(arguments.sdk)
     folder = core.dev_folder("effect", arguments.dev_folder)
 
@@ -970,50 +916,5 @@ def command_effect_preview(arguments) -> int:
         return 0
     say("Watching for changes; Ctrl+C stops.")
     core.watch(lambda: [effect.hlsl, *effect.directory.glob("*.hlsli"), *effect.directory.glob("*.png"),
-                        *effect.directory.glob("*.mcft")], step,
-               interval=0.3, rounds=arguments.rounds)
+                        *effect.directory.glob("*.mcft")], step, interval=0.3)
     return 0
-
-
-def add_commands(effect_parser, common) -> None:
-    """Registers `effect new|build|preview` on the `effect` subparser (common adds --sdk, --dir, --source)."""
-    commands = effect_parser.add_subparsers(dest="effect_command", required=True)
-
-    def compiler(p):
-        p.add_argument("--compiler", choices=("auto", "fxc", "d3dcompiler"), default="auto",
-                       help="auto: fxc.exe when the Windows SDK has it, else the in-box d3dcompiler_47.dll "
-                            "(Windows only; on Linux use --dxbc-from)")
-        p.add_argument("--glsl", choices=("auto", "yes", "no"), default="auto",
-                       help="the GLSL section of interface 4 (Linux clients): auto adds it when the pinned toolchain "
-                            "is there (MAICORD_GLSL_TOOLCHAIN, or Linux in a MaiCord checkout), yes requires it, "
-                            "no builds interface 3 or below")
-        p.add_argument("--dxbc-from", metavar="MCFX",
-                       help="take the DXBC sections of this package of the same HLSL instead of compiling (a Linux "
-                            "runner adds the GLSL section to what a Windows one built)")
-
-    p = commands.add_parser("new", help="create an effect project")
-    p.add_argument("name", help="the effect's name, e.g. aurora or \"Soft Rain\"")
-    p.add_argument("--dir", help="where to create it (default: ./<slug>)")
-    p.add_argument("--author", help="the author named in @effect")
-    p.set_defaults(run=command_effect_new)
-
-    p = commands.add_parser("build", help="compile, lint and pack build/<slug>.mcfx")
-    common(p)
-    compiler(p)
-    p.set_defaults(run=command_effect_build)
-
-    p = commands.add_parser("preview", help="build and copy the .mcfx into the Developer Mode folder")
-    common(p)
-    compiler(p)
-    p.add_argument("--dev-folder", help="default: MAICORD_EFFECT_DEV or %%LOCALAPPDATA%%\\MaiCord\\effects\\dev "
-                                        "($XDG_DATA_HOME/maicord/effects/dev on Linux)")
-    p.add_argument("--watch", action="store_true", help="rebuild and copy whenever the HLSL changes")
-    p.add_argument("--rounds", type=int, help=argparse.SUPPRESS)
-    simulated = p.add_argument_group("simulated inputs", "what every effect reads for @uses clock and appearance, "
-                                     "kept in the dev folder until --real-inputs; a change glides as a real one does")
-    simulated.add_argument("--time", metavar="HH:MM", help="the local time of day")
-    simulated.add_argument("--date", metavar="MM-DD", help="the local date (month and day)")
-    simulated.add_argument("--day-seconds", type=int, metavar="N", help="a whole day passes in N seconds, from --time")
-    simulated.add_argument("--appearance", choices=("dark", "light"), help="the light or dark appearance")
-    simulated.add_argument("--real-inputs", action="store_true", help="back to the real clock and appearance")
-    p.set_defaults(run=command_effect_preview)

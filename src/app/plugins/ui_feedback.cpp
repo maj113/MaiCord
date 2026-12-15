@@ -2,9 +2,6 @@
 #include "maicord/app/plugins/text.hpp"
 #include "maicord/core/utf.hpp"
 
-// What a plugin shows the user (a banner, a modal) and the navigation actions its menus and buttons use
-// (open a link, copy text, open a channel or profile). Requests are validated and copied here; the
-// application shows them (plugin_host_*, ui.hpp) and reports the answer back.
 namespace maicord {
 using namespace plugin_ui_detail;
 namespace {
@@ -30,7 +27,6 @@ bool text_ok(const mc_str& text, u32 minimum, u32 maximum) noexcept {
     return text.bytes >= minimum && text.bytes <= maximum && plugin_text_clean(text.data, text.bytes);
 }
 
-// Multi-line text: like text_ok, with line breaks and tabs allowed.
 bool body_ok(const mc_str& text, u32 maximum) noexcept {
     return text.bytes <= maximum && plugin_text_clean(text.data, text.bytes, kPluginTextBody);
 }
@@ -53,9 +49,7 @@ inline bool gesture(const PluginBinding& binding) noexcept {
     return (binding.ctx.flags & MC_CTX_GESTURE) != 0;
 }
 
-Slot* slot_of(const PluginBinding& binding) noexcept {
-    return find_slot(binding.owner_id);
-}
+Slot* slot_of(const PluginBinding& binding) noexcept { return find_slot(binding.owner_id); }
 
 inline bool http_url(mc_str url) noexcept {
     if (!url.bytes || url.bytes > MC_HTTP_URL_MAX || !url.data || !utf8_validate(plugin_view(url)).valid) return false;
@@ -73,7 +67,7 @@ inline bool http_url(mc_str url) noexcept {
     return prefix("https://") || prefix("http://");
 }
 
-} // namespace
+}
 
 namespace plugin_ui_detail {
 
@@ -205,7 +199,7 @@ void feedback_remove(Slot* slot) noexcept {
     }
 }
 
-} // namespace plugin_ui_detail
+}
 
 bool plugin_banner_current(PluginBannerView* output) noexcept {
     for (u32 i = 0; i < g_slot_count; ++i) {
@@ -259,4 +253,4 @@ bool plugin_modal_resolve(bool accepted, Utf8View input, bool toggle, u32 select
     return true;
 }
 
-} // namespace maicord
+}

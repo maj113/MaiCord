@@ -95,7 +95,7 @@ void add_row(PluginSettingsPage* page, u64 id, const UiSettingsControl& control,
     page->ids[page->count++] = id;
 }
 
-} // namespace
+}
 
 u32 plugin_setting_format(const PluginBinding& binding, u32 index, Slice<char> output) noexcept {
     const mc_setting_def& setting = settings_of(binding)[index];
@@ -196,7 +196,6 @@ static bool plugin_setting_parse(const mc_setting_def& setting, Utf8View text, S
         return true;
     }
     case MC_SET_USER_LIST: {
-        // Ids separated by anything that is not a digit.
         for (u32 at = 0; at < text.bytes;) {
             while (at < text.bytes && !ascii_is_digit(text.data[at])) {
                 if (!ascii_is_space(text.data[at]) && text.data[at] != ',') return false;
@@ -330,21 +329,14 @@ PluginSettingsOutcome plugin_settings_activate(PluginBinding* binding, PluginSet
 
 PluginSettingsOutcome plugin_settings_commit(PluginBinding* binding, PluginSettingsPage* page, u64 control_id,
                                              Utf8View text) noexcept {
-    bool shown = false;
-    for (u32 i = 0; i < page->count; ++i) shown = shown || page->ids[i] == control_id;
-    // A shown id is never 0; ids from the network header up are no setting.
-    if (!shown || control_id >= kPluginSettingsNetworkHeader) return PluginSettingsOutcome::none;
     const u32 index = static_cast<u32>(control_id - 1);
-    const mc_setting_def& setting = settings_of(*binding)[index];
-    if (setting.type == MC_SET_HEADER || setting.type == MC_SET_TOGGLE || setting.type == MC_SET_CHOICE)
-        return PluginSettingsOutcome::none;
     u8 bytes[MC_SETTING_LIST_BYTES_MAX + MC_SETTING_ITEM_MAX + 8];
     u32 used = 0;
-    const bool parsed = plugin_setting_parse(setting, text, {bytes, sizeof(bytes)}, &used);
+    const bool parsed = plugin_setting_parse(settings_of(*binding)[index], text, {bytes, sizeof(bytes)}, &used);
     const PluginSettingsOutcome outcome = parsed ? from(plugin_binding_change_setting(binding, index, bytes, used))
                                                  : PluginSettingsOutcome::refused;
     page->rejected = outcome == PluginSettingsOutcome::refused ? control_id : 0;
     return outcome;
 }
 
-} // namespace maicord
+}

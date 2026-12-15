@@ -3,6 +3,12 @@
 `loader.cpp` loads native plugins. The `_WIN32` half is the PE loader; the `#else` half is the Linux ELF loader: freestanding shared
 objects. The descriptor rules (`maicord_plugin_v6`) are shared.
 
+Android builds no plugin runtime: both loaders take x86-64 images only, which an arm64 phone cannot run.
+`android/absent.cpp` answers for the runtime as a client with no plugin enabled; the catalog of effects and themes, its
+Developer console (`dev_console.cpp`), the host checks of its index (`http.cpp`) and the send and mark read of a
+notification's Reply and Mark as read (`pipeline_host.cpp`) stay. Settings has no Plugins page there, and a plugin's
+`maicord://install/plugin/...` link is refused.
+
 ## Linux loader
 
 - `plugin_directory_open` pins every ancestor with `O_PATH|O_DIRECTORY|O_NOFOLLOW`: owned by root or the user, not writable by
@@ -26,15 +32,15 @@ objects. The descriptor rules (`maicord_plugin_v6`) are shared.
 ## Tests
 
 `maicord_plugin_loader_elf` is the policy test (a fixture per defect, symlinks, modes, a renamed pin). `maicord_plugin_abi` checks the
-samples' image shape (read from the file's section headers), descriptors and entry points. `maicord_plugin_binding|network|pipeline|
-ui|surfaces` and `maicord_command_ui` run the Windows runtime tests over `.so` builds (`cmake/test_registry.cmake`;
-`maicord_plugin()` in `cmake/test_support.cmake` is the one build recipe; the built plugins are in `plugins/` of the build directory).
+samples' image shape (read from the file's section headers), descriptors and entry points. `maicord_plugin_binding|network|pipeline|ui`
+run the Windows runtime tests over `.so` builds (`rules/linux_tests.txt`; the built plugins are in `plugins/` of the build
+directory).
 `maicord_plugin_compile_*` check the SDK's diagnostics.
 
 The runtime calls the application by name: the `plugin_host_*` functions of `include/maicord/app/plugins/{ui,pipeline,surfaces}.hpp`,
 defined by `ui_host.cpp`, `pipeline_host.cpp` and `surface_host.cpp`. A test that links runtime objects links `fake_ui_host.cpp`,
 `fake_actions.cpp` (both record what they were asked) and `fake_reader.cpp` (an empty cache) from `tests/app/plugins` instead, or
-defines the functions of a side itself (`maicord_plugin_fakes` in `cmake/test_registry.cmake`).
+defines the functions of a side itself (the `test` statements of `rules/tests.txt`).
 
 ## Catalog and effects
 

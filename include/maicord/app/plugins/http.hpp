@@ -17,8 +17,8 @@ bool plugin_network_pattern_valid(const Utf8View& pattern) noexcept;
 bool plugin_network_pattern_matches(const Utf8View& pattern, const Utf8View& host) noexcept;
 // Hosts the broker refuses whatever a plugin declares: Discord's domains and their subdomains.
 bool plugin_network_host_denied(Utf8View host) noexcept;
-// The loader's check of descriptor.network once its memory is known to be inside the image: at most
-// MC_NETWORK_HOSTS_MAX valid, distinct patterns, and a completion hook to receive the answers.
+// The loader's check of descriptor.network once it found the table (at most MC_NETWORK_HOSTS_MAX entries) and its
+// strings inside the image: valid, distinct patterns, and a completion hook to receive the answers.
 bool plugin_network_hosts_valid(const mc_str* hosts, u32 count, bool has_completion_hook) noexcept;
 
 // Validates and queues a request for binding (the body of mc_api.http). Returns an MC_* status.
@@ -35,4 +35,4 @@ void plugin_http_cancel(PluginRuntime*, const PluginBinding*, bool drop) noexcep
 // Stops the worker and frees the broker (plugin_runtime_close).
 void plugin_http_close(PluginRuntime*) noexcept;
 
-} // namespace maicord
+}

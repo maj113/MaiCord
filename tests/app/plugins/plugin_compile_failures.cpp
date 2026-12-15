@@ -1,7 +1,3 @@
-// The compile-time contract of maicord/sdk/plugin.hpp
-// (tests/app/plugins/plugin_compile_failures.cmake): MC_CASE_VALID uses every
-// authoring feature and must compile cleanly at /W4 /WX; each other case
-// breaks one rule and must fail with its diagnostic.
 #include "maicord/sdk/plugin.hpp"
 using namespace mc;
 
@@ -48,86 +44,61 @@ static void pre_send(Ctx& ctx, Draft& draft) {
     state.last_channel = draft.channel();
     const Settings& settings = ctx.settings();
     Text<256> out;
-    for (u32 i = 0; i < static_cast<u32>(settings.repeat); ++i)
-        out.append(draft.text());
-    for (Str word : settings.words)
-        out.append(word);
+    for (u32 i = 0; i < static_cast<u32>(settings.repeat); ++i) out.append(draft.text());
+    for (Str word : settings.words) out.append(word);
     if (settings.loud && settings.size == 1 && settings.volume > 0 && !settings.token.empty())
         out.append(settings.signature);
     if (settings.ignored.contains(draft.channel()) || settings.log_channel == draft.channel())
         draft.confirm("Send anyway?");
-    else if (!draft.replace(out))
-        draft.cancel();
+    else if (!draft.replace(out)) draft.cancel();
     draft.set_flag(MC_DRAFT_SILENT, !draft.flag(MC_DRAFT_SILENT));
 #if defined(MC_CASE_WRONG_STATE)
     ctx.state<u64>() = 1;
 #endif
 }
 static void pre_edit(Ctx& ctx, EditDraft& draft) {
-    if (draft.message() != 0)
-        ctx.log(Level::debug, "editing");
+    if (draft.message() != 0) ctx.log(Level::debug, "editing");
 }
 static bool on_click(Ctx& ctx, const Message& m, const Click& click) {
-    if (!click.double_click() || !m.own())
-        return false;
+    if (!click.double_click() || !m.own()) return false;
     ctx.composer.edit(m.channel(), m.id());
     return true;
 }
-static bool keep_deleted(Ctx&, const DeletedMessage& m) {
-    return !m.bot();
-}
+static bool keep_deleted(Ctx&, const DeletedMessage& m) { return !m.bot(); }
 static bool keep_edit(Ctx&, const Message& before, const Message& after) {
     return before.content() != after.content();
 }
 static void on_created(Ctx& ctx, const ev::MessageCreate& e) {
-    if (e.has(MC_EVENT_OWN))
-        ctx.log(e.text());
+    if (e.has(MC_EVENT_OWN)) ctx.log(e.text());
 }
-static void on_unfriended(Ctx& ctx, const ev::RelationshipRemove& e) {
-    ctx.toast(e.name(), Tone::warning);
-}
-static void on_lost(Ctx& ctx, const ev::Overflow&) {
-    ctx.log(Level::warning, "events lost");
-}
+static void on_unfriended(Ctx& ctx, const ev::RelationshipRemove& e) { ctx.toast(e.name(), Tone::warning); }
+static void on_lost(Ctx& ctx, const ev::Overflow&) { ctx.log(Level::warning, "events lost"); }
 static void decorate(Ctx& ctx, const Message& m, Decoration& d) {
-    if (m.content().empty())
-        return;
+    if (m.content().empty()) return;
     d.badge(badge("NEW", Tone::accent, "lucide/star", "Fresh"));
     d.accessory(button("Hide", m.id(), Tone::critical));
     d.accessory(link("Docs", "https://example.com"));
     d.card(card().title("Title").text("Body").caption("Caption").button("Open", 1).tone(Tone::positive));
-    if (ctx.settings().loud)
-        d.blur_media();
+    if (ctx.settings().loud) d.blur_media();
 }
 static void decorate_user(Ctx&, const User& u, Decoration& d) {
-    if (u.bot())
-        d.suffix(u.username(), Tone::neutral);
+    if (u.bot()) d.suffix(u.username(), Tone::neutral);
 }
 static void decorate_channel(Ctx&, const Channel& c, Decoration& d) {
-    if (c.has(MC_CHANNEL_NSFW))
-        d.badge(icon("lucide/flame", "Age-restricted"));
+    if (c.has(MC_CHANNEL_NSFW)) d.badge(icon("lucide/flame", "Age-restricted"));
 }
 static void decorate_guild(Ctx&, const Guild& g, Decoration& d) {
-    if (g.member_count > 1000)
-        d.badge(badge("big"));
+    if (g.member_count > 1000) d.badge(badge("big"));
 }
 static void decorate_header(Ctx&, const Header& h, Decoration& d) {
-    if (h.member_list())
-        d.badge(label(h.name()));
+    if (h.member_list()) d.badge(label(h.name()));
 }
-static void on_node(Ctx& ctx, const NodeAction& action) {
-    ctx.invalidate_message(action.message_id);
-}
-static bool on_typing(Ctx& ctx, const TypingNotice&) {
-    return ctx.settings().loud;
-}
+static void on_node(Ctx& ctx, const NodeAction& action) { ctx.invalidate_message(action.message_id); }
+static bool on_typing(Ctx& ctx, const TypingNotice&) { return ctx.settings().loud; }
 static void on_setting(Ctx& ctx, const SettingChanged& changed) {
-    if (changed.index == static_cast<u32>(Setting::loud))
-        ctx.invalidate_buttons();
+    if (changed.index == static_cast<u32>(Setting::loud)) ctx.invalidate_buttons();
 }
-static void on_key(Ctx& ctx, const KeybindPressed&) {
-    ctx.composer.focus();
-}
+static void on_key(Ctx& ctx, const KeybindPressed&) { ctx.composer.focus(); }
 static void on_timer(Ctx& ctx, const Timer& timer) {
     Activity activity{};
     activity.type = MC_ACTIVITY_LISTENING;
@@ -137,13 +108,11 @@ static void on_timer(Ctx& ctx, const Timer& timer) {
 
 static void on_fetched(Ctx& ctx, const HttpResult& r, u64 tag) {
     Text<64> value;
-    if (r.ok() && json::find(r.body(), "value", value))
-        ctx.composer.insert(value);
+    if (r.ok() && json::find(r.body(), "value", value)) ctx.composer.insert(value);
     ctx.invalidate_message(tag);
 }
 static void on_answer(Ctx& ctx, const ModalResult& r, u64) {
-    if (r.accepted())
-        ctx.send(ctx.settings().log_channel, r.text());
+    if (r.accepted()) ctx.send(ctx.settings().log_channel, r.text());
 }
 static void on_banner(Ctx& ctx, const BannerResult& r, u64) {
     if (r.action())
@@ -152,31 +121,22 @@ static void on_banner(Ctx& ctx, const BannerResult& r, u64) {
 
 MC_COMMAND(shout, (Str text, Opt<i64> times, Opt<bool> loud), "Shout something", .args = {"What to shout"}) {
     Text<128> out;
-    for (i64 i = 0; i < (times ? *times : 1); ++i)
-        out.append(text);
-    if (loud && *loud)
-        ctx.toast("Loud!");
+    for (i64 i = 0; i < (times ? *times : 1); ++i) out.append(text);
+    if (loud && *loud) ctx.toast("Loud!");
     return Reply::insert(out);
 }
 MC_COMMAND(ping, (), "Answer with pong", .guild_only = true) {
     return ctx.gesture() ? Reply::local("pong", Tone::positive) : Reply::none();
 }
 MC_COMMAND(who, (UserId user, Opt<ChannelId> where), "Show a user") {
-    if (auto found = ctx.read.user(user.id))
-        return Reply::toast(found->name());
+    if (auto found = ctx.read.user(user.id)) return Reply::toast(found->name());
     return where ? Reply::send("unknown") : Reply::none();
 }
 
-static bool has_url(Ctx&, const MenuTarget& t) {
-    return !t.url().empty();
-}
-static bool is_loud(Ctx& ctx, const MenuTarget&) {
-    return ctx.settings().loud;
-}
+static bool has_url(Ctx&, const MenuTarget& t) { return !t.url().empty(); }
+static bool is_loud(Ctx& ctx, const MenuTarget&) { return ctx.settings().loud; }
 MC_SUBMENU(tools, menu::link | menu::image, "Tools");
-MC_MENU(copy_link, menu::link, "Copy link", .parent = tools, .visible = has_url) {
-    ctx.copy(target.url());
-}
+MC_MENU(copy_link, menu::link, "Copy link", .parent = tools, .visible = has_url) { ctx.copy(target.url()); }
 MC_MENU(search, menu::image, "Search", .parent = tools) {
     Text<512> url;
     url.append("https://example.com/?q=");
@@ -190,9 +150,7 @@ MC_MENU(profile, menu::user, "Profile", .danger = true) {
     ctx.open_profile(target.user_id, target.guild_id);
 }
 
-static bool has_text(Ctx&, const ButtonEvent& b) {
-    return !b.message().content().empty();
-}
+static bool has_text(Ctx&, const ButtonEvent& b) { return !b.message().content().empty(); }
 MC_BUTTON(fetch, surface::message_popover, "Fetch", "lucide/download", .visible = has_text) {
     ctx.http.get<on_fetched>("https://api.example.com/v1?x=1", button.message().id());
     ctx.http.post<on_fetched>("https://api.example.com/v1", "{}", 0,
@@ -229,13 +187,11 @@ MC_BUTTON(notice, surface::server_list_top, "Notice", "lucide/bell") {
     ctx.push_header(MC_HEADER_MEMBER_LIST, &pushed);
     ctx.remove_local_message(button.channel(), id);
     Text<64> draft;
-    if (ctx.composer.text(draft))
-        ctx.composer.replace(draft);
+    if (ctx.composer.text(draft)) ctx.composer.replace(draft);
     ctx.composer.reply(button.channel(), 1);
     if (auto kept = ctx.kept.info(button.channel(), 1))
         ctx.kept.text(button.channel(), 1, kept->edit_count, draft);
-    if (auto channel = ctx.read.channel(button.channel()))
-        ctx.open_channel(channel->id());
+    if (auto channel = ctx.read.channel(button.channel())) ctx.open_channel(channel->id());
     if (ctx.read.permissions(button.guild(), 0, 1) && ctx.read.guild(button.guild()))
         ctx.kept.restore(nullptr, 0);
     mc_message_ref recent[4];
@@ -248,8 +204,7 @@ MC_BUTTON(notice, surface::server_list_top, "Notice", "lucide/bell") {
 
 static void start(Ctx& ctx) {
     u32 count = 0;
-    if (!ctx.store.get("count", count) && ctx.first_start())
-        ctx.toast("Welcome", Tone::accent);
+    if (!ctx.store.get("count", count) && ctx.first_start()) ctx.toast("Welcome", Tone::accent);
     ctx.store.put("count", count + 1);
     ctx.store.put("note", "text");
     Text<64> note;
@@ -263,8 +218,7 @@ static void start(Ctx& ctx) {
     ctx.log(note);
 }
 static void stop(Ctx& ctx) {
-    if (ctx.gesture() || ctx.reloaded())
-        ctx.log("stopping");
+    if (ctx.gesture() || ctx.reloaded()) ctx.log("stopping");
 }
 
 #if defined(MC_CASE_DUPLICATE_HOOK)

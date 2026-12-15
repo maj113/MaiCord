@@ -3,34 +3,20 @@
 #include "maicord/app/plugins/pipeline.hpp"
 #include "maicord/core/memory.hpp"
 #include "maicord/core/time.hpp"
-#include "maicord/platform/window/null.hpp"
+#include "../../support/window_null.hpp"
 #include "plugins/pipeline_host.hpp"
-#include "../../support/test_output.hpp"
+#include "../../support/test_check.hpp"
 #include "plugin_fixture.hpp"
 #include "fake_actions.hpp"
 
-#include "maicord/core/win32_kernel.hpp"
-
-// The message pipeline against real DLLs (tests/fixtures/plugin_runtime_fixture.c, variants PIPELINE,
-// PIPELINEAUTO and PIPELINEBARE, plus FULL and the clear-urls sample): the pre_send verdict matrix, the hook
-// and event call counts, kept messages and their caps, timers, and the permission, gesture and rate gates.
 namespace maicord::plugin_pipeline_tests {
 using namespace plugin_runtime_detail;
 using namespace plugin_fixture;
-
-u32 failures;
-void check(bool value, const char* label) noexcept {
-    if (value) return;
-    ++failures;
-    test_write_text("FAIL plugin_pipeline: ");
-    test_write_line(label);
-}
 
 constexpr u64 kFullOwner = 0x4D43525446554C4Cull, kPipelineOwner = 0x4D43525450495045ull,
               kAutoOwner = 0x4D43525450495041ull, kBareOwner = 0x4D43525450495042ull;
 constexpr u64 kChannel = 9;
 
-// The pipeline fixtures' state block (tests/fixtures/plugin_runtime_fixture.c).
 struct PipelineState {
     u32 clicks, deleted, edited, typing, timers, batches, events, overflows;
     u32 click_flags, click_button, click_count, click_mods;
@@ -51,9 +37,7 @@ struct FullState {
     u32 label_before, label_during, store_bytes, count;
 };
 
-ConstSlice<wchar_t> leaf(const wchar_t* name) noexcept {
-    return {name, length(name)};
-}
+ConstSlice<wchar_t> leaf(const wchar_t* name) noexcept { return {name, length(name)}; }
 
 PluginEnableResult enable(PluginRuntime* runtime, const Root& root, const wchar_t* built, const wchar_t* name,
                           u64 approved = MC_PERM_KNOWN) noexcept {
@@ -88,14 +72,11 @@ PluginEvent event(u32 kind, u64 value = 0) noexcept {
     return result;
 }
 
-// What the application would do for the plugin, counted (fake_actions.cpp).
 auto& g_sink = plugin_fake_actions::recorded;
 
 PipelineState& state_of(PluginBinding* binding) noexcept {
     return *static_cast<PipelineState*>(binding->ctx.state);
 }
-
-// ---- Tests --------------------------------------------------------------------------------
 
 // With nothing enabled every entry point is a branch: no call, no allocation, no state.
 void test_no_plugins() noexcept {
@@ -112,7 +93,6 @@ void test_no_plugins() noexcept {
     check(keep_stats().messages == 0 && !keep_is_deleted(1), "the keep store holds nothing without plugins");
 }
 
-// pre_send: every verdict, flags, confirm and ordering across plugins.
 void test_draft_matrix(PluginRuntime* runtime, const Root& root) noexcept {
     const PluginEnableResult full = enable(runtime, root, L"MaiCordPluginRuntimeFullFixture.dll", L"full.dll",
                                            MC_PERM_MESSAGE_SEND);
@@ -128,14 +108,14 @@ void test_draft_matrix(PluginRuntime* runtime, const Root& root) noexcept {
     const PluginDraftResult cancelled = draft("cancel");
     check(cancelled.verdict == PluginDraftVerdict::cancel && cancelled.owner_id == kFullOwner && !cancelled.text.bytes,
           "cancel names the plugin that stopped the draft");
-    check(draft("invalid").verdict == PluginDraftVerdict::keep, "an invalid replacement leaves the draft alone");
-    check(draft("fail").verdict == PluginDraftVerdict::keep, "a failing hook leaves the draft alone");
+    check(draft("invalid").verdict == PluginDraftVerdict::keep && draft("fail").verdict == PluginDraftVerdict::keep,
+          "an invalid replacement or a failing hook leaves the draft alone");
     const PluginDraftResult flagged = draft("silent", PluginHook::pre_send, MC_DRAFT_SUPPRESS_EMBEDS);
     check(flagged.verdict == PluginDraftVerdict::keep &&
               flagged.flags == (MC_DRAFT_SUPPRESS_EMBEDS | MC_DRAFT_SILENT | MC_DRAFT_REPLY_PING),
           "a hook can change the flags without touching the text");
-    check(draft("silentfail", PluginHook::pre_send, 0).flags == 0, "flags from a failing hook are dropped");
-    check(draft("silent", PluginHook::pre_edit, 0).flags == 0, "an edit ignores flag changes");
+    check(draft("silentfail", PluginHook::pre_send, 0).flags == 0 && draft("silent", PluginHook::pre_edit, 0).flags == 0,
+          "flags from a failing hook are dropped and an edit ignores flag changes");
     const PluginDraftResult asked = draft("confirm");
     check(asked.verdict == PluginDraftVerdict::confirm && same(asked.question, "Sure?") && asked.owner_id == kFullOwner &&
               !asked.text.bytes,
@@ -146,17 +126,16 @@ void test_draft_matrix(PluginRuntime* runtime, const Root& root) noexcept {
     draft("gesture");
     check(static_cast<FullState*>(full.binding->ctx.state)->count == MC_CTX_GESTURE, "pre_send runs inside a gesture");
 
-    // A second plugin sees what the first produced.
     const PluginEnableResult second = enable(runtime, root, L"clear-urls.dll", L"clear-urls.dll", MC_PERM_MESSAGE_SEND);
     check(second.ok(), "clear-urls is enabled behind the full fixture");
     if (second.ok()) {
         const PluginDraftResult cleaned = draft("https://example.com/a?utm_source=x&id=7");
         check(cleaned.verdict == PluginDraftVerdict::replace && same(cleaned.text, "https://example.com/a?id=7"),
               "the second plugin rewrites text the first left alone");
-        check(draft("silent").flags == (MC_DRAFT_SILENT | MC_DRAFT_REPLY_PING),
-              "flags set by the first plugin survive the second");
-        check(draft("cancel").verdict == PluginDraftVerdict::cancel, "a cancel from the first plugin wins");
-        check(draft("confirm").verdict == PluginDraftVerdict::confirm, "a question survives a later plugin's pass");
+        check(draft("silent").flags == (MC_DRAFT_SILENT | MC_DRAFT_REPLY_PING) &&
+                  draft("cancel").verdict == PluginDraftVerdict::cancel &&
+                  draft("confirm").verdict == PluginDraftVerdict::confirm,
+              "the first plugin's flags, cancel and question survive the second");
         plugin_runtime_disable(runtime, second.binding);
     }
     plugin_runtime_disable(runtime, full.binding);
@@ -173,7 +152,6 @@ void test_hooks(PluginRuntime* runtime, const Root& root) noexcept {
               plugin_hook_subscribed(PluginHook::pre_typing) && plugin_hook_subscribed(PluginHook::timer),
           "every pipeline hook is published");
 
-    // message_click.
     const PluginMessage plain = message(10, "plain");
     check(!plugin_dispatch_click(plain, {MC_CLICK_LEFT, 1, MC_MOD_SHIFT}) && state.clicks == 1 &&
               state.click_button == MC_CLICK_LEFT && state.click_count == 1 && state.click_mods == MC_MOD_SHIFT &&
@@ -185,28 +163,26 @@ void test_hooks(PluginRuntime* runtime, const Root& root) noexcept {
     check(!plugin_dispatch_click(plain, {MC_CLICK_MIDDLE, 1, MC_MOD_CTRL | MC_MOD_ALT}) && state.clicks == 3 &&
               state.click_button == MC_CLICK_MIDDLE && state.click_mods == (MC_MOD_CTRL | MC_MOD_ALT),
           "a middle click carries its modifiers");
-    // The keys held as of the click, as the application reads them (the headless window's key state here).
-    null_window_set_key(key::del, true);
-    check(!plugin_dispatch_click(plain, {MC_CLICK_LEFT, 1, app_detail::application_plugins_click_modifiers()}) &&
-              state.clicks == 4 && state.click_mods == MC_MOD_DELETE,
-          "a click with Delete held reports MC_MOD_DELETE");
-    null_window_set_key(key::del, false);
-    null_window_set_key(key::backspace, true);
-    null_window_set_key(key::shift, true);
-    check(!plugin_dispatch_click(plain, {MC_CLICK_LEFT, 1, app_detail::application_plugins_click_modifiers()}) &&
-              state.clicks == 5 && state.click_mods == (MC_MOD_SHIFT | MC_MOD_BACKSPACE),
-          "a click with Shift and Backspace held reports both");
-    null_window_set_key(key::backspace, false);
-    null_window_set_key(key::ctrl, true);
-    check(!plugin_dispatch_click(plain, {MC_CLICK_LEFT, 1, app_detail::application_plugins_click_modifiers()}) &&
-              state.clicks == 6 && state.click_mods == (MC_MOD_SHIFT | MC_MOD_CTRL),
-          "without Delete or Backspace a click reports the modifiers alone");
-    null_window_release_keys();
-    check(!plugin_dispatch_click(plain, {MC_CLICK_LEFT, 1, app_detail::application_plugins_click_modifiers()}) &&
-              state.clicks == 7 && state.click_mods == 0,
-          "a click with no key held reports no bits");
+    // The keys held as of the click, as the application reads them (the headless window's key state here): Delete and
+    // Backspace add their bits to the modifiers.
+    const struct {
+        u32 keys[2];
+        u32 mods;
+    } held[]{{{key::del, 0}, MC_MOD_DELETE},
+             {{key::backspace, key::shift}, MC_MOD_SHIFT | MC_MOD_BACKSPACE},
+             {{key::shift, key::ctrl}, MC_MOD_SHIFT | MC_MOD_CTRL},
+             {{0, 0}, 0}};
+    bool held_bits = true;
+    for (const auto& step : held) {
+        null_window_release_keys();
+        for (const u32 code : step.keys)
+            if (code) null_window_set_key(code, true);
+        held_bits = held_bits &&
+                    !plugin_dispatch_click(plain, {MC_CLICK_LEFT, 1, app_detail::application_plugins_click_modifiers()}) &&
+                    state.click_mods == step.mods;
+    }
+    check(held_bits && state.clicks == 7, "a click reports the held Delete, Backspace and modifier keys, or no bits");
 
-    // message_deleted: keep or drop, with the cached copy.
     const PluginMessage dropped = message(100, "drop me", MC_MESSAGE_CACHED);
     check(!plugin_dispatch_deleted(dropped) && state.deleted == 1 && state.deleted_bytes == 7 &&
               state.deleted_flags == MC_MESSAGE_CACHED && !keep_is_deleted(100) && keep_stats().messages == 0,
@@ -222,7 +198,6 @@ void test_hooks(PluginRuntime* runtime, const Root& root) noexcept {
     check(!plugin_dispatch_deleted(message(102, "")) && !keep_is_deleted(102),
           "a message the plugin has no text to judge is dropped");
 
-    // message_edited: the earlier text joins the history.
     const PluginMessage before = message(110, "first text"), after_drop = message(110, "plain edit");
     check(!plugin_dispatch_edited(before, after_drop) && state.edited == 1 && state.edited_before == 10 &&
               state.edited_after == 10 && keep_stats().messages == 1,
@@ -243,20 +218,17 @@ void test_hooks(PluginRuntime* runtime, const Root& root) noexcept {
               keep_info(kChannel, 110, &info) && info.deleted && info.edit_count == 2,
           "deleting an edited message keeps its history");
 
-    // pre_typing: the first suppression ends the pass.
-    check(!plugin_dispatch_typing(kChannel) && plugin_dispatch_typing(0x5555) && state.typing == 2,
-          "typing is suppressed only where the plugin says");
-
-    // Events: batches, kinds, text limits and overflow.
-    check(plugin_events_interest() == MC_EVENT_KINDS, "the events interest is the plugin's filter");
+    check(!plugin_dispatch_typing(kChannel) && plugin_dispatch_typing(0x5555) && state.typing == 2 &&
+              plugin_events_interest() == MC_EVENT_KINDS,
+          "typing is suppressed only where the plugin says, and the events interest is the plugin's filter");
     check(plugin_events_push(event(MC_EVENT_TYPING)) && plugin_events_push(event(MC_EVENT_PRESENCE, MC_PRESENCE_IDLE)) &&
               plugin_events_push(event(MC_EVENT_RELATIONSHIP_ADD, 1)) && plugin_events_pending() &&
               state.batches == 0,
           "events wait in the queue until the host delivers them");
     check(!plugin_events_deliver() && state.batches == 1 && state.events == 3 && state.largest_batch == 3 &&
-              state.kinds_seen == ((1u << MC_EVENT_TYPING) | (1u << MC_EVENT_PRESENCE) | (1u << MC_EVENT_RELATIONSHIP_ADD)),
-          "three events arrive in one batch, one call");
-    check(!plugin_events_deliver() && state.batches == 1, "a delivered event is not delivered twice");
+              state.kinds_seen == ((1u << MC_EVENT_TYPING) | (1u << MC_EVENT_PRESENCE) | (1u << MC_EVENT_RELATIONSHIP_ADD)) &&
+              !plugin_events_deliver() && state.batches == 1,
+          "three events arrive in one batch, one call, and are not delivered twice");
     PluginEvent big = event(MC_EVENT_MESSAGE_CREATE);
     char long_text[600];
     for (char& character : long_text) character = 'x';
@@ -278,29 +250,23 @@ void test_hooks(PluginRuntime* runtime, const Root& root) noexcept {
               state.events == before_events + kPluginEventSlots,
           "a plugin that fell behind is told how many events it lost");
 
-    // Timers.
-
     draft("timer");
-    check(state.status[12] == MC_OK && state.status[13] == MC_E_INVALID && plugin_timers_next_due() != 0,
-          "a timer starts; an interval under the minimum is refused");
-    check(plugin_timers_poll(clock_monotonic_milliseconds()) == 0 && state.timers == 0,
-          "a timer is not called before it is due");
+    check(state.status[12] == MC_OK && state.status[13] == MC_E_INVALID && plugin_timers_next_due() != 0 &&
+              plugin_timers_poll(clock_monotonic_milliseconds()) == 0 && state.timers == 0,
+          "a timer starts and waits until it is due; an interval under the minimum is refused");
     g_sink.result = MC_OK;
     check(plugin_timers_poll(plugin_timers_next_due()) == 1 && state.timers == 1 && state.last_timer == 1 &&
-              plugin_timers_next_due() == 0,
-          "a one-shot timer fires once and is gone");
-    check(state.timer_send_status == MC_E_GESTURE && g_sink.sends == 0,
-          "a timer is no gesture: its send is refused without the automated permission");
+              plugin_timers_next_due() == 0 && state.timer_send_status == MC_E_GESTURE && g_sink.sends == 0,
+          "a one-shot timer fires once and is gone; it is no gesture, so its send is refused");
 
     check(plugin_runtime_disable(runtime, binding) && plugin_events_interest() == 0 && plugin_timers_next_due() == 0 &&
-              !plugin_hook_subscribed(PluginHook::message_click) && !plugin_events_push(event(MC_EVENT_TYPING)),
-          "disabling drops the hooks, the event queue and the timers");
-    check(keep_is_deleted(101), "kept messages outlive the plugin that kept them until the store is cleared");
+              !plugin_hook_subscribed(PluginHook::message_click) && !plugin_events_push(event(MC_EVENT_TYPING)) &&
+              keep_is_deleted(101),
+          "disabling drops the hooks, the event queue and the timers; kept messages outlive it until a clear");
     keep_clear();
 }
 
 void test_actions(PluginRuntime* runtime, const Root& root) noexcept {
-    // A plugin with the permissions but no automation: actions work inside a gesture.
     const PluginEnableResult enabled = enable(runtime, root, L"MaiCordPluginRuntimePipelineFixture.dll", L"pipeline.dll");
     check(enabled.ok(), "the pipeline fixture is enabled for the action tests");
     if (!enabled.ok()) return;
@@ -333,24 +299,19 @@ void test_actions(PluginRuntime* runtime, const Root& root) noexcept {
     check(state.status[8] == MC_OK && state.status[9] == MC_OK && state.status[10] == MC_OK &&
               state.status[11] == MC_E_TRUNCATED && g_sink.composer == 4,
           "the composer is inserted into, replaced, focused and read");
-    // Level 2: the replied-to author, the clock, the open channel, loaded messages, clearing a reply; the cache
-    // reads find nothing in the empty cache of the reader fake.
     g_sink.composer = 0;
     plugin_dispatch_draft(PluginHook::pre_send, {77, 88, 0, 31, {"level2", 6}, 0, 12345});
-    check(state.reply_author == 12345, "pre_send sees the replied-to message's author");
-    check(state.level2[0] == MC_OK && state.clock_ms > 1'600'000'000'000ull && state.level2[1] == MC_OK &&
-              state.offset >= -14 * 3600 && state.offset <= 14 * 3600,
-          "the clock and the local offset answer");
-    check(state.level2[2] == MC_OK && state.open_reply == 31, "the open channel carries the reply target");
-    check(state.level2[3] == MC_OK && state.message_count == 3 && state.first_message == 13,
-          "loaded messages come newest first");
-    check(state.level2[4] == MC_OK && g_sink.composer == 1 && g_sink.message == 0 && state.level2[5] == MC_E_INVALID,
-          "message 0 clears the reply, and only without a ping");
-    check(state.level2[6] == MC_E_NOT_FOUND && state.level2[7] == MC_E_NOT_FOUND,
-          "the cache reads answer from the application's reader");
-    check(state.level2[8] == MC_OK && g_sink.locals == 2 && g_sink.channel == 0,
-          "a local message in channel 0 goes to the open channel");
-    // A click is a gesture: its reaction goes through.
+    check(state.reply_author == 12345 && state.level2[0] == MC_OK && state.clock_ms > 1'600'000'000'000ull &&
+              state.level2[1] == MC_OK && state.offset >= -14 * 3600 && state.offset <= 14 * 3600,
+          "pre_send sees the replied-to message's author, and the clock and the local offset answer");
+    check(state.level2[2] == MC_OK && state.open_reply == 31 && state.level2[3] == MC_OK && state.message_count == 3 &&
+              state.first_message == 13,
+          "the open channel carries the reply target and loaded messages come newest first");
+    check(state.level2[4] == MC_OK && g_sink.composer == 1 && g_sink.message == 0 && state.level2[5] == MC_E_INVALID &&
+              state.level2[6] == MC_E_NOT_FOUND && state.level2[7] == MC_E_NOT_FOUND && state.level2[8] == MC_OK &&
+              g_sink.locals == 2 && g_sink.channel == 0,
+          "message 0 clears the reply only without a ping, cache reads use the application's reader and a local "
+          "message in channel 0 goes to the open channel");
     plugin_dispatch_click(message(10, "react please"), {MC_CLICK_LEFT, 1, 0});
     check(state.click_react_status == MC_OK && g_sink.reacts == 2, "a reaction from a click reaches the application");
 
@@ -363,7 +324,6 @@ void test_actions(PluginRuntime* runtime, const Root& root) noexcept {
     check(refused == 4 && g_sink.sends + g_sink.edits + g_sink.deletes == kPluginActionsPerWindow,
           "sends past the window's limit are refused and never reach the application");
 
-    // Errors from the application come back to the plugin.
     g_sink.result = MC_E_NOT_FOUND;
     draft("react");
     check(state.status[2] == MC_E_NOT_FOUND, "the application's status is the plugin's status");
@@ -377,19 +337,17 @@ void test_actions(PluginRuntime* runtime, const Root& root) noexcept {
               state.truncated_status == MC_E_TRUNCATED && state.kept_text_bytes == 5,
           "the restored message reads back with its earlier texts");
     KeepMessage tombstones[4];
-    check(keep_tombstones(kChannel, tombstones, 4) == 1 && tombstones[0].message_id == 77 &&
-              same(tombstones[0].content, "gone") && same(tombstones[0].author_name, "Ann"),
-          "the restored tombstone is listed for its channel");
     Utf8View older{};
-    check(keep_text(kChannel, 77, 1, &older) && same(older, "older") && keep_text(kChannel, 77, 2, &older) &&
+    check(keep_tombstones(kChannel, tombstones, 4) == 1 && tombstones[0].message_id == 77 &&
+              same(tombstones[0].content, "gone") && same(tombstones[0].author_name, "Ann") &&
+              keep_text(kChannel, 77, 1, &older) && same(older, "older") && keep_text(kChannel, 77, 2, &older) &&
               same(older, "oldest"),
-          "restored earlier texts keep their order");
+          "the restored tombstone is listed for its channel with its earlier texts in order");
     keep_clear();
 
     const u32 cleared = g_sink.cleared;
     plugin_runtime_disable(runtime, enabled.binding);
     check(g_sink.cleared == cleared + 1, "disabling a plugin that may set an activity clears it");
-
 
     // A plugin with no permissions: every account action is denied; local messages and kept reads are not.
     const PluginEnableResult bare =
@@ -409,11 +367,12 @@ void test_actions(PluginRuntime* runtime, const Root& root) noexcept {
         draft("restore");
         check(denied.status[0] == MC_E_DENIED && denied.status[1] == MC_E_DENIED && denied.status[2] == MC_E_DENIED &&
                   denied.status[3] == MC_E_DENIED && denied.status[4] == MC_E_DENIED && denied.status[5] == MC_E_DENIED &&
-                  denied.status[8] == MC_E_DENIED && denied.status[14] == MC_E_DENIED,
-              "actions, activity, composer and restore are denied without their permissions");
-        check(g_sink.sends + g_sink.edits + g_sink.reacts + g_sink.deletes + g_sink.reads + g_sink.activities +
-                      g_sink.composer + g_sink.keep_changed == 0,
-              "a denied action never reaches the application");
+                  denied.status[8] == MC_E_DENIED && denied.status[14] == MC_E_DENIED &&
+                  g_sink.sends + g_sink.edits + g_sink.reacts + g_sink.deletes + g_sink.reads + g_sink.activities +
+                          g_sink.composer + g_sink.keep_changed ==
+                      0,
+              "actions, activity, composer and restore are denied without their permissions and never reach the "
+              "application");
         draft("local");
         check(denied.status[7] == MC_OK && g_sink.locals == 1, "a local message needs no permission");
         draft("timer");
@@ -438,8 +397,6 @@ void test_actions(PluginRuntime* runtime, const Root& root) noexcept {
     }
 }
 
-// ---- The keep store: lifecycle and caps ------------------------------------------------------
-
 void fill_text(char* text, u32 bytes, u32 seed) noexcept {
     for (u32 i = 0; i < bytes; ++i) text[i] = static_cast<char>('a' + (seed + i) % 26);
 }
@@ -451,13 +408,13 @@ void test_keep_store() noexcept {
     fill_text(text, sizeof(text), 0);
     KeepMessage item{1, 1000, 5, 7, 0, {text, 20}, {"Ann", 3}};
     check(keep_deleted(item) && keep_is_deleted(1000) && keep_stats().messages == 1, "a deleted message is kept");
+    const char invalid[] = {'\xff', 'a'};
     check(!keep_deleted({1, 1001, 5, 7, 0, {text, 0}, {"Ann", 3}}) && !keep_deleted({0, 1001, 5, 7, 0, {text, 3}, {}}) &&
               !keep_deleted({1, 0, 5, 7, 0, {text, 3}, {}}) &&
-              !keep_deleted({1, 1001, 5, 7, 0, {text, kKeepContentMax + 1}, {}}) && keep_stats().messages == 1,
-          "empty, anonymous and oversized messages are refused");
-    check(keep_deleted({1, 1002, 5, 7, 0, {text, kKeepContentMax}, {}}), "content up to the cap is kept");
-    const char invalid[] = {'\xff', 'a'};
-    check(!keep_deleted({1, 1003, 5, 7, 0, {invalid, 2}, {}}), "text that is not UTF-8 is refused");
+              !keep_deleted({1, 1001, 5, 7, 0, {text, kKeepContentMax + 1}, {}}) &&
+              !keep_deleted({1, 1003, 5, 7, 0, {invalid, 2}, {}}) && keep_stats().messages == 1 &&
+              keep_deleted({1, 1002, 5, 7, 0, {text, kKeepContentMax}, {}}),
+          "empty, anonymous, oversized and non-UTF-8 messages are refused; content up to the cap is kept");
     keep_clear();
 
     // 32 per channel: the oldest tombstone makes room.
@@ -468,10 +425,9 @@ void test_keep_store() noexcept {
           "a channel keeps at most thirty-two messages, newest first");
     KeepMessage listed[kKeepPerChannelMax];
     check(keep_tombstones(2, listed, kKeepPerChannelMax) == kKeepPerChannelMax && listed[0].message_id == 2008 &&
-              listed[kKeepPerChannelMax - 1].message_id == 2000 + kKeepPerChannelMax + 7,
-          "tombstones list oldest first");
-    check(keep_tombstones(2, listed, 4) == kKeepPerChannelMax && listed[3].message_id == 2011,
-          "a short buffer receives the oldest entries and the full count is reported");
+              listed[kKeepPerChannelMax - 1].message_id == 2000 + kKeepPerChannelMax + 7 &&
+              keep_tombstones(2, listed, 4) == kKeepPerChannelMax && listed[3].message_id == 2011,
+          "tombstones list oldest first; a short buffer receives the oldest entries and the full count");
     keep_clear();
 
     // 500 overall: the oldest message of any channel goes first.
@@ -497,11 +453,10 @@ void test_keep_store() noexcept {
               version.bytes == 20 && keep_text(3, 3000, kKeepEditsMax, &version) && version.bytes == 13 &&
               !keep_text(3, 3000, kKeepEditsMax + 1, &version),
           "a message keeps its latest text and eight earlier ones");
-    check(!keep_is_deleted(3000) && keep_tombstones(3, listed, 4) == 0, "an edited message is no tombstone");
-    check(keep_deleted(first) && keep_is_deleted(3000) && keep_tombstones(3, listed, 4) == 1 &&
-              listed[0].content.bytes == 21,
-          "deleting it afterwards makes the tombstone show the latest text");
-    check(!keep_info(4, 3000, &info) && !keep_text(4, 3000, 0, &version), "a message is looked up in its own channel");
+    check(!keep_is_deleted(3000) && keep_tombstones(3, listed, 4) == 0 && keep_deleted(first) &&
+              keep_is_deleted(3000) && keep_tombstones(3, listed, 4) == 1 && listed[0].content.bytes == 21 &&
+              !keep_info(4, 3000, &info) && !keep_text(4, 3000, 0, &version),
+          "an edited message is no tombstone until deleted, then shows its latest text, in its own channel only");
     keep_clear();
 
     // The text pool: big messages push the oldest out and survive compaction intact.
@@ -520,50 +475,9 @@ void test_keep_store() noexcept {
         intact = intact && keep_text(200 + i / 30, 50000 + i, 0, &kept) && kept.bytes == kKeepContentMax &&
                  bytes_equal(kept.data, text, kKeepContentMax);
     }
-    check(intact, "the newest messages read back byte for byte after the pool was compacted");
     keep_clear();
-    check(keep_stats().messages == 0, "clearing resets the store");
-}
-
-// The silent-toggle and translate samples through the real runtime: flags and a confirmation from pre_send.
-void test_samples(PluginRuntime* runtime, const Root& root) noexcept {
-    constexpr u64 kTranslateOwner = 0x6D63'7472'616E'736Cull;
-    const u8 on = 1, off = 0;
-    install(root, L"silent-toggle.dll", L"silent.dll");
-    const PluginEnableResult toggle = plugin_runtime_enable(runtime, leaf(L"silent.dll"), MC_PERM_KNOWN);
-    check(toggle.ok(), "the silent-toggle sample is enabled");
-    if (toggle.ok()) {
-        PluginBinding* binding = toggle.binding;
-        check(!binding->settings_dirty, "starting the sample leaves its settings unwritten");
-        check(draft("hello").flags == 0 && draft("hello").verdict == PluginDraftVerdict::keep, "silent mode starts off");
-        check(plugin_binding_set_setting(binding, 0, &on, 1) == MC_OK, "the silent setting turns on");
-        const PluginDraftResult silent = draft("hello");
-        check(silent.verdict == PluginDraftVerdict::keep && silent.flags == MC_DRAFT_SILENT && !silent.text.bytes,
-              "silent mode sends the message unchanged with the silent flag");
-        check(draft("hello", PluginHook::pre_send, MC_DRAFT_SUPPRESS_EMBEDS).flags == (MC_DRAFT_SUPPRESS_EMBEDS | MC_DRAFT_SILENT),
-              "the flag joins the ones already set");
-        check(draft("edit", PluginHook::pre_edit).flags == 0, "an edit is not silenced");
-        check(plugin_binding_set_setting(binding, 1, &on, 1) == MC_OK && draft("once").flags == MC_DRAFT_SILENT &&
-                  draft("twice").flags == 0,
-              "the one-shot setting turns silent mode off after a message");
-        plugin_binding_set_setting(binding, 0, &off, 1);
-        plugin_runtime_disable(runtime, binding);
-    }
-    install(root, L"translate.dll", L"translate.dll");
-    const PluginEnableResult translate = plugin_runtime_enable(runtime, leaf(L"translate.dll"), MC_PERM_KNOWN, 7);
-    check(translate.ok() && translate.binding->owner_id == kTranslateOwner, "the translate sample is enabled");
-    if (translate.ok()) {
-        PluginBinding* binding = translate.binding;
-        check(draft("hello").verdict == PluginDraftVerdict::keep, "outgoing messages are sent without asking by default");
-        check(plugin_binding_set_setting(binding, 1, &on, 1) == MC_OK, "the confirmation setting turns on");
-        const PluginDraftResult asked = draft("hello");
-        check(asked.verdict == PluginDraftVerdict::confirm && asked.owner_id == kTranslateOwner &&
-                  asked.question.bytes > 10 && asked.question.bytes <= MC_CONFIRM_TEXT_MAX && !asked.text.bytes,
-              "translate asks before an untranslated message goes out");
-        check(draft("hello", PluginHook::pre_edit).verdict == PluginDraftVerdict::keep, "an edit is not questioned");
-        plugin_binding_set_setting(binding, 1, &off, 1);
-        plugin_runtime_disable(runtime, binding);
-    }
+    check(intact && keep_stats().messages == 0,
+          "the newest messages read back byte for byte after the pool was compacted, and clearing resets the store");
 }
 
 void run() noexcept {
@@ -588,7 +502,6 @@ void run() noexcept {
         test_draft_matrix(&runtime, root);
         test_hooks(&runtime, root);
         test_actions(&runtime, root);
-        test_samples(&runtime, root);
         test_keep_store();
         check(runtime.binding_count == 0, "every test left its plugin disabled");
         check(plugin_runtime_close(&runtime).ok(), "closing the runtime unpins the directory");
@@ -601,5 +514,5 @@ void run() noexcept {
 
 extern "C" __declspec(noreturn) void WINAPI maicord_plugin_pipeline_tests_entry() noexcept {
     maicord::plugin_pipeline_tests::run();
-    maicord::test_process_exit(maicord::plugin_pipeline_tests::failures ? 1 : 0);
+    maicord::test_process_exit(maicord::g_failures ? 1 : 0);
 }

@@ -18,8 +18,8 @@ has no entry point, no TLS, no imports and one export, `maicord_plugin_v6`, a
 
 ## Building
 
-Inside the MaiCord repository, `cmake/test_registry.cmake` builds it and the other samples with the
-`maicord_plugin` helper from `cmake/test_support.cmake` (a DLL on Windows, a shared object on Linux).
+Inside the MaiCord repository, `rules/tests.txt` and `rules/linux_tests.txt` build it and the other samples (a DLL on
+Windows, a shared object on Linux).
 On its own, `maicord-plugin build` builds it; the compiler and linker commands it runs, for both
 systems, are in `include/maicord/sdk/README.md` ("A plugin in C++" and "On Linux").
 

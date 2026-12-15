@@ -1,4 +1,3 @@
-// The icon names plugins give their buttons and decoration nodes ("lucide/star") as UiIcon values.
 #include "surfaces_internal.hpp"
 #include "maicord/core/memory.hpp"
 #include "maicord/ui/widgets/icon.hpp"
@@ -9,13 +8,14 @@ namespace {
 constexpr char kIconNames[] =
 #define MAICORD_ICON(name, source) source "\0"
 #include "maicord/ui/widgets/icon_ids.inc"
+#if defined(MAICORD_TOUCH_SHELL)
+#include "maicord/ui/widgets/icon_ids_touch.inc"
+#endif
 #undef MAICORD_ICON
 ;
 
-} // namespace
+}
 
-// Cold (a plugin names an icon once per button or decoration): a scan of the 150-odd names in declaration
-// order, which is also the order the first of two equal names wins.
 u16 plugin_icon(Utf8View name) noexcept {
     const char* at = kIconNames;
     for (u32 id = 0; id < static_cast<u32>(UiIcon::count); ++id) {
@@ -27,4 +27,4 @@ u16 plugin_icon(Utf8View name) noexcept {
     return plugin_surfaces_detail::kNoIcon;
 }
 
-} // namespace maicord
+}

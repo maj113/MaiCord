@@ -136,12 +136,7 @@ enum {
     MC_TONE_ROLE = 5 /* the author's role colour; name prefix and suffix only */
 };
 
-enum {
-    MC_LOG_DEBUG = 0,
-    MC_LOG_INFO = 1,
-    MC_LOG_WARNING = 2,
-    MC_LOG_ERROR = 3
-};
+enum { MC_LOG_DEBUG = 0, MC_LOG_INFO = 1, MC_LOG_WARNING = 2, MC_LOG_ERROR = 3 };
 
 /* ---- Context -------------------------------------------------------------- */
 

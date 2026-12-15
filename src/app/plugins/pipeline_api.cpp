@@ -6,9 +6,6 @@
 #include "maicord/core/time.hpp"
 #include "maicord/core/utf.hpp"
 
-// mc_api entries for the message pipeline: local messages, the composer, actions, timers and kept
-// messages. Each recovers its binding from the context, refuses a stale one, checks permission
-// and gesture before it looks at arguments, and only then reaches the application (plugin_host_*).
 namespace maicord::plugin_runtime_detail {
 namespace {
 
@@ -27,28 +24,21 @@ bool optional_text_ok(const mc_str& text, u32 maximum) noexcept {
 }
 
 // A write to the account needs MC_PERM_ACT_MESSAGES and a gesture, or MC_PERM_AUTOMATED_ACTIONS.
-mc_status write_gate(const PluginBinding& binding) noexcept {
-    if (!(binding.permissions & (MC_PERM_ACT_MESSAGES | MC_PERM_AUTOMATED_ACTIONS))) return MC_E_DENIED;
-    if (!(binding.ctx.flags & MC_CTX_GESTURE) && !(binding.permissions & MC_PERM_AUTOMATED_ACTIONS)) return MC_E_GESTURE;
+mc_status write_gate(const PluginBinding* binding) noexcept {
+    if (!binding) return MC_E_INACTIVE;
+    if (!(binding->permissions & (MC_PERM_ACT_MESSAGES | MC_PERM_AUTOMATED_ACTIONS))) return MC_E_DENIED;
+    if (!(binding->ctx.flags & MC_CTX_GESTURE) && !(binding->permissions & MC_PERM_AUTOMATED_ACTIONS)) return MC_E_GESTURE;
     return MC_OK;
 }
 
-mc_status composer_gate(const PluginBinding& binding) noexcept {
-    return binding.permissions & MC_PERM_COMPOSER ? MC_OK : MC_E_DENIED;
 }
-
-mc_status limited(PluginBinding* binding, PluginBucket bucket) noexcept {
-    return plugin_take(binding, bucket) ? MC_OK : MC_E_RATE_LIMITED;
-}
-
-} // namespace
 
 mc_status MC_CALL api_local_message(mc_ctx* ctx, uint64_t channel, mc_str text, uint64_t* message_id) noexcept {
     PluginBinding* binding = active(ctx);
     if (!binding) return MC_E_INACTIVE;
     // Channel 0 is the open channel.
     if (!text_ok(text, MC_ACTION_TEXT_MAX)) return MC_E_INVALID;
-    if (const mc_status status = limited(binding, bucket_local); status != MC_OK) return status;
+    if (!plugin_take(binding, bucket_local)) return MC_E_RATE_LIMITED;
     u64 id = 0;
     const mc_status status = plugin_host_local_message(binding->owner_id, channel, plugin_view(text), &id);
     if (status == MC_OK && message_id) *message_id = id;
@@ -63,98 +53,81 @@ mc_status MC_CALL api_local_message_remove(mc_ctx* ctx, uint64_t channel, uint64
 }
 
 mc_status MC_CALL api_composer_text(mc_ctx* ctx, void* out, uint32_t capacity, uint32_t* bytes) noexcept {
-    PluginBinding* binding = active(ctx);
-    if (!binding) return MC_E_INACTIVE;
-    if (const mc_status gate = composer_gate(*binding); gate != MC_OK) return gate;
+    if (const mc_status gate = permission_gate(ctx, MC_PERM_COMPOSER); gate != MC_OK) return gate;
     if (!bytes || (capacity && !out)) return MC_E_INVALID;
     return plugin_host_composer_text(out, capacity, bytes);
 }
 
 mc_status MC_CALL api_composer_insert(mc_ctx* ctx, mc_str text) noexcept {
-    PluginBinding* binding = active(ctx);
-    if (!binding) return MC_E_INACTIVE;
-    if (const mc_status gate = composer_gate(*binding); gate != MC_OK) return gate;
+    if (const mc_status gate = permission_gate(ctx, MC_PERM_COMPOSER); gate != MC_OK) return gate;
     if (!text_ok(text, MC_ACTION_TEXT_MAX)) return MC_E_INVALID;
     return plugin_host_composer_insert(plugin_view(text));
 }
 
 mc_status MC_CALL api_composer_replace(mc_ctx* ctx, mc_str text) noexcept {
-    PluginBinding* binding = active(ctx);
-    if (!binding) return MC_E_INACTIVE;
-    if (const mc_status gate = composer_gate(*binding); gate != MC_OK) return gate;
+    if (const mc_status gate = permission_gate(ctx, MC_PERM_COMPOSER); gate != MC_OK) return gate;
     // An empty text clears the draft.
     if (!optional_text_ok(text, MC_ACTION_TEXT_MAX)) return MC_E_INVALID;
     return plugin_host_composer_replace(plugin_view(text));
 }
 
 mc_status MC_CALL api_composer_focus(mc_ctx* ctx) noexcept {
-    PluginBinding* binding = active(ctx);
-    if (!binding) return MC_E_INACTIVE;
-    if (const mc_status gate = composer_gate(*binding); gate != MC_OK) return gate;
+    if (const mc_status gate = permission_gate(ctx, MC_PERM_COMPOSER); gate != MC_OK) return gate;
     return plugin_host_composer_focus();
 }
 
 mc_status MC_CALL api_composer_reply(mc_ctx* ctx, uint64_t channel, uint64_t message, uint32_t ping) noexcept {
-    PluginBinding* binding = active(ctx);
-    if (!binding) return MC_E_INACTIVE;
-    if (const mc_status gate = composer_gate(*binding); gate != MC_OK) return gate;
+    if (const mc_status gate = permission_gate(ctx, MC_PERM_COMPOSER); gate != MC_OK) return gate;
     // Message 0 clears the reply.
     if (!channel || ping > 1 || (!message && ping)) return MC_E_INVALID;
     return plugin_host_composer_reply(channel, message, ping != 0);
 }
 
 mc_status MC_CALL api_composer_edit(mc_ctx* ctx, uint64_t channel, uint64_t message) noexcept {
-    PluginBinding* binding = active(ctx);
-    if (!binding) return MC_E_INACTIVE;
-    if (const mc_status gate = composer_gate(*binding); gate != MC_OK) return gate;
+    if (const mc_status gate = permission_gate(ctx, MC_PERM_COMPOSER); gate != MC_OK) return gate;
     if (!channel || !message) return MC_E_INVALID;
     return plugin_host_composer_edit(channel, message);
 }
 
 mc_status MC_CALL api_send_message(mc_ctx* ctx, const mc_send* send) noexcept {
     PluginBinding* binding = active(ctx);
-    if (!binding) return MC_E_INACTIVE;
-    if (const mc_status gate = write_gate(*binding); gate != MC_OK) return gate;
+    if (const mc_status gate = write_gate(binding); gate != MC_OK) return gate;
     if (!send || !send->channel_id || !text_ok(send->text, MC_DRAFT_TEXT_MAX) || (send->flags & ~kDraftFlags))
         return MC_E_INVALID;
-    if (const mc_status status = limited(binding, bucket_messages); status != MC_OK) return status;
+    if (!plugin_take(binding, bucket_messages)) return MC_E_RATE_LIMITED;
     return plugin_host_send(binding->owner_id, {send->channel_id, send->reply_to, plugin_view(send->text), send->flags});
 }
 
 mc_status MC_CALL api_edit_message(mc_ctx* ctx, uint64_t channel, uint64_t message, mc_str text) noexcept {
     PluginBinding* binding = active(ctx);
-    if (!binding) return MC_E_INACTIVE;
-    if (const mc_status gate = write_gate(*binding); gate != MC_OK) return gate;
+    if (const mc_status gate = write_gate(binding); gate != MC_OK) return gate;
     if (!channel || !message || !text_ok(text, MC_ACTION_TEXT_MAX)) return MC_E_INVALID;
-    if (const mc_status status = limited(binding, bucket_messages); status != MC_OK) return status;
+    if (!plugin_take(binding, bucket_messages)) return MC_E_RATE_LIMITED;
     return plugin_host_edit(binding->owner_id, channel, message, plugin_view(text));
 }
 
 mc_status MC_CALL api_react(mc_ctx* ctx, uint64_t channel, uint64_t message, mc_str emoji, uint32_t flags) noexcept {
     PluginBinding* binding = active(ctx);
-    if (!binding) return MC_E_INACTIVE;
-    if (const mc_status gate = write_gate(*binding); gate != MC_OK) return gate;
+    if (const mc_status gate = write_gate(binding); gate != MC_OK) return gate;
     if (!channel || !message || !text_ok(emoji, kEmojiBytesMax) || (flags & ~MC_REACT_REMOVE)) return MC_E_INVALID;
-    if (const mc_status status = limited(binding, bucket_reactions); status != MC_OK) return status;
+    if (!plugin_take(binding, bucket_reactions)) return MC_E_RATE_LIMITED;
     return plugin_host_react(binding->owner_id, channel, message, plugin_view(emoji), (flags & MC_REACT_REMOVE) != 0);
 }
 
 mc_status MC_CALL api_delete_own(mc_ctx* ctx, uint64_t channel, uint64_t message) noexcept {
     PluginBinding* binding = active(ctx);
-    if (!binding) return MC_E_INACTIVE;
-    if (const mc_status gate = write_gate(*binding); gate != MC_OK) return gate;
+    if (const mc_status gate = write_gate(binding); gate != MC_OK) return gate;
     if (!channel || !message) return MC_E_INVALID;
-    if (const mc_status status = limited(binding, bucket_messages); status != MC_OK) return status;
+    if (!plugin_take(binding, bucket_messages)) return MC_E_RATE_LIMITED;
     return plugin_host_delete_own(binding->owner_id, channel, message);
 }
 
 mc_status MC_CALL api_mark_read(mc_ctx* ctx, uint32_t scope, uint64_t id) noexcept {
     PluginBinding* binding = active(ctx);
-    if (!binding) return MC_E_INACTIVE;
-    if (const mc_status gate = write_gate(*binding); gate != MC_OK) return gate;
+    if (const mc_status gate = write_gate(binding); gate != MC_OK) return gate;
     if (scope < MC_READ_CHANNEL || scope > MC_READ_ALL || (scope == MC_READ_ALL ? id != 0 : id == 0))
         return MC_E_INVALID;
-    if (const mc_status status = limited(binding, bucket_read); status != MC_OK) return status;
+    if (!plugin_take(binding, bucket_read)) return MC_E_RATE_LIMITED;
     return plugin_host_mark_read(binding->owner_id, scope, id);
 }
 
@@ -173,8 +146,7 @@ mc_status MC_CALL api_set_activity(mc_ctx* ctx, const mc_activity* activity) noe
             return MC_E_INVALID;
     }
     // Clearing is never limited, so a plugin can always take its activity back.
-    if (activity)
-        if (const mc_status status = limited(binding, bucket_presence); status != MC_OK) return status;
+    if (activity && !plugin_take(binding, bucket_presence)) return MC_E_RATE_LIMITED;
     return plugin_host_set_activity(binding->owner_id, activity);
 }
 
@@ -209,10 +181,6 @@ mc_status MC_CALL api_cancel_timer(mc_ctx* ctx, uint64_t id) noexcept {
 }
 
 namespace {
-mc_status history_gate(const PluginBinding& binding) noexcept {
-    return binding.permissions & MC_PERM_MESSAGE_HISTORY ? MC_OK : MC_E_DENIED;
-}
-
 bool kept_valid(const mc_kept& item) noexcept {
     if ((item.flags & ~MC_KEPT_DELETED) || !item.channel_id || !item.message_id || item.edit_count > MC_KEEP_EDITS_MAX ||
         !text_ok(item.content, MC_KEEP_CONTENT_MAX) || !optional_text_ok(item.author_name, kKeepNameMax * 4) ||
@@ -224,12 +192,10 @@ bool kept_valid(const mc_kept& item) noexcept {
         if (!text_ok(item.edits[i], MC_KEEP_CONTENT_MAX)) return false;
     return true;
 }
-} // namespace
+}
 
 mc_status MC_CALL api_keep_info(mc_ctx* ctx, uint64_t channel, uint64_t message, mc_kept_info* out) noexcept {
-    PluginBinding* binding = active(ctx);
-    if (!binding) return MC_E_INACTIVE;
-    if (const mc_status gate = history_gate(*binding); gate != MC_OK) return gate;
+    if (const mc_status gate = permission_gate(ctx, MC_PERM_MESSAGE_HISTORY); gate != MC_OK) return gate;
     if (!out) return MC_E_INVALID;
     KeepInfo info{};
     if (!keep_info(channel, message, &info)) return MC_E_NOT_FOUND;
@@ -239,9 +205,7 @@ mc_status MC_CALL api_keep_info(mc_ctx* ctx, uint64_t channel, uint64_t message,
 
 mc_status MC_CALL api_keep_text(mc_ctx* ctx, uint64_t channel, uint64_t message, uint32_t version, void* out,
                                 uint32_t capacity, uint32_t* bytes) noexcept {
-    PluginBinding* binding = active(ctx);
-    if (!binding) return MC_E_INACTIVE;
-    if (const mc_status gate = history_gate(*binding); gate != MC_OK) return gate;
+    if (const mc_status gate = permission_gate(ctx, MC_PERM_MESSAGE_HISTORY); gate != MC_OK) return gate;
     if (!bytes || (capacity && !out)) return MC_E_INVALID;
     Utf8View text{};
     if (!keep_text(channel, message, version, &text)) return MC_E_NOT_FOUND;
@@ -252,9 +216,7 @@ mc_status MC_CALL api_keep_text(mc_ctx* ctx, uint64_t channel, uint64_t message,
 }
 
 mc_status MC_CALL api_keep_restore(mc_ctx* ctx, const mc_kept* items, uint32_t count) noexcept {
-    PluginBinding* binding = active(ctx);
-    if (!binding) return MC_E_INACTIVE;
-    if (!(binding->permissions & MC_PERM_PERSISTENT_LOG)) return MC_E_DENIED;
+    if (const mc_status gate = permission_gate(ctx, MC_PERM_PERSISTENT_LOG); gate != MC_OK) return gate;
     if (!items || !count) return MC_E_INVALID;
     if (count > MC_KEEP_RESTORE_MAX) return MC_E_CAPACITY;
     for (u32 i = 0; i < count; ++i)
@@ -271,13 +233,11 @@ mc_status MC_CALL api_keep_restore(mc_ctx* ctx, const mc_kept* items, uint32_t c
         if (item.flags & MC_KEPT_DELETED) {
             stored = keep_deleted(message);
         } else {
-            // Not deleted: the newest earlier text and the latest one make the edit.
             KeepMessage before = message;
             before.content = plugin_view(item.edits[0]);
             stored = keep_edited(before, plugin_view(item.content), item.edited_ms);
             first_edit = 1;
         }
-        // Earlier texts of a message already kept stay as they are.
         if (stored && !(known && existing.edit_count))
             for (u32 edit = first_edit; edit < item.edit_count; ++edit) keep_add_edit(item.channel_id, item.message_id, plugin_view(item.edits[edit]));
         if (!stored) result = MC_E_BUDGET;
@@ -295,12 +255,10 @@ mc_status MC_CALL api_read_open_channel(mc_ctx* ctx, mc_open_channel* out) noexc
 
 mc_status MC_CALL api_read_messages(mc_ctx* ctx, uint64_t channel, uint64_t before, mc_message_ref* out,
                                     uint32_t capacity, uint32_t* count) noexcept {
-    PluginBinding* binding = active(ctx);
-    if (!binding) return MC_E_INACTIVE;
-    if (!(binding->permissions & MC_PERM_READ_MESSAGES)) return MC_E_DENIED;
+    if (const mc_status gate = permission_gate(ctx, MC_PERM_READ_MESSAGES); gate != MC_OK) return gate;
     if (!channel || !out || !count || !capacity || capacity > MC_READ_MESSAGES_MAX) return MC_E_INVALID;
     *count = 0;
     return plugin_host_read_messages(channel, before, out, capacity, count);
 }
 
-} // namespace maicord::plugin_runtime_detail
+}

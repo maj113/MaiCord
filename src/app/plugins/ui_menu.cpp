@@ -2,7 +2,6 @@
 #include "maicord/core/utf.hpp"
 #include "maicord/app/plugins/text.hpp"
 
-// Context menu items: which of the enabled plugins' items a target shows, and running one.
 namespace maicord {
 using namespace plugin_ui_detail;
 namespace {
@@ -22,7 +21,6 @@ mc_menu_target to_mc(const PluginMenuTarget& target) noexcept {
             plugin_str(target.content_type), target.attachment_index, target.width, target.height, 0};
 }
 
-// The argument of one call into a plugin's visible or select function.
 struct Call {
     const mc_menu_def* def;
     const mc_menu_target* target;
@@ -68,7 +66,7 @@ inline bool has_child(const mc_descriptor& descriptor, u32 parent_item, u32 bit)
     return false;
 }
 
-} // namespace
+}
 
 bool plugin_menu_present(PluginMenuKind kind) noexcept {
     const u32 bit = target_bit(kind);
@@ -125,8 +123,7 @@ PluginMenuRun plugin_menu_activate(const PluginMenuTarget& target, u64 owner_id,
     const mc_descriptor& descriptor = descriptor_of(binding);
     if (item >= descriptor.menu_count) return PluginMenuRun::gone;
     const mc_menu_def& def = descriptor.menus[item];
-    if (!(def.targets & target_bit(target.kind)) || (def.flags & MC_MENU_SUBMENU) || !def.select)
-        return PluginMenuRun::gone;
+    if (!(def.targets & target_bit(target.kind)) || (def.flags & MC_MENU_SUBMENU)) return PluginMenuRun::gone;
     const mc_menu_target native = to_mc(target);
     Call call{&def, &native, 0};
     const PluginCallResult ran = plugin_binding_call(&binding, PluginCallKind::menu, PluginCallClass::gesture,
@@ -134,4 +131,4 @@ PluginMenuRun plugin_menu_activate(const PluginMenuTarget& target, u64 owner_id,
     return ran.overran || ran.status != MC_OK ? PluginMenuRun::failed : PluginMenuRun::ran;
 }
 
-} // namespace maicord
+}

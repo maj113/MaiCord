@@ -18,7 +18,7 @@ u32 entropy_for(u64 owner_id, const mc_str& key,
     return used + key.bytes;
 }
 
-} // namespace
+}
 
 bool plugin_secret_seal(u64 owner_id, mc_str key, ConstSlice<u8> plain, Slice<u8> sealed, u32* sealed_bytes) noexcept {
     if (!plain.count || key.bytes > MC_SETTING_KEY_MAX) return false;
@@ -55,4 +55,4 @@ bool plugin_secret_unseal(u64 owner_id, mc_str key, ConstSlice<u8> sealed, Slice
     return ok;
 }
 
-} // namespace maicord::plugin_runtime_detail
+}

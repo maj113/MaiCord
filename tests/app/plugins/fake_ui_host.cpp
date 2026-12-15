@@ -33,13 +33,9 @@ bool plugin_host_open_modal(const PluginModalRequest& request) noexcept {
     return true;
 }
 
-void plugin_host_banner_changed() noexcept {
-    ++recorded.banner_changes;
-}
+void plugin_host_banner_changed() noexcept { ++recorded.banner_changes; }
 
-void plugin_host_close_modal() noexcept {
-    ++recorded.modal_closes;
-}
+void plugin_host_close_modal() noexcept { ++recorded.modal_closes; }
 
 PluginUiStatus plugin_host_open_url(Utf8View url) noexcept {
     ++recorded.urls;

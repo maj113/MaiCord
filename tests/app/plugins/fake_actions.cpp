@@ -15,7 +15,6 @@ void note(u64 owner, u64 channel, u64 message_id) noexcept {
     recorded.message = message_id;
 }
 
-// Copies the text into storage that holds it with a terminator; 0 bytes (and a cleared storage) when it does not fit.
 template <u32 N> u32 keep(char (&storage)[N], Utf8View text) noexcept {
     storage[0] = 0;
     if (text.bytes >= N) return 0;
@@ -109,9 +108,7 @@ mc_status plugin_host_composer_edit(u64, u64) noexcept {
     return recorded.result;
 }
 
-void plugin_host_keep_changed() noexcept {
-    ++recorded.keep_changed;
-}
+void plugin_host_keep_changed() noexcept { ++recorded.keep_changed; }
 
 mc_status plugin_host_read_open_channel(mc_open_channel* out) noexcept {
     *out = {9, 4, 31, 0};

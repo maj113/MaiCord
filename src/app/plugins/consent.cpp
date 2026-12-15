@@ -14,4 +14,4 @@ PluginConsentRequest plugin_consent_request(const PluginImage& image, Utf8View (
             0};
 }
 
-} // namespace maicord
+}
