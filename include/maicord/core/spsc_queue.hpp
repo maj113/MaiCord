@@ -28,9 +28,7 @@ template <typename T, u32 Capacity>
 bool spsc_queue_push(SpscQueue<T, Capacity>* queue, const T& value) noexcept {
     const u32 write = static_cast<u32>(read_acquire(&queue->write_sequence));
     const u32 read = static_cast<u32>(read_acquire(&queue->read_sequence));
-    if (write - read >= Capacity) {
-        return false;
-    }
+    if (write - read >= Capacity) return false;
     queue->items[write & (Capacity - 1)] = value;
     write_release(&queue->write_sequence, static_cast<Atomic32>(write + 1));
     return true;
@@ -40,9 +38,7 @@ template <typename T, u32 Capacity>
 bool spsc_queue_pop(SpscQueue<T, Capacity>* queue, T* output) noexcept {
     const u32 read = static_cast<u32>(read_acquire(&queue->read_sequence));
     const u32 write = static_cast<u32>(read_acquire(&queue->write_sequence));
-    if (read == write) {
-        return false;
-    }
+    if (read == write) return false;
     *output = queue->items[read & (Capacity - 1)];
     write_release(&queue->read_sequence, static_cast<Atomic32>(read + 1));
     return true;

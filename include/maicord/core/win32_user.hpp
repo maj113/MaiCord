@@ -59,6 +59,7 @@
 #define WM_NCLBUTTONDOWN 0x00A1
 #define WM_NCLBUTTONUP 0x00A2
 #define WM_NCLBUTTONDBLCLK 0x00A3
+#define WM_INPUT 0x00FF
 #define WM_KEYFIRST 0x0100
 #define WM_KEYDOWN 0x0100
 #define WM_KEYUP 0x0101
@@ -146,6 +147,16 @@
 #define MK_XBUTTON2 0x0040
 #define TME_LEAVE 0x00000002
 #define TME_NONCLIENT 0x00000010
+#define RIDEV_REMOVE 0x00000001
+#define RIDEV_INPUTSINK 0x00000100
+#define RID_INPUT 0x10000003
+#define RIM_TYPEMOUSE 0
+#define RI_MOUSE_MIDDLE_BUTTON_DOWN 0x0010
+#define RI_MOUSE_MIDDLE_BUTTON_UP 0x0020
+#define RI_MOUSE_BUTTON_4_DOWN 0x0040
+#define RI_MOUSE_BUTTON_4_UP 0x0080
+#define RI_MOUSE_BUTTON_5_DOWN 0x0100
+#define RI_MOUSE_BUTTON_5_UP 0x0200
 #define WS_OVERLAPPED 0x00000000L
 #define WS_POPUP 0x80000000L
 #define WS_MINIMIZE 0x20000000L
@@ -351,6 +362,36 @@ struct tagLASTINPUTINFO {
 };
 typedef tagLASTINPUTINFO LASTINPUTINFO;
 typedef tagLASTINPUTINFO* PLASTINPUTINFO;
+struct tagRAWINPUTDEVICE {
+    USHORT usUsagePage;
+    USHORT usUsage;
+    DWORD dwFlags;
+    HWND hwndTarget;
+};
+typedef tagRAWINPUTDEVICE RAWINPUTDEVICE;
+typedef struct HRAWINPUT__* HRAWINPUT;
+struct tagRAWINPUTHEADER {
+    DWORD dwType;
+    DWORD dwSize;
+    HANDLE hDevice;
+    WPARAM wParam;
+};
+typedef tagRAWINPUTHEADER RAWINPUTHEADER;
+struct tagRAWMOUSE {
+    USHORT usFlags;
+    union {
+        ULONG ulButtons;
+        struct {
+            USHORT usButtonFlags;
+            USHORT usButtonData;
+        };
+    };
+    ULONG ulRawButtons;
+    LONG lLastX;
+    LONG lLastY;
+    ULONG ulExtraInformation;
+};
+typedef tagRAWMOUSE RAWMOUSE;
 typedef struct tagTPMPARAMS* LPTPMPARAMS;
 struct tagMONITORINFO {
     DWORD cbSize;
@@ -429,6 +470,10 @@ extern "C" __declspec(dllimport) HWND WINAPI SetFocus(HWND hWnd);
 extern "C" __declspec(dllimport) HWND WINAPI GetFocus();
 extern "C" __declspec(dllimport) SHORT WINAPI GetKeyState(int nVirtKey);
 extern "C" __declspec(dllimport) SHORT WINAPI GetAsyncKeyState(int vKey);
+extern "C" __declspec(dllimport) BOOL WINAPI RegisterRawInputDevices(const RAWINPUTDEVICE* pRawInputDevices,
+    UINT uiNumDevices, UINT cbSize);
+extern "C" __declspec(dllimport) UINT WINAPI GetRawInputData(HRAWINPUT hRawInput, UINT uiCommand, LPVOID pData,
+    UINT* pcbSize, UINT cbSizeHeader);
 extern "C" __declspec(dllimport) BOOL WINAPI GetKeyboardState(PBYTE lpKeyState);
 extern "C" __declspec(dllimport) BOOL WINAPI SetKeyboardState(LPBYTE lpKeyState);
 extern "C" __declspec(dllimport) BOOL WINAPI GetLastInputInfo(PLASTINPUTINFO plii);

@@ -8,7 +8,9 @@ namespace maicord {
 
 // The error codes log lines name, in the order of kLogErrorNames: Win32 errors (the portable error vocabulary of both
 // systems), HRESULTs (an HRESULT_FROM_WIN32 value is named by its Win32 error) and, on Linux, the errno a native error
-// carries as kErrorNative | errno (os/linux/error.hpp). The common ones only; any other code logs as its number.
+// carries as kErrorNative | errno (os/linux/error.hpp). The common ones only; any other code logs as its number. The
+// GPU statuses (gpu/api.hpp) carry DXGI values: Windows names them by DXGI, the other systems (OpenGL ES) by what
+// they mean.
 inline constexpr u32 kLogErrorCodes[] = {
     2, 3, 5, 6, 8, 14, 32, 87, 112, 122, 183, 995, 1223, 1460, 10054, 10060, 10061, 11001,
     0x80004001u, 0x80004002u, 0x80004005u, 0x8000FFFFu, 0x887A0001u, 0x887A0004u, 0x887A0005u, 0x887A0006u,
@@ -23,9 +25,14 @@ inline constexpr char kLogErrorNames[] =
     "ERROR_OUTOFMEMORY\0ERROR_SHARING_VIOLATION\0ERROR_INVALID_PARAMETER\0ERROR_DISK_FULL\0ERROR_INSUFFICIENT_BUFFER\0"
     "ERROR_ALREADY_EXISTS\0ERROR_OPERATION_ABORTED\0ERROR_CANCELLED\0ERROR_TIMEOUT\0WSAECONNRESET\0WSAETIMEDOUT\0"
     "WSAECONNREFUSED\0WSAHOST_NOT_FOUND\0"
-    "E_NOTIMPL\0E_NOINTERFACE\0E_FAIL\0E_UNEXPECTED\0DXGI_ERROR_INVALID_CALL\0DXGI_ERROR_UNSUPPORTED\0"
-    "DXGI_ERROR_DEVICE_REMOVED\0DXGI_ERROR_DEVICE_HUNG\0DXGI_ERROR_DEVICE_RESET\0DXGI_ERROR_WAS_STILL_DRAWING\0"
-    "DXGI_ERROR_DRIVER_INTERNAL_ERROR\0"
+    "E_NOTIMPL\0E_NOINTERFACE\0E_FAIL\0E_UNEXPECTED\0"
+#if defined(_WIN32)
+    "DXGI_ERROR_INVALID_CALL\0DXGI_ERROR_UNSUPPORTED\0DXGI_ERROR_DEVICE_REMOVED\0DXGI_ERROR_DEVICE_HUNG\0"
+    "DXGI_ERROR_DEVICE_RESET\0DXGI_ERROR_WAS_STILL_DRAWING\0DXGI_ERROR_DRIVER_INTERNAL_ERROR\0"
+#else
+    "GPU_INVALID_CALL\0GPU_UNSUPPORTED\0GPU_DEVICE_LOST\0GPU_DEVICE_HUNG\0GPU_DEVICE_RESET\0GPU_STILL_DRAWING\0"
+    "GPU_DRIVER_INTERNAL_ERROR\0"
+#endif
 #if !defined(_WIN32)
     "EINTR\0EIO\0EAGAIN\0EBUSY\0ENODEV\0EMFILE\0ENOSPC\0EPIPE\0ENETUNREACH\0ECONNRESET\0ECONNREFUSED\0EHOSTUNREACH\0"
 #endif
@@ -34,12 +41,10 @@ static_assert(sizeof(kLogErrorCodes) / sizeof(kLogErrorCodes[0]) == name_list_co
 
 // The symbolic name of `code` (see kLogErrorCodes), or null.
 inline const char* log_error_name(u32 code) noexcept {
-    if ((code & 0xFFFF0000u) == 0x80070000u)
-        code &= 0xFFFFu;
+    if ((code & 0xFFFF0000u) == 0x80070000u) code &= 0xFFFFu;
     NameList names{kLogErrorNames};
     for (const u32 known : kLogErrorCodes) {
-        if (known == code)
-            return names.at;
+        if (known == code) return names.at;
         names.next();
     }
     return nullptr;
@@ -53,14 +58,10 @@ struct LogEvent {
     char text[960]; // a log line holds 1023 bytes, its time stamp, level and component included
     u32 used = 0;
 
-    explicit LogEvent(const char* event) noexcept {
-        append(event);
-    }
-    // Appends text and keeps the record terminated.
+    explicit LogEvent(const char* event) noexcept { append(event); }
     __declspec(noinline) void append(const char* value) noexcept {
         u32 cursor = used;
-        while (value && *value && cursor + 1 < sizeof(text))
-            text[cursor++] = *value++;
+        while (value && *value && cursor + 1 < sizeof(text)) text[cursor++] = *value++;
         text[cursor] = 0;
         used = cursor;
     }

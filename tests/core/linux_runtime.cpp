@@ -1,8 +1,8 @@
 // The Linux runtime: process entry state, the pinned libc imports (dlopen, clock_gettime), the
-// shared-library search and the XDG data path. argv[1] selects the case; cmake/test_registry.cmake runs each
+// shared-library search and the XDG data path. argv[1] selects the case; rules/linux_tests.txt runs each
 // with the environment it needs.
 #include "../support/test_output.hpp"
-#include "maicord/sys/linux/calls.hpp"
+#include "../support/linux_calls.hpp"
 #include "maicord/core/data_path.hpp"
 #include "maicord/core/shared_library.hpp"
 #include "maicord/core/intrinsics.hpp"
@@ -107,9 +107,8 @@ bool text_contains(const char* text, const char* word) noexcept {
 void test_c_library() noexcept {
     const char* interpreter = program_interpreter();
     expect(interpreter != nullptr, "c_library_interpreter");
-    if (interpreter) {
+    if (interpreter)
         expect(process_libc_is_musl() == text_contains(interpreter, "ld-musl"), "c_library_is_the_interpreters");
-    }
 }
 
 // MAICORD_LIBRARY_PATH names a directory without the library first: the search continues to the loader.
@@ -198,7 +197,6 @@ void test_data_path_create() noexcept {
     char text[1536]{};
     const DataPathResult built = data_path(path, 512, L"a\\b\\c.bin", true);
     expect(built.ok() && path_to_utf8(path, text, sizeof(text)) != 0, "data_path_create_builds");
-    // The parent directories exist now, the file itself does not.
     u32 end = 0;
     while (text[end]) ++end;
     while (end && text[end - 1] != '/') --end;

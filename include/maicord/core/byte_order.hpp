@@ -32,15 +32,9 @@ inline u32 byte_load_be32(const u8* input) noexcept {
     u32 value; memcpy(&value, input, sizeof(value)); return byte_swap(value);
 }
 
-inline void byte_store_le16(u8* output, u16 value) noexcept {
-    memcpy(output, &value, sizeof(value));
-}
-inline void byte_store_le32(u8* output, u32 value) noexcept {
-    memcpy(output, &value, sizeof(value));
-}
-inline void byte_store_le64(u8* output, u64 value) noexcept {
-    memcpy(output, &value, sizeof(value));
-}
+inline void byte_store_le16(u8* output, u16 value) noexcept { memcpy(output, &value, sizeof(value)); }
+inline void byte_store_le32(u8* output, u32 value) noexcept { memcpy(output, &value, sizeof(value)); }
+inline void byte_store_le64(u8* output, u64 value) noexcept { memcpy(output, &value, sizeof(value)); }
 inline void byte_store_be32(u8* output, u32 value) noexcept {
     value = byte_swap(value); memcpy(output, &value, sizeof(value));
 }

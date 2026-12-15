@@ -26,9 +26,7 @@ struct JsonScanResult {
     alignas(8) JsonScanError error;
 #endif
 
-    constexpr bool ok() const noexcept {
-        return error == JsonScanError::none;
-    }
+    constexpr bool ok() const noexcept { return error == JsonScanError::none; }
 };
 
 // Emits the offsets of unescaped quotes and of {}[]:, punctuation outside
@@ -39,7 +37,8 @@ JsonScanResult json_scan_structurals_avx1(const Utf8View& input, const Slice<u32
 // json_scan_structurals_avx1 of a whole object or array of at least 256 bytes inside `input` returns that
 // container's entries rebased to its start instead of scanning it (the same result, several times cheaper).
 // The registration ends by itself when a scan's output would overwrite `index`; the caller clears it before
-// `input` or `index` change. Other threads are unaffected.
+// `input` or `index` change. One thread holds a registration at a time: while another thread holds one, the call
+// registers nothing and the caller's scans run in full. Other threads are unaffected.
 void json_scan_source_set(const Utf8View& input, const ConstSlice<u32>& index) noexcept;
 void json_scan_source_clear() noexcept;
 

@@ -18,20 +18,14 @@ bool wide_append_hex(wchar_t* output, u32 capacity, u32* length, u64 value) noex
 // do not fit in capacity.
 u32 data_path_build(const wchar_t* root, wchar_t* output, u32 capacity, const wchar_t* relative) noexcept;
 
-enum class DataPathError : u8 {
-    none,
-    path,
-    directory,
-};
+enum class DataPathError : u8 { none, path, directory };
 
 struct DataPathResult {
     u32 length;
     u32 native_error;
     DataPathError error;
 
-    constexpr bool ok() const noexcept {
-        return error == DataPathError::none;
-    }
+    constexpr bool ok() const noexcept { return error == DataPathError::none; }
 };
 
 // %LOCALAPPDATA%\MaiCord[\relative], the per-user data directory. LOCALAPPDATA
@@ -87,5 +81,12 @@ u32 environment_variable(const wchar_t* name, wchar_t* output, u32 capacity) noe
 // The per-user root the data directory is made under (%LOCALAPPDATA%; $XDG_DATA_HOME or $HOME/.local/share): what
 // data_path_build takes as its root. Same result convention as environment_variable.
 u32 local_data_root(wchar_t* output, u32 capacity) noexcept;
+
+#if defined(__ANDROID__)
+// The app's files directory (ANativeActivity::internalDataPath: data and state) and cache directory
+// (Context.getCacheDir): absolute UTF-8 paths the activity passes before anything asks for a path, copied. A root that
+// is null, relative or longer than 1023 bytes stays unset, and the paths under it fail.
+void data_path_set_roots(const char* files, const char* cache) noexcept;
+#endif
 
 } // namespace maicord

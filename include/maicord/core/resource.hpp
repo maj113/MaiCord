@@ -22,10 +22,8 @@ inline ConstSlice<u8> program_resource(HMODULE module, u32 id, u32 type = 10) no
     for (const u32 key : path) {
         const u8* entry = node + 16 + (word(node + 12) & 0xFFFF) * 8;
         const u8* const end = entry + (word(node + 12) >> 16) * 8;
-        while (key && entry != end && word(entry) != key)
-            entry += 8;
-        if (entry == end)
-            return {};
+        while (key && entry != end && word(entry) != key) entry += 8;
+        if (entry == end) return {};
         node = root + (word(entry + 4) & 0x7FFFFFFF);
     }
     return {image + word(node), word(node + 4)}; // IMAGE_RESOURCE_DATA_ENTRY: the RVA and size of the bytes

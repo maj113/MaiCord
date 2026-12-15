@@ -45,12 +45,8 @@ struct TextBank {
         return add({digits, decimal_write(digits, value)});
     }
     // Everything appended since `start` (an earlier `used`).
-    Utf8View since(u32 start) const noexcept {
-        return {data + start, used - start};
-    }
-    Utf8View view() const noexcept {
-        return {data, used};
-    }
+    Utf8View since(u32 start) const noexcept { return {data + start, used - start}; }
+    Utf8View view() const noexcept { return {data, used}; }
 };
 
 // Appends to a caller-owned buffer. The first write that does not fit clears ok, leaves the buffer as it was and
@@ -68,9 +64,7 @@ struct TextWriter {
         copy_bytes(output.data + used, text, bytes);
         used += bytes;
     }
-    void add(const Utf8View& text) noexcept {
-        add(text.data, text.bytes);
-    }
+    void add(const Utf8View& text) noexcept { add(text.data, text.bytes); }
     template <usize Count> __forceinline void add(const char (&text)[Count]) noexcept {
         add(text, Count - 1);
     }
@@ -79,9 +73,7 @@ struct TextWriter {
         add(digits, decimal_write(digits, value));
     }
     // The bytes written, or 0 once a write did not fit.
-    u32 finish() const noexcept {
-        return ok ? used : 0;
-    }
+    u32 finish() const noexcept { return ok ? used : 0; }
 };
 
 } // namespace maicord

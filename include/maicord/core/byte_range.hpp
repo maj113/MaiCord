@@ -16,11 +16,9 @@ inline bool byte_ranges_overlap(const ConstSlice<u8>& a, const ConstSlice<u8>& b
 // Every range is valid and none overlaps another.
 inline bool byte_ranges_all_disjoint(const ConstSlice<ConstSlice<u8>>& ranges) noexcept {
     for (u32 i = 0; i < ranges.count; ++i) {
-        if (!byte_range_valid(ranges.data[i]))
-            return false;
+        if (!byte_range_valid(ranges.data[i])) return false;
         for (u32 j = 0; j < i; ++j)
-            if (byte_ranges_overlap(ranges.data[i], ranges.data[j]))
-                return false;
+            if (byte_ranges_overlap(ranges.data[i], ranges.data[j])) return false;
     }
     return true;
 }

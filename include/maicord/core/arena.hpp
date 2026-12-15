@@ -28,8 +28,10 @@ struct Arena {
     usize reserved;
     usize committed;
     usize offset;
+    // The offset before the last rewind or trim, at least: the bytes past the larger of it and the offset were never
+    // handed out (arena_allocate_zero erases only below that). Allocations do not write it.
     usize peak;
-    usize commit_step;
+    u32 commit_step;
     ArenaTag tag;
 };
 
@@ -37,24 +39,15 @@ struct ArenaMark {
     usize offset;
 };
 
-enum class ArenaRewindMode : u8 {
-    retain,
-    erase,
-};
+enum class ArenaRewindMode : u8 { retain, erase };
 
 bool arena_initialize(Arena* arena, usize reserve_bytes, usize initial_commit_bytes,
                       usize commit_step_bytes = 64 * 1024, ArenaTag tag = ArenaTag::other) noexcept;
 void arena_release(Arena* arena) noexcept;
-// Every allocation, for a power-of-two alignment: callers pass alignof or a literal. A null arena yields nullptr.
-void* arena_bump(Arena* arena, usize bytes, usize alignment) noexcept;
-// As arena_bump, with the bytes zeroed.
-void* arena_bump_zero(Arena* arena, usize bytes, usize alignment) noexcept;
-__forceinline void* arena_allocate(Arena* arena, usize bytes, usize alignment) noexcept {
-    return arena_bump(arena, bytes, alignment);
-}
-__forceinline void* arena_allocate_zero(Arena* arena, usize bytes, usize alignment) noexcept {
-    return arena_bump_zero(arena, bytes, alignment);
-}
+// Every allocation, for a power-of-two alignment: callers pass alignof or a literal. nullptr when the arena has no room.
+void* arena_allocate(Arena* arena, usize bytes, usize alignment) noexcept;
+// As arena_allocate, with the bytes zeroed.
+void* arena_allocate_zero(Arena* arena, usize bytes, usize alignment) noexcept;
 ArenaMark arena_mark(const Arena* arena) noexcept;
 bool arena_rewind(Arena* arena, ArenaMark mark, ArenaRewindMode mode = ArenaRewindMode::retain) noexcept;
 void arena_reset(Arena* arena, ArenaRewindMode mode = ArenaRewindMode::retain) noexcept;

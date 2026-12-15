@@ -13,12 +13,8 @@ struct NameList {
     const char* at;
     u32 bytes;
     constexpr explicit NameList(const char* names) noexcept : at(names), bytes(c_string_length(names)) {}
-    constexpr explicit operator bool() const noexcept {
-        return bytes != 0;
-    }
-    constexpr Utf8View name() const noexcept {
-        return {at, bytes};
-    }
+    constexpr explicit operator bool() const noexcept { return bytes != 0; }
+    constexpr Utf8View name() const noexcept { return {at, bytes}; }
     constexpr void next() noexcept {
         at += bytes + 1;
         bytes = c_string_length(at);
@@ -27,16 +23,14 @@ struct NameList {
 
 constexpr u32 name_list_count(const char* names) noexcept {
     u32 count{};
-    for (NameList list{names}; list; list.next())
-        ++count;
+    for (NameList list{names}; list; list.next()) ++count;
     return count;
 }
 
 // The index-th name; empty past the end.
 constexpr Utf8View name_list_at(const char* names, u32 index) noexcept {
     NameList list{names};
-    for (; list && index; --index)
-        list.next();
+    for (; list && index; --index) list.next();
     return list.name();
 }
 

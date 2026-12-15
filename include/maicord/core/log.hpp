@@ -4,12 +4,7 @@
 
 namespace maicord {
 
-enum class LogLevel : u8 {
-    trace,
-    info,
-    warning,
-    error,
-};
+enum class LogLevel : u8 { trace, info, warning, error };
 
 bool log_open() noexcept;
 void log_close() noexcept;

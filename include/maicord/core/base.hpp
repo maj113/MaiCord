@@ -4,12 +4,16 @@
 // maicord/core/win32_types.hpp, and code that calls it includes the
 // declarations it needs (maicord/sys). The build contract defines
 // WIN32_LEAN_AND_MEAN and NOMINMAX for the units compiled against the SDK's own
-// headers (MAICORD_SDK_INCLUDES, cmake/build_contract.cmake), so <Windows.h>
+// headers (MAICORD_SDK_INCLUDES, rules/build.txt), so <Windows.h>
 // stays lean there.
 
 // For the code that runs before the processor check (maicord/app/shell/processor_check.hpp) returns: it runs on a
 // processor without AVX, so the compiler uses only the instructions of the first x86-64 there.
+#if defined(__x86_64__)
 #define MAICORD_ANY_PROCESSOR __attribute__((__target__("arch=x86-64")))
+#else
+#define MAICORD_ANY_PROCESSOR
+#endif
 
 namespace maicord {
 
@@ -49,13 +53,9 @@ template <typename T> inline void com_release(T*& value) noexcept {
     com_release_slot(reinterpret_cast<void**>(&value));
 }
 
-template <typename T> constexpr T minimum(T a, T b) noexcept {
-    return a < b ? a : b;
-}
+template <typename T> constexpr T minimum(T a, T b) noexcept { return a < b ? a : b; }
 
-template <typename T> constexpr T maximum(T a, T b) noexcept {
-    return a > b ? a : b;
-}
+template <typename T> constexpr T maximum(T a, T b) noexcept { return a > b ? a : b; }
 
 // A member offset or a size that a constant table keeps in a narrower field. The build fails when the value does not
 // fit, so a struct that grows cannot make the table point at the wrong bytes.
@@ -75,29 +75,24 @@ template <typename T> constexpr T clamp_value(T value, T low, T high) noexcept {
 }
 
 // 0..1: what an opacity or a progress is held to.
-constexpr float clamp_unit(float value) noexcept {
-    return clamp_value(value, 0.f, 1.f);
+constexpr float clamp_unit(float value) noexcept { return clamp_value(value, 0.f, 1.f); }
+
+constexpr bool is_power_of_two(u64 value) noexcept { return value != 0 && (value & (value - 1)) == 0; }
+
+// `value` up to a multiple of `alignment`, a power of two.
+template <typename T, typename A> constexpr T align_up(T value, A alignment) noexcept {
+    const T mask = static_cast<T>(alignment) - 1;
+    return (value + mask) & ~mask;
 }
 
-// Nonzero with one bit set.
-constexpr bool is_power_of_two(u64 value) noexcept {
-    return value != 0 && (value & (value - 1)) == 0;
-}
-
-template <typename T> constexpr T absolute_value(T value) noexcept {
-    return value < 0 ? -value : value;
-}
+template <typename T> constexpr T absolute_value(T value) noexcept { return value < 0 ? -value : value; }
 
 constexpr void saturating_increment(u32& value) noexcept {
-    if (value != ~u32{0}) {
-        ++value;
-    }
+    if (value != ~u32{0}) ++value;
 }
 
 constexpr void saturating_increment_if(bool condition, u32& value) noexcept {
-    if (condition) {
-        saturating_increment(value);
-    }
+    if (condition) saturating_increment(value);
 }
 
 constexpr void saturating_accumulate(u32& value, u32 addend = 1) noexcept {

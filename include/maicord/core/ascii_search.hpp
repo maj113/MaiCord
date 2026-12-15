@@ -29,10 +29,8 @@ MAICORD_HASWELL __forceinline u32 ascii_lead_mask(const Utf8View& text, u32 base
 // True for an empty needle. ascii_lead_mask finds the bytes where the needle can start, 32 at a time.
 MAICORD_HASWELL __attribute__((minsize)) __declspec(noinline) inline bool
 ascii_contains_ignore_case(const Utf8View& text, const Utf8View& needle) noexcept {
-    if (!needle.bytes)
-        return true;
-    if (needle.bytes > text.bytes)
-        return false;
+    if (!needle.bytes) return true;
+    if (needle.bytes > text.bytes) return false;
     const u8 lead = ascii_lower(static_cast<u8>(needle.data[0]));
     const u8 fold = static_cast<u8>(lead - 'a') < 26 ? 0x20 : 0;
     const u32 starts = text.bytes - needle.bytes + 1;

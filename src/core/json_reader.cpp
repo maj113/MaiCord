@@ -37,42 +37,34 @@ bool fail(IndexedReader* reader, JsonReadError error, u32 offset) noexcept {
 }
 
 __forceinline void skip_whitespace(IndexedReader* reader) noexcept {
-    while (reader->offset < reader->input.bytes && ascii_is_space(reader->input.data[reader->offset])) {
+    while (reader->offset < reader->input.bytes && ascii_is_space(reader->input.data[reader->offset]))
         ++reader->offset;
-    }
 }
 
 inline void skip_optional_utf8_bom(IndexedReader* reader) noexcept {
     if (reader->input.bytes >= 3 && static_cast<u8>(reader->input.data[0]) == 0xEF &&
         static_cast<u8>(reader->input.data[1]) == 0xBB &&
-        static_cast<u8>(reader->input.data[2]) == 0xBF) {
+        static_cast<u8>(reader->input.data[2]) == 0xBF)
         reader->offset = 3;
-    }
 }
 
 __forceinline bool consume_structural(IndexedReader* reader, char expected, JsonReadError error) noexcept {
-    if (reader->offset >= reader->input.bytes || reader->input.data[reader->offset] != expected) {
+    if (reader->offset >= reader->input.bytes || reader->input.data[reader->offset] != expected)
         return fail(reader, error, reader->offset);
-    }
     if (reader->structural_index >= reader->structurals.count ||
-        reader->structurals[reader->structural_index] != reader->offset) {
+        reader->structurals[reader->structural_index] != reader->offset)
         return fail(reader, JsonReadError::structural_index_mismatch, reader->offset);
-    }
     ++reader->offset;
     ++reader->structural_index;
     return true;
 }
 
 bool read_hex_quad(const char* data, u32 offset, u32 end, u32* value) noexcept {
-    if (end - offset < 4) {
-        return false;
-    }
+    if (end - offset < 4) return false;
     u32 result = 0;
     for (u32 index = 0; index < 4; ++index) {
         const i32 digit = ascii_hex_value(data[offset + index]);
-        if (digit < 0) {
-            return false;
-        }
+        if (digit < 0) return false;
         result = (result << 4) | static_cast<u32>(digit);
     }
     *value = result;
@@ -108,22 +100,16 @@ __forceinline u32 short_escape(char letter) noexcept {
 __forceinline u32 unicode_escape(const char* data, u32 at, u32 end, u32* codepoint, u32* error_at) noexcept {
     u32 first = 0;
     *error_at = at;
-    if (!read_hex_quad(data, at, end, &first) || (first >= 0xDC00 && first <= 0xDFFF)) {
-        return 0;
-    }
+    if (!read_hex_quad(data, at, end, &first) || (first >= 0xDC00 && first <= 0xDFFF)) return 0;
     if (first < 0xD800 || first > 0xDBFF) {
         *codepoint = first;
         return at + 4;
     }
     *error_at = at + 4;
-    if (end - (at + 4) < 6 || data[at + 4] != '\\' || data[at + 5] != 'u') {
-        return 0;
-    }
+    if (end - (at + 4) < 6 || data[at + 4] != '\\' || data[at + 5] != 'u') return 0;
     u32 second = 0;
     *error_at = at + 6;
-    if (!read_hex_quad(data, at + 6, end, &second) || second < 0xDC00 || second > 0xDFFF) {
-        return 0;
-    }
+    if (!read_hex_quad(data, at + 6, end, &second) || second < 0xDC00 || second > 0xDFFF) return 0;
     *codepoint = 0x10000 + ((first - 0xD800) << 10) + (second - 0xDC00);
     return at + 10;
 }
@@ -137,12 +123,8 @@ __forceinline u32 special_bytes(const char* data) noexcept {
     return static_cast<u32>(_mm_movemask_epi8(special));
 }
 
-// The low `count` (0..16) bits.
-__forceinline u32 low_bits(u32 count) noexcept {
-    return 0xFFFFu >> (16 - count);
-}
+__forceinline u32 low_bits(u32 count) noexcept { return 0xFFFFu >> (16 - count); }
 
-// special_bytes for 32 bytes.
 MAICORD_HASWELL __forceinline u32 wide_special_bytes(const char* data) noexcept {
     const __m256i bytes = _mm256_loadu_si256(reinterpret_cast<const __m256i_u*>(data));
     return static_cast<u32>(_mm256_movemask_epi8(_mm256_or_si256(
@@ -165,39 +147,27 @@ MAICORD_HASWELL bool validate_string_content(IndexedReader* reader, u32 begin, u
             offset += lowest_set_bit(special);
         }
         const u8 value = static_cast<u8>(reader->input.data[offset]);
-        if (value < 0x20) {
-            return fail(reader, JsonReadError::invalid_string, offset);
-        }
+        if (value < 0x20) return fail(reader, JsonReadError::invalid_string, offset);
         if (value < 0x80 && value != '\\') {
             ++offset;
             continue;
         }
         if (value != '\\') {
             const u32 width = utf8_sequence_width(reader->input.data + offset, end - offset);
-            if (!width) {
-                return fail(reader, JsonReadError::invalid_utf8, offset);
-            }
+            if (!width) return fail(reader, JsonReadError::invalid_utf8, offset);
             offset += width;
             continue;
         }
 
         escaped = true;
         ++offset;
-        if (offset >= end) {
-            return fail(reader, JsonReadError::invalid_escape, offset - 1);
-        }
+        if (offset >= end) return fail(reader, JsonReadError::invalid_escape, offset - 1);
         const char escape = reader->input.data[offset++];
-        if (short_escape(escape)) {
-            continue;
-        }
-        if (escape != 'u') {
-            return fail(reader, JsonReadError::invalid_escape, offset - 1);
-        }
+        if (short_escape(escape)) continue;
+        if (escape != 'u') return fail(reader, JsonReadError::invalid_escape, offset - 1);
         u32 scalar = 0, error_at = 0;
         offset = unicode_escape(reader->input.data, offset, end, &scalar, &error_at);
-        if (!offset) {
-            return fail(reader, JsonReadError::invalid_unicode_escape, error_at);
-        }
+        if (!offset) return fail(reader, JsonReadError::invalid_unicode_escape, error_at);
     }
     *has_escapes = escaped;
     return true;
@@ -222,8 +192,7 @@ __forceinline bool has_backslash(const char* data, u32 begin, u32 end, u32 reada
             const u32 left = end - offset;
             if (left >= 8)
                 return word_has_backslash(load(offset, 8)) || word_has_backslash(load(end - 8, 8));
-            if (left >= 4)
-                return word_has_backslash(load(offset, 4) | load(end - 4, 4) << 32);
+            if (left >= 4) return word_has_backslash(load(offset, 4) | load(end - 4, 4) << 32);
             for (; offset < end; ++offset)
                 if (data[offset] == '\\') return true;
             return false;
@@ -238,27 +207,22 @@ __forceinline bool has_backslash(const char* data, u32 begin, u32 end, u32 reada
 
 bool parse_string(IndexedReader* reader, JsonString* output, JsonReadError expected_error) noexcept {
     const u32 opening_offset = reader->offset;
-    if (!consume_structural(reader, '"', expected_error)) {
-        return false;
-    }
+    if (!consume_structural(reader, '"', expected_error)) return false;
     const u32 content_begin = reader->offset;
-    if (reader->structural_index >= reader->structurals.count) {
+    if (reader->structural_index >= reader->structurals.count)
         return fail(reader, JsonReadError::structural_index_mismatch, content_begin);
-    }
     const u32 closing_offset = reader->structurals[reader->structural_index];
     if (closing_offset < content_begin || closing_offset >= reader->input.bytes ||
-        reader->input.data[closing_offset] != '"') {
+        reader->input.data[closing_offset] != '"')
         return fail(reader, JsonReadError::structural_index_mismatch, content_begin);
-    }
 
     bool has_escapes = false;
     // Most strings are short and plain: one masked 16-byte check settles them without the call.
     const u32 length = closing_offset - content_begin;
     const bool plain = length <= 16 && reader->input.bytes - content_begin >= 16 &&
                        !(special_bytes(reader->input.data + content_begin) & low_bits(length));
-    if (!plain && !validate_string_content(reader, content_begin, closing_offset, &has_escapes)) {
+    if (!plain && !validate_string_content(reader, content_begin, closing_offset, &has_escapes))
         return false;
-    }
     reader->offset = closing_offset + 1;
     ++reader->structural_index;
     if (output) {
@@ -272,21 +236,13 @@ bool parse_string(IndexedReader* reader, JsonString* output, JsonReadError expec
 // The end of the number that starts at data[offset], or offset when the text there is not one.
 u32 number_end(const char* data, u32 offset, u32 bytes) noexcept {
     const u32 begin = offset;
-    if (offset < bytes && data[offset] == '-') {
-        ++offset;
-    }
-    if (offset >= bytes) {
-        return begin;
-    }
+    if (offset < bytes && data[offset] == '-') ++offset;
+    if (offset >= bytes) return begin;
     if (data[offset] == '0') {
         ++offset;
-        if (offset < bytes && data[offset] >= '0' && data[offset] <= '9') {
-            return begin;
-        }
+        if (offset < bytes && data[offset] >= '0' && data[offset] <= '9') return begin;
     } else {
-        if (data[offset] < '1' || data[offset] > '9') {
-            return begin;
-        }
+        if (data[offset] < '1' || data[offset] > '9') return begin;
         do {
             ++offset;
         } while (offset < bytes && data[offset] >= '0' && data[offset] <= '9');
@@ -294,25 +250,15 @@ u32 number_end(const char* data, u32 offset, u32 bytes) noexcept {
     if (offset < bytes && data[offset] == '.') {
         ++offset;
         const u32 fraction_begin = offset;
-        while (offset < bytes && data[offset] >= '0' && data[offset] <= '9') {
-            ++offset;
-        }
-        if (offset == fraction_begin) {
-            return begin;
-        }
+        while (offset < bytes && data[offset] >= '0' && data[offset] <= '9') ++offset;
+        if (offset == fraction_begin) return begin;
     }
     if (offset < bytes && (data[offset] == 'e' || data[offset] == 'E')) {
         ++offset;
-        if (offset < bytes && (data[offset] == '+' || data[offset] == '-')) {
-            ++offset;
-        }
+        if (offset < bytes && (data[offset] == '+' || data[offset] == '-')) ++offset;
         const u32 exponent_begin = offset;
-        while (offset < bytes && data[offset] >= '0' && data[offset] <= '9') {
-            ++offset;
-        }
-        if (offset == exponent_begin) {
-            return begin;
-        }
+        while (offset < bytes && data[offset] >= '0' && data[offset] <= '9') ++offset;
+        if (offset == exponent_begin) return begin;
     }
     return offset;
 }
@@ -348,9 +294,7 @@ __forceinline u32 scalar_end(const char* data, u32 begin, u32 bytes, JsonValueKi
         }
     } else {
         end = number_end(data, begin, bytes);
-        if (end == begin) {
-            return 0;
-        }
+        if (end == begin) return 0;
         *kind = JsonValueKind::number;
     }
     return end == bytes || is_value_end(data[end]) ? end : 0;
@@ -406,7 +350,6 @@ MAICORD_HASWELL bool skip_composite(IndexedReader* reader, u32 depth, char open)
     const auto blanks = [&]() noexcept {
         while (offset < bytes && ascii_is_space(data[offset])) ++offset;
     };
-    // The indexed byte `expected` at the position.
     const auto structural = [&](char expected, JsonReadError error) __attribute__((always_inline)) noexcept {
         if (offset >= bytes || data[offset] != expected) return fail(reader, error, offset);
         if (index >= total || offsets[index] != offset)
@@ -434,7 +377,6 @@ MAICORD_HASWELL bool skip_composite(IndexedReader* reader, u32 depth, char open)
         return true;
     };
 enter:
-    // A container starts at the position: `open` at `depth`.
     if (level == 64) {
         reader->offset = offset;
         reader->structural_index = index;
@@ -506,22 +448,16 @@ close:
 bool skip_value(IndexedReader* reader, u32 depth, JsonValue* output) noexcept {
     skip_whitespace(reader);
     const u32 begin = reader->offset;
-    if (begin >= reader->input.bytes) {
-        return fail(reader, JsonReadError::expected_value, begin);
-    }
+    if (begin >= reader->input.bytes) return fail(reader, JsonReadError::expected_value, begin);
 
     JsonValueKind kind = JsonValueKind::null_value;
     const char first = reader->input.data[begin];
     if (first == '{' || first == '[') {
         kind = first == '{' ? JsonValueKind::object : JsonValueKind::array;
-        if (!skip_composite(reader, depth, first)) {
-            return false;
-        }
+        if (!skip_composite(reader, depth, first)) return false;
     } else if (first == '"') {
         kind = JsonValueKind::string;
-        if (!parse_string(reader, nullptr, JsonReadError::expected_value)) {
-            return false;
-        }
+        if (!parse_string(reader, nullptr, JsonReadError::expected_value)) return false;
     } else {
         const u32 end = scalar_end(reader->input.data, begin, reader->input.bytes, &kind);
         if (!end) {
@@ -541,9 +477,7 @@ bool skip_value(IndexedReader* reader, u32 depth, JsonValue* output) noexcept {
 }
 
 bool decode_string_scalar(const JsonString& value, u32* offset, u32* codepoint) noexcept {
-    if (*offset >= value.encoded.bytes) {
-        return false;
-    }
+    if (*offset >= value.encoded.bytes) return false;
     const char current = value.encoded.data[*offset];
     if (current != '\\') {
         if (static_cast<u8>(current) < 0x80) {
@@ -553,31 +487,23 @@ bool decode_string_scalar(const JsonString& value, u32* offset, u32* codepoint) 
         }
         const Utf8DecodeResult decoded =
             utf8_decode_one(value.encoded.data + *offset, value.encoded.bytes - *offset);
-        if (!decoded.valid) {
-            return false;
-        }
+        if (!decoded.valid) return false;
         *offset += decoded.width;
         *codepoint = decoded.codepoint;
         return true;
     }
 
-    if (value.encoded.bytes - *offset < 2) {
-        return false;
-    }
+    if (value.encoded.bytes - *offset < 2) return false;
     const char escape = value.encoded.data[*offset + 1];
     *offset += 2;
     if (const u32 character = short_escape(escape)) {
         *codepoint = character;
         return true;
     }
-    if (escape != 'u') {
-        return false;
-    }
+    if (escape != 'u') return false;
     u32 error_at = 0;
     const u32 next = unicode_escape(value.encoded.data, *offset, value.encoded.bytes, codepoint, &error_at);
-    if (!next) {
-        return false;
-    }
+    if (!next) return false;
     *offset = next;
     return true;
 }
@@ -702,20 +628,14 @@ __declspec(noinline) static void visit_checked(IndexedReader* reader, bool objec
     for (;;) {
         JsonString name{};
         if (object) {
-            if (!parse_string(reader, &name, JsonReadError::expected_member_name)) {
-                break;
-            }
+            if (!parse_string(reader, &name, JsonReadError::expected_member_name)) break;
             skip_whitespace(reader);
-            if (!consume_structural(reader, ':', JsonReadError::expected_colon)) {
-                break;
-            }
+            if (!consume_structural(reader, ':', JsonReadError::expected_colon)) break;
         }
         // A nested visit of this member's value starts its index search here.
         if (hint) *hint = base + reader->structural_index;
         JsonValue value{};
-        if (!skip_value(reader, 2, &value)) {
-            break;
-        }
+        if (!skip_value(reader, 2, &value)) break;
         if (object) {
             ++count;
             if (visitor && !reinterpret_cast<JsonMemberVisitor>(visitor)(context, name, value)) {
@@ -730,12 +650,8 @@ __declspec(noinline) static void visit_checked(IndexedReader* reader, bool objec
             ++count;
         }
         skip_whitespace(reader);
-        if (reader->offset < reader->input.bytes && reader->input.data[reader->offset] == close) {
-            break;
-        }
-        if (!consume_structural(reader, ',', JsonReadError::expected_comma_or_end)) {
-            break;
-        }
+        if (reader->offset < reader->input.bytes && reader->input.data[reader->offset] == close) break;
+        if (!consume_structural(reader, ',', JsonReadError::expected_comma_or_end)) break;
         skip_whitespace(reader);
     }
     *members = count;
@@ -751,13 +667,10 @@ static JsonReadResult visit_range(bool object, Utf8View input, ConstSlice<u32> s
     IndexedReader reader{input, structurals, begin, 0, maximum_depth, 0, JsonReadError::none, ends, fill, 0};
     if (begin == 0) skip_optional_utf8_bom(&reader);
     skip_whitespace(&reader);
-    if (maximum_depth == 0) {
-        return JsonReadResult{reader.offset, JsonReadError::depth_limit};
-    }
+    if (maximum_depth == 0) return JsonReadResult{reader.offset, JsonReadError::depth_limit};
     if (!consume_structural(&reader, open,
-                            object ? JsonReadError::expected_root_object : JsonReadError::expected_root_array)) {
+                            object ? JsonReadError::expected_root_object : JsonReadError::expected_root_array))
         return JsonReadResult{reader.error_offset, reader.error};
-    }
 
     u32 count = 0;
     skip_whitespace(&reader);
@@ -769,9 +682,8 @@ static JsonReadResult visit_range(bool object, Utf8View input, ConstSlice<u32> s
         }
     }
 
-    if (reader.error == JsonReadError::none) {
+    if (reader.error == JsonReadError::none)
         consume_structural(&reader, close, JsonReadError::expected_comma_or_end);
-    }
     if (reader.error == JsonReadError::none) {
         skip_whitespace(&reader);
         if (reader.offset != input.bytes) {
@@ -966,8 +878,7 @@ __declspec(noinline) static bool decimal_escaped(const JsonString& string, u64* 
     for (u32 offset = 0; offset < string.encoded.bytes;) {
         u32 codepoint = static_cast<u8>(data[offset]);
         if (codepoint == '\\') {
-            if (!decode_string_scalar(string, &offset, &codepoint))
-                return false;
+            if (!decode_string_scalar(string, &offset, &codepoint)) return false;
         } else {
             ++offset;
         }
@@ -995,8 +906,7 @@ __declspec(noinline) static bool decimal_to_u64(const char* data, u32 bytes, con
     u64 result = 0;
     for (u32 offset = 0; offset < head; ++offset) {
         const u32 digit = static_cast<u32>(static_cast<u8>(data[offset])) - '0';
-        if (digit > 9)
-            return string && decimal_escaped(*string, output);
+        if (digit > 9) return string && decimal_escaped(*string, output);
         if (__builtin_mul_overflow(result, u64{10}, &result) || __builtin_add_overflow(result, u64{digit}, &result))
             return false;
     }
@@ -1030,9 +940,7 @@ __declspec(noinline) static bool decimal_to_u64(const char* data, u32 bytes, con
 }
 
 bool json_string_to_u64(const JsonString& value, u64* output) noexcept {
-    if (value.encoded.bytes == 0) {
-        return false;
-    }
+    if (value.encoded.bytes == 0) return false;
     return decimal_to_u64(value.encoded.data, value.encoded.bytes, &value, output);
 }
 
@@ -1048,8 +956,7 @@ MAICORD_HASWELL __forceinline u32 unmarked_prefix(const char* data, u32 bytes, b
     };
     u32 offset = 0;
     for (; bytes - offset >= 32; offset += 32)
-        if (const u32 found = marks(data + offset))
-            return offset + lowest_set_bit(found);
+        if (const u32 found = marks(data + offset)) return offset + lowest_set_bit(found);
     const u32 rest = bytes - offset;
     const char* block = data + offset;
     if (rest && (reinterpret_cast<usize>(block) & 4095) <= 4064) {
@@ -1073,27 +980,23 @@ MAICORD_HASWELL __declspec(noinline) static JsonStringDecodeResult decode_specia
     while (source_offset < bytes) {
         while (source_offset < bytes && static_cast<u8>(data[source_offset]) >= 0x80) {
             const u32 width = utf8_sequence_width(data + source_offset, bytes - source_offset);
-            if (!width) {
-                return JsonStringDecodeResult{0, JsonStringDecodeError::invalid_string};
-            }
+            if (!width) return JsonStringDecodeResult{0, JsonStringDecodeError::invalid_string};
             source_offset += width;
             required += width;
         }
         if (source_offset < bytes && data[source_offset] == '\\') {
             if (first_escape == bytes) first_escape = source_offset;
             u32 codepoint = 0;
-            if (!decode_string_scalar(value, &source_offset, &codepoint)) {
+            if (!decode_string_scalar(value, &source_offset, &codepoint))
                 return JsonStringDecodeResult{0, JsonStringDecodeError::invalid_string};
-            }
             required += codepoint < 0x80 ? 1u : codepoint < 0x800 ? 2u : codepoint < 0x10000 ? 3u : 4u;
         }
         const u32 run = unmarked_prefix(data + source_offset, bytes - source_offset, true);
         source_offset += run;
         required += run;
     }
-    if (required > output.count) {
+    if (required > output.count)
         return JsonStringDecodeResult{required, JsonStringDecodeError::output_too_small};
-    }
 
     // The bytes before the first escape are the text. After it only the escapes need a decoder: the runs between
     // them are copied whole.
@@ -1116,46 +1019,81 @@ MAICORD_HASWELL __declspec(noinline) static JsonStringDecodeResult decode_specia
 MAICORD_HASWELL JsonStringDecodeResult json_string_decode_utf8(const JsonString& value,
                                                                const Slice<char>& output) noexcept {
     const u32 plain = unmarked_prefix(value.encoded.data, value.encoded.bytes, true);
-    if (plain != value.encoded.bytes) {
-        return decode_special_string(value, output, plain);
-    }
-    if (plain > output.count) {
-        return JsonStringDecodeResult{plain, JsonStringDecodeError::output_too_small};
-    }
+    if (plain != value.encoded.bytes) return decode_special_string(value, output, plain);
+    if (plain > output.count) return JsonStringDecodeResult{plain, JsonStringDecodeError::output_too_small};
     copy_bytes(output.data, value.encoded.data, plain);
     return JsonStringDecodeResult{plain, JsonStringDecodeError::none};
 }
 
 bool json_value_as_string(const JsonValue& value, JsonString* output) noexcept {
     if (value.kind != JsonValueKind::string || value.source.bytes < 2 ||
-        value.source.data[0] != '"' || value.source.data[value.source.bytes - 1] != '"') {
+        value.source.data[0] != '"' || value.source.data[value.source.bytes - 1] != '"')
         return false;
-    }
     output->encoded = Utf8View{value.source.data + 1, value.source.bytes - 2};
     output->source_offset = value.source_offset + 1;
     output->has_escapes = has_backslash(value.source.data + 1, 0, output->encoded.bytes, output->encoded.bytes + 1);
     return true;
 }
 
-bool json_value_to_u64(const JsonValue& value, u64* output) noexcept {
-    if (value.kind != JsonValueKind::number || value.source.bytes == 0) {
-        return false;
+bool json_value_as_plain_string(const JsonValue& value, Utf8View* output) noexcept {
+    JsonString string;
+    if (!json_value_as_string(value, &string) || string.has_escapes) return false;
+    *output = string.encoded;
+    return true;
+}
+
+bool json_value_to_decimal(const JsonValue& value, i32 exponent_limit, JsonDecimal* output) noexcept {
+    if (value.kind != JsonValueKind::number || value.source.bytes == 0) return false;
+    const char* text = value.source.data;
+    const u32 bytes = value.source.bytes;
+    u32 at = 0;
+    output->negative = text[0] == '-';
+    at += output->negative;
+    double mantissa = 0;
+    i32 fractional = 0;
+    bool fraction = false;
+    for (; at < bytes && text[at] != 'e' && text[at] != 'E'; ++at) {
+        if (text[at] == '.') {
+            fraction = true;
+            continue;
+        }
+        mantissa = mantissa * 10 + (text[at] - '0');
+        fractional += fraction;
     }
+    i32 exponent = 0;
+    if (at < bytes) {
+        ++at;
+        const bool minus = at < bytes && text[at] == '-';
+        at += at < bytes && (text[at] == '-' || text[at] == '+');
+        for (; at < bytes; ++at) exponent = minimum(exponent_limit, exponent * 10 + (text[at] - '0'));
+        if (minus) exponent = -exponent;
+    }
+    output->mantissa = mantissa;
+    output->exponent = exponent - fractional;
+    return true;
+}
+
+bool json_value_to_u64(const JsonValue& value, u64* output) noexcept {
+    if (value.kind != JsonValueKind::number || value.source.bytes == 0) return false;
     return decimal_to_u64(value.source.data, value.source.bytes, nullptr, output);
 }
 
+bool json_value_to_u32(const JsonValue& value, u32* output) noexcept {
+    u64 number;
+    if (!json_value_to_u64(value, &number) || number > ~u32{0}) return false;
+    *output = static_cast<u32>(number);
+    return true;
+}
+
 bool json_value_to_bool(const JsonValue& value, bool* output) noexcept {
-    if (value.kind != JsonValueKind::boolean || !value.source.data) {
-        return false;
-    }
+    if (value.kind != JsonValueKind::boolean || !value.source.data) return false;
     // "true" or "false", a word compare each.
     const char* data = value.source.data;
     const u32 bytes = value.source.bytes;
     const bool is_true = bytes == 4 && *reinterpret_cast<const u32 __unaligned*>(data) == word('t', 'r', 'u', 'e');
     if (!is_true &&
-        !(bytes == 5 && *reinterpret_cast<const u32 __unaligned*>(data) == word('f', 'a', 'l', 's') && data[4] == 'e')) {
+        !(bytes == 5 && *reinterpret_cast<const u32 __unaligned*>(data) == word('f', 'a', 'l', 's') && data[4] == 'e'))
         return false;
-    }
     *output = is_true;
     return true;
 }

@@ -34,8 +34,7 @@ void shared_library_log_missing(const char* component, const char* soname, const
 // The number of names in such a pool, for a static_assert that it has one name per member of its table.
 template <usize N> constexpr usize shared_library_name_count(const char (&names)[N]) noexcept {
     usize count = 0;
-    for (usize index = 0; index < N; ++index)
-        count += names[index] == 0;
+    for (usize index = 0; index < N; ++index) count += names[index] == 0;
     return count - 1;
 }
 

@@ -19,28 +19,21 @@ AccountCounters g_accounts[static_cast<u32>(ArenaTag::count)];
 
 // Every tag is an ArenaTag enumerator below count: arena_initialize and arena_account_add take the enumerators, and
 // memory_summary asks for each one up to count.
-AccountCounters& account_of(ArenaTag tag) noexcept {
-    return g_accounts[static_cast<u32>(tag)];
-}
+AccountCounters& account_of(ArenaTag tag) noexcept { return g_accounts[static_cast<u32>(tag)]; }
 
-AccountCounters& account_of(const Arena* arena) noexcept {
-    return account_of(arena->tag);
-}
+AccountCounters& account_of(const Arena* arena) noexcept { return account_of(arena->tag); }
 
 void account_commit(AccountCounters& account, i64 bytes) noexcept {
     const i64 committed = InterlockedAdd64(&account.committed, bytes);
     // A racing commit may raise the peak first; the loop only ever raises it.
     for (i64 peak = account.peak_committed; committed > peak;) {
         const i64 seen = InterlockedCompareExchange64(&account.peak_committed, committed, peak);
-        if (seen == peak)
-            break;
+        if (seen == peak) break;
         peak = seen;
     }
 }
 
-void account_commit(const Arena* arena, i64 bytes) noexcept {
-    account_commit(account_of(arena), bytes);
-}
+void account_commit(const Arena* arena, i64 bytes) noexcept { account_commit(account_of(arena), bytes); }
 // The page of x64 Windows and Linux.
 constexpr usize kPageBytes = 4096;
 
@@ -57,28 +50,25 @@ void erase_bytes(u8* memory, usize bytes) noexcept {
     while (bytes--) *output++ = 0;
 }
 
-// Moves the offset past [aligned_offset, end) and returns its start.
-__forceinline void* place(Arena* arena, usize aligned_offset, usize end) noexcept {
+// Commits whole steps through `end`, then places the allocation. arena_allocate tail-calls it when `end` passes the
+// committed pages, so the reservation's bound is tested here and the uncommitted case costs the fast path no frame.
+void* commit_and_place(Arena* arena, usize end, usize aligned_offset) noexcept {
+    if (end > arena->reserved) return nullptr;
+    // Every caller's step is a power of two of at least a page, and `end` lies inside the reservation: the rounding
+    // cannot wrap.
+    const usize step_mask = arena->commit_step - usize{1};
+    const usize target = minimum((end + step_mask) & ~step_mask, arena->reserved);
+    auto* address = arena->base + arena->committed;
+    if (!pages_commit(address, target - arena->committed)) return nullptr;
+    account_commit(arena, static_cast<i64>(target - arena->committed));
+    arena->committed = target;
     arena->offset = end;
-    arena->peak = maximum(arena->peak, end);
     return arena->base + aligned_offset;
 }
 
-// Commits whole steps through `end`, then places the allocation. arena_allocate
-// tail-calls it, so the uncommitted case costs its fast path no stack frame.
-void* commit_and_place(Arena* arena, usize end, usize aligned_offset) noexcept {
-    // Every caller's step is a power of two of at least a page, and `end` lies inside the reservation: the rounding
-    // cannot wrap.
-    const usize step_mask = arena->commit_step - 1;
-    const usize target = minimum((end + step_mask) & ~step_mask, arena->reserved);
-    auto* address = arena->base + arena->committed;
-    if (!pages_commit(address, target - arena->committed)) {
-        return nullptr;
-    }
-    account_commit(arena, static_cast<i64>(target - arena->committed));
-    arena->committed = target;
-    return place(arena, aligned_offset, end);
-}
+// The offset only grows between rewinds, so the bytes handed out since the last one end at the offset: a rewind or
+// trim records it in peak before it lowers the offset.
+__forceinline usize high_water(const Arena* arena) noexcept { return maximum(arena->peak, arena->offset); }
 
 } // namespace
 
@@ -87,9 +77,7 @@ bool arena_initialize(Arena* arena, usize reserve_bytes, usize initial_commit_by
     // Every caller passes an Arena it owns, sizes far below the address space, an initial commit no larger than the
     // reservation and a power-of-two step. An arena whose base is set stays: a caller retries after a failed first
     // allocation.
-    if (arena->base || reserve_bytes == 0) {
-        return false;
-    }
+    if (arena->base || reserve_bytes == 0) return false;
 
     constexpr usize page_mask = kPageBytes - 1;
     const usize reserved = (reserve_bytes + page_mask) & ~page_mask;
@@ -106,12 +94,10 @@ bool arena_initialize(Arena* arena, usize reserve_bytes, usize initial_commit_by
             return false;
         }
     }
-    if (!base) {
-        return false;
-    }
+    if (!base) return false;
 
     *arena = Arena{
-        base, reserved, initial_commit, 0, 0, commit_step, tag,
+        base, reserved, initial_commit, 0, 0, static_cast<u32>(commit_step), tag,
     };
     AccountCounters& account = account_of(arena);
     InterlockedIncrement64(&account.arenas);
@@ -131,75 +117,58 @@ void arena_release(Arena* arena) noexcept {
     reset_value<Arena>(arena);
 }
 
-void* arena_bump(Arena* arena, usize bytes, usize alignment) noexcept {
-    // A released or never initialized arena reserves nothing, so the bound below refuses it without testing the base.
-    if (!arena) {
-        return nullptr;
-    }
+void* arena_allocate(Arena* arena, usize bytes, usize alignment) noexcept {
+    // A released or never initialized arena commits nothing, so the bound below sends it to commit_and_place, whose
+    // reservation bound refuses it without testing the base.
     const usize address = reinterpret_cast<usize>(arena->base) + arena->offset;
     // The offset stays inside the reservation and the padding below the alignment: their sum cannot wrap.
     const usize aligned_offset = arena->offset + ((usize{0} - address) & (alignment - 1));
     const usize new_offset = aligned_offset + bytes;
-    // An end at or before the start is a zero or wrapping count; past the reservation it does not fit.
-    if (new_offset <= aligned_offset || new_offset > arena->reserved) {
-        return nullptr;
-    }
-
-    if (new_offset > arena->committed) {
-        return commit_and_place(arena, new_offset, aligned_offset);
-    }
-    return place(arena, aligned_offset, new_offset);
+    // An end at or before the start is a zero or wrapping count.
+    if (new_offset <= aligned_offset) return nullptr;
+    // The committed pages lie inside the reservation: past them, commit_and_place tests the reservation.
+    if (new_offset > arena->committed) return commit_and_place(arena, new_offset, aligned_offset);
+    arena->offset = new_offset;
+    return arena->base + aligned_offset;
 }
 
-void* arena_bump_zero(Arena* arena, usize bytes, usize alignment) noexcept {
-    // Bytes past the previous peak were never handed out: they are still the
+void* arena_allocate_zero(Arena* arena, usize bytes, usize alignment) noexcept {
+    // Bytes past the high water were never handed out: they are still the
     // zero pages VirtualAlloc committed. Erasing only below it keeps untouched
     // capacity out of the working set.
-    const usize pristine = arena ? arena->peak : 0;
-    auto* allocation = static_cast<u8*>(arena_bump(arena, bytes, alignment));
+    const usize pristine = high_water(arena);
+    auto* allocation = static_cast<u8*>(arena_allocate(arena, bytes, alignment));
     if (allocation) {
         const usize offset = static_cast<usize>(allocation - arena->base);
-        if (offset < pristine) {
-            erase_bytes(allocation, minimum(bytes, pristine - offset));
-        }
+        if (offset < pristine) erase_bytes(allocation, minimum(bytes, pristine - offset));
     }
     return allocation;
 }
 
-ArenaMark arena_mark(const Arena* arena) noexcept {
-    return ArenaMark{arena ? arena->offset : 0};
-}
+ArenaMark arena_mark(const Arena* arena) noexcept { return ArenaMark{arena ? arena->offset : 0}; }
 
 bool arena_rewind(Arena* arena, ArenaMark mark, ArenaRewindMode mode) noexcept {
-    if (!arena || !arena->base || mark.offset > arena->offset) {
-        return false;
-    }
-    if (mode == ArenaRewindMode::erase && mark.offset != arena->offset) {
+    if (!arena || !arena->base || mark.offset > arena->offset) return false;
+    if (mode == ArenaRewindMode::erase && mark.offset != arena->offset)
         erase_bytes(arena->base + mark.offset, arena->offset - mark.offset);
-    }
+    arena->peak = high_water(arena);
     arena->offset = mark.offset;
     return true;
 }
 
-void arena_reset(Arena* arena, ArenaRewindMode mode) noexcept {
-    arena_rewind(arena, ArenaMark{0}, mode);
-}
+void arena_reset(Arena* arena, ArenaRewindMode mode) noexcept { arena_rewind(arena, ArenaMark{0}, mode); }
 
 bool arena_trim(Arena* arena, usize offset) noexcept {
-    if (!arena || !arena->base || offset > arena->offset) {
-        return false;
-    }
-    const usize keep = (offset + kPageBytes - 1) & ~(kPageBytes - 1);
+    if (!arena || !arena->base || offset > arena->offset) return false;
+    const usize keep = align_up(offset, kPageBytes);
     if (keep < arena->committed) {
-        if (!pages_decommit(arena->base + keep, arena->committed - keep)) {
-            return false;
-        }
+        if (!pages_decommit(arena->base + keep, arena->committed - keep)) return false;
         account_commit(arena, -static_cast<i64>(arena->committed - keep));
         arena->committed = keep;
     }
-    arena->offset = offset;
     // Decommitted pages come back as zero pages.
-    arena->peak = minimum(arena->peak, keep);
+    arena->peak = minimum(high_water(arena), keep);
+    arena->offset = offset;
     return true;
 }
 
@@ -211,12 +180,9 @@ ArenaAccount arena_account(ArenaTag tag) noexcept {
 
 void arena_account_add(ArenaTag tag, i64 reservations, i64 reserved, i64 committed) noexcept {
     AccountCounters& account = account_of(tag);
-    if (reservations)
-        InterlockedAdd64(&account.arenas, reservations);
-    if (reserved)
-        InterlockedAdd64(&account.reserved, reserved);
-    if (committed)
-        account_commit(account, committed);
+    if (reservations) InterlockedAdd64(&account.arenas, reservations);
+    if (reserved) InterlockedAdd64(&account.reserved, reserved);
+    if (committed) account_commit(account, committed);
 }
 } // namespace maicord
 

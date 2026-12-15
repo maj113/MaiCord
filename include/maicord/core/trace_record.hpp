@@ -11,12 +11,8 @@ namespace maicord {
 // process (load_trace stages, REST phases, startup marks). No allocations or output on polling paths unless a state
 // actually changes.
 struct TraceRecord : LogEvent {
-    explicit TraceRecord(const char* event) noexcept : LogEvent(event) {
-        field("pid", process_id());
-    }
+    explicit TraceRecord(const char* event) noexcept : LogEvent(event) { field("pid", process_id()); }
     using LogEvent::write;
-    void write(const char* component) const noexcept {
-        LogEvent::write(LogLevel::info, component);
-    }
+    void write(const char* component) const noexcept { LogEvent::write(LogLevel::info, component); }
 };
 } // namespace maicord

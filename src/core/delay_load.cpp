@@ -1,5 +1,5 @@
 // The delay-load helper (__delayLoadHelper2) of images linked with /DELAYLOAD
-// (MAICORD_CLIENT_DELAY_LOADS in cmake/client.cmake). The linker's per-DLL
+// (delay_loads in rules/client.txt). The linker's per-DLL
 // thunk calls it on the first call through an import slot and jumps to the
 // address it returns.
 //
@@ -22,9 +22,7 @@ extern "C" __declspec(dllimport) PVOID WINAPI ResolveDelayLoadedAPI(PVOID Parent
     ULONG Flags);
 
 namespace {
-PVOID WINAPI delay_load_failed(LPCSTR, LPCSTR) noexcept {
-    __fastfail(FAST_FAIL_FATAL_APP_EXIT);
-}
+PVOID WINAPI delay_load_failed(LPCSTR, LPCSTR) noexcept { __fastfail(FAST_FAIL_FATAL_APP_EXIT); }
 } // namespace
 
 extern "C" FARPROC WINAPI __delayLoadHelper2(const IMAGE_DELAYLOAD_DESCRIPTOR* descriptor, FARPROC* slot) noexcept {

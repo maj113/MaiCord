@@ -38,9 +38,7 @@ __forceinline WindowsVersion windows_version() noexcept {
 }
 
 // TEB.ClientId.UniqueProcess. The Win32 API returns its low DWORD.
-__forceinline u32 process_id() noexcept {
-    return static_cast<u32>(__readgsqword(0x40));
-}
+__forceinline u32 process_id() noexcept { return static_cast<u32>(__readgsqword(0x40)); }
 
 // PEB+0x20 is ProcessParameters (winternl.h's PEB); RTL_USER_PROCESS_PARAMETERS+0x70 is CommandLine (winternl.h), a
 // UNICODE_STRING: its length in bytes, then its terminated buffer at +8. GetCommandLineW returns kernelbase's copy of
@@ -54,18 +52,12 @@ MAICORD_ANY_PROCESSOR __forceinline const wchar_t* process_command_line(u32* cha
 }
 
 // Mutable TEB.LastErrorValue: read at the failure site, never cache it.
-__forceinline u32 thread_last_error() noexcept {
-    return __readgsdword(0x68);
-}
+__forceinline u32 thread_last_error() noexcept { return __readgsdword(0x68); }
 
 // The pseudo handles of the calling process and thread: the constants GetCurrentProcess and GetCurrentThread return
 // (NtCurrentProcess and NtCurrentThread of the WDK's wdm.h).
-__forceinline HANDLE current_process() noexcept {
-    return reinterpret_cast<HANDLE>(-1ll);
-}
-__forceinline HANDLE current_thread() noexcept {
-    return reinterpret_cast<HANDLE>(-2ll);
-}
+__forceinline HANDLE current_process() noexcept { return reinterpret_cast<HANDLE>(-1ll); }
+__forceinline HANDLE current_thread() noexcept { return reinterpret_cast<HANDLE>(-2ll); }
 
 } // namespace maicord
 

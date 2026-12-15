@@ -23,9 +23,7 @@ struct SpscMailboxResult {
     // the ring (see spsc_mailbox_push_external).
     bool external = false;
 
-    constexpr bool ok() const noexcept {
-        return error == SpscMailboxError::none;
-    }
+    constexpr bool ok() const noexcept { return error == SpscMailboxError::none; }
 };
 
 template <typename T> struct SpscMailboxRecord {
@@ -87,9 +85,7 @@ inline void spsc_mailbox_store(volatile Sequence* sequence, Value value) noexcep
 template <u32 Capacity>
 inline void spsc_mailbox_copy_into(u8 (&destination)[Capacity], u64 sequence,
                             ConstSlice<u8> source) noexcept {
-    if (source.count == 0) {
-        return;
-    }
+    if (source.count == 0) return;
     const u32 offset = static_cast<u32>(sequence % Capacity);
     const u32 first = minimum(source.count, Capacity - offset);
     // A FIFO interval wraps at most once, so two copies cover it.
@@ -100,9 +96,7 @@ inline void spsc_mailbox_copy_into(u8 (&destination)[Capacity], u64 sequence,
 template <u32 Capacity>
 void spsc_mailbox_copy_out(const u8 (&source)[Capacity], u64 sequence,
                            Slice<u8> destination, u32 bytes) noexcept {
-    if (bytes == 0) {
-        return;
-    }
+    if (bytes == 0) return;
     const u32 offset = static_cast<u32>(sequence % Capacity);
     const u32 first = minimum(bytes, Capacity - offset);
     copy_bytes(destination.data, source + offset, first);
@@ -116,15 +110,13 @@ SpscMailboxResult spsc_mailbox_push(
     ConstSlice<u8> payload) noexcept {
     const u32 write = spsc_mailbox_load_u32(&mailbox->write_sequence);
     const u32 read = spsc_mailbox_load_u32(&mailbox->read_sequence);
-    if (write - read >= EventCapacity) {
+    if (write - read >= EventCapacity)
         return SpscMailboxResult{payload.count, SpscMailboxError::event_capacity};
-    }
     // The consumer releases at most what the producer wrote: 0 <= written - read <= PayloadCapacity.
     const u64 payload_write = spsc_mailbox_load_u64(&mailbox->payload_write_sequence);
     const u64 payload_read = spsc_mailbox_load_u64(&mailbox->payload_read_sequence);
-    if (payload.count > PayloadCapacity - (payload_write - payload_read)) {
+    if (payload.count > PayloadCapacity - (payload_write - payload_read))
         return SpscMailboxResult{payload.count, SpscMailboxError::payload_capacity};
-    }
 
     spsc_mailbox_copy_into(mailbox->payload, payload_write, payload);
     SpscMailboxRecord<T>& record = mailbox->records[write & (EventCapacity - 1)];
@@ -147,9 +139,8 @@ inline SpscMailboxResult spsc_mailbox_push_external(
     const typename SpscMailboxTypeIdentity<T>::type& value, u32 payload_bytes) noexcept {
     const u32 write = spsc_mailbox_load_u32(&mailbox->write_sequence);
     const u32 read = spsc_mailbox_load_u32(&mailbox->read_sequence);
-    if (write - read >= EventCapacity) {
+    if (write - read >= EventCapacity)
         return SpscMailboxResult{payload_bytes, SpscMailboxError::event_capacity, true};
-    }
     const u64 payload_write = spsc_mailbox_load_u64(&mailbox->payload_write_sequence);
     SpscMailboxRecord<T>& record = mailbox->records[write & (EventCapacity - 1)];
     record.value = value;
@@ -178,25 +169,18 @@ SpscMailboxResult spsc_mailbox_pop(
     Slice<u8> payload_output, ConstSlice<u8> external = {}) noexcept {
     const u32 read = spsc_mailbox_load_u32(&mailbox->read_sequence);
     const u32 write = spsc_mailbox_load_u32(&mailbox->write_sequence);
-    if (read == write) {
-        return SpscMailboxResult{0, SpscMailboxError::empty};
-    }
+    if (read == write) return SpscMailboxResult{0, SpscMailboxError::empty};
     const SpscMailboxRecord<T>& record = mailbox->records[read & (EventCapacity - 1)];
     const u64 payload_read = spsc_mailbox_load_u64(&mailbox->payload_read_sequence);
     const bool outside = (record.flags & kSpscMailboxExternalPayload) != 0;
     const bool valid = record.payload_sequence == payload_read && !(record.flags & ~kSpscMailboxExternalPayload) &&
                        (outside ? record.payload_bytes != 0 && external.data && external.count >= record.payload_bytes
                                 : record.payload_bytes <= PayloadCapacity);
-    if (!valid) {
-        return SpscMailboxResult{record.payload_bytes, SpscMailboxError::corrupt, outside};
-    }
-    if (record.payload_bytes > payload_output.count) {
+    if (!valid) return SpscMailboxResult{record.payload_bytes, SpscMailboxError::corrupt, outside};
+    if (record.payload_bytes > payload_output.count)
         return SpscMailboxResult{record.payload_bytes, SpscMailboxError::output_too_small, outside};
-    }
-    if (outside)
-        copy_bytes(payload_output.data, external.data, record.payload_bytes);
-    else
-        spsc_mailbox_copy_out(mailbox->payload, payload_read, payload_output, record.payload_bytes);
+    if (outside) copy_bytes(payload_output.data, external.data, record.payload_bytes);
+    else spsc_mailbox_copy_out(mailbox->payload, payload_read, payload_output, record.payload_bytes);
     *value = record.value;
     // Copy results before advancing read_sequence: the producer may then reuse the slot.
     const u32 payload_bytes = record.payload_bytes;

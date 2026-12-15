@@ -5,15 +5,7 @@
 namespace maicord {
 
 // `none` is first, so an absent member (a JsonValue{}) is never an object, array or scalar.
-enum class JsonValueKind : u8 {
-    none,
-    object,
-    array,
-    string,
-    number,
-    boolean,
-    null_value,
-};
+enum class JsonValueKind : u8 { none, object, array, string, number, boolean, null_value };
 
 struct JsonString {
     Utf8View encoded;
@@ -64,17 +56,10 @@ struct JsonReadResult {
     };
     JsonReadError error;
 
-    constexpr bool ok() const noexcept {
-        return error == JsonReadError::none;
-    }
+    constexpr bool ok() const noexcept { return error == JsonReadError::none; }
 };
 
-enum class JsonStringDecodeError : u8 {
-    none,
-    invalid_input,
-    invalid_string,
-    output_too_small,
-};
+enum class JsonStringDecodeError : u8 { none, invalid_input, invalid_string, output_too_small };
 
 using JsonStringDecodeResult = ByteResult<JsonStringDecodeError>;
 
@@ -151,7 +136,20 @@ bool json_string_to_u64(const JsonString& value, u64* output) noexcept;
 // insufficient capacity. A null, zero-sized output is a valid size query.
 JsonStringDecodeResult json_string_decode_utf8(const JsonString& value, const Slice<char>& output) noexcept;
 bool json_value_as_string(const JsonValue& value, JsonString* output) noexcept;
+// A string value without escapes: `output` is its text as it stands in the source. False for any other value.
+bool json_value_as_plain_string(const JsonValue& value, Utf8View* output) noexcept;
+// A number as digits and a power of ten: value = (negative ? -mantissa : mantissa) * 10^exponent. The mantissa has every
+// digit of the literal; the exponent counts the fraction digits in and holds the written exponent within +-exponent_limit.
+// The reader has checked the number grammar. The caller applies its own range and the scaling.
+struct JsonDecimal {
+    double mantissa;
+    i32 exponent;
+    bool negative;
+};
+bool json_value_to_decimal(const JsonValue& value, i32 exponent_limit, JsonDecimal* output) noexcept;
 bool json_value_to_u64(const JsonValue& value, u64* output) noexcept;
+// The same for a number that fits 32 bits; `output` stays untouched on failure.
+bool json_value_to_u32(const JsonValue& value, u32* output) noexcept;
 bool json_value_to_bool(const JsonValue& value, bool* output) noexcept;
 
 } // namespace maicord

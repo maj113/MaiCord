@@ -16,9 +16,7 @@ extern "C" const char __ehdr_start[];
 namespace maicord {
 
 #if defined(_WIN32)
-inline HINSTANCE module_instance() noexcept {
-    return reinterpret_cast<HINSTANCE>(&__ImageBase);
-}
+inline HINSTANCE module_instance() noexcept { return reinterpret_cast<HINSTANCE>(&__ImageBase); }
 #endif
 
 // The image containing this translation unit as an opaque module handle: what the account host and the resource

@@ -11,8 +11,7 @@ struct LineWriter {
     char* end;
 
     void put(const char* text) noexcept {
-        for (; *text != 0 && at != end; ++text)
-            *at++ = *text;
+        for (; *text != 0 && at != end; ++text) *at++ = *text;
     }
 };
 
@@ -26,14 +25,10 @@ void put_fixed_decimal(char* output, u32 value, u32 digits) noexcept {
 
 inline char level_letter(LogLevel level) noexcept {
     switch (level) {
-    case LogLevel::trace:
-        return 'T';
-    case LogLevel::info:
-        return 'I';
-    case LogLevel::warning:
-        return 'W';
-    case LogLevel::error:
-        return 'E';
+    case LogLevel::trace: return 'T';
+    case LogLevel::info: return 'I';
+    case LogLevel::warning: return 'W';
+    case LogLevel::error: return 'E';
     }
     return '?';
 }

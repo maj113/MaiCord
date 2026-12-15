@@ -13,7 +13,8 @@
 // page-multiple pieces (zeroed, read and write) and decommitted again (contents dropped, access removed); the
 // whole reservation is released at once. On Windows each function is the VirtualAlloc or VirtualFree call it
 // stands for; elsewhere mmap, mprotect and madvise. Sizes are multiples of the page size and addresses page
-// aligned, as the system requires.
+// aligned, as the system requires; for commits and decommits, a 4 KiB page also on an Android device whose pages are
+// 16 KiB.
 //
 // A reservation is released by its base alone, as VirtualFree(base, 0, MEM_RELEASE) does. munmap needs the length,
 // so on Linux pages_reserve and pages_allocate record each range they return (src/os/linux/pages.cpp) and the
@@ -27,9 +28,6 @@ namespace maicord {
 // one. Null and false when the system refuses.
 void* pages_map(usize bytes, bool committed) noexcept;
 bool pages_unmap(void* base, usize hint_bytes) noexcept;
-// The base of the recorded range that holds `address` (what VirtualQuery reports as AllocationBase), or null when
-// the address is in none. A binary search under the table's lock: for diagnostics and tests, not for hot paths.
-void* pages_range_base(const void* address) noexcept;
 #else
 // The one copy of each page call that the Windows call sites share: it sets the constant arguments and jumps to
 // VirtualAlloc or VirtualFree, so each site is a 5-byte call and the call (a system call) gains only that jump.
@@ -68,10 +66,16 @@ __forceinline void* pages_reserve_no_access(usize bytes) noexcept {
 #endif
 }
 
-// Commits [address, address + bytes) of a reservation.
 __forceinline bool pages_commit(void* address, usize bytes) noexcept {
 #if defined(_WIN32)
     return pages_commit_call(address, bytes) == address;
+#elif defined(__ANDROID__)
+    // An Android device may have 16 KiB pages under callers that commit 4 KiB pieces (the arenas' steps): the whole
+    // pages around the range. The part of a page committed before keeps its contents, and the rest is still zero.
+    const usize page = process_startup().page_size;
+    const usize start = reinterpret_cast<usize>(address) & ~(page - 1);
+    const usize end = align_up(reinterpret_cast<usize>(address) + bytes, page);
+    return !syscall_failed(sys_mprotect(reinterpret_cast<void*>(start), end - start, kProtectRead | kProtectWrite));
 #else
     return !syscall_failed(sys_mprotect(address, bytes, kProtectRead | kProtectWrite));
 #endif
@@ -84,10 +88,13 @@ __forceinline void* pages_commit_at(void* address, usize bytes) noexcept {
 #if defined(_WIN32)
     return pages_commit_call(address, bytes);
 #else
+    // The whole pages around the range, as pages_commit gives on Android: mprotect directly, without rounding twice.
     const usize page = process_startup().page_size;
     const usize start = reinterpret_cast<usize>(address) & ~(page - 1);
-    const usize end = (reinterpret_cast<usize>(address) + bytes + page - 1) & ~(page - 1);
-    return pages_commit(reinterpret_cast<void*>(start), end - start) ? address : nullptr;
+    const usize end = align_up(reinterpret_cast<usize>(address) + bytes, page);
+    return syscall_failed(sys_mprotect(reinterpret_cast<void*>(start), end - start, kProtectRead | kProtectWrite))
+               ? nullptr
+               : address;
 #endif
 }
 
@@ -95,6 +102,20 @@ __forceinline void* pages_commit_at(void* address, usize bytes) noexcept {
 __forceinline bool pages_decommit(void* address, usize bytes) noexcept {
 #if defined(_WIN32)
     return pages_decommit_call(address, bytes) != 0;
+#elif defined(__ANDROID__)
+    // With pages larger than the caller's pieces (see pages_commit) only the whole pages inside the range go back; the
+    // parts of pages at its ends are zeroed, so a later commit still gives zeros there.
+    const usize page = process_startup().page_size;
+    const usize first = reinterpret_cast<usize>(address), last = first + bytes;
+    const usize start = align_up(first, page), end = last & ~(page - 1);
+    if (end <= start) {
+        __builtin_memset(address, 0, bytes);
+        return true;
+    }
+    __builtin_memset(address, 0, start - first);
+    __builtin_memset(reinterpret_cast<void*>(end), 0, last - end);
+    return !syscall_failed(sys_madvise(reinterpret_cast<void*>(start), end - start, kAdviseDontNeed)) &&
+           !syscall_failed(sys_mprotect(reinterpret_cast<void*>(start), end - start, kProtectNone));
 #else
     return !syscall_failed(sys_madvise(address, bytes, kAdviseDontNeed)) &&
            !syscall_failed(sys_mprotect(address, bytes, kProtectNone));
@@ -127,8 +148,7 @@ __forceinline bool pages_release(void* base, usize bytes) noexcept {
 #if defined(_WIN32)
 __forceinline bool system_memory_low() noexcept {
     static HANDLE notification;
-    if (!notification)
-        notification = CreateMemoryResourceNotification(LowMemoryResourceNotification);
+    if (!notification) notification = CreateMemoryResourceNotification(LowMemoryResourceNotification);
     BOOL low = FALSE;
     return notification && QueryMemoryResourceNotification(notification, &low) && low;
 }
@@ -155,11 +175,7 @@ __forceinline void* pages_allocate(usize bytes) noexcept {
 #endif
 }
 
-enum class PageAccess : u8 {
-    none,
-    read,
-    read_write,
-};
+enum class PageAccess : u8 { none, read, read_write };
 
 // Changes the access of committed pages (guard pages for tests and bounds probes).
 __forceinline bool pages_protect(void* address, usize bytes, PageAccess access) noexcept {

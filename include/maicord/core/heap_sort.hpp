@@ -15,17 +15,11 @@ void heap_sort_sift_down(Value* values, u32 root, u32 count,
                          const Less& less) noexcept {
     for (;;) {
         const u32 left = root * 2u + 1u;
-        if (left >= count) {
-            return;
-        }
+        if (left >= count) return;
         u32 greater = left;
         const u32 right = left + 1u;
-        if (right < count && less(values[left], values[right])) {
-            greater = right;
-        }
-        if (!less(values[root], values[greater])) {
-            return;
-        }
+        if (right < count && less(values[left], values[right])) greater = right;
+        if (!less(values[root], values[greater])) return;
         const Value temporary = values[root];
         values[root] = values[greater];
         values[greater] = temporary;
@@ -35,9 +29,7 @@ void heap_sort_sift_down(Value* values, u32 root, u32 count,
 
 template <typename Value, typename Less>
 void heap_sort(Value* values, u32 count, const Less& less) noexcept {
-    for (u32 root = count / 2; root != 0; --root) {
-        heap_sort_sift_down(values, root - 1, count, less);
-    }
+    for (u32 root = count / 2; root != 0; --root) heap_sort_sift_down(values, root - 1, count, less);
     for (u32 end = count; end > 1; --end) {
         const Value temporary = values[0];
         values[0] = values[end - 1];
@@ -49,7 +41,6 @@ void heap_sort(Value* values, u32 count, const Less& less) noexcept {
 // `less(context, left, right)` on two elements of the sorted array.
 using HeapSortLess = bool (*)(const void* context, const void* left, const void* right) noexcept;
 
-// Exchanges two `size`-byte elements.
 __forceinline void heap_sort_exchange(u8* left, u8* right, u32 size) noexcept {
     if (size == 8) {
         u64 a, b;
@@ -88,21 +79,18 @@ __declspec(noinline) inline void heap_sort_core(void* data, u32 count, u32 size,
     const usize stride = size;
     u32 root = count / 2, end = count;
     while (end > 1) {
-        if (root)
-            --root;
+        if (root) --root;
         else {
             --end;
             heap_sort_exchange(values, values + end * stride, size);
         }
         for (u32 at = root;;) {
             const u32 left = at * 2u + 1u;
-            if (left >= end)
-                break;
+            if (left >= end) break;
             u32 greater = left;
             if (left + 1u < end && less(context, values + left * stride, values + (left + 1u) * stride))
                 greater = left + 1u;
-            if (!less(context, values + at * stride, values + greater * stride))
-                break;
+            if (!less(context, values + at * stride, values + greater * stride)) break;
             heap_sort_exchange(values + at * stride, values + greater * stride, size);
             at = greater;
         }

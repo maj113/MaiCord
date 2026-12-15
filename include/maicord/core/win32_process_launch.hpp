@@ -9,6 +9,9 @@
 #include <Windows.h>
 #endif
 
+// <WinBase.h>
+#define STARTF_USESTDHANDLES 0x00000100
+
 MAICORD_SYS_TYPES_BEGIN
 // <processthreadsapi.h>
 struct _PROCESS_INFORMATION {

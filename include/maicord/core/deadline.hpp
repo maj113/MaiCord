@@ -19,15 +19,11 @@ constexpr u64 earliest_deadline(u64 first, u64 second) noexcept {
     return minimum(first - 1, second - 1) + 1;
 }
 
-constexpr bool deadline_due(u64 now, u64 deadline) noexcept {
-    return deadline != 0 && now >= deadline;
-}
+constexpr bool deadline_due(u64 now, u64 deadline) noexcept { return deadline != 0 && now >= deadline; }
 
 constexpr u32 wait_milliseconds_until(u64 now, u64 deadline,
                                       u32 maximum_wait = kFiniteWaitMaximumMilliseconds) noexcept {
-    if (deadline <= now) {
-        return 0;
-    }
+    if (deadline <= now) return 0;
     const u64 remaining = deadline - now;
     return remaining > maximum_wait ? maximum_wait : static_cast<u32>(remaining);
 }

@@ -14,8 +14,7 @@ namespace mailbox_release_test {
 using namespace maicord;
 void spsc_mailbox_store(volatile Atomic32* sequence, Atomic32 value) noexcept {
     *sequence = value;
-    if (after_release)
-        after_release(sequence);
+    if (after_release) after_release(sequence);
 }
 } // namespace mailbox_release_test
 #define maicord mailbox_release_test
@@ -26,8 +25,7 @@ namespace {
 mailbox_release_test::SpscMailbox<maicord::u32, 2, 32> mailbox{};
 bool reused;
 void reuse(volatile maicord::Atomic32* address) noexcept {
-    if (address != &mailbox.read_sequence)
-        return;
+    if (address != &mailbox.read_sequence) return;
     after_release = nullptr;
     const maicord::u8 replacement[7]{9, 8, 7, 6, 5, 4, 3};
     reused = mailbox_release_test::spsc_mailbox_push(&mailbox, 3u, {replacement, 7}).ok();

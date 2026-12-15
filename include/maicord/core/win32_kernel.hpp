@@ -36,7 +36,6 @@
 #define InterlockedIncrement64 _InterlockedIncrement64
 #define InterlockedAdd64 _InlineInterlockedAdd64
 #define InterlockedExchange64 _InterlockedExchange64
-#define InterlockedExchangeAdd64 _InterlockedExchangeAdd64
 #define InterlockedCompareExchange64 _InterlockedCompareExchange64
 #define InterlockedExchangePointer _InterlockedExchangePointer
 #define InterlockedCompareExchangePointer _InterlockedCompareExchangePointer
@@ -53,8 +52,6 @@
 #define THREAD_GET_CONTEXT (0x0008)
 #define THREAD_QUERY_INFORMATION (0x0040)
 #define THREAD_BASE_PRIORITY_LOWRT 15
-#define QUOTA_LIMITS_HARDWS_MIN_DISABLE 0x00000002
-#define QUOTA_LIMITS_HARDWS_MAX_ENABLE 0x00000004
 #define TIMER_QUERY_STATE 0x0001
 #define TIMER_MODIFY_STATE 0x0002
 #define TIMER_ALL_ACCESS (STANDARD_RIGHTS_REQUIRED|SYNCHRONIZE| TIMER_QUERY_STATE|TIMER_MODIFY_STATE)
@@ -73,6 +70,7 @@
 #define MEM_PRIVATE 0x00020000
 #define MEM_MAPPED 0x00040000
 #define MEM_IMAGE 0x01000000
+#define FILE_LIST_DIRECTORY ( 0x0001 )
 #define FILE_APPEND_DATA ( 0x0004 )
 #define FILE_READ_ATTRIBUTES ( 0x0080 )
 #define FILE_WRITE_ATTRIBUTES ( 0x0100 )
@@ -375,9 +373,7 @@ struct _SYSTEM_INFO {
 typedef _SYSTEM_INFO SYSTEM_INFO;
 typedef _SYSTEM_INFO* LPSYSTEM_INFO;
 // <memoryapi.h>
-enum _MEMORY_RESOURCE_NOTIFICATION_TYPE {
-    LowMemoryResourceNotification,
-};
+enum _MEMORY_RESOURCE_NOTIFICATION_TYPE { LowMemoryResourceNotification };
 typedef _MEMORY_RESOURCE_NOTIFICATION_TYPE MEMORY_RESOURCE_NOTIFICATION_TYPE;
 // <winbase.h>
 struct _FILE_DISPOSITION_INFO {
@@ -550,12 +546,6 @@ extern "C" __declspec(dllimport) HANDLE WINAPI OpenFileMappingW(DWORD dwDesiredA
 extern "C" __declspec(dllimport) LPVOID WINAPI MapViewOfFile(HANDLE hFileMappingObject, DWORD dwDesiredAccess,
     DWORD dwFileOffsetHigh, DWORD dwFileOffsetLow, SIZE_T dwNumberOfBytesToMap);
 extern "C" __declspec(dllimport) BOOL WINAPI UnmapViewOfFile(LPCVOID lpBaseAddress);
-extern "C" __declspec(dllimport) BOOL WINAPI GetProcessWorkingSetSizeEx(HANDLE hProcess,
-    PSIZE_T lpMinimumWorkingSetSize, PSIZE_T lpMaximumWorkingSetSize, PDWORD Flags);
-extern "C" __declspec(dllimport) BOOL WINAPI SetProcessWorkingSetSizeEx(HANDLE hProcess,
-    SIZE_T dwMinimumWorkingSetSize, SIZE_T dwMaximumWorkingSetSize, DWORD Flags);
-extern "C" __declspec(dllimport) BOOL WINAPI VirtualLock(LPVOID lpAddress, SIZE_T dwSize);
-extern "C" __declspec(dllimport) BOOL WINAPI VirtualUnlock(LPVOID lpAddress, SIZE_T dwSize);
 extern "C" __declspec(dllimport) HANDLE WINAPI CreateMemoryResourceNotification(MEMORY_RESOURCE_NOTIFICATION_TYPE NotificationType);
 extern "C" __declspec(dllimport) BOOL WINAPI QueryMemoryResourceNotification(HANDLE ResourceNotificationHandle,
     PBOOL ResourceState);
@@ -677,17 +667,12 @@ RtlSecureZeroMemory(
 namespace maicord {
 
 // Records these functions fill: the SDK's layout and member names.
-
-// LARGE_INTEGER.
 struct Win32LargeInteger {
     LONGLONG QuadPart;
 
-    LARGE_INTEGER* native() noexcept {
-        return reinterpret_cast<LARGE_INTEGER*>(this);
-    }
+    LARGE_INTEGER* native() noexcept { return reinterpret_cast<LARGE_INTEGER*>(this); }
 };
 
-// SYSTEM_INFO.
 struct Win32SystemInfo {
     DWORD dwOemId;
     DWORD dwPageSize;
@@ -700,12 +685,9 @@ struct Win32SystemInfo {
     WORD wProcessorLevel;
     WORD wProcessorRevision;
 
-    SYSTEM_INFO* native() noexcept {
-        return reinterpret_cast<SYSTEM_INFO*>(this);
-    }
+    SYSTEM_INFO* native() noexcept { return reinterpret_cast<SYSTEM_INFO*>(this); }
 };
 
-// MEMORY_BASIC_INFORMATION.
 struct Win32MemoryInformation {
     void* BaseAddress;
     void* AllocationBase;

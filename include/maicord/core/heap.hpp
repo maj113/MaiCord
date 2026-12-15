@@ -4,6 +4,8 @@
 #if defined(_WIN32)
 #include "maicord/core/win32_kernel.hpp"
 #include "maicord/core/win32_process.hpp"
+#elif defined(__ANDROID__)
+#include "maicord/sys/android/bionic.hpp"
 #else
 #include "maicord/sys/linux/libc.hpp"
 #endif
@@ -38,9 +40,11 @@ __forceinline void heap_free(void* block) noexcept {
 // itself), so the Windows call is nothing. musl has no malloc_trim (its allocator returns memory on free), so the call
 // is skipped where the symbol did not resolve.
 __forceinline void heap_trim() noexcept {
-#if !defined(_WIN32)
-    if (malloc_trim)
-        malloc_trim(0);
+#if defined(__ANDROID__)
+    // Bionic's counterpart of malloc_trim (which it does not have): the pages of free blocks go back.
+    mallopt(kMallocPurge, 0);
+#elif !defined(_WIN32)
+    if (malloc_trim) malloc_trim(0);
 #endif
 }
 

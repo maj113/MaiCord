@@ -2,7 +2,7 @@
 // imports, as the linker's thunks call it: ws2_32 imports by ordinal and by
 // name, ole32 exports that forward through an API set to combase, and first
 // calls racing on one import from several threads.
-#include "../support/test_output.hpp"
+#include "../support/test_check.hpp"
 
 #include "maicord/core/module.hpp"
 #include "maicord/core/win32_image.hpp"
@@ -12,14 +12,8 @@
 
 namespace maicord::delay_load_helper_test {
 namespace {
-u32 failures{};
-void check(bool passed, const char* label) noexcept {
-    test_check(&failures, passed, label);
-}
 
-const u8* image() noexcept {
-    return reinterpret_cast<const u8*>(&__ImageBase);
-}
+const u8* image() noexcept { return reinterpret_cast<const u8*>(&__ImageBase); }
 const IMAGE_NT_HEADERS64* headers() noexcept {
     return reinterpret_cast<const IMAGE_NT_HEADERS64*>(image() + __ImageBase.e_lfanew);
 }
@@ -27,9 +21,7 @@ bool in_image(u64 address) noexcept {
     return address - reinterpret_cast<u64>(image()) < headers()->OptionalHeader.SizeOfImage;
 }
 
-char lower(char c) noexcept {
-    return c >= 'A' && c <= 'Z' ? static_cast<char>(c + 32) : c;
-}
+char lower(char c) noexcept { return c >= 'A' && c <= 'Z' ? static_cast<char>(c + 32) : c; }
 bool same_name(const char* a, const char* b) noexcept {
     for (; *a && lower(*a) == lower(*b); ++a, ++b) {
     }
@@ -38,12 +30,10 @@ bool same_name(const char* a, const char* b) noexcept {
 
 const IMAGE_DELAYLOAD_DESCRIPTOR* descriptor(const char* dll) noexcept {
     const auto& directory = headers()->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_DELAY_IMPORT];
-    if (!directory.VirtualAddress)
-        return nullptr;
+    if (!directory.VirtualAddress) return nullptr;
     for (auto* entry = reinterpret_cast<const IMAGE_DELAYLOAD_DESCRIPTOR*>(image() + directory.VirtualAddress);
          entry->DllNameRVA; ++entry)
-        if (same_name(reinterpret_cast<const char*>(image() + entry->DllNameRVA), dll))
-            return entry;
+        if (same_name(reinterpret_cast<const char*>(image() + entry->DllNameRVA), dll)) return entry;
     return nullptr;
 }
 HMODULE recorded_module(const IMAGE_DELAYLOAD_DESCRIPTOR* entry) noexcept {
@@ -64,9 +54,7 @@ const volatile u64* slot(const IMAGE_DELAYLOAD_DESCRIPTOR* entry, const char* pr
     }
     return nullptr;
 }
-const char* ordinal(u16 value) noexcept {
-    return reinterpret_cast<const char*>(static_cast<u64>(value));
-}
+const char* ordinal(u16 value) noexcept { return reinterpret_cast<const char*>(static_cast<u64>(value)); }
 u64 export_address(const wchar_t* dll, const char* procedure) noexcept {
     const HMODULE module = GetModuleHandleW(dll);
     return module ? reinterpret_cast<u64>(GetProcAddress(module, procedure)) : 0;
@@ -86,15 +74,13 @@ void test_helper() noexcept {
     const IMAGE_DELAYLOAD_DESCRIPTOR* ws2 = descriptor("ws2_32.dll");
     const IMAGE_DELAYLOAD_DESCRIPTOR* ole = descriptor("ole32.dll");
     check(ws2 && ole, "ws2_32 and ole32 are delay-loaded");
-    if (!ws2 || !ole)
-        return;
+    if (!ws2 || !ole) return;
     const volatile u64* by_ordinal = slot(ws2, ordinal(9));      // htons
     const volatile u64* by_name = slot(ws2, "InetPtonW");
     const volatile u64* raced = slot(ws2, ordinal(15));          // ntohs
     const volatile u64* forwarded = slot(ole, "CoTaskMemAlloc"); // api-ms-win-core-com-l1-1-0
     check(by_ordinal && by_name && raced && forwarded, "the imports have delay-load slots");
-    if (!by_ordinal || !by_name || !raced || !forwarded)
-        return;
+    if (!by_ordinal || !by_name || !raced || !forwarded) return;
     check(!recorded_module(ws2) && !recorded_module(ole), "no delay-loaded DLL is recorded before its first call");
     check(in_image(*by_ordinal) && in_image(*by_name) && in_image(*raced) && in_image(*forwarded),
           "unresolved slots point at the image's thunks");
@@ -118,18 +104,14 @@ void test_helper() noexcept {
         started += threads[i] != nullptr;
     }
     check(g_start && started == kRacers, "the racing threads start");
-    if (g_start)
-        SetEvent(g_start);
-    if (started)
-        WaitForMultipleObjects(started, threads, TRUE, INFINITE);
+    if (g_start) SetEvent(g_start);
+    if (started) WaitForMultipleObjects(started, threads, TRUE, INFINITE);
     u32 correct = 0;
     for (u32 i = 0; i < kRacers; ++i) {
         correct += g_swapped[i] == 0x1234;
-        if (threads[i])
-            CloseHandle(threads[i]);
+        if (threads[i]) CloseHandle(threads[i]);
     }
-    if (g_start)
-        CloseHandle(g_start);
+    if (g_start) CloseHandle(g_start);
     check(correct == kRacers, "every racing first call returns its result");
     check(*raced == export_address(L"ws2_32.dll", ordinal(15)), "the raced slot holds the export");
 
@@ -146,5 +128,5 @@ void test_helper() noexcept {
 extern "C" __declspec(noreturn) void WINAPI maicord_delay_load_helper_entry() noexcept {
     using namespace maicord::delay_load_helper_test;
     test_helper();
-    maicord::test_exit(failures, "delay load helper");
+    maicord::test_exit(maicord::g_failures, "delay load helper");
 }

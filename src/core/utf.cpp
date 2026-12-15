@@ -5,14 +5,10 @@
 
 namespace maicord {
 Utf8DecodeResult utf8_decode_one(const char* input, u32 available) noexcept {
-    if (!input || available == 0) {
-        return Utf8DecodeResult{0, 0, false};
-    }
+    if (!input || available == 0) return Utf8DecodeResult{0, 0, false};
 
     const u8 first = static_cast<u8>(input[0]);
-    if (first <= 0x7Fu) {
-        return Utf8DecodeResult{first, 1, true};
-    }
+    if (first <= 0x7Fu) return Utf8DecodeResult{first, 1, true};
 
     u32 codepoint = 0;
     u32 minimum_codepoint = 0;
@@ -33,30 +29,23 @@ Utf8DecodeResult utf8_decode_one(const char* input, u32 available) noexcept {
         return Utf8DecodeResult{0, 1, false};
     }
 
-    if (available < width) {
-        return Utf8DecodeResult{0, 1, false};
-    }
+    if (available < width) return Utf8DecodeResult{0, 1, false};
     for (u8 index = 1; index < width; ++index) {
         const u8 continuation = static_cast<u8>(input[index]);
-        if ((continuation & 0xC0u) != 0x80u) {
-            return Utf8DecodeResult{0, 1, false};
-        }
+        if ((continuation & 0xC0u) != 0x80u) return Utf8DecodeResult{0, 1, false};
         codepoint = (codepoint << 6) | (continuation & 0x3Fu);
     }
 
     if (codepoint < minimum_codepoint || codepoint > 0x10FFFFu ||
-        (codepoint >= 0xD800u && codepoint <= 0xDFFFu)) {
+        (codepoint >= 0xD800u && codepoint <= 0xDFFFu))
         return Utf8DecodeResult{0, 1, false};
-    }
     return Utf8DecodeResult{codepoint, width, true};
 }
 
 Utf8Validation utf8_validate(const Utf8View& input) noexcept {
     // An empty string returns before the loop saves its registers.
-    if (!input.bytes)
-        return Utf8Validation{0, true};
-    if (!input.data)
-        return Utf8Validation{0, false};
+    if (!input.bytes) return Utf8Validation{0, true};
+    if (!input.data) return Utf8Validation{0, false};
 
     // The scalars are the bytes less the continuation bytes, so an ASCII run moves only the offset.
     u32 offset = 0;
@@ -85,9 +74,7 @@ Utf8Validation utf8_validate(const Utf8View& input) noexcept {
         }
         // The validation needs no scalar: utf8_sequence_width accepts the same sequences as the decoder.
         const u32 width = utf8_sequence_width(at, rest);
-        if (!width) {
-            return Utf8Validation{offset, false};
-        }
+        if (!width) return Utf8Validation{offset, false};
         offset += width;
         continuations += width - 1;
     }
@@ -101,42 +88,38 @@ namespace {
 // emoji modifiers and tags extend whatever precedes them.
 enum class WordClass : u8 { space, line, word, punctuation, han, hiragana, katakana, emoji, extend };
 
-constexpr bool in(u32 value, u32 first, u32 last) noexcept { return value >= first && value <= last; }
+// The class of every code point, as runs in code point order: the first code point of each run and its class. A run
+// ends where the next one starts.
+struct WordRun {
+    u32 first : 28;
+    u32 kind : 4;
+};
 
 WordClass word_class(u32 cp) noexcept {
-    if (cp < 0x80) {
-        if (cp == '\n' || cp == '\r' || cp == 0x0B || cp == 0x0C) return WordClass::line;
-        if (cp == ' ' || cp == '\t') return WordClass::space;
-        if ((cp >= 'a' && cp <= 'z') || (cp >= 'A' && cp <= 'Z') || (cp >= '0' && cp <= '9') || cp == '_')
-            return WordClass::word;
-        return cp < 0x20 || cp == 0x7F ? WordClass::space : WordClass::punctuation;
-    }
-    if (cp == 0x85 || cp == 0x2028 || cp == 0x2029) return WordClass::line;
-    if (cp == 0xA0 || cp == 0x1680 || in(cp, 0x2000, 0x200B) || cp == 0x202F || cp == 0x205F || cp == 0x3000 ||
-        cp == 0xFEFF)
-        return WordClass::space;
-    if (in(cp, 0x0300, 0x036F) || in(cp, 0x1AB0, 0x1AFF) || in(cp, 0x1DC0, 0x1DFF) || in(cp, 0x20D0, 0x20FF) ||
-        cp == 0x200C || cp == 0x200D || in(cp, 0xFE00, 0xFE0F) || in(cp, 0xFE20, 0xFE2F) || in(cp, 0x3099, 0x309A) ||
-        in(cp, 0x1F3FB, 0x1F3FF) || in(cp, 0xE0020, 0xE007F) || in(cp, 0xE0100, 0xE01EF))
-        return WordClass::extend;
-    if (in(cp, 0x3040, 0x309F)) return WordClass::hiragana;
-    if (in(cp, 0x30A0, 0x30FF) || in(cp, 0x31F0, 0x31FF) || in(cp, 0xFF66, 0xFF9F)) return WordClass::katakana;
-    if (in(cp, 0x3400, 0x4DBF) || in(cp, 0x4E00, 0x9FFF) || in(cp, 0xF900, 0xFAFF) || in(cp, 0x20000, 0x3FFFF) ||
-        cp == 0x3005 || cp == 0x3007 || in(cp, 0x3021, 0x3029))
-        return WordClass::han;
-    if (in(cp, 0x1F000, 0x1FAFF) || in(cp, 0x2600, 0x27BF) || in(cp, 0x2B00, 0x2BFF) || cp == 0x00A9 ||
-        cp == 0x00AE || cp == 0x203C || cp == 0x2049 || cp == 0x2122 || cp == 0x2139 || in(cp, 0x2194, 0x21AA) ||
-        in(cp, 0x231A, 0x23FF) || in(cp, 0x25AA, 0x25FE) || cp == 0x3030 || cp == 0x303D || cp == 0x3297 ||
-        cp == 0x3299)
-        return WordClass::emoji;
-    if (in(cp, 0x00A1, 0x00BF) && cp != 0x00AA && cp != 0x00B5 && cp != 0x00BA) return WordClass::punctuation;
-    if (cp == 0x00D7 || cp == 0x00F7 || in(cp, 0x2010, 0x2027) || in(cp, 0x2030, 0x205E) ||
-        in(cp, 0x2070, 0x209F) || in(cp, 0x20A0, 0x20CF) || in(cp, 0x2100, 0x214F) || in(cp, 0x2190, 0x2BFF) ||
-        in(cp, 0x2E00, 0x2E7F) || in(cp, 0x3001, 0x303F) || in(cp, 0xFE10, 0xFE1F) || in(cp, 0xFE30, 0xFE6F) ||
-        in(cp, 0xFF01, 0xFF0F) || in(cp, 0xFF1A, 0xFF20) || in(cp, 0xFF3B, 0xFF40) || in(cp, 0xFF5B, 0xFF65) ||
-        in(cp, 0xFFE0, 0xFFEE))
-        return WordClass::punctuation;
-    return WordClass::word;
+    // WordClass values; G is hiragana.
+    constexpr u32 S = 0, L = 1, W = 2, P = 3, H = 4, G = 5, K = 6, E = 7, X = 8;
+    static constexpr WordRun kRuns[] = {
+        {0x0, S}, {0xA, L}, {0xE, S}, {0x21, P}, {0x30, W}, {0x3A, P}, {0x41, W}, {0x5B, P}, {0x5F, W},
+        {0x60, P}, {0x61, W}, {0x7B, P}, {0x7F, S}, {0x80, W}, {0x85, L}, {0x86, W}, {0xA0, S}, {0xA1, P},
+        {0xA9, E}, {0xAA, W}, {0xAB, P}, {0xAE, E}, {0xAF, P}, {0xB5, W}, {0xB6, P}, {0xBA, W}, {0xBB, P},
+        {0xC0, W}, {0xD7, P}, {0xD8, W}, {0xF7, P}, {0xF8, W}, {0x300, X}, {0x370, W}, {0x1680, S}, {0x1681, W},
+        {0x1AB0, X}, {0x1B00, W}, {0x1DC0, X}, {0x1E00, W}, {0x2000, S}, {0x200C, X}, {0x200E, W}, {0x2010, P},
+        {0x2028, L}, {0x202A, W}, {0x202F, S}, {0x2030, P}, {0x203C, E}, {0x203D, P}, {0x2049, E}, {0x204A, P},
+        {0x205F, S}, {0x2060, W}, {0x2070, P}, {0x20D0, X}, {0x2100, P}, {0x2122, E}, {0x2123, P}, {0x2139, E},
+        {0x213A, P}, {0x2150, W}, {0x2190, P}, {0x2194, E}, {0x21AB, P}, {0x231A, E}, {0x2400, P}, {0x25AA, E},
+        {0x25FF, P}, {0x2600, E}, {0x27C0, P}, {0x2B00, E}, {0x2C00, W}, {0x2E00, P}, {0x2E80, W}, {0x3000, S},
+        {0x3001, P}, {0x3005, H}, {0x3006, P}, {0x3007, H}, {0x3008, P}, {0x3021, H}, {0x302A, P}, {0x3030, E},
+        {0x3031, P}, {0x303D, E}, {0x303E, P}, {0x3040, G}, {0x3099, X}, {0x309B, G}, {0x30A0, K}, {0x3100, W},
+        {0x31F0, K}, {0x3200, W}, {0x3297, E}, {0x3298, W}, {0x3299, E}, {0x329A, W}, {0x3400, H}, {0x4DC0, W},
+        {0x4E00, H}, {0xA000, W}, {0xF900, H}, {0xFB00, W}, {0xFE00, X}, {0xFE10, P}, {0xFE20, X}, {0xFE30, P},
+        {0xFE70, W}, {0xFEFF, S}, {0xFF00, W}, {0xFF01, P}, {0xFF10, W}, {0xFF1A, P}, {0xFF21, W}, {0xFF3B, P},
+        {0xFF41, W}, {0xFF5B, P}, {0xFF66, K}, {0xFFA0, W}, {0xFFE0, P}, {0xFFEF, W}, {0x1F000, E}, {0x1F3FB, X},
+        {0x1F400, E}, {0x1FB00, W}, {0x20000, H}, {0x40000, W}, {0xE0020, X}, {0xE0080, W}, {0xE0100, X},
+        {0xE01F0, W}};
+    const WordRun* run = kRuns;
+    for (u32 count = sizeof(kRuns) / sizeof(WordRun); count > 1; count -= count / 2)
+        if (run[count / 2].first <= cp) run += count / 2;
+    return static_cast<WordClass>(run->kind);
 }
 
 struct WordText {
@@ -251,20 +234,14 @@ bool walk_to_utf16_position(const Utf8View& text, u32 utf16_position, u32* byte_
     u32 utf16_units = 0;
     while (offset < text.bytes && utf16_units < utf16_position) {
         const Utf8DecodeResult decoded = utf8_decode_one(text.data + offset, text.bytes - offset);
-        if (!decoded.valid) {
-            return false;
-        }
+        if (!decoded.valid) return false;
         const u32 width = decoded.codepoint > 0xFFFFu ? 2u : 1u;
-        if (utf16_units + width > utf16_position) {
-            return false;
-        }
+        if (utf16_units + width > utf16_position) return false;
         utf16_units += width;
         offset += decoded.width;
         ++count;
     }
-    if (utf16_units != utf16_position) {
-        return false;
-    }
+    if (utf16_units != utf16_position) return false;
     *byte_offset = offset;
     *codepoints = count;
     return true;
@@ -328,9 +305,7 @@ bool utf8_word_boundary(const Utf8View& text, u32 position, bool forward, u32* b
 #pragma clang attribute pop
 
 u8 utf8_encode(u32 codepoint, char output[4]) noexcept {
-    if (codepoint > 0x10FFFFu || (codepoint >= 0xD800u && codepoint <= 0xDFFFu)) {
-        return 0;
-    }
+    if (codepoint > 0x10FFFFu || (codepoint >= 0xD800u && codepoint <= 0xDFFFu)) return 0;
     if (codepoint <= 0x7Fu) {
         output[0] = static_cast<char>(codepoint);
         return 1;
@@ -356,17 +331,13 @@ u8 utf8_encode(u32 codepoint, char output[4]) noexcept {
 
 bool utf8_utf16_position_for_byte_offset(const Utf8View& text, u32 byte_offset,
                                          u32* utf16_position) noexcept {
-    if (!utf16_position || byte_offset > text.bytes) {
-        return false;
-    }
+    if (!utf16_position || byte_offset > text.bytes) return false;
     u32 offset = 0;
     u32 utf16_units = 0;
     while (offset < byte_offset) {
         const Utf8DecodeResult decoded =
             utf8_decode_one(text.data + offset, text.bytes - offset);
-        if (!decoded.valid || decoded.width > byte_offset - offset) {
-            return false;
-        }
+        if (!decoded.valid || decoded.width > byte_offset - offset) return false;
         utf16_units += decoded.codepoint > 0xFFFFu ? 2u : 1u;
         offset += decoded.width;
     }
@@ -382,25 +353,18 @@ bool utf8_byte_offset_for_utf16_position(const Utf8View& text, u32 utf16_positio
 
 bool utf8_utf16_position_for_codepoint(const Utf8View& text, u32 codepoint_index,
                                        u32* utf16_position) noexcept {
-    if (!utf16_position) {
-        return false;
-    }
     u32 offset = 0;
     u32 codepoints = 0;
     u32 utf16_units = 0;
     while (offset < text.bytes && codepoints < codepoint_index) {
         const Utf8DecodeResult decoded =
             utf8_decode_one(text.data + offset, text.bytes - offset);
-        if (!decoded.valid) {
-            return false;
-        }
+        if (!decoded.valid) return false;
         utf16_units += decoded.codepoint > 0xFFFFu ? 2u : 1u;
         offset += decoded.width;
         ++codepoints;
     }
-    if (codepoints != codepoint_index) {
-        return false;
-    }
+    if (codepoints != codepoint_index) return false;
     *utf16_position = utf16_units;
     return true;
 }
@@ -417,8 +381,7 @@ u32 utf8_utf16_units(const Utf8View& text) noexcept {
 #pragma clang loop vectorize(disable) interleave(disable) unroll(disable)
     for (u32 i = 0; i < text.bytes; ++i) {
         const u8 byte = static_cast<u8>(text.data[i]);
-        if ((byte & 0xC0) != 0x80)
-            units += byte >= 0xF0 ? 2 : 1;
+        if ((byte & 0xC0) != 0x80) units += byte >= 0xF0 ? 2 : 1;
     }
     return units;
 }

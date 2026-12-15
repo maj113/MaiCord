@@ -77,9 +77,7 @@ JsonScanResult scan_scalar(Utf8View input, Slice<u32> output) noexcept {
         const u8 value = static_cast<u8>(input.data[offset]);
         const bool quote = value == '"' && (preceding_backslashes & 1u) == 0;
         if (quote) {
-            if (output_count >= output.count) {
-                return JsonScanResult{offset, JsonScanError::output_overflow};
-            }
+            if (output_count >= output.count) return JsonScanResult{offset, JsonScanError::output_overflow};
             output[output_count++] = offset;
             inside_string = !inside_string;
         } else if (inside_string && value < 0x20) {
@@ -87,9 +85,7 @@ JsonScanResult scan_scalar(Utf8View input, Slice<u32> output) noexcept {
         } else if (!inside_string &&
                    (value == '{' || value == '}' || value == '[' || value == ']' || value == ':' ||
                     value == ',')) {
-            if (output_count >= output.count) {
-                return JsonScanResult{offset, JsonScanError::output_overflow};
-            }
+            if (output_count >= output.count) return JsonScanResult{offset, JsonScanError::output_overflow};
             output[output_count++] = offset;
         }
         preceding_backslashes = value == '\\' ? preceding_backslashes + 1 : 0;
@@ -107,13 +103,16 @@ struct ScanState {
 enum class ChunkResult : u8 { ok, overflow, control };
 
 // Eight offsets from the lowest set bits of *bits. An empty mask stores 63 + base: the high bit
-// keeps the scan input nonzero, so there is no branch for "no bit left". The stores are volatile so that
-// the compiler keeps eight scalar stores and does not pack them into vector inserts (larger, more uops).
+// keeps the scan input nonzero, so there is no branch for "no bit left". The empty asm hides each
+// offset from the vectorizer, so the compiler keeps eight scalar stores and does not pack them into
+// vector inserts (larger, more uops). It is not volatile: -fms-volatile makes a volatile store a
+// release store, an stlr on AArch64.
 __forceinline void store_eight(u32* out, u64* bits, u32 base) noexcept {
-    volatile u32* const slots = out;
     u64 rest = *bits;
     for (u32 k = 0; k < 8; ++k) {
-        slots[k] = base + lowest_set_bit(rest | 1ull << 63);
+        u32 offset = base + lowest_set_bit(rest | 1ull << 63);
+        __asm__("" : "+r"(offset));
+        out[k] = offset;
         rest &= rest - 1;
     }
     *bits = rest;
@@ -167,16 +166,23 @@ MAICORD_HASWELL __forceinline ChunkResult scan_chunk(const char* chunk, u64 vali
 // Containers shorter than this are cheaper to scan than to look up.
 constexpr u32 kServedMinimumBytes = 256;
 
-// The document json_scan_source_set registered: input, its exact structural index, and the thread that owns it.
-// Only the owner reads the other fields, so another thread's scans never see them half written.
+// The document json_scan_source_set registered: input, its exact structural index, and the thread that owns it. One
+// thread at a time owns it: json_scan_source_set claims it with a compare-exchange from 0 (or from the caller's own
+// id) and writes the other fields only after the claim, and the owner gives it up with a release store of 0. Only the
+// owner reads the other fields, after its own writes. Other threads only compare `owner` with their own id, which
+// they find there only after their own claim.
 struct ScanSource {
     const char* input;
     u32 bytes;
     const u32* index;
     u32 count;
-    volatile u32 owner;
+    u32 owner;
 };
 ScanSource g_source;
+
+inline u32 source_owner() noexcept { return __atomic_load_n(&g_source.owner, __ATOMIC_RELAXED); }
+// The owner's last read of the fields comes before the store, so the next claim's writes come after it.
+inline void release_source() noexcept { __atomic_store_n(&g_source.owner, 0u, __ATOMIC_RELEASE); }
 
 u32 first_at_or_after(const u32* index, u32 count, u32 value) noexcept {
     u32 first = 0, last = count;
@@ -199,7 +205,7 @@ bool serve_from_source(const Utf8View& input, const Slice<u32>& output, JsonScan
     const auto out = reinterpret_cast<usize>(output.data), index = reinterpret_cast<usize>(g_source.index);
     if (out < index + usize{g_source.count} * 4 && index < out + usize{output.count} * 4) {
         // The scan would overwrite the index: it stops being a source.
-        g_source.owner = 0;
+        release_source();
         return false;
     }
     const u32 begin = static_cast<u32>(at - base), end = begin + input.bytes;
@@ -209,8 +215,7 @@ bool serve_from_source(const Utf8View& input, const Slice<u32>& output, JsonScan
         return false;
     const u32 count = last - first;
     const u32 stored = count < output.count ? count : output.count;
-    for (u32 i = 0; i < stored; ++i)
-        output.data[i] = g_source.index[first + i] - begin;
+    for (u32 i = 0; i < stored; ++i) output.data[i] = g_source.index[first + i] - begin;
     *result = stored < count ? JsonScanResult{g_source.index[first + stored] - begin, JsonScanError::output_overflow}
                              : JsonScanResult{count, JsonScanError::none};
     return true;
@@ -245,28 +250,31 @@ MAICORD_HASWELL __declspec(noinline) JsonScanResult scan_chunks(const char* data
             return JsonScanResult{error_offset, JsonScanError::output_overflow};
     }
 
-    if (state.inside) {
-        return scan_scalar(input, output);
-    }
+    if (state.inside) return scan_scalar(input, output);
     return JsonScanResult{state.count, JsonScanError::none};
 }
 
 } // namespace
 
 void json_scan_source_set(const Utf8View& input, const ConstSlice<u32>& index) noexcept {
-    g_source.owner = 0;
-    if (!input.data || !index.data || !index.count)
+    const u32 self = current_thread_id();
+    u32 owner = 0;
+    // Another thread's source stays as it is: this thread then scans as if it had registered none.
+    if (!__atomic_compare_exchange_n(&g_source.owner, &owner, self, false, __ATOMIC_ACQUIRE, __ATOMIC_RELAXED) &&
+        owner != self)
         return;
+    if (!input.data || !index.data || !index.count) {
+        release_source();
+        return;
+    }
     g_source.input = input.data;
     g_source.bytes = input.bytes;
     g_source.index = index.data;
     g_source.count = index.count;
-    g_source.owner = current_thread_id();
 }
 
 void json_scan_source_clear() noexcept {
-    if (g_source.owner == current_thread_id())
-        g_source.owner = 0;
+    if (source_owner() == current_thread_id()) release_source();
 }
 
 // 64-byte chunks: quote, backslash, structural and control masks from AVX2
@@ -279,7 +287,8 @@ JsonScanResult json_scan_structurals_avx1(const Utf8View& input_view, const Slic
     const Utf8View input = input_view;
     const Slice<u32> output = output_view;
     JsonScanResult served;
-    if (g_source.owner && input.bytes >= kServedMinimumBytes && g_source.owner == current_thread_id() &&
+    const u32 owner = source_owner();
+    if (owner && input.bytes >= kServedMinimumBytes && owner == current_thread_id() &&
         serve_from_source(input, output, &served))
         return served;
     return scan_chunks(input.data, input.bytes, output.data, output.count);

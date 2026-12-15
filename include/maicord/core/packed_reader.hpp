@@ -9,9 +9,7 @@ namespace maicord {
 // checks lengths. Little endian; a text is its bytes then a NUL, an empty one meaning no text.
 struct PackedReader {
     const u8* at;
-    u32 byte() noexcept {
-        return *at++;
-    }
+    u32 byte() noexcept { return *at++; }
     u32 word() noexcept {
         const u32 value = at[0] | static_cast<u32>(at[1]) << 8;
         at += 2;
@@ -20,8 +18,7 @@ struct PackedReader {
     Utf8View text() noexcept {
         const char* start = reinterpret_cast<const char*>(at);
         u32 bytes = 0;
-        while (at[bytes])
-            ++bytes;
+        while (at[bytes]) ++bytes;
         at += bytes + 1;
         return bytes ? Utf8View{start, bytes} : Utf8View{};
     }

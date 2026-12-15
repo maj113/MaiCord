@@ -12,13 +12,11 @@ struct StableStorage {
     u32 capacity;
     u32 reserved_capacity;
     u32 element_bytes;
-    u32 alignment;
     bool zero_new;
 };
 
 bool stable_storage_initialize(StableStorage* storage, u32 reserved_capacity,
-                               u32 initial_capacity, u32 element_bytes,
-                               u32 alignment, bool zero_new = false) noexcept;
+                               u32 initial_capacity, u32 element_bytes, bool zero_new = false) noexcept;
 bool stable_storage_reserve(StableStorage* storage,
                             u32 required_capacity) noexcept;
 bool stable_storage_grow(StableStorage* storage, u32 required_capacity) noexcept;
@@ -28,9 +26,7 @@ bool stable_storage_shrink(StableStorage* storage, u32 capacity) noexcept;
 void stable_storage_release(StableStorage* storage) noexcept;
 
 template <typename T>
-T* stable_storage_data(StableStorage& storage) noexcept {
-    return reinterpret_cast<T*>(storage.arena.base);
-}
+T* stable_storage_data(StableStorage& storage) noexcept { return reinterpret_cast<T*>(storage.arena.base); }
 
 template <typename T>
 const T* stable_storage_data(const StableStorage& storage) noexcept {

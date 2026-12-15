@@ -45,7 +45,7 @@ struct LogState {
 
 LogState g_log{};
 
-// Caller holds the lock. The local date/time prefix changes once per second.
+// The local date/time prefix changes once per second.
 inline void copy_stamp_locked(char* line, u64 second) noexcept {
     if (g_log.stamp_second != second) {
         const u64 ticks = second * 10'000'000ull;
@@ -53,22 +53,18 @@ inline void copy_stamp_locked(char* line, u64 second) noexcept {
         SYSTEMTIME utc{};
         SYSTEMTIME time{};
         FileTimeToSystemTime(&now, &utc);
-        if (!SystemTimeToTzSpecificLocalTime(nullptr, &utc, &time)) {
-            time = utc;
-        }
+        if (!SystemTimeToTzSpecificLocalTime(nullptr, &utc, &time)) time = utc;
         put_stamp(g_log.stamp, time.wYear, time.wMonth, time.wDay, time.wHour, time.wMinute, time.wSecond);
         g_log.stamp_second = second;
     }
     copy_bytes(line, g_log.stamp, kStampCharacters);
 }
 
-// Caller holds the lock.
 void flush_locked() noexcept {
     if (g_log.buffered != 0 && g_log.file && g_log.file != INVALID_HANDLE_VALUE) {
         DWORD written = 0;
-        if (WriteFile(g_log.file, g_log.buffer, g_log.buffered, &written, nullptr)) {
+        if (WriteFile(g_log.file, g_log.buffer, g_log.buffered, &written, nullptr))
             g_log.file_bytes += written;
-        }
     }
     g_log.buffered = 0;
 }
@@ -83,9 +79,7 @@ void CALLBACK flush_timer_callback(PTP_CALLBACK_INSTANCE, void*, PTP_TIMER) noex
 void write_line(LogLevel level, const char* component, const char* first, const char* second) noexcept {
     const u64 ticks = clock_system_ticks();
     AcquireSRWLockExclusive(&g_log.lock);
-    if (kBufferBytes - g_log.buffered < kLineBytes) {
-        flush_locked();
-    }
+    if (kBufferBytes - g_log.buffered < kLineBytes) flush_locked();
     char* line = g_log.buffer + g_log.buffered;
     copy_stamp_locked(line, ticks / 10'000'000ull);
     line[kStampCharacters] = '.';
@@ -106,9 +100,8 @@ void write_line(LogLevel level, const char* component, const char* first, const 
             if (level >= LogLevel::warning) {
                 flush_locked();
             } else if (!g_log.flush_armed) {
-                if (!g_log.flush_timer) {
+                if (!g_log.flush_timer)
                     g_log.flush_timer = CreateThreadpoolTimer(flush_timer_callback, nullptr, nullptr);
-                }
                 if (g_log.flush_timer) {
                     ULARGE_INTEGER due{};
                     due.QuadPart = static_cast<u64>(kFlushDelay);
@@ -131,9 +124,7 @@ bool log_open() noexcept {
 
     wchar_t path[kPathCapacity]{};
     const DataPathResult built = data_path(path, kPathCapacity, L"logs\\maicord.log", true);
-    if (!built.ok()) {
-        return false;
-    }
+    if (!built.ok()) return false;
     u32 path_length = built.length;
     const u32 directory_length = path_length - 12; // without "\maicord.log"
 
@@ -148,9 +139,7 @@ bool log_open() noexcept {
         CloseHandle(g_log.file);
         g_log.file = INVALID_HANDLE_VALUE;
         wchar_t previous[kPathCapacity]{};
-        for (u32 index = 0; index <= directory_length; ++index) {
-            previous[index] = path[index];
-        }
+        for (u32 index = 0; index <= directory_length; ++index) previous[index] = path[index];
         u32 previous_length = directory_length;
         const bool rotated =
             wide_append(previous, kPathCapacity, &previous_length, L"\\maicord.previous.log") &&
@@ -161,29 +150,22 @@ bool log_open() noexcept {
             // instead of reopening the saturated log.
             path_length = directory_length;
             path[path_length] = 0;
-            if (!wide_append(path, kPathCapacity, &path_length, L"\\maicord.overflow.log")) {
-                return false;
-            }
+            if (!wide_append(path, kPathCapacity, &path_length, L"\\maicord.overflow.log")) return false;
         }
         g_log.file =
             CreateFileW(path, FILE_APPEND_DATA, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
                         nullptr, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
         size.QuadPart = 0;
-        if (g_log.file != INVALID_HANDLE_VALUE)
-            GetFileSizeEx(g_log.file, &size);
+        if (g_log.file != INVALID_HANDLE_VALUE) GetFileSizeEx(g_log.file, &size);
     }
-    if (size.QuadPart > 0)
-        g_log.file_bytes = static_cast<u64>(size.QuadPart);
+    if (size.QuadPart > 0) g_log.file_bytes = static_cast<u64>(size.QuadPart);
     return g_log.file != INVALID_HANDLE_VALUE;
 }
 
 void log_close() noexcept {
     AcquireSRWLockExclusive(&g_log.lock);
     flush_locked();
-    if (g_log.file && g_log.file != INVALID_HANDLE_VALUE) {
-        FlushFileBuffers(g_log.file);
-        CloseHandle(g_log.file);
-    }
+    if (g_log.file && g_log.file != INVALID_HANDLE_VALUE) CloseHandle(g_log.file);
     g_log.file = INVALID_HANDLE_VALUE;
     g_log.file_bytes = 0;
     PTP_TIMER timer = g_log.flush_timer;
