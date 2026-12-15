@@ -2,6 +2,9 @@
 #include "maicord/app/packages/link.hpp"
 #include "maicord/core/win32_types.hpp"
 #include "maicord/platform/window/dropped_files.hpp"
+#if defined(__ANDROID__)
+#include "maicord/platform/desktop/upload_source.hpp"
+#endif
 #include "maicord/app/packages/mcfx.hpp"
 #include "maicord/app/settings/client_theme_document.hpp"
 #include "../effects/effects.hpp"
@@ -74,6 +77,10 @@ struct PackageStatus {
 // file). Fetching is capped at 1.5 MiB (64 KiB for a theme), https only, never off the host.
 bool application_packages_begin_link(Utf8View url) noexcept;
 bool application_packages_begin_file(ConstSlice<wchar_t> path) noexcept;
+#if defined(__ANDROID__)
+// The same for an Android choice, which has no path: the package read from the picker's upload source.
+bool application_packages_begin_source(UploadSource content) noexcept;
+#endif
 PackageStatus application_packages_status() noexcept;
 const PackageCard* application_packages_card() noexcept;
 // Starts a live preview of the candidate: an effect becomes the window background at the Low budget; a theme

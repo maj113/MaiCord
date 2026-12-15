@@ -391,6 +391,26 @@ bool application_packages_begin_file(ConstSlice<wchar_t> path) noexcept {
     return s.phase == PackagePhase::ready;
 }
 
+#if defined(__ANDROID__)
+bool application_packages_begin_source(UploadSource content) noexcept {
+    if (!upload_source_valid(content) || !start_session()) return false;
+    auto& s = g.session;
+    s.link = {};
+    if (content.bytes > kMcfxMaximumBytes) {
+        set_failed(PackageError::too_large);
+        return false;
+    }
+    if (!upload_source_read_all(content, {s.candidate->file, static_cast<u32>(content.bytes)})) {
+        set_failed(PackageError::bad_file);
+        return false;
+    }
+    s.size = static_cast<u32>(content.bytes);
+    s.phase = PackagePhase::working;
+    finish_load(sniff(s.candidate->file, s.size));
+    return s.phase == PackagePhase::ready;
+}
+#endif
+
 PackageStatus application_packages_status() noexcept {
     const auto& s = g.session;
     return {s.phase, s.error, s.revision};

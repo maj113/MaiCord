@@ -295,7 +295,7 @@ Avatar and Profile Banner open the documents picker. The editor reads the chosen
 the composer's attachments do (Android gives no path), and opens Edit Image on it. Add a Server's icon and Server
 Settings' images and files read their choice the same way (`application_image_source_read`). Import theme imports
 its choice from the source on the theme worker (`client_theme_io_submit_import_source`), and the installed copy takes
-its display name.
+its display name. The store's Open file reads its package from the source (`application_packages_begin_source`).
 The profile editor's dialogs (Edit Image, Change Avatar Decoration, Change Profile Effect, Change Nameplate) are pages
 of their own (`UiProfileDialogContent::page`): the window clear of the system bars, with no scrim or corner, 48 dp
 buttons, a 48 dp close and zoom slider band. Each takes every gesture while it shows (`form_gesture`): a tap is its

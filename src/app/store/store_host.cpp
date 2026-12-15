@@ -595,10 +595,15 @@ void poll_picker() noexcept {
     const auto status = native_file_picker_status(&g->picker);
     if (status.phase != NativeFilePickerPhase::complete) return;
     if (status.ok() && status.count) {
+#if defined(__ANDROID__)
+        // An Android choice has no path: the package reads the picker's upload source (Android loads no plugins).
+        application_packages_begin_source(native_file_picker_source(&g->picker, 0));
+#else
         const auto path = native_file_picker_path(&g->picker, 0);
         if (g->pick_for == 1 && (kUiPlugins && page().kind == CatalogKind::plugin))
             application_catalog_sideload(path);
         else application_packages_begin_file(path);
+#endif
         page().link_dialog = false;
     }
     native_file_picker_release(&g->picker, 0);
