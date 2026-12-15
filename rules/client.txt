@@ -2,16 +2,41 @@
 # MaiCord: linux.txt), the identity stamp, the source rules and the runtime assets of both.
 # The release identity: the updater's publisher and key and the plugin catalog's keys (environment variables override
 # them, as the release workflow does; -NoUpdater empties the updater's), the installed version and commit from
-# tools/release/maicord_release.py identity (MAICORD_UPDATE_VERSION and MAICORD_UPDATE_COMMIT override them).
-set update_repository maj113/MaiCord
-set update_public_key
+# tools/release/maicord_release.py identity (MAICORD_UPDATE_VERSION and MAICORD_UPDATE_COMMIT override them; without
+# either the version is ${project_version} and the updater is off). ${identity_number} is the version's number (the
+# APK's versionCode), ${identity_version} the version, ${identity_commit} the commit (or no word).
+environment update_repository MAICORD_UPDATE_REPOSITORY maj113/MaiCord
+environment update_public_key MAICORD_UPDATE_PUBLIC_KEY
     046d75f38397386d109c1b090e60fe720bf12e84ee1579e39fca81fd33bc65330129a46073d9555a6d9141ce090e114e7da3389d9c37b9fcedaf3eb9ef26301f44
-set catalog_repository maj113/MaiCord-plugins
-set catalog_public_key
+environment catalog_repository MAICORD_PLUGIN_CATALOG_REPOSITORY maj113/MaiCord-plugins
+environment catalog_public_key MAICORD_PLUGIN_CATALOG_PUBLIC_KEY
     04997fc924ff9cf99c686663f870d003a5898559a319abffa57dd9816b62b94ed487c2cc013bd3ed30c2486a6fd4c5e38a2a30245079ec249b208cef276edc874a
-set catalog_next_public_key
+environment catalog_next_public_key MAICORD_PLUGIN_CATALOG_NEXT_PUBLIC_KEY
     0482c655b56792ca3193d742aa145e6f25093f771c0dc003ecaa763217ed25b2ecf22b1308d44e7b4dfe6b2fdd4e6831f589bfb9adda811e47c4e30b5c3a5885da
-identity
+environment identity_version MAICORD_UPDATE_VERSION
+environment identity_commit MAICORD_UPDATE_COMMIT
+identity ${python} -B tools/release/maicord_release.py identity --repository .
+if no_updater
+set update_repository
+set update_public_key
+end
+if no_identity
+set update_repository
+set update_public_key
+end
+# Linux: whether the release channels carry the Linux packages (MAICORD_LINUX_RELEASES=true). Android: only an APK
+# signed with the release key whose certificate MAICORD_UPDATE_ANDROID_CERTIFICATE names updates itself.
+set linux_updates 0
+if MAICORD_LINUX_RELEASES=true
+set linux_updates 1
+end
+environment android_certificate MAICORD_UPDATE_ANDROID_CERTIFICATE
+set update_defines "MAICORD_UPDATE_REPOSITORY=\"${update_repository}\""
+    "MAICORD_UPDATE_PUBLIC_KEY=\"${update_public_key}\"" linux:MAICORD_LINUX_UPDATES_PUBLISHED=${linux_updates}
+    "android:MAICORD_UPDATE_ANDROID_CERTIFICATE=\"${android_certificate}\""
+set catalog_defines "MAICORD_PLUGIN_CATALOG_REPOSITORY=\"${catalog_repository}\""
+    "MAICORD_PLUGIN_CATALOG_PUBLIC_KEY=\"${catalog_public_key}\""
+    "MAICORD_PLUGIN_CATALOG_NEXT_PUBLIC_KEY=\"${catalog_next_public_key}\""
 options DEFINES ${update_defines} FILES src/app/update/entry.cpp
 options DEFINES ${catalog_defines} FILES src/app/plugins/catalog_app.cpp
 # The runtime of every image: the memory functions (Intel-syntax assembly), first in each link so that link-time code
@@ -106,8 +131,8 @@ program MaiCord WIN32 ${client_sources} ENTRY maicord_entry OBJECTS maicord_runt
     # The resources merge into .rdata; an 80-byte DOS stub keeps the headers of the four sections in one 512-byte
     # sector. LTO code generation stays in one partition (lld's default): with the machine outliner, one partition links
     # 28 KB smaller than three. The link waits for the source rules (below).
-    LINK config/maicord.rc ${tree}/notification_sounds.rc /MAP:${map} /DELAYLOAD:${delay_loads}
-        /STUB:${source}/config/dos_stub.bin /MERGE:.rsrc=.rdata @${tree}/source_rules.stamp
+    LINK config/maicord.rc ${tree}/notification_sounds.rc -Map=${map} --delayload=${delay_loads}
+        --dos-stub=${source}/config/dos_stub.bin --merge=.rsrc=.rdata @${tree}/source_rules.stamp
     LIBS ${client_libs}
 # The image audit (tools/audit_image.py) after every link: no test hooks in a shipping client, no C or C++ runtime, no
 # debug data, the mitigations, these exact import sets and the .data budget. A failed audit fails the link step.
@@ -124,16 +149,16 @@ options DEFINES startup_probe:MAICORD_STARTUP_PROBE=1 FILES src/app/shell/main.c
 # stacks through the probe's map.
 program MaiCordPerfAccount SHARED tools/perf/ perf_account perf_account_fixture ENTRY maicord_perf_account_entry
     OBJECTS maicord_runtime LINK
-    /EXPORT:maicord_account_get_api /EXPORT:maicord_perf_account_control /EXPORT:maicord_perf_account_counters LIBS
+    --export=maicord_account_get_api --export=maicord_perf_account_control --export=maicord_perf_account_counters LIBS
     maicord_core maicord_platform maicord_protocol maicord_app_core maicord_model kernel32 crypt32
 program MaiCordPerfProbe WIN32 ${client_sources} tools/perf/ perf_probe perf_probe_hooks perf_probe_report perf_startup
     perf_owners perf_account_load tests/support/ account_module_fake INCLUDES src/app DEFINES MAICORD_PERF_PROBE=1 ENTRY
     maicord_entry OBJECTS maicord_runtime LINK config/maicord.rc ${tree}/notification_sounds.rc
-    /MAP:${out}/MaiCordPerfProbe.map /DELAYLOAD:${delay_loads} LIBS ${client_libs}
+    -Map=${out}/MaiCordPerfProbe.map --delayload=${delay_loads} LIBS ${client_libs}
 end
 # The version and the commit, written into the linked client: a new commit relinks nothing.
 set client windows:${out}/MaiCord.exe linux:${out}/MaiCord android:${out}/libmaicord.so
-generate ${tree}/identity.stamp FROM ${client} RUN =stamp_identity $in ${update_number} ${update_commit} $out
+generate ${tree}/identity.stamp FROM ${client} RUN =stamp_identity $in ${identity_number} ${identity_commit} $out
 # The source rules that need no build (tools/check_source_rules.py: the GLSL twins of the HLSL shaders, the constant
 # buffer layouts, the example theme); its depfile lists what it read.
 generate ${tree}/source_rules.stamp FROM tools/check_source_rules.py DEPFILE ${tree}/source_rules.stamp.d RUN ${python}

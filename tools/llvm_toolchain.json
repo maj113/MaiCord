@@ -1,10 +1,10 @@
 {
-  "repository": "maj113/llvm-pe",
-  "tag": "toolchain-2026.12.13",
-  "asset": "llvm-pe-x86_64-windows.zip",
-  "sha256": "3824cdcc8e96a2c8b250fc6139b0d32e77df4c4fb19f8cbf3b68e42e1c634003",
+  "repository": "maj113/zap",
+  "tag": "zap-2026.12.15",
+  "asset": "zap-x86_64-windows.zip",
+  "sha256": "0e6313c703f16219ace36320c5c93f37d1ce01c7e4245c91eb447ecfce117950",
   "linux": {
-    "asset": "llvm-pe-x86_64-linux.tar.xz",
-    "sha256": "9409d0295d13fb439e57baf46f6d420b45a9b998c04d8cf0a1f45689605c2f19"
+    "asset": "zap-x86_64-linux.tar.xz",
+    "sha256": "54f63bda55e3067f28287aa2d062603cbe2c65240c87484bbd0dbe89df5eba38"
   }
 }

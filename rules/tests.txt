@@ -215,7 +215,7 @@ program MaiCordStartupRecordTests TEST src/app/shell/ startup_record src/core/ l
 program MaiCordTrayClickTests TEST tests/app/shell/ tray_click INCLUDES src/app ENTRY maicord_tray_click_entry LIBS
     maicord_window_null maicord_core kernel32
 program MaiCordDelayLoadHelperTests TEST tests/core/ delay_load_helper ENTRY maicord_delay_load_helper_entry LINK
-    /DELAYLOAD:ws2_32.dll /DELAYLOAD:ole32.dll LIBS maicord_core kernel32 ws2_32 ole32
+    --delayload=ws2_32.dll --delayload=ole32.dll LIBS maicord_core kernel32 ws2_32 ole32
 test MaiCordDelayLoadHelperTests TIMEOUT 5 CASE maicord_delay_load_helper
 test MaiCordPluginTests ENTRY maicord_catalog_index_tests_entry TIMEOUT 10 CASE maicord_catalog_index
 test MaiCordPluginTests ENTRY maicord_catalog_service_tests_entry TIMEOUT 15 CASE maicord_catalog_service

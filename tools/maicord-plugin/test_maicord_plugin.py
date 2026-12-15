@@ -4,7 +4,7 @@
 
 Everything is written to a temporary directory that is removed afterwards; the real %LOCALAPPDATA%\\MaiCord is
 never touched (the dev folders come from MAICORD_PLUGIN_DEV and MAICORD_EFFECT_DEV). Builds need the pinned LLVM
-toolchain (or MAICORD_LLVM_BIN, or clang-cl on PATH) and are skipped, loudly, without one.
+toolchain (or MAICORD_LLVM_BIN, or clang and lld-link on PATH) and are skipped, loudly, without one.
 """
 
 import contextlib
@@ -41,7 +41,7 @@ except core.ToolError as error:
     TOOLCHAIN = None
     print(f"NOTE: no LLVM toolchain ({error}); the build tests are skipped", file=sys.stderr)
 # The DLL tests are the Windows host's: the tool builds for the system it runs on unless told otherwise.
-needs_toolchain = unittest.skipUnless(TOOLCHAIN and os.name == "nt", "no clang-cl and lld-link on Windows")
+needs_toolchain = unittest.skipUnless(TOOLCHAIN and os.name == "nt", "no clang and lld-link on Windows")
 try:
     LINUX_TOOLCHAIN = core.find_linux_toolchain()
 except core.ToolError as error:
@@ -147,7 +147,7 @@ class ToolchainTests(Case):
     def test_fetch_checks_the_hash_and_unpacks(self):
         bundle = self.root / "pin.zip"
         with zipfile.ZipFile(bundle, "w") as archive:
-            archive.writestr("bin/clang-cl.exe", b"a")
+            archive.writestr("bin/clang.exe", b"a")
             archive.writestr("bin/lld-link.exe", b"b")
         digest = hashlib.sha256(bundle.read_bytes()).hexdigest()
         pin = {"repository": "x/y", "tag": "t", "asset": "a.zip", "sha256": digest}

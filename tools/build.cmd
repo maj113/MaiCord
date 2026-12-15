@@ -1,27 +1,40 @@
 @echo off
-rem The build: tools\build.cpp with the rules in rules\. AGENTS.md lists its options (-Test or --test, and so on). The
-rem tool of the tree, else the last one any checkout compiled, finds Visual Studio, the SDK and the toolchain, takes the
-rem build directory's lock and compiles or takes from its cache the tool of this checkout. Without a tool, or without
-rem the pinned toolchain (exit code 100), this script fetches the toolchain of tools\llvm_toolchain.json into
-rem %LOCALAPPDATA%\MaiCord-toolchain\TAG (curl and tar, the SHA-256 checked) and compiles the tool.
+rem The build: the build tool zap-build of the Zap toolchain pinned in tools\llvm_toolchain.json, with the rules in
+rem rules\. AGENTS.md lists its options (-Test or --test, and so on). The tool finds Visual Studio, the SDK and the
+rem toolchain and takes the build directory's lock. This script fetches the pinned toolchain into
+rem %LOCALAPPDATA%\MaiCord-toolchain\TAG when it is missing (curl and tar, the SHA-256 checked). MAICORD_LLVM_BIN (or
+rem -LlvmBin DIR) names another LLVM; one that ships zap-build.exe (a Zap toolchain) also supplies the tool.
 setlocal
 for %%i in ("%~dp0..") do set "checkout=%%~fi"
 set "cache=%LOCALAPPDATA%\MaiCord-toolchain"
-set "tool=%checkout%\..\MaiCord-build\Release\tree\launcher.exe"
-if not exist "%tool%" set "tool=%cache%\build-tool\launcher.exe"
-if not exist "%tool%" goto fetch
-"%tool%" --checkout "%checkout%" %*
-if not errorlevel 100 exit /b %errorlevel%
-:fetch
+set "next="
+for %%a in (%*) do (
+    if defined next set "MAICORD_LLVM_BIN=%%~fa"
+    set "next="
+    if /i "%%~a"=="-LlvmBin" set "next=1"
+    if /i "%%~a"=="--llvm-bin" set "next=1"
+)
+rem An llvm-pe release in MAICORD_LLVM_BIN (it has llvm-lib.exe) ships clang-cl.exe, llvm-lib.exe and lld-link.exe of
+rem MSVC-style options; the build's drivers are those under the names that select their modes: clang.exe and
+rem clang++.exe (GNU style), llvm-ar.exe (llvm-lib.exe), and ld.lld.exe (lld-link.exe: the release carries lld once).
+if not defined MAICORD_LLVM_BIN goto pin
+if not exist "%MAICORD_LLVM_BIN%\llvm-lib.exe" goto own
+set "links=clang:clang-cl clang++:clang-cl llvm-ar:llvm-lib ld.lld:lld-link"
+for %%n in (%links%) do for /f "tokens=1,2 delims=:" %%a in ("%%n") do (
+    if not exist "%MAICORD_LLVM_BIN%\%%a.exe" mklink /h "%MAICORD_LLVM_BIN%\%%a.exe" "%MAICORD_LLVM_BIN%\%%b.exe" >nul
+)
+:own
+set "bin=%MAICORD_LLVM_BIN%"
+if exist "%bin%\zap-build.exe" goto run
+:pin
 for %%f in (repository tag asset sha256) do (
     for /f "tokens=2 delims=:, " %%v in ('findstr /c:"\"%%f\"" "%~dp0llvm_toolchain.json"') do (
         if not defined %%f set "%%f=%%~v"
     )
 )
 set "bin=%cache%\%tag%\bin"
-if defined MAICORD_LLVM_BIN set "bin=%MAICORD_LLVM_BIN%"
 set "staging=%cache%\%tag%.download"
-if not exist "%bin%\clang-cl.exe" (
+if not exist "%bin%\zap-build.exe" (
     echo build: fetching the pinned LLVM toolchain %tag%
     rd /s /q "%staging%" 2>nul
     md "%staging%\toolchain" || exit /b 1
@@ -34,24 +47,7 @@ if not exist "%bin%\clang-cl.exe" (
     move "%staging%\toolchain" "%cache%\%tag%" >nul || exit /b 1
     rd /s /q "%staging%"
 )
-rem The build's drivers are clang-cl.exe under the names that select their modes: clang.exe and clang++.exe (GNU style),
-rem llvm-ar.exe (llvm-lib.exe), and ld.lld.exe (lld-link.exe: the release carries lld once).
-set "links=clang:clang-cl clang++:clang-cl llvm-ar:llvm-lib ld.lld:lld-link"
-for %%n in (%links%) do for /f "tokens=1,2 delims=:" %%a in ("%%n") do (
-    if not exist "%bin%\%%a.exe" mklink /h "%bin%\%%a.exe" "%bin%\%%b.exe" >nul
-)
-md "%cache%\build-tool" 2>nul
-rem A toolchain that ships the build tool (a Zap release's bin\zap-build.exe) is the launcher: it hands the run to
-rem this checkout's tool when that is another source, and compiles nothing when it is the same.
-if not exist "%bin%\zap-build.exe" goto compile
-copy /y "%bin%\zap-build.exe" "%cache%\build-tool\launcher.exe" >nul || exit /b 1
-goto run
-:compile
-rem The first compile, with the options of build.cpp's run_checkout_tool: that tool compiles its cached successor.
-"%bin%\clang.exe" -Oz -std=c++23 -nostdinc -ffreestanding -fno-exceptions -fno-rtti -fno-stack-protector ^
-    -mno-stack-arg-probe -fno-vectorize -fno-slp-vectorize -fno-unroll-loops -Wall -Wextra -I "%checkout%\include" ^
-    -fuse-ld=lld -nostdlib -Wl,/entry:start,/subsystem:console,ntdll.lib,kernel32.lib ^
-    -o "%cache%\build-tool\launcher.exe" "%~dp0build.cpp" || exit /b 1
 :run
-"%cache%\build-tool\launcher.exe" --checkout "%checkout%" %*
+"%bin%\zap-build.exe" --checkout "%checkout%" --pin "%~dp0llvm_toolchain.json" %*
+if errorlevel 100 if not errorlevel 101 echo build: no Visual Studio C++ toolset, Windows SDK or LLVM toolchain found
 exit /b %errorlevel%

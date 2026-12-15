@@ -641,8 +641,8 @@ on the notification (an `INSTALL_UPDATE` intent to MainActivity, signed out too)
 MainActivity as its status receiver (`INSTALL_STATUS` intents through `onOpen` and `share.cpp`'s route); the system's
 confirmation starts from the status, a cancel or a refusal returns to Install update with the reason
 (`install.hpp`'s steps). Only an APK signed by the release certificate (`MAICORD_UPDATE_ANDROID_CERTIFICATE`,
-`tools/build.cpp`'s build identity) checks for updates: Android refuses an update from another signer, so a debug build says
-on the page that it does not update itself.
+the build identity of `rules/client.txt`) checks for updates: Android refuses an update from another signer, so a debug
+build says on the page that it does not update itself.
 
 ## Not yet
 

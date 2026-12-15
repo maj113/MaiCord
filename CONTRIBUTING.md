@@ -24,8 +24,9 @@ tools\build.cmd -Test
 sh tools/build.sh --test
 ```
 
-Both run the build tool (`tools/build.cpp`, the rules in `rules/`) and take the same options, in either spelling (`-Test` or
-`--test`, `-TestNames a,b` or `--test-names a,b`): [AGENTS.md](AGENTS.md#build-and-test) has the table and the rules of a
+Both run the build tool (`bin\zap-build.exe` / `bin/zap-build` of the pinned Zap toolchain, with the rules in `rules/`) and
+take the same options, in either spelling (`-Test` or `--test`, `-TestNames a,b` or `--test-names a,b`):
+[AGENTS.md](AGENTS.md#build-and-test) has the table and the rules of a
 run. The others: `-NoUpdater`, `-TestHooks`, `-ExcludeTestLabels a,b`, `-ExcludeTestNames a,b`, `-TestShard core|app`
 (Linux CI), `-TestDeadlineSeconds N`, `-ClientWaitSeconds N` (with `-SkipClient`: wait for a client that CI copies in),
 `-ProbeCaptureDirectory DIR`, the [`tools/perf`](tools/perf/README.md) probes (`-PerfProbe`, `-StartupProbe`) and
@@ -44,7 +45,7 @@ client do not run (it names them), and naming one of them with `-TestNames` is a
 
 - [Building from source](README.md#building-from-source) lists what to install: two Build Tools components (import
   `.vsconfig`; no IDE and no developer shell) and Python. The first run fetches the pinned toolchain (curl and tar, which
-  Windows has) and compiles the build tool.
+  Windows has), which ships the build tool.
 - Close MaiCord before rebuilding. The tool never replaces a `MaiCord.exe` that runs from the build directory
   (`..\MaiCord-build\Release`): a `-Test` run then uses it as with `-SkipClient`, any other run stops.
 - A local build numbers itself from git as CI numbers master builds
@@ -66,7 +67,7 @@ client do not run (it names them), and naming one of them with `-TestNames` is a
 
 `tools\build.cmd -Android` builds `libmaicord.so` for arm64-v8a (Android 13, API 33) into `..\MaiCord-build\Android`
 (target names build other targets, such as `MaiCordCryptoTests`). It needs an LLVM with the AArch64 target and ld.lld
-(`-LlvmBin DIR` or `MAICORD_LLVM_BIN`; the pinned llvm-pe release has both). No NDK sysroot is linked: the image links
+(`-LlvmBin DIR` or `MAICORD_LLVM_BIN`; the pinned Zap release has both). No NDK sysroot is linked: the image links
 against stub libraries made from `src/core/android/imports.txt`, and
 `python tools/check_android_abi.py [--ndk DIR]` compares MaiCord's declarations of those imports, the AArch64 system
 call numbers, the kernel constants and the shared structures with the NDK's headers.
@@ -94,7 +95,7 @@ backend in [`src/platform/window/android`](src/platform/window/android/README.md
 
 ### Toolchain
 
-Both systems build with LLVM 24 from the [maj113/llvm-pe](https://github.com/maj113/llvm-pe/releases) release pinned in
+Both systems build with the [Zap](https://github.com/maj113/zap/releases) release (an LLVM 24 fork) pinned in
 `tools/llvm_toolchain.json`. The first run of `tools\build.cmd` or `tools/build.sh` downloads and checks it, and CI caches
 the same pin. Another LLVM: `-LlvmBin DIR` or `MAICORD_LLVM_BIN`, and on Linux `MAICORD_LLVM_MAJOR` for a major other than
 24. A stock LLVM builds a bigger client. [tools/README.md](tools/README.md#the-llvm-toolchain) has the cache, the contents
@@ -154,7 +155,9 @@ its own `TIMEOUT`, where every other test stops at 20 s (`-TestTimeoutScale` mul
 
 ## Build files
 
-`rules/build.txt` describes the rules that `tools/build.cpp` reads (statements, tags, patterns) and includes the others:
+`rules/build.txt` describes the rules that the build tool reads (statements, tags, patterns), names the project for it
+(`project MaiCord`: the build directory, the toolchain cache, the `MAICORD_` variables, the locks and the test entry
+symbols) and includes the others:
 
 | File | Contents |
 | --- | --- |

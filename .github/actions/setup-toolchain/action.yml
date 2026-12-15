@@ -31,19 +31,18 @@ runs:
         Get-ChildItem -LiteralPath (Join-Path $msvc.FullName 'bin') -Recurse -Filter vctip.exe |
           Rename-Item -NewName 'vctip.exe.disabled'
 
-    # The one supported compiler: the release of the LLVM fork at github.com/maj113/llvm-pe pinned in
+    # The one supported compiler: the release of Zap (github.com/maj113/zap) pinned in
     # tools/llvm_toolchain.json (its Windows asset, or its "linux" one), fetched and SHA-256 checked by the same scripts
-    # local builds use (tools/build.cmd, tools/build.sh). The toolchain (on Windows with the compiled
-    # build tool) is cached per system under the pin file's hash: a new pin misses and fetches its own.
+    # local builds use (tools/build.cmd, tools/build.sh). The toolchain (with its build tool, zap-build) is cached
+    # per system under the pin file's hash: a new pin misses and fetches its own.
     - name: Restore the LLVM toolchain
       id: llvm-cache
       uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ${{ runner.os == 'Windows' && '~/AppData/Local/MaiCord-toolchain' || '~/.cache/maicord-toolchain' }}
-        key: llvm-pe-${{ runner.os }}-${{ hashFiles('tools/llvm_toolchain.json') }}
+        key: zap-${{ runner.os }}-${{ hashFiles('tools/llvm_toolchain.json') }}
 
-    # build.cmd fetches the toolchain when it is missing and compiles the build tool; --dump plans a build and runs
-    # nothing.
+    # build.cmd fetches the toolchain when it is missing; --dump plans a build and runs nothing.
     - name: Fetch the pinned LLVM toolchain
       if: runner.os == 'Windows'
       shell: powershell

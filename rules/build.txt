@@ -1,7 +1,15 @@
-# MaiCord's build rules, read by tools/build.cpp. The measurements behind the options are in CMake's files of 5fbc2138f
-# (git show 5fbc2138f:cmake/build_contract.cmake). Statements, in the order the tool evaluates them:
+# MaiCord's build rules, read by the build tool: zap-build of the pinned Zap toolchain (tools/llvm_toolchain.json; the
+# head comment of Zap's utils/zap/build/build.cpp has the grammar). The measurements behind the options are
+# in CMake's files of 5fbc2138f (git show 5fbc2138f:cmake/build_contract.cmake). Statements, in the order the tool
+# evaluates them:
+#   format N                        the rules need a zap-build of rules format N or newer
+#   project NAME                    read first: the build directory ../MaiCord-build, the toolchain cache
+#                                   %LOCALAPPDATA%\MaiCord-toolchain (~/.cache/maicord-toolchain), the MAICORD_ prefix
+#                                   of the tool's variables, the locks, the test symbols (maicord_test_start, ...)
 #   set|append NAME WORD...         a variable, ${NAME} in later words
-#   if [!]TAG / else / end          a system (windows, linux, android) or an --option
+#   environment NAME VARIABLE [WORD...]   ${NAME}: the environment variable's value, else the words
+#   if [!]TAG / else / end          a system (windows, linux, android), an --option, or VARIABLE=VALUE (an environment
+#                                   variable's value)
 #   includes|flags|link WORD...     the compile contract's include directories and options, and the link contract's
 #   library|objects|program NAME SOURCE... [INCLUDES ...] [FLAGS ...] [DEFINES ...] [DEPENDS target...]
 #       [OBJECTS target...] [LINK option-or-resource-script...] [ENTRY symbol] [STD standard] [WIN32] [SDK] [SHARED]
@@ -11,7 +19,7 @@
 #       libraries, in order; its compiles wait for the generated headers in those libraries' sources
 #   bundle NAME ...                 a test program of members (ENTRY: maicord_test_bundle_entry)
 #   twin LIBRARY SOURCE...          more sources of a library's test twin
-#   test TARGET|- ... CASE name argument...    test cases (tools/build.cpp has the grammar)
+#   test TARGET|- ... CASE name argument...    test cases (the tool's define_test has the grammar)
 #   import NAME DEF file            an import library from a .def
 #   options [FLAG...] [TARGETS target...] [FILES pattern...] [EXCLUDE pattern...] [IF flag] [UNLESS flag...]
 #       [DEFINES ...] [DEPENDS file...]    per-source settings, appended in statement order
@@ -21,12 +29,22 @@
 #       ${precompile_use}: $header, $pch); revision: ${revision} and ${repository} of the source's git; format N
 #   ${std}, ${compile_tail} ($depfile, $out, $in), ${asm} (.asm and .S: $out, $in, $flags): other compile spellings
 #   copy FILE... TO DIR [OUTPUT name]; configure IN OUT; check TARGET RUN COMMAND...; pch TARGET HEADER
-#   identity; default TARGET-OR-FILE...
+#   identity COMMAND...             the release identity (client.txt); default TARGET-OR-FILE...
 # Patterns are globs: * (also over /), ? and {a,b}. In a target's sources and in FILES and EXCLUDE, a word ending in /
 # is the directory of the relative words after it, and a name without an extension or wildcard is a .cpp file. A command
 # whose first word is =NAME runs inside the tool (=copy). Tags: c:, cxx:, sdk:, nosdk: and test: (a target's language
 # and traits) apply per compile; a system or --option tag (windows:, fork:) applies at once.
+format 2
+project MaiCord
 set project_version 0.8.5
+# With MAICORD_UPDATE_DEFLATE_CACHE=1 every generator runs (its input of that name is missing): the packs search the
+# streams that tools/deflate_cache.txt lacks.
+if MAICORD_UPDATE_DEFLATE_CACHE=1
+set generate_inputs MAICORD_UPDATE_DEFLATE_CACHE
+end
+# Every test case's environment unless it sets them: on Linux and Android no Secret Service; on Windows the UI probes'
+# capture directory (-ProbeCaptureDirectory, else none).
+set test_env !windows:MAICORD_SECRET_SERVICE=off windows:MAICORD_UI_PROBE_CAPTURE_DIR=${probe_capture_directory}
 # Python as the build scripts start it: python on a Windows host (WindowsApps' python3.exe is the Store's alias),
 # python3 elsewhere. The tool sets windows_host, testing (--test) and cross (a host that is not the --system).
 set python windows_host:python !windows_host:python3
@@ -47,14 +65,16 @@ set fold -finline-functions
 # the image is a shared library); cross: the target of a build for another system than the host's. Android's atomics are
 # Armv8.0's LL/SC sequences inline (the helpers that pick LSE at run time are compiler-rt's, which the image does not
 # link); plain char is signed as on x86; no branch protection (BTI's landing pads took 18 KB) and no frame pointers. Its
-# processor: Armv8.0-A with NEON, CRC32, AES and PMULL.
+# processor: Armv8.0-A with NEON, CRC32, AES and PMULL. Windows names the MSVC version _MSC_VER reports (the toolset's
+# 19.52.37025), so the compiler does not search for cl.exe to find it.
 includes ${source}/include nosdk:${source}/include/maicord/sys/libc
 set sdk_defines MAICORD_SDK_INCLUDES WIN32 _WINDOWS UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX _WIN32_WINNT=0x0A00
     WINVER=0x0A00
 set target linux:cross:--target=x86_64-unknown-linux-gnu android:--target=aarch64-linux-android33
 flags nosdk:-nostdinc -fno-builtin-strlen -fno-builtin-wcslen -mno-outline cxx:-fno-exceptions cxx:-fno-rtti
     cxx:-fno-threadsafe-statics -fms-volatile -ffunction-sections -fdata-sections -fno-stack-protector -ffp-contract=off
-    windows:-O3 windows:-mno-incremental-linker-compatible !windows:-fno-math-errno !windows:-fms-extensions
+    windows:-O3 windows:-mno-incremental-linker-compatible windows:-fms-compatibility-version=19.52.37025
+    !windows:-fno-math-errno !windows:-fms-extensions
     !windows:-fshort-wchar !windows:-fvisibility=hidden linux:-fPIE linux:-fcf-protection=none android:-fPIC
     android:-fsigned-char android:-mno-outline-atomics android:-mbranch-protection=none android:-fomit-frame-pointer
     !windows:-O2 !android:cxx:-march=haswell !android:cxx:-mtune=generic !android:cxx:-maes !android:cxx:-mno-avx2
@@ -72,7 +92,7 @@ defines linux:test:MAICORD_ACCOUNT_IMAGE=1 linux:test:MAICORD_CAMERA_SEND=1 linu
 # The processor baseline of the C sources: the C++ one without -maes.
 set c_processor !android:-march=haswell !android:-mtune=generic !android:-mno-avx2 !android:-mno-fma
     android:-march=armv8-a+crc+aes
-# The maj113/llvm-pe fork's code generation; a stock LLVM builds without it. Linux takes no internal call contract, and
+# Zap's code generation; a stock LLVM builds without it. Linux takes no internal call contract, and
 # names the VEX-only callees itself. Android: shared prologues and epilogues of the functions compiled for size and IPRA
 # on register masks.
 set vex_only -x86-vex-only-symbols=memcpy -x86-vex-only-symbols=memmove -x86-vex-only-symbols=memset
@@ -84,17 +104,17 @@ set android_fork -homogeneous-prolog-epilog -enable-ipra -aarch64-outliner-ipra-
 flags windows:fork:!perf_probe:-mllvm=${fork_options} !perf_probe:-fno-asynchronous-unwind-tables
     windows:!perf_probe:-mllvm=-enable-shrink-wrap=true linux:fork:-mllvm=${fork_options}
     android:fork:-mllvm=${android_fork} ${target}
-# The fork's machine code generation of the LTO links on this many threads (lld-link /opt:lldltocgthreads, ld.lld
-# --lto-cg-threads): the image is the same as the serial link's. 8 threads took the Windows client's link from 29.6 to
-# 17.6 s, the Linux client's from 30.7 to 18.0 s and Android's from 32.8 to 19.8 s; 16 threads gained 0.6 s more. The
-# links' peak commit grows by about 90 MiB.
+# The fork's machine code generation of the LTO links on this many threads (--lto-cg-threads in both linkers):
+# the image is the same as the serial link's. 8 threads took the Windows client's link from 29.6 to 17.6 s, the Linux
+# client's from 30.7 to 18.0 s and Android's from 32.8 to 19.8 s; 16 threads gained 0.6 s more. The links' peak
+# commit grows by about 90 MiB.
 set codegen_threads 8
 if windows
-# The link contract: lld-link's defaults without /DEBUG are not repeated.
-link /NODEFAULTLIB /CETCOMPAT /ALLOWBIND:NO /MERGE:.pdata=.rdata /mllvm:-align-loops=1
-    !perf_probe:/mllvm:-enable-machine-outliner !perf_probe:/mllvm:-enable-shrink-wrap=true
-    fork:!perf_probe:/mllvm:${fork_options} fork:!perf_probe:/OPT:LLDBRANCHRELAX
-    fork:/opt:lldltocgthreads=${codegen_threads}
+# The link contract: lld-link's defaults are not repeated.
+link --nodefaultlib --gc-sections --icf=all --cetcompat --no-bind --merge=.pdata=.rdata -mllvm=-align-loops=1
+    !perf_probe:-mllvm=-enable-machine-outliner !perf_probe:-mllvm=-enable-shrink-wrap=true
+    fork:!perf_probe:-mllvm=${fork_options} fork:!perf_probe:--branch-relax
+    fork:--lto-cg-threads=${codegen_threads}
 end
 include generated.txt
 include libraries.txt

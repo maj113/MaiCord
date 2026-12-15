@@ -6,7 +6,7 @@ overrides, per-system seams); each area's design notes are in the `README.md` be
 ## Build and test
 
 `tools\build.cmd` (Windows) and `tools/build.sh` (Linux; WSL: `wsl -d Ubuntu-Preview --cd <checkout> -- sh tools/build.sh ...`)
-run the build tool (`tools/build.cpp`, rules in `rules/`). Both take these options, in either spelling (`-Test` or `--test`):
+run the build tool (`zap-build` of the pinned Zap toolchain, rules in `rules/`). Both take these options, in either spelling (`-Test` or `--test`):
 
 |Option||
 |---|---|
@@ -14,9 +14,9 @@ run the build tool (`tools/build.cpp`, rules in `rules/`). Both take these optio
 |`-TestNames a,b`|only these tests; links the client only if one uses it|
 |`-SkipClient`|quick test-only run: no client build; tests use the client already built (without one, those tests do not run)|
 |`-KeepIntermediates`|keep objects and `compile_commands.json`|
-|`-LlvmBin DIR`|another LLVM (default: the llvm-pe pin in `tools/llvm_toolchain.json`, which the first run fetches)|
+|`-LlvmBin DIR`|another LLVM (default: the Zap pin in `tools/llvm_toolchain.json`, which the first run fetches)|
 |`-TestTimeoutScale N`|multiply every test timeout (Windows: also the 20 s suite deadline, unless `-TestDeadlineSeconds` sets it)|
-|`-System linux`|on Windows: build the Linux client (with `-Test` also its tests) into `..\MaiCord-build\Linux`; the cases run in WSL in one `wsl.exe` call (`MAICORD_WSL_DISTRO`, else the default distribution), which needs python3 and, for the plugin_compile cases, the pinned LLVM in `~/.cache/maicord-toolchain` (`tools/build.sh` fetches it). No build runs in WSL.|
+|`-System linux`|on Windows: build the Linux client (with `-Test` also its tests) into `..\MaiCord-build\Linux`; the cases run in WSL in one `wsl.exe` call of the toolchain's `zap-build-linux` (`MAICORD_WSL_DISTRO`, else the default distribution), which needs python3 and, for the plugin_compile cases, the pinned LLVM in `~/.cache/maicord-toolchain` (`tools/build.sh` fetches it). No build runs in WSL.|
 
 - Windows builds only into the sibling `..\MaiCord-build\Release` (`Android` and `Linux` beside it for `-Android` and
   `-System linux`): no other build trees, staging copies, QA directories or archives; delete unwanted output. A

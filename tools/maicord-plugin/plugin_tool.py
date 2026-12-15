@@ -1,7 +1,7 @@
 """The plugin half of maicord-plugin: names, the SDK and dev folders, the toolchain, projects, the PE and ELF
 and descriptor checks, and the new, build, check, dev and pack commands. maicord_plugin.py is the command line.
 
-Python 3.9 or newer, standard library only. A Windows DLL is built with the pinned clang-cl and lld-link of
+Python 3.9 or newer, standard library only. A Windows DLL is built with the pinned clang and lld-link of
 tools/llvm_toolchain.json (fetched once into %LOCALAPPDATA%\\MaiCord-toolchain, as tools/build.cmd does), or the
 pair found on PATH; a Linux shared object with clang and ld.lld (--llvm-bin, MAICORD_LLVM_BIN or PATH).
 Plugins compile against MaiCord's own SDK headers only (no Windows SDK, Visual Studio or libc): the repository's
@@ -35,14 +35,16 @@ CATEGORIES = ("chat", "appearance", "notifications", "privacy", "utility", "voic
 VERSION = re.compile(r"(0|[1-9][0-9]{0,2})(\.(0|[1-9][0-9]{0,2})){2}")  # MAJOR.MINOR.PATCH, each 0 to 999
 
 # The flags of the repository's plugin programs (rules/tests.txt) and of the catalog's CI (MaiCord-plugins scripts/build_catalog.py), so a
-# local build is the catalog's build: same source, same compiler, same bytes (/Brepro).
+# local build is the catalog's build: same source, same compiler, same bytes (--brepro).
 # No C library in a plugin: -fno-builtin-strlen/wcslen keep LLVM from turning string-length loops into imports.
-COMPILE = ["/nologo", "/c", "/std:c++latest", "/clang:-nostdinc", "/O2", "/W4", "/WX", "/utf-8", "/Zl", "/GS-", "/GR-",
-           "/permissive-", "/clang:-fno-asynchronous-unwind-tables", "/clang:-fno-unwind-tables",
-           "/clang:-fno-builtin-strlen", "/clang:-fno-builtin-wcslen", "/DMC_RUNTIME"]
-LINK = ["/nologo", "/DLL", "/NOENTRY", "/NODEFAULTLIB", "/SUBSYSTEM:WINDOWS,6.02", "/DYNAMICBASE", "/HIGHENTROPYVA",
-        "/NXCOMPAT", "/CETCOMPAT", "/OPT:REF", "/OPT:ICF=8", "/INCREMENTAL:NO", "/ALLOWBIND:NO",
-        "/MERGE:.pdata=.rdata", "/DEBUG:NONE", "/Brepro", "/mllvm:-enable-machine-outliner"]
+# c++2d, -O3 and -ffunction-sections are what clang-cl's /std:c++latest and /O2 selected.
+COMPILE = ["--target=x86_64-pc-windows-msvc", "-c", "-std=c++2d", "-nostdinc", "-O3", "-ffunction-sections", "-Wall",
+           "-Wextra", "-Werror", "-fno-stack-protector", "-fno-exceptions", "-fno-rtti",
+           "-fno-asynchronous-unwind-tables", "-fno-unwind-tables", "-fno-builtin-strlen", "-fno-builtin-wcslen",
+           "-DMC_RUNTIME"]
+LINK = ["-shared", "--no-entry", "--nodefaultlib", "--subsystem=windows:6.02", "--dynamicbase", "--high-entropy-va",
+        "--nxcompat", "--cetcompat", "--gc-sections", "--icf=all", "--no-bind", "--merge=.pdata=.rdata", "--brepro",
+        "-mllvm=-enable-machine-outliner"]
 # The Linux recipe of the repository's plugin programs (${plugin_flags}) and of the catalog's Linux build: a freestanding shared object (the SDK
 # headers only, no libc), hidden symbols, relative relocations only (-fPIC with -Bsymbolic), a non-executable stack and
 # no build id, so a local build is the catalog's build: same source, same compiler, same bytes. A section per function
@@ -163,7 +165,7 @@ def _pin() -> dict:
 
 
 def _bin_toolchain(directory: Path, origin: str) -> Toolchain | None:
-    clang, linker = directory / "clang-cl.exe", directory / "lld-link.exe"
+    clang, linker = directory / "clang.exe", directory / "lld-link.exe"
     return Toolchain(clang, linker, origin) if clang.is_file() and linker.is_file() else None
 
 
@@ -188,7 +190,7 @@ def fetch_toolchain(pin: dict, root: Path, url: str | None = None) -> Path:
         with zipfile.ZipFile(archive) as bundle:
             bundle.extractall(staging / "toolchain")
         if not _bin_toolchain(staging / "toolchain" / "bin", "pin"):
-            raise ToolError("the download has no clang-cl.exe and lld-link.exe in bin")
+            raise ToolError("the download has no clang.exe and lld-link.exe in bin")
         shutil.rmtree(root, ignore_errors=True)
         (staging / "toolchain").replace(root)
     except OSError as error:
@@ -199,13 +201,13 @@ def fetch_toolchain(pin: dict, root: Path, url: str | None = None) -> Path:
 
 
 def find_toolchain(explicit: str | None = None, fetch: bool = True) -> Toolchain:
-    """--llvm-bin, MAICORD_LLVM_BIN, the pinned release in %LOCALAPPDATA%\\MaiCord-toolchain, clang-cl and
+    """--llvm-bin, MAICORD_LLVM_BIN, the pinned release in %LOCALAPPDATA%\\MaiCord-toolchain, clang and
     lld-link on PATH, then (once) the pinned release downloaded."""
     for value, origin in ((explicit, "--llvm-bin"), (os.environ.get("MAICORD_LLVM_BIN"), "MAICORD_LLVM_BIN")):
         if value:
             found = _bin_toolchain(Path(value), origin)
             if not found:
-                raise ToolError(f"{origin} {value} has no clang-cl.exe and lld-link.exe")
+                raise ToolError(f"{origin} {value} has no clang.exe and lld-link.exe")
             return found
     pin = _pin()
     root = None
@@ -214,14 +216,14 @@ def find_toolchain(explicit: str | None = None, fetch: bool = True) -> Toolchain
         found = _bin_toolchain(root / "bin", "the pinned toolchain")
         if found:
             return found
-    clang, linker = shutil.which("clang-cl"), shutil.which("lld-link")
+    clang, linker = shutil.which("clang"), shutil.which("lld-link")
     if clang and linker:
         return Toolchain(Path(clang), Path(linker), "PATH")
     if fetch and root and pin.get("repository"):
         found = _bin_toolchain(fetch_toolchain(pin, root), "the pinned toolchain")
         if found:
             return found
-    raise ToolError("clang-cl and lld-link were not found (use --llvm-bin, MAICORD_LLVM_BIN, or put them on PATH)")
+    raise ToolError("clang and lld-link were not found (use --llvm-bin, MAICORD_LLVM_BIN, or put them on PATH)")
 
 
 def _linux_toolchain(directory: Path | None, origin: str) -> Toolchain | None:
@@ -333,13 +335,11 @@ def build_project(project: Project, toolchain: Toolchain, include: Path, verbose
     obj = project.build_directory / f"{project.slug}.obj"
     dll = project.dll
     dll.unlink(missing_ok=True)  # a failed link must not leave the last good build looking current
-    run([toolchain.clang, *COMPILE, f"/I{include}", f"/I{include / 'maicord' / 'sys' / 'libc'}", project.source,
-         f"/Fo{obj}"], "the compile", verbose)
+    run([toolchain.clang, *COMPILE, f"-I{include}", f"-I{include / 'maicord' / 'sys' / 'libc'}", project.source,
+         "-o", obj], "the compile", verbose)
     # The export directory names the file, so the output name is the slug and a rebuild is byte for byte the same.
-    run([toolchain.linker, *LINK, obj, f"/OUT:{dll}"], "the link", verbose)
+    run([toolchain.linker, *LINK, obj, "-o", dll], "the link", verbose)
     obj.unlink(missing_ok=True)
-    for extra in (dll.with_suffix(".lib"), dll.with_suffix(".exp")):
-        extra.unlink(missing_ok=True)
     return dll
 
 

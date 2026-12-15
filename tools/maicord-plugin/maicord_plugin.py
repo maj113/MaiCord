@@ -45,7 +45,7 @@ def parser() -> argparse.ArgumentParser:
                        "default: the system the tool runs on")
 
     def compiler(p):
-        p.add_argument("--llvm-bin", help="a folder with clang-cl.exe and lld-link.exe (Windows) or clang and ld.lld "
+        p.add_argument("--llvm-bin", help="a folder with clang.exe and lld-link.exe (Windows) or clang and ld.lld "
                                           "(Linux) (default: MAICORD_LLVM_BIN, the pin, PATH)")
         p.add_argument("-v", "--verbose", action="store_true", help="print the compiler and linker commands")
 

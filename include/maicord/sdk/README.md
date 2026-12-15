@@ -29,7 +29,7 @@ turns misbehaving plugins off, but it isn't a sandbox.
 
 You need Windows 10 or 11 x64 or Linux x86-64, and Python 3.9 or newer. You
 don't need Visual Studio or the Windows SDK: on Windows the tool compiles with
-MaiCord's pinned clang-cl and lld-link (downloaded once into
+MaiCord's pinned clang and lld-link (downloaded once into
 `%LOCALAPPDATA%\MaiCord-toolchain`, checked against the SHA-256 in
 `tools/llvm_toolchain.json`, or taken from `PATH`), on Linux with clang and
 ld.lld from `PATH`, and against the headers in this folder only.
@@ -71,7 +71,7 @@ The commands:
 | `effect new / build / preview` | The same for background effects (the HLSL compiles on Windows; on Linux add `--dxbc-from` a Windows build, see `samples/effects/README.md`); `effect preview --time HH:MM --date MM-DD --day-seconds N --appearance dark\|light` stands in for the clock and appearance inputs (`--real-inputs` stops it) |
 
 Useful options: `--dir` (project folder), `--sdk` (a folder with
-`include\maicord\sdk`), `--llvm-bin` (a folder with `clang-cl.exe` and
+`include\maicord\sdk`), `--llvm-bin` (a folder with `clang.exe` and
 `lld-link.exe`, or with clang and ld.lld for `--target linux`), `--target
 windows|linux` (default: the system the tool runs on), `--dev-folder`, `-v`
 (print the compiler commands). The dev
@@ -121,16 +121,16 @@ Rules:
   permission (`ctx.copy needs .permissions = MC_PERM_CLIPBOARD`), a second
   hook of one kind, a command with the wrong parameters.
 
-By hand, with clang-cl and lld-link on Windows (`<include>` holds `maicord/sdk/`;
+By hand, with clang and lld-link on Windows (`<include>` holds `maicord/sdk/`;
 these are the flags `maicord-plugin build` uses):
 
 ```powershell
-clang-cl /nologo /c /std:c++latest /clang:-nostdinc /O2 /W4 /WX /utf-8 /Zl /GS- /GR- /permissive- `
-  /clang:-fno-asynchronous-unwind-tables /clang:-fno-unwind-tables /clang:-fno-builtin-strlen `
-  /clang:-fno-builtin-wcslen /DMC_RUNTIME /I<include> /I<include>\maicord\sys\libc plugin.cpp
-lld-link /nologo /DLL /NOENTRY /NODEFAULTLIB /SUBSYSTEM:WINDOWS,6.02 /DYNAMICBASE /HIGHENTROPYVA `
-  /NXCOMPAT /CETCOMPAT /OPT:REF /OPT:ICF=8 /INCREMENTAL:NO /ALLOWBIND:NO /MERGE:.pdata=.rdata `
-  /DEBUG:NONE /Brepro /mllvm:-enable-machine-outliner plugin.obj /OUT:my-plugin.dll
+clang --target=x86_64-pc-windows-msvc -c -std=c++2d -nostdinc -O3 -ffunction-sections -Wall -Wextra -Werror `
+  -fno-stack-protector -fno-exceptions -fno-rtti -fno-asynchronous-unwind-tables -fno-unwind-tables `
+  -fno-builtin-strlen -fno-builtin-wcslen -DMC_RUNTIME -I<include> -I<include>\maicord\sys\libc plugin.cpp -o plugin.obj
+lld-link -shared --no-entry --nodefaultlib --subsystem=windows:6.02 --dynamicbase --high-entropy-va --nxcompat `
+  --cetcompat --gc-sections --icf=all --no-bind --merge=.pdata=.rdata --brepro -mllvm=-enable-machine-outliner `
+  plugin.obj -o my-plugin.dll
 ```
 
 This repository builds its samples and fixtures (DLLs on Windows, shared objects on Linux) with the same options, as
@@ -593,7 +593,7 @@ and a message while the network is down.
 The official catalog is the repository
 [maj113/MaiCord-plugins](https://github.com/maj113/MaiCord-plugins): sources
 only, never prebuilt DLLs. Its CI builds every plugin from its source with the
-same pinned clang-cl and the SDK headers of MaiCord's `master`, so a plugin
+same pinned clang and the SDK headers of MaiCord's `master`, so a plugin
 that builds with `maicord-plugin build` builds there. A plugin is one folder:
 
 ```

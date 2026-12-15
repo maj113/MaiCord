@@ -5,7 +5,7 @@ describes the build and test runs. [`perf/`](perf/README.md) and [`release/`](re
 
 | Tools | Use |
 | --- | --- |
-| `build.cmd`, `build.sh`, `build.cpp` | The build: the entry points and the build tool, which reads `../rules` (options in [AGENTS.md](../AGENTS.md#build-and-test)) |
+| `build.cmd`, `build.sh` | The build: the entry points, which run the pinned toolchain's build tool `zap-build` on `../rules` (options in [AGENTS.md](../AGENTS.md#build-and-test)) |
 | `pack_apk.java` | The APK that the Android build (`build.cmd -Android`) packs and signs ([CONTRIBUTING.md](../CONTRIBUTING.md#android)) |
 | `check_android_apk.py APK`, `check_android_abi.py [--ndk DIR]`, `check_jni_natives.py` | The APK's budget and layout and the Android declarations against the NDK's headers (CI), and the Java natives that must wake the loop (the source rules) |
 | `android_startup_trace.cpp`, `android_startup_order.py` | Write `rules/android_startup.order` from a trace of an Android start (`--option startup_trace`) |
@@ -32,23 +32,24 @@ describes the build and test runs. [`perf/`](perf/README.md) and [`release/`](re
 
 ## The LLVM toolchain
 
-Local builds and CI (`.github/actions/setup-toolchain`) fetch the [maj113/llvm-pe](https://github.com/maj113/llvm-pe/releases)
+Local builds and CI (`.github/actions/setup-toolchain`) fetch the [Zap](https://github.com/maj113/zap/releases)
 release pinned in `llvm_toolchain.json` through `build.cmd` / `build.sh` (curl and tar). They check the pinned SHA-256
 and keep the toolchain in `%LOCALAPPDATA%\MaiCord-toolchain\<tag>` / `~/.cache/maicord-toolchain/<tag>`
-(`MAICORD_TOOLCHAIN_CACHE`, else `$XDG_CACHE_HOME/maicord-toolchain`), with the compiled build tool in `build-tool`. CI
-caches it per system, keyed by the hash of `llvm_toolchain.json`. The build compiles with clang's GNU-style driver on both
-systems; on Windows `build.cmd` makes it a hard link `bin\clang.exe` to the release's `clang-cl.exe` (one binary, which
-takes its driver mode from its name).
+(`MAICORD_TOOLCHAIN_CACHE`, else `$XDG_CACHE_HOME/maicord-toolchain`): `rules/build.txt`'s `project MaiCord` names these
+for the build tool. CI caches it per system, keyed by the hash of `llvm_toolchain.json`. The build compiles with clang's
+GNU-style driver on both systems.
 
-Each toolchain release of `maj113/llvm-pe` must provide:
+Each Zap toolchain release of `maj113/zap` (`.github/workflows/zap-release.yml` there) must provide:
 
-- a tag `toolchain-YYYY.MM.DD`;
-- the asset `llvm-pe-x86_64-windows.zip`, whose root is the toolchain directory: `bin\clang-cl.exe`, `bin\lld-link.exe` and
-  `bin\llvm-lib.exe`, and clang's core, x86 and Windows resource headers in `lib\clang\<major>\include`. The executables link
-  the static MSVC runtime, so no redistributable is needed;
-- the asset `llvm-pe-x86_64-linux.tar.xz`, whose root is the toolchain directory too: `bin/clang`, `bin/clang++`,
-  `bin/ld.lld`, `bin/llvm-ar` and `bin/llvm-ranlib` (they need glibc 2.38), and clang's core resource headers in
-  `lib/clang/<major>/include` (the ABI checks compile the system's headers with them);
+- a tag `zap-YYYY.MM.DD`;
+- the asset `zap-x86_64-windows.zip`, whose root is the toolchain directory: `bin\clang.exe`, `bin\clang++.exe`,
+  `bin\lld-link.exe`, `bin\ld.lld.exe`, `bin\llvm-ar.exe`, `bin\zap-build.exe` (the build tool, which `build.cmd`
+  runs) and `bin\zap-build-linux` (its Linux build, which runs the cases of `-System linux -Test` in WSL), and clang's
+  resource headers in `lib\clang\<major>\include`. The executables import only ntdll and kernel32, so no redistributable
+  is needed;
+- the asset `zap-x86_64-linux.tar.xz`, whose root is the toolchain directory too: `bin/clang`, `bin/clang++`,
+  `bin/ld.lld`, `bin/llvm-ar` and `bin/zap-build` (the build tool, which `build.sh` runs; built on Ubuntu 24.04), and
+  clang's resource headers in `lib/clang/<major>/include` (the ABI checks compile the system's headers with them);
 - the `.sha256` of each asset, the archive's hex SHA-256.
 
 To move to a new release, set `tag`, `sha256` and `linux.sha256` in `llvm_toolchain.json`.

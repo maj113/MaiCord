@@ -237,7 +237,7 @@ home.
 
 * **Compiler.** A stock clang and ld.lld (23 is tested), as the contract is written for (`-nostdinc`, MaiCord's own headers, its own
   `_start`): the plain compilers, not a distribution wrapper that adds libc paths, hardening flags and a program interpreter at link
-  time. The project's releases are built with LLVM 24 of [maj113/llvm-pe](https://github.com/maj113/llvm-pe), whose extra code
+  time. The project's releases are built with [Zap](https://github.com/maj113/zap), an LLVM 24 fork, whose extra code
   generation options the build tool adds only for that release, so a stock build is the same program, somewhat bigger. The build
   tool is compiled by the same clang, freestanding and static, so the compiler need not link a hosted program.
 * **Shader tools.** None: the client's shaders are hand-written GLSL (`src/render/shaders/gles`) that the build packs with python, so

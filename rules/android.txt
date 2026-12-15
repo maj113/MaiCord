@@ -129,7 +129,7 @@ set pass pass
 generate ${apk}/resources.zip FROM android/res/** RUN ${aapt2} compile --dir ${source}/android/res -o $out
 generate ${apk}/linked.apk FROM ${apk}/resources.zip android/AndroidManifest.xml ${android_platform} RUN ${aapt2} link
     -o $out -I ${android_platform} --manifest ${source}/android/AndroidManifest.xml --min-sdk-version 33
-    --target-sdk-version 36 --version-code ${update_number} --version-name ${update_version} --no-xml-namespaces $in
+    --target-sdk-version 36 --version-code ${identity_number} --version-name ${identity_version} --no-xml-namespaces $in
 generate ${apk}/packer/PackApk.class FROM tools/pack_apk.java RUN javac --release 17 -d ${apk}/packer $in
 generate ${apk}/classes.dex FROM android/java/**.java DEPENDS ${apk}/packer/PackApk.class ${android_platform} RUN java
     -XX:TieredStopAtLevel=1 -cp ${apk}/packer PackApk --dex ${android_build_tools}/lib/d8.jar ${android_platform} ${apk}

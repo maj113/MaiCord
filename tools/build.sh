@@ -1,9 +1,8 @@
 #!/bin/sh
-# The build tool (tools/build.cpp) on Linux, as tools/build.cmd on Windows: builds the Linux client into
-# ${MAICORD_LINUX_BUILD:-~/mc-build}. The options are the tool's (AGENTS.md: --test, --test-names a,b,
-# --keep-intermediates, ...); the tool of the build directory, else the last one any checkout compiled, compiles or takes
-# from its cache the tool of this checkout. Without a tool, or without the toolchain (the tool's exit status 100), this
-# script fetches the toolchain and compiles the tool.
+# The build on Linux, as tools/build.cmd on Windows: the build tool zap-build of the pinned Zap toolchain, with the rules
+# in rules/, builds the Linux client into ${MAICORD_LINUX_BUILD:-~/mc-build}. The options are the tool's (AGENTS.md:
+# --test, --test-names a,b, --keep-intermediates, ...). The script fetches the pinned toolchain when it is missing; a
+# toolchain in MAICORD_LLVM_BIN that ships zap-build (a Zap toolchain) also supplies the tool.
 #
 #   --install [tests|integration]   first installs with apt-get (Debian, Ubuntu; through sudo when not root) what the
 #                                   build needs beside the toolchain: python3, git, rsync, curl, xz-utils, and binutils,
@@ -28,36 +27,42 @@ for argument in "$@"; do
     previous=$argument
 done
 
-# Sets llvm to the toolchain's bin directory, fetching the pinned release when it is missing (one fetch at a time per
+# Sets pinned to the pinned release's bin directory, fetching the release when it is missing (one fetch at a time per
 # cache).
+fetch_pin() {
+    pin=$(tr -d '\n' < "$checkout/tools/llvm_toolchain.json")
+    # the last value of a key: the "linux" object's "asset" and "sha256" follow the Windows ones
+    value() { printf '%s' "$pin" | sed -n "s/.*\"$1\": *\"\([^\"]*\)\".*/\1/p"; }
+    tag=$(value tag)
+    pinned=$cache/$tag/bin
+    mkdir -p "$cache"
+    exec 8> "$cache/.lock"
+    flock 8
+    if [ ! -x "$pinned/clang" ]; then
+        asset=$(value asset)
+        staging=$(mktemp -d "$cache/.$tag.XXXXXX")
+        trap 'rm -rf "$staging"' EXIT
+        echo "Fetching the pinned LLVM toolchain $tag..." >&2
+        curl --fail --silent --show-error --location --retry 5 \
+            "https://github.com/$(value repository)/releases/download/$tag/$asset" -o "$staging/$asset"
+        echo "$(value sha256)  $staging/$asset" | sha256sum --check --status ||
+            { echo "$asset of $tag does not have the pinned SHA-256." >&2 && exit 1; }
+        mkdir "$staging/toolchain"
+        tar -xJf "$staging/$asset" -C "$staging/toolchain"
+        rm -rf "${pinned%/bin}"
+        mv "$staging/toolchain" "${pinned%/bin}"
+        rm -rf "$staging"
+        trap - EXIT
+    fi
+    exec 8>&-
+}
+
+# Sets llvm to the toolchain's bin directory: MAICORD_LLVM_BIN, else the pinned release.
 toolchain() {
     llvm=${MAICORD_LLVM_BIN:-}
     if [ -z "$llvm" ]; then
-        pin=$(tr -d '\n' < "$checkout/tools/llvm_toolchain.json")
-        # the last value of a key: the "linux" object's "asset" and "sha256" follow the Windows ones
-        value() { printf '%s' "$pin" | sed -n "s/.*\"$1\": *\"\([^\"]*\)\".*/\1/p"; }
-        tag=$(value tag)
-        llvm=$cache/$tag/bin
-        mkdir -p "$cache"
-        exec 8> "$cache/.lock"
-        flock 8
-        if [ ! -x "$llvm/clang" ]; then
-            asset=$(value asset)
-            staging=$(mktemp -d "$cache/.$tag.XXXXXX")
-            trap 'rm -rf "$staging"' EXIT
-            echo "Fetching the pinned LLVM toolchain $tag..." >&2
-            curl --fail --silent --show-error --location --retry 5 \
-                "https://github.com/$(value repository)/releases/download/$tag/$asset" -o "$staging/$asset"
-            echo "$(value sha256)  $staging/$asset" | sha256sum --check --status ||
-                { echo "$asset of $tag does not have the pinned SHA-256." >&2 && exit 1; }
-            mkdir "$staging/toolchain"
-            tar -xJf "$staging/$asset" -C "$staging/toolchain"
-            rm -rf "${llvm%/bin}"
-            mv "$staging/toolchain" "${llvm%/bin}"
-            rm -rf "$staging"
-            trap - EXIT
-        fi
-        exec 8>&-
+        fetch_pin
+        llvm=$pinned
     fi
     "$llvm/clang" --version > /dev/null 2>&1 || {
         echo "$llvm/clang does not run here (the pinned release needs glibc 2.38 or newer): set MAICORD_LLVM_BIN to a stock LLVM." >&2
@@ -108,23 +113,13 @@ then
         checkout=$copy
     fi
 fi
-tool=${MAICORD_LINUX_BUILD:-$HOME/mc-build}/tree/launcher
-[ -x "$tool" ] || tool=$cache/build-tool/launcher
-if [ -x "$tool" ]; then
-    status=0
-    "$tool" --checkout "$checkout" "$@" || status=$?
-    [ "$status" = 100 ] || exit "$status"
-fi
+# The build directory (the tool's own default would be ~/maicord-build)
+export MAICORD_LINUX_BUILD="${MAICORD_LINUX_BUILD:-$HOME/mc-build}"
 toolchain
-mkdir -p "$cache/build-tool"
-if [ -x "$llvm/zap-build" ]; then
-    # A toolchain that ships the build tool (a Zap release's bin/zap-build) is the launcher: it hands the run to this
-    # checkout's tool when that is another source, and compiles nothing when it is the same.
-    cp "$llvm/zap-build" "$cache/build-tool/launcher"
-else
-    # The first compile, with the options of build.cpp's run_checkout_tool: that tool compiles its cached successor.
-    "$llvm/clang" -Oz -std=c++23 -nostdinc -ffreestanding -fms-extensions -fno-exceptions -fno-rtti \
-        -fno-stack-protector -fno-vectorize -fno-slp-vectorize -fno-unroll-loops -Wall -Wextra -fuse-ld=lld -nostdlib \
-        -static -I "$checkout/include" -o "$cache/build-tool/launcher" "$checkout/tools/build.cpp"
+tool=$llvm/zap-build
+if [ ! -x "$tool" ]; then
+    # A stock LLVM in MAICORD_LLVM_BIN: the pinned release's build tool
+    fetch_pin
+    tool=$pinned/zap-build
 fi
-exec "$cache/build-tool/launcher" --checkout "$checkout" "$@"
+exec "$tool" --checkout "$checkout" --pin "$checkout/tools/llvm_toolchain.json" "$@"

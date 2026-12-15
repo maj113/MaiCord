@@ -301,7 +301,7 @@ jobs:
           MAICORD_UPDATE_COMMIT: ${{ github.sha }}
           MAICORD_PLUGIN_CATALOG_PUBLIC_KEY: ${{ vars.MAICORD_PLUGIN_CATALOG_PUBLIC_KEY }}
           MAICORD_PLUGIN_CATALOG_NEXT_PUBLIC_KEY: ${{ vars.MAICORD_PLUGIN_CATALOG_NEXT_PUBLIC_KEY }}
-          # The Android updater runs only in an APK signed with this certificate (the build identity of tools/build.cpp).
+          # The Android updater runs only in an APK signed with this certificate (the build identity of rules/client.txt).
           MAICORD_UPDATE_ANDROID_CERTIFICATE: ${{ vars.MAICORD_ANDROID_CERTIFICATE_SHA256 }}
           MAICORD_REQUIRE_DEFLATE_CACHE: "1"
         run: |
