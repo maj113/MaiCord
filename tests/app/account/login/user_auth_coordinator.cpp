@@ -1162,6 +1162,57 @@ void run_mfa_retry() noexcept {
               "MFA ticket end: an invalid ticket or session ends the sign-in");
         user_auth_coordinator_stop(&coordinator, 1000);
     }
+    // A step that came without a login instance: the backup code goes to /auth/mfa/backup without the member. An
+    // answer that got no reply, an unreadable one, a server fault or a rate limit keeps the step and its ticket, and
+    // the same code can go again.
+    constexpr auto bare = utf8_literal(R"({"mfa":true,"backup":true,"ticket":"original-ticket"})");
+    constexpr auto grouped_code = utf8_literal("abcd-efgh");
+    constexpr auto bare_sent = utf8_literal(
+        R"({"code":"abcdefgh","ticket":"original-ticket","login_source":null,"gift_code_sku_id":null})");
+    struct Unchecked {
+        u16 status;
+        RestClientError error;
+        Utf8View body;
+        UserAuthCoordinatorEventKind kind;
+    };
+    const Unchecked unchecked[]{
+        {0, RestClientError::receive, utf8_literal("{}"), UserAuthCoordinatorEventKind::transport_error},
+        {502, RestClientError::none, utf8_literal("<html>"), UserAuthCoordinatorEventKind::protocol_error},
+        {503, RestClientError::none, utf8_literal(R"({"message":"unavailable","code":0})"),
+         UserAuthCoordinatorEventKind::rejected},
+        {429, RestClientError::none, utf8_literal(R"({"message":"You are being rate limited.","retry_after":1.5})"),
+         UserAuthCoordinatorEventKind::rejected},
+    };
+    const auto sent_bare = [&]() noexcept {
+        return fixture.operation == UserAuthOperation::mfa_backup && fixture.request.bytes == bare_sent.bytes &&
+               bytes_equal(fixture.request.data, bare_sent.data, bare_sent.bytes);
+    };
+    for (const Unchecked& answer : unchecked) {
+        coordinator = {};
+        secure_buffer_assign(&code, {reinterpret_cast<const u8*>(answers[0].data), answers[0].bytes});
+        check(user_auth_coordinator_start(&coordinator).ok() &&
+                  user_auth_coordinator_submit_password(&coordinator, {&code, &code, nullptr, false}).ok() && body(bare),
+              "MFA without login instance: password receipt offers backup codes");
+        response(200, fixture.request_id);
+        secure_buffer_assign(&code, {reinterpret_cast<const u8*>(grouped_code.data), grouped_code.bytes});
+        check(user_auth_coordinator_pump(&coordinator, &event).phase == UserAuthCoordinatorPhase::mfa_required &&
+                  user_auth_coordinator_submit_mfa(&coordinator, {&code, nullptr, UserAuthMfaType::backup}).ok() &&
+                  sent_bare() && body(answer.body),
+              "MFA without login instance: the backup code is sent without the member");
+        response(answer.status, fixture.request_id, 0, answer.error);
+        const auto kept = user_auth_coordinator_pump(&coordinator, &event);
+        const auto* kept_runtime = runtime_of(&coordinator);
+        const auto submissions = fixture.submissions;
+        check(kept.ok() && kept.phase == UserAuthCoordinatorPhase::mfa_required && event.kind == answer.kind &&
+                  event.response.mfa_capabilities == user_auth_mfa_capability_backup && kept_runtime &&
+                  !kept_runtime->active_request_id && request_erased(*kept_runtime) &&
+                  kept_runtime->ticket_bytes == 15 &&
+                  bytes_equal(secret(kept_runtime, kTicketOffset), "original-ticket", 15) &&
+                  user_auth_coordinator_submit_mfa(&coordinator, {&code, nullptr, UserAuthMfaType::backup}).ok() &&
+                  fixture.submissions == submissions + 1 && sent_bare(),
+              "MFA unchecked answer: no reply, an unreadable one, a server fault or a rate limit keeps the step");
+        user_auth_coordinator_stop(&coordinator, 1000);
+    }
     secure_buffer_release(&code);
 }
 void run() noexcept {

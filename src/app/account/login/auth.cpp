@@ -55,14 +55,18 @@ void invalidate_auth() noexcept {
 }
 namespace {
 
-// An MFA answer that Discord refused: the method sent, the methods offered (bits: 1 app code, 2 SMS, 4 backup code,
-// 8 security key), the HTTP status and Discord's error code. No code, ticket or token.
+// An MFA answer that failed: the method sent, the methods offered (bits: 1 app code, 2 SMS, 4 backup code, 8 security
+// key), the HTTP status and Discord's error code, and for an answer that got none the transport, decode and coordinator
+// errors. No code, ticket or token.
 void log_mfa_outcome(const char* event, const AccountLoginStatus& status) noexcept {
     LogEvent(event)
         .field("method", static_cast<u64>(g_app.login.mfa_type))
         .field("methods", g_app.login.mfa_capabilities)
         .field("http_status", status.http_status)
         .field("error_code", status.error_code)
+        .field("transport_error", static_cast<u64>(status.coordinator_transport_error))
+        .field("decode_error", static_cast<u64>(status.response_decode_error))
+        .field("coord_error", static_cast<u64>(status.coordinator_error))
         .write(LogLevel::warning, "auth");
 }
 
@@ -75,7 +79,7 @@ namespace auth_detail {
 
 bool present(LoginStatus status) noexcept {
     g_app.login.status = status;
-    g_app.login.account_suspended = false;
+    g_app.login.notice = LoginNotice::none;
     return application_refresh_login_view();
 }
 
@@ -89,13 +93,15 @@ bool present_focus(LoginControl focus) noexcept {
     return application_refresh_login_view();
 }
 
-bool present_mfa_retry(LoginStatus code_status) noexcept {
+bool present_mfa_retry(LoginStatus code_status, LoginNotice notice) noexcept {
     const bool webauthn = g_app.login.mfa_type == UserAuthMfaType::webauthn;
 #if !defined(_WIN32)
     if (webauthn) g_app.login.security_key = LoginSecurityKey::failed;
 #endif
-    return present(webauthn ? LoginStatus::webauthn_failed : code_status,
-                   webauthn ? LoginControl::submit : LoginControl::password);
+    g_app.login.status = webauthn ? LoginStatus::webauthn_failed : code_status;
+    g_app.login.focus = webauthn ? LoginControl::submit : LoginControl::password;
+    g_app.login.notice = webauthn ? LoginNotice::none : notice;
+    return application_refresh_login_view();
 }
 
 }
@@ -186,6 +192,20 @@ void reset_mfa_progress() noexcept {
     login.webauthn_attempted = false;
     login.mfa_list = false;
     reset_backup_acknowledgement();
+}
+
+// Ends the sign-in attempt on the first page: the owner stops, the QR code comes back and the step's progress goes; the
+// identifier stays, and `notice` says why where the status alone does not (LoginView::notice).
+void end_attempt(LoginNotice notice) noexcept {
+    LoginRuntime& login = g_app.login;
+    login.status = LoginStatus::rejected;
+    login.notice = notice;
+    login.focus = login.login.storage.bytes == 0 ? LoginControl::login : LoginControl::password;
+    stop_login_owner();
+    if (login.visible) application_login_schedule_remote_restart(LoginRemoteStatus::refreshing);
+    reset_mfa_progress();
+    login.mfa_capabilities = 0;
+    secure_edit_clear(&login.mfa);
 }
 
 bool login_control_mfa_type(LoginControl control, UserAuthMfaType* type) noexcept {
@@ -500,7 +520,7 @@ bool webauthn_finish(WebAuthnFlight& flight, bool asserted_ok, u64 error, u32 na
                 static_cast<u64>(host.login_status.error));
         if (!g_app.login.reset_mode) return webauthn_failed();
         g_app.login.webauthn_attempted = false;
-        return present(LoginStatus::reset_failed, LoginControl::back);
+        return reset_failed();
     }
     log_u64(LogLevel::info, "auth", "webauthn_api_version", api_version);
     return present_mfa_pending(LoginControl::none);
@@ -653,8 +673,16 @@ bool application_login_submit_mfa() noexcept {
     host.login_status =
         account_module_login_submit_mfa(host.login_instance, &g_app.login.mfa.storage, g_app.login.mfa_type);
     retain_auth_retry(host.login_status);
-    if (!host.login_status.ok() || host.login_status.phase != mfa_pending_phase())
-        return present(g_app.login.reset_mode ? LoginStatus::reset_failed : LoginStatus::rejected);
+    if (!host.login_status.ok() || host.login_status.phase != mfa_pending_phase()) {
+        log_mfa_outcome("mfa_submit_error", host.login_status);
+        if (g_app.login.reset_mode) return reset_failed();
+        // The answer did not go out. While the owner still holds the step (a request in flight, a full queue) the step
+        // stays for another try; one it no longer holds ends the attempt.
+        if (host.login_status.phase == AccountLoginPhase::mfa_required)
+            return present_mfa_retry(LoginStatus::mfa_code_rejected, LoginNotice::mfa_unchecked);
+        end_attempt(LoginNotice::none);
+        return application_refresh_login_view();
+    }
     secure_edit_clear(&g_app.login.mfa);
     return present_mfa_pending(LoginControl::none);
 }
@@ -1033,6 +1061,7 @@ bool application_login_pump() noexcept {
     }
     if (host.login_status.http_status == 429 &&
         host.login_status.phase == AccountLoginPhase::mfa_required) {
+        log_mfa_outcome("mfa_refused", host.login_status);
         secure_edit_clear(&g_app.login.mfa);
         g_app.login.sms_sending = false;
         g_app.login.webauthn_attempted = false;
@@ -1051,13 +1080,18 @@ bool application_login_pump() noexcept {
         return present(LoginStatus::mfa_required, LoginControl::mfa_sms);
     }
     // A refused answer keeps the step and its ticket (the coordinator ends the sign-in only when Discord ends the
-    // ticket): another code or another method can follow.
-    if (host.login_status.phase == AccountLoginPhase::mfa_required &&
-        host.login_status.event == UserAuthCoordinatorEventKind::rejected && !g_app.login.sms_sending) {
-        log_mfa_outcome("mfa_refused", host.login_status);
+    // ticket): another code or another method can follow. So does an answer that was not checked: no connection, an
+    // unreadable reply or a server fault.
+    const UserAuthCoordinatorEventKind event = host.login_status.event;
+    if (host.login_status.phase == AccountLoginPhase::mfa_required && !g_app.login.sms_sending &&
+        (event == UserAuthCoordinatorEventKind::rejected || event == UserAuthCoordinatorEventKind::transport_error ||
+         event == UserAuthCoordinatorEventKind::protocol_error)) {
+        const bool unchecked = event != UserAuthCoordinatorEventKind::rejected || host.login_status.http_status >= 500;
+        log_mfa_outcome(unchecked ? "mfa_unchecked" : "mfa_refused", host.login_status);
         secure_edit_clear(&g_app.login.mfa);
         g_app.login.webauthn_attempted = false;
-        return present_mfa_retry(LoginStatus::mfa_code_rejected);
+        return present_mfa_retry(LoginStatus::mfa_code_rejected,
+                                 unchecked ? LoginNotice::mfa_unchecked : LoginNotice::none);
     }
     if (host.login_status.phase == AccountLoginPhase::mfa_required) {
         const bool needs_initial_selection = g_app.login.mfa_capabilities == 0;
@@ -1086,15 +1120,13 @@ bool application_login_pump() noexcept {
         g_app.login.focus = LoginControl::submit;
     } else if (host.login_status.phase == AccountLoginPhase::rejected ||
                host.login_status.phase == AccountLoginPhase::failed || !host.login_status.ok()) {
-        if (g_app.login.mfa_capabilities) log_mfa_outcome("mfa_failed", host.login_status);
-        g_app.login.status = LoginStatus::rejected;
-        g_app.login.account_suspended = host.login_status.account_suspended;
-        g_app.login.focus = g_app.login.login.storage.bytes == 0 ? LoginControl::login : LoginControl::password;
-        stop_login_owner();
-        if (g_app.login.visible) application_login_schedule_remote_restart(LoginRemoteStatus::refreshing);
-        reset_mfa_progress();
-        g_app.login.mfa_capabilities = 0;
-        secure_edit_clear(&g_app.login.mfa);
+        // The first page says why where it can: a suspended account, or an MFA step whose ticket Discord ended
+        // (MFA_INVALID_TICKET, MFA_INVALID_SESSION: the step expired).
+        const bool mfa_step = g_app.login.mfa_capabilities != 0;
+        if (mfa_step) log_mfa_outcome("mfa_failed", host.login_status);
+        end_attempt(host.login_status.account_suspended ? LoginNotice::suspended
+                    : mfa_step && login_mfa_ticket_ended(host.login_status.error_code) ? LoginNotice::mfa_expired
+                                                                                       : LoginNotice::none);
     }
     return application_refresh_login_view();
 }

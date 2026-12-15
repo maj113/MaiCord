@@ -104,6 +104,27 @@ bool fail_request(UserAuthCoordinator* coordinator, UserAuthCoordinatorRuntime* 
     return true;
 }
 
+// An answer to the login MFA step that Discord refused, or that got no readable answer (`kind` transport_error or
+// protocol_error: the code was not checked): the attempted request goes, and the step keeps its ticket, login instance,
+// challenge and methods for another code or method. The response cannot replace them or name a user.
+bool keep_mfa_step(UserAuthCoordinator* coordinator, UserAuthCoordinatorRuntime* runtime,
+                   UserAuthCoordinatorEvent& event, UserAuthCoordinatorEventKind kind) noexcept {
+    clear_request(runtime);
+    clear_secret(runtime, kTokenOffset, kTokenCapacity);
+    runtime->token_bytes = 0;
+    clear_captcha(runtime);
+    runtime->active_request_id = 0;
+    runtime->flow.phase = UserAuthPhase::mfa_required;
+    event.response.mfa_capabilities = runtime->mfa_capabilities;
+    event.response.user_id = 0;
+    event.response.has_user_id = false;
+    event.kind = kind;
+    coordinator->state.error = UserAuthCoordinatorError::none;
+    coordinator->state.response_kind = event.response.kind;
+    coordinator->state.phase = UserAuthCoordinatorPhase::mfa_required;
+    return true;
+}
+
 // All reset responses are accepted by request id/generation before this path.
 // Classify first so auth-shaped SMS failures cannot overwrite session storage.
 bool consume_reset_response(UserAuthCoordinator* coordinator, UserAuthCoordinatorRuntime* runtime,
@@ -323,9 +344,15 @@ bool consume_response(void* opaque, const RestClientResponse& transport_response
     if (runtime->phone_context_active)
         return consume_phone_response(coordinator, runtime, event, transport_response, locked_body);
 
+    const bool ordinary_mfa = runtime->active_operation == UserAuthOperation::mfa_totp ||
+        runtime->active_operation == UserAuthOperation::mfa_sms ||
+        runtime->active_operation == UserAuthOperation::mfa_backup ||
+        runtime->active_operation == UserAuthOperation::mfa_webauthn;
+    const bool mfa_answer = ordinary_mfa && runtime->flow.phase == UserAuthPhase::mfa_pending && runtime->ticket_bytes;
     if (transport_response.error != RestClientError::none)
-        return fail_request(coordinator, runtime, event, UserAuthCoordinatorEventKind::transport_error,
-                            UserAuthCoordinatorError::transport);
+        return mfa_answer ? keep_mfa_step(coordinator, runtime, event, UserAuthCoordinatorEventKind::transport_error)
+                          : fail_request(coordinator, runtime, event, UserAuthCoordinatorEventKind::transport_error,
+                                         UserAuthCoordinatorError::transport);
 
     if (runtime->active_operation == UserAuthOperation::mfa_sms_send &&
         transport_response.status_code >= 200 && transport_response.status_code < 300) {
@@ -347,28 +374,26 @@ bool consume_response(void* opaque, const RestClientResponse& transport_response
     const Utf8View response_body{reinterpret_cast<const char*>(locked_body.data), locked_body.count};
     bool invalid_mfa_retry = false;
     UserAuthDecodeResult decode{};
-    const bool ordinary_mfa = runtime->active_operation == UserAuthOperation::mfa_totp ||
-        runtime->active_operation == UserAuthOperation::mfa_sms ||
-        runtime->active_operation == UserAuthOperation::mfa_backup ||
-        runtime->active_operation == UserAuthOperation::mfa_webauthn;
-    if (ordinary_mfa &&
-        runtime->flow.phase == UserAuthPhase::mfa_pending && runtime->ticket_bytes &&
-        transport_response.status_code == 400) {
+    const u16 status = transport_response.status_code;
+    if (mfa_answer && (status == 400 || status == 429 || status >= 500)) {
         // Classify before copying optional response fields into the retained
         // ticket/challenge partitions. A refused answer cannot replace the
         // original method context or identity with response-owned values.
         // Discord's client keeps the step for any refused answer (a wrong code,
-        // a refused security key, a malformed code): the ticket stays good for
-        // another method until Discord calls it invalid or the session over.
-        decode = user_auth_classify_response(transport_response.status_code, response_body,
+        // a refused security key, a malformed code, too many tries, a server
+        // fault): the ticket stays good for another code or method until
+        // Discord calls it invalid or the session over.
+        decode = user_auth_classify_response(status, response_body,
             {runtime->structurals, kStructuralCount}, 16, &decoded);
         invalid_mfa_retry = decode.ok() && decoded.kind == UserAuthResponseKind::rejected && !decoded.suspended &&
             !(decoded.has_error_code && login_mfa_ticket_ended(decoded.error_code));
     }
     if (!invalid_mfa_retry)
-        decode = decode_response(transport_response.status_code, response_body,
+        decode = decode_response(status, response_body,
             {runtime->structurals, kStructuralCount}, 16, response_storage(runtime), &decoded);
     record_decode(coordinator, event, decode);
+    if (!decode.ok() && mfa_answer)
+        return keep_mfa_step(coordinator, runtime, event, UserAuthCoordinatorEventKind::protocol_error);
     if (!decode.ok()) {
         if (runtime->active_operation == UserAuthOperation::recovery && transport_response.status_code == 429) {
             event.kind = UserAuthCoordinatorEventKind::recovery_rejected;
@@ -384,21 +409,8 @@ bool consume_response(void* opaque, const RestClientResponse& transport_response
     }
 
     if (invalid_mfa_retry) {
-        clear_request(runtime);
-        clear_secret(runtime, kTokenOffset, kTokenCapacity);
-        runtime->token_bytes = 0;
-        clear_captcha(runtime);
-        runtime->active_request_id = 0;
-        runtime->flow.phase = UserAuthPhase::mfa_required;
-        decoded.mfa_capabilities = runtime->mfa_capabilities;
-        decoded.user_id = 0;
-        decoded.has_user_id = false;
         event.response = decoded;
-        event.kind = UserAuthCoordinatorEventKind::rejected;
-        coordinator->state.error = UserAuthCoordinatorError::none;
-        coordinator->state.response_kind = UserAuthResponseKind::rejected;
-        coordinator->state.phase = UserAuthCoordinatorPhase::mfa_required;
-        return true;
+        return keep_mfa_step(coordinator, runtime, event, UserAuthCoordinatorEventKind::rejected);
     }
 
     const UserAuthPhase prior_phase = runtime->flow.phase;

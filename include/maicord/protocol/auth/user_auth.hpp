@@ -65,7 +65,7 @@ enum class UserAuthOperation : u8 {
 struct UserAuthMfaRequest {
     Utf8View code;
     Utf8View ticket;
-    Utf8View login_instance_id;
+    Utf8View login_instance_id; // empty: the step came without one, and the request leaves it out
     UserAuthMfaType type;
 };
 

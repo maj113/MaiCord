@@ -916,16 +916,29 @@ SecureBufferResult account_module_login_take_phone_reset_token(void* instance, u
     return user_auth_coordinator_take_phone_reset_token(&runtime->coordinator, generation, output);
 }
 
+namespace {
+
+// The answer of an MFA call. One the coordinator refused before a request went out (a request in flight, a full queue)
+// leaves the step and its ticket as they were: the refusal is this call's alone and does not end the login, whose next
+// pump still sees the step. A failure that ends the coordinator shows in its phase.
+AccountLoginStatus mfa_call_status(AccountLoginRuntime* runtime, const UserAuthCoordinatorResult& submitted) noexcept {
+    AccountLoginStatus status = login_status(runtime);
+    if (!submitted.ok()) {
+        status.error = AccountLoginError::coordinator;
+        status.coordinator_error = submitted.error;
+    }
+    return status;
+}
+
+}
 AccountLoginStatus account_module_login_submit_mfa(void* instance, const SecureBuffer* code,
                                                    UserAuthMfaType type) noexcept {
     auto* runtime = static_cast<AccountLoginRuntime*>(instance);
     if (runtime->remote_mode || !runtime->coordinator_started) return account_login_invalid_input();
     runtime->last_event = UserAuthCoordinatorEventKind::none;
     runtime->error_code = 0;
-    const UserAuthCoordinatorResult submitted =
-        user_auth_coordinator_submit_mfa(&runtime->coordinator, UserAuthMfaInput{code, nullptr, type});
-    if (!submitted.ok()) runtime->error = AccountLoginError::coordinator;
-    return login_status(runtime);
+    return mfa_call_status(
+        runtime, user_auth_coordinator_submit_mfa(&runtime->coordinator, UserAuthMfaInput{code, nullptr, type}));
 }
 
 AccountLoginStatus account_module_login_submit_reset(void* instance, const SecureBuffer* link_token,
@@ -950,10 +963,7 @@ AccountLoginStatus account_module_login_send_sms(void* instance) noexcept {
     auto* runtime = static_cast<AccountLoginRuntime*>(instance);
     if (runtime->remote_mode || !runtime->coordinator_started) return account_login_invalid_input();
     runtime->last_event = UserAuthCoordinatorEventKind::none;
-    const UserAuthCoordinatorResult submitted =
-        user_auth_coordinator_submit_sms_send(&runtime->coordinator);
-    if (!submitted.ok()) runtime->error = AccountLoginError::coordinator;
-    return login_status(runtime);
+    return mfa_call_status(runtime, user_auth_coordinator_submit_sms_send(&runtime->coordinator));
 }
 
 AccountLoginStatus account_module_login_start_remote_auth(void* instance) noexcept {

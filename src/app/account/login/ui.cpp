@@ -174,7 +174,7 @@ void application_login_view_state(LoginView* view) noexcept {
     view->password_revealed = login.password_revealed;
     view->auth_rate_limited = application_login_auth_cooldown_active();
     view->auth_retry_time_unknown = login.auth_retry_time_unknown;
-    view->account_suspended = login.account_suspended;
+    view->notice = login.notice;
     view->caps_lock = application_active_login_edit() == &login.password && window_toggle_state(key::caps_lock);
 #if !defined(_WIN32)
     view->security_key = login.security_key;

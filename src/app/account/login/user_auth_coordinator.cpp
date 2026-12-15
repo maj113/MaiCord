@@ -536,9 +536,9 @@ UserAuthCoordinatorResult user_auth_coordinator_submit_mfa(UserAuthCoordinator* 
     UserAuthCoordinatorRuntime* runtime = runtime_of(coordinator);
     if (runtime && runtime->reset_context_active) return submit_reset_mfa(coordinator, input);
     const u32 data_maximum = user_auth_mfa_data_maximum(input.type);
+    // The login instance is optional: Discord may give the step none, and the request then leaves it out.
     if (!runtime || runtime->transport_stopped || data_maximum == 0 ||
-        !secure_input(input.code, data_maximum) || runtime->ticket_bytes == 0 ||
-        runtime->login_instance_bytes == 0 || runtime->active_request_id != 0)
+        !secure_input(input.code, data_maximum) || runtime->ticket_bytes == 0 || runtime->active_request_id != 0)
         return fail(coordinator, UserAuthCoordinatorError::invalid_input);
     const bool retry = captcha_retry(runtime->flow, UserAuthPhase::mfa_pending);
     if (retry != (input.captcha_key != nullptr) ||

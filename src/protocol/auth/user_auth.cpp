@@ -418,20 +418,24 @@ UserAuthWriteResult user_auth_write_mfa_request(const UserAuthMfaRequest& reques
                                                         : string_error(request.code, code_maximum)};
     if (!encoded_string(request.ticket, kUserAuthMaximumTicketBytes, &ticket))
         return UserAuthWriteResult{0, string_error(request.ticket, kUserAuthMaximumTicketBytes)};
-    if (!encoded_string(request.login_instance_id, kUserAuthMaximumLoginInstanceBytes, &instance))
+    const bool has_instance = request.login_instance_id.bytes != 0;
+    if (has_instance && !encoded_string(request.login_instance_id, kUserAuthMaximumLoginInstanceBytes, &instance))
         return UserAuthWriteResult{0, string_error(request.login_instance_id, kUserAuthMaximumLoginInstanceBytes)};
 
     // The desktop page's MFA step: code and ticket, its (null) login source and
-    // gift SKU, then the login instance.
-    constexpr u32 fixed_bytes =
-        sizeof("{\"code\":,\"ticket\":,\"login_source\":null,\"gift_code_sku_id\":null,\"login_instance_id\":}") - 1;
-    const u64 required = static_cast<u64>(fixed_bytes) + code.bytes + ticket.bytes + instance.bytes;
+    // gift SKU, then the login instance. A step that came without a login
+    // instance leaves the member out, as the page does.
+    constexpr u32 fixed_bytes = sizeof("{\"code\":,\"ticket\":,\"login_source\":null,\"gift_code_sku_id\":null}") - 1;
+    constexpr u32 instance_bytes = sizeof(",\"login_instance_id\":") - 1;
+    const u64 required = static_cast<u64>(fixed_bytes) + code.bytes + ticket.bytes +
+                         (has_instance ? instance_bytes + instance.bytes : 0);
     if (required > output.count) return UserAuthWriteResult{0, UserAuthWriteError::output_too_small};
 
     ProtocolWriter writer{output, 0};
     protocol_write(&writer, "{\"code\":", json_text(request.code), ",\"ticket\":", json_text(request.ticket),
-                   ",\"login_source\":null,\"gift_code_sku_id\":null,\"login_instance_id\":",
-                   json_text(request.login_instance_id), '}');
+                   ",\"login_source\":null,\"gift_code_sku_id\":null");
+    if (has_instance) protocol_write(&writer, ",\"login_instance_id\":", json_text(request.login_instance_id));
+    protocol_write(&writer, '}');
     return UserAuthWriteResult{writer.used, UserAuthWriteError::none};
 }
 

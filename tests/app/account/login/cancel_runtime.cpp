@@ -467,6 +467,47 @@ void run_auth_cooldown() noexcept {
           "auth cooldown: known expiry after Resume does not automatically restart QR or credentials");
 }
 
+// A backup code's answer on the sign-in's MFA step: a wrong code, or one that got no reply or a server fault, keeps the
+// step and its owner; only Discord's end of the ticket goes back to the first page, which says the step expired.
+void run_mfa_outcomes() noexcept {
+    struct Outcome {
+        AccountLoginPhase phase;
+        UserAuthCoordinatorEventKind event;
+        u16 http_status;
+        u64 error_code;
+        LoginStatus status;
+        LoginNotice notice;
+    };
+    constexpr Outcome outcomes[]{
+        {AccountLoginPhase::mfa_required, UserAuthCoordinatorEventKind::rejected, 400, 60008,
+         LoginStatus::mfa_code_rejected, LoginNotice::none},
+        {AccountLoginPhase::mfa_required, UserAuthCoordinatorEventKind::transport_error, 0, 0,
+         LoginStatus::mfa_code_rejected, LoginNotice::mfa_unchecked},
+        {AccountLoginPhase::mfa_required, UserAuthCoordinatorEventKind::rejected, 503, 0,
+         LoginStatus::mfa_code_rejected, LoginNotice::mfa_unchecked},
+        {AccountLoginPhase::rejected, UserAuthCoordinatorEventKind::rejected, 400, 60006, LoginStatus::rejected,
+         LoginNotice::mfa_expired},
+    };
+    for (const Outcome& outcome : outcomes) {
+        check(seed(false), "MFA outcome: backup-code step fixture seeds");
+        audit.scripted_mfa = true;
+        g_app.login.status = LoginStatus::submitting;
+        g_app.login.mfa_type = UserAuthMfaType::backup;
+        g_app.login.sms_sending = false;
+        audit.recovery_response.phase = outcome.phase;
+        audit.recovery_response.event = outcome.event;
+        audit.recovery_response.http_status = outcome.http_status;
+        audit.recovery_response.error_code = outcome.error_code;
+        const bool kept = outcome.phase == AccountLoginPhase::mfa_required;
+        check(application_login_pump() && g_app.login.status == outcome.status &&
+                  g_app.login.notice == outcome.notice && zeroed(g_app.login.mfa.storage) &&
+                  (kept ? g_app.account.login_instance == &audit && !audit.stops &&
+                              g_app.login.mfa_capabilities == login_mfa_capability_all
+                        : !g_app.account.login_instance && audit.stops == 1 && !g_app.login.mfa_capabilities),
+              "MFA outcome: only an ended ticket leaves the step, and the first page says it expired");
+    }
+}
+
 void run() noexcept {
     const bool allocated = secure_edit_initialize(&g_app.login.login, kUserAuthMaximumLoginBytes, false) &&
         secure_edit_initialize(&g_app.login.password, 256, true) &&
@@ -570,6 +611,7 @@ void run() noexcept {
         check(application_login_handle_key(key::escape) && restored(), "retained reset MFA cooldown Back securely restores login");
     }
     run_auth_cooldown();
+    run_mfa_outcomes();
     secure_edit_release(&g_app.login.login);
     secure_edit_release(&g_app.login.password);
     secure_edit_release(&g_app.login.mfa);

@@ -193,6 +193,7 @@ static_assert(sizeof(kRoles) / sizeof(kRoles[0]) == static_cast<u32>(Role::count
     X(logged_out, "You've been logged out.")                                                                        \
     X(logged_out_here, "Logged out of this device.")                                                                \
     X(suspended, "Discord has suspended this account. See its standing at discord.com.")                            \
+    X(mfa_expired, "The two-factor step expired. Log in again.")                                                    \
     X(login_failed, "Login failed. Check your details and try again.")                                              \
     X(code_sent, "Code sent.")                                                                                      \
     X(code_not_sent, "Couldn't send the code. Try again.")                                                          \
@@ -200,6 +201,7 @@ static_assert(sizeof(kRoles) / sizeof(kRoles[0]) == static_cast<u32>(Role::count
     X(backup_invalid, "Enter a valid backup code (8-11 characters).")                                               \
     X(totp_invalid, "Type the 6-digit code.")                                                         \
     X(code_rejected, "That code didn't work. Try again.")                                                           \
+    X(code_unchecked, "Couldn't check the code. Try again.")                                                        \
     X(backup_once, "Backup codes can only be used once.")                                                           \
     X(save_failed, "Couldn't save your sign-in.")                                                                   \
     X(use_browser_sign_in, "Use browser sign-in")                                                                   \
@@ -576,7 +578,9 @@ void plan_form(Plan& plan, const LoginScene& scene, const LoginView& view) noexc
 #endif
         : resetting_submit                                            ? Say::signing_in
         : form != Say::none                                           ? form
-        : status == S::rejected ? (view.account_suspended ? Say::suspended : Say::login_failed)
+        : status == S::rejected ? (view.notice == LoginNotice::suspended     ? Say::suspended
+                                   : view.notice == LoginNotice::mfa_expired ? Say::mfa_expired
+                                                                             : Say::login_failed)
         : remote != Say::none                                         ? remote
         : status == S::mfa_required
             ? (view.sms_sending                                                  ? Say::sending_code
@@ -585,7 +589,8 @@ void plan_form(Plan& plan, const LoginScene& scene, const LoginView& view) noexc
                                                                                  : Say::choose_method)
         : status == S::mfa_input_invalid
             ? (selected_mfa == login_mfa_capability_backup ? Say::backup_invalid : Say::totp_invalid)
-        : status == S::mfa_code_rejected                              ? Say::code_rejected
+        : status == S::mfa_code_rejected
+            ? (view.notice == LoginNotice::mfa_unchecked ? Say::code_unchecked : Say::code_rejected)
         : backup_acknowledgement                                      ? Say::backup_once
         : status == S::profile_save_failed                            ? Say::save_failed
         : status == S::webauthn_required                              ? Say::key_prompt

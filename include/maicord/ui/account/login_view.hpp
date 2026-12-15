@@ -107,6 +107,11 @@ enum class LoginAction : u8 { none, submit, remote_auth, mfa, back, recovery, re
 LoginAction login_control_action(LoginControl control, LoginStatus status,
                                  LoginRemoteStatus remote, bool reset_mode = false) noexcept;
 
+// Why the last answer failed, where the status alone does not say: with status rejected, Discord suspended the account or
+// the two-factor step expired (Discord no longer takes its ticket); with status mfa_code_rejected, the code got no
+// readable answer (no connection, a server fault) and was not checked.
+enum class LoginNotice : u8 { none, suspended, mfa_expired, mfa_unchecked };
+
 #if !defined(_WIN32)
 // What the security key of the sign-in is doing or has said on Linux, where the app (not an OS prompt) asks the user for
 // the touch and the PIN: it picks the screen's wording. Windows shows the system's own prompt.
@@ -155,8 +160,7 @@ struct LoginView {
     bool password_revealed;
     bool auth_rate_limited;
     bool auth_retry_time_unknown;
-    // With status rejected: Discord suspended the account.
-    bool account_suspended;
+    LoginNotice notice;
     // A phone's multi-factor step shows the list of its methods (LoginScene::mfa_list): the chosen one's capability
     // (the step's own method when the list opens), the one its radio leaves while the choice moves (0: at rest) and
     // the move's eased progress.

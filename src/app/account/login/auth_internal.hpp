@@ -23,7 +23,8 @@ void invalidate_auth() noexcept;
 bool present(LoginStatus status) noexcept;
 bool present(LoginStatus status, LoginControl focus) noexcept;
 bool present_focus(LoginControl focus) noexcept;
-bool present_mfa_retry(LoginStatus code_status) noexcept;
+// The MFA step again after a failed answer: a security key's failure, else `code_status` with `notice`.
+bool present_mfa_retry(LoginStatus code_status, LoginNotice notice = LoginNotice::none) noexcept;
 bool request_throttled() noexcept;
 bool phone_request_blocked() noexcept;
 bool reset_failed() noexcept;
