@@ -1,4 +1,5 @@
 #include "maicord/protocol/voice/video_signaling.hpp"
+#include "maicord/core/ascii.hpp"
 #include "maicord/core/memory.hpp"
 #include "maicord/sys/crt.hpp"
 
@@ -117,7 +118,7 @@ void test_select_protocol(Check check) noexcept {
     const u8 random[16]{0xff, 0xee, 0xdd, 0xcc, 0xbb, 0xaa, 0x99, 0x88, 0x77, 0x66, 0x55, 0x44, 0x33, 0x22, 0x11, 0x00};
     char id[40];
     memset(id, '#', sizeof(id));
-    voice_rtc_connection_id(random, id);
+    uuid4_write(random, id);
     check(bytes_equal(id, "ffeeddcc-bbaa-4988-b766-554433221100", 36) && id[36] == '#',
           "RTC connection id: 16 random bytes format as a lowercase RFC 4122 version-4 UUID");
 }
@@ -177,8 +178,7 @@ void test_session_update(Check check) noexcept {
               {utf8_literal("VP8"), VoiceVideoCodec::vp8},   {utf8_literal("VP9"), VoiceVideoCodec::vp9},
               {utf8_literal("AV1"), VoiceVideoCodec::av1},   {utf8_literal("h264"), VoiceVideoCodec::unknown}};
     bool named = voice_video_codec({}) == VoiceVideoCodec::none;
-    for (const auto& entry : names)
-        named &= voice_video_codec({entry.name, 0, false}) == entry.codec;
+    for (const auto& entry : names) named &= voice_video_codec({entry.name, 0, false}) == entry.codec;
     check(named, "Video codec names match the case-sensitive wire names");
 }
 } // namespace

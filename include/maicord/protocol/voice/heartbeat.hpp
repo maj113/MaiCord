@@ -3,17 +3,8 @@
 #include "maicord/core/base.hpp"
 
 namespace maicord {
-enum class VoiceHeartbeatPhase : u8 {
-    stopped,
-    awaiting_hello,
-    running,
-    failed
-};
-enum class VoiceHeartbeatAction : u8 {
-    none,
-    send,
-    reconnect
-};
+enum class VoiceHeartbeatPhase : u8 { stopped, awaiting_hello, running, failed };
+enum class VoiceHeartbeatAction : u8 { none, send, reconnect };
 struct VoiceHeartbeatSend {
     u64 generation, nonce;
     i32 sequence_ack;

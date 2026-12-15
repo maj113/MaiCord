@@ -35,10 +35,7 @@ struct VoiceGatewaySession {
     u64 server_id, channel_id;
     Utf8View session_id, token;
 };
-enum class VoiceStreamType : u8 {
-    video,
-    screen
-};
+enum class VoiceStreamType : u8 { video, screen };
 // Requested send stream ("rid" is a decimal string on the wire: "100" full,
 // "50" simulcast low layer). SSRCs are assigned by the server.
 struct VoiceIdentifyStream {

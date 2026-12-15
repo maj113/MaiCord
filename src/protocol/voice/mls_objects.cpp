@@ -4,55 +4,46 @@
 
 namespace maicord {
 namespace {
-void propagate(MlsReader& outer, const MlsReader& inner, u32 base) noexcept {
-    if (inner.error != MlsWireError::none)
-        outer.fail(inner.error, base + inner.error_offset);
+void propagate(MlsReader& outer, const MlsReader& inner) noexcept {
+    if (inner.error != MlsWireError::none) outer.fail(inner.error);
 }
 // A vector of <V> items, each after a u16 type when extension.
 ConstSlice<u8> list(MlsReader& reader, bool extension = true) noexcept {
     const auto data = reader.vector();
-    if (reader.error != MlsWireError::none)
-        return {};
+    if (reader.error != MlsWireError::none) return {};
     MlsReader items{data};
     while (items.error == MlsWireError::none && items.used < data.count) {
-        if (extension)
-            items.integer(2);
+        if (extension) items.integer(2);
         items.vector();
     }
-    propagate(reader, items, reader.used - data.count);
+    propagate(reader, items);
     return data;
 }
 void leaf(MlsReader& reader, MlsLeafView& view) noexcept {
     const u32 start = reader.used;
     view.encryption_key = reader.vector();
     view.signature_key = reader.vector();
-    const u32 credential_offset = reader.used;
     view.credential.type = static_cast<u16>(reader.integer(2));
-    if (view.credential.type == 1)
-        view.credential.identity = reader.vector();
-    else if (view.credential.type == 2)
-        view.credential.certificates = list(reader, false);
-    else
-        reader.fail(MlsWireError::unsupported_credential, credential_offset);
+    if (view.credential.type == 1) view.credential.identity = reader.vector();
+    else if (view.credential.type == 2) view.credential.certificates = list(reader, false);
+    else reader.fail(MlsWireError::unsupported_credential);
     view.capabilities.versions = reader.integers16();
     view.capabilities.cipher_suites = reader.integers16();
     view.capabilities.extensions = reader.integers16();
     view.capabilities.proposals = reader.integers16();
     view.capabilities.credentials = reader.integers16();
-    const u32 source_offset = reader.used;
     view.source = static_cast<MlsLeafSource>(reader.integer(1));
     switch (view.source) {
     case MlsLeafSource::key_package:
         view.not_before = reader.integer(8);
         view.not_after = reader.integer(8);
         break;
-    case MlsLeafSource::update:
-        break;
+    case MlsLeafSource::update: break;
     case MlsLeafSource::commit:
         view.parent_hash = reader.vector();
         break;
     default:
-        reader.fail(MlsWireError::invalid_leaf_source, source_offset);
+        reader.fail(MlsWireError::invalid_leaf_source);
         break;
     }
     view.extensions = list(reader);
@@ -107,7 +98,7 @@ void welcome(MlsReader& reader, MlsWelcomeView& view) noexcept {
             MlsEncryptedGroupSecretsView entry{};
             encrypted_secrets(entries, entry);
         }
-        propagate(reader, entries, reader.used - view.secrets.count);
+        propagate(reader, entries);
     }
     view.encrypted_group_info = reader.vector();
     if (reader.error == MlsWireError::none)
@@ -128,37 +119,28 @@ void group_info(MlsReader& reader, MlsGroupInfoView& view) noexcept {
 }
 // A PreSharedKeyID is only framed and checked here; group secrets keep its bytes inside `psks`.
 void psk_id(MlsReader& reader) noexcept {
-    const u32 start = reader.used;
     const u8 type = static_cast<u8>(reader.integer(1));
-    if (type == 1)
-        reader.vector();
+    if (type == 1) reader.vector();
     else if (type == 2) {
-        const u32 usage_offset = reader.used;
         const u8 usage = static_cast<u8>(reader.integer(1));
-        if (usage < 1 || usage > 3)
-            reader.fail(MlsWireError::invalid_psk_usage, usage_offset);
+        if (usage < 1 || usage > 3) reader.fail(MlsWireError::invalid_psk_usage);
         reader.vector();
         reader.integer(8);
-    } else
-        reader.fail(MlsWireError::invalid_psk_type, start);
+    } else reader.fail(MlsWireError::invalid_psk_type);
     reader.vector();
 }
 void group_secrets(MlsReader& reader, MlsGroupSecretsView& view) noexcept {
     const u32 start = reader.used;
     view.joiner_secret = reader.vector();
-    const u32 optional_offset = reader.used;
     const u8 present = static_cast<u8>(reader.integer(1));
-    if (present > 1)
-        reader.fail(MlsWireError::invalid_optional, optional_offset);
+    if (present > 1) reader.fail(MlsWireError::invalid_optional);
     view.has_path_secret = present == 1;
-    if (view.has_path_secret)
-        view.path_secret = reader.vector();
+    if (view.has_path_secret) view.path_secret = reader.vector();
     view.psks = reader.vector();
     if (reader.error == MlsWireError::none) {
         MlsReader list{view.psks};
-        while (list.error == MlsWireError::none && list.used < view.psks.count)
-            psk_id(list);
-        propagate(reader, list, reader.used - view.psks.count);
+        while (list.error == MlsWireError::none && list.used < view.psks.count) psk_id(list);
+        propagate(reader, list);
     }
     if (reader.error == MlsWireError::none)
         view.serialized = {reader.input.data + start, reader.used - start};
@@ -169,9 +151,8 @@ MlsDecodeResult decode(ConstSlice<u8> input, T* output, bool exact) noexcept {
     MlsReader reader{input};
     Decode(reader, candidate);
     if (reader.error == MlsWireError::none && exact && reader.used != input.count)
-        reader.fail(MlsWireError::trailing_data, reader.used);
-    if (reader.error == MlsWireError::none)
-        copy_value(output, candidate);
+        reader.fail(MlsWireError::trailing_data);
+    if (reader.error == MlsWireError::none) copy_value(output, candidate);
     return reader.result();
 }
 } // namespace
@@ -180,9 +161,6 @@ MlsDecodeResult mls_leaf_decode_prefix(ConstSlice<u8> input, MlsLeafView* output
 }
 MlsDecodeResult mls_key_package_decode_prefix(ConstSlice<u8> input, MlsKeyPackageView* output) noexcept {
     return decode<MlsKeyPackageView, package>(input, output, false);
-}
-MlsDecodeResult mls_key_package_decode(ConstSlice<u8> input, MlsKeyPackageView* output) noexcept {
-    return decode<MlsKeyPackageView, package>(input, output, true);
 }
 MlsDecodeResult mls_encrypted_group_secrets_decode_prefix(ConstSlice<u8> input,
                                                           MlsEncryptedGroupSecretsView* output) noexcept {

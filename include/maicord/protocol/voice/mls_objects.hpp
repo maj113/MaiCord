@@ -19,11 +19,9 @@ enum class MlsWireError : u8 {
     invalid_psk_usage
 };
 struct MlsDecodeResult {
-    u32 bytes, error_offset;
+    u32 bytes;
     MlsWireError error;
-    constexpr bool ok() const noexcept {
-        return error == MlsWireError::none;
-    }
+    constexpr bool ok() const noexcept { return error == MlsWireError::none; }
 };
 // These are unverified views into the wire bytes. Decode only checks canonical
 // framing/union tags/vector element boundaries, not cryptography, capabilities,
@@ -38,11 +36,7 @@ struct MlsCapabilitiesView {
     // Network-order u16 sequences, not host-aligned integer pointers.
     ConstSlice<u8> versions, cipher_suites, extensions, proposals, credentials;
 };
-enum class MlsLeafSource : u8 {
-    key_package = 1,
-    update = 2,
-    commit = 3
-};
+enum class MlsLeafSource : u8 { key_package = 1, update = 2, commit = 3 };
 struct MlsLeafView {
     ConstSlice<u8> encryption_key, signature_key;
     MlsCredentialView credential;
@@ -90,7 +84,6 @@ struct MlsGroupSecretsView {
 // beyond the supplied input and MLS's 30-bit vector lengths.
 MlsDecodeResult mls_leaf_decode_prefix(ConstSlice<u8> input, MlsLeafView* output) noexcept;
 MlsDecodeResult mls_key_package_decode_prefix(ConstSlice<u8> input, MlsKeyPackageView* output) noexcept;
-MlsDecodeResult mls_key_package_decode(ConstSlice<u8> input, MlsKeyPackageView* output) noexcept;
 MlsDecodeResult mls_encrypted_group_secrets_decode_prefix(ConstSlice<u8> input,
                                                           MlsEncryptedGroupSecretsView* output) noexcept;
 MlsDecodeResult mls_welcome_decode(ConstSlice<u8> input, MlsWelcomeView* output) noexcept;

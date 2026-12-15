@@ -85,8 +85,7 @@ struct Seen {
 };
 bool collect(void* opaque, const VoiceChannelInfoEntry& entry) noexcept {
     auto& seen = *static_cast<Seen*>(opaque);
-    if (seen.count == 4 || entry.status.bytes > sizeof(seen.status[0]))
-        return false;
+    if (seen.count == 4 || entry.status.bytes > sizeof(seen.status[0])) return false;
     copy_bytes(seen.status[seen.count], entry.status.data, entry.status.bytes);
     seen.entries[seen.count] = entry;
     seen.entries[seen.count].status = {seen.status[seen.count], entry.status.bytes};

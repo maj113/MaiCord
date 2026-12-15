@@ -7,9 +7,7 @@ namespace maicord {
 namespace {
 using Check = void (*)(bool, const char*) noexcept;
 
-JsonString text(Utf8View value) noexcept {
-    return {value, 0, false};
-}
+JsonString text(Utf8View value) noexcept { return {value, 0, false}; }
 bool command_equal(const VoiceConnection& connection, Utf8View expected) noexcept {
     const auto bytes = secure_buffer_view(connection.command);
     return bytes.count == expected.bytes && bytes_equal(bytes.data, expected.data, bytes.count);
@@ -52,8 +50,7 @@ void close_policy_cases(Check check) noexcept {
                            {4014, VoiceCloseAction::stop},            {4017, VoiceCloseAction::stop},
                            {4021, VoiceCloseAction::stop},            {4022, VoiceCloseAction::stop}};
     bool all = true;
-    for (const auto& c : cases)
-        all &= voice_gateway_close_action(c.code) == c.action;
+    for (const auto& c : cases) all &= voice_gateway_close_action(c.code) == c.action;
     check(all, "voice close codes map to fresh, resume or stop as in the official clients");
 }
 
@@ -82,8 +79,7 @@ bool drain(VoiceConnection* connection, VoiceConnectionSetup* setup, NetworkLoop
     const u64 deadline = GetTickCount64() + 5000;
     while (!voice_connection_drained(*connection)) {
         const u64 now = GetTickCount64();
-        if (now >= deadline)
-            return false;
+        if (now >= deadline) return false;
         const auto next = network_loop_poll(loop, static_cast<u32>(deadline - now));
         if (next.state == NetworkPollState::completion)
             voice_connection_completion(connection, *setup, loop, next.completion, GetTickCount64());
@@ -119,8 +115,7 @@ void reconnect_cases(Check check) noexcept {
     const SOCKET listener = loopback.handle;
     check(listening, "voice reconnect loopback listener");
     if (!listening) {
-        if (listener != INVALID_SOCKET)
-            closesocket(listener);
+        if (listener != INVALID_SOCKET) closesocket(listener);
         network_loop_release(&loop);
         return;
     }
@@ -269,8 +264,7 @@ void reconnect_cases(Check check) noexcept {
     drain(&connection, &setup, &loop);
     voice_setup_release(&setup);
     closesocket(listener);
-    if (voice_connection_drained(connection))
-        network_loop_release(&loop);
+    if (voice_connection_drained(connection)) network_loop_release(&loop);
 }
 } // namespace
 

@@ -11,10 +11,8 @@ u32 position(const DaveReplay& replay, u64 counter) noexcept {
     u32 first = 0, end = replay.count;
     while (first < end) {
         const u32 middle = first + (end - first) / 2;
-        if (replay.missing[slot(replay, middle)] < counter)
-            first = middle + 1;
-        else
-            end = middle;
+        if (replay.missing[slot(replay, middle)] < counter) first = middle + 1;
+        else end = middle;
     }
     return first;
 }
@@ -22,16 +20,13 @@ u32 position(const DaveReplay& replay, u64 counter) noexcept {
 bool dave_frame_counter(u32 oldest_generation, u32 truncated_nonce, DaveFrameCounter* output) noexcept {
     const u32 low = truncated_nonce >> 24;
     u64 generation = static_cast<u64>(oldest_generation & ~u32{255}) + low;
-    if (low < (oldest_generation & 255))
-        generation += 256;
-    if (generation > ~u32{0})
-        return false;
+    if (low < (oldest_generation & 255)) generation += 256;
+    if (generation > ~u32{0}) return false;
     *output = {(generation << 24) | (truncated_nonce & 0xFFFFFF), static_cast<u32>(generation)};
     return true;
 }
 bool dave_replay_can_accept(const DaveReplay& replay, u64 counter) noexcept {
-    if (!replay.initialized || counter > replay.largest)
-        return true;
+    if (!replay.initialized || counter > replay.largest) return true;
     const u32 at = position(replay, counter);
     return at < replay.count && replay.missing[slot(replay, at)] == counter;
 }
@@ -55,12 +50,10 @@ bool dave_replay_commit(DaveReplay* replay, u64 counter) noexcept {
         return true;
     }
     const u32 at = position(*replay, counter);
-    if (at == replay->count || replay->missing[slot(*replay, at)] != counter)
-        return false;
+    if (at == replay->count || replay->missing[slot(*replay, at)] != counter) return false;
     // Erase by shifting the shorter side of the ordered ring.
     if (at < replay->count / 2) {
-        for (u32 i = at; i; --i)
-            replay->missing[slot(*replay, i)] = replay->missing[slot(*replay, i - 1)];
+        for (u32 i = at; i; --i) replay->missing[slot(*replay, i)] = replay->missing[slot(*replay, i - 1)];
         replay->head = slot(*replay, 1);
     } else {
         for (u32 i = at; i + 1 < replay->count; ++i)

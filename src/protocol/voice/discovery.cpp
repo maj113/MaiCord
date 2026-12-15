@@ -13,11 +13,9 @@ bool voice_discovery_response(ConstSlice<u8> packet, u32 ssrc, VoiceDiscoveryAdd
         byte_load_be16(packet.data + 2) != 70 || byte_load_be32(packet.data + 4) != ssrc)
         return false;
     u32 length = 0;
-    while (length < 64 && packet[8 + length])
-        ++length;
+    while (length < 64 && packet[8 + length]) ++length;
     const u16 port = byte_load_be16(packet.data + 72);
-    if (!length || length == 64 || !port)
-        return false;
+    if (!length || length == 64 || !port) return false;
     VoiceDiscoveryAddress result{};
     copy_bytes(result.address, packet.data + 8, length);
     result.address_bytes = length;

@@ -13,11 +13,7 @@ namespace maicord {
 //     keeps its header (and extension) clear, every OBU but the last a
 //     minimal LEB128 obu_size (clear), and the last OBU loses its size field
 //     so the DAVE trailer can follow its payload.
-enum class DaveVideoCodec : u8 {
-    h264,
-    h265,
-    av1
-};
+enum class DaveVideoCodec : u8 { h264, h265, av1 };
 struct DavePreparedFrame {
     u32 bytes, range_count; // bytes 0: malformed, too many ranges or no room.
 };

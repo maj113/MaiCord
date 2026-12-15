@@ -16,24 +16,20 @@ void report_blocks(const u8* blocks, u32 count, u32 bytes, const RtcpFeedbackVis
 // RTPFB FMT 15 FCI (after the media SSRC): base sequence, status count,
 // reference time, feedback count, chunks, then receive deltas.
 void transport(const u8* fci, u32 bytes, const RtcpFeedbackVisitor& visitor) noexcept {
-    if (bytes < 8)
-        return;
+    if (bytes < 8) return;
     const u16 base = byte_load_be16(fci);
     const u32 count = byte_load_be16(fci + 2);
     const i32 reference = static_cast<i32>(byte_load_be32(fci + 4) & 0xffffff00) >> 8;
-    if (!count || count > kRtcpTransportFeedbackMaxPackets)
-        return;
+    if (!count || count > kRtcpTransportFeedbackMaxPackets) return;
     u8 status[kRtcpTransportFeedbackMaxPackets];
     u32 statuses = 0, at = 8;
     while (statuses < count) {
-        if (bytes - at < 2)
-            return;
+        if (bytes - at < 2) return;
         const u32 chunk = byte_load_be16(fci + at);
         at += 2;
         if (!(chunk & 0x8000)) {
             const u8 symbol = static_cast<u8>((chunk >> 13) & 3);
-            for (u32 run = chunk & 0x1fff; run && statuses < count; --run)
-                status[statuses++] = symbol;
+            for (u32 run = chunk & 0x1fff; run && statuses < count; --run) status[statuses++] = symbol;
         } else if (!(chunk & 0x4000)) {
             for (u32 i = 0; i != 14 && statuses < count; ++i)
                 status[statuses++] = static_cast<u8>((chunk >> (13 - i)) & 1);
@@ -41,31 +37,26 @@ void transport(const u8* fci, u32 bytes, const RtcpFeedbackVisitor& visitor) noe
             for (u32 i = 0; i != 7 && statuses < count; ++i)
                 status[statuses++] = static_cast<u8>((chunk >> (12 - 2 * i)) & 3);
     }
-    RtcpTransportArrival arrivals[kRtcpTransportFeedbackMaxPackets];
-    i64 time = i64{reference} * 64'000;
+    i32 ticks[kRtcpTransportFeedbackMaxPackets];
+    i32 time = 0;
     for (u32 i = 0; i != count; ++i) {
-        arrivals[i] = {static_cast<u16>(base + i), false, 0};
+        ticks[i] = kRtcpTransportLost;
         if (status[i] == 1) {
-            if (bytes - at < 1)
-                return;
-            time += i64{fci[at++]} * 250;
+            if (bytes - at < 1) return;
+            time += fci[at++];
         } else if (status[i] == 2) {
-            if (bytes - at < 2)
-                return;
-            time += i64{static_cast<i16>(byte_load_be16(fci + at))} * 250;
+            if (bytes - at < 2) return;
+            time += static_cast<i16>(byte_load_be16(fci + at));
             at += 2;
-        } else if (status[i] == 3)
-            return;
-        if (status[i])
-            arrivals[i] = {static_cast<u16>(base + i), true, time};
+        } else if (status[i] == 3) return;
+        if (status[i]) ticks[i] = time;
     }
-    visitor.transport(visitor.context, {arrivals, count});
+    visitor.transport(visitor.context, {i64{reference} * 64'000, {ticks, count}, base});
 }
 } // namespace
 
 u32 rtcp_write_sender_report(Slice<u8> output, u32 offset, const RtcpSenderReport& report) noexcept {
-    if (offset > output.count || output.count - offset < kRtcpSenderReportBytes)
-        return 0;
+    if (offset > output.count || output.count - offset < kRtcpSenderReportBytes) return 0;
     u8* packet = output.data + offset;
     packet[0] = 0x80;
     packet[1] = kRtcpSenderReport;
@@ -85,8 +76,7 @@ void rtcp_read_feedback(ConstSlice<u8> compound, const RtcpFeedbackVisitor& visi
     while (compound.count - offset >= 4) {
         const u8* part = compound.data + offset;
         const u32 bytes = (u32{byte_load_be16(part + 2)} + 1) * 4;
-        if ((part[0] >> 6) != 2 || bytes > compound.count - offset)
-            return;
+        if ((part[0] >> 6) != 2 || bytes > compound.count - offset) return;
         const u8 format = part[0] & 31, type = part[1];
         const u8* fci = part + 12;
         const u32 fci_bytes = bytes >= 12 ? bytes - 12 : 0;
@@ -107,8 +97,7 @@ void rtcp_read_feedback(ConstSlice<u8> compound, const RtcpFeedbackVisitor& visi
             else if (format == kRtcpFormatTransportFeedback && visitor.transport)
                 transport(fci, fci_bytes, visitor);
         } else if (type == kRtcpPayloadFeedback && bytes >= 12) {
-            if (format == kRtcpFormatPli && visitor.keyframe)
-                visitor.keyframe(visitor.context, media);
+            if (format == kRtcpFormatPli && visitor.keyframe) visitor.keyframe(visitor.context, media);
             else if (format == kRtcpFormatFir && visitor.keyframe)
                 for (u32 at = 0; at + 8 <= fci_bytes; at += 8)
                     visitor.keyframe(visitor.context, byte_load_be32(fci + at));

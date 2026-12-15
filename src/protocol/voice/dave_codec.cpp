@@ -15,18 +15,15 @@ struct Builder {
         return ok;
     }
     void encrypted(const u8* data, u32 n) noexcept {
-        if (!room(n))
-            return;
+        if (!room(n)) return;
         copy_bytes(output.data + bytes, data, n);
         bytes += n;
     }
     void clear(const u8* data, u32 n) noexcept {
-        if (!n || !room(n))
-            return;
+        if (!n || !room(n)) return;
         if (count && ranges[count - 1].offset + ranges[count - 1].bytes == bytes)
             ranges[count - 1].bytes += n;
-        else if (count < ranges.count)
-            ranges[count++] = {bytes, n};
+        else if (count < ranges.count) ranges[count++] = {bytes, n};
         else {
             ok = false;
             return;
@@ -47,15 +44,12 @@ u32 h264_slice_header_bytes(const u8* data, u32 count) noexcept {
         for (;;) {
             const i32 b = read();
             ++bit;
-            if (b < 0 || zeros > 31)
-                return 0;
-            if (b)
-                break;
+            if (b < 0 || zeros > 31) return 0;
+            if (b) break;
             ++zeros;
         }
         bit += zeros;
-        if (bit > count * 8)
-            return 0;
+        if (bit > count * 8) return 0;
     }
     return (bit + 7) / 8;
 }
@@ -79,8 +73,7 @@ void prepare_h26x(Builder& b, bool h265, ConstSlice<u8> frame) noexcept {
         }
         const u8 type = h265 ? (unit[0] >> 1) & 0x3f : unit[0] & 0x1f;
         u32 clear = size;
-        if (h265 && type < 32)
-            clear = header;
+        if (h265 && type < 32) clear = header;
         else if (!h265 && (type == 1 || type == 5)) {
             const u32 slice = h264_slice_header_bytes(unit + 1, size - 1);
             if (!slice) {
@@ -95,9 +88,7 @@ void prepare_h26x(Builder& b, bool h265, ConstSlice<u8> frame) noexcept {
     }
 }
 // Temporal delimiters, tile lists and padding are dropped.
-bool kept(u8 type) noexcept {
-    return type != 2 && type != 8 && type != 15;
-}
+bool kept(u8 type) noexcept { return type != 2 && type != 8 && type != 15; }
 void prepare_av1(Builder& b, ConstSlice<u8> frame) noexcept {
     Av1Obu obu;
     u32 last = ~u32{0};
@@ -107,20 +98,17 @@ void prepare_av1(Builder& b, ConstSlice<u8> frame) noexcept {
             b.ok = false;
             return;
         }
-        if (kept(obu.type))
-            last = header;
+        if (kept(obu.type)) last = header;
     }
     b.ok = last != ~u32{0};
     for (u32 at = 0; b.ok && at < frame.count;) {
         const u32 header = at;
         av1_next_obu(frame, &at, &obu);
-        if (!kept(obu.type))
-            continue;
+        if (!kept(obu.type)) continue;
         const bool final = header == last;
         const u8 first = static_cast<u8>(final ? frame[header] & ~2u : frame[header] | 2u);
         b.clear(&first, 1);
-        if (obu.extension)
-            b.clear(frame.data + header + 1, 1);
+        if (obu.extension) b.clear(frame.data + header + 1, 1);
         if (!final) {
             u8 size[5];
             b.clear(size, leb128_write(size, obu.payload.count));
@@ -138,12 +126,9 @@ bool has_start_code(ConstSlice<u8> data, u32 from, u32 to) noexcept {
 DavePreparedFrame dave_frame_prepare(DaveVideoCodec codec, ConstSlice<u8> frame, Slice<u8> output,
                                      Slice<DaveClearRange> ranges) noexcept {
     Builder b{output, ranges, 0, 0, true};
-    if (codec == DaveVideoCodec::av1)
-        prepare_av1(b, frame);
-    else
-        prepare_h26x(b, codec == DaveVideoCodec::h265, frame);
-    if (!b.ok || !b.bytes)
-        return {};
+    if (codec == DaveVideoCodec::av1) prepare_av1(b, frame);
+    else prepare_h26x(b, codec == DaveVideoCodec::h265, frame);
+    if (!b.ok || !b.bytes) return {};
     return {b.bytes, b.count};
 }
 

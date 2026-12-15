@@ -11,12 +11,10 @@ struct Writer {
     MlsWireError error;
     bool emit;
     void fail(MlsWireError value) noexcept {
-        if (error == MlsWireError::none)
-            error = value;
+        if (error == MlsWireError::none) error = value;
     }
     void raw(const ConstSlice<u8>& data) noexcept {
-        if (error != MlsWireError::none)
-            return;
+        if (error != MlsWireError::none) return;
         if (!emit) {
             if (data.count > ~u32{0} - used) {
                 fail(MlsWireError::size_overflow);
@@ -44,35 +42,28 @@ struct Writer {
         raw(data);
     }
     void integers16(const ConstSlice<u8>& data) noexcept {
-        if (data.count & 1)
-            fail(MlsWireError::malformed);
+        if (data.count & 1) fail(MlsWireError::malformed);
         vector(data);
     }
     void list(ConstSlice<u8> data, bool extension) noexcept {
         // Validate spans/size/aliasing before traversing opaque nested entries.
         vector(data);
-        if (emit || error != MlsWireError::none)
-            return;
+        if (emit || error != MlsWireError::none) return;
         MlsReader reader{data};
         while (reader.error == MlsWireError::none && reader.used < data.count) {
-            if (extension)
-                reader.integer(2);
+            if (extension) reader.integer(2);
             reader.vector();
         }
-        if (reader.error != MlsWireError::none)
-            fail(reader.error);
+        if (reader.error != MlsWireError::none) fail(reader.error);
     }
 };
 void write_tbs(Writer& w, const MlsLeafView& v) noexcept {
     w.vector(v.encryption_key);
     w.vector(v.signature_key);
     w.integer(v.credential.type, 2);
-    if (v.credential.type == 1)
-        w.vector(v.credential.identity);
-    else if (v.credential.type == 2)
-        w.list(v.credential.certificates, false);
-    else
-        w.fail(MlsWireError::unsupported_credential);
+    if (v.credential.type == 1) w.vector(v.credential.identity);
+    else if (v.credential.type == 2) w.list(v.credential.certificates, false);
+    else w.fail(MlsWireError::unsupported_credential);
     w.integers16(v.capabilities.versions);
     w.integers16(v.capabilities.cipher_suites);
     w.integers16(v.capabilities.extensions);
@@ -84,8 +75,7 @@ void write_tbs(Writer& w, const MlsLeafView& v) noexcept {
         w.integer(v.not_before, 8);
         w.integer(v.not_after, 8);
         break;
-    case MlsLeafSource::update:
-        break;
+    case MlsLeafSource::update: break;
     case MlsLeafSource::commit:
         w.vector(v.parent_hash);
         break;
@@ -109,10 +99,8 @@ void write_tbs(Writer& w, const MlsKeyPackageView& v) noexcept {
 template <typename T> MlsEncodeResult encode_tbs(const T& input, Slice<u8> output) noexcept {
     Writer check{output};
     write_tbs(check, input);
-    if (check.error != MlsWireError::none)
-        return {0, check.error};
-    if (check.used > output.count)
-        return {0, MlsWireError::output_capacity};
+    if (check.error != MlsWireError::none) return {0, check.error};
+    if (check.used > output.count) return {0, MlsWireError::output_capacity};
     Writer writer{output, 0, MlsWireError::none, true};
     write_tbs(writer, input);
     return {writer.used, MlsWireError::none};

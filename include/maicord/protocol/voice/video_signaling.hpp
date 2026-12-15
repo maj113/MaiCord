@@ -26,9 +26,7 @@ struct VoiceCodecOffer {
     VoiceVideoCodec codec;
     bool encode, decode;
 };
-constexpr u32 voice_video_codec_bit(VoiceVideoCodec codec) noexcept {
-    return 1u << static_cast<u8>(codec);
-}
+constexpr u32 voice_video_codec_bit(VoiceVideoCodec codec) noexcept { return 1u << static_cast<u8>(codec); }
 // Bits 16 and up of a decodable word mark codecs only a software decoder handles (Linux; the Windows decoders are
 // hardware and never set them). They are offered after every hardware codec, so Discord's priority (the order of the
 // offer) falls to a software codec only when no hardware one is common.
@@ -55,8 +53,6 @@ struct VoiceSelectProtocolMedia {
 // output unchanged; null/zero output is a size query.
 GatewayCommandWriteResult voice_gateway_write_select_protocol_media(const VoiceSelectProtocolMedia& selection,
                                                                     Slice<u8> output) noexcept;
-// Formats 16 random bytes as a version-4 RFC 4122 UUID (36 characters).
-void voice_rtc_connection_id(const u8* random, char* output) noexcept;
 
 // Media sink wants (op 15): the quality (0-100) this client wants per remote
 // SSRC, with "any" for unlisted SSRCs. 100 is full quality, 0 stops the stream.

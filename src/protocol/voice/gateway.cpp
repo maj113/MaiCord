@@ -44,8 +44,7 @@ struct EnvelopeRead {
 bool field(void* opaque, JsonString name, JsonValue value) noexcept {
     auto& read = *static_cast<EnvelopeRead*>(opaque);
     const u32 bit = protocol_detail::member_bit<"op", "d", "seq">(name);
-    if (!bit)
-        return true;
+    if (!bit) return true;
     if (read.seen & bit) {
         read.error = GatewayDecodeError::duplicate_field;
         return false;
@@ -55,15 +54,13 @@ bool field(void* opaque, JsonString name, JsonValue value) noexcept {
         read.envelope.data = value;
         return true;
     }
-    if (bit == 4 && value.kind == JsonValueKind::null_value)
-        return true;
+    if (bit == 4 && value.kind == JsonValueKind::null_value) return true;
     u64 number = 0;
     if (!json_value_to_u64(value, &number) || number > (bit == 1 ? 255u : 65535u)) {
         read.error = bit == 1 ? GatewayDecodeError::invalid_opcode : GatewayDecodeError::invalid_sequence;
         return false;
     }
-    if (bit == 1)
-        read.envelope.opcode = static_cast<u8>(number);
+    if (bit == 1) read.envelope.opcode = static_cast<u8>(number);
     else {
         read.envelope.sequence = static_cast<u16>(number);
         read.envelope.has_sequence = true;
@@ -74,19 +71,15 @@ using protocol_detail::EncodedString;
 using protocol_detail::write_json_command;
 using Writer = protocol_detail::JsonCommandWriter;
 void sequence(Writer& writer, i32 value) noexcept {
-    if (value == -1)
-        writer.put("-1");
-    else
-        writer.put(static_cast<u32>(value));
+    if (value == -1) writer.put("-1");
+    else writer.put(static_cast<u32>(value));
 }
 bool session_fields(const VoiceGatewaySession& session, EncodedString* id, EncodedString* token) noexcept {
     return session.server_id && session.channel_id &&
            protocol_detail::encoded_string(session.session_id, true, id) &&
            protocol_detail::encoded_string(session.token, true, token);
 }
-bool sequence_valid(i32 value) noexcept {
-    return value >= -1 && value <= 65535;
-}
+bool sequence_valid(i32 value) noexcept { return value >= -1 && value <= 65535; }
 void session_fields(Writer& writer, const VoiceGatewaySession& session, const EncodedString& id,
                     const EncodedString& token) noexcept {
     writer.put("\"server_id\":", snowflake_text(session.server_id), ",\"channel_id\":",
@@ -97,25 +90,21 @@ void session_fields(Writer& writer, const VoiceGatewaySession& session, const En
 GatewayDecodeResult voice_gateway_decode_json(Utf8View input, Slice<u32> scratch, u32 maximum_depth,
                                               VoiceGatewayEnvelope* output) noexcept {
     const auto scan = json_scan_structurals_avx1(input, scratch);
-    if (!scan.ok())
-        return {GatewayDecodeError::scan_failed, scan.error};
+    if (!scan.ok()) return {GatewayDecodeError::scan_failed, scan.error};
     EnvelopeRead context{};
     const auto read =
         json_visit_root_object(input, {scratch.data, scan.count}, maximum_depth, field, &context);
     if (!read.ok())
         return {context.error != GatewayDecodeError::none ? context.error : GatewayDecodeError::invalid_json,
                 JsonScanError::none, read.error};
-    if (!(context.seen & 1))
-        return {GatewayDecodeError::missing_opcode};
-    if (!(context.seen & 2))
-        return {GatewayDecodeError::missing_data};
+    if (!(context.seen & 1)) return {GatewayDecodeError::missing_opcode};
+    if (!(context.seen & 2)) return {GatewayDecodeError::missing_data};
     *output = context.envelope;
     return {};
 }
 
 bool voice_gateway_decode_binary(ConstSlice<u8> input, VoiceGatewayBinary* output) noexcept {
-    if (input.count < 3)
-        return false;
+    if (input.count < 3) return false;
     *output = {{input.data + 3, input.count - 3}, byte_load_be16(input.data), input[2]};
     return true;
 }
@@ -161,8 +150,7 @@ GatewayCommandWriteResult voice_gateway_write_identify(const VoiceGatewayIdentif
                    identify.max_dave_protocol_version, ",\"video\":", identify.video, ",\"streams\":[");
         for (u32 i = 0; i != identify.streams.count; ++i) {
             const auto& stream = identify.streams[i];
-            if (i)
-                writer.put(',');
+            if (i) writer.put(',');
             if (stream.type == VoiceStreamType::screen)
                 writer.put("{\"type\":\"screen\",\"rid\":");
             else
@@ -187,8 +175,7 @@ GatewayCommandWriteResult voice_gateway_write_resume(const VoiceGatewaySession& 
 }
 GatewayCommandWriteResult voice_gateway_write_heartbeat(u64 nonce, i32 sequence_ack,
                                                         Slice<u8> output) noexcept {
-    if (!sequence_valid(sequence_ack))
-        return {0, GatewayCommandError::invalid_input};
+    if (!sequence_valid(sequence_ack)) return {0, GatewayCommandError::invalid_input};
     return write_json_command(output, [&](Writer& writer) noexcept {
         writer.put("{\"op\":3,\"d\":{\"t\":", nonce, ",\"seq_ack\":");
         sequence(writer, sequence_ack);
@@ -196,8 +183,7 @@ GatewayCommandWriteResult voice_gateway_write_heartbeat(u64 nonce, i32 sequence_
     });
 }
 GatewayCommandWriteResult voice_gateway_write_speaking(u32 flags, u32 ssrc, Slice<u8> output) noexcept {
-    if (flags > 7 || !ssrc)
-        return {0, GatewayCommandError::invalid_input};
+    if (flags > 7 || !ssrc) return {0, GatewayCommandError::invalid_input};
     return write_json_command(output, [&](Writer& writer) noexcept {
         writer.put("{\"op\":5,\"d\":{\"speaking\":", flags, ",\"delay\":0,\"ssrc\":", ssrc, "}}");
     });
@@ -226,8 +212,7 @@ VoiceCloseAction voice_gateway_close_action(u16 close_code) noexcept {
     case 4021: // Rate limited.
     case 4022: // Disconnected (channel deleted, voice server changed, call ended).
         return VoiceCloseAction::stop;
-    default:
-        return VoiceCloseAction::resume;
+    default: return VoiceCloseAction::resume;
     }
 }
 } // namespace maicord

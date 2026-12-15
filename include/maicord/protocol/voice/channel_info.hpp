@@ -13,11 +13,7 @@ inline constexpr u32 kVoiceChannelStatusMaximumBytes = kVoiceChannelStatusMaximu
 // {"op":43,"d":{"guild_id":"<id>","fields":["status","voice_start_time"]}}
 GatewayCommandWriteResult gateway_write_channel_info_request(u64 guild_id, Slice<u8> output) noexcept;
 
-enum class VoiceChannelInfoEvent : u8 {
-    channel_info,
-    start_time_update,
-    status_update
-};
+enum class VoiceChannelInfoEvent : u8 { channel_info, start_time_update, status_update };
 // One channel's values. A field that is absent leaves has_* false; null or an
 // empty status clears it. voice_start_time is whole Unix seconds.
 struct VoiceChannelInfoEntry {
@@ -27,19 +23,11 @@ struct VoiceChannelInfoEntry {
     bool has_start, has_status;
 };
 using VoiceChannelInfoVisitor = bool (*)(void* context, const VoiceChannelInfoEntry& entry) noexcept;
-enum class VoiceChannelInfoError : u8 {
-    none,
-    input,
-    json,
-    field,
-    capacity
-};
+enum class VoiceChannelInfoError : u8 { none, input, json, field, capacity };
 struct VoiceChannelInfoResult {
     u64 guild_id;
     VoiceChannelInfoError error;
-    constexpr bool ok() const noexcept {
-        return error == VoiceChannelInfoError::none;
-    }
+    constexpr bool ok() const noexcept { return error == VoiceChannelInfoError::none; }
 };
 // Visits CHANNEL_INFO's channels[] (each inherits the document's guild_id) or
 // the single channel of an update. text holds one decoded status at a time

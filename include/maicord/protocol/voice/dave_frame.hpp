@@ -28,9 +28,8 @@ bool dave_frame_parse(ConstSlice<u8> frame, DaveClearRange* ranges, DaveFrameVie
 //
 // Copy the clear ranges to aad and every other body byte to cipher, in order.
 void dave_frame_gather(const DaveFrameView& view, u8* aad, u8* cipher) noexcept;
-// Interleave authenticated plaintext back between the clear ranges, which are
-// copied from the frame. output holds body_bytes and overlaps neither the frame
-// nor plaintext.
-// This does not authenticate.
-void dave_frame_reconstruct(const DaveFrameView& view, const u8* plaintext, u8* output) noexcept;
+// Interleave the plaintext that the cipher bytes of a gather into output + clear_bytes became: every gap moves
+// down to its place in output (body_bytes) and the clear ranges are copied from the frame, which output does not
+// overlap. This does not authenticate.
+void dave_frame_spread(const DaveFrameView& view, u8* output) noexcept;
 } // namespace maicord

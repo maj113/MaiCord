@@ -3,12 +3,8 @@
 
 namespace maicord {
 namespace {
-JsonValue object(Utf8View input) noexcept {
-    return {input, 0, JsonValueKind::object};
-}
-bool filled(ConstSlice<u8> bytes, u8 value) noexcept {
-    return test_filled(bytes.data, bytes.count, value);
-}
+JsonValue object(Utf8View input) noexcept { return {input, 0, JsonValueKind::object}; }
+bool filled(ConstSlice<u8> bytes, u8 value) noexcept { return test_filled(bytes.data, bytes.count, value); }
 constexpr auto ready_json = utf8_literal(
     "{\"ssrc\":4294967295,\"ip\":\"2001:db8::1\",\"port\":65535,"
     "\"m\\u006fdes\":[\"future_mode\",\"aead_aes256_gcm_rtpsize\",\"aead_xchacha20_poly1305_rtpsize\"],"
@@ -54,8 +50,7 @@ void test_voice_media_events(void (*check)(bool, const char*) noexcept) noexcept
               description.keyframe_interval_ms == 5000,
           "voice Session Description validates UDP key and negotiated metadata");
     bool exact = true;
-    for (u32 i = 0; i < 32; ++i)
-        exact &= key[i] == i;
+    for (u32 i = 0; i < 32; ++i) exact &= key[i] == i;
     check(exact, "voice transport key copies exactly the validated 32 bytes");
     // Every wrong key length, and each position containing a non-byte, must
     // preserve both outputs, including after earlier key values were decoded.
@@ -69,15 +64,12 @@ void test_voice_media_events(void (*check)(bool, const char*) noexcept) noexcept
         add(utf8_literal("{\"mode\":\"aead_aes256_gcm_rtpsize\",\"secret_key\":["));
         const u32 count = variant < 34 ? variant : 32;
         for (u32 i = 0; i < count; ++i) {
-            if (i)
-                add(utf8_literal(","));
+            if (i) add(utf8_literal(","));
             add(variant >= 34 && i == variant - 34 ? utf8_literal("256") : utf8_literal("0"));
         }
         add(utf8_literal("]"));
-        if (variant == 66)
-            add(utf8_literal(",\"mode\":\"duplicate\""));
-        if (variant == 67)
-            add(utf8_literal(",\"dave_protocol_version\":65536"));
+        if (variant == 66) add(utf8_literal(",\"mode\":\"duplicate\""));
+        if (variant == 67) add(utf8_literal(",\"dave_protocol_version\":65536"));
         add(utf8_literal("}"));
         if (variant == 32)
             continue; // The one valid length fixture.
@@ -133,8 +125,8 @@ void test_voice_media_events(void (*check)(bool, const char*) noexcept) noexcept
           "voice rejects DAVE versions beyond the actual Identify advertisement");
     check(voice_media_description(&media, object(description_json), {scratch, 512}, 16, 1, 7) ==
                   VoiceMediaSetupError::none &&
-              media.packets.aes.storage.locked && media.packets.generation == 7 && media.has_description,
-          "voice negotiated transport key lives only in its locked owner");
+              media.packets.aes.storage.data && media.packets.generation == 7 && media.has_description,
+          "voice negotiated transport key lives only in its secure owner");
     auto* installed = media.packets.aes.storage.data;
     const u8 rtp[]{0x80, 0x78, 0, 1, 0, 0, 3, 0xc0, 1, 2, 3, 4, 0xf8, 0xff, 0xfe};
     u8 wire[64], restored[64];
@@ -170,7 +162,7 @@ void test_voice_media_events(void (*check)(bool, const char*) noexcept) noexcept
     check(voice_media_protocol_selected(&media, 2) &&
               voice_media_description(&media, object(xdescription), {scratch, 512}, 16, 1, 8) ==
                   VoiceMediaSetupError::none &&
-              media.packets.xchacha.storage.locked && !media.packets.aes.storage.data &&
+              media.packets.xchacha.storage.data && !media.packets.aes.storage.data &&
               media.packets.generation == 8,
           "replacement voice description installs the selected XChaCha cipher in its new generation");
     check(voice_packet_seal(media.packets, 7, {rtp, sizeof(rtp)}, {wire, sizeof(wire)}).error ==

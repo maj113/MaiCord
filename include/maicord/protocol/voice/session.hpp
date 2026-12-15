@@ -40,9 +40,7 @@ struct VoiceSessionEvent {
     VoiceSessionEventKind kind;
     VoiceSessionError error;
     WebSocketError websocket_error;
-    bool ok() const noexcept {
-        return kind != VoiceSessionEventKind::error;
-    }
+    bool ok() const noexcept { return kind != VoiceSessionEventKind::error; }
 };
 struct VoiceSession {
     ByteQueue input;

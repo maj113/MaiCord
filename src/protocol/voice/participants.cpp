@@ -11,13 +11,6 @@ struct Read {
     u32 seen, allowed, required, error_offset;
     GatewayEventDecodeError error;
 };
-inline bool number(JsonValue value, u32* output) noexcept {
-    u64 n = 0;
-    if (!json_value_to_u64(value, &n) || n > ~u32{0})
-        return false;
-    *output = static_cast<u32>(n);
-    return true;
-}
 struct SourceRead {
     VoiceVideoSource source{0, 0, VoiceSourceKind::video, true, 100};
     u32 seen;
@@ -25,30 +18,22 @@ struct SourceRead {
 bool source_field(void* context, JsonString name, JsonValue value) noexcept {
     auto& read = *static_cast<SourceRead*>(context);
     const u32 index = protocol_detail::member_index<"ssrc", "rtx_ssrc", "type", "active", "quality">(name);
-    if (index == 5)
-        return true;
-    if (read.seen & (1u << index))
-        return false;
+    if (index == 5) return true;
+    if (read.seen & (1u << index)) return false;
     read.seen |= 1u << index;
     // Null keeps the default (no SSRC, active, video, full quality).
-    if (value.kind == JsonValueKind::null_value)
-        return true;
+    if (value.kind == JsonValueKind::null_value) return true;
     if (index == 4) {
         u32 quality = 0;
-        if (!number(value, &quality) || quality > 100)
-            return false;
+        if (!json_value_to_u32(value, &quality) || quality > 100) return false;
         read.source.quality = static_cast<u8>(quality);
         return true;
     }
-    if (index == 0)
-        return number(value, &read.source.ssrc);
-    if (index == 1)
-        return number(value, &read.source.rtx_ssrc);
-    if (index == 3)
-        return json_value_to_bool(value, &read.source.active);
+    if (index == 0) return json_value_to_u32(value, &read.source.ssrc);
+    if (index == 1) return json_value_to_u32(value, &read.source.rtx_ssrc);
+    if (index == 3) return json_value_to_bool(value, &read.source.active);
     JsonString type{};
-    if (!json_value_as_string(value, &type) || !type.encoded.bytes)
-        return false;
+    if (!json_value_as_string(value, &type) || !type.encoded.bytes) return false;
     // Unknown or missing types stay video.
     switch (protocol_detail::member_index<"audio", "screen", "test">(type)) {
     case 0: read.source.kind = VoiceSourceKind::audio; break;
@@ -59,13 +44,11 @@ bool source_field(void* context, JsonString name, JsonValue value) noexcept {
     return true;
 }
 bool source(const VoiceParticipantEvent& event, JsonValue value, VoiceVideoSource* output) noexcept {
-    if (value.kind != JsonValueKind::object)
-        return false;
+    if (value.kind != JsonValueKind::object) return false;
     SourceRead read{};
     const auto result =
         json_visit_indexed_object(event.document, value, event.maximum_depth, source_field, &read);
-    if (!result.ok())
-        return false;
+    if (!result.ok()) return false;
     *output = read.source;
     return true;
 }
@@ -83,8 +66,7 @@ bool field(void* context, JsonString name, JsonValue value) noexcept {
     const u32 index = protocol_detail::member_index<"user_id", "speaking", "ssrc", "user_ids", "audio_ssrc", "video_ssrc",
                                                     "streams", "flags", "platform", "delay">(name);
     const u32 bit = 1u << index;
-    if (!(read.allowed & bit))
-        return true;
+    if (!(read.allowed & bit)) return true;
     read.error_offset = value.source_offset;
     if (read.seen & bit) {
         read.error = GatewayEventDecodeError::duplicate_field;
@@ -93,8 +75,7 @@ bool field(void* context, JsonString name, JsonValue value) noexcept {
     read.seen |= bit;
     // Null announces a field without a value (as for a member without video
     // or platform); identities and the connected-user list must be real.
-    if (value.kind == JsonValueKind::null_value && bit != user && bit != users)
-        return true;
+    if (value.kind == JsonValueKind::null_value && bit != user && bit != users) return true;
     bool valid = false;
     switch (bit) {
     case user:
@@ -105,30 +86,28 @@ bool field(void* context, JsonString name, JsonValue value) noexcept {
         if (json_value_to_bool(value, &legacy)) {
             event.value = legacy ? 1 : 0;
             valid = true;
-        } else
-            valid = number(value, &event.value);
+        } else valid = json_value_to_u32(value, &event.value);
         break;
     }
     case ssrc:
     case audio:
-        valid = number(value, &event.audio_ssrc);
+        valid = json_value_to_u32(value, &event.audio_ssrc);
         break;
     case video:
-        valid = number(value, &event.video_ssrc);
+        valid = json_value_to_u32(value, &event.video_ssrc);
         break;
     case flags:
     case platform:
-        valid = number(value, &event.value);
+        valid = json_value_to_u32(value, &event.value);
         break;
     case delay: {
         u32 ignored = 0;
-        valid = number(value, &ignored);
+        valid = json_value_to_u32(value, &ignored);
         break;
     }
     case users:
     case streams: {
-        if (value.kind != JsonValueKind::array)
-            break;
+        if (value.kind != JsonValueKind::array) break;
         const auto result = json_visit_indexed_array(event.document, value, event.maximum_depth,
                                                      bit == users ? valid_user : valid_source, &event);
         valid = result.ok();
@@ -141,8 +120,7 @@ bool field(void* context, JsonString name, JsonValue value) noexcept {
         break;
     }
     }
-    if (!valid)
-        read.error = GatewayEventDecodeError::invalid_data;
+    if (!valid) read.error = GatewayEventDecodeError::invalid_data;
     return valid;
 }
 struct UsersVisit {
@@ -190,8 +168,7 @@ GatewayEventDecodeResult voice_decode_participant(u8 opcode, JsonValue data, Sli
     case 20:
         read.allowed = read.required = user | platform;
         break;
-    default:
-        return {data.source_offset, GatewayEventDecodeError::invalid_input};
+    default: return {data.source_offset, GatewayEventDecodeError::invalid_input};
     }
     if (!maximum_depth || data.kind != JsonValueKind::object || !data.source.bytes)
         return {data.source_offset, GatewayEventDecodeError::invalid_input};
@@ -216,18 +193,15 @@ GatewayEventDecodeResult voice_decode_participant(u8 opcode, JsonValue data, Sli
 }
 bool voice_visit_participant_users(const VoiceParticipantEvent& event, VoiceParticipantVisitor visitor,
                                    void* context) noexcept {
-    if (event.opcode != 11)
-        return false;
+    if (event.opcode != 11) return false;
     UsersVisit visit{visitor, context};
     return json_visit_indexed_array(event.document, event.users, event.maximum_depth, visit_user, &visit)
         .ok();
 }
 bool voice_visit_participant_sources(const VoiceParticipantEvent& event, VoiceSourceVisitor visitor,
                                      void* context) noexcept {
-    if (event.opcode != 12)
-        return false;
-    if (event.streams.kind != JsonValueKind::array)
-        return event.stream_count == 0;
+    if (event.opcode != 12) return false;
+    if (event.streams.kind != JsonValueKind::array) return event.stream_count == 0;
     SourcesVisit visit{&event, visitor, context};
     return json_visit_indexed_array(event.document, event.streams, event.maximum_depth, visit_source,
                                     &visit)

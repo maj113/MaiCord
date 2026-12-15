@@ -14,9 +14,7 @@ void halt(VoiceHeartbeat* heartbeat, VoiceHeartbeatPhase phase) noexcept {
     heartbeat->queued = heartbeat->awaiting_ack = false;
     heartbeat->hello_deadline_ms = heartbeat->next_send_ms = heartbeat->ack_deadline_ms = 0;
 }
-void fail(VoiceHeartbeat* heartbeat) noexcept {
-    halt(heartbeat, VoiceHeartbeatPhase::failed);
-}
+void fail(VoiceHeartbeat* heartbeat) noexcept { halt(heartbeat, VoiceHeartbeatPhase::failed); }
 } // namespace
 
 void voice_heartbeat_stop(VoiceHeartbeat* heartbeat) noexcept {
@@ -61,8 +59,7 @@ bool voice_heartbeat_hello(VoiceHeartbeat* heartbeat, u64 generation, u32 interv
 }
 
 bool voice_heartbeat_sequence(VoiceHeartbeat* heartbeat, u64 generation, u16 sequence) noexcept {
-    if (!current(heartbeat, generation))
-        return false;
+    if (!current(heartbeat, generation)) return false;
     // WebSocket delivery is ordered. Taking a maximum would lose wraparound.
     heartbeat->sequence = sequence;
     heartbeat->has_sequence = true;
@@ -70,8 +67,7 @@ bool voice_heartbeat_sequence(VoiceHeartbeat* heartbeat, u64 generation, u16 seq
 }
 
 bool voice_heartbeat_request(VoiceHeartbeat* heartbeat, u64 generation) noexcept {
-    if (!current(heartbeat, generation) || heartbeat->phase != VoiceHeartbeatPhase::running)
-        return false;
+    if (!current(heartbeat, generation) || heartbeat->phase != VoiceHeartbeatPhase::running) return false;
     heartbeat->queued = true;
     return true;
 }
@@ -81,8 +77,7 @@ VoiceHeartbeatSend voice_heartbeat_poll(VoiceHeartbeat* heartbeat, u64 now_ms) n
         deadline_due(now_ms, heartbeat->hello_deadline_ms))
         fail(heartbeat);
     if (heartbeat->phase == VoiceHeartbeatPhase::running) {
-        if (heartbeat->awaiting_ack && deadline_due(now_ms, heartbeat->ack_deadline_ms))
-            fail(heartbeat);
+        if (heartbeat->awaiting_ack && deadline_due(now_ms, heartbeat->ack_deadline_ms)) fail(heartbeat);
         else if (deadline_due(now_ms, heartbeat->next_send_ms)) {
             heartbeat->next_send_ms = 0;
             heartbeat->queued = true;
@@ -90,8 +85,7 @@ VoiceHeartbeatSend voice_heartbeat_poll(VoiceHeartbeat* heartbeat, u64 now_ms) n
     }
     if (heartbeat->phase == VoiceHeartbeatPhase::failed)
         return {heartbeat->generation, 0, -1, VoiceHeartbeatAction::reconnect};
-    if (heartbeat->phase != VoiceHeartbeatPhase::running || !heartbeat->queued)
-        return {};
+    if (heartbeat->phase != VoiceHeartbeatPhase::running || !heartbeat->queued) return {};
     return {heartbeat->generation, heartbeat->last_nonce + 1,
             heartbeat->has_sequence ? static_cast<i32>(heartbeat->sequence) : -1,
             VoiceHeartbeatAction::send};

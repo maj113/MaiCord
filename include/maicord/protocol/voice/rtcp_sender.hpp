@@ -14,19 +14,22 @@ struct RtcpSenderReport {
 };
 // Appends one SR without report blocks; 0 when it does not fit.
 u32 rtcp_write_sender_report(Slice<u8> output, u32 offset, const RtcpSenderReport& report) noexcept;
-// NTP time of a Unix time in microseconds.
 constexpr void rtcp_ntp_time(u64 unix_us, u32* seconds, u32* fraction) noexcept {
     *seconds = static_cast<u32>(unix_us / 1'000'000 + kNtpUnixOffsetSeconds);
     *fraction = static_cast<u32>(((unix_us % 1'000'000) << 32) / 1'000'000);
 }
 
-// One transport-wide feedback entry (RTPFB FMT 15): whether the packet with
-// that transport sequence arrived, and when (microseconds on the receiver's
-// own clock: only differences between arrivals are meaningful).
-struct RtcpTransportArrival {
-    u16 sequence;
-    bool received;
-    i64 arrival_us;
+// One transport-wide feedback packet (RTPFB FMT 15) for the packets from
+// transport sequence base: packet base + i arrived at reference_us +
+// ticks[i] * 250 microseconds on the receiver's own clock (only differences
+// between arrivals are meaningful), or did not arrive (kRtcpTransportLost).
+// The ticks sum at most kRtcpTransportFeedbackMaxPackets 16-bit deltas, so
+// they fit 32 bits and never reach the lost value.
+inline constexpr i32 kRtcpTransportLost = -2147483647 - 1;
+struct RtcpTransportFeedback {
+    i64 reference_us;
+    ConstSlice<i32> ticks;
+    u16 base;
 };
 // Calls from rtcp_read_feedback, in packet order. Any may be null.
 struct RtcpFeedbackVisitor {
@@ -35,8 +38,8 @@ struct RtcpFeedbackVisitor {
     void (*nack)(void* context, u32 media_ssrc, u16 sequence) noexcept; // Every lost packet a NACK names.
     void (*remb)(void* context, u64 bitrate) noexcept;                  // Receiver estimate, bits per second.
     void (*report)(void* context, const RtcpReportBlock& block) noexcept; // RR/SR report blocks.
-    // One transport-wide feedback packet, then its entries in sequence order.
-    void (*transport)(void* context, ConstSlice<RtcpTransportArrival> arrivals) noexcept;
+    // One whole transport-wide feedback packet.
+    void (*transport)(void* context, const RtcpTransportFeedback& feedback) noexcept;
 };
 // Walks a transport-opened compound RTCP packet (malformed parts end the
 // walk; what came before is delivered).

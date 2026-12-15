@@ -2,13 +2,7 @@
 #include "maicord/protocol/gateway/events.hpp"
 
 namespace maicord {
-enum class VoiceSourceKind : u8 {
-    audio,
-    video,
-    screen,
-    test,
-    rtx
-};
+enum class VoiceSourceKind : u8 { audio, video, screen, test, rtx };
 struct VoiceVideoSource {
     u32 ssrc, rtx_ssrc;
     VoiceSourceKind kind;

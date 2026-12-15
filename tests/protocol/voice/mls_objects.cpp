@@ -4,6 +4,7 @@
 #include "maicord/app/voice/mls/group.hpp"
 #include "../../support/mls_fixture_digest.hpp"
 #include "../../support/test_output.hpp"
+#include "maicord/core/byte_order.hpp"
 
 namespace maicord {
 namespace {
@@ -27,8 +28,8 @@ MlsGroupContextView group_context(Check check, u8* data, u32 n) noexcept {
     memset(&unchanged, 0xa5, sizeof(unchanged));
     for (u32 cut = 0; cut != bytes; ++cut) {
         const auto failed = mls_group_info_decode({data, cut}, &unchanged);
-        check(!failed.ok() && !failed.bytes && failed.error_offset <= cut && filled(&unchanged, sizeof(unchanged)),
-              "MLS every group context truncation preserves output and bounded error offset");
+        check(!failed.ok() && !failed.bytes && filled(&unchanged, sizeof(unchanged)),
+              "MLS every group context truncation preserves output");
     }
     return view.context;
 }
@@ -56,9 +57,8 @@ T exercise(Check check, u8* data, u32 n) noexcept {
     memset(&unchanged, 0xa5, sizeof(unchanged));
     for (u32 cut = 0; cut != n; ++cut) {
         const auto failed = Prefix({data, cut}, &unchanged);
-        check(!failed.ok() && !failed.bytes && failed.error_offset <= cut &&
-                  filled(&unchanged, sizeof(unchanged)),
-              "MLS every object truncation preserves output and bounded error offset");
+        check(!failed.ok() && !failed.bytes && filled(&unchanged, sizeof(unchanged)),
+              "MLS every object truncation preserves output");
     }
     data[n] = 0xaa;
     check(Prefix({data, n + 1}, &unchanged).bytes == n, "MLS prefix consumes exactly one nested object");
@@ -111,10 +111,8 @@ void write_boundaries(Check check) noexcept {
     auto* storage =
         static_cast<u8*>(VirtualAlloc(nullptr, capacity * 2, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE));
     check(storage != nullptr, "MLS writer boundary allocation");
-    if (!storage)
-        return;
-    for (u32 i = 0; i != capacity; ++i)
-        storage[i] = static_cast<u8>(i);
+    if (!storage) return;
+    for (u32 i = 0; i != capacity; ++i) storage[i] = static_cast<u8>(i);
     const u32 counts[]{0, 1, 63, 64, 16383, 16384};
     for (const auto count : counts) {
         MlsKeyPackageView package{};
@@ -134,7 +132,8 @@ void write_boundaries(Check check) noexcept {
               "MLS writer size and canonical vector prefixes across length boundaries");
         wire[encoded.bytes] = 0; // Empty package signature completes the object.
         MlsKeyPackageView decoded{};
-        check(encoded.ok() && mls_key_package_decode({wire, encoded.bytes + 1}, &decoded).ok() &&
+        check(encoded.ok() &&
+                  mls_key_package_decode_prefix({wire, encoded.bytes + 1}, &decoded).bytes == encoded.bytes + 1 &&
                   decoded.version == package.version && decoded.cipher_suite == package.cipher_suite &&
                   decoded.leaf.not_after == package.leaf.not_after && decoded.init_key.count == count &&
                   bytes_equal(decoded.init_key.data, storage, count),
@@ -146,22 +145,14 @@ void corpus(Check check, u8* buffer) noexcept {
     void* hash = nullptr;
     check(BCryptCreateHash(BCRYPT_SHA256_ALG_HANDLE, &hash, nullptr, 0, nullptr, 0, 0) >= 0,
           "MLS object corpus hash init");
-    if (!hash)
-        return;
+    if (!hash) return;
     for (const auto& v : mls_object_vectors) {
         const u32 n = test_unhex(v.hex, buffer);
         MlsFixtureDigest d{check, hash, {buffer, n}};
         if (v.kind == 1) {
             d.package(exercise<MlsKeyPackageView, mls_key_package_decode_prefix>(check, buffer, n));
-            MlsKeyPackageView unchanged;
-            memset(&unchanged, 0xa5, sizeof(unchanged));
-            check(mls_key_package_decode({buffer, n + 1}, &unchanged).error == MlsWireError::trailing_data &&
-                      filled(&unchanged, sizeof(unchanged)),
-                  "MLS exact decode rejects trailing data atomically");
-        } else if (v.kind == 2)
-            d.leaf(exercise<MlsLeafView, mls_leaf_decode_prefix>(check, buffer, n));
-        else
-            d.group(group_context(check, buffer, n));
+        } else if (v.kind == 2) d.leaf(exercise<MlsLeafView, mls_leaf_decode_prefix>(check, buffer, n));
+        else d.group(group_context(check, buffer, n));
     }
     u8 actual[32], expected[32];
     test_unhex(mls_object_digest, expected);
@@ -204,10 +195,10 @@ void lengths(Check check) noexcept {
         MlsReader r{{b, n}};
         r.length();
         const auto first = r.result();
-        check(!first.ok() && first.error_offset == 0, "MLS rejects overlong or reserved length");
+        check(!first.ok(), "MLS rejects overlong or reserved length");
         r.integer(8);
         r.vector();
-        check(r.result().error == first.error && r.result().error_offset == 0,
+        check(r.result().error == first.error,
               "MLS reader first error remains stable");
     }
     MlsReader empty{{}};
@@ -215,7 +206,7 @@ void lengths(Check check) noexcept {
     u8 huge[]{0xbf, 0xff, 0xff, 0xff};
     MlsReader no_payload{{huge, 4}};
     no_payload.vector();
-    check(no_payload.result().error == MlsWireError::truncated && no_payload.error_offset == 4,
+    check(no_payload.result().error == MlsWireError::truncated,
           "MLS maximum vector cannot overrun supplied input");
     u8 minimal[32]{};
     minimal[3] = 1;  // Basic credential; all vectors empty.
@@ -242,9 +233,8 @@ void lengths(Check check) noexcept {
     minimal[29] = 10;
     minimal[30] = 0x40;
     const auto extension_error = mls_leaf_decode_prefix({minimal, 32}, &output);
-    check(extension_error.error == MlsWireError::truncated && extension_error.error_offset == 30 &&
-              filled(&output, sizeof(output)),
-          "MLS nested extension errors preserve absolute wire offset");
+    check(extension_error.error == MlsWireError::truncated && filled(&output, sizeof(output)),
+          "MLS nested extension errors fail the leaf");
 }
 // The signed vectors' Basic credential (tools/mls_objects_oracle.py, removed in 5d2c32982), which the DAVE profile
 // requires.
@@ -258,8 +248,7 @@ MlsStatus parse(KdfSha256Workspace& workspace, ConstSlice<u8> input, MlsKeyPacka
 void crypto(Check check, u8* buffer) noexcept {
     KdfSha256Workspace workspace{};
     check(kdf_sha256_initialize(&workspace).ok(), "MLS package crypto workspace");
-    if (!workspace.storage.data)
-        return;
+    if (!workspace.storage.data) return;
     for (const auto& v : mls_signed_vectors) {
         const u32 n = test_unhex(v.package, buffer);
         u8 ref[32];
@@ -310,8 +299,7 @@ void guards(Check check, u8* buffer) noexcept {
     const u32 page = system.dwPageSize;
     auto* mem = static_cast<u8*>(VirtualAlloc(nullptr, page * 4, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE));
     check(mem != nullptr, "MLS object guards allocation");
-    if (!mem)
-        return;
+    if (!mem) return;
     const u32 n = test_unhex(mls_signed_vectors[0].package, buffer);
     auto* input = mem + page - n;
     auto* end = mem + page * 3;
@@ -322,7 +310,7 @@ void guards(Check check, u8* buffer) noexcept {
               VirtualProtect(end, page, PAGE_NOACCESS, &old),
           "MLS object immutable and inaccessible pages");
     auto* view = reinterpret_cast<MlsKeyPackageView*>(end - sizeof(MlsKeyPackageView));
-    check(mls_key_package_decode({input, n}, view).ok() && view->serialized.data == input,
+    check(mls_key_package_decode_prefix({input, n}, view).bytes == n && view->serialized.data == input,
           "MLS exact input and view output guard");
     const auto encode_view = *view;
     const u32 tbs_bytes = encode_view.tbs.count;
@@ -343,7 +331,7 @@ void guards(Check check, u8* buffer) noexcept {
         copy_bytes(mem + page - cut, buffer, cut);
         check(VirtualProtect(mem, page, PAGE_READONLY, &old) != 0, "MLS guard read-only");
         memset(view, 0xa5, sizeof(*view));
-        check(!mls_key_package_decode({mem + page - cut, cut}, view).ok() && filled(view, sizeof(*view)),
+        check(!mls_key_package_decode_prefix({mem + page - cut, cut}, view).ok() && filled(view, sizeof(*view)),
               "MLS truncated input guard preserves prior view");
     }
     VirtualFree(mem, 0, MEM_RELEASE);
@@ -355,11 +343,146 @@ void test_mls_objects(Check check) noexcept {
     write_boundaries(check);
     auto* buffer = static_cast<u8*>(VirtualAlloc(nullptr, 16384, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE));
     check(buffer != nullptr, "MLS object fixture buffer");
-    if (!buffer)
-        return;
+    if (!buffer) return;
     corpus(check, buffer);
     crypto(check, buffer);
     guards(check, buffer);
     VirtualFree(buffer, 0, MEM_RELEASE);
+}
+
+namespace {
+// The join messages: a Welcome and a GroupInfo, each decoded whole.
+namespace join {
+#include "../../data/mls_join_message_vectors.hpp"
+constexpr u32 capacity = 32768;
+template <typename T, MlsDecodeResult (*Exact)(ConstSlice<u8>, T*) noexcept>
+T exercise(Check check, u8* data, u32 n) noexcept {
+    T view{};
+    check(Exact({data, n}, &view).ok(), "MLS independent join object decode");
+    T unchanged;
+    memset(&unchanged, 0xa5, sizeof(unchanged));
+    for (u32 cut = 0; cut != n; ++cut) {
+        const auto short_read = Exact({data, cut}, &unchanged);
+        check(!short_read.ok() && !short_read.bytes &&
+                  filled(&unchanged, sizeof(unchanged)),
+              "MLS every join object truncation is atomic");
+    }
+    data[n] = 0xaa;
+    check(Exact({data, n + 1}, &unchanged).error == MlsWireError::trailing_data &&
+              filled(&unchanged, sizeof(unchanged)),
+          "MLS join exact decoder rejects trailing bytes");
+    return view;
+}
+// MLSMessage envelope: version(2) wire_format(2), then the Welcome (3) or
+// GroupInfo (4) body.
+void corpus(Check check, u8* data) noexcept {
+    void* hash = nullptr;
+    check(BCryptCreateHash(BCRYPT_SHA256_ALG_HANDLE, &hash, nullptr, 0, nullptr, 0, 0) >= 0,
+          "MLS join corpus digest init");
+    if (!hash) return;
+    for (const auto* hex : mls_join_message_vectors) {
+        const u32 n = test_unhex(hex, data);
+        const u16 version = byte_load_be16(data), format = byte_load_be16(data + 2);
+        check(n > 4 && version == 1 && (format == 3 || format == 4), "MLS join envelope is a Welcome or GroupInfo");
+        MlsFixtureDigest digest{check, hash, {data, n},
+            "MLS join fields borrow only supplied wire", "MLS join normalized field size", "MLS join normalized field payload"};
+        digest.number(version, 2);
+        digest.number(format, 2);
+        if (format == 3) {
+            auto raw = exercise<MlsWelcomeView, mls_welcome_decode>(check, data + 4, n - 4);
+            check(raw.serialized.data == data + 4, "MLS Welcome body excludes header");
+            digest.number(raw.cipher_suite, 2);
+            digest.field(raw.secrets);
+            u32 used = 0;
+            while (used < raw.secrets.count) {
+                MlsEncryptedGroupSecretsView entry{};
+                const auto result = mls_encrypted_group_secrets_decode_prefix(
+                    {raw.secrets.data + used, raw.secrets.count - used}, &entry);
+                check(result.ok() && result.bytes > 0, "MLS Welcome member entry iteration");
+                if (!result.ok() || !result.bytes) break;
+                digest.field(entry.new_member);
+                digest.field(entry.kem_output);
+                digest.field(entry.ciphertext);
+                digest.field(entry.serialized);
+                used += result.bytes;
+            }
+            digest.field(raw.encrypted_group_info);
+            digest.field(raw.serialized);
+        } else {
+            auto raw = exercise<MlsGroupInfoView, mls_group_info_decode>(check, data + 4, n - 4);
+            check(raw.context.serialized.data == data + 4 && raw.tbs.data == data + 4,
+                  "MLS nested GroupInfo signed context excludes message header");
+            digest.group(raw.context);
+            digest.field(raw.extensions);
+            digest.field(raw.confirmation_tag);
+            digest.number(raw.signer, 4);
+            digest.field(raw.signature);
+            digest.field(raw.serialized);
+            digest.field(raw.tbs);
+        }
+        digest.field({data, n});
+    }
+    u8 expected[32], actual[32];
+    test_unhex(mls_join_message_digest, expected);
+    check(BCryptFinishHash(hash, actual, 32, 0) >= 0 && bytes_equal(expected, actual, 32),
+          "All 604 MLS join messages match independent normalized fields");
+    BCryptDestroyHash(hash);
+}
+void malformed(Check check) noexcept {
+    const u8 bad_welcome[]{0, 2, 2, 0, 0, 0};
+    MlsWelcomeView unchanged;
+    memset(&unchanged, 0xa5, sizeof(unchanged));
+    const auto bad = mls_welcome_decode({bad_welcome, sizeof(bad_welcome)}, &unchanged);
+    check(bad.error == MlsWireError::truncated && filled(&unchanged, sizeof(unchanged)),
+          "MLS Welcome nested entry failures fail the Welcome");
+}
+// Decodes a body that ends at an inaccessible page into a view that ends at
+// another one, from read-only input.
+template <typename T, MlsDecodeResult (*Exact)(ConstSlice<u8>, T*) noexcept>
+void guard_case(Check check, u8* memory, u32 page, const u8* body, u32 n) noexcept {
+    DWORD old = 0;
+    auto* output = reinterpret_cast<T*>(memory + page * 3 - sizeof(T));
+    check(VirtualProtect(memory, page, PAGE_READWRITE, &old) != 0, "MLS join guard input write");
+    copy_bytes(memory + page - n, body, n);
+    check(VirtualProtect(memory, page, PAGE_READONLY, &old) != 0, "MLS join immutable wire input");
+    check(Exact({memory + page - n, n}, output).ok(), "MLS join exact view output guard");
+    const u32 cuts[]{0, 1, 2, 3, 4, 5, n - 1};
+    for (const auto cut : cuts) {
+        check(VirtualProtect(memory, page, PAGE_READWRITE, &old) != 0, "MLS join guard prefix write");
+        copy_bytes(memory + page - cut, body, cut);
+        check(VirtualProtect(memory, page, PAGE_READONLY, &old) != 0, "MLS join guard prefix read-only");
+        memset(output, 0xa5, sizeof(*output));
+        check(!Exact({memory + page - cut, cut}, output).ok() && filled(output, sizeof(*output)),
+              "MLS truncated join input guard preserves output");
+    }
+}
+void guards(Check check, u8* buffer) noexcept {
+    SYSTEM_INFO system{};
+    GetSystemInfo(&system);
+    const u32 page = system.dwPageSize;
+    auto* memory =
+        static_cast<u8*>(VirtualAlloc(nullptr, page * 4, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE));
+    check(memory != nullptr, "MLS join guard allocation");
+    if (!memory) return;
+    DWORD old = 0;
+    check(VirtualProtect(memory + page, page, PAGE_NOACCESS, &old) &&
+              VirtualProtect(memory + page * 3, page, PAGE_NOACCESS, &old),
+          "MLS join inaccessible boundaries");
+    u32 n = test_unhex(mls_join_message_vectors[0], buffer); // Welcome
+    guard_case<MlsWelcomeView, mls_welcome_decode>(check, memory, page, buffer + 4, n - 4);
+    n = test_unhex(mls_join_message_vectors[1], buffer); // GroupInfo
+    guard_case<MlsGroupInfoView, mls_group_info_decode>(check, memory, page, buffer + 4, n - 4);
+    VirtualFree(memory, 0, MEM_RELEASE);
+}
+} // namespace join
+} // namespace
+void test_mls_join_messages(Check check) noexcept {
+    auto* storage = static_cast<u8*>(VirtualAlloc(nullptr, join::capacity, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE));
+    check(storage != nullptr, "MLS join test buffers");
+    if (!storage) return;
+    join::corpus(check, storage);
+    join::malformed(check);
+    join::guards(check, storage);
+    VirtualFree(storage, 0, MEM_RELEASE);
 }
 } // namespace maicord

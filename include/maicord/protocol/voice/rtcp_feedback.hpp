@@ -57,6 +57,9 @@ struct RtpHeaderExtensions {
     bool found;
 };
 RtpHeaderExtensions rtp_header_extensions(ConstSlice<u8> packet, const MediaPacketLayout& layout, u8 id) noexcept;
+// Native UDP extension ID of the video orientation (urn:3gpp:video-orientation, 3GPP TS 26.114 7.4.5): one byte,
+// 0 0 0 0 C F R1 R0; R1 R0 are the clockwise quarter turns that show the picture upright.
+inline constexpr u8 kRtpVideoOrientationExtensionId = 4;
 
 // Transport-wide congestion control feedback (draft-holmer-rmcat-transport-
 // wide-cc-extensions-01): RTPFB FMT 15 reporting the arrival of every RTP
@@ -71,15 +74,17 @@ inline constexpr u32 kRtcpTransportFeedbackIntervalUs = 50'000;
 struct RtcpTransportFeedbackWrite {
     u32 end, packets; // New end offset and statuses written; packets 0: nothing written.
 };
-// One feedback packet for base_sequence + i, i < arrivals.count, where
-// arrivals[i] is the arrival time in microseconds (0: not received). Chunks
-// are run-length or two-bit status vectors; deltas are 250 us ticks from the
-// 64 ms reference time of the first received packet; zero padding (no P bit)
-// ends the last word. Writes the longest prefix that fits the output and the
-// 16-bit delta range, trimmed to end at a received packet.
+// One feedback packet for base_sequence + i, i < count, whose arrival time in
+// microseconds (0: not received) is window[(base_sequence + i) & (window.count
+// - 1)]: window is a ring indexed by the 16-bit sequence, its size a power of
+// two from count up to 65536. Chunks are run-length or two-bit status vectors;
+// deltas are 250 us ticks from the 64 ms reference time of the first received
+// packet; zero padding (no P bit) ends the last word. Writes the longest prefix
+// that fits the output and the 16-bit delta range, trimmed to end at a
+// received packet.
 RtcpTransportFeedbackWrite rtcp_write_transport_feedback(Slice<u8> output, u32 offset, u32 sender_ssrc,
                                                          u32 media_ssrc, u16 base_sequence, u8 feedback_count,
-                                                         ConstSlice<u64> arrivals) noexcept;
+                                                         ConstSlice<u64> window, u32 count) noexcept;
 // Receive-side record of transport sequence numbers. Zero-initialize (or
 // reset) per transport. Feedback starts at the first unreported sequence; a
 // late packet below it rewinds the start so its arrival is reported too.

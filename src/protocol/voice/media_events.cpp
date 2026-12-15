@@ -36,8 +36,7 @@ bool strings(void*, u32, JsonValue value) noexcept {
 bool modes(void* opaque, u32, JsonValue value) noexcept {
     auto& read = *static_cast<Read*>(opaque);
     JsonString name{};
-    if (!string(value, &name))
-        return false;
+    if (!string(value, &name)) return false;
     read.ready.recognized_modes |= voice_transport_mode(name);
     return true;
 }
@@ -49,8 +48,7 @@ struct ReadyStream {
 bool stream_field(void* opaque, JsonString name, JsonValue value) noexcept {
     auto& stream = *static_cast<ReadyStream*>(opaque);
     const u32 index = protocol_detail::member_index<"ssrc", "rtx_ssrc", "quality">(name);
-    if (index == 3 || value.kind == JsonValueKind::null_value)
-        return true;
+    if (index == 3 || value.kind == JsonValueKind::null_value) return true;
     return json_value_to_u64(value, &stream.fields[index]) && stream.fields[index] <= ~u32{0};
 }
 bool streams(void* opaque, u32, JsonValue value) noexcept {
@@ -70,15 +68,13 @@ bool streams(void* opaque, u32, JsonValue value) noexcept {
 bool key_byte(void* opaque, u32 index, JsonValue value) noexcept {
     auto& read = *static_cast<Read*>(opaque);
     u64 byte = 0;
-    if (index >= 32 || !json_value_to_u64(value, &byte) || byte > 255)
-        return false;
+    if (index >= 32 || !json_value_to_u64(value, &byte) || byte > 255) return false;
     read.key[index] = static_cast<u8>(byte);
     ++read.keys;
     return true;
 }
 bool array(Read& read, JsonValue value, JsonArrayVisitor visitor, bool nonempty = false) noexcept {
-    if (value.kind != JsonValueKind::array)
-        return false;
+    if (value.kind != JsonValueKind::array) return false;
     const auto result = json_visit_indexed_array(read.document, value, read.depth, visitor, &read);
     return result.ok() && (!nonempty || result.member_count);
 }
@@ -88,8 +84,7 @@ bool ready_field(void* opaque, JsonString name, JsonValue value) noexcept {
     if (index == 6)
         return true; // In particular, ignore Ready's obsolete heartbeat_interval.
     const u32 bit = 1u << index;
-    if (read.seen & bit)
-        return reject(read, GatewayEventDecodeError::duplicate_field, value.source_offset);
+    if (read.seen & bit) return reject(read, GatewayEventDecodeError::duplicate_field, value.source_offset);
     read.seen |= bit;
     u64 number = 0;
     bool valid = false;
@@ -122,11 +117,9 @@ bool description_field(void* opaque, JsonString name, JsonValue value) noexcept 
     const u32 index = protocol_detail::member_index<"mode", "secret_key", "sdp", "audio_codec", "video_codec",
                                                     "media_session_id", "keyframe_interval",
                                                     "bandwidth_estimation_experiment", "dave_protocol_version">(name);
-    if (index == 9)
-        return true;
+    if (index == 9) return true;
     const u32 bit = 1u << index;
-    if (read.seen & bit)
-        return reject(read, GatewayEventDecodeError::duplicate_field, value.source_offset);
+    if (read.seen & bit) return reject(read, GatewayEventDecodeError::duplicate_field, value.source_offset);
     read.seen |= bit;
     auto& d = read.description;
     JsonString text{};
@@ -151,8 +144,7 @@ bool description_field(void* opaque, JsonString name, JsonValue value) noexcept 
         break;
     default: // mode, sdp, audio codec, media session id and bandwidth experiment are validated only.
         valid = string(value, &text);
-        if (index == 0)
-            d.recognized_mode = voice_transport_mode(text);
+        if (index == 0) d.recognized_mode = voice_transport_mode(text);
         break;
     }
     return valid || reject(read, GatewayEventDecodeError::invalid_data, value.source_offset);
@@ -181,8 +173,7 @@ GatewayEventDecodeResult voice_decode_ready(JsonValue data, Slice<u32> scratch, 
                                             VoiceReady* output) noexcept {
     Read read{};
     const auto result = decode(data, scratch, maximum_depth, ready_field, read);
-    if (!result.ok())
-        return result;
+    if (!result.ok()) return result;
     if ((read.seen & 15) != 15)
         return {data.source_offset, GatewayEventDecodeError::missing_required_field};
     *output = read.ready;
@@ -201,8 +192,7 @@ GatewayEventDecodeResult voice_decode_session_description(JsonValue data, Slice<
         else {
             read.description.udp = transport == 3;
             *output = read.description;
-            if (key_output.count)
-                copy_bytes(key_output.data, read.key, 32);
+            if (key_output.count) copy_bytes(key_output.data, read.key, 32);
         }
     }
     secure_clear_bytes(read.key, sizeof(read.key));

@@ -7,27 +7,22 @@ namespace maicord {
 // and publish their candidate views only after the complete object succeeds.
 struct MlsReader {
     ConstSlice<u8> input;
-    u32 used{}, error_offset{};
+    u32 used{};
     MlsWireError error{};
     explicit MlsReader(ConstSlice<u8> data) noexcept : input(data) {}
-    void fail(MlsWireError value, u32 offset) noexcept {
-        if (error == MlsWireError::none) {
-            error = value;
-            error_offset = offset;
-        }
+    void fail(MlsWireError value) noexcept {
+        if (error == MlsWireError::none) error = value;
     }
     bool need(u32 count) noexcept {
-        if (error != MlsWireError::none)
-            return false;
+        if (error != MlsWireError::none) return false;
         if (used > input.count || count > input.count - used) {
-            fail(MlsWireError::truncated, used);
+            fail(MlsWireError::truncated);
             return false;
         }
         return true;
     }
     __declspec(noinline) ConstSlice<u8> take(u32 count) noexcept {
-        if (!need(count))
-            return {};
+        if (!need(count)) return {};
         // Do not perform arithmetic on a null pointer for a valid empty input.
         ConstSlice<u8> result{input.data ? input.data + used : nullptr, count};
         used += count;
@@ -36,26 +31,22 @@ struct MlsReader {
     __declspec(noinline) u64 integer(u32 count) noexcept {
         const auto span = take(count);
         u64 value = 0;
-        for (u32 i = 0; i != span.count; ++i)
-            value = (value << 8) | span.data[i];
+        for (u32 i = 0; i != span.count; ++i) value = (value << 8) | span.data[i];
         return value;
     }
     __declspec(noinline) u32 length() noexcept {
-        if (!need(1))
-            return 0;
-        const u32 start = used, prefix = input.data[used] >> 6;
+        if (!need(1)) return 0;
+        const u32 prefix = input.data[used] >> 6;
         if (prefix == 3) {
-            fail(MlsWireError::invalid_length_prefix, start);
+            fail(MlsWireError::invalid_length_prefix);
             return 0;
         }
         const u32 count = 1u << prefix;
-        if (!need(count))
-            return 0;
+        if (!need(count)) return 0;
         u32 value = input.data[used] & 0x3f;
-        for (u32 i = 1; i != count; ++i)
-            value = (value << 8) | input.data[used + i];
+        for (u32 i = 1; i != count; ++i) value = (value << 8) | input.data[used + i];
         if ((count == 2 && value < 64) || (count == 4 && value < 16384)) {
-            fail(MlsWireError::noncanonical_length, start);
+            fail(MlsWireError::noncanonical_length);
             return 0;
         }
         used += count;
@@ -67,12 +58,9 @@ struct MlsReader {
     }
     ConstSlice<u8> integers16() noexcept {
         const auto value = vector();
-        if (value.count & 1)
-            fail(MlsWireError::malformed, used - value.count);
+        if (value.count & 1) fail(MlsWireError::malformed);
         return value;
     }
-    MlsDecodeResult result() const noexcept {
-        return {error == MlsWireError::none ? used : 0, error_offset, error};
-    }
+    MlsDecodeResult result() const noexcept { return {error == MlsWireError::none ? used : 0, error}; }
 };
 } // namespace maicord

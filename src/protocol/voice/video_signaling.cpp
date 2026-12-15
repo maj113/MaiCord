@@ -15,45 +15,34 @@ struct CodecName {
 };
 CodecName codec_name(VoiceVideoCodec codec) noexcept {
     switch (codec) {
-    case VoiceVideoCodec::h264:
-        return {"H264", 4};
-    case VoiceVideoCodec::h265:
-        return {"H265", 4};
-    case VoiceVideoCodec::vp8:
-        return {"VP8", 3};
-    case VoiceVideoCodec::vp9:
-        return {"VP9", 3};
-    case VoiceVideoCodec::av1:
-        return {"AV1", 3};
-    default:
-        return {nullptr, 0};
+    case VoiceVideoCodec::h264: return {"H264", 4};
+    case VoiceVideoCodec::h265: return {"H265", 4};
+    case VoiceVideoCodec::vp8: return {"VP8", 3};
+    case VoiceVideoCodec::vp9: return {"VP9", 3};
+    case VoiceVideoCodec::av1: return {"AV1", 3};
+    default: return {nullptr, 0};
     }
 }
 bool uuid_valid(Utf8View id) noexcept {
-    if (id.bytes != kVoiceRtcConnectionIdBytes || !id.data)
-        return false;
+    if (id.bytes != kVoiceRtcConnectionIdBytes || !id.data) return false;
     for (u32 i = 0; i != id.bytes; ++i) {
         const char c = id.data[i];
         const bool dash = i == 8 || i == 13 || i == 18 || i == 23;
-        if (dash ? c != '-' : !ascii_is_lower_hex_digit(c))
-            return false;
+        if (dash ? c != '-' : !ascii_is_lower_hex_digit(c)) return false;
     }
     return true;
 }
 void transport_fields(Writer& writer, const EncodedString& address, const VoiceGatewaySelectProtocol& selection) noexcept {
     writer.put("\"address\":", address, ",\"port\":", selection.port, ",\"mode\":");
-    if (selection.mode == voice_transport_aes256_gcm_rtpsize)
-        writer.put("\"aead_aes256_gcm_rtpsize\"");
-    else
-        writer.put("\"aead_xchacha20_poly1305_rtpsize\"");
+    if (selection.mode == voice_transport_aes256_gcm_rtpsize) writer.put("\"aead_aes256_gcm_rtpsize\"");
+    else writer.put("\"aead_xchacha20_poly1305_rtpsize\"");
 }
 } // namespace
 
 // The names in VoiceVideoCodec order after none. Any other name is unknown, the value after them.
 static_assert(static_cast<u32>(VoiceVideoCodec::unknown) == 6);
 VoiceVideoCodec voice_video_codec(JsonString name) noexcept {
-    if (!name.encoded.bytes)
-        return VoiceVideoCodec::none;
+    if (!name.encoded.bytes) return VoiceVideoCodec::none;
     const u32 index = protocol_detail::member_index<"H264", "H265", "VP8", "VP9", "AV1">(name);
     return static_cast<VoiceVideoCodec>(index + 1);
 }
@@ -85,8 +74,7 @@ u32 voice_video_offers(u32 decodable, u32 encodable, Slice<VoiceCodecOffer> outp
     VoiceCodecOffer decodes[kVoiceVideoMaximumCodecs];
     const u32 decode_count = voice_video_decode_offers(decodable, {decodes, kVoiceVideoMaximumCodecs});
     u32 decoded = 0;
-    for (u32 i = 0; i != decode_count; ++i)
-        decoded |= voice_video_codec_bit(decodes[i].codec);
+    for (u32 i = 0; i != decode_count; ++i) decoded |= voice_video_codec_bit(decodes[i].codec);
     // Hardware codecs (encoded, or decoded without software) in Discord's order, then software-only decodes.
     u32 count = 0;
     for (u32 pass = 0; pass != 2; ++pass)
@@ -99,21 +87,6 @@ u32 voice_video_offers(u32 decodable, u32 encodable, Slice<VoiceCodecOffer> outp
                 output[count++] = {codec, encode, decode};
         }
     return count;
-}
-
-void voice_rtc_connection_id(const u8* random, char* output) noexcept {
-    static constexpr char hex[] = "0123456789abcdef";
-    u8 bytes[16];
-    copy_bytes(bytes, random, 16);
-    bytes[6] = static_cast<u8>((bytes[6] & 0x0f) | 0x40); // Version 4.
-    bytes[8] = static_cast<u8>((bytes[8] & 0x3f) | 0x80); // RFC 4122 variant.
-    u32 at = 0;
-    for (u32 i = 0; i != 16; ++i) {
-        if (i == 4 || i == 6 || i == 8 || i == 10)
-            output[at++] = '-';
-        output[at++] = hex[bytes[i] >> 4];
-        output[at++] = hex[bytes[i] & 15];
-    }
 }
 
 GatewayCommandWriteResult voice_gateway_write_select_protocol_media(const VoiceSelectProtocolMedia& selection,
@@ -132,8 +105,7 @@ GatewayCommandWriteResult voice_gateway_write_select_protocol_media(const VoiceS
         if (!codec_name(codec.codec).text || (!codec.encode && !codec.decode))
             return {0, GatewayCommandError::invalid_input};
         for (u32 j = 0; j != i; ++j)
-            if (selection.video[j].codec == codec.codec)
-                return {0, GatewayCommandError::invalid_input};
+            if (selection.video[j].codec == codec.codec) return {0, GatewayCommandError::invalid_input};
     }
     return write_json_command(output, [&](Writer& writer) noexcept {
         writer.put("{\"op\":1,\"d\":{\"protocol\":\"udp\",\"data\":{");
@@ -157,15 +129,13 @@ GatewayCommandWriteResult voice_gateway_write_select_protocol_media(const VoiceS
 
 GatewayCommandWriteResult voice_gateway_write_media_sink_wants(u8 any_quality, ConstSlice<VoiceSinkWant> wants,
                                                                const Slice<u8>& output) noexcept {
-    if (any_quality > 100 || wants.count > 4096)
-        return {0, GatewayCommandError::invalid_input};
+    if (any_quality > 100 || wants.count > 4096) return {0, GatewayCommandError::invalid_input};
     for (u32 i = 0; i != wants.count; ++i) {
         // SSRC 2^32-1 is not a JavaScript array index and would sort after "any".
         if (!wants[i].ssrc || wants[i].ssrc == ~u32{0} || wants[i].quality > 100)
             return {0, GatewayCommandError::invalid_input};
         for (u32 j = 0; j != i; ++j)
-            if (wants[j].ssrc == wants[i].ssrc)
-                return {0, GatewayCommandError::invalid_input};
+            if (wants[j].ssrc == wants[i].ssrc) return {0, GatewayCommandError::invalid_input};
     }
     return write_json_command(output, [&](Writer& writer) noexcept {
         writer.put("{\"op\":15,\"d\":{");
@@ -218,16 +188,14 @@ bool update_field(void* opaque, JsonString name, JsonValue value) noexcept {
     auto& read = *static_cast<UpdateRead*>(opaque);
     const u32 index = protocol_detail::member_index<"audio_codec", "video_codec", "media_session_id",
                                                     "keyframe_interval">(name);
-    if (index == 4)
-        return true;
+    if (index == 4) return true;
     read.offset = value.source_offset;
     if (read.seen & (1u << index)) {
         read.error = GatewayEventDecodeError::duplicate_field;
         return false;
     }
     read.seen |= 1u << index;
-    if (value.kind == JsonValueKind::null_value)
-        return true;
+    if (value.kind == JsonValueKind::null_value) return true;
     auto& update = read.update;
     bool valid = false;
     if (index == 3) {
@@ -245,8 +213,7 @@ bool update_field(void* opaque, JsonString name, JsonValue value) noexcept {
             update.video = voice_video_codec(update.video_codec);
         }
     }
-    if (!valid)
-        read.error = GatewayEventDecodeError::invalid_data;
+    if (!valid) read.error = GatewayEventDecodeError::invalid_data;
     return valid;
 }
 } // namespace

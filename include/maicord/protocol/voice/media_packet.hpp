@@ -2,10 +2,7 @@
 #include "maicord/core/slice.hpp"
 
 namespace maicord {
-enum class MediaPacketKind : u8 {
-    rtp,
-    rtcp
-};
+enum class MediaPacketKind : u8 { rtp, rtcp };
 struct MediaPacketLayout {
     MediaPacketKind kind;
     u32 clear_bytes, extension_bytes, payload_offset, payload_bytes;
