@@ -339,7 +339,8 @@ inline constexpr u64 kSettingsScanQrAction = 2;
 // and subpages it keeps) or Log Out when `navigation` has it; a group without rows is left out. Devices and Chat
 // follow the signed-in list; Web Browser (the device's choice) stands in both. MaiCord's own pages stand where they
 // fit: Profiles first, Activity Privacy after Connected Apps, Themes and Effects after Appearance, Updates as What's
-// New and App Version. `storage` holds kUiSettingsNavigationMaximum entries.
+// New and Developer as App Version. No two rows open the same page. `storage` holds kUiSettingsNavigationMaximum
+// entries.
 ConstSlice<UiSettingsNavEntry> settings_catalog_navigation_touch(ConstSlice<UiSettingsNavEntry> navigation,
                                                                   UiSettingsNavEntry* storage,
                                                                   const SettingsTouchValues& values) noexcept;

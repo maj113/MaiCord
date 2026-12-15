@@ -804,7 +804,9 @@ namespace {
 // Discord's mobile list (the owner's recording discord-ref/50, Discord 358200 on a phone): its group titles, then its
 // rows that MaiCord has a page for, under Discord's names, and MaiCord's own pages where they fit. Discord's rows
 // with nothing behind them in MaiCord are left out: Get Nitro, Family Center, Clips, the Billing Settings, Typing
-// Indicator, App Icon, Phoenix, the Support group, Device Info, Client Info, Logs and Cache Actions.
+// Indicator, App Icon, Phoenix, the Support group, Device Info, Client Info, Logs and Cache Actions. Each row opens a
+// page of its own: What's New the updater's page, App Version the Developer page (Developer Mode, Discord's Advanced
+// row), so App Settings has no Advanced row.
 enum class TouchRow : u8 { title, page, scan_qr, log_out };
 enum class TouchValue : u8 { none, voice, appearance, language, version };
 struct TouchStep {
@@ -839,12 +841,11 @@ constexpr TouchStep kTouchNavigation[]{
     row(SettingsPanel::chat, utf8_literal("Chat")),
     row(SettingsPanel::web_browser, utf8_literal("Web Browser")),
     row(SettingsPanel::notifications, utf8_literal("Notifications")),
-    row(SettingsPanel::advanced, utf8_literal("Advanced")),
     title(utf8_literal("What's New")),
     row(SettingsPanel::updates, utf8_literal("What's New")),
     {TouchRow::log_out, SettingsPanel::count, {}, TouchValue::none},
     title(utf8_literal("Developer Settings")),
-    row(SettingsPanel::updates, utf8_literal("App Version"), TouchValue::version),
+    row(SettingsPanel::advanced, utf8_literal("App Version"), TouchValue::version),
 };
 static_assert(sizeof(kTouchNavigation) / sizeof(kTouchNavigation[0]) <= kUiSettingsNavigationMaximum);
 }
@@ -884,8 +885,6 @@ ConstSlice<UiSettingsNavEntry> settings_catalog_navigation_touch(ConstSlice<UiSe
                           : step.value == TouchValue::language   ? values.language
                           : step.value == TouchValue::version    ? values.version
                                                                   : Utf8View{};
-            // The update's dot is What's New's; App Version shows the build.
-            if (step.value == TouchValue::version) entry.badge = 0;
         } else if (step.row == TouchRow::page && navigation.count &&
                    (step.panel == SettingsPanel::web_browser ||
                     ((step.panel == SettingsPanel::devices || step.panel == SettingsPanel::chat) &&

@@ -543,11 +543,13 @@ void tap(float x, float y, u64 now_us) noexcept {
         const UiPageKey page = before ? before->selected_page : UiPageKey{};
         click(x, y);
         // A paged surface (Settings, or the profile editor that stands in for its Profiles section; not a dialog the
-        // click opened, nor a page that changes in place) on another section.
+        // click opened, nor a page that changes in place) on another section. A row pushes only the page it selected:
+        // a page that did not open must not show the section selected before.
         const UiSettingsScene* settings = surface();
         if (top == UiTouchPage::settings && compact && settings && ui_settings_scene_stack_paged(*settings) &&
             !settings->search.view.text.bytes &&
-            (target.kind == UiSettingsTargetKind::page || !ui_page_key_equal(page, settings->selected_page)))
+            (target.kind == UiSettingsTargetKind::page ? ui_page_key_equal(target.page, settings->selected_page)
+                                                        : !ui_page_key_equal(page, settings->selected_page)))
             touch_stack_go(&g_touch_stack, UiTouchPage::section, now_us);
         return;
     }

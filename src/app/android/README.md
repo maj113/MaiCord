@@ -278,7 +278,10 @@ stays beside the section. Every settings surface uses these touch pages at every
 (the Profiles section), a server's and a channel's settings, and dialogs (one page). The Android build has no desktop
 settings layout (sidebar, desktop section host, Ctrl F hint). The list is Discord's mobile one (Account Settings, App
 Settings, What's New, Log Out, Developer Settings) with MaiCord's pages behind its rows and their values at the rows'
-ends (`settings_catalog_navigation_touch`); it shows no System, Plugins, Registered Games or Keybinds page. Its Chat
+ends (`settings_catalog_navigation_touch`); it shows no System, Plugins, Registered Games or Keybinds page. Each row
+opens a page of its own: What's New the Updates page, App Version (Developer Settings) the Developer page. A tap on a
+row pushes the section only when the tap selected that row's page, so a row whose page did not open never shows the
+page selected before. Its Chat
 page is Discord's (`kTouchChat` in `catalog.cpp`): Appearance's rows for inline media, spoilers, embeds, reactions
 and the chat input move there, and the page adds Discord's mobile Gestures (Swipe right to left, Double tap to react)
 and Data Consumption (Data Saving Mode). Its Web Browser page is Discord's choice of the In-App Browser (a Custom Tab,
