@@ -1,15 +1,8 @@
-// Offline fixture over the shipping REST owner: a credential swap reaches the
-// next head the worker writes, and a 401 to a head written under the old
-// credential does not reject the session. Part of rest_client_fixtures.cpp.
 #include "../../support/rest_client_probe.hpp"
-#include "../../support/test_output.hpp"
+#include "../../support/test_check.hpp"
 
 namespace maicord {
 namespace credential_swap {
-u32 failures;
-void check(bool pass, const char* label) noexcept {
-    test_check(&failures, pass, label);
-}
 
 ConstSlice<u8> bytes(Utf8View text) noexcept {
     return {reinterpret_cast<const u8*>(text.data), text.bytes};
@@ -17,8 +10,7 @@ ConstSlice<u8> bytes(Utf8View text) noexcept {
 
 bool contains(ConstSlice<u8> haystack, Utf8View needle) noexcept {
     for (u32 i = 0; i + needle.bytes <= haystack.count; ++i)
-        if (bytes_equal(haystack.data + i, needle.data, needle.bytes))
-            return true;
+        if (bytes_equal(haystack.data + i, needle.data, needle.bytes)) return true;
     return false;
 }
 
@@ -38,15 +30,12 @@ ConstSlice<u8> head(RestClientProbe& p) noexcept {
     return {p.runtime->request_head, write_request_head(p.runtime)};
 }
 
-void finish(RestClientProbe& p) noexcept {
-    release_completed_response(&p.client, p.runtime);
-}
+void finish(RestClientProbe& p) noexcept { release_completed_response(&p.client, p.runtime); }
 
 u32 run() noexcept {
     RestClientProbe p;
     check(p.initialize(), "swap: native owner initializes without network work");
-    if (!p.runtime)
-        return failures;
+    if (!p.runtime) return g_failures;
     constexpr auto properties = utf8_literal("e30=");
     constexpr auto locale = utf8_literal("en-US");
     copy_bytes(p.runtime->user_super_properties, properties.data, properties.bytes);
@@ -81,7 +70,7 @@ u32 run() noexcept {
               rest_client_status(&p.client).authentication_rejected,
           "swap: a 401 to the new credential rejects the session");
     finish(p);
-    return failures;
+    return g_failures;
 }
 } // namespace credential_swap
 } // namespace maicord

@@ -6,6 +6,8 @@
 #include "maicord/os/wait.hpp"
 #if defined(_WIN32)
 #include "maicord/sys/process_info.hpp"
+#else
+#include "../../support/linux_calls.hpp"
 #endif
 
 namespace maicord {
@@ -109,7 +111,9 @@ void test_https_file_download(void (*check)(bool, const char*) noexcept) noexcep
         check(await_local_failure(&owner) && retained(path), "same-size destination modification fails before DNS and preserves selected bytes");
 #if defined(_WIN32)
         // The release wipes the bytes the transfer wrote, not the whole runtime: most of it was never touched. Windows
-        // may map zero pages in 64 KiB clusters around a first touch, hence the bounds of a quarter and 16 faults.
+        // may map zero pages in 64 KiB clusters around a first touch, hence the bound of a quarter. The fault count is
+        // process-wide (it includes first touches of the release code), so its bound is half the runtime: a wipe of
+        // the whole runtime faults in at least three quarters of it.
         MEMORY_BASIC_INFORMATION runtime{};
         const u32 pages = VirtualQuery(owner.runtime, &runtime, sizeof(runtime)) ? static_cast<u32>(runtime.RegionSize / 4096) : 0;
         check(resident_pages(owner.runtime, pages) < pages / 4, "a finished download keeps its unwritten pages out of memory");
@@ -118,7 +122,7 @@ void test_https_file_download(void (*check)(bool, const char*) noexcept) noexcep
         check(https_file_download_release(&owner, 5000) && !owner.runtime && !owner.worker.thread,
             "local download failure drains and releases every worker handle");
 #if defined(_WIN32)
-        check(page_faults() - faults < 16, "a released download does not fault in its unwritten pages to wipe them");
+        check(page_faults() - faults < pages / 2, "a released download does not fault in its unwritten pages to wipe them");
 #endif
     }
     check(DeleteFileW(path) && https_file_download_start(&owner, request) == HttpsFileDownloadError::none,
@@ -137,8 +141,6 @@ void test_https_file_download(void (*check)(bool, const char*) noexcept) noexcep
         "absent-selection download copies a stable absolute destination path");
     if (owner.runtime) { check(await_local_failure(&owner) && retained(path),
         "a destination appearing after absent selection fails before staging instead of overwriting it"); check(https_file_download_release(&owner, 5000), "appeared-destination worker releases"); }
-    // Embed media: a media-proxy URL with no attachment identity and a length
-    // only the response knows.
     HttpsFileDownloadRequest media = request;
     media.url =
         utf8_literal("https://media.discordapp.net/external/AbCdEf/https/media.tenor.com/abc/tenor.mp4");

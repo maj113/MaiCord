@@ -12,7 +12,6 @@ namespace maicord {
 // and persists them. One per process; every function is thread-safe. Neither
 // value is ever logged.
 
-// The signed-out cookie jar.
 CookieJar* signed_out_cookies() noexcept;
 
 // Copies the fingerprint into output; returns its bytes, 0 when none is held
@@ -60,4 +59,4 @@ u32 installation_id_copy(Slice<char> output) noexcept;
 // empty, too long (kRestUserInstallationMaximumBytes) or non-graphic id.
 bool installation_id_adopt(Utf8View id) noexcept;
 
-} // namespace maicord
+}

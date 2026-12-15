@@ -37,7 +37,6 @@ bool voice_tone(NotificationSoundAssetBank* bank,u32 index) noexcept {
     }
     auto* pcm=static_cast<i16*>(commit_pages(frames*4));
     if(!pcm) return false;
-    // Each partial is a unit phasor that turns by one fixed rotation per frame. Its imaginary part is the sine.
     float re[2*kVoiceNoteMost],im[2*kVoiceNoteMost],c[2*kVoiceNoteMost],s[2*kVoiceNoteMost];
     float level[kVoiceNoteMost],decay[kVoiceNoteMost];
     for(u32 n=first;n<last;++n) {
@@ -77,7 +76,7 @@ bool notification_sound_asset_resolve(void* context,u32 id,NotificationAudioClip
     const u32 index=id-1;
     if(bank->failed_mask&(1u<<index)) return false;
     if(!bank->pcm[index] && index>=kNotificationSoundAssetCount && !voice_tone(bank,index)) return false;
-    if(!bank->pcm[index]) {
+    if constexpr(kNotificationMessageAlerts) if(!bank->pcm[index]) {
         const ConstSlice<u8> resource=program_resource(bank->module,kNotificationMessageAlertResource+index);
         const u8* data=resource.data;const u32 count=resource.count;
         const u32 rate=data&&count>=16?byte_load_le32(data+12):0;

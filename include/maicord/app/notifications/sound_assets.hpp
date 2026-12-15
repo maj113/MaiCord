@@ -5,6 +5,13 @@
 
 namespace maicord {
 inline constexpr u32 kNotificationMessageAlertResource=20481;
+// Android's notifications alert through their channel (sound, vibration, heads-up, as the user sets them in the
+// system): MaiCord plays no message alert (clips 1 and 2) of its own there, and its image holds none.
+#if defined(__ANDROID__)
+inline constexpr bool kNotificationMessageAlerts=false;
+#else
+inline constexpr bool kNotificationMessageAlerts=true;
+#endif
 // Clips 1 and 2 are resources. Clips 3 to 5 are the voice connection sounds (VoiceConnectionSound): join, leave
 // and interrupted. MaiCord synthesizes them from a table of notes at the first resolve, so the image holds no PCM
 // for them.

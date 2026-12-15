@@ -9,9 +9,7 @@
 #include "maicord/os/file.hpp"
 
 namespace maicord {
-namespace {
-
-bool transfer_complete(HANDLE file, u8* bytes, u32 count, bool write, u32* native_error) noexcept {
+static bool transfer_complete(HANDLE file, u8* bytes, u32 count, bool write, u32* native_error) noexcept {
     u32 offset = 0;
     while (offset < count) {
         u32 transferred = 0;
@@ -25,8 +23,6 @@ bool transfer_complete(HANDLE file, u8* bytes, u32 count, bool write, u32* nativ
     }
     return true;
 }
-
-} // namespace
 
 bool file_persistence_read_complete(HANDLE file, const Slice<u8>& bytes, u32* native_error) noexcept {
     return transfer_complete(file, bytes.data, bytes.count, false, native_error);
@@ -43,10 +39,8 @@ FileReadResult file_persistence_read_file(const wchar_t* path, const Slice<u8>& 
     }
     u64 size = 0;
     FileReadResult result{};
-    if (!file_size(file, &size))
-        result = {0, thread_last_error(), FileReadError::size};
-    else if (size < minimum_bytes || size > buffer.count)
-        result = {0, 0, FileReadError::size};
+    if (!file_size(file, &size)) result = {0, thread_last_error(), FileReadError::size};
+    else if (size < minimum_bytes || size > buffer.count) result = {0, 0, FileReadError::size};
     else {
         result.bytes = static_cast<u32>(size);
         if (!transfer_complete(file, buffer.data, result.bytes, false, &result.native_error))
@@ -60,9 +54,8 @@ __declspec(noinline) FilePersistenceWriteResult
 file_persistence_write_atomic(const wchar_t* path, u32 path_characters, const ConstSlice<u8>& bytes,
                               bool durable) noexcept {
     if (!path || path_characters == 0 ||
-        path_characters + 4 >= kAccountProfileMaximumPathCharacters || !bytes.data || bytes.count == 0) {
+        path_characters + 4 >= kAccountProfileMaximumPathCharacters || !bytes.data || bytes.count == 0)
         return {ERROR_INVALID_PARAMETER, FilePersistenceWriteError::open};
-    }
     wchar_t temporary[kAccountProfileMaximumPathCharacters];
     copy_bytes(temporary, path, path_characters * sizeof(wchar_t));
     copy_bytes(temporary + path_characters, L".new", sizeof(L".new"));
@@ -70,16 +63,12 @@ file_persistence_write_atomic(const wchar_t* path, u32 path_characters, const Co
     // No FILE_FLAG_WRITE_THROUGH: the flush below makes the data durable, and the flag made every
     // write wait on the device on its own.
     HANDLE file = file_open(temporary, {FileAccess::write, FileCreate::create_always, 0, kFileTemporary});
-    if (file == INVALID_HANDLE_VALUE) {
-        return {thread_last_error(), FilePersistenceWriteError::open};
-    }
+    if (file == INVALID_HANDLE_VALUE) return {thread_last_error(), FilePersistenceWriteError::open};
     u32 native_error = 0;
     const bool written =
         transfer_complete(file, const_cast<u8*>(bytes.data), bytes.count, true, &native_error);
     const bool flushed = written && (!durable || file_flush(file));
-    if (written && !flushed) {
-        native_error = thread_last_error();
-    }
+    if (written && !flushed) native_error = thread_last_error();
     file_close(file);
     if (!written || !flushed) {
         file_remove(temporary);
@@ -101,4 +90,4 @@ __declspec(noinline) void file_persistence_secure_release(u8* bytes, u32 count) 
     }
 }
 
-} // namespace maicord
+}

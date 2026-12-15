@@ -1,6 +1,3 @@
-// The Linux half of the main window: it is created through the window service (the Wayland backend draws the frame, the
-// caption controller answers its hit tests as events), shown the way the shell asks. The portable event chain is
-// shell/window_dispatch.cpp.
 #include "../shell/state.hpp"
 #include "../shell/window.hpp"
 #include "../shell/window_runtime.hpp"
@@ -20,17 +17,14 @@ void frame_done(u32) noexcept {
         gpu_surface_frame_callback(&g_app.renderer.graphics.surface);
 }
 
-bool frame_request() noexcept {
-    return window_frame_callback_request(g_app.window);
-}
+bool frame_request() noexcept { return window_frame_callback_request(g_app.window); }
 
-} // namespace
+}
 
 void application_platform_window_prepare() noexcept {
     // The GPU device is made on the compositor's connection (EGL gets its display from it); a missing compositor
     // is reported when the window is created.
-    if (void* display = window_wayland_connect())
-        gpu_device_set_native_display(display);
+    if (void* display = window_wayland_connect()) gpu_device_set_native_display(display);
 }
 
 bool application_platform_window_create(Window* out, const char** failure) noexcept {
@@ -50,8 +44,6 @@ bool application_platform_window_create(Window* out, const char** failure) noexc
     return true;
 }
 
-void application_platform_window_show(ShowMode mode) noexcept {
-    window_show(g_app.window, mode);
-}
+void application_platform_window_show(ShowMode mode) noexcept { window_show(g_app.window, mode); }
 
-} // namespace maicord::app_detail
+}

@@ -2,6 +2,7 @@
 
 #include "maicord/app/plugins/catalog_index.hpp"
 #include "maicord/ui/shell/popup_scene.hpp"
+#include "maicord/ui/plugins/render.hpp"
 #include "maicord/ui/store/store_scene.hpp"
 
 // The data and state of the Plugins, Themes and Effects pages. The model is a plain snapshot the
@@ -18,10 +19,9 @@ inline constexpr u32 kStoreHostMaximum = 8;
 
 enum class StoreTab : u8 { browse, installed, updates, developer };
 enum class StoreSort : u8 { name, newest, lightest, installed }; // plugins: the third is "Least access"; installed: the Installed list's order
-enum class StoreFilter : u8 { all, on, off, updates };   // Installed segments
+enum class StoreFilter : u8 { all, on, off, updates };
 enum class StoreCatalogState : u8 { loading, ready, unreachable, stale, not_configured };
 
-// One thing the pages show: a catalog listing, an installed item, or both.
 struct StoreItem {
     CatalogKind kind;
     Utf8View slug, name, summary, authors, version, license, source, homepage;
@@ -33,9 +33,8 @@ struct StoreItem {
     u8 risk, cost, base;
     u32 swatches[4];
     bool has_swatches;
-    Utf8View effect_slug; // a theme's effect
+    Utf8View effect_slug;
     u32 bytes;
-    // Installed state.
     bool installed, enabled, auto_update, sideloaded, unreviewed, can_roll_back, incompatible;
     bool active;        // theme: applied; effect: the current background
     bool has_settings;  // a plugin with a settings page
@@ -95,16 +94,16 @@ struct StoreConsent {
     bool reviewed;
 };
 
-enum class PackageError : u8; // src/app/packages/packages.hpp
+enum class PackageError : u8;
 struct StoreLink {
-    bool open;     // the install-from-link entry or the card
+    bool open;
     u8 phase;      // 0 entry, 1 working, 2 card, 3 failed
     PackageError error; // why it failed (phase 3)
     Utf8View host, name, authors, license, based_on, cost_text;
     CatalogKind kind;
     bool replaces, has_effect, effect_installed, cost_known, cost_refused, previewing;
     u8 cost_level; // EffectCostClass of the measured cost: the dot's colour
-    u32 bytes;     // the candidate file
+    u32 bytes;
     u32 swatches[4];
     Utf8View effect_slug;
 };
@@ -129,13 +128,12 @@ struct StoreModel {
     Utf8View error_text;
     u32 protocol_state;  // 0 asked, 1 ask now
     bool auto_update_all;
-    bool trying;         // a theme is being tried
+    bool trying;
     Utf8View trying_name;
     // Themes page: a theme loading or saving, and the last import or save failure (0 none, 1 read, 2 save).
     bool theme_busy;
     u8 theme_error;
     Utf8View theme_status;
-    // The selected item's detail content.
     Utf8View details_markdown, changelog_markdown;
     bool details_loading;
     StoreKnob knobs[kStoreKnobMaximum];
@@ -158,10 +156,10 @@ struct StoreModel {
 enum class StoreAct : u8 {
     none,
     tab,          // arg: StoreTab
-    header_link,  // Install from link...
+    header_link,
     import_theme, // Import theme... (Themes); arg 1 retries a failed read, 2 a failed save
-    search,       // the field
-    sort,         // opens the sort menu
+    search,
+    sort,
     chip,         // arg: chip index (0 = All)
     clear_filters,
     clear_search,
@@ -216,12 +214,8 @@ enum class StoreUniversalRow : u8 { resolution, frame_rate, speed, opacity, blen
 constexpr u32 store_action(StoreAct act, u32 arg = 0) noexcept {
     return (static_cast<u32>(act) << 16) | (arg & 0xffffu);
 }
-constexpr StoreAct store_act(u32 action) noexcept {
-    return static_cast<StoreAct>(action >> 16);
-}
-constexpr u32 store_arg(u32 action) noexcept {
-    return action & 0xffffu;
-}
+constexpr StoreAct store_act(u32 action) noexcept { return static_cast<StoreAct>(action >> 16); }
+constexpr u32 store_arg(u32 action) noexcept { return action & 0xffffu; }
 
 // The action of the install dialog's link field (a search field of its own).
 inline constexpr u32 kStoreLinkField = store_action(StoreAct::search, 1);
@@ -239,7 +233,7 @@ enum class StoreCommandKind : u8 {
     link_begin, link_commit, link_cancel, link_open_file, link_preview,
     protocol_answer,
     dev_load, dev_reload,
-    request_details, // the open detail needs its details text
+    request_details,
     console_clear,
 };
 enum class StoreMenu : u8 { sort, overflow, knob_choice };
@@ -252,7 +246,6 @@ struct StoreCommand {
     UiRect anchor;
 };
 
-// What a page has done. Everything is small; one per kind.
 struct StorePageState {
     CatalogKind kind;
     StoreTab tab;
@@ -271,7 +264,7 @@ struct StorePageState {
     bool dialog_acknowledged;
     bool entered;                    // the tab was chosen at least once (Installed first when there is something)
     bool updates_open[8];
-    bool link_dialog;                // the "Install from link..." entry
+    bool link_dialog;
     bool remove_confirm;
     u16 remove_item;
     bool link_text_focus;
@@ -297,9 +290,8 @@ struct StoreList {
     u32 counts[4];                // installed: all, on, off, updates
 };
 
-// ---- Projection (store_projection.cpp) --------------------------------------------------------------------
-// The filter chips of a kind over the listed items, with counts. Base/cost chips first, categories sorted by
-// name, "Low access only" last for plugins.
+// Projection (store_projection.cpp): the filter chips of a kind over the listed items, with counts.
+// Base/cost chips first, categories sorted by name, "Low access only" last for plugins.
 void store_chips_build(const StoreModel&, CatalogKind, StoreChips*) noexcept;
 u64 store_chip_toggle(u64 selected, const StoreChips&, u32 index) noexcept;
 // The Browse list: listed items of the kind, filtered and sorted.
@@ -314,7 +306,6 @@ u32 store_find_item(const StoreModel&, CatalogKind, const Utf8View& slug) noexce
 // The page opens on Installed when something is installed, else Browse.
 StoreTab store_initial_tab(const StoreModel&, CatalogKind) noexcept;
 
-// ---- Page (store_page.cpp) ---------------------------------------------------------------------------------
 void store_page_reset(StorePageState*, CatalogKind) noexcept;
 struct StoreLayoutInput {
     const StoreModel* model;
@@ -324,6 +315,11 @@ struct StoreLayoutInput {
     // Retained markdown blocks (UiMarkdown*) of the open detail's About and What's new; null: plain text.
     const void* about;
     const void* changes;
+#if defined(MAICORD_TOUCH_SHELL)
+    // The touch shell's phone page (the settings scene's stack): the settings header names the page, so the page
+    // drops its own title, wraps the whole description and keeps the search field wide.
+    bool touch;
+#endif
 };
 // Builds the page and its dialog into the scene (between ui_store_scene_begin and commit).
 void store_page_build(UiStoreScene*, const StoreLayoutInput&) noexcept;
@@ -340,4 +336,4 @@ StoreCommand store_page_escape(const StoreModel&, StorePageState*, bool* handled
 void store_permission_text(u32 bit, StorePermission*) noexcept;
 u8 store_permission_risk(u64 permissions, bool has_hosts) noexcept;
 
-} // namespace maicord::app_detail
+}

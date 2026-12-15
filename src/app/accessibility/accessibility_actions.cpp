@@ -7,6 +7,7 @@
 #include "../account/profile_editor.hpp"
 #include "../chat/report.hpp"
 #include "../chat/game_profile.hpp"
+#include "../notifications/guild_page.hpp"
 #include "accessibility.hpp"
 #if defined(_WIN32)
 #include "maicord/core/win32_user.hpp"
@@ -27,6 +28,8 @@
 #include "../guild/lifecycle.hpp"
 #include "../account/login/input.hpp"
 #include "../account/login/ui.hpp"
+#include "../account/profile.hpp"
+#include "../chat/messages/interaction.hpp"
 #include "../chat/polls/create.hpp"
 #include "../settings/layer.hpp"
 #include "maicord/app/account/login/continuations.hpp"
@@ -48,8 +51,7 @@ constexpr usize kTextOffset = kSlotOffset + sizeof(u32) * kSlotCapacity;
 constexpr usize kStorageBytes = kTextOffset + kTextCapacity;
 
 bool commit_range(u8* base, usize offset, usize bytes) noexcept {
-    if (!bytes || pages_commit_at(base + offset, bytes))
-        return true;
+    if (!bytes || pages_commit_at(base + offset, bytes)) return true;
     log_write(LogLevel::warning, "accessibility", "storage_commit_failed");
     return false;
 }
@@ -59,11 +61,9 @@ bool grow_exhausted() noexcept {
     auto& tree = g_access.tree;
     auto* base = static_cast<u8*>(g_access.storage);
     const auto grow = [&](u32 region, u32& count, u32 capacity, usize offset, usize unit) noexcept {
-        if (!(tree.exhausted & region) || count >= capacity)
-            return false;
+        if (!(tree.exhausted & region) || count >= capacity) return false;
         const u32 next = minimum(count * 2, capacity);
-        if (!commit_range(base, offset, unit * next))
-            return false;
+        if (!commit_range(base, offset, unit * next)) return false;
         count = next;
         return true;
     };
@@ -84,15 +84,13 @@ void build_tree() noexcept {
     while (g_access.tree.exhausted && grow_exhausted());
 }
 
-} // namespace
+}
 namespace accessibility_detail {
 
 bool ensure_storage() noexcept {
-    if (g_access.storage)
-        return true;
+    if (g_access.storage) return true;
     auto* base = static_cast<u8*>(pages_reserve(kStorageBytes));
-    if (!base)
-        return false;
+    if (!base) return false;
     auto* observations = reinterpret_cast<UiAccessObservation*>(base);
     auto* keys = reinterpret_cast<u32*>(base + kObservationBytes);
     auto* nodes = reinterpret_cast<UiAccessNode*>(base + kNodeOffset);
@@ -115,38 +113,31 @@ bool ensure_storage() noexcept {
 }
 
 const UiAccessTree* access_tree(void*) noexcept {
-    if (!ensure_storage())
-        return nullptr;
-    if (g_access.dirty || !g_access.tree.finished)
-        build_tree();
+    if (!ensure_storage()) return nullptr;
+    if (g_access.dirty || !g_access.tree.finished) build_tree();
     return g_access.tree.finished ? &g_access.tree : nullptr;
 }
 
-} // namespace accessibility_detail
+}
 namespace {
 
 // Value.SetValue and text selection reach only editors with an app edit path.
 bool editable_by_automation(const UiAccessNode& node, UiAccessAction action) noexcept {
-    if (node.role != UiAccessRole::edit && node.role != UiAccessRole::combo_box)
-        return false;
+    if (node.role != UiAccessRole::edit && node.role != UiAccessRole::combo_box) return false;
     switch (node.surface) {
-    case surface_composer:
-        return true;
+    case surface_composer: return true;
     case surface_settings:
         return node.item != 0; // inline page editors (not the settings search)
-    case surface_login:
-        return action == UiAccessAction::set_value;
-    default:
-        return false;
+    case surface_login: return action == UiAccessAction::set_value;
+    default: return false;
     }
 }
 
-} // namespace
+}
 namespace accessibility_detail {
 
 bool access_act(void*, u64 key, UiAccessAction action, double number, Utf8View text) noexcept {
-    if (g_access.shut_down || !g_app.window)
-        return false;
+    if (g_access.shut_down || !g_app.window) return false;
     if (action == UiAccessAction::set_value || action == UiAccessAction::select_text) {
         const u32 index = g_access.tree.finished ? ui_access_find(g_access.tree, key) : kUiAccessNone;
         if (index == kUiAccessNone || !editable_by_automation(g_access.tree.nodes[index], action))
@@ -157,22 +148,20 @@ bool access_act(void*, u64 key, UiAccessAction action, double number, Utf8View t
         copy_bytes(g_access.pending_text, text.data, bytes);
         g_access.pending_text_bytes = bytes;
     }
-    if (g_access.pending_count >= kPendingCapacity)
-        return false;
+    if (g_access.pending_count >= kPendingCapacity) return false;
     g_access.pending[g_access.pending_count++] = {key, number, action};
     if (!g_access.posted)
         g_access.posted = window_post({window_surface_native(g_app.window), wake_accessibility}, 0, 0);
     return true;
 }
 
-} // namespace accessibility_detail
+}
 namespace {
 
 // Activates through the same pointer route a mouse click takes.
 // Injected pointer events carry client coordinates: content rows start below the caption.
 bool click_at(float x, float y) noexcept {
-    if (!g_app.window)
-        return false;
+    if (!g_app.window) return false;
     const float scale = access_scale(nullptr);
     const float caption = static_cast<float>(g_app.renderer.caption_height);
     const float client_x = static_cast<float>(static_cast<int>(x * scale));
@@ -191,7 +180,6 @@ bool click_at(float x, float y) noexcept {
     window_inject(g_app.window, move, nullptr);
     window_inject(g_app.window, press, nullptr);
     window_inject(g_app.window, release, nullptr);
-    // The pointer where it really is again, so hover follows it after the activation moved things.
     float cursor_x = 0, cursor_y = 0;
     const WindowMetrics metrics = window_metrics(g_app.window);
     if (window_pointer_position(g_app.window, &cursor_x, &cursor_y) && cursor_x >= 0 && cursor_y >= caption &&
@@ -207,8 +195,7 @@ bool click_at(float x, float y) noexcept {
 }
 
 bool click_node(const UiAccessNode& node) noexcept {
-    if ((node.state & ui_access_offscreen) || !ui_rect_has_area(node.visible))
-        return false;
+    if ((node.state & ui_access_offscreen) || !ui_rect_has_area(node.visible)) return false;
     const UiPoint point = center(node.visible);
     return click_at(point.x, point.y);
 }
@@ -219,37 +206,29 @@ template <typename T> T* mutable_scene(const T* scene) noexcept {
 
 // Scroll offset that brings [top, top + height) inside a viewport of extent.
 float reveal_offset(float scroll, float top, float height, float extent) noexcept {
-    if (top < scroll)
-        return top;
-    if (top + height > scroll + extent)
-        return top + height - extent;
+    if (top < scroll) return top;
+    if (top + height > scroll + extent) return top + height - extent;
     return scroll;
 }
 
-// ScrollItem.ScrollIntoView: each list scrolls through its own reveal routine.
 bool reveal_item(const UiAccessNode& node) noexcept {
     const u64 item = node.item;
-    if (!item)
-        return false;
+    if (!item) return false;
     auto& renderer = g_app.renderer;
     const auto* view = g_app.account_ui ? &g_app.account_ui->navigation_view : nullptr;
     switch (node.surface) {
-    case surface_guilds:
-        return view && guild_rail_scene_reveal_guild(&g_app.guild_rail_scene, *view, item);
+    case surface_guilds: return view && guild_rail_scene_reveal_guild(&g_app.guild_rail_scene, *view, item);
     case surface_channels:
         return view && shell_navigation_scene_reveal_channel(&g_app.shell_navigation_scene, *view, item);
-    case surface_messages:
-        return message_scene_reveal_message(&g_app.message_scene, item);
-    case surface_members:
-        return member_list_scene_reveal_user(&g_app.member_list_scene, item);
+    case surface_messages: return message_scene_reveal_message(&g_app.message_scene, item);
+    case surface_members: return member_list_scene_reveal_user(&g_app.member_list_scene, item);
     case surface_settings: {
         auto* scene = mutable_scene(renderer.settings_scene);
         return scene && ui_settings_scene_reveal(scene, {UiSettingsTargetKind::control, scene->selected_page, item});
     }
     case surface_quick: {
         auto* scene = mutable_scene(renderer.quick_switcher_scene);
-        if (!scene || item - 1 >= scene->accepted_count)
-            return false;
+        if (!scene || item - 1 >= scene->accepted_count) return false;
         const float top = static_cast<float>(item - 1) * kUiQuickSwitcherRowHeight;
         return ui_quick_switcher_scene_scroll(
             scene, reveal_offset(scene->scroll_dips, top, kUiQuickSwitcherRowHeight, ui_rect_height(scene->body)));
@@ -277,8 +256,7 @@ bool reveal_item(const UiAccessNode& node) noexcept {
     }
     case surface_inbox: {
         auto* scene = mutable_scene(renderer.inbox_scene);
-        if (!scene)
-            return false;
+        if (!scene) return false;
         for (u32 slot = 0; slot < scene->count && slot < kUiInboxVisibleRows; ++slot)
             if (scene->first + slot + 1 == item && scene->rows[slot].generation &&
                 scene->rows[slot].slot < kUiInboxWidgetCapacity)
@@ -289,8 +267,7 @@ bool reveal_item(const UiAccessNode& node) noexcept {
         auto* scene = mutable_scene(renderer.media_picker_scene);
         return scene && ui_media_picker_scene_select(scene, static_cast<u32>(item - 1));
     }
-    default:
-        return false;
+    default: return false;
     }
 }
 
@@ -299,10 +276,8 @@ bool account_surface(u8 surface) noexcept {
            surface == surface_members;
 }
 
-// Scrolls the node's item into view and republishes the frame.
 bool reveal_node(const UiAccessNode& node) noexcept {
-    if (!reveal_item(node))
-        return false;
+    if (!reveal_item(node)) return false;
     if (account_surface(node.surface) && !refresh_account_frame())
         log_write(LogLevel::warning, "accessibility", "reveal_refresh_failed");
     application_request_frame();
@@ -311,13 +286,11 @@ bool reveal_node(const UiAccessNode& node) noexcept {
 
 // Reveals the node, republishes the frame and returns the node at its new place.
 bool reveal_and_resolve(UiAccessNode* node) noexcept {
-    if (!reveal_node(*node))
-        return false;
+    if (!reveal_node(*node)) return false;
     g_access.dirty = true;
     const UiAccessTree* tree = access_tree(nullptr);
     const u32 index = tree ? ui_access_find(*tree, node->key) : kUiAccessNone;
-    if (index == kUiAccessNone)
-        return false;
+    if (index == kUiAccessNone) return false;
     *node = tree->nodes[index];
     return true;
 }
@@ -332,23 +305,24 @@ SettingsLayer* active_settings_layer() noexcept {
                                   application_guild_community_settings_layer(),
                                   application_profile_editor_settings_layer(),
                                   application_report_settings_layer(),
-                                  application_game_profile_settings_layer()};
+                                  application_game_profile_settings_layer(),
+#if defined(MAICORD_TOUCH_SHELL)
+                                  application_guild_notifications_settings_layer(),
+#endif
+    };
     for (auto* layer : layers)
         if (layer && layer->scene && layer->scene == g_app.renderer.settings_scene && layer->scene->active)
             return layer;
     return nullptr;
 }
 
-// Focuses the editor through the pointer path, then replaces its text.
 bool set_settings_text(const UiAccessNode& node, Utf8View text) noexcept {
     SettingsLayer* layer = active_settings_layer();
-    if (!layer)
-        return false;
+    if (!layer) return false;
     u64 control = 0;
     if (!settings_layer_editor(layer, &control).model || control != node.item) {
         click_node(node);
-        if (!settings_layer_editor(layer, &control).model || control != node.item)
-            return false;
+        if (!settings_layer_editor(layer, &control).model || control != node.item) return false;
     }
     return settings_layer_replace_text(layer, text);
 }
@@ -357,8 +331,7 @@ bool select_settings_text(const UiAccessNode& node, u32 anchor, u32 caret) noexc
     SettingsLayer* layer = active_settings_layer();
     u64 control = 0;
     MessageComposer* const model = layer ? settings_layer_editor(layer, &control).model : nullptr;
-    if (!model || control != node.item)
-        return false;
+    if (!model || control != node.item) return false;
     message_composer_set_selection(model, anchor, caret);
     return settings_layer_edit_changed(layer, false);
 }
@@ -367,12 +340,10 @@ bool select_settings_text(const UiAccessNode& node, u32 anchor, u32 caret) noexc
 // identifier keeps the paste path's rules (no links, recovery validation).
 bool set_login_text(const UiAccessNode& node, Utf8View text) noexcept {
     auto& login = g_app.login;
-    if (login_phone_mode(login.status))
-        return false;
+    if (login_phone_mode(login.status)) return false;
     click_node(node);
     SecureEdit* edit = application_active_login_edit();
-    if (!edit)
-        return false;
+    if (!edit) return false;
     const bool identifier = edit == &login.login;
     if (identifier && (text.bytes > kUserAuthMaximumLoginBytes || login_verification_link_candidate(text) ||
                        login_reset_link_candidate(text) ||
@@ -386,8 +357,7 @@ bool set_login_text(const UiAccessNode& node, Utf8View text) noexcept {
         result = secure_edit_clear(edit);
     }
     if (identifier) {
-        if (result == SecureEditResult::changed)
-            edit->password = false;
+        if (result == SecureEditResult::changed) edit->password = false;
         application_login_prepare_identifier();
     } else if (edit == &login.mfa && result == SecureEditResult::changed &&
                login.status == LoginStatus::mfa_input_invalid) {
@@ -397,12 +367,10 @@ bool set_login_text(const UiAccessNode& node, Utf8View text) noexcept {
 }
 
 bool select_composer_text(u32 anchor, u32 caret) noexcept {
-    if (!g_app.account_ui || !g_app.message_composer_scene.active)
-        return false;
+    if (!g_app.account_ui || !g_app.message_composer_scene.active) return false;
     return composer_apply_result(message_composer_set_selection(&g_app.message_composer, anchor, caret), false);
 }
 
-// Overlay rows that select without activating.
 bool select_overlay_item(const UiAccessNode& node) noexcept {
     switch (node.surface) {
     case surface_quick: {
@@ -415,19 +383,16 @@ bool select_overlay_item(const UiAccessNode& node) noexcept {
     case surface_pins:
     case surface_threads:
     case surface_inbox:
-        if (node.role != UiAccessRole::list_item)
-            return false;
+        if (node.role != UiAccessRole::list_item) return false;
         reveal_item(node);
         application_request_frame();
         return true;
-    default:
-        return false;
+    default: return false;
     }
 }
 
 bool wheel_node(const UiAccessNode& node, UiAccessScroll amount) noexcept {
-    if (!ui_rect_has_area(node.visible) || amount == UiAccessScroll::none)
-        return false;
+    if (!ui_rect_has_area(node.visible) || amount == UiAccessScroll::none) return false;
     const bool up = amount == UiAccessScroll::small_decrement || amount == UiAccessScroll::large_decrement;
     const bool large = amount == UiAccessScroll::large_decrement || amount == UiAccessScroll::large_increment;
     const int delta = (large ? 5 : 1) * (up ? WHEEL_DELTA : -WHEEL_DELTA);
@@ -450,23 +415,19 @@ void focus_owner(UiWidgetManager* owner) noexcept {
     g_app.context_focus = owner;
     g_app.keyboard_focus_visible = true;
     window_focus(g_app.window);
-    if (!refresh_account_frame())
-        log_write(LogLevel::warning, "accessibility", "focus_refresh_failed");
+    if (!refresh_account_frame()) log_write(LogLevel::warning, "accessibility", "focus_refresh_failed");
 }
 
 bool focus_item(u8 surface, u64 item) noexcept {
-    if (!g_app.account_ui || !item)
-        return false;
+    if (!g_app.account_ui || !item) return false;
     const auto& view = g_app.account_ui->navigation_view;
     switch (surface) {
     case surface_guilds:
-        if (!guild_rail_scene_reveal_guild(&g_app.guild_rail_scene, view, item))
-            return false;
+        if (!guild_rail_scene_reveal_guild(&g_app.guild_rail_scene, view, item)) return false;
         focus_owner(&g_app.guild_rail_scene.widgets);
         return true;
     case surface_channels:
-        if (!shell_navigation_scene_reveal_channel(&g_app.shell_navigation_scene, view, item))
-            return false;
+        if (!shell_navigation_scene_reveal_channel(&g_app.shell_navigation_scene, view, item)) return false;
         focus_owner(&g_app.shell_navigation_scene.widgets);
         return true;
     case surface_messages:
@@ -476,26 +437,22 @@ bool focus_item(u8 surface, u64 item) noexcept {
         focus_owner(&g_app.message_scene.widgets);
         return true;
     case surface_members:
-        if (!member_list_scene_reveal_user(&g_app.member_list_scene, item))
-            return false;
+        if (!member_list_scene_reveal_user(&g_app.member_list_scene, item)) return false;
         focus_owner(&g_app.member_list_scene.widgets);
         return true;
-    default:
-        return false;
+    default: return false;
     }
 }
 
 bool set_composer_text(Utf8View text) noexcept {
-    if (!g_app.account_ui || !g_app.message_composer_scene.active)
-        return false;
+    if (!g_app.account_ui || !g_app.message_composer_scene.active) return false;
     const Utf8View current = message_composer_text(g_app.message_composer);
     return composer_apply_result(message_composer_replace_range(&g_app.message_composer, 0, current.bytes, text), true);
 }
 
 bool set_settings_slider(const UiAccessNode& node, double value) noexcept {
     const auto* scene = g_app.renderer.settings_scene;
-    if (!scene || !ui_rect_has_area(node.visible) || node.range.maximum <= node.range.minimum)
-        return false;
+    if (!scene || !ui_rect_has_area(node.visible) || node.range.maximum <= node.range.minimum) return false;
     const UiPoint point = center(node.visible);
     const UiSettingsTarget target = ui_settings_scene_hit_test(*scene, point.x, point.y);
     UiSettingsSliderGeometry geometry{};
@@ -510,24 +467,20 @@ bool set_settings_slider(const UiAccessNode& node, double value) noexcept {
 // A media page's queue row or player control: the row's track, or the control (a slider's value in its own range).
 void access_page(const UiAccessNode& node, double value) noexcept {
     const u8 page = application_media_page_shown();
-    if (!page)
-        return;
+    if (!page) return;
     if (node.item & kUiAccessPlayerItem)
         application_video_page_control(page, static_cast<u8>(node.item), value > 0 ? static_cast<u32>(value) : 0);
-    else
-        application_video_page_track(page, static_cast<u16>(node.item));
+    else application_video_page_track(page, static_cast<u16>(node.item));
 }
 
-} // namespace
+}
 namespace accessibility_detail {
 
 void run_action(const PendingAction& pending) noexcept {
     const UiAccessTree* tree = access_tree(nullptr);
-    if (!tree)
-        return;
+    if (!tree) return;
     const u32 index = ui_access_find(*tree, pending.key);
-    if (index == kUiAccessNone)
-        return;
+    if (index == kUiAccessNone) return;
     UiAccessNode node = tree->nodes[index];
     const bool locked = application_account_logout_blocked() || application_account_logout_host_owned();
     const bool row = node.role == UiAccessRole::list_item;
@@ -535,18 +488,15 @@ void run_action(const PendingAction& pending) noexcept {
     const Utf8View text{g_access.pending_text, g_access.pending_text_bytes};
     switch (pending.action) {
     case UiAccessAction::focus:
-        if (!locked && row && focus_item(node.surface, node.item))
-            return;
+        if (!locked && row && focus_item(node.surface, node.item)) return;
         if (node.surface == surface_composer && node.role == UiAccessRole::edit && !locked) {
             if (focus_message_composer_control(MessageComposerControl::edit))
                 focus_owner(&g_app.message_composer_scene.widgets);
             return;
         }
-        if (!locked && row && select_overlay_item(node))
-            return;
+        if (!locked && row && select_overlay_item(node)) return;
         if (edit) {
-            if (ui_access_needs_reveal(node) && !reveal_and_resolve(&node))
-                return;
+            if (ui_access_needs_reveal(node) && !reveal_and_resolve(&node)) return;
             click_node(node);
         }
         return;
@@ -554,8 +504,7 @@ void run_action(const PendingAction& pending) noexcept {
     case UiAccessAction::invoke:
     case UiAccessAction::toggle:
         if (node.surface == surface_page && node.item) {
-            if (!locked)
-                access_page(node, 0);
+            if (!locked) access_page(node, 0);
             return;
         }
         if (node.surface == surface_caption) {
@@ -576,9 +525,7 @@ void run_action(const PendingAction& pending) noexcept {
             focus_item(node.surface, node.item);
             return;
         }
-        if (!locked && pending.action == UiAccessAction::select && select_overlay_item(node))
-            return;
-        // Offscreen (or mostly clipped) items scroll into view before the click.
+        if (!locked && pending.action == UiAccessAction::select && select_overlay_item(node)) return;
         if (ui_access_needs_reveal(node) &&
             (!(node.actions & ui_access_action_scroll_item) || !reveal_and_resolve(&node)))
             return;
@@ -593,8 +540,7 @@ void run_action(const PendingAction& pending) noexcept {
             return; // the DM header's identity: its popout, not the click that opens the profile
         }
         const bool expanded = (node.state & ui_access_expanded) != 0;
-        if (expanded != (pending.action == UiAccessAction::expand))
-            click_node(node);
+        if (expanded != (pending.action == UiAccessAction::expand)) click_node(node);
         return;
     }
     case UiAccessAction::scroll:
@@ -604,38 +550,44 @@ void run_action(const PendingAction& pending) noexcept {
         reveal_node(node);
         return;
     case UiAccessAction::set_value:
-        if (locked)
-            return;
-        if (node.surface == surface_composer && node.role == UiAccessRole::edit)
-            set_composer_text(text);
-        else if (node.surface == surface_settings)
-            set_settings_text(node, text);
-        else if (node.surface == surface_login)
-            set_login_text(node, text);
+        if (locked) return;
+        if (node.surface == surface_composer && node.role == UiAccessRole::edit) set_composer_text(text);
+        else if (node.surface == surface_settings) set_settings_text(node, text);
+        else if (node.surface == surface_login) set_login_text(node, text);
         return;
     case UiAccessAction::select_text: {
         u32 anchor = 0, caret = 0;
         ui_access_text_selection_unpack(pending.number, &anchor, &caret);
-        if (locked)
-            return;
-        if (node.surface == surface_composer)
-            select_composer_text(anchor, caret);
-        else if (node.surface == surface_settings)
-            select_settings_text(node, anchor, caret);
+        if (locked) return;
+        if (node.surface == surface_composer) select_composer_text(anchor, caret);
+        else if (node.surface == surface_settings) select_settings_text(node, anchor, caret);
         return;
     }
     case UiAccessAction::set_range:
-        if (node.surface == surface_settings)
-            set_settings_slider(node, pending.number);
+        if (node.surface == surface_settings) set_settings_slider(node, pending.number);
         else if (node.surface == surface_form && !locked)
             application_text_form_set_slider(center(node.visible), pending.number);
-        else if (node.surface == surface_page && !locked)
-            access_page(node, pending.number);
+        else if (node.surface == surface_page && !locked) access_page(node, pending.number);
         return;
-    default:
+#if !defined(_WIN32)
+    // A message's named actions (AT-SPI, Android): UI Automation has no pattern that asks for them.
+    case UiAccessAction::reply:
+    case UiAccessAction::view_profile:
+    case UiAccessAction::add_reaction: {
+        if (locked || node.surface != surface_messages || !node.item) return;
+        if (pending.action == UiAccessAction::reply) {
+            if (begin_message_reply(node.item)) refresh_message_composer_ui();
+        } else if (pending.action == UiAccessAction::add_reaction) {
+            open_reaction_picker(node.item, node.visible);
+        } else if (const MessageRecord* record = application_message_record(node.item); record && record->author_id) {
+            application_profile_open(record->author_id, node.visible);
+        }
         return;
+    }
+#endif
+    default: return;
     }
 }
 
-} // namespace accessibility_detail
-} // namespace maicord::app_detail
+}
+}

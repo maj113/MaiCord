@@ -20,14 +20,12 @@ struct Writer {
     StoreModel* m;
     Utf8View add(const Utf8View& a, const Utf8View& b = {}, const Utf8View& c = {}, const Utf8View& d = {}) noexcept {
         const u32 bytes = a.bytes + b.bytes + c.bytes + d.bytes;
-        if (m->text_used + bytes > sizeof(m->text))
-            return {};
+        if (m->text_used + bytes > sizeof(m->text)) return {};
         char* out = m->text + m->text_used;
         u32 at = 0;
         const Utf8View parts[4]{a, b, c, d};
         for (const Utf8View& part : parts) {
-            if (part.bytes)
-                copy_bytes(out + at, part.data, part.bytes);
+            if (part.bytes) copy_bytes(out + at, part.data, part.bytes);
             at += part.bytes;
         }
         m->text_used += bytes;
@@ -54,14 +52,12 @@ Utf8View hex_sha(Writer& w, const u8 (&sha)[32]) noexcept {
 PluginBinding* find_binding(u64 owner) noexcept {
     PluginRuntime* runtime = application_catalog_runtime();
     for (u32 i = 0; runtime && i < runtime->binding_count; ++i)
-        if (runtime->bindings[i]->owner_id == owner)
-            return runtime->bindings[i];
+        if (runtime->bindings[i]->owner_id == owner) return runtime->bindings[i];
     return nullptr;
 }
 
 StoreItem* add_item(StoreModel* m) noexcept {
-    if (m->count >= kStoreItemMaximum)
-        return nullptr;
+    if (m->count >= kStoreItemMaximum) return nullptr;
     StoreItem* item = &m->items[m->count++];
     reset_value(item);
     item->item = item->library = item->file = ~0u;
@@ -76,7 +72,7 @@ void apply_state(Writer& w, const CatalogView& view, StoreItem* out, const Catal
         out->installed_version = catalog_entry_version(*st.installed);
         out->previous_version = {st.installed->previous_version, st.installed->previous_version_bytes};
         out->sha = hex_sha(w, st.installed->sha256);
-        if (out->kind == CatalogKind::plugin) {
+        if (kUiPlugins && out->kind == CatalogKind::plugin) {
             if (const PluginBinding* binding = find_binding(st.installed->owner_id))
                 out->has_settings = binding->image.descriptor->setting_count != 0;
         }
@@ -90,7 +86,7 @@ void apply_state(Writer& w, const CatalogView& view, StoreItem* out, const Catal
     out->revoked = static_cast<u8>(st.revoked);
     out->reason = st.reason;
     out->installable = view.installable && !st.incompatible && st.revoked == CatalogRevocationSeverity::none;
-    if (index && st.update != kCatalogNone && st.update < index->version_count) {
+    if (st.update != kCatalogNone) {
         const CatalogVersion& v = index->versions[st.update];
         out->update = true;
         out->needs_review = st.needs_review;
@@ -112,17 +108,15 @@ void apply_state(Writer& w, const CatalogView& view, StoreItem* out, const Catal
         case CatalogPhase::applying:
             out->busy = 3;
             break;
-        default:
-            break;
+        default: break;
         }
     }
 }
 
 // The sentences of the permission bits into k; a bit of `added` marks its row as new.
 void add_permissions(StoreConsent& k, u64 permissions, u64 added) noexcept {
-    for (u32 bit = 0; bit < 11 && k.permission_count < 16; ++bit) {
-        if (!(permissions & (u64{1} << bit)))
-            continue;
+    for (u32 bit = 0; bit < 11; ++bit) {
+        if (!(permissions & (u64{1} << bit))) continue;
         StorePermission& p = k.permissions[k.permission_count];
         store_permission_text(bit, &p);
         p.added = (added >> bit) & 1;
@@ -133,8 +127,13 @@ void add_permissions(StoreConsent& k, u64 permissions, u64 added) noexcept {
 static_assert(static_cast<u8>(CatalogKnobType::float_value) == 0 && static_cast<u8>(CatalogKnobType::int_value) == 1 &&
               static_cast<u8>(CatalogKnobType::toggle) == 2 && static_cast<u8>(CatalogKnobType::color) == 3 &&
               static_cast<u8>(CatalogKnobType::choice) == 4);
+// The model holds every host, knob and choice the loader, the catalog index and the effect package allow.
+static_assert(kStoreHostMaximum == MC_NETWORK_HOSTS_MAX && kStoreKnobMaximum == kMcfxKnobMaximum &&
+              kStoreKnobMaximum == kCatalogIndexMaximumScalarKnobs + kCatalogIndexMaximumColorKnobs +
+                                       kCatalogIndexMaximumChoiceKnobs &&
+              sizeof(StoreKnob::choices) / sizeof(Utf8View) == kMcfxChoiceMaximum);
 
-} // namespace
+}
 
 Utf8View store_cost_text(StoreModel* m, const EffectCost& cost, bool here) noexcept {
     Writer w{m};
@@ -169,8 +168,6 @@ void store_model_fill(StoreModel* m, const StoreSourceHooks& hooks) noexcept {
         m->console_total = held;
         for (u32 i = 0; i < shown; ++i) {
             const DevLine* line = application_dev_console_line(held - shown + i);
-            if (!line)
-                break;
             const u32 s = line->second_of_day;
             const char stamp[8]{static_cast<char>('0' + s / 36000), static_cast<char>('0' + s / 3600 % 10), ':',
                                 static_cast<char>('0' + s / 60 % 60 / 10), static_cast<char>('0' + s / 60 % 10), ':',
@@ -192,7 +189,6 @@ void store_model_fill(StoreModel* m, const StoreSourceHooks& hooks) noexcept {
     m->error_text = view.error != CatalogError::none ? application_catalog_error_text(view.error) : Utf8View{};
     m->auto_update_all = view.state && !(view.state->flags & kCatalogStateAutoUpdateOff);
     m->protocol_state = !application_packages_protocol_asked() ? 1 : 0;
-    // The global rows of the Effects page's "Performance defaults" card.
     const EffectUserSettings user = application_effects_user_settings();
     StoreUniversal& global = m->global_universal;
     global = {};
@@ -201,12 +197,10 @@ void store_model_fill(StoreModel* m, const StoreSourceHooks& hooks) noexcept {
     global.unfocused = static_cast<u8>(user.unfocused);
     global.budget = static_cast<u8>(user.budget);
     global.light = application_effects_light_auto() ? 1 : 2;
-    // Catalog listings.
     for (u32 i = 0; index && i < index->item_count; ++i) {
         const CatalogItem& item = index->items[i];
         StoreItem* out = add_item(m);
-        if (!out)
-            break;
+        if (!out) break;
         out->kind = item.kind;
         out->item = i;
         out->slug = catalog_text(*index, item.slug);
@@ -228,7 +222,7 @@ void store_model_fill(StoreModel* m, const StoreSourceHooks& hooks) noexcept {
             out->released = v.released;
             out->bytes = v.file.bytes;
             out->api_level = v.api_level;
-            if (item.kind == CatalogKind::plugin)
+            if (kUiPlugins && item.kind == CatalogKind::plugin)
                 out->risk = store_permission_risk(v.permissions, v.host_count != 0);
             if (v.has_commit) {
                 char text[8];
@@ -240,10 +234,8 @@ void store_model_fill(StoreModel* m, const StoreSourceHooks& hooks) noexcept {
         out->cost = static_cast<u8>(item.cost);
         out->base = static_cast<u8>(item.base);
         out->has_swatches = item.has_swatches;
-        for (u32 s = 0; s < 4; ++s)
-            out->swatches[s] = item.swatches[s];
-        if (item.has_swatches)
-            out->contrast = store_contrast_text(out->swatches);
+        for (u32 s = 0; s < 4; ++s) out->swatches[s] = item.swatches[s];
+        if (item.has_swatches) out->contrast = store_contrast_text(out->swatches);
         out->effect_slug = catalog_text(*index, item.effect);
         apply_state(w, view, out, index);
     }
@@ -252,16 +244,14 @@ void store_model_fill(StoreModel* m, const StoreSourceHooks& hooks) noexcept {
         for (u32 i = 0; i < view.state->count; ++i) {
             const CatalogStateEntry& e = view.state->entries[i];
             const Utf8View slug = catalog_entry_slug(e);
-            if (store_find_item(*m, e.kind, slug) != ~0u)
-                continue;
+            if (store_find_item(*m, e.kind, slug) != ~0u) continue;
             StoreItem* out = add_item(m);
-            if (!out)
-                break;
+            if (!out) break;
             out->kind = e.kind;
             out->slug = slug;
             out->name = slug;
             out->version = catalog_entry_version(e);
-            if (e.kind == CatalogKind::plugin)
+            if (kUiPlugins && e.kind == CatalogKind::plugin)
                 if (const PluginBinding* binding = find_binding(e.owner_id)) {
                     out->name = w.c_text(binding->image.info.name);
                     out->authors = w.c_text(binding->image.info.author);
@@ -271,18 +261,14 @@ void store_model_fill(StoreModel* m, const StoreSourceHooks& hooks) noexcept {
             apply_state(w, view, out, index);
         }
     }
-    // The effect library: knob counts, the current background, developer packages.
     const u32 effects = application_effects_count();
     for (u32 i = 0; i < effects; ++i) {
         const EffectInfo* info = application_effects_info(i);
-        if (!info)
-            continue;
         const Utf8View slug = w.c_text(info->slug);
         // A development copy lists on its own, even when the catalog has an item with its slug.
         const u32 at = info->developer ? ~0u : store_find_item(*m, CatalogKind::effect, slug);
         StoreItem* out = at != ~0u ? &m->items[at] : add_item(m);
-        if (!out)
-            break;
+        if (!out) break;
         if (at == ~0u) {
             out->kind = CatalogKind::effect;
             out->slug = slug;
@@ -308,8 +294,7 @@ void store_model_fill(StoreModel* m, const StoreSourceHooks& hooks) noexcept {
         }
         out->library = i;
         out->active = info->selected;
-        if (!out->bytes)
-            out->bytes = info->bytes;
+        if (!out->bytes) out->bytes = info->bytes;
     }
     // Installed theme files: catalog and link installs are <slug>.maicord-theme.json; any other file is a local
     // theme (imported, an edited copy, or put there by hand) and lists as installed on its own.
@@ -326,17 +311,14 @@ void store_model_fill(StoreModel* m, const StoreSourceHooks& hooks) noexcept {
             bool match = true;
             for (u32 c = 0; c < it.slug.bytes && match; ++c)
                 match = entry.file[c] == static_cast<wchar_t>(it.slug.data[c]);
-            for (u32 c = 0; c < suffix && match; ++c)
-                match = entry.file[it.slug.bytes + c] == kSuffix[c];
-            if (match)
-                owner = &it;
+            for (u32 c = 0; c < suffix && match; ++c) match = entry.file[it.slug.bytes + c] == kSuffix[c];
+            if (match) owner = &it;
         }
         if (!owner && (owner = add_item(m)) != nullptr) {
             char slug[17];
             u64 h = hash64_bytes(kHash64Seed, entry.file, entry.file_units * sizeof(wchar_t));
             slug[0] = '~';
-            for (u32 i = 0; i < 16; ++i, h >>= 4)
-                slug[1 + i] = ascii_hex_digit(h);
+            for (u32 i = 0; i < 16; ++i, h >>= 4) slug[1 + i] = ascii_hex_digit(h);
             owner->kind = CatalogKind::theme;
             owner->slug = w.add({slug, 17});
             owner->name = {entry.name, entry.name_bytes};
@@ -345,13 +327,11 @@ void store_model_fill(StoreModel* m, const StoreSourceHooks& hooks) noexcept {
             owner->installed = owner->enabled = owner->local = true;
             owner->order = 0x20000 + f;
         }
-        if (!owner)
-            break;
+        if (!owner) break;
         owner->file = f;
         if (owner->item == ~0u && !owner->local)
             owner->name = {entry.name, entry.name_bytes}; // a link install: its name, not its slug
         if (!owner->has_swatches) {
-            // The file's own colours stand in for the catalog's swatches.
             owner->has_swatches = true;
             for (u32 s = 0; s < 4; ++s)
                 owner->swatches[s] = entry.preview.colors[s < entry.preview.color_count ? s : 0];
@@ -369,7 +349,6 @@ void store_model_fill(StoreModel* m, const StoreSourceHooks& hooks) noexcept {
     m->theme_busy = theme.busy;
     m->theme_error = theme.can_retry_read ? 1 : theme.save_failed ? 2 : 0;
     m->theme_status = m->theme_error ? theme.status : Utf8View{};
-    // A running consent.
     m->consent.open = false;
     if (view.operation.phase == CatalogPhase::consent) {
         if (const CatalogConsent* consent = application_catalog_consent()) {
@@ -385,7 +364,7 @@ void store_model_fill(StoreModel* m, const StoreSourceHooks& hooks) noexcept {
             k.reviewed = !consent->sideload;
             const u64 permissions = consent->request->permissions;
             add_permissions(k, permissions, consent->update ? permissions & ~consent->request->approved_permissions : 0);
-            for (u32 h = 0; h < consent->request->hosts.count && h < kStoreHostMaximum; ++h)
+            for (u32 h = 0; h < consent->request->hosts.count; ++h)
                 k.hosts[k.host_count++] = consent->request->hosts[h];
         }
     }
@@ -393,8 +372,7 @@ void store_model_fill(StoreModel* m, const StoreSourceHooks& hooks) noexcept {
 
 void store_model_fill_detail(StoreModel* m, CatalogKind kind, const Utf8View& slug, const StoreDetailHooks& hooks) noexcept {
     const u32 at = store_find_item(*m, kind, slug);
-    if (at == ~0u)
-        return;
+    if (at == ~0u) return;
     const StoreItem& item = m->items[at];
     Writer w{m};
     // The index the model's `item` numbers refer to.
@@ -406,19 +384,18 @@ void store_model_fill_detail(StoreModel* m, CatalogKind kind, const Utf8View& sl
     if (!m->consent.open) {
         StoreConsent& k = m->consent;
         reset_value(&k);
-        if (kind == CatalogKind::plugin && index && item.item != ~0u && index->items[item.item].version_count) {
+        if (kUiPlugins && kind == CatalogKind::plugin && item.item != ~0u && index->items[item.item].version_count) {
             const CatalogVersion& v = index->versions[index->items[item.item].first_version];
             add_permissions(k, v.permissions, 0);
-            for (u32 h = 0; h < v.host_count && h < kStoreHostMaximum; ++h)
+            for (u32 h = 0; h < v.host_count; ++h)
                 k.hosts[k.host_count++] = catalog_text(*index, index->hosts[v.first_host + h]);
         }
     }
-    // An effect's knobs: the installed package's, with values, or the catalog's declaration.
     m->knob_count = 0;
     m->effect_preview = 0;
     const McfxPackage* package = kind == CatalogKind::effect && item.library != ~0u ? application_effects_open(item.library) : nullptr;
     if (package) {
-        for (u32 i = 0; i < package->knob_count && i < kStoreKnobMaximum; ++i) {
+        for (u32 i = 0; i < package->knob_count; ++i) {
             const McfxKnob& k = package->knobs[i];
             StoreKnob& out = m->knobs[m->knob_count++];
             reset_value(&out);
@@ -438,7 +415,7 @@ void store_model_fill_detail(StoreModel* m, CatalogKind kind, const Utf8View& sl
                 out.rgb = k.rgb;
             }
             out.choice_count = k.choice_count;
-            for (u32 c = 0; c < k.choice_count && c < 16; ++c)
+            for (u32 c = 0; c < k.choice_count; ++c)
                 out.choices[c] = w.c_text(package->choices[k.choice_index][c]);
         }
         const u64 identity = application_effects_identity(item.library);
@@ -463,14 +440,13 @@ void store_model_fill_detail(StoreModel* m, CatalogKind kind, const Utf8View& sl
         u.appearance = (package->uses & effect_use_appearance) != 0;
         const EffectCost cost = application_effects_cost(identity);
         m->effect_cost_state = cost.known ? (cost.refused ? 2 : 1) : 0;
-        if (cost.known)
-            m->effect_cost_text = store_cost_text(m, cost, true);
+        if (cost.known) m->effect_cost_text = store_cost_text(m, cost, true);
         // The page previews this entry (store host): its tile is live once the entry is the effect drawing.
         const EffectTrialState preview = application_effects_preview_state(identity);
         m->effect_preview = preview == EffectTrialState::drawing ? 1 : preview == EffectTrialState::rejected ? 2 : 0;
-    } else if (kind == CatalogKind::effect && index && item.item != ~0u) {
+    } else if (kind == CatalogKind::effect && item.item != ~0u) {
         const CatalogItem& ci = index->items[item.item];
-        for (u32 i = 0; i < ci.knob_count && i < kStoreKnobMaximum; ++i) {
+        for (u32 i = 0; i < ci.knob_count; ++i) {
             const CatalogKnob& k = index->knobs[ci.first_knob + i];
             StoreKnob& out = m->knobs[m->knob_count++];
             reset_value(&out);
@@ -484,4 +460,4 @@ void store_model_fill_detail(StoreModel* m, CatalogKind kind, const Utf8View& sl
     }
 }
 
-} // namespace maicord::app_detail
+}

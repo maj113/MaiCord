@@ -2,7 +2,6 @@
 
 #include "store_model.hpp"
 
-// Shared pieces of the page builders (store_page.cpp, store_detail.cpp, store_dialogs.cpp).
 namespace maicord::app_detail::store_build {
 
 struct Ctx {
@@ -28,13 +27,11 @@ Utf8View byline(UiStoreBuilder&, const StoreItem&, bool listed = false) noexcept
 Utf8View compose(UiStoreBuilder&, const char* pattern, const Utf8View& a) noexcept;
 Utf8View compose(UiStoreBuilder&, const char* pattern, const Utf8View& a, const Utf8View& b) noexcept;
 
-// Leaves.
 UiStoreNode& subtle(Ctx&, const Utf8View& value, u16 flags = 0) noexcept;
 UiStoreNode& subtle(Ctx&, const char* value, u16 flags = 0) noexcept;
 void card_open(Ctx&, UiStoreFill fill = UiStoreFill::subtle) noexcept;
 UiStoreNode& hairline_row(Ctx&, bool last, float pad_x = 16, float pad_y = 12) noexcept;
 
-// Screens.
 void build_header(Ctx&) noexcept;
 void build_tabs(Ctx&) noexcept;
 void build_browse(Ctx&) noexcept;
@@ -49,10 +46,9 @@ void build_perf_defaults(Ctx&) noexcept;
 void build_dialog(Ctx&) noexcept;
 void build_trial_bar(Ctx&) noexcept;
 
-// Facts and permissions (detail rail and consent).
 void access_eyebrow(Ctx&, u8 risk, float pad_y) noexcept; // the dot and "LOW ACCESS" heading of a permission group
-void host_chips(Ctx&, const StorePermission&, ConstSlice<Utf8View> hosts) noexcept; // a `network` permission's hosts
+void host_chips(Ctx&, const StorePermission&, ConstSlice<Utf8View> hosts) noexcept;
 void fact(Ctx&, const char* label, const Utf8View& value, u32 action = 0, u8 dot = 0) noexcept;
 void notice_card(Ctx&, UiIcon icon, const Utf8View& title, const Utf8View& body, UiStoreFill fill, UiStoreInk ink) noexcept;
 
-} // namespace maicord::app_detail::store_build
+}

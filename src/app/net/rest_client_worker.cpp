@@ -1,33 +1,26 @@
 #include "rest_client_internal.hpp"
+#include "maicord/core/ascii.hpp"
 #include "maicord/core/deadline.hpp"
 #include "maicord/core/scratch_pages.hpp"
 
 namespace maicord {
-namespace {
-
-inline RestClientError client_transport_error(const RestClientRuntime* runtime, TlsStreamError error) noexcept {
+static inline RestClientError client_transport_error(const RestClientRuntime* runtime, TlsStreamError error) noexcept {
     switch (error) {
-    case TlsStreamError::resolve:
-        return RestClientError::resolve;
-    case TlsStreamError::connect:
-        return RestClientError::connect;
-    case TlsStreamError::tls:
-        return RestClientError::tls;
-    case TlsStreamError::send:
-        return RestClientError::send;
-    case TlsStreamError::receive:
-        return RestClientError::receive;
+    case TlsStreamError::resolve: return RestClientError::resolve;
+    case TlsStreamError::connect: return RestClientError::connect;
+    case TlsStreamError::tls: return RestClientError::tls;
+    case TlsStreamError::send: return RestClientError::send;
+    case TlsStreamError::receive: return RestClientError::receive;
     case TlsStreamError::capacity:
     case TlsStreamError::unexpected_data:
         return runtime->transaction.phase == RestTransactionPhase::receiving
                    ? rest_client_response_error(runtime->response_step.error)
                    : RestClientError::tls;
-    default:
-        return RestClientError::request;
+    default: return RestClientError::request;
     }
 }
 
-void publish_transport_phase(RestClient* client, RestClientRuntime* runtime) noexcept {
+static void publish_transport_phase(RestClient* client, RestClientRuntime* runtime) noexcept {
     switch (runtime->transport.state) {
     case TlsStreamState::resolving:
         publish_worker_phase(client, runtime, RestClientPhase::resolving);
@@ -44,13 +37,12 @@ void publish_transport_phase(RestClient* client, RestClientRuntime* runtime) noe
     case TlsStreamState::reading:
         publish_worker_phase(client, runtime, RestClientPhase::receiving);
         break;
-    default:
-        break;
+    default: break;
     }
 }
 
-bool drive_transport_event(RestClient* client, RestClientRuntime* runtime,
-                           TlsStreamEvent current, u64 now_ms) noexcept {
+static bool drive_transport_event(RestClient* client, RestClientRuntime* runtime,
+                                  TlsStreamEvent current, u64 now_ms) noexcept {
     for (;;) {
         if (!current.ok()) {
             begin_drain(client, runtime, client_transport_error(runtime, current.error),
@@ -88,23 +80,19 @@ bool drive_transport_event(RestClient* client, RestClientRuntime* runtime,
             }
             return true;
         }
-        if (current.kind == TlsStreamEventKind::drained) {
-            return true;
-        }
+        if (current.kind == TlsStreamEventKind::drained) return true;
         begin_drain(client, runtime, RestClientError::request, 0, false);
         return false;
     }
 }
 
-bool acquire_request(RestClient* client, RestClientRuntime* runtime, NetworkLoop* loop,
-                     u64 now_ms) noexcept {
-    if (reject_restricted_request(client, runtime))
-        return true;
+static void acquire_request(RestClient* client, RestClientRuntime* runtime, NetworkLoop* loop, u64 now_ms) noexcept {
+    if (reject_restricted_request(client, runtime)) return;
     // A retry backs off before it is admitted again, whatever wakes the worker meanwhile.
     if (runtime->command.retry_not_before_ms > now_ms) {
         runtime->waiting_for_peer = false;
         runtime->rate_wait_until_ms = runtime->command.retry_not_before_ms;
-        return true;
+        return;
     }
     EndpointGateResult admission{};
     bool mutation_wait = false;
@@ -118,10 +106,8 @@ bool acquire_request(RestClient* client, RestClientRuntime* runtime, NetworkLoop
         // One mutation at a time across the account's connections.
         if (admission.kind == EndpointGateKind::acquired && shared && mutation) {
             mutation_wait = shared->mutation_owner != nullptr;
-            if (mutation_wait)
-                admission.kind = EndpointGateKind::busy;
-            else
-                shared->mutation_owner = client;
+            if (mutation_wait) admission.kind = EndpointGateKind::busy;
+            else shared->mutation_owner = client;
         }
         // This reservation was never visible outside the locked admission
         // attempt, so releasing it needs no peer wake (which could ping-pong).
@@ -144,65 +130,51 @@ bool acquire_request(RestClient* client, RestClientRuntime* runtime, NetworkLoop
         // safety timeout, never a periodic polling interval.
         runtime->rate_wait_until_ms = deadline_after(now_ms, runtime->command.timeout_ms);
         publish_worker_phase(client, runtime, RestClientPhase::rate_wait);
-        return true;
+        return;
     }
     if (admission.kind == EndpointGateKind::waiting) {
         runtime->rate_wait_until_ms = admission.wait_until_ms;
         publish_worker_phase(client, runtime, RestClientPhase::rate_wait);
-        return true;
+        return;
     }
     if (admission.kind != EndpointGateKind::acquired) {
         publish_request_error(client, runtime, RestClientError::rate, 0);
-        return true;
+        return;
     }
     runtime->rate_wait_until_ms = 0;
     const u64 deadline = deadline_after(now_ms, runtime->command.timeout_ms);
     retire_idle_transport(runtime, now_ms);
     const bool reused = runtime->transport_ready && runtime->connection_request_count != 0;
     rest_transaction_acquire(&runtime->transaction, deadline, reused);
-    if (runtime->transport_ready) {
-        drive_transport_event(client, runtime, begin_request_send(client, runtime), now_ms);
-        return true;
-    }
-    drive_transport_event(client, runtime, begin_resolution(client, runtime, loop), now_ms);
-    return true;
+    drive_transport_event(client, runtime,
+                          runtime->transport_ready ? begin_request_send(client, runtime)
+                                                   : begin_resolution(client, runtime, loop),
+                          now_ms);
 }
 
-void activate_request(RestClient* client, RestClientRuntime* runtime, NetworkLoop* loop,
-                      u64 now_ms) noexcept {
+static void activate_request(RestClient* client, RestClientRuntime* runtime, NetworkLoop* loop,
+                             u64 now_ms) noexcept {
     const LONG prior =
         InterlockedCompareExchange(&client->request_state, request_state_active, request_state_pending);
-    if (prior == request_state_cancel_pending) {
-        runtime->phase_counter = clock_now();
-        runtime->trace_request_id = runtime->command.request_id;
-        runtime->trace_phase = RestClientPhase::queued;
-        runtime->first_byte_counter = runtime->receive_counter = 0;
-        runtime->request_started_counter = 0;
-        publish_request_error(client, runtime, RestClientError::cancelled, ERROR_OPERATION_ABORTED);
-        return;
-    }
-    if (prior != request_state_pending) {
-        return;
-    }
-    runtime->request_started_counter = clock_now();
-    runtime->phase_counter = runtime->request_started_counter;
+    if (prior != request_state_pending && prior != request_state_cancel_pending) return;
+    // A request cancelled before it started publishes no elapsed or queue time.
+    const bool cancelled = prior == request_state_cancel_pending;
+    const i64 now = clock_now();
+    runtime->request_started_counter = cancelled ? 0 : now;
+    runtime->phase_counter = now;
     runtime->first_byte_counter = runtime->receive_counter = 0;
     runtime->trace_request_id = runtime->command.request_id;
     runtime->trace_phase = RestClientPhase::queued;
-    TraceRecord line("start");
-    trace_identity(line, runtime, runtime->trace_request_id);
-    line.field("route", runtime->command.route.route_id);
-    line.field("method", static_cast<u64>(runtime->command.route.method));
-    line.field("queue_us", clock_microseconds(runtime->clock, runtime->command.submitted_counter,
-                                               runtime->request_started_counter));
-    rest_trace(line.text);
-    acquire_request(client, runtime, loop, now_ms);
+    runtime->queue_us =
+        cancelled ? 0 : clock_microseconds(runtime->clock, runtime->command.submitted_counter, now);
+    runtime->dns_us = runtime->tcp_us = runtime->tls_us = 0;
+    if (cancelled)
+        publish_request_error(client, runtime, RestClientError::cancelled, ERROR_OPERATION_ABORTED);
+    else acquire_request(client, runtime, loop, now_ms);
 }
 
-void cancel_request(RestClient* client, RestClientRuntime* runtime) noexcept {
-    if (read_acquire(&client->request_state) != request_state_cancel_active) {
-        return;
-    }
+static void cancel_request(RestClient* client, RestClientRuntime* runtime) noexcept {
+    if (read_acquire(&client->request_state) != request_state_cancel_active) return;
     if (runtime->transaction.phase == RestTransactionPhase::idle &&
         runtime->rate_wait_until_ms != 0) {
         runtime->rate_wait_until_ms = 0;
@@ -212,21 +184,17 @@ void cancel_request(RestClient* client, RestClientRuntime* runtime) noexcept {
     begin_drain(client, runtime, RestClientError::cancelled, ERROR_OPERATION_ABORTED, true);
 }
 
-NetworkWorkerStep handle_completion(RestClient* client, RestClientRuntime* runtime,
-                                    NetworkLoop* loop, const NetworkWorkerEvent& event) noexcept {
+static NetworkWorkerStep handle_completion(RestClient* client, RestClientRuntime* runtime,
+                                           NetworkLoop* loop, const NetworkWorkerEvent& event) noexcept {
     const TlsStreamEvent transport_event =
         tls_stream_handle_completion(&runtime->transport, loop, event.poll.completion);
-    if (runtime->stopping || runtime->draining) {
-        return finish_drain(client, runtime);
-    }
+    if (runtime->stopping || runtime->draining) return finish_drain(client, runtime);
     drive_transport_event(client, runtime, transport_event, event.now_ms);
-    if (runtime->draining) {
-        return finish_drain(client, runtime);
-    }
+    if (runtime->draining) return finish_drain(client, runtime);
     return NetworkWorkerStep{next_wait(runtime, event.now_ms), false};
 }
 
-void begin_shutdown(RestClient* client, RestClientRuntime* runtime) noexcept {
+static void begin_shutdown(RestClient* client, RestClientRuntime* runtime) noexcept {
     runtime->stopping = true;
     publish_worker_phase(client, runtime, RestClientPhase::stopping);
     cancel_rate_lease(runtime);
@@ -234,8 +202,8 @@ void begin_shutdown(RestClient* client, RestClientRuntime* runtime) noexcept {
     close_transport(runtime);
 }
 
-NetworkWorkerStep worker_handler(void* opaque, NetworkLoop* loop,
-                                 const NetworkWorkerEvent& event) noexcept {
+static NetworkWorkerStep worker_handler(void* opaque, NetworkLoop* loop,
+                                        const NetworkWorkerEvent& event) noexcept {
     auto* client = static_cast<RestClient*>(opaque);
     auto* runtime = static_cast<RestClientRuntime*>(client->runtime);
     if (event.kind == NetworkWorkerEventKind::started) {
@@ -258,8 +226,7 @@ NetworkWorkerStep worker_handler(void* opaque, NetworkLoop* loop,
                 runtime->waiting_for_peer = false;
                 runtime->rate_wait_until_ms = 0;
                 publish_request_error(client, runtime, RestClientError::timeout, WAIT_TIMEOUT);
-            } else
-                acquire_request(client, runtime, loop, event.now_ms);
+            } else acquire_request(client, runtime, loop, event.now_ms);
         }
         if (transaction_in_progress(runtime->transaction) &&
             event.now_ms >= runtime->transaction.deadline_ms) {
@@ -281,15 +248,13 @@ NetworkWorkerStep worker_handler(void* opaque, NetworkLoop* loop,
                    read_acquire(&client->request_state) == request_state_active) {
             acquire_request(client, runtime, loop, event.now_ms);
         }
-        if (runtime->draining) {
-            return finish_drain(client, runtime);
-        }
+        if (runtime->draining) return finish_drain(client, runtime);
         return NetworkWorkerStep{next_wait(runtime, event.now_ms), false};
     }
     return handle_completion(client, runtime, loop, event);
 }
 
-inline NetworkWorkerResult start_rest_worker(RestClient* client, RestSharedState* shared) noexcept {
+static inline NetworkWorkerResult start_rest_worker(RestClient* client, RestSharedState* shared) noexcept {
     auto result = network_worker_start(&client->worker, worker_handler, client);
     if (!result.ok() || !shared) return result;
     // No request can be submitted before start returns. Register only once the
@@ -314,26 +279,19 @@ inline NetworkWorkerResult start_rest_worker(RestClient* client, RestSharedState
     }
     return result;
 }
-
-} // namespace
 namespace rest_client_detail {
 
 void destroy_client_storage(RestClient* client) noexcept {
-    if (!client->runtime) {
-        return;
-    }
+    if (!client->runtime) return;
     auto* runtime = static_cast<RestClientRuntime*>(client->runtime);
     secure_buffer_release(&runtime->credential);
     secure_buffer_release(&runtime->secret_storage);
     const bool restored = tls_stream_restore_buffers(&runtime->transport);
-    if (!restored && runtime->decompression == runtime->handshake_output)
-        runtime->decompression = nullptr;
+    if (!restored && runtime->decompression == runtime->handshake_output) runtime->decompression = nullptr;
     release_extended_body(runtime);
     release_decompression(runtime);
-    if (!runtime->user_auth_mode && runtime->default_body) {
-        secure_clear_bytes(runtime->default_body, runtime->body_committed);
-        pages_release(runtime->default_body);
-    }
+    // The release discards a signed-in client's body: ordinary data.
+    if (!runtime->user_auth_mode && runtime->default_body) pages_release(runtime->default_body);
     const u32 bytes = runtime->allocation_bytes;
     if (restored) {
         secure_clear_bytes(runtime, bytes);
@@ -347,7 +305,6 @@ void destroy_client_storage(RestClient* client) noexcept {
     client->runtime = nullptr;
 }
 
-// Releases the storage of a start that failed after allocating it and records the error.
 static RestClientResult fail_start(RestClient* client, RestClientError error, u32 native_error) noexcept {
     destroy_client_storage(client);
     InterlockedExchange(&client->error, static_cast<LONG>(error));
@@ -371,16 +328,9 @@ RestClientResult start_client(RestClient* client, SecureBuffer* credential,
         (authorization != RestAuthorization::none && !credential) ||
         (normal_user != (user_configuration != nullptr)) ||
         (user_configuration && !valid_user_configuration(*user_configuration)) ||
-        (credential && (!credential->data || !credential->locked || credential->bytes == 0 ||
-                        credential->bytes > kMaximumCredentialBytes))) {
+        (credential && (!credential->data ||
+                        !ascii_graphic_string(secure_buffer_view(*credential), kMaximumCredentialBytes, true)))) {
         return invalid_result();
-    }
-    if (credential) {
-        const ConstSlice<u8> bytes_view = secure_buffer_view(*credential);
-        for (u32 index = 0; index < bytes_view.count; ++index) {
-            if (bytes_view[index] < 0x21 || bytes_view[index] > 0x7E)
-                return invalid_result();
-        }
     }
     reset_value<RestClient>(client);
     client->runtime = commit_pages(bytes);
@@ -403,8 +353,7 @@ RestClientResult start_client(RestClient* client, SecureBuffer* credential,
         const u32 secure_bytes = user_auth_secure_bytes(response_capacity, request_capacity);
         const SecureBufferResult initialized =
             secure_buffer_initialize(&runtime->secret_storage, secure_bytes);
-        if (!initialized.ok())
-            return fail_start(client, RestClientError::memory, initialized.native_error);
+        if (!initialized.ok()) return fail_start(client, RestClientError::memory, initialized.native_error);
     }
     if (!assign_storage(runtime, shared))
         return fail_start(client, RestClientError::memory, thread_last_error());
@@ -428,8 +377,7 @@ RestClientResult start_client(RestClient* client, SecureBuffer* credential,
         return invalid_result();
     }
     client->response_event = event_create(FALSE, FALSE);
-    if (!client->response_event)
-        return fail_start(client, RestClientError::event, thread_last_error());
+    if (!client->response_event) return fail_start(client, RestClientError::event, thread_last_error());
     if (credential && !secure_buffer_transfer(&runtime->credential, credential)) {
         waitable_close(client->response_event);
         client->response_event = nullptr;
@@ -440,9 +388,8 @@ RestClientResult start_client(RestClient* client, SecureBuffer* credential,
     const i64 worker_start = clock_now();
     const NetworkWorkerResult started = start_rest_worker(client, shared);
     if (!started.ok()) {
-        if (credential && runtime->credential.data) {
+        if (credential && runtime->credential.data)
             secure_buffer_transfer(credential, &runtime->credential);
-        }
         waitable_close(client->response_event);
         client->response_event = nullptr;
         return fail_start(client, RestClientError::worker, started.native_error);
@@ -455,5 +402,5 @@ RestClientResult start_client(RestClient* client, SecureBuffer* credential,
     return client_result(client);
 }
 
-} // namespace rest_client_detail
-} // namespace maicord
+}
+}

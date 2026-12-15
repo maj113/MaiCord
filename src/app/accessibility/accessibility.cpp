@@ -10,13 +10,10 @@ namespace {
 
 void publish_events() noexcept {
     const UiAccessTree* tree = access_tree(nullptr);
-    if (!tree)
-        return;
+    if (!tree) return;
     UiAccessEventPlan plan; // ui_access_plan_events clears it before it writes it
-    if (!ui_access_plan_events(&g_access.events, *tree, &plan))
-        return;
-    if (plan.structure_root)
-        uia_host_raise_structure(&g_access.host, 0);
+    if (!ui_access_plan_events(&g_access.events, *tree, &plan)) return;
+    if (plan.structure_root) uia_host_raise_structure(&g_access.host, 0);
     else
         for (u32 index = 0; index < plan.structure_count; ++index)
             uia_host_raise_structure(&g_access.host, access_event_key(*tree, plan.structures[index]));
@@ -69,14 +66,12 @@ inline bool urgent_message(UINT message) noexcept {
     case WM_KILLFOCUS:
     case WM_ACTIVATE:
     case WM_IME_COMPOSITION:
-    case WM_IME_ENDCOMPOSITION:
-        return true;
-    default:
-        return false;
+    case WM_IME_ENDCOMPOSITION: return true;
+    default: return false;
     }
 }
 
-} // namespace
+}
 
 bool application_accessibility_window_message(UINT message, WPARAM wparam, LPARAM lparam, LRESULT* result) noexcept {
     if (message == kApplicationAccessibilityMessage) {
@@ -85,18 +80,15 @@ bool application_accessibility_window_message(UINT message, WPARAM wparam, LPARA
         *result = 0;
         return true;
     }
-    if (g_access.initialized && urgent_message(message))
-        ui_access_throttle_mark_urgent(&g_access.throttle);
+    if (g_access.initialized && urgent_message(message)) ui_access_throttle_mark_urgent(&g_access.throttle);
     if (message == WM_TIMER && wparam == kRebuildTimer) {
         KillTimer(win32_hwnd(g_app.window), kRebuildTimer);
         g_access.timer = false;
         if (g_access.initialized && !g_access.shut_down && g_access.throttle.deferred) {
             const u64 now = clock_monotonic_milliseconds();
             const auto decision = ui_access_throttle_frame(&g_access.throttle, now, sample_listening(now));
-            if (decision == UiAccessThrottleDecision::build)
-                publish_events();
-            else if (decision == UiAccessThrottleDecision::defer)
-                arm_rebuild_timer(now);
+            if (decision == UiAccessThrottleDecision::build) publish_events();
+            else if (decision == UiAccessThrottleDecision::defer) arm_rebuild_timer(now);
         }
         *result = 0;
         return true;
@@ -113,12 +105,10 @@ bool application_accessibility_window_message(UINT message, WPARAM wparam, LPARA
         return false;
     if (!g_access.initialized) {
         const UiaHostCallbacks callbacks{nullptr, access_tree, access_act, access_scale, access_text_bounds};
-        if (!uia_host_initialize(&g_access.host, win32_hwnd(g_app.window), callbacks))
-            return false;
+        if (!uia_host_initialize(&g_access.host, win32_hwnd(g_app.window), callbacks)) return false;
         g_access.initialized = true;
     }
-    if (!ensure_storage())
-        return false;
+    if (!ensure_storage()) return false;
     g_access.dirty = true;
     return uia_host_window_message(&g_access.host, message, wparam, lparam, result);
 }
@@ -126,8 +116,7 @@ bool application_accessibility_window_message(UINT message, WPARAM wparam, LPARA
 void application_accessibility_frame_presented() noexcept {
     // A store and a flag test until a UI Automation client first asks.
     g_access.dirty = true;
-    if (!g_access.initialized || g_access.shut_down)
-        return;
+    if (!g_access.initialized || g_access.shut_down) return;
     const u64 now = clock_monotonic_milliseconds();
     switch (ui_access_throttle_frame(&g_access.throttle, now, sample_listening(now))) {
     case UiAccessThrottleDecision::build:
@@ -135,8 +124,7 @@ void application_accessibility_frame_presented() noexcept {
         return;
     case UiAccessThrottleDecision::defer:
         // Animation frames coalesce; the timer publishes the trailing state.
-        if (!g_access.timer)
-            arm_rebuild_timer(now);
+        if (!g_access.timer) arm_rebuild_timer(now);
         return;
     default:
         // Nobody listens: status observations restart silently later.
@@ -146,14 +134,11 @@ void application_accessibility_frame_presented() noexcept {
 }
 
 void application_accessibility_shutdown() noexcept {
-    if (g_access.shut_down)
-        return;
+    if (g_access.shut_down) return;
     g_access.shut_down = true;
-    if (g_access.timer && g_app.window)
-        KillTimer(win32_hwnd(g_app.window), kRebuildTimer);
+    if (g_access.timer && g_app.window) KillTimer(win32_hwnd(g_app.window), kRebuildTimer);
     g_access.timer = false;
-    if (g_access.initialized)
-        uia_host_shutdown(&g_access.host);
+    if (g_access.initialized) uia_host_shutdown(&g_access.host);
 }
 
-} // namespace maicord::app_detail
+}

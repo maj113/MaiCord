@@ -9,7 +9,6 @@ namespace maicord::app_detail {
 
 void application_platform_desktop_fonts() noexcept {
     dbus::DesktopSettings desktop{};
-    // With no portal, the configuration files and fontconfig decide alone.
     if (dbus::desktop_settings_get(&desktop))
         default_fonts_set_portal(desktop.ui_font[0] ? desktop.ui_font : nullptr,
                                  desktop.monospace_font[0] ? desktop.monospace_font : nullptr);
@@ -18,4 +17,4 @@ void application_platform_desktop_fonts() noexcept {
     default_font_family(DefaultFont::ui);
 }
 
-} // namespace maicord::app_detail
+}

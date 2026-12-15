@@ -1,15 +1,10 @@
 #include "maicord/app/notifications/account_notification_settings.hpp"
 #include "../../support/rest_submit_hook.hpp"
-#include "../../support/test_output.hpp"
-#include "maicord/core/win32_kernel.hpp"
+#include "../../support/test_check.hpp"
 
 namespace maicord {
 namespace notification_settings_account_test {
-u32 failures;
 RestCapture capture;
-void check(bool valid, const char* label) noexcept {
-    test_check(&failures, valid, label);
-}
 bool equal(const u8* value, u32 bytes, Utf8View expected) noexcept {
     return utf8_equal({reinterpret_cast<const char*>(value), bytes}, expected);
 }
@@ -54,5 +49,5 @@ void transport() noexcept {
 extern "C" __declspec(noreturn) void WINAPI maicord_account_notification_settings_test_entry() noexcept {
     maicord::rest_install_capture(maicord::notification_settings_account_test::capture);
     maicord::notification_settings_account_test::transport();
-    maicord::test_process_exit(maicord::notification_settings_account_test::failures ? 1 : 0);
+    maicord::test_process_exit(maicord::g_failures ? 1 : 0);
 }

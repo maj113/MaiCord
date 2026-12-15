@@ -6,6 +6,7 @@
 #include "maicord/core/interlocked.hpp"
 #include "maicord/core/memory.hpp"
 #include "maicord/core/scratch_pages.hpp"
+#include "maicord/core/deadline.hpp"
 #include "maicord/core/time.hpp"
 #include "maicord/core/win32_kernel.hpp"
 #include <stddef.h>
@@ -46,11 +47,9 @@ struct Runtime {
     u8 record[20 * 1024];
 };
 void phase(HttpsFileUpload* upload, HttpsFileUploadPhase value) noexcept {
-    InterlockedExchange(&upload->phase, static_cast<LONG>(value));
+    write_release(&upload->phase, static_cast<LONG>(value));
 }
-bool cancelled(HttpsFileUpload* upload) noexcept {
-    return read_acquire(&upload->cancelled) != 0;
-}
+bool cancelled(HttpsFileUpload* upload) noexcept { return read_acquire(&upload->cancelled) != 0; }
 void drain(HttpsFileUpload* upload, Runtime* r, HttpsFileUploadError error) noexcept {
     if (r->draining) return;
     r->draining = true;
@@ -82,7 +81,8 @@ NetworkWorkerStep finish(HttpsFileUpload* upload, Runtime* r) noexcept {
 void committed(void* context, ConstSlice<u8> bytes) noexcept {
     auto* upload = static_cast<HttpsFileUpload*>(context);
     auto* r = static_cast<Runtime*>(upload->runtime);
-    if (r->sending_body) InterlockedAdd64(&upload->committed_bytes, bytes.count);
+    // The worker is the only writer: the release store publishes the count without a locked add.
+    if (r->sending_body) write_release(&upload->committed_bytes, upload->committed_bytes + bytes.count);
 }
 TlsStreamReadAction response(void* context, ConstSlice<u8> bytes, bool peer_closed) noexcept {
     auto* r = static_cast<Runtime*>(context);
@@ -206,7 +206,7 @@ NetworkWorkerStep worker(void* context, NetworkLoop* loop, const NetworkWorkerEv
     }
     if (r->draining || r->stopping || current == HttpsFileUploadPhase::complete) return finish(upload, r);
     const u64 now = clock_monotonic_milliseconds();
-    return {now >= r->deadline ? 0u : static_cast<u32>(minimum<u64>(r->deadline - now, 1000)), false};
+    return {wait_milliseconds_until(now, r->deadline), false};
 }
 // The worker has exited, so a stream that started has drained and retired its buffers. The rest is wiped as far as
 // it can hold written bytes: a page that was never written is not made resident only to be cleared.
@@ -219,7 +219,7 @@ void destroy(HttpsFileUpload* upload) noexcept {
     }
     reset_value(upload);
 }
-u32 runtime_bytes() noexcept { return static_cast<u32>((sizeof(Runtime) + 4095) & ~4095ull); }
+u32 runtime_bytes() noexcept { return static_cast<u32>(align_up<u64>(sizeof(Runtime), 4096ull)); }
 }
 HttpsFileUploadError https_file_upload_start(HttpsFileUpload* upload, Utf8View url,
     ConstSlice<wchar_t> path, u64 expected_bytes, u32 timeout_ms, const FileIdentity* expected_identity, UploadSource content,

@@ -31,12 +31,8 @@ bool network_client_cancel(Client* client, NetworkSignal* cancel_signal, u32 can
     LONG claimed_state = request_state_empty;
     for (;;) {
         const LONG state = read_acquire(&client->request_state);
-        if (state != request_state_pending && state != request_state_active) {
-            return false;
-        }
-        if (static_cast<u64>(read_acquire(&client->current_request_id)) != request_id) {
-            return false;
-        }
+        if (state != request_state_pending && state != request_state_active) return false;
+        if (static_cast<u64>(read_acquire(&client->current_request_id)) != request_id) return false;
         const LONG cancelling =
             state == request_state_pending ? request_state_cancel_pending : request_state_cancel_active;
         if (InterlockedCompareExchange(&client->request_state, cancelling, state) == state) {
@@ -44,9 +40,7 @@ bool network_client_cancel(Client* client, NetworkSignal* cancel_signal, u32 can
             break;
         }
     }
-    if (claimed_state == request_state_cancel_pending) {
-        return true;
-    }
+    if (claimed_state == request_state_cancel_pending) return true;
     const NetworkResult signalled = network_signal_post(&client->worker.loop, cancel_signal, cancel_value);
     if (!signalled.ok()) {
         return InterlockedCompareExchange(&client->request_state, request_state_active,
@@ -62,24 +56,17 @@ bool network_client_cancel(Client* client, NetworkSignal* cancel_signal, u32 can
 template <typename Client>
 bool network_client_begin_publish(Client* client, bool* cancelled, bool* active_cancel = nullptr) noexcept {
     *cancelled = false;
-    if (active_cancel) {
-        *active_cancel = false;
-    }
+    if (active_cancel) *active_cancel = false;
     LONG prior =
         InterlockedCompareExchange(&client->request_state, request_state_publishing, request_state_active);
     if (prior != request_state_active) {
-        if (prior != request_state_cancel_pending && prior != request_state_cancel_active) {
+        if (prior != request_state_cancel_pending && prior != request_state_cancel_active) return false;
+        if (InterlockedCompareExchange(&client->request_state, request_state_publishing, prior) != prior)
             return false;
-        }
-        if (InterlockedCompareExchange(&client->request_state, request_state_publishing, prior) != prior) {
-            return false;
-        }
         *cancelled = true;
-        if (active_cancel) {
-            *active_cancel = prior == request_state_cancel_active;
-        }
+        if (active_cancel) *active_cancel = prior == request_state_cancel_active;
     }
     return true;
 }
 
-} // namespace maicord
+}

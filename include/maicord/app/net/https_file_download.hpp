@@ -60,4 +60,4 @@ struct HttpResponseStream;
 // has been written: the transfer no longer depends on the connection, so a
 // connection error after this point still commits the file.
 bool https_file_download_body_settled(const HttpResponseStream& response, u64 expected_bytes) noexcept;
-} // namespace maicord
+}

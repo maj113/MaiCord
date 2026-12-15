@@ -2,7 +2,7 @@
 #include "maicord/core/slice.hpp"
 #include "maicord/render/effects/background_effect.hpp"
 
-// The .mcfx background-effect package (plugin design 16.1). Little-endian:
+// The .mcfx background-effect package. Little-endian:
 //   header (16): "MCFX", u16 format = 1, u16 section count (1..10), u32 file bytes, u32 0
 //   table (count x 16): u32 type, u32 offset, u32 bytes, u32 0
 //   sections packed back to back after the table, ascending by type, each at most once; the last ends at file bytes.
@@ -125,4 +125,4 @@ bool mcfx_knob_glide(const McfxPackage& package, const float (&target)[kEffectKn
 // A float data texture ("MCFT"): true with its extent; the texels follow 8 bytes in, RGBA32F, rows contiguous.
 bool mcfx_float_texture(ConstSlice<u8> texture, u32* width, u32* height) noexcept;
 
-} // namespace maicord
+}

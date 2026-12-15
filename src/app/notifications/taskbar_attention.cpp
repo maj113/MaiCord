@@ -6,7 +6,6 @@
 #include "../account/account_ui_runtime.hpp"
 #include "maicord/render/d3d11/renderer.hpp"
 
-
 namespace maicord::app_detail {
 namespace {
 struct Owner {
@@ -23,14 +22,12 @@ Owner g_owner{};
 void recount() noexcept {
     g_owner.mentions = 0;
     g_owner.unread = false;
-    if (!g_app.account_ui || g_app.login.visible)
-        return;
+    if (!g_app.account_ui || g_app.login.visible) return;
     const auto& ui = *g_app.account_ui;
     const auto& state = ui.chat_state;
     for (u32 order = 0; order < state.guild_count; ++order) {
         const u16 slot = state.guild_order[order];
-        if (slot >= state.guild_capacity)
-            continue;
+        if (slot >= state.guild_capacity) continue;
         // Mentions in muted servers still count. Muted channels count as
         // unread only with a mention (the guild unread rules).
         g_owner.mentions += state.guilds[slot].mention_count;
@@ -47,8 +44,7 @@ void recount() noexcept {
             g_owner.mentions += relationships->records[i].type == RelationshipType::incoming;
 }
 u64 source_key() noexcept {
-    if (!g_app.account_ui)
-        return 0;
+    if (!g_app.account_ui) return 0;
     const auto& ui = *g_app.account_ui;
     const auto* relationships = application_friends_relationships();
     return (static_cast<u64>(ui.chat_state.guild_mutations) << 40) ^
@@ -56,11 +52,10 @@ u64 source_key() noexcept {
            (static_cast<u64>(ui.navigation_view.revision) << 52) ^ ui.private_channel_store.revision ^
            (relationships ? static_cast<u64>(relationships->revision) << 32 : 0);
 }
-} // namespace
+}
 
 void application_taskbar_attention_tick(u64 now_ms) noexcept {
-    if (!g_app.window)
-        return;
+    if (!g_app.window) return;
     if (!g_owner.initialized) {
         taskbar_attention_initialize(&g_owner.native);
 #if defined(_WIN32)
@@ -69,7 +64,6 @@ void application_taskbar_attention_tick(u64 now_ms) noexcept {
 #endif
         g_owner.initialized = true;
     }
-    // Counters cover most changes; a slow periodic recount catches the rest.
     const u64 key = source_key();
     if (key != g_owner.key || now_ms >= g_owner.recount_at_ms) {
         g_owner.key = key;
@@ -85,8 +79,7 @@ void application_taskbar_attention_tick(u64 now_ms) noexcept {
 }
 
 void application_taskbar_attention_notify() noexcept {
-    if (!application_window_focused())
-        ++g_owner.notify_serial;
+    if (!application_window_focused()) ++g_owner.notify_serial;
 }
 
 #if defined(_WIN32)
@@ -101,9 +94,8 @@ void application_taskbar_attention_counts(u32* mentions, bool* unread) noexcept 
 }
 
 void application_taskbar_attention_release() noexcept {
-    if (g_owner.initialized)
-        taskbar_attention_release(&g_owner.native, g_app.window);
+    if (g_owner.initialized) taskbar_attention_release(&g_owner.native, g_app.window);
     reset_value(&g_owner);
 }
 
-} // namespace maicord::app_detail
+}

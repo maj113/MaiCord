@@ -16,8 +16,7 @@ inline bool original_md5_hex(ConstSlice<u8> data, char (&hex)[32]) noexcept {
         at += chunk;
     }
     ok = ok && hash_stream_finish(hash, digest, sizeof(digest)) >= 0;
-    if (hash)
-        hash_stream_destroy(hash);
+    if (hash) hash_stream_destroy(hash);
     if (ok)
         for (u32 i = 0; i < 16; ++i) {
             hex[i * 2] = "0123456789abcdef"[digest[i] >> 4];
@@ -26,4 +25,4 @@ inline bool original_md5_hex(ConstSlice<u8> data, char (&hex)[32]) noexcept {
     return ok;
 }
 
-} // namespace maicord
+}

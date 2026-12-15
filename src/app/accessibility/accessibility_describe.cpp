@@ -1,4 +1,5 @@
 #include "accessibility_internal.hpp"
+#include "maicord/ui/chat/messages/component_layout.hpp"
 #include "../chat/private_header.hpp"
 #include "../chat/application_channel_memory.hpp"
 #include "../shell/caption.hpp"
@@ -24,7 +25,7 @@ namespace {
 
 static_assert(kKeyIndexCapacity >= kNodeCapacity * 2);
 
-} // namespace
+}
 namespace accessibility_detail {
 
 AccessibilityRuntime g_access;
@@ -49,20 +50,18 @@ Utf8View channel_name(u64 channel_id) noexcept {
     return channel ? chat_state_store_channel_name(*state, *channel) : Utf8View{};
 }
 
-} // namespace accessibility_detail
+}
 namespace {
 
 void add_unread(NameBuilder* name, bool unread, u32 mentions) noexcept {
     if (mentions)
         name->add(", ").number(mentions).add(mentions == 1 ? utf8_literal(" mention")
                                                                           : utf8_literal(" mentions"));
-    else if (unread)
-        name->add(", unread");
+    else if (unread) name->add(", unread");
 }
 
 UiAccessScrollState scroll_state(float offset, float content, float viewport) noexcept {
-    if (content <= viewport + 0.5f || viewport <= 0)
-        return {-1.0f, 100.0f};
+    if (content <= viewport + 0.5f || viewport <= 0) return {-1.0f, 100.0f};
     const float range = content - viewport;
     return {minimum(100.0f, maximum(0.0f, offset * 100.0f / range)), viewport * 100.0f / content};
 }
@@ -85,16 +84,14 @@ void describe_guild(void*, const UiWidgetManager&, UiWidgetHandle handle,
         return;
     }
     const auto* row = guild_rail_scene_resolve(scene, handle);
-    if (!row)
-        return;
+    if (!row) return;
     const auto& view = row->view;
     info->leaf = true;
     info->key = view.id;
     info->item = view.id;
     info->role = UiAccessRole::list_item;
     info->state |= ui_access_selectable | ui_access_focusable;
-    if (view.selected)
-        info->state |= ui_access_selected;
+    if (view.selected) info->state |= ui_access_selected;
     if (g_app.context_focus == &scene.widgets && scene.focused_guild_id == view.id)
         info->state |= ui_access_focused;
     g_name.bytes = 0;
@@ -112,8 +109,7 @@ void describe_guild(void*, const UiWidgetManager&, UiWidgetHandle handle,
         const auto* state = chat_state();
         const auto* guild = state ? chat_state_store_find_guild(*state, view.id) : nullptr;
         g_name.add(guild ? chat_state_store_guild_name(*state, *guild) : utf8_literal("Server"));
-        if (view.unavailable)
-            g_name.add(", unavailable");
+        if (view.unavailable) g_name.add(", unavailable");
         add_unread(&g_name, view.unread, view.mention_count);
         info->actions = ui_access_action_select | ui_access_action_invoke | ui_access_action_focus;
     }
@@ -147,8 +143,7 @@ void describe_channel(void*, const UiWidgetManager&, UiWidgetHandle handle,
         return;
     }
     const auto* row = shell_navigation_scene_resolve(scene, handle);
-    if (!row)
-        return;
+    if (!row) return;
     const auto& view = row->view;
     info->leaf = true;
     info->key = view.id;
@@ -162,26 +157,21 @@ void describe_channel(void*, const UiWidgetManager&, UiWidgetHandle handle,
         info->state |= view.collapsed ? ui_access_collapsed : ui_access_expanded;
         info->actions = ui_access_action_invoke | ui_access_action_expand | ui_access_action_focus;
     } else {
-        if (view.selectable)
-            info->state |= ui_access_selectable;
-        if (view.selected)
-            info->state |= ui_access_selected;
+        if (view.selectable) info->state |= ui_access_selectable;
+        if (view.selected) info->state |= ui_access_selected;
         info->actions = view.locked ? ui_access_action_focus
                                     : ui_access_action_select | ui_access_action_invoke | ui_access_action_focus;
     }
     // Conversations without a stored name keep the drawn title (name from content).
-    if (!name.bytes)
-        return;
+    if (!name.bytes) return;
     g_name.bytes = 0;
     g_name.add(name);
     const Utf8View kind = channel_kind(view.type);
-    if (kind.bytes)
-        g_name.add(", ").add(kind);
+    if (kind.bytes) g_name.add(", ").add(kind);
     // As in the official client's label, a channel with a limit reads "1 of 2".
     if (view.voice_count) {
         g_name.add(", ").number(view.voice_count);
-        if (view.user_limit)
-            g_name.add(" of ").number(view.user_limit);
+        if (view.user_limit) g_name.add(" of ").number(view.user_limit);
         g_name.add(" connected");
     }
     // A voice channel with a session reads how long it has run, as the official client's row does.
@@ -198,38 +188,69 @@ void describe_channel(void*, const UiWidgetManager&, UiWidgetHandle handle,
     if (const ConstSlice<u64> pinned = application_channel_memory_pinned();
         channel_memory_pin_index(pinned, view.id) < pinned.count)
         g_name.add(", pinned");
-    if (view.locked)
-        g_name.add(", locked");
-    if (view.muted)
-        g_name.add(", muted");
+    if (view.locked) g_name.add(", locked");
+    if (view.muted) g_name.add(", muted");
     add_unread(&g_name, view.unread, view.mention_count);
     info->name = g_name.view();
 }
 
-// A message sticker draws no caption; its image is named "Sticker, <name>".
-void describe_sticker(const MessageScene& scene, const MessageSceneRowWidget& row, UiWidgetHandle handle,
-                      UiAccessWidgetInfo* info) noexcept {
-    if (!g_app.account_ui)
-        return;
-    const auto& store = g_app.account_ui->message_rich_store;
+// The rich record holding the row's rich item `handle` of `kind` (the message's own or its forwarded snapshot's), and
+// the item's index; null for another widget.
+const MessageRichRecord* rich_item(const MessageScene& scene, const MessageSceneRowWidget& row,
+                                   const MessageRichStore& store, UiWidgetHandle handle, MessageSceneRichItemKind kind,
+                                   u32* index) noexcept {
     for (u32 snapshot = 0; snapshot < 2; ++snapshot) {
         const auto* items = snapshot ? message_scene_snapshot_row(scene, row) : &row;
-        for (u32 index = 0; items && index < items->sticker_item_count; ++index) {
-            if (!ui_widget_handle_equal(message_scene_rich_item_widget(*items, MessageSceneRichItemKind::sticker, index),
-                                        handle))
-                continue;
-            const auto* rich = snapshot ? message_rich_store_snapshot(store, row.message_id)
-                                        : message_rich_store_find(store, row.message_id);
-            if (!rich || index >= rich->sticker_count)
-                return;
-            g_name.bytes = 0;
-            g_name.add("Sticker, ").add(message_rich_store_string(store, rich->stickers[index].name));
-            info->role = UiAccessRole::image;
-            info->name = g_name.view();
-            info->leaf = true;
-            return;
+        const u32 count = !items ? 0u
+                          : kind == MessageSceneRichItemKind::sticker ? items->sticker_item_count
+                                                                      : items->component_item_count;
+        for (u32 at = 0; at < count; ++at) {
+            if (!ui_widget_handle_equal(message_scene_rich_item_widget(*items, kind, at), handle)) continue;
+            *index = at;
+            return snapshot ? message_rich_store_snapshot(store, row.message_id)
+                            : message_rich_store_find(store, row.message_id);
         }
     }
+    return nullptr;
+}
+
+// A message sticker draws no caption; its image is named "Sticker, <name>". A Checkpoint card reads as one text: its
+// title, then its note or each stat's caption and value.
+void describe_rich_item(const MessageScene& scene, const MessageSceneRowWidget& row, UiWidgetHandle handle,
+                        UiAccessWidgetInfo* info) noexcept {
+    if (!g_app.account_ui) return;
+    const auto& store = g_app.account_ui->message_rich_store;
+    u32 index = 0;
+    const auto* rich = rich_item(scene, row, store, handle, MessageSceneRichItemKind::sticker, &index);
+    if (rich && index < rich->sticker_count) {
+        g_name.bytes = 0;
+        g_name.add("Sticker, ").add(message_rich_store_string(store, rich->stickers[index].name));
+        info->role = UiAccessRole::image;
+        info->name = g_name.view();
+        info->leaf = true;
+        return;
+    }
+    if (rich) return;
+    rich = rich_item(scene, row, store, handle, MessageSceneRichItemKind::component, &index);
+    if (!rich || index >= rich->component_count || rich->components[index].type != gateway_component_checkpoint_card)
+        return;
+    g_name.bytes = 0;
+    const u16 version = rich->components[index].style;
+    g_name.add(gateway_checkpoint_label(version));
+    u32 stats = 0;
+    for (u32 i = index + 1; i < rich->component_count; ++i) {
+        const MessageRichComponent& stat = rich->components[i];
+        if (stat.parent != index || stat.type != gateway_component_checkpoint_stat) continue;
+        char value[kMessageCheckpointValueBytes];
+        const u32 bytes = message_checkpoint_stat_value(store, stat, {value, sizeof(value)});
+        g_name.add(", ").add(message_checkpoint_stat_caption(stat.style)).add(" ").add(Utf8View{value, bytes});
+        ++stats;
+    }
+    const Utf8View note = message_checkpoint_note(version, stats);
+    if (note.bytes) g_name.add(", ").add(note);
+    info->role = UiAccessRole::text;
+    info->name = g_name.view();
+    info->leaf = true;
 }
 
 void describe_message(void*, const UiWidgetManager&, UiWidgetHandle handle,
@@ -241,8 +262,7 @@ void describe_message(void*, const UiWidgetManager&, UiWidgetHandle handle,
         const auto* state = chat_state();
         const Utf8View name = state ? channel_name(state->selected_channel_id) : Utf8View{};
         g_name.add("Messages");
-        if (name.bytes)
-            g_name.add(" in ").add(name);
+        if (name.bytes) g_name.add(" in ").add(name);
         info->name = g_name.view();
         info->actions = ui_access_action_scroll;
         if (scene.timeline && scene.timeline->list) {
@@ -256,17 +276,21 @@ void describe_message(void*, const UiWidgetManager&, UiWidgetHandle handle,
         return;
     }
     const auto* row = message_scene_resolve(scene, handle);
-    if (!row)
-        return;
+    if (!row) return;
     if (!ui_widget_handle_equal(row->widget, handle)) {
-        describe_sticker(scene, *row, handle, info);
+        describe_rich_item(scene, *row, handle, info);
         return;
     }
     info->key = row->message_id;
     info->item = row->message_id;
     info->role = UiAccessRole::list_item;
     info->state |= ui_access_focusable;
+#if defined(_WIN32)
     info->actions = ui_access_action_focus;
+#else
+    // Reply, View Profile and Add Reaction by name (AT-SPI, Android); UI Automation has no pattern for them.
+    info->actions = ui_access_action_focus | ui_access_action_message;
+#endif
     if (g_app.context_focus == &scene.widgets && scene.focused_message_id == row->message_id)
         info->state |= ui_access_focused | ui_access_selected;
 }
@@ -282,8 +306,7 @@ void describe_member(void*, const UiWidgetManager&, UiWidgetHandle handle,
         return;
     }
     const auto* row = member_list_scene_resolve(scene, handle);
-    if (!row || !ui_widget_handle_equal(row->widget, handle))
-        return;
+    if (!row || !ui_widget_handle_equal(row->widget, handle)) return;
     info->leaf = true;
     if (row->kind == MemberListRowKind::group) {
         info->role = UiAccessRole::header;
@@ -311,9 +334,7 @@ void describe_composer(void*, const UiWidgetManager&, UiWidgetHandle handle,
     if (ui_widget_handle_equal(handle, scene.edit)) {
         info->role = UiAccessRole::edit;
         info->state |= ui_access_multiline | ui_access_focusable;
-        if (g_app.message_composer.focused)
-            info->state |= ui_access_focused;
-        // Value and Text: screen readers read and navigate the draft.
+        if (g_app.message_composer.focused) info->state |= ui_access_focused;
         info->actions = ui_access_action_value | ui_access_action_text | ui_access_action_focus;
         info->placement.selection_anchor = g_app.message_composer.anchor;
         info->placement.selection_caret = g_app.message_composer.caret;
@@ -369,8 +390,7 @@ void describe_popup(void*, const UiWidgetManager&, UiWidgetHandle handle,
     // Open writes rows[i] with source index i for each of its item_count rows; later rows are stale.
     for (u32 index = 0; index < scene.item_count; ++index) {
         const auto& row = scene.rows[index];
-        if (!ui_widget_handle_equal(row.widget, handle))
-            continue;
+        if (!ui_widget_handle_equal(row.widget, handle)) continue;
         const auto& item = scene.items[row.source_index];
         info->leaf = true;
         info->key = hash64_mix(hash64_mix(kHash64Seed, item.action), row.source_index);
@@ -381,13 +401,10 @@ void describe_popup(void*, const UiWidgetManager&, UiWidgetHandle handle,
         // the summary's option names and optional count with U+001E.
         for (u32 at = 0, begin = 0; item.detail.bytes && at <= item.detail.bytes; ++at)
             if (at == item.detail.bytes || item.detail.data[at] == '\x1F' || item.detail.data[at] == '\x1E') {
-                if (at > begin)
-                    g_name.add(", ").add(Utf8View{item.detail.data + begin, at - begin});
+                if (at > begin) g_name.add(", ").add(Utf8View{item.detail.data + begin, at - begin});
                 begin = at + 1;
             }
         info->name = g_name.view();
-        // The command picker's section headers and query title are headings;
-        // its rail entries are labelled section buttons.
         if (item.flags & popup_item_command_section) {
             info->role = UiAccessRole::header;
             info->actions = ui_access_action_none;
@@ -397,24 +414,20 @@ void describe_popup(void*, const UiWidgetManager&, UiWidgetHandle handle,
             info->role = UiAccessRole::button;
             info->actions = ui_access_action_invoke;
             info->state |= ui_access_focusable;
-            if (scene.selected_index == row.source_index)
-                info->state |= ui_access_focused;
+            if (scene.selected_index == row.source_index) info->state |= ui_access_focused;
             return;
         }
         info->role = scene.kind == PopupKind::context_menu ? UiAccessRole::menu_item : UiAccessRole::list_item;
         info->actions = scene.kind == PopupKind::context_menu ? ui_access_action_invoke
                                                               : ui_access_action_select | ui_access_action_invoke;
         info->state |= ui_access_focusable;
-        if (scene.kind != PopupKind::context_menu)
-            info->state |= ui_access_selectable;
-        if (!(item.flags & popup_item_enabled))
-            info->state |= ui_access_disabled;
+        if (scene.kind != PopupKind::context_menu) info->state |= ui_access_selectable;
+        if (!(item.flags & popup_item_enabled)) info->state |= ui_access_disabled;
         if (item.flags & popup_item_checked) {
             info->state |= ui_access_checked | ui_access_toggleable;
             info->actions |= ui_access_action_toggle;
         }
-        if (scene.selected_index == row.source_index)
-            info->state |= ui_access_focused | ui_access_selected;
+        if (scene.selected_index == row.source_index) info->state |= ui_access_focused | ui_access_selected;
         return;
     }
 }
@@ -448,10 +461,8 @@ void mount_messages(void*, UiAccessTree* tree, u32 node) noexcept {
     const auto* friends = g_app.renderer.friends_scene;
     if (const UiImageViewer* page = application_media_page_viewer()) {
         const u32 added = ui_access_add_image_viewer(tree, node, *page, surface_page);
-        // The player the page hosts: its controls follow the header, the media and the queue.
         const auto& renderer = g_app.renderer;
-        if (added == kUiAccessNone)
-            return;
+        if (added == kUiAccessNone) return;
         if (renderer.video_scene_page && renderer.video_scene)
             ui_access_add_video_controls(tree, added, *renderer.video_scene, surface_page);
         else if (renderer.audio_scene && renderer.audio_scene->surface == UiAudioSourceSurface::page)
@@ -491,8 +502,7 @@ void mount_voice_card(void*, UiAccessTree* tree, u32 node) noexcept {
 void describe_shell(void*, const UiWidgetManager& manager, UiWidgetHandle handle,
                     UiAccessWidgetInfo* info) noexcept {
     const UiWidget& widget = manager.storage[handle.slot];
-    if (widget.id == 0 || widget.id > static_cast<u32>(UiSemantic::count))
-        return; // thread header and other contributed widgets keep the default projection
+    if (widget.id == 0 || widget.id > static_cast<u32>(UiSemantic::count)) return;
     switch (static_cast<UiSemantic>(widget.id - 1)) {
     case UiSemantic::root:
     case UiSemantic::content:
@@ -591,7 +601,7 @@ void describe_shell(void*, const UiWidgetManager& manager, UiWidgetHandle handle
         info->leaf = true;
         break;
     case UiSemantic::private_search:
-        info->name = utf8_literal("Find or start a conversation");
+        info->name = utf8_literal("Search conversations");
         info->leaf = true;
         break;
     case UiSemantic::private_heading:
@@ -621,8 +631,31 @@ void describe_shell(void*, const UiWidgetManager& manager, UiWidgetHandle handle
         info->name = utf8_literal("Members sidebar");
         info->mount = mount_members;
         break;
-    default:
+#if defined(MAICORD_TOUCH_SHELL)
+    // The touch shell's page controls, named as Discord's app names them.
+    case UiSemantic::back_button:
+    case UiSemantic::page_back:
+        info->role = UiAccessRole::button;
+        info->name = utf8_literal("Back");
+        info->actions = ui_access_action_invoke;
+        info->leaf = true;
         break;
+    case UiSemantic::chat_search:
+        info->role = UiAccessRole::button;
+        info->name = utf8_literal("Search");
+        info->actions = ui_access_action_invoke;
+        info->leaf = true;
+        break;
+    case UiSemantic::page_bookmarks:
+    case UiSemantic::page_reminders:
+        info->role = UiAccessRole::button;
+        info->name = static_cast<UiSemantic>(widget.id - 1) == UiSemantic::page_bookmarks ? utf8_literal("Bookmarks")
+                                                                                           : utf8_literal("Reminders");
+        info->actions = ui_access_action_invoke;
+        info->leaf = true;
+        break;
+#endif
+    default: break;
     }
 }
 
@@ -631,7 +664,6 @@ bool rect_inside(const UiRect& inner, const UiRect& outer) noexcept {
            inner.bottom <= outer.bottom + 0.5f;
 }
 
-// Radio and segment rows: one RadioButton per option beneath the group node.
 struct SettingsRadioMount {
     UiSettingsTarget target;
     const UiSettingsControl* control;
@@ -641,8 +673,7 @@ SettingsRadioMount g_settings_radio;
 void mount_settings_radio(void*, UiAccessTree* tree, u32 node) noexcept {
     const auto* scene = g_app.renderer.settings_scene;
     const auto* control = g_settings_radio.control;
-    if (!scene || !control)
-        return;
+    if (!scene || !control) return;
     const UiAccessNode group = tree->nodes[node];
     for (u32 choice = 0; choice < control->choices.count; ++choice) {
         UiRect rectangle{};
@@ -657,12 +688,9 @@ void mount_settings_radio(void*, UiAccessTree* tree, u32 node) noexcept {
         option.name = control->choices[choice];
         option.surface = surface_settings;
         option.state = ui_access_selectable | ui_access_focusable;
-        if (choice == control->selected_choice)
-            option.state |= ui_access_selected | ui_access_checked;
-        if (!control->enabled)
-            option.state |= ui_access_disabled;
-        if (!ui_rect_has_area(option.visible))
-            option.state |= ui_access_offscreen;
+        if (choice == control->selected_choice) option.state |= ui_access_selected | ui_access_checked;
+        if (!control->enabled) option.state |= ui_access_disabled;
+        if (!ui_rect_has_area(option.visible)) option.state |= ui_access_offscreen;
         option.actions = ui_access_action_select | ui_access_action_scroll_item;
         option.placement.position = choice + 1;
         option.placement.set_size = control->choices.count;
@@ -674,8 +702,7 @@ void mount_settings_radio(void*, UiAccessTree* tree, u32 node) noexcept {
 void describe_settings(void*, const UiWidgetManager& manager, UiWidgetHandle handle,
                        UiAccessWidgetInfo* info) noexcept {
     const auto* scene = g_app.renderer.settings_scene;
-    if (!scene)
-        return;
+    if (!scene) return;
     if (handle.slot == 0) {
         info->role = UiAccessRole::dialog;
         info->name = utf8_literal("Settings");
@@ -685,8 +712,7 @@ void describe_settings(void*, const UiWidgetManager& manager, UiWidgetHandle han
     const UiLayoutNode& layout = manager.layout.storage[handle.slot];
     const UiWidget& widget = manager.storage[handle.slot];
     const UiRect visible = ui_rect_intersection(layout.rectangle, layout.clip_rectangle);
-    if (!ui_rect_has_area(visible))
-        return;
+    if (!ui_rect_has_area(visible)) return;
     const UiPoint point = center(visible);
     const UiSettingsTarget target = ui_settings_scene_hit_test(*scene, point.x, point.y);
     const UiSettingsTarget focused = ui_settings_scene_focused(*scene);
@@ -705,8 +731,7 @@ void describe_settings(void*, const UiWidgetManager& manager, UiWidgetHandle han
         info->name = control->label;
         info->help = control->description;
         info->state |= ui_access_focusable;
-        if (!control->enabled)
-            info->state |= ui_access_disabled;
+        if (!control->enabled) info->state |= ui_access_disabled;
         const auto choice = [&]() noexcept {
             return control->selected_choice < control->choices.count ? control->choices[control->selected_choice]
                                                                     : Utf8View{};
@@ -720,14 +745,12 @@ void describe_settings(void*, const UiWidgetManager& manager, UiWidgetHandle han
         case UiSettingsControlKind::radio:
         case UiSettingsControlKind::segments:
         case UiSettingsControlKind::tabs:
-            // Radio group: Selection over RadioButton children (mount_settings_radio).
             info->role = UiAccessRole::group;
             info->actions = ui_access_action_select | ui_access_action_scroll_item;
             info->ignore_text = true;
             g_settings_radio = {target, control};
             info->mount = mount_settings_radio;
-            if (!info->name.bytes)
-                info->name = utf8_literal("Options");
+            if (!info->name.bytes) info->name = utf8_literal("Options");
             break;
         case UiSettingsControlKind::choice:
         case UiSettingsControlKind::palette:
@@ -742,9 +765,7 @@ void describe_settings(void*, const UiWidgetManager& manager, UiWidgetHandle han
         case UiSettingsControlKind::colors:
             info->role = UiAccessRole::button;
             info->actions = ui_access_action_invoke;
-            if (!control->label.bytes)
-                info->name = control->action_label;
-            // A grid tile (a Server Profile game) toggles: chosen when checked.
+            if (!control->label.bytes) info->name = control->action_label;
             if (control->kind == UiSettingsControlKind::action && scene->content.presentation) {
                 u32 index = 0;
                 if (ui_settings_scene_control(*scene, target, &index) &&
@@ -761,17 +782,14 @@ void describe_settings(void*, const UiWidgetManager& manager, UiWidgetHandle han
             info->role = UiAccessRole::edit;
             info->actions = ui_access_action_value | ui_access_action_text | ui_access_action_focus |
                             ui_access_action_scroll_item;
-            if (control->kind == UiSettingsControlKind::multiline)
-                info->state |= ui_access_multiline;
+            if (control->kind == UiSettingsControlKind::multiline) info->state |= ui_access_multiline;
             if (control->editor) {
                 info->value = control->editor->view.text;
                 info->placement.selection_anchor = control->editor->view.anchor;
                 info->placement.selection_caret = control->editor->view.caret;
-                if (!control->description.bytes)
-                    info->help = control->editor->placeholder;
+                if (!control->description.bytes) info->help = control->editor->placeholder;
             }
-            if (!control->enabled)
-                info->state |= ui_access_read_only;
+            if (!control->enabled) info->state |= ui_access_read_only;
             break;
         case UiSettingsControlKind::slider: {
             info->role = UiAccessRole::slider;
@@ -792,8 +810,7 @@ void describe_settings(void*, const UiWidgetManager& manager, UiWidgetHandle han
             // A loading notice or a running check is announced as live status; a check's button is the row's one
             // action.
             info->role = control->checked ? UiAccessRole::status : UiAccessRole::text;
-            if (control->checked)
-                info->state |= ui_access_live;
+            if (control->checked) info->state |= ui_access_live;
             info->actions = ui_access_action_invoke;
             if (control->kind == UiSettingsControlKind::status && control->action_label.bytes)
                 info->value = control->action_label;
@@ -804,7 +821,6 @@ void describe_settings(void*, const UiWidgetManager& manager, UiWidgetHandle han
             info->state |= ui_access_toggleable | (control->checked ? ui_access_checked : 0);
             break;
         case UiSettingsControlKind::markdown:
-            // The raw markdown stands as the row's text; the link beneath expands it.
             info->role = UiAccessRole::text;
             info->name = control->description;
             info->help = {};
@@ -813,33 +829,27 @@ void describe_settings(void*, const UiWidgetManager& manager, UiWidgetHandle han
         case UiSettingsControlKind::footnote:
             info->role = UiAccessRole::text;
             info->actions = ui_access_action_invoke;
-            if (control->action_label.bytes)
-                info->value = control->action_label;
+            if (control->action_label.bytes) info->value = control->action_label;
             break;
         default:
             info->role = UiAccessRole::text;
             info->actions = ui_access_action_invoke;
             break;
         }
-        // Rows scroll into view through ui_settings_scene_reveal.
         info->actions |= ui_access_action_scroll_item;
-        if (is_focused)
-            info->state |= ui_access_focused;
+        if (is_focused) info->state |= ui_access_focused;
         return;
     }
     case UiSettingsTargetKind::page:
-        if (!button_like)
-            return;
+        if (!button_like) return;
         info->leaf = true;
         info->role = UiAccessRole::tab;
         info->actions = ui_access_action_select;
         info->state |= ui_access_selectable | ui_access_focusable;
-        if (ui_page_key_equal(target.page, scene->selected_page))
-            info->state |= ui_access_selected;
+        if (ui_page_key_equal(target.page, scene->selected_page)) info->state |= ui_access_selected;
         break;
     case UiSettingsTargetKind::close:
-        if (!button_like)
-            return;
+        if (!button_like) return;
         info->leaf = true;
         info->role = UiAccessRole::button;
         info->name = utf8_literal("Close settings");
@@ -848,15 +858,13 @@ void describe_settings(void*, const UiWidgetManager& manager, UiWidgetHandle han
     case UiSettingsTargetKind::reset:
     case UiSettingsTargetKind::action:
     case UiSettingsTargetKind::search_clear:
-        if (!button_like)
-            return;
+        if (!button_like) return;
         info->leaf = true;
         info->role = UiAccessRole::button;
         info->actions = ui_access_action_invoke;
         break;
     case UiSettingsTargetKind::search:
-        if (!button_like)
-            return;
+        if (!button_like) return;
         info->leaf = true;
         info->role = UiAccessRole::edit;
         info->name = utf8_literal("Search settings");
@@ -865,11 +873,9 @@ void describe_settings(void*, const UiWidgetManager& manager, UiWidgetHandle han
         info->placement.selection_caret = scene->search.view.caret;
         info->actions = ui_access_action_value | ui_access_action_text | ui_access_action_focus;
         break;
-    default:
-        return;
+    default: return;
     }
-    if (is_focused)
-        info->state |= ui_access_focused;
+    if (is_focused) info->state |= ui_access_focused;
 }
 
 void describe_login(void*, const UiWidgetManager& manager, UiWidgetHandle handle,
@@ -886,8 +892,7 @@ void describe_login(void*, const UiWidgetManager& manager, UiWidgetHandle handle
     const UiPoint point = center(visible);
     const LoginControl control =
         ui_rect_has_area(visible) ? login_scene_hit_test(scene, point.x, point.y) : LoginControl::none;
-    if (control != LoginControl::none && control == g_app.login.focus)
-        info->state |= ui_access_focused;
+    if (control != LoginControl::none && control == g_app.login.focus) info->state |= ui_access_focused;
     switch (static_cast<LoginElement>(element)) {
     case LoginElement::root:
         info->transparent = true;
@@ -907,7 +912,6 @@ void describe_login(void*, const UiWidgetManager& manager, UiWidgetHandle handle
         info->ignore_text = true;
         const SecureEdit& edit = g_app.login.login;
         if (edit.password) {
-            // A pasted verification or reset link stays masked.
             info->state |= ui_access_password;
         } else {
             const ConstSlice<u8> bytes = secure_edit_view(edit);
@@ -935,9 +939,21 @@ void describe_login(void*, const UiWidgetManager& manager, UiWidgetHandle handle
 
     case LoginElement::submit:
         info->leaf = true;
-        if (scene.submit_disabled)
-            info->state |= ui_access_disabled;
+        if (scene.submit_disabled) info->state |= ui_access_disabled;
         break;
+#if defined(MAICORD_TOUCH_SHELL)
+    // The phone's list of methods: a radio button per method, the chosen one checked.
+    case LoginElement::mfa_totp:
+    case LoginElement::mfa_sms:
+    case LoginElement::mfa_backup:
+    case LoginElement::mfa_webauthn:
+        if (login_scene_mfa_screen(scene) != LoginMfaScreen::list) break;
+        info->role = UiAccessRole::radio_button;
+        for (const LoginMfaPresentationMethod& method : kLoginMfaPresentationMethods)
+            if (method.element == static_cast<LoginElement>(element) && method.capability == scene.mfa_choice)
+                info->state |= ui_access_checked;
+        break;
+#endif
     case LoginElement::status:
         info->role = UiAccessRole::status;
         info->state |= ui_access_live;
@@ -949,8 +965,7 @@ void describe_login(void*, const UiWidgetManager& manager, UiWidgetHandle handle
         info->help = utf8_literal("Scan it with the Discord mobile app.");
         info->leaf = true;
         break;
-    default:
-        break;
+    default: break;
     }
 }
 
@@ -959,55 +974,49 @@ void describe_login(void*, const UiWidgetManager& manager, UiWidgetHandle handle
 Utf8View accessible_body(const MessageTextCommand& command, char* buffer, u32 capacity) noexcept {
     u32 used = 0, from = 0;
     const GameStore* games = g_app.renderer.game_store;
-    for (u32 i = 0; games && i < command.semantics.count; ++i) {
-        const auto& semantic = command.semantics[i];
+    for (u32 i = 0; games && i < command.semantics_count; ++i) {
+        const auto& semantic = command.semantics_data[i];
         if (semantic.kind != MessageMarkdownSemanticKind::game_icon || !game_store_name(*games, semantic.target).bytes)
             continue;
         const u32 cell = semantic.byte_offset, after = cell + 9; // U+2003 U+2006 U+200D
-        if (cell < from || after > command.text.bytes || used + (cell - from) + 6 > capacity)
-            return command.text;
-        copy_bytes(buffer + used, command.text.data + from, cell - from);
+        if (cell < from || after > command.text_bytes || used + (cell - from) + 6 > capacity)
+            return message_text_command_text(command);
+        copy_bytes(buffer + used, command.text_data + from, cell - from);
         used += cell - from;
         copy_bytes(buffer + used, "@game ", 6);
         used += 6;
         from = after;
     }
-    if (!from || used + command.text.bytes - from > capacity)
-        return command.text;
-    copy_bytes(buffer + used, command.text.data + from, command.text.bytes - from);
-    return {buffer, used + command.text.bytes - from};
+    if (!from || used + command.text_bytes - from > capacity) return message_text_command_text(command);
+    copy_bytes(buffer + used, command.text_data + from, command.text_bytes - from);
+    return {buffer, used + command.text_bytes - from};
 }
 
 void attribute_message_bodies(UiAccessTree* tree) noexcept {
     const auto* presentation = g_app.renderer.message_text;
-    if (!presentation)
-        return;
+    if (!presentation) return;
     char body[4096];
     for (u32 index = 0; index < presentation->command_count && index < presentation->commands.count; ++index) {
         const auto& command = presentation->commands[index];
-        if (command.owner.manager)
-            ui_access_attribute_text(tree, command.owner, accessible_body(command, body, sizeof(body)),
-                                     command.rectangle);
+        if (command.owner_manager)
+            ui_access_attribute_text(tree, message_text_command_owner(command),
+                                     accessible_body(command, body, sizeof(body)), command.rectangle);
     }
 }
 
 // Grouped messages draw no author; the list item still starts with it.
 void prefix_grouped_authors(UiAccessTree* tree) noexcept {
     const auto& scene = g_app.message_scene;
-    if (!scene.active || !g_app.account_ui)
-        return;
+    if (!scene.active || !g_app.account_ui) return;
     const auto& users = g_app.account_ui->user_store;
     for (u32 index = 0; index < scene.count; ++index) {
         const auto& row = scene.rows[index];
-        if (!row.grouped)
-            continue;
+        if (!row.grouped) continue;
         const u32 node = ui_access_widget_node(*tree, {&scene.widgets, row.widget});
-        if (node == kUiAccessNone)
-            continue;
+        if (node == kUiAccessNone) continue;
         const auto* record = message_store_find_record(*scene.timeline->store, row.message_id);
         const auto* user = record ? user_store_find(users, record->author_id) : nullptr;
-        if (!user)
-            continue;
+        if (!user) continue;
         g_name.bytes = 0;
         g_name.add(user_store_name(users, *user)).add(": ").add(ui_access_name(*tree, node));
         ui_access_set_name(tree, node, g_name.view());
@@ -1016,10 +1025,8 @@ void prefix_grouped_authors(UiAccessTree* tree) noexcept {
 
 void build_login(UiAccessTree* tree) noexcept {
     auto& scene = g_app.login_scene;
-    if (!scene.widgets.count)
-        return;
+    if (!scene.widgets.count) return;
     ui_access_add_widgets(tree, 0, scene.widgets, {describe_login, nullptr, surface_login, false});
-    // Labels, headings and status without any credential text.
     LoginView view{};
     application_login_view_state(&view);
     UiTextCommand commands[kMaximumLoginTextCommands];
@@ -1037,23 +1044,20 @@ void build_overlays(UiAccessTree* tree, bool settings) noexcept {
     const auto& renderer = g_app.renderer;
     if (!settings) {
         const u32 shown = d3d11_renderer_surfaces(renderer);
-        if (shown & d3d11_surface_call)
-            ui_access_add_call(tree, 0, *renderer.call_scene, surface_call);
+        if (shown & d3d11_surface_call) ui_access_add_call(tree, 0, *renderer.call_scene, surface_call);
         if (shown & d3d11_surface_thread_browser)
             ui_access_add_thread_browser(tree, 0, *renderer.thread_browser_scene, surface_threads);
         if (shown & d3d11_surface_search)
             ui_access_add_search(tree, 0, *renderer.search_scene, surface_search);
         if (shown & d3d11_surface_pinned_messages)
             ui_access_add_pinned_messages(tree, 0, *renderer.pinned_messages_scene, surface_pins);
-        if (shown & d3d11_surface_inbox)
-            ui_access_add_inbox(tree, 0, *renderer.inbox_scene, surface_inbox);
+        if (shown & d3d11_surface_inbox) ui_access_add_inbox(tree, 0, *renderer.inbox_scene, surface_inbox);
         if (shown & d3d11_surface_media_picker)
             ui_access_add_media_picker(tree, 0, *renderer.media_picker_scene, surface_picker);
         if (shown & d3d11_surface_quick_switcher)
             ui_access_add_quick_switcher(tree, 0, *renderer.quick_switcher_scene, surface_quick);
-        if (shown & d3d11_surface_go_live)
+        if (kUiGoLiveDialog && (shown & d3d11_surface_go_live))
             ui_access_add_go_live(tree, 0, *renderer.go_live_scene, surface_go_live);
-        // A content page (the Server Hub) reads as the store pages do: its cards, rows and buttons, by name.
         if ((shown & d3d11_surface_content_page) && renderer.content_page)
             ui_access_add_store(tree, 0, *renderer.content_page, surface_store);
         if (g_app.image_viewer.scene.active)
@@ -1091,7 +1095,6 @@ void build_account(UiAccessTree* tree) noexcept {
 // The indicator's node key: far above the part keys and the tab items' (application_caption_tab_item).
 constexpr u64 kCaptionConnectionNode = 0x434F'4E4E'0000'0000ull; // "CONN"
 
-// The window caption's buttons, above the content origin, and its connection indicator.
 void build_caption(UiAccessTree* tree) noexcept {
     const UiCaptionBarLayout layout = application_caption_layout();
     const UiCaptionBarState state = application_caption_state();
@@ -1102,16 +1105,14 @@ void build_caption(UiAccessTree* tree) noexcept {
     bar.role = UiAccessRole::group;
     bar.surface = surface_caption;
     const u32 parent = ui_access_add(tree, 0, bar);
-    if (parent == kUiAccessNone)
-        return;
+    if (parent == kUiAccessNone) return;
     static constexpr UiCaptionPart kParts[]{UiCaptionPart::icon,     UiCaptionPart::update,
                                      UiCaptionPart::settings, UiCaptionPart::minimize,
                                      UiCaptionPart::maximize, UiCaptionPart::close};
     for (const UiCaptionPart part : kParts) {
         const UiRect rectangle = ui_caption_bar_part_rect(layout, part);
         const Utf8View name = ui_caption_bar_part_name(part, state);
-        if (!ui_rect_has_area(rectangle) || !name.bytes)
-            continue;
+        if (!ui_rect_has_area(rectangle) || !name.bytes) continue;
         UiAccessNodeDesc button{};
         button.key = ui_access_key(surface_caption, static_cast<u64>(part));
         button.item = static_cast<u64>(part);
@@ -1123,9 +1124,7 @@ void build_caption(UiAccessTree* tree) noexcept {
         ui_access_add(tree, parent, button);
     }
     application_caption_describe_tabs(tree, parent, surface_caption);
-    // The connection indicator in the title's place: a status line named by what it shows.
-    if (state.connection == UiConnectionStatus::hidden)
-        return;
+    if (state.connection == UiConnectionStatus::hidden) return;
     char text[kUiConnectionTextBytes];
     UiAccessNodeDesc status{};
     status.key = ui_access_key(surface_caption, kCaptionConnectionNode);
@@ -1137,12 +1136,10 @@ void build_caption(UiAccessTree* tree) noexcept {
     ui_access_add(tree, parent, status);
 }
 
-// The app-wide notice band: a status line named by its text, with its button and its X.
 void build_notice(UiAccessTree* tree) noexcept {
     const auto* band = application_notice_band();
     const auto* root = band ? ui_scene_node(g_app.shell_scene, UiSemantic::root) : nullptr;
-    if (!root)
-        return;
+    if (!root) return;
     const auto g = ui_notice_band_geometry(*band, root->rectangle, &g_app.account_ui->text_measure_cache);
     UiAccessNodeDesc line{};
     line.key = ui_access_key(surface_notice, 0);
@@ -1151,11 +1148,9 @@ void build_notice(UiAccessTree* tree) noexcept {
     line.role = UiAccessRole::status;
     line.surface = surface_notice;
     const u32 parent = ui_access_add(tree, 0, line);
-    if (parent == kUiAccessNone)
-        return;
+    if (parent == kUiAccessNone) return;
     const auto button = [&](UiNoticeBandPart part, const UiRect& rectangle, Utf8View name) noexcept {
-        if (!ui_rect_has_area(rectangle) || !name.bytes)
-            return;
+        if (!ui_rect_has_area(rectangle) || !name.bytes) return;
         UiAccessNodeDesc node{};
         node.key = ui_access_key(surface_notice, static_cast<u64>(part));
         node.item = static_cast<u64>(part);
@@ -1170,7 +1165,7 @@ void build_notice(UiAccessTree* tree) noexcept {
     button(UiNoticeBandPart::dismiss, g.dismiss, utf8_literal("Dismiss"));
 }
 
-} // namespace
+}
 namespace accessibility_detail {
 
 void build_snapshot() noexcept {
@@ -1180,21 +1175,17 @@ void build_snapshot() noexcept {
     const UiRect bounds{0, -caption, static_cast<float>(g_app.renderer.width) / scale,
                         static_cast<float>(g_app.renderer.height) / scale};
     g_access.host.content_offset_y = static_cast<i32>(g_app.renderer.caption_height);
-    if (!ui_access_tree_reset(&tree, utf8_literal("MaiCord"), bounds))
-        return;
-    if (g_app.renderer.caption_height)
-        build_caption(&tree);
+    if (!ui_access_tree_reset(&tree, utf8_literal("MaiCord"), bounds)) return;
+    if (g_app.renderer.caption_height) build_caption(&tree);
     if (g_app.renderer_ready) {
-        if (g_app.login.visible)
-            build_login(&tree);
+        if (g_app.login.visible) build_login(&tree);
         else if (g_app.account_ui) {
             build_notice(&tree);
             build_account(&tree);
         }
     }
-    if (!ui_access_tree_finish(&tree))
-        log_write(LogLevel::warning, "accessibility", "snapshot_rejected");
+    if (!ui_access_tree_finish(&tree)) log_write(LogLevel::warning, "accessibility", "snapshot_rejected");
 }
 
-} // namespace accessibility_detail
-} // namespace maicord::app_detail
+}
+}

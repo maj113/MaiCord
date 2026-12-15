@@ -2,7 +2,7 @@
 #include "maicord/app/update/fetch.hpp"
 #include "maicord/core/slice.hpp"
 
-// Package links (plugin design 16.2). Every byte is untrusted: the grammar is closed and anything else is dropped.
+// Package links. Every byte is untrusted: the grammar is closed and anything else is dropped.
 //   maicord://install/<kind>/<slug>     kind = plugin | theme | effect; slug = [a-z0-9][a-z0-9-]{0,39}
 //   maicord://install?url=<https URL>   the one parameter; raw or percent-encoded; no fragment
 //   https://host/path                   a direct package URL (Install from link, drag of a link)
@@ -32,4 +32,4 @@ bool package_link_parse_wide(ConstSlice<wchar_t> text, PackageLink* link) noexce
 bool package_link_location(const PackageLink& link, UpdateLocation* location) noexcept;
 bool package_slug_valid(Utf8View slug) noexcept;
 
-} // namespace maicord
+}

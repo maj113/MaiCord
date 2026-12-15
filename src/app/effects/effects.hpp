@@ -29,14 +29,17 @@ void application_effects_project(UiSettingsControl*) noexcept;
 // returns false for the caller to write.
 bool application_effects_activate(u32 choice, bool* result) noexcept;
 
-// Window input arrived (the idle clock).
 void application_effects_note_input() noexcept;
+#if defined(__ANDROID__)
+// The activity stopped or started again: the system may kill a stopped app at any time, so an effect frame
+// left in flight by a stopped run is no crash (effect_marker_suspect).
+void application_effects_note_stopped(bool stopped) noexcept;
+#endif
 // A package effect is selected. Its clock then runs under its own frame rate and pause rules instead of the
 // built-in effect's.
 bool application_effects_selected() noexcept;
 // The clock may run: not paused by the not-focused row or by five minutes without input.
 bool application_effects_motion_allowed() noexcept;
-// Milliseconds between the selected effect's frames.
 u32 application_effects_interval_ms() noexcept;
 // mc_ambient (interface 2: @uses clock, appearance) and the light adaptation (effect_ambient_sample). The selected
 // package's inputs are sampled and eased in application_effects_synchronize. While one still eases toward a new value,
@@ -62,7 +65,6 @@ bool application_effects_set_shader_settings(const EffectShaderSettings&) noexce
 bool application_effects_light_auto() noexcept;
 bool application_effects_set_light_auto(bool on) noexcept;
 
-// ---- The library ------------------------------------------------------------------------------------------
 struct EffectInfo {
     u64 identity; // a hash of the whole file; the saved choice and the refusals are keyed by it
     char slug[kMcfxSlugBytes + 1], name[kMcfxNameBytes + 1], version[kMcfxVersionBytes + 1],
@@ -76,7 +78,6 @@ u32 application_effects_count() noexcept;
 u64 application_effects_identity(u32 index) noexcept;
 // Valid until the library rescans (a frame after application_packages_library_changed).
 const EffectInfo* application_effects_info(u32 index) noexcept;
-// Reloads the folders now.
 void application_effects_reload() noexcept;
 bool application_effects_select(u32 index) noexcept;
 // No package effect (the theme's, else the built-in effect applies).
@@ -135,4 +136,4 @@ bool application_effects_preview_running() noexcept;
 bool application_effects_state_flag(u32 bit) noexcept;
 bool application_effects_set_state_flag(u32 bit, bool on) noexcept;
 
-} // namespace maicord::app_detail
+}

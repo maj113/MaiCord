@@ -15,18 +15,15 @@ namespace {
 int g_descriptor; // read only after the install opened it: the loop waits on it only then
 Waitable g_waitable{};
 
-constexpr u64 signal_bit(int number) noexcept {
-    return u64{1} << (number - 1);
-}
+constexpr u64 signal_bit(int number) noexcept { return u64{1} << (number - 1); }
 
-} // namespace
+}
 
 void application_shutdown_signals_install() noexcept {
     const u64 mask = signal_bit(kSignalHangup) | signal_bit(kSignalInterrupt) | signal_bit(kSignalTerminate);
     // Without the descriptor the signals keep their default action: never block what nothing reads.
     const long descriptor = sys_signalfd(-1, &mask, kSignalfdNonBlock | kSignalfdCloseOnExec);
-    if (descriptor < 0)
-        return;
+    if (descriptor < 0) return;
     if (sys_sigprocmask(kSignalBlock, &mask, nullptr) < 0) {
         sys_close(static_cast<int>(descriptor));
         return;
@@ -35,9 +32,7 @@ void application_shutdown_signals_install() noexcept {
     g_waitable = waitable_borrow_fd(g_descriptor);
 }
 
-Waitable application_platform_quit_signal() noexcept {
-    return g_waitable;
-}
+Waitable application_platform_quit_signal() noexcept { return g_waitable; }
 
 bool application_platform_quit_requested() noexcept {
     bool arrived = false;
@@ -48,4 +43,4 @@ bool application_platform_quit_requested() noexcept {
     return arrived;
 }
 
-} // namespace maicord::app_detail
+}

@@ -51,7 +51,6 @@ struct Session {
     Candidate* candidate;
     u32 size;
     bool effect_trial, theme_offered, theme_previewing, open_when_done;
-    // The fetch worker.
     HANDLE thread;
     UpdateHttpsTransport* volatile https;
     volatile LONG finished, cancelled;
@@ -86,8 +85,7 @@ void set_failed(PackageError error) noexcept {
     const bool open = g.session.open_when_done;
     g.session.open_when_done = false;
     bump();
-    if (open)
-        application_store_open(PackageLinkKind::effect);
+    if (open) application_store_open(PackageLinkKind::effect);
 }
 
 inline bool text_is(const char* a, const char* b) noexcept {
@@ -95,18 +93,15 @@ inline bool text_is(const char* a, const char* b) noexcept {
     return n == c_string_length(b) && bytes_equal(a, b, n);
 }
 
-// ---- Files -----------------------------------------------------------------------------------------------
 // %LOCALAPPDATA%\MaiCord, created.
 bool data_root(wchar_t (&root)[kPackageRootUnits]) noexcept {
     wchar_t probe[512];
     return data_path(probe, 504, L"effects", true).ok() && data_path(root, kPackageRootUnits, L"").ok();
 }
 
-// ---- Analysis -------------------------------------------------------------------------------------------
 bool parse_theme(const u8* bytes, u32 size, ClientThemeDocument* output) noexcept {
     ScratchPages<ThemeScratch> scratch;
-    if (!scratch.data || !size)
-        return false;
+    if (!scratch.data || !size) return false;
     scratch.data->defaults = client_theme_document_defaults();
     return client_theme_document_parse({reinterpret_cast<const char*>(bytes), size}, scratch.data->defaults,
                                        {scratch.data->structurals, kClientThemeImportMaximumBytes}, output)
@@ -118,28 +113,21 @@ inline void theme_slug(const ClientThemeDocument& document, const u8* bytes, u32
     u32 n = 0;
     for (u32 i = 0; i < document.name_bytes && n < 24; ++i) {
         const char c = ascii_lower(document.name[i]);
-        if ((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9'))
-            slug[n++] = c;
-        else if (n && slug[n - 1] != '-')
-            slug[n++] = '-';
+        if ((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9')) slug[n++] = c;
+        else if (n && slug[n - 1] != '-') slug[n++] = '-';
     }
-    while (n && slug[n - 1] == '-')
-        --n;
-    if (!n)
-        slug[n++] = 't';
+    while (n && slug[n - 1] == '-') --n;
+    if (!n) slug[n++] = 't';
     slug[n++] = '-';
     const u32 hash = static_cast<u32>(hash64_bytes(kHash64Seed, bytes, size));
-    for (u32 i = 0; i < 8; ++i)
-        slug[n++] = ascii_hex_digit(hash >> (28 - i * 4));
+    for (u32 i = 0; i < 8; ++i) slug[n++] = ascii_hex_digit(hash >> (28 - i * 4));
     slug[n] = 0;
 }
 
 enum class Sniff : u8 { unknown, effect, theme, program };
 Sniff sniff(const u8* bytes, u32 size) noexcept {
-    if (size >= 4 && bytes_equal(bytes, "MCFX", 4))
-        return Sniff::effect;
-    if (size >= 2 && bytes[0] == 'M' && bytes[1] == 'Z')
-        return Sniff::program;
+    if (size >= 4 && bytes_equal(bytes, "MCFX", 4)) return Sniff::effect;
+    if (size >= 2 && bytes[0] == 'M' && bytes[1] == 'Z') return Sniff::program;
     u32 at = size >= 3 && bytes[0] == 0xef && bytes[1] == 0xbb && bytes[2] == 0xbf ? 3 : 0;
     while (at < size && (bytes[at] == ' ' || bytes[at] == '\t' || bytes[at] == '\r' || bytes[at] == '\n'))
         ++at;
@@ -150,8 +138,7 @@ PackageError analyze_kind(Sniff kind, const u8* bytes, u32 size, Candidate* cand
     clear_bytes(info, sizeof(*info));
     info->bytes = size;
     if (kind == Sniff::effect) {
-        if (size > kMcfxMaximumBytes)
-            return PackageError::too_large;
+        if (size > kMcfxMaximumBytes) return PackageError::too_large;
         const auto parsed = mcfx_parse({bytes, size}, &candidate->workspace);
         if (!parsed.ok())
             return parsed.error == McfxError::oversize ? PackageError::too_large
@@ -163,10 +150,8 @@ PackageError analyze_kind(Sniff kind, const u8* bytes, u32 size, Candidate* cand
         return PackageError::none;
     }
     if (kind == Sniff::theme) {
-        if (size > kClientThemeImportMaximumBytes)
-            return PackageError::too_large;
-        if (!parse_theme(bytes, size, &candidate->theme))
-            return PackageError::invalid;
+        if (size > kClientThemeImportMaximumBytes) return PackageError::too_large;
+        if (!parse_theme(bytes, size, &candidate->theme)) return PackageError::invalid;
         info->kind = PackageLinkKind::theme;
         copy_bytes(info->name, candidate->theme.name, candidate->theme.name_bytes + 1);
         theme_slug(candidate->theme, bytes, size, info->slug);
@@ -178,8 +163,7 @@ PackageError analyze_kind(Sniff kind, const u8* bytes, u32 size, Candidate* cand
 inline bool effect_installed(const char* slug) noexcept {
     for (u32 i = 0, count = application_effects_count(); i < count; ++i) {
         const EffectInfo* info = application_effects_info(i);
-        if (info && text_is(info->slug, slug))
-            return true;
+        if (info && text_is(info->slug, slug)) return true;
     }
     return false;
 }
@@ -213,7 +197,6 @@ inline void fill_card(const PackageInfo& info) noexcept {
     card.effect_installed = theme.effect.slug[0] && effect_installed(theme.effect.slug);
 }
 
-// A loaded candidate becomes a card, an effect starts its trial.
 void finish_load(Sniff kind) noexcept {
     auto& s = g.session;
     PackageInfo info;
@@ -232,20 +215,16 @@ void finish_load(Sniff kind) noexcept {
     }
     s.phase = PackagePhase::ready;
     s.error = PackageError::none;
-    if (s.open_when_done)
-        application_store_open(info.kind);
+    if (s.open_when_done) application_store_open(info.kind);
     s.open_when_done = false;
     bump();
 }
 
-// ---- Session -------------------------------------------------------------------------------------------
 inline void join_worker() noexcept {
     auto& s = g.session;
-    if (!s.thread)
-        return;
+    if (!s.thread) return;
     InterlockedExchange(&s.cancelled, 1);
-    if (auto* https = s.https)
-        update_https_cancel(https);
+    if (auto* https = s.https) update_https_cancel(https);
     if (!thread_wait(static_cast<Thread*>(s.thread), 10'000)) {
         // The worker still owns the buffer: leave it to the process exit.
         s.candidate = nullptr;
@@ -258,12 +237,10 @@ inline void join_worker() noexcept {
 void end_session() noexcept {
     auto& s = g.session;
     join_worker();
-    if (s.effect_trial)
-        application_effects_trial_end();
+    if (s.effect_trial) application_effects_trial_end();
     if (s.theme_offered || s.theme_previewing)
         application_custom_theme_action(ApplicationCustomThemeAction::cancel);
-    if (s.candidate)
-        pages_release(s.candidate);
+    if (s.candidate) pages_release(s.candidate);
     const u64 revision = s.revision;
     reset_value(&s);
     s.revision = revision + 1;
@@ -272,10 +249,8 @@ void end_session() noexcept {
 
 bool start_session() noexcept {
     auto& s = g.session;
-    if (s.phase == PackagePhase::working)
-        return false;
-    if (s.phase != PackagePhase::idle)
-        end_session();
+    if (s.phase == PackagePhase::working) return false;
+    if (s.phase != PackagePhase::idle) end_session();
     s.candidate = commit_pages<Candidate>();
     if (!s.candidate) {
         set_failed(PackageError::storage);
@@ -300,8 +275,7 @@ u32 fetch_main(void*) noexcept {
         s.https = nullptr;
         update_https_release(https);
     }
-    if (https)
-        pages_release(https);
+    if (https) pages_release(https);
     InterlockedExchange(&s.finished, 1);
     event_set(g.notify);
     return 0;
@@ -338,11 +312,9 @@ bool begin_url(const PackageLink& link, bool open_when_done) noexcept {
         log_write(LogLevel::info, "packages", "link_refused");
         return false;
     }
-    if (!start_session())
-        return false;
+    if (!start_session()) return false;
     auto& s = g.session;
-    if (!g.notify)
-        g.notify = event_create(false, false);
+    if (!g.notify) g.notify = event_create(false, false);
     s.link = link;
     s.sink = {s.candidate->file, kMcfxMaximumBytes, 0};
     s.fetched = {};
@@ -369,15 +341,13 @@ void open_catalog_item(const PackageLink& link) noexcept {
     application_store_open(link.kind);
 }
 
-} // namespace
+}
 
-// ---- Validation ----------------------------------------------------------------------------------------------
 PackageError package_validate(PackageLinkKind kind, ConstSlice<u8> bytes, PackageInfo* info) noexcept {
     if (sniff(bytes.data, bytes.count) != (kind == PackageLinkKind::effect ? Sniff::effect : Sniff::theme))
         return PackageError::invalid;
     ScratchPages<Candidate> candidate;
-    if (!candidate.data)
-        return PackageError::storage;
+    if (!candidate.data) return PackageError::storage;
     return analyze_kind(kind == PackageLinkKind::effect ? Sniff::effect : Sniff::theme, bytes.data, bytes.count,
                         candidate.data, info);
 }
@@ -386,11 +356,9 @@ void application_packages_library_changed() noexcept {
     application_effects_library_changed();
     // The theme list scans on the UI thread's next poll; an event keeps this callable from any thread.
     InterlockedExchange(&g.changed, 1);
-    if (g.notify)
-        event_set(g.notify);
+    if (g.notify) event_set(g.notify);
 }
 
-// ---- Sessions: link, file, drop -------------------------------------------------------------------------------
 bool application_packages_begin_link(Utf8View text) noexcept {
     PackageLink link{};
     if (!package_link_parse(text, &link)) {
@@ -405,13 +373,11 @@ bool application_packages_begin_link(Utf8View text) noexcept {
 }
 
 bool application_packages_begin_file(ConstSlice<wchar_t> path) noexcept {
-    if (!path.data || !path.count || path.count >= kPathUnits)
-        return false;
+    if (!path.data || !path.count || path.count >= kPathUnits) return false;
     wchar_t text[kPathUnits];
     copy_bytes(text, path.data, path.count * sizeof(wchar_t));
     text[path.count] = 0;
-    if (!start_session())
-        return false;
+    if (!start_session()) return false;
     auto& s = g.session;
     s.link = {};
     const auto read = file_persistence_read_file(text, {s.candidate->file, kMcfxMaximumBytes});
@@ -436,15 +402,12 @@ const PackageCard* application_packages_card() noexcept {
 
 bool application_packages_preview_start() noexcept {
     auto& s = g.session;
-    if (s.phase != PackagePhase::ready)
-        return false;
+    if (s.phase != PackagePhase::ready) return false;
     if (s.card.kind == PackageLinkKind::effect)
         return s.effect_trial || (application_effects_trial_begin({s.candidate->file, s.size}, s.candidate->workspace.package) &&
                                   (s.effect_trial = true));
-    if (s.theme_previewing)
-        return true;
-    if (!application_custom_theme_offer(s.candidate->theme))
-        return false;
+    if (s.theme_previewing) return true;
+    if (!application_custom_theme_offer(s.candidate->theme)) return false;
     s.theme_offered = true;
     s.theme_previewing = application_custom_theme_action(ApplicationCustomThemeAction::preview);
     bump();
@@ -461,20 +424,16 @@ EffectCost application_packages_preview_cost() noexcept {
 
 PackageError application_packages_commit() noexcept {
     auto& s = g.session;
-    if (s.phase != PackagePhase::ready)
-        return PackageError::busy;
+    if (s.phase != PackagePhase::ready) return PackageError::busy;
     const bool effect = s.card.kind == PackageLinkKind::effect;
     if (effect && s.effect_trial) {
         const auto trial = application_effects_trial_state();
-        if (trial == EffectTrialState::rejected)
-            return PackageError::refused_shader;
-        if (trial == EffectTrialState::refused)
-            return PackageError::too_heavy;
+        if (trial == EffectTrialState::rejected) return PackageError::refused_shader;
+        if (trial == EffectTrialState::refused) return PackageError::too_heavy;
     }
     // A reviewed catalog item owns its slug; an unreviewed file never replaces it.
     const auto state = application_catalog_item_state(static_cast<CatalogKind>(s.card.kind), {s.card.slug, c_string_length(s.card.slug)});
-    if ((state.installed && !state.unreviewed) || state.item != kCatalogNone)
-        return PackageError::conflict;
+    if ((state.installed && !state.unreviewed) || state.item != kCatalogNone) return PackageError::conflict;
     if (effect && !s.card.replaces && application_effects_count() >= kEffectLibraryCapacity)
         return PackageError::capacity;
     wchar_t root[kPackageRootUnits], path[512];
@@ -490,26 +449,21 @@ PackageError application_packages_commit() noexcept {
     const char* version = effect ? s.candidate->workspace.package.version : "";
     if (!application_catalog_record_unreviewed(static_cast<CatalogKind>(s.card.kind), slug, hash,
                                                {version, c_string_length(version)})) {
-        if (!existed)
-            file_remove(path);
+        if (!existed) file_remove(path);
         return PackageError::storage;
     }
-    if (effect)
-        package_prune(root, slug, hash);
+    if (effect) package_prune(root, slug, hash);
     end_session();
     application_packages_library_changed();
     return PackageError::none;
 }
 
 void application_packages_cancel() noexcept {
-    if (g.session.phase != PackagePhase::idle)
-        end_session();
+    if (g.session.phase != PackagePhase::idle) end_session();
 }
 
-// ---- maicord:// -------------------------------------------------------------------------------------------
 bool application_packages_take_deep_link(PackageDeepLink* link) noexcept {
-    if (!g.deep_ready)
-        return false;
+    if (!g.deep_ready) return false;
     *link = g.deep;
     g.deep_ready = false;
     return true;
@@ -527,12 +481,10 @@ bool application_packages_open_link(ConstSlice<wchar_t> text) noexcept {
 }
 
 void application_packages_tick(u64 now_ms) noexcept {
-    if (!g.pending.active)
-        return;
+    if (!g.pending.active) return;
     const bool ready = g_app.account_ui && g_app.account.instance && !g_app.login.visible && !application_account_logout_blocked();
     if (!ready) {
-        if (now_ms - g.pending.queued_ms > kLinkWaitMs)
-            g.pending.active = false;
+        if (now_ms - g.pending.queued_ms > kLinkWaitMs) g.pending.active = false;
         return;
     }
     const PackageLink link = g.pending.link;
@@ -541,13 +493,11 @@ void application_packages_tick(u64 now_ms) noexcept {
         open_catalog_item(link);
         return;
     }
-    if (!begin_url(link, true))
-        log_write(LogLevel::info, "packages", "link_not_started");
+    if (!begin_url(link, true)) log_write(LogLevel::info, "packages", "link_not_started");
 }
 
 HANDLE application_packages_notification() noexcept {
-    if (!g.notify)
-        g.notify = event_create(false, false);
+    if (!g.notify) g.notify = event_create(false, false);
     return g.notify;
 }
 
@@ -558,8 +508,7 @@ void application_packages_poll() noexcept {
     }
     auto& s = g.session;
     if (s.phase == PackagePhase::working && s.thread) {
-        if (read_acquire(&s.finished))
-            finish_fetch();
+        if (read_acquire(&s.finished)) finish_fetch();
     } else if (s.phase == PackagePhase::ready && s.effect_trial) {
         // The renderer's verdict on the candidate's shader arrives a frame or two after the trial starts.
         const auto trial = application_effects_trial_state();
@@ -589,32 +538,26 @@ bool application_packages_protocol_answer(bool enable) noexcept {
         wchar_t buffer[1024];
         const ConstSlice<wchar_t> path = application_desktop_registration_executable(buffer, 1024);
         saved = path.count != 0 && desktop_protocol_set(desktop_registry_maicord_scope(), path, true);
-        if (!saved)
-            log_write(LogLevel::warning, "packages", "protocol_registration_failed");
+        if (!saved) log_write(LogLevel::warning, "packages", "protocol_registration_failed");
     }
     return application_effects_set_state_flag(kProtocolAsked, true) && saved;
 }
 
-// ---- Drops ---------------------------------------------------------------------------------------------
 void application_packages_drop_enable(bool wanted) noexcept {
-    if (g_install_drop_wanted == wanted)
-        return;
+    if (g_install_drop_wanted == wanted) return;
     g_install_drop_wanted = wanted;
     application_sync_attachment_drop_target();
 }
 
 bool application_packages_drop(DroppedFiles* drop) noexcept {
-    if (!g_install_drop_wanted || !drop)
-        return false;
+    if (!g_install_drop_wanted || !drop) return false;
     wchar_t path[kPathUnits];
     const u32 units = dropped_files_path(drop, 0, {path, kPathUnits});
     dropped_files_release(drop);
-    if (units)
-        application_packages_begin_file({path, units});
+    if (units) application_packages_begin_file({path, units});
     return true;
 }
 
-// ---- Removal -----------------------------------------------------------------------------------------------
 namespace {
 struct ThemeFile {
     ClientThemeDocument parsed;
@@ -623,8 +566,7 @@ struct ThemeFile {
 // The applied custom theme came from this file when their names agree.
 inline bool theme_is_applied(const Utf8View& slug) noexcept {
     const ClientThemeDocument* active = application_custom_theme_document();
-    if (!active)
-        return false;
+    if (!active) return false;
     wchar_t root[kPackageRootUnits], path[512];
     u32 units = 0;
     ScratchPages<ThemeFile> file;
@@ -636,20 +578,17 @@ inline bool theme_is_applied(const Utf8View& slug) noexcept {
            file.data->parsed.name_bytes == active->name_bytes &&
            bytes_equal(file.data->parsed.name, active->name, active->name_bytes);
 }
-} // namespace
+}
 
 void application_packages_deactivate(PackageLinkKind kind, const Utf8View& slug) noexcept {
-    if (!package_slug_valid(slug))
-        return;
-    if (kind == PackageLinkKind::effect)
-        application_effects_deactivate(slug.data, slug.bytes);
+    if (!package_slug_valid(slug)) return;
+    if (kind == PackageLinkKind::effect) application_effects_deactivate(slug.data, slug.bytes);
     else if (kind == PackageLinkKind::theme && theme_is_applied(slug))
         application_custom_theme_use_builtin();
 }
 
 bool application_packages_remove(PackageLinkKind kind, Utf8View slug) noexcept {
-    if (!package_slug_valid(slug) || kind == PackageLinkKind::plugin)
-        return false;
+    if (!package_slug_valid(slug) || kind == PackageLinkKind::plugin) return false;
     const auto state = application_catalog_item_state(static_cast<CatalogKind>(kind), slug);
     bool removed = false;
     if (kind == PackageLinkKind::effect) {
@@ -666,4 +605,4 @@ bool application_packages_remove(PackageLinkKind kind, Utf8View slug) noexcept {
     return removed;
 }
 
-} // namespace maicord::app_detail
+}

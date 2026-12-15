@@ -9,4 +9,4 @@ RestClientSubmitResult account_guild_settings_submit(RestClient*, const UserGuil
                                                      u64 request_id) noexcept;
 RestClientSubmitResult account_mentions_submit(RestClient*, const MentionsQuery*,
                                                u64 request_id) noexcept;
-} // namespace maicord
+}

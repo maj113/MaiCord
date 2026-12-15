@@ -1,8 +1,8 @@
 // What both accessibility servers run beside the snapshot (accessibility_describe.cpp) and its actions
-// (accessibility_actions.cpp): the deferred action queue, text geometry, and what a screen reader is told that no node
-// says: a new message in the open conversation, a connection that came or went, a failed send, a finished upload, a
-// toast, joining voice, a mention, the result counts of the quick switcher and search. Windows raises those as UI
-// Automation notifications (accessibility.cpp), Linux as AT-SPI announcements (platform/atspi).
+// (accessibility_actions.cpp): the deferred action queue, text geometry, and the announcements no node carries (new
+// message, connection change, failed send, finished upload, toast, joining voice, mention, quick switcher and search
+// counts). Windows raises them as UI Automation notifications (accessibility.cpp), Linux as AT-SPI announcements
+// (platform/atspi), Android as screen-reader announcements (src/app/android/accessibility.cpp).
 #include "accessibility_internal.hpp"
 #include "maicord/core/time.hpp"
 #include "../chat/composer/text_input.hpp"
@@ -11,7 +11,7 @@
 #include "../shell/window_state.hpp"
 #include "maicord/app/voice/socket.hpp"
 #include "maicord/app/voice/udp_discovery.hpp"
-#if !defined(_WIN32)
+#if !defined(_WIN32) && !defined(__ANDROID__)
 #include "maicord/platform/atspi/server.hpp"
 #endif
 
@@ -21,8 +21,7 @@ namespace {
 void announce_new_message(const UiAccessTree& tree) noexcept {
     const auto& scene = g_app.message_scene;
     const auto* state = chat_state();
-    if (!state || g_app.login.visible || application_friends_active() || !scene.active)
-        return;
+    if (!state || g_app.login.visible || application_friends_active() || !scene.active) return;
     const u32 count = message_scene_source_count(scene);
     const MessageRecord* record =
         count ? message_store_resolve(*scene.timeline->store, message_scene_source_handle(scene, count - 1)) : nullptr;
@@ -35,32 +34,31 @@ void announce_new_message(const UiAccessTree& tree) noexcept {
     const auto& users = g_app.account_ui->user_store;
     const auto* user = user_store_find(users, record->author_id);
     g_name.bytes = 0;
-    if (user)
-        g_name.add(user_store_name(users, *user)).add(": ");
-    // Prefer the drawn (markdown-resolved) content of a materialized row.
+    if (user) g_name.add(user_store_name(users, *user)).add(": ");
     const u32 before = g_name.bytes;
     const auto* presentation = g_app.renderer.message_text;
     for (u32 row = 0; presentation && row < scene.count; ++row) {
-        if (scene.rows[row].message_id != record->id)
-            continue;
+        if (scene.rows[row].message_id != record->id) continue;
         for (u32 index = 0; index < presentation->command_count && index < presentation->commands.count; ++index) {
             const auto& command = presentation->commands[index];
-            if (command.message_id == record->id && command.owner.manager == &scene.widgets &&
-                ui_widget_handle_equal(command.owner.handle, scene.rows[row].content))
-                g_name.add(command.text).add(" ");
+            if (command.message_id == record->id && command.owner_manager == &scene.widgets &&
+                ui_widget_handle_equal(command.owner_handle, scene.rows[row].content))
+                g_name.add(message_text_command_text(command)).add(" ");
         }
         break;
     }
     if (g_name.bytes == before) {
         const auto found = message_store_find(*scene.timeline->store, record->id);
-        if (found.ok())
-            g_name.add(message_store_content(*scene.timeline->store, found.handle));
+        if (found.ok()) g_name.add(message_store_content(*scene.timeline->store, found.handle));
     }
     const u32 list = ui_access_widget_node(tree, {&scene.widgets, scene.root});
     const u64 key = list == kUiAccessNone ? 0 : access_event_key(tree, list);
 #if defined(_WIN32)
     uia_host_raise_notification(&g_access.host, key, UiaNotificationKind::item_added, UiaNotificationProcessing::all,
                                 g_name.view(), utf8_literal("MaiCord.NewMessage"));
+#elif defined(__ANDROID__)
+    (void)key;
+    android_announce(g_name.view());
 #else
     atspi::server_announce(key, g_name.view(), false);
 #endif
@@ -78,6 +76,8 @@ void announce(const Utf8View& text, bool assertive,
                                 assertive ? UiaNotificationProcessing::important_all
                                           : UiaNotificationProcessing::most_recent,
                                 text, activity);
+#elif defined(__ANDROID__)
+    android_announce(text);
 #else
     atspi::server_announce(0, text, assertive);
 #endif
@@ -99,12 +99,7 @@ void observe_connection(StatusObserver& status, bool primed) noexcept {
     status.connection = indicator.shown;
 }
 
-// Composer send failures and failed deliveries in the open conversation.
 void observe_sends(StatusObserver& status, bool primed) noexcept {
-    const MessageComposerPhase phase = g_app.message_composer.phase;
-    if (primed && phase == MessageComposerPhase::failed && status.composer_phase != MessageComposerPhase::failed)
-        announce(utf8_literal("Message failed to send"), true);
-    status.composer_phase = phase;
     const auto& scene = g_app.message_scene;
     const auto* state = chat_state();
     u32 failed = 0;
@@ -122,7 +117,6 @@ void observe_sends(StatusObserver& status, bool primed) noexcept {
     status.failed_count = failed;
 }
 
-// Attachment uploads finishing or failing.
 void observe_uploads(StatusObserver& status, bool primed) noexcept {
     const auto* attachments = g_app.attachments;
     for (u32 index = 0; index < kMessageAttachmentDraftCapacity; ++index) {
@@ -149,15 +143,13 @@ void observe_uploads(StatusObserver& status, bool primed) noexcept {
 void observe_toast(StatusObserver& status, bool primed) noexcept {
     const auto& toasts = g_app.toasts;
     const Utf8View text = ui_toast_current_text(toasts);
-    if (!text.bytes || toasts.serial == status.toast_serial)
-        return;
+    if (!text.bytes || toasts.serial == status.toast_serial) return;
     status.toast_serial = toasts.serial;
     if (primed)
         announce(text, ui_toast_current_kind(toasts) == UiToastKind::failure,
                  utf8_literal("MaiCord.Toast"));
 }
 
-// Joining and leaving voice.
 void observe_voice(StatusObserver& status, bool primed) noexcept {
     const auto* session = g_app.account_ui ? &g_app.account_ui->voice_session : nullptr;
     const u64 channel = session && session->phase != VoiceSetupPhase::idle ? session->channel_id : 0;
@@ -167,8 +159,7 @@ void observe_voice(StatusObserver& status, bool primed) noexcept {
         g_name.bytes = 0;
         g_name.add("Voice connected");
         const Utf8View name = channel_name(channel);
-        if (name.bytes)
-            g_name.add(", ").add(name);
+        if (name.bytes) g_name.add(", ").add(name);
         announce(g_name.view(), false);
     } else if (primed && !channel && status.voice_channel) {
         announce(utf8_literal("Voice disconnected"), false);
@@ -180,15 +171,13 @@ void observe_voice(StatusObserver& status, bool primed) noexcept {
 // New mentions anywhere (sampled; the unread counters are authoritative).
 void observe_mentions(StatusObserver& status, u64 now_ms) noexcept {
     const auto* state = chat_state();
-    if (!state || (status.mentions_primed && now_ms - status.mention_sampled_ms < kMentionSampleMs))
-        return;
+    if (!state || (status.mentions_primed && now_ms - status.mention_sampled_ms < kMentionSampleMs)) return;
     status.mention_sampled_ms = now_ms;
     u64 total = 0, newest = 0;
     const ChannelRecord* latest = nullptr;
     for (u32 index = 0; index < state->channel_count; ++index) {
         const auto& channel = state->channels[index];
-        if (!channel.occupied || !channel.mention_count)
-            continue;
+        if (!channel.occupied || !channel.mention_count) continue;
         total += channel.mention_count;
         if (channel.last_message_id >= newest) {
             newest = channel.last_message_id;
@@ -207,7 +196,6 @@ void observe_mentions(StatusObserver& status, u64 now_ms) noexcept {
     status.mentions_primed = true;
 }
 
-// Result counts of the quick switcher and search while they are open.
 void observe_results(StatusObserver& status, bool primed) noexcept {
     const auto& renderer = g_app.renderer;
     UiAccessNameBuilder summary; // each summary call clears it first
@@ -250,29 +238,26 @@ void observe_status(u64 now_ms) noexcept {
     status.primed = true;
 }
 
-} // namespace
+}
 namespace accessibility_detail {
 
 void run_pending() noexcept {
     PendingAction actions[kPendingCapacity];
     const u32 count = g_access.pending_count;
-    for (u32 index = 0; index < count; ++index)
-        actions[index] = g_access.pending[index];
+    for (u32 index = 0; index < count; ++index) actions[index] = g_access.pending[index];
     g_access.pending_count = 0;
     for (u32 index = 0; index < count; ++index) {
         g_access.dirty = true;
         run_action(actions[index]);
     }
     g_access.dirty = true;
-    // The next frame reports the action's result at once.
     ui_access_throttle_mark_urgent(&g_access.throttle);
 }
 
 u32 access_text_bounds(void*, u64 key, u32 start, u32 end, UiRect* rectangles, u32 capacity) noexcept {
     const auto& tree = g_access.tree;
     const u32 index = tree.finished && capacity ? ui_access_find(tree, key) : kUiAccessNone;
-    if (index == kUiAccessNone || !(tree.nodes[index].state & ui_access_focused))
-        return 0;
+    if (index == kUiAccessNone || !(tree.nodes[index].state & ui_access_focused)) return 0;
     return application_composer_text_input_range_bounds(ui_access_value(tree, index), start, end, rectangles) ? 1 : 0;
 }
 
@@ -281,10 +266,8 @@ void announce_status(const UiAccessTree& tree, u64 now_ms) noexcept {
     observe_status(now_ms);
 }
 
-void forget_status() noexcept {
-    g_access.status.primed = g_access.status.mentions_primed = false;
+void forget_status() noexcept { g_access.status.primed = g_access.status.mentions_primed = false; }
+
 }
 
-} // namespace accessibility_detail
-
-} // namespace maicord::app_detail
+}

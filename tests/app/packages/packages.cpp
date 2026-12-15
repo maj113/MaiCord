@@ -3,7 +3,7 @@
 #include "maicord/app/packages/mcfx.hpp"
 #include "maicord/core/data_path.hpp"
 #include "maicord/core/memory.hpp"
-#include "../../support/test_output.hpp"
+#include "../../support/test_check.hpp"
 
 namespace maicord {
 namespace {
@@ -152,13 +152,10 @@ void test_parse(Check check) noexcept {
 
 void test_container(Check check) noexcept {
     const u32 bytes = good_package();
-    // Every truncation fails, in the header, the table or a section.
     bool truncations = true;
-    for (u32 cut = 0; cut < bytes; ++cut)
-        truncations = truncations && !parses(cut);
+    for (u32 cut = 0; cut < bytes; ++cut) truncations = truncations && !parses(cut);
     check(truncations && parses(bytes), "mcfx: every truncation of a good package is refused");
     check(error_of(0) == McfxError::truncated && error_of(15) == McfxError::truncated, "mcfx: an empty or short file is truncated");
-    // Header and table fields: one word of a good package changed at a time.
     struct FieldCase {
         u32 at, value, width;
         McfxError error; // none: any refusal
@@ -179,21 +176,16 @@ void test_container(Check check) noexcept {
     };
     for (const FieldCase& field : fields) {
         good_package();
-        if (field.width == 1)
-            file[field.at] = static_cast<u8>(field.value);
-        else if (field.width == 2)
-            put16(file + field.at, field.value);
-        else
-            put32(file + field.at, field.value);
+        if (field.width == 1) file[field.at] = static_cast<u8>(field.value);
+        else if (field.width == 2) put16(file + field.at, field.value);
+        else put32(file + field.at, field.value);
         check(field.error == McfxError::none ? !parses(bytes) : error_of(bytes) == field.error, field.label);
     }
-    // Required sections.
     make_dxbc(0x50);
     const Section only_code[]{{2, dxbc, sizeof(dxbc)}};
     check(error_of(build(only_code, 1)) == McfxError::section, "mcfx: the manifest is required");
     const Section only_manifest[]{{1, reinterpret_cast<const u8*>(kManifest), c_string_length(kManifest)}};
     check(error_of(build(only_manifest, 1)) == McfxError::section, "mcfx: the bytecode is required");
-    // Size caps.
     clear_bytes(big, sizeof(big));
     const Section too_big[]{{1, reinterpret_cast<const u8*>(kManifest), c_string_length(kManifest)},
                             {2, big, kMcfxBytecodeMaximumBytes + 1}};
@@ -205,8 +197,7 @@ void test_container(Check check) noexcept {
 
 u32 with_bytecode(u32 version, u32 patch_at = 0, u32 patch = 0) noexcept {
     make_dxbc(version);
-    if (patch_at)
-        put32(dxbc + patch_at, patch);
+    if (patch_at) put32(dxbc + patch_at, patch);
     const Section sections[]{{1, reinterpret_cast<const u8*>(kManifest), c_string_length(kManifest)}, {2, dxbc, sizeof(dxbc)}};
     return build(sections, 2);
 }
@@ -229,31 +220,24 @@ void test_bytecode(Check check) noexcept {
 
 // Replaces `from` with `to` in `base`, into `out` (which must not be `base`).
 const char* replace(const char* base, const char* from, const char* to, char* out) noexcept {
-    if (!base)
-        return nullptr;
+    if (!base) return nullptr;
     const u32 n = c_string_length(base), f = c_string_length(from), t = c_string_length(to);
     u32 at = 0;
-    while (at + f <= n && !bytes_equal(base + at, from, f))
-        ++at;
-    if (at + f > n)
-        return nullptr;
+    while (at + f <= n && !bytes_equal(base + at, from, f)) ++at;
+    if (at + f > n) return nullptr;
     copy_bytes(out, base, at);
     copy_bytes(out + at, to, t);
     copy_bytes(out + at + t, base + at + f, n - at - f + 1);
     return out;
 }
-// Replaces `from` with `to` in the good manifest.
 char edited[2048];
-const char* edit(const char* from, const char* to) noexcept {
-    return replace(kManifest, from, to, edited);
-}
+const char* edit(const char* from, const char* to) noexcept { return replace(kManifest, from, to, edited); }
 
 bool refuses(const char* from, const char* to) noexcept {
     const char* manifest = edit(from, to);
     return manifest && !parses(good_package(manifest)) && error_of(good_package(manifest)) == McfxError::manifest;
 }
 
-// The good manifest at `interface` with `uses` in place of its inputs.
 char ambient_manifest[2048];
 const char* with_inputs(const char* interface, const char* uses) noexcept {
     return replace(edit("\"interface\":1", interface), "\"uses\":[\"noise\",\"glyphs\"]", uses, ambient_manifest);
@@ -300,7 +284,6 @@ void test_manifest(Check check) noexcept {
               refuses("\"id\":\"count\",\"type\":\"int\"", "\"id\":\"count\",\"type\":\"int\",\"percent\":true") &&
               refuses("\"id\":\"gain\",\"type\":\"float\"", "\"id\":\"gain\",\"type\":\"float\",\"percent\":true,\"percent\":false"),
           "mcfx manifest: a float knob may be a percentage; other knobs and a repeated flag are refused");
-    // Nine colours need nine rows.
     static char many[4096];
     u32 n = 0;
     const char head[] = "{\"interface\":1,\"slug\":\"x\",\"name\":\"X\",\"version\":\"1\",\"authors\":[{\"name\":\"A\"}],\"license\":\"MIT\","
@@ -319,9 +302,6 @@ void test_manifest(Check check) noexcept {
     check(error_of(good_package(many)) == McfxError::manifest, "mcfx manifest: more than four colours are refused");
 }
 
-// ---- Interface 4: the GLSL section --------------------------------------------------------------------------------
-// One shader entry (glsl_shader.hpp): stage, no bindings, a stand-in for the zlib stream (parsing checks the container
-// only; the GPU backend inflates and compiles).
 u8 glsl[64];
 u32 make_glsl(u32 count, u32 stage, u32 entry_bytes_adjust = 0, u32 trailing = 0) noexcept {
     clear_bytes(glsl, sizeof(glsl));
@@ -349,8 +329,7 @@ u32 glsl_package(const char* manifest, bool with_section, u32 section_bytes) noe
 void test_glsl(Check check) noexcept {
     const char* four = edit("\"interface\":1", "\"interface\":4");
     check(four != nullptr, "mcfx glsl: the manifest edit applies");
-    if (!four)
-        return;
+    if (!four) return;
     // Windows parses the section and keeps the DXBC; Linux hands out the GLSL entry as shader 0.
     bool good = parses(glsl_package(four, true, make_glsl(1, 1)));
     check(good && workspace.package.interface_version == 4 &&
@@ -360,11 +339,9 @@ void test_glsl(Check check) noexcept {
               workspace.package.shaders[0].count == 24,
 #endif
           "mcfx glsl: an interface 4 package with a well-formed GLSL section parses");
-    // Interface 4 is the section: one without the other is refused, whatever the client does with the section.
     check(error_of(glsl_package(four, false, 0)) == McfxError::manifest &&
               error_of(glsl_package(kManifest, true, make_glsl(1, 1))) == McfxError::manifest,
           "mcfx glsl: interface 4 and the GLSL section go together");
-    // The container: the count is the shader count, each entry is whole, of the stage its use needs, and nothing trails.
     check(error_of(glsl_package(four, true, make_glsl(2, 1))) == McfxError::bytecode &&
               error_of(glsl_package(four, true, make_glsl(1, 2))) == McfxError::bytecode &&
               error_of(glsl_package(four, true, make_glsl(1, 0))) == McfxError::bytecode &&
@@ -381,7 +358,6 @@ void test_glsl(Check check) noexcept {
 
 void test_mutation(Check check) noexcept {
     const u32 bytes = good_package();
-    // Deterministic byte flips and swaps: nothing crashes, and a package never parses with a smaller size.
     u64 state = 0x9e3779b97f4a7c15ull;
     const auto next = [&]() noexcept {
         state ^= state << 13;
@@ -393,8 +369,7 @@ void test_mutation(Check check) noexcept {
     for (u32 round = 0; round < 6000; ++round) {
         copy_bytes(mutated, file, bytes);
         const u32 flips = 1 + next() % 3;
-        for (u32 i = 0; i < flips; ++i)
-            mutated[next() % bytes] = static_cast<u8>(next());
+        for (u32 i = 0; i < flips; ++i) mutated[next() % bytes] = static_cast<u8>(next());
         const u32 length = round % 7 == 0 ? next() % (bytes + 1) : bytes;
         accepted += mcfx_parse({mutated, length}, &workspace).ok();
     }
@@ -430,9 +405,6 @@ void test_textures(Check check) noexcept {
     check(error_of(build(extra, 3)) == McfxError::manifest, "mcfx: a texture section the manifest does not declare is refused");
 }
 
-// ---- Interface 3: the pass graph, TEXTURE2/3 and float data ------------------------------------------------------
-// spark-ribbon's graph: a persistent simulation, a grid into a half-size float target, a full-screen composite and
-// instanced quads. Shader 0 is DXBC; SHADERS holds 1..5 (vertex, pixel, pixel, vertex, pixel).
 constexpr char kGraphManifest[] =
     "{\"interface\":3,\"slug\":\"ribbon\",\"name\":\"Ribbon\",\"version\":\"1.0.0\",\"authors\":[{\"name\":\"A\"}],"
     "\"license\":\"MIT\",\"blend\":\"normal\",\"uses\":[],\"knobs\":[],"
@@ -456,7 +428,6 @@ u32 graph_package(const char* manifest = kGraphManifest, u32 count = 5, const u3
                              {9, more, count * static_cast<u32>(sizeof(dxbc))}};
     return build(sections, count ? 3 : 2);
 }
-// The graph manifest with `from` replaced by `to`, as a package; its error.
 McfxError graph_error(const char* from, const char* to, u32 count = 5, const u32* stages = kGraphStages) noexcept {
     const char* manifest = replace(kGraphManifest, from, to, edited);
     return manifest ? error_of(graph_package(manifest, count, stages)) : McfxError::invalid_input;
@@ -482,10 +453,8 @@ void test_graph(Check check) noexcept {
           "mcfx graph: targets, passes, geometry, blends and shader stages parse into the graph");
     check(parses(good_package()) && !p.graph.pass_count && p.graph.shader_count == 1 && p.interface_version == 1,
           "mcfx graph: a package without one is the single pass");
-    // Interface: 3, and the graph's members need it.
     check(graph_refuses("\"interface\":3", "\"interface\":2") && graph_refuses("\"interface\":3", "\"interface\":4"),
           "mcfx graph: a graph needs interface 3");
-    // Caps: passes, targets, sizes, scales, geometry.
     check(graph_refuses("\"inputs\":[0],\"blend\":\"add\"}]", "\"inputs\":[0],\"blend\":\"add\"},{\"ps\":3},{\"ps\":3},{\"ps\":3}]") &&
               graph_refuses("\"scale\":50}]", "\"scale\":50},{\"format\":\"rgba8\",\"size\":[1,1]},"
                                               "{\"format\":\"rgba8\",\"size\":[1,1]},{\"format\":\"rgba8\",\"size\":[1,1]}]") &&
@@ -503,7 +472,6 @@ void test_graph(Check check) noexcept {
               graph_error("\"rgba16f\",\"scale\":50", "\"rgba16f\",\"scale\":100,\"persistent\":true") == McfxError::none &&
               graph_refuses("\"rgba16f\",\"scale\":50", "\"rgba32f\",\"scale\":100,\"persistent\":true"),
           "mcfx graph: target memory is capped, fixed and per output pixel");
-    // Wiring: shader indices, stages, targets, inputs, the output, every shader used.
     check(graph_refuses("{\"ps\":3,", "{\"ps\":6,") && graph_refuses("{\"ps\":3,", "{\"ps\":12,") &&
               graph_refuses("{\"ps\":3,", "{") && graph_refuses("\"vs\":1,", "") && graph_refuses("\"vs\":1,", "\"vs\":0,") &&
               graph_refuses("\"target\":1,", "\"target\":2,") && graph_refuses("{\"ps\":3,\"inputs\":[1]}", "{\"ps\":3,\"inputs\":[2]}") &&
@@ -517,7 +485,6 @@ void test_graph(Check check) noexcept {
               error_of(graph_package(kGraphManifest, 4)) == McfxError::manifest &&
               error_of(graph_package(kGraphManifest, 0)) == McfxError::manifest,
           "mcfx graph: every shader is used and every pass's shader exists");
-    // Both output passes moved into target 1: nothing draws the output.
     const char* into_target = replace(kGraphManifest, "{\"ps\":3,\"inputs\":[1]}", "{\"ps\":3,\"target\":1}", ambient_manifest);
     const char* no_output = replace(into_target, "\"inputs\":[0],\"blend\":\"add\"}]", "\"inputs\":[0],\"target\":1}]", edited);
     check(no_output && error_of(graph_package(no_output)) == McfxError::manifest, "mcfx graph: a graph must draw the output");
@@ -533,7 +500,6 @@ void test_graph(Check check) noexcept {
                              {2, dxbc, sizeof(dxbc)},
                              {9, mutated, 5 * static_cast<u32>(sizeof(dxbc))}};
     check(error_of(build(overlong, 3)) == McfxError::bytecode, "mcfx graph: SHADERS must split into whole containers");
-    // A SHADERS section without passes, and interface 3 without a graph.
     const char* plain = replace(kManifest, "\"interface\":1", "\"interface\":3", edited);
     make_dxbc(kPixel);
     copy_bytes(more, dxbc, sizeof(dxbc));
@@ -542,14 +508,13 @@ void test_graph(Check check) noexcept {
     check(error_of(build(stray, 3)) == McfxError::manifest && parses(good_package(plain)) && !p.graph.pass_count &&
               p.interface_version == 3,
           "mcfx graph: shaders without passes are refused; interface 3 alone changes nothing");
-    // The spark-ribbon sample as maicord-plugin packs it (see cmake/test_registry.cmake): the same graph.
+    // The spark-ribbon sample as maicord-plugin packs it (see rules/tests.txt): the same graph.
     static u8 sample[kMcfxMaximumBytes];
     DWORD read = 0;
     const HANDLE handle = CreateFileW(MAICORD_GRAPH_PACKAGE, GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING,
                                       FILE_ATTRIBUTE_NORMAL, nullptr);
     const bool loaded = handle != INVALID_HANDLE_VALUE && ReadFile(handle, sample, sizeof(sample), &read, nullptr);
-    if (handle != INVALID_HANDLE_VALUE)
-        CloseHandle(handle);
+    if (handle != INVALID_HANDLE_VALUE) CloseHandle(handle);
     const McfxResult built = loaded ? mcfx_parse({sample, read}, &workspace) : McfxResult{McfxError::invalid_input, 0};
     check(built.ok() && p.interface_version == 3 && text_is(p.slug, "spark-ribbon") && g.pass_count == 4 &&
               g.target_count == 2 && g.shader_count == 6 && g.vertex_shaders == (1u << 1 | 1u << 4) &&
@@ -558,7 +523,6 @@ void test_graph(Check check) noexcept {
           "mcfx graph: the graph sample built by maicord-plugin parses into its graph");
 }
 
-// TEXTURE2 and TEXTURE3, and float data textures: interface 3.
 void test_textures_three(Check check) noexcept {
     static u8 png[64], data[8 + 4 * 2 * 16], bad[8 + 4 * 2 * 16 - 16];
     const u32 png_bytes = make_png(png, 16, 16, 2);
@@ -629,8 +593,7 @@ void test_links(Check check) noexcept {
           "link: hosts must be plain DNS names; ports, userinfo, addresses, spaces, controls and non-ASCII are refused");
     static char long_url[kPackageUrlMaximumBytes + 64];
     copy_bytes(long_url, "https://example.org/", 20);
-    for (u32 i = 20; i < sizeof(long_url) - 1; ++i)
-        long_url[i] = 'a';
+    for (u32 i = 20; i < sizeof(long_url) - 1; ++i) long_url[i] = 'a';
     long_url[kPackageUrlMaximumBytes] = 0;
     const bool at_limit = parsed(long_url);
     long_url[kPackageUrlMaximumBytes + 1] = 0;
@@ -664,8 +627,7 @@ void test_install(Check check) noexcept {
     copy_bytes(tail, prefix, sizeof(prefix));
     u32 at = length + 17;
     const u32 id = GetCurrentProcessId() ^ static_cast<u32>(GetTickCount64());
-    for (u32 i = 0; i < 8; ++i)
-        root[at++] = L"0123456789abcdef"[(id >> (28 - i * 4)) & 15];
+    for (u32 i = 0; i < 8; ++i) root[at++] = L"0123456789abcdef"[(id >> (28 - i * 4)) & 15];
     root[at] = 0;
     u8 digest[32]{};
     static const u8 abc[3]{'a', 'b', 'c'};
@@ -680,7 +642,6 @@ void test_install(Check check) noexcept {
               package_file_path(root, PackageLinkKind::effect, slug, first, {path, 512}, &units) && exists(path) &&
               path[units - 5] == L'.' && path[units - 22] == L'-',
           "install: an effect lands in effects\\<slug>-<sha16>.mcfx");
-    // An update: a different file for the slug; the older one goes only when it is pruned.
     const char* newer = edit("\"version\":\"1.2.0\"", "\"version\":\"1.3.0\"");
     const u32 newer_bytes = good_package(newer);
     u8 second[32]{};
@@ -690,24 +651,20 @@ void test_install(Check check) noexcept {
           "install: an update writes beside the earlier version");
     check(package_prune(root, slug, second) && exists(other) && !exists(path),
           "install: pruning keeps the named file and removes the other versions of the slug");
-    // A longer slug that shares the prefix is another effect and keeps its files.
     u8 sibling_digest[32]{};
     const Utf8View sibling = utf8_literal("rain-drops-2");
     check(package_install(root, PackageLinkKind::effect, sibling, {file, newer_bytes}, sibling_digest) &&
               package_prune(root, slug, second) && package_file_path(root, PackageLinkKind::effect, sibling, sibling_digest, {path, 512}, &units) &&
               exists(path),
           "install: pruning one slug never touches a slug that starts with it");
-    // The installed file is a package the loader accepts.
     static u8 again[kMcfxMaximumBytes];
     HANDLE handle = CreateFileW(other, GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
     DWORD read = 0;
     const bool readable = handle != INVALID_HANDLE_VALUE && ReadFile(handle, again, sizeof(again), &read, nullptr) && read == newer_bytes;
-    if (handle != INVALID_HANDLE_VALUE)
-        CloseHandle(handle);
+    if (handle != INVALID_HANDLE_VALUE) CloseHandle(handle);
     check(readable && bytes_equal(again, file, newer_bytes) && mcfx_parse({again, read}, &workspace).ok() &&
               text_is(workspace.package.version, "1.3.0"),
           "install: the installed bytes are the validated package");
-    // A theme file.
     static const char theme[] = "{\"version\":\"2.0\",\"name\":\"Night\"}";
     u8 theme_digest[32]{};
     wchar_t theme_path[512];
@@ -725,7 +682,6 @@ void test_install(Check check) noexcept {
               package_uninstall(root, PackageLinkKind::theme, utf8_literal("night-1a2b3c4d")),
           "install: removal deletes the slug's files and is idempotent");
     package_uninstall(root, PackageLinkKind::effect, sibling);
-    // Clean the private folders.
     wchar_t folder[512];
     const wchar_t* const leaves[]{L"\\effects", L"\\themes", L""};
     for (const wchar_t* leaf : leaves) {
@@ -755,12 +711,10 @@ void test_packages(Check check) noexcept {
 }
 
 namespace packages_entry {
-u32 failures;
-void check(bool passed, const char* message) noexcept { test_check(&failures, passed, message); }
 } // namespace packages_entry
 } // namespace maicord
 
 extern "C" __declspec(noreturn) void WINAPI maicord_packages_tests_entry() noexcept {
-    maicord::test_packages(maicord::packages_entry::check);
-    maicord::test_process_exit(maicord::packages_entry::failures ? 1 : 0);
+    maicord::test_packages(maicord::check);
+    maicord::test_process_exit(maicord::g_failures ? 1 : 0);
 }

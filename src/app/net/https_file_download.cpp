@@ -8,6 +8,7 @@
 #include "maicord/protocol/media/attachment_download.hpp"
 #include "maicord/core/memory.hpp"
 #include "maicord/core/scratch_pages.hpp"
+#include "maicord/core/deadline.hpp"
 #include "maicord/core/time.hpp"
 #include "maicord/protocol/media/cdn_url.hpp"
 
@@ -47,11 +48,9 @@ struct Runtime {
     u8 handshake[32 * 1024], record[20 * 1024];
 };
 void phase(HttpsFileDownload* owner, HttpsFileDownloadPhase value) noexcept {
-    InterlockedExchange(&owner->phase, static_cast<LONG>(value));
+    write_release(&owner->phase, static_cast<LONG>(value));
 }
-bool cancelled(HttpsFileDownload* owner) noexcept {
-    return ReadAcquire(&owner->cancelled) != 0;
-}
+bool cancelled(HttpsFileDownload* owner) noexcept { return ReadAcquire(&owner->cancelled) != 0; }
 void drain(HttpsFileDownload* owner, Runtime* r, HttpsFileDownloadError error, u32 native = 0) noexcept {
     if (r->draining || r->published) return;
     r->draining = true; r->result.error = error; r->result.native_error = native;
@@ -69,8 +68,7 @@ u64 maximum_bytes(const Runtime* r) noexcept {
                                                                    : r->expected_bytes;
 }
 void hex(wchar_t* output, u64 value, u32 digits) noexcept {
-    for (u32 i = digits; i; --i, value >>= 4)
-        output[i - 1] = L"0123456789abcdef"[value & 15];
+    for (u32 i = digits; i; --i, value >>= 4) output[i - 1] = L"0123456789abcdef"[value & 15];
 }
 StagedFileResult create_stage(NetworkLoop* loop, Runtime* r) noexcept {
     static volatile LONG serial = 0;
@@ -132,7 +130,6 @@ bool pump(Runtime* r) noexcept {
         const auto step = http_response_stream_feed(&r->response, input, r->plaintext_closed);
         r->plaintext_offset += step.accepted;
         r->result.status_code = r->response.parsed_head.status_code;
-        // A length from the response is exact once the head names it.
         if (r->expected_bytes == kHttpsFileDownloadSizeFromResponse &&
             r->response.expected_body_bytes != kHttpResponseLengthFromHead) {
             r->expected_bytes = r->response.expected_body_bytes;
@@ -160,7 +157,8 @@ TlsStreamReadAction response(void* context, ConstSlice<u8> bytes, bool peer_clos
     return TlsStreamReadAction::continue_read;
 }
 void commit(HttpsFileDownload* owner, Runtime* r) noexcept {
-    phase(owner, HttpsFileDownloadPhase::committing);
+    // The owner shows this phase ("Finishing"): it is told, as of progress and completion.
+    phase(owner, HttpsFileDownloadPhase::committing); event_set(owner->notification);
     // staged_file_commit checks the size (in the file too), the cancellation and the deadline itself.
     const auto committed = staged_file_commit(&r->staged, r->response.body_bytes, &owner->cancelled, r->deadline);
     HttpsFileDownloadError error = HttpsFileDownloadError::none;
@@ -278,7 +276,7 @@ NetworkWorkerStep worker(void* context, NetworkLoop* loop, const NetworkWorkerEv
     }
     if (r->draining || r->published || r->stopping) return finish(owner, r);
     const u64 now = clock_monotonic_milliseconds();
-    return {now >= r->deadline ? 0u : static_cast<u32>(minimum<u64>(r->deadline - now, 1000)), false};
+    return {wait_milliseconds_until(now, r->deadline), false};
 }
 // The worker has exited, so a stream that started has drained and retired its buffers. The rest is wiped as far as
 // it can hold written bytes: a page that was never written is not made resident only to be cleared.

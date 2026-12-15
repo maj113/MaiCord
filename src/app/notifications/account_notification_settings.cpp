@@ -6,8 +6,7 @@ RestClientSubmitResult account_guild_settings_submit(RestClient* rest, const Use
     u8 target[kUserGuildSettingsMaximumTargetBytes];
     u8 body[kUserGuildSettingsMaximumBodyBytes];
     const auto written = user_guild_settings_write(*patch, {target, sizeof(target)}, {body, sizeof(body)});
-    if (!written.ok)
-        return {RestClientSubmitError::invalid_input};
+    if (!written.ok) return {RestClientSubmitError::invalid_input};
     return rest_client_submit(rest, {target, written.target_bytes},
                               {body, written.body_bytes},
                               {kUserGuildSettingsRouteId, 0, RestMethod::patch,
@@ -19,8 +18,7 @@ RestClientSubmitResult account_mentions_submit(RestClient* rest, const MentionsQ
                                                u64 request_id) noexcept {
     u8 target[kMentionsMaximumTargetBytes];
     const u32 bytes = write_mentions_target(*query, {target, sizeof(target)});
-    if (!bytes)
-        return {RestClientSubmitError::invalid_input};
+    if (!bytes) return {RestClientSubmitError::invalid_input};
     return rest_client_submit(rest, {target, bytes},
                               {},
                               {kMentionsRouteId, 0, RestMethod::get,
@@ -28,4 +26,4 @@ RestClientSubmitResult account_mentions_submit(RestClient* rest, const MentionsQ
                               request_id,
                               false);
 }
-} // namespace maicord
+}

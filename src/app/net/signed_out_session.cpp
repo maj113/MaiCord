@@ -2,6 +2,7 @@
 
 #include "maicord/app/account/account_profile.hpp"
 #include "maicord/app/net/file_persistence.hpp"
+#include "maicord/core/ascii.hpp"
 #include "maicord/core/data_path.hpp"
 #include "maicord/core/memory.hpp"
 #include "maicord/core/win32_kernel.hpp"
@@ -18,7 +19,6 @@ struct SignedOutSession {
     u32 fingerprint_bytes;
     // The login page's own requests went out (or were attempted) since the last sign-in.
     bool page_loaded;
-    // The add-account sign-in shows.
     bool add_account;
     char fingerprint[kRestUserFingerprintMaximumBytes];
 };
@@ -38,19 +38,12 @@ InstallationId g_installation;
 constexpr const wchar_t* kInstallationIdFile = L"accounts\\installation-id";
 
 bool installation_id_valid(Utf8View id) noexcept {
-    if (!id.data || !id.bytes || id.bytes > kRestUserInstallationMaximumBytes)
-        return false;
-    for (u32 i = 0; i < id.bytes; ++i)
-        if (id.data[i] < 0x21 || id.data[i] > 0x7E)
-            return false;
-    return true;
+    return ascii_graphic_string(id, kRestUserInstallationMaximumBytes, true);
 }
 
-} // namespace
-
-CookieJar* signed_out_cookies() noexcept {
-    return &g_signed_out.cookies;
 }
+
+CookieJar* signed_out_cookies() noexcept { return &g_signed_out.cookies; }
 
 u32 signed_out_fingerprint(Slice<char> output) noexcept {
     AcquireSRWLockShared(g_signed_out.lock.native());
@@ -73,8 +66,7 @@ bool signed_out_set_fingerprint(Utf8View fingerprint) noexcept {
 bool signed_out_claim_page_load() noexcept {
     AcquireSRWLockExclusive(g_signed_out.lock.native());
     const bool first = !g_signed_out.page_loaded && !g_signed_out.add_account;
-    if (first)
-        g_signed_out.page_loaded = true;
+    if (first) g_signed_out.page_loaded = true;
     ReleaseSRWLockExclusive(g_signed_out.lock.native());
     return first;
 }
@@ -104,12 +96,9 @@ void signed_out_signed_in(u64 profile_id) noexcept {
 bool signed_out_adopt_cookies(u64 profile_id, CookieJar* jar) noexcept {
     AcquireSRWLockExclusive(g_signed_out.lock.native());
     const bool adopt = jar && profile_id && g_signed_out.signed_in_profile == profile_id;
-    if (adopt)
-        g_signed_out.signed_in_profile = 0;
+    if (adopt) g_signed_out.signed_in_profile = 0;
     ReleaseSRWLockExclusive(g_signed_out.lock.native());
-    // The browser profile carries on: the signed-out page keeps its cookies too.
-    if (adopt)
-        cookie_jar_copy(jar, &g_signed_out.cookies);
+    if (adopt) cookie_jar_copy(jar, &g_signed_out.cookies);
     return adopt;
 }
 
@@ -137,8 +126,7 @@ u32 installation_id_copy(Slice<char> output) noexcept {
 }
 
 bool installation_id_adopt(Utf8View id) noexcept {
-    if (!installation_id_valid(id))
-        return false;
+    if (!installation_id_valid(id)) return false;
     AcquireSRWLockExclusive(g_installation.lock.native());
     const bool adopt = g_installation.bytes == 0;
     if (adopt) {
@@ -156,4 +144,4 @@ bool installation_id_adopt(Utf8View id) noexcept {
     return adopt;
 }
 
-} // namespace maicord
+}

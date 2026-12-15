@@ -3,9 +3,24 @@
 #include "../shell/state.hpp"
 #include "maicord/core/time.hpp"
 #include "maicord/core/log.hpp"
-
+#if defined(__ANDROID__)
+#include "../android/stay_connected.hpp"
+#endif
 
 namespace maicord::app_detail {
+#if defined(__ANDROID__)
+// The Android catalog leaves out the desktop rows (open at startup, start minimized, the tray, discord:// links): only
+// Stay connected comes here.
+bool application_desktop_settings_project(SettingBinding binding, UiSettingsControl* control) noexcept {
+    if (binding != SettingBinding::stay_connected) return false;
+    control->checked = application_android_stay_connected();
+    return true;
+}
+
+bool application_desktop_settings_activate(SettingBinding binding, bool checked) noexcept {
+    return binding == SettingBinding::stay_connected && application_android_stay_connected_set(checked);
+}
+#else
 namespace {
 struct Registered {
     u64 checked_ms;
@@ -16,8 +31,7 @@ struct Registered {
 // Refreshes the registry view at most once a second while settings render.
 void observe(bool force) noexcept {
     const u64 now = clock_monotonic_milliseconds();
-    if (!force && g_registered.known && now - g_registered.checked_ms < 1000)
-        return;
+    if (!force && g_registered.known && now - g_registered.checked_ms < 1000) return;
     wchar_t executable[1024];
     const auto path = application_desktop_registration_executable(executable, 1024);
     const auto s = desktop_registry_user_scope();
@@ -26,7 +40,7 @@ void observe(bool force) noexcept {
     g_registered.checked_ms = now;
     g_registered.known = true;
 }
-} // namespace
+}
 
 bool application_desktop_settings_project(SettingBinding binding, UiSettingsControl* control) noexcept {
     switch (binding) {
@@ -56,8 +70,7 @@ bool application_desktop_settings_project(SettingBinding binding, UiSettingsCont
         else if (g_registered.protocol == DesktopRegistration::other)
             control->description = utf8_literal("Another app opens discord:// links. Turn this on to use MaiCord.");
         return true;
-    default:
-        return false;
+    default: return false;
     }
 }
 
@@ -76,4 +89,5 @@ bool application_desktop_settings_activate(SettingBinding binding, bool checked)
     return saved;
 }
 
-} // namespace maicord::app_detail
+#endif
+}

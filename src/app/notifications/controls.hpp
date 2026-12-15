@@ -1,6 +1,7 @@
 #pragma once
 #include "maicord/app/net/rest_client.hpp"
 #include "maicord/ui/shell/popup_scene.hpp"
+#include "maicord/protocol/user/guild_settings.hpp"
 
 namespace maicord::app_detail {
 // Mute and notification-level controls for servers, categories, channels and
@@ -16,8 +17,15 @@ u32 application_notification_menu_items(u64 guild_id, u64 channel_id,
 constexpr bool application_notification_menu_action(u32 action) noexcept {
     return action >= kNotificationMenuActionFirst && action <= kNotificationMenuActionLast;
 }
-// Opens the follow-up menu at the current popup anchor or applies a choice.
 bool application_notification_menu_activate(u32 action) noexcept;
+#if defined(MAICORD_TOUCH_SHELL)
+// The touch Notification Settings page's (guild_page.hpp) reads and writes: a server's or a channel's own setting,
+// the level it notifies at (a server's effective level; a channel's own, or inherit), and a change, shown at once
+// and written in turn (a refused write shows the prior setting again).
+MessageNotificationSetting application_notification_controls_setting(u64 guild_id, u64 channel_id) noexcept;
+MessageNotificationLevel application_notification_controls_level(u64 guild_id, u64 channel_id) noexcept;
+bool application_notification_controls_write(const UserGuildSettingsPatch&) noexcept;
+#endif
 bool application_notification_controls_set_hide_muted(u64 guild_id, bool hide) noexcept;
 // Channel opt-in ("Show all channels" is its inverse) on a community server:
 // available once opt-in is on, a channel is opted in or onboarding is done.
@@ -38,4 +46,4 @@ bool application_notification_controls_pending(u64 now_ms) noexcept;
 bool application_notification_controls_submit(u64 request_id, u64 now_ms) noexcept;
 bool application_notification_controls_response(const RestClientResponse&, Utf8View) noexcept;
 void application_notification_controls_clear() noexcept;
-} // namespace maicord::app_detail
+}

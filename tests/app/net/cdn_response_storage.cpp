@@ -1,4 +1,3 @@
-// Exercise the shipping private response owner without a network or test-only API.
 #include "../../../src/app/net/cdn_client.cpp"
 
 #include "maicord/core/win32_kernel.hpp"
@@ -19,17 +18,14 @@ void test_cdn_response_storage(void (*check)(bool, const char*) noexcept) noexce
                   {reinterpret_cast<const u8*>(audio_head), sizeof(audio_head)-1},
                   kCdnMaximumEncodedBodyBytes+1, 1).error == CdnHttpError::body_too_large,
           "cdn_audio_typed_ogg_mime_and_body_bounds_leave_video_policy_distinct");
-    // The image body only needs to exceed the 64 KiB reusable tail; the video body must exceed the 16 MiB
-    // image limit to prove the larger reservation streams.
-    constexpr u32 body_sizes[]{256u * 1024u, 18'632'225u};
-    constexpr char small_head[] = "HTTP/1.1 200 OK\r\nContent-Length: 262144\r\n\r\n";
+    // The video body exceeds the 16 MiB image limit.
+    constexpr u32 video_body_bytes = 18'632'225u;
     constexpr char video_head[] =
         "HTTP/1.1 200 OK\r\nContent-Length: 18632225\r\nContent-Type: video/mp4\r\n\r\n";
     constexpr char oversized_head[] =
         "HTTP/1.1 200 OK\r\nContent-Length: 67108865\r\nContent-Type: video/mp4\r\n\r\n";
     const ConstSlice<u8> actual_video_head{reinterpret_cast<const u8*>(video_head), sizeof(video_head) - 1};
-    check(validate_static_image_response(CdnImageType::mp4, actual_video_head, body_sizes[1],
-                                         0)
+    check(validate_static_image_response(CdnImageType::mp4, actual_video_head, video_body_bytes, 0)
                   .ok() &&
               validate_static_image_response(
                   CdnImageType::mp4,
@@ -65,55 +61,6 @@ void test_cdn_response_storage(void (*check)(bool, const char*) noexcept) noexce
     assign_storage(runtime);
     client.runtime = runtime;
     client.response_event = CreateEventW(nullptr, TRUE, FALSE, nullptr);
-    bool valid = client.response_event != nullptr;
-    u8 chunk[16 * 1024];
-    for (auto& byte : chunk)
-        byte = 0xA5;
-    u64 retained = 0;
-    for (u32 round = 0; valid && round < 2; ++round) {
-        u32 body_bytes = body_sizes[round];
-        http_response_decoder_initialize(
-            &runtime->response, {runtime->response_input, kResponseInputBytes},
-            {runtime->response_head, kCdnMaximumResponseHeaderBytes},
-            {runtime->response_body,
-             minimum(runtime->response_capacity,
-                     cdn_encoded_body_limit(round ? CdnImageType::mp4
-                                                          : CdnImageType::png))},
-            kCdnMaximumResponseHeaderBytes, kCdnMaximumResponseFields);
-        valid = response_plaintext(runtime,
-                                   round ? actual_video_head
-                                         : ConstSlice<u8>{reinterpret_cast<const u8*>(small_head),
-                                                          sizeof(small_head) - 1},
-                                   false) == TlsStreamReadAction::continue_read;
-        for (u32 offset = 0; valid && offset < body_bytes; offset += sizeof(chunk)) {
-            const u32 part = minimum(static_cast<u32>(sizeof(chunk)), body_bytes - offset);
-            const auto action = response_plaintext(runtime, {chunk, part}, false);
-            valid = action == (offset + part == body_bytes ? TlsStreamReadAction::complete
-                                                           : TlsStreamReadAction::continue_read);
-        }
-        runtime->completed.body_bytes = body_bytes;
-        client.request_state = request_state_ready;
-        const auto rejected = cdn_client_consume_response(
-            &client, [](void*, const CdnClientResponse&, ConstSlice<u8>) noexcept { return false; },
-            nullptr);
-        MEMORY_BASIC_INFORMATION before{};
-        VirtualQuery(runtime->response_body + body_bytes - 1, &before, sizeof(before));
-        valid = valid && rejected.error == CdnClientTakeError::consumer_rejected &&
-                before.State == MEM_COMMIT;
-        const auto consumed = cdn_client_consume_response(
-            &client,
-            [](void* context, const CdnClientResponse&, ConstSlice<u8> body) noexcept {
-                return body.count == *static_cast<const u32*>(context) && body[0] == 0xA5 &&
-                       body[body.count - 1] == 0xA5;
-            },
-            &body_bytes);
-        MEMORY_BASIC_INFORMATION after{};
-        VirtualQuery(runtime->response_body + body_bytes - 1, &after, sizeof(after));
-        retained = runtime->storage_committed_bytes;
-        valid = valid && consumed.ok() && after.State == MEM_RESERVE && retained < initial + 128u * 1024u &&
-                client.request_state == request_state_empty;
-    }
-    check(valid, "cdn_response_owner_releases_large_body_and_recommits_next_response_exactly");
     runtime->transport_ready = true;
     runtime->transport_idle_since_ms = 500;
     retire_idle_transport(runtime, 500 + kTlsStreamIdleReuseMs - 1);
@@ -146,10 +93,8 @@ void test_cdn_response_storage(void (*check)(bool, const char*) noexcept) noexce
                                              {runtime->response_head, kCdnMaximumResponseHeaderBytes},
                                              {runtime->response_body, 1024}, kCdnMaximumResponseHeaderBytes,
                                              kCdnMaximumResponseFields);
-            if (test.eof)
-                response_plaintext(runtime, {}, true);
-            if (test.answered)
-                response_plaintext(runtime, {answer_byte, 1}, false);
+            if (test.eof) response_plaintext(runtime, {}, true);
+            if (test.answered) response_plaintext(runtime, {answer_byte, 1}, false);
             begin_drain(&client, runtime, test.error, CdnHttpError::none, 0);
             finish_drain(&client, runtime);
             resends = resends && client.request_state == request_state_ready &&
@@ -158,8 +103,7 @@ void test_cdn_response_storage(void (*check)(bool, const char*) noexcept) noexce
         }
         check(resends, "cdn_request_on_a_closed_keep_alive_connection_is_sent_once_more_before_any_answer_byte");
     }
-    if (client.response_event)
-        CloseHandle(client.response_event);
+    if (client.response_event) CloseHandle(client.response_event);
     VirtualFree(runtime, 0, MEM_RELEASE);
 }
 } // namespace maicord

@@ -27,35 +27,30 @@ constexpr u32 kPixel50 = 0x50, kVertex50 = 0x10050;
 
 bool tag(const u8* p, const char* ascii) noexcept { return bytes_equal(p, ascii, 4); }
 
-// ---- DXBC: a container with one shader chunk; its version token, or 0 when the container is not sound ------
+// A DXBC container with one shader chunk: its version token, or 0 when the container is not sound.
 u32 bytecode_version(ConstSlice<u8> code) noexcept {
     const u8* p = code.data;
-    if (code.count < 32 || !tag(p, "DXBC") || byte_load_le32(p + 24) != code.count)
-        return 0;
+    if (code.count < 32 || !tag(p, "DXBC") || byte_load_le32(p + 24) != code.count) return 0;
     const u32 chunks = byte_load_le32(p + 28);
-    if (!chunks || chunks > 64 || 32 + chunks * 4 > code.count)
-        return 0;
+    if (!chunks || chunks > 64 || 32 + chunks * 4 > code.count) return 0;
     u32 version = 0;
     for (u32 i = 0; i < chunks; ++i) {
         const u32 at = byte_load_le32(p + 32 + i * 4);
         if (at < 32 + chunks * 4 || at > code.count - 8 || (at & 3) || byte_load_le32(p + at + 4) > code.count - at - 8)
             return 0;
         if (tag(p + at, "SHEX") || tag(p + at, "SHDR")) {
-            if (version || byte_load_le32(p + at + 4) < 4 || !byte_load_le32(p + at + 8))
-                return 0;
+            if (version || byte_load_le32(p + at + 4) < 4 || !byte_load_le32(p + at + 8)) return 0;
             version = byte_load_le32(p + at + 8);
         }
     }
     return version;
 }
 
-// ---- Text -------------------------------------------------------------------------------------------------
 // No controls, bidi controls or zero-width characters (the catalog's text rule).
 bool text_clean(const char* s, u32 n) noexcept {
     for (u32 i = 0; i < n; ++i) {
         const u8 c = static_cast<u8>(s[i]);
-        if (c < 0x20 || c == 0x7f)
-            return false;
+        if (c < 0x20 || c == 0x7f) return false;
         if (c == 0xe2 && i + 2 < n) {
             const u8 b = static_cast<u8>(s[i + 1]), d = static_cast<u8>(s[i + 2]);
             if ((b == 0x80 && ((d >= 0x8b && d <= 0x8f) || (d >= 0xaa && d <= 0xae))) || (b == 0x81 && d >= 0xa0 && d <= 0xa9))
@@ -71,8 +66,7 @@ bool text_clean(const char* s, u32 n) noexcept {
 
 bool in_set(char c, const char* set) noexcept {
     for (; *set; ++set)
-        if (c == *set)
-            return true;
+        if (c == *set) return true;
     return false;
 }
 bool charset(const char* s, bool upper, const char* extra) noexcept {
@@ -89,8 +83,7 @@ bool charset(const char* s, bool upper, const char* extra) noexcept {
 u32 name_index(const JsonString& name, const char* names) noexcept {
     u32 index = 0;
     for (NameList list{names}; list; list.next(), ++index)
-        if (json_string_equals_ascii(name, list.name()))
-            break;
+        if (json_string_equals_ascii(name, list.name())) break;
     return index;
 }
 // The position of a string value among packed names; 0xff when the value is not a string.
@@ -107,7 +100,6 @@ struct Parse {
     u32 seen;
     u32 row, lane, scalars, colours, choice_knobs;
     u32 interface_version;
-    // The members seen of the knob, target or pass being read.
     u32 knob_seen;
     JsonValue minimum, maximum, fallback, choices, type_value;
     McfxKnob knob;
@@ -125,8 +117,7 @@ struct Parse {
 // Decodes a string value into `out` (NUL-terminated), 1..capacity bytes, clean text.
 bool text_value(Parse& p, JsonValue value, char* out, u32 capacity) noexcept {
     JsonString s{};
-    if (!json_value_as_string(value, &s))
-        return p.fail(value.source_offset);
+    if (!json_value_as_string(value, &s)) return p.fail(value.source_offset);
     const auto decoded = json_string_decode_utf8(s, {out, capacity});
     if (!decoded.ok() || !decoded.bytes || !text_clean(out, decoded.bytes))
         return p.fail(value.source_offset);
@@ -135,41 +126,16 @@ bool text_value(Parse& p, JsonValue value, char* out, u32 capacity) noexcept {
 }
 
 bool number_value(Parse& p, JsonValue value, float* out) noexcept {
-    if (value.kind != JsonValueKind::number || value.source.bytes > 40)
+    JsonDecimal decimal{};
+    if (value.source.bytes > 40 || !json_value_to_decimal(value, 400, &decimal))
         return p.fail(value.source_offset);
-    const char* t = value.source.data;
-    u32 i = 0;
-    const bool negative = t[0] == '-';
-    i += negative;
-    double mantissa = 0;
-    i32 scale = 0;
-    bool fraction = false;
-    for (; i < value.source.bytes && t[i] != 'e' && t[i] != 'E'; ++i) {
-        if (t[i] == '.') {
-            fraction = true;
-            continue;
-        }
-        mantissa = mantissa * 10 + (t[i] - '0');
-        scale -= fraction;
-    }
-    if (i < value.source.bytes) {
-        ++i;
-        const bool minus = t[i] == '-';
-        i += (t[i] == '-' || t[i] == '+');
-        i32 e = 0;
-        for (; i < value.source.bytes; ++i)
-            e = minimum(e * 10 + (t[i] - '0'), 400);
-        scale += minus ? -e : e;
-    }
-    if (scale > 8 || scale < -40)
-        return p.fail(value.source_offset);
-    for (; scale > 0; --scale)
-        mantissa *= 10;
-    for (; scale < 0; ++scale)
-        mantissa /= 10;
-    const float result = static_cast<float>(negative ? -mantissa : mantissa);
-    if (!is_finite(result) || result > 1e6f || result < -1e6f)
-        return p.fail(value.source_offset);
+    double mantissa = decimal.mantissa;
+    i32 scale = decimal.exponent;
+    if (scale > 8 || scale < -40) return p.fail(value.source_offset);
+    for (; scale > 0; --scale) mantissa *= 10;
+    for (; scale < 0; ++scale) mantissa /= 10;
+    const float result = static_cast<float>(decimal.negative ? -mantissa : mantissa);
+    if (!is_finite(result) || result > 1e6f || result < -1e6f) return p.fail(value.source_offset);
     *out = result;
     return true;
 }
@@ -183,15 +149,12 @@ bool hex_color(Parse& p, JsonValue value, u32* rgb) noexcept {
     return true;
 }
 
-// ---- Knobs ------------------------------------------------------------------------------------------------
 enum KnobMember : u32 { k_id, k_type, k_label, k_min, k_max, k_default, k_choices, k_hint, k_percent };
 
 bool choice_entry(void* context, u32 index, JsonValue value) noexcept {
     auto& p = *static_cast<Parse*>(context);
-    if (index >= kMcfxChoiceMaximum)
-        return p.fail(value.source_offset);
-    if (!text_value(p, value, p.out->choices[p.choice_knobs][index], kMcfxChoiceBytes))
-        return false;
+    if (index >= kMcfxChoiceMaximum) return p.fail(value.source_offset);
+    if (!text_value(p, value, p.out->choices[p.choice_knobs][index], kMcfxChoiceBytes)) return false;
     ++p.knob.choice_count;
     return true;
 }
@@ -199,8 +162,7 @@ bool choice_entry(void* context, u32 index, JsonValue value) noexcept {
 bool knob_member(void* context, JsonString name, JsonValue value) noexcept {
     auto& p = *static_cast<Parse*>(context);
     const u32 id = name_index(name, "id\0type\0label\0min\0max\0default\0choices\0hint\0percent\0");
-    if (id == 9 || (p.knob_seen & 1u << id))
-        return p.fail(name.source_offset);
+    if (id == 9 || (p.knob_seen & 1u << id)) return p.fail(name.source_offset);
     p.knob_seen |= 1u << id;
     auto& k = p.knob;
     switch (id) {
@@ -223,11 +185,9 @@ bool knob_member(void* context, JsonString name, JsonValue value) noexcept {
 bool finish_knob(Parse& p, u32 at) noexcept {
     auto& k = p.knob;
     JsonString type{};
-    if (!(p.knob_seen & 1u << k_type) || !json_value_as_string(p.type_value, &type))
-        return p.fail(at);
+    if (!(p.knob_seen & 1u << k_type) || !json_value_as_string(p.type_value, &type)) return p.fail(at);
     const u32 t = name_index(type, "float\0int\0toggle\0color\0choice\0");
-    if (t == 5)
-        return p.fail(at);
+    if (t == 5) return p.fail(at);
     k.type = static_cast<McfxKnobType>(t);
     constexpr u32 base = 1u << k_id | 1u << k_type | 1u << k_label | 1u << k_default;
     const u32 need = t <= 1 ? base | 1u << k_min | 1u << k_max : t == 4 ? base | 1u << k_choices : base;
@@ -240,21 +200,18 @@ bool finish_knob(Parse& p, u32 at) noexcept {
             return p.fail(at);
     } else if (t == 2) {
         bool on{};
-        if (!json_value_to_bool(p.fallback, &on))
-            return p.fail(at);
+        if (!json_value_to_bool(p.fallback, &on)) return p.fail(at);
         k.minimum = 0;
         k.maximum = 1;
         k.fallback = on;
     } else if (t == 3) {
-        if (!hex_color(p, p.fallback, &k.rgb))
-            return false;
+        if (!hex_color(p, p.fallback, &k.rgb)) return false;
     } else {
         if (p.choices.kind != JsonValueKind::array || p.choice_knobs == kMcfxChoiceKnobMaximum ||
             !p.read(json_visit_indexed_array(p.document, p.choices, kDepth, choice_entry, &p)) || k.choice_count < 2)
             return p.failed ? false : p.fail(at);
         u64 index{};
-        if (!json_value_to_u64(p.fallback, &index) || index >= k.choice_count)
-            return p.fail(at);
+        if (!json_value_to_u64(p.fallback, &index) || index >= k.choice_count) return p.fail(at);
         k.choice_index = static_cast<u8>(p.choice_knobs++);
         k.minimum = 0;
         k.maximum = static_cast<float>(k.choice_count - 1);
@@ -262,25 +219,21 @@ bool finish_knob(Parse& p, u32 at) noexcept {
     }
     // Layout: scalars pack four to a row in declaration order; a colour takes the next row's .rgb.
     if (t == 3) {
-        if (p.lane)
-            ++p.row, p.lane = 0;
+        if (p.lane) ++p.row, p.lane = 0;
         k.slot = static_cast<u8>(p.row * 4);
         ++p.row;
         ++p.colours;
     } else {
         k.slot = static_cast<u8>(p.row * 4 + p.lane);
-        if (++p.lane == 4)
-            ++p.row, p.lane = 0;
+        if (++p.lane == 4) ++p.row, p.lane = 0;
         p.scalars += t != 4;
     }
-    if (p.row + (p.lane != 0) > kEffectKnobRows || p.scalars > 16 || p.colours > 4)
-        return p.fail(at);
+    if (p.row + (p.lane != 0) > kEffectKnobRows || p.scalars > 16 || p.colours > 4) return p.fail(at);
     auto& list = *p.out;
     // The terminator is compared too, so equal bytes are equal ids.
     const u32 id_bytes = c_string_length(k.id) + 1;
     for (u32 i = 0; i < list.knob_count; ++i)
-        if (bytes_equal(list.knobs[i].id, k.id, id_bytes))
-            return p.fail(at);
+        if (bytes_equal(list.knobs[i].id, k.id, id_bytes)) return p.fail(at);
     list.knobs[list.knob_count++] = k;
     return true;
 }
@@ -295,7 +248,6 @@ bool knob_entry(void* context, u32 index, JsonValue value) noexcept {
            finish_knob(p, value.source_offset);
 }
 
-// ---- Manifest members -------------------------------------------------------------------------------------
 bool author_member(void* context, JsonString name, JsonValue value) noexcept {
     auto& p = *static_cast<Parse*>(context);
     char text[kMcfxCreditNameBytes + 1];
@@ -305,10 +257,8 @@ bool author_member(void* context, JsonString name, JsonValue value) noexcept {
         p.seen |= 0x10000;
         auto& out = *p.out;
         const u32 have = c_string_length(out.authors), add = c_string_length(text), sep = have ? 2 : 0;
-        if (have + sep + add > kMcfxAuthorsBytes)
-            return p.fail(value.source_offset);
-        if (sep)
-            copy_bytes(out.authors + have, ", ", 2);
+        if (have + sep + add > kMcfxAuthorsBytes) return p.fail(value.source_offset);
+        if (sep) copy_bytes(out.authors + have, ", ", 2);
         copy_bytes(out.authors + have + sep, text, add + 1);
         return true;
     }
@@ -323,8 +273,7 @@ bool author_member(void* context, JsonString name, JsonValue value) noexcept {
 }
 bool author_entry(void* context, u32 index, JsonValue value) noexcept {
     auto& p = *static_cast<Parse*>(context);
-    if (index >= 4 || value.kind != JsonValueKind::object)
-        return p.fail(value.source_offset);
+    if (index >= 4 || value.kind != JsonValueKind::object) return p.fail(value.source_offset);
     p.seen &= ~0x30000u;
     return p.read(json_visit_indexed_object(p.document, value, kDepth, author_member, &p)) && (p.seen & 0x10000
                                                                                                ? true
@@ -337,8 +286,7 @@ bool credit_member(void* context, JsonString name, JsonValue value) noexcept {
     if (json_string_equals_ascii(name, utf8_literal("url"))) bit = 1;
     else if (json_string_equals_ascii(name, utf8_literal("author"))) bit = 2;
     else if (json_string_equals_ascii(name, utf8_literal("license"))) bit = 4;
-    if (!bit || (p.seen & bit << 20))
-        return p.fail(name.source_offset);
+    if (!bit || (p.seen & bit << 20)) return p.fail(name.source_offset);
     p.seen |= bit << 20;
     if (bit == 1)
         return text_value(p, value, c.url, kMcfxCreditUrlBytes) && bytes_equal(c.url, "https://", 8) ? true : p.fail(value.source_offset);
@@ -348,8 +296,7 @@ bool use_entry(void* context, u32 index, JsonValue value) noexcept {
     auto& p = *static_cast<Parse*>(context);
     const u32 i = value_index(value, "noise\0glyphs\0blue_noise\0pointer\0texture0\0texture1\0clock\0appearance\0"
                                      "texture2\0texture3\0");
-    if (index >= 10 || i >= 10 || (p.out->uses & 1u << i))
-        return p.fail(value.source_offset);
+    if (index >= 10 || i >= 10 || (p.out->uses & 1u << i)) return p.fail(value.source_offset);
     p.out->uses |= 1u << i; // EffectUse's bits are 1 << index in this order
     return true;
 }
@@ -357,7 +304,6 @@ static_assert(effect_use_noise == 1 && effect_use_glyphs == 2 && effect_use_blue
               effect_use_texture0 == 16 && effect_use_texture1 == 32 && effect_use_clock == 64 &&
               effect_use_appearance == 128 && effect_use_texture2 == 256 && effect_use_texture3 == 512);
 
-// ---- Pass graph (interface 3) -----------------------------------------------------------------------------
 // "targets": [{"format": "rgba8|rgba16f|rgba32f", "size": [w, h] | "scale": percent, "persistent": bool}]
 // "passes": [{"ps": i, "vs": i, "grid": [w, h] | "quads": n, "target": i, "inputs": [i, ...],
 //             "blend": "opaque|alpha|add|premultiplied", "clear": bool}]; no "target": the output.
@@ -365,8 +311,7 @@ static_assert(effect_use_noise == 1 && effect_use_glyphs == 2 && effect_use_blue
 bool number_entry(void* context, u32 index, JsonValue value) noexcept {
     auto& p = *static_cast<Parse*>(context);
     u64 v{};
-    if (index >= 4 || !json_value_to_u64(value, &v) || v > 0xffff)
-        return p.fail(value.source_offset);
+    if (index >= 4 || !json_value_to_u64(value, &v) || v > 0xffff) return p.fail(value.source_offset);
     p.numbers[index] = static_cast<u16>(v);
     p.number_count = index + 1;
     return true;
@@ -381,8 +326,7 @@ bool target_member(void* context, JsonString name, JsonValue value) noexcept {
     auto& p = *static_cast<Parse*>(context);
     auto& t = p.out->graph.targets[p.out->graph.target_count];
     const u32 id = name_index(name, "format\0size\0scale\0persistent\0");
-    if (id == 4 || (p.knob_seen & 1u << id))
-        return p.fail(name.source_offset);
+    if (id == 4 || (p.knob_seen & 1u << id)) return p.fail(name.source_offset);
     p.knob_seen |= 1u << id;
     bool ok;
     if (id == 0) {
@@ -411,12 +355,10 @@ bool target_entry(void* context, u32 index, JsonValue value) noexcept {
     if (index >= kEffectGraphTargets || value.kind != JsonValueKind::object)
         return p.fail(value.source_offset);
     p.knob_seen = 0;
-    if (!p.read(json_visit_indexed_object(p.document, value, kDepth, target_member, &p)))
-        return false;
+    if (!p.read(json_visit_indexed_object(p.document, value, kDepth, target_member, &p))) return false;
     // A format, and a size or a scale.
     const u32 extent = p.knob_seen & 6;
-    if (!(p.knob_seen & 1) || (extent != 2 && extent != 4))
-        return p.fail(value.source_offset);
+    if (!(p.knob_seen & 1) || (extent != 2 && extent != 4)) return p.fail(value.source_offset);
     ++p.out->graph.target_count;
     return true;
 }
@@ -426,8 +368,7 @@ bool pass_member(void* context, JsonString name, JsonValue value) noexcept {
     auto& p = *static_cast<Parse*>(context);
     auto& q = p.out->graph.passes[p.out->graph.pass_count];
     const u32 id = name_index(name, "vs\0ps\0grid\0quads\0target\0inputs\0blend\0clear\0");
-    if (id == 8 || (p.knob_seen & 1u << id))
-        return p.fail(name.source_offset);
+    if (id == 8 || (p.knob_seen & 1u << id)) return p.fail(name.source_offset);
     p.knob_seen |= 1u << id;
     bool ok;
     if (id == q_blend) {
@@ -437,8 +378,7 @@ bool pass_member(void* context, JsonString name, JsonValue value) noexcept {
     } else if (id == q_clear) {
         ok = json_value_to_bool(value, &q.clear);
     } else {
-        if (!numbers_value(p, value))
-            return false;
+        if (!numbers_value(p, value)) return false;
         const u32 a = p.numbers[0], b = p.numbers[1], n = p.number_count;
         ok = (value.kind == JsonValueKind::array) == (id == q_grid || id == q_inputs);
         switch (id) {
@@ -477,10 +417,8 @@ bool pass_entry(void* context, u32 index, JsonValue value) noexcept {
         return p.fail(value.source_offset);
     p.knob_seen = 0;
     p.out->graph.passes[index].target = kEffectGraphOutput;
-    if (!p.read(json_visit_indexed_object(p.document, value, kDepth, pass_member, &p)))
-        return false;
-    if (!(p.knob_seen & 1u << q_ps))
-        return p.fail(value.source_offset);
+    if (!p.read(json_visit_indexed_object(p.document, value, kDepth, pass_member, &p))) return false;
+    if (!(p.knob_seen & 1u << q_ps)) return p.fail(value.source_offset);
     ++p.out->graph.pass_count;
     return true;
 }
@@ -512,8 +450,7 @@ McfxError graph_check(McfxPackage& package) noexcept {
         used |= 1u << q.pixel | 1u << q.vertex;
         vertex |= q.vertex ? 1u << q.vertex : 0u;
     }
-    if (!output || used != (1u << g.shader_count) - 1)
-        return McfxError::manifest;
+    if (!output || used != (1u << g.shader_count) - 1) return McfxError::manifest;
     g.vertex_shaders = static_cast<u16>(vertex);
     for (u32 i = 0; i < g.shader_count; ++i)
         if (bytecode_version(package.shaders[i]) != (vertex >> i & 1 ? kVertex50 : kPixel50))
@@ -533,8 +470,7 @@ bool root_member(void* context, JsonString name, JsonValue value) noexcept {
     auto& out = *p.out;
     const u32 id = name_index(name, "interface\0slug\0name\0version\0authors\0license\0derived_from\0blend\0uses\0resolution\0"
                                     "fps\0knobs\0targets\0passes\0");
-    if (id == 14 || (p.seen & 1u << id))
-        return p.fail(name.source_offset);
+    if (id == 14 || (p.seen & 1u << id)) return p.fail(name.source_offset);
     p.seen |= 1u << id;
     switch (id) {
     case r_interface: {
@@ -579,8 +515,7 @@ bool root_member(void* context, JsonString name, JsonValue value) noexcept {
                    : p.failed ? false : p.fail(value.source_offset);
     case r_blend: {
         const u32 i = value_index(value, "normal\0screen\0add\0");
-        if (i >= 3)
-            return p.fail(value.source_offset);
+        if (i >= 3) return p.fail(value.source_offset);
         out.blend = static_cast<EffectBlend>(i);
         return true;
     }
@@ -591,8 +526,7 @@ bool root_member(void* context, JsonString name, JsonValue value) noexcept {
         u64 v{};
         const bool resolution = id == r_resolution;
         const u8* table = resolution ? kEffectResolutionPercent : kEffectFramesPerSecond;
-        if (!json_value_to_u64(value, &v))
-            return p.fail(value.source_offset);
+        if (!json_value_to_u64(value, &v)) return p.fail(value.source_offset);
         for (u32 i = 0; i < 5; ++i)
             if (table[i] == v) {
                 (resolution ? out.requested_resolution : out.requested_frame_rate) = static_cast<u8>(i + 1);
@@ -608,25 +542,20 @@ bool root_member(void* context, JsonString name, JsonValue value) noexcept {
 McfxResult manifest_parse(ConstSlice<u8> text, McfxWorkspace* w) noexcept {
     const Utf8View input{reinterpret_cast<const char*>(text.data), text.count};
     const auto scanned = json_scan_structurals_avx1(input, {w->structurals, kMcfxManifestMaximumBytes});
-    if (!scanned.ok())
-        return {McfxError::manifest, scanned.error_offset};
+    if (!scanned.ok()) return {McfxError::manifest, scanned.error_offset};
     Parse p{};
     p.document = {input, {w->structurals, scanned.count}};
     p.out = &w->package;
     const auto read = json_visit_root_object(input, p.document.structurals, kDepth, root_member, &p);
-    if (!read.ok())
-        return {McfxError::manifest, p.failed ? p.offset : read.error_offset};
-    if ((p.seen & kRootRequired) != kRootRequired)
-        return {McfxError::manifest, 0};
+    if (!read.ok()) return {McfxError::manifest, p.failed ? p.offset : read.error_offset};
+    if ((p.seen & kRootRequired) != kRootRequired) return {McfxError::manifest, 0};
     // The ambient inputs are interface 2 names: a package that declares them says so, so older clients refuse it.
-    if ((w->package.uses & kEffectAmbientUses) && p.interface_version < 2)
-        return {McfxError::manifest, 0};
+    if ((w->package.uses & kEffectAmbientUses) && p.interface_version < 2) return {McfxError::manifest, 0};
     w->package.interface_version = static_cast<u8>(p.interface_version);
     w->package.rows = static_cast<u8>(p.row + (p.lane != 0));
     return {};
 }
 
-// ---- PNG --------------------------------------------------------------------------------------------------
 bool png_header(const ConstSlice<u8>& png, u32* width, u32* height, u32* depth, u32* colour) noexcept {
     static constexpr u8 signature[8]{0x89, 'P', 'N', 'G', 0x0d, 0x0a, 0x1a, 0x0a};
     if (png.count < 33 || !bytes_equal(png.data, signature, 8) || byte_load_be32(png.data + 8) != 13 || !tag(png.data + 12, "IHDR"))
@@ -638,7 +567,7 @@ bool png_header(const ConstSlice<u8>& png, u32* width, u32* height, u32* depth, 
     return *width && *height;
 }
 
-// ---- GLSL (interface 4): u16 count, u16 0, then one entry per shader (glsl_shader.hpp) ---------------------
+// GLSL (interface 4): u16 count, u16 0, then one entry per shader (glsl_shader.hpp).
 // True when the section holds exactly `shaders` well-formed entries, each of the stage its use needs (the graph's
 // vertex shaders by bit, the others pixel); `entries` get their slices.
 bool glsl_section(ConstSlice<u8> section, const EffectGraph& graph, u32 shaders, ConstSlice<u8>* entries) noexcept {
@@ -647,11 +576,9 @@ bool glsl_section(ConstSlice<u8> section, const EffectGraph& graph, u32 shaders,
         return false;
     u32 at = 4;
     for (u32 i = 0; i < shaders; ++i) {
-        if (section.count - at < kGlslEntryHeaderBytes)
-            return false;
+        if (section.count - at < kGlslEntryHeaderBytes) return false;
         const u32 bytes = glsl_u32(section.data + at);
-        if (bytes > section.count - at)
-            return false;
+        if (bytes > section.count - at) return false;
         const ConstSlice<u8> entry{section.data + at, bytes};
         GlslEntry parsed{};
         if (!glsl_entry_parse(entry, &parsed) || parsed.stage != (graph.vertex_shaders >> i & 1 ? kGlslStageVertex : kGlslStagePixel))
@@ -662,11 +589,10 @@ bool glsl_section(ConstSlice<u8> section, const EffectGraph& graph, u32 shaders,
     return at == section.count;
 }
 
-} // namespace
+}
 
 bool mcfx_float_texture(ConstSlice<u8> texture, u32* width, u32* height) noexcept {
-    if (texture.count < 8 || !tag(texture.data, "MCFT"))
-        return false;
+    if (texture.count < 8 || !tag(texture.data, "MCFT")) return false;
     *width = texture.data[4] | texture.data[5] << 8;
     *height = texture.data[6] | texture.data[7] << 8;
     return true;
@@ -674,18 +600,15 @@ bool mcfx_float_texture(ConstSlice<u8> texture, u32* width, u32* height) noexcep
 
 McfxResult mcfx_parse(ConstSlice<u8> file, McfxWorkspace* w) noexcept {
     clear_bytes(&w->package, sizeof(w->package));
-    if (file.count > kMcfxMaximumBytes)
-        return {McfxError::oversize, 0};
-    if (file.count < kHeaderBytes)
-        return {McfxError::truncated, 0};
+    if (file.count > kMcfxMaximumBytes) return {McfxError::oversize, 0};
+    if (file.count < kHeaderBytes) return {McfxError::truncated, 0};
     const u8* f = file.data;
     const u32 count = f[6] | f[7] << 8;
     if (!tag(f, "MCFX") || (f[4] | f[5] << 8) != 1 || !count || count > kSectionCount || byte_load_le32(f + 8) != file.count ||
         byte_load_le32(f + 12) != 0)
         return {McfxError::header, 0};
     const u32 table_end = kHeaderBytes + count * kEntryBytes;
-    if (file.count < table_end)
-        return {McfxError::truncated, kHeaderBytes};
+    if (file.count < table_end) return {McfxError::truncated, kHeaderBytes};
     ConstSlice<u8> part[kSectionCount]{};
     u32 at = table_end, previous = 0;
     for (u32 i = 0; i < count; ++i) {
@@ -695,18 +618,14 @@ McfxResult mcfx_parse(ConstSlice<u8> file, McfxWorkspace* w) noexcept {
             return {McfxError::section, kHeaderBytes + i * kEntryBytes};
         if (bytes > kSectionCap[type - 1] || !bytes)
             return {McfxError::oversize, kHeaderBytes + i * kEntryBytes};
-        if (offset != at)
-            return {McfxError::section, kHeaderBytes + i * kEntryBytes + 4};
-        if (bytes > file.count - at)
-            return {McfxError::truncated, offset};
+        if (offset != at) return {McfxError::section, kHeaderBytes + i * kEntryBytes + 4};
+        if (bytes > file.count - at) return {McfxError::truncated, offset};
         part[type - 1] = {f + offset, bytes};
         at += bytes;
         previous = type;
     }
-    if (at != file.count)
-        return {McfxError::section, at};
-    if (!part[0].data || !part[1].data)
-        return {McfxError::section, 0};
+    if (at != file.count) return {McfxError::section, at};
+    if (!part[0].data || !part[1].data) return {McfxError::section, 0};
     // Shader 0 is the DXBC section's pixel shader; SHADERS holds a graph's others, whole containers back to back.
     auto& package = w->package;
     const ConstSlice<u8> more = part[8];
@@ -719,16 +638,13 @@ McfxResult mcfx_parse(ConstSlice<u8> file, McfxWorkspace* w) noexcept {
         package.shaders[shaders] = {more.data + offset, bytes};
     }
     package.graph.shader_count = static_cast<u8>(shaders);
-    if (bytecode_version(part[1]) != kPixel50)
-        return {McfxError::bytecode, 0};
+    if (bytecode_version(part[1]) != kPixel50) return {McfxError::bytecode, 0};
     for (u32 i = 1; i < shaders; ++i)
-        if (!bytecode_version(package.shaders[i]))
-            return {McfxError::bytecode, i};
+        if (!bytecode_version(package.shaders[i])) return {McfxError::bytecode, i};
     bool data = false;
     for (u32 i = 0; i < kEffectTextureCount; ++i) {
         const ConstSlice<u8> texture = part[kTexturePart[i]];
-        if (!texture.data)
-            continue;
+        if (!texture.data) continue;
         u32 width{}, height{}, depth = 8, colour = 2;
         const bool floats = mcfx_float_texture(texture, &width, &height);
         data = data || floats;
@@ -743,8 +659,7 @@ McfxResult mcfx_parse(ConstSlice<u8> file, McfxWorkspace* w) noexcept {
             return {McfxError::preview, 0};
     }
     const auto manifest = manifest_parse(part[0], w);
-    if (!manifest.ok())
-        return manifest;
+    if (!manifest.ok()) return manifest;
     // The texture inputs and sections go together; the graph, TEXTURE2/3 and float data need interface 3.
     for (u32 i = 0; i < kEffectTextureCount; ++i)
         if (!!(package.uses & kTextureUse[i]) != !!part[kTexturePart[i]].data)
@@ -754,24 +669,18 @@ McfxResult mcfx_parse(ConstSlice<u8> file, McfxWorkspace* w) noexcept {
         return {McfxError::manifest, 0};
     if (graph) {
         const McfxError error = graph_check(package);
-        if (error != McfxError::none)
-            return {error, 0};
+        if (error != McfxError::none) return {error, 0};
     }
-    // Interface 4 is the GLSL section: a package has both or neither. Direct3D 11 checks its container and ignores
-    // it; a Linux client runs the GLSL entries where Windows runs the DXBC.
+    // Interface 4 is the GLSL section: a package has both or neither.
     ConstSlice<u8> glsl[kEffectGraphShaders]{};
-    if (!!part[9].data != (package.interface_version >= 4))
-        return {McfxError::manifest, 0};
+    if (!!part[9].data != (package.interface_version >= 4)) return {McfxError::manifest, 0};
     if (part[9].data && !glsl_section(part[9], package.graph, shaders, glsl))
         return {McfxError::bytecode, 0};
 #if !defined(_WIN32)
-    if (!part[9].data)
-        return {McfxError::payload, 0};
-    for (u32 i = 0; i < shaders; ++i)
-        package.shaders[i] = glsl[i];
+    if (!part[9].data) return {McfxError::payload, 0};
+    for (u32 i = 0; i < shaders; ++i) package.shaders[i] = glsl[i];
 #endif
-    for (u32 i = 0; i < kEffectTextureCount; ++i)
-        package.texture[i] = part[kTexturePart[i]];
+    for (u32 i = 0; i < kEffectTextureCount; ++i) package.texture[i] = part[kTexturePart[i]];
     package.source = part[4];
     package.preview = part[5];
     package.file_bytes = file.count;
@@ -779,8 +688,7 @@ McfxResult mcfx_parse(ConstSlice<u8> file, McfxWorkspace* w) noexcept {
 }
 
 bool mcfx_knob_value_valid(const McfxKnob& knob, const McfxKnobValue& value) noexcept {
-    if (knob.type == McfxKnobType::color)
-        return value.rgb <= 0xffffffu;
+    if (knob.type == McfxKnobType::color) return value.rgb <= 0xffffffu;
     return is_finite(value.number) && value.number >= knob.minimum && value.number <= knob.maximum &&
            (knob.type == McfxKnobType::number || whole(value.number));
 }
@@ -816,8 +724,7 @@ bool mcfx_knob_glide(const McfxPackage& package, const float (&target)[kEffectKn
     bool moving = false;
     for (u32 i = 0; i < package.knob_count; ++i) {
         const McfxKnob& k = package.knobs[i];
-        if (k.type != McfxKnobType::number && k.type != McfxKnobType::color)
-            continue;
+        if (k.type != McfxKnobType::number && k.type != McfxKnobType::color) continue;
         const bool color = k.type == McfxKnobType::color;
         const float settle = color ? 1.f / 1024 : (k.maximum - k.minimum) * .001f;
         for (u32 lane = k.slot; lane < k.slot + (color ? 3u : 1u); ++lane) {
@@ -832,9 +739,8 @@ bool mcfx_knob_glide(const McfxPackage& package, const float (&target)[kEffectKn
         }
     }
     for (u32 lane = 0; lane < kEffectKnobRows * 4; ++lane)
-        if (!(gliding >> lane & 1))
-            at[lane] = to[lane];
+        if (!(gliding >> lane & 1)) at[lane] = to[lane];
     return moving;
 }
 
-} // namespace maicord
+}

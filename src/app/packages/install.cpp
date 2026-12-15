@@ -12,8 +12,7 @@ namespace {
 
 // The caller has checked the room.
 inline void append_ascii(wchar_t* out, u32* length, const char* text, u32 bytes) noexcept {
-    for (u32 i = 0; i < bytes; ++i)
-        out[(*length)++] = static_cast<wchar_t>(text[i]);
+    for (u32 i = 0; i < bytes; ++i) out[(*length)++] = static_cast<wchar_t>(text[i]);
 }
 
 bool folder_path(const wchar_t* root, PackageLinkKind kind, wchar_t (&path)[512], u32* units) noexcept {
@@ -24,12 +23,11 @@ bool folder_path(const wchar_t* root, PackageLinkKind kind, wchar_t (&path)[512]
            wide_append(path, 512, units, kind == PackageLinkKind::effect ? L"effects" : L"themes");
 }
 
-} // namespace
+}
 
 bool package_sha256(const ConstSlice<u8>& bytes, u8 (&digest)[32]) noexcept {
     KdfSha256Workspace workspace{};
-    if (!kdf_sha256_initialize(&workspace).ok())
-        return false;
+    if (!kdf_sha256_initialize(&workspace).ok()) return false;
     const bool ok = sha256(workspace, {&bytes, 1}, {digest, 32}).ok();
     kdf_sha256_release(&workspace);
     return ok;
@@ -52,12 +50,10 @@ bool package_file_path(const wchar_t* root, PackageLinkKind kind, const Utf8View
             path[at++] = ascii_hex_digit(digest[i] >> 4);
             path[at++] = ascii_hex_digit(digest[i]);
         }
-        for (const wchar_t c : L".mcfx")
-            path[at++] = c;
+        for (const wchar_t c : L".mcfx") path[at++] = c;
         --at;
     } else {
-        for (const wchar_t c : L".maicord-theme.json")
-            path[at++] = c;
+        for (const wchar_t c : L".maicord-theme.json") path[at++] = c;
         --at;
     }
     path[at] = 0;
@@ -70,8 +66,7 @@ namespace {
 bool delete_effect_files(const wchar_t* root, Utf8View slug, const wchar_t* keep) noexcept {
     wchar_t folder[512];
     u32 length = 0;
-    if (!folder_path(root, PackageLinkKind::effect, folder, &length))
-        return false;
+    if (!folder_path(root, PackageLinkKind::effect, folder, &length)) return false;
     DirIter search;
     if (!dir_open(&search, folder)) {
         const u32 error = thread_last_error();
@@ -80,11 +75,9 @@ bool delete_effect_files(const wchar_t* root, Utf8View slug, const wchar_t* keep
     bool clean = true;
     DirEntry found;
     while (dir_next(&search, &found)) {
-        if (found.kind == FileKind::directory)
-            continue;
+        if (found.kind == FileKind::directory) continue;
         // "<slug>-<16 hex>.mcfx" exactly: a longer slug that shares the prefix is another effect.
-        if (wide_length(found.name, 200) != slug.bytes + 1 + 16 + 5)
-            continue;
+        if (wide_length(found.name, 200) != slug.bytes + 1 + 16 + 5) continue;
         bool digits = true;
         for (u32 i = 0; i < slug.bytes; ++i)
             digits = digits && ascii_lower(found.name[i]) == ascii_lower(static_cast<wchar_t>(static_cast<u8>(slug.data[i])));
@@ -109,7 +102,7 @@ bool delete_effect_files(const wchar_t* root, Utf8View slug, const wchar_t* keep
     dir_close(&search);
     return clean;
 }
-} // namespace
+}
 
 bool package_install(const wchar_t* root, PackageLinkKind kind, Utf8View slug, ConstSlice<u8> bytes,
                      u8 (&digest)[32]) noexcept {
@@ -128,14 +121,12 @@ bool package_prune(const wchar_t* root, const Utf8View& slug, const u8 (&keep)[3
 }
 
 bool package_uninstall(const wchar_t* root, PackageLinkKind kind, Utf8View slug) noexcept {
-    if (!package_slug_valid(slug))
-        return false;
-    if (kind == PackageLinkKind::effect)
-        return delete_effect_files(root, slug, nullptr);
+    if (!package_slug_valid(slug)) return false;
+    if (kind == PackageLinkKind::effect) return delete_effect_files(root, slug, nullptr);
     wchar_t path[512];
     u32 units = 0;
     return package_file_path(root, kind, slug, nullptr, {path, 512}, &units) &&
            (file_remove(path) || thread_last_error() == ERROR_FILE_NOT_FOUND || thread_last_error() == ERROR_PATH_NOT_FOUND);
 }
 
-} // namespace maicord
+}

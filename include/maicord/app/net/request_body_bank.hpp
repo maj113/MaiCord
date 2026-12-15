@@ -22,14 +22,11 @@ struct RequestBodyBank {
     RequestBodyBank(const RequestBodyBank&) = delete;
     RequestBodyBank& operator=(const RequestBodyBank&) = delete;
     ~RequestBodyBank() noexcept {
-        if (!data)
-            return;
+        if (!data) return;
         secure_clear_bytes(data, used);
         pages_release(data);
     }
-    Slice<u8> all() const noexcept {
-        return {data, capacity};
-    }
+    Slice<u8> all() const noexcept { return {data, capacity}; }
 };
 
-} // namespace maicord
+}

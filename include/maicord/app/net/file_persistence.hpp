@@ -7,39 +7,23 @@
 
 namespace maicord {
 
-enum class FilePersistenceWriteError : u8 {
-    none,
-    open,
-    write,
-    flush,
-    commit,
-};
+enum class FilePersistenceWriteError : u8 { none, open, write, flush, commit };
 
 struct FilePersistenceWriteResult {
     u32 native_error;
     FilePersistenceWriteError error;
 
-    constexpr bool ok() const noexcept {
-        return error == FilePersistenceWriteError::none;
-    }
+    constexpr bool ok() const noexcept { return error == FilePersistenceWriteError::none; }
 };
 
-enum class FileReadError : u8 {
-    none,
-    missing,
-    open,
-    size,
-    read,
-};
+enum class FileReadError : u8 { none, missing, open, size, read };
 
 struct FileReadResult {
     u32 bytes;
     u32 native_error;
     FileReadError error;
 
-    constexpr bool ok() const noexcept {
-        return error == FileReadError::none;
-    }
+    constexpr bool ok() const noexcept { return error == FileReadError::none; }
 };
 
 bool file_persistence_read_complete(HANDLE file, const Slice<u8>& bytes, u32* native_error) noexcept;
@@ -54,4 +38,4 @@ FilePersistenceWriteResult file_persistence_write_atomic(const wchar_t* path, u3
                                                          bool durable = true) noexcept;
 void file_persistence_secure_release(u8* bytes, u32 count) noexcept;
 
-} // namespace maicord
+}

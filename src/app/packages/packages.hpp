@@ -6,7 +6,7 @@
 #include "maicord/app/settings/client_theme_document.hpp"
 #include "../effects/effects.hpp"
 
-// Themes and background effects as data packages (plugin design 16): validation, install from a link, a file or
+// Themes and background effects as data packages: validation, install from a link, a file or
 // a drop, the "not reviewed" session, the installed-effect library and its knob values, and the maicord://
 // handler. A package is data: nothing in one runs on the CPU. Catalog items arrive through package_validate and
 // the files the catalog service writes; this module never talks to the catalog.
@@ -37,7 +37,6 @@ enum class PackageError : u8 {
     storage,        // the file could not be written
 };
 
-// ---- Validation (pure; for the catalog worker) -------------------------------------------------------------
 struct PackageInfo {
     PackageLinkKind kind; // theme or effect
     char slug[kPackageSlugMaximumBytes + 1]; // effect: the manifest's; theme: derived from the name
@@ -50,7 +49,6 @@ PackageError package_validate(PackageLinkKind kind, ConstSlice<u8> bytes, Packag
 // frame. Any thread.
 void application_packages_library_changed() noexcept;
 
-// ---- Link, file and drop installs (unreviewed) ------------------------------------------------------------
 enum class PackagePhase : u8 { idle, working, ready, failed };
 
 // What the "not reviewed" card shows. Valid while the phase is `ready`.
@@ -63,7 +61,6 @@ struct PackageCard {
     bool replaces; // an unreviewed item with this slug is already installed
     // Effects: the package (credit, knobs, uses, PREVIEW png). Borrowed from the session.
     const McfxPackage* effect;
-    // Themes.
     u32 swatches[4];       // 0xRRGGBB: background, surface, text, accent
     char effect_slug[kPackageSlugMaximumBytes + 1]; // the theme's background effect; "" for none
     bool effect_installed; // that effect is in the library
@@ -90,7 +87,6 @@ EffectCost application_packages_preview_cost() noexcept;
 PackageError application_packages_commit() noexcept;
 void application_packages_cancel() noexcept;
 
-// ---- maicord:// ---------------------------------------------------------------------------------------------
 // A link the handler received (or Install from link parsed): a catalog form for the page to open on that item,
 // taken once. A `url` form starts a session instead (see application_packages_status).
 struct PackageDeepLink {
@@ -101,7 +97,6 @@ bool application_packages_take_deep_link(PackageDeepLink* link) noexcept;
 // Routes a maicord:// URL from the command line, WM_COPYDATA or the paste box. False: refused (logged without
 // content). Queued until the account is ready.
 bool application_packages_open_link(ConstSlice<wchar_t> url) noexcept;
-// Frame tick: queued links.
 void application_packages_tick(u64 now_ms) noexcept;
 // The download worker's completion event and its poll (main loop); release at exit.
 HANDLE application_packages_notification() noexcept;
@@ -121,9 +116,8 @@ bool application_packages_protocol_answer(bool enable) noexcept;
 void application_packages_drop_enable(bool wanted) noexcept;
 bool application_packages_drop(DroppedFiles* drop) noexcept;
 
-// ---- Installed themes and effects --------------------------------------------------------------------------
 bool application_packages_remove(PackageLinkKind kind, Utf8View slug) noexcept;
 // Whatever is active from that item falls back (effect: the theme's, else None; theme: the last built-in one).
 void application_packages_deactivate(PackageLinkKind kind, const Utf8View& slug) noexcept;
 
-} // namespace maicord::app_detail
+}

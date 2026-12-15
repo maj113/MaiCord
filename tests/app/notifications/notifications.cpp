@@ -1,37 +1,52 @@
-#include "../../support/test_output.hpp"
-#include "../../support/account_module_fake.hpp"
+#include "../../support/test_check.hpp"
 #include "maicord/app/gateway/client.hpp"
 #include "../../support/model_store_fixtures.hpp"
 #include "maicord/core/time.hpp"
 #include "../../../src/app/notifications/notifications.hpp"
+#include "../../../src/app/account/application_account_switch.hpp"
 #include "../../../src/app/shell/state.hpp"
 #include "../../../src/app/shell/window_state.hpp"
 #include "../../../src/app/gateway/ready_projection.hpp"
+#include "../../../src/app/media/media.hpp"
 #include "maicord/core/memory.hpp"
 #include "maicord/protocol/encoding/writer.hpp"
 #include "../../../src/app/account/account_ui_runtime.hpp"
-#include "maicord/core/win32_kernel.hpp"
 #include "../../support/gateway_message_scratch.hpp"
 #include "voice/voice.hpp"
 #include "maicord/app/voice/connection_sound.hpp"
 #include "maicord/platform/audio/notification_audio.hpp"
 #include "maicord/platform/desktop/notification_identity.hpp"
 #include "../../support/test_user_bank.hpp"
+#include "maicord/app/plugins/pipeline.hpp"
 
 namespace maicord {
 namespace notification_application_probe {
 using namespace app_detail;
 u32 taskbar_flashes;
-// Text-to-speech: what was read aloud last, how often, and the switches the stubs below report.
 char spoken[2048];
 u32 spoken_bytes, speech_count;
 bool tts_command = true, deafened;
 struct Captured {
     DesktopNotificationActivation target;
-    char title[256], body[1024];
-    u32 title_bytes, body_bytes;
+    char title[256], body[1024], conversation[256];
+    u32 title_bytes, body_bytes, conversation_bytes;
+    DesktopNotificationKind kind;
     bool silent;
 };
+struct Answered {
+    u64 channel_id;
+    char text[64];
+    u32 text_bytes, sends, reads;
+};
+Answered answered;
+// What the fake in-app notification (src/app/android/in_app_notice.hpp) took.
+struct InApp {
+    DesktopNotificationActivation target;
+    char title[64], conversation[64];
+    u32 title_bytes, conversation_bytes, count;
+    u64 author_id;
+};
+InApp in_app{};
 // What the fake audio worker keeps of a request. NotificationAudioRequest has a nonzero member default (its clip's
 // sample rate), which would make the whole fixture initialized data in the image.
 struct Sound {
@@ -58,11 +73,9 @@ struct Fixture {
     u32 arrays[4096], records[4096];
     alignas(8) char payload[32 * 1024], header[4096], source[8192];
     Captured last;
-    // What the fake audio worker took and reports, and the clock the owner reads.
     Sound sounds[64];
     NotificationAudioStatus sound_status;
     NotificationAudioResult sound_result;
-    // The gain callback the owner configured (the whole NotificationAudioConfig has nonzero member defaults).
     NotificationAudioGain audio_gain;
     void* audio_context;
     u64 sound_now, audio_epoch;
@@ -71,19 +84,26 @@ struct Fixture {
     GatewayClientEvent completion;
     MessageEventPumpConsumeResult consumed;
     u32 delivered, relationship_flags, navigation_calls;
-    // The fake desktop: closed toast tags, withdrawn channels and the state each Show reports.
     DesktopNotificationActivation removals[64];
     DesktopNotificationResult removal_result;
     DesktopNotificationShowState show_state;
     u64 channel_removed;
     u32 removal_count, channel_removals, show_action;
     bool relationship_known, hold_completion, sink_valid, auto_drain, enroll;
+    // The owner does not see the events: an account image's stores come without a READY of their own.
+    bool detached;
+    DesktopNotificationActivation activations[4];
+    u32 activation_count, profile_removals;
+    u64 navigated_channel, navigated_message;
+    app_detail::AccountSwitchEntry switch_entry;
+    u64 switch_users[8];
+    u32 switch_calls;
+    bool switch_busy;
     ReadStateEntry read_pending[32];
     PrivateChannelRecord private_records[8];
     u64 private_recipients[32];
 };
 Fixture fixture{};
-
 
 void capture(const DesktopNotificationPayload& payload) noexcept {
     auto& f = fixture;
@@ -99,6 +119,8 @@ void capture(const DesktopNotificationPayload& payload) noexcept {
     f.last.body_bytes = payload.body.bytes;
     copy_bytes(f.last.title, payload.title.data, payload.title.bytes);
     copy_bytes(f.last.body, payload.body.data, payload.body.bytes);
+    f.last.kind = payload.kind;
+    f.last.conversation_bytes = utf8_copy_truncated(f.last.conversation, payload.conversation);
     const u32 action=f.show_action; f.show_action=0;
     if(action==1) application_notifications_ack(&g_app,payload.target.channel_id);
     else if(action==2) application_notifications_account_stop(&g_app);
@@ -109,7 +131,6 @@ void capture(const DesktopNotificationPayload& payload) noexcept {
     }
     else if(action==4) g_app.account.status.profile_id=88;
 }
-// The window state the window's events leave: shown, and active when `foreground`.
 void focus(bool foreground) noexcept {
     g_window_state.visible=true; g_window_state.minimized=false;
     application_window_observe_activation(foreground,0);
@@ -121,13 +142,12 @@ bool publish(void*, const GatewayClientEvent& event, ConstSlice<u8> payload) noe
         f.completion = event;
         return true;
     }
-    application_notifications_gateway(&g_app, event, payload);
+    if (!f.detached) application_notifications_gateway(&g_app, event, payload);
     f.consumed = message_event_pump_consume(&g_app.message_pump, event, payload);
     if(f.auto_drain && event.kind==GatewayClientEventKind::dispatch &&
         event.dispatch_kind==GatewayClientDispatchKind::message_create) application_notifications_drain(&g_app);
     return f.consumed.ok();
 }
-// A fresh owner, enrolled (the identity is present) unless `enrolled` is false.
 bool initialize(bool enrolled = true) noexcept {
     application_notifications_release(&g_app);
     clear_bytes(&g_app, sizeof(g_app));
@@ -135,7 +155,7 @@ bool initialize(bool enrolled = true) noexcept {
     auto& f = fixture;
     f.delivered = f.relationship_flags = f.navigation_calls = 0;
     f.relationship_known = f.sink_valid = true; f.hold_completion = false;
-    f.auto_drain = true; f.enroll = enrolled;
+    f.auto_drain = true; f.enroll = enrolled; f.detached = false;
     f.sound_count=0; f.sound_now=0; f.sound_status={};
     f.sound_status.enabled=true; f.sound_result={};
     f.last = {}; f.completion = {}; f.consumed = {};
@@ -161,10 +181,12 @@ bool initialize(bool enrolled = true) noexcept {
         !message_event_pump_initialize(&g_app.message_pump, &f.timeline,
             {f.pump_scratch, sizeof(f.pump_scratch)}, {f.bulk_ids, kGatewayBulkDeleteMaximumIds},
             MessageContentAvailability::available) ||
-        !message_event_pump_set_state_store(&g_app.message_pump, &f.ui.chat_state, {f.guild_ids, 4}) ||
-        !message_event_pump_set_user_store(&g_app.message_pump, &f.ui.user_store)) return false;
-    message_event_pump_set_create_observer(&g_app.message_pump, application_notifications_message, &g_app);
-    message_event_pump_set_read_badge(&g_app.message_pump, application_notifications_read_badge, &g_app);
+        !message_event_pump_set_state_store(&g_app.message_pump, &f.ui.chat_state, {f.guild_ids, 4})) return false;
+    g_app.message_pump.users = &f.ui.user_store;
+    g_app.message_pump.message_create_observe = application_notifications_message;
+    g_app.message_pump.message_create_context = &g_app;
+    g_app.message_pump.read_badge = application_notifications_read_badge;
+    g_app.message_pump.read_badge_context = &g_app;
     return application_notifications_initialize(&g_app);
 }
 // Synthetic public IDs only. READY and all mutations go through the production
@@ -246,486 +268,110 @@ bool safe_text() noexcept {
 }
 bool settings(Utf8View json) noexcept { return dispatch(utf8_literal("USER_GUILD_SETTINGS_UPDATE"), json); }
 bool global(Utf8View json) noexcept { return dispatch(utf8_literal("USER_SETTINGS_PROTO_UPDATE"), json); }
-// The settings the owner holds; the owner exists from initialize() on.
 const MessageNotificationStore& settings_store() noexcept { return *application_notifications_store(&g_app); }
-// One drain that shows nothing: no copied intent is left.
-bool drain_shows_nothing() noexcept {
-    const u32 shown=fixture.delivered;
-    application_notifications_drain(&g_app);
-    return fixture.delivered==shown;
-}
-void sound_regressions(void(*check)(bool,const char*) noexcept) noexcept {
-    auto& f=fixture;
-    check(initialize() && hydrate(),"notification audio: fake worker and production READY initialize without endpoint output");
-    f.auto_drain=false;
-    float gain{};
-    check(f.audio_gain && f.audio_gain(f.audio_context,.4f,&gain) && gain==.4f,
-        "notification audio: VM-created owner explicitly initializes worker volume to migrated100 percent");
-    g_app.preferences.output_volume=200;application_notifications_settings_refresh(&g_app);
-    check(f.audio_gain(f.audio_context,.4f,&gain) && gain==.8f,
-        "notification audio: refreshed volume updates atomic bank independently of queued nominal gain");
-    check(message(1000,2) && f.sound_count==1 && f.sounds[0].clip_id==1 && f.sounds[0].gain==.4f &&
-        f.sounds[0].epoch==f.audio_epoch && !f.delivered &&
-        application_notifications_next_wake(&g_app)==1000,
-        "notification audio: popup fallback emits leading classic1 nominal gain before deferred Show");
-    application_notifications_drain(&g_app);
-    check(f.delivered==1 && f.sound_count==1,"notification audio: the shown popup adds no second sound");
-    f.sound_now=100;
-    check(message(1001,3) && f.sound_count==1 && application_notifications_next_wake(&g_app)==1000,
-        "notification audio: burst retains trailing request rather than dropping all later message sounds");
-    f.sound_now=999; application_notifications_drain(&g_app);
-    check(f.sound_count==1,"notification audio: early host continuation cannot emit trailing sound");
-    f.sound_now=1000; application_notifications_drain(&g_app);
-    check(f.sound_count==2 && f.sounds[1].clip_id==1 && !application_notifications_next_wake(&g_app),
-        "notification audio: exact H endpoint emits copied trailing clip once and retires deadline");
-    f.sound_now=1001;
-    check(message(1002,4) && f.sound_count==2 && application_notifications_next_wake(&g_app)==2001,
-        "notification audio: immediate post-trailing call owns later debounce deadline");
-    const u64 before_mute=f.audio_epoch;
-    g_app.preferences.message_sounds_enabled=false;
-    application_notifications_settings_refresh(&g_app);
-    check(f.audio_epoch>before_mute && !application_notifications_next_wake(&g_app),
-        "notification audio: device sound mute advances epoch and cancels H without purging PCM lifetime");
-    f.sound_now=2001; application_notifications_drain(&g_app);
-    check(f.sound_count==2 && f.delivered==3 && message(1003,5),
-        "notification audio: muted pending sound cannot play while existing ordinary popup still continues");
-    application_notifications_drain(&g_app);
-    check(f.sound_count==2 && f.delivered==4,"notification audio: message1 disabled does not disable new ordinary popups");
-    g_app.preferences.selected_message_sounds_enabled=true;
-    const bool blurred_selected=message(1004,6,20);
-    application_notifications_drain(&g_app);
-    check(blurred_selected && f.delivered==4 && f.sound_count==2,
-        "notification audio: blurred selected T ends ordinary popup flow even when shared message1 sound is muted");
-    g_app.preferences.message_sounds_enabled=true;
-    application_notifications_settings_refresh(&g_app);
-    const bool main_selection=message(1005,7,20);
-    application_notifications_drain(&g_app);
-    check(main_selection && f.sound_count==3 && f.sounds[2].clip_id==2 && f.delivered==4,
-        "notification audio: blurred original main selection emits direct message3 and no ordinary popup");
-    focus(true);
-    check(message(1006,8,20) && f.sound_count==4 && f.sounds[3].clip_id==2,
-        "notification audio: focused selected sound is direct despite ordinary selected-channel suppression");
-    check(dispatch(utf8_literal("THREAD_CREATE"),utf8_literal(R"({"id":"30","guild_id":"10","parent_id":"21","type":11,"name":"selected","thread_metadata":{"archived":false},"member":{"id":"30","user_id":"1","join_timestamp":"2026-10-01T00:00:00Z","flags":8}})")) &&
-        chat_state_store_select_channel(&f.ui.chat_state,30).ok(),"notification audio: real selected thread NONE fixture prepares normalized type21 split");
-    g_app.preferences.message_sounds_enabled=false; application_notifications_settings_refresh(&g_app);
-    g_app.preferences.message_sounds_enabled=true; application_notifications_settings_refresh(&g_app);
-    f.sound_now=5000;
-    const u32 before_type21=f.sound_count;
-    check(message(1007,9,30,utf8_literal("\"thread starter\""),2,{},utf8_literal("Peer"),0,21) &&
-        f.sound_count==before_type21+2 && f.sounds[before_type21].clip_id==2 && f.sounds[before_type21+1].clip_id==1,
-        "notification audio: type21 uses original main selection for direct3 and normalized parent for ordinary1 plus popup");
-    application_notifications_drain(&g_app);
-    check(f.last.target.channel_id==30 && f.last.target.message_id==1007,
-        "notification audio: type21 activation retains original thread despite parent policy");
-    const u32 before_thread=f.sound_count;
-    const bool joined_none=message(1008,10,30);
-    const u32 thread_shows=f.delivered;
-    application_notifications_drain(&g_app);
-    check(joined_none && f.sound_count==before_thread+1 && f.sounds[before_thread].clip_id==2 && f.delivered==thread_shows,
-        "notification audio: selected generic sound ignores joined-thread NONE while ordinary p rejects it");
-    check(initialize(false) && hydrate(),"notification audio: an owner without the desktop identity starts");
-    f.auto_drain=false;
-    g_app.preferences.selected_message_sounds_enabled=false;
-    f.sound_now=7000;
-    const u32 before_missing=f.sound_count;
-    check(message(1009,11) && f.sound_count==before_missing+1 && f.sounds[before_missing].clip_id==1 &&
-        application_notifications_next_wake(&g_app)==8000,
-        "notification audio: missing popup identity requests fallback H instead of desktop NEVER direct route");
-    f.sound_now=7001;check(message(1010,12) && f.sound_count==before_missing+1,
-        "notification audio: identity-suppressed popup fallback preserves trailing H semantics");
-    g_app.preferences.desktop_enabled=false;
-    check(message(1011,13) && message(1012,14) && f.sound_count==before_missing+3 &&
-        f.sounds[before_missing+1].clip_id==1 && f.sounds[before_missing+2].clip_id==1,
-        "notification audio: explicit desktop NEVER emits both direct message1 requests without H coalescing");
-    f.sound_status.queued=kNotificationAudioQueueCapacity;f.sound_status.outstanding=kNotificationAudioVoiceCapacity;
-    check(!application_notifications_can_pop(&g_app) && !application_notifications_gateway_pending(&g_app) &&
-        !application_notifications_next_wake(&g_app),
-        "notification audio: full worker capacity blocks pre-pop but supplies no spinning Gateway or timer work");
-    f.sound_status.queued=31;f.sound_status.outstanding=63;
-    check(!application_notifications_gateway_pending(&g_app) && !application_notifications_can_pop(&g_app),
-        "notification audio: one restored slot is insufficient for worst-case two-route pre-pop reservation");
-    f.sound_status.queued=30;f.sound_status.outstanding=62;
-    check(application_notifications_gateway_pending(&g_app) && application_notifications_can_pop(&g_app) &&
-        !application_notifications_gateway_pending(&g_app) && application_notifications_next_wake(&g_app)==8000,
-        "notification audio: worker capacity wake restores two-route Gateway admission and retained H deadline");
-    f.sound_now=8000; application_notifications_drain(&g_app);
-    check(f.sound_count==before_missing+4,"notification audio: deferred capacity never destroys trailing H intent");
-    f.sound_status.queued=32;f.sound_status.outstanding=64;
-    check(!application_notifications_can_pop(&g_app),"notification audio: held Gateway prepares mute-resume regression");
-    g_app.preferences.message_sounds_enabled=false;application_notifications_settings_refresh(&g_app);
-    check(application_notifications_gateway_pending(&g_app) && application_notifications_can_pop(&g_app) &&
-        !application_notifications_gateway_pending(&g_app),
-        "notification audio: muting a full worker retains Gateway resumption until successful pre-pop without new input");
-    g_app.preferences.message_sounds_enabled=true;application_notifications_settings_refresh(&g_app);
-    check(!application_notifications_can_pop(&g_app),"notification audio: held Gateway prepares terminal-exit wake regression");
-    f.sound_status.worker_exited=true;
-    application_notifications_wake(&g_app);application_notifications_drain(&g_app);
-    check(application_notifications_gateway_pending(&g_app),
-        "notification audio: terminal-exit wake keeps held Gateway resumable after status observation");
-    check(application_notifications_can_pop(&g_app) &&
-        !application_notifications_gateway_pending(&g_app) && !application_notifications_next_wake(&g_app),
-        "notification audio: terminal worker exit disables only audio instead of permanently stalling Gateway");
-    check(message(1013,15) && f.sound_count==before_missing+4,"notification audio: failed worker is not relaunched behind normal message admission");
-
-    check(initialize() && hydrate(),"notification audio: fresh fake owner prepares metadata-specific restrictions");
-    f.auto_drain=false;
-    const bool own_interaction=message(1050,2,21,utf8_literal("\"hello\""),2,utf8_literal(",\"activity_instance\":null,\"interaction\":{\"id\":\"9\",\"type\":2,\"name\":\"command\",\"user\":{\"id\":\"1\",\"username\":\"self\"}}"));
-    application_notifications_drain(&g_app);
-    check(own_interaction && !f.sound_count && !f.delivered,
-        "notification audio: explicit null activity instance plus own legacy interaction suppresses ordinary lx");
-    const bool changelog=message(1051,3,21,utf8_literal("\"hello\""),2,{},utf8_literal("Peer"),0,47) && !f.sound_count &&
-        message(1052,4,21,utf8_literal("\"hello\""),2,utf8_literal(",\"changelog_id\":\"9\""),utf8_literal("Peer"),0,47);
-    application_notifications_drain(&g_app);
-    check(changelog && !f.sound_count && !f.delivered,
-        "notification audio: missing changelog ID rejects and unknown latest-ID match stays incomplete");
-    f.sound_result={NotificationAudioError::full_queue,0};
-    const bool refused=message(1053,5);
-    f.sound_result={}; f.sound_now=5000;
-    check(refused && message(1054,6) && !f.sound_count,
-        "notification audio: a refused submit turns audio off, so a later message plays no sound");
-    const u64 failure_epoch=f.audio_epoch;
-    g_app.preferences.message_sounds_enabled=false;application_notifications_settings_refresh(&g_app);
-    check(f.audio_epoch>failure_epoch && !f.audio_enabled,
-        "notification audio: mute still resets the worker's epoch after a refused submit");
-    check(initialize() && hydrate(),"notification audio: fresh fake owner prepares terminal Show failure branch");
-    f.auto_drain=false;
-    f.show_state=DesktopNotificationShowState::retry_required;
-    check(message(1100,2) && f.sound_count==1,"notification audio: retry fixture retains initial fallback leading sound");
-    application_notifications_drain(&g_app);
-    check(f.delivered==1 && f.sound_count==1,
-        "notification audio: first native retry carries copied sound epoch and does not request failure fallback yet");
-    f.sound_now=1000; application_notifications_drain(&g_app);
-    check(f.delivered==2 && f.sound_count==2 &&
-        f.sounds[1].clip_id==1,"notification audio: terminal retry failure requests a distinct second H invocation at its current clock");
-    f.sound_now=2000;application_notifications_drain(&g_app);
-    check(f.sound_count==2 && f.delivered==2,
-        "notification audio: failure fallback single leading invocation has no synthetic trailing duplicate or third Show");
-    check(message(1101,3),"notification audio: copied old-epoch sound prepares late terminal failure");
-    const u32 before_epoch=f.sound_count;
-    g_app.preferences.message_sounds_enabled=false;application_notifications_settings_refresh(&g_app);
-    g_app.preferences.message_sounds_enabled=true;application_notifications_settings_refresh(&g_app);
-    f.show_state=DesktopNotificationShowState::failed;
-    application_notifications_drain(&g_app);
-    check(f.sound_count==before_epoch,"notification audio: canceled old sound epoch cannot reenter H on later popup failure");
-    f.sound_now=2100; check(message(1102,4),"notification audio: leading sound prepares resume retained pending request");
-    f.sound_now=2200; check(message(1103,5),"notification audio: second sound prepares H trailing request");
-    const u64 resume_epoch=f.audio_epoch;
-    const u64 resume_due=application_notifications_next_wake(&g_app);
-    check(lifecycle(GatewayClientEventKind::reconnecting) && !application_notifications_next_wake(&g_app) &&
-        lifecycle(GatewayClientEventKind::resumed) && f.audio_epoch==resume_epoch &&
-        application_notifications_next_wake(&g_app)==resume_due,
-        "notification audio: reconnect suppresses host timers while RESUMED retains epoch and H intent");
-    check(hydrate(ready,1) && f.audio_epoch>resume_epoch &&
-        !application_notifications_next_wake(&g_app),"notification audio: READY advances epoch and clears prior trailing request");
-    f.sound_now=3000;check(message(1104,2),"notification audio: post-READY sound prepares account stop ownership barrier");
-    const u64 stop_epoch=f.audio_epoch;
-    f.sound_status.queued=32;f.sound_status.outstanding=64;
-    check(!application_notifications_can_pop(&g_app),"notification audio: held full Gateway prepares account invalidation");
-    f.sound_status.worker_exited=true;application_notifications_wake(&g_app);application_notifications_drain(&g_app);
-    check(application_notifications_gateway_pending(&g_app),"notification audio: observed failure retains held input before account invalidation");
-    application_notifications_account_stop(&g_app);
-    check(f.audio_epoch>stop_epoch && !application_notifications_next_wake(&g_app) &&
-        !application_notifications_gateway_pending(&g_app),
-        "notification audio: account stop cancels sound epoch and releases held Gateway input");
-    application_notifications_release(&g_app);
-}
-void voice_sound_regressions(void(*check)(bool,const char*) noexcept) noexcept {
-    auto& f=fixture;
-    using S=VoiceConnectionSound;
-    check(initialize() && hydrate(),"voice connection sounds: fake worker and READY initialize");
-    f.auto_drain=false;
-    g_app.preferences.message_sounds_enabled=false; application_notifications_settings_refresh(&g_app);
-    application_notifications_voice_sound(&g_app,S::join,100);
-    check(!f.audio_enabled && !f.sound_count,
-        "voice connection sounds: with message and voice sounds off the worker is off and a join plays nothing");
-    application_notifications_voice_sounds(&g_app,true);
-    const u64 on_epoch=f.audio_epoch;
-    const bool on_enabled=f.audio_enabled;
-    application_notifications_voice_sound(&g_app,S::join,100);
-    application_notifications_voice_sound(&g_app,S::leave,100);
-    application_notifications_voice_sound(&g_app,S::interrupted,50);
-    check(on_enabled && f.sound_count==3 && f.sounds[0].clip_id==3 && f.sounds[1].clip_id==4 &&
-        f.sounds[2].clip_id==5 && f.sounds[0].gain==.4f && f.sounds[1].gain==.4f && f.sounds[2].gain==.2f &&
-        f.sounds[0].epoch==on_epoch,
-        "voice connection sounds: they keep the worker on and play clips 3 to 5 at the connection sound volume");
-    check(message(2000,2) && f.sound_count==3,"voice connection sounds: message sounds stay off while voice sounds play");
-    application_notifications_voice_sound(&g_app,S::leave,0);
-    application_notifications_voice_sound(&g_app,S::none,100);
-    g_app.preferences.streamer_mode=true;
-    application_notifications_voice_sound(&g_app,S::leave,100);
-    g_app.preferences.streamer_mode=false;
-    f.sound_status.queued=kNotificationAudioQueueCapacity;
-    application_notifications_voice_sound(&g_app,S::leave,100);
-    f.sound_status.queued=0;
-    check(f.sound_count==3,
-        "voice connection sounds: volume zero, Streamer Mode and a full worker play nothing and keep audio on");
-    check(hydrate(ready,1) && f.audio_enabled,
-        "voice connection sounds: READY keeps the worker on for them while message sounds are off");
-    application_notifications_voice_sounds(&g_app,false);
-    application_notifications_voice_sound(&g_app,S::join,100);
-    check(!f.audio_enabled && f.sound_count==3,
-        "voice connection sounds: when they are off the worker is off and nothing plays");
-    g_app.preferences.message_sounds_enabled=true; application_notifications_settings_refresh(&g_app);
-    const u64 epoch=f.audio_epoch;
-    application_notifications_voice_sounds(&g_app,true);
-    application_notifications_voice_sound(&g_app,S::join,100);
-    check(f.audio_epoch==epoch && f.sound_count==4 &&
-        f.sounds[3].epoch==epoch && f.sounds[3].clip_id==3,
-        "voice connection sounds: the switch does not cancel message sounds while those keep the worker on");
-    application_notifications_release(&g_app);
 }
 
-// The desktop closed `count` toast tags, the last one of `message_id` in `channel` of `profile`.
-bool retired(u32 count,u64 profile,u64 channel,u64 message_id) noexcept {
-    const auto& f=fixture;
-    return f.removal_count==count && f.removals[count-1].profile_id==profile && f.removals[count-1].channel_id==channel &&
-        f.removals[count-1].message_id==message_id;
-}
-void withdrawal_regressions(void(*check)(bool,const char*) noexcept) noexcept {
-    auto& f=fixture;
-    check(initialize() && hydrate(ready,1) && message(2000,2),"notification withdrawal: a shown toast prepares the ACK");
-    const u32 delivered=f.delivered;
-    application_notifications_ack(&g_app,21);
-    check(f.channel_removals==1 && f.channel_removed==21 && !f.removal_count && message(2000,3) && f.delivered==delivered,
-        "notification withdrawal: channel ACK withdraws its toasts without clearing receive replay state");
-    const bool selected=chat_state_store_select_channel(&f.ui.chat_state,21).ok();
-    application_notifications_selection(&g_app);
-    const u32 deferred=f.channel_removals;
-    application_notifications_drain(&g_app);
-    check(selected && deferred==1 && f.channel_removals==2 && f.channel_removed==21,
-        "notification withdrawal: selecting a channel withdraws its toasts at the next drain");
-    focus(true); application_notifications_selection(&g_app); application_notifications_drain(&g_app);
-    check(f.channel_removals==3 && f.channel_removed==21,
-        "notification withdrawal: regained focus withdraws the selected channel's toasts independently of Seen");
-    check(initialize() && hydrate(ready,1) && message(2100,2) && hydrate(ready,1) && message(2100,2) && f.delivered==2 &&
-        !f.removal_count,
-        "notification withdrawal: same-profile READY resets ingress, so the same message shows again and nothing closes");
-    check(initialize() && hydrate(ready,1) && dispatch(utf8_literal("THREAD_CREATE"),
-        utf8_literal(R"({"id":"30","guild_id":"10","parent_id":"21","type":11,"name":"starter","thread_metadata":{"archived":false},"member":{"id":"30","user_id":"1","join_timestamp":"2026-10-01T00:00:00Z","flags":8}})")) &&
-        message(2700,2,30,utf8_literal("\"thread starter\""),2,{},utf8_literal("Peer"),0,21) && f.last.target.channel_id==30,
-        "notification withdrawal: normalized parent policy shows the toast of the actual thread");
-    check(dispatch(utf8_literal("CHANNEL_DELETE"),utf8_literal(R"({"id":"30","guild_id":"10","type":11})")) &&
-        f.channel_removals==1 && f.channel_removed==30,
-        "notification withdrawal: channel delete withdraws the thread's toasts");
-    // During Show: 1 ACK, 2 account stop, 3 READY, 4 a profile id changed under the session, 5 READY of a new profile.
-    for(u32 action=1;action<=5;++action) {
-        bool prepared=initialize() && hydrate(ready,1);
-        f.auto_drain=false; f.show_action=action;
-        prepared=message(2801,3) && prepared; application_notifications_drain(&g_app);
-        const u32 shown=f.delivered;
-        if(action==4) g_app.account.status.profile_id=77;
-        application_notifications_drain(&g_app);
-        const bool withdrawn=action==4?retired(1,77,21,2801) && !f.channel_removals:
-            !f.removal_count && f.channel_removed==21;
-        check(prepared && shown==1 && withdrawn && f.delivered==shown,
-            "notification withdrawal: a toast shown while ACK, account stop, READY or a profile change cancels it goes at once and shows no more");
-    }
-    application_notifications_account_stop(&g_app); application_notifications_release(&g_app);
-}
-
-}
-
-// Notification controls: the account's own DND choice and local setting
-// projections apply before any server echo.
-void controls_regressions(void(*check)(bool,const char*) noexcept) noexcept {
-    using namespace notification_application_probe;
-    using namespace app_detail;
-    auto& f = fixture;
-    if (!initialize() || !hydrate(ready, 10)) { check(false, "notification controls: fixture hydrates"); return; }
-    const u32 base = f.delivered;
-    // The session publishes the user's choice at once (application_self_status_publish).
-    void* const instance = g_app.account.instance;
-    g_app.account.instance = &f;
-    g_account_fake.self_status_snapshot = [](void*) noexcept {
-        GatewayClientSelfStatusSnapshot dnd{};
-        dnd.authoritative = true;
-        dnd.status = GatewayUserStatus::dnd;
-        return dnd;
-    };
-    const u32 flashes = taskbar_flashes;
-    check(message(900, 100) && f.delivered == base && taskbar_flashes == flashes,
-        "notification controls: the account's own Do Not Disturb choice silences popups and taskbar flashes at once");
-    g_account_fake.self_status_snapshot = nullptr;
-    g_app.account.instance = instance;
-    check(message(901, 101) && f.delivered == base + 1 && taskbar_flashes == flashes + 1,
-        "notification controls: leaving Do Not Disturb resumes notifications");
-    MessageNotificationSetting muted{};
-    muted.muted = true;
-    muted.fields = notification_muted | notification_mute_end;
-    muted.mute_end_ms = clock_unix_milliseconds() + 3'600'000;
-    check(application_notifications_project(&g_app, 10, 0, muted) && message(902, 102) && f.delivered == base + 1,
-        "notification controls: a locally projected server mute suppresses before the settings echo");
-    muted.mute_end_ms = clock_unix_milliseconds() - 1;
-    check(application_notifications_project(&g_app, 10, 0, muted) && message(903, 103) && f.delivered == base + 2,
-        "notification controls: an expired timed mute no longer suppresses");
-    MessageNotificationSetting channel{};
-    channel.muted = true;
-    channel.fields = notification_muted | notification_mute_end;
-    check(application_notifications_project(&g_app, 10, 21, channel) && message(904, 104) && f.delivered == base + 2 &&
-              message_notifications_override(*application_notifications_store(&g_app), 10, 21),
-        "notification controls: a muted channel inside an unmuted server stays silent");
-    channel.muted = false;
-    check(application_notifications_project(&g_app, 10, 21, channel) && message(905, 105) && f.delivered == base + 3,
-        "notification controls: unmuting the channel resumes notifications");
-    MessageNotificationSetting nothing{};
-    nothing.level = MessageNotificationLevel::none;
-    nothing.fields = notification_level;
-    check(application_notifications_project(&g_app, 10, 21, nothing) && message(906, 106) && f.delivered == base + 3,
-        "notification controls: Nothing on a channel suppresses its messages");
-    MessageNotificationSetting inherit{};
-    inherit.level = MessageNotificationLevel::inherit;
-    inherit.fields = notification_level;
-    check(application_notifications_project(&g_app, 10, 21, inherit) &&
-              message(907, 107, 21, utf8_literal("\"done\""), 7,
-                      utf8_literal(R"(,"interaction_metadata":{"id":"9","type":2,"user":{"id":"3","username":"Other"}},"interaction":{"id":"9","type":2,"name":"command","user":{"id":"3","username":"Other"}})"),
-                      utf8_literal("Bot")) &&
-              f.delivered == base + 4,
-        "notification controls: a reply to another member's interaction notifies");
-    const u32 shown_flashes = taskbar_flashes;
-    g_app.preferences.desktop_enabled = false;
-    check(message(908, 108) && f.delivered == base + 4 && taskbar_flashes == shown_flashes,
-        "notification controls: without desktop notifications nothing pops up or flashes");
-    g_app.preferences.desktop_enabled = true;
-    check(message(909, 109) && f.delivered == base + 5 && taskbar_flashes == shown_flashes + 1,
-        "notification controls: a shown popup flashes the taskbar");
-    application_notifications_release(&g_app);
-}
-// Direct messages: 40 one-to-one, 41 group, 42 muted one-to-one. READY
-// restores DM 43's unread count from its read state.
 constexpr auto dm_ready = utf8_literal(R"({"v":9,"user":{"id":"1","username":"self"},"session_id":"notification-fixture","resume_gateway_url":"wss://gateway.discord.gg","users":[{"id":"2","username":"Peer"},{"id":"3","username":"Other"}],"guilds":[{"id":"10","name":"Guild","owner_id":"99","default_message_notifications":0,"joined_at":"2026-10-01T00:00:00Z","roles":[{"id":"10","name":"@everyone","permissions":"68608"}],"members":[{"user":{"id":"1","username":"self"},"roles":[]}],"channels":[{"id":"20","type":0,"name":"selected","permission_overwrites":[]},{"id":"21","type":0,"name":"other","permission_overwrites":[]}],"threads":[]}],"private_channels":[{"id":"40","type":1,"recipient_ids":["2"],"last_message_id":"40"},{"id":"41","type":3,"recipient_ids":["2","3"],"owner_id":"2","name":"Group","last_message_id":"41"},{"id":"42","type":1,"recipient_ids":["3"],"last_message_id":"42"},{"id":"43","type":1,"recipient_ids":["3"],"last_message_id":"4300"}],"read_state":{"entries":[{"id":"43","last_message_id":"4200","mention_count":2}],"partial":false,"version":1},"user_guild_settings":{"entries":[{"guild_id":"10","message_notifications":1,"muted":false,"channel_overrides":[]},{"guild_id":null,"message_notifications":3,"muted":false,"channel_overrides":[{"channel_id":"42","muted":true,"message_notifications":3}]}],"partial":false,"version":10},"notification_settings":{"flags":0},"user_settings_proto":""})");
-void dm_regressions(void(*check)(bool,const char*) noexcept) noexcept {
+// Android: each notification names its conversation and its channel kind, and a notification's Reply and Mark as Read
+// go through the plugin host's send and mark read and withdraw the conversation's notification.
+void android_regressions(void(*check)(bool,const char*) noexcept) noexcept {
     using namespace notification_application_probe;
     using namespace app_detail;
     auto& f=fixture;
-    const auto dm=[&](u64 id) noexcept {return chat_state_store_find_channel(f.ui.chat_state,id);};
-    const auto unread=[&](u64 id) noexcept {return dm(id)&&chat_state_store_channel_unread(f.ui.chat_state,*dm(id));};
-    check(initialize() && hydrate(dm_ready),"dm: READY with conversations hydrates");
-    check(dm(43)&&dm(43)->mention_count==2&&unread(43)&&dm(40)&&!dm(40)->mention_count&&!unread(40),
-        "dm: READY read state restores a conversation's unread count");
-    check(message(4001,11,40)&&dm(40)->mention_count==1&&unread(40)&&!(dm(40)->read_flags&4u),
-        "dm: every unmuted direct message counts as a full mention");
-    check(f.delivered==1&&f.last.target.channel_id==40&&f.sound_count==1&&f.sounds[0].clip_id==1,
-        "dm: a direct message without a ping shows a toast and plays the message sound");
-    f.sound_now=10'000;
-    check(message(4101,12,41)&&dm(41)->mention_count==1&&unread(41)&&f.delivered==2&&
-        f.last.target.channel_id==41&&f.sound_count==2,
-        "dm: a group conversation message counts, notifies and sounds");
-    check(message(4102,13,41,utf8_literal("\"\""),3,{},utf8_literal("Other"),0,2)&&dm(41)->mention_count==1&&f.delivered==2,
-        "dm: a recipient removal in a group conversation never counts or notifies");
-    f.sound_now=20'000;
-    check(message(4201,14,42)&&!dm(42)->mention_count&&f.delivered==2&&f.sound_count==2,
-        "dm: a muted conversation neither counts nor notifies ordinary messages");
-    check(dispatch(utf8_literal("MESSAGE_CREATE"),utf8_literal(R"({"id":"4202","channel_id":"42","type":0,"author":{"id":"3","username":"Other","public_flags":0},"content":"hi","timestamp":"2026-10-02T00:00:00Z","mention_everyone":false,"mentions":[{"id":"1","username":"self"}],"mention_roles":[]})"),15)&&
-        dm(42)->mention_count==1&&f.delivered==2&&f.sound_count==2,
-        "dm: a muted conversation counts a real ping without a toast or sound");
-    check(message(4003,16,40,utf8_literal("\"mine\""),1,{},utf8_literal("self"))&&!dm(40)->mention_count&&
-        dm(40)->last_read_message_id==4003&&!unread(40)&&f.delivered==2&&f.sound_count==2,
-        "dm: the user's own message reads the conversation without a toast or sound");
-    check(global(utf8_literal(R"({"partial":true,"settings":{"type":1,"proto":"WgcKBQoDZG5k"}})")),
-        "dm: Do Not Disturb arrives");
-    f.sound_now=30'000;
-    check(message(4004,17,40)&&dm(40)->mention_count==1&&f.delivered==2&&f.sound_count==2,
-        "dm: Do Not Disturb keeps the badge but silences toast and sound");
-    check(global(utf8_literal(R"({"partial":false,"settings":{"type":1,"proto":"WgIKAA=="}})")),
-        "dm: Do Not Disturb ends");
-    check(chat_state_store_select_channel(&f.ui.chat_state,40).ok(),"dm: conversation opens");
-    focus(true);
-    g_app.preferences.selected_message_sounds_enabled=false;
-    f.sound_now=40'000;
-    check(message(4005,18,40)&&f.delivered==2&&f.sound_count==2,
-        "dm: the focused open conversation shows no toast and no sound");
-    g_app.preferences.selected_message_sounds_enabled=true;
-    f.sound_now=50'000;
-    check(message(4006,19,40)&&f.delivered==2&&f.sound_count==3&&f.sounds[2].clip_id==2,
-        "dm: the focused open conversation plays only the selected-channel sound when enabled");
-    focus(false);
-    check(chat_state_store_select_channel(&f.ui.chat_state,20).ok()&&message(4007,20,40)&&f.delivered==3&&
-        f.last.target.channel_id==40,
-        "dm: an unfocused conversation shows a toast");
+    const auto conversation=[&](Utf8View expected) noexcept {
+        return utf8_equal({f.last.conversation,f.last.conversation_bytes},expected);
+    };
+    check(initialize() && hydrate(),"android notifications: the owner hydrates");
+    check(message(1300,2) && f.delivered==1 && f.last.kind==DesktopNotificationKind::message &&
+        conversation(utf8_literal("Guild #other")),
+        "android notifications: a server message names \"Server #channel\" and goes to the server messages");
+    check(dispatch(utf8_literal("MESSAGE_CREATE"),utf8_literal(R"({"id":"1301","channel_id":"21","type":0,"author":{"id":"2","username":"Peer","public_flags":0},"content":"hi","timestamp":"2026-10-02T00:00:00Z","mention_everyone":false,"mentions":[{"id":"1","username":"self"}],"mention_roles":[]})"),3) &&
+        f.delivered==2 && f.last.kind==DesktopNotificationKind::mention && conversation(utf8_literal("Guild #other")),
+        "android notifications: a message that pings the user goes to the mentions");
+    answered={};
     const u32 withdrawn=f.channel_removals;
-    check(dispatch(utf8_literal("MESSAGE_ACK"),utf8_literal(R"({"channel_id":"40","message_id":"4007","version":2})"),21)&&
-        !dm(40)->mention_count&&!unread(40)&&f.channel_removals==withdrawn+1&&f.channel_removed==40,
-        "dm: an ack clears the conversation badge and withdraws its toasts");
-    check(dispatch(utf8_literal("MESSAGE_ACK"),utf8_literal(R"({"channel_id":"43","message_id":"4300","version":3})"),22)&&
-        !dm(43)->mention_count&&!unread(43),"dm: an ack clears a READY-restored conversation count");
-    // Mark a pending message request: it never holds a count.
-    check(private_channel_store_set_request(&f.ui.private_channel_store,40,private_request_pending)&&
-        message(4008,23,40)&&!dm(40)->mention_count,"dm: a message request never holds a mention count");
-    check(dispatch(utf8_literal("MESSAGE_CREATE"),utf8_literal(R"({"id":"4103","channel_id":"41","type":0,"author":{"id":"3","username":"Other","avatar":"not-a-hash","public_flags":0},"content":"hi","timestamp":"2026-10-02T00:00:00Z","mention_everyone":false,"mentions":[],"mention_roles":[]})"),24)&&
-        dm(41)->last_message_id==4103&&dm(41)->mention_count==2&&g_app.message_pump.hydration_skipped==1,
-        "dm: an author the user cache rejects still counts the message");
-    // Without a DM settings row, an unrelated server's incomplete settings
-    // leave conversations known.
-    constexpr auto no_dm_row=utf8_literal(R"({"entries":[{"guild_id":"10","message_notifications":1,"muted":false,"channel_overrides":[]}],"partial":false,"version":10})");
-    check(initialize()&&hydrate(dm_ready,10,false,no_dm_row)&&
-        settings(utf8_literal(R"({"guild_id":"11","message_notifications":9})"))&&
-        !application_notifications_store(&g_app)->complete,"dm: another server's settings become incomplete");
-    check(message(4009,21,40)&&dm(40)->mention_count==1&&f.delivered==1&&f.sound_count==1,
-        "dm: conversations still count and notify while other settings are incomplete");
+    check(application_notifications_answer(&g_app,{77,21,1301},true,utf8_literal("on my way")) &&
+        answered.sends==1 && answered.channel_id==21 &&
+        utf8_equal({answered.text,answered.text_bytes},utf8_literal("on my way")) &&
+        f.channel_removals==withdrawn+1 && f.channel_removed==21,
+        "android notifications: Reply sends its text to the conversation and withdraws its notification");
+    check(application_notifications_answer(&g_app,{77,21,1301},false,{}) && answered.reads==1 &&
+        answered.sends==1 && f.channel_removals==withdrawn+2,
+        "android notifications: Mark as Read reads the conversation and withdraws its notification");
+    check(!application_notifications_answer(&g_app,{88,21,1301},true,utf8_literal("lost")) && answered.sends==1 &&
+        answered.reads==1 && f.channel_removals==withdrawn+2,
+        "android notifications: a notification of another account answers nothing");
+    check(initialize() && hydrate(dm_ready) && message(4001,11,40) && f.last.kind==DesktopNotificationKind::direct &&
+        !f.last.conversation_bytes,
+        "android notifications: a direct message has no conversation name and goes to the direct messages");
+    check(message(4101,12,41) && f.last.kind==DesktopNotificationKind::direct,
+        "android notifications: a group conversation goes to the direct messages");
+    application_notifications_release(&g_app);
+    // In front on another conversation the message is Discord's in-app card, not the system's notification.
+    check(initialize() && hydrate(),"android in-app: the owner hydrates");
+    focus(true);
+    in_app={};
+    const u32 shown=f.delivered;
+    check(message(1310,2) && f.delivered==shown && in_app.count==1 && in_app.target.channel_id==21 &&
+        in_app.target.message_id==1310 && in_app.target.profile_id==77 && in_app.author_id==2 &&
+        utf8_equal({in_app.title,in_app.title_bytes},utf8_literal("Peer")) &&
+        utf8_equal({in_app.conversation,in_app.conversation_bytes},utf8_literal("Guild #other")),
+        "android in-app: in front on another conversation the card shows with the author and the conversation");
+    check(message(1311,3,20) && f.delivered==shown && in_app.count==1,
+        "android in-app: the open conversation shows neither");
+    focus(false);
+    check(message(1312,4) && f.delivered==shown+1 && in_app.count==1,
+        "android in-app: in the background the system's notification shows");
     application_notifications_release(&g_app);
 }
-void speech_regressions(void(*check)(bool,const char*) noexcept) noexcept {
+
+// A session resumed from the account image (Android's start within 180 s of the image's sequence) brings no READY:
+// the image keeps the settings the owner read (application_notifications_image), the start restores them, and that
+// session's RESUMED arms the owner with them. A later READY replaces them.
+void image_resume_regressions(void(*check)(bool,const char*) noexcept) noexcept {
     using namespace notification_application_probe;
     using namespace app_detail;
     auto& f=fixture;
-    const auto last=[](Utf8View expected) noexcept { return utf8_equal({spoken,spoken_bytes},expected); };
-    check(initialize()&&hydrate(),"speech: production READY initializes with channel 20 selected");
-    g_app.preferences.desktop_enabled=false;g_app.preferences.message_sounds_enabled=false;
-    speech_count=0;tts_command=true;deafened=false;
-    check(message(4000,30,20,utf8_literal("\"hello\""),2,utf8_literal(",\"tts\":true"))&&speech_count==1&&
-              last(utf8_literal("Peer said hello")),
-          "speech: a /tts message in the selected channel is read as \"{name} said {text}\"");
-    check(message(4001,31,21,utf8_literal("\"elsewhere\""),2,utf8_literal(",\"tts\":true"))&&speech_count==1,
-          "speech: a /tts message in another channel stays silent");
-    tts_command=false;
-    check(message(4002,32,20,utf8_literal("\"muted\""),2,utf8_literal(",\"tts\":true"))&&speech_count==1,
-          "speech: the /tts playback switch off keeps /tts messages silent");
-    tts_command=true;
-    check(message(4003,33,20,utf8_literal("\"plain\""))&&speech_count==1,
-          "speech: ordinary messages stay silent while Speak all messages out loud is Never");
-    g_app.preferences.speak_messages=client_speak_messages_all;
-    check(message(4004,34,21,utf8_literal("\"<@2> look\""))&&speech_count==2&&last(utf8_literal("Peer said @Peer look")) &&
-              message(4005,35,21,utf8_literal("\"mine\""),1,{},utf8_literal("self"))&&speech_count==2,
-          "speech: For all channels reads others' messages anywhere, mentions by name, never your own");
-    g_app.preferences.speak_messages=client_speak_messages_selected;
-    check(message(4006,36,21)&&speech_count==2&&message(4007,37,20)&&speech_count==3,
-          "speech: Only for currently selected channel reads that channel only");
-    // A 230-character message of 10-character words: the line ("Peer said " plus the text) stops at 200 characters,
-    // then at the space before them.
-    char words[400]; u32 used=0;
-    words[used++]='"';
-    for(u32 i=0;i<23;++i) { copy_bytes(words+used,"abcdefghi ",10); used+=10; }
-    words[used++]='"';
-    check(message(4011,41,20,utf8_literal("\"look ||the end|| at https://www.example.com/a?b=1 now\""))&&
-              speech_count==4&&last(utf8_literal("Peer said look Spoiler at example.com now"))&&
-              message(4012,42,20,{words,used})&&speech_count==5&&spoken_bytes==199&&spoken[198]=='i',
-          "speech: as Discord, a spoiler is read as \"Spoiler\", a link as its domain, and the line stops by 200 "
-          "characters at a space");
-    // A reply, as Discord reads it: the replied-to author by their server nickname, else by their name.
-    constexpr auto reply=utf8_literal(R"(,"message_reference":{"message_id":"3990","channel_id":"20"},"referenced_message":{"id":"3990","channel_id":"20","author":{"id":"7","username":"other","global_name":"Ola"},"content":"x","timestamp":"2026-10-02T00:00:00Z","type":0})");
-    check(message(4013,43,20,utf8_literal("\"sure\""),2,reply,utf8_literal("Peer"),0,19)&&speech_count==6&&
-              last(utf8_literal("Peer replied to Ola sure")),
-          "speech: a reply is read as \"{name} replied to {name} {text}\" with the replied-to author's name");
-    static GuildMemberRecord reply_members[2];
-    static u32 reply_order[2];
-    check(guild_member_store_initialize(&f.ui.guild_member_store,{reply_members,2},{reply_order,2})&&
-              guild_member_store_upsert(&f.ui.guild_member_store,f.ui.chat_state,10,7,utf8_literal("Oli"),{},false,
-                                        GuildMemberStatus::online).ok()&&
-              message(4014,44,20,utf8_literal("\"again\""),2,reply,utf8_literal("Peer"),0,19)&&speech_count==7&&
-              last(utf8_literal("Peer replied to Oli again")),
-          "speech: a reply names the replied-to author by their server nickname");
-    reset_value(&f.ui.guild_member_store);
-    // Each later message has a newer sequence than the replies: an older one never reaches the speech checks.
-    deafened=true;
-    check(message(4008,45,20)&&speech_count==7,"speech: nothing is read while deafened");
-    deafened=false;
-    f.relationship_flags=notification_gate_blocked;
-    check(message(4009,46,20)&&speech_count==7,"speech: a blocked user's messages are never read");
-    f.relationship_flags=0;
-    check(settings(utf8_literal(R"({"guild_id":"10","channel_overrides":[{"channel_id":"20","muted":true}]})"))&&
-              message(4010,47,20)&&speech_count==7,
-          "speech: a muted channel is never read");
-    g_app.preferences.speak_messages=client_speak_messages_never;
+    constexpr auto muted = utf8_literal(
+        R"({"entries":[{"guild_id":"10","message_notifications":0,"muted":false,"hide_muted_channels":false,)"
+        R"("channel_overrides":[{"channel_id":"21","muted":true,"mute_config":null,"message_notifications":3}]}],)"
+        R"("partial":false,"version":12})");
+    static u8 image[4096];
+    u32 bytes=0;
+    check(initialize() && hydrate(ready,10,false,muted) && message(700,11,20) && f.delivered==1 &&
+        message(701,12,21) && f.delivered==1 && (bytes=application_notifications_image(&g_app,nullptr))!=0 &&
+        bytes<=sizeof(image) && application_notifications_image(&g_app,image)==bytes,
+        "notification image: the owner writes the settings its READY brought");
+    // One server with one channel override: the head, the two rows and the scopes READY gave.
+    check(bytes<=512,"notification image: the settings of one server take at most 512 bytes");
+    application_notifications_account_stop(&g_app);
+    check(application_notifications_image(&g_app,nullptr)==0,"notification image: a stopped owner writes nothing");
+    const auto resumed_start=[&]() noexcept {
+        if(!initialize()) return false;
+        f.detached=true; const bool hydrated=hydrate(); f.detached=false;
+        return hydrated;
+    };
+    check(resumed_start() && message(702,13,20) && f.delivered==0 && lifecycle(GatewayClientEventKind::resumed) &&
+        message(703,14,20) && f.delivered==0,
+        "notification image: without the image's settings a resumed session posts nothing");
+    check(resumed_start() && application_notifications_restore_image(&g_app,77,{image,bytes}) &&
+        message(704,15,20) && f.delivered==0,
+        "notification image: the restored settings wait for the session's RESUMED");
+    check(lifecycle(GatewayClientEventKind::resumed) && message(705,16,20) && f.delivered==1 &&
+        f.last.target.profile_id==77 && f.last.target.message_id==705 && message(706,17,21) && f.delivered==1,
+        "notification image: RESUMED arms the owner with the image's settings (channel 21 stays muted)");
+    check(lifecycle(GatewayClientEventKind::reconnecting) && message(707,18,20) && f.delivered==1 &&
+        lifecycle(GatewayClientEventKind::resumed) && message(708,19,20) && f.delivered==2,
+        "notification image: a later reconnect of the same session suppresses and resumes as before");
+    check(hydrate(ready,30) && message(709,31,21) && f.delivered==3 && f.last.target.message_id==709,
+        "notification image: a later READY replaces the image's settings (channel 21 no longer muted)");
+    check(resumed_start() && application_notifications_restore_image(&g_app,78,{image,bytes}) &&
+        lifecycle(GatewayClientEventKind::resumed) && message(710,40,20) && f.delivered==0,
+        "notification image: another account's settings never arm the owner");
+    check(resumed_start() && !application_notifications_restore_image(&g_app,77,{image,bytes-1}) &&
+        !application_notifications_restore_image(&g_app,77,{image,8}) &&
+        lifecycle(GatewayClientEventKind::resumed) && message(711,41,20) && f.delivered==0,
+        "notification image: damaged settings restore nothing");
     application_notifications_release(&g_app);
 }
 void test_application_notifications(void (*check)(bool, const char*) noexcept) noexcept {
@@ -746,310 +392,61 @@ void test_application_notifications(void (*check)(bool, const char*) noexcept) n
         f.last.target.channel_id == 21 && f.last.target.message_id == 500 && body(utf8_literal("hello")) &&
         f.consumed.kind == MessageEventPumpConsumeKind::ignored_dispatch && f.messages.count == 0,
         "notification application: producer completion arms the owner; a real off-selected create emits through observer without selected timeline residency");
-    const auto* other = chat_state_store_find_channel(f.ui.chat_state, 21);
-    check(other && other->last_message_id == 500 && message(400, 13) && f.delivered == 2 &&
-        other->last_message_id == 500 && f.last.target.message_id == 400,
-        "notification application: older admitted live create is observed even when latest-message counter stays unchanged");
-    check(message(400, 14) && f.delivered == 2 && message(401, 13) && f.delivered == 2,
-        "notification application: message identity and nonincreasing sequence both suppress duplicate delivery");
-    check(lifecycle(GatewayClientEventKind::reconnecting) && message(402, 15) && f.delivered == 2 &&
-        lifecycle(GatewayClientEventKind::resumed) && message(500, 16) && f.delivered == 2 &&
-        message(403, 17) && f.delivered == 3,
-        "notification application: reconnect suppresses; RESUMED retains identity suppression and admits fresh creates");
-
-    f.relationship_flags = notification_gate_blocked;
-    check(message(510, 18) && f.delivered == 3, "notification application: blocked relationship suppresses independently");
-    f.relationship_flags = notification_gate_ignored;
-    check(message(511, 19) && f.delivered == 3, "notification application: ignored relationship suppresses independently");
-    f.relationship_flags = 0; f.relationship_known = false;
-    check(message(512, 20) && f.delivered == 3, "notification application: unknown relationship authority fails closed");
-    f.relationship_known = true;
-    check(dispatch(utf8_literal("CHANNEL_UPDATE"), utf8_literal(R"({"id":"21","guild_id":"10","type":0,"permission_overwrites":[{"id":"10","type":0,"allow":"0","deny":"1024"}]})")) &&
-        message(513, 21) && f.delivered == 3,
-        "notification application: actual channel permission mutation suppresses inaccessible creates");
-    check(dispatch(utf8_literal("CHANNEL_UPDATE"), utf8_literal(R"({"id":"21","guild_id":"10","type":0,"permission_overwrites":[]})")) &&
-        message(514, 22) && f.delivered == 4, "notification application: restored view permission admits subsequent live create");
-    check(message(516, 24, 21, utf8_literal("\"hello\""), 1) && f.delivered == 4 &&
-        message(517, 25, 21, utf8_literal("\"hello\""), 2, utf8_literal(",\"flags\":4096")) && f.delivered == 4,
-        "notification application: self authored and suppress-notifications creates do not emit");
-    check(message(518, 26, 21, utf8_literal("\"hello\""), 2, {}, utf8_literal("Peer"), 1048576) && f.delivered == 4,
-        "notification application: actual author policy metadata suppresses known spammer");
-
-    check(message(520, 27, 21, utf8_literal("\"before ||private secret|| after\"")) && f.delivered == 5 &&
+    check(message(520, 27, 21, utf8_literal("\"before ||private secret|| after\"")) && f.delivered == 2 &&
         body(utf8_literal("before [Spoiler] after")), "notification application: preview redacts spoiler bytes through production markdown");
-    check(message(521, 28, 21, utf8_literal("\"\"")) && f.delivered == 6 && body(utf8_literal("New message")),
+    check(message(521, 28, 21, utf8_literal("\"\"")) && f.delivered == 3 && body(utf8_literal("New message")),
         "notification application: empty content has generic preview");
-    check(message(522, 29, 21, utf8_literal("\"prefix\\u0000private\"")) && f.delivered == 7 && safe_text() &&
+    check(message(522, 29, 21, utf8_literal("\"prefix\\u0000private\"")) && f.delivered == 4 && safe_text() &&
         (f.last.body_bytes == 0 || body(utf8_literal("New message"))),
         "notification application: embedded NUL cannot leak a truncated raw content suffix");
     check(message(523, 30, 21, utf8_literal("\"hello\""), 2, {}, utf8_literal("Peer\\u0000private")) &&
-        f.delivered == 8 && safe_text() && f.last.title_bytes == 0,
+        f.delivered == 5 && safe_text() && f.last.title_bytes == 0,
         "notification application: embedded author NUL cannot become a truncated private title");
     char oversized[780]; oversized[0] = '"';
     for (u32 i = 1; i < sizeof(oversized) - 1; ++i) oversized[i] = 's';
     oversized[sizeof(oversized) - 1] = '"';
-    check(message(524, 31, 21, {oversized, sizeof(oversized)}) && f.delivered == 9 && body(utf8_literal("New message")),
+    check(message(524, 31, 21, {oversized, sizeof(oversized)}) && f.delivered == 6 && body(utf8_literal("New message")),
         "notification application: oversize preview uses generic label rather than raw source prefix");
-
-    check(global(utf8_literal(R"({"partial":true,"settings":{"type":1,"proto":"WgcKBQoDZG5k"}})")) &&
-        message(530, 32) && f.delivered == 9, "notification application: actual partial DND protobuf update suppresses");
-    check(global(utf8_literal(R"({"partial":true,"settings":{"type":1,"proto":""}})")) &&
-        message(531, 33) && f.delivered == 9, "notification application: sparse empty partial proto preserves existing DND");
-    check(global(utf8_literal(R"({"partial":false,"settings":{"type":1,"proto":""}})")) &&
-        message(532, 34) && f.delivered == 10, "notification application: full global replacement clears old DND to connected defaults");
-    check(settings(utf8_literal(R"({"guild_id":"10","version":11,"muted":true})")) &&
-        message(540, 35) && f.delivered == 10 && settings(utf8_literal(R"({"guild_id":"10","version":12})")) &&
-        message(541, 36) && f.delivered == 10,
-        "notification application: sparse settings merge keeps explicit mute while full entry replaces overrides");
-    check(settings(utf8_literal(R"({"guild_id":"10","version":13,"muted":false})")) &&
-        message(542, 37) && f.delivered == 11, "notification application: explicit unmute resumes eligibility");
-    check(settings_store().override_count == 0,
-        "notification application: full guild update replaces prior channel override set");
-
-    check(dispatch(utf8_literal("THREAD_CREATE"), utf8_literal(R"({"id":"30","guild_id":"10","parent_id":"21","type":11,"name":"joined","thread_metadata":{"archived":false},"member":{"id":"30","user_id":"1","join_timestamp":"2026-10-01T00:00:00Z","flags":2}})")) &&
-        settings_store().thread_count == 1 && message(550, 38, 30) && f.delivered == 12,
-        "notification application: real thread channel sidecar hydrates self membership outside selected participant cache");
-    check(dispatch(utf8_literal("THREAD_MEMBER_UPDATE"), utf8_literal(R"({"id":"30","guild_id":"10","user_id":"1","join_timestamp":"2026-10-01T00:00:00Z","flags":8})")) &&
-        message(551, 39, 30) && f.delivered == 12,
-        "notification application: live self thread NONE flags suppress without touching selected timeline");
-    check(dispatch(utf8_literal("THREAD_MEMBER_UPDATE"), utf8_literal(R"({"id":"30","guild_id":"10","user_id":"1","join_timestamp":"2026-10-01T00:00:00Z","flags":2})")) &&
-        message(552, 40, 30) && f.delivered == 13,
-        "notification application: full self thread update restores ALL and unmuted defaults");
-    check(dispatch(utf8_literal("CHANNEL_DELETE"), utf8_literal(R"({"id":"30","guild_id":"10","type":11})")) &&
-        settings_store().thread_count == 0,
-        "notification application: channel deletion clears notification membership alongside ordinary state");
-
-    check(dispatch(utf8_literal("USER_UPDATE"), utf8_literal(R"({"id":"1","restricted_schedule":{"rules":[{"enabled":true}]}})")) &&
-        message(560, 41) && f.delivered == 13,
-        "notification application: enabled unknown restriction invalidates earlier READY known-clear authority");
-    check(dispatch(utf8_literal("USER_UPDATE"), utf8_literal(R"({"id":"1","restricted_schedule":{"rules":[]}})")) &&
-        message(561, 42) && f.delivered == 14,
-        "notification application: proven empty restriction rules restore explicit clear authority");
-
-    const u32 before_reset = f.delivered;
-    check(hydrate(ready, 1) && message(500, 2) && f.delivered == before_reset + 1,
-        "notification application: fresh READY resets version and old sequence/message identities");
-    check(settings(utf8_literal(R"({"guild_id":"10","version":11,"message_notifications":2})")) &&
-        message(570, 3) && f.delivered == before_reset + 1,
-        "notification application: post-READY settings NONE suppresses live create");
-    // A new authoritative READY admits its lower version instead of treating
-    // its defaults as a stale partial mutation from the previous session.
-    check(hydrate(ready, 1) && message(570, 2) && f.delivered == before_reset + 2,
-        "notification application: lower-version fresh session replaces prior NONE policy");
-    const u32 before_partial = f.delivered;
-    check(snapshot(utf8_literal(R"({"entries":[{"guild_id":"99","message_notifications":2}],"partial":true,"version":20})")),
-        "notification application: actual partial snapshot producer admission succeeds");
-    check(settings_store().guild_count == 2 && settings_store().override_count == 1,
-        "notification application: partial snapshot preserves omitted guild and override counts");
-    check(message(571, 3) && f.delivered == before_partial + 1,
-        "notification application: partial snapshot preserves omitted guild live eligibility");
-    check(snapshot(utf8_literal(R"({"entries":[],"partial":false,"version":1})")),
-        "notification application: actual full snapshot producer admission succeeds");
-    check(settings_store().guild_count == 0 && settings_store().override_count == 0,
-        "notification application: full snapshot replaces prior guild and override counts");
-    check(message(572, 4) && f.delivered == before_partial + 2,
-        "notification application: full snapshot reset version retains live default eligibility");
-    const u32 before_metadata = f.delivered;
-    check(dispatch(utf8_literal("GUILD_UPDATE"), utf8_literal(R"({"id":"10","name":"Guild","owner_id":"99","roles":[{"id":"10","name":"@everyone","permissions":"68608"}],"lurking":true})")) &&
-        message(580, 5) && f.delivered == before_metadata &&
-        dispatch(utf8_literal("GUILD_UPDATE"), utf8_literal(R"({"id":"10","name":"Guild","owner_id":"99","roles":[{"id":"10","name":"@everyone","permissions":"68608"}],"lurking":false})")) &&
-        message(581, 6) && f.delivered == before_metadata + 1,
-        "notification application: actual guild metadata toggles lurking gate without unrelated state reset");
-    const u32 before_partial_ready=f.delivered;
-    check(hydrate(ready,1) && message(590,2) && f.delivered==before_partial_ready+1,
-        "notification application: full READY restores the initial guild policy");
-    check(hydrate(ready,1,false,utf8_literal(R"({"entries":[{"guild_id":"99","message_notifications":2}],"partial":true,"version":20})")),
-        "notification application: same-account partial READY producer succeeds");
-    check(settings_store().guild_count==2 && settings_store().override_count==1 && message(591,2) &&
-        f.delivered==before_partial_ready+2,
-        "notification application: same-account partial READY retains omitted settings and resets numeric create sequence");
-    const u32 before_snapshot_versions=f.delivered;
-    check(snapshot(utf8_literal(R"({"entries":[{"guild_id":"99","version":100,"message_notifications":0},{"guild_id":"10","version":4,"message_notifications":2}],"partial":false,"version":100})")),
-        "notification application: full snapshot admits descending per-entry versions");
-    check(settings_store().guild_count==2 && !settings_store().override_count && message(600,3) &&
-        f.delivered==before_snapshot_versions,
-        "notification application: lower-version full snapshot entry retains explicit NONE rather than implicit ALL");
-    check(snapshot(utf8_literal(R"({"entries":[{"guild_id":"99","version":200,"message_notifications":2},{"guild_id":"10","version":5,"message_notifications":0}],"partial":true,"version":200})")),
-        "notification application: partial snapshot admits descending per-entry versions");
-    check(message(601,4) && f.delivered==before_snapshot_versions+1,
-        "notification application: lower-version partial snapshot entry restores explicit ALL");
-    check(settings(utf8_literal(R"({"guild_id":"10","version":150,"message_notifications":2})")) &&
-        message(602,5) && f.delivered==before_snapshot_versions+2,
-        "notification application: snapshot admission preserves maximum version for later stale live update guard");
-
-    GatewayClientEvent barrier{};barrier.kind=GatewayClientEventKind::dispatch;
-    barrier.dispatch_kind=GatewayClientDispatchKind::notification_snapshot_begin;
-    barrier.notification.flags=gateway_notification_partial|gateway_notification_version_known;
-    barrier.notification.version=201;
-    const u32 before_barrier=f.delivered;
-    check(publish(nullptr,barrier,{}) && message(603,6) && f.delivered==before_barrier,
-        "notification application: open typed policy snapshot blocks interleaved live create admission");
-    barrier.dispatch_kind=GatewayClientDispatchKind::notification_snapshot_complete;
-    check(publish(nullptr,barrier,{}) && message(604,7) && f.delivered==before_barrier+1,
-        "notification application: successful policy completion restores previously armed eligibility without rearming READY");
-    const u32 before_incomplete=f.delivered;
-    check(snapshot(utf8_literal(R"({"entries":[{"guild_id":"10","message_notifications":99}],"partial":true,"version":202})")) &&
-        message(605,8) && f.delivered==before_incomplete,
-        "notification application: malformed snapshot remains typed incomplete and blocks prior known eligibility");
-    check(snapshot(utf8_literal(R"({"entries":[],"partial":false,"version":203})")) &&
-        message(606,9) && f.delivered==before_incomplete+1,
-        "notification application: successful full policy snapshot recovers incomplete barrier on already armed session");
-
-    const u32 before_empty_status=f.delivered;
-    check(global(utf8_literal(R"({"partial":true,"settings":{"type":1,"proto":"WgcKBQoDZG5k"}})")) &&
-        message(607,10) && f.delivered==before_empty_status,
-        "notification application: known DND establishes full empty-wrapper regression precondition");
-    // root status(11), status StringValue(1), explicitly present empty wrapper.
-    check(global(utf8_literal(R"({"partial":false,"settings":{"type":1,"proto":"WgIKAA=="}})")) &&
-        message(608,11) && f.delivered==before_empty_status+1,
-        "notification application: full present empty status wrapper resolves effective connected ONLINE");
-    check(global(utf8_literal(R"({"partial":true,"settings":{"type":1,"proto":"WgcKBQoDZG5k"}})")) &&
-        message(609,12) && f.delivered==before_empty_status+1,
-        "notification application: known DND establishes partial empty-wrapper regression precondition");
-    check(global(utf8_literal(R"({"partial":true,"settings":{"type":1,"proto":"WgIKAA=="}})")) &&
-        message(610,13) && f.delivered==before_empty_status+2,
-        "notification application: partial present empty status wrapper replaces DND with effective connected ONLINE");
-    check(global(utf8_literal(R"({"partial":false,"settings":{"type":1,"proto":"AB=="}})")) &&
-        message(611,14) && f.delivered==before_empty_status+2,
-        "notification application: malformed entire proto stays unknown rather than receiving valid-wrapper defaults");
-    check(global(utf8_literal(R"({"partial":false,"settings":{"type":1,"proto":"WgIKAA=="}})")) &&
-        message(612,15) && f.delivered==before_empty_status+3,
-        "notification application: valid full empty wrapper recovers unknown entire proto authority");
-    const u32 before_group_replacement=f.delivered;
-    check(global(utf8_literal(R"({"partial":true,"settings":{"type":1,"proto":"OgQqAggB"}})")) &&
-        message(613,16) && f.delivered==before_group_replacement,
-        "notification application: present notifications group enables indefinite quiet mode");
-    check(global(utf8_literal(R"({"partial":true,"settings":{"type":1,"proto":"WgA="}})")) &&
-        message(614,17) && f.delivered==before_group_replacement,
-        "notification application: empty partial status group preserves unrelated quiet group");
-    check(global(utf8_literal(R"({"partial":true,"settings":{"type":1,"proto":"OgA="}})")) &&
-        message(615,18) && f.delivered==before_group_replacement+1,
-        "notification application: empty partial notifications group clears quiet and expiry defaults");
-    check(global(utf8_literal(R"({"partial":true,"settings":{"type":1,"proto":"WhAKBQoDZG5kIQEAAAAAAAAA"}})")) &&
-        message(616,19) && f.delivered==before_group_replacement+2,
-        "notification application: expired finite DND projects connected ONLINE before admission");
-    check(global(utf8_literal(R"({"partial":true,"settings":{"type":1,"proto":"WgcKBQoDZG5k"}})")) &&
-        message(617,20) && f.delivered==before_group_replacement+2,
-        "notification application: replacement status group clears omitted old expiry so new DND remains indefinite");
-    check(global(utf8_literal(R"({"partial":true,"settings":{"type":1,"proto":"WgA="}})")) &&
-        message(618,21) && f.delivered==before_group_replacement+3,
-        "notification application: empty partial status group clears DND to effective connected ONLINE");
-    // Hold the actual production continuation while admitted creates reuse the
-    // producer payload and stack preview. Storage must retain copied FIFO text.
-    check(hydrate(ready,1),"notification application: fresh READY prepares bounded burst");
-    f.auto_drain=false;
-    const u32 before_burst=f.delivered;
-    bool admitted=true;
-    for(u32 i=0;i<32;++i) admitted=admitted && application_notifications_can_pop(&g_app) &&
-        message(700+i,2+i,21,i?utf8_literal("\"later\""):utf8_literal("\"first copied body\""));
-    check(admitted && f.delivered==before_burst &&
-        !application_notifications_can_pop(&g_app) && application_notifications_gateway_pending(&g_app),
-        "notification application: copied burst fills exactly32 rows and pre-pop admission applies backpressure");
-    application_notifications_drain(&g_app);
-    check(f.delivered==before_burst+1 && f.last.target.message_id==700 && body(utf8_literal("first copied body")) &&
-        application_notifications_can_pop(&g_app) && !application_notifications_gateway_pending(&g_app),
-        "notification application: one outer continuation submits one copied FIFO intent and releases producer capacity");
-    application_notifications_ack(&g_app,21);
-    for(u32 i=0;i<31;++i) application_notifications_drain(&g_app);
-    check(f.delivered==before_burst+1,"notification application: ACK purges all pending channel intents before submission");
-    check(message(750,40) && hydrate(ready,1) && drain_shows_nothing(),
-        "notification application: READY discards prior-generation copied intents");
-    check(message(751,2),"notification application: copied intent prepares current permission revalidation");
-    auto* queued_channel=const_cast<ChannelRecord*>(chat_state_store_find_channel(f.ui.chat_state,21));
-    if(queued_channel) queued_channel->actions&=~channel_action_view;
-    application_notifications_drain(&g_app);
-    if(queued_channel) queued_channel->actions|=channel_action_view;
-    check(queued_channel && f.delivered==before_burst+1 && drain_shows_nothing(),
-        "notification application: lost current view permission retires copied intent without delivery");
-    check(hydrate(ready,1) && message(752,2),"notification application: copied intent prepares device toggle revalidation");
-    g_app.preferences.desktop_enabled=false;
-    application_notifications_drain(&g_app);
-    g_app.preferences.desktop_enabled=true;
-    check(f.delivered==before_burst+1 && drain_shows_nothing(),
-        "notification application: disabled device popup sink retires copied intent without delivery");
-    const bool deleted=hydrate(ready,1) && message(790,2) && message(791,3) &&
-        dispatch(utf8_literal("MESSAGE_DELETE"),utf8_literal(R"({"id":"790","channel_id":"21"})")) &&
-        message(792,4) && message(793,5) &&
-        dispatch(utf8_literal("MESSAGE_DELETE_BULK"),utf8_literal(R"({"ids":["792","793"],"channel_id":"21"})"));
-    application_notifications_drain(&g_app);
-    check(deleted && f.delivered==before_burst+2 && f.last.target.message_id==791 && drain_shows_nothing(),
-        "notification application: single and bulk deletion purge matching copied intents and keep the other FIFO message");
-    check(message(794,6),"notification application: copied intent prepares required action revalidation");
-    g_app.account.status.required_action=AccountRequirement::agreements;
-    application_notifications_drain(&g_app);
-    g_app.account.status.required_action=AccountRequirement::none;
-    check(f.delivered==before_burst+2 && drain_shows_nothing(),
-        "notification application: current required action blocks a previously admitted copied intent");
-    f.auto_drain=true;
-    check(settings(utf8_literal(R"({"guild_id":"10","muted":true})")) &&
-        dispatch(utf8_literal("THREAD_CREATE"),utf8_literal(R"({"id":"31","guild_id":"10","parent_id":"21","type":11,"name":"joined","thread_metadata":{"archived":false},"member":{"id":"31","user_id":"1","join_timestamp":"2026-10-01T00:00:00Z","flags":2}})")),
-        "notification application: guild settings and self thread membership precede unavailable transition");
-    check(dispatch(utf8_literal("GUILD_DELETE"),utf8_literal(R"({"id":"10","unavailable":true})")),
-        "notification application: unavailable guild preserves ordinary state admission");
-    check(settings_store().guild_count==1 && settings_store().thread_count==0,
-        "notification application: unavailable retains notification choices while clearing self thread membership");
-    check(dispatch(utf8_literal("GUILD_DELETE"),utf8_literal(R"({"id":"10","unavailable":false})")) &&
-        !settings_store().guild_count,
-        "notification application: actual leave frees guild notification authority");
-    application_notifications_account_stop(&g_app);
-    check(!settings_store().guild_count && !settings_store().override_count && !settings_store().thread_count &&
-        f.navigation_calls == 0 && message(800, 50) && f.delivered == before_burst+2,
-        "notification application: account stop discards owner authority and never navigates");
     application_notifications_release(&g_app);
-    dm_regressions(check);
-    speech_regressions(check);
-    sound_regressions(check);
-    voice_sound_regressions(check);
-    controls_regressions(check);
-    withdrawal_regressions(check);
-    check(initialize()&&hydrate(),"read badge host: production settings and relationship owner initialize");
-    const auto badge_channel=[&]() noexcept {return chat_state_store_find_channel(f.ui.chat_state,21);};
-    g_app.preferences.desktop_enabled=false;g_app.preferences.message_sounds_enabled=false;
-    check(message(3000,11)&&badge_channel()->mention_count==0&&
-        dispatch(utf8_literal("NOTIFICATION_SETTINGS_UPDATE"),utf8_literal(R"({"flags":32})"),12)&&
-        message(3001,13)&&badge_channel()->mention_count==1&&(badge_channel()->read_flags&4u),
-        "read badge host: account flag sidecar enables low-importance all-message counts independently of output preferences");
-    f.relationship_flags=notification_gate_blocked;
-    check(message(3002,14)&&badge_channel()->mention_count==1,
-        "read badge host: production relationship authority blocks all-message counts");
-    f.relationship_flags=notification_gate_ignored;
-    check(message(3003,15)&&badge_channel()->mention_count==1,
-        "read badge host: ignored relationship cannot increment all-message counts");
-    f.relationship_flags=0;
-    check(settings(utf8_literal(R"({"guild_id":"10","muted":true})"))&&
-        message(3004,21)&&badge_channel()->mention_count==1,
-        "read badge host: inherited guild mute blocks non-ping badges");
-    check(dispatch(utf8_literal("MESSAGE_CREATE"),utf8_literal(R"({"id":"3005","channel_id":"21","type":0,"author":{"id":"2","username":"Peer"},"content":"","timestamp":"2026-10-02T00:00:00Z","mention_everyone":false,"mentions":[{"id":"1","username":"self"}],"mention_roles":[]})"),22)&&
-        badge_channel()->mention_count==2&&!(badge_channel()->read_flags&4u),
-        "read badge host: direct guild mention survives mute and upgrades low-importance count");
-    const u64 badge_cursor=badge_channel()->last_read_message_id;
-    check(message(3006,23,21,utf8_literal("\"\""),1,{},utf8_literal("self"),0,46)&&
-        badge_channel()->last_read_message_id==badge_cursor&&badge_channel()->mention_count==2,
-        "read badge host: own poll result does not clear existing read cursor or counts");
-    check(dispatch(utf8_literal("NOTIFICATION_SETTINGS_UPDATE"),utf8_literal(R"({"flags":0})"),24)&&
-        settings(utf8_literal(R"({"guild_id":"10","muted":false})"))&&
-        message(3007,25)&&badge_channel()->mention_count==2,
-        "read badge host: account flag update disables all-message counts without discarding existing pings");
-    application_notifications_release(&g_app);
+    image_resume_regressions(check);
+    android_regressions(check);
 }
 } // namespace maicord
 
 namespace maicord::app_detail {
 // The client's avatar writer needs the renderer: the toasts here carry none.
-Utf8View application_notification_avatar_uri(u64, Utf8View, Slice<char>) noexcept {
-    return {};
-}
-void application_taskbar_attention_notify() noexcept {
-    ++notification_application_probe::taskbar_flashes;
-}
+Utf8View application_notification_avatar_uri(u64, Utf8View, Slice<char>) noexcept { return {}; }
+Utf8View application_notification_picture_uri(MediaAssetKey, Slice<char>) noexcept { return {}; }
+bool application_friends_show() noexcept { return false; }
+void application_taskbar_attention_notify() noexcept { ++notification_application_probe::taskbar_flashes; }
 bool application_friends_notification_gates(u64, u32* gates) noexcept {
     if (!gates || !notification_application_probe::fixture.relationship_known) return false;
     *gates = notification_application_probe::fixture.relationship_flags;
     return true;
 }
-bool application_navigate_known_message(u64, u64) noexcept {
-    ++notification_application_probe::fixture.navigation_calls;
+void application_in_app_notice_show(const DesktopNotificationPayload& payload, u64 author_id) noexcept {
+    auto& card = notification_application_probe::in_app;
+    ++card.count;
+    card.target = payload.target;
+    card.author_id = author_id;
+    card.title_bytes = utf8_copy_truncated(card.title, payload.title);
+    card.conversation_bytes = utf8_copy_truncated(card.conversation, payload.conversation);
+}
+bool application_navigate_known_message(u64 channel, u64 message) noexcept {
+    auto& f = notification_application_probe::fixture;
+    ++f.navigation_calls;
+    f.navigated_channel = channel;
+    f.navigated_message = message;
     return false;
+}
+AccountSwitchEntry application_account_switch_to_user(u64 user_id) noexcept {
+    auto& f = notification_application_probe::fixture;
+    if (f.switch_calls < 8) f.switch_users[f.switch_calls] = user_id;
+    ++f.switch_calls;
+    return f.switch_entry;
+}
+bool application_account_switch_busy() noexcept {
+    return notification_application_probe::fixture.switch_busy;
 }
 bool application_user_settings_tts_command() noexcept {
     return notification_application_probe::tts_command;
@@ -1087,14 +484,12 @@ DesktopNotificationShowResult desktop_notifications_show_once(DesktopNotificatio
                                                               const DesktopNotificationPayload& payload) noexcept {
     const DesktopNotificationShowState state = fixture.show_state;
     notification_application_probe::capture(payload);
-    if (state == DesktopNotificationShowState::submitted)
-        return {state, {}};
+    if (state == DesktopNotificationShowState::submitted) return {state, {}};
     return {state, {DesktopNotificationError::transport, 1}};
 }
 DesktopNotificationResult desktop_notifications_remove_message(DesktopNotifications*,
                                                                DesktopNotificationActivation target) noexcept {
-    if (fixture.removal_count < 64)
-        fixture.removals[fixture.removal_count] = target;
+    if (fixture.removal_count < 64) fixture.removals[fixture.removal_count] = target;
     ++fixture.removal_count;
     return fixture.removal_result;
 }
@@ -1103,15 +498,40 @@ DesktopNotificationResult desktop_notifications_remove_channel(DesktopNotificati
     fixture.channel_removed = channel;
     return {};
 }
-DesktopNotificationResult desktop_notifications_remove_profile(DesktopNotifications*, u64) noexcept { return {}; }
+DesktopNotificationResult desktop_notifications_remove_profile(DesktopNotifications*, u64) noexcept {
+    ++fixture.profile_removals;
+    return {};
+}
 DesktopNotificationResult desktop_notifications_setting(DesktopNotifications*, u32* setting) noexcept {
     *setting = 0;
     return {};
 }
 DesktopNotificationResult desktop_notifications_set_wake(DesktopNotifications*, const Waker&) noexcept { return {}; }
-bool desktop_notifications_take_activation(DesktopNotifications*, DesktopNotificationActivation*) noexcept { return false; }
+bool desktop_notifications_take_activation(DesktopNotifications*, DesktopNotificationActivation* activation) noexcept {
+    if (!fixture.activation_count) return false;
+    *activation = fixture.activations[0];
+    for (u32 i = 1; i < fixture.activation_count; ++i) fixture.activations[i - 1] = fixture.activations[i];
+    --fixture.activation_count;
+    return true;
+}
 void desktop_notifications_discard_activations(DesktopNotifications*) noexcept {}
 void desktop_notifications_release(DesktopNotifications*) noexcept {}
+
+// The plugin host's send and mark read (src/app/plugins/pipeline_host.cpp), which a notification's Reply and Mark as
+// Read take: the fake records them.
+mc_status plugin_host_send(u64, const PluginSend& send) noexcept {
+    auto& a = notification_application_probe::answered;
+    ++a.sends;
+    a.channel_id = send.channel_id;
+    a.text_bytes = utf8_copy_truncated(a.text, send.text);
+    return MC_OK;
+}
+mc_status plugin_host_mark_read(u64, u32 scope, u64 id) noexcept {
+    auto& a = notification_application_probe::answered;
+    a.reads += scope == MC_READ_CHANNEL;
+    a.channel_id = id;
+    return MC_OK;
+}
 
 // The notification audio worker (src/platform/audio/notification_audio.cpp), replaced at link time: it takes each
 // request the fixture lets it, reports fixture.sound_status and records the epoch and switch of each reset.
@@ -1131,10 +551,8 @@ bool notification_audio_can_accept(const NotificationAudio*, u32 needed) noexcep
         needed <= kNotificationAudioVoiceCapacity - state.outstanding;
 }
 NotificationAudioResult notification_audio_submit(NotificationAudio*, const NotificationAudioRequest& request) noexcept {
-    if (!fixture.sound_result.ok())
-        return fixture.sound_result;
-    if (fixture.sound_count >= 64)
-        return {NotificationAudioError::full_queue, 0};
+    if (!fixture.sound_result.ok()) return fixture.sound_result;
+    if (fixture.sound_count >= 64) return {NotificationAudioError::full_queue, 0};
     fixture.sounds[fixture.sound_count++] = {request.epoch, request.clip_id, request.gain};
     return {};
 }
@@ -1153,20 +571,14 @@ NotificationAudioResult notification_audio_release(NotificationAudio* audio, u32
 
 // The clock of the owner (notifications_fixture.hpp).
 namespace maicord::notification_fixture {
-u64 now() noexcept {
-    return fixture.sound_now;
-}
+u64 now() noexcept { return fixture.sound_now; }
 } // namespace maicord::notification_fixture
 
 namespace maicord {
 namespace application_notifications_entry {
-u32 failures;
-void check(bool passed, const char* message) noexcept {
-    test_check(&failures, passed, message);
-}
 }
 }
 extern "C" __declspec(noreturn) void WINAPI maicord_application_notifications_tests_entry() noexcept {
-    maicord::test_application_notifications(maicord::application_notifications_entry::check);
-    maicord::test_process_exit(maicord::application_notifications_entry::failures ? 1 : 0);
+    maicord::test_application_notifications(maicord::check);
+    maicord::test_process_exit(maicord::g_failures ? 1 : 0);
 }

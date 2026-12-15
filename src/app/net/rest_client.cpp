@@ -1,5 +1,6 @@
 #include "rest_client_internal.hpp"
 #include "maicord/core/scratch_pages.hpp"
+#include "maicord/core/ascii.hpp"
 #include "maicord/app/account/account_logout.hpp"
 #include "maicord/app/net/signed_out_session.hpp"
 #include "maicord/protocol/auth/user_auth.hpp"
@@ -26,9 +27,8 @@ void rest_transaction_begin_send(RestTransaction* transaction, u32 request_bytes
 // The TLS stream commits the head and body spans in order, each record's bytes once: their sum is request_bytes.
 void rest_transaction_commit_plaintext(RestTransaction* transaction, u32 bytes) noexcept {
     transaction->committed_bytes += bytes;
-    if (transaction->committed_bytes == transaction->request_bytes) {
+    if (transaction->committed_bytes == transaction->request_bytes)
         transaction->phase = RestTransactionPhase::receiving;
-    }
 }
 
 bool rest_transaction_cancel(RestTransaction* transaction) noexcept {
@@ -54,7 +54,6 @@ RestClientResult rest_client_start_user_auth(RestClient* client,
 void rest_client_set_required_action(RestClient* client,
                                      AccountRequirement action) noexcept {
     if (client) {
-        // Pumped on every wake with a value that rarely changes: read first, store only on change.
         const LONG value = static_cast<LONG>(action);
         if (read_acquire(&client->required_action) != value)
             InterlockedExchange(&client->required_action, value);
@@ -72,8 +71,7 @@ static RestClientSubmitResult submit_request(RestClient* client, const RestClien
     if (runtime) {
         const auto reserved =
             static_cast<u64>(read_acquire(&runtime->logout_reservation_id));
-        if (reserved && (!logout || request.request_id != reserved))
-            return {RestClientSubmitError::busy};
+        if (reserved && (!logout || request.request_id != reserved)) return {RestClientSubmitError::busy};
     }
     if (!runtime || runtime->user_auth_mode || !client->worker.thread ||
         (authentication_rejected(client) && !logout) || request.request_id == 0 ||
@@ -93,15 +91,13 @@ static RestClientSubmitResult submit_request(RestClient* client, const RestClien
     const auto required = required_action(client);
     if (!logout && !account_request_allowed(required, request.route.method))
         return {RestClientSubmitError::account_restricted};
-    if (request.target.count > kRestClientMaximumTargetBytes) {
+    if (request.target.count > kRestClientMaximumTargetBytes)
         return RestClientSubmitResult{RestClientSubmitError::target_capacity};
-    }
     const u32 body_limit = extended_response_capacity ? kRestUserSettingsMaximumBodyBytes
                            : large                    ? kRestClientMaximumLargeRequestBodyBytes
                                                       : kRestClientMaximumRequestBodyBytes;
-    if (request.body.count > body_limit) {
+    if (request.body.count > body_limit)
         return RestClientSubmitResult{RestClientSubmitError::body_capacity};
-    }
     if (InterlockedCompareExchange(&client->request_state, request_state_writing, request_state_empty) !=
         request_state_empty) {
         trace_busy(client, runtime, request);
@@ -119,7 +115,7 @@ static RestClientSubmitResult submit_request(RestClient* client, const RestClien
         adopted_body = owned_body && request.body.count >= response_capacity;
         auto* bank = adopted_body ? *owned_body : static_cast<u8*>(commit_pages(bank_bytes));
         if (!bank) {
-            InterlockedExchange(&client->request_state, request_state_empty);
+            write_release(&client->request_state, request_state_empty);
             return {RestClientSubmitError::memory};
         }
         runtime->extended_body = bank;
@@ -132,13 +128,7 @@ static RestClientSubmitResult submit_request(RestClient* client, const RestClien
         if (adopted_body) *owned_body = nullptr;
     }
     runtime->response_capacity = response_capacity;
-    TraceRecord line("submit");
-    trace_identity(line, runtime, request.request_id);
-    line.field("route", request.route.route_id);
-    line.field("busy_retries", runtime->busy_count);
-    line.field("busy_episode_ms", runtime->busy_count ? clock_monotonic_milliseconds() - runtime->busy_since_ms : 0);
-    rest_trace(line.text);
-    runtime->busy_count = runtime->busy_since_ms = 0;
+    runtime->busy_count = 0;
     runtime->command.submitted_counter = clock_now();
     runtime->command.route = request.route;
     runtime->command.endpoint_key = endpoint_key(request.target);
@@ -148,6 +138,7 @@ static RestClientSubmitResult submit_request(RestClient* client, const RestClien
     runtime->command.timeout_ms =
         request.timeout_ms == 0 ? kRestClientDefaultTimeoutMs : request.timeout_ms;
     runtime->command.json_body = request.json_body;
+    runtime->credential_answer = request.credential_answer;
     runtime->command.audit_reason_bytes = request.audit_reason.count;
     runtime->command.send_empty_audit_reason = request.send_empty_audit_reason;
     runtime->command.retries_left = request.body.count ? 0 : rest_retry_budget(request.route.method, request.target);
@@ -171,7 +162,7 @@ static RestClientSubmitResult submit_request(RestClient* client, const RestClien
                     request.body.count))) {
         erase_command(runtime);
         release_extended_body(runtime);
-        InterlockedExchange(&client->request_state, request_state_empty);
+        write_release(&client->request_state, request_state_empty);
         return RestClientSubmitResult{RestClientSubmitError::invalid_input};
     }
     if (armed) {
@@ -180,10 +171,9 @@ static RestClientSubmitResult submit_request(RestClient* client, const RestClien
         runtime->armed_headers_bytes = 0;
         runtime->armed_request_id = 0;
     }
-    InterlockedExchange64(&client->current_request_id, static_cast<LONG64>(request.request_id));
-    InterlockedExchange64(&runtime->logout_request_id,
-                          logout ? static_cast<LONG64>(request.request_id) : 0);
-    InterlockedExchange(&client->request_state, request_state_pending);
+    write_release(&client->current_request_id, static_cast<LONG64>(request.request_id));
+    write_release(&runtime->logout_request_id, logout ? static_cast<LONG64>(request.request_id) : 0);
+    write_release(&client->request_state, request_state_pending);
     publish_phase(client, RestClientPhase::queued);
     const NetworkResult signalled =
         network_signal_post(&client->worker.loop, &runtime->request_signal, kRequestSignalValue);
@@ -195,10 +185,10 @@ static RestClientSubmitResult submit_request(RestClient* client, const RestClien
             return {RestClientSubmitError::none};
         erase_command(runtime);
         release_extended_body(runtime);
-        InterlockedExchange64(&client->current_request_id, 0);
-        InterlockedExchange64(&runtime->logout_request_id, 0);
+        write_release(&client->current_request_id, 0);
+        write_release(&runtime->logout_request_id, 0);
         publish_phase(client, RestClientPhase::idle);
-        InterlockedExchange(&client->request_state, request_state_empty);
+        write_release(&client->request_state, request_state_empty);
         return RestClientSubmitResult{RestClientSubmitError::signal};
     }
     return RestClientSubmitResult{RestClientSubmitError::none};
@@ -277,13 +267,11 @@ RestClientSubmitResult rest_client_submit_user_auth(
         return RestClientSubmitResult{RestClientSubmitError::invalid_input};
     }
     const ConstSlice<u8> body = get ? ConstSlice<u8>{} : secure_buffer_view(*request.body);
-    if (body.count > runtime->request_body_capacity) {
+    if (body.count > runtime->request_body_capacity)
         return RestClientSubmitResult{RestClientSubmitError::body_capacity};
-    }
     if (InterlockedCompareExchange(&client->request_state, request_state_writing, request_state_empty) !=
-        request_state_empty) {
+        request_state_empty)
         return RestClientSubmitResult{RestClientSubmitError::busy};
-    }
 
     // The login page's state goes on every signed-out request: the
     // experiments fingerprint, the installation ID, the cookies Discord set
@@ -316,7 +304,7 @@ RestClientSubmitResult rest_client_submit_user_auth(
         secure_clear_bytes(runtime->request_head, runtime->request_head_capacity);
         secure_clear_bytes(runtime->request_body, runtime->request_body_capacity);
         runtime->command.auth_target = {};
-        InterlockedExchange(&client->request_state, request_state_empty);
+        write_release(&client->request_state, request_state_empty);
         return RestClientSubmitResult{head.error == UserAuthWriteError::output_too_small
                                                  ? RestClientSubmitError::target_capacity
                                                  : RestClientSubmitError::invalid_input};
@@ -332,15 +320,15 @@ RestClientSubmitResult rest_client_submit_user_auth(
         request.timeout_ms == 0 ? kRestClientDefaultTimeoutMs : request.timeout_ms;
     runtime->command.json_body = !get;
     runtime->command.submitted_counter = clock_now();
-    InterlockedExchange64(&client->current_request_id, static_cast<LONG64>(request.request_id));
-    InterlockedExchange(&client->request_state, request_state_pending);
+    write_release(&client->current_request_id, static_cast<LONG64>(request.request_id));
+    write_release(&client->request_state, request_state_pending);
     publish_phase(client, RestClientPhase::queued);
     const NetworkResult signalled =
         network_signal_post(&client->worker.loop, &runtime->request_signal, kRequestSignalValue);
     if (!signalled.ok()) {
         erase_command(runtime);
-        InterlockedExchange64(&client->current_request_id, 0);
-        InterlockedExchange(&client->request_state, request_state_empty);
+        write_release(&client->current_request_id, 0);
+        write_release(&client->request_state, request_state_empty);
         publish_phase(client, RestClientPhase::idle);
         return RestClientSubmitResult{RestClientSubmitError::signal};
     }
@@ -349,13 +337,11 @@ RestClientSubmitResult rest_client_submit_user_auth(
 
 bool rest_client_arm_headers(RestClient* client, u64 request_id, const ConstSlice<u8>& headers) noexcept {
     auto* runtime = runtime_of(client);
-    if (!runtime || runtime->user_auth_mode || !rest_extra_headers_valid(headers))
-        return false;
+    if (!runtime || runtime->user_auth_mode || !rest_extra_headers_valid(headers)) return false;
     secure_clear_bytes(runtime->armed_headers, runtime->armed_headers_bytes);
     runtime->armed_headers_bytes = 0;
     runtime->armed_request_id = 0;
-    if (!request_id || !headers.count)
-        return true;
+    if (!request_id || !headers.count) return true;
     copy_bytes(runtime->armed_headers, headers.data, headers.count);
     runtime->armed_headers_bytes = headers.count;
     runtime->armed_request_id = request_id;
@@ -364,12 +350,9 @@ bool rest_client_arm_headers(RestClient* client, u64 request_id, const ConstSlic
 
 bool rest_client_replace_credential(RestClient* client, ConstSlice<u8> credential) noexcept {
     auto* runtime = runtime_of(client);
-    if (!runtime || runtime->authorization != RestAuthorization::normal_user || !credential.data ||
-        !credential.count || credential.count > kMaximumCredentialBytes)
+    if (!runtime || runtime->authorization != RestAuthorization::normal_user ||
+        !ascii_graphic_string(credential, kMaximumCredentialBytes, true))
         return false;
-    for (u32 i = 0; i < credential.count; ++i)
-        if (credential[i] < 0x21 || credential[i] > 0x7E)
-            return false;
     SecureBuffer replacement{};
     if (!secure_buffer_initialize(&replacement, credential.count).ok() ||
         !secure_buffer_assign(&replacement, credential).ok()) {
@@ -389,9 +372,7 @@ bool rest_client_replace_credential(RestClient* client, ConstSlice<u8> credentia
 
 bool rest_client_cancel(RestClient* client, u64 request_id) noexcept {
     auto* runtime = runtime_of(client);
-    if (!runtime || request_id == 0) {
-        return false;
-    }
+    if (!runtime || request_id == 0) return false;
     return network_client_cancel(client, &runtime->cancel_signal, kCancelSignalValue, request_id);
 }
 
@@ -399,12 +380,10 @@ RestClientTakeResult rest_client_take_response(RestClient* client,
                                                RestClientResponse* response,
                                                Slice<u8> body_output) noexcept {
     auto* runtime = runtime_of(client);
-    if (!runtime || runtime->user_auth_mode || !response || (!body_output.data && body_output.count != 0)) {
+    if (!runtime || runtime->user_auth_mode || !response || (!body_output.data && body_output.count != 0))
         return RestClientTakeResult{0, RestClientTakeError::invalid_input};
-    }
-    if (read_acquire(&client->request_state) != request_state_ready) {
+    if (read_acquire(&client->request_state) != request_state_ready)
         return RestClientTakeResult{0, RestClientTakeError::empty};
-    }
     if (runtime->completed.body_bytes > body_output.count) {
         return RestClientTakeResult{runtime->completed.body_bytes,
                                     RestClientTakeError::output_too_small};
@@ -425,22 +404,18 @@ RestClientSubmitResult rest_client_prepare_logout(RestClient* client,
         return {RestClientSubmitError::invalid_input};
     const auto reserved = static_cast<u64>(
         InterlockedCompareExchange64(&runtime->logout_reservation_id, static_cast<LONG64>(request_id), 0));
-    if (reserved && reserved != request_id)
-        return {RestClientSubmitError::busy};
+    if (reserved && reserved != request_id) return {RestClientSubmitError::busy};
     if (static_cast<u64>(read_acquire(&runtime->logout_request_id)) == request_id)
         return {RestClientSubmitError::busy};
-    if (runtime->logout_cancelled)
-        return {RestClientSubmitError::invalid_input};
+    if (runtime->logout_cancelled) return {RestClientSubmitError::invalid_input};
     const auto current = static_cast<u64>(read_acquire(&client->current_request_id));
     const auto state = read_acquire(&client->request_state);
     if (!current && state == request_state_empty) {
         runtime->logout_preempt_id = 0;
         return {RestClientSubmitError::none};
     }
-    if (!runtime->logout_preempt_id && current)
-        runtime->logout_preempt_id = current;
-    if (!current || current != runtime->logout_preempt_id)
-        return {RestClientSubmitError::busy};
+    if (!runtime->logout_preempt_id && current) runtime->logout_preempt_id = current;
+    if (!current || current != runtime->logout_preempt_id) return {RestClientSubmitError::busy};
     if (state == request_state_ready && runtime->completed.request_id == current) {
         // The ready mailbox is only read by this UI-thread drain.
         // Discarding uses the same secure erasure as a normal response take,
@@ -461,12 +436,10 @@ bool rest_client_cancel_logout(RestClient* client, u64 request_id) noexcept {
     const auto admitted = static_cast<u64>(read_acquire(&runtime->logout_request_id));
     if (!admitted) {
         runtime->logout_cancelled = true;
-        if (runtime->logout_preempt_id)
-            rest_client_cancel(client, runtime->logout_preempt_id);
+        if (runtime->logout_preempt_id) rest_client_cancel(client, runtime->logout_preempt_id);
         return true;
     }
-    if (admitted != request_id)
-        return false;
+    if (admitted != request_id) return false;
     return rest_client_cancel(client, request_id);
 }
 
@@ -492,32 +465,24 @@ RestClientTakeResult rest_client_consume_user_auth_response(
     RestClient* client, RestClientResponse* response,
     RestUserAuthConsumeFunction consumer, void* context) noexcept {
     auto* runtime = runtime_of(client);
-    if (!runtime || !runtime->user_auth_mode) {
+    if (!runtime || !runtime->user_auth_mode)
         return RestClientTakeResult{0, RestClientTakeError::invalid_input};
-    }
-    if (read_acquire(&client->request_state) != request_state_ready) {
+    if (read_acquire(&client->request_state) != request_state_ready)
         return RestClientTakeResult{0, RestClientTakeError::empty};
-    }
     const u32 body_bytes = runtime->completed.body_bytes;
-    if (!consumer(context, runtime->completed, ConstSlice<u8>{runtime->response_body, body_bytes})) {
+    if (!consumer(context, runtime->completed, ConstSlice<u8>{runtime->response_body, body_bytes}))
         return RestClientTakeResult{body_bytes, RestClientTakeError::consumer_rejected};
-    }
     *response = runtime->completed;
     release_completed_response(client, runtime);
     return RestClientTakeResult{body_bytes, RestClientTakeError::none};
 }
 
-HANDLE rest_client_notification_handle(const RestClient* client) noexcept {
-    return client->response_event;
-}
+HANDLE rest_client_notification_handle(const RestClient* client) noexcept { return client->response_event; }
 
-RestClientResult rest_client_status(const RestClient* client) noexcept {
-    return client_result(client);
-}
+RestClientResult rest_client_status(const RestClient* client) noexcept { return client_result(client); }
 
 static void capture_user_auth_stop_receipt(RestClient* client, RestClientResponse* receipt) noexcept {
-    if (!receipt || read_acquire(&client->request_state) != request_state_ready)
-        return;
+    if (!receipt || read_acquire(&client->request_state) != request_state_ready) return;
     const auto* runtime = static_cast<const RestClientRuntime*>(client->runtime);
     if (!runtime->user_auth_mode || !runtime->completed.transport_ok() ||
         runtime->completed.status_code != 429)
@@ -529,20 +494,16 @@ static void capture_user_auth_stop_receipt(RestClient* client, RestClientRespons
 
 static RestClientResult stop_client(RestClient* client, u32 timeout_ms,
                                     RestClientResponse* receipt) noexcept {
-    if (receipt)
-        reset_value(receipt);
-    if (!client->worker.thread)
-        return invalid_result();
+    if (receipt) reset_value(receipt);
+    if (!client->worker.thread) return invalid_result();
     if (client->shared) {
         AcquireSRWLockExclusive(client->shared->lock.native());
         for (auto*& peer : client->shared->clients)
-            if (peer == client)
-                peer = nullptr;
+            if (peer == client) peer = nullptr;
         ReleaseSRWLockExclusive(client->shared->lock.native());
     }
-    if (!thread_wait(static_cast<Thread*>(client->worker.thread), 0)) {
+    if (!thread_wait(static_cast<Thread*>(client->worker.thread), 0))
         network_worker_request_stop(&client->worker);
-    }
     const NetworkWorkerResult joined = network_worker_join(&client->worker, timeout_ms);
     RestClientResult value = client_result(client);
     // The worker may finish publishing after Stop begins, while join waits.
@@ -553,9 +514,7 @@ static RestClientResult stop_client(RestClient* client, u32 timeout_ms,
         value.native_error = joined.native_error;
         return value;
     }
-    if (client->response_event) {
-        waitable_close(client->response_event);
-    }
+    if (client->response_event) waitable_close(client->response_event);
     destroy_client_storage(client);
     reset_value<RestClient>(client);
     value.phase = value.error == RestClientError::none ? RestClientPhase::stopped : RestClientPhase::failed;
@@ -571,4 +530,4 @@ RestClientResult rest_client_stop_user_auth(RestClient* client, u32 timeout_ms,
     return stop_client(client, timeout_ms, receipt);
 }
 
-} // namespace maicord
+}

@@ -25,9 +25,8 @@ struct StorePreviewImage {
 bool store_preview_decode(ConstSlice<u8> png, u32 pixels, StorePreviewImage* out) noexcept;
 void store_preview_free(StorePreviewImage*) noexcept;
 
-} // namespace maicord::app_detail
+}
 
-// ---- The host's pump (store_preview_pump.cpp) ----------------------------------------------------------------
 namespace maicord::app_detail {
 
 inline constexpr u32 kStorePreviewEntries = 24;
@@ -65,4 +64,4 @@ bool store_previews_key(const StorePreviews&, u32 slot, u32 pixels, MediaAssetKe
 // The page closed: every picture leaves the atlas and the loop's memory is freed.
 void store_previews_release(StorePreviews*) noexcept;
 
-} // namespace maicord::app_detail
+}

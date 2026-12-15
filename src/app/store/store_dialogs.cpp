@@ -52,8 +52,7 @@ UiStoreNode& dialog_body(Ctx& c) noexcept {
 void title_row(Ctx& c, const Utf8View& title, const Utf8View& sub, UiIcon icon, bool tile, bool chips, bool reviewed) noexcept {
     auto& row = c.b.open(UiStoreKind::row);
     row.gap = 16;
-    if (tile)
-        c.b.tile(icon, 56, UiStoreTone::subtle);
+    if (tile) c.b.tile(icon, 56, UiStoreTone::subtle);
     auto& col = c.b.open(UiStoreKind::column);
     col.gap = 4;
     col.flags = ui_store_flex;
@@ -61,10 +60,8 @@ void title_row(Ctx& c, const Utf8View& title, const Utf8View& sub, UiIcon icon, 
     if (sub.bytes || chips) {
         auto& meta = c.b.open(UiStoreKind::flow);
         meta.gap = 8;
-        if (sub.bytes)
-            c.b.text(sub, UiStoreType::small, UiStoreInk::subtle);
-        if (reviewed)
-            c.b.chip("Reviewed", UiStoreTone::positive, UiIcon::circle_check);
+        if (sub.bytes) c.b.text(sub, UiStoreType::small, UiStoreInk::subtle);
+        if (reviewed) c.b.chip("Reviewed", UiStoreTone::positive, UiIcon::circle_check);
         c.b.close();
     }
     c.b.close();
@@ -72,6 +69,8 @@ void title_row(Ctx& c, const Utf8View& title, const Utf8View& sub, UiIcon icon, 
     c.b.close();
 }
 
+// Android loads no plugin (src/app/plugins/android/absent.cpp): no plugin asks for consent there.
+#if !defined(__ANDROID__)
 void consent_row(Ctx& c, const StorePermission& p, ConstSlice<Utf8View> hosts) noexcept {
     auto& row = c.b.open(UiStoreKind::row);
     row.gap = 12;
@@ -81,23 +80,22 @@ void consent_row(Ctx& c, const StorePermission& p, ConstSlice<Utf8View> hosts) n
     col.flags = ui_store_flex;
     c.b.row(8);
     c.b.text(p.sentence, UiStoreType::body, p.critical ? UiStoreInk::critical : UiStoreInk::strong, ui_store_wrap | ui_store_flex);
-    if (p.added)
-        c.b.chip("New", UiStoreTone::brand);
+    if (p.added) c.b.chip("New", UiStoreTone::brand);
     c.b.close();
     host_chips(c, p, hosts);
-    if (p.note.bytes)
-        c.b.text(p.note, UiStoreType::small, UiStoreInk::subtle, ui_store_wrap);
+    if (p.note.bytes) c.b.text(p.note, UiStoreType::small, UiStoreInk::subtle, ui_store_wrap);
     c.b.close();
     c.b.close();
 }
+#endif
 
-// A large footer button in its dialog's arrow-key group.
 UiStoreNode& footer_button(Ctx& c, const char* label, UiStoreButton variant, u32 action, u32 group) noexcept {
     auto& b = c.b.button(label, variant, action, UiIcon::count, true);
     b.group = group;
     return b;
 }
 
+#if !defined(__ANDROID__)
 void build_consent(Ctx& c) noexcept {
     const StoreConsent& k = c.m.consent;
     const bool critical = k.sideload;
@@ -106,8 +104,7 @@ void build_consent(Ctx& c) noexcept {
                            : k.update ? compose(c.b, "{} {} needs new permissions", k.name, k.version)
                                       : compose(c.b, "Install {}?", k.name);
     Utf8View sub = k.author.bytes ? compose(c.b, "{} \xC2\xB7 v{}", k.author, k.version) : compose(c.b, "v{}", k.version);
-    if (k.bytes)
-        sub = compose(c.b, "{} \xC2\xB7 {}", sub, size_text(c.b, k.bytes));
+    if (k.bytes) sub = compose(c.b, "{} \xC2\xB7 {}", sub, size_text(c.b, k.bytes));
     title_row(c, title, sub, UiIcon::puzzle, true, true, k.reviewed);
     c.b.text(compose(c.b, "{} will be able to:", k.name), UiStoreType::body, UiStoreInk::normal);
     const ConstSlice<Utf8View> hosts{k.hosts, k.host_count};
@@ -121,8 +118,7 @@ void build_consent(Ctx& c) noexcept {
         bool any = false;
         for (u32 i = 0; i < k.permission_count; ++i)
             if (k.permissions[i].risk == risk) {
-                if (!any)
-                    access_eyebrow(c, static_cast<u8>(risk), 0);
+                if (!any) access_eyebrow(c, static_cast<u8>(risk), 0);
                 any = true;
                 consent_row(c, k.permissions[i], hosts);
             }
@@ -132,8 +128,7 @@ void build_consent(Ctx& c) noexcept {
         if (open) {
             access_eyebrow(c, 0, 0);
             for (u32 i = 0; i < k.permission_count; ++i)
-                if (k.permissions[i].risk == 0)
-                    consent_row(c, k.permissions[i], hosts);
+                if (k.permissions[i].risk == 0) consent_row(c, k.permissions[i], hosts);
         } else {
             Utf8View names{};
             u32 shown = 0;
@@ -175,15 +170,14 @@ void build_consent(Ctx& c) noexcept {
     } else if (k.update) {
         c.b.button("Skip this version", UiStoreButton::link, store_action(StoreAct::dialog_skip));
         c.b.spacer(0, 0, true);
-    } else
-        c.b.spacer(0, 0, true);
+    } else c.b.spacer(0, 0, true);
     footer_button(c, k.update ? "Not now" : "Cancel", UiStoreButton::secondary, store_action(StoreAct::dialog_cancel), 20);
     auto& ok = footer_button(c, k.update ? "Allow and update" : k.sideload ? "Load plugin" : c.st.dialog_check ? "Install and turn on" : "Install",
                              critical ? UiStoreButton::critical : UiStoreButton::primary, store_action(StoreAct::dialog_confirm), 20);
-    if (critical && acknowledge && !c.st.dialog_acknowledged)
-        ok.flags |= ui_store_disabled;
+    if (critical && acknowledge && !c.st.dialog_acknowledged) ok.flags |= ui_store_disabled;
     c.b.close();
 }
+#endif
 
 void build_link(Ctx& c) noexcept {
     const StoreLink& l = c.m.link;
@@ -237,7 +231,11 @@ void build_link(Ctx& c) noexcept {
     notice_card(c, UiIcon::warning, utf8_literal("Not reviewed"),
                 l.kind == CatalogKind::effect
                     ? utf8_literal("MaiCord hasn't checked this effect, and it won't update on its own. Effects are data: they run on your GPU and never as code "
+#if defined(__ANDROID__)
+                                   "on your device, and MaiCord limits how much GPU time they use.")
+#else
                                    "on your PC, and MaiCord limits how much GPU time they use.")
+#endif
                     : utf8_literal("MaiCord hasn't checked this theme, and it won't update on its own. A theme is data: it changes how MaiCord looks and runs no code."),
                 UiStoreFill::warning_tint, UiStoreInk::warning);
     auto& row = c.b.open(UiStoreKind::row);
@@ -273,15 +271,12 @@ void build_link(Ctx& c) noexcept {
     if (l.kind == CatalogKind::effect) {
         // The dot is the measured class: green light, amber medium, red heavy or refused.
         const u8 dot = l.cost_refused || l.cost_level >= 2 ? 3 : l.cost_level == 1 ? 4 : 5;
-        if (l.cost_known)
-            fact(c, "Cost here", l.cost_text, 0, dot);
-        else
-            fact(c, "Cost here", utf8_literal("Measuring..."));
+        if (l.cost_known) fact(c, "Cost here", l.cost_text, 0, dot);
+        else fact(c, "Cost here", utf8_literal("Measuring..."));
     }
     if (l.has_effect)
         fact(c, "Effect", l.effect_installed ? compose(c.b, "{} (installed)", l.effect_slug) : l.effect_slug);
-    if (l.replaces)
-        fact(c, "Replaces", utf8_literal("the one you installed before"));
+    if (l.replaces) fact(c, "Replaces", utf8_literal("the one you installed before"));
     c.b.close();
     c.b.close();
     c.b.close();
@@ -290,19 +285,18 @@ void build_link(Ctx& c) noexcept {
     footer_button(c, "Cancel", UiStoreButton::secondary, store_action(StoreAct::dialog_cancel), 21);
     auto& ok = footer_button(c, l.kind == CatalogKind::effect ? "Install effect" : "Install theme", UiStoreButton::primary,
                              store_action(StoreAct::dialog_confirm), 21);
-    if (l.cost_refused)
-        ok.flags |= ui_store_disabled;
+    if (l.cost_refused) ok.flags |= ui_store_disabled;
     c.b.close();
 }
 
 void build_remove(Ctx& c) noexcept {
     const StoreItem& item = c.m.items[c.st.remove_item < c.m.count ? c.st.remove_item : 0];
     dialog_body(c);
-    title_row(c, compose(c.b, item.kind == CatalogKind::plugin ? "Uninstall {}?" : "Remove {}?", item.name), {}, UiIcon::trash, false, false, false);
-    c.b.text(item.kind == CatalogKind::plugin ? "The plugin is turned off and its files are deleted. It can be installed again from the catalog."
+    title_row(c, compose(c.b, (kUiPlugins && item.kind == CatalogKind::plugin) ? "Uninstall {}?" : "Remove {}?", item.name), {}, UiIcon::trash, false, false, false);
+    c.b.text((kUiPlugins && item.kind == CatalogKind::plugin) ? "The plugin is turned off and its files are deleted. It can be installed again from the catalog."
                                               : "The file is deleted. Anything using it falls back to the built-in choice.",
              UiStoreType::body, UiStoreInk::normal, ui_store_wrap);
-    if (item.kind == CatalogKind::plugin) {
+    if (kUiPlugins && item.kind == CatalogKind::plugin) {
         auto& box = c.b.leaf(UiStoreKind::check);
         box.text = utf8_literal("Also delete its settings and saved data");
         box.action = store_action(StoreAct::dialog_check, 2);
@@ -313,19 +307,21 @@ void build_remove(Ctx& c) noexcept {
     dialog_footer(c);
     c.b.spacer(0, 0, true);
     footer_button(c, "Cancel", UiStoreButton::secondary, store_action(StoreAct::dialog_cancel), 22);
-    footer_button(c, item.kind == CatalogKind::plugin ? "Uninstall" : "Remove", UiStoreButton::critical, store_action(StoreAct::dialog_confirm), 22);
+    footer_button(c, (kUiPlugins && item.kind == CatalogKind::plugin) ? "Uninstall" : "Remove", UiStoreButton::critical, store_action(StoreAct::dialog_confirm), 22);
     c.b.close();
 }
 
-} // namespace
+}
 
 void build_dialog(Ctx& c) noexcept {
-    if (c.m.consent.open)
-        build_consent(c);
+#if defined(__ANDROID__)
+    if (c.st.remove_confirm)
+#else
+    if (c.m.consent.open) build_consent(c);
     else if (c.st.remove_confirm)
+#endif
         build_remove(c);
-    else if (c.st.link_dialog || c.m.link.open)
-        build_link(c);
+    else if (c.st.link_dialog || c.m.link.open) build_link(c);
 }
 
 void build_trial_bar(Ctx& c) noexcept {
@@ -338,4 +334,4 @@ void build_trial_bar(Ctx& c) noexcept {
     c.b.close();
 }
 
-} // namespace maicord::app_detail::store_build
+}

@@ -5,15 +5,20 @@
 namespace maicord::app_detail {
 using namespace store_build;
 
-// ---- Permissions (the site's table: network, read_messages and act_messages are high; the rest that read or
-// change Discord data are medium; the rest low) ---------------------------------------------------------------
+// Permissions, from the site's table: network, read_messages and act_messages are high; the rest that read
+// or change Discord data are medium; the rest low.
 namespace {
 // The sentence and name (MC_PERM_* order) of each permission.
 constexpr char kSentences[] =
     "Changes your messages before they're sent\0Reads the messages you receive\0Keeps deleted and edited messages visible\0"
     "Sees typing, presence, voice and server activity\0Connects to the hosts listed below\0Reads and changes what you're typing\0"
     "Sends, edits, reacts to and marks messages read for you\0Sets your custom status and activity\0Copies text to the clipboard\0"
-    "Acts for you on its own, without you asking\0Saves deleted and edited messages on this computer\0";
+    "Acts for you on its own, without you asking\0"
+#if defined(__ANDROID__)
+    "Saves deleted and edited messages on this phone\0";
+#else
+    "Saves deleted and edited messages on this computer\0";
+#endif
 constexpr char kNames[] = "message_send\0read_messages\0message_history\0read_activity\0network\0composer\0act_messages\0act_presence\0"
                           "clipboard\0automated_actions\0persistent_log\0";
 struct PermissionLook {
@@ -30,7 +35,7 @@ constexpr u32 kPermissionCount = sizeof(kPermissions) / sizeof(kPermissions[0]);
 // add_permissions (store_source.cpp) walks these 11 bits.
 static_assert(name_list_count(kSentences) == kPermissionCount && name_list_count(kNames) == kPermissionCount &&
               kPermissionCount == 11);
-} // namespace
+}
 
 void store_permission_text(u32 bit, StorePermission* out) noexcept {
     const auto& row = kPermissions[bit];
@@ -42,8 +47,7 @@ u8 store_permission_risk(u64 permissions, bool has_hosts) noexcept {
     for (u32 bit = 0; bit < kPermissionCount; ++bit)
         if (permissions & (u64{1} << bit))
             risk = risk > kPermissions[bit].risk ? risk : kPermissions[bit].risk;
-    if (has_hosts && risk < 2)
-        risk = 2;
+    if (has_hosts && risk < 2) risk = 2;
     return risk;
 }
 
@@ -59,13 +63,11 @@ void store_page_build(UiStoreScene* scene, const StoreLayoutInput& in) noexcept 
     UiStoreBuilder page(scene);
     Ctx c{page, m, st, in};
     const u32 found = st.detail ? store_find_item(m, st.kind, Utf8View{st.slug, c_string_length(st.slug)}) : ~0u;
-    if (st.detail && found == ~0u)
-        st.detail = st.knobs = false; // the item is gone
+    if (st.detail && found == ~0u) st.detail = st.knobs = false;
     if (found != ~0u) {
         if (st.knobs && st.kind == CatalogKind::effect && m.items[found].installed)
             build_knobs(c, m.items[found], found);
-        else
-            build_detail(c, m.items[found], found);
+        else build_detail(c, m.items[found], found);
     } else {
         build_header(c);
         build_tabs(c);
@@ -74,8 +76,7 @@ void store_page_build(UiStoreScene* scene, const StoreLayoutInput& in) noexcept 
             build_installed(c);
             break;
         case StoreTab::updates:
-            if (st.kind == CatalogKind::plugin)
-                build_updates(c);
+            if (kUiPlugins && st.kind == CatalogKind::plugin) build_updates(c);
             break;
         case StoreTab::developer:
             build_developer(c);
@@ -88,20 +89,15 @@ void store_page_build(UiStoreScene* scene, const StoreLayoutInput& in) noexcept 
     page.close();
     const bool dialog = m.consent.open || st.remove_confirm || st.link_dialog || m.link.open;
     if (dialog || m.trying) {
-        // The dialog's modal tree, or the trial's bar floating at the bottom of it.
         UiStoreBuilder d(scene, true, !dialog);
         Ctx dc{d, m, st, in};
-        if (dialog)
-            build_dialog(dc);
-        else
-            build_trial_bar(dc);
+        if (dialog) build_dialog(dc);
+        else build_trial_bar(dc);
         d.close();
     }
-    if (!page.ok())
-        scene->count = 0, scene->page_root = scene->dialog_root = kUiStoreNone;
+    if (!page.ok()) scene->count = 0, scene->page_root = scene->dialog_root = kUiStoreNone;
 }
 
-// ---- Actions ---------------------------------------------------------------------------------------------------
 namespace {
 
 __declspec(noinline) StoreCommand cmd(StoreCommandKind kind, u32 item = 0, u32 arg = 0, u32 value = 0,
@@ -133,8 +129,7 @@ void set_slug(StorePageState* st, const Utf8View& slug) noexcept {
 }
 
 void open_detail(StorePageState* st, const StoreItem& item, u32 scroll_value, bool knobs) noexcept {
-    if (!st->detail)
-        st->saved_scroll = static_cast<float>(scroll_value);
+    if (!st->detail) st->saved_scroll = static_cast<float>(scroll_value);
     st->detail_from = st->tab;
     st->detail = true;
     st->knobs = knobs;
@@ -142,27 +137,23 @@ void open_detail(StorePageState* st, const StoreItem& item, u32 scroll_value, bo
 }
 
 StoreCommand primary(const StoreModel& m, StorePageState* st, u32 index, u32 scroll) noexcept {
-    if (index >= m.count)
-        return cmd(StoreCommandKind::none);
+    if (index >= m.count) return cmd(StoreCommandKind::none);
     const StoreItem& item = m.items[index];
-    if (item.revoked || item.busy)
-        return cmd(StoreCommandKind::none);
-    if (!item.installed)
-        return cmd(StoreCommandKind::install, index);
+    if (item.revoked || item.busy) return cmd(StoreCommandKind::none);
+    if (!item.installed) return cmd(StoreCommandKind::install, index);
     if (item.update)
         return cmd(item.needs_review ? StoreCommandKind::review : StoreCommandKind::update, index);
     if (item.kind == CatalogKind::theme)
         return item.active ? cmd(StoreCommandKind::none) : cmd(StoreCommandKind::apply_theme, index);
     if (item.kind == CatalogKind::effect) {
-        if (!item.active)
-            return cmd(StoreCommandKind::use_effect, index);
+        if (!item.active) return cmd(StoreCommandKind::use_effect, index);
         open_detail(st, item, scroll, true);
         return cmd(StoreCommandKind::none);
     }
     return cmd(item.enabled ? StoreCommandKind::disable : StoreCommandKind::enable, index);
 }
 
-} // namespace
+}
 
 StoreCommand store_page_act(const StoreModel& m, StorePageState* st, u32 action, u32 value, const UiRect& anchor) noexcept {
     const StoreAct act = store_act(action);
@@ -179,10 +170,8 @@ StoreCommand store_page_act(const StoreModel& m, StorePageState* st, u32 action,
         st->link_dialog = true;
         st->link_text_focus = true;
         return cmd(StoreCommandKind::link_preview);
-    case StoreAct::import_theme:
-        return cmd(StoreCommandKind::import_theme, 0, arg < 3 ? arg : 0);
-    case StoreAct::sort:
-        return menu(StoreMenu::sort, 0, anchor);
+    case StoreAct::import_theme: return cmd(StoreCommandKind::import_theme, 0, arg < 3 ? arg : 0);
+    case StoreAct::sort: return menu(StoreMenu::sort, 0, anchor);
     case StoreAct::chip: {
         StoreChips chips;
         store_chips_build(m, st->kind, &chips);
@@ -200,29 +189,24 @@ StoreCommand store_page_act(const StoreModel& m, StorePageState* st, u32 action,
         st->filter = static_cast<StoreFilter>(arg < 4 ? arg : 0);
         return cmd(StoreCommandKind::none);
     case StoreAct::card:
-        if (item_index == ~0u)
-            break;
+        if (item_index == ~0u) break;
         open_detail(st, m.items[item_index], value, false);
         return cmd(StoreCommandKind::request_details, item_index);
     case StoreAct::card_primary:
     case StoreAct::row_primary: {
         const StoreCommand result = primary(m, st, arg, value);
-        if (st->detail && st->knobs)
-            return cmd(StoreCommandKind::request_details, arg);
+        if (st->detail && st->knobs) return cmd(StoreCommandKind::request_details, arg);
         return result;
     }
     case StoreAct::card_switch:
     case StoreAct::row_switch:
-        if (item_index == ~0u)
-            break;
+        if (item_index == ~0u) break;
         return cmd(m.items[item_index].enabled ? StoreCommandKind::disable : StoreCommandKind::enable, item_index);
     case StoreAct::card_settings:
-    case StoreAct::row_settings:
-        return cmd(StoreCommandKind::open_plugin_settings, arg);
+    case StoreAct::row_settings: return cmd(StoreCommandKind::open_plugin_settings, arg);
     case StoreAct::card_overflow:
     case StoreAct::row_overflow:
-        if (item_index == ~0u)
-            break;
+        if (item_index == ~0u) break;
         return menu(StoreMenu::overflow, item_index, anchor);
     case StoreAct::back:
         if (st->detail && st->knobs && st->detail_from == StoreTab::browse) {
@@ -232,12 +216,10 @@ StoreCommand store_page_act(const StoreModel& m, StorePageState* st, u32 action,
         st->detail = st->knobs = false;
         return cmd(StoreCommandKind::none, 0, 0, 0, true);
     case StoreAct::detail_primary:
-        if (item_index == ~0u)
-            break;
+        if (item_index == ~0u) break;
         return primary(m, st, arg, value);
     case StoreAct::detail_secondary: {
-        if (item_index == ~0u)
-            break;
+        if (item_index == ~0u) break;
         const StoreItem& item = m.items[item_index];
         if (item.kind == CatalogKind::theme)
             return cmd(item.active ? StoreCommandKind::use_builtin_theme : StoreCommandKind::try_theme, item_index);
@@ -248,32 +230,26 @@ StoreCommand store_page_act(const StoreModel& m, StorePageState* st, u32 action,
         return cmd(StoreCommandKind::open_plugin_settings, item_index);
     }
     case StoreAct::detail_remove:
-        if (item_index == ~0u)
-            break;
+        if (item_index == ~0u) break;
         st->remove_confirm = true;
         st->remove_item = static_cast<u16>(item_index);
         st->dialog_check = false;
         return cmd(StoreCommandKind::none);
     case StoreAct::detail_source:
         return cmd(arg == 0 ? StoreCommandKind::open_source : StoreCommandKind::open_homepage, 0, arg);
-    case StoreAct::detail_copy_sha:
-        return cmd(StoreCommandKind::copy_text, arg, 1);
-    case StoreAct::update_all:
-        return cmd(StoreCommandKind::update_all);
+    case StoreAct::detail_copy_sha: return cmd(StoreCommandKind::copy_text, arg, 1);
+    case StoreAct::update_all: return cmd(StoreCommandKind::update_all);
     case StoreAct::check_now:
-    case StoreAct::retry:
-        return cmd(StoreCommandKind::check_now);
+    case StoreAct::retry: return cmd(StoreCommandKind::check_now);
     case StoreAct::show_saved:
         st->show_saved = true;
         return cmd(StoreCommandKind::none);
-    case StoreAct::copy_details:
-        return cmd(StoreCommandKind::copy_text, 0, 2);
+    case StoreAct::copy_details: return cmd(StoreCommandKind::copy_text, 0, 2);
     case StoreAct::banner_update: {
         u32 first = ~0u, total = 0;
         for (u32 i = 0; i < m.count; ++i)
             if (m.items[i].kind == st->kind && m.items[i].installed && m.items[i].update) {
-                if (first == ~0u)
-                    first = i;
+                if (first == ~0u) first = i;
                 ++total;
             }
         if (total == 1)
@@ -282,21 +258,17 @@ StoreCommand store_page_act(const StoreModel& m, StorePageState* st, u32 action,
     }
     case StoreAct::auto_update_all:
         return cmd(StoreCommandKind::set_auto_update_all, 0, 0, 0, !m.auto_update_all);
-    case StoreAct::open_folder:
-        return cmd(StoreCommandKind::open_folder);
+    case StoreAct::open_folder: return cmd(StoreCommandKind::open_folder);
     case StoreAct::protocol_on:
     case StoreAct::protocol_off:
         return cmd(StoreCommandKind::protocol_answer, 0, 0, 0, act == StoreAct::protocol_on);
     case StoreAct::knob: {
         const u32 index = arg & 0x7f;
-        if (index >= m.knob_count)
-            break;
+        if (index >= m.knob_count) break;
         const StoreKnob& k = m.knobs[index];
         float natural;
-        if (k.type == 2)
-            natural = k.value > .5f ? 0.f : 1.f;
-        else if (k.type == 4)
-            natural = static_cast<float>((arg >> 8) & 0x7f);
+        if (k.type == 2) natural = k.value > .5f ? 0.f : 1.f;
+        else if (k.type == 4) natural = static_cast<float>((arg >> 8) & 0x7f);
         else {
             const u32 steps = knob_steps(k);
             natural = k.minimum + (k.maximum - k.minimum) * static_cast<float>(value) / static_cast<float>(steps - 1);
@@ -305,15 +277,13 @@ StoreCommand store_page_act(const StoreModel& m, StorePageState* st, u32 action,
         }
         return cmd(StoreCommandKind::knob_set, index, 0, bits_of(natural));
     }
-    case StoreAct::knob_menu:
-        return menu(StoreMenu::knob_choice, arg, anchor);
+    case StoreAct::knob_menu: return menu(StoreMenu::knob_choice, arg, anchor);
     case StoreAct::knob_color: {
         StoreCommand c = menu(StoreMenu::knob_choice, arg, anchor);
         c.flag = true;
         return c;
     }
-    case StoreAct::knobs_reset:
-        return cmd(StoreCommandKind::knobs_reset);
+    case StoreAct::knobs_reset: return cmd(StoreCommandKind::knobs_reset);
     case StoreAct::universal: {
         const u32 row = (arg >> 8) & 0xff, option = arg & 0xff;
         const bool slider = row == static_cast<u32>(StoreUniversalRow::speed) || row == static_cast<u32>(StoreUniversalRow::opacity);
@@ -321,23 +291,17 @@ StoreCommand store_page_act(const StoreModel& m, StorePageState* st, u32 action,
         return cmd(StoreCommandKind::universal_set, 0, row, toggle ? (m.universal.pointer ? 0 : 1) : slider ? value : option,
                    (st->kind == CatalogKind::effect) && st->detail);
     }
-    case StoreAct::universal_reset:
-        return cmd(StoreCommandKind::universal_reset, 0, arg);
-    case StoreAct::keep_theme:
-        return cmd(StoreCommandKind::keep_theme);
-    case StoreAct::revert_theme:
-        return cmd(StoreCommandKind::revert_theme);
+    case StoreAct::universal_reset: return cmd(StoreCommandKind::universal_reset, 0, arg);
+    case StoreAct::keep_theme: return cmd(StoreCommandKind::keep_theme);
+    case StoreAct::revert_theme: return cmd(StoreCommandKind::revert_theme);
     case StoreAct::dialog_check:
-        if (arg == 1)
-            st->dialog_acknowledged = !st->dialog_acknowledged;
-        else
-            st->dialog_check = !st->dialog_check;
+        if (arg == 1) st->dialog_acknowledged = !st->dialog_acknowledged;
+        else st->dialog_check = !st->dialog_check;
         return cmd(StoreCommandKind::none);
     case StoreAct::dialog_toggle_low:
         st->low_expanded ^= 1;
         return cmd(StoreCommandKind::none);
-    case StoreAct::dialog_skip:
-        return cmd(StoreCommandKind::skip_update, 0, 0, 0, true);
+    case StoreAct::dialog_skip: return cmd(StoreCommandKind::skip_update, 0, 0, 0, true);
     case StoreAct::dialog_open_file:
         if (arg == 1) {
             st->link_dialog = true;
@@ -371,18 +335,13 @@ StoreCommand store_page_act(const StoreModel& m, StorePageState* st, u32 action,
         }
         st->link_dialog = false;
         return cmd(StoreCommandKind::link_cancel);
-    case StoreAct::dev_load:
-        return cmd(StoreCommandKind::dev_load);
-    case StoreAct::dev_reload:
-        return cmd(StoreCommandKind::dev_reload);
-    case StoreAct::console_clear:
-        return cmd(StoreCommandKind::console_clear);
+    case StoreAct::dev_load: return cmd(StoreCommandKind::dev_load);
+    case StoreAct::dev_reload: return cmd(StoreCommandKind::dev_reload);
+    case StoreAct::console_clear: return cmd(StoreCommandKind::console_clear);
     case StoreAct::updates_expand:
-        if (arg < 8)
-            st->updates_open[arg] = !st->updates_open[arg];
+        if (arg < 8) st->updates_open[arg] = !st->updates_open[arg];
         return cmd(StoreCommandKind::none);
-    default:
-        break;
+    default: break;
     }
     return cmd(StoreCommandKind::none);
 }
@@ -391,15 +350,12 @@ StoreCommand store_page_escape(const StoreModel& m, StorePageState* st, bool* ha
     *handled = true;
     if (m.consent.open || st->remove_confirm || st->link_dialog || m.link.open)
         return store_page_act(m, st, store_action(StoreAct::dialog_cancel), 0, {});
-    if (m.trying)
-        return cmd(StoreCommandKind::revert_theme);
-    if (st->detail)
-        return store_page_act(m, st, store_action(StoreAct::back), 0, {});
+    if (m.trying) return cmd(StoreCommandKind::revert_theme);
+    if (st->detail) return store_page_act(m, st, store_action(StoreAct::back), 0, {});
     *handled = false;
     return cmd(StoreCommandKind::none);
 }
 
-// ---- Menus -----------------------------------------------------------------------------------------------------
 namespace {
 
 enum class Row : u8 { settings, catalog, rollback, auto_update, uninstall, apply, try_it, remove, use, knobs, builtin };
@@ -410,40 +366,31 @@ PopupItem row_item(const Utf8View& label, u32 action, UiIcon icon, u16 flags = 0
     p.action = action + 1; // an item's action is never 0: that is no selection
     p.flags = static_cast<u16>(popup_item_enabled | flags);
     // UiIcon::count is no icon: a plain row (its presentation would be rejected as an unknown icon).
-    if (icon != UiIcon::count)
-        p.presentation = ui_menu_row_presentation(icon);
+    if (icon != UiIcon::count) p.presentation = ui_menu_row_presentation(icon);
     return p;
 }
 
 u32 overflow_rows(const StoreModel& m, u32 item, Row (&rows)[8]) noexcept {
     const StoreItem& it = m.items[item < m.count ? item : 0];
     u32 n = 0;
-    if (it.kind == CatalogKind::plugin) {
-        if (it.has_settings)
-            rows[n++] = Row::settings;
-        if (it.item != ~0u)
-            rows[n++] = Row::catalog;
-        if (it.can_roll_back)
-            rows[n++] = Row::rollback;
-        if (!it.sideloaded)
-            rows[n++] = Row::auto_update;
+    if (kUiPlugins && it.kind == CatalogKind::plugin) {
+        if (it.has_settings) rows[n++] = Row::settings;
+        if (it.item != ~0u) rows[n++] = Row::catalog;
+        if (it.can_roll_back) rows[n++] = Row::rollback;
+        if (!it.sideloaded) rows[n++] = Row::auto_update;
         rows[n++] = Row::uninstall;
     } else if (it.kind == CatalogKind::theme) {
-        if (it.active)
-            rows[n++] = Row::builtin; // back to the last built-in theme
+        if (it.active) rows[n++] = Row::builtin;
         else {
             rows[n++] = Row::apply;
             rows[n++] = Row::try_it;
         }
-        if (it.item != ~0u)
-            rows[n++] = Row::catalog;
+        if (it.item != ~0u) rows[n++] = Row::catalog;
         rows[n++] = Row::remove;
     } else {
-        if (!it.active)
-            rows[n++] = Row::use;
+        if (!it.active) rows[n++] = Row::use;
         rows[n++] = Row::knobs;
-        if (it.item != ~0u)
-            rows[n++] = Row::catalog;
+        if (it.item != ~0u) rows[n++] = Row::catalog;
         rows[n++] = Row::remove;
     }
     return n;
@@ -453,14 +400,13 @@ constexpr u32 kColors[]{0xE5484D, 0xF5A524, 0xF5D90A, 0x30A46C, 0x12A594, 0x0091
 constexpr char kColorNames[] = "Red\0Orange\0Yellow\0Green\0Teal\0Blue\0Purple\0Pink\0White\0Grey\0";
 static_assert(name_list_count(kColorNames) == sizeof(kColors) / sizeof(kColors[0]));
 
-} // namespace
+}
 
 u32 store_menu_items(const StoreModel& m, const StorePageState& st, StoreMenu which, u32 item, PopupItem* out, u32 capacity,
                      Slice<char> labels) noexcept {
     u32 n = 0;
     const auto add = [&](const PopupItem& p) noexcept {
-        if (n < capacity)
-            out[n++] = p;
+        if (n < capacity) out[n++] = p;
     };
     if (which == StoreMenu::sort) {
         const u32 rows = st.kind == CatalogKind::theme ? 2 : 3;
@@ -470,8 +416,7 @@ u32 store_menu_items(const StoreModel& m, const StorePageState& st, StoreMenu wh
         return n;
     }
     if (which == StoreMenu::knob_choice) {
-        if (item >= m.knob_count)
-            return 0;
+        if (item >= m.knob_count) return 0;
         const StoreKnob& k = m.knobs[item];
         if (k.type == 3) {
             for (u32 i = 0; i < 10; ++i) {
@@ -522,8 +467,7 @@ StoreCommand store_menu_choose(const StoreModel& m, StorePageState* st, StoreMen
         return cmd(StoreCommandKind::none);
     }
     if (which == StoreMenu::knob_choice) {
-        if (item >= m.knob_count)
-            return cmd(StoreCommandKind::none);
+        if (item >= m.knob_count) return cmd(StoreCommandKind::none);
         const StoreKnob& k = m.knobs[item];
         if (k.type == 3)
             return cmd(StoreCommandKind::knob_color, item, 0, row < 10 ? kColors[row] : 0, true);
@@ -531,32 +475,23 @@ StoreCommand store_menu_choose(const StoreModel& m, StorePageState* st, StoreMen
     }
     Row rows[8];
     const u32 count = overflow_rows(m, item, rows);
-    if (row >= count)
-        return cmd(StoreCommandKind::none);
+    if (row >= count) return cmd(StoreCommandKind::none);
     const StoreItem& it = m.items[item];
     switch (rows[row]) {
-    case Row::settings:
-        return cmd(StoreCommandKind::open_plugin_settings, item);
-    case Row::catalog:
-        return cmd(StoreCommandKind::open_homepage, item, 2);
-    case Row::rollback:
-        return cmd(StoreCommandKind::rollback, item);
-    case Row::auto_update:
-        return cmd(StoreCommandKind::set_auto_update, item, 0, 0, !it.auto_update);
+    case Row::settings: return cmd(StoreCommandKind::open_plugin_settings, item);
+    case Row::catalog: return cmd(StoreCommandKind::open_homepage, item, 2);
+    case Row::rollback: return cmd(StoreCommandKind::rollback, item);
+    case Row::auto_update: return cmd(StoreCommandKind::set_auto_update, item, 0, 0, !it.auto_update);
     case Row::uninstall:
     case Row::remove:
         st->remove_confirm = true;
         st->remove_item = static_cast<u16>(item);
         st->dialog_check = false;
         return cmd(StoreCommandKind::none);
-    case Row::apply:
-        return cmd(StoreCommandKind::apply_theme, item);
-    case Row::try_it:
-        return cmd(StoreCommandKind::try_theme, item);
-    case Row::use:
-        return cmd(StoreCommandKind::use_effect, item);
-    case Row::builtin:
-        return cmd(StoreCommandKind::use_builtin_theme, item);
+    case Row::apply: return cmd(StoreCommandKind::apply_theme, item);
+    case Row::try_it: return cmd(StoreCommandKind::try_theme, item);
+    case Row::use: return cmd(StoreCommandKind::use_effect, item);
+    case Row::builtin: return cmd(StoreCommandKind::use_builtin_theme, item);
     case Row::knobs:
         st->detail_from = StoreTab::installed;
         st->detail = true;
@@ -567,4 +502,4 @@ StoreCommand store_menu_choose(const StoreModel& m, StorePageState* st, StoreMen
     return cmd(StoreCommandKind::none);
 }
 
-} // namespace maicord::app_detail
+}

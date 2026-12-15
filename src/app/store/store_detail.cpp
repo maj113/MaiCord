@@ -37,15 +37,10 @@ void meta_row(Ctx& c, const StoreItem& item) noexcept {
         c.b.text(compose(c.b, "Updated {}", date_text(c.b, item.released)), UiStoreType::small, UiStoreInk::subtle);
     if (item.item != ~0u && !item.unreviewed && !item.sideloaded)
         c.b.chip("Reviewed", UiStoreTone::positive, UiIcon::circle_check);
-    if (item.unreviewed)
-        c.b.chip("Not reviewed", UiStoreTone::warning);
-    if (item.local)
-        c.b.chip("Local file", UiStoreTone::subtle, UiIcon::file);
-    if (item.kind == CatalogKind::theme) {
-        c.b.chip(base_label(item.base), UiStoreTone::subtle);
-    }
-    for (u32 i = 0; i < item.category_count; ++i)
-        c.b.chip(item.categories[i], UiStoreTone::subtle);
+    if (item.unreviewed) c.b.chip("Not reviewed", UiStoreTone::warning);
+    if (item.local) c.b.chip("Local file", UiStoreTone::subtle, UiIcon::file);
+    if (item.kind == CatalogKind::theme) c.b.chip(base_label(item.base), UiStoreTone::subtle);
+    for (u32 i = 0; i < item.category_count; ++i) c.b.chip(item.categories[i], UiStoreTone::subtle);
     c.b.close();
 }
 
@@ -53,7 +48,6 @@ void rail(Ctx& c, const StoreItem& item, u32 index) noexcept {
     const auto kind = item.kind;
     auto& col = c.b.open(UiStoreKind::column);
     col.gap = 12;
-    // Primary action card.
     card_open(c);
     c.b.node().pad_x = c.b.node().pad_y = 16;
     c.b.node().gap = 12;
@@ -71,32 +65,32 @@ void rail(Ctx& c, const StoreItem& item, u32 index) noexcept {
             ui_store_busy | ui_store_disabled;
     } else if (!item.installed) {
         auto& b = stretch(c.b.button("Install", UiStoreButton::primary, primary, UiIcon::download));
-        if (!item.installable || item.incompatible)
-            b.flags |= ui_store_disabled;
+        if (!item.installable || item.incompatible) b.flags |= ui_store_disabled;
         caption = item.incompatible                 ? "This needs a newer MaiCord."
-                  : kind == CatalogKind::plugin ? "You'll see what it can do and approve it before it runs."
+                  : (kUiPlugins && kind == CatalogKind::plugin) ? "You'll see what it can do and approve it before it runs."
                   : kind == CatalogKind::theme  ? "A theme is data. It installs in one click."
+#if defined(__ANDROID__)
+                                                : "An effect is data. It runs on your GPU, never as code on your device.";
+#else
                                                 : "An effect is data. It runs on your GPU, never as code on your PC.";
+#endif
     } else if (item.update) {
         auto& b = stretch(c.b.button(compose(c.b, item.needs_review ? "Review {}" : "Update to {}", item.update_version),
                                      UiStoreButton::primary, primary, UiIcon::download));
-        if (!item.installable)
-            b.flags |= ui_store_disabled;
+        if (!item.installable) b.flags |= ui_store_disabled;
         caption = item.needs_review ? "This version asks for more than you approved before." : nullptr;
-    } else if (kind == CatalogKind::plugin) {
+    } else if (kUiPlugins && kind == CatalogKind::plugin) {
         stretch(c.b.button(item.enabled ? "Turn off" : "Turn on",
                            item.enabled ? UiStoreButton::secondary : UiStoreButton::primary, primary));
         if (item.has_settings)
             stretch(c.b.button("Settings", UiStoreButton::secondary, secondary, UiIcon::settings));
     } else if (kind == CatalogKind::theme) {
         auto& b = stretch(c.b.button(item.active ? "Applied" : "Apply theme", UiStoreButton::primary, primary, UiIcon::check));
-        if (item.active)
-            b.flags |= ui_store_disabled;
+        if (item.active) b.flags |= ui_store_disabled;
         caption = "Installed.";
     } else {
         auto& b = stretch(c.b.button(item.active ? "Current background" : "Use as background", UiStoreButton::primary, primary));
-        if (item.active)
-            b.flags |= ui_store_disabled;
+        if (item.active) b.flags |= ui_store_disabled;
         stretch(c.b.button("Knobs", UiStoreButton::secondary, secondary, UiIcon::filters));
     }
     // Try it is secondary: a moment's preview of an installed theme, never needed to apply one. The theme in use
@@ -104,8 +98,7 @@ void rail(Ctx& c, const StoreItem& item, u32 index) noexcept {
     if (kind == CatalogKind::theme && item.installed && !item.update && !item.revoked)
         stretch(c.b.button(item.active ? "Use built-in theme" : "Try it for a moment",
                            UiStoreButton::secondary, secondary, item.active ? UiIcon::palette : UiIcon::eye));
-    if (caption)
-        c.b.text(caption, UiStoreType::small, UiStoreInk::subtle, ui_store_wrap);
+    if (caption) c.b.text(caption, UiStoreType::small, UiStoreInk::subtle, ui_store_wrap);
     c.b.leaf(UiStoreKind::rule);
     auto& facts = c.b.open(UiStoreKind::column);
     facts.gap = 8;
@@ -113,15 +106,14 @@ void rail(Ctx& c, const StoreItem& item, u32 index) noexcept {
     fact(c, "Released", date_text(c.b, item.released));
     fact(c, "Size", item.bytes ? size_text(c.b, item.bytes) : Utf8View{});
     fact(c, "License", item.license, item.license.bytes ? store_action(StoreAct::detail_source, 1) : 0);
-    if (kind == CatalogKind::plugin && item.api_level)
+    if (kUiPlugins && kind == CatalogKind::plugin && item.api_level)
         fact(c, "Plugin API", compose(c.b, "Level {}", c.b.number(item.api_level)));
     if (kind == CatalogKind::theme) {
         fact(c, "Base", base_label(item.base));
         fact(c, "Contrast", item.contrast);
         fact(c, "Effect", item.effect_slug.bytes ? item.effect_slug : utf8_literal("None"));
     }
-    if (kind == CatalogKind::effect)
-        fact(c, "Cost", cost_label(item.cost));
+    if (kind == CatalogKind::effect) fact(c, "Cost", cost_label(item.cost));
     if (item.sha.bytes) {
         auto& row = c.b.open(UiStoreKind::row);
         row.gap = 8;
@@ -138,7 +130,7 @@ void rail(Ctx& c, const StoreItem& item, u32 index) noexcept {
         b.flags |= ui_store_stretch;
     }
     if (item.installed) {
-        auto& b = c.b.button(item.kind == CatalogKind::plugin ? "Uninstall..." : "Remove",
+        auto& b = c.b.button((kUiPlugins && item.kind == CatalogKind::plugin) ? "Uninstall..." : "Remove",
                              UiStoreButton::ghost_critical, store_action(StoreAct::detail_remove, index), UiIcon::trash, true);
         b.flags |= ui_store_stretch;
     }
@@ -163,7 +155,7 @@ void credit(Ctx& c, const StoreItem& item) noexcept {
              UiStoreType::paragraph, UiStoreInk::normal, ui_store_wrap);
 }
 
-} // namespace
+}
 
 void access_eyebrow(Ctx& c, u8 risk, float pad_y) noexcept {
     c.b.row(8).pad_y = pad_y;
@@ -176,28 +168,23 @@ void access_eyebrow(Ctx& c, u8 risk, float pad_y) noexcept {
 
 // The hosts a permission named `network` lists, as chips under its sentence.
 void host_chips(Ctx& c, const StorePermission& p, ConstSlice<Utf8View> hosts) noexcept {
-    if (p.name.bytes != 7 || p.name.data[0] != 'n' || !hosts.count)
-        return;
+    if (p.name.bytes != 7 || p.name.data[0] != 'n' || !hosts.count) return;
     auto& flow = c.b.open(UiStoreKind::flow);
     flow.gap = 8;
-    for (u32 h = 0; h < hosts.count; ++h)
-        c.b.chip(hosts[h], UiStoreTone::mono);
+    for (u32 h = 0; h < hosts.count; ++h) c.b.chip(hosts[h], UiStoreTone::mono);
     c.b.close();
 }
 
 static void permission_group(Ctx& c, u8 risk, const StorePermission* rows, u32 count, ConstSlice<Utf8View> hosts) noexcept {
     u32 shown = 0;
-    for (u32 i = 0; i < count; ++i)
-        shown += rows[i].risk == risk ? 1 : 0;
-    if (!shown)
-        return;
+    for (u32 i = 0; i < count; ++i) shown += rows[i].risk == risk ? 1 : 0;
+    if (!shown) return;
     access_eyebrow(c, risk, 4);
     card_open(c);
     u32 seen = 0;
     for (u32 i = 0; i < count; ++i) {
         const auto& p = rows[i];
-        if (p.risk != risk)
-            continue;
+        if (p.risk != risk) continue;
         auto& row = hairline_row(c, ++seen == shown, 16, 10);
         row.rh = 48;
         c.b.tile(p.glyph, 28, UiStoreTone::neutral);
@@ -206,8 +193,7 @@ static void permission_group(Ctx& c, u8 risk, const StorePermission* rows, u32 c
         col.flags = ui_store_flex;
         c.b.text(p.sentence, UiStoreType::body, p.critical ? UiStoreInk::critical : UiStoreInk::strong, ui_store_wrap);
         host_chips(c, p, hosts);
-        if (p.note.bytes)
-            c.b.text(p.note, UiStoreType::small, UiStoreInk::subtle, ui_store_wrap);
+        if (p.note.bytes) c.b.text(p.note, UiStoreType::small, UiStoreInk::subtle, ui_store_wrap);
         c.b.close();
         c.b.text(p.name, UiStoreType::mono, UiStoreInk::subtle);
         c.b.close();
@@ -219,7 +205,7 @@ static void permission_group(Ctx& c, u8 risk, const StorePermission* rows, u32 c
 void build_detail(Ctx& c, const StoreItem& item, u32 index) noexcept {
     const auto kind = item.kind;
     back_link(c, tab_name(c.st.detail_from));
-    if (kind == CatalogKind::plugin) {
+    if (kUiPlugins && kind == CatalogKind::plugin) {
         auto& top = c.b.open(UiStoreKind::row);
         top.gap = 16;
         c.b.tile(category_icon(item), 56, UiStoreTone::subtle);
@@ -274,8 +260,7 @@ void build_detail(Ctx& c, const StoreItem& item, u32 index) noexcept {
             c.b.open(UiStoreKind::column);
             c.b.text(name_at(kRoles, i), UiStoreType::small_bold, UiStoreInk::strong);
             char hex[8]{'#'};
-            for (u32 k = 0; k < 6; ++k)
-                hex[1 + k] = ascii_hex_digit(item.swatches[i] >> (20 - 4 * k));
+            for (u32 k = 0; k < 6; ++k) hex[1 + k] = ascii_hex_digit(item.swatches[i] >> (20 - 4 * k));
             c.b.text(c.b.copy({hex, 7}), UiStoreType::mono, UiStoreInk::subtle);
             c.b.close();
             c.b.close();
@@ -288,7 +273,7 @@ void build_detail(Ctx& c, const StoreItem& item, u32 index) noexcept {
     }
     heading(c, "About");
     markdown(c, c.in.about, c.m.details_loading ? utf8_literal("Loading...") : c.m.details_markdown.bytes ? c.m.details_markdown : item.summary);
-    if (kind == CatalogKind::plugin && c.m.consent.permission_count) {
+    if (kUiPlugins && kind == CatalogKind::plugin && c.m.consent.permission_count) {
         // The facts of the shown version: permissions arrive through the consent model of the open item.
         heading(c, "Permissions");
         const ConstSlice<Utf8View> hosts{c.m.consent.hosts, c.m.consent.host_count};
@@ -307,21 +292,18 @@ void build_detail(Ctx& c, const StoreItem& item, u32 index) noexcept {
         }
         c.b.close();
     }
-    if (c.m.changelog_markdown.bytes && kind == CatalogKind::plugin) {
+    if (c.m.changelog_markdown.bytes && (kUiPlugins && kind == CatalogKind::plugin)) {
         heading(c, "What's new");
         card_open(c);
         c.b.node().pad_x = c.b.node().pad_y = 16;
         markdown(c, c.in.changes, c.m.changelog_markdown);
         c.b.close();
     }
-    if (kind != CatalogKind::plugin || item.license.bytes)
-        credit(c, item);
+    if (!kUiPlugins || kind != CatalogKind::plugin || item.license.bytes) credit(c, item);
     c.b.close();
     rail(c, item, index);
     c.b.close();
 }
-
-// ---- Knobs --------------------------------------------------------------------------------------------------
 
 u32 knob_steps(const StoreKnob& k) noexcept {
     constexpr u32 kSliderSteps = 101;
@@ -334,8 +316,7 @@ namespace {
 
 u32 knob_index(const StoreKnob& k, float value, u32 steps) noexcept {
     const float range = k.maximum - k.minimum;
-    if (!(range > 0))
-        return 0;
+    if (!(range > 0)) return 0;
     float t = (value - k.minimum) / range;
     t = t < 0 ? 0 : t > 1 ? 1 : t;
     return static_cast<u32>(t * (steps - 1) + .5f);
@@ -343,16 +324,13 @@ u32 knob_index(const StoreKnob& k, float value, u32 steps) noexcept {
 
 Utf8View number_text(UiStoreBuilder& b, float value, u32 decimals) noexcept {
     const bool negative = value < 0;
-    if (negative)
-        value = -value;
+    if (negative) value = -value;
     u32 scale = 1;
-    for (u32 i = 0; i < decimals; ++i)
-        scale *= 10;
+    for (u32 i = 0; i < decimals; ++i) scale *= 10;
     const u64 scaled = static_cast<u64>(value * scale + .5f);
     char text[48];
     u32 n = 0;
-    if (negative)
-        text[n++] = '-';
+    if (negative) text[n++] = '-';
     n += decimal_write(text + n, scaled / scale);
     if (decimals) {
         u64 frac = scaled % scale;
@@ -375,8 +353,7 @@ void value_row(Ctx& c, const Utf8View& label, const Utf8View& value, bool overri
         dot.rw = dot.rh = 6;
     }
     c.b.spacer(0, 0, true);
-    if (value.bytes)
-        c.b.text(value, UiStoreType::small_bold, UiStoreInk::normal);
+    if (value.bytes) c.b.text(value, UiStoreType::small_bold, UiStoreInk::normal);
     if (overridden && reset_action)
         c.b.icon_button(UiIcon::reset, "Reset to the global default", reset_action, 24);
     c.b.close();
@@ -386,7 +363,6 @@ void knob_row(Ctx& c, u32 i, bool last) noexcept {
     const StoreKnob& k = c.m.knobs[i];
     auto& cell = hairline_row(c, last, 16, 12);
     cell.gap = 4;
-    // A column row: re-open as a column inside the hairline row.
     auto& col = c.b.open(UiStoreKind::column);
     col.gap = 8;
     col.flags = ui_store_flex;
@@ -423,8 +399,7 @@ void knob_row(Ctx& c, u32 i, bool last) noexcept {
             s.text = k.choices[o];
             s.action = store_action(StoreAct::knob, i | (o << 8) | (1u << 15));
             s.group = 6;
-            if (o == static_cast<u32>(k.value))
-                s.flags = ui_store_selected;
+            if (o == static_cast<u32>(k.value)) s.flags = ui_store_selected;
         }
         c.b.close();
         auto& dd = c.b.leaf(UiStoreKind::dropdown);
@@ -450,8 +425,7 @@ void knob_row(Ctx& c, u32 i, bool last) noexcept {
         break;
     }
     }
-    if (k.hint.bytes)
-        subtle(c, k.hint, ui_store_wrap);
+    if (k.hint.bytes) subtle(c, k.hint, ui_store_wrap);
     c.b.close();
     c.b.close();
 }
@@ -465,8 +439,7 @@ void segments(Ctx& c, StoreUniversalRow row, const char* names, u32 count, u32 s
         s.text = name_at(names, o);
         s.action = store_action(StoreAct::universal, (static_cast<u32>(row) << 8) | o);
         s.group = 8 + static_cast<u32>(row);
-        if (o == selected)
-            s.flags = ui_store_selected;
+        if (o == selected) s.flags = ui_store_selected;
     }
     c.b.close();
 }
@@ -486,7 +459,6 @@ constexpr char kFocusNames[] = "Keep\0" "10 fps\0" "Pause\0";
 constexpr char kBudgetNames[] = "Low\0" "Balanced\0" "High\0";
 constexpr char kLightNames[] = "Auto\0" "Off\0";
 
-// A universal block row: a label with its value, the control, an optional hint.
 void universal_row(Ctx& c, StoreUniversalRow row, bool last, bool overridable, bool global_panel) noexcept {
     const StoreUniversal& u = global_panel ? c.m.global_universal : c.m.universal;
     hairline_row(c, last, 16, 12);
@@ -516,8 +488,7 @@ void universal_row(Ctx& c, StoreUniversalRow row, bool last, bool overridable, b
                 const Utf8View asks = compose(c.b, "This effect asks for {}{}.", name_at(names, requested - 1), suffix);
                 hint = hint.bytes ? compose(c.b, "{} {}", hint, asks) : asks;
             }
-            if (hint.bytes)
-                subtle(c, hint, frames ? ui_store_wrap : 0);
+            if (hint.bytes) subtle(c, hint, frames ? ui_store_wrap : 0);
         }
         break;
     }
@@ -576,7 +547,6 @@ void universal_row(Ctx& c, StoreUniversalRow row, bool last, bool overridable, b
 }
 
 void build_universal(Ctx& c) noexcept {
-    // Performance card of an effect: the shader's own rows, then the global ones.
     card_open(c);
     {
         auto& head = c.b.open(UiStoreKind::row);
@@ -592,12 +562,11 @@ void build_universal(Ctx& c) noexcept {
                                    StoreUniversalRow::opacity,    StoreUniversalRow::blend,      StoreUniversalRow::light,
                                    StoreUniversalRow::unfocused,  StoreUniversalRow::budget,     StoreUniversalRow::pointer};
     const u32 count = c.m.universal.pointer_available ? 9 : 8;
-    for (u32 i = 0; i < count; ++i)
-        universal_row(c, rows[i], i + 1 == count, i < 6, false);
+    for (u32 i = 0; i < count; ++i) universal_row(c, rows[i], i + 1 == count, i < 6, false);
     c.b.close();
 }
 
-} // namespace
+}
 
 void build_perf_defaults(Ctx& c) noexcept {
     c.b.spacer(0, 0);
@@ -611,8 +580,7 @@ void build_perf_defaults(Ctx& c) noexcept {
     c.b.close();
     const StoreUniversalRow rows[]{StoreUniversalRow::resolution, StoreUniversalRow::frame_rate, StoreUniversalRow::light,
                                    StoreUniversalRow::unfocused, StoreUniversalRow::budget};
-    for (u32 i = 0; i < 5; ++i)
-        universal_row(c, rows[i], i == 4, false, true);
+    for (u32 i = 0; i < 5; ++i) universal_row(c, rows[i], i == 4, false, true);
     c.b.close();
     c.b.spacer(0, 16);
 }
@@ -629,8 +597,7 @@ void build_knobs(Ctx& c, const StoreItem& item, u32 index) noexcept {
     meta.gap = 8;
     c.b.text(compose(c.b, "{}{}", byline(c.b, item), item.license.bytes ? compose(c.b, " \xC2\xB7 {}", item.license) : Utf8View{}),
              UiStoreType::small, UiStoreInk::subtle);
-    if (item.active)
-        c.b.chip("Current background", UiStoreTone::positive, UiIcon::check);
+    if (item.active) c.b.chip("Current background", UiStoreTone::positive, UiIcon::check);
     if (c.m.effect_cost_text.bytes)
         c.b.chip(c.m.effect_cost_text, c.m.effect_cost_state == 2 ? UiStoreTone::risk_high : UiStoreTone::risk_low);
     c.b.close();
@@ -649,8 +616,7 @@ void build_knobs(Ctx& c, const StoreItem& item, u32 index) noexcept {
     auto& view = c.b.open(UiStoreKind::preview);
     view.variant = static_cast<u8>(c.m.effect_preview == 1 && !refused ? UiStoreAspect::live : UiStoreAspect::fixed);
     view.rh = 220;
-    if (refused || failed)
-        view.flags = ui_store_critical;
+    if (refused || failed) view.flags = ui_store_critical;
     auto& pill = c.b.chip(refused  ? utf8_literal("Too heavy for this GPU")
                           : failed ? utf8_literal("This effect could not be drawn")
                                    : compose(c.b, "Live preview \xC2\xB7 {} fps \xC2\xB7 {}", name_at(kFrameNames, (frames - 1) % 5),
@@ -686,8 +652,7 @@ void build_knobs(Ctx& c, const StoreItem& item, u32 index) noexcept {
         c.b.button("Reset", UiStoreButton::ghost, store_action(StoreAct::knobs_reset), UiIcon::reset);
         c.b.close();
     }
-    for (u32 i = 0; i < c.m.knob_count; ++i)
-        knob_row(c, i, i + 1 == c.m.knob_count);
+    for (u32 i = 0; i < c.m.knob_count; ++i) knob_row(c, i, i + 1 == c.m.knob_count);
     if (!c.m.knob_count) {
         auto& col = c.b.open(UiStoreKind::column);
         col.pad_x = col.pad_y = 16;
@@ -699,4 +664,4 @@ void build_knobs(Ctx& c, const StoreItem& item, u32 index) noexcept {
     c.b.close();
 }
 
-} // namespace maicord::app_detail::store_build
+}

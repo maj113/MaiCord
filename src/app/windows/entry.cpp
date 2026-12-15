@@ -1,5 +1,3 @@
-// The process entry of the Windows client: the processor check, the probe builds' set-up, a second launch handing its
-// discord:// link to the running client, then the application.
 #include "../notifications/desktop.hpp"
 #include "../shell/perf_mark.hpp"
 #include "../shell/run.hpp"
@@ -22,20 +20,17 @@ extern "C" __declspec(noreturn) MAICORD_ANY_PROCESSOR void WINAPI maicord_entry(
         ExitProcess(1);
     }
 #if defined(MAICORD_STARTUP_PROBE)
-    if (!maicord::app_detail::application_startup_probe_initialize())
-        ExitProcess(126);
+    if (!maicord::app_detail::application_startup_probe_initialize()) ExitProcess(126);
 #endif
 #if defined(MAICORD_PERF_PROBE)
     maicord::perf::startup_trace_initialize();
-    if (!maicord::perf::probe_initialize())
-        ExitProcess(125);
+    if (!maicord::perf::probe_initialize()) ExitProcess(125);
 #endif
 #if !defined(MAICORD_ISOLATED_MAIN) && !defined(MAICORD_STARTUP_PROBE)
     maicord::u32 characters = 0;
     const wchar_t* const line = maicord::process_command_line(&characters);
     // A second launch hands its discord:// link to the running client.
-    if (maicord::app_detail::application_desktop_forward_existing({line, characters}))
-        ExitProcess(0);
+    if (maicord::app_detail::application_desktop_forward_existing({line, characters})) ExitProcess(0);
     maicord::app_detail::application_desktop_prepare();
 #endif
     const int result = maicord::application_run();

@@ -3,8 +3,7 @@
 // (accessibility_actions.cpp) are shared; what differs is how an assistive technology finds the application.
 //
 // Nothing is connected until one is on: the first presented frame registers the server, which watches org.a11y.Status on
-// the session bus (platform/atspi/server.hpp). Until a client has called the application a frame costs a flag test and a
-// store, as on Windows until the first WM_GETOBJECT.
+// the session bus (platform/atspi/server.hpp). Until a client has called, a frame costs a flag test and a store.
 #include "../accessibility_internal.hpp"
 #include "../accessibility.hpp"
 #include "maicord/core/log.hpp"
@@ -33,11 +32,9 @@ bool host_window_active(void*) noexcept {
 
 void publish_events() noexcept {
     const UiAccessTree* tree = access_tree(nullptr);
-    if (!tree)
-        return;
+    if (!tree) return;
     UiAccessEventPlan plan; // ui_access_plan_events clears it before it writes it
-    if (!ui_access_plan_events(&g_access.events, *tree, &plan))
-        return;
+    if (!ui_access_plan_events(&g_access.events, *tree, &plan)) return;
     atspi::server_publish(*tree, plan);
     announce_status(*tree, clock_monotonic_milliseconds());
 }
@@ -62,25 +59,19 @@ u32 loop_wait_ms(u64 now_ms) noexcept {
 
 void loop_process(u64 now_ms, bool readable) noexcept {
     atspi::server_process(now_ms, readable);
-    if (!g_access.initialized || g_access.shut_down)
-        return;
+    if (!g_access.initialized || g_access.shut_down) return;
     // The first call of a client starts the event stream from the state then: the window's activation and its focus are
     // told at once, not with whatever frame comes next (an idle window draws none).
     const bool asked = atspi::server_queried();
     const bool starting = asked && !g_access.listening;
     g_access.listening = asked;
-    if (!starting && !g_access.throttle.deferred)
-        return;
-    if (starting)
-        ui_access_throttle_mark_urgent(&g_access.throttle);
+    if (!starting && !g_access.throttle.deferred) return;
+    if (starting) ui_access_throttle_mark_urgent(&g_access.throttle);
     const auto decision = ui_access_throttle_frame(&g_access.throttle, now_ms, asked);
-    if (decision == UiAccessThrottleDecision::build)
-        publish_events();
-    else if (decision == UiAccessThrottleDecision::idle)
-        forget_observations();
+    if (decision == UiAccessThrottleDecision::build) publish_events();
+    else if (decision == UiAccessThrottleDecision::idle) forget_observations();
 }
 
-// Input that can move focus or change structure makes the next frame urgent.
 bool urgent_event(EventType type) noexcept {
     switch (type) {
     case EventType::key_down:
@@ -92,10 +83,8 @@ bool urgent_event(EventType type) noexcept {
     case EventType::focus_changed:
     case EventType::activation_changed:
     case EventType::ime_preedit:
-    case EventType::ime_commit:
-        return true;
-    default:
-        return false;
+    case EventType::ime_commit: return true;
+    default: return false;
     }
 }
 
@@ -107,13 +96,12 @@ void start_server() noexcept {
         log_write(LogLevel::warning, "accessibility", "atspi_server_not_started");
 }
 
-} // namespace
+}
 
 bool application_accessibility_window_event(const WindowEvent& event) noexcept {
     switch (event.type) {
     case EventType::wake:
-        if (event.wake.cause != wake_accessibility)
-            return false;
+        if (event.wake.cause != wake_accessibility) return false;
         g_access.posted = false;
         run_pending();
         return true;
@@ -128,10 +116,8 @@ bool application_accessibility_window_event(const WindowEvent& event) noexcept {
 }
 
 void application_accessibility_frame_presented() noexcept {
-    // A store and a flag test until an AT-SPI client has called.
     g_access.dirty = true;
-    if (g_access.shut_down)
-        return;
+    if (g_access.shut_down) return;
     if (!g_access.initialized) {
         g_access.initialized = true;
         start_server();
@@ -152,11 +138,9 @@ void application_accessibility_frame_presented() noexcept {
 }
 
 void application_accessibility_shutdown() noexcept {
-    if (g_access.shut_down)
-        return;
+    if (g_access.shut_down) return;
     g_access.shut_down = true;
-    if (g_access.initialized)
-        atspi::server_stop();
+    if (g_access.initialized) atspi::server_stop();
 }
 
-} // namespace maicord::app_detail
+}

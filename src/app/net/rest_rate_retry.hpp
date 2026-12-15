@@ -13,4 +13,4 @@ constexpr u64 rest_rate_retry_deadline(const RestClientResponse& response) noexc
                : 0;
 }
 
-} // namespace maicord::app_detail
+}

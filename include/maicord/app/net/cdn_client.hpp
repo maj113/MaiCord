@@ -45,21 +45,9 @@ enum class CdnClientError : u8 {
     cancelled,
 };
 
-enum class CdnClientSubmitError : u8 {
-    none,
-    invalid_input,
-    target_capacity,
-    etag_capacity,
-    busy,
-    signal,
-};
+enum class CdnClientSubmitError : u8 { none, invalid_input, target_capacity, etag_capacity, busy, signal };
 
-enum class CdnClientTakeError : u8 {
-    none,
-    invalid_input,
-    empty,
-    consumer_rejected,
-};
+enum class CdnClientTakeError : u8 { none, invalid_input, empty, consumer_rejected };
 
 struct CdnClientRequest {
     ConstSlice<u8> target;
@@ -91,9 +79,7 @@ struct CdnClientResponse {
     u64 range_first;
     u64 entity_bytes;
 
-    constexpr bool transport_ok() const noexcept {
-        return error == CdnClientError::none;
-    }
+    constexpr bool transport_ok() const noexcept { return error == CdnClientError::none; }
 };
 
 CdnResponseResult cdn_client_response_policy(
@@ -104,26 +90,20 @@ struct CdnClientResult {
     CdnClientError error;
     CdnClientPhase phase;
 
-    constexpr bool ok() const noexcept {
-        return error == CdnClientError::none;
-    }
+    constexpr bool ok() const noexcept { return error == CdnClientError::none; }
 };
 
 struct CdnClientSubmitResult {
     CdnClientSubmitError error;
 
-    constexpr bool ok() const noexcept {
-        return error == CdnClientSubmitError::none;
-    }
+    constexpr bool ok() const noexcept { return error == CdnClientSubmitError::none; }
 };
 
 struct CdnClientTakeResult {
     u32 body_bytes;
     CdnClientTakeError error;
 
-    constexpr bool ok() const noexcept {
-        return error == CdnClientTakeError::none;
-    }
+    constexpr bool ok() const noexcept { return error == CdnClientTakeError::none; }
 };
 
 using CdnClientResponseConsumer = bool (*)(
@@ -138,6 +118,8 @@ struct CdnClient {
     volatile LONG error;
     volatile LONG native_error;
     volatile LONG request_state;
+    // The CdnHost of the keep-alive connection a finished request left open (none: no connection).
+    volatile LONG connected_host;
     volatile LONG64 current_request_id;
 };
 
@@ -159,7 +141,8 @@ HANDLE cdn_client_notification_handle(
     const CdnClient* client) noexcept;
 CdnClientResult cdn_client_status(
     const CdnClient* client) noexcept;
+CdnHost cdn_client_connected_host(const CdnClient* client) noexcept;
 CdnClientResult cdn_client_stop(
     CdnClient* client, u32 timeout_ms) noexcept;
 
-} // namespace maicord
+}

@@ -4,7 +4,6 @@
 
 namespace maicord::app_detail {
 
-// What the host knows that no service does.
 struct StoreSourceHooks {
     bool trying;           // a theme is being tried
     Utf8View trying_name;
@@ -27,4 +26,4 @@ Utf8View store_cost_text(StoreModel*, const EffectCost&, bool here) noexcept;
 // background (swatch 0); swatches are background, surface, text, accent.
 Utf8View store_contrast_text(const u32 (&swatches)[4]) noexcept;
 
-} // namespace maicord::app_detail
+}

@@ -1,16 +1,9 @@
-// Offline fixture: the signed-out login page's state (fingerprint and cookie
-// jar), how signed-out requests reach it and how sign-in hands it to the
-// account. Part of rest_client_fixtures.cpp.
 #include "../../support/rest_client_probe.hpp"
-#include "../../support/test_output.hpp"
+#include "../../support/test_check.hpp"
 #include "maicord/app/net/signed_out_session.hpp"
 
 namespace maicord {
 namespace signed_out_session_test {
-u32 failures;
-void check(bool pass, const char* label) noexcept {
-    test_check(&failures, pass, label);
-}
 
 u32 run() noexcept {
     char fingerprint[kRestUserFingerprintMaximumBytes];
@@ -24,8 +17,6 @@ u32 run() noexcept {
     check(signed_out_claim_page_load() && !signed_out_claim_page_load(),
           "signed out: the login page's requests go out once, not on every QR refresh");
 
-    // A signed-out request sends and stores into the page's jar, matched
-    // against its own static target.
     static RestClientRuntime auth;
     auth.user_auth_mode = true;
     auth.command.auth_target = kUserAuthLoginTarget;
@@ -70,7 +61,7 @@ u32 run() noexcept {
     check(bytes == sizeof(expected) - 1 && bytes_equal(sent, expected, bytes) && signed_out_cookies()->count == 2,
           "signed out: the account sends the device cookies the login used; the page keeps them too");
     secure_clear_bytes(sent, sizeof(sent));
-    return failures;
+    return g_failures;
 }
 } // namespace signed_out_session_test
 } // namespace maicord

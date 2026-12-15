@@ -25,4 +25,4 @@ bool application_accessibility_window_event(const WindowEvent& event) noexcept;
 void application_accessibility_frame_presented() noexcept;
 void application_accessibility_shutdown() noexcept;
 
-} // namespace maicord::app_detail
+}
