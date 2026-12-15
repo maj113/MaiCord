@@ -12,4 +12,4 @@ namespace maicord::app_detail {
 bool application_channel_hidden(u64 channel_id) noexcept;
 // Opens the explanation popup next to anchor. False when the channel is not hidden.
 bool application_hidden_channel_open(u64 channel_id, UiRect anchor) noexcept;
-} // namespace maicord::app_detail
+}

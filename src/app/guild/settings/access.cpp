@@ -6,7 +6,7 @@ namespace {
 
 constexpr char kJoinChoices[] = "Invite Only\0Apply to Join\0Discoverable";
 constexpr char kJoinBodies[] = "People can join your server directly with an invite\0"
-                               "People must submit an application and be approved to join\0"
+                               "New members apply and wait for approval\0"
                                "Anyone can join your server directly through Server Discovery";
 constexpr char kRowActions[] = "Edit\0Remove";
 constexpr char kAddQuestion[] = "Short Answer\0Paragraph\0Multiple Choice\0Server Rules";
@@ -17,22 +17,17 @@ constexpr char kExamples[] = "Do you play any of the same games as us?\0How did 
 constexpr u32 kTermsRow = 15;
 
 // The parts of a save, in the order they are sent.
-constexpr u32 part(AccessStep step) noexcept {
-    return 1u << static_cast<u32>(step);
-}
+constexpr u32 part(AccessStep step) noexcept { return 1u << static_cast<u32>(step); }
 constexpr AccessStep kSaveOrder[]{AccessStep::content_level,      AccessStep::leave_discovery,
                                   AccessStep::verification_update, AccessStep::profile_visibility,
                                   AccessStep::discovery_guild,     AccessStep::metadata_update};
 
-ServerAccessState& st() noexcept {
-    return *owner->server_access;
-}
+ServerAccessState& st() noexcept { return *owner->server_access; }
 // A server not yet in Discovery needs an administrator to list it, and one
 // already listed needs one to leave.
 bool join_allowed(GuildJoinType type) noexcept {
     const bool listed = st().features_base & guild_feature_discoverable;
-    if (type == GuildJoinType::discoverable)
-        return community() && (listed || administrator());
+    if (type == GuildJoinType::discoverable) return community() && (listed || administrator());
     return !listed || administrator();
 }
 const char* join_problem(GuildJoinType type) noexcept {
@@ -79,9 +74,7 @@ bool verification_dirty() noexcept {
     return s.form_loaded && guild_access_verification_dirty(s.features_base, s.form_base, s.form_draft, s.join_draft,
                                                             s.require_rules_draft);
 }
-bool age_restricted() noexcept {
-    return st().join_draft != GuildJoinType::discoverable && st().age_draft;
-}
+bool age_restricted() noexcept { return st().join_draft != GuildJoinType::discoverable && st().age_draft; }
 // The server profile's visibility: 1 public, 2 private, 3 public with recruitment; 0 until read.
 u8 visibility_base() noexcept {
     const auto* profile = server_profile();
@@ -90,23 +83,19 @@ u8 visibility_base() noexcept {
 bool apply_from_profile() noexcept {
     return st().apply_from_profile_set ? st().apply_from_profile : visibility_base() == 3;
 }
-// The parts the save sends.
 u32 save_plan() noexcept {
     auto& s = st();
     u32 parts = 0;
-    if (age_restricted() != s.age_base)
-        parts |= part(AccessStep::content_level);
+    if (age_restricted() != s.age_base) parts |= part(AccessStep::content_level);
     if (s.join_draft != GuildJoinType::discoverable && (s.features_base & guild_feature_discoverable))
         parts |= part(AccessStep::leave_discovery);
-    if (verification_dirty())
-        parts |= part(AccessStep::verification_update);
+    if (verification_dirty()) parts |= part(AccessStep::verification_update);
     if (s.join_draft == GuildJoinType::apply && apply_from_profile() != (visibility_base() == 3))
         parts |= part(AccessStep::profile_visibility);
     if (s.join_draft == GuildJoinType::discoverable) {
         if (s.join_draft != s.join_base || discovery_profile_dirty())
             parts |= part(AccessStep::discovery_guild) | part(AccessStep::metadata_update);
-        if (metadata_dirty())
-            parts |= part(AccessStep::metadata_update);
+        if (metadata_dirty()) parts |= part(AccessStep::metadata_update);
     }
     return parts;
 }
@@ -121,8 +110,7 @@ inline bool listing_complete() noexcept {
 
 const char* problem() noexcept {
     auto& s = st();
-    if (!s.form_loaded)
-        return nullptr;
+    if (!s.form_loaded) return nullptr;
     if (s.form_base.unsupported && (s.join_draft == GuildJoinType::apply || verification_dirty()))
         return "This server's application has questions MaiCord can't edit.";
     switch (guild_access_check(s.form_draft, s.join_draft, s.require_rules_draft)) {
@@ -130,11 +118,9 @@ const char* problem() noexcept {
     case GuildAccessProblem::question_missing: return "Add a non-server rules question to enable Apply to Join.";
     default: break;
     }
-    if (!join_allowed(s.join_draft))
-        return join_problem(s.join_draft);
+    if (!join_allowed(s.join_draft)) return join_problem(s.join_draft);
     if (s.join_draft == GuildJoinType::discoverable) {
-        if (!discovery_ready())
-            return "Discovery settings are still loading.";
+        if (!discovery_ready()) return "Discovery settings are still loading.";
         if (!eligible())
             return "You cannot set your server to Discoverable because it does not meet the requirements.";
         if (standing() == GuildDiscoveryStanding::eligible_disabled && !listing_complete())
@@ -146,8 +132,6 @@ const char* problem() noexcept {
     return nullptr;
 }
 
-// Rows -----------------------------------------------------------------------
-
 void project_rules(Bank& bank, bool edit, bool apply) noexcept {
     auto& s = st();
     const auto& f = s.form_draft;
@@ -155,10 +139,8 @@ void project_rules(Bank& bank, bool edit, bool apply) noexcept {
         push_toggle(access_require_rules, "Server Rules",
                     "Members must agree to rules before they can chat or interact in the server.", edit,
                     s.require_rules_draft);
-        if (!s.require_rules_draft)
-            return;
-    } else if (!f.rule_count)
-        return;
+        if (!s.require_rules_draft) return;
+    } else if (!f.rule_count) return;
     push_category(control_display_category, "Rules");
     for (u32 i = 0; i < f.rule_count; ++i) {
         const u32 start = bank.used;
@@ -170,8 +152,7 @@ void project_rules(Bank& bank, bool edit, bool apply) noexcept {
     }
     const bool room = f.rule_count < kGuildVerificationRuleMaximum &&
                       (f.rule_count || guild_access_field_count(f) < kGuildVerificationEditFieldMaximum);
-    if (room)
-        push_buttons(access_rule_add, "New rule", {}, edit, "Add a rule", 1);
+    if (room) push_buttons(access_rule_add, "New rule", {}, edit, "Add a rule", 1);
 }
 
 Utf8View question_kind(GuildVerificationFieldType type) noexcept {
@@ -202,8 +183,7 @@ void project_questions(Bank& bank, bool edit) noexcept {
                         false,
                         {UiSettingsVariant::standard, ui_settings_presentation_compact, kUiSettingsNoDefault});
         }
-        if (i == f.question_count)
-            break;
+        if (i == f.question_count) break;
         const auto& q = f.questions[i];
         start = bank.used;
         bank.add(question_kind(q.type));
@@ -225,25 +205,22 @@ void project_questions(Bank& bank, bool edit) noexcept {
                           "your server has 'Private Profile' enabled. You can change this setting in the Server "
                           "Profile tab.",
                 edit && visible, apply_from_profile());
-    if (fields >= kGuildVerificationEditFieldMaximum)
-        return;
+    if (fields >= kGuildVerificationEditFieldMaximum) return;
     push_buttons(access_question_add, "Add a question", {}, edit, kAddQuestion, f.rule_count ? 3u : 4u);
     push_buttons(access_question_examples, "Example questions", {}, edit, kExamples, 3);
 }
 
 void checklist_row(bool passed, Text pass, Text fail, Text detail, bool failed_only) noexcept {
-    if (passed && failed_only)
-        return;
+    if (passed && failed_only) return;
     push_row(control_notice + 0, passed ? pass : fail, detail, UiSettingsControlKind::notice, true, false, {},
              {passed ? UiSettingsVariant::positive : UiSettingsVariant::critical, 0, kUiSettingsNoDefault});
 }
 
 void project_checklist(Bank& bank, bool failed_only) noexcept {
     const auto& r = st().requirements;
-    if (!r.checklist)
-        return;
+    if (!r.checklist) return;
     checklist_row(r.safe_environment, "Safe Environment", "Flagged by Trust and Safety",
-                  "Thanks for abiding by our Community Guidelines and keeping your server safe!", failed_only);
+                  "Trust and Safety has not flagged this server.", failed_only);
     u32 start = bank.used;
     bank.number(r.minimum_size);
     bank.add("+ Members");
@@ -254,7 +231,7 @@ void project_checklist(Bank& bank, bool failed_only) noexcept {
     bank.add(" Members");
     const auto size_fail = bank.since(start);
     start = bank.used;
-    bank.add("Your server must have at least ");
+    bank.add("The server needs at least ");
     bank.number(r.minimum_size);
     bank.add(" members to be eligible.");
     checklist_row(r.size, size_pass, size_fail, bank.since(start), failed_only);
@@ -270,14 +247,13 @@ void project_checklist(Bank& bank, bool failed_only) noexcept {
                     "Waiting on Server Activity Metrics");
     else
         checklist_row(r.healthy, "Passed Server Activity Requirements", "Failed Server Activity Requirements",
-                      r.healthy ? "Your community metrics look good! Your server has enough members that regularly "
-                                  "visit and talk."
-                                : "Uh-oh, your server does not currently pass our activity requirements.",
+                      r.healthy ? "Enough members visit and talk here regularly."
+                                : "Your server does not meet the activity requirements now.",
                       failed_only);
     checklist_row(!r.bad_content, "No Bad Content", "Bad Content Found",
                   r.bad_content ? "Change the server name, description or channel names that use words Discovery "
                                   "doesn't allow."
-                                : "Your server assets look appropriate for Discovery!",
+                                : "The server's name, description and channel names pass the Discovery word check.",
                   failed_only);
     checklist_row(r.protected_moderation, "2FA Requirement for Moderation Enabled",
                   "Please Enable the 2FA Requirement for Moderation Setting",
@@ -290,8 +266,7 @@ void project_checklist(Bank& bank, bool failed_only) noexcept {
 Utf8View category_name(u32 id) noexcept {
     const auto& s = st();
     for (u32 i = 0; i < s.category_count && id; ++i)
-        if (s.categories[i].id == id)
-            return {s.categories[i].name, s.categories[i].name_bytes};
+        if (s.categories[i].id == id) return {s.categories[i].name, s.categories[i].name_bytes};
     return utf8_literal("Choose a category");
 }
 
@@ -332,7 +307,7 @@ void project_discovery(Bank& bank, bool edit) noexcept {
                  edit, "Upload Image\0Remove", banner ? 2u : 1u);
     push_editor(control_description, required ? "Description *" : "Description",
                 "How did your server get started and what makes your crew special?", UiSettingsControlKind::multiline,
-                edit, editor_description, "Tell the world a bit about this server.");
+                edit, editor_description, "Describe this server.");
     push_category(control_summaries_category, "Server Category", "Help people find your server in search results");
     push_choice(access_discovery_category, required ? "Category *" : "Category",
                 "Choose a subject area that best fits your server.", edit, category_name(m.primary_category_id));
@@ -344,15 +319,12 @@ void project_discovery(Bank& bank, bool edit) noexcept {
                     {UiSettingsVariant::standard, ui_settings_presentation_compact, kUiSettingsNoDefault});
     if (listed.subcategory_count < kGuildDiscoverySubcategoryMaximum)
         push_choice(access_subcategory_add, "Add a subcategory", {}, edit && !busy(), "Choose a subcategory");
-    // The tags so far, then what they are for.
     const u32 start = bank.used;
     for (u32 i = 0; i < m.keyword_count; ++i) {
-        if (i)
-            bank.add(", ");
+        if (i) bank.add(", ");
         bank.add({m.keywords[i], m.keyword_bytes[i]});
     }
-    if (m.keyword_count)
-        bank.add(" · ");
+    if (m.keyword_count) bank.add(" · ");
     bank.add("In Server Discovery, you can search by name, description and tags. You can add up to 10.");
     push_action(access_discovery_tags, required ? "Tags *" : "Tags", bank.since(start), "Edit", edit);
     push_toggle(access_discovery_emoji, "Show Emoji/Sticker Info When Clicked",
@@ -360,7 +332,7 @@ void project_discovery(Bank& bank, bool edit) noexcept {
                 "Users will be able to see and join your server via the information that is displayed.",
                 edit, m.emoji_discoverability_enabled);
     push_choice(access_locale, "Server Primary Language",
-                "Discord will prioritise this server in search to users who speak the selected language.", edit,
+                "Search shows this server first to people who speak this language.", edit,
                 access_locale_label({s.discovery_draft.locale, s.discovery_draft.locale_bytes}));
 }
 
@@ -371,8 +343,7 @@ void project(Bank& bank) noexcept {
     }
     auto& s = st();
     const bool edit = editable() && can_manage_guild();
-    if (!s.form_failed && !s.requirements_failed && !s.metadata_failed)
-        push_status_error();
+    if (!s.form_failed && !s.requirements_failed && !s.metadata_failed) push_status_error();
     push_category(control_list_category, "How can people join your server?",
                   "Keep your server private or open it up for more people to join.");
     const u32 join = static_cast<u32>(s.join_draft);
@@ -391,7 +362,7 @@ void project(Bank& bank) noexcept {
     const auto* record = guild_details();
     const bool nsfw_locked = record && record->nsfw_level == 3 && record->owner_configured_content_level != 3;
     push_toggle(access_age, "Age-Restricted Server",
-                "Users will need to confirm that they are over the legal age to view the content in this server.",
+                "Members confirm their age before they see this server.",
                 edit && s.join_draft != GuildJoinType::discoverable && !nsfw_locked, age_restricted());
     if (s.form_failed) {
         push_load_error("Couldn't load the membership form");
@@ -409,19 +380,15 @@ void project(Bank& bank) noexcept {
     case GuildJoinType::apply: project_questions(bank, edit); break;
     case GuildJoinType::discoverable:
         project_discovery(bank, edit);
-        if (discovery_ready() && eligible())
-            project_rules(bank, edit, false);
+        if (discovery_ready() && eligible()) project_rules(bank, edit, false);
         break;
     }
-    // What a joining member is asked: the rules shown, and the questions while Apply to Join.
     const auto& f = s.form_draft;
     const bool apply = s.join_draft == GuildJoinType::apply;
     if ((f.rule_count && (apply || s.require_rules_draft)) || (apply && f.question_count))
         push_buttons(access_preview, "Preview", "See the form new members fill in before they can talk.", true,
                      "Preview", 1);
 }
-
-// Text forms ----------------------------------------------------------------
 
 bool form_open(TextFormOwnerKey key) noexcept {
     return form_valid(key) && owner->server_access && owner->page == Page::access;
@@ -439,13 +406,11 @@ bool rule_saved(TextFormOwnerKey key, Utf8View text) noexcept {
 }
 void open_rule(u32 index) noexcept {
     const auto& f = st().form_draft;
-    ApplicationTextFormRequest request{};
+    auto request = form_request(form_access_rule, index);
     fill_form(request, index < f.rule_count ? "Edit rule" : "Add a rule", {}, "Rule", "Save",
               kGuildVerificationLabelCodepoints, kGuildAccessLabelBytes);
     request.placeholder = utf8_literal("Be respectful");
     request.initial = index < f.rule_count ? guild_access_text(f.rules[index]) : Utf8View{};
-    request.owner = form_key(form_access_rule, index);
-    request.valid = form_valid;
     request.save = rule_saved;
     request.single_line = true;
     application_text_form_open(request);
@@ -453,17 +418,14 @@ void open_rule(u32 index) noexcept {
 
 // Multiple choice answers, one a line.
 bool choices_saved(TextFormOwnerKey key, Utf8View text) noexcept {
-    if (!form_open(key))
-        return false;
+    if (!form_open(key)) return false;
     auto& s = st();
     Utf8View lines[kGuildVerificationChoiceMaximum];
     u32 count = 0;
     Utf8View line{};
     for (u32 at = 0; next_part(text, &at, '\n', &line);) {
-        if (!line.bytes)
-            continue;
-        if (count == kGuildVerificationChoiceMaximum)
-            return false;
+        if (!line.bytes) continue;
+        if (count == kGuildVerificationChoiceMaximum) return false;
         lines[count++] = line;
     }
     if (!guild_access_set_question(&s.form_draft, s.question_index, s.question_type,
@@ -477,28 +439,23 @@ void open_choices() noexcept {
     Bank initial{s.form_text, sizeof(s.form_text), 0};
     if (s.question_index < f.question_count && f.questions[s.question_index].type == s.question_type)
         for (u32 i = 0; i < f.questions[s.question_index].choice_count; ++i) {
-            if (i)
-                initial.add("\n");
+            if (i) initial.add("\n");
             initial.add(guild_access_choice(f.questions[s.question_index], i));
         }
-    ApplicationTextFormRequest request{};
+    auto request = form_request(form_access_choices, s.question_index);
     fill_form(request, "Multiple Choice", "One answer a line, up to 8 answers of 150 characters.", "Answers", "Save",
               kGuildVerificationChoiceMaximum * (kGuildVerificationChoiceCodepoints + 1), sizeof(s.form_text));
     request.initial = initial.since(0);
-    request.owner = form_key(form_access_choices, s.question_index);
-    request.valid = form_valid;
     request.save = choices_saved;
     application_text_form_open(request);
 }
 
 bool question_saved(TextFormOwnerKey key, Utf8View text) noexcept {
-    if (!form_open(key))
-        return false;
+    if (!form_open(key)) return false;
     auto& s = st();
     if (s.question_type == GuildVerificationFieldType::multiple_choice) {
         // The answers follow in a second form. The form holds at most sizeof(question_label) bytes.
-        if (!text.bytes)
-            return false;
+        if (!text.bytes) return false;
         copy_bytes(s.question_label, text.data, text.bytes);
         s.question_label_bytes = static_cast<u16>(text.bytes);
         application_text_form_close(false, false);
@@ -514,13 +471,11 @@ void open_question(u32 index, GuildVerificationFieldType type) noexcept {
     const auto& f = s.form_draft;
     s.question_index = static_cast<u8>(index);
     s.question_type = type;
-    ApplicationTextFormRequest request{};
+    auto request = form_request(form_access_question, index);
     fill_form(request, index < f.question_count ? Text("Edit question") : Text(question_kind(type)), {}, "Question",
               type == GuildVerificationFieldType::multiple_choice ? "Next" : "Save",
               kGuildVerificationLabelCodepoints, kGuildAccessLabelBytes);
     request.initial = index < f.question_count ? guild_access_text(f.questions[index].label) : Utf8View{};
-    request.owner = form_key(form_access_question, index);
-    request.valid = form_valid;
     request.save = question_saved;
     request.single_line = true;
     application_text_form_open(request);
@@ -528,14 +483,12 @@ void open_question(u32 index, GuildVerificationFieldType type) noexcept {
 
 // Discovery tags: comma-separated, ten of up to 30 characters.
 bool tags_saved(TextFormOwnerKey key, Utf8View text) noexcept {
-    if (!form_open(key))
-        return false;
+    if (!form_open(key)) return false;
     GuildDiscoveryMetadata draft = st().metadata_draft;
     draft.keyword_count = 0;
     Utf8View tag{};
     for (u32 at = 0; next_part(text, &at, ',', &tag);) {
-        if (!tag.bytes)
-            continue;
+        if (!tag.bytes) continue;
         const auto checked = utf8_validate(tag);
         if (draft.keyword_count == kGuildDiscoveryKeywordMaximum || !checked.valid ||
             checked.codepoints > kGuildDiscoveryKeywordCodepoints)
@@ -550,16 +503,13 @@ void open_tags() noexcept {
     auto& s = st();
     Bank initial{s.form_text, sizeof(s.form_text), 0};
     for (u32 i = 0; i < s.metadata_draft.keyword_count; ++i) {
-        if (i)
-            initial.add(", ");
+        if (i) initial.add(", ");
         initial.add({s.metadata_draft.keywords[i], s.metadata_draft.keyword_bytes[i]});
     }
-    ApplicationTextFormRequest request{};
+    auto request = form_request(form_access_tags, 0);
     fill_form(request, "Tags", "Up to 10 tags of 30 characters, separated by commas.", "Tags", "Save",
               kGuildDiscoveryKeywordMaximum * (kGuildDiscoveryKeywordCodepoints + 2), sizeof(s.form_text));
     request.initial = initial.since(0);
-    request.owner = form_key(form_access_tags, 0);
-    request.valid = form_valid;
     request.save = tags_saved;
     request.single_line = true;
     application_text_form_open(request);
@@ -574,8 +524,7 @@ void start_save() noexcept {
         }
 }
 bool bulk_chosen(TextFormOwnerKey key, bool reject) noexcept {
-    if (!form_open(key) || busy())
-        return false;
+    if (!form_open(key) || busy()) return false;
     application_text_form_close(false, false);
     auto& s = st();
     s.bulk_action = reject ? GuildVerificationBulkAction::rejected : GuildVerificationBulkAction::approved;
@@ -591,16 +540,13 @@ void confirm_bulk() noexcept {
     bank.number(s.pending_requests);
     bank.add(text_view(s.pending_requests == 1 ? " application is" : " applications are"));
     bank.add(" still waiting. They are approved when Apply to Join turns off.");
-    ApplicationTextFormRequest request{};
+    auto request = form_request(form_access_bulk, 0);
     fill_form(request, "Pending applications", bank.since(0), {}, "Save", 0, 0);
     request.option = utf8_literal("Reject them instead");
     request.save_option = bulk_chosen;
-    request.owner = form_key(form_access_bulk, 0);
-    request.valid = form_valid;
     request.confirmation_only = true;
     application_text_form_open(request);
 }
-// The membership form as a joining member meets it: the rules to agree to, then the questions.
 void preview_form() noexcept {
     auto& s = st();
     const auto& f = s.form_draft;
@@ -617,8 +563,7 @@ void preview_form() noexcept {
                 bank.add(guild_access_text(f.rules[r]));
             }
         }
-        if (i == f.question_count || !apply)
-            break;
+        if (i == f.question_count || !apply) break;
         const auto& q = f.questions[i];
         bank.add(bank.used ? utf8_literal("\n\n") : Utf8View{});
         bank.add(guild_access_text(q.label));
@@ -634,8 +579,6 @@ void preview_form() noexcept {
                  utf8_literal("New members see this before they can talk in the server."), {}, bank.since(0));
 }
 
-// Page ops --------------------------------------------------------------------
-
 void load_bases() noexcept {
     auto& s = st();
     const auto* record = guild_details();
@@ -646,8 +589,7 @@ void load_bases() noexcept {
 
 void load() noexcept {
     auto* state = server_access_state();
-    if (!state)
-        return;
+    if (!state) return;
     auto& s = *state;
     load_bases();
     s.join_draft = s.join_base;
@@ -660,8 +602,7 @@ void load() noexcept {
     release_picked(&owner->splash);
     release_uri(&owner->splash_uri, &owner->splash_uri_bytes);
     copy_value(&s.form_draft, s.form_base);
-    if (s.join_draft == GuildJoinType::apply)
-        guild_access_apply_defaults(&s.form_draft);
+    if (s.join_draft == GuildJoinType::apply) guild_access_apply_defaults(&s.form_draft);
     if (const auto* record = guild_details())
         s.discovery_base = s.discovery_draft = guild_community_overview_from(*record, access_guild_description());
     s.metadata_draft = s.metadata_base;
@@ -670,8 +611,7 @@ void load() noexcept {
 
 bool ensure_data() noexcept {
     auto* state = server_access_state();
-    if (!state)
-        return false;
+    if (!state) return false;
     auto& s = *state;
     AccessStep step = AccessStep::none;
     if (!s.form_requested) {
@@ -679,7 +619,6 @@ bool ensure_data() noexcept {
         s.form_failed = false;
         step = AccessStep::verification_get;
     } else if (!s.requests_requested && (s.features_base & guild_feature_manual_approval)) {
-        // The applications still waiting, for the prompt a save that leaves Apply to Join shows.
         s.requests_requested = true;
         step = AccessStep::join_requests_get;
     } else if (s.join_draft == GuildJoinType::apply && profile_fetch_due()) {
@@ -701,75 +640,58 @@ bool ensure_data() noexcept {
             step = AccessStep::metadata_get;
         }
     }
-    if (step == AccessStep::none)
-        return false;
+    if (step == AccessStep::none) return false;
     server_access_queue(step);
     return true;
 }
 
 void notice() noexcept {
     auto* s = owner->server_access;
-    if (!s || busy() || !connected())
-        return;
-    if (s->form_failed)
-        s->form_requested = false;
-    if (s->requirements_failed)
-        s->requirements_requested = false;
-    if (s->metadata_failed)
-        s->metadata_requested = false;
+    if (!s || busy() || !connected()) return;
+    if (s->form_failed) s->form_requested = false;
+    if (s->requirements_failed) s->requirements_requested = false;
+    if (s->metadata_failed) s->metadata_requested = false;
     ensure_data();
 }
 
 void select_join(GuildJoinType type) noexcept {
     auto& s = st();
-    if (type == s.join_draft || !join_allowed(type))
-        return;
+    if (type == s.join_draft || !join_allowed(type)) return;
     s.join_draft = type;
     // The official page restarts the chosen kind's form from the read.
     copy_value(&s.form_draft, s.form_base);
     s.require_rules_draft = s.features_base & guild_feature_verification_gate;
-    if (type == GuildJoinType::apply)
-        guild_access_apply_defaults(&s.form_draft);
-    if (!busy())
-        ensure_data();
+    if (type == GuildJoinType::apply) guild_access_apply_defaults(&s.form_draft);
+    if (!busy()) ensure_data();
 }
 
 void activate(const SettingsLayerActivation& activation) noexcept {
     auto* state = owner->server_access;
-    if (!state || !can_manage_guild())
-        return;
+    if (!state || !can_manage_guild()) return;
     auto& s = *state;
     auto& f = s.form_draft;
     const u64 id = activation.value.target.control_id;
     const u32 choice = activation.value.selected_choice;
     const bool checked = activation.value.checked;
-    if (id == access_join && choice < 3)
-        select_join(static_cast<GuildJoinType>(choice));
+    if (id == access_join && choice < 3) select_join(static_cast<GuildJoinType>(choice));
     else if (id == access_age) {
         s.age_draft = checked;
         animate_toggle(activation);
     } else if (id == access_require_rules) {
         s.require_rules_draft = checked;
         animate_toggle(activation);
-    } else if (id == access_rule_add)
-        open_rule(f.rule_count);
+    } else if (id == access_rule_add) open_rule(f.rule_count);
     else if (id >= access_rule_row && id < access_rule_row + f.rule_count) {
         const u32 index = static_cast<u32>(id - access_rule_row);
-        if (choice == 0)
-            open_rule(index);
-        else
-            guild_access_remove_rule(&f, index);
+        if (choice == 0) open_rule(index);
+        else guild_access_remove_rule(&f, index);
     } else if (id >= access_question_row && id < access_question_row + f.question_count) {
         const u32 index = static_cast<u32>(id - access_question_row);
-        if (choice == 0)
-            open_question(index, f.questions[index].type);
-        else if (guild_access_field_count(f) > 1)
-            guild_access_remove_question(&f, index);
+        if (choice == 0) open_question(index, f.questions[index].type);
+        else if (guild_access_field_count(f) > 1) guild_access_remove_question(&f, index);
     } else if (id == access_question_add && choice < 4) {
-        if (choice == 3)
-            open_rule(f.rule_count);
-        else
-            open_question(f.question_count, kAddTypes[choice]);
+        if (choice == 3) open_rule(f.rule_count);
+        else open_question(f.question_count, kAddTypes[choice]);
     } else if (id == access_question_examples && choice < 3)
         guild_access_set_question(&f, f.question_count, GuildVerificationFieldType::text_input,
                                   name_list_at(kExamples, choice), {});
@@ -784,8 +706,7 @@ void activate(const SettingsLayerActivation& activation) noexcept {
             for (u32 j = 0; j < m.subcategory_count; ++j)
                 chosen = chosen || (!primary && c.id == m.subcategories[j]);
             // 0 stands for no category.
-            if (!c.id || (primary ? !c.primary : chosen))
-                continue;
+            if (!c.id || (primary ? !c.primary : chosen)) continue;
             popup_row(count, Utf8View{c.name, c.name_bytes}, i, primary && chosen ? popup_item_checked : 0);
             ++count;
         }
@@ -810,8 +731,7 @@ void activate(const SettingsLayerActivation& activation) noexcept {
         s.apply_from_profile = checked;
         s.apply_from_profile_set = true;
         animate_toggle(activation);
-    } else if (id == access_discovery_tags)
-        open_tags();
+    } else if (id == access_discovery_tags) open_tags();
     else if (id == access_discovery_emoji) {
         s.metadata_draft.emoji_discoverability_enabled = checked;
         animate_toggle(activation);
@@ -826,18 +746,15 @@ void activate(const SettingsLayerActivation& activation) noexcept {
 // read once a visit.
 void choose(Menu menu, u32 index) noexcept {
     auto* s = owner->server_access;
-    if (menu != Menu::server_access)
-        return;
+    if (menu != Menu::server_access) return;
     const AccessMenu kind = s->menu;
     s->menu = AccessMenu::none;
-    if (kind == AccessMenu::category)
-        s->metadata_draft.primary_category_id = s->categories[index].id;
+    if (kind == AccessMenu::category) s->metadata_draft.primary_category_id = s->categories[index].id;
     else if (kind == AccessMenu::subcategory && !busy()) {
         // Subcategories change at once, as the official picker does.
         s->subcategory_target = s->categories[index].id;
         server_access_queue(AccessStep::subcategory_add);
-    } else if (kind == AccessMenu::locale)
-        access_choose_locale(&s->discovery_draft, index);
+    } else if (kind == AccessMenu::locale) access_choose_locale(&s->discovery_draft, index);
 }
 
 bool dirty() noexcept {
@@ -845,9 +762,7 @@ bool dirty() noexcept {
     return s && s->form_loaded && (s->join_draft != s->join_base || save_plan() != 0);
 }
 
-bool can_save() noexcept {
-    return dirty() && can_manage_guild() && !problem() && save_plan();
-}
+bool can_save() noexcept { return dirty() && can_manage_guild() && !problem() && save_plan(); }
 
 Op next_save() noexcept {
     auto* s = owner->server_access;
@@ -869,19 +784,15 @@ Op next_save() noexcept {
     return Op::none;
 }
 
-const char* invalid() noexcept {
-    return owner->server_access ? problem() : nullptr;
-}
+const char* invalid() noexcept { return owner->server_access ? problem() : nullptr; }
 
 // The server update that follows a save, or another client's change: clean drafts follow it.
 bool reconcile(u64) noexcept {
     auto* s = owner->server_access;
-    if (!s || mutation_pending() || s->save_parts)
-        return false;
+    if (!s || mutation_pending() || s->save_parts) return false;
     const auto* record = guild_details();
     const bool age = record && record->owner_configured_content_level == 3;
-    if (guild_features() == s->features_base && age == s->age_base)
-        return false;
+    if (guild_features() == s->features_base && age == s->age_base) return false;
     if (dirty()) {
         load_bases();
         return true;
@@ -896,7 +807,6 @@ void decode_form(const Utf8View& body) noexcept {
     guild_access_form_read(read ? &s.form : nullptr, &s.form_base);
 }
 
-// A save part done: the next one, or the save is complete.
 void part_done(AccessStep step) noexcept {
     auto& s = st();
     s.save_parts &= ~part(step);
@@ -907,14 +817,12 @@ void part_done(AccessStep step) noexcept {
     // The server update confirms these; until then the drafts are the base.
     if (s.join_draft == GuildJoinType::discoverable)
         s.features_base = (s.features_base | guild_feature_discoverable) & ~guild_feature_manual_approval;
-    else
-        s.features_base &= ~guild_feature_discoverable;
+    else s.features_base &= ~guild_feature_discoverable;
     if (s.join_draft == GuildJoinType::apply)
         s.features_base |= guild_feature_verification_gate | guild_feature_manual_approval;
     else if (s.require_rules_draft)
         s.features_base = (s.features_base | guild_feature_verification_gate) & ~guild_feature_manual_approval;
-    else
-        s.features_base &= ~(guild_feature_verification_gate | guild_feature_manual_approval);
+    else s.features_base &= ~(guild_feature_verification_gate | guild_feature_manual_approval);
     s.join_base = s.join_draft;
     s.age_base = age_restricted();
     s.discovery_base = s.discovery_draft;
@@ -922,12 +830,11 @@ void part_done(AccessStep step) noexcept {
     s.discovery_splash_clear = false;
     release_picked(&owner->splash);
     release_uri(&owner->splash_uri, &owner->splash_uri_bytes);
-    if (s.bulk_action != GuildVerificationBulkAction::none)
-        s.pending_requests = 0;
+    if (s.bulk_action != GuildVerificationBulkAction::none) s.pending_requests = 0;
     s.bulk_action = GuildVerificationBulkAction::none;
 }
 
-} // namespace
+}
 
 bool access_build(AccessStep step, GuildSettingsPatch* patch, GuildCommunityRequest* community) noexcept {
     auto& s = st();
@@ -981,8 +888,7 @@ bool access_build(AccessStep step, GuildSettingsPatch* patch, GuildCommunityRequ
         }
         // A new banner travels as the file's data URI, a removed one as null.
         auto& p = *owner;
-        if (p.splash.set && !file_uri(p.splash, &p.splash_uri, &p.splash_uri_bytes))
-            return false;
+        if (p.splash.set && !file_uri(p.splash, &p.splash_uri, &p.splash_uri_bytes)) return false;
         if (p.splash.set || s.discovery_splash_clear) {
             patch->fields |= guild_settings_patch_discovery_splash;
             patch->discovery_splash = p.splash.set ? Utf8View{reinterpret_cast<const char*>(p.splash_uri),
@@ -994,8 +900,7 @@ bool access_build(AccessStep step, GuildSettingsPatch* patch, GuildCommunityRequ
     case AccessStep::metadata_update: {
         const auto& m = s.metadata_draft;
         Utf8View keywords[kGuildDiscoveryKeywordMaximum];
-        for (u32 i = 0; i < m.keyword_count; ++i)
-            keywords[i] = {m.keywords[i], m.keyword_bytes[i]};
+        for (u32 i = 0; i < m.keyword_count; ++i) keywords[i] = {m.keywords[i], m.keyword_bytes[i]};
         const u32 bytes = guild_discovery_metadata_write(
             {s.metadata_body, s.metadata_body_bytes}, {owner->scratch, kScratchUnits}, m.primary_category_id,
             {keywords, m.keyword_count}, m.emoji_discoverability_enabled, {s.body, sizeof(s.body)});
@@ -1034,10 +939,8 @@ void access_response(AccessStep step, const RestClientResponse& response, const 
             s.form_loaded = true;
             p.failed = false;
             copy_value(&s.form_draft, s.form_base);
-            if (s.join_draft == GuildJoinType::apply)
-                guild_access_apply_defaults(&s.form_draft);
-        } else
-            s.form_failed = true;
+            if (s.join_draft == GuildJoinType::apply) guild_access_apply_defaults(&s.form_draft);
+        } else s.form_failed = true;
         break;
     case AccessStep::requirements_get:
         s.requirements_loaded = ok && guild_discovery_requirements_decode(body, {p.scratch, kScratchUnits},
@@ -1067,25 +970,20 @@ void access_response(AccessStep step, const RestClientResponse& response, const 
             copy_bytes(s.metadata_body, body.data, body.bytes);
             s.metadata_body_bytes = body.bytes;
             s.metadata_base = read;
-            if (step == AccessStep::metadata_get)
-                s.metadata_draft = read;
+            if (step == AccessStep::metadata_get) s.metadata_draft = read;
         }
         if (step == AccessStep::metadata_get) {
             s.metadata_loaded = decoded;
             s.metadata_failed = !decoded;
             break;
         }
-        if (ok)
-            part_done(step);
-        else
-            s.save_parts = 0;
+        if (ok) part_done(step);
+        else s.save_parts = 0;
         return;
     }
     case AccessStep::subcategory_add:
     case AccessStep::subcategory_remove: {
-        if (!ok)
-            return;
-        // The metadata keeps the list; draft and base alike.
+        if (!ok) return;
         GuildDiscoveryMetadata* lists[]{&s.metadata_base, &s.metadata_draft};
         for (auto* m : lists) {
             u32 kept = 0;
@@ -1124,4 +1022,4 @@ void access_response(AccessStep step, const RestClientResponse& response, const 
 const PageOps kAccessPage{load,      project,   activate,    choose, dirty,   can_save,
                           next_save, reconcile, ensure_data, notice, invalid, nullptr};
 
-} // namespace maicord::app_detail::server_settings
+}

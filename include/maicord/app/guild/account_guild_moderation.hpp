@@ -8,4 +8,4 @@ namespace maicord {
 // later through rest_take.
 RestClientSubmitResult account_guild_moderation_submit(RestClient*, const GuildModerationRequest*,
                                                        u64 request_id) noexcept;
-} // namespace maicord
+}

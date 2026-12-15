@@ -13,7 +13,7 @@
 namespace maicord::app_detail {
 namespace {
 
-constexpr char kWhereLabels[] = "Stage channel\0Voice channel\0Somewhere else\0";
+constexpr char kWhereLabels[] = "Stage channel\0Voice channel\0Another place\0";
 static_assert(name_list_count(kWhereLabels) == 3);
 constexpr char kDurationLabels[] =
     "No end time\0" "30 minutes\0" "1 hour\0" "2 hours\0" "3 hours\0" "6 hours\0" "12 hours\0" "1 day\0";
@@ -21,7 +21,7 @@ static_assert(name_list_count(kDurationLabels) == kDurationCount);
 
 constexpr u32 kDurationMinutes[kDurationCount]{0, 30, 60, 120, 180, 360, 720, 1440};
 
-} // namespace
+}
 namespace community_detail {
 
 Owner* owner;
@@ -31,19 +31,13 @@ Background* background;
 ScheduledEventStore* events;
 u32 published_events_revision;
 
-ChatStateStore& state() noexcept {
-    return g_app.account_ui->chat_state;
-}
-Slice<u32> json_scratch() noexcept {
-    return {g_app.account_ui->message_history_page_structurals, 16384};
-}
+ChatStateStore& state() noexcept { return g_app.account_ui->chat_state; }
+Slice<u32> json_scratch() noexcept { return {g_app.account_ui->message_history_page_structurals, 16384}; }
 bool ensure_background() noexcept {
-    if (!g_app.account_ui)
-        return false;
+    if (!g_app.account_ui) return false;
     if (!background) {
         background = commit_pages<Background>();
-        if (!background)
-            return false;
+        if (!background) return false;
         background->account_scope = g_app.plugin_account_scope_serial;
     }
     if (background->account_scope != g_app.plugin_account_scope_serial) {
@@ -55,27 +49,21 @@ bool ensure_background() noexcept {
     return true;
 }
 bool ensure_events() noexcept {
-    if (events)
-        return true;
+    if (events) return true;
     events = commit_pages<ScheduledEventStore>();
     return events != nullptr;
-}
-void events_changed() noexcept {
-    application_request_frame();
 }
 bool upsert_listed(void*, const ScheduledEvent& e) noexcept {
     scheduled_event_store_upsert(events, e);
     return true;
 }
 bool enqueue(GuildCommunityOperation op, u64 guild_id, u64 event_id) noexcept {
-    if (!ensure_background() || !guild_id)
-        return false;
+    if (!ensure_background() || !guild_id) return false;
     auto& b = *background;
     for (u32 i = 0; i < b.queue_count; ++i)
         if (b.queue[i].op == op && b.queue[i].guild_id == guild_id && b.queue[i].event_id == event_id)
             return true;
-    if (b.queue_count >= kQueueCapacity)
-        return false;
+    if (b.queue_count >= kQueueCapacity) return false;
     b.queue[b.queue_count++] = {guild_id, event_id, op};
     pump_message_history();
     return true;
@@ -90,8 +78,7 @@ bool rules_gated(const GuildRecord& g) noexcept {
     return guild_rules_gate(g.upload_features, g.settings.self_member, self_member_known(g));
 }
 bool can_manage_events(u64 guild_id) noexcept {
-    if (!g_app.account_ui)
-        return false;
+    if (!g_app.account_ui) return false;
     const auto access = guild_settings_access(state(), guild_id);
     return access.resolved && (permission_has(access.permissions, kPermissionManageEvents) ||
                                permission_has(access.permissions, kPermissionCreateEvents));
@@ -109,24 +96,18 @@ bool modal_request_current(const Request& request) noexcept {
         return false;
     switch (request.op) {
     case GuildCommunityOperation::verification_get:
-    case GuildCommunityOperation::verification_submit:
-        return owner->mode == Mode::rules;
+    case GuildCommunityOperation::verification_submit: return owner->mode == Mode::rules;
     case GuildCommunityOperation::onboarding_get:
-    case GuildCommunityOperation::onboarding_submit:
-        return owner->mode == Mode::onboarding;
-    case GuildCommunityOperation::event_create:
-        return owner->mode == Mode::create;
-    default:
-        return false;
+    case GuildCommunityOperation::onboarding_submit: return owner->mode == Mode::onboarding;
+    case GuildCommunityOperation::event_create: return owner->mode == Mode::create;
+    default: return false;
     }
 }
 void discard_modal_submissions() noexcept {
-    if (!background)
-        return;
+    if (!background) return;
     u32 kept = 0;
     for (u32 i = 0; i < background->queue_count; ++i)
-        if (!modal_submission(background->queue[i].op))
-            background->queue[kept++] = background->queue[i];
+        if (!modal_submission(background->queue[i].op)) background->queue[kept++] = background->queue[i];
     background->queue_count = kept;
 }
 void pop_request() noexcept {
@@ -138,18 +119,15 @@ void pop_request() noexcept {
 // These bounds describe what the modal can show, independently of the larger decoded models (whose counts the decoders
 // cap at their arrays). Recompute before submission instead of trusting footer state.
 bool rules_presentation_complete(const Owner& p) noexcept {
-    if (p.form.truncated || !guild_verification_supported(p.form))
-        return false;
+    if (p.form.truncated || !guild_verification_supported(p.form)) return false;
     u32 text_bytes = 0, controls = 0, editors = 0;
     bool agree = false;
     for (u32 f = 0; f < p.form.field_count; ++f) {
         const auto& field = p.form.fields[f];
         if (field.type == GuildVerificationFieldType::terms) {
             ++controls;
-            if (field.value_count)
-                ++controls;
-            if (!agree)
-                ++controls;
+            if (field.value_count) ++controls;
+            if (!agree) ++controls;
             agree = true;
             for (u32 v = 0; v < field.value_count; ++v)
                 text_bytes += (v ? 1u : 0u) + decimal_digits(v + 1) + 2u + field.values[v].bytes;
@@ -163,7 +141,7 @@ bool rules_presentation_complete(const Owner& p) noexcept {
     return text_bytes <= sizeof(p.banks[0]) && controls <= kControlCapacity && editors <= kEditors;
 }
 
-} // namespace community_detail
+}
 namespace {
 
 u32 onboarding_option_bytes(const GuildOnboarding& model, const GuildOnboardingPrompt& prompt) noexcept {
@@ -171,25 +149,22 @@ u32 onboarding_option_bytes(const GuildOnboarding& model, const GuildOnboardingP
     for (u32 o = 0; o < prompt.option_count; ++o) {
         const auto& option = model.options[prompt.first_option + o];
         bytes += option.title.bytes;
-        if (option.emoji.bytes && !option.emoji_id)
-            bytes += option.emoji.bytes + 1u;
+        if (option.emoji.bytes && !option.emoji_id) bytes += option.emoji.bytes + 1u;
     }
     return bytes;
 }
 
-} // namespace
+}
 namespace community_detail {
 
 bool onboarding_presentation_complete(const Owner& p) noexcept {
     const auto& model = p.onboarding;
-    if (model.truncated)
-        return false;
+    if (model.truncated) return false;
     const u32 flow_count = guild_onboarding_flow_prompts(model, {});
     u32 flow_step = 0;
     for (u32 i = 0; i < model.prompt_count; ++i) {
         const auto& prompt = model.prompts[i];
-        if (!prompt.option_count || !prompt.in_onboarding)
-            continue;
+        if (!prompt.option_count || !prompt.in_onboarding) continue;
         // Reserve the largest footer used on this page, including the
         // submitting phase, so a queued write has the same admission rule.
         const u32 progress = utf8_literal("Question ").bytes + decimal_digits(++flow_step) +
@@ -205,10 +180,8 @@ bool onboarding_presentation_complete(const Owner& p) noexcept {
     return true;
 }
 bool modal_presentation_complete(const Owner& p) noexcept {
-    if (p.mode == Mode::rules)
-        return rules_presentation_complete(p);
-    if (p.mode == Mode::onboarding)
-        return onboarding_presentation_complete(p);
+    if (p.mode == Mode::rules) return rules_presentation_complete(p);
+    if (p.mode == Mode::onboarding) return onboarding_presentation_complete(p);
     return true;
 }
 bool onboarding_required_complete(const GuildOnboarding& model) noexcept {
@@ -219,20 +192,19 @@ bool onboarding_required_complete(const GuildOnboarding& model) noexcept {
     return true;
 }
 
-} // namespace community_detail
+}
 namespace {
 
 constexpr Utf8View kIncompleteForm =
     utf8_literal("These rules or questions can't be shown completely here. Open Discord to continue.");
 
-} // namespace
+}
 namespace community_detail {
 
 bool editable() noexcept {
     return owner && owner->scene.active && owner->phase != Phase::submitting && owner->phase != Phase::loading;
 }
 
-// Binds editor slot `slot` to `control` with initial text.
 void bind_editor(u32 slot, u64 control, const Utf8View& text, u32 limit, bool multiline) noexcept {
     const u32 bytes = minimum<u32>(text.bytes, kEditorBytes);
     copy_bytes(owner->editor_text[slot], text.data, bytes);
@@ -241,12 +213,11 @@ void bind_editor(u32 slot, u64 control, const Utf8View& text, u32 limit, bool mu
 }
 int editor_slot(u64 control) noexcept {
     for (u32 i = 0; owner && i < kEditors; ++i)
-        if (owner->editor_controls[i] == control)
-            return static_cast<int>(i);
+        if (owner->editor_controls[i] == control) return static_cast<int>(i);
     return -1;
 }
 
-} // namespace community_detail
+}
 namespace {
 
 Utf8View editor_value(u64 control) noexcept {
@@ -254,7 +225,7 @@ Utf8View editor_value(u64 control) noexcept {
     return slot >= 0 ? message_composer_text(owner->models[slot]) : Utf8View{};
 }
 
-} // namespace
+}
 namespace community_detail {
 
 bool rules_answers(GuildVerificationAnswer* answers) noexcept {
@@ -279,10 +250,9 @@ void clear_editors() noexcept {
     }
 }
 
-} // namespace community_detail
+}
 namespace {
 
-// Appends a control and returns it for the optional fields.
 UiSettingsControl& add_control(u64 id, const Utf8View& label, const Utf8View& description, UiSettingsControlKind kind,
                                bool enabled = true, bool checked = false,
                                UiSettingsVariant variant = UiSettingsVariant::standard) noexcept {
@@ -301,7 +271,7 @@ const UiSettingsEditor* editor_view(u64 control, Utf8View placeholder, bool enab
     return slot < 0 ? nullptr : Editors::view(slot, control, placeholder, enabled);
 }
 
-} // namespace
+}
 namespace community_detail {
 
 Utf8View guild_name(u64 guild_id) noexcept {
@@ -309,20 +279,18 @@ Utf8View guild_name(u64 guild_id) noexcept {
     return g ? chat_state_store_guild_name(state(), *g) : Utf8View{};
 }
 Utf8View failure_text(const RestClientResponse& response, const Utf8View& fallback) noexcept {
-    if (!response.transport_ok())
-        return utf8_literal("Couldn't reach Discord. Try again.");
+    if (!response.transport_ok()) return utf8_literal("Couldn't reach Discord. Try again.");
     switch (guild_community_classify(response.status_code)) {
     case GuildCommunityOutcome::rate_limited: return utf8_literal("Slow down. Try again in a moment.");
-    case GuildCommunityOutcome::forbidden: return utf8_literal("You don't have permission to do this.");
-    case GuildCommunityOutcome::not_found: return utf8_literal("This is no longer available.");
+    case GuildCommunityOutcome::forbidden: return utf8_literal("You are not allowed to do this.");
+    case GuildCommunityOutcome::not_found: return utf8_literal("This is gone.");
     default: return fallback;
     }
 }
 
-} // namespace community_detail
+}
 namespace {
 
-// Event time line: "Live now", or the start (and end) in local time.
 Utf8View event_when(Bank& bank, const ScheduledEvent& e, bool full) noexcept {
     const u32 start = bank.used;
     const u64 now = clock_unix_milliseconds() / 1000;
@@ -331,8 +299,7 @@ Utf8View event_when(Bank& bank, const ScheduledEvent& e, bool full) noexcept {
     } else {
         char text[96];
         const auto formatted = format_timestamp_local(e.start_ms / 1000, full ? 'F' : 'f', now, {text, sizeof(text)});
-        if (formatted.ok)
-            bank.add({text, formatted.bytes});
+        if (formatted.ok) bank.add({text, formatted.bytes});
     }
     if (full && e.end_ms) {
         char text[96];
@@ -356,10 +323,8 @@ Utf8View event_place(Bank& bank, const ScheduledEvent& e) noexcept {
 }
 inline Utf8View interested_text(Bank& bank, const ScheduledEvent& e) noexcept {
     const u32 start = bank.used;
-    if (!e.user_count_known)
-        return {};
-    if (!e.user_count)
-        return utf8_literal("No one's interested in this event yet.");
+    if (!e.user_count_known) return {};
+    if (!e.user_count) return utf8_literal("Nobody is interested yet.");
     bank.number(e.user_count);
     bank.add(" interested");
     return bank.since(start);
@@ -386,21 +351,20 @@ void project_rules(Bank& bank) noexcept {
     }
     if (p.form.description.bytes)
         p.content.description = guild_verification_text(p.form, p.form.description);
-    bool agree_shown = false; // one agreement covers every rules field
+    bool agree_shown = false;
     for (u32 f = 0; f < p.form.field_count; ++f) {
         const auto& field = p.form.fields[f];
         const Utf8View label = guild_verification_text(p.form, field.label);
         const Utf8View description = guild_verification_text(p.form, field.description);
         switch (field.type) {
         case GuildVerificationFieldType::terms:
-            add_control(control_category + f, label.bytes ? label : utf8_literal("Read and agree to the server rules"), {},
+            add_control(control_category + f, label.bytes ? label : utf8_literal("Agree to the server rules"), {},
                         UiSettingsControlKind::category);
             // One numbered list in a single box, as the official client shows the rules.
             if (field.value_count) {
                 const u32 start = bank.used;
                 for (u32 v = 0; v < field.value_count; ++v) {
-                    if (v)
-                        bank.add("\n");
+                    if (v) bank.add("\n");
                     bank.number(v + 1);
                     bank.add(". ");
                     bank.add(guild_verification_text(p.form, field.values[v]));
@@ -408,7 +372,7 @@ void project_rules(Bank& bank) noexcept {
                 notice(control_rule_base + f * kGuildVerificationValueMaximum, {}, bank.since(start));
             }
             if (!agree_shown)
-                add_control(control_agree, utf8_literal("I have read and agree to the rules"), {},
+                add_control(control_agree, utf8_literal("I agree to the rules"), {},
                             UiSettingsControlKind::toggle, edit, p.answers[f].agreed);
             agree_shown = true;
             break;
@@ -431,7 +395,7 @@ void project_rules(Bank& bank) noexcept {
         case GuildVerificationFieldType::verification:
             notice(control_category + f, label.bytes ? label : utf8_literal("Verified account"),
                    description.bytes ? description
-                                     : utf8_literal("Your account meets this server's verification level."));
+                                     : utf8_literal("Verification: passed."));
             break;
         default:
             notice(control_category + f, label.bytes ? label : utf8_literal("Unsupported question"),
@@ -442,10 +406,8 @@ void project_rules(Bank& bank) noexcept {
     GuildVerificationAnswer answers[kGuildVerificationFieldMaximum];
     const bool complete = rules_answers(answers);
     Utf8View status = p.status;
-    if (!status.bytes && p.phase == Phase::submitting)
-        status = utf8_literal("Submitting\xE2\x80\xA6");
-    if (!status.bytes && !complete)
-        status = utf8_literal("Agree to the rules to start talking.");
+    if (!status.bytes && p.phase == Phase::submitting) status = utf8_literal("Submitting\xE2\x80\xA6");
+    if (!status.bytes && !complete) status = utf8_literal("Agree to the rules to start talking.");
     set_footer(status, utf8_literal("Submit"), utf8_literal("Cancel"), true,
                complete && application_account_connected() && p.phase != Phase::submitting &&
                    p.phase != Phase::done,
@@ -515,15 +477,12 @@ void project_onboarding(Bank& bank) noexcept {
     bank.add(prompt.required ? utf8_literal(" (required).") : utf8_literal("."));
     add_control(control_category + index, guild_onboarding_text(p.onboarding, prompt.title), bank.since(start),
                 UiSettingsControlKind::category);
-    for (u32 o = 0; o < prompt.option_count; ++o)
-        option_row(bank, prompt.first_option + o, edit);
+    for (u32 o = 0; o < prompt.option_count; ++o) option_row(bank, prompt.first_option + o, edit);
     const bool last = step + 1 >= p.flow_count;
     const bool answered = !prompt.required || guild_onboarding_prompt_answered(p.onboarding, index);
     const u32 status_start = bank.used;
-    if (p.status.bytes)
-        bank.add(p.status);
-    else if (p.phase == Phase::submitting)
-        bank.add("Finishing\xE2\x80\xA6");
+    if (p.status.bytes) bank.add(p.status);
+    else if (p.phase == Phase::submitting) bank.add("Finishing\xE2\x80\xA6");
     else {
         bank.add("Question ");
         bank.number(step + 1);
@@ -541,18 +500,17 @@ void project_events(Bank& bank) noexcept {
     p.listed_count = events ? scheduled_event_store_guild_events(*events, p.guild_id, {p.listed, kListedEvents}) : 0;
     if (can_manage_events(p.guild_id))
         add_control(control_create_event, utf8_literal("Create event"),
-                    utf8_literal("Schedule an event for any planned activity in your server."),
+                    utf8_literal("Plan something for your server."),
                     UiSettingsControlKind::action, application_account_connected(), false,
                     UiSettingsVariant::primary)
             .action_label = utf8_literal("Create");
     if (!p.listed_count) {
-        notice(control_notice, utf8_literal("There are no upcoming events."),
+        notice(control_notice, utf8_literal("No events coming up."),
                p.phase == Phase::loading ? utf8_literal("Loading events\xE2\x80\xA6")
-                                         : utf8_literal("Schedule an event for any planned activity in your server."));
+                                         : utf8_literal("Plan something for your server."));
     }
     for (u32 i = 0; i < p.listed_count; ++i) {
         const auto& e = *p.listed[i];
-        // "When · where · N interested" on one description line.
         char place_text[192];
         Bank place_bank{place_text, sizeof(place_text), 0};
         const Utf8View where = event_place(place_bank, e);
@@ -591,13 +549,12 @@ void project_event(Bank& bank) noexcept {
     p.content.description = e->status == ScheduledEventStatus::active ? utf8_literal("Happening now") : Utf8View{};
     notice(control_when, utf8_literal("When"), event_when(bank, *e, true));
     const Utf8View place = event_place(bank, *e);
-    if (place.bytes)
-        notice(control_place, utf8_literal("Where"), place);
+    if (place.bytes) notice(control_place, utf8_literal("Where"), place);
     if (e->description_bytes)
         notice(control_about, utf8_literal("About"), {e->description, e->description_bytes});
     const Utf8View count = interested_text(bank, *e);
     add_control(control_interested, utf8_literal("Interested"),
-                count.bytes ? count : utf8_literal("Get notified when this event starts."),
+                count.bytes ? count : utf8_literal("Notify me when it starts."),
                 UiSettingsControlKind::toggle,
                 application_account_connected() && (!background || background->interest_event != e->id),
                 e->interested);
@@ -612,10 +569,9 @@ void project_event(Bank& bank) noexcept {
 
 u64 create_start_unix() noexcept;
 
-} // namespace
+}
 namespace community_detail {
 
-// The create form as filled in so far.
 ScheduledEventCreate event_draft() noexcept {
     const auto& p = *owner;
     ScheduledEventCreate create{};
@@ -632,23 +588,22 @@ ScheduledEventCreate event_draft() noexcept {
     return create;
 }
 
-} // namespace community_detail
+}
 namespace {
 
 void project_create() noexcept {
     auto& p = *owner;
     const bool edit = editable();
-    auto& where_row = add_control(control_where, utf8_literal("Where is your event?"), {}, UiSettingsControlKind::radio, edit);
+    auto& where_row = add_control(control_where, utf8_literal("Event location"), {}, UiSettingsControlKind::radio, edit);
     static Utf8View where_views[3];
     name_list_views(where_views, kWhereLabels, 3);
     where_row.choices = {where_views, 3};
     where_row.selected_choice = p.where;
     const bool external = p.where == 2;
     if (external) {
-        if (auto* view = editor_view(control_location, utf8_literal("Add a location, link or something."), edit))
+        if (auto* view = editor_view(control_location, utf8_literal("A place or a link"), edit))
             add_control(control_location, utf8_literal("Location"), {}, UiSettingsControlKind::edit, edit).editor = view;
     } else if (!p.channel_count) {
-        // A choice row needs at least one option; without channels the row states why there is nothing to pick.
         notice(control_channel, utf8_literal("Channel"),
                p.where == 0 ? utf8_literal("This server has no stage channels you can use.")
                             : utf8_literal("This server has no voice channels you can use."));
@@ -657,7 +612,7 @@ void project_create() noexcept {
         channel.choices = {p.channel_labels, p.channel_count};
         channel.selected_choice = p.channel_index;
     }
-    if (auto* view = editor_view(control_name, utf8_literal("What's your event?"), edit))
+    if (auto* view = editor_view(control_name, utf8_literal("Name the event"), edit))
         add_control(control_name, utf8_literal("Event topic"), {}, UiSettingsControlKind::edit, edit).editor = view;
     auto& day = add_control(control_day, utf8_literal("Start date"), {}, UiSettingsControlKind::choice, edit);
     day.choices = {p.day_views, kDayChoices};
@@ -697,12 +652,11 @@ void project_create() noexcept {
                p.phase == Phase::submitting, p.failed);
 }
 
-} // namespace
+}
 namespace community_detail {
 
 bool project() noexcept {
-    if (!owner || !owner->scene.active)
-        return true;
+    if (!owner || !owner->scene.active) return true;
     auto& p = *owner;
     p.bank_index ^= 1;
     Bank bank{p.banks[p.bank_index], sizeof(p.banks[0]), 0};
@@ -716,19 +670,16 @@ bool project() noexcept {
     case Mode::create: project_create(); break;
     default: break;
     }
-    if (p.mode == Mode::rules)
-        bind_choices();
+    if (p.mode == Mode::rules) bind_choices();
     p.content.controls = {p.controls, p.control_count};
     p.content.presentation = p.presentation;
     p.content.footer = &p.footer;
     ++p.content.revision;
     return settings_modal_update(p);
 }
-bool repaint() noexcept {
-    return settings_modal_present(project());
-}
+bool repaint() noexcept { return settings_modal_present(project()); }
 
-} // namespace community_detail
+}
 namespace {
 
 // Local midnight of today plus `day` days as a calendar reading. The days are added at local noon, which a daylight
@@ -758,7 +709,7 @@ u32 wide_label(const wchar_t* wide, int units, char* out, u32 capacity) noexcept
     return written > 0 ? static_cast<u32>(written) : 0;
 }
 
-} // namespace
+}
 namespace community_detail {
 
 void build_calendar() noexcept {
@@ -810,9 +761,8 @@ void build_channels() noexcept {
         p.channel_labels[p.channel_count] = chat_state_store_channel_name(s, channel);
         ++p.channel_count;
     }
-    if (p.channel_index >= p.channel_count)
-        p.channel_index = 0;
+    if (p.channel_index >= p.channel_count) p.channel_index = 0;
 }
 
-} // namespace community_detail
-} // namespace maicord::app_detail
+}
+}

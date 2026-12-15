@@ -45,19 +45,15 @@ bool name_valid() noexcept {
     const auto& p = owner->profile_draft.profile;
     return !p.name_known || guild_server_name_valid({p.name, p.name_bytes});
 }
-bool can_edit() noexcept {
-    return editable() && can_manage_guild();
-}
+bool can_edit() noexcept { return editable() && can_manage_guild(); }
 // A standard emoji's glyph from the name a trait stores: the official client writes Discord's emoji name (such as
 // "video_game") and reads it back by name. A stored glyph reads as itself. Empty for a server emoji or an unknown
 // name.
 Utf8View trait_glyph(const GuildAdminProfileTrait& t) noexcept {
     const Utf8View name{t.emoji_name, t.emoji_name_bytes};
-    if (t.emoji_id || !name.bytes)
-        return {};
+    if (t.emoji_id || !name.bytes) return {};
     const auto glyph = emoji_shortcode_glyph(name);
-    if (glyph.bytes)
-        return glyph;
+    if (glyph.bytes) return glyph;
     return emoji_catalog_find_glyph(name) != ~0u ? name : Utf8View{};
 }
 // A cell of one of the page's grids: traits (fields) or games (tiles with a cover).
@@ -66,7 +62,6 @@ inline UiSettingsControlPresentation cell(u16 columns, bool cover) noexcept {
             ui_settings_more_cell};
 }
 
-// The picked icon and custom banner with the data URIs made from them.
 void release_icon_pick() noexcept {
     release_picked(&owner->icon);
     release_uri(&owner->icon_uri, &owner->icon_uri_bytes);
@@ -84,7 +79,6 @@ void load() noexcept {
     set_editor(editor_description, {d.description, d.description_bytes});
     for (u32 slot = 0; slot < kGuildAdminProfileTraits; ++slot)
         set_editor(static_cast<Editor>(editor_trait + slot), {d.traits[slot].label, d.traits[slot].label_bytes});
-    // The game search starts empty; binding it is what lets it take typed text.
     set_editor(editor_game_search, {});
 }
 
@@ -101,11 +95,9 @@ void push_game(u64 id, bool chosen, bool enabled, u32* covers) noexcept {
                              : record && record->state == GameState::unknown ? Text("Unknown Game")
                                                                               : Text("Loading\xE2\x80\xA6"),
                              {}, UiSettingsControlKind::action, enabled, chosen, {}, cell(kGameColumns, true));
-    if (!known || *covers >= sizeof(p.covers) / sizeof(p.covers[0]))
-        return;
+    if (!known || *covers >= sizeof(p.covers) / sizeof(p.covers[0])) return;
     auto& cover = p.covers[*covers];
-    if (!game_cover_media(record->game, kCoverDips, g_app.renderer.dpi, &cover))
-        return;
+    if (!game_cover_media(record->game, kCoverDips, g_app.renderer.dpi, &cover)) return;
     ++*covers;
     p.avatar_media[row].key = cover.key;
     p.avatar_media[row].url = cover.url_view();
@@ -118,7 +110,6 @@ void project_traits(Bank& bank, bool edit) noexcept {
     for (u32 slot = 0; slot < kGuildAdminProfileTraits; ++slot) {
         const auto& t = p.profile_draft.profile.traits[slot];
         const bool filled = t.label_bytes || t.emoji_name_bytes || t.emoji_id;
-        // "Trait N" names the field for screen readers; the grid shows no label.
         const u32 start = bank.used;
         bank.add("Trait ");
         bank.number(slot + 1);
@@ -127,8 +118,7 @@ void project_traits(Bank& bank, bool edit) noexcept {
         // The emoji button shows a standard emoji's glyph, or a server emoji's picture from the CDN.
         p.presentation[row] = cell(kTraitColumns, t.emoji_id != 0);
         p.controls[row].detail = trait_glyph(t);
-        if (t.emoji_id)
-            p.avatar_media[row].key = media_asset_custom_emoji(t.emoji_id, false);
+        if (t.emoji_id) p.avatar_media[row].key = media_asset_custom_emoji(t.emoji_id, false);
     }
 }
 
@@ -139,31 +129,25 @@ void project_games(bool edit) noexcept {
     push_editor(control_games_search, "Games", "What games does your server play?", UiSettingsControlKind::edit,
                 edit && room, editor_game_search, "Search for a game...");
     u32 covers = 0;
-    for (u32 i = 0; i < d.game_count; ++i)
-        push_game(d.game_application_ids[i], true, edit, &covers);
+    for (u32 i = 0; i < d.game_count; ++i) push_game(d.game_application_ids[i], true, edit, &covers);
     const auto typed = editor_text(editor_game_search);
     char query[kGuildAdminGameQueryCodepoints * 4];
     if (guild_admin_game_query(typed, {query, sizeof(query)})) {
-        // A search lists its games, chosen ones checked; the others take a place while there is room.
         const auto results = game_lookup_results(typed);
         if (!results.count) {
-            if (results.loading)
-                push_loading("Searching\xE2\x80\xA6", control_games_suggested);
-            else
-                push_notice("No games found.");
+            if (results.loading) push_loading("Searching\xE2\x80\xA6", control_games_suggested);
+            else push_notice("No games found.");
             return;
         }
         for (u32 i = 0, shown = 0; i < results.count && shown < kSearchTiles; ++i) {
             const u64 id = results.ids[i];
             const bool chosen = guild_server_profile_has_game(p.profile_draft, id);
-            if (chosen)
-                continue;
+            if (chosen) continue;
             push_game(id, false, edit && room, &covers);
             ++shown;
         }
         return;
     }
-    // "Your Members Play": the server's most played games not chosen yet, most played first.
     const GuildAdminGameActivity* order[kGuildAdminProfileGameMaximum];
     u32 count = 0;
     for (u32 i = 0; i < p.top_game_count; ++i)
@@ -175,17 +159,15 @@ void project_games(bool edit) noexcept {
             order[j] = order[j - 1];
             order[j - 1] = swap;
         }
-    if (!count)
-        return;
+    if (!count) return;
     push_category(control_games_suggested, "Your Members Play");
-    for (u32 i = 0; i < count; ++i)
-        push_game(order[i]->application_id, false, edit && room, &covers);
+    for (u32 i = 0; i < count; ++i) push_game(order[i]->application_id, false, edit && room, &covers);
 }
 
 void project(Bank& bank) noexcept {
     auto& p = *owner;
     if (!p.profile_loaded) {
-        push_profile_wait("We couldn't load the profile for this server.", "Loading the server profile…");
+        push_profile_wait("Couldn't load the profile for this server.", "Loading the server profile…");
         return;
     }
     const bool edit = can_edit();
@@ -193,10 +175,9 @@ void project(Bank& bank) noexcept {
     push_editor(control_name, "Name", {}, UiSettingsControlKind::edit, edit, editor_name, "Name");
 
     // Icon: Change Server Icon, and Remove Icon while there is one.
-    Text icon_text = "We recommend an image of at least 512x512.";
+    Text icon_text = "Use an image of 512x512 or larger.";
     Utf8View icon_new{};
-    if (d.icon == GuildProfileImageEdit::remove)
-        icon_text = "Removed when you save.";
+    if (d.icon == GuildProfileImageEdit::remove) icon_text = "Removed when you save.";
     else if (d.icon == GuildProfileImageEdit::replace) {
         const u32 start = bank.used;
         bank.add("New: ");
@@ -216,8 +197,7 @@ void project(Bank& bank) noexcept {
     auto& names = p.color_names;
     names[0] = utf8_literal("Server Icon Color");
     u32 named = 1;
-    for (NameList name{kGuildProfileBannerNames}; name; name.next())
-        names[named++] = name.name();
+    for (NameList name{kGuildProfileBannerNames}; name; name.next()) names[named++] = name.name();
     // The official page reads DISCOVERABLE from the guild record.
     const bool upload = (guild_features() & guild_feature_discoverable) != 0;
     const u32 tiles = kGuildProfileBannerColorCount + 1 + (upload ? 1u : 0u);
@@ -242,7 +222,7 @@ void project(Bank& bank) noexcept {
     project_traits(bank, edit);
 
     push_editor(control_description, "Description", "How did your server get started? Why should people join?",
-                UiSettingsControlKind::multiline, edit, editor_description, "Tell the world a bit about this server.");
+                UiSettingsControlKind::multiline, edit, editor_description, "Describe this server.");
 
     project_games(edit);
 
@@ -266,8 +246,7 @@ void open_emoji_picker(u32 slot, const UiRect& anchor) noexcept {
     Bank bank{p.popup_text, sizeof(p.popup_text), 0};
     u32 count = 0;
     const auto add = [&](Utf8View glyph, Utf8View name, u32 flags) noexcept {
-        if (count >= kPopupCapacity)
-            return;
+        if (count >= kPopupCapacity) return;
         const u32 start = bank.used;
         if (glyph.bytes) {
             bank.add(glyph);
@@ -278,8 +257,7 @@ void open_emoji_picker(u32 slot, const UiRect& anchor) noexcept {
         popup_row(count, bank.since(start), count, flags);
         ++count;
     };
-    if (t.emoji_name_bytes || t.emoji_id)
-        add({}, utf8_literal("No Emoji"), 0);
+    if (t.emoji_name_bytes || t.emoji_id) add({}, utf8_literal("No Emoji"), 0);
     char key[64];
     u32 key_bytes = 0;
     if (t.label_bytes && emoji_search_key({t.label, t.label_bytes}, {key, sizeof(key)}, &key_bytes) && key_bytes) {
@@ -309,14 +287,12 @@ void open_emoji_picker(u32 slot, const UiRect& anchor) noexcept {
             for (u32 b = 0; b + 3 < glyph.bytes && !tone; ++b)
                 tone = static_cast<u8>(glyph.data[b]) == 0xF0 && static_cast<u8>(glyph.data[b + 1]) == 0x9F &&
                        static_cast<u8>(glyph.data[b + 2]) == 0x8F && static_cast<u8>(glyph.data[b + 3]) >= 0xBB;
-            if (tone)
-                continue;
+            if (tone) continue;
             add(glyph, catalog[i].name(), shown || !count ? 0u : static_cast<u32>(popup_item_separator_before));
             ++shown;
         }
     }
-    if (!count)
-        return;
+    if (!count) return;
     p.emoji_slot = slot;
     open_popup(Menu::trait_emoji, p.guild_id, count, anchor, 280);
 }
@@ -328,15 +304,13 @@ void clear_trait(u32 slot) noexcept {
 
 void activate(const SettingsLayerActivation& activation) noexcept {
     auto& p = *owner;
-    if (!can_manage_guild() || !p.profile_loaded)
-        return;
+    if (!can_manage_guild() || !p.profile_loaded) return;
     const u64 id = activation.value.target.control_id;
     const u32 choice = activation.value.selected_choice;
     auto& d = p.profile_draft;
     if (id == control_private_access) {
         // The note's "Access" link opens the Access page, as the official note's link does.
-        if (page_allowed(Page::access) && !guard_dirty())
-            select_page(Page::access);
+        if (page_allowed(Page::access) && !guard_dirty()) select_page(Page::access);
         return;
     }
     if (id == control_icon_buttons) {
@@ -359,26 +333,22 @@ void activate(const SettingsLayerActivation& activation) noexcept {
         animate_toggle(activation);
     } else if (id == control_banner_colors && (guild_features() & guild_feature_discoverable) &&
                choice == kGuildProfileBannerColorCount + 1) {
-        // The upload tile opens the file dialog; the picked file becomes the custom banner (Pick::custom_banner).
         start_pick(Pick::custom_banner);
         return;
-    } else if (id == control_banner_colors)
-        guild_server_profile_set_banner_choice(&d, choice);
+    } else if (id == control_banner_colors) guild_server_profile_set_banner_choice(&d, choice);
     else if (id > control_trait + kGuildAdminProfileTraits && activation.value.kind == UiSettingsControlKind::action) {
         // A game tile: its control id is the game's.
         if (!guild_server_profile_toggle_game(&d, id)) {
             show_failure(utf8_literal("Servers can list up to 20 games."));
             return;
         }
-    } else
-        return;
+    } else return;
     repaint();
 }
 
 void choose(Menu menu, u32 index) noexcept {
     auto& p = *owner;
-    if (menu != Menu::trait_emoji || !can_manage_guild())
-        return;
+    if (menu != Menu::trait_emoji || !can_manage_guild()) return;
     // The trait keeps the emoji's name, as the official client sends it (emoji_name "video_game", not the glyph).
     const auto glyph = p.emoji_choices[index];
     char name[kGuildAdminProfileEmojiNameBytes];
@@ -394,7 +364,6 @@ void choose(Menu menu, u32 index) noexcept {
     repaint();
 }
 
-// The menu key on a trait opens its emoji picker.
 void context(const SettingsLayerActivation& activation) noexcept {
     const u64 id = activation.value.target.control_id;
     if (can_manage_guild() && owner->profile_loaded && id >= control_trait && id < control_trait + kGuildAdminProfileTraits)
@@ -411,11 +380,8 @@ bool can_save() noexcept {
            guild_server_description_valid({d.description, d.description_bytes});
 }
 
-Op next_save() noexcept {
-    return dirty() ? Op::profile_update : Op::none;
-}
+Op next_save() noexcept { return dirty() ? Op::profile_update : Op::none; }
 
-// The profile first, then (for Manage Server) the server's most played games.
 bool ensure_data() noexcept {
     auto& p = *owner;
     return request_profile() || (p.profile_loaded && can_manage_guild() &&
@@ -423,33 +389,25 @@ bool ensure_data() noexcept {
 }
 
 void notice_action() noexcept {
-    if (owner->profile_loaded || profile_read_pending())
-        return;
-    // Retry forces a read.
+    if (owner->profile_loaded || profile_read_pending()) return;
     cache.fetched_at = 0;
     owner->profile_requested = false;
-    if (!busy() && connected())
-        ensure_data();
+    if (!busy() && connected()) ensure_data();
 }
 
-const char* invalid() noexcept {
-    return name_valid() ? nullptr : "Server names need 2–100 characters.";
-}
+const char* invalid() noexcept { return name_valid() ? nullptr : "Server names need 2–100 characters."; }
 
 // The new icon's data URI, cropped as the official client's cropper does by
 // default: the centred square, a PNG for stills and a GIF for animated GIFs.
 inline bool prepare_icon() noexcept {
     auto& p = *owner;
-    if (p.icon_uri)
-        return true;
-    if (!p.icon.data)
-        return false;
+    if (p.icon_uri) return true;
+    if (!p.icon.data) return false;
     const auto state = image_crop_begin(ImageCropUse::avatar, p.icon_info.width, p.icon_info.height,
                                         kCropEditorWidth, kCropEditorHeight);
     auto* uri = static_cast<u8*>(
         commit_pages(kAccountProfileImageUriCapacity));
-    if (!uri)
-        return false;
+    if (!uri) return false;
     ProfileImageRequest request{};
     request.source = {p.icon.data, p.icon.bytes};
     request.crop = image_crop_output(state);
@@ -477,15 +435,13 @@ inline void preview_content(UiGuildCardContent* c, char (*traits)[kUiGuildCardTr
     c->description = {profile.description, profile.description_bytes};
     for (u32 slot = 0; slot < kGuildAdminProfileTraits; ++slot) {
         const auto& t = profile.traits[slot];
-        if (!t.label_bytes)
-            continue;
+        if (!t.label_bytes) continue;
         // A chip shows its emoji before its label: a standard emoji's glyph, or the server emoji's picture (the
         // editor previews its own server, so a stored server emoji is always one of the server's).
         Bank bank{traits[c->trait_count], kUiGuildCardTraitBytes, 0};
         bank.add({t.label, t.label_bytes});
         c->trait_emoji[c->trait_count] = trait_glyph(t);
-        if (t.emoji_id)
-            c->trait_emoji_media[c->trait_count] = media_asset_custom_emoji(t.emoji_id, false);
+        if (t.emoji_id) c->trait_emoji_media[c->trait_count] = media_asset_custom_emoji(t.emoji_id, false);
         c->traits[c->trait_count++] = bank.since(0);
     }
     c->online_count = profile.online_count;
@@ -515,13 +471,12 @@ inline void preview_content(UiGuildCardContent* c, char (*traits)[kUiGuildCardTr
     }
 }
 
-} // namespace
+}
 
 // The callers of these profile helpers are the pages and the palette of the open layer, so the owner exists.
 const GuildAdminProfile* server_profile(bool* settled) noexcept {
     const bool current = cache.guild_id == owner->guild_id && cache.fetched_at;
-    if (settled)
-        *settled = current;
+    if (settled) *settled = current;
     return current && cache.ok ? &cache.profile : nullptr;
 }
 
@@ -530,13 +485,10 @@ bool profile_fetch_due() noexcept {
            deadline_due(clock_monotonic_milliseconds(), deadline_after(cache.fetched_at, kProfileFreshMs));
 }
 
-bool profile_read_pending() noexcept {
-    return busy() && owner->request.op == Op::profile_get;
-}
+bool profile_read_pending() noexcept { return busy() && owner->request.op == Op::profile_get; }
 
 bool request_profile() noexcept {
-    if (owner->profile_requested || !profile_fetch_due())
-        return false;
+    if (owner->profile_requested || !profile_fetch_due()) return false;
     owner->profile_requested = true;
     queue(Op::profile_get);
     return true;
@@ -545,10 +497,8 @@ bool request_profile() noexcept {
 void push_profile_wait(Text failed, Text loading) noexcept {
     bool settled = false;
     server_profile(&settled);
-    if (settled && !profile_read_pending())
-        push_error("Something went wrong", failed, "Retry");
-    else
-        push_loading(loading);
+    if (settled && !profile_read_pending()) push_error("Something went wrong", failed, "Retry");
+    else push_loading(loading);
 }
 
 void server_profile_loaded(const GuildAdminProfile* profile) noexcept {
@@ -559,12 +509,13 @@ void server_profile_loaded(const GuildAdminProfile* profile) noexcept {
     if (profile) {
         cache.profile = *profile;
         cache.ok = true;
-    } else if (!keep)
-        cache.ok = false;
+    } else if (!keep) cache.ok = false;
     auto& p = *owner;
-    // A clean or unloaded page takes the new read.
-    if (p.page == Page::profile && (!p.profile_loaded || !dirty()))
-        load();
+    if (p.page == Page::profile && (!p.profile_loaded || !dirty())) load();
+#if defined(MAICORD_TOUCH_SHELL)
+    // The touch Overview holds the profile's name and description.
+    else if (p.page == Page::engagement && touch_settings() && (!p.profile_loaded || !dirty())) load();
+#endif
 }
 
 bool profile_patch(GuildSettingsPatch* patch, GuildServerProfileWrite* write,
@@ -587,8 +538,7 @@ bool profile_patch(GuildSettingsPatch* patch, GuildServerProfileWrite* write,
 
 void profile_saved(bool ok, const Utf8View& body) noexcept {
     auto& p = *owner;
-    if (!ok)
-        return;
+    if (!ok) return;
     // The decoder writes its output only on success.
     if (guild_admin_decode_profile(body, {p.scratch, kScratchUnits}, &cache.profile).ok()) {
         cache.guild_id = p.guild_id;
@@ -605,8 +555,7 @@ void profile_saved(bool ok, const Utf8View& body) noexcept {
 }
 
 void profile_edited(Editor editor, Utf8View text) noexcept {
-    if (editor == editor_game_search)
-        game_lookup_search(text);
+    if (editor == editor_game_search) game_lookup_search(text);
     else if (editor >= editor_trait && editor <= editor_trait_last)
         guild_server_profile_set_trait_label(&owner->profile_draft, editor - editor_trait, text);
 }
@@ -628,10 +577,8 @@ void top_games_loaded(bool ok, const Utf8View& body) noexcept {
 
 void profile_tick() noexcept {
     auto& p = *owner;
-    if (p.page != Page::profile)
-        return;
+    if (p.page != Page::profile) return;
     bool changed = false;
-    // Game names, covers and search results arrive through the shared game lookup.
     if (const u32 revision = game_lookup_revision(); revision != p.lookup_revision) {
         p.lookup_revision = revision;
         changed = true;
@@ -645,10 +592,8 @@ void profile_tick() noexcept {
             changed = true;
         }
     }
-    if (!busy() && connected())
-        ensure_page_data();
-    if (changed)
-        repaint();
+    if (!busy() && connected()) ensure_page_data();
+    if (changed) repaint();
 }
 
 void profile_page_content(UiSettingsPageContent* content) noexcept {
@@ -681,8 +626,7 @@ bool profile_place_preview() noexcept {
     }
     g_app.renderer.settings_guild_preview = &p.preview;
     const float height = ui_rect_height(p.preview.settled);
-    if (height == p.preview_height)
-        return false;
+    if (height == p.preview_height) return false;
     p.preview_height = height;
     return true;
 }
@@ -691,31 +635,35 @@ bool profile_place_preview() noexcept {
 void profile_close_preview() noexcept {
     if (g_app.renderer.settings_guild_preview == &owner->preview)
         g_app.renderer.settings_guild_preview = nullptr;
-    if (owner->preview.active)
-        ui_hover_card_close(&owner->preview);
+    if (owner->preview.active) ui_hover_card_close(&owner->preview);
 }
 
-u32 profile_icon_color() noexcept {
-    return owner->has_icon_color ? owner->icon_color : 0;
+u32 profile_icon_color() noexcept { return owner->has_icon_color ? owner->icon_color : 0; }
+
+#if defined(MAICORD_TOUCH_SHELL)
+void profile_overview_load() noexcept { load(); }
+bool profile_overview_dirty() noexcept { return can_manage_guild() && dirty(); }
+bool profile_overview_valid() noexcept {
+    const auto& d = owner->profile_draft.profile;
+    return !dirty() || (name_valid() && guild_server_description_valid({d.description, d.description_bytes}));
 }
+#endif
 
 const PageOps kProfilePage{load,        project,       activate, choose, dirty, can_save, next_save, nullptr,
                            ensure_data, notice_action, invalid,  context};
 
-} // namespace maicord::app_detail::server_settings
+}
 
 namespace maicord::app_detail {
 
 bool application_guild_settings_preview_media(u32 index, MediaAssetKey* key, Utf8View* url) noexcept {
     using namespace server_settings;
     const auto* card = g_app.renderer.settings_guild_preview;
-    if (!owner || card != &owner->preview || !card->active)
-        return false;
+    if (!owner || card != &owner->preview || !card->active) return false;
     // The shown game icons, the custom banner (by URL), then the traits' server emoji (by key).
     for (u32 i = 0; i < card->shown_games; ++i) {
         const auto& media = owner->preview_games[i];
-        if (!media.url_bytes || index--)
-            continue;
+        if (!media.url_bytes || index--) continue;
         *key = media.key;
         *url = media.url_view();
         return true;
@@ -726,8 +674,7 @@ bool application_guild_settings_preview_media(u32 index, MediaAssetKey* key, Utf
         return true;
     }
     for (u32 i = 0; i < card->trait_count; ++i) {
-        if (!media_asset_key_valid(card->trait_emoji_keys[i]) || index--)
-            continue;
+        if (!media_asset_key_valid(card->trait_emoji_keys[i]) || index--) continue;
         *key = card->trait_emoji_keys[i];
         *url = {};
         return true;
@@ -739,9 +686,8 @@ bool application_guild_settings_preview_key_current(const MediaAssetKey& key) no
     MediaAssetKey shown{};
     Utf8View url{};
     for (u32 i = 0; application_guild_settings_preview_media(i, &shown, &url); ++i)
-        if (media_asset_key_equal(shown, key))
-            return true;
+        if (media_asset_key_equal(shown, key)) return true;
     return false;
 }
 
-} // namespace maicord::app_detail
+}

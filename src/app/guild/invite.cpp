@@ -108,8 +108,7 @@ void publish(InviteState state) noexcept {
     case InviteState::failed:
         status.add("Couldn't load this invite. Try again.");
         break;
-    case InviteState::idle:
-        break;
+    case InviteState::idle: break;
     }
     g_invite.status_bytes = static_cast<u16>(status.used);
     ++g_invite.revision;
@@ -123,13 +122,11 @@ bool form_valid(TextFormOwnerKey key) noexcept {
 void open_in_browser() noexcept {
     char url[64] = "https://discord.gg/";
     u32 at = 19;
-    for (u32 i = 0; i < g_invite.code_bytes && at < sizeof(url); ++i)
-        url[at++] = g_invite.code[i];
+    for (u32 i = 0; i < g_invite.code_bytes && at < sizeof(url); ++i) url[at++] = g_invite.code[i];
     application_link_open({url, at}, true);
 }
 bool form_save(TextFormOwnerKey key, Utf8View) noexcept {
-    if (!form_valid(key))
-        return true;
+    if (!form_valid(key)) return true;
     switch (g_invite.state) {
     case InviteState::resolved:
         if (member_of(g_invite.invite.guild_id)) {
@@ -152,8 +149,7 @@ bool form_save(TextFormOwnerKey key, Utf8View) noexcept {
         publish(InviteState::resolve_queued);
         pump_message_history();
         return false;
-    default:
-        return false;
+    default: return false;
     }
 }
 ApplicationTextFormProgress form_progress(TextFormOwnerKey) noexcept {
@@ -179,23 +175,20 @@ void form_closed(TextFormOwnerKey) noexcept {
     g_invite.dialog = false;
     // An accepted invite still switches to the guild once it arrives.
     if (g_invite.state != InviteState::awaiting_guild && g_invite.state != InviteState::accepting) {
-        if (g_invite.state == InviteState::captcha)
-            application_action_captcha_cancel();
+        if (g_invite.state == InviteState::captcha) application_action_captcha_cancel();
         g_invite.state = InviteState::idle;
     }
 }
-} // namespace
+}
 
 bool application_guild_invite_open_url(Utf8View url) noexcept {
     InviteLink link{};
-    if (!message_markdown_invite_link(url, &link))
-        return false;
+    if (!message_markdown_invite_link(url, &link)) return false;
     // An event link opens the event in a server the account is in; others
     // fall back to the browser.
     if (invite_link_event(link)) {
         const bool member = member_of(link.event_guild_id);
-        if (member)
-            application_guild_community_open_event(link.event_guild_id, link.event_id);
+        if (member) application_guild_community_open_event(link.event_guild_id, link.event_id);
         return member;
     }
     application_guild_invite_open({link.code, link.code_bytes});
@@ -211,7 +204,7 @@ bool application_guild_invite_open(const Utf8View& code) noexcept {
     g_invite.code_bytes = static_cast<u8>(code.bytes);
     copy_bytes(g_invite.code, code.data, code.bytes);
     publish(InviteState::resolve_queued);
-    ApplicationTextFormRequest request{utf8_literal("You've been invited to join a server"),
+    ApplicationTextFormRequest request{utf8_literal("Server invite"),
                                        {},
                                        {},
                                        utf8_literal("Join"),
@@ -248,8 +241,7 @@ bool application_guild_invite_pending(u64 now_ms) noexcept {
 }
 
 bool application_guild_invite_submit(u64 request_id, u64 now_ms) noexcept {
-    if (!application_guild_invite_pending(now_ms))
-        return false;
+    if (!application_guild_invite_pending(now_ms)) return false;
     GuildInviteRequest request{};
     copy_bytes(request.code, g_invite.code, g_invite.code_bytes);
     request.code_bytes = g_invite.code_bytes;
@@ -269,10 +261,8 @@ bool application_guild_invite_submit(u64 request_id, u64 now_ms) noexcept {
     }
     const auto submitted = account_module_guild_invite(g_app.account.instance, &request, request_id);
     if (!submitted.ok()) {
-        if (submitted.error == RestClientSubmitError::busy)
-            g_invite.retry_at_ms = now_ms + 50;
-        else
-            publish(InviteState::failed);
+        if (submitted.error == RestClientSubmitError::busy) g_invite.retry_at_ms = now_ms + 50;
+        else publish(InviteState::failed);
         return false;
     }
     g_invite.request_id = request_id;
@@ -290,8 +280,7 @@ bool application_guild_invite_response(const RestClientResponse& response, Utf8V
     auto outcome = response.transport_ok() ? guild_invite_decode_response(response.status_code, body,
                                                                           {g_app.account_ui->message_history_page_structurals, 8192}, &decoded)
                                            : GuildInviteOutcome::unavailable;
-    if (response.transport_ok() && response.rejection.captcha)
-        outcome = GuildInviteOutcome::captcha;
+    if (response.transport_ok() && response.rejection.captcha) outcome = GuildInviteOutcome::captcha;
     switch (outcome) {
     case GuildInviteOutcome::resolved:
         if (!accept || decoded.guild_id == g_invite.invite.guild_id || !g_invite.invite.guild_id)
@@ -335,11 +324,10 @@ void application_guild_invite_synchronize() noexcept {
     const u64 guild = g_invite.invite.guild_id;
     g_invite.state = InviteState::idle;
     ++g_invite.revision;
-    if (g_invite.dialog)
-        application_text_form_close(false);
+    if (g_invite.dialog) application_text_form_close(false);
     select_content_guild(guild);
     // Rules or onboarding follow a join, as in the official client.
     application_guild_community_joined(guild);
 }
 
-} // namespace maicord::app_detail
+}

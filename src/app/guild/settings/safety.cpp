@@ -51,8 +51,7 @@ void load() noexcept {
 }
 
 void activate(const SettingsLayerActivation& activation) noexcept {
-    if (automod_safety_activate(activation))
-        return;
+    if (automod_safety_activate(activation)) return;
     auto& p = *owner;
     const auto target = activation.value.target;
     const u64 id = target.control_id;
@@ -68,9 +67,7 @@ void activate(const SettingsLayerActivation& activation) noexcept {
     repaint();
 }
 
-bool dirty() noexcept {
-    return !guild_safety_equal(owner->safety_base, owner->safety_draft);
-}
+bool dirty() noexcept { return !guild_safety_equal(owner->safety_base, owner->safety_draft); }
 
 bool can_save() noexcept {
     return patch_pending() ||
@@ -92,17 +89,16 @@ bool reconcile(u64 now) noexcept {
             p.safety_echo_until = 0;
     } else if (!guild_safety_equal(current, p.safety_base) && !mutation_pending()) {
         // A clean draft follows the store; a dirty one keeps its edits.
-        if (!dirty())
-            p.safety_draft = current;
+        if (!dirty()) p.safety_draft = current;
         p.safety_base = current;
         changed = true;
     }
     return changed;
 }
 
-} // namespace
+}
 
 const PageOps kSafetyPage{load,      project_safety, activate, nullptr, dirty,  can_save,
                           next_save, reconcile,      nullptr,  nullptr, nullptr};
 
-} // namespace maicord::app_detail::server_settings
+}

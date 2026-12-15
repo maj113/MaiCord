@@ -13,4 +13,4 @@ namespace maicord::app_detail {
 bool application_guild_channels_roles_open(u64 guild_id) noexcept;
 bool application_guild_channels_roles_remembered(u64 guild_id) noexcept;
 void application_guild_channels_roles_forget(u64 guild_id) noexcept;
-} // namespace maicord::app_detail
+}

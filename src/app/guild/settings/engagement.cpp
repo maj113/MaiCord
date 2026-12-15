@@ -20,13 +20,13 @@ constexpr u32 kMessageBits[]{guild_system_suppress_join,         guild_system_su
                              guild_system_suppress_subscription, guild_system_suppress_subscription_replies,
                              guild_system_suppress_voice_session};
 constexpr char kMessageLabels[] =
-    "Send a random welcome message when someone joins this server.\0"
-    "Prompt members to reply to welcome messages with a sticker.\0"
-    "Send a message when someone boosts this server.\0"
-    "Send helpful tips for server setup.\0"
-    "Send a message when someone purchases a Server Product or Server Subscription\0"
-    "Prompt members to reply to Server Subscription congratulation messages with a sticker\0"
-    "Send a message when a voice hangout has started.\0";
+    "Welcome new members with a message.\0"
+    "Let members answer welcome messages with a sticker.\0"
+    "Post a message when someone boosts the server.\0"
+    "Post server setup tips.\0"
+    "Post a message when someone buys a Server Product or Server Subscription\0"
+    "Let members answer subscription messages with a sticker\0"
+    "Post a message when a voice hangout starts.\0";
 constexpr char kNotificationChoices[] = "All Messages\0Only @mentions";
 constexpr char kAfkLabels[] = "1 minute\0" "5 minutes\0" "15 minutes\0" "30 minutes\0" "1 hour\0";
 static_assert(name_list_count(kAfkLabels) == sizeof(kGuildAfkTimeouts) / sizeof(u32));
@@ -38,8 +38,7 @@ inline bool message_shown(u32 bit) noexcept {
     if (bit == guild_system_suppress_join || bit == guild_system_suppress_join_replies ||
         bit == guild_system_suppress_boost || bit == guild_system_suppress_setup_tips)
         return true;
-    if (stored & bit)
-        return true;
+    if (stored & bit) return true;
     if (bit == guild_system_suppress_subscription || bit == guild_system_suppress_subscription_replies) {
         const u64 f = guild_features();
         return (f & (guild_feature_creator_monetizable | guild_feature_creator_monetizable_provisional)) &&
@@ -62,7 +61,6 @@ inline bool member_count(u32* count) noexcept {
     return false;
 }
 
-// The raw names a features change is built from.
 bool names_available() noexcept {
     const auto* record = guild_details();
     return record && record->feature_names_kept && (record->known & guild_detail_features);
@@ -80,6 +78,12 @@ void load() noexcept {
     p.engagement_base = p.engagement_draft = stored();
     p.engagement_conflict = p.engagement_guild_sent = false;
     p.engagement_echo_until = 0;
+#if defined(MAICORD_TOUCH_SHELL)
+    if (touch_settings()) {
+        boost_overview_load();
+        profile_overview_load();
+    }
+#endif
 }
 
 // The server ID, or with `json` the widget's JSON API address.
@@ -88,12 +92,85 @@ Utf8View widget_text(Bank& bank, bool json) noexcept {
     if (json)
         bank.add("https://discord.com/api/guilds/");
     bank.number(owner->guild_id);
-    if (json)
-        bank.add("/widget.json");
+    if (json) bank.add("/widget.json");
     return bank.since(start);
 }
 
+// The shown system message toggles, in kMessageBits order.
+void push_message_toggles(const GuildEngagementDraft& d, bool enabled) noexcept {
+    NameList label{kMessageLabels};
+    for (const u32 bit : kMessageBits) {
+        if (message_shown(bit))
+            push_toggle(control_message + lowest_set_bit(bit), label.name(), {}, enabled,
+                        guild_engagement_message_enabled(d, bit));
+        label.next();
+    }
+}
+
+u32 afk_timeout_choice(u32 seconds) noexcept {
+    for (u32 i = 0; i < sizeof(kGuildAfkTimeouts) / sizeof(u32); ++i)
+        if (kGuildAfkTimeouts[i] == seconds) return i;
+    return kUiSettingsNoChoice;
+}
+
+#if defined(MAICORD_TOUCH_SHELL)
+// The mobile app's Overview, in its order and words: Server Name, Inactive Settings, System Messages
+// Settings, Default Notification Settings, Boost Progress Bar, Server Description, then Delete Server. The name and
+// the description are the server profile's, saved through its request after the others.
+void project_overview(Bank& bank) noexcept {
+    auto& p = *owner;
+    auto& d = p.engagement_draft;
+    const bool edit = editable() && can_manage_guild();
+    if (p.engagement_conflict)
+        push_error("Changed elsewhere", "Someone else updated these settings. Load the latest values or keep editing.",
+                   "Load latest");
+    if (p.profile_loaded)
+        push_editor(control_name, "Server Name", {}, UiSettingsControlKind::edit, edit, editor_name, "Name");
+    else push_loading("Loading the server profile…");
+    push_category(control_inactive_category, "Inactive Settings",
+                  "Members who stay idle past the timeout move here and are muted. Browsers are not moved.");
+    push_choice(control_afk_channel, "Inactive Channel", {}, edit,
+                channel_label(bank, d.afk_channel_id, "No Inactive Channel"));
+    push_names(control_afk_timeout, "Inactive Timeout", {}, UiSettingsControlKind::choice, edit && d.afk_channel_id,
+               kAfkLabels, name_list_count(kAfkLabels), afk_timeout_choice(d.afk_timeout_seconds));
+    push_category(control_messages_category, "System Messages Settings",
+                  "Server event messages go to this channel. You can turn them off.");
+    push_choice(control_system_channel, "Channel", {}, edit,
+                channel_label(bank, d.system_channel_id, "No System Messages"));
+    push_message_toggles(d, edit && d.system_channel_id);
+    push_category(control_notifications_category, "Default Notification Settings",
+                  "Which messages notify members who did not choose for themselves. Mentions only is best for a Community server.");
+    push_names(control_notifications, {}, {}, UiSettingsControlKind::radio, edit, kNotificationChoices, 2,
+               d.default_notifications);
+    push_category(control_boost_category, "Boost Progress Bar",
+                  "The bar shows Boost progress at the top of the channel list, under the server name or banner.");
+    push_toggle(control_progress_bar, "Show Boost progress bar", {}, edit, boost_overview_bar());
+    if (p.profile_loaded) {
+        u32 used = 0;
+        const Utf8View text = editor_text(editor_description);
+        for (u32 i = 0; i < text.bytes; ++i) used += (static_cast<u8>(text.data[i]) & 0xc0) != 0x80;
+        const Utf8View left = bank.number(kGuildAdminProfileDescriptionCodepoints -
+                                          minimum(used, kGuildAdminProfileDescriptionCodepoints));
+        push_editor(control_description, "Server Description", {}, UiSettingsControlKind::multiline, edit,
+                    editor_description, "Describe this server.", left);
+        push_row(control_description_help,
+                 "Shown in previews of this server's invite links.",
+                 {}, UiSettingsControlKind::footnote, true);
+    }
+    if (guild_settings_can_delete(p.access))
+        push_row(control_delete_server, "Delete Server", {}, UiSettingsControlKind::action, editable(), false, {},
+                 {UiSettingsVariant::critical, 0, kUiSettingsNoDefault, 0,
+                  static_cast<u8>(static_cast<u32>(UiIcon::trash) + 1), 0});
+}
+#endif
+
 void project(Bank& bank) noexcept {
+#if defined(MAICORD_TOUCH_SHELL)
+    if (touch_settings()) {
+        project_overview(bank);
+        return;
+    }
+#endif
     auto& p = *owner;
     auto& d = p.engagement_draft;
     const bool manage = can_manage_guild();
@@ -113,14 +190,7 @@ void project(Bank& bank) noexcept {
     push_category(control_messages_category, "System Messages",
                   "Configure the system event messages sent to your server.");
     // Without a channel no system message is sent; the flags stay as they are.
-    const bool messages = edit && d.system_channel_id;
-    NameList label{kMessageLabels};
-    for (const u32 bit : kMessageBits) {
-        if (message_shown(bit))
-            push_toggle(control_message + lowest_set_bit(bit), label.name(), {}, messages,
-                        guild_engagement_message_enabled(d, bit));
-        label.next();
-    }
+    push_message_toggles(d, edit && d.system_channel_id);
     push_choice(control_system_channel, "System Messages Channel", "The channel system event messages are posted to.",
                 edit, channel_label(bank, d.system_channel_id, "No System Messages"));
 
@@ -144,23 +214,17 @@ void project(Bank& bank) noexcept {
 
     push_choice(control_afk_channel, "Inactive Channel", {}, edit,
                 channel_label(bank, d.afk_channel_id, "No Inactive Channel"));
-    u32 timeout = kUiSettingsNoChoice;
-    for (u32 i = 0; i < sizeof(kGuildAfkTimeouts) / sizeof(u32); ++i)
-        if (kGuildAfkTimeouts[i] == d.afk_timeout_seconds)
-            timeout = i;
     push_names(control_afk_timeout, "Inactive Timeout",
                "Members idle for longer than the timeout are moved to this channel and muted. This doesn't affect "
                "browsers.",
-               UiSettingsControlKind::choice, edit && d.afk_channel_id, kAfkLabels, name_list_count(kAfkLabels), timeout);
+               UiSettingsControlKind::choice, edit && d.afk_channel_id, kAfkLabels, name_list_count(kAfkLabels),
+               afk_timeout_choice(d.afk_timeout_seconds));
 
-    if (!manage)
-        return;
+    if (!manage) return;
     push_category(control_widget_category, "Server Widget",
                   "Embed an HTML widget on your website showing online members, voice channels and an invite link.");
-    if (p.widget_failed)
-        push_error("Couldn't load the widget", {}, "Try again");
-    else if (!p.widget_loaded)
-        push_loading("Loading the widget…");
+    if (p.widget_failed) push_error("Couldn't load the widget", {}, "Try again");
+    else if (!p.widget_loaded) push_loading("Loading the widget…");
     // A failed read settles too: the notice then assumes a private profile.
     bool visibility_settled = false;
     const auto* profile = server_profile(&visibility_settled);
@@ -173,8 +237,7 @@ void project(Bank& bank) noexcept {
                  "privacy is part of the Server Profile settings.",
                  UiSettingsControlKind::notice, true);
     push_toggle(control_widget, "Enable Server Widget", {}, edit && p.widget_loaded, d.widget_enabled);
-    if (!d.widget_enabled)
-        return;
+    if (!d.widget_enabled) return;
     push_choice(control_widget_channel, "Invite Channel",
                 "With a channel selected, the widget offers an invite link to it.", edit,
                 channel_label(bank, d.widget_channel_id, "No Invite"));
@@ -206,19 +269,29 @@ void activate(const SettingsLayerActivation& activation) noexcept {
                               json ? kToastLinkCopyFailed : kToastIdCopyFailed);
         return;
     }
-    if (!can_manage_guild())
+#if defined(MAICORD_TOUCH_SHELL)
+    if (id == control_delete_server) {
+        delete_server();
         return;
+    }
+#endif
+    if (!can_manage_guild()) return;
     const bool checked = activation.value.checked;
+#if defined(MAICORD_TOUCH_SHELL)
+    if (id == control_progress_bar && touch_settings()) {
+        boost_overview_set_bar(checked);
+        animate_toggle(activation);
+        repaint();
+        return;
+    }
+#endif
     if (id >= control_message && id < control_message + 32) {
-        if (!d.system_channel_id)
-            return;
+        if (!d.system_channel_id) return;
         guild_engagement_set_message(&d, 1u << (id - control_message), checked);
         animate_toggle(activation);
     } else if (id == control_summaries && names_available()) {
-        if (checked)
-            guild_engagement_add_feature(&d, guild_feature_summaries_enabled);
-        else
-            guild_engagement_remove_feature(&d, guild_feature_summaries_enabled);
+        if (checked) guild_engagement_add_feature(&d, guild_feature_summaries_enabled);
+        else guild_engagement_remove_feature(&d, guild_feature_summaries_enabled);
         animate_toggle(activation);
     } else if (id == control_activity_feed && names_available()) {
         guild_engagement_set_activity_feed(&d, checked);
@@ -243,32 +316,36 @@ void activate(const SettingsLayerActivation& activation) noexcept {
         open_channel_menu(Menu::widget_channel, kInviteChannels, d.widget_channel_id, "No Invite",
                           kPermissionViewChannel | kPermissionCreateInvite, activation.anchor);
         return;
-    } else
-        return;
+    } else return;
     repaint();
 }
 
 void choose(Menu menu, u32 index) noexcept {
     auto& p = *owner;
     auto& d = p.engagement_draft;
-    if (!can_manage_guild())
-        return;
-    if (menu == Menu::afk_timeout)
-        d.afk_timeout_seconds = kGuildAfkTimeouts[index];
-    else if (menu == Menu::system_channel)
-        d.system_channel_id = p.menu_channel[index];
-    else if (menu == Menu::afk_channel)
-        d.afk_channel_id = p.menu_channel[index];
-    else if (menu == Menu::widget_channel)
-        d.widget_channel_id = p.menu_channel[index];
+    if (!can_manage_guild()) return;
+    if (menu == Menu::afk_timeout) d.afk_timeout_seconds = kGuildAfkTimeouts[index];
+    else if (menu == Menu::system_channel) d.system_channel_id = p.menu_channel[index];
+    else if (menu == Menu::afk_channel) d.afk_channel_id = p.menu_channel[index];
+    else if (menu == Menu::widget_channel) d.widget_channel_id = p.menu_channel[index];
 }
 
 bool dirty() noexcept {
+#if defined(MAICORD_TOUCH_SHELL)
+    // The touch Overview's Boost progress bar, name and description save with it.
+    if (touch_settings() && (boost_overview_dirty() || profile_overview_dirty())) return true;
+#endif
     return !guild_engagement_equal(owner->engagement_base, owner->engagement_draft);
 }
 
 bool can_save() noexcept {
     const auto& p = *owner;
+#if defined(MAICORD_TOUCH_SHELL)
+    if (touch_settings() && !profile_overview_valid()) return false;
+    const bool engagement = !guild_engagement_equal(p.engagement_base, p.engagement_draft);
+    if (touch_settings() && (boost_overview_dirty() || profile_overview_dirty()) && !engagement)
+        return !p.engagement_conflict;
+#endif
     return can_manage_guild() && !p.engagement_conflict && dirty() &&
            (!guild_engagement_features_changed(p.engagement_base, p.engagement_draft) || names_available());
 }
@@ -278,7 +355,13 @@ Op next_save() noexcept {
     switch (guild_engagement_next_step(p.engagement_base, p.engagement_draft, p.engagement_guild_sent)) {
     case GuildEngagementStep::guild: return Op::engagement_update;
     case GuildEngagementStep::widget: return Op::widget_update;
-    default: return Op::none;
+    default:
+#if defined(MAICORD_TOUCH_SHELL)
+        // Then the Overview's Boost progress bar, then its name and description (the profile save ends the chain).
+        if (touch_settings() && boost_overview_dirty()) return Op::boost_update;
+        if (touch_settings() && profile_overview_dirty()) return Op::profile_update;
+#endif
+        return Op::none;
     }
 }
 
@@ -289,13 +372,10 @@ bool reconcile(u64 now) noexcept {
         if (!guild_engagement_equal(current, p.engagement_base) && !deadline_due(now, p.engagement_echo_until))
             return false;
         p.engagement_echo_until = 0;
-        // A clean page restarts its feature edits from the server's new order.
-        if (!dirty() && !mutation_pending())
-            load();
+        if (!dirty() && !mutation_pending()) load();
         return false;
     }
-    if (guild_engagement_equal(current, p.engagement_base) || mutation_pending())
-        return false;
+    if (guild_engagement_equal(current, p.engagement_base) || mutation_pending()) return false;
     if (dirty()) {
         const bool changed = !p.engagement_conflict;
         p.engagement_conflict = true;
@@ -313,26 +393,23 @@ bool ensure_data() noexcept {
 
 void notice_action() noexcept {
     auto& p = *owner;
-    if (p.engagement_conflict)
-        load();
+    if (p.engagement_conflict) load();
     else if (p.widget_failed) {
         p.widget_requested = false;
         ensure_data();
     }
 }
 
-} // namespace
+}
 
 void engagement_widget_loaded(const GuildAdminWidget* widget) noexcept {
     auto& p = *owner;
     p.widget_loaded = widget != nullptr;
     p.widget_failed = widget == nullptr;
-    if (!widget)
-        return;
+    if (!widget) return;
     const bool draft_dirty = guild_engagement_widget_changed(p.engagement_base, p.engagement_draft);
     guild_engagement_set_widget(&p.engagement_base, widget->enabled, widget->channel_id);
-    if (!draft_dirty)
-        guild_engagement_set_widget(&p.engagement_draft, widget->enabled, widget->channel_id);
+    if (!draft_dirty) guild_engagement_set_widget(&p.engagement_draft, widget->enabled, widget->channel_id);
 }
 
 bool engagement_guild_patch(GuildSettingsPatch* patch) noexcept {
@@ -371,4 +448,4 @@ void engagement_saved(Op op, bool ok, u64 now) noexcept {
 const PageOps kEngagementPage{load,      project,     activate,      choose,  dirty, can_save,
                               next_save, reconcile, ensure_data, notice_action, nullptr};
 
-} // namespace maicord::app_detail::server_settings
+}

@@ -18,4 +18,4 @@ bool application_invite_cards_submit(u64 request_id, u64 now_ms) noexcept;
 bool application_invite_cards_response(const RestClientResponse& response, Utf8View body) noexcept;
 u64 application_invite_cards_next_wake() noexcept;
 void application_invite_cards_release() noexcept;
-} // namespace maicord::app_detail
+}

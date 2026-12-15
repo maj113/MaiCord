@@ -7,8 +7,7 @@ static_assert(kGuildCommunityMaximumBodyBytes <= kRestClientMaximumRequestBodyBy
 RestClientSubmitResult account_guild_community_submit(RestClient* rest,
                                                       const GuildCommunityRequest* request,
                                                       u64 request_id, Utf8View session_id) noexcept {
-    if (!guild_community_request_valid(*request))
-        return {RestClientSubmitError::invalid_input};
+    if (!guild_community_request_valid(*request)) return {RestClientSubmitError::invalid_input};
     const bool join = request->operation == GuildCommunityOperation::guild_join;
     u8 target[kGuildCommunityMaximumTargetBytes];
     const auto path = guild_community_write_target(*request, {target, sizeof(target)}, join ? session_id : Utf8View{});
@@ -21,7 +20,8 @@ RestClientSubmitResult account_guild_community_submit(RestClient* rest,
         body = {interest, guild_community_write_interest_body({interest, sizeof(interest)})};
     else if (request->operation == GuildCommunityOperation::guild_join)
         body = {interest, guild_community_write_join_body({interest, sizeof(interest)})};
-    else if (request->operation >= GuildCommunityOperation::consent_grant)
+    else if (request->operation == GuildCommunityOperation::consent_grant ||
+             request->operation == GuildCommunityOperation::consent_revoke)
         body = {interest, guild_community_write_consent_body(
                               {interest, sizeof(interest)},
                               request->operation == GuildCommunityOperation::consent_grant)};
@@ -29,12 +29,12 @@ RestClientSubmitResult account_guild_community_submit(RestClient* rest,
     // buckets per guild.
     const bool user_route = request->operation == GuildCommunityOperation::event_rsvps ||
                             request->operation == GuildCommunityOperation::discovery_categories ||
-                            request->operation >= GuildCommunityOperation::consent_get;
+                            (request->operation >= GuildCommunityOperation::consent_get &&
+                             request->operation <= GuildCommunityOperation::consent_revoke);
     // The tag popout's join carries the X-Context-Properties header.
     u8 context[64];
     const u32 context_bytes = join ? guild_community_write_join_context({context, sizeof(context)}) : 0;
-    if (join && !context_bytes)
-        return {RestClientSubmitError::invalid_input};
+    if (join && !context_bytes) return {RestClientSubmitError::invalid_input};
     const RestClientRequest wire{{target, path.target_bytes},
                                  body.count ? body : ConstSlice<u8>{},
                                  {path.route_id, user_route ? 0 : request->guild_id, path.method,
@@ -49,4 +49,4 @@ RestClientSubmitResult account_guild_community_submit(RestClient* rest,
                ? rest_client_submit_large_response(rest, wire, kGuildTemplateMaximumResponseBytes)
                : rest_client_submit(rest, wire);
 }
-} // namespace maicord
+}

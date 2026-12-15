@@ -9,16 +9,14 @@ static_assert(kGuildAssetMaximumTargetBytes <= kRestClientMaximumTargetBytes);
 namespace {
 
 void report(const GuildAssetRequest& request, const GuildImageInfo& info) noexcept {
-    if (request.info)
-        *request.info = info;
+    if (request.info) *request.info = info;
 }
 
 // Prepared upload for an image operation; an empty source clears the image.
 inline bool prepare(const GuildAssetRequest& request, GuildImageBuffer* buffer, GuildPreparedImage* image) noexcept {
     reset_value(buffer);
     reset_value(image);
-    if (!guild_asset_has_image(request.operation) || !request.image.count)
-        return true;
+    if (!guild_asset_has_image(request.operation) || !request.image.count) return true;
     const auto info = guild_image_prepare(guild_asset_profile(request), request.image, buffer, image);
     report(request, info);
     return info.error == GuildImageError::none;
@@ -35,13 +33,10 @@ __declspec(noinline) RestClientSubmitResult submit_with_body(RestClient* rest,
         return {RestClientSubmitError::invalid_input};
     const ConstSlice<u8> chosen{boundary, multipart ? kGuildAssetBoundaryBytes : 0};
     const u32 bytes = guild_asset_body_bytes(request, image, chosen);
-    if (!bytes)
-        return {RestClientSubmitError::invalid_input};
-    if (bytes > kRestClientMaximumLargeRequestBodyBytes)
-        return {RestClientSubmitError::body_capacity};
+    if (!bytes) return {RestClientSubmitError::invalid_input};
+    if (bytes > kRestClientMaximumLargeRequestBodyBytes) return {RestClientSubmitError::body_capacity};
     RequestBodyBank body{bytes};
-    if (!body.data)
-        return {RestClientSubmitError::memory};
+    if (!body.data) return {RestClientSubmitError::memory};
     body.used = bytes;
     const auto written = guild_asset_write_body(request, image, chosen, body.all());
     RestClientSubmitResult result{RestClientSubmitError::body_capacity};
@@ -61,7 +56,7 @@ __declspec(noinline) RestClientSubmitResult submit_with_body(RestClient* rest,
     return result;
 }
 
-} // namespace
+}
 
 RestClientSubmitResult account_guild_assets_submit(RestClient* rest, const GuildAssetRequest* request,
                                                    u64 request_id) noexcept {
@@ -70,13 +65,10 @@ RestClientSubmitResult account_guild_assets_submit(RestClient* rest, const Guild
         return {RestClientSubmitError::invalid_input};
     u8 target[kGuildAssetMaximumTargetBytes];
     const auto path = guild_asset_write_target(*request, {target, sizeof(target)});
-    if (!path.ok())
-        return {RestClientSubmitError::target_capacity};
+    if (!path.ok()) return {RestClientSubmitError::target_capacity};
     u8 reason[kRestAuditReasonMaximumEncodedBytes];
     const auto encoded = guild_asset_write_reason(*request, {reason, sizeof(reason)});
-    if (!encoded.ok())
-        return {RestClientSubmitError::invalid_input};
-    // prepare() resets both.
+    if (!encoded.ok()) return {RestClientSubmitError::invalid_input};
     GuildImageBuffer buffer;
     GuildPreparedImage image;
     RestClientSubmitResult result{RestClientSubmitError::invalid_input};
@@ -93,13 +85,11 @@ RestClientSubmitResult account_guild_assets_submit(RestClient* rest, const Guild
                                                {reason, encoded.bytes}});
     }
     guild_image_release(&buffer);
-    secure_clear_bytes(reason, encoded.bytes);
     return result;
 }
 
 bool account_guild_assets_probe(const GuildAssetRequest* request) noexcept {
-    if (!guild_asset_request_valid(*request))
-        return false;
+    if (!guild_asset_request_valid(*request)) return false;
     GuildImageBuffer buffer{};
     GuildPreparedImage image{};
     const auto info = guild_image_prepare(guild_asset_profile(*request), request->image, &buffer, &image);
@@ -110,12 +100,10 @@ bool account_guild_assets_probe(const GuildAssetRequest* request) noexcept {
         const u32 needed = guild_image_data_uri_bytes(image.kind, image.bytes.count);
         ok = needed && needed == request->data_uri.count &&
              guild_image_write_data_uri(image.kind, image.bytes, request->data_uri) == needed;
-        if (!ok)
-            secure_clear_bytes(request->data_uri.data, request->data_uri.count);
     }
     guild_image_release(&buffer);
     report(*request, info);
     return ok;
 }
 
-} // namespace maicord
+}

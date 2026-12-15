@@ -17,6 +17,7 @@
 #include "maicord/render/d3d11/renderer.hpp"
 #include "maicord/ui/settings/scene.hpp"
 #include "maicord/ui/shell/navigation_view.hpp"
+#include "maicord/ui/widgets/icon.hpp"
 
 namespace maicord::app_detail {
 namespace {
@@ -32,16 +33,15 @@ enum : u32 {
     action_view = 0x2000     // + row: View, Join or Open
 };
 
-struct Page {
+struct Page : GuildContentPage {
     GuildOnboarding onboarding;
     // Pictures: the account's avatar and the server emoji of the answers.
     UiSettingsAvatarMedia media[1 + kGuildOnboardingOptionMaximum];
     // Browse Channels: the channel or category of each row.
     u64 rows[kBrowseRows];
-    u64 guild_id, account_scope, profile_id;
     // The time the choices save (0: none waiting).
     u64 save_at;
-    u32 media_count, row_count, state_seen, users_revision;
+    u32 media_count, row_count;
     Phase phase;
     // shown: the page is open (its going saves the choices); chosen: the answers saved when it opened.
     bool browse, browse_only, shown;
@@ -55,8 +55,7 @@ bool nux_closed;
 
 u32 add_media(const UiSettingsAvatarMedia& media) noexcept {
     auto& p = *page;
-    if (!media.key.id || p.media_count == sizeof(p.media) / sizeof(p.media[0]))
-        return 0;
+    if (!media.key.id || p.media_count == sizeof(p.media) / sizeof(p.media[0])) return 0;
     p.media[p.media_count] = media;
     return ++p.media_count;
 }
@@ -67,14 +66,26 @@ inline UiStoreNode& corner(UiStoreNode& n, float overhang) noexcept {
     n.flags |= ui_store_foreground;
     return n;
 }
-void new_badge(UiStoreBuilder& b) noexcept {
-    corner(b.chip("NEW", UiStoreTone::brand), 10);
-}
+void new_badge(UiStoreBuilder& b) noexcept { corner(b.chip("NEW", UiStoreTone::brand), 10); }
 // The window's width in DIPs: the official client lays this page out by it.
 inline float window_width() noexcept {
     const auto& r = g_app.renderer;
     return r.dpi ? r.width * 96.f / r.dpi : 0;
 }
+// A phone's touch layout: a segmented Customize | All Channels track
+// across the page, one answer to a line, and channel rows 64 high without their View buttons (a tap on a row follows or
+// unfollows its channel, as its box does).
+#if defined(MAICORD_TOUCH_SHELL)
+inline bool phone() noexcept { return (g_app.shell_scene.layout_flags & ui_shell_layout_touch) != 0; }
+#else
+constexpr bool phone() noexcept { return false; }
+#endif
+// The page's padding: 16 on a phone (the touch builds), 32 as the official desktop client's.
+#if defined(MAICORD_TOUCH_SHELL)
+constexpr float kPagePadding = 16;
+#else
+constexpr float kPagePadding = 32;
+#endif
 
 // The server's categories and channels as the channel list orders them: channels without a category first, then
 // each category before its channels, text before voice, then by position. A category without channels is left out.
@@ -120,12 +131,9 @@ struct Received {
 };
 void receive(Received& r, u64 id, Utf8View name) noexcept {
     for (u32 i = 0; i < minimum(r.count, 64u); ++i)
-        if (r.ids[i] == id)
-            return;
-    if (r.count < 64)
-        r.ids[r.count] = id;
-    if (r.count < 2)
-        r.names[r.count] = name;
+        if (r.ids[i] == id) return;
+    if (r.count < 64) r.ids[r.count] = id;
+    if (r.count < 2) r.names[r.count] = name;
     ++r.count;
 }
 void plain(UiStoreBuilder& b, Utf8View text) noexcept {
@@ -137,8 +145,7 @@ void name(UiStoreBuilder& b, char sign, Utf8View text) noexcept {
 // "the #a channel", "the #a and #b channels" or "#a, #b, and 3 other channels", with the period when it ends the line.
 void received(UiStoreBuilder& b, const Received& r, char sign, Utf8View noun, bool last) noexcept {
     const u32 n = r.count;
-    if (n <= 2)
-        plain(b, utf8_literal("the"));
+    if (n <= 2) plain(b, utf8_literal("the"));
     name(b, sign, r.names[0]);
     if (n >= 2) {
         plain(b, n == 2 ? utf8_literal("and") : utf8_literal(","));
@@ -152,10 +159,8 @@ void received(UiStoreBuilder& b, const Received& r, char sign, Utf8View noun, bo
         bank.add(" other ");
     }
     bank.add(noun);
-    if (n >= 2 && n != 3)
-        bank.add("s");
-    if (last)
-        bank.add(".");
+    if (n >= 2 && n != 3) bank.add("s");
+    if (last) bank.add(".");
     plain(b, b.copy(bank.since(0)));
 }
 void help(UiStoreBuilder& b, const GuildOnboardingPrompt& prompt) noexcept {
@@ -164,8 +169,7 @@ void help(UiStoreBuilder& b, const GuildOnboardingPrompt& prompt) noexcept {
     Received roles{}, channels{};
     for (u32 o = prompt.first_option; o < static_cast<u32>(prompt.first_option) + prompt.option_count; ++o) {
         const auto& option = p.onboarding.options[o];
-        if (!option.selected || !option.picked)
-            continue;
+        if (!option.selected || !option.picked) continue;
         for (u32 g = 0; g < option.role_count; ++g)
             if (const auto* role =
                     chat_state_store_find_role(s, p.guild_id, p.onboarding.grants[option.first_role + g]))
@@ -182,12 +186,9 @@ void help(UiStoreBuilder& b, const GuildOnboardingPrompt& prompt) noexcept {
     }
     b.open(UiStoreKind::flow).gap = 4;
     plain(b, utf8_literal("You received"));
-    if (channels.count)
-        received(b, channels, '#', utf8_literal("channel"), !roles.count);
-    if (channels.count && roles.count)
-        plain(b, utf8_literal(", and"));
-    if (roles.count)
-        received(b, roles, '@', utf8_literal("role"), true);
+    if (channels.count) received(b, channels, '#', utf8_literal("channel"), !roles.count);
+    if (channels.count && roles.count) plain(b, utf8_literal(", and"));
+    if (roles.count) received(b, roles, '@', utf8_literal("role"), true);
     b.close();
 }
 
@@ -207,21 +208,18 @@ void tile(UiStoreBuilder& b, u32 index, float height, bool can_be_new) noexcept 
     b.row(12);
     if (option.emoji_id)
         b.picture(add_media({media_asset_custom_emoji(option.emoji_id, option.emoji_animated)}), 22, 4);
-    else if (option.emoji.bytes)
-        b.text(guild_onboarding_text(model, option.emoji));
+    else if (option.emoji.bytes) b.text(guild_onboarding_text(model, option.emoji));
     auto& text = b.open(UiStoreKind::column);
     text.flags = ui_store_flex;
     text.gap = 4;
     b.text(guild_onboarding_text(model, option.title), UiStoreType::body, UiStoreInk::strong);
-    if (description.bytes)
-        b.text(description, UiStoreType::small, UiStoreInk::normal);
+    if (description.bytes) b.text(description, UiStoreType::small, UiStoreInk::normal);
     b.close();
     b.close();
     if (option.selected) {
         auto& disc = corner(b.leaf(UiStoreKind::swatch), 10);
         disc.rw = disc.rh = 20;
         disc.variant = 2;
-        // The badge names its tile: it grows in as the tile turns chosen.
         disc.value = action_option + index;
         corner(b.icon(UiIcon::check, 10, UiStoreInk::on_brand), 5).value = action_option + index;
     } else if (can_be_new && !option.seen) {
@@ -237,12 +235,10 @@ void question(UiStoreBuilder& b, u32 index, u32 columns) noexcept {
     const auto& prompt = model.prompts[index];
     auto& card = b.open(UiStoreKind::card);
     card.pad_x = card.pad_y = card.gap = 16;
-    if (!prompt.seen)
-        new_badge(b);
+    if (!prompt.seen) new_badge(b);
     b.row(4).flags = 0;
     b.text(guild_onboarding_text(model, prompt.title), UiStoreType::body_bold, UiStoreInk::strong, ui_store_wrap);
-    if (prompt.required)
-        b.text("*", UiStoreType::body_bold, UiStoreInk::critical);
+    if (prompt.required) b.text("*", UiStoreType::body_bold, UiStoreInk::critical);
     b.close();
     bool described = false;
     for (u32 o = 0; o < prompt.option_count; ++o)
@@ -252,10 +248,8 @@ void question(UiStoreBuilder& b, u32 index, u32 columns) noexcept {
     for (u32 o = 0; o < prompt.option_count; o += columns) {
         b.row(8).flags = 0;
         for (u32 k = o; k < o + columns; ++k)
-            if (k < prompt.option_count)
-                tile(b, prompt.first_option + k, height, prompt.seen);
-            else
-                b.spacer(0, 0, true);
+            if (k < prompt.option_count) tile(b, prompt.first_option + k, height, prompt.seen);
+            else b.spacer(0, 0, true);
         b.close();
     }
     b.close();
@@ -268,8 +262,7 @@ void heading(UiStoreBuilder& b, u32 count, Utf8View noun) noexcept {
     char text[48];
     TextBank bank{text, sizeof(text), 0};
     bank.add(noun);
-    if (count != 1)
-        bank.add("s");
+    if (count != 1) bank.add("s");
     b.text(b.copy(bank.since(0)), UiStoreType::body_bold, UiStoreInk::strong, ui_store_wrap);
 }
 
@@ -283,7 +276,7 @@ void profile(UiStoreBuilder& b) noexcept {
     const auto& model = p.onboarding;
     b.open(UiStoreKind::column).gap = 4;
     b.text("My Profile", UiStoreType::body_bold, UiStoreInk::strong);
-    b.text("This is how you\xE2\x80\x99ll look to others!", UiStoreType::small, UiStoreInk::subtle);
+    b.text("Other members see you like this.", UiStoreType::small, UiStoreInk::subtle);
     b.spacer(0, 12);
     b.open(UiStoreKind::card).pad_x = 16;
     b.node().pad_y = 16;
@@ -294,15 +287,13 @@ void profile(UiStoreBuilder& b) noexcept {
     b.spacer(0, 16);
     const auto* member = guild_member_store_find(ui.guild_member_store, p.guild_id, s.self_user_id);
     Utf8View nick = member ? guild_member_store_nickname(*member) : Utf8View{};
-    if (!nick.bytes && self)
-        nick = user_store_name(ui.user_store, *self);
+    if (!nick.bytes && self) nick = user_store_name(ui.user_store, *self);
     b.text(nick.bytes ? b.copy(nick) : utf8_literal("You"), UiStoreType::heading, UiStoreInk::strong);
     u64 ids[48];
     u32 held = minimum(chat_state_store_self_role_ids(s, p.guild_id, {ids, 16}), 16u);
     const auto grants = [&](const GuildOnboardingOption& o, u64 role) noexcept {
         for (u32 g = 0; g < o.role_count; ++g)
-            if (model.grants[o.first_role + g] == role)
-                return true;
+            if (model.grants[o.first_role + g] == role) return true;
         return false;
     };
     for (u32 i = 0; i < model.option_count; ++i) {
@@ -310,16 +301,14 @@ void profile(UiStoreBuilder& b) noexcept {
         for (u32 g = 0; g < option.role_count; ++g) {
             const u64 role = model.grants[option.first_role + g];
             u32 at = 0;
-            while (at < held && ids[at] != role)
-                ++at;
+            while (at < held && ids[at] != role) ++at;
             if (option.selected && option.picked && at == held && held < 48) {
                 ids[held++] = role;
             } else if (!option.selected && p.chosen[i] && at < held) {
                 bool kept = false;
                 for (u32 o = 0; o < model.option_count && !kept; ++o)
                     kept = model.options[o].selected && grants(model.options[o], role);
-                if (!kept)
-                    ids[at] = ids[--held];
+                if (!kept) ids[at] = ids[--held];
             }
         }
     }
@@ -327,11 +316,9 @@ void profile(UiStoreBuilder& b) noexcept {
     u32 count = 0;
     for (u32 i = 0; i < held; ++i) {
         const auto* role = chat_state_store_find_role(s, p.guild_id, ids[i]);
-        if (!role)
-            continue;
+        if (!role) continue;
         u32 at = count++;
-        for (; at && roles[at - 1]->position < role->position; --at)
-            roles[at] = roles[at - 1];
+        for (; at && roles[at - 1]->position < role->position; --at) roles[at] = roles[at - 1];
         roles[at] = role;
     }
     if (count) {
@@ -347,7 +334,6 @@ void profile(UiStoreBuilder& b) noexcept {
             pill.pad_x = 8;
             pill.pad_y = 4;
             b.row(4);
-            // A role without a colour shows the muted grey dot.
             auto& dot = b.leaf(UiStoreKind::swatch);
             dot.rw = dot.rh = 8;
             dot.variant = roles[i]->color ? 0 : 6;
@@ -371,11 +357,11 @@ void empty(UiStoreBuilder& b) noexcept {
     disc.icon = static_cast<u8>(UiIcon::shield_check);
     disc.flags = ui_store_center;
     b.spacer(0, 12);
-    b.text("There are no customization options yet.", UiStoreType::body_bold, UiStoreInk::strong,
+    b.text("Nothing to customize here yet.", UiStoreType::body_bold, UiStoreInk::strong,
            ui_store_center | ui_store_wrap);
     auto& line = b.row(4);
     line.flags = ui_store_center | ui_store_justify;
-    b.text("You can add and remove channels from", UiStoreType::label, UiStoreInk::normal, ui_store_wrap);
+    b.text("Add or remove channels in", UiStoreType::label, UiStoreInk::normal, ui_store_wrap);
     b.button("Browse Channels", UiStoreButton::link, action_browse);
     b.text(".", UiStoreType::label, UiStoreInk::normal);
     b.close();
@@ -393,11 +379,9 @@ void customize(UiStoreBuilder& b) noexcept {
     // asked after joining, then those of onboarding.
     u16 fresh[kGuildOnboardingPromptMaximum], others[kGuildOnboardingPromptMaximum];
     u32 fresh_count = 0, other_count = 0, unseen = 0;
-    // One pass fills both lists: each keeps the order of the prompts, so a second walk would add nothing.
     for (u32 i = 0; i < model.prompt_count; ++i) {
         const auto& prompt = model.prompts[i];
-        if (prompt.disabled || !prompt.option_count)
-            continue;
+        if (prompt.disabled || !prompt.option_count) continue;
         u32 answers = 0;
         for (u32 o = 0; o < prompt.option_count; ++o)
             answers += !model.options[prompt.first_option + o].seen;
@@ -418,8 +402,8 @@ void customize(UiStoreBuilder& b) noexcept {
     }
     // Two answers to a line, three from a 1672 DIP window, four from 2000; My Profile beside from 1344.
     const float window = window_width();
-    const u32 columns = window >= 2000 ? 4 : window >= 1672 ? 3 : 2;
-    const bool side = window >= 1344;
+    const u32 columns = phone() ? 1 : window >= 2000 ? 4 : window >= 1672 ? 3 : 2;
+    const bool side = !phone() && window >= 1344;
     if (side) {
         auto& split = b.open(UiStoreKind::split);
         split.gap = 32;
@@ -428,8 +412,7 @@ void customize(UiStoreBuilder& b) noexcept {
     b.open(UiStoreKind::column).gap = 16;
     if (fresh_count) {
         heading(b, unseen, utf8_literal("New Option"));
-        for (u32 i = 0; i < fresh_count; ++i)
-            question(b, fresh[i], columns);
+        for (u32 i = 0; i < fresh_count; ++i) question(b, fresh[i], columns);
         b.spacer(0, 16);
         b.leaf(UiStoreKind::rule);
         b.spacer(0, 16);
@@ -437,11 +420,10 @@ void customize(UiStoreBuilder& b) noexcept {
     if (other_count) {
         b.open(UiStoreKind::column);
         heading(b, other_count, utf8_literal("Customization Question"));
-        b.text("Answer questions to get access to more channels and roles.", UiStoreType::small, UiStoreInk::subtle,
+        b.text("Your answers give you channels and roles.", UiStoreType::small, UiStoreInk::subtle,
                ui_store_wrap);
         b.close();
-        for (u32 i = 0; i < other_count; ++i)
-            question(b, others[i], columns);
+        for (u32 i = 0; i < other_count; ++i) question(b, others[i], columns);
     }
     b.close();
     if (side) {
@@ -471,24 +453,12 @@ Utf8View active(UiStoreBuilder& b, u64 id) noexcept {
         {~0ull, 31536000, utf8_literal(" years")}};
     for (const auto& step : kSteps)
         if (seconds < step.below) {
-            if (step.unit)
-                bank.number((seconds + step.unit / 2) / step.unit);
+            if (step.unit) bank.number((seconds + step.unit / 2) / step.unit);
             bank.add(step.words);
             break;
         }
     bank.add(" ago");
     return b.copy(bank.since(0));
-}
-
-UiIcon channel_icon(u8 type) noexcept {
-    switch (type) {
-    case 2: return UiIcon::speaker;
-    case 5: return UiIcon::megaphone;
-    case 13: return UiIcon::podcast;
-    case 15: return UiIcon::message_text;
-    case 16: return UiIcon::image;
-    default: return UiIcon::channel;
-    }
 }
 
 // Browse Channels: the introduction until closed, Create for a member who manages channels, then each category's name
@@ -506,12 +476,12 @@ void browse(UiStoreBuilder& b) noexcept {
         auto& text = b.open(UiStoreKind::column);
         text.flags = ui_store_flex;
         text.gap = 8;
-        b.text("Choose Your Channels", UiStoreType::heading, UiStoreInk::strong, ui_store_wrap);
-        b.text("Customize what\xE2\x80\x99s on your channel list, so you see just the stuff you care about.",
+        b.text("Browse Channels", UiStoreType::heading, UiStoreInk::strong, ui_store_wrap);
+        b.text("Pick the channels you see in your channel list.",
                UiStoreType::body, UiStoreInk::normal, ui_store_wrap);
         b.open(UiStoreKind::flow).gap = 4;
         b.text("Tip:", UiStoreType::body_bold, UiStoreInk::normal);
-        b.text("Channels with mentions will always appear on your channel list, even if you hide them.",
+        b.text("A channel with a mention stays in your list even when hidden.",
                UiStoreType::body, UiStoreInk::normal, ui_store_wrap);
         b.close();
         b.close();
@@ -529,11 +499,9 @@ void browse(UiStoreBuilder& b) noexcept {
     bool group = false;
     for (u32 i = 0; i < p.row_count; ++i) {
         const auto* c = chat_state_store_find_channel(s, p.rows[i]);
-        if (!c)
-            continue;
+        if (!c) continue;
         if (c->type == 4) {
-            if (group)
-                b.close();
+            if (group) b.close();
             group = false;
             auto& header = b.row(12);
             header.pad_y = 8;
@@ -558,7 +526,7 @@ void browse(UiStoreBuilder& b) noexcept {
         auto& line = b.open(UiStoreKind::card);
         line.variant = static_cast<u8>(UiStoreCard::row);
         line.pad_x = 12;
-        line.pad_y = 6;
+        line.pad_y = phone() ? 12 : 6;
         line.flags = last ? 0 : ui_store_hairline;
         line.action = action_channel + i;
         if (locked) {
@@ -566,7 +534,7 @@ void browse(UiStoreBuilder& b) noexcept {
             line.text2 = utf8_literal("You must unfollow this category to add or remove specific channels.");
         }
         b.row(8);
-        b.icon(channel_icon(c->type), 20);
+        b.icon(ui_channel_icon(c->type), phone() ? 24 : 20);
         auto& info = b.open(UiStoreKind::column);
         info.flags = ui_store_flex;
         info.gap = 2;
@@ -577,34 +545,46 @@ void browse(UiStoreBuilder& b) noexcept {
             b.text(active(b, c->last_message_id ? c->last_message_id : c->id), UiStoreType::small,
                    UiStoreInk::subtle);
         b.close();
-        auto& view = b.button(voice ? utf8_literal("Join") : c->type == 15 || c->type == 16 ? utf8_literal("Open")
-                                                                                            : utf8_literal("View"),
-                              UiStoreButton::secondary, action_view + i);
-        view.aux = static_cast<u16>(action_channel + i);
+        if (!phone()) {
+            auto& view = b.button(voice                             ? utf8_literal("Join")
+                                  : c->type == 15 || c->type == 16 ? utf8_literal("Open")
+                                                                   : utf8_literal("View"),
+                                  UiStoreButton::secondary, action_view + i);
+            view.aux = static_cast<u16>(action_channel + i);
+        }
         auto& box = b.leaf(UiStoreKind::check);
         box.value = c->opted_in || locked;
-        if (locked)
-            box.flags = ui_store_disabled;
+        if (locked) box.flags = ui_store_disabled;
         b.close();
         b.close();
     }
-    if (group)
-        b.close();
+    if (group) b.close();
     b.close();
 }
 
 // The official client lays the page out by the window's width (window_width), not by the column's.
 void build(UiStoreBuilder& b, float) noexcept {
-    if (!g_app.account_ui)
-        return;
+    if (!g_app.account_ui) return;
     auto& p = *page;
     p.media_count = 0;
-    p.state_seen = page_state();
-    p.users_revision = g_app.account_ui->user_store.revision;
+    guild_content_page_drawn(p);
     const u32 channels = list_channels();
-    b.node().gap = 32;
-    if (!p.browse_only) {
-        // The tabs over a line; Browse Channels counts the channels it lists.
+    b.node().gap = phone() ? 16 : 32;
+    if (!p.browse_only && phone()) {
+        static constexpr Utf8View kSegments[]{utf8_literal("Customize"), utf8_literal("All Channels")};
+        auto& track = b.open(UiStoreKind::row);
+        track.variant = 1;
+        track.rw = maximum(0.f, window_width() - 2 * kPagePadding);
+        track.pad_x = track.pad_y = 4;
+        for (u32 i = 0; i < 2; ++i) {
+            auto& segment = b.leaf(UiStoreKind::segment);
+            segment.text = kSegments[i];
+            segment.action = action_customize + i;
+            segment.group = 1;
+            segment.flags = p.browse == (i != 0) ? ui_store_selected : 0;
+        }
+        b.close();
+    } else if (!p.browse_only) {
         b.open(UiStoreKind::column);
         b.row(24).flags = 0;
         static constexpr Utf8View kTabs[]{utf8_literal("Customize"), utf8_literal("Browse Channels")};
@@ -615,17 +595,14 @@ void build(UiStoreBuilder& b, float) noexcept {
             tab.group = 1;
             tab.variant = 2;
             tab.flags = p.browse == (i != 0) ? ui_store_selected : 0;
-            if (i)
-                tab.text2 = b.number(channels);
+            if (i) tab.text2 = b.number(channels);
         }
         b.close();
         b.leaf(UiStoreKind::rule);
         b.close();
     }
-    if (p.browse)
-        browse(b);
-    else
-        customize(b);
+    if (p.browse) browse(b);
+    else customize(b);
 }
 
 inline void request() noexcept {
@@ -638,20 +615,16 @@ inline void request() noexcept {
 void save() noexcept {
     auto& p = *page;
     p.save_at = 0;
-    if (p.phase != Phase::ready || p.onboarding.truncated || !ensure_background())
-        return;
+    if (p.phase != Phase::ready || p.onboarding.truncated || !ensure_background()) return;
     auto& b = *background;
     const u32 bytes = guild_onboarding_write_responses(p.onboarding, clock_unix_milliseconds(),
                                                        {b.update_body, sizeof(b.update_body)}, true);
-    if (!bytes)
-        return;
+    if (!bytes) return;
     b.update_bytes = bytes;
     b.update_guild = p.guild_id;
     enqueue(GuildCommunityOperation::onboarding_update, p.guild_id);
-    for (u32 i = 0; i < p.onboarding.prompt_count; ++i)
-        p.onboarding.prompts[i].seen = true;
-    for (u32 i = 0; i < p.onboarding.option_count; ++i)
-        p.onboarding.options[i].seen = true;
+    for (u32 i = 0; i < p.onboarding.prompt_count; ++i) p.onboarding.prompts[i].seen = true;
+    for (u32 i = 0; i < p.onboarding.option_count; ++i) p.onboarding.options[i].seen = true;
 }
 
 // The official client keeps the only answer of a required question.
@@ -660,13 +633,11 @@ void pick(u32 option) noexcept {
     for (u32 i = 0; i < p.onboarding.prompt_count; ++i) {
         const auto& prompt = p.onboarding.prompts[i];
         const u32 first = prompt.first_option;
-        if (option < first || option >= first + prompt.option_count)
-            continue;
+        if (option < first || option >= first + prompt.option_count) continue;
         u32 answers = 0;
         for (u32 o = first; o < first + prompt.option_count; ++o)
             answers += p.onboarding.options[o].selected;
-        if (prompt.required && answers == 1 && p.onboarding.options[option].selected)
-            return;
+        if (prompt.required && answers == 1 && p.onboarding.options[option].selected) return;
         guild_onboarding_toggle(&p.onboarding, i, option - first);
         p.save_at = deadline_after(clock_monotonic_milliseconds(), kSaveDelayMs);
         return;
@@ -675,12 +646,9 @@ void pick(u32 option) noexcept {
 
 // A row's View: a voice channel joins, a forum opens its posts, any other channel shows.
 void view(const ChannelRecord& c) noexcept {
-    if (c.type == 2 || c.type == 13)
-        application_voice_join(c.guild_id, c.id);
-    else if (c.type == 15 || c.type == 16)
-        application_thread_browser_open(c.id);
-    else
-        application_navigate_known_message(c.id, 0);
+    if (c.type == 2 || c.type == 13) application_voice_join(c.guild_id, c.id);
+    else if (c.type == 15 || c.type == 16) application_thread_browser_open(c.id);
+    else application_navigate_known_message(c.id, 0);
 }
 
 // Following a channel of a collapsed category opens the category, as the official client does.
@@ -704,8 +672,7 @@ void activate(u32 action, const UiRect&) noexcept {
                         ? chat_state_store_find_channel(state(), p.rows[action & 0xFFF])
                         : nullptr;
     if (action == action_customize || action == action_browse) {
-        if (action == action_browse && !p.browse)
-            save();
+        if (action == action_browse && !p.browse) save();
         p.browse = action == action_browse;
     } else if (action == action_dismiss) {
         nux_closed = true;
@@ -726,58 +693,39 @@ const UiSettingsAvatarMedia* media(u32 slot) noexcept {
     return slot && slot <= page->media_count ? &page->media[slot - 1] : nullptr;
 }
 
-// Roles (GUILD_MEMBER_UPDATE), follows, channels and names change what the page shows. Another account or server
-// closes it.
-bool stale() noexcept {
-    auto& p = *page;
-    const auto* g = guild(p.guild_id);
-    if (!g || g->unavailable || !application_account_available() ||
-        p.account_scope != g_app.plugin_account_scope_serial || p.profile_id != g_app.account.status.profile_id ||
-        state().home_selected || state().selected_guild_id != p.guild_id) {
-        application_content_page_close();
-        return false;
-    }
-    return page_state() != p.state_seen || g_app.account_ui->user_store.revision != p.users_revision;
-}
+bool stale() noexcept { return guild_content_page_stale(*page); }
 
-// The official client's page has no maximum width and 32 DIPs of padding.
-constexpr ContentPageOwner kRolesPage{kNavigationChannelsRolesRowId, build, activate, media, stale, 1e9f, 32};
-} // namespace
+// The official client's page has no maximum width.
+constexpr ContentPageOwner kRolesPage{kNavigationChannelsRolesRowId, build, activate, media, stale, 1e9f, kPagePadding};
+}
 
 namespace community_detail {
-u64 channels_roles_save_at() noexcept {
-    return page ? page->save_at : 0;
-}
+u64 channels_roles_save_at() noexcept { return page ? page->save_at : 0; }
 // A due save, and the save when the page goes while Customize shows (the official client's unmount).
 void channels_roles_tick(u64 now) noexcept {
-    if (!page)
-        return;
+    if (!page) return;
     auto& p = *page;
     if (p.shown && application_content_page() != &kRolesPage) {
         p.shown = false;
-        if (!p.browse || p.save_at)
-            save();
+        if (!p.browse || p.save_at) save();
     } else if (p.save_at && now >= p.save_at) {
         save();
     }
 }
 void channels_roles_response(u64 guild_id, bool ok, Utf8View body) noexcept {
-    if (!page || page->guild_id != guild_id || page->phase != Phase::loading)
-        return;
+    if (!page || page->guild_id != guild_id || page->phase != Phase::loading) return;
     auto& p = *page;
     p.phase = ok && guild_onboarding_decode(body, json_scratch(), &p.onboarding) ? Phase::ready : Phase::failed;
-    for (u32 i = 0; i < p.onboarding.option_count; ++i)
-        p.chosen[i] = p.onboarding.options[i].selected;
+    for (u32 i = 0; i < p.onboarding.option_count; ++i) p.chosen[i] = p.onboarding.options[i].selected;
     application_content_page_invalidate();
 }
 void channels_roles_release() noexcept {
-    if (application_content_page() == &kRolesPage)
-        application_content_page_close();
+    if (application_content_page() == &kRolesPage) application_content_page_close();
     owner_release(page);
     reset_value(&remembered);
     nux_closed = false;
 }
-} // namespace community_detail
+}
 
 bool application_guild_channels_roles_open(u64 guild_id) noexcept {
     const auto* g = guild(guild_id);
@@ -792,31 +740,26 @@ bool application_guild_channels_roles_open(u64 guild_id) noexcept {
     if (state().home_selected || state().selected_guild_id != guild_id)
         return select_content_guild(guild_id);
     auto& p = *page;
-    if (application_content_page() == &kRolesPage && p.guild_id == guild_id)
-        return true;
-    if (p.save_at)
-        save();
+    if (application_content_page() == &kRolesPage && p.guild_id == guild_id) return true;
+    if (p.save_at) save();
     p.guild_id = guild_id;
     p.account_scope = g_app.plugin_account_scope_serial;
     p.profile_id = g_app.account.status.profile_id;
     p.browse = p.browse_only = !(g->upload_features & guild_record_onboarding_prompts);
     p.phase = Phase::ready;
     p.shown = true;
-    if (!p.browse_only)
-        request();
+    if (!p.browse_only) request();
     return application_content_page_open(&kRolesPage);
 }
 
 bool application_guild_channels_roles_remembered(u64 guild_id) noexcept {
     for (const u64 id : remembered)
-        if (id == guild_id)
-            return true;
+        if (id == guild_id) return true;
     return false;
 }
 
 void application_guild_channels_roles_forget(u64 guild_id) noexcept {
     for (u64& id : remembered)
-        if (id == guild_id)
-            id = 0;
+        if (id == guild_id) id = 0;
 }
-} // namespace maicord::app_detail
+}

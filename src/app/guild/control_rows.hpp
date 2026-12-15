@@ -18,13 +18,11 @@ __declspec(noinline) inline UiSettingsControl& control_row_add(const ControlRows
                                                                bool enabled, bool checked,
                                                                const UiSettingsControlPresentation& shown) noexcept {
     static UiSettingsControl overflow;
-    if (*rows.count >= rows.capacity)
-        return overflow;
+    if (*rows.count >= rows.capacity) return overflow;
     const u32 index = (*rows.count)++;
     rows.presentation[index] = shown;
-    if (rows.avatar_media)
-        reset_value(&rows.avatar_media[index]);
+    if (rows.avatar_media) reset_value(&rows.avatar_media[index]);
     rows.controls[index] = {id, label, description, kind, enabled, checked, {}, 0, {}, nullptr};
     return rows.controls[index];
 }
-} // namespace maicord::app_detail
+}

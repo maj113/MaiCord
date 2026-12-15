@@ -9,4 +9,4 @@ namespace maicord {
 // session_id is the Gateway session a guild_join names (empty omits it).
 RestClientSubmitResult account_guild_community_submit(RestClient*, const GuildCommunityRequest*,
                                                       u64 request_id, Utf8View session_id = {}) noexcept;
-} // namespace maicord
+}

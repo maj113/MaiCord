@@ -16,15 +16,11 @@ Utf8View invite_code(const GuildAdminInvite& invite) noexcept {
 
 void project_invites(Bank& bank) noexcept {
     auto& p = *owner;
-    if (p.invites_failed)
-        push_load_error("Couldn't load invites");
-    else if (p.failed && p.status.bytes)
-        push_error({}, p.status);
-    else if (!p.invites_loaded)
-        push_loading("Loading invites…");
+    if (p.invites_failed) push_load_error("Couldn't load invites");
+    else if (p.failed && p.status.bytes) push_error({}, p.status);
+    else if (!p.invites_loaded) push_loading("Loading invites…");
     push_count_heading(bank, "Active invites — ", p.invite_count);
-    if (p.invites_loaded && !p.invite_count)
-        push_notice("No active invites.");
+    if (p.invites_loaded && !p.invite_count) push_notice("No active invites.");
     const u64 now = clock_unix_milliseconds();
     const u32 actions = editable() ? 2u : 1u;
     for (u32 i = 0; i < p.invite_count; ++i) {
@@ -51,8 +47,7 @@ void project_invites(Bank& bank) noexcept {
         if (invite.expires_at_ms) {
             bank.add("expires ");
             relative_time(bank, invite.expires_at_ms, now, true);
-        } else
-            bank.add("never expires");
+        } else bank.add("never expires");
         const auto description = bank.since(start);
         push_buttons(kRowBase + i, code, description, true, kInviteActions, actions,
                      {UiSettingsVariant::standard, ui_settings_presentation_compact, kUiSettingsNoDefault});
@@ -83,13 +78,10 @@ bool copy_invite(u32 index) noexcept {
 void activate(const SettingsLayerActivation& activation) noexcept {
     auto& p = *owner;
     const u64 id = activation.value.target.control_id;
-    if (id < kRowBase || id >= kRowBase + p.invite_count)
-        return;
+    if (id < kRowBase || id >= kRowBase + p.invite_count) return;
     const u32 index = static_cast<u32>(id - kRowBase), choice = activation.value.selected_choice;
-    if (choice == kInviteCopy)
-        copy_invite(index);
-    else if (choice == kInviteRevoke && editable() && !busy())
-        confirm_revoke_invite(index);
+    if (choice == kInviteCopy) copy_invite(index);
+    else if (choice == kInviteRevoke && editable() && !busy()) confirm_revoke_invite(index);
 }
 
 bool ensure_data() noexcept {
@@ -100,9 +92,9 @@ void notice_action() noexcept {
     retry_read(owner->invites_requested, owner->invites_failed, Op::invite_list);
 }
 
-} // namespace
+}
 
 const PageOps kInvitesPage{nullptr, project_invites, activate,    nullptr,       nullptr, nullptr,
                            nullptr, nullptr,         ensure_data, notice_action, nullptr};
 
-} // namespace maicord::app_detail::server_settings
+}

@@ -6,7 +6,11 @@
 #include "lifecycle.hpp"
 #include "../account/profile_editor.hpp"
 #include "../chat/report.hpp"
+#if defined(MAICORD_TOUCH_SHELL)
+#include "../account/remote_auth_login.hpp"
+#endif
 #include "../chat/game_profile.hpp"
+#include "../notifications/guild_page.hpp"
 #include "community.hpp"
 #include "hub.hpp"
 #include "../account/custom_status.hpp"
@@ -31,6 +35,10 @@ namespace channel_overview_detail {
 // allow / neutral / deny per permission) and Delete channel.
 constexpr UiPageKey page_key{0x43484F5645525657ull, 1};
 constexpr UiPageKey permissions_key{0x43484F5645525657ull, 2};
+#if defined(MAICORD_TOUCH_SHELL)
+// Discord mobile's Change Category: the Category row's page on the touch shell.
+constexpr UiPageKey category_key{0x43484F5645525657ull, 3};
+#endif
 
 constexpr u32 kControlCapacity = 768;
 constexpr u32 kBankBytes = 48 * 1024;
@@ -38,24 +46,25 @@ constexpr u32 kPopupCapacity = 320;
 
 constexpr u64 kEchoMs = 8'000;
 
-enum class Op : u8 {
-    none,
-    fetch,
-    update,
-    overwrites,
-    remove
-};
-enum class Menu : u8 {
-    none,
-    slowmode,
-    target
-};
+enum class Op : u8 { none, fetch, update, overwrites, remove };
+enum class Menu : u8 { none, slowmode, target };
 struct Overview : SettingsModal {
     ChannelOverviewController controller;
+#if defined(MAICORD_TOUCH_SHELL)
+    UiPage pages[3];
+    UiSettingsPageContent content, permissions_content, category_content;
+#else
     UiPage pages[2];
     UiSettingsPageContent content, permissions_content;
+#endif
     UiSettingsNavEntry nav[6];
     u32 nav_count, nav_revision;
+#if defined(MAICORD_TOUCH_SHELL)
+    // Change Category: the guild's categories in their order (its rows), and the Category row's value.
+    u64 category_ids[kPopupCapacity];
+    u32 category_count;
+    Utf8View category_value;
+#endif
     UiSettingsControl controls[kControlCapacity];
     UiSettingsControlPresentation presentation[kControlCapacity];
     UiSettingsAvatarMedia avatar_media[kControlCapacity];
@@ -66,14 +75,11 @@ struct Overview : SettingsModal {
     BoundedEdit bindings[2];
     u64 lifetime, projected_revision;
     bool permission_observed;
-    // Channel identity and capabilities.
     ChannelOverviewScope identity;
     u8 type;
     bool text, can_overview, can_permissions, can_delete;
-    // Voice, stage and category overview.
     ChannelSettingsDraft base, draft;
     bool loaded, fetch_failed, conflict;
-    // Permission overrides.
     PermissionOverwriteDraft overwrite_base, overwrite_draft;
     u64 selected_target;
     bool overwrite_conflict, overwrite_echo;
@@ -138,7 +144,8 @@ constexpr SettingsLayerHooks kHooks{editor_hook, edited_hook, activate_hook, cho
 bool reconcile() noexcept;
 
 // The modals this host stacks, in the order they take precedence. The last four entries are null for a
-// modal whose requests do not go through this host (Custom Status uses the PRIMARY lane).
+// modal whose requests do not go through this host (Custom Status uses the PRIMARY lane). A null caret_wake
+// means the modal's settings layer's own wake.
 struct HostedModal {
     bool (*active)() noexcept;
     void (*close)(bool restore_focus) noexcept;
@@ -151,28 +158,34 @@ struct HostedModal {
     bool (*owns_response)(u64 request_id) noexcept;
     bool (*response)(const RestClientResponse&, Utf8View) noexcept;
 };
-#define MAICORD_HOSTED_VIEW(name) \
+#define MAICORD_HOSTED_VIEW(name, caret_wake) \
     application_##name##_active, application_##name##_close, application_##name##_release, \
-        application_##name##_synchronize, application_##name##_settings_layer, application_##name##_caret_wake
-#define MAICORD_HOSTED_MODAL(name) \
-    {MAICORD_HOSTED_VIEW(name), application_##name##_next_wake, application_##name##_submit, \
+        application_##name##_synchronize, application_##name##_settings_layer, caret_wake
+#define MAICORD_HOSTED_MODAL(name, caret_wake) \
+    {MAICORD_HOSTED_VIEW(name, caret_wake), application_##name##_next_wake, application_##name##_submit, \
      application_##name##_owns_response, application_##name##_response}
 constexpr HostedModal kModals[] = {
-    MAICORD_HOSTED_MODAL(guild_settings),
-    MAICORD_HOSTED_MODAL(poll_create),
-    MAICORD_HOSTED_MODAL(guild_lifecycle),
-    MAICORD_HOSTED_MODAL(profile_editor),
-    MAICORD_HOSTED_MODAL(guild_community),
-    MAICORD_HOSTED_MODAL(report),
-    {MAICORD_HOSTED_VIEW(custom_status)},
-    {MAICORD_HOSTED_VIEW(plugin_settings)},
-    {MAICORD_HOSTED_VIEW(game_profile)},
-    {MAICORD_HOSTED_VIEW(guild_hub_sharing)},
+    MAICORD_HOSTED_MODAL(guild_settings, nullptr),
+    MAICORD_HOSTED_MODAL(poll_create, nullptr),
+    MAICORD_HOSTED_MODAL(guild_lifecycle, application_guild_lifecycle_caret_wake),
+    MAICORD_HOSTED_MODAL(profile_editor, application_profile_editor_caret_wake),
+    MAICORD_HOSTED_MODAL(guild_community, application_guild_community_caret_wake),
+    MAICORD_HOSTED_MODAL(report, nullptr),
+#if defined(MAICORD_TOUCH_SHELL)
+    MAICORD_HOSTED_MODAL(remote_auth, application_remote_auth_caret_wake),
+#endif
+    {MAICORD_HOSTED_VIEW(custom_status, nullptr)},
+    {MAICORD_HOSTED_VIEW(plugin_settings, nullptr)},
+    {MAICORD_HOSTED_VIEW(game_profile, nullptr)},
+    {MAICORD_HOSTED_VIEW(guild_hub_sharing, nullptr)},
+#if defined(MAICORD_TOUCH_SHELL)
+    {MAICORD_HOSTED_VIEW(guild_notifications, nullptr)},
+#endif
 };
 #undef MAICORD_HOSTED_MODAL
 #undef MAICORD_HOSTED_VIEW
 
 const HostedModal* active_modal() noexcept;
 
-} // namespace channel_overview_detail
-} // namespace maicord::app_detail
+}
+}

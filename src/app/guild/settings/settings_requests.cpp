@@ -39,14 +39,13 @@ constexpr AdminOperations admin_operations() noexcept {
         {Op::audit_page, GuildAdminOperation::audit_log},
     };
     AdminOperations table{};
-    for (const auto& entry : entries)
-        table.of[static_cast<u32>(entry.op)] = entry.operation;
+    for (const auto& entry : entries) table.of[static_cast<u32>(entry.op)] = entry.operation;
     return table;
 }
 constexpr AdminOperations kAdminOperations = admin_operations();
 static_assert(GuildAdminOperation{} == GuildAdminOperation::guild_update);
 
-} // namespace
+}
 
 bool application_guild_settings_submit(u64 now) noexcept {
     if (creation.queued && !creation.request_id && (!creation.retry_at || creation.retry_at <= now) &&
@@ -62,8 +61,7 @@ bool application_guild_settings_submit(u64 now) noexcept {
         request.channel = &patch;
         const u64 id = application_next_request_id();
         const auto submitted = account_module_guild_admin(g_app.account.instance, &request, id);
-        if (submit_busy(submitted, creation.retry_at, now, 50))
-            return false;
+        if (submit_busy(submitted, creation.retry_at, now, 50)) return false;
         creation.queued = false;
         ++creation.revision;
         if (!submitted.ok()) {
@@ -133,10 +131,8 @@ bool application_guild_settings_submit(u64 now) noexcept {
     case Op::sticker_update:
         asset.operation = GuildAssetOperation::sticker_update;
         asset.fields = p.asset_fields;
-        if (p.asset_fields & guild_asset_field_name)
-            asset.name = {p.asset_name, p.asset_name_bytes};
-        if (p.asset_fields & guild_asset_field_tags)
-            asset.tags = {p.asset_tags, p.asset_tags_bytes};
+        if (p.asset_fields & guild_asset_field_name) asset.name = {p.asset_name, p.asset_name_bytes};
+        if (p.asset_fields & guild_asset_field_tags) asset.tags = {p.asset_tags, p.asset_tags_bytes};
         if (p.asset_fields & guild_asset_field_description)
             asset.description = {p.asset_description, p.asset_description_bytes};
         break;
@@ -154,8 +150,7 @@ bool application_guild_settings_submit(u64 now) noexcept {
         break;
     default: assets = false; break;
     }
-    if (assets)
-        valid = valid && guild_asset_request_valid(asset);
+    if (assets) valid = valid && guild_asset_request_valid(asset);
     else if (p.request.op == Op::members_search) {
         // Built from the current filters and page; an unchanged body is not sent.
         moderation_op = true;
@@ -238,17 +233,13 @@ bool application_guild_settings_submit(u64 now) noexcept {
             query.action_type_set = p.audit_filter_action_set;
             request.page = &query;
             break;
-        // The reads and the role create (the default "new role" body) are their operation alone.
         default: break;
         }
     }
     if (!valid) {
         p.request.queued = false;
-        if (p.request.op == Op::server_access)
-            server_access_response(RestClientResponse{}, {});
-        if (p.request.op == Op::role_reorder)
-            p.order_dirty = p.order_current = false;
-        // An image that could not be prepared fails the save visibly.
+        if (p.request.op == Op::server_access) server_access_response(RestClientResponse{}, {});
+        if (p.request.op == Op::role_reorder) p.order_dirty = p.order_current = false;
         if (p.request.op == Op::profile_update || p.request.op == Op::boost_update) {
             p.failed = true;
             p.status = utf8_literal("This image couldn't be prepared.");
@@ -262,30 +253,25 @@ bool application_guild_settings_submit(u64 now) noexcept {
                            : automation_op ? account_module_guild_automation(g_app.account.instance, &automation, id)
                            : community_op  ? account_module_guild_community(g_app.account.instance, &community, id)
                                            : account_module_guild_admin(g_app.account.instance, &request, id);
-    if (submit_busy(submitted, p.retry_at, now, 50))
-        return false;
+    if (submit_busy(submitted, p.retry_at, now, 50)) return false;
     if (!submitted.ok()) {
         p.request.queued = false;
         p.failed = true;
         p.status = utf8_literal("This change couldn't be sent.");
-        if (p.request.op == Op::ban_list)
-            p.bans_failed = true;
+        if (p.request.op == Op::ban_list) p.bans_failed = true;
         if (p.request.op == Op::members_search) {
             guild_member_search_failed(&p.search);
             p.search_retry = false;
         }
-        // The page clears what it was waiting for; the status above stays.
         if (automation_op)
             (p.request.op == Op::apps ? apps_response : automod_response)(RestClientResponse{}, {});
-        if (p.request.op == Op::server_access)
-            server_access_response(RestClientResponse{}, {});
+        if (p.request.op == Op::server_access) server_access_response(RestClientResponse{}, {});
         repaint();
         return false;
     }
     p.request.queued = false;
     p.request_id = id;
-    if (p.request.op == Op::members_search)
-        members_search_sent();
+    if (p.request.op == Op::members_search) members_search_sent();
     g_app.details_request_owner = MessageHistoryRequestOwner::channel_overview;
     g_app.details_request_id = id;
     repaint();
@@ -297,15 +283,12 @@ bool application_guild_settings_owns_response(u64 request_id) noexcept {
 }
 
 bool application_guild_settings_response(const RestClientResponse& response, Utf8View body) noexcept {
-    if (!application_guild_settings_owns_response(response.request_id))
-        return false;
+    if (!application_guild_settings_owns_response(response.request_id)) return false;
     if (creation.request_id == response.request_id) {
         creation.request_id = 0;
         ++creation.revision;
-        if (response.succeeded())
-            creation.done = true;
-        else
-            creation.status = failure_text(response);
+        if (response.succeeded()) creation.done = true;
+        else creation.status = failure_text(response);
         application_text_form_synchronize();
         return true;
     }
@@ -313,8 +296,7 @@ bool application_guild_settings_response(const RestClientResponse& response, Utf
     p.request_id = 0;
     const Op op = p.request.op;
     const bool ok = response.succeeded();
-    if (!p.scene.active || !scope_current())
-        return true;
+    if (!p.scene.active || !scope_current()) return true;
     if (op == Op::members_search) {
         members_search_response(response, body, clock_monotonic_milliseconds());
         repaint();
@@ -338,29 +320,21 @@ bool application_guild_settings_response(const RestClientResponse& response, Utf
         p.status = failure_text(response, body);
     }
     if (op == Op::apps || op == Op::automod || op == Op::server_access) {
-        if (op == Op::server_access)
-            server_access_response(response, body);
-        else
-            (op == Op::apps ? apps_response : automod_response)(response, body);
+        if (op == Op::server_access) server_access_response(response, body);
+        else (op == Op::apps ? apps_response : automod_response)(response, body);
         repaint();
         return true;
     }
     if (!ok) {
-        if (op == Op::tag_update || op == Op::tag_adopt)
-            tag_failed(response, body);
-        if (op == Op::ban_list)
-            p.bans_failed = true;
+        if (op == Op::tag_update || op == Op::tag_adopt) tag_failed(response, body);
+        if (op == Op::ban_list) p.bans_failed = true;
         p.invites_failed = p.invites_failed || op == Op::invite_list;
         p.audit_failed = p.audit_failed || (op == Op::audit_page && !p.audit_count);
         p.stickers_failed = p.stickers_failed || op == Op::sticker_list;
-        if (op == Op::widget_get)
-            engagement_widget_loaded(nullptr);
-        if (op == Op::top_games)
-            top_games_loaded(false, body);
-        if (op == Op::profile_get)
-            server_profile_loaded(nullptr);
-        if (op == Op::vanity_get)
-            boost_vanity_loaded(nullptr);
+        if (op == Op::widget_get) engagement_widget_loaded(nullptr);
+        if (op == Op::top_games) top_games_loaded(false, body);
+        if (op == Op::profile_get) server_profile_loaded(nullptr);
+        if (op == Op::vanity_get) boost_vanity_loaded(nullptr);
         if (op == Op::vanity_update || op == Op::boost_update)
             boost_saved(op, false, body, clock_monotonic_milliseconds());
         if (op == Op::engagement_update || op == Op::widget_update) {
@@ -374,19 +348,15 @@ bool application_guild_settings_response(const RestClientResponse& response, Utf
                 p.status = status;
             }
         }
-        if (op == Op::sticker_list)
-            p.stickers_loaded = true;
-        if (op == Op::emoji_create || op == Op::sticker_create)
-            release_picked(&p.upload);
+        if (op == Op::sticker_list) p.stickers_loaded = true;
+        if (op == Op::emoji_create || op == Op::sticker_create) release_picked(&p.upload);
         repaint();
         return true;
     }
     const u64 now = clock_monotonic_milliseconds();
-    // A multi-part save continues with its next pending part.
     const auto continue_save = [&]() noexcept {
         const Op next = next_save_op();
-        if (next != Op::none && next != op)
-            queue(next, next == Op::role_icon ? p.editing_role : 0);
+        if (next != Op::none && next != op) queue(next, next == Op::role_icon ? p.editing_role : 0);
     };
     switch (op) {
     case Op::profile_update:
@@ -460,8 +430,7 @@ bool application_guild_settings_response(const RestClientResponse& response, Utf
     case Op::sticker_update:
     case Op::sticker_delete:
         release_picked(&p.upload);
-        if (p.page == Page::stickers)
-            queue(Op::sticker_list);
+        if (p.page == Page::stickers) queue(Op::sticker_list);
         break;
     case Op::guild_delete:
         application_text_form_cancel_owner(form_valid);
@@ -490,8 +459,7 @@ bool application_guild_settings_response(const RestClientResponse& response, Utf
         continue_save();
         break;
     case Op::role_delete:
-        if (p.editing_role == p.request.target)
-            p.editing_role = 0;
+        if (p.editing_role == p.request.target) p.editing_role = 0;
         break;
     case Op::role_reorder:
         // The gateway republishes positions; keep the draft order until then.
@@ -511,15 +479,12 @@ bool application_guild_settings_response(const RestClientResponse& response, Utf
         const bool stored =
             decoded.ok() && guild_ban_store_append_page(&p.bans, p.guild_id, {rows, decoded.count},
                                                         decoded.count < kBanPage);
-        if (bank)
-            pages_release(bank);
+        if (bank) pages_release(bank);
         if (!stored) {
             p.bans_failed = true;
             p.status = utf8_literal("The ban list couldn't be read.");
-        } else if (!p.bans.complete && p.bans.count < kBanCapacity)
-            queue(Op::ban_list);
-        else
-            p.bans.complete = true;
+        } else if (!p.bans.complete && p.bans.count < kBanCapacity) queue(Op::ban_list);
+        else p.bans.complete = true;
         break;
     }
     case Op::ban_remove:
@@ -537,8 +502,7 @@ bool application_guild_settings_response(const RestClientResponse& response, Utf
         auto* index = commit_pages<u32>(SIZE_T{units} * sizeof(u32));
         const auto decoded = index ? guild_admin_decode_invites(body, {index, units}, {p.invites, kInviteCapacity})
                                    : GuildAdminResult{0, 0, GuildAdminError::capacity};
-        if (index)
-            pages_release(index);
+        if (index) pages_release(index);
         p.invite_count = decoded.ok() ? decoded.count : 0;
         p.invites_loaded = true;
         if (!decoded.ok()) {
@@ -574,16 +538,14 @@ bool application_guild_settings_response(const RestClientResponse& response, Utf
         p.audit_complete = page.entry_count < kAuditPage || p.audit_count >= kAuditCapacity;
         break;
     }
-    default:
-        break;
+    default: break;
     }
     repaint();
     return true;
 }
 
 void application_guild_settings_gateway(const GatewayClientEvent& event, const Utf8View& body) noexcept {
-    if (!owner || event.kind != GatewayClientEventKind::dispatch)
-        return;
+    if (!owner || event.kind != GatewayClientEventKind::dispatch) return;
     if (event.dispatch_kind == GatewayClientDispatchKind::guild_bulk_ban_update) {
         GuildBulkBanUpdate update{};
         if (guild_bulk_ban_update_decode(body, {owner->scratch, kScratchUnits}, &update))
@@ -591,20 +553,15 @@ void application_guild_settings_gateway(const GatewayClientEvent& event, const U
         return;
     }
     if (event.dispatch_kind == GatewayClientDispatchKind::guild_stickers_update) {
-        // Refetch when the list is on screen; otherwise on the next visit.
-        if (event.member_list.guild_id != owner->guild_id || !owner->scene.active)
-            return;
+        if (event.member_list.guild_id != owner->guild_id || !owner->scene.active) return;
         owner->stickers_requested = false;
-        if (owner->page == Page::stickers && !owner->request.queued)
-            ensure_page_data();
+        if (owner->page == Page::stickers && !owner->request.queued) ensure_page_data();
         return;
     }
     if (event.dispatch_kind >= GatewayClientDispatchKind::automod_rule_create &&
         event.dispatch_kind <= GatewayClientDispatchKind::command_permissions_update) {
-        if (event.dispatch_kind <= GatewayClientDispatchKind::automod_rule_delete)
-            automod_gateway(body);
-        else
-            apps_gateway(event, body);
+        if (event.dispatch_kind <= GatewayClientDispatchKind::automod_rule_delete) automod_gateway(body);
+        else apps_gateway(event, body);
         return;
     }
     if (event.dispatch_kind != GatewayClientDispatchKind::guild_ban_add &&
@@ -614,26 +571,19 @@ void application_guild_settings_gateway(const GatewayClientEvent& event, const U
     Utf8View name{};
     gateway_client_event_guild_membership(event, {reinterpret_cast<const u8*>(body.data), body.bytes}, &guild, &user,
                                           &name);
-    if (guild != owner->bans.guild_id)
-        return;
+    if (guild != owner->bans.guild_id) return;
     if (event.dispatch_kind == GatewayClientDispatchKind::guild_ban_add)
         guild_ban_store_apply_add(&owner->bans, guild, user, name);
-    else
-        guild_ban_store_apply_remove(&owner->bans, guild, user);
+    else guild_ban_store_apply_remove(&owner->bans, guild, user);
 }
 
 void application_guild_settings_bulk_ban_failed(u64 guild_id) noexcept {
     members_bulk_ban_update({guild_id, 0, 1});
 }
 
-u64 application_guild_settings_caret_wake() noexcept {
-    return application_guild_settings_active() ? settings_layer_next_wake(owner->layer) : 0;
-}
-
 void application_guild_settings_tick(u64 now) noexcept {
     application_guild_settings_test_open();
-    if (!owner)
-        return;
+    if (!owner) return;
     poll_picker();
     // Soundboard lists and edits complete outside this layer.
     if (application_guild_settings_active() && owner->page == Page::soundboard &&
@@ -642,14 +592,12 @@ void application_guild_settings_tick(u64 now) noexcept {
     if (next_form && application_guild_settings_active() && !g_app.text_form && !owner->layer.choice) {
         const u64 kind = next_form, item = next_form_item;
         next_form = next_form_item = 0;
-        if (editable())
-            open_expression_form(kind, item);
+        if (editable()) open_expression_form(kind, item);
     }
     if (application_guild_settings_active()) {
         members_tick(now);
         profile_tick();
-        if (audit_load_visible())
-            repaint();
+        if (audit_load_visible()) repaint();
         settings_layer_tick(&owner->layer, now);
         return;
     }
@@ -665,4 +613,4 @@ HANDLE application_guild_settings_notification() noexcept {
     return owner && owner->picker.runtime && !owner->picker_consumed ? owner->picker.notification : nullptr;
 }
 
-} // namespace maicord::app_detail
+}

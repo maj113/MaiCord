@@ -5,7 +5,7 @@
 namespace maicord {
 struct GatewayClientEvent;
 struct GuildViewRow;
-} // namespace maicord
+}
 
 namespace maicord::app_detail {
 // Observes guild_folders dispatches before the timeline consumes the mailbox.
@@ -45,4 +45,4 @@ void application_guild_folders_saved(bool saved) noexcept;
 // replaces the layout (false for a malformed message).
 u32 application_guild_folders_capture(Slice<u8> group, Slice<u64> expanded, u32* expanded_count) noexcept;
 bool application_guild_folders_restore(ConstSlice<u8> group, ConstSlice<u64> expanded) noexcept;
-} // namespace maicord::app_detail
+}

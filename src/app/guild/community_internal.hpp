@@ -5,6 +5,7 @@
 #include "maicord/core/text_bank.hpp"
 #include "maicord/model/chat/bounded_edit.hpp"
 #include "../account/account_access.hpp"
+#include "../shell/content_page.hpp"
 
 namespace maicord::app_detail {
 namespace community_detail {}
@@ -82,19 +83,15 @@ struct Owner : SettingsDialog {
     u16 guild_generation;
     Utf8View status;
     u64 copied_until;
-    // Rules.
     GuildVerificationForm form;
     GuildVerificationAnswer answers[kGuildVerificationFieldMaximum];
     char form_body[kGuildCommunityMaximumBodyBytes];
     u32 form_body_bytes;
-    // Onboarding.
     GuildOnboarding onboarding;
     u16 flow[kGuildOnboardingPromptMaximum];
     u32 flow_count, step;
-    // Events.
     const ScheduledEvent* listed[kListedEvents];
     u32 listed_count;
-    // Create.
     u32 where, day, time_slot, duration;
     u64 channel_choices[kChannelChoices];
     Utf8View channel_labels[kChannelChoices];
@@ -103,7 +100,6 @@ struct Owner : SettingsDialog {
     char time_labels[kTimeChoices][24];
     Utf8View day_views[kDayChoices], time_views[kTimeChoices], duration_views[kDurationCount];
     u64 created_event_id;
-    // Projection text.
     char banks[2][8192];
     u32 bank_index;
 };
@@ -137,27 +133,48 @@ extern ScheduledEventStore* events;
 extern u32 published_events_revision;
 ChatStateStore& state() noexcept;
 // Changes to roles (GUILD_MEMBER_UPDATE) and to channel follows show again on the Channels & Roles page.
-inline u32 page_state() noexcept {
-    return state().permission_mutations + state().channel_mutations;
-}
+inline u32 page_state() noexcept { return state().permission_mutations + state().channel_mutations; }
 // The Channels & Roles page (channels_roles.cpp): the time its choices save (0: none waiting), the save when due or
 // when the page went, the answer to its GET and the account's teardown.
 u64 channels_roles_save_at() noexcept;
 void channels_roles_tick(u64 now) noexcept;
 void channels_roles_response(u64 guild_id, bool ok, Utf8View body) noexcept;
 void channels_roles_release() noexcept;
+// The Server Guide (guide.cpp): the answer to one of its requests (`channel_id`: a done action's) and the account's
+// teardown.
+void guide_response(GuildCommunityOperation op, u64 guild_id, u64 channel_id, bool ok, Utf8View body) noexcept;
+void guide_release() noexcept;
 // The UI thread's transient JSON scratch (AccountUiRuntime::message_history_page_structurals): every decode here
 // finishes before its caller returns.
 Slice<u32> json_scratch() noexcept;
 bool ensure_background() noexcept;
 bool ensure_events() noexcept;
-void events_changed() noexcept;
 bool upsert_listed(void*, const ScheduledEvent& e) noexcept;
 bool enqueue(GuildCommunityOperation op, u64 guild_id, u64 event_id = 0) noexcept;
 const GuildRecord* guild(u64 id) noexcept;
 bool self_member_known(const GuildRecord& g) noexcept;
 bool rules_gated(const GuildRecord& g) noexcept;
 bool can_manage_events(u64 guild_id) noexcept;
+// The server and account a content page (the Server Guide, Channels & Roles) shows, and what it last drew from.
+struct GuildContentPage {
+    u64 guild_id, account_scope, profile_id;
+    u32 state_seen, users_revision;
+};
+inline void guild_content_page_drawn(GuildContentPage& p) noexcept {
+    p.state_seen = page_state();
+    p.users_revision = g_app.account_ui->user_store.revision;
+}
+// Roles, follows, channels and the people named change what such a page shows. Another account or server closes it.
+inline bool guild_content_page_stale(const GuildContentPage& p) noexcept {
+    const auto* g = guild(p.guild_id);
+    if (!g || g->unavailable || !application_account_available() ||
+        p.account_scope != g_app.plugin_account_scope_serial || p.profile_id != g_app.account.status.profile_id ||
+        state().home_selected || state().selected_guild_id != p.guild_id) {
+        application_content_page_close();
+        return false;
+    }
+    return page_state() != p.state_seen || g_app.account_ui->user_store.revision != p.users_revision;
+}
 
 using Bank = TextBank;
 
@@ -183,5 +200,5 @@ bool repaint() noexcept;
 void build_calendar() noexcept;
 void build_channels() noexcept;
 
-} // namespace community_detail
-} // namespace maicord::app_detail
+}
+}

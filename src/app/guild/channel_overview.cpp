@@ -22,8 +22,7 @@ bool application_channel_overview_open(u64 channel_id) noexcept {
     settings_modal_yield();
     if (!owner) {
         owner = settings_modal_allocate<Overview>(kHooks);
-        if (!owner)
-            return false;
+        if (!owner) return false;
         // User limit labels: "No limit", then the member count.
         Bank text{owner->user_limit_text, sizeof(owner->user_limit_text), 0};
         owner->user_limit_labels[0] = utf8_literal("No limit");
@@ -52,11 +51,9 @@ bool application_channel_overview_open(u64 channel_id) noexcept {
     p.menu = Menu::none;
     p.selected_target = channel->guild_id;
     settings_layer_reset(&p.layer);
-    for (auto& model : p.models)
-        message_composer_release(&model);
+    for (auto& model : p.models) message_composer_release(&model);
     if (p.text) {
-        if (!channel_overview_controller_open(&p.controller, p.identity))
-            return false;
+        if (!channel_overview_controller_open(&p.controller, p.identity)) return false;
         message_composer_initialize(&p.models[0], {p.controller.draft.name, kChannelOverviewNameBytes});
         message_composer_initialize(&p.models[1], {p.controller.draft.topic, kChannelOverviewTopicBytes});
     } else {
@@ -71,32 +68,42 @@ bool application_channel_overview_open(u64 channel_id) noexcept {
         application_channel_overview_close(false);
         return false;
     }
-    p.content = {utf8_literal("Overview"), Utf8View{}, {}, 1, kUiSettingsPageFormat, nullptr, &p.footer};
-    p.permissions_content = {utf8_literal("Permissions"), Utf8View{}, {}, 1, kUiSettingsPageFormat, nullptr,
-                             nullptr};
-    ui_page_registry_initialize(&p.registry, {p.pages, 2});
-    if (!ui_page_registry_register(&p.registry, {page_key, utf8_literal("Overview"), &p.content}).ok() ||
-        !ui_page_registry_register(&p.registry, {permissions_key, utf8_literal("Permissions"), &p.permissions_content})
-             .ok()) {
+    // On the touch shell the overview is Discord's Channel Settings page, the permissions a page it opens.
+    p.content = {kUiTouchShell ? utf8_literal("Channel Settings") : utf8_literal("Overview"), Utf8View{}, {}, 1,
+                 kUiSettingsPageFormat, nullptr, &p.footer};
+    p.permissions_content = {kUiTouchShell ? utf8_literal("Channel Permissions") : utf8_literal("Permissions"),
+                             Utf8View{}, {}, 1, kUiSettingsPageFormat, nullptr, nullptr};
+    ui_page_registry_initialize(&p.registry, {p.pages, sizeof(p.pages) / sizeof(p.pages[0])});
+    bool registered =
+        ui_page_registry_register(&p.registry, {page_key, utf8_literal("Overview"), &p.content}).ok() &&
+        ui_page_registry_register(&p.registry, {permissions_key, utf8_literal("Permissions"), &p.permissions_content})
+            .ok();
+#if defined(MAICORD_TOUCH_SHELL)
+    p.category_content = {utf8_literal("Change Category"), Utf8View{}, {}, 1, kUiSettingsPageFormat, nullptr, nullptr};
+    registered = registered && ui_page_registry_register(&p.registry, {category_key, utf8_literal("Change Category"),
+                                                                       &p.category_content})
+                                   .ok();
+#endif
+    if (!registered) {
         application_channel_overview_close(false);
         return false;
     }
     ui_page_registry_select(&p.registry, p.can_overview ? page_key : permissions_key);
-    if (!p.text && p.can_overview)
-        queue(Op::fetch);
+    if (!p.text && p.can_overview) queue(Op::fetch);
     settings_modal_take_input();
     ui_settings_scene_set_presentation(&p.scene, UiSettingsPresentation::layer);
     build_navigation();
-    // The first update activates the scene; project() fills the page after.
-    if (!ui_settings_scene_update(&p.scene, &p.registry, application_viewport_dips()) || !project()) {
+    // On the touch shell the stack pushes the settings page before the first layout: one page, as Discord's Channel
+    // Settings, whose permissions row opens the permissions in its place.
+    settings_modal_open_page();
+    if (!ui_settings_scene_update(&p.scene, &p.registry, settings_modal_pages_viewport(p, false)) || !project()) {
         application_channel_overview_close(false);
         return false;
     }
     settings_modal_bind(p);
     application_sync_attachment_drop_target();
     synchronize_member_subscription(clock_monotonic_milliseconds());
-    if (repaint())
-        return true;
+    if (repaint()) return true;
     application_channel_overview_close(false);
     return false;
 }
@@ -105,12 +112,10 @@ void application_channel_overview_close(bool restore_focus) noexcept {
         modal->close(restore_focus);
         return;
     }
-    if (!owner || (!owner->scene.active && !owner->controller.active))
-        return;
+    if (!owner || (!owner->scene.active && !owner->controller.active)) return;
     application_composer_text_input_suspend();
     settings_layer_close_choice(&owner->layer);
-    if (owner->scene.active)
-        settings_layer_cancel_pointer(&owner->layer);
+    if (owner->scene.active) settings_layer_cancel_pointer(&owner->layer);
     application_text_form_cancel_owner(form_valid);
     channel_overview_controller_cancel(&owner->controller);
     owner->queued = false;
@@ -122,21 +127,16 @@ void application_channel_overview_close(bool restore_focus) noexcept {
     settings_modal_repaint_shell();
 }
 void application_channel_overview_release() noexcept {
-    for (const auto& modal : kModals)
-        modal.release();
+    for (const auto& modal : kModals) modal.release();
     application_user_actions_release();
     application_channel_overview_close(false);
-    if (!owner)
-        return;
-    for (auto& model : owner->models)
-        message_composer_release(&model);
+    if (!owner) return;
+    for (auto& model : owner->models) message_composer_release(&model);
     settings_modal_free(owner);
 }
 bool application_channel_overview_synchronize() noexcept {
-    if (const auto* modal = active_modal())
-        return modal->synchronize();
-    if (!owner || !owner->scene.active)
-        return true;
+    if (const auto* modal = active_modal()) return modal->synchronize();
+    if (!owner || !owner->scene.active) return true;
     auto& p = *owner;
     auto& c = p.controller;
     const auto current = scope(p.identity.channel_id);
@@ -161,8 +161,7 @@ bool application_channel_overview_synchronize() noexcept {
         if (p.permission_observed) {
             p.permission_observed = false;
             channel_overview_controller_reauthorize(&c, current, available(), text);
-        } else
-            channel_overview_controller_authority(&c, current, available(), text);
+        } else channel_overview_controller_authority(&c, current, available(), text);
         changed = changed || phase != c.phase || online != c.available || permission != c.can_manage ||
                   p.projected_revision != c.revision;
     }
@@ -172,19 +171,17 @@ bool application_channel_overview_synchronize() noexcept {
     }
     changed = reconcile() || changed;
     if (changed) {
-        if (!editable())
-            application_composer_text_input_suspend();
+        if (!editable()) application_composer_text_input_suspend();
         return repaint();
     }
-    if (!ui_settings_scene_update(&p.scene, &p.registry, application_viewport_dips()))
+    if (!ui_settings_scene_update(&p.scene, &p.registry, settings_modal_pages_viewport(p, false)))
         return false;
     return g_app.renderer.interaction_text_settings_revision == p.scene.revision ||
            renderer_rebuild_content_text(&g_app.renderer, application_theme());
 }
 bool application_channel_overview_submit(u64 now) noexcept {
     for (const auto& modal : kModals)
-        if (modal.next_wake && modal.next_wake())
-            return modal.submit(now);
+        if (modal.next_wake && modal.next_wake()) return modal.submit(now);
     if (const u64 social = application_user_actions_next_wake(); social && social <= now &&
                                                                 application_user_actions_submit(now))
         return true;
@@ -239,19 +236,15 @@ bool application_channel_overview_submit(u64 now) noexcept {
             patch.overwrites = {overwrites, permission_overwrite_draft_write(
                                                 p.overwrite_draft, {overwrites, kPermissionOverwriteDraftMaximum})};
             request.channel = &patch;
-        } else
-            request.operation = GuildAdminOperation::channel_delete;
-        if (valid)
-            submitted = account_module_guild_admin(g_app.account.instance, &request, id);
+        } else request.operation = GuildAdminOperation::channel_delete;
+        if (valid) submitted = account_module_guild_admin(g_app.account.instance, &request, id);
     }
-    if (submit_busy(submitted, p.retry_at, now, 50))
-        return false;
+    if (submit_busy(submitted, p.retry_at, now, 50)) return false;
     if (!submitted.ok()) {
         p.queued = false;
         p.failed = true;
         p.status = utf8_literal("This change couldn't be sent.");
-        if (p.op == Op::fetch)
-            p.fetch_failed = true;
+        if (p.op == Op::fetch) p.fetch_failed = true;
         repaint();
         return false;
     }
@@ -268,8 +261,7 @@ bool application_channel_overview_response(const RestClientResponse& response, U
             return modal.response(response, body);
     if (application_user_actions_owns_response(response.request_id))
         return application_user_actions_response(response, body);
-    if (!owner)
-        return false;
+    if (!owner) return false;
     auto& p = *owner;
     if (p.request_id && p.request_id == response.request_id) {
         p.request_id = 0;
@@ -280,11 +272,10 @@ bool application_channel_overview_response(const RestClientResponse& response, U
         if (!ok) {
             p.failed = true;
             p.status = response.error != RestClientError::none ? utf8_literal("Couldn't reach Discord. Try again.")
-                       : response.status_code == 403 ? utf8_literal("You don't have permission to do this.")
+                       : response.status_code == 403 ? utf8_literal("You are not allowed to do this.")
                        : response.status_code == 429 ? utf8_literal("Too many changes at once. Try again shortly.")
                                                      : utf8_literal("Discord rejected this change.");
-            if (p.op == Op::fetch)
-                p.fetch_failed = true;
+            if (p.op == Op::fetch) p.fetch_failed = true;
             return repaint();
         }
         if (p.op == Op::fetch) {
@@ -303,8 +294,7 @@ bool application_channel_overview_response(const RestClientResponse& response, U
                 p.fetch_failed = true;
                 p.status = utf8_literal("The channel details couldn't be read.");
             }
-        } else if (p.op == Op::update)
-            copy_bytes(&p.base, &p.draft, sizeof(p.base));
+        } else if (p.op == Op::update) copy_bytes(&p.base, &p.draft, sizeof(p.base));
         else if (p.op == Op::overwrites) {
             p.overwrite_base = p.overwrite_draft;
             p.overwrite_echo = true;
@@ -315,10 +305,8 @@ bool application_channel_overview_response(const RestClientResponse& response, U
         }
         return repaint();
     }
-    if (p.controller.request_id != response.request_id)
-        return false;
-    if (!application_channel_overview_synchronize())
-        return false;
+    if (p.controller.request_id != response.request_id) return false;
+    if (!application_channel_overview_synchronize()) return false;
     ChannelOverviewCompletion completion{ChannelOverviewCompletionKind::ambiguous, 0};
     // Read only after a successful decode, which writes all of it.
     static ChannelOverviewSnapshot remote;
@@ -339,21 +327,18 @@ bool application_channel_overview_response(const RestClientResponse& response, U
     if (!channel_overview_controller_complete(&p.controller, p.controller.scope, response.request_id, completion,
                                               decoded ? &remote : nullptr, clock_monotonic_milliseconds()))
         return false;
-    if (!p.controller.active)
-        return true;
+    if (!p.controller.active) return true;
     return import_models() && repaint();
 }
 void application_channel_overview_gateway(const GatewayClientEvent& event, Utf8View body) noexcept {
     application_guild_settings_gateway(event, body);
     application_media_picker_gateway(event, body);
-    if (!owner || !owner->controller.active)
-        return;
+    if (!owner || !owner->controller.active) return;
     if (event.kind == GatewayClientEventKind::ready) {
         application_channel_overview_close(false);
         return;
     }
-    if (event.kind != GatewayClientEventKind::dispatch)
-        return;
+    if (event.kind != GatewayClientEventKind::dispatch) return;
     // The mailbox contains pointer-free model events, not raw channel JSON.
     // Refetch omitted metadata and invalidate an older outstanding REST request.
     if (event.dispatch_kind == GatewayClientDispatchKind::channel_update) {
@@ -382,8 +367,7 @@ static SettingsLayer* modal_layer() noexcept {
 // The layer text editing goes to. The report has no editor and the profile editor none under a dialog.
 static SettingsLayer* edit_layer() noexcept {
     auto* layer = modal_layer();
-    if (!layer)
-        return owner && owner->scene.active ? &owner->layer : nullptr;
+    if (!layer) return owner && owner->scene.active ? &owner->layer : nullptr;
     return layer == application_report_settings_layer() || layer == application_game_profile_settings_layer() ? nullptr
            : layer == application_profile_editor_settings_layer() ? application_profile_editor_edit_layer()
                                                                   : layer;
@@ -402,10 +386,8 @@ TextInputTarget application_channel_overview_edit_target() noexcept {
 }
 void application_channel_overview_edit_cancel_native_group(TextInputTarget target) noexcept {
     for (const auto& modal : kModals)
-        if (auto* layer = modal.layer())
-            settings_layer_cancel_native_group(layer, target);
-    if (owner)
-        settings_layer_cancel_native_group(&owner->layer, target);
+        if (auto* layer = modal.layer()) settings_layer_cancel_native_group(layer, target);
+    if (owner) settings_layer_cancel_native_group(&owner->layer, target);
 }
 UiRect application_channel_overview_edit_bounds() noexcept {
     auto* layer = edit_layer();
@@ -418,12 +400,9 @@ bool application_channel_overview_edit_changed(bool content) noexcept {
 u64 application_channel_overview_next_wake() noexcept {
     for (const auto& modal : kModals)
         if (modal.next_wake)
-            if (const u64 wake = modal.next_wake())
-                return wake;
-    // User notes wait out a typing pause; never let that hide the modal's work.
+            if (const u64 wake = modal.next_wake()) return wake;
     const u64 social = application_user_actions_next_wake();
-    if (!owner || g_app.details_request_owner != MessageHistoryRequestOwner::none)
-        return social;
+    if (!owner || g_app.details_request_owner != MessageHistoryRequestOwner::none) return social;
     const u64 controller = channel_overview_controller_next_wake(owner->controller);
     const u64 own = owner->queued ? (owner->retry_at ? owner->retry_at : 1) : 0;
     const u64 wake = controller && own ? minimum(controller, own) : controller ? controller : own;
@@ -431,30 +410,26 @@ u64 application_channel_overview_next_wake() noexcept {
 }
 u64 application_channel_overview_caret_wake() noexcept {
     if (const auto* modal = active_modal())
-        return modal->caret_wake();
+        return modal->caret_wake ? modal->caret_wake() : settings_layer_next_wake(*modal->layer());
     return owner && owner->scene.active ? settings_layer_next_wake(owner->layer) : 0;
 }
 void application_channel_overview_tick(u64 now) noexcept {
     application_guild_settings_tick(now);
     // With no modal owner, each layer below is null (the Overview's own owner included).
-    if (!g_settings_modal_owners)
-        return;
+    if (!g_settings_modal_owners) return;
     // Server Settings ticks its own layer.
     const auto* own = application_guild_settings_settings_layer();
     const auto tick = [&](SettingsLayer* layer) noexcept {
-        if (layer && layer != own && layer->scene && layer->scene->active)
-            settings_layer_tick(layer, now);
+        if (layer && layer != own && layer->scene && layer->scene->active) settings_layer_tick(layer, now);
     };
-    for (const auto& modal : kModals)
-        tick(modal.layer());
+    for (const auto& modal : kModals) tick(modal.layer());
     tick(owner ? &owner->layer : nullptr);
 }
 bool application_channel_overview_input(UiInputKind kind, u32 key, bool repeated) noexcept {
     auto* layer = modal_layer();
     if (layer && layer == application_profile_editor_settings_layer())
         return application_profile_editor_input(kind, key, repeated);
-    if (!layer && owner)
-        layer = &owner->layer;
+    if (!layer && owner) layer = &owner->layer;
     return layer && settings_layer_input(layer, kind, key, repeated);
 }
 
@@ -466,9 +441,20 @@ bool application_channel_overview_window_event(const WindowEvent& event) noexcep
     auto* layer = modal_layer();
     if (layer && layer == application_profile_editor_settings_layer())
         return application_profile_editor_window_event(event);
-    if (!layer && owner && owner->scene.active)
-        layer = &owner->layer;
+    if (!layer && owner && owner->scene.active) layer = &owner->layer;
     return layer && settings_layer_window_event(layer, event);
 }
+#if defined(MAICORD_TOUCH_SHELL)
 
-} // namespace maicord::app_detail
+SettingsLayer* application_settings_surface_layer() noexcept {
+    const UiSettingsScene* scene = g_app.renderer.settings_scene;
+    SettingsLayer* const layers[]{modal_layer(), owner ? &owner->layer : nullptr,
+                                  application_guild_settings_settings_layer(),
+                                  application_profile_editor_settings_layer()};
+    for (SettingsLayer* layer : layers)
+        if (layer && scene && layer->scene == scene && scene->active) return layer;
+    return nullptr;
+}
+#endif
+
+}

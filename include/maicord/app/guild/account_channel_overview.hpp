@@ -8,4 +8,4 @@ namespace maicord {
 RestClientSubmitResult account_channel_overview_submit(RestClient*, ChannelOverviewOperation,
                                                        u64 channel_id, const ChannelOverviewPatch*,
                                                        u64 request_id) noexcept;
-} // namespace maicord
+}

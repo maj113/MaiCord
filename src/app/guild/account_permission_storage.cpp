@@ -5,9 +5,9 @@ namespace maicord::app_detail {
 // application_initialize_account_ui calls this once for each fresh owner, after it initialized the chat state.
 bool account_permission_storage_initialize(AccountUiRuntime& runtime) noexcept {
     if (!stable_storage_initialize(&runtime.role_storage, kChatStateRoleCapacity,
-            0, sizeof(RoleRecord), alignof(RoleRecord), true) ||
+            0, sizeof(RoleRecord), true) ||
         !stable_storage_initialize(&runtime.overwrite_storage, kChatStateOverwriteCapacity,
-            0, sizeof(PermissionOverwriteRecord), alignof(PermissionOverwriteRecord), true)) {
+            0, sizeof(PermissionOverwriteRecord), true)) {
         account_permission_storage_release(runtime);
         return false;
     }

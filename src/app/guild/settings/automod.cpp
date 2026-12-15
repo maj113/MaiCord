@@ -1,15 +1,11 @@
 #include "page_common.hpp"
 #include "maicord/core/virtual_memory.hpp"
 
-// AutoMod: the server's rules by trigger, in the official page's sections
-// (Members, Content), each set up, edited, switched on or off and deleted in
-// place. One rule is edited at a time; the footer saves it.
 namespace maicord::app_detail::server_settings {
 
 constexpr u32 kRuleCapacity = 32;
 constexpr u32 kRulePoolBytes = 512 * 1024;
 
-// The parts of a rule the editor changes besides its name and word boxes.
 struct AutoModDraft {
     u64 alert_channel;
     u64 exempt_roles[kAutoModExemptRoleMaximum];
@@ -53,7 +49,6 @@ using Op_ = GuildAutomationOperation;
 using Pending = AutoModState::Pending;
 
 enum : u64 {
-    // Safety Setup's AutoMod row, and the AutoMod page's way back to it (community servers).
     control_safety_entry = control_automation + 48,
     control_safety_back,
     control_section_members = control_automation + 50,
@@ -78,40 +73,32 @@ enum : u64 {
     control_preset = control_automation + 100,
     control_action = control_automation + 110,
 };
-enum : u64 {
-    form_rule_delete = 120,
-    form_custom_message,
-};
+enum : u64 { form_rule_delete = 120, form_custom_message };
 
 constexpr u8 kTriggers[]{automod_trigger_member_profile, automod_trigger_mention_spam, automod_trigger_spam,
                          automod_trigger_keyword_preset, automod_trigger_keyword};
 constexpr u32 kDurations[]{60, 300, 600, 3'600, 86'400, 604'800};
 constexpr char kDurationNames[] = "60 seconds\0" "5 minutes\0" "10 minutes\0" "1 hour\0" "1 day\0" "1 week\0";
 
-AutoModState* am() noexcept {
-    return owner->automod;
-}
+AutoModState* am() noexcept { return owner->automod; }
 
 const char* trigger_name(u8 trigger) noexcept {
     switch (trigger) {
     case automod_trigger_keyword: return "Block Custom Words";
-    case automod_trigger_spam: return "Block Suspected Spam Content";
-    case automod_trigger_keyword_preset: return "Block Commonly Flagged Words";
+    case automod_trigger_spam: return "Block Likely Spam";
+    case automod_trigger_keyword_preset: return "Block Flagged Words";
     case automod_trigger_mention_spam: return "Block Mention Spam";
-    case automod_trigger_member_profile: return "Block Words in Member Profile Names";
+    case automod_trigger_member_profile: return "Block Words in Member Names";
     default: return "Other Rule";
     }
 }
 const char* trigger_description(u8 trigger) noexcept {
     switch (trigger) {
-    case automod_trigger_keyword: return "Create your own filter to block specific language from your server.";
-    case automod_trigger_spam:
-        return "Monitor messages, Forum posts and threads for potentially spammy content or activity. (Support for "
-               "English only)";
-    case automod_trigger_keyword_preset:
-        return "Flag messages that contain profanity and more. (Support for English only)";
-    case automod_trigger_mention_spam: return "Block messages with an excessive # of role and user mentions";
-    case automod_trigger_member_profile: return "Block specific language in your members’ usernames.";
+    case automod_trigger_keyword: return "Your own word filter for this server.";
+    case automod_trigger_spam: return "Find messages, posts and threads that look like spam. English only.";
+    case automod_trigger_keyword_preset: return "Find profanity and similar messages. English only.";
+    case automod_trigger_mention_spam: return "Block messages with too many role and user mentions";
+    case automod_trigger_member_profile: return "Block words in member usernames.";
     default: return "This rule is managed by Discord or an app.";
     }
 }
@@ -121,18 +108,17 @@ Utf8View action_name(u32 bit) noexcept {
 const char* action_description(u32 bit, u8 trigger) noexcept {
     switch (bit) {
     case 0:
-        return trigger == automod_trigger_mention_spam ? "Block messages with an excessive # of unique mentions."
-               : trigger == automod_trigger_spam       ? "Block messages with spam-like content from being posted."
-                                                       : "Block messages containing these words from being posted.";
-    case 1: return "Sends an alert containing the flagged message to a chosen channel.";
-    case 2: return "Temporarily disables a member’s ability to send messages or join voice channels.";
-    default: return "Prevents a member from using text, voice or other interactions.";
+        return trigger == automod_trigger_mention_spam ? "Block messages with too many different mentions."
+               : trigger == automod_trigger_spam       ? "Block messages that look like spam."
+                                                       : "Block messages with these words.";
+    case 1: return "Post the flagged message in a channel you pick.";
+    case 2: return "The member cannot send messages or join voice for a time.";
+    default: return "The member cannot chat, talk or interact.";
     }
 }
 Utf8View duration_name(u32 seconds) noexcept {
     for (u32 i = 0; i < 6; ++i)
-        if (kDurations[i] == seconds)
-            return name_list_at(kDurationNames, i);
+        if (kDurations[i] == seconds) return name_list_at(kDurationNames, i);
     return {};
 }
 bool can_moderate() noexcept {
@@ -140,14 +126,12 @@ bool can_moderate() noexcept {
 }
 const AutoModRule* rule_by_id(u64 id) noexcept {
     for (u32 i = 0; i < am()->rule_count; ++i)
-        if (am()->rules[i].id == id)
-            return &am()->rules[i];
+        if (am()->rules[i].id == id) return &am()->rules[i];
     return nullptr;
 }
 inline u32 rules_of(u8 trigger) noexcept {
     u32 count = 0;
-    for (u32 i = 0; i < am()->rule_count; ++i)
-        count += am()->rules[i].trigger_type == trigger;
+    for (u32 i = 0; i < am()->rule_count; ++i) count += am()->rules[i].trigger_type == trigger;
     return count;
 }
 // A rule's word lists in the pool: 0 keywords, 1 regex patterns, 2 allowed words.
@@ -164,8 +148,7 @@ u32 join(AutoModList list, const char* separator, char* output, u32 capacity) no
     Utf8View item{};
     bool first = true;
     while (automod_list_next(list.text, &at, &item)) {
-        if (!first)
-            bank.add(Utf8View{separator, c_string_length(separator)});
+        if (!first) bank.add(Utf8View{separator, c_string_length(separator)});
         bank.add(item);
         first = false;
     }
@@ -213,8 +196,7 @@ void start_edit(const AutoModRule* rule, u8 trigger) noexcept {
         }
     }
     s.base_name_bytes = minimum(name.bytes, kAutoModRuleNameBytes);
-    if (name.data != s.base_name)
-        copy_bytes(s.base_name, name.data, s.base_name_bytes);
+    if (name.data != s.base_name) copy_bytes(s.base_name, name.data, s.base_name_bytes);
     s.base_words_bytes = rule ? join(pool_list(*rule, 0), ", ",
                                      s.base_words, kWordsBytes)
                               : 0;
@@ -238,8 +220,7 @@ void stop_edit() noexcept {
 
 bool editing_dirty() noexcept {
     const auto& s = *am();
-    if (!s.editing)
-        return false;
+    if (!s.editing) return false;
     // A rule that does not exist yet stays unsaved until it is created or cancelled.
     return !s.editing_id || !bytes_equal(&s.draft, &s.base, sizeof(s.draft)) ||
            !utf8_equal(editor_text(editor_name), {s.base_name, s.base_name_bytes}) ||
@@ -275,12 +256,9 @@ bool draft_write(AutoModRuleWrite* w) noexcept {
         w->mention_raid_protection = d.raid;
     }
     w->actions = static_cast<u8>(d.actions & automod_actions_allowed(trigger));
-    if (w->actions & automod_action_block)
-        w->custom_message = {d.custom_message, d.custom_message_bytes};
-    if (w->actions & automod_action_alert)
-        w->alert_channel_id = d.alert_channel;
-    if (w->actions & automod_action_timeout)
-        w->timeout_seconds = d.timeout_seconds;
+    if (w->actions & automod_action_block) w->custom_message = {d.custom_message, d.custom_message_bytes};
+    if (w->actions & automod_action_alert) w->alert_channel_id = d.alert_channel;
+    if (w->actions & automod_action_timeout) w->timeout_seconds = d.timeout_seconds;
     w->exempt_roles = {d.exempt_roles, d.exempt_role_count};
     if (trigger != automod_trigger_member_profile)
         w->exempt_channels = {d.exempt_channels, d.exempt_channel_count};
@@ -314,43 +292,38 @@ inline const char* problem_text(AutoModRuleProblem problem) noexcept {
     using P = AutoModRuleProblem;
     switch (problem) {
     case P::none: return nullptr;
-    case P::name: return "Enter a rule name.";
-    case P::keyword_required: return "Please enter at least one keyword or one regex pattern.";
-    case P::keyword_count: return "Please enter no more than 1000 keywords.";
+    case P::name: return "Name the rule.";
+    case P::keyword_required: return "Add a keyword or a regex pattern.";
+    case P::keyword_count: return "At most 1000 keywords.";
     case P::keyword_length: return "Keywords must be between 1 and 60 characters.";
-    case P::regex_count: return "Please enter no more than 10 regex patterns.";
+    case P::regex_count: return "At most 10 regex patterns.";
     case P::regex_length: return "Regex patterns must be between 1 and 260 characters.";
     case P::allow_count:
-        return am()->editing_trigger == automod_trigger_keyword_preset ? "Please enter no more than 1000 allowed words."
-                                                                       : "Please enter no more than 100 allowed words.";
+        return am()->editing_trigger == automod_trigger_keyword_preset ? "At most 1000 allowed words."
+                                                                       : "At most 100 allowed words.";
     case P::allow_length: return "Allowed words must be between 1 and 60 characters.";
-    case P::mention_limit: return "Enter a number between 1 and 50.";
-    case P::action_required: return "Please add at least one action to this rule.";
+    case P::mention_limit: return "Pick a number from 1 to 50.";
+    case P::action_required: return "Add an action to this rule.";
     case P::alert_channel: return "Please select a channel.";
     case P::timeout: return "Choose a timeout duration.";
     case P::custom_message: return "Custom messages hold at most 300 characters.";
     case P::exemptions: return "Up to 20 roles and 50 channels can be allowed.";
     default:
-        return am()->editing_trigger == automod_trigger_keyword_preset ? "Select the type of language."
+        return am()->editing_trigger == automod_trigger_keyword_preset ? "Pick a word list."
                                                                        : "This rule can't be saved.";
     }
 }
-
-// Projection -----------------------------------------------------------------
 
 // "Block message · Send alert (#mods) · Time out member (60 seconds)".
 inline Utf8View actions_text(Bank& bank, const AutoModRule& r) noexcept {
     const u32 start = bank.used;
     for (u32 bit = 0; bit < 4; ++bit) {
-        if (!(r.actions & (1u << bit)))
-            continue;
-        if (bank.used != start)
-            bank.add(" · ");
+        if (!(r.actions & (1u << bit))) continue;
+        if (bank.used != start) bank.add(" · ");
         bank.add(action_name(bit));
         if (bit == 1 && r.alert_channel_id) {
             bank.add(" (");
-            if (!channel_label(bank, r.alert_channel_id, {}).bytes)
-                bank.add("unknown channel");
+            if (!channel_label(bank, r.alert_channel_id, {}).bytes) bank.add("unknown channel");
             bank.add(")");
         } else if (bit == 2 && duration_name(r.timeout_seconds).bytes) {
             bank.add(" (");
@@ -371,20 +344,15 @@ Utf8View list_count(Bank& bank, Text prefix, u32 count, u32 maximum) noexcept {
 }
 
 Utf8View ids_text(Bank& bank, const u64* ids, u32 count, bool roles) noexcept {
-    if (!count)
-        return utf8_literal("None");
+    if (!count) return utf8_literal("None");
     const u32 start = bank.used;
     for (u32 i = 0; i < count; ++i) {
-        if (i)
-            bank.add(", ");
+        if (i) bank.add(", ");
         if (roles) {
             const auto* r = role(ids[i]);
-            if (r)
-                bank.add(chat_state_store_role_name(state(), *r));
-            else
-                bank.add("deleted role");
-        } else if (!channel_label(bank, ids[i], {}).bytes)
-            bank.add("deleted channel");
+            if (r) bank.add(chat_state_store_role_name(state(), *r));
+            else bank.add("deleted role");
+        } else if (!channel_label(bank, ids[i], {}).bytes) bank.add("deleted channel");
     }
     return bank.since(start);
 }
@@ -406,62 +374,57 @@ void project_editor(Bank& bank) noexcept {
     AutoModList list{};
     const bool words = trigger == automod_trigger_keyword || trigger == automod_trigger_member_profile;
     if (words) {
-        push_category(control_words_heading, "Choose your words");
+        push_category(control_words_heading, "Words to match");
         automod_split_keywords(editor_text(editor_words), {s.words, kWordsBytes}, &list);
         push_editor(control_words, list_count(bank, "Block words — ", list.count, kAutoModKeywordMaximum),
-                    "Separate words or phrases with a comma (dog, cat, tiger) or new line. For each word, use * at the "
-                    "beginning, end or both for partial matching.",
-                    UiSettingsControlKind::multiline, edit, editor_words, "Enter 1 or more words or phrases");
+                    "Words or phrases, one per line or split by commas. Put * at the start, the end or both to match part of a word.",
+                    UiSettingsControlKind::multiline, edit, editor_words, "One or more words or phrases");
         automod_split_lines(editor_text(editor_patterns), {s.patterns, kPatternsBytes}, &list);
         push_editor(control_patterns,
-                    list_count(bank, "Use regex patterns for advanced matching (optional) — ", list.count,
+                    list_count(bank, "Regex patterns, optional — ", list.count,
                                kAutoModRegexMaximum),
-                    "Use a new line for each regex pattern. Case-insensitive and global flags are applied by default "
-                    "(and other flags are not supported).",
+                    "One regex per line. Matches ignore case and find every hit; other flags are not supported.",
                     UiSettingsControlKind::multiline, edit, editor_patterns, "^b(a|@)d$");
     }
     if (trigger == automod_trigger_keyword_preset) {
         push_category(control_presets_heading, "Select the type of language");
-        push_toggle(control_preset, "Severe Profanity", "Extreme forms of swearing or cursing", edit,
+        push_toggle(control_preset, "Severe Profanity", "Strong swearing", edit,
                     (d.presets & 1u) != 0);
-        push_toggle(control_preset + 1, "Sexual Content", "Terms that refer to sexually explicit behaviour or activity",
+        push_toggle(control_preset + 1, "Sexual Content", "Sexual words",
                     edit, (d.presets & 2u) != 0);
         push_toggle(control_preset + 2, "Insults & Slurs",
-                    "Personally insulting terms and terms that may be considered hate speech", edit,
+                    "Insults and hate speech", edit,
                     (d.presets & 4u) != 0);
     }
     if (words || trigger == automod_trigger_keyword_preset) {
         automod_split_keywords(editor_text(editor_allowed), {s.allowed, kWordsBytes}, &list);
         push_editor(control_allowed,
-                    list_count(bank, "Allow words and phrases (optional) — ", list.count,
+                    list_count(bank, "Allowed words, optional — ", list.count,
                                trigger == automod_trigger_keyword_preset ? kAutoModAllowPresetMaximum
                                                                          : kAutoModAllowKeywordMaximum),
-                    "Add words or phrases members are allowed to use, separated by a comma (cat, happy puppy, cookie)",
+                    "Words or phrases that members may still use, split by commas",
                     UiSettingsControlKind::multiline, edit, editor_allowed, "cat, happy puppy, cookie");
     }
     if (trigger == automod_trigger_mention_spam) {
         static Utf8View limits[kAutoModMentionLimitMaximum];
-        for (u32 i = 0; i < kAutoModMentionLimitMaximum; ++i)
-            limits[i] = bank.number(i + 1);
-        push_choices(control_mention_limit, "Unique mentions (role + user) per message",
-                     "Limit the number of unique mentions in each message.", UiSettingsControlKind::slider, edit,
+        for (u32 i = 0; i < kAutoModMentionLimitMaximum; ++i) limits[i] = bank.number(i + 1);
+        push_choices(control_mention_limit, "Different role and user mentions in one message",
+                     "The most different mentions one message can have.", UiSettingsControlKind::slider, edit,
                      {limits, kAutoModMentionLimitMaximum}, d.mention_limit ? d.mention_limit - 1u : 0u);
-        push_toggle(control_raid, "Enable mention raid detection",
-                    "Allow automatic detection of mention raids in the server.", edit, d.raid);
+        push_toggle(control_raid, "Detect mention raids",
+                    "Find mention raids in this server.", edit, d.raid);
     }
-    push_category(control_response_heading, "Choose a response");
+    push_category(control_response_heading, "What to do");
     const u8 allowed = automod_actions_allowed(trigger);
     for (u32 bit = 0; bit < 4; ++bit) {
-        if (!(allowed & (1u << bit)))
-            continue;
+        if (!(allowed & (1u << bit))) continue;
         const bool needs_moderate = bit >= 2;
         const bool permitted = !needs_moderate || can_moderate();
         push_toggle(control_action + bit, action_name(bit),
                     permitted ? action_description(bit, trigger)
                               : "Time out Members permission is required to configure this action.",
                     edit && permitted, (d.actions & (1u << bit)) != 0);
-        if (!(d.actions & (1u << bit)))
-            continue;
+        if (!(d.actions & (1u << bit))) continue;
         if (bit == 0) {
             const Utf8View message{d.custom_message, d.custom_message_bytes};
             push_action(control_custom_message, "Custom message",
@@ -474,13 +437,12 @@ void project_editor(Bank& bank) noexcept {
         else if (bit == 2) {
             const Utf8View duration = d.timeout_seconds ? duration_name(d.timeout_seconds) : Utf8View{};
             push_choice(control_timeout_duration, "Timeout duration",
-                        "Members in timeout are temporarily not allowed to chat, react in text channels or connect to "
-                        "voice or Stage channels.",
+                        "A member in timeout cannot chat, react, or join voice and Stage channels for a time.",
                         edit, d.timeout_seconds ? Text(duration) : Text("Choose duration"));
         }
     }
-    push_category(control_exempt_heading, "Allow certain roles or channels (optional)",
-                  "Pssst – members with Admin and Manage Server permissions are always excluded from filter rules.");
+    push_category(control_exempt_heading, "Skip some roles or channels, optional",
+                  "Members with Administrator or Manage Server always pass the filters.");
     push_action(control_exempt_roles, "Roles", ids_text(bank, d.exempt_roles, d.exempt_role_count, true), "Edit Roles",
                 edit);
     if (trigger != automod_trigger_member_profile)
@@ -526,14 +488,12 @@ void project_rule(Bank& bank, u32 index) noexcept {
 }
 
 void project(Bank& bank) noexcept {
-    if (!am())
-        return;
+    if (!am()) return;
     auto& s = *am();
     // In a community server AutoMod is a part of Safety Setup.
     if (community() && page_allowed(Page::safety))
         push_action(control_safety_back, "Safety Setup", "AutoMod", "Back");
-    push_notice("Give your mods a break while keeping your server safe! Set up filters to moderate content and "
-                "automate a custom response when they’re found and AutoMod will make it happen.");
+    push_notice("AutoMod finds messages that match your filters and acts on them for you.");
     if (s.failed) {
         push_load_error("Couldn't load AutoMod rules");
         return;
@@ -544,10 +504,8 @@ void project(Bank& bank) noexcept {
     }
     push_status_error();
     for (const u8 trigger : kTriggers) {
-        if (trigger == automod_trigger_member_profile)
-            push_category(control_section_members, "Members");
-        else if (trigger == automod_trigger_mention_spam)
-            push_category(control_section_content, "Content");
+        if (trigger == automod_trigger_member_profile) push_category(control_section_members, "Members");
+        else if (trigger == automod_trigger_mention_spam) push_category(control_section_content, "Content");
         u32 count = 0;
         for (u32 i = 0; i < s.rule_count; ++i)
             if (s.rules[i].trigger_type == trigger) {
@@ -564,25 +522,19 @@ void project(Bank& bank) noexcept {
             bank.add(text_view(trigger_name(trigger)));
             push_buttons(control_create + trigger, bank.since(start), {}, editable() && !s.editing, "Create", 1);
         }
-        if (editing_new)
-            project_editor(bank);
+        if (editing_new) project_editor(bank);
     }
     // Rules of triggers this page doesn't edit (server policy, apps) can still be removed.
     bool other = false;
     for (u32 i = 0; i < s.rule_count; ++i) {
         bool listed = false;
-        for (const u8 trigger : kTriggers)
-            listed = listed || s.rules[i].trigger_type == trigger;
-        if (listed)
-            continue;
-        if (!other)
-            push_category(control_section_content + 100, "Other rules");
+        for (const u8 trigger : kTriggers) listed = listed || s.rules[i].trigger_type == trigger;
+        if (listed) continue;
+        if (!other) push_category(control_section_content + 100, "Other rules");
         other = true;
         project_rule(bank, i);
     }
 }
-
-// Behaviour ------------------------------------------------------------------
 
 void send(Op_ op, u64 target) noexcept {
     am()->op = op;
@@ -592,17 +544,14 @@ void send(Op_ op, u64 target) noexcept {
 
 // The page's forms open only once its state is made.
 bool form_saved(TextFormOwnerKey key, Utf8View text) noexcept {
-    if (!form_valid(key) || busy())
-        return false;
+    if (!form_valid(key) || busy()) return false;
     auto& s = *am();
     if (key.collection == form_custom_message) {
-        if (!s.editing)
-            return false;
+        if (!s.editing) return false;
         s.draft.custom_message_bytes =
             static_cast<u16>(utf8_copy_truncated(s.draft.custom_message, kAutoModCustomMessageBytes, text));
     } else if (key.collection == form_rule_delete && rule_by_id(key.item)) {
-        if (s.editing && s.editing_id == key.item)
-            stop_edit();
+        if (s.editing && s.editing_id == key.item) stop_edit();
         send(Op_::automod_delete, key.item);
     }
     application_text_form_close(false, false);
@@ -612,21 +561,19 @@ bool form_saved(TextFormOwnerKey key, Utf8View text) noexcept {
 
 void open_custom_message() noexcept {
     auto& d = am()->draft;
-    ApplicationTextFormRequest request{};
+    auto request = form_request(form_custom_message, 0);
     fill_form(request, "Edit Custom Message",
-              "Your custom message will be shown when AutoMod blocks a member’s message. This is a chance to help "
-              "members understand your server’s guidelines!",
+              "AutoMod shows this message to a member when it blocks their message. Use it to point them to your "
+              "server's rules.",
               "Custom message", "Save", kAutoModCustomMessageCodepoints, kAutoModCustomMessageBytes);
     request.initial = {d.custom_message, d.custom_message_bytes};
-    request.owner = form_key(form_custom_message, 0);
-    request.valid = form_valid;
     request.save = form_saved;
     application_text_form_open(request);
 }
 
 void confirm_delete(const AutoModRule& r) noexcept {
     Bank bank{owner->popup_text, sizeof(owner->popup_text), 0};
-    bank.add("Are you sure you want to remove the ‘");
+    bank.add("Remove ‘");
     bank.add({r.name, r.name_bytes});
     bank.add("’ AutoMod rule?");
     open_confirmation(form_rule_delete, r.id, "Delete Rule", bank.since(0), "Delete Rule", form_saved);
@@ -634,8 +581,7 @@ void confirm_delete(const AutoModRule& r) noexcept {
 
 bool contains(const u64* ids, u32 count, u64 id) noexcept {
     for (u32 i = 0; i < count; ++i)
-        if (ids[i] == id)
-            return true;
+        if (ids[i] == id) return true;
     return false;
 }
 // Adds or removes `id`; false when the list is full.
@@ -645,8 +591,7 @@ bool flip(u64* ids, u8* count, u32 maximum, u64 id) noexcept {
             ids[i] = ids[--*count];
             return true;
         }
-    if (*count >= maximum)
-        return false;
+    if (*count >= maximum) return false;
     ids[(*count)++] = id;
     return true;
 }
@@ -662,8 +607,7 @@ void open_menu(Pending kind, const UiRect& anchor) noexcept {
         const RoleRecord* roles[kGuildRoleMaximum];
         const u32 total = guild_settings_sorted_roles(state(), p.guild_id, {roles, kGuildRoleMaximum});
         for (u32 i = 0; i < total && count < kPopupCapacity; ++i) {
-            if (roles[i]->id == p.guild_id)
-                continue;
+            if (roles[i]->id == p.guild_id) continue;
             popup_row(count, chat_state_store_role_name(state(), *roles[i]), count,
                       contains(d.exempt_roles, d.exempt_role_count, roles[i]->id) ? popup_item_checked : 0);
             p.menu_channel[count++] = roles[i]->id;
@@ -677,16 +621,14 @@ void open_menu(Pending kind, const UiRect& anchor) noexcept {
         for (u32 i = 0; i < count; ++i) {
             const auto* channel = p.popup_rows[i].channel;
             const u32 start = bank.used;
-            if (channel->type != 2 && channel->type != 4 && channel->type != 13)
-                bank.add("#");
+            if (channel->type != 2 && channel->type != 4 && channel->type != 13) bank.add("#");
             bank.add(chat_state_store_channel_name(st, *channel));
             popup_row(i, bank.since(start), i,
                       contains(d.exempt_channels, d.exempt_channel_count, channel->id) ? popup_item_checked : 0);
             p.menu_channel[i] = channel->id;
         }
     }
-    if (!count)
-        return;
+    if (!count) return;
     am()->menu = kind;
     open_popup(Menu::automation, p.guild_id, count, anchor, 280);
 }
@@ -701,12 +643,10 @@ void editor_activate(const SettingsLayerActivation& activation) noexcept {
                                             : d.presets & ~(1u << (id - control_preset)));
     } else if (id >= control_action && id < control_action + 4) {
         const u32 bit = static_cast<u32>(id - control_action);
-        if (bit >= 2 && !can_moderate())
-            return;
+        if (bit >= 2 && !can_moderate()) return;
         d.actions = static_cast<u8>(checked ? d.actions | (1u << bit) : d.actions & ~(1u << bit));
         // A timeout starts at the official client's 60 seconds.
-        if (bit == 2 && checked && !d.timeout_seconds)
-            d.timeout_seconds = kDurations[0];
+        if (bit == 2 && checked && !d.timeout_seconds) d.timeout_seconds = kDurations[0];
     } else if (id == control_raid) {
         d.raid = checked;
     } else if (id == control_mention_limit) {
@@ -732,28 +672,22 @@ void editor_activate(const SettingsLayerActivation& activation) noexcept {
         open_menu(Pending::exempt_channels, activation.anchor);
         return;
     } else if (id == control_editor_buttons) {
-        if (activation.value.selected_choice == 0)
-            stop_edit();
-        else if (const auto* rule = rule_by_id(s.editing_id))
-            confirm_delete(*rule);
+        if (activation.value.selected_choice == 0) stop_edit();
+        else if (const auto* rule = rule_by_id(s.editing_id)) confirm_delete(*rule);
         repaint();
         return;
-    } else
-        return;
-    if (activation.value.kind == UiSettingsControlKind::toggle)
-        animate_toggle(activation);
+    } else return;
+    if (activation.value.kind == UiSettingsControlKind::toggle) animate_toggle(activation);
     repaint();
 }
 
 void activate(const SettingsLayerActivation& activation) noexcept {
-    if (!am())
-        return;
+    if (!am()) return;
     if (activation.value.target.control_id == control_safety_back) {
         select_page(Page::safety);
         return;
     }
-    if (!can_manage_guild())
-        return;
+    if (!can_manage_guild()) return;
     auto& s = *am();
     const u64 id = activation.value.target.control_id;
     const u32 choice = activation.value.selected_choice;
@@ -761,8 +695,7 @@ void activate(const SettingsLayerActivation& activation) noexcept {
                             (id >= control_preset && id < control_preset + 3) ||
                             (id >= control_action && id < control_action + 4);
     if (editor_row) {
-        if (s.editing)
-            editor_activate(activation);
+        if (s.editing) editor_activate(activation);
         return;
     }
     if (id >= control_setup && id < control_setup + 10 && !s.editing) {
@@ -771,30 +704,25 @@ void activate(const SettingsLayerActivation& activation) noexcept {
         start_edit(nullptr, static_cast<u8>(id - control_create));
     } else if (id >= kRowBase && id < kRowBase + s.rule_count && !busy()) {
         const auto& r = s.rules[id - kRowBase];
-        if (r.foreign || choice == 2)
-            confirm_delete(r);
-        else if (choice == 0 && !s.editing)
-            start_edit(&r, r.trigger_type);
+        if (r.foreign || choice == 2) confirm_delete(r);
+        else if (choice == 0 && !s.editing) start_edit(&r, r.trigger_type);
         else if (choice == 1) {
             s.from_editor = false;
             s.toggle_enabled = !r.enabled;
             send(Op_::automod_update, r.id);
         }
-    } else
-        return;
+    } else return;
     repaint();
 }
 
 // The page's popups open only once its state is made.
 void choose(Menu menu, u32 index) noexcept {
-    if (menu != Menu::automation)
-        return;
+    if (menu != Menu::automation) return;
     auto& s = *am();
     auto& d = s.draft;
     const Pending kind = s.menu;
     s.menu = Pending::none;
-    if (!s.editing)
-        return;
+    if (!s.editing) return;
     const u64 id = owner->menu_channel[index];
     switch (kind) {
     case Pending::duration:
@@ -808,12 +736,10 @@ void choose(Menu menu, u32 index) noexcept {
             flip(d.exempt_channels, &d.exempt_channel_count, kAutoModExemptChannelMaximum, id);
         break;
     case Pending::exempt_roles:
-        if (id)
-            flip(d.exempt_roles, &d.exempt_role_count, kAutoModExemptRoleMaximum, id);
+        if (id) flip(d.exempt_roles, &d.exempt_role_count, kAutoModExemptRoleMaximum, id);
         break;
     case Pending::exempt_channels:
-        if (id)
-            flip(d.exempt_channels, &d.exempt_channel_count, kAutoModExemptChannelMaximum, id);
+        if (id) flip(d.exempt_channels, &d.exempt_channel_count, kAutoModExemptChannelMaximum, id);
         break;
     default: break;
     }
@@ -823,35 +749,26 @@ void choose(Menu menu, u32 index) noexcept {
 void load() noexcept {
     if (!am()) {
         owner->automod = static_cast<AutoModState*>(pages_allocate(sizeof(AutoModState)));
-        if (!am())
-            return;
+        if (!am()) return;
     }
-    // Every visit reads the rules again and leaves any edit.
     am()->requested = am()->failed = false;
     stop_edit();
 }
 
-bool dirty() noexcept {
-    return am() && editing_dirty();
-}
+bool dirty() noexcept { return am() && editing_dirty(); }
 
 const char* invalid() noexcept {
-    if (!am() || !am()->editing)
-        return nullptr;
+    if (!am() || !am()->editing) return nullptr;
     AutoModRuleWrite w{};
-    if (!draft_write(&w))
-        return "A word box holds more than its list can take.";
+    if (!draft_write(&w)) return "A word box holds more than its list can take.";
     return problem_text(automod_rule_problem(w));
 }
 
-bool can_save() noexcept {
-    return dirty() && !invalid();
-}
+bool can_save() noexcept { return dirty() && !invalid(); }
 
 Op next_save() noexcept {
     auto& s = *am();
-    if (!editing_dirty())
-        return Op::none;
+    if (!editing_dirty()) return Op::none;
     s.op = s.editing_id ? Op_::automod_update : Op_::automod_create;
     s.target = s.editing_id;
     s.from_editor = true;
@@ -859,21 +776,19 @@ Op next_save() noexcept {
 }
 
 bool ensure_data() noexcept {
-    if (!am() || am()->requested || !can_manage_guild())
-        return false;
+    if (!am() || am()->requested || !can_manage_guild()) return false;
     am()->requested = true;
     send(Op_::automod_list, 0);
     return true;
 }
 
 void notice() noexcept {
-    if (!am() || !am()->failed || busy() || !connected())
-        return;
+    if (!am() || !am()->failed || busy() || !connected()) return;
     am()->requested = am()->failed = false;
     ensure_page_data();
 }
 
-} // namespace
+}
 
 const PageOps kAutoModPage{load,    project,     activate, choose,  dirty,   can_save, next_save,
                            nullptr, ensure_data, notice,   invalid, nullptr};
@@ -888,24 +803,18 @@ bool automod_request(GuildAutomationRequest* request) noexcept {
     s.sent = s.op;
     s.sent_target = s.target;
     if (s.op == Op_::automod_create || s.op == Op_::automod_update) {
-        // A row's switch rewrites its stored rule; a save writes the editor's draft.
         const AutoModRule* rule = rule_by_id(s.target);
         const bool editor = s.from_editor && s.editing && s.editing_id == s.target;
         if (editor) {
-            if (!draft_write(&s.write))
-                return false;
-        } else if (rule && s.op == Op_::automod_update)
-            rule_write(*rule, s.toggle_enabled, &s.write);
-        else
-            return false;
+            if (!draft_write(&s.write)) return false;
+        } else if (rule && s.op == Op_::automod_update) rule_write(*rule, s.toggle_enabled, &s.write);
+        else return false;
         request->rule = &s.write;
     }
     return guild_automation_request_valid(*request);
 }
 
-bool automod_reading() noexcept {
-    return am()->sent == Op_::automod_list;
-}
+bool automod_reading() noexcept { return am()->sent == Op_::automod_list; }
 
 void automod_response(const RestClientResponse& response, const Utf8View& body) noexcept {
     auto& s = *am();
@@ -919,13 +828,10 @@ void automod_response(const RestClientResponse& response, const Utf8View& body) 
             s.rule_count = count;
             s.loaded = true;
             s.failed = false;
-            // An edited rule removed elsewhere ends its edit.
-            if (s.editing && s.editing_id && !rule_by_id(s.editing_id))
-                stop_edit();
+            if (s.editing && s.editing_id && !rule_by_id(s.editing_id)) stop_edit();
         } else if (!s.loaded) {
             s.failed = true;
-            if (ok)
-                owner->status = utf8_literal("The AutoMod rules couldn't be read.");
+            if (ok) owner->status = utf8_literal("The AutoMod rules couldn't be read.");
         }
     } else if (ok) {
         // The saved rule (or its removal) shows once the rules are read again.
@@ -941,8 +847,7 @@ void automod_response(const RestClientResponse& response, const Utf8View& body) 
 
 // The one caller (application_guild_settings_release) has an owner.
 void automod_release() noexcept {
-    if (!am())
-        return;
+    if (!am()) return;
     pages_release(am());
     owner->automod = nullptr;
 }
@@ -954,13 +859,11 @@ void automod_gateway(const Utf8View& body) noexcept {
         event.guild_id != owner->guild_id || !am()->loaded)
         return;
     am()->requested = false;
-    if (owner->page == Page::automod && owner->scene.active && !owner->request.queued)
-        ensure_page_data();
+    if (owner->page == Page::automod && owner->scene.active && !owner->request.queued) ensure_page_data();
 }
 
 void automod_safety_entry() noexcept {
-    if (!community() || !page_allowed(Page::automod))
-        return;
+    if (!community() || !page_allowed(Page::automod)) return;
     push_category(control_safety_entry - 1, utf8_literal("AutoMod"),
                   utf8_literal("Filter spam, excessive mentions and the words you choose, and decide what happens "
                                "when AutoMod finds them."));
@@ -970,11 +873,9 @@ void automod_safety_entry() noexcept {
 }
 
 bool automod_safety_activate(const SettingsLayerActivation& activation) noexcept {
-    if (activation.value.target.control_id != control_safety_entry)
-        return false;
-    if (community() && page_allowed(Page::automod))
-        select_page(Page::automod);
+    if (activation.value.target.control_id != control_safety_entry) return false;
+    if (community() && page_allowed(Page::automod)) select_page(Page::automod);
     return true;
 }
 
-} // namespace maicord::app_detail::server_settings
+}

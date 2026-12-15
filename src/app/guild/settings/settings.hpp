@@ -29,7 +29,12 @@ bool application_guild_settings_available(u64 guild_id) noexcept;
 bool application_guild_settings_open(u64 guild_id, u8 page = 0) noexcept;
 // The server menu's Server Settings submenu, in sidebar order: each permitted
 // page as a row with action = action_base + its page value.
+#if defined(MAICORD_TOUCH_SHELL)
+// The touch shell adds Discord mobile's Channels page.
+inline constexpr u32 kGuildSettingsPageCount = 19;
+#else
 inline constexpr u32 kGuildSettingsPageCount = 18;
+#endif
 u32 application_guild_settings_page_items(u64 guild_id, u32 action_base, Slice<PopupItem> output) noexcept;
 bool application_guild_settings_active() noexcept;
 void application_guild_settings_close(bool restore_focus = true) noexcept;
@@ -43,7 +48,6 @@ bool application_guild_settings_owns_response(u64 request_id) noexcept;
 bool application_guild_settings_response(const RestClientResponse&, Utf8View) noexcept;
 void application_guild_settings_gateway(const GatewayClientEvent&, const Utf8View&) noexcept;
 u64 application_guild_settings_next_wake() noexcept;
-u64 application_guild_settings_caret_wake() noexcept;
 void application_guild_settings_tick(u64 now) noexcept;
 // Test builds only: opens the page MAICORD_TEST_GUILD_SETTINGS names (its sidebar label) once the account is ready.
 void application_guild_settings_test_open() noexcept;
@@ -56,7 +60,6 @@ void application_guild_settings_bulk_ban_failed(u64 guild_id) noexcept;
 // last. A key is current while the preview shows it.
 bool application_guild_settings_preview_media(u32 index, MediaAssetKey* key, Utf8View* url) noexcept;
 bool application_guild_settings_preview_key_current(const MediaAssetKey& key) noexcept;
-// Opens the name form for a new channel from the server or category menu.
 bool application_guild_settings_create_channel(u64 guild_id, u64 category_id, u8 type) noexcept;
 // View Server as Role (chat_state_store_view_as_roles): start closes Server
 // Settings and lands on a channel the role can see; end restores the
@@ -66,4 +69,4 @@ bool application_guild_settings_create_channel(u64 guild_id, u64 category_id, u8
 bool application_view_as_role_start(u64 guild_id, u64 role_id) noexcept;
 bool application_view_as_role_end(u64 guild_id, bool back_to_settings) noexcept;
 UiBannerNotice application_view_as_role_notice(u64 channel_id, Slice<char> text) noexcept;
-} // namespace maicord::app_detail
+}

@@ -21,12 +21,8 @@ struct ListHash {
     u32 bytes = 0;
     u32 tail = 0;
 
-    static u32 rotate(u32 value, u32 count) noexcept {
-        return (value << count) | (value >> (32u - count));
-    }
-    static u32 mix(u32 value) noexcept {
-        return rotate(value * 0xcc9e2d51u, 15) * 0x1b873593u;
-    }
+    static u32 rotate(u32 value, u32 count) noexcept { return (value << count) | (value >> (32u - count)); }
+    static u32 mix(u32 value) noexcept { return rotate(value * 0xcc9e2d51u, 15) * 0x1b873593u; }
     void append(u8 byte) noexcept {
         word |= static_cast<u32>(byte) << (tail * 8);
         ++bytes;
@@ -83,7 +79,7 @@ __declspec(noinline) u64 overwrite_list_id(const PermissionOverwriteRecord* over
     return token ? token : kMemberListZeroHash;
 }
 
-} // namespace
+}
 
 u64 member_list_channel_id(const ChatStateStore& state, u64 channel_id) noexcept {
     const auto* channel = chat_state_store_find_channel(state, channel_id);
@@ -142,9 +138,7 @@ bool member_list_subscription_due(const MemberListSubscriptionRetry& retry, u64 
 }
 
 bool member_list_subscription_fail(MemberListSubscriptionRetry* retry, u64 now_ms) noexcept {
-    if (retry->guild_id == 0 || retry->channel_id == 0) {
-        return false;
-    }
+    if (retry->guild_id == 0 || retry->channel_id == 0) return false;
     saturating_increment(retry->failures);
     retry->retry_at_ms = deadline_after(now_ms, retry_delay(retry->failures));
     return true;
@@ -265,20 +259,16 @@ bool member_list_channel_memory_subscribe(MemberListChannelMemory* memory, u64 g
     guild->used = memory->clock;
     u32 at = guild->count;
     for (u32 i = 0; i < guild->count; ++i)
-        if (guild->channels[i].channel_id == channel_id)
-            at = i;
+        if (guild->channels[i].channel_id == channel_id) at = i;
     const bool remembered = at < guild->count;
     const bool equal = remembered && same_ranges(guild->channels[at].ranges,
                                                  guild->channels[at].range_count, ranges, range_count);
-    if (remembered && !list_lost)
-        guild->lost[at] = false;
+    if (remembered && !list_lost) guild->lost[at] = false;
     const bool resend_lost = remembered && list_lost && !guild->lost[at];
-    if (equal && !resend_lost && !memory->flush)
-        return false;
+    if (equal && !resend_lost && !memory->flush) return false;
     // lru.set: the channel becomes the most recent; a sixth drops the oldest.
     GatewayChannelSubscription entry{channel_id, {}, range_count};
-    for (u32 i = 0; i < range_count; ++i)
-        entry.ranges[i] = ranges[i];
+    for (u32 i = 0; i < range_count; ++i) entry.ranges[i] = ranges[i];
     const bool was_lost = remembered ? guild->lost[at] : false;
     const u32 shift = remembered ? at : minimum(guild->count, kGatewayGuildSubscriptionMaximumChannels - 1);
     for (u32 i = shift; i > 0; --i) {
@@ -287,19 +277,16 @@ bool member_list_channel_memory_subscribe(MemberListChannelMemory* memory, u64 g
     }
     guild->channels[0] = entry;
     guild->lost[0] = list_lost && (remembered ? resend_lost || was_lost : true);
-    if (!remembered)
-        guild->count = minimum(guild->count + 1, kGatewayGuildSubscriptionMaximumChannels);
+    if (!remembered) guild->count = minimum(guild->count + 1, kGatewayGuildSubscriptionMaximumChannels);
     reset_value(frame);
     frame->guild_id = guild_id;
     frame->channel_id = channel_id;
     frame->range_count = range_count;
-    for (u32 i = 0; i < range_count; ++i)
-        frame->ranges[i] = ranges[i];
+    for (u32 i = 0; i < range_count; ++i) frame->ranges[i] = ranges[i];
     frame->typing = frame->activities = frame->threads = true;
     frame->omit_features = !new_guild && !memory->flush;
     frame->channel_count = guild->count - 1;
-    for (u32 i = 1; i < guild->count; ++i)
-        frame->channels[i - 1] = guild->channels[i];
+    for (u32 i = 1; i < guild->count; ++i) frame->channels[i - 1] = guild->channels[i];
     memory->flush = false;
     return true;
 }
@@ -308,10 +295,31 @@ void member_list_channel_memory_connection(MemberListChannelMemory* memory, bool
                                            u64 shown_guild_id) noexcept {
     if (fresh)
         for (auto& guild : memory->guilds)
-            if (guild.guild_id != shown_guild_id || !shown_guild_id)
-                reset_value(&guild);
+            if (guild.guild_id != shown_guild_id || !shown_guild_id) reset_value(&guild);
     memory->flush = true;
 }
+
+#if defined(MAICORD_ACCOUNT_IMAGE)
+bool member_list_channel_memory_park(const MemberListChannelMemory& memory, const ChatStateStore& state, u64 guild_id,
+                                     u64 list_id, u32 rows, GatewayParkedList* parked) noexcept {
+    reset_value(parked);
+    // The block at or past twice the list's rows, which must fit its u32 end.
+    if (!guild_id || !list_id || !rows || rows > (~0u - 2 * kGatewayParkedRows) / 2) return false;
+    for (const auto& guild : memory.guilds) {
+        if (guild.guild_id != guild_id) continue;
+        for (u32 i = 0; i < guild.count; ++i)
+            if (member_list_channel_id(state, guild.channels[i].channel_id) == list_id)
+                parked->channel_ids[parked->channel_count++] = guild.channels[i].channel_id;
+        break;
+    }
+    if (!parked->channel_count) return false;
+    parked->guild_id = guild_id;
+    // Past twice the rows: the end of a large list moves by the members going on and off line, and each move into the
+    // block would send it (a block at the end gave ten updates a second in a list of 38,000 rows).
+    parked->first_row = (2 * rows + kGatewayParkedRows - 1) / kGatewayParkedRows * kGatewayParkedRows;
+    return true;
+}
+#endif
 
 bool thread_member_list_subscription_select(ThreadMemberListSubscriptionRetry* retry,
     u64 guild_id, u64 thread_id, bool visible, u64 now_ms) noexcept {
@@ -328,10 +336,8 @@ bool thread_member_list_subscription_select(ThreadMemberListSubscriptionRetry* r
 bool thread_member_list_subscription_command(const ThreadMemberListSubscriptionRetry& retry,
     u64 now_ms, ThreadMemberListSubscriptionCommand* command) noexcept {
     if (!retry.retry_at_ms || now_ms < retry.retry_at_ms) return false;
-    if (retry.sent_guild_id && retry.sent_guild_id != retry.guild_id)
-        *command = {retry.sent_guild_id, 0};
-    else if (retry.guild_id && retry.thread_id)
-        *command = {retry.guild_id, retry.thread_id};
+    if (retry.sent_guild_id && retry.sent_guild_id != retry.guild_id) *command = {retry.sent_guild_id, 0};
+    else if (retry.guild_id && retry.thread_id) *command = {retry.guild_id, retry.thread_id};
     else return false;
     return true;
 }
@@ -372,4 +378,4 @@ void thread_member_list_subscription_complete(ThreadMemberListSubscriptionRetry*
     reset_value(retry);
 }
 
-} // namespace maicord
+}

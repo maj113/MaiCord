@@ -19,16 +19,13 @@ BanQuery parse(const Utf8View& text) noexcept {
     bool text_seen = false;
     u32 start = 0;
     for (u32 i = 0; i <= text.bytes; ++i) {
-        if (i < text.bytes && text.data[i] != ',')
-            continue;
+        if (i < text.bytes && text.data[i] != ',') continue;
         const Utf8View piece = guild_member_search_trim({text.data + start, i - start});
         start = i + 1;
         if (guild_member_search_snowflake(piece)) {
             u64 id = 0;
-            for (u32 j = 0; j < piece.bytes; ++j)
-                id = id * 10 + static_cast<u64>(piece.data[j] - '0');
-            if (query.id_count < kPieces)
-                query.ids[query.id_count++] = id;
+            for (u32 j = 0; j < piece.bytes; ++j) id = id * 10 + static_cast<u64>(piece.data[j] - '0');
+            if (query.id_count < kPieces) query.ids[query.id_count++] = id;
         } else if (!text_seen) {
             text_seen = true;
             query.text = piece;
@@ -38,8 +35,7 @@ BanQuery parse(const Utf8View& text) noexcept {
 }
 bool matches(const BanQuery& query, u64 user_id, const Utf8View& name) noexcept {
     for (u32 i = 0; i < query.id_count; ++i)
-        if (query.ids[i] == user_id)
-            return true;
+        if (query.ids[i] == user_id) return true;
     return query.text.bytes && guild_settings_text_matches(query.text, name);
 }
 
@@ -47,7 +43,6 @@ void push_ban_row(Bank& bank, u64 user_id, const Utf8View& name, const Utf8View&
                   const Utf8View& avatar, u16 discriminator) noexcept {
     auto& p = *owner;
     p.row_ids[p.row_count] = user_id;
-    // A ban without a name shows its user ID.
     const Utf8View label = name.bytes ? bank.add(name) : bank.number(user_id);
     const Utf8View detail = can_unban      ? Utf8View{}
                             : reason.bytes ? bank.add(reason)
@@ -70,17 +65,13 @@ void project_bans(Bank& bank) noexcept {
     push_category(control_list_category, "Server Ban List",
                   "Bans by default are by account and IP. A user can circumvent an IP ban by using a proxy. Ban "
                   "circumvention can be made very hard by enabling phone verification in Safety Setup.");
-    // The search field with its Search button beside it.
     push_editor(control_search, {}, {}, UiSettingsControlKind::edit, editable(), editor_search,
                 "Search Bans by User Id or Username", "Search");
     const bool searching = busy() && p.request.op == Op::ban_search;
     const auto& store = p.bans;
-    if (p.bans_failed)
-        push_load_error("Couldn't load bans");
-    else if (!store.complete)
-        push_loading("Loading bans…");
-    else if (searching)
-        push_loading("Searching bans…");
+    if (p.bans_failed) push_load_error("Couldn't load bans");
+    else if (!store.complete) push_loading("Loading bans…");
+    else if (searching) push_loading("Searching bans…");
     // Typing filters the loaded bans at once; Enter or Search also asks the server.
     const Utf8View typed = guild_member_search_trim(editor_text(editor_search));
     const BanQuery query = parse(typed);
@@ -90,8 +81,7 @@ void project_bans(Bank& bank) noexcept {
     for (u32 i = 0; i < store.count && p.row_count < kRowCapacity; ++i) {
         const auto& ban = store.records[i];
         const Utf8View name{ban.name, ban.name_bytes};
-        if (filtered && !matches(query, ban.user_id, name))
-            continue;
+        if (filtered && !matches(query, ban.user_id, name)) continue;
         push_ban_row(bank, ban.user_id, name, {ban.reason, ban.reason_bytes}, can_unban, {}, 0);
     }
     for (u32 i = 0; filtered && i < p.ban_search_count && p.row_count < kRowCapacity; ++i) {
@@ -101,8 +91,7 @@ void project_bans(Bank& bank) noexcept {
         push_ban_row(bank, ban.user.id, user_name(ban.user), {ban.reason, ban.reason_bytes}, can_unban,
                      {ban.user.avatar, ban.user.avatar_bytes}, ban.user.discriminator);
     }
-    if (store.complete && !p.row_count)
-        push_notice("You haven't banned anybody... but if and when you must, do not hesitate!", "No Bans");
+    if (store.complete && !p.row_count) push_notice("Members you ban show here.", "No Bans");
 }
 
 // The ban's details, as the official dialog shows them: its reason, Revoke
@@ -133,8 +122,7 @@ void open_ban(u64 user) noexcept {
 void search() noexcept {
     auto& p = *owner;
     const auto text = guild_member_search_trim(editor_text(editor_search));
-    if (!text.bytes || busy() || !connected())
-        return;
+    if (!text.bytes || busy() || !connected()) return;
     p.ban_search_bytes = minimum(text.bytes, kSearchBytes);
     copy_bytes(p.ban_search_text, text.data, p.ban_search_bytes);
     queue(Op::ban_search);
@@ -158,25 +146,21 @@ bool ensure_data() noexcept {
 
 void notice_action() noexcept {
     auto& p = *owner;
-    if (!p.bans_failed)
-        return;
+    if (!p.bans_failed) return;
     p.bans_requested = false;
     guild_ban_store_reset(&p.bans, p.guild_id);
-    if (!busy() && connected())
-        ensure_data();
+    if (!busy() && connected()) ensure_data();
 }
 
-} // namespace
+}
 
 void bans_editor_enter() noexcept {
-    if (owner->page == Page::bans)
-        search();
+    if (owner->page == Page::bans) search();
 }
 
 bool bans_search_request(GuildModerationRequest* request) noexcept {
     auto& p = *owner;
-    if (!p.ban_search_bytes)
-        return false;
+    if (!p.ban_search_bytes) return false;
     reset_value(request);
     request->operation = GuildModerationOperation::ban_search;
     request->guild_id = p.guild_id;
@@ -186,8 +170,7 @@ bool bans_search_request(GuildModerationRequest* request) noexcept {
 
 void bans_search_loaded(bool ok, const Utf8View& body) noexcept {
     auto& p = *owner;
-    if (!ok)
-        return;
+    if (!ok) return;
     const auto decoded =
         guild_admin_decode_bans(body, {p.scratch, kScratchUnits}, {p.ban_search, kGuildBanSearchLimit});
     p.ban_search_count = decoded.ok() ? decoded.count : 0;
@@ -196,4 +179,4 @@ void bans_search_loaded(bool ok, const Utf8View& body) noexcept {
 const PageOps kBansPage{nullptr, project_bans, activate,    nullptr,       nullptr, nullptr,
                         nullptr, nullptr,      ensure_data, notice_action, nullptr};
 
-} // namespace maicord::app_detail::server_settings
+}

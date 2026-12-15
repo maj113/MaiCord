@@ -8,14 +8,34 @@ bool scope_valid(ChannelOverviewScope scope) noexcept {
            scope.channel_id && scope.channel_generation;
 }
 ChannelOverviewPatch patch(const ChannelOverviewSnapshot& value, u8 fields) noexcept {
+#if defined(MAICORD_TOUCH_SHELL)
+    return {channel_overview_name_view(value), channel_overview_topic_view(value), value.slowmode_seconds,
+            fields, value.nsfw, value.archive_minutes, value.parent_id};
+#else
     return {channel_overview_name_view(value), channel_overview_topic_view(value), value.slowmode_seconds,
             fields, value.nsfw};
+#endif
 }
+
+}
+
+bool channel_overview_snapshot_fields_valid(const ChannelOverviewSnapshot& value) noexcept {
+#if defined(MAICORD_TOUCH_SHELL)
+    // A channel without a chosen duration (zero) holds no Hide After Inactivity to check.
+    return channel_overview_patch_valid(patch(
+        value, static_cast<u8>(value.archive_minutes ? channel_overview_all
+                                                     : channel_overview_all & ~channel_overview_archive)));
+#else
+    return channel_overview_patch_valid(patch(value, channel_overview_all));
+#endif
+}
+
+namespace {
 inline bool snapshot_valid(const ChannelOverviewSnapshot& value, ChannelOverviewScope scope) noexcept {
     return value.channel_id == scope.channel_id && value.guild_id == scope.guild_id && value.type == 0 &&
            value.name_bytes <= kChannelOverviewNameBytes &&
            value.topic_bytes <= kChannelOverviewTopicBytes && value.known_fields == channel_overview_all &&
-           channel_overview_patch_valid(patch(value, channel_overview_all));
+           channel_overview_snapshot_fields_valid(value);
 }
 void apply(ChannelOverviewSnapshot& value, const ChannelOverviewPatch& input) noexcept {
     if (input.fields & channel_overview_name) {
@@ -26,10 +46,12 @@ void apply(ChannelOverviewSnapshot& value, const ChannelOverviewPatch& input) no
         copy_bytes(value.topic, input.topic.data, input.topic.bytes);
         value.topic_bytes = input.topic.bytes;
     }
-    if (input.fields & channel_overview_slowmode)
-        value.slowmode_seconds = input.slowmode_seconds;
-    if (input.fields & channel_overview_nsfw)
-        value.nsfw = input.nsfw;
+    if (input.fields & channel_overview_slowmode) value.slowmode_seconds = input.slowmode_seconds;
+    if (input.fields & channel_overview_nsfw) value.nsfw = input.nsfw;
+#if defined(MAICORD_TOUCH_SHELL)
+    if (input.fields & channel_overview_archive) value.archive_minutes = input.archive_minutes;
+    if (input.fields & channel_overview_parent) value.parent_id = input.parent_id;
+#endif
     value.known_fields |= input.fields;
 }
 u8 difference(const ChannelOverviewSnapshot& a, const ChannelOverviewSnapshot& b, u8 fields) noexcept {
@@ -42,13 +64,16 @@ u8 difference(const ChannelOverviewSnapshot& a, const ChannelOverviewSnapshot& b
         changed |= channel_overview_topic;
     if ((fields & channel_overview_slowmode) && a.slowmode_seconds != b.slowmode_seconds)
         changed |= channel_overview_slowmode;
-    if ((fields & channel_overview_nsfw) && a.nsfw != b.nsfw)
-        changed |= channel_overview_nsfw;
+    if ((fields & channel_overview_nsfw) && a.nsfw != b.nsfw) changed |= channel_overview_nsfw;
+#if defined(MAICORD_TOUCH_SHELL)
+    if ((fields & channel_overview_archive) && a.archive_minutes != b.archive_minutes)
+        changed |= channel_overview_archive;
+    if ((fields & channel_overview_parent) && a.parent_id != b.parent_id)
+        changed |= channel_overview_parent;
+#endif
     return changed;
 }
-void revise(ChannelOverviewController& value) noexcept {
-    ++value.revision;
-}
+void revise(ChannelOverviewController& value) noexcept { ++value.revision; }
 void fetch(ChannelOverviewController& value) noexcept {
     value.operation = ChannelOverviewOperation::fetch;
     value.queued = true;
@@ -73,15 +98,14 @@ inline void install_remote(ChannelOverviewController& value, const ChannelOvervi
         value.failure = ChannelOverviewFailure::conflict;
     }
 }
-} // namespace
+}
 bool channel_overview_scope_equal(ChannelOverviewScope a, ChannelOverviewScope b) noexcept {
     return a.account_scope == b.account_scope && a.profile_id == b.profile_id &&
            a.self_user_id == b.self_user_id && a.guild_id == b.guild_id && a.channel_id == b.channel_id &&
            a.channel_generation == b.channel_generation;
 }
 bool channel_overview_controller_open(ChannelOverviewController* value, ChannelOverviewScope scope) noexcept {
-    if (!scope_valid(scope))
-        return false;
+    if (!scope_valid(scope)) return false;
     const u64 revision = value->revision;
     reset_value(value);
     value->revision = revision;
@@ -103,8 +127,7 @@ void channel_overview_controller_cancel(ChannelOverviewController* value) noexce
 }
 void channel_overview_controller_authority(ChannelOverviewController* value, ChannelOverviewScope scope,
                                            bool available, bool can_manage) noexcept {
-    if (!value->active)
-        return;
+    if (!value->active) return;
     if (!scope_valid(scope) || !channel_overview_scope_equal(value->scope, scope)) {
         channel_overview_controller_cancel(value);
         return;
@@ -117,8 +140,7 @@ void channel_overview_controller_authority(ChannelOverviewController* value, Cha
         value->failure = ChannelOverviewFailure::permissions;
         value->queued = false;
         value->authoritative = false;
-    } else if (!was_manage && !value->request_id)
-        fetch(*value);
+    } else if (!was_manage && !value->request_id) fetch(*value);
 }
 void channel_overview_controller_reauthorize(ChannelOverviewController* value, ChannelOverviewScope scope,
                                              bool available, bool can_manage) noexcept {
@@ -130,13 +152,10 @@ void channel_overview_controller_reauthorize(ChannelOverviewController* value, C
 }
 bool channel_overview_controller_edit(ChannelOverviewController* value,
                                       const ChannelOverviewPatch& input) noexcept {
-    if (!editable(*value))
-        return false;
+    if (!editable(*value)) return false;
     auto validated = input;
-    if ((input.fields & channel_overview_name) && !input.name.bytes)
-        validated.name = utf8_literal("_");
-    if (!channel_overview_patch_valid(validated))
-        return false;
+    if ((input.fields & channel_overview_name) && !input.name.bytes) validated.name = utf8_literal("_");
+    if (!channel_overview_patch_valid(validated)) return false;
     ChannelOverviewSnapshot candidate = value->draft;
     apply(candidate, input); // Source may borrow draft itself; commit only after copying.
     // An inline model can already have edited the borrowed draft bytes. Always
@@ -171,8 +190,7 @@ bool channel_overview_controller_save(ChannelOverviewController* value) noexcept
     return true;
 }
 bool channel_overview_controller_reset(ChannelOverviewController* value) noexcept {
-    if (!value->active || !value->has_baseline || value->request_id || value->queued)
-        return false;
+    if (!value->active || !value->has_baseline || value->request_id || value->queued) return false;
     value->draft = value->baseline;
     value->dirty_fields = value->conflict_fields = 0;
     value->failure = ChannelOverviewFailure::none;
@@ -182,16 +200,14 @@ bool channel_overview_controller_reset(ChannelOverviewController* value) noexcep
     return true;
 }
 bool channel_overview_controller_reload(ChannelOverviewController* value) noexcept {
-    if (!value->active || value->request_id)
-        return false;
+    if (!value->active || value->request_id) return false;
     fetch(*value);
     value->rate_attempts = 0;
     revise(*value);
     return true;
 }
 bool channel_overview_controller_rebase(ChannelOverviewController* value) noexcept {
-    if (!editable(*value) || value->phase != ChannelOverviewPhase::conflict)
-        return false;
+    if (!editable(*value) || value->phase != ChannelOverviewPhase::conflict) return false;
     value->phase = ChannelOverviewPhase::ready;
     value->failure = ChannelOverviewFailure::none;
     value->conflict_fields = 0;
@@ -230,10 +246,8 @@ void channel_overview_controller_admission_failed(ChannelOverviewController* val
 void channel_overview_controller_invalidate(ChannelOverviewController* value) noexcept {
     ++value->remote_revision;
     value->authoritative = false;
-    if (!value->request_id)
-        fetch(*value);
-    else
-        value->phase = ChannelOverviewPhase::refetch;
+    if (!value->request_id) fetch(*value);
+    else value->phase = ChannelOverviewPhase::refetch;
     revise(*value);
 }
 bool channel_overview_controller_complete(ChannelOverviewController* value, ChannelOverviewScope scope,
@@ -243,8 +257,7 @@ bool channel_overview_controller_complete(ChannelOverviewController* value, Chan
         !channel_overview_scope_equal(value->scope, scope))
         return false;
     value->request_id = 0;
-    if (!value->active)
-        return true;
+    if (!value->active) return true;
     const auto operation = value->operation;
     value->queued = false;
     value->retry_at_ms = 0;
@@ -269,8 +282,7 @@ bool channel_overview_controller_complete(ChannelOverviewController* value, Chan
             value->retry_at_ms = completion.retry_at_ms;
             value->phase = operation == ChannelOverviewOperation::update ? ChannelOverviewPhase::saving
                                                                          : ChannelOverviewPhase::loading;
-        } else
-            value->phase = ChannelOverviewPhase::failed;
+        } else value->phase = ChannelOverviewPhase::failed;
     } else if (completion.kind != ChannelOverviewCompletionKind::success) {
         value->failure = completion.kind == ChannelOverviewCompletionKind::rejected
                              ? ChannelOverviewFailure::rejected
@@ -280,12 +292,10 @@ bool channel_overview_controller_complete(ChannelOverviewController* value, Chan
         if (operation == ChannelOverviewOperation::update &&
             completion.kind != ChannelOverviewCompletionKind::rejected)
             fetch(*value);
-        else
-            value->phase = ChannelOverviewPhase::failed;
+        else value->phase = ChannelOverviewPhase::failed;
     } else if (!remote || !snapshot_valid(*remote, scope)) {
         value->failure = ChannelOverviewFailure::response;
-        if (operation == ChannelOverviewOperation::update)
-            fetch(*value);
+        if (operation == ChannelOverviewOperation::update) fetch(*value);
         else {
             value->authoritative = false;
             value->phase = ChannelOverviewPhase::failed;
@@ -296,8 +306,7 @@ bool channel_overview_controller_complete(ChannelOverviewController* value, Chan
         if (!value->has_baseline || operation == ChannelOverviewOperation::update) {
             value->baseline = value->draft = *remote;
             value->dirty_fields = value->conflict_fields = 0;
-        } else
-            install_remote(*value, *remote);
+        } else install_remote(*value, *remote);
         value->has_baseline = value->authoritative = true;
         if (!value->can_manage) {
             value->phase = ChannelOverviewPhase::permission_lost;
@@ -314,4 +323,4 @@ u64 channel_overview_controller_next_wake(const ChannelOverviewController& value
         return 0;
     return value.retry_at_ms ? value.retry_at_ms : 1;
 }
-} // namespace maicord
+}

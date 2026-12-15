@@ -61,6 +61,8 @@ struct ChannelOverviewController {
     bool active, available, can_manage, authoritative, has_baseline, queued,
         permission_denied;
 };
+// Every field of the snapshot as one patch would be sent (a zero Hide After Inactivity is left out).
+bool channel_overview_snapshot_fields_valid(const ChannelOverviewSnapshot&) noexcept;
 bool channel_overview_scope_equal(ChannelOverviewScope, ChannelOverviewScope) noexcept;
 // Opens with no request out, online and with the right to manage the channel (the caller checks all three).
 bool channel_overview_controller_open(ChannelOverviewController*, ChannelOverviewScope) noexcept;
@@ -74,7 +76,6 @@ bool channel_overview_controller_edit(ChannelOverviewController*, const ChannelO
 bool channel_overview_controller_save(ChannelOverviewController*) noexcept;
 bool channel_overview_controller_reset(ChannelOverviewController*) noexcept;
 bool channel_overview_controller_reload(ChannelOverviewController*) noexcept;
-// Accept the latest remote baseline and keep the reviewed draft.
 bool channel_overview_controller_rebase(ChannelOverviewController*) noexcept;
 ChannelOverviewRequest channel_overview_controller_request(const ChannelOverviewController&,
                                                            u64 now_ms) noexcept;
@@ -95,5 +96,10 @@ bool channel_overview_controller_complete(ChannelOverviewController*, ChannelOve
 void channel_overview_controller_cancel(ChannelOverviewController*) noexcept;
 u64 channel_overview_controller_next_wake(const ChannelOverviewController&) noexcept;
 static_assert(sizeof(ChannelOverviewScope) == 48);
+#if defined(MAICORD_TOUCH_SHELL)
+// The baseline and the draft each hold the touch fields (16 bytes).
+static_assert(sizeof(ChannelOverviewController) == 9'192);
+#else
 static_assert(sizeof(ChannelOverviewController) == 9'160);
-} // namespace maicord
+#endif
+}

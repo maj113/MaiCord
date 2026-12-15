@@ -8,7 +8,7 @@ namespace maicord::app_detail {
 inline constexpr u32 kMemberModerationActionBase = 0x4D440000u;
 bool application_member_moderation_action(u32 action) noexcept;
 // Appends the moderation section for this member to a context menu. voice_channel_id is the voice channel of
-// a voice row (zero elsewhere): it adds Disconnect.
+// a voice row (zero elsewhere): it adds Disconnect and Move to.
 u32 application_member_moderation_menu_items(u64 guild_id, u64 user_id, u64 voice_channel_id,
                                               Slice<PopupItem> output) noexcept;
 // Handles moderation popup actions; the caller has not dismissed the popup.
@@ -27,4 +27,4 @@ bool application_member_moderation_response(const RestClientResponse&, Utf8View 
 u64 application_member_moderation_next_wake() noexcept;
 void application_member_moderation_release() noexcept;
 
-} // namespace maicord::app_detail
+}

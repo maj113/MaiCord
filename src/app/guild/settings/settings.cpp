@@ -7,13 +7,17 @@
 #include "../../chat/composer/text_input.hpp"
 #include "maicord/ui/guild/context_policy.hpp"
 #include "maicord/model/guild/channel_settings_model.hpp"
-#include "maicord/core/heap_sort.hpp"
 #include "maicord/os/file.hpp"
+#include "maicord/app/net/file_persistence.hpp"
 #include "maicord/core/scratch_pages.hpp"
 #include "maicord/model/guild/community_settings.hpp"
 #include "maicord/app/account/account_profile_edit.hpp"
 #include "../../account/account_access.hpp"
 #include "maicord/core/test_hook.hpp"
+#if defined(MAICORD_TOUCH_SHELL)
+#include "maicord/ui/guild/icon_media.hpp"
+#include "../../shell/touch_layout.hpp"
+#endif
 
 namespace maicord::app_detail::server_settings {
 
@@ -28,17 +32,7 @@ constexpr u64 kTwoFactorRequired = 60'003;
 constexpr u64 kMaximumEmoji = 30'008;
 constexpr u64 kMaximumStickers = 30'039;
 
-enum class PageGroup : u8 {
-    none,
-    expression,
-    people,
-    apps,
-    moderation,
-    // Standalone entries after a divider and no heading (Enable Community,
-    // Server Template), each its own group.
-    community,
-    templates,
-};
+enum class PageGroup : u8 { none, expression, people, apps, moderation, community, templates };
 // A page's label is its line of kPageLabels.
 struct PageDefinition {
     Page page;
@@ -66,17 +60,26 @@ constexpr PageDefinition kPages[]{
     {Page::automod, PageGroup::moderation, UiIcon::shield_alert, guild_settings_automod, &kAutoModPage},
     {Page::community, PageGroup::community, UiIcon::compass, guild_settings_invites, &kCommunityPage},
     {Page::guild_template, PageGroup::templates, UiIcon::file_text, guild_settings_invites, &kTemplatePage},
+#if defined(MAICORD_TOUCH_SHELL)
+    // Discord mobile's Channels, for anyone who may open Server Settings (reordering needs Manage Channels).
+    {Page::channels, PageGroup::none, UiIcon::list_search, guild_settings_profile, &kChannelsPage},
+#endif
 };
 static_assert(sizeof(kPages) / sizeof(kPages[0]) == kPageCount);
 // In kPages order. Enable Community's label follows the COMMUNITY feature (community_page_label).
+#if defined(MAICORD_TOUCH_SHELL)
+constexpr char kPageLabels[] = "Server Profile\0Server Tag\0Engagement\0Boost Perks\0Emoji\0Stickers\0Soundboard\0"
+                               "Members\0Roles\0Invites\0Access\0Integrations\0Safety Setup\0Audit Log\0Bans\0AutoMod\0"
+                               "Enable Community\0Server Template\0Channels\0";
+#else
 constexpr char kPageLabels[] = "Server Profile\0Server Tag\0Engagement\0Boost Perks\0Emoji\0Stickers\0Soundboard\0"
                                "Members\0Roles\0Invites\0Access\0Integrations\0Safety Setup\0Audit Log\0Bans\0AutoMod\0"
                                "Enable Community\0Server Template\0";
+#endif
 static_assert(name_list_count(kPageLabels) == kPageCount);
 constexpr bool pages_in_order() noexcept {
     for (u32 i = 0; i < kPageCount; ++i)
-        if (static_cast<u32>(kPages[i].page) != i + 1)
-            return false;
+        if (static_cast<u32>(kPages[i].page) != i + 1) return false;
     return true;
 }
 static_assert(pages_in_order());
@@ -90,22 +93,20 @@ const PageDefinition& page_definition(Page page) noexcept {
 Utf8View fixed_label(const PageDefinition& definition) noexcept {
     return name_list_at(kPageLabels, static_cast<u32>(definition.page) - 1);
 }
-// The sidebar and submenu label of a page in one guild.
 Utf8View page_label(const PageDefinition& definition, u64 guild_id) noexcept {
+#if defined(MAICORD_TOUCH_SHELL)
+    // Discord mobile's names: Overview (the Engagement page as its Overview) and Moderation (Safety Setup).
+    if (touch_settings() && definition.page == Page::engagement) return utf8_literal("Overview");
+    if (touch_settings() && definition.page == Page::safety) return utf8_literal("Moderation");
+#endif
     return definition.page == Page::community ? community_page_label(guild_id) : fixed_label(definition);
 }
-const PageOps& ops() noexcept {
-    return *page_definition(owner->page).ops;
+const PageOps& ops() noexcept { return *page_definition(owner->page).ops; }
+
 }
 
-} // namespace
-
-const ChatStateStore& state() noexcept {
-    return g_app.account_ui->chat_state;
-}
-const GuildDetailStore& details() noexcept {
-    return g_app.account_ui->guild_details;
-}
+const ChatStateStore& state() noexcept { return g_app.account_ui->chat_state; }
+const GuildDetailStore& details() noexcept { return g_app.account_ui->guild_details; }
 const GuildDetailRecord* guild_details() noexcept {
     return guild_detail_store_find(details(), owner->guild_id);
 }
@@ -118,19 +119,14 @@ u64 guild_features() noexcept {
     return record ? record->features : 0;
 }
 bool scope_current() noexcept {
-    if (!owner || !application_account_available())
-        return false;
+    if (!owner || !application_account_available()) return false;
     const auto* guild = chat_state_store_find_guild(state(), owner->guild_id);
     return guild && !guild->unavailable && guild->generation == owner->guild_generation &&
            owner->account_scope == g_app.plugin_account_scope_serial &&
            owner->profile_id == g_app.account.status.profile_id && owner->self_user_id == state().self_user_id;
 }
-bool connected() noexcept {
-    return application_account_connected();
-}
-bool busy() noexcept {
-    return owner->request.queued || owner->request_id;
-}
+bool connected() noexcept { return application_account_connected(); }
+bool busy() noexcept { return owner->request.queued || owner->request_id; }
 
 namespace guild_settings_detail {
 
@@ -142,52 +138,39 @@ bool read_op(Op op) noexcept {
            (op == Op::server_access && server_access_reading());
 }
 
-} // namespace guild_settings_detail
-
-bool mutation_pending() noexcept {
-    return busy() && !read_op(owner->request.op);
 }
+
+bool mutation_pending() noexcept { return busy() && !read_op(owner->request.op); }
 bool page_allowed(Page page) noexcept {
     return page != Page::none && page < Page::count && (owner->access.sections & page_definition(page).section);
 }
-bool can_manage_guild() noexcept {
-    return guild_settings_can_manage_guild(owner->access);
-}
+bool can_manage_guild() noexcept { return guild_settings_can_manage_guild(owner->access); }
 
 namespace {
 
 Page first_page() noexcept {
     for (const auto& definition : kPages)
-        if (page_allowed(definition.page))
-            return definition.page;
+        if (page_allowed(definition.page)) return definition.page;
     return Page::none;
 }
 UiSettingsPageContent& page_content(Page page) noexcept {
     return owner->content[static_cast<u32>(page) - 1];
 }
-bool page_dirty() noexcept {
-    return owner->page != Page::none && ops().dirty && ops().dirty();
-}
+bool page_dirty() noexcept { return owner->page != Page::none && ops().dirty && ops().dirty(); }
 
-} // namespace
+}
 
 const RoleRecord* role(u64 id) noexcept {
     return id ? chat_state_store_find_role(state(), owner->guild_id, id) : nullptr;
 }
-bool pending(const Picked& picked) noexcept {
-    return picked.set || picked.clear;
-}
+bool pending(const Picked& picked) noexcept { return picked.set || picked.clear; }
 void release_picked(Picked* picked) noexcept {
-    if (picked->data) {
-        secure_clear_bytes(picked->data, picked->capacity);
-        pages_release(picked->data);
-    }
+    if (picked->data) pages_release(picked->data);
     reset_value(picked);
 }
 
 namespace {
 
-// The icon, banner and splash picks and their data URIs.
 void release_images() noexcept {
     auto& p = *owner;
     release_picked(&p.icon);
@@ -200,7 +183,7 @@ void release_images() noexcept {
     release_uri(&p.custom_banner_uri, &p.custom_banner_uri_bytes);
 }
 
-} // namespace
+}
 
 bool editable() noexcept {
     return owner && owner->scene.active && scope_current() && !mutation_pending() && !owner->layer.choice &&
@@ -235,14 +218,13 @@ EditorStorage editor_storage(Editor index) noexcept {
     }
 }
 
-} // namespace
+}
 
 void set_editor(Editor index, const Utf8View& text) noexcept {
     application_composer_text_input_suspend();
     const auto storage = editor_storage(index);
     const u32 bytes = minimum(text.bytes, storage.capacity);
-    if (text.data != storage.text)
-        copy_bytes(storage.text, text.data, bytes);
+    if (text.data != storage.text) copy_bytes(storage.text, text.data, bytes);
     Editors::load(index, bytes, storage.codepoints, storage.multiline);
 }
 
@@ -263,19 +245,16 @@ Editor editor_of(u64 control) noexcept {
                : editor_count;
 }
 
-} // namespace
-
-Utf8View editor_text(Editor index) noexcept {
-    return message_composer_text(owner->models[index]);
 }
+
+Utf8View editor_text(Editor index) noexcept { return message_composer_text(owner->models[index]); }
 
 namespace {
 
 // Reserves the next control slot with its presentation; a full page gets the spare slot (Settings::controls).
 inline u32 claim_control(UiSettingsControlPresentation presentation) noexcept {
     const u32 index = owner->control_count;
-    if (index < kControlCapacity)
-        ++owner->control_count;
+    if (index < kControlCapacity) ++owner->control_count;
     owner->presentation[index] = presentation;
     reset_value(&owner->avatar_media[index]);
     reset_value(&owner->list_items[index]);
@@ -284,16 +263,14 @@ inline u32 claim_control(UiSettingsControlPresentation presentation) noexcept {
 // The next `count` views of this projection's choice pool, or null when it is full.
 Utf8View* claim_choices(u32 count) noexcept {
     auto& p = *owner;
-    if (count > kChoicePool - p.choice_used)
-        return nullptr;
+    if (count > kChoicePool - p.choice_used) return nullptr;
     Utf8View* views = p.choice_pool[p.bank_index] + p.choice_used;
     p.choice_used += count;
     return views;
 }
 
-} // namespace
+}
 
-// One cold function for every text a row takes.
 __declspec(noinline) void store_text(Utf8View* output, Text text) noexcept {
     if (text.bits & Text::kViewBit) {
         *output = *reinterpret_cast<const Utf8View*>(text.bits & ~Text::kViewBit);
@@ -393,15 +370,13 @@ u32 push_count_heading(Bank& bank, Text title, u32 count) noexcept {
 }
 Utf8View channel_label(Bank& bank, u64 channel_id, Text none) noexcept {
     const auto* channel = channel_id ? chat_state_store_find_channel(state(), channel_id) : nullptr;
-    if (!channel)
-        return text_view(none);
+    if (!channel) return text_view(none);
     const u32 start = bank.used;
     bank.add(channel->type == 2 ? utf8_literal("") : utf8_literal("#"));
     bank.add(chat_state_store_channel_name(state(), *channel));
     return bank.since(start);
 }
 
-// "512×512 PNG · 1.0 MB", plus the source size when it was resized.
 void image_summary(Bank& bank, const GuildImageInfo& info) noexcept {
     if (info.width) {
         bank.number(info.width);
@@ -410,8 +385,7 @@ void image_summary(Bank& bank, const GuildImageInfo& info) noexcept {
     }
     // The kinds after none, in GuildImageKind order.
     bank.add(name_list_at(" PNG\0 APNG\0 GIF\0 JPEG\0 WebP\0 Lottie\0", static_cast<u32>(info.kind) - 1));
-    if (info.animated)
-        bank.add(" (animated)");
+    if (info.animated) bank.add(" (animated)");
     bank.add(" · ");
     if (info.bytes >= 1024 * 1024) {
         bank.number(info.bytes / (1024 * 1024));
@@ -429,12 +403,9 @@ void image_summary(Bank& bank, const GuildImageInfo& info) noexcept {
         bank.number(info.source_height);
     }
 }
-// Description of an image row: the pending change, or the current state.
 Utf8View picked_text(Bank& bank, const Picked& picked, Text current) noexcept {
-    if (picked.clear)
-        return utf8_literal("Removed when you save.");
-    if (!picked.set)
-        return text_view(current);
+    if (picked.clear) return utf8_literal("Removed when you save.");
+    if (!picked.set) return text_view(current);
     const u32 start = bank.used;
     bank.add("New: ");
     image_summary(bank, picked.info);
@@ -449,15 +420,13 @@ void relative_time(Bank& bank, u64 then_ms, u64 now_ms, bool future) noexcept {
         bank.add("just now");
         return;
     }
-    if (future)
-        bank.add("in ");
+    if (future) bank.add("in ");
     const u64 value = days ? days : hours ? hours : minutes ? minutes : 1;
     bank.number(value);
     bank.add(days    ? (value == 1 ? utf8_literal(" day") : utf8_literal(" days"))
              : hours ? (value == 1 ? utf8_literal(" hour") : utf8_literal(" hours"))
                      : (value == 1 ? utf8_literal(" minute") : utf8_literal(" minutes")));
-    if (!future)
-        bank.add(" ago");
+    if (!future) bank.add(" ago");
 }
 Utf8View user_name(const GuildAdminUser& user) noexcept {
     return user.display_bytes ? Utf8View{user.display, user.display_bytes}
@@ -465,18 +434,15 @@ Utf8View user_name(const GuildAdminUser& user) noexcept {
 }
 const GuildAdminUser* audit_user(u64 id) noexcept {
     for (u32 i = 0; i < owner->audit_user_count; ++i)
-        if (owner->audit_users[i].id == id)
-            return &owner->audit_users[i];
+        if (owner->audit_users[i].id == id) return &owner->audit_users[i];
     return nullptr;
 }
 Utf8View user_label(u64 id) noexcept {
-    if (const auto* listed = audit_user(id))
-        return user_name(*listed);
+    if (const auto* listed = audit_user(id)) return user_name(*listed);
     const auto& users = g_app.account_ui->user_store;
     if (const auto* user = user_store_find(users, id)) {
         const auto name = user_store_name(users, *user);
-        if (name.bytes)
-            return name;
+        if (name.bytes) return name;
     }
     return {};
 }
@@ -484,29 +450,21 @@ Utf8View user_label(u64 id) noexcept {
 namespace {
 
 inline Utf8View footer_status() noexcept {
-    if (owner->request_id && mutation_pending())
-        return utf8_literal("Saving changes…");
-    if (owner->failed && owner->status.bytes)
-        return owner->status;
+    if (owner->request_id && mutation_pending()) return utf8_literal("Saving changes…");
+    if (owner->failed && owner->status.bytes) return owner->status;
     if (ops().invalid) {
-        if (const char* invalid = ops().invalid())
-            return text_view(invalid);
+        if (const char* invalid = ops().invalid()) return text_view(invalid);
     }
-    return utf8_literal("Careful — you have unsaved changes!");
+    return utf8_literal("You have changes that are not saved.");
 }
-bool can_save() noexcept {
-    return editable() && connected() && ops().can_save && ops().can_save();
-}
+bool can_save() noexcept { return editable() && connected() && ops().can_save && ops().can_save(); }
 
-} // namespace
+}
 namespace guild_settings_detail {
 
-// The next request of a multi-part save.
-Op next_save_op() noexcept {
-    return ops().next_save ? ops().next_save() : Op::none;
-}
+Op next_save_op() noexcept { return ops().next_save ? ops().next_save() : Op::none; }
 
-} // namespace guild_settings_detail
+}
 namespace {
 
 bool resolve_color(void*, u64 id, u32 choice, BackgroundTheme* theme) noexcept {
@@ -528,24 +486,20 @@ bool resolve_color(void*, u64 id, u32 choice, BackgroundTheme* theme) noexcept {
         u32 color = 0;
         if (choice)
             color_hex_parse_rgb24({kGuildProfileBannerColors[choice - 1], kGuildProfileBannerColorBytes}, &color);
-        else
-            color = profile_icon_color();
+        else color = profile_icon_color();
         rgba = guild_role_color_rgba(color);
     } else if (p.page == Page::server_tag) {
         u32 color = 0;
-        if (tag_color(id, choice, &color))
-            rgba = guild_role_color_rgba(color);
+        if (tag_color(id, choice, &color)) rgba = guild_role_color_rgba(color);
     }
-    if (!rgba)
-        return false;
+    if (!rgba) return false;
     reset_value(theme);
     theme->colors[0] = rgba >> 8;
     theme->color_count = 1;
     return true;
 }
 bool project_page() noexcept {
-    if (!owner || !owner->scene.active || owner->page == Page::none)
-        return true;
+    if (!owner || !owner->scene.active || owner->page == Page::none) return true;
     auto& p = *owner;
     p.bank_index ^= 1;
     Bank bank{p.banks[p.bank_index], kBankBytes, 0};
@@ -572,26 +526,21 @@ bool project_page() noexcept {
                 bank.add("Edit role — ");
                 bank.add({p.role_draft.name, p.role_draft.name_bytes});
                 content.title = bank.since(start);
-            } else
-                content.title = page_label(page_definition(p.page), p.guild_id);
+            } else content.title = page_label(page_definition(p.page), p.guild_id);
             content.description = p.page == Page::roles && !p.editing_role
-                                      ? utf8_literal("Use roles to group your server members and assign permissions.")
+                                      ? utf8_literal("Roles group members and give them permissions.")
                                       : Utf8View{};
-            // Server Profile lays out as sections beside its live preview.
-            if (p.page == Page::profile)
-                profile_page_content(&content);
+            if (p.page == Page::profile) profile_page_content(&content);
             ++content.revision;
         }
     }
     ui_settings_scene_set_focus_visible(&p.scene, g_app.keyboard_focus_visible);
     ui_settings_scene_bind_palette(&p.scene, {owner, resolve_color, ++p.palette_revision});
-    if (!ui_settings_scene_update(&p.scene, &p.registry, application_viewport_dips()))
-        return false;
     // The preview card sits where the scene placed the aside; a new card height lays the page out again.
+    if (!ui_settings_scene_update(&p.scene, &p.registry, settings_modal_viewport(p))) return false;
     if (profile_place_preview()) {
         ++page_content(p.page).revision;
-        if (!ui_settings_scene_update(&p.scene, &p.registry, application_viewport_dips()))
-            return false;
+        if (!ui_settings_scene_update(&p.scene, &p.registry, settings_modal_viewport(p))) return false;
         profile_place_preview();
     }
     return true;
@@ -606,20 +555,84 @@ void build_navigation() noexcept {
         const auto name = chat_state_store_guild_name(state(), *guild);
         header_bytes = minimum(name.bytes, kGuildAdminNameBytes);
         copy_bytes(header, name.data, header_bytes);
-        // Sidebar headings are uppercase eyebrows.
         for (u32 i = 0; i < header_bytes; ++i)
-            if (header[i] >= 'a' && header[i] <= 'z')
-                header[i] = static_cast<char>(header[i] - 32);
+            if (header[i] >= 'a' && header[i] <= 'z') header[i] = static_cast<char>(header[i] - 32);
     }
     p.nav_count = 0;
     const auto add = [&](UiSettingsNavEntry entry) noexcept {
-        if (p.nav_count < sizeof(p.nav) / sizeof(p.nav[0]))
-            p.nav[p.nav_count++] = entry;
+        if (p.nav_count < sizeof(p.nav) / sizeof(p.nav[0])) p.nav[p.nav_count++] = entry;
     };
+#if defined(MAICORD_TOUCH_SHELL)
+    // The mobile app's list: the server's icon and name over its groups, the groups under their titles,
+    // each a card, its pages in its order with its labels. The icon picks a new one on Overview, which holds the name
+    // and the description. The pages Discord does not list (Server Profile, Engagement's widget and feed, Boost Perks,
+    // Soundboard, Access, the App Directory) stay off the phone; Delete Server ends Overview.
+    p.nav_touch = touch_settings();
+    if (p.nav_touch) {
+        struct TouchEntry {
+            Page page;
+            UiIcon icon;
+        };
+        struct TouchGroup {
+            Utf8View title;
+            TouchEntry entries[5];
+            u32 count;
+        };
+        static constexpr TouchGroup kTouchList[]{
+            {utf8_literal("Settings"),
+             {{Page::engagement, UiIcon::info},
+              {Page::channels, UiIcon::list_search},
+              {Page::integrations, UiIcon::puzzle},
+              {Page::server_tag, UiIcon::tag},
+              {Page::guild_template, UiIcon::file_text}},
+             5},
+            {utf8_literal("Expression"), {{Page::emoji, UiIcon::emoji}, {Page::stickers, UiIcon::sticker}}, 2},
+            {utf8_literal("People"),
+             {{Page::members, UiIcon::members}, {Page::roles, UiIcon::shield}, {Page::invites, UiIcon::link}},
+             3},
+            {utf8_literal("Moderation"),
+             {{Page::safety, UiIcon::shield_check},
+              {Page::automod, UiIcon::shield_alert},
+              {Page::audit_log, UiIcon::audit_log},
+              {Page::bans, UiIcon::gavel}},
+             4},
+            {utf8_literal("Community"), {{Page::community, UiIcon::compass}}, 1},
+        };
+        static char banner[kGuildAdminNameBytes];
+        u32 banner_bytes = 0;
+        reset_value(&p.scene.stack_banner_media);
+        if (guild) {
+            const auto name = chat_state_store_guild_name(state(), *guild);
+            banner_bytes = minimum(name.bytes, kGuildAdminNameBytes);
+            copy_bytes(banner, name.data, banner_bytes);
+            Utf8View hash{};
+            auto& media = p.scene.stack_banner_media;
+            if (guild_icon_media_key(state(), p.guild_id, &media.key, &hash)) {
+                media.hash_bytes = static_cast<u8>(minimum<u32>(hash.bytes, sizeof(media.hash)));
+                copy_bytes(media.hash, hash.data, media.hash_bytes);
+            }
+        }
+        if (banner_bytes)
+            add({UiSettingsNavKind::banner, false, UiIcon::count, {banner, banner_bytes}, {}, kServerIconAction});
+        for (const TouchGroup& group : kTouchList) {
+            bool titled = false;
+            for (u32 i = 0; i < group.count; ++i) {
+                const Page page = group.entries[i].page;
+                if (!page_allowed(page)) continue;
+                if (!titled) add({UiSettingsNavKind::header, false, UiIcon::count, group.title, {}, 0});
+                titled = true;
+                UiSettingsNavEntry entry{UiSettingsNavKind::page, false, group.entries[i].icon,
+                                         page_label(page_definition(page), p.guild_id), page_key(page), 0};
+                entry.badge = server_template_nav_badge(page);
+                add(entry);
+            }
+        }
+        ui_settings_scene_bind_navigation(&p.scene, {p.nav, p.nav_count}, ++p.nav_revision);
+        return;
+    }
+#endif
     add({UiSettingsNavKind::header, false, UiIcon::count,
          header_bytes ? Utf8View{header, header_bytes} : utf8_literal("SERVER SETTINGS"), {}, 0});
-    // Every section after the first starts with a divider; the headed ones
-    // follow it with their heading.
     PageGroup group = PageGroup::none;
     const auto enter = [&](PageGroup next) noexcept {
         group = next;
@@ -633,29 +646,29 @@ void build_navigation() noexcept {
     bool app_directory = false;
     const auto add_app_directory = [&]() noexcept {
         app_directory = true;
-        if (group != PageGroup::apps)
-            enter(PageGroup::apps);
+        if (group != PageGroup::apps) enter(PageGroup::apps);
         add({UiSettingsNavKind::action, false, UiIcon::external_link, utf8_literal("App Directory"), {},
              kAppDirectoryAction});
     };
     // Community servers reach AutoMod from Safety Setup, which stays selected while it shows (the official sidebar).
     const bool community = (guild_features() & guild_feature_community) != 0 && page_allowed(Page::safety);
     for (const auto& definition : kPages) {
+#if defined(MAICORD_TOUCH_SHELL)
+        if (!page_allowed(definition.page) || (community && definition.page == Page::automod) ||
+            definition.page == Page::channels)
+#else
         if (!page_allowed(definition.page) || (community && definition.page == Page::automod))
+#endif
             continue;
-        if (!app_directory && definition.group > PageGroup::apps)
-            add_app_directory();
-        if (definition.group != group)
-            enter(definition.group);
+        if (!app_directory && definition.group > PageGroup::apps) add_app_directory();
+        if (definition.group != group) enter(definition.group);
         UiSettingsNavEntry entry{UiSettingsNavKind::page, false, definition.icon, page_label(definition, p.guild_id),
                                  page_key(definition.page), 0};
         entry.badge = server_template_nav_badge(definition.page);
-        if (community && definition.page == Page::safety)
-            entry.subpage = page_key(Page::automod);
+        if (community && definition.page == Page::safety) entry.subpage = page_key(Page::automod);
         add(entry);
     }
-    if (!app_directory)
-        add_app_directory();
+    if (!app_directory) add_app_directory();
     if (guild_settings_can_delete(p.access)) {
         add({UiSettingsNavKind::separator, false, UiIcon::count, {}, {}, 0});
         add({UiSettingsNavKind::action, true, UiIcon::trash, utf8_literal("Delete Server"), {}, kDeleteServerAction});
@@ -663,11 +676,9 @@ void build_navigation() noexcept {
     ui_settings_scene_bind_navigation(&p.scene, {p.nav, p.nav_count}, ++p.nav_revision);
 }
 
-} // namespace
-
-bool repaint() noexcept {
-    return settings_modal_present(project_page());
 }
+
+bool repaint() noexcept { return settings_modal_present(project_page()); }
 
 namespace {
 
@@ -682,7 +693,7 @@ inline void set_upload_filename(ConstSlice<wchar_t> filename) noexcept {
     p.upload_filename_bytes = units > 0 ? static_cast<u32>(units) : 0;
 }
 
-} // namespace
+}
 
 void queue(Op op, u64 target) noexcept {
     auto& r = owner->request;
@@ -695,16 +706,14 @@ void queue(Op op, u64 target) noexcept {
     application_request_frame();
 }
 bool request_read(bool& requested, bool& failed, Op op) noexcept {
-    if (requested)
-        return false;
+    if (requested) return false;
     requested = true;
     failed = false;
     queue(op);
     return true;
 }
 void retry_read(bool& requested, bool& failed, Op op) noexcept {
-    if (!failed || busy() || !connected())
-        return;
+    if (!failed || busy() || !connected()) return;
     requested = false;
     request_read(requested, failed, op);
 }
@@ -712,43 +721,37 @@ void retry_read(bool& requested, bool& failed, Op op) noexcept {
 namespace guild_settings_detail {
 
 Utf8View failure_text(const RestClientResponse& response) noexcept {
-    if (response.error != RestClientError::none)
-        return utf8_literal("Couldn't reach Discord. Try again.");
+    if (response.error != RestClientError::none) return utf8_literal("Couldn't reach Discord. Try again.");
     switch (response.status_code) {
-    case 403: return utf8_literal("You don't have permission to do this.");
+    case 403: return utf8_literal("You are not allowed to do this.");
     case 404: return utf8_literal("This no longer exists.");
     case 429: return utf8_literal("Too many changes at once. Wait a moment and try again.");
     case 400: return utf8_literal("Discord rejected this change.");
-    default: return utf8_literal("Something went wrong. Try again.");
+    default: return utf8_literal("That did not work. Try again.");
     }
 }
-// Service error codes worth their own wording; otherwise the status text.
 Utf8View failure_text(const RestClientResponse& response, const Utf8View& body) noexcept {
     if (response.error == RestClientError::none && response.status_code >= 400 && body.bytes) {
         const u64 code = guild_asset_error_code(body, {owner->scratch, kScratchUnits});
         if (code == kTwoFactorRequired)
             return utf8_literal("Discord needs your two-factor code for this. Use Discord in your browser.");
-        if (code == kMaximumEmoji)
-            return utf8_literal("This server has no free emoji slots.");
-        if (code == kMaximumStickers)
-            return utf8_literal("This server has no free sticker slots.");
+        if (code == kMaximumEmoji) return utf8_literal("This server has no free emoji slots.");
+        if (code == kMaximumStickers) return utf8_literal("This server has no free sticker slots.");
     }
     return failure_text(response);
 }
 void ensure_page_data() noexcept {
     if (owner->page == Page::soundboard && connected())
         application_soundboard_request_guild(owner->guild_id);
-    if (busy() || !connected())
-        return;
-    if (ops().ensure_data && ops().ensure_data())
-        return;
+    if (busy() || !connected()) return;
+    if (ops().ensure_data && ops().ensure_data()) return;
     // Nothing for the page to read: the template's sync state, for the sidebar's dot.
     server_template_ensure_status();
 }
 
 ChannelCreate creation{};
 
-} // namespace guild_settings_detail
+}
 namespace {
 
 u64 creation_serial{};
@@ -760,8 +763,7 @@ bool creation_current(TextFormOwnerKey key) noexcept {
                                             creation.parent_id);
 }
 bool creation_save(TextFormOwnerKey key, Utf8View text) noexcept {
-    if (!creation_current(key) || creation.queued || creation.request_id)
-        return false;
+    if (!creation_current(key) || creation.queued || creation.request_id) return false;
     if (!channel_settings_name_valid(text) || text.bytes > kGuildAdminNameBytes) {
         creation.status = creation.type == 4 ? utf8_literal("Category names need 1–100 characters on one line.")
                                              : utf8_literal("Channel names need 1–100 characters on one line.");
@@ -793,35 +795,52 @@ ApplicationTextFormProgress creation_progress(TextFormOwnerKey key) noexcept {
     return view;
 }
 void creation_closed(TextFormOwnerKey key) noexcept {
-    if (key.scope == creation.serial && !creation.request_id)
-        reset_value(&creation);
+    if (key.scope == creation.serial && !creation.request_id) reset_value(&creation);
+}
+#if defined(MAICORD_TOUCH_SHELL)
+// The mobile app's Create Channel page picks the type under the name: Text, Voice and Forum, and on a community server
+// Announcement and Stage (the types Discord's API takes for a new channel; the server refuses the last two elsewhere).
+constexpr u8 kTouchChannelTypes[]{0, 2, 15, 5, 13};
+constexpr Utf8View kTouchChannelTypeNames[]{utf8_literal("Text"), utf8_literal("Voice"), utf8_literal("Forum"),
+                                           utf8_literal("Announcement"), utf8_literal("Stage")};
+bool creation_save_typed(TextFormOwnerKey key, Utf8View text, bool, u32, u32 select) noexcept {
+    if (creation_current(key) && select < sizeof(kTouchChannelTypes))
+        creation.type = kTouchChannelTypes[select];
+    return creation_save(key, text);
+}
+#endif
+
 }
 
-} // namespace
-
 bool guard_dirty() noexcept {
-    if (!page_dirty())
-        return false;
+    if (!page_dirty()) return false;
     settings_layer_shake(&owner->layer);
     return true;
 }
-TextFormOwnerKey form_key(u64 kind, u64 item) noexcept {
-    return {owner ? owner->lifetime : 0, kind, item};
+#if defined(MAICORD_TOUCH_SHELL)
+void delete_server() noexcept {
+    if (guild_settings_can_delete(owner->access) && editable() && !busy() && !guard_dirty())
+        open_expression_form(form_delete_server, 0);
+}
+#endif
+TextFormOwnerKey form_key(u64 kind, u64 item) noexcept { return {owner ? owner->lifetime : 0, kind, item}; }
+ApplicationTextFormRequest form_request(u64 kind, u64 item) noexcept {
+    ApplicationTextFormRequest request{};
+    request.owner = form_key(kind, item);
+    request.valid = form_valid;
+    return request;
 }
 bool form_valid(TextFormOwnerKey key) noexcept {
     return owner && owner->scene.active && key.scope == owner->lifetime && scope_current();
 }
 bool form_save(TextFormOwnerKey key, Utf8View) noexcept {
-    if (!form_valid(key) || busy())
-        return false;
+    if (!form_valid(key) || busy()) return false;
     application_text_form_close(false, false);
     if (key.collection == form_role_delete) {
         const auto* r = role(key.item);
-        if (r && guild_settings_role_deletable(owner->access, *r))
-            queue(Op::role_delete, key.item);
+        if (r && guild_settings_role_deletable(owner->access, *r)) queue(Op::role_delete, key.item);
     } else if (key.collection == form_unban) {
-        if (guild_settings_can_unban(owner->access))
-            queue(Op::ban_remove, key.item);
+        if (guild_settings_can_unban(owner->access)) queue(Op::ban_remove, key.item);
     } else if (key.collection == form_invite_revoke) {
         if (page_allowed(Page::invites) && key.item < owner->invite_count)
             queue(Op::invite_delete, key.item);
@@ -844,7 +863,7 @@ inline GuildImageProfile pick_profile(Pick pick) noexcept {
     }
 }
 
-} // namespace
+}
 
 void show_failure(Utf8View text) noexcept {
     owner->failed = true;
@@ -853,8 +872,7 @@ void show_failure(Utf8View text) noexcept {
 }
 void start_pick(Pick pick) noexcept {
     auto& p = *owner;
-    if (p.picker.runtime || !connected() || !editable())
-        return;
+    if (p.picker.runtime || !connected() || !editable()) return;
     // In Pick order after none.
     static constexpr char kTitles[] = "Choose a server icon\0Choose a server banner\0Choose a role icon\0"
                                       "Choose an emoji image\0Choose a sticker file\0Choose a sound file\0"
@@ -882,10 +900,8 @@ inline bool read_picked_file(ConstSlice<wchar_t> path, Picked* out, Utf8View* er
     out->bytes = out->capacity = bytes;
     return true;
 }
-// Validates through the account module; the same preparation runs at submit.
 inline bool probe_picked(GuildImageProfile profile, Picked* picked, ConstSlice<wchar_t> path, Utf8View* error) noexcept {
-    if (application_guild_image_probe(profile, {picked->data, picked->bytes}, &picked->info))
-        return true;
+    if (application_guild_image_probe(profile, {picked->data, picked->bytes}, &picked->info)) return true;
     *error = application_guild_image_error_text(
         profile, picked->info.error == GuildImageError::none ? GuildImageError::input : picked->info.error, path,
         picked->bytes, {owner->size_error, sizeof(owner->size_error)});
@@ -918,8 +934,7 @@ void accept_pick(Pick pick, ConstSlice<wchar_t> path, ConstSlice<wchar_t> filena
                    : pick == Pick::custom_banner ? &p.custom_banner
                    : pick == Pick::role_icon ? &p.role_icon
                                              : &p.upload;
-    if (pick == Pick::role_icon && p.pick_role != p.editing_role)
-        return;
+    if (pick == Pick::role_icon && p.pick_role != p.editing_role) return;
     Picked picked{};
     ProfileImageInfo info{};
     Utf8View error{};
@@ -928,7 +943,6 @@ void accept_pick(Pick pick, ConstSlice<wchar_t> path, ConstSlice<wchar_t> filena
                pick == Pick::custom_banner))
         ok = probe_profile_image(&picked, path, &info, &error);
     else if (ok && pick == Pick::sound) {
-        // MP3/Ogg checked by the account module's demuxers (size, length).
         SoundboardFileInfo sound{};
         ok = application_soundboard_probe({picked.data, picked.bytes}, &sound, &error);
         if (!ok && sound.error == SoundboardFileError::too_large)
@@ -975,8 +989,7 @@ void accept_pick(Pick pick, ConstSlice<wchar_t> path, ConstSlice<wchar_t> filena
             break;
         }
         release_uri(&p.splash_uri, &p.splash_uri_bytes);
-        if (pick == Pick::splash)
-            p.boost_draft.splash = GuildProfileImageEdit::replace;
+        if (pick == Pick::splash) p.boost_draft.splash = GuildProfileImageEdit::replace;
         break;
     case Pick::banner:
         release_uri(&p.banner_uri, &p.banner_uri_bytes);
@@ -995,16 +1008,14 @@ void accept_pick(Pick pick, ConstSlice<wchar_t> path, ConstSlice<wchar_t> filena
     repaint();
 }
 
-} // namespace
+}
 namespace guild_settings_detail {
 
 void poll_picker() noexcept {
     auto& p = *owner;
-    if (!p.picker.runtime)
-        return;
+    if (!p.picker.runtime) return;
     const auto status = native_file_picker_status(&p.picker);
-    if (status.phase != NativeFilePickerPhase::complete)
-        return;
+    if (status.phase != NativeFilePickerPhase::complete) return;
     if (!p.picker_consumed) {
         p.picker_consumed = true;
         const Pick pick = p.pick;
@@ -1017,7 +1028,7 @@ void poll_picker() noexcept {
     native_file_picker_release(&p.picker, 0);
 }
 
-} // namespace guild_settings_detail
+}
 
 void open_popup(Menu menu, u64 subject, u32 count, const UiRect& anchor, u32 width) noexcept {
     auto& p = *owner;
@@ -1048,8 +1059,7 @@ void open_channel_menu(Menu menu, u32 types, u64 current, Text none, PermissionS
     for (u32 i = 0; i < listed; ++i, ++count) {
         const auto& channel = *p.popup_rows[i].channel;
         const u32 start = bank.used;
-        if (channel.type != 2 && channel.type != 13)
-            bank.add("#");
+        if (channel.type != 2 && channel.type != 13) bank.add("#");
         bank.add(chat_state_store_channel_name(s, channel));
         popup_row(count, bank.since(start), count,
                   (channel.id == current ? popup_item_checked : 0) | (first && !i ? popup_item_separator_before : 0));
@@ -1069,64 +1079,59 @@ void activate(SettingsLayer*, const SettingsLayerActivation& activation) noexcep
         return;
     case UiSettingsTargetKind::page: {
         const auto page = static_cast<Page>(target.page.page_id);
-        if (page == p.page || !page_allowed(page) || guard_dirty())
-            return;
+        if (page == p.page || !page_allowed(page) || guard_dirty()) return;
         select_page(page);
         return;
     }
     case UiSettingsTargetKind::save: {
-        if (!can_save())
-            return;
+        if (!can_save()) return;
         const Op op = next_save_op();
-        if (op == Op::none)
-            return;
+        if (op == Op::none) return;
         queue(op, op == Op::role_icon ? p.editing_role : 0);
         application_composer_text_input_suspend();
         repaint();
         return;
     }
     case UiSettingsTargetKind::reset:
-        if (mutation_pending())
-            return;
+        if (mutation_pending()) return;
         clear_status();
-        if (ops().load)
-            ops().load();
+        if (ops().load) ops().load();
         repaint();
         return;
     case UiSettingsTargetKind::action:
-        if (target.control_id == kAppDirectoryAction)
-            open_app_directory();
+        if (target.control_id == kAppDirectoryAction) open_app_directory();
         else if (target.control_id == kDeleteServerAction && guild_settings_can_delete(p.access) && editable() &&
                  !busy() && !guard_dirty())
             open_expression_form(form_delete_server, 0);
+#if defined(MAICORD_TOUCH_SHELL)
+        else if (target.control_id == kServerIconAction && can_manage_guild() && editable() && !busy() &&
+                 page_allowed(Page::engagement) && (p.page == Page::engagement || !guard_dirty())) {
+            if (p.page != Page::engagement) select_page(Page::engagement);
+            if (p.profile_loaded) start_pick(Pick::icon);
+        }
+#endif
         return;
-    case UiSettingsTargetKind::control:
-        break;
-    default:
-        return;
+    case UiSettingsTargetKind::control: break;
+    default: return;
     }
     const u64 id = target.control_id;
-    // A field's own button (the role search's Create Role) acts; the field focuses.
     if (editor_of(id) != editor_count && !(activation.pointer && activation.button)) {
         settings_layer_focus(&p.layer, target);
         return;
     }
     if (id == control_notice) {
-        if (ops().notice)
-            ops().notice();
+        if (ops().notice) ops().notice();
         repaint();
         return;
     }
-    if (editable() && ops().activate)
-        ops().activate(activation);
+    if (editable() && ops().activate) ops().activate(activation);
 }
 
 void choose(SettingsLayer*, u32 action) noexcept {
     auto& p = *owner;
     const Menu menu = p.menu;
     p.menu = Menu::none;
-    if (!action || !editable() || !ops().choose)
-        return;
+    if (!action || !editable() || !ops().choose) return;
     ops().choose(menu, action - kMenuChoiceBase);
 }
 
@@ -1134,7 +1139,13 @@ bool edited(SettingsLayer*, u64 control) noexcept {
     auto& p = *owner;
     const Editor editor = editor_of(control);
     const auto text = editor_text(editor);
-    if (editor == editor_description && p.page == Page::profile) {
+    // On touch the Overview page (Engagement) holds the name and the description.
+#if defined(MAICORD_TOUCH_SHELL)
+    const bool profile = p.page == Page::profile || (p.page == Page::engagement && touch_settings());
+#else
+    const bool profile = p.page == Page::profile;
+#endif
+    if (editor == editor_description && profile) {
         auto& d = p.profile_draft.profile;
         d.description_bytes = static_cast<u16>(minimum(text.bytes, kGuildAdminProfileDescriptionBytes));
         copy_bytes(d.description, text.data, d.description_bytes);
@@ -1146,7 +1157,7 @@ bool edited(SettingsLayer*, u64 control) noexcept {
             set_editor(editor_vanity, {code, bytes});
         p.vanity_error = false;
     } else if (editor == editor_name) {
-        if (p.page == Page::profile) {
+        if (profile) {
             auto& d = p.profile_draft.profile;
             d.name_bytes = static_cast<u16>(minimum(text.bytes, kGuildAdminNameBytes));
             copy_bytes(d.name, text.data, d.name_bytes);
@@ -1172,23 +1183,25 @@ SettingsLayerEditor editor_hook(SettingsLayer*, u64 control) noexcept {
                : SettingsLayerEditor{&owner->models[editor], &owner->bindings[editor], editor_storage(editor).multiline};
 }
 void context_hook(SettingsLayer*, const SettingsLayerActivation& activation) noexcept {
-    if (editable() && ops().context)
-        ops().context(activation);
+    if (editable() && ops().context) ops().context(activation);
 }
 void editor_enter_hook(SettingsLayer*, u64 control) noexcept {
-    if (editable() && control == control_search)
-        bans_editor_enter();
+    if (editable() && control == control_search) bans_editor_enter();
 }
 constexpr SettingsLayerHooks kHooks{editor_hook, edited, activate, choose,
                                     [](SettingsLayer*) noexcept { request_close(); },
                                     [](SettingsLayer*) noexcept { return repaint(); },
                                     [](SettingsLayer*, u64 dragged, u64 target, bool after) noexcept {
+#if defined(MAICORD_TOUCH_SHELL)
+                                        if (owner->page == Page::channels)
+                                            channels_drop(dragged, target, after);
+                                        else
+#endif
                                         roles_drop(dragged, target, after);
                                     },
                                     [](SettingsLayer*) noexcept { return editable(); },
                                     context_hook, editor_enter_hook};
 
-// Store reconciliation: rebaseline clean drafts, flag dirty ones.
 inline bool reconcile() noexcept {
     return ops().reconcile && ops().reconcile(clock_monotonic_milliseconds());
 }
@@ -1201,15 +1214,14 @@ u64 signature() noexcept {
         h = h * 1'000'003 + g_app.account_ui->guild_member_store.revision;
         h = h * 1'000'003 + g_app.account_ui->user_store.revision;
     }
-    if (owner->page == Page::emoji)
-        h = h * 1'000'003 + s.emoji_mutations;
+    if (owner->page == Page::emoji) h = h * 1'000'003 + s.emoji_mutations;
     h = h * 1'000'003 + details().revision;
     h = h * 1'000'003 + owner->bans.revision;
     h = h * 1'000'003 + g_app.keyboard_focus_visible;
     return h;
 }
 
-} // namespace
+}
 
 void select_page(Page page) noexcept {
     auto& p = *owner;
@@ -1221,8 +1233,7 @@ void select_page(Page page) noexcept {
     release_images();
     release_picked(&p.role_icon);
     set_editor(editor_search, {});
-    if (ops().load)
-        ops().load();
+    if (ops().load) ops().load();
     ui_page_registry_select(&p.registry, page_key(page));
     project_page();
     ui_settings_scene_focus(&p.scene, {UiSettingsTargetKind::page, page_key(page), 0});
@@ -1240,24 +1251,21 @@ void request_close() noexcept {
     application_guild_settings_close();
 }
 
-} // namespace maicord::app_detail::server_settings
+}
 namespace maicord::app_detail {
 
 bool application_image_file_read(const ConstSlice<wchar_t>& path, u8** data, u32* bytes, Utf8View* error,
                                  Slice<char> error_storage) noexcept {
     *error = utf8_literal("Couldn't read that file.");
-    if (!path.data || !path.count || path.count >= kNativeFilePickerMaximumPathUnits)
-        return false;
+    if (!path.data || !path.count || path.count >= kNativeFilePickerMaximumPathUnits) return false;
     auto* name = static_cast<wchar_t*>(
         commit_pages((path.count + 1) * sizeof(wchar_t)));
-    if (!name)
-        return false;
+    if (!name) return false;
     copy_bytes(name, path.data, path.count * sizeof(wchar_t));
     name[path.count] = 0;
     const HANDLE file = file_open(name, {FileAccess::read, FileCreate::existing, kFileShareRead, kFileSequential});
     pages_release(name);
-    if (file == INVALID_HANDLE_VALUE)
-        return false;
+    if (file == INVALID_HANDLE_VALUE) return false;
     u64 size = 0;
     bool ok = file_size(file, &size) && size > 0;
     if (ok && size > kGuildImageSourceMaximumBytes) {
@@ -1265,23 +1273,16 @@ bool application_image_file_read(const ConstSlice<wchar_t>& path, u8** data, u32
                                                   error_storage);
         ok = false;
     }
-    u8* contents = ok ? static_cast<u8*>(commit_pages(static_cast<SIZE_T>(size)))
-                      : nullptr;
-    u32 total = 0;
-    while (contents && total < size) {
-        u32 read = 0;
-        if (!file_read(file, contents + total, static_cast<u32>(size - total), &read) || !read)
-            break;
-        total += read;
-    }
+    u8* contents = ok ? static_cast<u8*>(commit_pages(static_cast<SIZE_T>(size))) : nullptr;
+    u32 native_error = 0;
+    ok = contents && file_persistence_read_complete(file, {contents, static_cast<u32>(size)}, &native_error);
     file_close(file);
-    if (!contents || total != size) {
-        if (contents)
-            pages_release(contents);
+    if (!ok) {
+        if (contents) pages_release(contents);
         return false;
     }
     *data = contents;
-    *bytes = total;
+    *bytes = static_cast<u32>(size);
     return true;
 }
 
@@ -1316,8 +1317,7 @@ Utf8View application_guild_image_error_text(GuildImageProfile profile, GuildImag
     case GuildImageError::too_large: {
         const u64 limit = guild_image_limit(profile);
         // The file's own size, when it is the one over the limit (a resized PNG that still overflows keeps the old text).
-        if (bytes > limit)
-            return application_file_over_limit_text(path, bytes, limit, storage);
+        if (bytes > limit) return application_file_over_limit_text(path, bytes, limit, storage);
         return profile == GuildImageProfile::emoji || profile == GuildImageProfile::role_icon
                    ? utf8_literal("This image is over 256 KB. Choose a smaller file or a PNG to resize.")
                : sticker ? utf8_literal("Stickers must be 512 KB or smaller.")
@@ -1329,23 +1329,23 @@ Utf8View application_guild_image_error_text(GuildImageProfile profile, GuildImag
 }
 
 bool application_guild_settings_available(u64 guild_id) noexcept {
-    if (!g_app.account_ui)
-        return false;
-    return guild_settings_access(g_app.account_ui->chat_state, guild_id).sections != 0;
+    return g_app.account_ui && guild_settings_access(g_app.account_ui->chat_state, guild_id).sections != 0;
 }
 
-bool application_guild_settings_active() noexcept {
-    return owner && owner->scene.active;
-}
+bool application_guild_settings_active() noexcept { return owner && owner->scene.active; }
 
 // The one caller (the guild menu) gives action_settings_page, which is not zero.
 u32 application_guild_settings_page_items(u64 guild_id, u32 action_base, Slice<PopupItem> output) noexcept {
-    if (!g_app.account_ui)
-        return 0;
+    if (!g_app.account_ui) return 0;
     const u32 sections = guild_settings_access(g_app.account_ui->chat_state, guild_id).sections;
     u32 used = 0;
     for (const auto& definition : kPages)
+#if defined(MAICORD_TOUCH_SHELL)
+        // The server menu lists the desktop's pages; Channels is the phone's list's page alone.
+        if ((sections & definition.section) && used < output.count && definition.page != Page::channels)
+#else
         if ((sections & definition.section) && used < output.count)
+#endif
             popup_item_set(&output[used++], page_label(definition, guild_id),
                            action_base + static_cast<u32>(definition.page),
                            popup_item_enabled);
@@ -1359,8 +1359,7 @@ bool application_guild_settings_open(u64 guild_id, u8 requested_page) noexcept {
     settings_modal_yield();
     if (!owner) {
         owner = settings_modal_allocate<Settings>(kHooks);
-        if (!owner)
-            return false;
+        if (!owner) return false;
         for (u32 i = 0; i < editor_count; ++i) {
             const auto storage = editor_storage(static_cast<Editor>(i));
             message_composer_initialize(&owner->models[i], {storage.text, storage.capacity});
@@ -1421,14 +1420,12 @@ bool application_guild_settings_open(u64 guild_id, u8 requested_page) noexcept {
     }
     // page_allowed refuses none and anything past the last page.
     p.page = page_allowed(static_cast<Page>(requested_page)) ? static_cast<Page>(requested_page) : first_page();
-    if (p.page == Page::none)
-        return false;
+    if (p.page == Page::none) return false;
     settings_modal_take_input();
     ui_settings_scene_set_presentation(&p.scene, UiSettingsPresentation::layer);
     ui_page_registry_select(&p.registry, page_key(p.page));
     set_editor(editor_search, {});
-    if (ops().load)
-        ops().load();
+    if (ops().load) ops().load();
     // The first update activates the scene; navigation binds before it.
     build_navigation();
     p.scene.focus = {UiSettingsTargetKind::page, page_key(p.page), 0};
@@ -1436,7 +1433,13 @@ bool application_guild_settings_open(u64 guild_id, u8 requested_page) noexcept {
         // project() requires an active scene; seed the selected page first.
         auto& content = page_content(p.page);
         reset_value(&content.controls);
-        if (!ui_settings_scene_update(&p.scene, &p.registry, application_viewport_dips())) {
+#if defined(MAICORD_TOUCH_SHELL)
+        // On the touch shell the stack pushes the settings pages before the first layout: the list titled as
+        // Discord's, then the section.
+        p.scene.stack_title = utf8_literal("Server Settings");
+#endif
+        settings_modal_open_page();
+        if (!ui_settings_scene_update(&p.scene, &p.registry, settings_modal_viewport(p))) {
             application_guild_settings_close(false);
             return false;
         }
@@ -1450,20 +1453,19 @@ bool application_guild_settings_open(u64 guild_id, u8 requested_page) noexcept {
     application_sync_attachment_drop_target();
     synchronize_member_subscription(clock_monotonic_milliseconds());
     ensure_page_data();
-    if (repaint())
-        return true;
+    if (repaint()) return true;
     application_guild_settings_close(false);
     return false;
 }
 
-// Fake-server UI probes (tools/test_server_settings_wayland.sh): MAICORD_TEST_GUILD_SETTINGS names a page by its
-// sidebar label, and Server Settings opens there once, on the first server, as soon as the account is ready.
+// Fake-server UI probes (qa_settings_page server, tools/qa_common.sh): MAICORD_TEST_GUILD_SETTINGS names a
+// page by its sidebar label, and Server Settings opens there once, on the first server, as soon as the
+// account is ready.
 void application_guild_settings_test_open() noexcept {
 #if defined(MAICORD_TEST_HOOKS) && !defined(_WIN32)
     static bool opened;
     const char* label = test_hook("MAICORD_TEST_GUILD_SETTINGS");
-    if (opened || !label || !g_app.account_ui || !connected() || !state().guild_count)
-        return;
+    if (opened || !label || !g_app.account_ui || !connected() || !state().guild_count) return;
     for (const auto& definition : kPages)
         if (utf8_equal(fixed_label(definition), {label, c_string_length(label)}))
             opened = application_guild_settings_open(state().guilds[0].id, static_cast<u8>(definition.page));
@@ -1471,8 +1473,7 @@ void application_guild_settings_test_open() noexcept {
 }
 
 void application_guild_settings_close(bool restore_focus) noexcept {
-    if (!owner || !owner->scene.active)
-        return;
+    if (!owner || !owner->scene.active) return;
     settings_modal_suspend(*owner);
     application_text_form_cancel_owner(form_valid);
     // A queued request is dropped; one in flight finishes and is discarded.
@@ -1499,8 +1500,7 @@ void application_guild_settings_close(bool restore_focus) noexcept {
 
 void application_guild_settings_release() noexcept {
     application_guild_settings_close(false);
-    if (!owner)
-        return;
+    if (!owner) return;
     // A null request cancels this DETAILS request; its receipt is still drained.
     application_cancel_request(account_module_guild_admin, owner->request_id);
     members_release();
@@ -1513,14 +1513,12 @@ void application_guild_settings_release() noexcept {
     }
     release_picked(&owner->upload);
     release_images();
-    for (auto& model : owner->models)
-        message_composer_release(&model);
+    for (auto& model : owner->models) message_composer_release(&model);
     settings_modal_free(owner);
 }
 
 bool application_guild_settings_synchronize() noexcept {
-    if (!owner || !owner->scene.active)
-        return true;
+    if (!owner || !owner->scene.active) return true;
     auto& p = *owner;
     if (!scope_current()) {
         application_text_form_cancel_owner(form_valid);
@@ -1529,6 +1527,13 @@ bool application_guild_settings_synchronize() noexcept {
     }
     const auto access = guild_settings_access(state(), p.guild_id);
     bool changed = false;
+#if defined(MAICORD_TOUCH_SHELL)
+    // The scene laid out as the touch shell's pages (or no longer): the list follows Discord mobile's (or the sidebar's).
+    if (p.nav_touch != touch_settings()) {
+        build_navigation();
+        changed = true;
+    }
+#endif
     if (access.sections != p.access.sections || access.top_role_id != p.access.top_role_id ||
         access.permissions != p.access.permissions) {
         p.access = access;
@@ -1551,7 +1556,6 @@ bool application_guild_settings_synchronize() noexcept {
     const u64 sig = signature();
     if (sig != p.signature) {
         p.signature = sig;
-        // The Community entry's label follows the guild's features.
         for (u32 i = 0; i < p.nav_count; ++i)
             if (p.nav[i].kind == UiSettingsNavKind::page && ui_page_key_equal(p.nav[i].page, page_key(Page::community)) &&
                 p.nav[i].label.data != community_page_label(p.guild_id).data) {
@@ -1560,7 +1564,6 @@ bool application_guild_settings_synchronize() noexcept {
             }
         changed = true;
     }
-    // The Server Template entry's dot follows the template's sync state.
     for (u32 i = 0; i < p.nav_count; ++i)
         if (p.nav[i].kind == UiSettingsNavKind::page &&
             ui_page_key_equal(p.nav[i].page, page_key(Page::guild_template)) &&
@@ -1569,8 +1572,7 @@ bool application_guild_settings_synchronize() noexcept {
             changed = true;
             break;
         }
-    if (changed)
-        return repaint();
+    if (changed) return repaint();
     return settings_modal_refresh(p);
 }
 
@@ -1579,15 +1581,12 @@ SettingsLayer* application_guild_settings_settings_layer() noexcept {
 }
 
 u64 application_guild_settings_next_wake() noexcept {
-    if (g_app.details_request_owner != MessageHistoryRequestOwner::none)
-        return 0;
-    if (creation.queued && !creation.request_id)
-        return creation.retry_at ? creation.retry_at : 1;
+    if (g_app.details_request_owner != MessageHistoryRequestOwner::none) return 0;
+    if (creation.queued && !creation.request_id) return creation.retry_at ? creation.retry_at : 1;
     if (owner && application_guild_settings_active() && owner->search_due_at &&
         (!owner->request.queued || owner->search_due_at < owner->retry_at))
         return owner->search_due_at;
-    if (!owner || !owner->request.queued)
-        return 0;
+    if (!owner || !owner->request.queued) return 0;
     return owner->retry_at ? owner->retry_at : 1;
 }
 
@@ -1597,11 +1596,9 @@ bool application_guild_settings_create_channel(u64 guild_id, u64 category_id, u8
         return false;
     const auto& s = state();
     const auto* category = category_id ? chat_state_store_find_channel(s, category_id) : nullptr;
-    if (category_id && !category)
-        return false;
+    if (category_id && !category) return false;
     const u64 guild = category ? category->guild_id : guild_id;
-    if (!guild_context_can_create_channel(s, category ? 0 : guild, category_id))
-        return false;
+    if (!guild_context_can_create_channel(s, category ? 0 : guild, category_id)) return false;
     reset_value(&creation);
     creation.serial = ++creation_serial;
     creation.guild_id = guild;
@@ -1613,8 +1610,7 @@ bool application_guild_settings_create_channel(u64 guild_id, u64 category_id, u8
     if (category) {
         bank.add("In ");
         bank.add(chat_state_store_channel_name(s, *category));
-    } else if (type != 4)
-        bank.add("Outside any category.");
+    } else if (type != 4) bank.add("Outside any category.");
     ApplicationTextFormRequest request{};
     request.title = type == 4   ? utf8_literal("Create category")
                     : type == 2 ? utf8_literal("Create voice channel")
@@ -1630,10 +1626,23 @@ bool application_guild_settings_create_channel(u64 guild_id, u64 category_id, u8
     request.single_line = true;
     request.progress = creation_progress;
     request.closed = creation_closed;
-    if (application_text_form_open(request))
-        return true;
+#if defined(MAICORD_TOUCH_SHELL)
+    // The touch page: "Create Channel" with the type picker (not for a category).
+    const GuildRecord* record = chat_state_store_find_guild(s, guild);
+    if (application_touch_layout() && type != 4 && record) {
+        const bool community = (record->upload_features & guild_record_community) != 0;
+        request.title = utf8_literal("Create Channel");
+        request.accept = utf8_literal("Create Channel");
+        request.select_label = utf8_literal("Channel Type");
+        request.select_options = {kTouchChannelTypeNames, community ? 5u : 3u};
+        request.select_selected = type == 2 ? 1 : 0;
+        request.save = nullptr;
+        request.save_choices = creation_save_typed;
+    }
+#endif
+    if (application_text_form_open(request)) return true;
     reset_value(&creation);
     return false;
 }
 
-} // namespace maicord::app_detail
+}

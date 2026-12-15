@@ -15,11 +15,7 @@
 namespace maicord::app_detail::server_settings {
 namespace {
 
-// Role editor tabs.
-enum RoleTab : u8 {
-    role_tab_display,
-    role_tab_permissions,
-};
+enum RoleTab : u8 { role_tab_display, role_tab_permissions };
 constexpr char kRoleTabs[] = "Display\0Permissions";
 
 bool role_dirty() noexcept {
@@ -38,8 +34,7 @@ void order_checked() noexcept {
 void load_order() noexcept {
     const RoleRecord* sorted[kGuildRoleMaximum];
     owner->order_count = guild_settings_sorted_roles(state(), owner->guild_id, {sorted, kGuildRoleMaximum});
-    for (u32 i = 0; i < owner->order_count; ++i)
-        owner->order[i] = sorted[i]->id;
+    for (u32 i = 0; i < owner->order_count; ++i) owner->order[i] = sorted[i]->id;
     owner->order_dirty = false;
     order_checked();
 }
@@ -75,8 +70,6 @@ inline u32 member_count(u64 role_id) noexcept {
     return at < p.counts && p.role_counts[at].role_id == role_id ? p.role_counts[at].members : ~0u;
 }
 
-// Roles: the @everyone card, search with Create Role, the column header and
-// one table row per role (draggable below the account's highest role).
 void project_role_list(Bank& bank) noexcept {
     const bool manage = page_allowed(Page::roles) && editable();
     const auto query = editor_text(editor_search);
@@ -101,34 +94,27 @@ void project_role_list(Bank& bank) noexcept {
     bank.add("ROLES — ");
     bank.number(listed);
     const u32 header = push_names(control_list_category, bank.since(heading),
-                                  manage ? "Members use the colour of the highest role they have on this list. Drag "
-                                           "roles to reorder them."
+                                  manage ? "A member's name color comes from their highest role. Drag to change the order."
                                          : nullptr,
                                   UiSettingsControlKind::category, true, "MEMBERS", 1);
     owner->list_items[header] = {UiSettingsListStyle::header, UiIcon::count, UiIcon::count,
                                  {UiIcon::count, UiIcon::count}, false};
-    if (owner->status.bytes && owner->failed)
-        push_error({}, owner->status);
-    else if (busy() && owner->request.op == Op::role_create)
-        push_loading("Creating role…");
+    if (owner->status.bytes && owner->failed) push_error({}, owner->status);
+    else if (busy() && owner->request.op == Op::role_create) push_loading("Creating role…");
     // Row ids follow the draft order so drops and activation map back to it.
     u32 shown = 0;
     for (u32 i = 0; i < owner->order_count; ++i) {
-        if (!rows[i])
-            continue;
+        if (!rows[i]) continue;
         const auto& r = *rows[i];
         const auto name = chat_state_store_role_name(state(), r);
-        if (!guild_settings_text_matches(query, name))
-            continue;
+        if (!guild_settings_text_matches(query, name)) continue;
         const bool editable_role = manage && guild_settings_role_editable(owner->access, r);
         const u32 members = member_count(r.id);
         const u32 start = bank.used;
-        if (members != ~0u)
-            bank.number(members);
+        if (members != ~0u) bank.number(members);
         owner->chips[i][0] = bank.since(start);
         u8 flags = ui_settings_presentation_accent;
-        if (editable_role && !query.bytes)
-            flags |= ui_settings_presentation_grip;
+        if (editable_role && !query.bytes) flags |= ui_settings_presentation_grip;
         const u32 index = push_choices(kRowBase + i, bank.add(name), {}, UiSettingsControlKind::action, true,
                                        {owner->chips[i], 1}, 0, {},
                                        {UiSettingsVariant::standard, flags, kUiSettingsNoDefault});
@@ -139,7 +125,7 @@ void project_role_list(Bank& bank) noexcept {
         ++shown;
     }
     if (!shown)
-        push_notice(query.bytes ? "No roles match your search." : "Create a role to group members and give them "
+        push_notice(query.bytes ? "No matching roles." : "Create a role to group members and give them "
                                                                     "permissions.");
 }
 
@@ -149,8 +135,6 @@ const char* permission_lock_text(GuildPermissionLock lock) noexcept {
                                                 : nullptr;
 }
 
-// Permissions tab: search, Clear permissions and the grouped switches. A
-// switch the account may not change is disabled with its reason.
 void project_permissions(Bank& bank, bool writable) noexcept {
     auto& d = owner->role_draft;
     push_editor(control_search, {}, {}, UiSettingsControlKind::edit, true, editor_search, "Search permissions");
@@ -189,8 +173,7 @@ void project_permissions(Bank& bank, bool writable) noexcept {
                     writable && lock == GuildPermissionLock::none && (on || (grantable & entry.bit) == entry.bit), on);
         ++found;
     }
-    if (!found)
-        push_notice("No permissions found.");
+    if (!found) push_notice("No permissions found.");
 }
 
 void project_display(Bank& bank, const RoleRecord* r, bool writable) noexcept {
@@ -202,18 +185,16 @@ void project_display(Bank& bank, const RoleRecord* r, bool writable) noexcept {
     u32 selected = d.color ? kUiSettingsNoChoice : 0;
     for (u32 i = 0; i < kGuildRoleColorCount; ++i) {
         color_names[i + 1] = utf8_literal("Colour");
-        if (kGuildRoleColors[i] == d.color)
-            selected = i + 1;
+        if (kGuildRoleColors[i] == d.color) selected = i + 1;
     }
-    push_choices(control_color, "Role colour", "Members use the colour of the highest role they have on the roles list.",
+    push_choices(control_color, "Role colour", "A member's name color comes from their highest role in the list.",
                  UiSettingsControlKind::swatches, writable, {color_names, kGuildRoleColorCount + 1}, selected, {},
                  {UiSettingsVariant::standard, 0, kUiSettingsNoDefault});
-    // Any other colour through the colour picker; its swatch shows the role's colour.
     push_names(control_hex, "Custom colour", {}, UiSettingsControlKind::colors, writable, "Custom", 1,
                kUiSettingsNoChoice);
     push_toggle(control_hoist, "Show members separately",
                 "List members with this role in their own group in the member list.", writable, d.hoist);
-    push_toggle(control_mentionable, "Allow anyone to @mention this role",
+    push_toggle(control_mentionable, "Anyone can @mention this role",
                 "Members with the right permission can always mention it.", writable, d.mentionable);
     if (guild_role_icons_available(premium_tier(), guild_features())) {
         const bool has_icon = r && r->has_icon;
@@ -245,16 +226,12 @@ void project_role_editor(Bank& bank) noexcept {
     const bool everyone = owner->editing_role == owner->guild_id;
     const bool writable = editable() && role_writable();
     const u32 start = bank.used;
-    if (owner->role_missing)
-        bank.add("This role was deleted.");
+    if (owner->role_missing) bank.add("This role was deleted.");
     else if (r && !role_writable())
         bank.add(text_view(lock_text(guild_settings_role_lock(owner->access, *r))));
-    else if (everyone)
-        bank.add("Default permissions for all server members.");
-    else if (r && r->managed)
-        bank.add("Managed by an app: its name can't change and it can't be deleted.");
-    else
-        bank.add("Editing role");
+    else if (everyone) bank.add("Permissions every member has.");
+    else if (r && r->managed) bank.add("Managed by an app: its name can't change and it can't be deleted.");
+    else bank.add("Editing role");
     const auto header_description = bank.since(start);
     const auto header_name = bank.add({owner->role_draft.name, owner->role_draft.name_bytes});
     push_action(control_header, header_name, header_description, "Back to roles", true,
@@ -263,20 +240,16 @@ void project_role_editor(Bank& bank) noexcept {
     if (owner->role_conflict)
         push_error("Changed elsewhere", "Someone else updated this role. Load the latest values or keep editing.",
                    "Load latest");
-    // @everyone has permissions only.
     const u8 tab = everyone ? role_tab_permissions : owner->role_tab;
     if (!everyone)
         push_names(control_role_tabs, "Role settings", {}, UiSettingsControlKind::tabs, true, kRoleTabs, 2, tab);
-    if (tab == role_tab_permissions)
-        project_permissions(bank, writable);
-    else
-        project_display(bank, r, writable);
+    if (tab == role_tab_permissions) project_permissions(bank, writable);
+    else project_display(bank, r, writable);
 }
 
 void open_role(u64 id, u8 tab = role_tab_display) noexcept {
     const auto* r = role(id);
-    if (!r || guard_dirty())
-        return;
+    if (!r || guard_dirty()) return;
     release_picked(&owner->role_icon);
     load_role_editor(*r);
     owner->role_tab = tab;
@@ -286,15 +259,13 @@ void open_role(u64 id, u8 tab = role_tab_display) noexcept {
     repaint();
 }
 void close_role() noexcept {
-    if (guard_dirty())
-        return;
+    if (guard_dirty()) return;
     owner->editing_role = 0;
     release_picked(&owner->role_icon);
     set_editor(editor_search, {});
     owner->scene.content_offset = 0;
     repaint();
 }
-// The role list's menu.
 enum RoleAction : u32 {
     role_action_copy_id = 1,
     role_action_delete,
@@ -303,34 +274,30 @@ enum RoleAction : u32 {
 };
 void confirm_delete_role(u64 role_id) noexcept {
     const auto* r = role(role_id);
-    if (!r || !guild_settings_role_deletable(owner->access, *r))
-        return;
+    if (!r || !guild_settings_role_deletable(owner->access, *r)) return;
     static char context[256];
     Bank bank{context, sizeof(context), 0};
-    bank.add("Are you sure you want to delete the ");
+    bank.add("Delete the ");
     bank.add(chat_state_store_role_name(state(), *r));
-    bank.add(" role? This action cannot be undone.");
+    bank.add(" role? You cannot undo this.");
     open_confirmation(form_role_delete, r->id, "Delete Role", bank.since(0), "Delete", form_save);
 }
 // Closes Server Settings into the view; the settings owner is gone after.
 void view_as(u64 role_id) noexcept {
     const auto* r = role(role_id);
-    if (!r || !guild_settings_can_view_as_role(owner->access, *r) || guard_dirty())
-        return;
+    if (!r || !guild_settings_can_view_as_role(owner->access, *r) || guard_dirty()) return;
     application_view_as_role_start(owner->guild_id, role_id);
 }
 void open_role_menu(u64 role_id, const UiRect& anchor) noexcept {
     auto& p = *owner;
     const auto* r = role(role_id);
-    if (!r)
-        return;
+    if (!r) return;
     u32 count = 0;
     const bool editable_role = page_allowed(Page::roles) && guild_settings_role_editable(p.access, *r);
     popup_row(count++, editable_role ? "Edit Role" : "View Role", role_action_edit);
     if (guild_settings_can_view_as_role(p.access, *r))
         popup_row(count++, "View Server as Role", role_action_view_as);
-    if (g_app.preferences.developer_mode)
-        popup_row(count++, "Copy Role ID", role_action_copy_id);
+    if (g_app.preferences.developer_mode) popup_row(count++, "Copy Role ID", role_action_copy_id);
     if (page_allowed(Page::roles) && guild_settings_role_deletable(p.access, *r)) {
         popup_row(count, "Delete Role", role_action_delete, popup_item_danger | popup_item_separator_before);
         ++count;
@@ -342,17 +309,13 @@ void open_role_menu(u64 role_id, const UiRect& anchor) noexcept {
 void load() noexcept {
     release_picked(&owner->role_icon);
     if (owner->editing_role) {
-        if (const auto* r = role(owner->editing_role))
-            load_role_editor(*r);
-    } else
-        load_order();
+        if (const auto* r = role(owner->editing_role)) load_role_editor(*r);
+    } else load_order();
 }
 
 void project(Bank& bank) noexcept {
-    if (owner->editing_role)
-        project_role_editor(bank);
-    else
-        project_role_list(bank);
+    if (owner->editing_role) project_role_editor(bank);
+    else project_role_list(bank);
 }
 
 // The colour picker (application_color_picker_open) on the role's colour, with the preset colours as quick picks.
@@ -368,8 +331,7 @@ void role_color_preview(TextFormOwnerKey key, u32 rgb) noexcept {
     }
 }
 bool role_color_save(TextFormOwnerKey key, u32 rgb) noexcept {
-    if (!form_valid(key) || !owner->editing_role)
-        return false;
+    if (!form_valid(key) || !owner->editing_role) return false;
     owner->role_draft.color = rgb;
     g_role_pick.applied = true;
     repaint();
@@ -379,10 +341,8 @@ bool role_color_save(TextFormOwnerKey key, u32 rgb) noexcept {
 void role_color_closed(TextFormOwnerKey key) noexcept {
     const auto pick = g_role_pick;
     reset_value(&g_role_pick);
-    if (!form_valid(key))
-        return;
-    if (pick.active && !pick.applied && owner->editing_role)
-        owner->role_draft.color = pick.color;
+    if (!form_valid(key)) return;
+    if (pick.active && !pick.applied && owner->editing_role) owner->role_draft.color = pick.color;
     repaint();
 }
 void edit_role_color() noexcept {
@@ -397,8 +357,7 @@ void edit_role_color() noexcept {
     request.preview = role_color_preview;
     request.save = role_color_save;
     request.closed = role_color_closed;
-    if (!application_color_picker_open(request))
-        reset_value(&g_role_pick);
+    if (!application_color_picker_open(request)) reset_value(&g_role_pick);
 }
 
 void activate(const SettingsLayerActivation& activation) noexcept {
@@ -407,12 +366,9 @@ void activate(const SettingsLayerActivation& activation) noexcept {
     const u64 id = target.control_id;
     if (!p.editing_role) {
         if (id == control_search) {
-            // The Create Role button beside the search field.
-            if (!p.order_dirty && !guard_dirty())
-                queue(Op::role_create);
+            if (!p.order_dirty && !guard_dirty()) queue(Op::role_create);
             repaint();
-        } else if (id == control_everyone)
-            open_role(p.guild_id, role_tab_permissions);
+        } else if (id == control_everyone) open_role(p.guild_id, role_tab_permissions);
         else if (id >= kRowBase && id < kRowBase + p.order_count) {
             const u64 role_id = p.order[id - kRowBase];
             const u32 part = activation.pointer ? activation.value.selected_choice : ui_settings_list_row;
@@ -420,15 +376,13 @@ void activate(const SettingsLayerActivation& activation) noexcept {
             if (part == ui_settings_list_action + 1) {
                 ui_settings_scene_choice_rectangle(p.scene, target, part, &anchor);
                 open_role_menu(role_id, anchor);
-            } else
-                open_role(role_id);
+            } else open_role(role_id);
         }
         return;
     }
     auto& d = p.role_draft;
     if (id == control_header) {
-        if (activation.button || !activation.pointer)
-            close_role();
+        if (activation.button || !activation.pointer) close_role();
         return;
     }
     if (id == control_role_tabs) {
@@ -444,8 +398,7 @@ void activate(const SettingsLayerActivation& activation) noexcept {
         view_as(p.editing_role);
         return;
     }
-    if (!role_writable())
-        return;
+    if (!role_writable()) return;
     if (id == control_role_icon) {
         start_pick(Pick::role_icon);
         return;
@@ -458,17 +411,13 @@ void activate(const SettingsLayerActivation& activation) noexcept {
         return;
     }
     if (id == control_clear) {
-        if (guild_role_can_clear(state(), p.access, d))
-            d.permissions = 0;
+        if (guild_role_can_clear(state(), p.access, d)) d.permissions = 0;
         repaint();
         return;
     }
-    if (id == control_delete)
-        confirm_delete_role(p.editing_role);
-    else if (id == control_hoist)
-        d.hoist = activation.value.checked;
-    else if (id == control_mentionable)
-        d.mentionable = activation.value.checked;
+    if (id == control_delete) confirm_delete_role(p.editing_role);
+    else if (id == control_hoist) d.hoist = activation.value.checked;
+    else if (id == control_mentionable) d.mentionable = activation.value.checked;
     else if (id == control_color && activation.value.selected_choice <= kGuildRoleColorCount)
         d.color = activation.value.selected_choice ? kGuildRoleColors[activation.value.selected_choice - 1] : 0;
     else if (id == control_hex) {
@@ -480,18 +429,14 @@ void activate(const SettingsLayerActivation& activation) noexcept {
             !guild_role_toggle(&d, p.access, entry.bit, activation.value.checked))
             return;
     }
-    if (activation.value.kind == UiSettingsControlKind::toggle)
-        animate_toggle(activation);
+    if (activation.value.kind == UiSettingsControlKind::toggle) animate_toggle(activation);
     repaint();
 }
 
-bool dirty() noexcept {
-    return owner->editing_role ? role_dirty() : owner->order_dirty;
-}
+bool dirty() noexcept { return owner->editing_role ? role_dirty() : owner->order_dirty; }
 
 bool can_save() noexcept {
-    if (!owner->editing_role)
-        return owner->order_dirty;
+    if (!owner->editing_role) return owner->order_dirty;
     return !owner->role_conflict && role_writable() &&
            (owner->editing_role == owner->guild_id ||
             guild_role_name_valid({owner->role_draft.name, owner->role_draft.name_bytes})) &&
@@ -499,8 +444,7 @@ bool can_save() noexcept {
 }
 
 Op next_save() noexcept {
-    if (!owner->editing_role)
-        return owner->order_dirty ? Op::role_reorder : Op::none;
+    if (!owner->editing_role) return owner->order_dirty ? Op::role_reorder : Op::none;
     return role_patch_pending() ? Op::role_update : pending(owner->role_icon) ? Op::role_icon : Op::none;
 }
 
@@ -519,8 +463,7 @@ bool reconcile(u64 now) noexcept {
         } else if (!mutation_pending()) {
             const auto& current = guild_role_draft_from(state(), *r);
             if (!guild_role_draft_equal(current, p.role_base)) {
-                if (role_dirty())
-                    changed = !p.role_conflict, p.role_conflict = true;
+                if (role_dirty()) changed = !p.role_conflict, p.role_conflict = true;
                 else {
                     load_role_editor(*r);
                     changed = true;
@@ -532,8 +475,7 @@ bool reconcile(u64 now) noexcept {
     // (permission_mutations) after each one: the order is compared again only after such a write.
     if (!p.editing_role && !p.order_dirty && !mutation_pending() &&
         (!p.order_current || p.order_mutations != state().permission_mutations)) {
-        if (order_matches_store())
-            order_checked();
+        if (order_matches_store()) order_checked();
         else {
             load_order();
             changed = true;
@@ -550,8 +492,7 @@ bool reconcile(u64 now) noexcept {
 }
 
 bool ensure_data() noexcept {
-    if (owner->counts_requested)
-        return false;
+    if (owner->counts_requested) return false;
     owner->counts_requested = true;
     queue(Op::role_counts);
     return true;
@@ -559,8 +500,7 @@ bool ensure_data() noexcept {
 
 void notice_action() noexcept {
     if (owner->role_conflict)
-        if (const auto* r = role(owner->editing_role))
-            load_role_editor(*r);
+        if (const auto* r = role(owner->editing_role)) load_role_editor(*r);
 }
 
 const char* invalid() noexcept {
@@ -571,13 +511,12 @@ const char* invalid() noexcept {
                : nullptr;
 }
 
-} // namespace
+}
 
 u32 resolve_order(const RoleRecord** output) noexcept {
     u32 count = 0;
     for (u32 i = 0; i < owner->order_count; ++i)
-        if (const auto* r = role(owner->order[i]))
-            output[count++] = r;
+        if (const auto* r = role(owner->order[i])) output[count++] = r;
     return count;
 }
 
@@ -587,22 +526,16 @@ void roles_drop(u64 dragged, u64 target, bool after) noexcept {
         return;
     auto& p = *owner;
     const u32 from = static_cast<u32>(dragged - kRowBase), at = static_cast<u32>(target - kRowBase);
-    if (from >= p.order_count || at >= p.order_count)
-        return;
+    if (from >= p.order_count || at >= p.order_count) return;
     u32 to = after ? at + 1 : at;
-    if (to > from)
-        --to;
+    if (to > from) --to;
     const RoleRecord* order[kGuildRoleMaximum];
     for (u32 i = 0; i < p.order_count; ++i) {
         order[i] = role(p.order[i]);
-        if (!order[i])
-            return;
+        if (!order[i]) return;
     }
-    if (!guild_settings_role_move(p.access, {order, p.order_count}, from, to))
-        return;
-    for (u32 i = 0; i < p.order_count; ++i)
-        p.order[i] = order[i]->id;
-    // A move back to the stored order clears the draft.
+    if (!guild_settings_role_move(p.access, {order, p.order_count}, from, to)) return;
+    for (u32 i = 0; i < p.order_count; ++i) p.order[i] = order[i]->id;
     p.order_dirty = !order_matches_store();
     repaint();
 }
@@ -611,15 +544,13 @@ namespace {
 void context(const SettingsLayerActivation& activation) noexcept {
     auto& p = *owner;
     const u64 id = activation.value.target.control_id;
-    if (p.editing_role || id < kRowBase || id >= kRowBase + p.order_count)
-        return;
+    if (p.editing_role || id < kRowBase || id >= kRowBase + p.order_count) return;
     open_role_menu(p.order[id - kRowBase], activation.anchor);
 }
 
 void choose(Menu menu, u32 index) noexcept {
     auto& p = *owner;
-    if (menu != Menu::role)
-        return;
+    if (menu != Menu::role) return;
     switch (index) {
     case role_action_copy_id: {
         char digits[24];
@@ -629,8 +560,7 @@ void choose(Menu menu, u32 index) noexcept {
         break;
     }
     case role_action_delete:
-        if (!busy())
-            confirm_delete_role(p.menu_item);
+        if (!busy()) confirm_delete_role(p.menu_item);
         break;
     case role_action_edit:
         open_role(p.menu_item);
@@ -640,12 +570,12 @@ void choose(Menu menu, u32 index) noexcept {
         break;
     }
 }
-} // namespace
+}
 
 const PageOps kRolesPage{load,      project,   activate,    choose,        dirty,  can_save,
                          next_save, reconcile, ensure_data, notice_action, invalid, context};
 
-} // namespace maicord::app_detail::server_settings
+}
 
 namespace maicord::app_detail {
 namespace {
@@ -654,17 +584,15 @@ bool refresh_view() noexcept {
     application_request_frame();
     return ok;
 }
-} // namespace
+}
 
 bool application_view_as_role_start(u64 guild_id, u64 role_id) noexcept {
-    if (!g_app.account_ui)
-        return false;
+    if (!g_app.account_ui) return false;
     const u64 roles[]{role_id};
     if (!chat_state_store_view_as_roles(&g_app.account_ui->chat_state, guild_id,
                                         {roles, role_id && role_id != guild_id ? 1u : 0u}))
         return false;
-    if (application_guild_settings_active())
-        application_guild_settings_close();
+    if (application_guild_settings_active()) application_guild_settings_close();
     // The guild's remembered channel, or one the viewed roles can see.
     select_content_guild(guild_id);
     return refresh_view();
@@ -681,12 +609,10 @@ bool application_view_as_role_end(u64 guild_id, bool back_to_settings) noexcept 
 
 UiBannerNotice application_view_as_role_notice(u64 channel_id, Slice<char> text) noexcept {
     UiBannerNotice notice{};
-    if (!g_app.account_ui)
-        return notice;
+    if (!g_app.account_ui) return notice;
     const auto& s = g_app.account_ui->chat_state;
     const auto* channel = chat_state_store_find_channel(s, channel_id);
-    if (!channel || !channel->guild_id || !chat_state_store_viewing_as(s, channel->guild_id))
-        return notice;
+    if (!channel || !channel->guild_id || !chat_state_store_viewing_as(s, channel->guild_id)) return notice;
     u64 roles[kGuildRoleMaximum];
     const u32 count = chat_state_store_view_roles(s, channel->guild_id, {roles, kGuildRoleMaximum});
     TextBank bank{text.data, text.count, 0};
@@ -694,8 +620,7 @@ UiBannerNotice application_view_as_role_notice(u64 channel_id, Slice<char> text)
     if (count == 1) {
         if (const auto* r = chat_state_store_find_role(s, channel->guild_id, roles[0]))
             bank.add(chat_state_store_role_name(s, *r));
-    } else if (!count)
-        bank.add("@everyone");
+    } else if (!count) bank.add("@everyone");
     else {
         bank.number(count);
         bank.add(" roles");
@@ -710,4 +635,4 @@ UiBannerNotice application_view_as_role_notice(u64 channel_id, Slice<char> text)
     return notice;
 }
 
-} // namespace maicord::app_detail
+}

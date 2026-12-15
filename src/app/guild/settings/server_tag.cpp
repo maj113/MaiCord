@@ -17,7 +17,7 @@ namespace {
 
 // Sample chat lines of the preview, each a name and its message; the last one wears the tag. The names' role colours
 // (kGuildRoleColors indexes) in the same order.
-constexpr char kSampleLines[] = "Mira\0anyone down for a match?\0Juno\0count me in\0Ari\0check out my tag!\0";
+constexpr char kSampleLines[] = "Mira\0anyone down for a match?\0Juno\0I'm in\0Ari\0my new server tag\0";
 constexpr u8 kSampleColors[]{6, 1, 4};
 constexpr u32 kSampleCount = sizeof(kSampleColors);
 static_assert(name_list_count(kSampleLines) == 2 * kSampleCount);
@@ -67,7 +67,6 @@ u32 add_tile(const UiSettingsGlyphTile& tile) noexcept {
     return owner->glyph_tile_count++;
 }
 
-// A draft's badge as the chip shows it.
 UiSettingsGlyphTile draft_tile(const GuildTagDraft& d) noexcept {
     return badge_tile(d.badge, guild_tag_primary(d), guild_tag_secondary(d), UiIcon::count, true);
 }
@@ -86,17 +85,14 @@ void load_saved_images(const GuildAdminProfile* profile) noexcept {
                                             static_cast<u32>(kUiBadgeCompactIcon), dpi, &p.tag_chip_image);
 }
 
-bool eligible() noexcept {
-    return (guild_features() & guild_feature_guild_tags) != 0;
-}
+bool eligible() noexcept { return (guild_features() & guild_feature_guild_tags) != 0; }
 // The profile shows outside the server: public, or public with recruitment.
 bool profile_visible(const GuildAdminProfile& profile) noexcept {
     return profile.visibility_known && (profile.visibility == 1 || profile.visibility == 3);
 }
 bool adopted() noexcept {
     const auto& p = *owner;
-    if (p.tag_adopted)
-        return true;
+    if (p.tag_adopted) return true;
     const auto* self = g_app.account_ui ? user_appearance_find(g_app.account_ui->user_store.appearance, p.self_user_id)
                                         : nullptr;
     return self && (self->fields & appearance_guild_tag) && self->primary_enabled && self->primary_guild_id == p.guild_id;
@@ -117,12 +113,10 @@ void set_color(u64 slot, u32 rgb) noexcept {
     repaint();
 }
 void color_preview(TextFormOwnerKey key, u32 rgb) noexcept {
-    if (form_valid(key))
-        set_color(key.item, rgb);
+    if (form_valid(key)) set_color(key.item, rgb);
 }
 bool color_save(TextFormOwnerKey key, u32 rgb) noexcept {
-    if (!form_valid(key))
-        return false;
+    if (!form_valid(key)) return false;
     set_color(key.item, rgb);
     g_pick.applied = true;
     return true;
@@ -130,8 +124,7 @@ bool color_save(TextFormOwnerKey key, u32 rgb) noexcept {
 void color_closed(TextFormOwnerKey key) noexcept {
     const auto pick = g_pick;
     reset_value(&g_pick);
-    if (!pick.active || pick.applied || !form_valid(key))
-        return;
+    if (!pick.active || pick.applied || !form_valid(key)) return;
     auto& d = owner->tag_draft;
     d.primary_set = pick.primary_set, d.secondary_set = pick.secondary_set;
     d.primary = pick.primary, d.secondary = pick.secondary;
@@ -140,7 +133,6 @@ void color_closed(TextFormOwnerKey key) noexcept {
 void edit_color(u32 slot) noexcept {
     const auto& d = owner->tag_draft;
     g_pick = {true, false, d.primary_set, d.secondary_set, d.primary, d.secondary};
-    // The presets' colours of the same kind, as quick picks.
     u32 suggested[kColorPickerSuggestedColors];
     for (u32 i = 0; i < kColorPickerSuggestedColors; ++i)
         suggested[i] = slot ? kGuildTagPalettes[i].secondary : kGuildTagPalettes[i].primary;
@@ -154,8 +146,7 @@ void edit_color(u32 slot) noexcept {
     request.preview = color_preview;
     request.save = color_save;
     request.closed = color_closed;
-    if (!application_color_picker_open(request))
-        reset_value(&g_pick);
+    if (!application_color_picker_open(request)) reset_value(&g_pick);
 }
 
 void load() noexcept {
@@ -171,23 +162,19 @@ bool dirty() noexcept {
     return owner->tag_loaded && !guild_tag_draft_equal(owner->tag_base, owner->tag_draft);
 }
 
-// A row of glyph tiles (one per choice) with its first tile.
 u32 push_glyphs(u64 id, Text label, Text description, bool enabled, ConstSlice<Utf8View> choices, u32 selected,
                 u32 first_tile) noexcept {
     return push_choices(id, label, description, UiSettingsControlKind::swatches, enabled, choices, selected, {},
                         {UiSettingsVariant::standard, 0, static_cast<u16>(first_tile), 0, 0, ui_settings_more_glyphs});
 }
 
-// A name in the preview: an initials avatar in its colour, the name and, with
-// a tag, its chip led by the badge tile; the message under it.
 u32 push_name(u64 id, Text name, Text message, Text tag, u32 tile, Text action = {},
               bool action_enabled = true) noexcept {
     const u32 row = push_row(id, name, message, UiSettingsControlKind::action, action_enabled, false, action,
                              {UiSettingsVariant::standard,
                               static_cast<u8>(ui_settings_presentation_avatar | ui_settings_presentation_accent),
                               static_cast<u16>(tile == ~0u ? 0 : tile), 0, 0, ui_settings_more_name_tag});
-    if (tile != ~0u)
-        owner->controls[row].detail = text_view(tag);
+    if (tile != ~0u) owner->controls[row].detail = text_view(tag);
     return row;
 }
 
@@ -203,8 +190,7 @@ void project_badges(bool edit) noexcept {
             p.tag_locked[locked] = badge.type;
             p.tag_locked_names[locked++] = name.name();
         } else {
-            if (badge.type == d.badge)
-                selected = unlocked;
+            if (badge.type == d.badge) selected = unlocked;
             p.tag_unlocked[unlocked] = badge.type;
             p.tag_unlocked_names[unlocked++] = name.name();
             // As the official picker: each badge in its own colours.
@@ -214,13 +200,11 @@ void project_badges(bool edit) noexcept {
     }
     push_glyphs(control_tag_badges, "Choose Badge", "Changing just the badge won't remove the Server Tag from members.",
                 edit, {p.tag_unlocked_names, unlocked}, selected, first);
-    if (!locked)
-        return;
+    if (!locked) return;
     push_action(control_tag_show_locked, "Badge packs", {},
                 p.tag_show_locked ? "Hide locked badges" : "Show all badges", true,
                 {UiSettingsVariant::standard, ui_settings_presentation_compact, kUiSettingsNoDefault});
-    if (!p.tag_show_locked)
-        return;
+    if (!p.tag_show_locked) return;
     first = p.glyph_tile_count;
     for (u32 i = 0; i < locked; ++i) {
         const auto* badge = guild_tag_badge(p.tag_locked[i]);
@@ -252,9 +236,7 @@ void project_colors(bool edit) noexcept {
     push_glyphs(control_tag_colors, "Choose Color",
                 "These preset color pairs set your badge's primary and secondary colors.", edit,
                 {p.tag_palette_names, kGuildTagPaletteCount + 2}, guild_tag_palette_choice(d), first);
-    if (!p.tag_custom_open && guild_tag_palette_choice(d) != kGuildTagPaletteCustom)
-        return;
-    // "Custom Colors": a swatch per colour the badge takes; each opens the colour picker.
+    if (!p.tag_custom_open && guild_tag_palette_choice(d) != kGuildTagPaletteCustom) return;
     push_names(control_tag_custom, "Custom Colors", {}, UiSettingsControlKind::colors, edit, "Primary\0Accent",
                badge && badge->tints > 1 ? 2u : 1u);
 }
@@ -262,7 +244,7 @@ void project_colors(bool edit) noexcept {
 void project(Bank& bank) noexcept {
     auto& p = *owner;
     if (!p.tag_loaded) {
-        push_profile_wait("We couldn't load the Server Tag of this server.", "Loading the Server Tag…");
+        push_profile_wait("Couldn't load the Server Tag of this server.", "Loading the Server Tag…");
         return;
     }
     const auto* profile = server_profile();
@@ -272,8 +254,7 @@ void project(Bank& bank) noexcept {
     // As the official page: everything under the switch is inert while the tag is off.
     const bool fields = edit && d.enabled;
     push_row(control_tag_intro, {},
-             "Create a tag that your server members can display next to their name! Anyone outside your server can "
-             "view your Server Profile through the Server Tag.",
+             "Members can show this tag next to their name. Anyone can open your server profile from the tag.",
              UiSettingsControlKind::notice, true, false, page_allowed(Page::profile) ? "Server Profile" : nullptr);
     if (profile && !profile_visible(*profile))
         push_row(control_tag_private, {},
@@ -284,10 +265,8 @@ void project(Bank& bank) noexcept {
                  "Server Tags are a Boost perk: this server needs the Guild Tags perk, which 3 Boosts unlock, before "
                  "it can have a tag.",
                  UiSettingsControlKind::notice, true, false, page_allowed(Page::boost_perks) ? "Boost Perks" : nullptr);
-    else
-        push_toggle(control_tag_enable, "Enable Server Tag", {}, edit, d.enabled);
+    else push_toggle(control_tag_enable, "Enable Server Tag", {}, edit, d.enabled);
 
-    // The chat preview: two plain lines and one wearing the tag.
     push_category(control_tag_preview_category, "Preview");
     const Utf8View shown = d.tag_bytes ? bank.add({d.tag, d.tag_bytes}) : kPlaceholderTag;
     const u32 chip = add_tile(draft_tile(d));
@@ -305,8 +284,7 @@ void project(Bank& bank) noexcept {
         push_row(control_tag_text_error, "Server tags are 2–4 letters or numbers.", {}, UiSettingsControlKind::error,
                  true, false, {}, {UiSettingsVariant::critical, 0, kUiSettingsNoDefault});
     if (d.enabled && profile && profile->tag_bytes && guild_tag_renamed(d, *profile))
-        push_notice("Updating your Server Tag will require all of your members to manually reapply the tag to their "
-                    "profile. We do this to prevent abuse.");
+        push_notice("After a tag change, every member must put the tag on their profile again. This stops abuse.");
     project_badges(fields);
     project_colors(fields);
 
@@ -317,8 +295,8 @@ void project(Bank& bank) noexcept {
         const u32 saved = add_tile(draft_tile(p.tag_base));
         const Utf8View self = user_label(p.self_user_id);
         push_name(control_tag_adopt, self.bytes ? Text(self) : Text("You"),
-                  mine ? "You're currently using this Server Tag. This is how people will see you."
-                       : "You don't have this Server Tag on your own profile yet. Would you like to adopt it?",
+                  mine ? "You use this tag. This is how others see it."
+                       : "Your profile does not show this tag. Use it?",
                   bank.add({p.tag_base.tag, p.tag_base.tag_bytes}), saved, "Adopt Tag", editable() && !mine);
     }
 }
@@ -327,13 +305,11 @@ void activate(const SettingsLayerActivation& activation) noexcept {
     auto& p = *owner;
     const u64 id = activation.value.target.control_id;
     if (id == control_tag_intro || id == control_tag_private) {
-        if (page_allowed(Page::profile))
-            select_page(Page::profile);
+        if (page_allowed(Page::profile)) select_page(Page::profile);
         return;
     }
     if (id == control_tag_locked) {
-        if (page_allowed(Page::boost_perks))
-            select_page(Page::boost_perks);
+        if (page_allowed(Page::boost_perks)) select_page(Page::boost_perks);
         return;
     }
     if (id == control_tag_show_locked) {
@@ -342,20 +318,17 @@ void activate(const SettingsLayerActivation& activation) noexcept {
         return;
     }
     if (id == control_tag_adopt) {
-        if ((activation.button || !activation.pointer) && editable() && !adopted())
-            queue(Op::tag_adopt);
+        if ((activation.button || !activation.pointer) && editable() && !adopted()) queue(Op::tag_adopt);
         repaint();
         return;
     }
-    if (!p.tag_loaded || !can_manage_guild() || !eligible())
-        return;
+    if (!p.tag_loaded || !can_manage_guild() || !eligible()) return;
     auto& d = p.tag_draft;
     const u32 choice = activation.value.selected_choice;
     if (id == control_tag_enable) {
         d.enabled = activation.value.checked;
         animate_toggle(activation);
-    } else if (!d.enabled)
-        return;
+    } else if (!d.enabled) return;
     else if (id == control_tag_badges && choice < kGuildTagBadgeCount) {
         if (const auto* badge = guild_tag_badge(p.tag_unlocked[choice]);
             badge && guild_tag_badge_unlocked(*badge, guild_features()))
@@ -363,15 +336,12 @@ void activate(const SettingsLayerActivation& activation) noexcept {
     } else if (id == control_tag_colors && choice <= kGuildTagPaletteCustom) {
         // The custom tile opens the picker on the primary colour, as the official popout does.
         p.tag_custom_open = choice == kGuildTagPaletteCustom;
-        if (p.tag_custom_open)
-            edit_color(0);
-        else
-            guild_tag_set_palette(&d, choice);
+        if (p.tag_custom_open) edit_color(0);
+        else guild_tag_set_palette(&d, choice);
     } else if (id == control_tag_custom && choice < 2) {
         edit_color(choice);
         return;
-    } else
-        return;
+    } else return;
     repaint();
 }
 
@@ -379,9 +349,7 @@ bool can_save() noexcept {
     return can_manage_guild() && eligible() && dirty() && guild_tag_draft_valid(owner->tag_draft);
 }
 
-Op next_save() noexcept {
-    return dirty() ? Op::tag_update : Op::none;
-}
+Op next_save() noexcept { return dirty() ? Op::tag_update : Op::none; }
 
 // A profile read that lands while the page is clean replaces the drafts.
 bool reconcile(u64) noexcept {
@@ -395,8 +363,7 @@ bool reconcile(u64) noexcept {
 
 void notice_action() noexcept {
     auto& p = *owner;
-    if (p.tag_loaded || busy() || !connected())
-        return;
+    if (p.tag_loaded || busy() || !connected()) return;
     // Retry reads again whatever the profile's age.
     p.profile_requested = true;
     queue(Op::profile_get);
@@ -409,12 +376,11 @@ const char* invalid() noexcept {
     return nullptr;
 }
 
-} // namespace
+}
 
 bool tag_patch(GuildSettingsPatch* patch, GuildTagWrite* write, GuildTagColorText* colors) noexcept {
     const auto& p = *owner;
-    if (!p.tag_loaded || !eligible() || !guild_tag_write(p.tag_draft, colors, write))
-        return false;
+    if (!p.tag_loaded || !eligible() || !guild_tag_write(p.tag_draft, colors, write)) return false;
     reset_value(patch);
     patch->tag = write;
     return true;
@@ -422,8 +388,7 @@ bool tag_patch(GuildSettingsPatch* patch, GuildTagWrite* write, GuildTagColorTex
 
 void tag_saved(Op op, bool ok, const Utf8View& body) noexcept {
     auto& p = *owner;
-    if (!ok)
-        return;
+    if (!ok) return;
     if (op == Op::tag_adopt) {
         p.tag_adopted = true;
         return;
@@ -439,16 +404,14 @@ void tag_saved(Op op, bool ok, const Utf8View& body) noexcept {
 }
 
 void tag_profile_loaded() noexcept {
-    if (owner->page == Page::server_tag && (!owner->tag_loaded || !dirty()))
-        load();
+    if (owner->page == Page::server_tag && (!owner->tag_loaded || !dirty())) load();
 }
 
 void tag_failed(const RestClientResponse& response, const Utf8View& body) noexcept {
     auto& p = *owner;
-    if (response.error != RestClientError::none)
-        return;
+    if (response.error != RestClientError::none) return;
     if (response.status_code == 429) {
-        p.status = utf8_literal("Too many server tag updates. Please try again later.");
+        p.status = utf8_literal("Too many tag changes. Try again later.");
         return;
     }
     // "Must be between 2 and 4 in length." and the like: the first field error, else the message.
@@ -458,12 +421,9 @@ void tag_failed(const RestClientResponse& response, const Utf8View& body) noexce
         p.status = failure.message;
 }
 
-void tag_edited(const Utf8View& text) noexcept {
-    guild_tag_set_text(&owner->tag_draft, text);
-}
+void tag_edited(const Utf8View& text) noexcept { guild_tag_set_text(&owner->tag_draft, text); }
 
 bool tag_color(u64 id, u32 choice, u32* rgb) noexcept {
-    // The sample names' colours and the custom colour swatches.
     if (id >= control_tag_preview && id < control_tag_preview + kSampleCount && choice == kUiSettingsAccentChoice) {
         *rgb = kGuildRoleColors[kSampleColors[id - control_tag_preview]];
         return true;
@@ -478,4 +438,4 @@ bool tag_color(u64 id, u32 choice, u32* rgb) noexcept {
 const PageOps kServerTagPage{load,      project,   activate,        nullptr,       dirty,   can_save,
                              next_save, reconcile, request_profile, notice_action, invalid};
 
-} // namespace maicord::app_detail::server_settings
+}

@@ -25,8 +25,7 @@ inline u32 md5_header(const GuildAdminRequest& request, Slice<u8> output) noexce
     const u32 bytes = guild_admin_write_md5_header(has_banner ? Utf8View{banner, 32} : Utf8View{},
                                                    has_splash ? Utf8View{splash, 32} : Utf8View{},
                                                    {value, sizeof(value)});
-    if (!bytes)
-        return 0;
+    if (!bytes) return 0;
     const u32 used = rest_append_extra_header(output, 0, kMd5HeaderName, {value, bytes});
     return used == ~0u ? 0 : used;
 }
@@ -43,8 +42,7 @@ __declspec(noinline) RestClientSubmitResult submit_with_body(RestClient* rest,
         return {RestClientSubmitError::body_capacity};
     const u32 capacity = kRestClientMaximumRequestBodyBytes + images;
     RequestBodyBank body{capacity};
-    if (!body.data)
-        return {RestClientSubmitError::memory};
+    if (!body.data) return {RestClientSubmitError::memory};
     const auto written = guild_admin_write_body(request, body.all());
     body.used = written.ok() ? written.bytes : 0;
     const bool large = written.ok() && written.bytes > kRestClientMaximumRequestBodyBytes;
@@ -62,20 +60,17 @@ __declspec(noinline) RestClientSubmitResult submit_with_body(RestClient* rest,
            : large       ? rest_client_submit_large(rest, submit)
                          : rest_client_submit(rest, submit);
 }
-} // namespace
+}
 
 RestClientSubmitResult account_guild_admin_submit(RestClient* rest, const GuildAdminRequest* request,
                                                   u64 request_id) noexcept {
-    if (!guild_admin_request_valid(*request))
-        return {RestClientSubmitError::invalid_input};
+    if (!guild_admin_request_valid(*request)) return {RestClientSubmitError::invalid_input};
     u8 target[kGuildAdminMaximumTargetBytes];
     const auto path = guild_admin_write_target(*request, {target, sizeof(target)});
-    if (!path.ok())
-        return {RestClientSubmitError::target_capacity};
+    if (!path.ok()) return {RestClientSubmitError::target_capacity};
     u8 reason[kRestAuditReasonMaximumEncodedBytes];
     const auto encoded = guild_admin_write_reason(*request, {reason, sizeof(reason)});
-    if (!encoded.ok())
-        return {RestClientSubmitError::invalid_input};
+    if (!encoded.ok()) return {RestClientSubmitError::invalid_input};
     // The official client sends "" as an empty header and null as none.
     const bool empty_reason = !encoded.bytes && guild_admin_reason_header(*request);
     RestClientSubmitResult result{};
@@ -94,9 +89,7 @@ RestClientSubmitResult account_guild_admin_submit(RestClient* rest, const GuildA
              request->operation == GuildAdminOperation::invite_list_guild)
         // A page of up to 1000 bans, or more than about 270 invites, outgrows the ordinary response capacity.
         result = rest_client_submit_large_response(rest, bodyless, kGuildAdminListResponseBytes);
-    else
-        result = rest_client_submit(rest, bodyless);
-    SecureZeroMemory(reason, encoded.bytes);
+    else result = rest_client_submit(rest, bodyless);
     return result;
 }
-} // namespace maicord
+}

@@ -2,30 +2,23 @@
 #include "maicord/core/memory.hpp"
 #include "maicord/core/scratch_pages.hpp"
 #include "../../support/rest_submit_hook.hpp"
-#include "../../support/test_output.hpp"
+#include "../../support/test_check.hpp"
 
 namespace maicord {
 namespace guild_admin_test {
 
-u32 failures;
 struct Capture {
     RestClient* client;
     RestRouteKey route;
     u64 id;
-    u32 submissions, target_bytes, body_bytes, reason_bytes, timeout_ms;
-    // Nonzero when the request asked for an extended response bank.
+    u32 target_bytes, body_bytes, reason_bytes, timeout_ms;
     u32 response_capacity;
     u8 target[kRestClientMaximumTargetBytes], body[8192], reason[kRestAuditReasonMaximumEncodedBytes];
     u8 headers[512];
     u32 header_bytes;
-    // send_empty_audit_reason: an empty X-Audit-Log-Reason header.
     bool json, copied, empty_reason;
     RestClientSubmitError result;
 } capture;
-
-void check(bool valid, const char* label) noexcept {
-    test_check(&failures, valid, label);
-}
 
 bool same(const u8* data, u32 bytes, Utf8View expected) noexcept {
     return utf8_equal({reinterpret_cast<const char*>(data), bytes}, expected);
@@ -124,6 +117,19 @@ void test_transport() noexcept {
                        GuildAdminOperation::invite_create, utf8_literal("/api/v9/channels/50/invites"),
                        utf8_literal(R"({"max_age":604800,"max_uses":0,"temporary":false,"unique":false})")),
           "guild admin account: Invite people POSTs the default 7-day unlimited invite");
+#if defined(MAICORD_TOUCH_SHELL)
+    // The phone offers Discord mobile's longest expiry, 60 days (Userdoccers: max_age 0-5184000); no longer.
+    const InviteCreate months{5'184'000, 0, false, false};
+    invite_request.invite = &months;
+    const bool sixty = account_guild_admin_submit(&details, &invite_request, 155).ok() &&
+                       captured(RestMethod::post, RestMajorParameter::channel, 50, GuildAdminOperation::invite_create,
+                                utf8_literal("/api/v9/channels/50/invites"),
+                                utf8_literal(R"({"max_age":5184000,"max_uses":0,"temporary":false,"unique":false})"));
+    const InviteCreate longer{5'184'001, 0, false, false};
+    invite_request.invite = &longer;
+    check(sixty && !account_guild_admin_submit(&details, &invite_request, 156).ok(),
+          "guild admin account: a phone's 60-day invite POSTs max_age 5184000, and nothing longer");
+#endif
     const GuildAdminPosition moved[] = {{70, 0, 0, 0}, {71, 80, 1, guild_admin_position_parent}};
     request = guild_request(GuildAdminOperation::channel_reorder);
     request.positions = {moved, 2};
@@ -172,13 +178,23 @@ void test_transport() noexcept {
                        utf8_literal(R"({"communication_disabled_until":null})")),
           "guild admin account: an empty timeout reason sends an empty header; removing it sends none");
     MemberPatch leave{};
-    leave.fields = member_patch_disconnect;
+    leave.fields = member_patch_channel;
     request = guild_request(GuildAdminOperation::member_update, 20);
     request.member = &leave;
     check(account_guild_admin_submit(&details, &request, 120).ok() &&
               captured(RestMethod::patch, RestMajorParameter::guild, 10, GuildAdminOperation::member_update,
                        utf8_literal("/api/v9/guilds/10/members/20"), utf8_literal(R"({"channel_id":null})")),
           "guild admin account: a voice disconnect PATCHes a null channel_id with no audit header");
+    // Move to: the same request and rate limit bucket as Disconnect, with the new channel's ID.
+    MemberPatch move{};
+    move.fields = member_patch_channel;
+    move.channel_id = 1'234'567'890'123'456'789ull;
+    request.member = &move;
+    check(account_guild_admin_submit(&details, &request, 124).ok() &&
+              captured(RestMethod::patch, RestMajorParameter::guild, 10, GuildAdminOperation::member_update,
+                       utf8_literal("/api/v9/guilds/10/members/20"),
+                       utf8_literal(R"({"channel_id":"1234567890123456789"})")),
+          "guild admin account: a voice move PATCHes the new channel_id with no audit header");
     request = guild_request(GuildAdminOperation::member_kick, 20);
     request.reason = utf8_literal("spam & ads (again)!");
     check(account_guild_admin_submit(&details, &request, 107).ok() &&
@@ -201,8 +217,7 @@ void test_transport() noexcept {
                            capture.target_bytes == 36 + 3 * request.reason.bytes && !capture.reason_bytes &&
                            same(capture.target + capture.target_bytes - 12, 12, utf8_literal("%F0%9F%98%80"));
     static char spaces[kRestAuditReasonMaximumCodepoints + 1];
-    for (auto& c : spaces)
-        c = ' ';
+    for (auto& c : spaces) c = ' ';
     request.guild_id = request.target_id = ~0ull;
     request.reason = {spaces, kRestAuditReasonMaximumCodepoints};
     const bool at_limit = account_guild_admin_submit(&details, &request, 109).ok() &&
@@ -392,7 +407,6 @@ void test_routes() noexcept {
     add(r, RestMethod::patch, utf8_literal("/api/v9/guilds/10/widget"), utf8_literal(R"({"enabled":true,"channel_id":"50"})"));
     r = guild_request(GuildAdminOperation::profile_get);
     add(r, RestMethod::get, utf8_literal("/api/v9/guilds/10/profile"), {});
-    // Every Engagement scalar, and the features list in its given order.
     constexpr u8 names[] = "\x04" "NEWS" "\x09" "COMMUNITY" "\x1D" "ACTIVITY_FEED_ENABLED_BY_USER";
     GuildSettingsPatch engagement{};
     engagement.fields = guild_settings_patch_features | guild_settings_patch_afk_channel |
@@ -425,23 +439,18 @@ void test_routes() noexcept {
     add(games, RestMethod::get,
         utf8_literal("/api/v9/games?game_ids=356875221078245376&game_ids=700136079562375258"), {});
 
-    bool exact = true;
     for (u32 n = 0; n < count; ++n) {
         u8 target[256], body[1024];
         const auto& row = rows[n];
         const auto t = guild_admin_write_target(row.request, {target, sizeof(target)});
         const auto b = guild_admin_write_body(row.request, {body, sizeof(body)});
         const auto route = guild_admin_route(row.request);
-        const bool row_exact = guild_admin_request_valid(row.request) && t.ok() && b.ok() &&
-                               guild_admin_method(row.request.operation) == row.method && route.method == row.method &&
-                               same(target, t.bytes, row.target) && same(body, b.bytes, row.body) &&
-                               guild_admin_has_body(row.request.operation) == (row.body.bytes != 0);
-        if (!row_exact)
-            check(false, "guild admin protocol: route row mismatch");
-        exact = exact && row_exact;
+        check(guild_admin_request_valid(row.request) && t.ok() && b.ok() &&
+                  guild_admin_method(row.request.operation) == row.method && route.method == row.method &&
+                  same(target, t.bytes, row.target) && same(body, b.bytes, row.body) &&
+                  guild_admin_has_body(row.request.operation) == (row.body.bytes != 0),
+              "guild admin protocol: every operation writes its exact method, path and body");
     }
-    check(exact,
-          "guild admin protocol: every operation writes its exact method, path and body");
 
     // Rejections of what a user or the server supplies: a long nickname, an unsafe invite code, reasons with a line
     // break or invalid UTF-8, and a blank game search. The UI builds the rest of each request.
@@ -468,7 +477,6 @@ void test_routes() noexcept {
                     "searches are refused");
     const u64 many[kGuildAdminGamesListMaximum + 1]{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13,
                                                      14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26};
-    // Profile saves send at most 20 games.
     GuildServerProfileWrite twenty_one{};
     twenty_one.game_application_ids = {many, kGuildAdminProfileGameMaximum + 1};
     GuildSettingsPatch profile_patch{};
@@ -551,8 +559,7 @@ void test_reason_and_head() noexcept {
     const auto has = [&](RestRequestWriteResult result, const char* text) noexcept {
         const u32 bytes = c_string_length(text);
         for (u32 i = 0; result.ok() && i + bytes <= result.bytes; ++i)
-            if (bytes_equal(head + i, text, bytes))
-                return true;
+            if (bytes_equal(head + i, text, bytes)) return true;
         return false;
     };
     // Bodyless requests: no Content-Type; POST and PUT declare a zero length
@@ -881,7 +888,6 @@ void test_game_decoders() noexcept {
           "guild admin decode: the game query is trimmed, lowercased and '_' becomes a space");
 }
 
-// Server Profile, Boost Perks and the custom invite link at the transport.
 void test_profile_and_boost() noexcept {
     RestClient details{};
     const GuildServerProfileTraitWrite traits[] = {
@@ -992,13 +998,11 @@ void test_profile_and_boost() noexcept {
     check(guild_admin_request_valid(request), "guild admin account: a stored splash hash is valid on its own");
 }
 
-
 } // namespace guild_admin_test
 
 static RestClientSubmitResult submit_stub(RestClient* client,
                                           const RestClientRequest& request) noexcept {
     auto& c = guild_admin_test::capture;
-    ++c.submissions;
     c.response_capacity = 0;
     c.client = client;
     c.route = request.route;
@@ -1008,8 +1012,7 @@ static RestClientSubmitResult submit_stub(RestClient* client,
     c.empty_reason = request.send_empty_audit_reason;
     c.copied = request.target.count <= sizeof(c.target) && request.body.count <= sizeof(c.body) &&
                request.audit_reason.count <= sizeof(c.reason);
-    if (!c.copied)
-        return {RestClientSubmitError::invalid_input};
+    if (!c.copied) return {RestClientSubmitError::invalid_input};
     c.target_bytes = request.target.count;
     c.body_bytes = request.body.count;
     c.reason_bytes = request.audit_reason.count;
@@ -1027,7 +1030,6 @@ static RestClientSubmitResult submit_large_stub(RestClient* client,
     return rest_client_submit(client, request);
 }
 
-// Ban list pages: a bodyless GET with an extended response bank.
 static RestClientSubmitResult submit_large_response_stub(RestClient* client,
                                                          const RestClientRequest& request,
                                                          u32 response_capacity) noexcept {
@@ -1053,5 +1055,5 @@ extern "C" __declspec(noreturn) void WINAPI maicord_account_guild_admin_entry() 
     test_invite_list_maximum();
     test_game_decoders();
     test_profile_and_boost();
-    maicord::test_exit(failures, "guild admin protocol and transport");
+    maicord::test_exit(maicord::g_failures, "guild admin protocol and transport");
 }

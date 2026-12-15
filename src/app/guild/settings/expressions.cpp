@@ -34,14 +34,13 @@ void project_emoji(Bank& bank) noexcept {
     const auto run = chat_state_store_guild_emojis(s, p.guild_id);
     for (u32 i = 0; i < run.count && p.row_count < kRowCapacity; ++i) {
         const auto& emoji = run[i];
-        if (!guild_settings_text_matches(query, {emoji.name, emoji.name_bytes}))
-            continue;
+        if (!guild_settings_text_matches(query, {emoji.name, emoji.name_bytes})) continue;
         p.member_order[p.row_count] = static_cast<u32>(&emoji - s.emojis);
         p.row_ids[p.row_count++] = emoji.id;
     }
     push_count_heading(bank, "Emoji — ", counts.static_count + counts.animated_count);
     if (!p.row_count)
-        push_notice(query.bytes ? "No emoji match this search." : "This server has no custom emoji yet.");
+        push_notice(query.bytes ? "No matching emoji." : "This server has no custom emoji yet.");
     for (u32 row = 0; row < p.row_count; ++row) {
         const CustomEmojiRecord* emoji = &s.emojis[p.member_order[row]];
         const u32 label = bank.used;
@@ -52,12 +51,9 @@ void project_emoji(Bank& bank) noexcept {
         const u32 detail = bank.used;
         const bool managed = emoji->flags & custom_emoji_managed;
         bank.add(text_view(emoji->flags & custom_emoji_animated ? "Animated" : "Static"));
-        if (managed)
-            bank.add(" · Managed by an integration");
-        if (!(emoji->flags & custom_emoji_available))
-            bank.add(" · Unavailable");
-        if (emoji->role_count)
-            bank.add(" · Limited to some roles");
+        if (managed) bank.add(" · Managed by an integration");
+        if (!(emoji->flags & custom_emoji_available)) bank.add(" · Unavailable");
+        if (emoji->role_count) bank.add(" · Limited to some roles");
         const bool editable_row = p.access.manage_expressions && !managed;
         const u32 index =
             push_action(kRowBase + row, name, bank.since(detail), editable_row ? "Edit" : nullptr,
@@ -65,7 +61,6 @@ void project_emoji(Bank& bank) noexcept {
                         {UiSettingsVariant::standard,
                          static_cast<u8>(ui_settings_presentation_compact | ui_settings_presentation_avatar),
                          kUiSettingsNoDefault});
-        // The emoji image in place of the row's avatar.
         p.avatar_media[index].key = media_asset_custom_emoji(emoji->id, (emoji->flags & custom_emoji_animated) != 0);
     }
 }
@@ -82,15 +77,11 @@ void project_stickers(Bank& bank) noexcept {
     push_action(control_upload, "Stickers", bank.since(start), "Upload sticker",
                 can && p.stickers_loaded && p.sticker_count < slots,
                 {UiSettingsVariant::primary, 0, kUiSettingsNoDefault});
-    if (p.stickers_failed)
-        push_load_error("Couldn't load stickers");
-    else if (p.failed && p.status.bytes)
-        push_error({}, p.status);
-    else if (!p.stickers_loaded)
-        push_loading("Loading stickers…");
+    if (p.stickers_failed) push_load_error("Couldn't load stickers");
+    else if (p.failed && p.status.bytes) push_error({}, p.status);
+    else if (!p.stickers_loaded) push_loading("Loading stickers…");
     push_count_heading(bank, "Stickers — ", p.sticker_count);
-    if (p.stickers_loaded && !p.sticker_count)
-        push_notice("This server has no stickers yet.");
+    if (p.stickers_loaded && !p.sticker_count) push_notice("This server has no stickers yet.");
     for (u32 i = 0; i < p.sticker_count; ++i) {
         const auto& sticker = p.stickers[i];
         const u32 detail = bank.used;
@@ -104,8 +95,7 @@ void project_stickers(Bank& bank) noexcept {
             bank.add(" · ");
             bank.add({sticker.description, sticker.description_bytes});
         }
-        if (!sticker.available)
-            bank.add(" · Unavailable");
+        if (!sticker.available) bank.add(" · Unavailable");
         // Lottie stickers have no still preview.
         const bool preview = sticker.format_type != 3;
         // The row's label is appended after its detail text, which the detail range then covers.
@@ -117,13 +107,11 @@ void project_stickers(Bank& bank) noexcept {
             {UiSettingsVariant::standard,
              static_cast<u8>(ui_settings_presentation_compact | (preview ? ui_settings_presentation_avatar : 0)),
              kUiSettingsNoDefault});
-        if (preview)
-            p.avatar_media[index].key = media_asset_sticker(sticker.id, sticker.format_type);
+        if (preview) p.avatar_media[index].key = media_asset_sticker(sticker.id, sticker.format_type);
     }
     p.row_count = p.sticker_count;
 }
 
-// Soundboard sounds live in the soundboard module (catalog, edits, notices).
 void project_soundboard(Bank& bank) noexcept {
     auto& p = *owner;
     const auto view = application_soundboard_guild(p.guild_id);
@@ -138,15 +126,11 @@ void project_soundboard(Bank& bank) noexcept {
     push_action(control_upload, "Soundboard", bank.since(start), "Upload sound",
                 can && view.loaded && !view.busy && view.count < slots,
                 {UiSettingsVariant::primary, 0, kUiSettingsNoDefault});
-    if (view.notice.bytes)
-        push_error({}, view.notice);
-    else if (view.busy)
-        push_notice("Saving…");
-    else if (!view.loaded)
-        push_notice(view.loading ? "Loading sounds…" : "Couldn't load sounds yet.");
+    if (view.notice.bytes) push_error({}, view.notice);
+    else if (view.busy) push_notice("Saving…");
+    else if (!view.loaded) push_notice(view.loading ? "Loading sounds…" : "Couldn't load sounds yet.");
     push_count_heading(bank, "Sounds — ", view.count);
-    if (view.loaded && !view.count)
-        push_notice("This server has no sounds yet.");
+    if (view.loaded && !view.count) push_notice("This server has no sounds yet.");
     const u32 count = minimum(view.count, kRowCapacity);
     for (u32 i = 0; i < count; ++i) {
         const auto& sound = view.sounds[i];
@@ -157,8 +141,7 @@ void project_soundboard(Bank& bank) noexcept {
         }
         bank.number((sound.volume + 5) / 10);
         bank.add("% volume");
-        if (!sound.available)
-            bank.add(" · Unavailable");
+        if (!sound.available) bank.add(" · Unavailable");
         p.row_ids[i] = sound.sound_id;
         const Utf8View name = bank.add({sound.name, sound.name_bytes});
         const Utf8View description = bank.since(detail);
@@ -171,15 +154,13 @@ void project_soundboard(Bank& bank) noexcept {
 
 inline const GuildStickerRecord* sticker(u64 id) noexcept {
     for (u32 i = 0; i < owner->sticker_count; ++i)
-        if (owner->stickers[i].id == id)
-            return &owner->stickers[i];
+        if (owner->stickers[i].id == id) return &owner->stickers[i];
     return nullptr;
 }
 const CustomEmojiRecord* emoji(u64 id) noexcept {
     const auto run = chat_state_store_guild_emojis(state(), owner->guild_id);
     for (u32 i = 0; i < run.count; ++i)
-        if (run[i].id == id)
-            return &run[i];
+        if (run[i].id == id) return &run[i];
     return nullptr;
 }
 void set_asset_text(char* storage, u16* bytes, u32 capacity, const Utf8View& text) noexcept {
@@ -203,8 +184,7 @@ const SoundboardSound* sound_of(u64 id) noexcept {
 // Edits resend every field, with one changed.
 bool sound_update(u64 id, const Utf8View* name, const Utf8View* emoji, const u16* volume) noexcept {
     const auto* sound = sound_of(id);
-    if (!sound)
-        return false;
+    if (!sound) return false;
     const Utf8View current_emoji{sound->emoji_name, sound->emoji_name_bytes};
     return application_soundboard_update(owner->guild_id, id, name ? *name : Utf8View{sound->name, sound->name_bytes},
                                          emoji ? *emoji : current_emoji, emoji ? 0 : sound->emoji_id,
@@ -212,8 +192,7 @@ bool sound_update(u64 id, const Utf8View* name, const Utf8View* emoji, const u16
 }
 // An upload abandoned at one of its steps drops the picked file.
 void expression_closed(TextFormOwnerKey key) noexcept {
-    if (!owner || key.scope != owner->lifetime)
-        return;
+    if (!owner || key.scope != owner->lifetime) return;
     const u64 kind = key.collection;
     if ((kind == form_sound_name && next_form != form_sound_emoji) || kind == form_sound_emoji ||
         ((kind == form_emoji_create || kind == form_sticker_name || kind == form_sticker_tags) &&
@@ -221,8 +200,7 @@ void expression_closed(TextFormOwnerKey key) noexcept {
         release_picked(&owner->upload);
 }
 bool expression_save(TextFormOwnerKey key, Utf8View text) noexcept {
-    if (!form_valid(key) || busy())
-        return false;
+    if (!form_valid(key) || busy()) return false;
     auto& p = *owner;
     const auto reject = [&](Utf8View message) noexcept {
         p.form_status = message;
@@ -236,10 +214,8 @@ bool expression_save(TextFormOwnerKey key, Utf8View text) noexcept {
         if (!guild_emoji_name_valid(text))
             return reject(utf8_literal("Use 2–32 letters, numbers or underscores."));
         set_asset_text(p.asset_name, &p.asset_name_bytes, sizeof(p.asset_name), text);
-        if (key.collection == form_emoji_create)
-            queue(Op::emoji_create);
-        else
-            queue(Op::emoji_rename, key.item);
+        if (key.collection == form_emoji_create) queue(Op::emoji_create);
+        else queue(Op::emoji_rename, key.item);
         break;
     case form_sticker_name:
     case form_sticker_rename:
@@ -247,7 +223,6 @@ bool expression_save(TextFormOwnerKey key, Utf8View text) noexcept {
             return reject(utf8_literal("Sticker names need 2–30 characters."));
         set_asset_text(p.asset_name, &p.asset_name_bytes, sizeof(p.asset_name), text);
         if (key.collection == form_sticker_name) {
-            // The related emoji opens next, after this form has closed.
             next_form = form_sticker_tags;
             next_form_item = 0;
         } else {
@@ -280,12 +255,10 @@ bool expression_save(TextFormOwnerKey key, Utf8View text) noexcept {
         break;
     case form_sound_name:
     case form_sound_rename:
-        if (!soundboard_name_valid(text))
-            return reject(utf8_literal("Sound names need 2–32 characters."));
+        if (!soundboard_name_valid(text)) return reject(utf8_literal("Sound names need 2–32 characters."));
         if (key.collection == form_sound_name) {
             p.sound_name_bytes = minimum<u32>(text.bytes, sizeof(p.sound_name));
             copy_bytes(p.sound_name, text.data, p.sound_name_bytes);
-            // The emoji step opens next, after this form has closed.
             next_form = form_sound_emoji;
             next_form_item = 0;
         } else if (!sound_update(key.item, &text, nullptr, nullptr))
@@ -308,15 +281,13 @@ bool expression_save(TextFormOwnerKey key, Utf8View text) noexcept {
         u32 percent = 0, digits = 0;
         for (u32 i = 0; i < text.bytes; ++i) {
             const char c = text.data[i];
-            if (c == '%' && i + 1 == text.bytes && digits)
-                break;
+            if (c == '%' && i + 1 == text.bytes && digits) break;
             if (c < '0' || c > '9' || digits == 3)
                 return reject(utf8_literal("Enter a volume from 0 to 100."));
             percent = percent * 10 + static_cast<u32>(c - '0');
             ++digits;
         }
-        if (!digits || percent > 100)
-            return reject(utf8_literal("Enter a volume from 0 to 100."));
+        if (!digits || percent > 100) return reject(utf8_literal("Enter a volume from 0 to 100."));
         const u16 volume = static_cast<u16>(percent * 10);
         if (!sound_update(key.item, nullptr, nullptr, &volume))
             return reject(utf8_literal("Couldn't save that sound. Try again in a moment."));
@@ -344,16 +315,14 @@ bool expression_save(TextFormOwnerKey key, Utf8View text) noexcept {
     return true;
 }
 
-} // namespace
+}
 
 void open_expression_form(u64 kind, u64 item) noexcept {
     auto& p = *owner;
     static char title[200];
     static char initial[kGuildStickerTagsBytes];
     Bank bank{title, sizeof(title), 0};
-    ApplicationTextFormRequest request{};
-    request.owner = form_key(kind, item);
-    request.valid = form_valid;
+    auto request = form_request(kind, item);
     request.save = expression_save;
     request.progress = expression_progress;
     request.closed = expression_closed;
@@ -374,7 +343,6 @@ void open_expression_form(u64 kind, u64 item) noexcept {
         bank.add({p.upload_filename, p.upload_filename_bytes});
         fill_form(request, "Name your sound", bank.since(start), "Sound name", "Next", kSoundboardNameMaximum,
                   kSoundboardNameBytes);
-        // The file name without its extension, cut to the limit.
         u32 bytes = p.upload_filename_bytes;
         for (u32 i = bytes; i > 0; --i)
             if (p.upload_filename[i - 1] == '.') {
@@ -390,30 +358,25 @@ void open_expression_form(u64 kind, u64 item) noexcept {
     }
     case form_sound_emoji:
     case form_sound_emoji_edit:
-        if (kind == form_sound_emoji_edit && !so)
-            return;
+        if (kind == form_sound_emoji_edit && !so) return;
         fill_form(request, "Sound emoji", "Shown next to the sound. Optional.", "Emoji",
                   kind == form_sound_emoji ? "Upload" : "Save", 8, 32);
-        if (so && !so->emoji_id)
-            copy_initial({so->emoji_name, so->emoji_name_bytes});
+        if (so && !so->emoji_id) copy_initial({so->emoji_name, so->emoji_name_bytes});
         break;
     case form_sound_rename:
-        if (!so)
-            return;
+        if (!so) return;
         fill_form(request, "Rename sound", {}, "Sound name", "Save", kSoundboardNameMaximum, kSoundboardNameBytes);
         copy_initial({so->name, so->name_bytes});
         break;
     case form_sound_volume: {
-        if (!so)
-            return;
+        if (!so) return;
         fill_form(request, "Sound volume", "How loud the sound plays for everyone, from 0 to 100.", "Volume (%)",
                   "Save", 4, 4);
         initial_bytes = decimal_write(initial, (so->volume + 5) / 10);
         break;
     }
     case form_sound_delete:
-        if (!so)
-            return;
+        if (!so) return;
         bank.add("Delete ");
         bank.add({so->name, so->name_bytes});
         bank.add("?");
@@ -431,14 +394,12 @@ void open_expression_form(u64 kind, u64 item) noexcept {
         break;
     }
     case form_emoji_rename:
-        if (!em)
-            return;
+        if (!em) return;
         fill_form(request, "Rename emoji", {}, "Emoji name", "Save", kGuildEmojiNameMaximum, kGuildEmojiNameMaximum);
         copy_initial({em->name, em->name_bytes});
         break;
     case form_emoji_delete:
-        if (!em)
-            return;
+        if (!em) return;
         bank.add("Delete :");
         bank.add({em->name, em->name_bytes});
         bank.add(":?");
@@ -455,31 +416,26 @@ void open_expression_form(u64 kind, u64 item) noexcept {
     }
     case form_sticker_tags:
     case form_sticker_retag:
-        if (kind == form_sticker_retag && !st)
-            return;
+        if (kind == form_sticker_retag && !st) return;
         fill_form(request, "Related emoji", "The emoji name that suggests this sticker, like smile or thumbsup.",
                   "Related emoji", kind == form_sticker_tags ? "Upload" : "Save", kGuildStickerTagsMaximum,
                   kGuildStickerTagsBytes);
-        if (st)
-            copy_initial({st->tags, st->tags_bytes});
+        if (st) copy_initial({st->tags, st->tags_bytes});
         break;
     case form_sticker_rename:
-        if (!st)
-            return;
+        if (!st) return;
         fill_form(request, "Rename sticker", {}, "Sticker name", "Save", kGuildStickerNameMaximum,
                   kGuildStickerNameBytes);
         copy_initial({st->name, st->name_bytes});
         break;
     case form_sticker_describe:
-        if (!st)
-            return;
+        if (!st) return;
         fill_form(request, "Sticker description", {}, "Description (optional)", "Save",
                   kGuildStickerDescriptionMaximum, kGuildStickerDescriptionBytes);
         copy_initial({st->description, st->description_bytes});
         break;
     case form_sticker_delete:
-        if (!st)
-            return;
+        if (!st) return;
         bank.add("Delete ");
         bank.add({st->name, st->name_bytes});
         bank.add("?");
@@ -489,8 +445,7 @@ void open_expression_form(u64 kind, u64 item) noexcept {
         break;
     case form_delete_server: {
         const auto* guild = chat_state_store_find_guild(state(), p.guild_id);
-        if (!guild || !guild_settings_can_delete(p.access))
-            return;
+        if (!guild || !guild_settings_can_delete(p.access)) return;
         bank.add("Delete ");
         bank.add(chat_state_store_guild_name(state(), *guild));
         fill_form(request, bank.since(0),
@@ -512,8 +467,7 @@ void open_expression_menu(Menu menu, u64 id, const UiRect& anchor) noexcept {
     auto& p = *owner;
     u32 count = 0;
     const auto item = [&](Text label, u32 action) noexcept { popup_row(count++, label, action); };
-    if (menu == Menu::sound)
-        item("Preview", expression_preview);
+    if (menu == Menu::sound) item("Preview", expression_preview);
     item("Rename", expression_rename);
     if (menu == Menu::sticker) {
         item("Change related emoji", expression_tags);
@@ -527,7 +481,6 @@ void open_expression_menu(Menu menu, u64 id, const UiRect& anchor) noexcept {
     open_popup(menu, id, count, anchor, 240);
 }
 
-// The Edit menu of an emoji or sticker row.
 void open_row_menu(u64 control, const UiRect& anchor) noexcept {
     auto& p = *owner;
     const bool emoji_page = p.page == Page::emoji;
@@ -549,16 +502,14 @@ void activate(const SettingsLayerActivation& activation) noexcept {
     const u64 id = activation.value.target.control_id;
     if (p.page == Page::emoji || p.page == Page::stickers) {
         const bool emoji_page = p.page == Page::emoji;
-        if (id == control_upload && !busy())
-            start_pick(emoji_page ? Pick::emoji : Pick::sticker);
+        if (id == control_upload && !busy()) start_pick(emoji_page ? Pick::emoji : Pick::sticker);
         else if (id >= kRowBase && id < kRowBase + p.row_count && activation.button && !busy() &&
                  p.access.manage_expressions)
             open_row_menu(id, activation.anchor);
         return;
     }
     if (p.page == Page::soundboard) {
-        if (id == control_upload)
-            start_pick(Pick::sound);
+        if (id == control_upload) start_pick(Pick::sound);
         else if (id >= kRowBase && id < kRowBase + p.row_count && activation.button && p.access.manage_expressions)
             open_expression_menu(Menu::sound, p.row_ids[id - kRowBase], activation.anchor);
         return;
@@ -568,8 +519,7 @@ void activate(const SettingsLayerActivation& activation) noexcept {
 void choose(Menu menu, u32 index) noexcept {
     auto& p = *owner;
     const bool sound = menu == Menu::sound, emoji_menu = menu == Menu::emoji;
-    if (!p.access.manage_expressions || (!sound && busy()))
-        return;
+    if (!p.access.manage_expressions || (!sound && busy())) return;
     if (index == expression_preview) {
         if (const auto* played = sound_of(p.menu_item))
             application_soundboard_preview(played->sound_id, played->volume);
@@ -598,7 +548,6 @@ void notice_action() noexcept {
         retry_read(owner->stickers_requested, owner->stickers_failed, Op::sticker_list);
 }
 
-// Right-click opens the row's Edit menu.
 void context(const SettingsLayerActivation& activation) noexcept {
     auto& p = *owner;
     const u64 id = activation.value.target.control_id;
@@ -607,15 +556,14 @@ void context(const SettingsLayerActivation& activation) noexcept {
         return;
     if (p.page == Page::emoji) {
         const auto* e = emoji(p.row_ids[id - kRowBase]);
-        if (!e || (e->flags & custom_emoji_managed))
-            return;
+        if (!e || (e->flags & custom_emoji_managed)) return;
     }
     open_row_menu(id, activation.anchor);
 }
 
-} // namespace
+}
 
 const PageOps kExpressionPage{nullptr, project, activate,    choose,        nullptr, nullptr,
                               nullptr, nullptr, ensure_data, notice_action, nullptr, context};
 
-} // namespace maicord::app_detail::server_settings
+}

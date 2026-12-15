@@ -45,7 +45,7 @@ inline const GuildRecord* selected_guild() noexcept {
 bool inside(const UiRect& r) noexcept {
     return g_banner.pointer_inside && ui_rect_has_area(r) && ui_rect_contains(r, g_banner.pointer_x, g_banner.pointer_y);
 }
-} // namespace
+}
 
 void application_guild_banner_project(u64 now_ms) noexcept {
     auto& b = g_banner;
@@ -58,16 +58,20 @@ void application_guild_banner_project(u64 now_ms) noexcept {
     const bool shown = guild_id && sidebar && header;
     const float scroll = scene.active ? scene.scroll_dips : 0.f;
     UiGuildBannerGeometry geometry{};
-    if (shown)
-        geometry = ui_guild_banner_geometry(sidebar->rectangle, header->rectangle, scroll, false);
+    if (shown) geometry = ui_guild_banner_geometry(sidebar->rectangle, header->rectangle, scroll, false);
+#if defined(MAICORD_TOUCH_SHELL)
+    // On touch the picture sits above the header, not under its text (the geometry's visible stays false), and it has
+    // no header bar to hover. This projection counts it visible whenever its picture is on screen: its media is
+    // requested (application_guild_banner_media) and plays only then.
+    geometry.visible = ui_guild_banner_shows(geometry);
+#endif
     const bool header_hovered = shown && geometry.visible && inside(geometry.header);
     const bool eligible = shown && ui_guild_banner_animated_hash(hash) &&
                           (guild->upload_features & guild_record_animated_banner) && !application_reduced_motion();
     const bool animate =
         ui_guild_banner_animate(&b.animation, guild_id, eligible, shown && geometry.visible, inside(geometry.hover),
                                 message_rich_display().gifs == MessageMediaAnimation::always, now_ms);
-    if (guild_id != b.view.guild_id)
-        b.gif = false;
+    if (guild_id != b.view.guild_id) b.gif = false;
     // Cleared whole, the padding too: the comparison reads every byte.
     MediaSource source;
     clear_bytes(&source, sizeof(source));
@@ -82,8 +86,7 @@ void application_guild_banner_project(u64 now_ms) noexcept {
     if (!bytes_equal(&source, &b.source, sizeof(source))) {
         copy_bytes(&b.source, &source, sizeof(source));
         b.media = shown && ui_guild_banner_media(guild_id, hash, source.dpi, false, false, &b.still);
-        if (!b.media)
-            reset_value(&b.still);
+        if (!b.media) reset_value(&b.still);
         if (!(eligible && b.media && ui_guild_banner_media(guild_id, hash, source.dpi, true, b.gif, &b.moving)))
             reset_value(&b.moving);
     }
@@ -103,7 +106,6 @@ void application_guild_banner_project(u64 now_ms) noexcept {
         !media_asset_key_equal(view.fallback, b.view.fallback) || visible != b.visible ||
         header_hovered != b.header_hovered) {
         ++b.revision;
-        // Starting an animation (or a new server) needs a media scan.
         g_app.message_media.scan_pending = true;
         application_request_frame();
     }
@@ -111,7 +113,12 @@ void application_guild_banner_project(u64 now_ms) noexcept {
     b.visible = visible;
     b.header_hovered = header_hovered;
     g_app.renderer.guild_banner = b.shown ? &b.view : nullptr;
-    const float inset = b.shown ? kUiGuildBannerListInset : 0.f;
+#if defined(MAICORD_TOUCH_SHELL)
+    const bool touch = (g_app.shell_scene.layout_flags & ui_shell_layout_touch) != 0;
+#else
+    constexpr bool touch = false;
+#endif
+    const float inset = b.shown && !touch ? kUiGuildBannerListInset : 0.f;
     const bool rebuild = scene.banner_inset != inset;
     shell_navigation_scene_set_banner(&scene, inset, header_hovered, b.revision);
     if (rebuild && scene.active && g_app.account_ui)
@@ -129,13 +136,10 @@ void application_guild_banner_pointer(const WindowEvent& event) noexcept {
     } else {
         return;
     }
-    // Only a banner on screen reacts; re-project when its hover state moved.
-    if (!b.shown)
-        return;
+    if (!b.shown) return;
     const auto* sidebar = shell_node(UiSemantic::channel_sidebar);
     const auto* header = shell_node(UiSemantic::channel_header);
-    if (!sidebar || !header)
-        return;
+    if (!sidebar || !header) return;
     const auto& scene = g_app.shell_navigation_scene;
     const auto geometry =
         ui_guild_banner_geometry(sidebar->rectangle, header->rectangle, scene.active ? scene.scroll_dips : 0.f, false);
@@ -151,11 +155,9 @@ u64 application_guild_banner_next_wake() noexcept {
 
 u32 application_guild_banner_media(GuildBannerMedia* output, u32 capacity) noexcept {
     const auto& b = g_banner;
-    if (!b.shown || !b.visible || renderer_settings_hides_shell(g_app.renderer))
-        return 0;
+    if (!b.shown || !b.visible || renderer_settings_hides_shell(g_app.renderer)) return 0;
     u32 count = 0;
-    if (b.animate && count < capacity)
-        output[count++] = {b.moving.url_view(), b.moving.key, true};
+    if (b.animate && count < capacity) output[count++] = {b.moving.url_view(), b.moving.key, true};
     if (media_asset_key_valid(b.still.key) && count < capacity)
         output[count++] = {b.still.url_view(), b.still.key, false};
     return count;
@@ -169,17 +171,15 @@ bool application_guild_banner_key_current(MediaAssetKey key) noexcept {
 
 void application_guild_banner_media_failed(MediaAssetKey key) noexcept {
     auto& b = g_banner;
-    if (b.gif || !b.animate || !media_asset_key_equal(key, b.moving.key))
-        return;
+    if (b.gif || !b.animate || !media_asset_key_equal(key, b.moving.key)) return;
     b.gif = true;
     application_guild_banner_project(clock_monotonic_milliseconds());
 }
 
 bool application_guild_banner_take_retired(MediaAssetKey* key) noexcept {
-    if (!media_asset_key_valid(g_banner.retired))
-        return false;
+    if (!media_asset_key_valid(g_banner.retired)) return false;
     *key = g_banner.retired;
     reset_value(&g_banner.retired);
     return true;
 }
-} // namespace maicord::app_detail
+}

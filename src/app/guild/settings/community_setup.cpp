@@ -21,7 +21,6 @@ bool defaults_met() noexcept {
     return guild_values().default_message_notifications == 1 && !(everyone() & kGuildCommunityRiskyPermissions);
 }
 
-// The wizard's steps in order, skipping those already met.
 SetupStep next_step(SetupStep step) noexcept {
     switch (step) {
     case SetupStep::intro: return safety_met() ? SetupStep::basics : SetupStep::safety;
@@ -40,13 +39,11 @@ SetupStep previous_step(SetupStep step) noexcept {
     default: return SetupStep::none;
     }
 }
-// A step's Next/Back buttons, labelled "Step n of m" (the steps already met are skipped).
 void step_buttons(Bank& bank, u64 id, SetupStep step, bool enabled, const char* names, u32 shown) noexcept {
     u32 number = 0, total = 0;
     for (SetupStep s = next_step(SetupStep::intro); s != SetupStep::none; s = next_step(s)) {
         ++total;
-        if (s == step)
-            number = total;
+        if (s == step) number = total;
     }
     const u32 start = bank.used;
     bank.add("Step ");
@@ -57,21 +54,20 @@ void step_buttons(Bank& bank, u64 id, SetupStep step, bool enabled, const char* 
 }
 
 void project_upsell(bool edit) noexcept {
-    push_category(control_list_category, "Are you building a Community?",
-                  "Convert to a Community Server to access additional administrative tools that help you moderate and "
-                  "grow your server.");
+    push_category(control_list_category, "Make this a Community server?",
+                  "A Community server gets more moderation and growth tools.");
     push_buttons(community_enable_button, "Convert to a Community Server",
-                 administrator() ? nullptr : "Only server administrators are allowed to do this",
+                 administrator() ? nullptr : "Only administrators can do this",
                  edit && administrator(), "Enable Community", 1);
     // The fixed notices, each a description then its heading (none: a lone NUL).
-    push_notices("Community Servers are larger spaces where people with shared interests can come together.\0\0"
+    push_notices("For larger servers where people share an interest.\0\0"
                  "Enabling Community does not make your server visible on Server Discovery.\0\0"
-                 "Apply to be in Server Discovery so more people can find your server directly on Discord.\0"
-                 "Grow your community\0"
+                 "Apply for Server Discovery so that people can find your server.\0"
+                 "Reach more people\0"
                  "Access tools like Server Insights that can better help you moderate and keep your server engaged. "
                  "Server Insights are only for servers above 500 members.\0"
-                 "Keep members engaged\0"
-                 "Get direct updates about new features built for communities from Discord.\0"
+                 "Keep members active\0"
+                 "Get news about Community features.\0"
                  "Stay informed");
 }
 
@@ -87,30 +83,26 @@ void project_wizard(Bank& bank, ServerAccessState& s, bool edit) noexcept {
         return;
     case SetupStep::safety: {
         const auto g = guild_values();
-        push_category(control_list_category, "Keep your community safe",
-                      "To ensure user safety, Community Servers must have the following moderation settings enabled.");
+        push_category(control_list_category, "Safety settings",
+                      "A Community server needs these moderation settings.");
         if (!g.verification_level)
-            push_notice("To minimise spam, members of the server must have a verified email before they can send "
-                        "messages. This does not apply to members with roles.",
+            push_notice("Members without a role need a verified email to send messages.",
                         "Verified email required");
         if (g.explicit_content_filter != 2)
-            push_notice("Discord will automatically scan and delete media sent in this server that contain explicit "
-                        "content (excludes age-restricted channels).",
+            push_notice("Scan and remove explicit media in this server, except in age-restricted channels.",
                         "Explicit Media Content Filter");
         step_buttons(bank, community_wizard, s.setup, idle, "Enable\0Back", 2);
         return;
     }
     case SetupStep::basics: {
         push_category(control_list_category, "Set up the basics",
-                      "Tell us which channel has your server rules and which channel we should send announcements "
-                      "to!");
+                      "Pick the rules channel and the updates channel.");
         push_choice(community_rules_channel, "Rules or Guidelines Channel",
                     "Community Servers must have clearly posted server rules and/or guidelines for members. Please "
                     "select the channel that hosts this.",
                     idle, access_channel_label(bank, s.community.rules_channel_id));
         push_choice(community_updates_channel, "Community Updates Channel",
-                    "This is the channel where Discord will send relevant updates for Community admins and "
-                    "moderators. As some info might be sensitive, we recommend selecting a role-restricted channel.",
+                    "Discord sends updates for Community admins and moderators here. Pick a channel only moderators can see.",
                     idle, access_channel_label(bank, s.community.public_updates_channel_id));
         step_buttons(bank, community_wizard, s.setup, idle, "Next\0Back", 2);
         return;
@@ -121,7 +113,7 @@ void project_wizard(Bank& bank, ServerAccessState& s, bool edit) noexcept {
             push_notice("Because Community Servers tend to have a lot of people talking at once, defaulting Server "
                         "Notifications for members to Mentions Only can help reduce members leaving. Members can "
                         "always override this option.",
-                        "Set default settings to Mentions Only");
+                        "Notify members on mentions only by default");
         const PermissionSet risky = everyone() & kGuildCommunityRiskyPermissions;
         if (risky) {
             const u32 start = bank.used;
@@ -130,10 +122,8 @@ void project_wizard(Bank& bank, ServerAccessState& s, bool edit) noexcept {
             const auto entries = permission_grid_entries();
             for (u32 i = 0; i < entries.count; ++i) {
                 const auto& entry = entries[i];
-                if (!(risky & entry.bit))
-                    continue;
-                if (!first)
-                    bank.add(", ");
+                if (!(risky & entry.bit)) continue;
+                if (!first) bank.add(", ");
                 bank.add(entry.label);
                 first = false;
             }
@@ -145,15 +135,13 @@ void project_wizard(Bank& bank, ServerAccessState& s, bool edit) noexcept {
         return;
     }
     case SetupStep::rules:
-        push_category(control_list_category, "One last step");
-        push_notice("By setting your server as a Community Server, you agree that your server complies with our "
-                    "Community Server Guidelines.",
-                    "Follow the rules");
-        push_toggle(community_agree, "I agree and understand", {}, idle, s.policy_accepted);
+        push_category(control_list_category, "Last step");
+        push_notice("A Community server must follow the Community Server Guidelines.",
+                    "Agree to the rules");
+        push_toggle(community_agree, "I agree", {}, idle, s.policy_accepted);
         if (s.policy_accepted)
             step_buttons(bank, community_wizard, s.setup, idle && administrator(), "Finish Setup\0Back", 2);
-        else
-            step_buttons(bank, community_wizard + 64, s.setup, idle, "Back", 1);
+        else step_buttons(bank, community_wizard + 64, s.setup, idle, "Back", 1);
         return;
     default: return;
     }
@@ -166,38 +154,31 @@ void project_overview(Bank& bank, ServerAccessState& s, bool edit) noexcept {
     push_category(control_list_category, "Community Settings");
     push_status_error();
     push_choice(community_rules_channel, "Rules or guidelines channel",
-                "Please select the channel that hosts your rules. This channel will by default start from the top "
-                "and will feature a special header.",
+                "The channel with your rules. It shows at the top with its own header.",
                 manage, access_channel_label(bank, d.rules_channel_id));
     push_choice(community_updates_channel, "Community Updates Channel",
-                "This is the channel where Discord will send relevant updates for Community admins and moderators. As "
-                "some info might be sensitive, we recommend selecting a role-restricted channel.",
+                "Discord sends updates for Community admins and moderators here. Pick a channel only moderators can see.",
                 admin, access_channel_label(bank, d.public_updates_channel_id));
     push_choice(community_safety_channel, "Safety Notifications Channel",
-                "This is the channel where Discord will send you important safety updates about your server. As some "
-                "info might be sensitive, we recommend selecting a role-restricted channel.",
+                "Discord sends safety updates about your server here. Pick a channel only moderators can see.",
                 manage, access_channel_label(bank, d.safety_alerts_channel_id));
     push_choice(access_locale, "Server Primary Language",
                 "This helps Discord customise features for you and your members.", manage,
                 access_locale_label({d.locale, d.locale_bytes}));
     push_editor(control_description, "Server Description",
-                "Describe your community. This description will be displayed in external embeds of this server's "
-                "invite link.",
-                UiSettingsControlKind::multiline, manage, editor_description, "Tell the world a bit about this server.");
+                "Shown in previews of this server's invite links.",
+                UiSettingsControlKind::multiline, manage, editor_description, "Describe this server.");
     if (d.community)
         push_action(community_disable, "Disable Community",
-                    admin ? "This will remove specific features for Community Servers, like Server Discovery and "
-                            "Server Insights."
-                          : "Only server administrators are allowed to do this",
+                    admin ? "This turns off Community features such as Server Discovery and Server Insights."
+                          : "Only administrators can do this",
                     "Disable Community", admin, {UiSettingsVariant::critical, 0, kUiSettingsNoDefault});
-    else
-        push_notice("Community will be turned off when you save.");
+    else push_notice("Community will be turned off when you save.");
 }
 
 void load() noexcept {
     auto* s = server_access_state();
-    if (!s)
-        return;
+    if (!s) return;
     s->setup = SetupStep::none;
     s->policy_accepted = false;
     if (const auto* record = guild_details()) {
@@ -213,17 +194,13 @@ void project(Bank& bank) noexcept {
         return;
     }
     const bool edit = editable() && can_manage_guild();
-    if (community())
-        project_overview(bank, *s, edit);
-    else if (s->setup == SetupStep::none)
-        project_upsell(edit);
-    else
-        project_wizard(bank, *s, edit);
+    if (community()) project_overview(bank, *s, edit);
+    else if (s->setup == SetupStep::none) project_upsell(edit);
+    else project_wizard(bank, *s, edit);
 }
 
 bool disable_confirmed(TextFormOwnerKey key, Utf8View) noexcept {
-    if (!form_valid(key))
-        return false;
+    if (!form_valid(key)) return false;
     application_text_form_close(false, false);
     guild_community_overview_disable(&owner->server_access->overview_draft);
     repaint();
@@ -238,8 +215,7 @@ void start_setup(ServerAccessState& s) noexcept {
     s.community = {};
     s.community.rules_channel_id = kGuildCommunityNewChannel;
     s.community.public_updates_channel_id = kGuildCommunityNewChannel;
-    if (record && record->rules_channel_id)
-        s.community.rules_channel_id = record->rules_channel_id;
+    if (record && record->rules_channel_id) s.community.rules_channel_id = record->rules_channel_id;
 }
 
 void finish_setup(ServerAccessState& s) noexcept {
@@ -255,23 +231,16 @@ void finish_setup(ServerAccessState& s) noexcept {
 void activate(const SettingsLayerActivation& activation) noexcept {
     auto* s = owner->server_access;
     const u64 id = activation.value.target.control_id;
-    if (!s || !can_manage_guild() || busy())
-        return;
+    if (!s || !can_manage_guild() || busy()) return;
     const u32 choice = activation.value.selected_choice;
     if (!community()) {
-        if (id == community_enable_button && administrator())
-            start_setup(*s);
-        else if (id == community_agree)
-            s->policy_accepted = activation.value.checked;
-        else if (id == community_wizard + 64)
-            s->setup = previous_step(s->setup);
-        else if (id == community_wizard && choice == 1)
-            s->setup = previous_step(s->setup);
+        if (id == community_enable_button && administrator()) start_setup(*s);
+        else if (id == community_agree) s->policy_accepted = activation.value.checked;
+        else if (id == community_wizard + 64) s->setup = previous_step(s->setup);
+        else if (id == community_wizard && choice == 1) s->setup = previous_step(s->setup);
         else if (id == community_wizard && s->setup == SetupStep::rules) {
-            if (s->policy_accepted && administrator())
-                finish_setup(*s);
-        } else if (id == community_wizard)
-            s->setup = next_step(s->setup);
+            if (s->policy_accepted && administrator()) finish_setup(*s);
+        } else if (id == community_wizard) s->setup = next_step(s->setup);
         else if (id == community_rules_channel)
             access_open_channels(AccessMenu::rules_channel, s->community.rules_channel_id, true, true,
                                  activation.anchor);
@@ -289,13 +258,12 @@ void activate(const SettingsLayerActivation& activation) noexcept {
                              activation.anchor);
     else if (id == community_safety_channel)
         access_open_channels(AccessMenu::safety_channel, d.safety_alerts_channel_id, false, false, activation.anchor);
-    else if (id == access_locale)
-        access_open_locales({d.locale, d.locale_bytes}, activation.anchor);
+    else if (id == access_locale) access_open_locales({d.locale, d.locale_bytes}, activation.anchor);
     else if (id == community_disable && administrator()) {
         if (guild_features() & guild_feature_discoverable) {
             open_confirmation(form_community_disable, 0, "Are you sure?",
                               "Disabling Community will also remove your server from Server Discovery.", "Confirm",
-                              disable_confirmed, "Never Mind");
+                              disable_confirmed, "Go Back");
             return;
         }
         guild_community_overview_disable(&d);
@@ -306,8 +274,7 @@ void activate(const SettingsLayerActivation& activation) noexcept {
 // The page's popups open only once its state is made.
 void choose(Menu menu, u32 index) noexcept {
     auto* s = owner->server_access;
-    if (menu != Menu::server_access)
-        return;
+    if (menu != Menu::server_access) return;
     const AccessMenu kind = s->menu;
     s->menu = AccessMenu::none;
     if (kind == AccessMenu::locale) {
@@ -316,24 +283,19 @@ void choose(Menu menu, u32 index) noexcept {
     }
     const u64 channel = owner->menu_channel[index];
     if (!community()) {
-        if (kind == AccessMenu::rules_channel)
-            s->community.rules_channel_id = channel;
+        if (kind == AccessMenu::rules_channel) s->community.rules_channel_id = channel;
         else if (kind == AccessMenu::updates_channel && channel)
             s->community.public_updates_channel_id = channel;
         return;
     }
-    if (kind == AccessMenu::rules_channel)
-        s->overview_draft.rules_channel_id = channel;
-    else if (kind == AccessMenu::updates_channel)
-        s->overview_draft.public_updates_channel_id = channel;
-    else if (kind == AccessMenu::safety_channel)
-        s->overview_draft.safety_alerts_channel_id = channel;
+    if (kind == AccessMenu::rules_channel) s->overview_draft.rules_channel_id = channel;
+    else if (kind == AccessMenu::updates_channel) s->overview_draft.public_updates_channel_id = channel;
+    else if (kind == AccessMenu::safety_channel) s->overview_draft.safety_alerts_channel_id = channel;
 }
 
 bool dirty() noexcept {
     auto* s = owner->server_access;
-    if (!s || !community())
-        return false;
+    if (!s || !community()) return false;
     access_sync_description(&s->overview_draft);
     return !guild_community_overview_equal(s->overview_base, s->overview_draft);
 }
@@ -360,15 +322,13 @@ const char* invalid() noexcept {
 bool reconcile(u64) noexcept {
     auto* s = owner->server_access;
     const auto* record = guild_details();
-    if (!s || !record || mutation_pending())
-        return false;
+    if (!s || !record || mutation_pending()) return false;
     if (community() && s->setup != SetupStep::none) {
         load();
         return true;
     }
     const auto current = guild_community_overview_from(*record, access_guild_description());
-    if (guild_community_overview_equal(current, s->overview_base))
-        return false;
+    if (guild_community_overview_equal(current, s->overview_base)) return false;
     const bool clean = !dirty();
     s->overview_base = current;
     if (clean) {
@@ -378,7 +338,7 @@ bool reconcile(u64) noexcept {
     return true;
 }
 
-} // namespace
+}
 
 Utf8View community_page_label(u64 guild_id) noexcept {
     const auto* record =
@@ -411,16 +371,13 @@ bool community_build(AccessStep step, GuildSettingsPatch* patch, RolePatch* role
 
 void community_response(AccessStep step, const RestClientResponse& response) noexcept {
     auto* s = owner->server_access;
-    if (!response.succeeded())
-        return;
+    if (!response.succeeded()) return;
     // Community turning on arrives as a server update, which switches the page to the overview (reconcile).
-    if (step == AccessStep::everyone_role)
-        server_access_queue(AccessStep::community_enable);
-    else if (step == AccessStep::overview_update)
-        s->overview_base = s->overview_draft;
+    if (step == AccessStep::everyone_role) server_access_queue(AccessStep::community_enable);
+    else if (step == AccessStep::overview_update) s->overview_base = s->overview_draft;
 }
 
 const PageOps kCommunityPage{load,      project,   activate, choose,  dirty,   can_save,
                              next_save, reconcile, nullptr,  nullptr, invalid, nullptr};
 
-} // namespace maicord::app_detail::server_settings
+}

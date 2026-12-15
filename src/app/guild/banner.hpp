@@ -32,4 +32,4 @@ void application_guild_banner_media_failed(MediaAssetKey key) noexcept;
 // An animation that stopped or belongs to a server no longer shown: the pump
 // releases its playback (frames and timeline). False when none is pending.
 bool application_guild_banner_take_retired(MediaAssetKey* key) noexcept;
-} // namespace maicord::app_detail
+}

@@ -94,7 +94,6 @@ struct Owner {
     GuildProfile profile;
 };
 Owner* owner;
-// The servers whose hub was their last view.
 u64 remembered[8];
 // The personalization consent: 0 unknown, 1 given, 2 refused. Each opening asks for it again (the owner's account
 // may have changed it elsewhere); a change waits for its answer.
@@ -108,10 +107,10 @@ constexpr char kNeedTexts[] = "Share your activity in order to join the leaderbo
                               "Turn on personalization to join the leaderboard.\0"
                               "Turn on personalization to see your played games join the rankings.\0"
                               "Turn on activity sharing and personalization to join the rankings.";
-constexpr char kStatNames[] = "Gaming Leaderboard\0Most Game Time\0Most Game Days\0Most Unique Games";
-constexpr char kStatQuestions[] = "Who is on top of the leaderboard?\0Who has the most total game time?\0"
-                                  "Who has played on the most days?\0Who has played the most unique games?";
-constexpr char kTrouble[] = "Uh-oh, something went wrong. Please try again later.";
+constexpr char kStatNames[] = "Gaming Leaderboard\0Longest Playtime\0Most Days Played\0Most Games Played";
+constexpr char kStatQuestions[] = "The top players in this server.\0Ranked by time in games.\0"
+                                  "Ranked by days played.\0Ranked by number of games.";
+constexpr char kTrouble[] = "This could not load. Try again later.";
 
 bool scope_current() noexcept {
     return owner && application_account_available() && owner->account_scope == g_app.plugin_account_scope_serial &&
@@ -121,15 +120,13 @@ bool scope_current() noexcept {
 bool sharing_on(u64 guild_id, bool* known = nullptr) noexcept {
     GatewayActivitySharing sharing{};
     account_module_local_presence(g_app.account.instance, nullptr, &sharing);
-    if (known)
-        *known = sharing.known;
+    if (known) *known = sharing.known;
     return (!sharing.known || sharing.share) &&
            !application_user_settings_guild_restricted(GuildPrivacyList::activity_status, guild_id);
 }
 // The official client's requirement: nothing until the consent is known.
 Need need(u64 guild_id) noexcept {
-    if (consent == 0)
-        return Need::none;
+    if (consent == 0) return Need::none;
     const bool off = !sharing_on(guild_id), refused = consent == 2;
     return off && refused ? Need::all : off ? Need::sharing : refused ? Need::personalization : Need::none;
 }
@@ -162,8 +159,7 @@ Utf8View game_name(const GameRecord& record) noexcept {
 // A picture's slot for a preview (0: none).
 u32 add_media(const UiSettingsAvatarMedia& media) noexcept {
     auto& p = *owner;
-    if (!media.key.id || p.media_count == kMediaCapacity)
-        return 0;
+    if (!media.key.id || p.media_count == kMediaCapacity) return 0;
     p.media[p.media_count] = media;
     return ++p.media_count;
 }
@@ -175,11 +171,9 @@ u32 add_avatar(u64 user_id) noexcept {
     const auto* user = user_store_find(g_app.account_ui->user_store, user_id);
     return add_media(application_listed_user_avatar_media(user_id, user ? user_store_avatar_hash(*user) : Utf8View{}, 0));
 }
-// A game's icon or cover by its CDN URL.
 u32 add_game(const GameRecord* record, bool cover, u32 dips) noexcept {
     auto& p = *owner;
-    if (!record || p.image_count == kImageCapacity)
-        return 0;
+    if (!record || p.image_count == kImageCapacity) return 0;
     auto* image = &p.images[p.image_count];
     if (!(cover ? game_cover_media : game_icon_media)(record->game, dips, g_app.renderer.dpi, image))
         return 0;
@@ -200,8 +194,7 @@ u32 add_banner() noexcept {
     static constexpr u32 kSizes[]{1280, 1536, 2048, 3072, 4096};
     u32 size = 4096;
     for (u32 i = 4; i-- > 0;)
-        if (wanted <= kSizes[i])
-            size = kSizes[i];
+        if (wanted <= kSizes[i]) size = kSizes[i];
     TextWriter url{{image.url, sizeof(image.url)}};
     url.add("https://cdn.discordapp.com/guild-space/");
     url.number(p.guild_id);
@@ -220,8 +213,6 @@ UiStoreNode& leaf(UiStoreBuilder& b, UiStoreKind kind, float size) noexcept {
     n.rw = n.rh = size;
     return n;
 }
-// A widget's card and its title row: the glyph, the title (wrapped to the card) and, at the end, a badge (the days
-// left) and its tooltip.
 void card(UiStoreBuilder& b, UiIcon glyph, Utf8View title, Utf8View badge = {}, Utf8View badge_tip = {}) noexcept {
     auto& c = b.open(UiStoreKind::card);
     c.pad_x = c.pad_y = 16;
@@ -243,7 +234,6 @@ Utf8View plural(u64 n, const Utf8View& word) noexcept {
     bank.append(word.data, word.bytes - (n == 1));
     return bank.since(start);
 }
-// "+N": the games or members a cluster does not show.
 Utf8View more(u64 n) noexcept {
     auto& bank = owner->bank;
     const u32 start = bank.used;
@@ -259,11 +249,9 @@ Utf8View when(u64 seconds, bool calendar) noexcept {
     const u64 now = clock_unix_milliseconds() / 1000;
     char buffer[96];
     const auto put = [&](TimestampFormatResult r) noexcept {
-        if (r.ok)
-            bank.append(buffer, r.bytes);
+        if (r.ok) bank.append(buffer, r.bytes);
     };
-    if (calendar)
-        put(format_timestamp_calendar(seconds, now, {buffer, sizeof(buffer)}));
+    if (calendar) put(format_timestamp_calendar(seconds, now, {buffer, sizeof(buffer)}));
     else {
         put(format_timestamp_local(seconds, 'd', now, {buffer, sizeof(buffer)}));
         bank.add(" ");
@@ -275,11 +263,9 @@ Utf8View when(u64 seconds, bool calendar) noexcept {
     return bank.since(start);
 }
 
-// A widget without three members who count, or whose data did not come.
 void notice(UiStoreBuilder& b, Utf8View text, Utf8View button = {}, u32 action = action_share) noexcept {
     b.text(text, UiStoreType::small, UiStoreInk::subtle, ui_store_wrap);
-    if (button.bytes)
-        b.button(button, UiStoreButton::secondary, action);
+    if (button.bytes) b.button(button, UiStoreButton::secondary, action);
 }
 void not_enough(UiStoreBuilder& b, Need need_now, bool games) noexcept {
     auto& bank = owner->bank;
@@ -297,7 +283,6 @@ void not_enough(UiStoreBuilder& b, Need need_now, bool games) noexcept {
     notice(b, bank.since(start), need_now == Need::none ? Utf8View{} : utf8_literal("Share My Activity"),
            games ? action_share_games : action_share);
 }
-// The skeleton of a list still loading: rows of a rank, an avatar and two lines.
 void skeleton(UiStoreBuilder& b) noexcept {
     for (u32 i = 0; i < 5; ++i) {
         auto& r = b.row(12);
@@ -331,14 +316,12 @@ inline Utf8View display_name(u64 user_id) noexcept {
     return member_display_name(
         guild_member_store_find(g_app.account_ui->guild_member_store, owner->guild_id, user_id), user_id);
 }
-// The name in the colour of the member's role; "(You)" after the account's own.
 Utf8View member_name(UiStoreBuilder& b, u64 user_id, bool you) noexcept {
     auto& bank = owner->bank;
     const u32 start = bank.used;
     const auto* member = guild_member_store_find(g_app.account_ui->guild_member_store, owner->guild_id, user_id);
     member_display_name(member, user_id);
-    if (you)
-        bank.add(" (You)");
+    if (you) bank.add(" (You)");
     const Utf8View name = bank.since(start);
     auto& n = b.text(name, UiStoreType::label_bold, UiStoreInk::strong);
     if (member && (member->role_color & 0xFFFFFF)) {
@@ -357,13 +340,11 @@ Utf8View duration(u64 minutes, bool total) noexcept {
         bank.add("h");
     }
     if (minutes % 60 || minutes < 60 || total) {
-        if (minutes >= 60)
-            bank.add(" ");
+        if (minutes >= 60) bank.add(" ");
         bank.number(minutes % 60);
         bank.add("m");
     }
-    if (total)
-        bank.add(" total");
+    if (total) bank.add(" total");
     return bank.since(start);
 }
 void note_person(u64 user_id) noexcept {
@@ -375,8 +356,7 @@ void note_person(u64 user_id) noexcept {
 // two), "Played A, B and C" (of three), else "Played A, B and N other games"; or "No games played yet".
 inline Utf8View played(const GameRecord* const* games, u32 count, u32 total) noexcept {
     auto& bank = owner->bank;
-    if (!count)
-        return utf8_literal("No games played yet");
+    if (!count) return utf8_literal("No games played yet");
     const u32 start = bank.used;
     const bool all = count == total;
     bank.add("Played ");
@@ -385,10 +365,8 @@ inline Utf8View played(const GameRecord* const* games, u32 count, u32 total) noe
         bank.add(all && count == 2 ? utf8_literal(" and ") : utf8_literal(", "));
         game_name(*games[1]);
         bank.add(" and ");
-        if (all && count == 3)
-            game_name(*games[2]);
-        else if (!all)
-            plural(total - 2, utf8_literal(" other games"));
+        if (all && count == 3) game_name(*games[2]);
+        else if (!all) plural(total - 2, utf8_literal(" other games"));
     }
     return bank.since(start);
 }
@@ -418,8 +396,7 @@ void leader_row(UiStoreBuilder& b, const GuildSpaceLeader& leader, u32 index, u3
     const bool blocked = (gates & notification_gate_blocked) != 0,
                hidden = blocked || (gates & notification_gate_ignored) != 0;
     auto& r = b.row(8);
-    if (you)
-        r.fill = static_cast<u8>(UiStoreFill::selected);
+    if (you) r.fill = static_cast<u8>(UiStoreFill::selected);
     if (floating) {
         r.action = action_jump;
         r.text = utf8_literal("Jump to you");
@@ -435,32 +412,28 @@ void leader_row(UiStoreBuilder& b, const GuildSpaceLeader& leader, u32 index, u3
         auto& medal = leaf(b, UiStoreKind::swatch, 24);
         medal.variant = kMedals[rank - 1];
         medal.text = bank.number(rank);
-    } else
-        b.text(bank.number(rank), UiStoreType::label_bold, UiStoreInk::subtle, ui_store_center).rw = 24;
+    } else b.text(bank.number(rank), UiStoreType::label_bold, UiStoreInk::subtle, ui_store_center).rw = 24;
     if (hidden) {
         auto& plate = b.open(UiStoreKind::row);
         plate.rw = 32;
         plate.flags = ui_store_center | ui_store_justify;
         b.icon(blocked ? UiIcon::ban : UiIcon::eye_off, 16);
         b.close();
-    } else
-        b.picture(add_avatar(leader.user_id), 32);
+    } else b.picture(add_avatar(leader.user_id), 32);
     b.open(UiStoreKind::column).flags = ui_store_flex;
     Utf8View name{};
     if (hidden)
         name = b.text(blocked ? utf8_literal("Blocked User") : utf8_literal("Ignored User"), UiStoreType::label_bold,
                       UiStoreInk::subtle)
                    .text;
-    else
-        name = member_name(b, leader.user_id, you);
+    else name = member_name(b, leader.user_id, you);
     const GameRecord* games[kGuildSpaceLeaderGames];
     u32 known = 0;
     // The game played last is the first of the list, when it is known: looked up once with the others.
     const GameRecord* last = nullptr;
     for (u32 i = 0; i < leader.game_count; ++i)
         if (const auto* game = known_game(leader.games[i])) {
-            if (!i)
-                last = game;
+            if (!i) last = game;
             games[known++] = game;
         }
     if (last && !hidden) {
@@ -501,10 +474,8 @@ void leader_row(UiStoreBuilder& b, const GuildSpaceLeader& leader, u32 index, u3
         cluster.action = action_games + index;
         cluster.text = utf8_literal("View recent activity");
     }
-    for (u32 i = 0; i < icons; ++i)
-        b.picture(add_game(games[i], false, 24), 24, 6);
-    if (total > icons)
-        b.text(more(total - icons), UiStoreType::small_bold, UiStoreInk::subtle);
+    for (u32 i = 0; i < icons; ++i) b.picture(add_game(games[i], false, 24), 24, 6);
+    if (total > icons) b.text(more(total - icons), UiStoreType::small_bold, UiStoreInk::subtle);
     b.close();
     b.close();
 }
@@ -527,27 +498,23 @@ void unranked(UiStoreBuilder& b, Need need_now) noexcept {
     member_name(b, self, false);
     Utf8View body = utf8_literal("Play some games to join the leaderboard! Progress will be shown starting tomorrow.");
     bool counted = false;
-    if (need_now != Need::none)
-        body = need_text(need_now, false);
+    if (need_now != Need::none) body = need_text(need_now, false);
     else if (hidden)
         body = utf8_literal("Being invisible hides your gaming activity. Go Online to join the leaderboard.");
     else if (p.mount_invisible || p.mount_need) {
         counted = true;
-        body = p.mount_invisible ? utf8_literal("You\xE2\x80\x99re Online! We\xE2\x80\x99re counting your activity now "
+        body = p.mount_invisible ? utf8_literal("You\xE2\x80\x99re Online! Discord is counting your activity now "
                                                 "and you\xE2\x80\x99ll show up on the leaderboard tomorrow.")
-                                 : utf8_literal("Activity Sharing is on. We\xE2\x80\x99re counting your activity now "
+                                 : utf8_literal("Activity Sharing is on. Discord is counting your activity now "
                                                 "and you\xE2\x80\x99ll show up on the leaderboard tomorrow.");
     }
     b.row(4);
-    if (counted)
-        b.icon(UiIcon::circle_check, 12, UiStoreInk::positive);
+    if (counted) b.icon(UiIcon::circle_check, 12, UiStoreInk::positive);
     b.text(body, UiStoreType::small, UiStoreInk::subtle, ui_store_wrap | ui_store_flex);
     b.close();
     b.close();
-    if (need_now != Need::none)
-        b.button(need_button(need_now), UiStoreButton::secondary, action_share);
-    else if (hidden)
-        b.button("Go Online", UiStoreButton::secondary, action_online);
+    if (need_now != Need::none) b.button(need_button(need_now), UiStoreButton::secondary, action_share);
+    else if (hidden) b.button("Go Online", UiStoreButton::secondary, action_online);
     b.close();
 }
 
@@ -567,14 +534,11 @@ void leaderboard(UiStoreBuilder& b, const GuildSpaceData& data, Need need_now) n
     u32 listed[kRows], count = 0, entries = 0, own = ~0u, self_at = ~0u;
     for (u32 i = 0; i < data.leader_count; ++i) {
         const bool you = data.leaders[i].user_id == self;
-        if (you && hide_self)
-            continue;
+        if (you && hide_self) continue;
         ++entries;
-        if (you)
-            own = i;
+        if (you) own = i;
         if (count < kListed) {
-            if (you)
-                self_at = count;
+            if (you) self_at = count;
             listed[count++] = i;
         }
     }
@@ -588,8 +552,7 @@ void leaderboard(UiStoreBuilder& b, const GuildSpaceData& data, Need need_now) n
     if (data.week_start) {
         const u64 end = static_cast<u64>(data.week_start) + 7 * 86'400, now = clock_unix_milliseconds() / 1000;
         u32 start = bank.used;
-        if (now >= end)
-            bank.add("Ended");
+        if (now >= end) bank.add("Ended");
         else {
             bank.number((end - now + 86'399) / 86'400);
             bank.add("d left");
@@ -616,7 +579,6 @@ void leaderboard(UiStoreBuilder& b, const GuildSpaceData& data, Need need_now) n
         b.close();
         return;
     }
-    // The list scrolls inside the card; the account's row floats under it while scrolled out of view.
     auto& list = b.open(UiStoreKind::column);
     list.flags = ui_store_pane;
     list.rh = minimum(kListHeight, count * kRowHeight);
@@ -631,11 +593,9 @@ void leaderboard(UiStoreBuilder& b, const GuildSpaceData& data, Need need_now) n
         if (p.self_top < scroll - .5f || p.self_top + kRowHeight > scroll + kListHeight + .5f) {
             const auto& leader = data.leaders[listed[self_at]];
             leader_row(b, leader, listed[self_at], hide_self || !leader.rank ? self_at + 1 : leader.rank, stat, true);
-        } else
-            b.spacer(0, kRowHeight);
+        } else b.spacer(0, kRowHeight);
     }
-    if (own == ~0u)
-        unranked(b, need_now);
+    if (own == ~0u) unranked(b, need_now);
     b.leaf(UiStoreKind::rule);
     auto& foot = b.row(6);
     if (data.computed_ms) {
@@ -655,13 +615,12 @@ void popular_games(UiStoreBuilder& b, const GuildSpaceWidget& widget, const Guil
     auto& bank = owner->bank;
     card(b, UiIcon::controller,
          widget.default_title_bytes ? Utf8View{widget.default_title, widget.default_title_bytes}
-                                    : utf8_literal("Popular Games"));
+                                    : utf8_literal("Games Played Here"));
     if (!data.game_count || data.total_users < kEnoughMembers) {
         not_enough(b, need_now, true);
         b.close();
         return;
     }
-    // The covers in one row of the card, each over its name and its players; a cover opens the game's profile.
     const auto covers = guild_hub_covers(width);
     const float cell = covers.cell;
     b.row(12).flags = 0;
@@ -789,8 +748,7 @@ void header(UiStoreBuilder& b) noexcept {
         b.text(text, UiStoreType::eyebrow, ink);
         b.spacer(4, 0);
     };
-    if (online_known)
-        dot(5, plural(online, utf8_literal(" Online")));
+    if (online_known) dot(5, plural(online, utf8_literal(" Online")));
     dot(6, plural(members, utf8_literal(" Members")));
     b.icon(UiIcon::boost, 12, ink);
     b.node().flags = ui_store_foreground;
@@ -806,8 +764,7 @@ void widget(UiStoreBuilder& b, u32 index, Need need_now, float width) noexcept {
     const auto& w = owner->space.widgets[index];
     const auto& data = owner->space.data[index];
     // A locked widget (a power-up the server has not unlocked) shows only to its managers, as a preview.
-    if (w.locked || w.type == GuildSpaceWidgetType::other)
-        return;
+    if (w.locked || w.type == GuildSpaceWidgetType::other) return;
     if (w.type == GuildSpaceWidgetType::image_text) {
         card(b, UiIcon::file_text,
              w.title_bytes ? Utf8View{w.title, w.title_bytes} : Utf8View{w.default_title, w.default_title_bytes});
@@ -817,16 +774,12 @@ void widget(UiStoreBuilder& b, u32 index, Need need_now, float width) noexcept {
         card(b, w.type == GuildSpaceWidgetType::leaderboard ? UiIcon::trophy : UiIcon::controller,
              w.default_title_bytes ? Utf8View{w.default_title, w.default_title_bytes}
              : w.type == GuildSpaceWidgetType::leaderboard ? c_string_list_entry(kStatNames, 0)
-                                                           : utf8_literal("Popular Games"));
-        if (owner->hydrate_failed)
-            notice(b, utf8_literal(kTrouble));
-        else
-            skeleton(b);
+                                                           : utf8_literal("Games Played Here"));
+        if (owner->hydrate_failed) notice(b, utf8_literal(kTrouble));
+        else skeleton(b);
         b.close();
-    } else if (w.type == GuildSpaceWidgetType::leaderboard)
-        leaderboard(b, data, need_now);
-    else
-        popular_games(b, w, data, need_now, width);
+    } else if (w.type == GuildSpaceWidgetType::leaderboard) leaderboard(b, data, need_now);
+    else popular_games(b, w, data, need_now, width);
 }
 
 // The content page opens only while the account is available and closes before the account UI goes.
@@ -845,8 +798,7 @@ void build(UiStoreBuilder& b, float width) noexcept {
         auto& c = b.open(UiStoreKind::card);
         c.pad_x = c.pad_y = 16;
         c.gap = 12;
-        if (p.phase == Phase::loading)
-            skeleton(b);
+        if (p.phase == Phase::loading) skeleton(b);
         else {
             notice(b, utf8_literal(kTrouble));
             b.button("Retry", UiStoreButton::secondary, action_retry);
@@ -868,7 +820,6 @@ void build(UiStoreBuilder& b, float width) noexcept {
         b.close();
     }
     b.close();
-    // The members shown changed: the visible-author hydration pins them and asks for those it does not know.
     g_app.account_ui->author_hydration.interest_current = false;
 }
 
@@ -907,7 +858,6 @@ void activate(u32 action, const UiRect& anchor) noexcept {
                 return;
             }
     } else if (const auto* leader = leader_at(action & 0x7F)) {
-        // The name opens the member's profile; the value and the games, its recent activity.
         if (application_profile_open(leader->user_id, anchor) && action >= action_activity)
             application_profile_expand(leader->user_id, ProfileTab::activity);
     }
@@ -925,7 +875,6 @@ bool stale() noexcept {
         return false;
     }
     auto& p = *owner;
-    // Without a brand colour, the banner takes the icon's colour once the icon is resident.
     bool banner = false;
     if (!(p.brand_guild == p.guild_id && p.brand_known) && p.icon_guild != p.guild_id) {
         const auto icon = application_guild_icon_media(p.guild_id);
@@ -943,23 +892,18 @@ bool stale() noexcept {
 
 constexpr ContentPageOwner kPage{kNavigationHubRowId, build, activate, media, stale, kContentPageColumnMaximum, 16};
 
-bool page_open() noexcept {
-    return owner && application_content_page() == &kPage;
-}
+bool page_open() noexcept { return owner && application_content_page() == &kPage; }
 
-// The widgets that need data, in one request.
 inline void hydrate() noexcept {
     auto& p = *owner;
     TextWriter query{{p.query, sizeof(p.query)}};
     for (u32 i = 0; i < p.space.count; ++i)
         if (p.space.widgets[i].hydrate) {
-            if (query.used)
-                query.add("&widget_ids=");
+            if (query.used) query.add("&widget_ids=");
             query.add({p.space.widgets[i].id, p.space.widgets[i].id_bytes});
         }
     p.query_bytes = query.ok ? query.used : 0;
-    if (p.query_bytes)
-        application_guild_community_hub(GuildCommunityOperation::space_hydrate, p.guild_id);
+    if (p.query_bytes) application_guild_community_hub(GuildCommunityOperation::space_hydrate, p.guild_id);
 }
 
 // The official client's Activity Sharing dialog: the switches the account must turn on to count (activity
@@ -980,13 +924,11 @@ struct Sharing : SettingsDialog {
 Sharing* dialog;
 
 bool sharing_project() noexcept {
-    if (!dialog || !dialog->scene.active)
-        return true;
+    if (!dialog || !dialog->scene.active) return true;
     auto& d = *dialog;
     u32 n = 0;
     d.state = state_key(d.guild_id);
     d.content.footer = nullptr;
-    // The dialog's rows: switches, and the confirmation's notice.
     const auto row = [&](u64 id, Utf8View label, Utf8View description, bool enabled, bool checked,
                          UiSettingsControlKind kind = UiSettingsControlKind::toggle) noexcept -> UiSettingsControl& {
         auto& control = d.controls[n++];
@@ -995,11 +937,11 @@ bool sharing_project() noexcept {
     };
     if (d.confirm) {
         d.content.description = {};
-        row(control_confirm, utf8_literal("Turn off personalization?"),
-            utf8_literal("By turning this off you lose access to things like personalized recommendations and "
-                         "suggestions. You won't be able to recover them in the future!"),
+        row(control_confirm, utf8_literal("Stop personalizing?"),
+            utf8_literal("Personalized recommendations and suggestions stop, and the data behind them is removed. "
+                         "Turning this on again does not bring it back."),
             true, false, UiSettingsControlKind::notice);
-        d.footer = {{}, utf8_literal("Yes, I'm sure"), utf8_literal("No, take me back!"), true, !consent_busy,
+        d.footer = {{}, utf8_literal("Turn off"), utf8_literal("Keep it on"), true, !consent_busy,
                     consent_busy, false};
         d.content.footer = &d.footer;
     } else {
@@ -1010,8 +952,7 @@ bool sharing_project() noexcept {
                                    "time in Settings.");
         if (d.need != Need::personalization) {
             auto& share = row(control_share, utf8_literal("Share my activity"),
-                              utf8_literal("Share activity information from games and connected apps I use, including "
-                                           "when and how I engage."),
+                              utf8_literal("Share what I do in games and connected apps."),
                               true, false);
             application_activity_settings_project(SettingBinding::share_activity, &share);
             const bool restricted =
@@ -1020,18 +961,15 @@ bool sharing_project() noexcept {
                 share.checked && share.enabled, share.checked && !restricted);
         }
         if (d.need != Need::sharing)
-            row(control_consent, utf8_literal("Use data to personalize my Discord experience"),
-                utf8_literal("Allows Discord to use information, such as who you talk to and what games you play, to "
-                             "personalize Discord for you."),
+            row(control_consent, utf8_literal("Personalize with my data"),
+                utf8_literal("Discord may use who you talk to and what you play to personalize its service."),
                 consent != 0 && !consent_busy, consent == 1);
     }
     d.content.controls = {d.controls, n};
     ++d.content.revision;
     return settings_modal_update(d);
 }
-bool sharing_repaint() noexcept {
-    return settings_modal_present(sharing_project());
-}
+bool sharing_repaint() noexcept { return settings_modal_present(sharing_project()); }
 void consent_set(bool grant) noexcept {
     if (application_guild_community_hub(grant ? GuildCommunityOperation::consent_grant
                                               : GuildCommunityOperation::consent_revoke,
@@ -1050,20 +988,16 @@ void sharing_activate(SettingsLayer*, const SettingsLayerActivation& activation)
     if (target.kind == UiSettingsTargetKind::save && d.confirm && !consent_busy) {
         consent_set(false);
         d.confirm = false;
-    } else if (target.kind == UiSettingsTargetKind::reset)
-        d.confirm = false;
-    else if (target.kind != UiSettingsTargetKind::control)
-        return;
+    } else if (target.kind == UiSettingsTargetKind::reset) d.confirm = false;
+    else if (target.kind != UiSettingsTargetKind::control) return;
     else if (target.control_id == control_share) {
         bool saved = false;
         application_activity_settings_activate(SettingBinding::share_activity, checked, 0, &saved);
     } else if (target.control_id == control_guild)
         application_user_settings_set_guild_restricted(GuildPrivacyList::activity_status, d.guild_id, !checked);
     else if (target.control_id == control_consent) {
-        if (checked)
-            consent_set(true);
-        else
-            d.confirm = true;
+        if (checked) consent_set(true);
+        else d.confirm = true;
     }
     if (target.kind == UiSettingsTargetKind::control)
         ui_settings_scene_animate_toggle(&d.scene, target, checked, clock_monotonic_milliseconds());
@@ -1095,12 +1029,11 @@ void sharing_open(u64 guild_id, Need need_now, bool games) noexcept {
     const auto* guild = chat_state_store_find_guild(ui.chat_state, guild_id);
     const Utf8View name = guild ? chat_state_store_guild_name(ui.chat_state, *guild) : Utf8View{};
     d.guild_name_bytes = utf8_copy_truncated(d.guild_name, sizeof(d.guild_name), name);
-    if (!settings_dialog_begin(d, kSharingPage, utf8_literal("Activity Sharing")))
-        return;
+    if (!settings_dialog_begin(d, kSharingPage, utf8_literal("Activity Sharing"))) return;
     if (!settings_dialog_show(d, kSharingPage, 0, false, sharing_project) || !sharing_repaint())
         application_guild_hub_sharing_close(false);
 }
-} // namespace
+}
 
 // Its one caller, synchronize_navigation_view, holds the account UI.
 void application_guild_hub_navigation(NavigationView* view) noexcept {
@@ -1114,11 +1047,23 @@ void application_guild_hub_navigation(NavigationView* view) noexcept {
     const bool boost = guild && details->premium_progress_bar_enabled;
     const u16 boosts = boost ? static_cast<u16>(minimum<u32>(details->premium_subscription_count, 0xFFFF)) : 0;
     const u16 goal = boost ? static_cast<u16>(guild_boost_goal(details->features)) : 0;
-    if (hub != view->hub_row || boost != view->boost_row || boosts != view->boost_count || goal != view->boost_goal) {
+    const u64 features = guild ? details->features : 0;
+    const u8 tier = guild ? minimum<u8>(details->premium_tier, 3) : 0;
+    const u32 subscribers = guild ? details->premium_subscription_count : 0;
+    const u8 badge = static_cast<u8>(ui_guild_card_badge(
+        {(features & guild_feature_verified) != 0, (features & guild_feature_partnered) != 0,
+         (features & guild_feature_community) != 0, (features & guild_feature_discoverable) != 0, false, tier,
+         subscribers}));
+    const bool boosted = subscribers || tier;
+    if (hub != view->hub_row || boost != view->boost_row || boosts != view->boost_count || goal != view->boost_goal ||
+        badge != view->guild_badge || tier != view->guild_boost_tier || boosted != view->guild_boosted) {
         view->hub_row = hub;
         view->boost_row = boost;
         view->boost_count = boosts;
         view->boost_goal = goal;
+        view->guild_badge = badge;
+        view->guild_boost_tier = tier;
+        view->guild_boosted = boosted;
         ++view->events_revision;
     }
 }
@@ -1151,22 +1096,18 @@ bool application_guild_hub_open(u64 guild_id) noexcept {
 
 bool application_guild_hub_remembered(u64 guild_id) noexcept {
     for (const u64 id : remembered)
-        if (id == guild_id)
-            return true;
+        if (id == guild_id) return true;
     return false;
 }
 
 void application_guild_hub_forget(u64 guild_id) noexcept {
     for (u64& id : remembered)
-        if (id == guild_id)
-            id = 0;
+        if (id == guild_id) id = 0;
 }
 
 u32 application_guild_hub_people(u64 guild_id, u64* ids, u32 count, u32 capacity) noexcept {
-    if (!page_open() || owner->guild_id != guild_id)
-        return count;
-    for (u32 i = 0; i < owner->people_count && count < capacity; ++i)
-        ids[count++] = owner->people[i];
+    if (!page_open() || owner->guild_id != guild_id) return count;
+    for (u32 i = 0; i < owner->people_count && count < capacity; ++i) ids[count++] = owner->people[i];
     return count;
 }
 
@@ -1176,8 +1117,7 @@ Utf8View application_guild_hub_query() noexcept {
 
 void application_guild_hub_response(GuildCommunityOperation op, u64 guild_id, bool ok, u16 status,
                                     Utf8View body) noexcept {
-    if (!g_app.account_ui)
-        return;
+    if (!g_app.account_ui) return;
     const Slice<u32> scratch{g_app.account_ui->message_history_page_structurals, kMessageHistoryPageStructuralCount};
     if (op == GuildCommunityOperation::consent_get) {
         AccountConsents consents{};
@@ -1188,36 +1128,28 @@ void application_guild_hub_response(GuildCommunityOperation op, u64 guild_id, bo
     } else if (op != GuildCommunityOperation::space_get && op != GuildCommunityOperation::space_hydrate) {
         // The sharing dialog's change: the official client takes it as given once the server accepts it.
         consent_busy = false;
-        if (ok)
-            consent = op == GuildCommunityOperation::consent_grant ? 1 : 2;
-        else
-            log_u64(LogLevel::warning, "hub", "consent_update_status", status);
-        if (application_guild_hub_sharing_active())
-            sharing_repaint();
+        if (ok) consent = op == GuildCommunityOperation::consent_grant ? 1 : 2;
+        else log_u64(LogLevel::warning, "hub", "consent_update_status", status);
+        if (application_guild_hub_sharing_active()) sharing_repaint();
     } else if (!page_open() || owner->guild_id != guild_id) {
         return;
     } else if (op == GuildCommunityOperation::space_get) {
         auto& p = *owner;
         // A server that never set its hub up answers 404: an empty hub.
         if (ok ? guild_space_decode(body, scratch, &p.space) : status == 404) {
-            if (!ok)
-                reset_value(&p.space);
+            if (!ok) reset_value(&p.space);
             p.phase = Phase::loaded;
             hydrate();
-        } else
-            p.phase = Phase::failed;
-    } else
-        owner->hydrate_failed = !ok || !guild_space_hydrate_decode(body, scratch, &owner->space);
+        } else p.phase = Phase::failed;
+    } else owner->hydrate_failed = !ok || !guild_space_hydrate_decode(body, scratch, &owner->space);
     application_content_page_invalidate();
 }
 
 void application_guild_hub_profile(u64 guild_id, bool ok, Utf8View body) noexcept {
-    if (!ok || !owner || owner->guild_id != guild_id || !g_app.account_ui)
-        return;
+    if (!ok || !owner || owner->guild_id != guild_id || !g_app.account_ui) return;
     auto& p = *owner;
     const Slice<u32> scratch{g_app.account_ui->message_history_page_structurals, kMessageHistoryPageStructuralCount};
-    if (!guild_profile_decode(body, scratch, &p.profile) || p.profile.id != guild_id)
-        return;
+    if (!guild_profile_decode(body, scratch, &p.profile) || p.profile.id != guild_id) return;
     p.brand_guild = guild_id;
     p.brand_ms = clock_monotonic_milliseconds();
     p.brand_known = p.profile.has_brand_color;
@@ -1226,32 +1158,26 @@ void application_guild_hub_profile(u64 guild_id, bool ok, Utf8View body) noexcep
 }
 
 void application_guild_hub_release() noexcept {
-    if (page_open())
-        application_content_page_close();
+    if (page_open()) application_content_page_close();
     owner_release(owner);
     reset_value(&remembered);
 }
 
-bool application_guild_hub_sharing_active() noexcept {
-    return dialog && dialog->scene.active;
-}
+bool application_guild_hub_sharing_active() noexcept { return dialog && dialog->scene.active; }
 
 void application_guild_hub_sharing_close(bool restore_focus) noexcept {
-    if (!application_guild_hub_sharing_active())
-        return;
+    if (!application_guild_hub_sharing_active()) return;
     settings_modal_suspend(*dialog);
     settings_modal_close(*dialog, restore_focus && application_account_available());
 }
 
 void application_guild_hub_sharing_release() noexcept {
     application_guild_hub_sharing_close(false);
-    if (dialog)
-        settings_modal_free(dialog);
+    if (dialog) settings_modal_free(dialog);
 }
 
 bool application_guild_hub_sharing_synchronize() noexcept {
-    if (!application_guild_hub_sharing_active())
-        return true;
+    if (!application_guild_hub_sharing_active()) return true;
     auto& d = *dialog;
     if (!application_account_available() || d.account_scope != g_app.plugin_account_scope_serial ||
         d.profile_id != g_app.account.status.profile_id) {
@@ -1264,8 +1190,4 @@ bool application_guild_hub_sharing_synchronize() noexcept {
 SettingsLayer* application_guild_hub_sharing_settings_layer() noexcept {
     return dialog ? &dialog->layer : nullptr;
 }
-
-u64 application_guild_hub_sharing_caret_wake() noexcept {
-    return application_guild_hub_sharing_active() ? settings_layer_next_wake(dialog->layer) : 0;
 }
-} // namespace maicord::app_detail

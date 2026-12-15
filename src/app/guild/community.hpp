@@ -63,4 +63,4 @@ bool application_guild_community_response(const RestClientResponse&, Utf8View) n
 u64 application_guild_community_next_wake() noexcept;
 u64 application_guild_community_caret_wake() noexcept;
 
-} // namespace maicord::app_detail
+}

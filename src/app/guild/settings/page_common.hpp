@@ -5,9 +5,7 @@
 
 namespace maicord::app_detail::server_settings {
 
-inline bool community() noexcept {
-    return (guild_features() & guild_feature_community) != 0;
-}
+inline bool community() noexcept { return (guild_features() & guild_feature_community) != 0; }
 inline bool administrator() noexcept {
     return permission_has(owner->access.permissions, kPermissionAdministrator);
 }
@@ -21,7 +19,6 @@ u32 push_load_error(Text heading) noexcept;
 void push_status_error() noexcept;
 // The page's state could not be made.
 void push_no_memory() noexcept;
-// The switch of a toggle row moving to the state the activation set.
 void animate_toggle(const SettingsLayerActivation& activation) noexcept;
 
 // The next part of `text` from `*at` up to `separator`, without its surrounding white space; false once every part
@@ -43,4 +40,4 @@ void open_preview(u64 kind, u64 item, Text title, Text context, Text label, Text
 void fill_form(ApplicationTextFormRequest& request, Text title, Text context, Text label, Text accept, u32 codepoints,
                u32 bytes) noexcept;
 
-} // namespace maicord::app_detail::server_settings
+}

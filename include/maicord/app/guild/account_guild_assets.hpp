@@ -14,4 +14,4 @@ RestClientSubmitResult account_guild_assets_submit(RestClient*, const GuildAsset
 bool account_guild_assets_probe(const GuildAssetRequest*) noexcept;
 // Upload timeout for bodies on the large path.
 inline constexpr u32 kGuildAssetLargeTimeoutMs = 120 * 1000;
-} // namespace maicord
+}

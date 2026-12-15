@@ -6,16 +6,12 @@
 namespace maicord::app_detail::server_settings {
 namespace {
 
-inline const GuildRecord* guild() noexcept {
-    return chat_state_store_find_guild(state(), owner->guild_id);
-}
+inline const GuildRecord* guild() noexcept { return chat_state_store_find_guild(state(), owner->guild_id); }
 // The custom invite link shows only to administrators.
 bool link_admin() noexcept {
     return owner->access.owner || permission_has(owner->access.permissions, kPermissionAdministrator);
 }
-bool vanity_feature() noexcept {
-    return guild_features() & guild_feature_vanity_url;
-}
+bool vanity_feature() noexcept { return guild_features() & guild_feature_vanity_url; }
 Utf8View stored_banner() noexcept {
     const auto* g = guild();
     return g ? chat_state_store_guild_banner_hash(*g) : Utf8View{};
@@ -34,11 +30,8 @@ bool vanity_dirty() noexcept {
     const auto text = editor_text(editor_vanity);
     return p.vanity_loaded && !(text.bytes == p.vanity_base_bytes && bytes_equal(text.data, p.vanity_base, text.bytes));
 }
-bool guild_dirty() noexcept {
-    return !guild_boost_equal(owner->boost_base, owner->boost_draft);
-}
+bool guild_dirty() noexcept { return !guild_boost_equal(owner->boost_base, owner->boost_draft); }
 
-// The picked banner and splash with the data URIs made from them.
 void release_boost_images() noexcept {
     auto& p = *owner;
     release_picked(&p.banner);
@@ -59,7 +52,6 @@ void image_rows(Bank& bank, u64 id, u64 remove_id, Text label, Text description,
                 GuildProfileImageEdit edit, const Picked& picked, bool stored_image, Utf8View* chip) noexcept {
     const bool unlocked = guild_features() & feature;
     const bool allowed = editable() && can_manage_guild();
-    // "Unlocked" when the feature is present, else the boost level that brings it.
     *chip = unlocked ? utf8_literal("Unlocked") : text_view(level);
     push_choices(id, label,
                  edit == GuildProfileImageEdit::remove ? Text("Removed when you save.")
@@ -78,8 +70,7 @@ void project(Bank& bank) noexcept {
     auto& d = p.boost_draft;
     const bool edit = editable() && can_manage_guild();
     push_toggle(control_progress_bar, "Show Boost progress bar",
-                "Servers with the Boost progress bar enabled get more Boosts. This progress bar will display in your "
-                "channel list, attached to your server name (or server banner if you have one set).",
+                "The bar shows Boost progress at the top of the channel list, under the server name or banner.",
                 edit, d.progress_bar);
     static Utf8View chips[2];
     image_rows(bank, control_banner, control_banner_remove, "Server Banner Background",
@@ -91,12 +82,10 @@ void project(Bank& bank) noexcept {
                "confirmation screens and Server Onboarding. The recommended minimum size is 1920x1080 and "
                "recommended aspect ratio is 16:9.",
                guild_feature_invite_splash, "LVL 1", d.splash, p.splash, stored_splash().bytes != 0, &chips[1]);
-    if (!link_admin())
-        return;
+    if (!link_admin()) return;
     push_category(control_vanity_category, "Custom Invite Link",
-                  "Bring others to your server easily with your own customized invite link. Heads up though, anyone "
-                  "with the link can join and you'll need at least one text channel that is open to all server "
-                  "members.");
+                  "A short invite link of your own that anyone can use to join. The server needs at least one text "
+                  "channel that every member can see.");
     if (!vanity_feature()) {
         push_notice("A custom invite link needs boost level 3.", "Unlock with Boosting");
         return;
@@ -106,7 +95,7 @@ void project(Bank& bank) noexcept {
         return;
     }
     if (!p.vanity_loaded) {
-        push_loading("Loading the custom invite link…");
+        push_loading("Loading the link…");
         return;
     }
     const u32 start = bank.used;
@@ -128,8 +117,7 @@ void project(Bank& bank) noexcept {
 
 void activate(const SettingsLayerActivation& activation) noexcept {
     auto& p = *owner;
-    if (!can_manage_guild())
-        return;
+    if (!can_manage_guild()) return;
     auto& d = p.boost_draft;
     const u64 id = activation.value.target.control_id;
     if (id == control_progress_bar) {
@@ -148,17 +136,13 @@ void activate(const SettingsLayerActivation& activation) noexcept {
         const bool stored_image = (banner ? stored_banner() : stored_splash()).bytes != 0;
         (banner ? d.banner : d.splash) = stored_image ? GuildProfileImageEdit::remove : GuildProfileImageEdit::keep;
     } else if (id == control_vanity_remove && link_admin() && p.vanity_loaded) {
-        // The draft becomes "" and saves with the page's bar.
         set_editor(editor_vanity, {});
         p.vanity_error = false;
-    } else
-        return;
+    } else return;
     repaint();
 }
 
-bool dirty() noexcept {
-    return guild_dirty() || vanity_dirty();
-}
+bool dirty() noexcept { return guild_dirty() || vanity_dirty(); }
 
 bool can_save() noexcept {
     return can_manage_guild() && dirty() && (!vanity_dirty() || (link_admin() && vanity_feature()));
@@ -191,33 +175,26 @@ bool ensure_data() noexcept {
 
 void notice_action() noexcept {
     auto& p = *owner;
-    if (!p.vanity_failed)
-        return;
+    if (!p.vanity_failed) return;
     p.vanity_requested = false;
-    if (!busy() && connected())
-        ensure_data();
+    if (!busy() && connected()) ensure_data();
 }
 
-} // namespace
+}
 
 void release_uri(u8** uri, u32* bytes) noexcept {
-    if (*uri) {
-        secure_clear_bytes(*uri, *bytes);
-        pages_release(*uri);
-    }
+    if (*uri) pages_release(*uri);
     *uri = nullptr;
     *bytes = 0;
 }
 
 bool file_uri(const Picked& picked, u8** uri, u32* bytes) noexcept {
-    if (*uri)
-        return true;
+    if (*uri) return true;
     const auto kind = picked.info.source_kind;
     const u32 size = guild_image_data_uri_bytes(kind, picked.bytes);
     auto* made = size ? static_cast<u8*>(commit_pages(size)) : nullptr;
     if (!made || guild_image_write_data_uri(kind, {picked.data, picked.bytes}, {made, size}) != size) {
-        if (made)
-            pages_release(made);
+        if (made) pages_release(made);
         return false;
     }
     *uri = made;
@@ -226,14 +203,12 @@ bool file_uri(const Picked& picked, u8** uri, u32* bytes) noexcept {
 }
 
 bool image_uri(GuildImageProfile profile, const Picked& picked, u8** uri, u32* bytes) noexcept {
-    if (*uri)
-        return true;
+    if (*uri) return true;
     const u32 size = guild_image_data_uri_bytes(picked.info.kind, picked.info.bytes);
     auto* made = size ? static_cast<u8*>(commit_pages(size)) : nullptr;
     GuildImageInfo info{};
     if (!made || !application_guild_image_probe(profile, {picked.data, picked.bytes}, &info, {made, size})) {
-        if (made)
-            pages_release(made);
+        if (made) pages_release(made);
         return false;
     }
     *uri = made;
@@ -245,19 +220,16 @@ void boost_vanity_loaded(const GuildAdminVanity* vanity) noexcept {
     auto& p = *owner;
     p.vanity_loaded = vanity != nullptr;
     p.vanity_failed = vanity == nullptr;
-    if (!vanity)
-        return;
+    if (!vanity) return;
     const bool keep_draft = p.page == Page::boost_perks && vanity_dirty();
     copy_bytes(p.vanity_base, vanity->code, vanity->code_bytes);
     p.vanity_base_bytes = vanity->code_bytes;
     p.vanity_uses = vanity->uses;
-    if (!keep_draft)
-        set_editor(editor_vanity, {p.vanity_base, p.vanity_base_bytes});
+    if (!keep_draft) set_editor(editor_vanity, {p.vanity_base, p.vanity_base_bytes});
 }
 
 bool boost_vanity_patch(GuildSettingsPatch* patch) noexcept {
-    if (!link_admin() || !vanity_dirty())
-        return false;
+    if (!link_admin() || !vanity_dirty()) return false;
     reset_value(patch);
     patch->fields = guild_settings_patch_vanity;
     patch->vanity_code = editor_text(editor_vanity);
@@ -267,7 +239,6 @@ bool boost_vanity_patch(GuildSettingsPatch* patch) noexcept {
 bool boost_guild_patch(GuildSettingsPatch* patch) noexcept {
     auto& p = *owner;
     const auto& d = p.boost_draft;
-    // A new banner travels as the data URI the banner upload prepares.
     if ((d.banner == GuildProfileImageEdit::replace &&
          !image_uri(GuildImageProfile::banner, p.banner, &p.banner_uri, &p.banner_uri_bytes)) ||
         (d.splash == GuildProfileImageEdit::replace && !file_uri(p.splash, &p.splash_uri, &p.splash_uri_bytes)))
@@ -305,15 +276,25 @@ void boost_saved(Op op, bool ok, const Utf8View& body, u64 now) noexcept {
         }
         return;
     }
-    if (!ok)
-        return;
+    if (!ok) return;
     release_boost_images();
     p.boost_draft.banner = p.boost_draft.splash = GuildProfileImageEdit::keep;
     p.boost_base = p.boost_draft;
     p.boost_echo_until = deadline_after(now, kEchoMs);
 }
 
+#if defined(MAICORD_TOUCH_SHELL)
+void boost_overview_load() noexcept {
+    auto& p = *owner;
+    p.boost_base = p.boost_draft = stored();
+    p.boost_echo_until = 0;
+}
+bool boost_overview_dirty() noexcept { return can_manage_guild() && guild_dirty(); }
+bool boost_overview_bar() noexcept { return owner->boost_draft.progress_bar; }
+void boost_overview_set_bar(bool shown) noexcept { owner->boost_draft.progress_bar = shown; }
+#endif
+
 const PageOps kBoostPage{load,      project,   activate,    nullptr,       dirty,  can_save,
                          next_save, reconcile, ensure_data, notice_action, nullptr};
 
-} // namespace maicord::app_detail::server_settings
+}

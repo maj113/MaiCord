@@ -5,18 +5,13 @@
 
 namespace maicord::app_detail::server_settings {
 
-u32 push_load_error(Text heading) noexcept {
-    return push_error(heading, owner->status, "Try again");
-}
+u32 push_load_error(Text heading) noexcept { return push_error(heading, owner->status, "Try again"); }
 
 void push_status_error() noexcept {
-    if (owner->failed && owner->status.bytes)
-        push_error({}, owner->status);
+    if (owner->failed && owner->status.bytes) push_error({}, owner->status);
 }
 
-void push_no_memory() noexcept {
-    push_error("Couldn't open this page", "MaiCord ran out of memory.");
-}
+void push_no_memory() noexcept { push_error("Couldn't open this page", "MaiCord ran out of memory."); }
 
 void push_notices(const char* texts) noexcept {
     while (*texts) {
@@ -34,11 +29,9 @@ void animate_toggle(const SettingsLayerActivation& activation) noexcept {
 }
 
 bool next_part(const Utf8View& text, u32* at, char separator, Utf8View* part) noexcept {
-    if (*at > text.bytes)
-        return false;
+    if (*at > text.bytes) return false;
     u32 end = *at;
-    while (end < text.bytes && text.data[end] != separator)
-        ++end;
+    while (end < text.bytes && text.data[end] != separator) ++end;
     *part = ascii_trim({text.data + *at, end - *at});
     *at = end + 1;
     return true;
@@ -78,22 +71,18 @@ void fill_form(ApplicationTextFormRequest& request, Text title, Text context, Te
 
 void open_confirmation(u64 kind, u64 item, Text title, Text context, Text accept,
                        bool (*save)(TextFormOwnerKey key, Utf8View text) noexcept, Text cancel) noexcept {
-    ApplicationTextFormRequest request{};
+    auto request = form_request(kind, item);
     fill_form(request, title, context, {}, accept, 0, 0);
     request.cancel = text_view(cancel);
     request.danger = request.confirmation_only = true;
-    request.owner = form_key(kind, item);
-    request.valid = form_valid;
     request.save = save;
     application_text_form_open(request);
 }
 
 void open_preview(u64 kind, u64 item, Text title, Text context, Text label, Text detail) noexcept {
-    ApplicationTextFormRequest request{};
+    auto request = form_request(kind, item);
     fill_form(request, title, context, label, "Close", 0, 0);
     request.detail = text_view(detail);
-    request.owner = form_key(kind, item);
-    request.valid = form_valid;
     request.save = [](TextFormOwnerKey, Utf8View) noexcept {
         application_text_form_close();
         return true;
@@ -103,4 +92,4 @@ void open_preview(u64 kind, u64 item, Text title, Text context, Text label, Text
     application_text_form_open(request);
 }
 
-} // namespace maicord::app_detail::server_settings
+}

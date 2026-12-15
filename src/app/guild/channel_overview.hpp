@@ -20,6 +20,14 @@ bool application_channel_overview_input(UiInputKind, u32, bool) noexcept;
 struct SettingsLayer;
 SettingsLayer* application_channel_overview_settings_layer() noexcept;
 bool application_channel_overview_window_event(const WindowEvent&) noexcept;
+#if defined(MAICORD_TOUCH_SHELL)
+// The layer of the settings surface the renderer draws (a dialog, a channel's settings, Server Settings); null for
+// Settings itself or none.
+SettingsLayer* application_settings_surface_layer() noexcept;
+// Back on the touch page of a channel's settings: from its permissions it returns to the Channel Settings page (when
+// `go`) and answers true; false elsewhere, where back pops the page.
+bool application_channel_overview_touch_back(bool go) noexcept;
+#endif
 bool application_channel_overview_edit_focused() noexcept;
 MessageComposer* application_channel_overview_edit_model() noexcept;
 TextInputTarget application_channel_overview_edit_target() noexcept;
@@ -29,4 +37,4 @@ bool application_channel_overview_edit_changed(bool content) noexcept;
 u64 application_channel_overview_next_wake() noexcept;
 u64 application_channel_overview_caret_wake() noexcept;
 void application_channel_overview_tick(u64 now) noexcept;
-} // namespace maicord::app_detail
+}

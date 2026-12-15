@@ -13,8 +13,7 @@ struct GuildHubColumns {
     float main, side;
 };
 inline GuildHubColumns guild_hub_columns(float width) noexcept {
-    if (width < 640)
-        return {width, width};
+    if (width < 640) return {width, width};
     const float side = (width - 16) / 3;
     return {width - side - 16, side};
 }
@@ -41,7 +40,6 @@ inline GuildHubCovers guild_hub_covers(float width) noexcept {
 // community lane (application_guild_community_hub). A server whose hub was showing when another server was chosen
 // shows it again when chosen again, until a channel of it is chosen (for the session).
 
-// The channel list's Boost Goal and Server Hub rows for the selected server.
 void application_guild_hub_navigation(NavigationView*) noexcept;
 bool application_guild_hub_open(u64 guild_id) noexcept;
 // The hub was the server's last view.
@@ -69,5 +67,4 @@ void application_guild_hub_sharing_close(bool restore_focus) noexcept;
 void application_guild_hub_sharing_release() noexcept;
 bool application_guild_hub_sharing_synchronize() noexcept;
 SettingsLayer* application_guild_hub_sharing_settings_layer() noexcept;
-u64 application_guild_hub_sharing_caret_wake() noexcept;
-} // namespace maicord::app_detail
+}

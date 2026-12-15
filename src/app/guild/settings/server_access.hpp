@@ -6,10 +6,8 @@
 
 namespace maicord::app_detail::server_settings {
 
-// One request of these pages, in flight or queued under Op::server_access.
 enum class AccessStep : u8 {
     none,
-    // Access: the reads, then a save's parts in order.
     verification_get,
     requirements_get,
     categories_get,
@@ -25,11 +23,9 @@ enum class AccessStep : u8 {
     // Discovery subcategories, added and removed at once (not with the save).
     subcategory_add,
     subcategory_remove,
-    // Enable Community and Community Overview.
     everyone_role,
     community_enable,
     overview_update,
-    // Server Template.
     templates_get,
     template_create,
     template_sync,
@@ -41,7 +37,6 @@ enum class AccessStep : u8 {
 // something falls short.
 enum class SetupStep : u8 { none, intro, safety, basics, defaults, rules };
 
-// The popup a page opened under Menu::server_access.
 enum class AccessMenu : u8 { none, rules_channel, updates_channel, safety_channel, locale, category, subcategory };
 
 inline constexpr u32 kDiscoveryCategoryCapacity = 64;
@@ -88,10 +83,8 @@ struct ServerAccessState {
     AccessMenu menu;
     // Text form scratch (initial texts of the open form).
     char form_text[2048];
-    // A request body, built as the request is sent.
     u8 body[kAccessBodyBytes];
 
-    // Access.
     GuildVerificationForm form;
     GuildAccessForm form_base, form_draft;
     // The features and content level the drafts started from (the save's
@@ -110,7 +103,6 @@ struct ServerAccessState {
     // Applications still waiting (Discord asks what becomes of them only when some do); 0 until read.
     u32 pending_requests;
     bool requests_requested;
-    // The Preview dialog's text.
     char preview_text[8192];
     // What the save still has to send (AccessStep bits from content_level).
     u32 save_parts;
@@ -124,24 +116,19 @@ struct ServerAccessState {
     char metadata_body[kGuildDiscoveryMetadataMaximumBytes];
     u32 metadata_body_bytes;
     bool metadata_requested, metadata_loaded, metadata_failed;
-    // The subcategory being added or removed.
     u32 subcategory_target;
     // Apply from Profile: the profile visibility the toggle asks for, once touched.
     bool apply_from_profile, apply_from_profile_set;
     // The Discovery banner is to be removed (a new one waits in Settings::splash).
     bool discovery_splash_clear;
-    // The discoverable server's description and language.
     GuildCommunityOverview discovery_base, discovery_draft;
 
-    // Enable Community.
     SetupStep setup;
     GuildCommunitySetup community;
     bool policy_accepted;
     PermissionSet everyone_permissions;
-    // Community Overview.
     GuildCommunityOverview overview_base, overview_draft;
 
-    // Server Template.
     GuildTemplate guild_template;
     bool template_exists, templates_requested, templates_loaded, templates_failed;
 };
@@ -149,10 +136,8 @@ struct ServerAccessState {
 // The pages' state, made on the first visit of one of them (null when
 // memory ran out); it follows the open server.
 ServerAccessState* server_access_state() noexcept;
-// Queues one request of these pages.
 void server_access_queue(AccessStep step) noexcept;
 
-// Per page: build one step, read its reply.
 bool access_build(AccessStep step, GuildSettingsPatch* patch, GuildCommunityRequest* community) noexcept;
 void access_response(AccessStep step, const RestClientResponse& response, const Utf8View& body) noexcept;
 bool community_build(AccessStep step, GuildSettingsPatch* patch, RolePatch* role) noexcept;
@@ -175,10 +160,8 @@ Utf8View access_guild_description() noexcept;
 bool access_feature_names(ConstSlice<u8>* names, u16* count) noexcept;
 // Whether the features list is kept, for a page that only has to know it can write one.
 bool access_features_known() noexcept;
-// The description editor's text into `overview`; the language chosen from the language popup into it.
 void access_sync_description(GuildCommunityOverview* overview) noexcept;
 void access_choose_locale(GuildCommunityOverview* overview, u32 index) noexcept;
-// A text form of these pages: its key, validity and the page that answers it.
 enum AccessForm : u64 {
     form_access_rule = 0x41434301,
     form_access_question,
@@ -190,4 +173,4 @@ enum AccessForm : u64 {
     form_template_delete,
 };
 
-} // namespace maicord::app_detail::server_settings
+}

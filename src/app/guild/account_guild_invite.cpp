@@ -22,4 +22,4 @@ RestClientSubmitResult account_guild_invite_submit(RestClient* rest, const Guild
                                      {},
                                      {context, context_bytes}});
 }
-} // namespace maicord
+}

@@ -14,9 +14,6 @@
 #include "maicord/model/chat/sorted_search.hpp"
 #include "maicord/ui/text/timestamp_format.hpp"
 
-// Integrations: an overview of the server's webhooks, followed channels and
-// apps, the webhook and followed-channel lists with their editors, and an
-// app's page with its command permissions, app-wide and per command.
 namespace maicord::app_detail::server_settings {
 
 constexpr u32 kWebhookCapacity = 200;
@@ -90,16 +87,9 @@ enum : u64 {
 };
 // Rows of the app's commands follow the overwrite rows.
 constexpr u64 kCommandRowBase = kRowBase + 200;
-// Text forms of this page.
-enum : u64 {
-    form_webhook_delete = 100,
-    form_app_remove,
-    form_add_member,
-};
+enum : u64 { form_webhook_delete = 100, form_app_remove, form_add_member };
 
-AppsState* apps() noexcept {
-    return owner->apps;
-}
+AppsState* apps() noexcept { return owner->apps; }
 bool can_manage_webhooks() noexcept {
     return permission_has(owner->access.permissions, kPermissionManageWebhooks);
 }
@@ -118,8 +108,7 @@ void send(Op_ op, u64 target) noexcept {
 GuildWebhook* webhook(u64 id) noexcept {
     auto& a = *apps();
     for (u32 i = 0; i < a.webhook_count; ++i)
-        if (a.webhooks[i].id == id)
-            return &a.webhooks[i];
+        if (a.webhooks[i].id == id) return &a.webhooks[i];
     return nullptr;
 }
 const GuildIntegration* integration_of(u64 application_id) noexcept {
@@ -129,17 +118,13 @@ const GuildIntegration* integration_of(u64 application_id) noexcept {
             return &a.integrations[i];
     return nullptr;
 }
-bool followed(const GuildWebhook& hook) noexcept {
-    return hook.type == guild_webhook_channel_follower;
-}
+bool followed(const GuildWebhook& hook) noexcept { return hook.type == guild_webhook_channel_follower; }
 u32 count_webhooks(bool follower) noexcept {
     u32 count = 0;
     for (u32 i = 0; i < apps()->webhook_count; ++i)
         count += followed(apps()->webhooks[i]) == follower && apps()->webhooks[i].type != guild_webhook_application;
     return count;
 }
-
-// Webhook editor ------------------------------------------------------------
 
 constexpr u32 kWebhookChannelTypes = (1u << 0) | (1u << 2) | (1u << 5) | (1u << 13) | (1u << 15) | (1u << 16);
 
@@ -159,15 +144,12 @@ void edit_webhook(u64 id) noexcept {
 bool webhook_dirty() noexcept {
     const auto& a = *apps();
     const GuildWebhook* hook = a.editing ? webhook(a.editing) : nullptr;
-    if (!hook)
-        return false;
+    if (!hook) return false;
     const auto name = editor_text(editor_name);
     return a.channel != hook->channel_id || a.avatar_clear || avatar_picked() ||
            !utf8_equal(name, {hook->name, hook->name_bytes});
 }
-bool permission_view() noexcept {
-    return apps()->view == View::app || apps()->view == View::command;
-}
+bool permission_view() noexcept { return apps()->view == View::app || apps()->view == View::command; }
 // The overwrites on screen are the ones read for the app and command on screen.
 bool permissions_ready() noexcept {
     const auto& a = *apps();
@@ -175,10 +157,8 @@ bool permissions_ready() noexcept {
 }
 bool permissions_dirty() noexcept {
     const auto& a = *apps();
-    if (!permission_view() || !permissions_ready())
-        return false;
-    if (a.draft_count != a.permission_count)
-        return true;
+    if (!permission_view() || !permissions_ready()) return false;
+    if (a.draft_count != a.permission_count) return true;
     for (u32 i = 0; i < a.draft_count; ++i)
         if (a.draft[i].id != a.permissions[i].id || a.draft[i].type != a.permissions[i].type ||
             a.draft[i].permission != a.permissions[i].permission)
@@ -188,8 +168,7 @@ bool permissions_dirty() noexcept {
 const GuildApplicationCommand* command_of(u64 id) noexcept {
     auto& a = *apps();
     for (u32 i = 0; i < a.command_count; ++i)
-        if (a.commands[i].id == id)
-            return &a.commands[i];
+        if (a.commands[i].id == id) return &a.commands[i];
     return nullptr;
 }
 
@@ -212,42 +191,30 @@ u64 first_webhook_channel() noexcept {
     return best ? best->id : 0;
 }
 
-// Command permissions --------------------------------------------------------
-
-u64 everyone_id() noexcept {
-    return owner->guild_id;
-}
-u64 all_channels_id() noexcept {
-    return owner->guild_id - 1;
-}
+u64 everyone_id() noexcept { return owner->guild_id; }
+u64 all_channels_id() noexcept { return owner->guild_id - 1; }
 u32 draft_find(u64 id) noexcept {
     for (u32 i = 0; i < apps()->draft_count; ++i)
-        if (apps()->draft[i].id == id)
-            return i;
+        if (apps()->draft[i].id == id) return i;
     return ~0u;
 }
 // An entry absent from a command's overwrites follows the app's; absent from the app's, it is allowed.
 bool draft_allowed(u64 id) noexcept {
     const auto& a = *apps();
     const u32 at = draft_find(id);
-    if (at != ~0u)
-        return a.draft[at].permission;
+    if (at != ~0u) return a.draft[at].permission;
     if (a.command_id)
         for (u32 i = 0; i < a.app_permission_count; ++i)
-            if (a.app_permissions[i].id == id)
-                return a.app_permissions[i].permission;
+            if (a.app_permissions[i].id == id) return a.app_permissions[i].permission;
     return true;
 }
 void draft_set(u64 id, u8 type, bool permission) noexcept {
     auto& a = *apps();
     const u32 at = draft_find(id);
-    if (at != ~0u)
-        a.draft[at].permission = permission;
+    if (at != ~0u) a.draft[at].permission = permission;
     else if (a.draft_count < kGuildCommandPermissionMaximum)
         a.draft[a.draft_count++] = {id, type, permission};
 }
-
-// Add Members ----------------------------------------------------------------
 
 // The server's loaded members matching `query` (a user ID, or part of a username, display name or nickname),
 // into the menu's rows; their count.
@@ -262,8 +229,7 @@ u32 member_matches(const Utf8View& query, Bank& bank) noexcept {
     const auto& members = ui.guild_member_store;
     for (u32 i = 0; i < members.slot_extent && count < kPopupCapacity; ++i) {
         const auto& m = members.records[i];
-        if (!m.occupied || m.guild_id != p.guild_id || draft_find(m.user_id) != ~0u)
-            continue;
+        if (!m.occupied || m.guild_id != p.guild_id || draft_find(m.user_id) != ~0u) continue;
         const auto* user = user_store_find(ui.user_store, m.user_id);
         const Utf8View display = user ? user_store_name(ui.user_store, *user) : Utf8View{};
         const Utf8View username = user ? user_store_username(ui.user_store, *user) : Utf8View{};
@@ -289,12 +255,9 @@ u64 any_channel() noexcept {
     const auto& s = state();
     const u32 slots = chat_state_store_channel_slot_bound(s);
     for (u32 i = 0; i < slots; ++i)
-        if (s.channels[i].occupied && s.channels[i].guild_id == owner->guild_id)
-            return s.channels[i].id;
+        if (s.channels[i].occupied && s.channels[i].guild_id == owner->guild_id) return s.channels[i].id;
     return 0;
 }
-
-// Projection -----------------------------------------------------------------
 
 Utf8View count_text(Bank& bank, u32 count, const char* one, const char* many) noexcept {
     const u32 start = bank.used;
@@ -310,8 +273,7 @@ inline Utf8View created_text(Bank& bank, const GuildWebhook& hook) noexcept {
     char date[64];
     const auto formatted =
         format_profile_date(((hook.id >> 22) + kSnowflakeEpochMilliseconds) / 1000, {date, sizeof(date)});
-    if (formatted.ok)
-        bank.add({date, formatted.bytes});
+    if (formatted.ok) bank.add({date, formatted.bytes});
     if (hook.creator_bytes) {
         bank.add(" by ");
         bank.add({hook.creator, hook.creator_bytes});
@@ -324,11 +286,8 @@ Utf8View named(const char* text, u32 bytes) noexcept {
     return bytes ? Utf8View{text, bytes} : utf8_literal("Unnamed");
 }
 
-void push_back(Text title) noexcept {
-    push_action(control_back, "Integrations", title, "Back");
-}
+void push_back(Text title) noexcept { push_action(control_back, "Integrations", title, "Back"); }
 
-// An app's row: its avatar, name and who added it; `action` labels its button.
 void push_app(Bank& bank, u64 id, const GuildIntegration& in, Text action) noexcept {
     Utf8View added{};
     if (in.user_bytes) {
@@ -339,18 +298,15 @@ void push_app(Bank& bank, u64 id, const GuildIntegration& in, Text action) noexc
     }
     const u32 row = push_action(id, named(in.name, in.name_bytes), added, action, true,
                                 {UiSettingsVariant::standard, ui_settings_presentation_avatar, kUiSettingsNoDefault});
-    if (in.bot_id)
-        owner->avatar_media[row] = application_user_avatar_media(in.bot_id);
+    if (in.bot_id) owner->avatar_media[row] = application_user_avatar_media(in.bot_id);
 }
 
 void project_overview(Bank& bank) noexcept {
     auto& a = *apps();
     push_notice("Customise your server with integrations. Manage webhooks, followed channels and apps.");
     if (can_manage_webhooks()) {
-        if (a.webhooks_failed)
-            push_load_error("Couldn't load webhooks");
-        else if (!a.webhooks_loaded)
-            push_loading("Loading webhooks…");
+        if (a.webhooks_failed) push_load_error("Couldn't load webhooks");
+        else if (!a.webhooks_loaded) push_loading("Loading webhooks…");
         else {
             const u32 hooks = count_webhooks(false), follows = count_webhooks(true);
             push_action(control_webhooks_card, "Webhooks", count_text(bank, hooks, " webhook", " webhooks"),
@@ -359,8 +315,7 @@ void project_overview(Bank& bank) noexcept {
                         "View", follows != 0);
         }
     }
-    if (!can_manage_guild())
-        return;
+    if (!can_manage_guild()) return;
     push_category(control_list_category, "Bots and Apps");
     if (a.integrations_failed) {
         push_load_error("Couldn't load apps");
@@ -373,13 +328,12 @@ void project_overview(Bank& bank) noexcept {
     u32 apps_shown = 0;
     for (u32 i = 0; i < a.integration_count; ++i) {
         const auto& in = a.integrations[i];
-        if (in.type != GuildIntegrationType::discord || !in.application_id)
-            continue;
+        if (in.type != GuildIntegrationType::discord || !in.application_id) continue;
         push_app(bank, kRowBase + i, in, "Manage");
         ++apps_shown;
     }
     if (!apps_shown)
-        push_action(control_app_directory, "You don’t have any apps yet!",
+        push_action(control_app_directory, "No apps in this server",
                     "Visit the App Directory to add apps to your server", "App Directory");
 }
 
@@ -418,8 +372,7 @@ inline void project_webhook_editor(Bank& bank, const GuildWebhook& hook) noexcep
 void project_webhooks(Bank& bank, bool follower) noexcept {
     auto& a = *apps();
     push_back(follower ? "Channels Followed" : "Webhooks");
-    if (follower)
-        push_notice("Channels you follow post their announcements into these channels.");
+    if (follower) push_notice("Channels you follow post their announcements into these channels.");
     else {
         push_notice("Webhooks are a simple way to post messages from other apps and websites into Discord using "
                     "internet magic.");
@@ -427,7 +380,6 @@ void project_webhooks(Bank& bank, bool follower) noexcept {
                     "New Webhook", editable() && first_webhook_channel());
     }
     push_status_error();
-    // Grouped by channel, as "Posting to #channel". Each webhook's channel is found once, before the sort.
     u32 order[kWebhookCapacity];
     const ChannelRecord* channels[kWebhookCapacity];
     u32 count = 0;
@@ -443,8 +395,7 @@ void project_webhooks(Bank& bank, bool follower) noexcept {
             return guild_settings_channel_before(s, GuildChannelPickerOrder::channel_list, *cx, *cy);
         return cx == cy ? a.webhooks[x].id < a.webhooks[y].id : cx != nullptr;
     });
-    if (!count)
-        push_notice(follower ? "No followed channels." : "You have no webhooks!");
+    if (!count) push_notice(follower ? "No followed channels." : "No webhooks in this channel.");
     u64 group = ~0ull;
     for (u32 k = 0; k < count; ++k) {
         const auto& hook = a.webhooks[order[k]];
@@ -452,8 +403,7 @@ void project_webhooks(Bank& bank, bool follower) noexcept {
             group = hook.channel_id;
             const u32 start = bank.used;
             bank.add("Posting to ");
-            if (!channel_label(bank, hook.channel_id, {}).bytes)
-                bank.add("an unknown channel");
+            if (!channel_label(bank, hook.channel_id, {}).bytes) bank.add("an unknown channel");
             push_category(kRowBase + kWebhookCapacity + k, bank.since(start));
         }
         Utf8View meta{};
@@ -466,30 +416,25 @@ void project_webhooks(Bank& bank, bool follower) noexcept {
                 bank.add({hook.source_guild, hook.source_guild_bytes});
             }
             meta = bank.since(start);
-        } else
-            meta = created_text(bank, hook);
+        } else meta = created_text(bank, hook);
         const bool expanded = a.editing == hook.id;
         // The avatar the webhook posts with: its own, else the default one.
         const u32 row = push_action(kRowBase + order[k], named(hook.name, hook.name_bytes), meta,
                                     expanded ? "Close" : "Edit", true,
                                     {UiSettingsVariant::standard, ui_settings_presentation_avatar, kUiSettingsNoDefault});
         owner->avatar_media[row] = application_listed_user_avatar_media(hook.id, {hook.avatar, hook.avatar_bytes}, 0);
-        if (expanded)
-            project_webhook_editor(bank, hook);
+        if (expanded) project_webhook_editor(bank, hook);
     }
 }
 
 // "/name" for a slash command; user and message commands go by their name.
 Utf8View command_label(Bank& bank, const GuildApplicationCommand& command) noexcept {
     const u32 start = bank.used;
-    if (command.type == guild_command_chat_input)
-        bank.add("/");
+    if (command.type == guild_command_chat_input) bank.add("/");
     bank.add(named(command.name, command.name_bytes));
     return bank.since(start);
 }
 
-// The overwrites of the app or of one command: @everyone and All Channels, then the roles, members and
-// channels allowed or denied.
 void project_permission_editor(Bank& bank) noexcept {
     auto& a = *apps();
     const bool edit = editable() && can_edit_permissions();
@@ -514,12 +459,9 @@ void project_permission_editor(Bank& bank) noexcept {
             if (e.type == guild_command_permission_role) {
                 const auto* r = role(e.id);
                 name = r ? chat_state_store_role_name(state(), *r) : Utf8View{};
-            } else if (e.type == guild_command_permission_user)
-                name = user_label(e.id);
-            else
-                name = channel_label(bank, e.id, {});
-            if (!name.bytes)
-                name = bank.number(e.id);
+            } else if (e.type == guild_command_permission_user) name = user_label(e.id);
+            else name = channel_label(bank, e.id, {});
+            if (!name.bytes) name = bank.number(e.id);
             const u32 start = bank.used;
             bank.add(e.type == guild_command_permission_user ? utf8_literal("Member · ")
                      : e.type == guild_command_permission_role ? utf8_literal("Role · ")
@@ -558,21 +500,14 @@ void project_app(Bank& bank) noexcept {
     push_app(bank, control_app_header, *in, {});
     push_category(control_list_category, "Command Permissions",
                   "Who can use this app's commands, and where. Each command can still override these.");
-    if (a.permissions_failed)
-        push_load_error("Couldn't load command permissions");
-    else if (!permissions_ready())
-        push_loading("Loading command permissions…");
-    else
-        project_permission_editor(bank);
-    // Every command, synced with the app's permissions or with its own.
+    if (a.permissions_failed) push_load_error("Couldn't load command permissions");
+    else if (!permissions_ready()) push_loading("Loading command permissions…");
+    else project_permission_editor(bank);
     push_category(control_commands_heading, "Commands",
                   "Commands follow the app's permissions unless they have their own.");
-    if (a.commands_failed)
-        push_load_error("Couldn't load commands");
-    else if (a.commands_app != a.app_id)
-        push_loading("Loading commands…", control_commands_loading);
-    else if (!a.command_count)
-        push_notice("This app has no commands in this server.");
+    if (a.commands_failed) push_load_error("Couldn't load commands");
+    else if (a.commands_app != a.app_id) push_loading("Loading commands…", control_commands_loading);
+    else if (!a.command_count) push_notice("This app has no commands in this server.");
     for (u32 i = 0; a.commands_app == a.app_id && i < a.command_count; ++i) {
         const auto& command = a.commands[i];
         push_action(kCommandRowBase + i, command_label(bank, command),
@@ -581,8 +516,7 @@ void project_app(Bank& bank) noexcept {
     }
     if (can_manage_guild())
         push_action(control_remove_app, "Remove App",
-                    "Removing this integration will remove any apps (including bots and webhooks) on this page from "
-                    "your server. This action cannot be undone.",
+                    "This removes every app, bot and webhook on this page from your server. You cannot undo this.",
                     "Remove App", editable(), {UiSettingsVariant::critical, 0, kUiSettingsNoDefault});
 }
 
@@ -597,8 +531,7 @@ void project_command(Bank& bank) noexcept {
     }
     push_action(control_back, named(integration_of(a.app_id)->name, integration_of(a.app_id)->name_bytes),
                 command_label(bank, *command), "Back");
-    if (command->description_bytes)
-        push_notice(Utf8View{command->description, command->description_bytes});
+    if (command->description_bytes) push_notice(Utf8View{command->description, command->description_bytes});
     if (a.permissions_failed) {
         push_load_error("Couldn't load command permissions");
         return;
@@ -607,7 +540,6 @@ void project_command(Bank& bank) noexcept {
         push_loading("Loading command permissions…");
         return;
     }
-    // Rows need a button: Sync with App, disabled while the command already follows the app.
     const bool own = a.draft_count != 0;
     push_action(control_sync_command, own ? "Not synced" : "Synced",
                 own ? "This command has its own permissions. Sync it to use the app's again."
@@ -617,8 +549,7 @@ void project_command(Bank& bank) noexcept {
 }
 
 void project(Bank& bank) noexcept {
-    if (!apps())
-        return;
+    if (!apps()) return;
     switch (apps()->view) {
     case View::webhooks: project_webhooks(bank, false); break;
     case View::followed: project_webhooks(bank, true); break;
@@ -628,16 +559,13 @@ void project(Bank& bank) noexcept {
     }
 }
 
-// Behaviour ------------------------------------------------------------------
-
 void show(View view) noexcept {
     auto& a = *apps();
     a.view = view;
     edit_webhook(0);
     a.member_search_bytes = 0;
     owner->scene.content_offset = 0;
-    if (view == View::app || view == View::command)
-        a.permissions_failed = a.commands_failed = false;
+    if (view == View::app || view == View::command) a.permissions_failed = a.commands_failed = false;
     ensure_page_data();
 }
 // The app's page, or one of its commands (zero: the app's own permissions).
@@ -649,11 +577,9 @@ void show_permissions(u64 command) noexcept {
 void load() noexcept {
     if (!apps()) {
         owner->apps = static_cast<AppsState*>(pages_allocate(sizeof(AppsState)));
-        if (!apps())
-            return;
+        if (!apps()) return;
     }
     auto& a = *apps();
-    // Every visit reads the lists again.
     a.integrations_requested = a.webhooks_requested = a.permissions_requested = a.commands_requested = false;
     a.integrations_failed = a.webhooks_failed = a.permissions_failed = a.commands_failed = false;
     a.permissions_stale = a.commands_stale = false;
@@ -667,8 +593,7 @@ void load() noexcept {
 // Add Members: a name (or user ID) searched among the members this client has loaded; the Gateway is asked
 // for more when none match, as the composer's '@' asks. The page's forms open only once its state is made.
 bool member_form_saved(TextFormOwnerKey key, Utf8View entered) noexcept {
-    if (!form_valid(key) || !permission_view() || !can_edit_permissions())
-        return false;
+    if (!form_valid(key) || !permission_view() || !can_edit_permissions()) return false;
     auto& a = *apps();
     auto& p = *owner;
     // The typed text lives in the form, which closing releases: keep a copy.
@@ -686,8 +611,7 @@ bool member_form_saved(TextFormOwnerKey key, Utf8View entered) noexcept {
         open_popup(Menu::automation, p.guild_id, count, a.member_anchor, 320);
     } else if (text.bytes >= 17 && snowflake_parse(text, &user_id)) {
         // A user ID nobody has loaded yet is taken as it is; the service refuses one that isn't a member.
-        if (draft_find(user_id) == ~0u)
-            draft_set(user_id, guild_command_permission_user, false);
+        if (draft_find(user_id) == ~0u) draft_set(user_id, guild_command_permission_user, false);
     } else if (text.bytes) {
         a.member_search_bytes = utf8_copy_truncated(a.member_search, sizeof(a.member_search), text);
         if (const u64 channel = any_channel())
@@ -698,15 +622,13 @@ bool member_form_saved(TextFormOwnerKey key, Utf8View entered) noexcept {
 }
 void open_member_form(const UiRect& anchor) noexcept {
     apps()->member_anchor = anchor;
-    ApplicationTextFormRequest request{};
+    auto request = form_request(form_add_member, 0);
     // Usernames, display names and nicknames hold up to 32 characters; a user ID up to 20 digits.
     fill_form(request, "Add Members",
               "Search the server's members by username, display name or nickname, or enter a user ID.", "Member",
               "Search", 32, kGatewayGuildMemberQueryMaximumBytes);
     request.placeholder = utf8_literal("Username or user ID");
     request.single_line = true;
-    request.owner = form_key(form_add_member, 0);
-    request.valid = form_valid;
     request.save = member_form_saved;
     application_text_form_open(request);
 }
@@ -730,15 +652,13 @@ void copy_url(const GuildWebhook& hook) noexcept {
 }
 
 bool form_confirmed(TextFormOwnerKey key, Utf8View) noexcept {
-    if (!form_valid(key) || busy())
-        return false;
+    if (!form_valid(key) || busy()) return false;
     application_text_form_close(false, false);
     if (key.collection == form_webhook_delete && can_manage_webhooks() && webhook(key.item))
         send(Op_::webhook_delete, key.item);
     else if (key.collection == form_app_remove && can_manage_guild()) {
         for (u32 i = 0; i < apps()->integration_count; ++i)
-            if (apps()->integrations[i].id == key.item)
-                send(Op_::integration_delete, key.item);
+            if (apps()->integrations[i].id == key.item) send(Op_::integration_delete, key.item);
     }
     repaint();
     return true;
@@ -750,33 +670,27 @@ void open_role_menu(const UiRect& anchor) noexcept {
     const u32 total = guild_settings_sorted_roles(state(), p.guild_id, {roles, kGuildRoleMaximum});
     u32 count = 0;
     for (u32 i = 0; i < total && count < kPopupCapacity; ++i) {
-        if (roles[i]->id == p.guild_id || draft_find(roles[i]->id) != ~0u)
-            continue;
+        if (roles[i]->id == p.guild_id || draft_find(roles[i]->id) != ~0u) continue;
         popup_row(count, chat_state_store_role_name(state(), *roles[i]), count);
         p.menu_channel[count++] = roles[i]->id;
     }
-    if (!count)
-        return;
+    if (!count) return;
     apps()->menu = AppsState::Pending::menu_role;
     open_popup(Menu::automation, p.guild_id, count, anchor, 280);
 }
 
 void activate(const SettingsLayerActivation& activation) noexcept {
-    if (!apps())
-        return;
+    if (!apps()) return;
     auto& a = *apps();
     const u64 id = activation.value.target.control_id;
     const u32 choice = activation.value.selected_choice;
     if (id == control_back) {
         if (!guard_dirty()) {
-            if (a.view == View::command)
-                show_permissions(0);
-            else
-                show(View::overview);
+            if (a.view == View::command) show_permissions(0);
+            else show(View::overview);
         }
     } else if (id == control_webhooks_card) {
-        if (count_webhooks(false))
-            show(View::webhooks);
+        if (count_webhooks(false)) show(View::webhooks);
         else if (const u64 channel = first_webhook_channel(); channel && !busy()) {
             a.view = View::webhooks;
             send(Op_::webhook_create, channel);
@@ -792,13 +706,11 @@ void activate(const SettingsLayerActivation& activation) noexcept {
         a.app_id = a.integrations[id - kRowBase].application_id;
         show_permissions(0);
     } else if (a.view == View::app && id >= kCommandRowBase && id < kCommandRowBase + a.command_count) {
-        if (!guard_dirty())
-            show_permissions(a.commands[id - kCommandRowBase].id);
+        if (!guard_dirty()) show_permissions(a.commands[id - kCommandRowBase].id);
     } else if ((a.view == View::webhooks || a.view == View::followed) && id >= kRowBase &&
                id < kRowBase + a.webhook_count) {
         const u64 hook = a.webhooks[id - kRowBase].id;
-        if (!guard_dirty())
-            edit_webhook(a.editing == hook ? 0 : hook);
+        if (!guard_dirty()) edit_webhook(a.editing == hook ? 0 : hook);
     } else if (id == control_avatar && can_manage_webhooks()) {
         open_avatar_pick();
     } else if (id == control_avatar_remove && can_manage_webhooks()) {
@@ -812,10 +724,8 @@ void activate(const SettingsLayerActivation& activation) noexcept {
         return;
     } else if (id == control_webhook_actions) {
         const GuildWebhook* hook = webhook(a.editing);
-        if (!hook)
-            return;
-        if (!followed(*hook) && choice == 0)
-            copy_url(*hook);
+        if (!hook) return;
+        if (!followed(*hook) && choice == 0) copy_url(*hook);
         else if (can_manage_webhooks() && !busy()) {
             Bank bank{owner->popup_text, sizeof(owner->popup_text), 0};
             bank.add(followed(*hook) ? utf8_literal("Unfollow ") : utf8_literal("Delete "));
@@ -824,21 +734,18 @@ void activate(const SettingsLayerActivation& activation) noexcept {
                               followed(*hook) ? utf8_literal("Are you sure you want to unfollow this channel? You can "
                                                              "refollow it in the future by visiting the server it's "
                                                              "from.")
-                                              : utf8_literal("Are you sure you want to delete this webhook? This action "
-                                                             "cannot be undone."),
+                                              : utf8_literal("Delete this webhook? You cannot undo this."),
                               followed(*hook) ? utf8_literal("Unfollow") : utf8_literal("Delete"), form_confirmed);
         }
         return;
     } else if (id == control_remove_app && can_manage_guild() && !busy()) {
         const GuildIntegration* in = integration_of(a.app_id);
-        if (!in || !in->id)
-            return;
+        if (!in || !in->id) return;
         Bank bank{owner->popup_text, sizeof(owner->popup_text), 0};
         bank.add("Remove ");
         bank.add({in->name, in->name_bytes});
         open_confirmation(form_app_remove, in->id, bank.since(0),
-                          utf8_literal("Removing this integration will remove any apps (including bots and webhooks) on "
-                                       "this page from your server. This action cannot be undone."),
+                          utf8_literal("This removes every app, bot and webhook on this page from your server. You cannot undo this."),
                           utf8_literal("Remove App"), form_confirmed);
         return;
     } else if (!can_edit_permissions() || !permission_view() || !permissions_ready()) {
@@ -864,31 +771,25 @@ void activate(const SettingsLayerActivation& activation) noexcept {
         return;
     } else if (id >= kRowBase && id < kRowBase + a.draft_count) {
         const u32 at = static_cast<u32>(id - kRowBase);
-        if (choice == 0)
-            a.draft[at].permission = !a.draft[at].permission;
+        if (choice == 0) a.draft[at].permission = !a.draft[at].permission;
         else {
             sorted_erase_gap(a.draft, a.draft_count, at);
             --a.draft_count;
         }
-    } else
-        return;
+    } else return;
     repaint();
 }
 
 // The page's popups open only once its state is made.
 void choose(Menu menu, u32 index) noexcept {
-    if (menu != Menu::automation)
-        return;
+    if (menu != Menu::automation) return;
     auto& a = *apps();
     const auto pending = a.menu;
     a.menu = AppsState::Pending::none;
     const u64 id = owner->menu_channel[index];
-    if (!id)
-        return;
-    if (pending == AppsState::Pending::menu_channel)
-        a.channel = id;
-    else if (pending == AppsState::Pending::menu_role)
-        draft_set(id, guild_command_permission_role, false);
+    if (!id) return;
+    if (pending == AppsState::Pending::menu_channel) a.channel = id;
+    else if (pending == AppsState::Pending::menu_role) draft_set(id, guild_command_permission_role, false);
     else if (pending == AppsState::Pending::menu_permission_channel && draft_find(id) == ~0u)
         draft_set(id, guild_command_permission_channel, false);
     else if (pending == AppsState::Pending::menu_member && draft_find(id) == ~0u)
@@ -896,13 +797,10 @@ void choose(Menu menu, u32 index) noexcept {
     repaint();
 }
 
-bool dirty() noexcept {
-    return apps() && (webhook_dirty() || permissions_dirty());
-}
+bool dirty() noexcept { return apps() && (webhook_dirty() || permissions_dirty()); }
 
 const char* invalid() noexcept {
-    if (!apps() || !webhook_dirty())
-        return nullptr;
+    if (!apps() || !webhook_dirty()) return nullptr;
     const auto name = editor_text(editor_name);
     const auto valid = utf8_validate(name);
     if (!valid.codepoints || valid.codepoints > kGuildWebhookNameCodepoints)
@@ -922,14 +820,12 @@ Op next_save() noexcept {
     } else if (permissions_dirty()) {
         a.op = Op_::command_permissions_update;
         a.target = a.app_id;
-    } else
-        return Op::none;
+    } else return Op::none;
     return Op::apps;
 }
 
 bool ensure_data() noexcept {
-    if (!apps())
-        return false;
+    if (!apps()) return false;
     auto& a = *apps();
     if (can_manage_guild() && !a.integrations_requested) {
         a.integrations_requested = true;
@@ -941,8 +837,7 @@ bool ensure_data() noexcept {
         send(Op_::webhook_list, 0);
         return true;
     }
-    if (!permission_view() || !integration_of(a.app_id))
-        return false;
+    if (!permission_view() || !integration_of(a.app_id)) return false;
     if ((!permissions_ready() || a.permissions_stale) && !a.permissions_requested && !a.permissions_failed) {
         a.permissions_requested = true;
         send(Op_::command_permissions_list, a.app_id);
@@ -957,21 +852,16 @@ bool ensure_data() noexcept {
 }
 
 void notice() noexcept {
-    if (!apps() || busy() || !connected())
-        return;
+    if (!apps() || busy() || !connected()) return;
     auto& a = *apps();
-    if (a.integrations_failed)
-        a.integrations_requested = a.integrations_failed = false;
-    if (a.webhooks_failed)
-        a.webhooks_requested = a.webhooks_failed = false;
-    if (a.permissions_failed)
-        a.permissions_requested = a.permissions_failed = false;
-    if (a.commands_failed)
-        a.commands_requested = a.commands_failed = false;
+    if (a.integrations_failed) a.integrations_requested = a.integrations_failed = false;
+    if (a.webhooks_failed) a.webhooks_requested = a.webhooks_failed = false;
+    if (a.permissions_failed) a.permissions_requested = a.permissions_failed = false;
+    if (a.commands_failed) a.commands_requested = a.commands_failed = false;
     ensure_page_data();
 }
 
-} // namespace
+}
 
 const PageOps kIntegrationsPage{load,   project, activate,    choose, dirty,  can_save, next_save,
                                 nullptr, ensure_data, notice, invalid, nullptr};
@@ -996,8 +886,7 @@ bool apps_request(GuildAutomationRequest* request) noexcept {
         break;
     case Op_::webhook_update: {
         const GuildWebhook* hook = webhook(a.editing);
-        if (!hook || a.target != a.editing)
-            return false;
+        if (!hook || a.target != a.editing) return false;
         a.write = {editor_text(editor_name), {}, a.channel, a.avatar_clear};
         release_uri(&a.avatar_uri, &a.avatar_uri_bytes);
         if (avatar_picked()) {
@@ -1046,18 +935,14 @@ void apps_response(const RestClientResponse& response, const Utf8View& body) noe
                                                                 &a.integration_count)
                                           .ok();
         a.integrations_failed = !a.integrations_loaded;
-        if (ok && a.integrations_failed)
-            p.status = utf8_literal("The app list couldn't be read.");
+        if (ok && a.integrations_failed) p.status = utf8_literal("The app list couldn't be read.");
         break;
     case Op_::webhook_list:
         a.webhooks_loaded =
             ok && guild_webhooks_decode(body, scratch, {a.webhooks, kWebhookCapacity}, &a.webhook_count).ok();
         a.webhooks_failed = !a.webhooks_loaded;
-        if (ok && a.webhooks_failed)
-            p.status = utf8_literal("The webhook list couldn't be read.");
-        // A webhook removed elsewhere ends its edit.
-        if (a.webhooks_loaded && a.editing && !webhook(a.editing))
-            edit_webhook(0);
+        if (ok && a.webhooks_failed) p.status = utf8_literal("The webhook list couldn't be read.");
+        if (a.webhooks_loaded && a.editing && !webhook(a.editing)) edit_webhook(0);
         break;
     case Op_::command_permissions_list: {
         // The list holds the app's own entry and each command's: the app's, then the target's when it is a
@@ -1071,8 +956,7 @@ void apps_response(const RestClientResponse& response, const Utf8View& body) noe
                               guild_command_permissions_decode(body, scratch, a.sent_command, &own).ok());
         a.permissions_stale = a.permissions_requested = false;
         a.permissions_failed = !decoded && response.status_code != 404;
-        if (a.permissions_failed)
-            break;
+        if (a.permissions_failed) break;
         a.app_permission_count = decoded ? app.count : 0;
         if (!a.sent_command)
             copy_bytes(a.permissions, a.app_permissions, sizeof(GuildCommandPermission) * a.app_permission_count);
@@ -1095,14 +979,11 @@ void apps_response(const RestClientResponse& response, const Utf8View& body) noe
                                         .ok();
         if (a.commands_failed) {
             a.command_count = 0;
-            if (ok)
-                p.status = utf8_literal("The command list couldn't be read.");
-        } else
-            a.commands_app = a.sent_target;
+            if (ok) p.status = utf8_literal("The command list couldn't be read.");
+        } else a.commands_app = a.sent_target;
         break;
     case Op_::command_permissions_update:
         if (ok) {
-            // The saved overwrites are the draft.
             copy_bytes(a.permissions, a.draft, sizeof(GuildCommandPermission) * a.draft_count);
             a.permission_count = a.draft_count;
             if (!a.sent_command) {
@@ -1110,8 +991,7 @@ void apps_response(const RestClientResponse& response, const Utf8View& body) noe
                 a.app_permission_count = a.draft_count;
             }
             for (u32 i = 0; i < a.command_count; ++i)
-                if (a.commands[i].id == a.sent_command)
-                    a.commands[i].overridden = a.draft_count != 0;
+                if (a.commands[i].id == a.sent_command) a.commands[i].overridden = a.draft_count != 0;
         }
         a.permissions_app = a.sent_target;
         a.permissions_command = a.sent_command;
@@ -1121,7 +1001,7 @@ void apps_response(const RestClientResponse& response, const Utf8View& body) noe
         GuildWebhook hook{};
         if (!ok) {
             if (guild_asset_error_code(body, scratch) == 30'007)
-                p.status = utf8_literal("You have reached the maximum number of webhooks.");
+                p.status = utf8_literal("This channel cannot have more webhooks.");
             break;
         }
         if (!guild_webhook_decode(body, scratch, &hook).ok()) {
@@ -1129,8 +1009,7 @@ void apps_response(const RestClientResponse& response, const Utf8View& body) noe
             break;
         }
         GuildWebhook* slot = webhook(hook.id);
-        if (!slot && a.webhook_count < kWebhookCapacity)
-            slot = &a.webhooks[a.webhook_count++];
+        if (!slot && a.webhook_count < kWebhookCapacity) slot = &a.webhooks[a.webhook_count++];
         if (slot) {
             // An update's reply carries no token; the one from the list stays.
             if (!hook.token_bytes && slot->id == hook.id) {
@@ -1139,8 +1018,7 @@ void apps_response(const RestClientResponse& response, const Utf8View& body) noe
             }
             copy_value(slot, hook);
         }
-        if (a.sent == Op_::webhook_update)
-            release_picked(&p.upload);
+        if (a.sent == Op_::webhook_update) release_picked(&p.upload);
         edit_webhook(hook.id);
         break;
     }
@@ -1156,7 +1034,6 @@ void apps_response(const RestClientResponse& response, const Utf8View& body) noe
         break;
     case Op_::integration_delete:
         if (ok) {
-            // Its bot, webhooks and commands go with it.
             a.view = View::overview;
             a.integrations_requested = a.webhooks_requested = false;
         }
@@ -1170,8 +1047,7 @@ void apps_response(const RestClientResponse& response, const Utf8View& body) noe
 
 // The one caller (application_guild_settings_release) has an owner.
 void apps_release() noexcept {
-    if (!apps())
-        return;
+    if (!apps()) return;
     release_uri(&apps()->avatar_uri, &apps()->avatar_uri_bytes);
     secure_clear_bytes(apps()->webhooks, sizeof(apps()->webhooks));
     pages_release(apps());
@@ -1187,12 +1063,10 @@ void apps_gateway(const GatewayClientEvent& event, const Utf8View& body) noexcep
     // What was read is read again; what has not been read yet is read when the page shows it.
     switch (event.dispatch_kind) {
     case GatewayClientDispatchKind::webhooks_update:
-        if (a.webhooks_loaded)
-            a.webhooks_requested = false;
+        if (a.webhooks_loaded) a.webhooks_requested = false;
         break;
     case GatewayClientDispatchKind::integrations_update:
-        if (a.integrations_loaded)
-            a.integrations_requested = false;
+        if (a.integrations_loaded) a.integrations_requested = false;
         break;
     default:
         // APPLICATION_COMMAND_PERMISSIONS_UPDATE: one app's or one command's overwrites changed.
@@ -1202,8 +1076,7 @@ void apps_gateway(const GatewayClientEvent& event, const Utf8View& body) noexcep
         }
         break;
     }
-    if (owner->page == Page::integrations && owner->scene.active)
-        ensure_page_data();
+    if (owner->page == Page::integrations && owner->scene.active) ensure_page_data();
 }
 
 void open_app_directory() noexcept {
@@ -1211,4 +1084,4 @@ void open_app_directory() noexcept {
     application_link_open(utf8_literal("https://discord.com/discovery/applications"), true);
 }
 
-} // namespace maicord::app_detail::server_settings
+}

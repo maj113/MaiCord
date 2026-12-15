@@ -25,6 +25,16 @@ bool application_guild_lifecycle_open_privacy(u64 guild_id) noexcept;
 // Queues PATCH /guilds/{id}/channels; false while another move is unsent or
 // in flight.
 bool application_guild_lifecycle_reorder_channels(u64 guild_id, ConstSlice<GuildAdminPosition> positions) noexcept;
+#if defined(MAICORD_TOUCH_SHELL)
+// Wears the server's tag (PUT /users/@me/clan {"identity_guild_id":g,"identity_enabled":true}, the phone's tag sheets);
+// the account's USER_UPDATE then shows it. False while another adoption is queued or in flight.
+bool application_guild_lifecycle_adopt_tag(u64 guild_id) noexcept;
+// An adoption of the server's tag is queued or in flight.
+bool application_guild_lifecycle_adopting(u64 guild_id) noexcept;
+// The touch invite page's Link Settings go back to the invite page in place (as a channel's permissions go back to its
+// Channel Settings). True when they show (and, with `go`, went back); false for back to close the page.
+bool application_guild_lifecycle_touch_back(bool go) noexcept;
+#endif
 // Frame time: hands a joined invite to the invite dialog and opens a newly
 // created server once its GUILD_CREATE arrives.
 void application_guild_lifecycle_frame() noexcept;
@@ -41,4 +51,4 @@ u64 application_guild_lifecycle_next_wake() noexcept;
 u64 application_guild_lifecycle_caret_wake() noexcept;
 struct SettingsLayer;
 SettingsLayer* application_guild_lifecycle_settings_layer() noexcept;
-} // namespace maicord::app_detail
+}

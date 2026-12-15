@@ -61,16 +61,13 @@ constexpr char kAuditVerbs[] =
     "updated an AutoMod rule\0"
     "deleted an AutoMod rule\0"
     "had a message blocked by AutoMod\0";
-// Filter choices after "All actions": common moderation and setup changes.
 constexpr u16 kAuditFilters[]{1, 10, 11, 12, 14, 20, 22, 23, 24, 25, 30, 31, 32, 40, 42, 72};
 AuditAction audit_action(u16 type) noexcept {
     const char* verb = kAuditVerbs;
     for (u32 i = 0; i < kAuditActionCount; ++i) {
         u32 bytes = 0;
-        while (verb[bytes])
-            ++bytes;
-        if (kAuditTypes[i] == type)
-            return {{verb, bytes}, kAuditTargets[i]};
+        while (verb[bytes]) ++bytes;
+        if (kAuditTypes[i] == type) return {{verb, bytes}, kAuditTargets[i]};
         verb += bytes + 1;
     }
     return {};

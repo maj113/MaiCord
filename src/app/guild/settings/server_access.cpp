@@ -25,17 +25,15 @@ bool community_lane(AccessStep step) noexcept {
     }
 }
 
-} // namespace
+}
 
 // Its callers are the pages and their requests, so the owner exists.
 ServerAccessState* server_access_state() noexcept {
     auto*& s = owner->server_access;
     if (!s)
         s = static_cast<ServerAccessState*>(commit_pages(sizeof(ServerAccessState))); // zeroed pages
-    else if (s->lifetime != owner->lifetime)
-        reset_value(s);
-    if (s)
-        s->lifetime = owner->lifetime;
+    else if (s->lifetime != owner->lifetime) reset_value(s);
+    if (s) s->lifetime = owner->lifetime;
     return s;
 }
 
@@ -50,8 +48,7 @@ void server_access_queue(AccessStep step) noexcept {
 bool server_access_request(GuildAdminRequest* admin, GuildSettingsPatch* patch, RolePatch* role,
                            GuildCommunityRequest* community, bool* lane) noexcept {
     auto* s = owner->server_access;
-    if (s->lifetime != owner->lifetime || s->step == AccessStep::none)
-        return false;
+    if (s->lifetime != owner->lifetime || s->step == AccessStep::none) return false;
     const AccessStep step = s->step;
     *lane = community_lane(step);
     community->guild_id = owner->guild_id;
@@ -87,16 +84,12 @@ bool server_access_reading() noexcept {
 
 void server_access_response(const RestClientResponse& response, const Utf8View& body) noexcept {
     auto* s = owner->server_access;
-    if (s->lifetime != owner->lifetime)
-        return;
+    if (s->lifetime != owner->lifetime) return;
     const AccessStep step = s->step;
     s->step = AccessStep::none;
-    if (step >= AccessStep::templates_get)
-        template_response(step, response, body);
-    else if (step >= AccessStep::everyone_role)
-        community_response(step, response);
-    else if (step != AccessStep::none)
-        access_response(step, response, body);
+    if (step >= AccessStep::templates_get) template_response(step, response, body);
+    else if (step >= AccessStep::everyone_role) community_response(step, response);
+    else if (step != AccessStep::none) access_response(step, response, body);
 }
 
 void server_access_release() noexcept {
@@ -122,8 +115,7 @@ void access_open_locales(Utf8View current, const UiRect& anchor) noexcept {
 }
 
 Utf8View access_channel_label(Bank& bank, u64 channel_id) noexcept {
-    if (channel_id == kGuildCommunityNewChannel)
-        return utf8_literal("Create one for me");
+    if (channel_id == kGuildCommunityNewChannel) return utf8_literal("Create one for me");
     return channel_label(bank, channel_id, utf8_literal("None"));
 }
 
@@ -141,8 +133,7 @@ Utf8View access_guild_description() noexcept {
 
 bool access_feature_names(ConstSlice<u8>* names, u16* count) noexcept {
     const auto* record = guild_details();
-    if (!record || !record->feature_names_kept || !(record->known & guild_detail_features))
-        return false;
+    if (!record || !record->feature_names_kept || !(record->known & guild_detail_features)) return false;
     *names = guild_detail_store_feature_names(details(), *record);
     *count = record->feature_count;
     return true;
@@ -165,4 +156,4 @@ void access_choose_locale(GuildCommunityOverview* overview, u32 index) noexcept 
     overview->locale_bytes = static_cast<u8>(code.bytes);
 }
 
-} // namespace maicord::app_detail::server_settings
+}

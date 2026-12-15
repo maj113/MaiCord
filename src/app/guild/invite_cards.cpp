@@ -31,12 +31,10 @@ Owner* owner{};
 
 bool visible_invites(bool touch, u64 now_ms) noexcept {
     auto& scene = g_app.message_scene;
-    if (!scene.active || !g_app.account_ui)
-        return false;
+    if (!scene.active || !g_app.account_ui) return false;
     const u32 reset_generation = g_app.message_view.timeline.reset_generation;
     if (scene.invite_scan_reset_generation != reset_generation) {
-        for (u32 i = 0; i < scene.count; ++i)
-            scene.rows[i].invite_scan_negative = false;
+        for (u32 i = 0; i < scene.count; ++i) scene.rows[i].invite_scan_negative = false;
         scene.invite_scan_reset_generation = reset_generation;
     }
     bool found = false;
@@ -52,29 +50,25 @@ bool visible_invites(bool touch, u64 now_ms) noexcept {
         // also match the ID and revision before it can reuse a negative result.
         const bool current = row.message_id == record->id && row.message_revision == record->revision &&
                              record->revision != ~u32{0};
-        if (current && row.invite_scan_negative)
-            continue;
+        if (current && row.invite_scan_negative) continue;
         InviteLink links[kMessageInviteCardMaximum];
         const u32 count = message_markdown_find_invites(message_store_content(g_app.message_view.store, row.message),
                                                         {links, kMessageInviteCardMaximum});
         row.invite_scan_negative = current && count == 0;
         found = found || count != 0;
         for (u32 l = 0; touch && l < count; ++l) {
-            // Event links read the scheduled events store; unknown ones are fetched.
             if (invite_link_event(links[l]))
                 application_guild_community_want_event(links[l].event_guild_id, links[l].event_id);
-            else
-                invite_card_cache_touch(&owner->cache, {links[l].code, links[l].code_bytes}, now_ms);
+            else invite_card_cache_touch(&owner->cache, {links[l].code, links[l].code_bytes}, now_ms);
         }
     }
     return found;
 }
 
-} // namespace
+}
 
 void application_invite_cards_synchronize(u64 now_ms) noexcept {
-    if (!g_app.account_ui || !g_app.message_scene.active)
-        return;
+    if (!g_app.account_ui || !g_app.message_scene.active) return;
     if (owner && owner->account_scope != application_account_scope()) {
         // A different account never sees another account's resolutions.
         invite_card_cache_clear(&owner->cache);
@@ -82,11 +76,8 @@ void application_invite_cards_synchronize(u64 now_ms) noexcept {
         owner->request_id = 0;
     }
     if (!owner) {
-        // Allocated on the first invite link on screen.
-        if (!visible_invites(false, now_ms))
-            return;
-        if (!owner_ensure(owner))
-            return;
+        if (!visible_invites(false, now_ms)) return;
+        if (!owner_ensure(owner)) return;
         owner->account_scope = application_account_scope();
     }
     if (g_app.message_scene.invite_cards != &owner->cache)
@@ -116,13 +107,11 @@ void application_invite_cards_synchronize(u64 now_ms) noexcept {
 }
 
 bool application_invite_card_click(u64 message_id, UiWidgetHandle widget, float x, float y) noexcept {
-    if (!owner || !g_app.account_ui)
-        return false;
+    if (!owner || !g_app.account_ui) return false;
     const auto& scene = g_app.message_scene;
     for (u32 r = 0; r < scene.count; ++r) {
         const auto& row = scene.rows[r];
-        if (row.message_id != message_id)
-            continue;
+        if (row.message_id != message_id) continue;
         const auto* record = message_store_resolve(g_app.message_view.store, row.message);
         InviteLink links[kMessageInviteCardMaximum];
         const u32 count = record ? message_scene_invite_codes(scene, *record, {links, kMessageInviteCardMaximum}) : 0;
@@ -131,11 +120,9 @@ bool application_invite_card_click(u64 message_id, UiWidgetHandle widget, float 
             if (!item.generation || item.slot != widget.slot || item.generation != widget.generation)
                 continue;
             const auto* node = message_scene_rich_item_layout_node(scene, row, MessageSceneRichItemKind::invite, i);
-            if (!node)
-                return true;
+            if (!node) return true;
             const auto geometry = message_invite_card_geometry(node->rectangle);
             if (invite_link_event(links[i])) {
-                // The whole event card opens the event.
                 application_guild_community_open_event(links[i].event_guild_id, links[i].event_id);
                 return true;
             }
@@ -143,10 +130,8 @@ bool application_invite_card_click(u64 message_id, UiWidgetHandle widget, float 
                 return true; // the card body is inert, like the official client's
             const Utf8View code{links[i].code, links[i].code_bytes};
             const auto* entry = invite_card_cache_find(owner->cache, code);
-            if (!entry || !entry->invite.guild_id)
-                return true;
-            if (entry->joined)
-                return select_content_guild(entry->invite.guild_id);
+            if (!entry || !entry->invite.guild_id) return true;
+            if (entry->joined) return select_content_guild(entry->invite.guild_id);
             application_guild_invite_open(code);
             return true;
         }
@@ -160,8 +145,7 @@ bool application_invite_cards_pending(u64 now_ms) noexcept {
 }
 
 bool application_invite_cards_submit(u64 request_id, u64 now_ms) noexcept {
-    if (!application_invite_cards_pending(now_ms))
-        return false;
+    if (!application_invite_cards_pending(now_ms)) return false;
     const InviteCardEntry* entry = invite_card_cache_next(owner->cache);
     GuildInviteRequest request{};
     copy_bytes(request.code, entry->code, entry->code_bytes);
@@ -184,8 +168,7 @@ bool application_invite_cards_submit(u64 request_id, u64 now_ms) noexcept {
 }
 
 bool application_invite_cards_response(const RestClientResponse& response, Utf8View body) noexcept {
-    if (!owner || !owner->request_id || response.request_id != owner->request_id)
-        return true;
+    if (!owner || !owner->request_id || response.request_id != owner->request_id) return true;
     owner->request_id = 0;
     GuildInvite decoded{};
     // The owner lives only inside an account UI. The decode ends before this function returns.
@@ -203,17 +186,15 @@ bool application_invite_cards_response(const RestClientResponse& response, Utf8V
 }
 
 u64 application_invite_cards_next_wake() noexcept {
-    if (!owner || owner->request_id || !invite_card_cache_next(owner->cache))
-        return 0;
+    if (!owner || owner->request_id || !invite_card_cache_next(owner->cache)) return 0;
     return maximum<u64>(1, owner->retry_at_ms);
 }
 
 void application_invite_cards_release() noexcept {
-    if (!owner)
-        return;
+    if (!owner) return;
     message_scene_bind_invite_cards(&g_app.message_scene, nullptr);
     pages_release(owner);
     owner = nullptr;
 }
 
-} // namespace maicord::app_detail
+}

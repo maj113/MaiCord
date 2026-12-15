@@ -89,6 +89,13 @@ bool member_list_channel_memory_subscribe(MemberListChannelMemory* memory, u64 g
                                           bool list_lost, GatewayGuildSubscription* frame) noexcept;
 void member_list_channel_memory_connection(MemberListChannelMemory* memory, bool fresh,
                                            u64 shown_guild_id) noexcept;
+#if defined(MAICORD_ACCOUNT_IMAGE)
+// The list the background parks (GatewayParkedList): the remembered channels of `guild_id` whose member list is
+// `list_id`, a list of `rows` rows, and the first 100-row block at or past twice its rows. False, and nothing parked,
+// when the list is unknown (no rows) or no remembered channel shows it: those channels keep their ranges.
+bool member_list_channel_memory_park(const MemberListChannelMemory& memory, const ChatStateStore& state, u64 guild_id,
+                                     u64 list_id, u32 rows, GatewayParkedList* parked) noexcept;
+#endif
 
 // Ordinary thread membership is a whole-snapshot interest, not a positional
 // guild list. Keep the current subscription until an explicit replacement/clear
@@ -123,4 +130,4 @@ void thread_member_list_subscription_refresh(ThreadMemberListSubscriptionRetry* 
     u64 now_ms) noexcept;
 void thread_member_list_subscription_complete(ThreadMemberListSubscriptionRetry* retry) noexcept;
 
-} // namespace maicord
+}

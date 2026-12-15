@@ -49,14 +49,19 @@ enum class Page : u8 {
     automod,
     community,
     guild_template,
+#if defined(MAICORD_TOUCH_SHELL)
+    channels,
+#endif
     count
 };
 constexpr u32 kPageCount = static_cast<u32>(Page::count) - 1;
 static_assert(kPageCount == kGuildSettingsPageCount);
-constexpr UiPageKey page_key(Page page) noexcept {
-    return {kPageOwner, static_cast<u64>(page)};
-}
+constexpr UiPageKey page_key(Page page) noexcept { return {kPageOwner, static_cast<u64>(page)}; }
 constexpr u32 kControlCapacity = 2'400;
+#if defined(MAICORD_TOUCH_SHELL)
+// Channels' rows: a server holds at most 500 channels.
+constexpr u32 kGuildChannelRowCapacity = 512;
+#endif
 constexpr u32 kRowCapacity = 2'000;
 // Rows that carry chips: a role per row on the roles page, one member page of rows (page_rows) on the members page.
 constexpr u32 kChipRows = kGuildRoleMaximum;
@@ -77,11 +82,13 @@ constexpr u32 kAuditCapacity = 400;
 constexpr u32 kAuditPage = 50;
 constexpr u32 kAuditUsers = 400;
 constexpr u32 kStickerCapacity = 120;
-// The edited features list of an Engagement save.
 constexpr u32 kFeatureNameBytes = 16 * 1024;
 constexpr u64 kDeleteServerAction = 0x44454C5345525645ull;
-// The App Directory sidebar link (open_app_directory).
 constexpr u64 kAppDirectoryAction = 0x4150504449524543ull;
+#if defined(MAICORD_TOUCH_SHELL)
+// The touch list's banner (the server's icon and name): picks a new icon on Overview, as Discord mobile's header does.
+constexpr u64 kServerIconAction = 0x5345525649434F4Eull;
+#endif
 constexpr u32 kMenuChoiceBase = 1'000;
 
 // Inline editors: server or role name, list search, the
@@ -95,9 +102,7 @@ enum Editor : u32 {
     editor_words,
     editor_patterns,
     editor_allowed,
-    // Server Tag: the tag text.
     editor_tag,
-    // Server Profile: the five trait labels (editor_trait + slot) and the game search.
     editor_trait,
     editor_trait_last = editor_trait + kGuildAdminProfileTraits - 1,
     editor_game_search,
@@ -173,8 +178,6 @@ enum Control : u64 {
     control_bulk,
     // System message toggles: this base plus the suppress bit's index.
     control_message = 64,
-    // Roles: the editor's tabs, Clear permissions, View Server as Role and
-    // the @everyone card.
     control_role_tabs = 80,
     control_clear,
     control_view_as,
@@ -203,6 +206,13 @@ enum Control : u64 {
     control_tag_adopt,
     control_tag_preview_category,
     control_tag_preview,
+#if defined(MAICORD_TOUCH_SHELL)
+    control_inactive_category,
+    control_boost_category,
+    control_description_help,
+    control_delete_server,
+    control_channels_help,
+#endif
     // Access, Community and Server Template: their own fixed rows from here (server_access.hpp).
     control_server_access = 800,
     // Server Profile: its fixed rows (900-999); game tiles use their application id as control id.
@@ -246,18 +256,13 @@ enum class Op : u8 {
     safety_update,
     mfa,
     guild_delete,
-    // The Integrations and AutoMod pages' requests (apps_request, automod_request).
     apps,
     automod,
-    // The Access, Community and Server Template pages' requests (server_access_request).
     server_access,
-    // Server Tag: the tag fields of the profile, and adopting the tag.
     tag_update,
     tag_adopt,
-    // Server Profile: the server's most played games (the "Your Members Play" suggestions).
     top_games,
 };
-// Image picks waiting for the file dialog.
 enum class Pick : u8 {
     none,
     icon,
@@ -294,11 +299,8 @@ enum class Menu : u8 {
     member_roles,
     signals,
     sort,
-    // The Integrations and AutoMod pages' menus (their own kinds).
     automation,
-    // The Access and Community pages' menus (their own kinds).
     server_access,
-    // Server Profile: a trait's emoji picker.
     trait_emoji,
 };
 enum ExpressionAction : u32 {
@@ -306,12 +308,10 @@ enum ExpressionAction : u32 {
     expression_tags,
     expression_description,
     expression_delete,
-    // Soundboard sounds.
     expression_preview,
     expression_emoji,
     expression_volume,
 };
-// Text form kinds (TextFormOwnerKey::collection).
 enum FormKind : u64 {
     form_role_delete = 1,
     form_unban,
@@ -360,6 +360,15 @@ struct Settings : SettingsModal {
     UiSettingsPageContent content[kPageCount];
     UiSettingsNavEntry nav[40];
     u32 nav_count, nav_revision;
+#if defined(MAICORD_TOUCH_SHELL)
+    // The list was built as Discord mobile's (touch_settings).
+    bool nav_touch;
+    // Channels: the server's categories and channels in the channel list's order (its rows), and the order's
+    // signature (positions and parents) the page last showed.
+    u64 channel_rows[kGuildChannelRowCapacity];
+    u32 channel_row_count;
+    u64 channel_signature;
+#endif
     // The rows of a full page go to the spare last slot, which control_count never takes in.
     UiSettingsControl controls[kControlCapacity + 1];
     UiSettingsControlPresentation presentation[kControlCapacity + 1];
@@ -389,9 +398,6 @@ struct Settings : SettingsModal {
     Picked custom_banner;
     u8* custom_banner_uri;
     u32 custom_banner_uri_bytes;
-    // Server Profile: the trait labels and game search as typed, the server's most played games (the "Your
-    // Members Play" tiles; top-games, read once a visit), the trait an emoji pick goes to, the covers of the
-    // game tiles on screen, and the live preview card with its game icons and banner.
     char trait_text[kGuildAdminProfileTraits][kGuildAdminProfileTraitBytes];
     char game_search_text[kGuildAdminGameQueryCodepoints * 4];
     GuildAdminGameActivity top_games[kGuildAdminProfileGameMaximum];
@@ -399,7 +405,6 @@ struct Settings : SettingsModal {
     bool top_games_requested, top_games_failed;
     GameImageMedia covers[kGuildAdminProfileGames + kGuildAdminProfileGameMaximum];
     GameImageMedia preview_games[kUiGuildCardGames];
-    // The custom banner on the card and on the Banner row's upload tile.
     UiGuildImageMedia preview_banner, banner_tile;
     UiGuildCardScene preview;
     float preview_height;
@@ -423,7 +428,6 @@ struct Settings : SettingsModal {
     GuildEngagementDraft engagement_base, engagement_draft;
     bool engagement_conflict, engagement_guild_sent;
     bool widget_requested, widget_loaded, widget_failed;
-    // The server profile read of the current page visit.
     bool profile_requested;
     // Server Tag: the draft over the profile's tag fields, whether the
     // custom colour rows and the locked badges show, and whether the tag
@@ -443,7 +447,6 @@ struct Settings : SettingsModal {
     Utf8View tag_unlocked_names[kGuildTagBadgeCount], tag_locked_names[kGuildTagBadgeCount],
         tag_palette_names[kGuildTagPaletteCount + 2];
     u64 engagement_echo_until;
-    // Roles.
     u64 order[kGuildRoleMaximum];
     u32 order_count;
     bool order_dirty;
@@ -451,7 +454,6 @@ struct Settings : SettingsModal {
     // clean draft that may differ from the store (a reorder reply) clears it.
     bool order_current;
     u32 order_mutations;
-    // The reorder request's roles and rows, built as the save is sent.
     const RoleRecord* order_rows[kGuildRoleMaximum];
     GuildAdminPosition positions[kGuildRoleMaximum];
     u32 counts;
@@ -485,11 +487,9 @@ struct Settings : SettingsModal {
     u64 selected[kGuildBulkBanMaximumUsers];
     u32 selected_count;
     const GuildSearchMember* page_rows[100];
-    // The last bulk ban's outcome, shown above the list.
     Utf8View bulk_notice;
     bool bulk_failed;
     u32 page_row_count;
-    // Members and bans.
     u64 row_ids[kRowCapacity];
     u32 row_count;
     u64 menu_user;
@@ -497,12 +497,10 @@ struct Settings : SettingsModal {
     u64 menu_channel[kPopupCapacity];
     GuildBanStore bans;
     bool bans_requested, bans_failed;
-    // The last server-side ban search: its text and the bans it found.
     GuildAdminBan ban_search[kGuildBanSearchLimit];
     u32 ban_search_count;
     char ban_search_text[kSearchBytes];
     u32 ban_search_bytes;
-    // Invites and audit log.
     GuildAdminInvite invites[kInviteCapacity];
     u32 invite_count;
     bool invites_requested, invites_loaded, invites_failed;
@@ -514,7 +512,6 @@ struct Settings : SettingsModal {
     bool audit_requested, audit_complete, audit_filter_action_set, audit_failed;
     GuildAdminAuditEntry audit_page[kAuditPage];
     GuildAdminUser audit_page_users[kAuditPage * 2];
-    // Picked images and the dialog that picks them.
     Picked icon, banner, role_icon, upload;
     NativeFilePicker picker;
     Pick pick;
@@ -522,14 +519,11 @@ struct Settings : SettingsModal {
     u64 pick_role;
     char upload_filename[128];
     u32 upload_filename_bytes;
-    // Safety.
     GuildSafetyDraft safety_base, safety_draft;
     u64 safety_echo_until;
-    // Stickers.
     GuildStickerRecord stickers[kStickerCapacity];
     u32 sticker_count;
     bool stickers_requested, stickers_loaded, stickers_failed;
-    // Text for the queued expression request and the open expression form.
     char asset_name[kGuildStickerNameBytes], asset_tags[kGuildStickerTagsBytes],
         asset_description[kGuildStickerDescriptionBytes];
     u16 asset_name_bytes, asset_tags_bytes, asset_description_bytes;
@@ -541,7 +535,6 @@ struct Settings : SettingsModal {
     u64 menu_item;
     Utf8View form_status;
     u32 form_revision;
-    // Transport.
     Request request;
     u64 request_id, retry_at;
     Utf8View status;
@@ -559,7 +552,6 @@ struct Settings : SettingsModal {
     PopupItem popup_items[kPopupCapacity];
     // The glyph each Server Profile emoji picker row sets (empty: none); views into the catalog's pools.
     Utf8View emoji_choices[kPopupCapacity];
-    // Projection scratch: the role colour names, member chips and popup sorting.
     Utf8View color_names[kGuildRoleColorCount + 1];
     u32 member_order[kGuildMemberSearchCapacity];
     // Packed RGBA for list-row accents, resolved through the palette source.
@@ -599,7 +591,6 @@ struct PageOps {
     // Loads the drafts when the page is selected, opened or reset.
     void (*load)() noexcept;
     void (*project)(Bank&) noexcept;
-    // Control activations other than editors and notices.
     void (*activate)(const SettingsLayerActivation&) noexcept;
     // Choices of the popup menus the page opened: the row's popup_row action (a member menu's own action less
     // kMenuChoiceBase).
@@ -622,11 +613,16 @@ struct PageOps {
 extern const PageOps kProfilePage, kServerTagPage, kEngagementPage, kBoostPage, kExpressionPage, kMembersPage,
     kRolesPage, kInvitesPage, kAccessPage, kIntegrationsPage, kSafetyPage, kAuditLogPage, kBansPage, kAutoModPage,
     kCommunityPage, kTemplatePage;
+#if defined(MAICORD_TOUCH_SHELL)
+extern const PageOps kChannelsPage;
+// A dragged channel row dropped before or after another: the channel list's move, sent as the sidebar's drag sends
+// it (PATCH /guilds/{id}/channels).
+void channels_drop(u64 dragged, u64 target, bool after) noexcept;
+#endif
 // The Community entry: "Enable Community", or "Community Overview" once the
 // guild has the COMMUNITY feature.
 Utf8View community_page_label(u64 guild_id) noexcept;
 
-// Identity and transport.
 const ChatStateStore& state() noexcept;
 const GuildDetailStore& details() noexcept;
 const GuildDetailRecord* guild_details() noexcept;
@@ -638,6 +634,11 @@ bool busy() noexcept;
 bool mutation_pending() noexcept;
 bool page_allowed(Page page) noexcept;
 bool can_manage_guild() noexcept;
+#if defined(MAICORD_TOUCH_SHELL)
+// The pages show as the mobile app's Server Settings: on the phone's touch shell, or in a scene laid out
+// as its pages.
+inline bool touch_settings() noexcept { return kUiTouchShell || (owner && owner->scene.touch); }
+#endif
 bool editable() noexcept;
 using Editors = SettingsEditors<&owner, editable>;
 void queue(Op op, u64 target = 0) noexcept;
@@ -651,7 +652,6 @@ bool guard_dirty() noexcept;
 void select_page(Page page) noexcept;
 void request_close() noexcept;
 
-// Drafts and editors.
 const RoleRecord* role(u64 id) noexcept;
 bool pending(const Picked& picked) noexcept;
 void release_picked(Picked* picked) noexcept;
@@ -677,9 +677,7 @@ void open_popup(Menu menu, u64 subject, u32 count, const UiRect& anchor, u32 wid
 // A control with no choices or editor: an optional action button label.
 u32 push_row(u64 id, Text label, Text description, UiSettingsControlKind kind, bool enabled, bool checked = false,
              Text action = {}, UiSettingsControlPresentation presentation = {}) noexcept;
-// A switch row.
 u32 push_toggle(u64 id, Text label, Text description, bool enabled, bool checked) noexcept;
-// A row with a button labelled `action`.
 u32 push_action(u64 id, Text label, Text description, Text action, bool enabled = true,
                 UiSettingsControlPresentation presentation = {}) noexcept;
 // A row with a choice list (choice, radio, swatches, tabs, buttons, segments) and the selected choice.
@@ -698,11 +696,9 @@ u32 push_choice(u64 id, Text label, Text description, bool enabled, Text current
 u32 push_editor(u64 id, Text label, Text description, UiSettingsControlKind kind, bool enabled, Editor index,
                 Text placeholder, Text action = {}) noexcept;
 u32 push_category(u64 id, Text label, Text description = {}) noexcept;
-// A plain notice row.
 u32 push_notice(Text description, Text label = {}) noexcept;
 // A critical notice; `action` labels its retry button.
 u32 push_error(Text label, Text description, Text action = {}) noexcept;
-// A notice with the loading spinner.
 u32 push_loading(Text description, u64 id = control_notice) noexcept;
 // The list heading "<title><count>".
 u32 push_count_heading(Bank& bank, Text title, u32 count) noexcept;
@@ -736,7 +732,6 @@ void engagement_saved(Op op, bool ok, u64 now) noexcept;
 // a read finished either way.
 const GuildAdminProfile* server_profile(bool* settled = nullptr) noexcept;
 bool profile_fetch_due() noexcept;
-// The profile read is in flight.
 bool profile_read_pending() noexcept;
 // Queues this visit's profile read when the kept one is missing or old; false when nothing was queued.
 bool request_profile() noexcept;
@@ -772,11 +767,26 @@ void tag_profile_loaded() noexcept;
 void tag_edited(const Utf8View& text) noexcept;
 // Host colours of the page's swatches: the sample names' and the custom colour pair's.
 bool tag_color(u64 id, u32 choice, u32* rgb) noexcept;
-// Boost Perks: the vanity read, the save's two requests and their outcomes.
 void boost_vanity_loaded(const GuildAdminVanity* vanity) noexcept;
 bool boost_vanity_patch(GuildSettingsPatch* patch) noexcept;
 bool boost_guild_patch(GuildSettingsPatch* patch) noexcept;
 void boost_saved(Op op, bool ok, const Utf8View& body, u64 now) noexcept;
+#if defined(MAICORD_TOUCH_SHELL)
+// The touch Overview's Show Boost progress bar (Discord mobile's Overview holds it): the boost draft loads with the
+// Overview, and its change saves with it (Op::boost_update after the engagement steps).
+void boost_overview_load() noexcept;
+bool boost_overview_dirty() noexcept;
+bool boost_overview_bar() noexcept;
+void boost_overview_set_bar(bool shown) noexcept;
+// Delete Server's confirmation, as the list's row opens it (the touch Overview ends with it).
+void delete_server() noexcept;
+// The touch Overview's Server Name and Server Description (Discord mobile's Overview holds them): the profile draft
+// loads with the Overview, and its change saves last (Op::profile_update).
+void profile_overview_load() noexcept;
+bool profile_overview_dirty() noexcept;
+// False while a changed name or description is not one the server takes.
+bool profile_overview_valid() noexcept;
+#endif
 void release_uri(u8** uri, u32* bytes) noexcept;
 // The picked file itself as a data URI in *uri, as the official image input reads it (no crop). The client makes it
 // one time. False: there is no file, or the system refused the memory.
@@ -835,13 +845,14 @@ u16 server_template_nav_badge(Page page) noexcept;
 // Reads the template once per visit to show that dot; false when nothing was queued.
 bool server_template_ensure_status() noexcept;
 
-// Text forms.
 TextFormOwnerKey form_key(u64 kind, u64 item) noexcept;
+// A text form of this page: its owner key and validity check set.
+ApplicationTextFormRequest form_request(u64 kind, u64 item) noexcept;
 bool form_valid(TextFormOwnerKey key) noexcept;
 bool form_save(TextFormOwnerKey key, Utf8View) noexcept;
 void open_expression_form(u64 kind, u64 item) noexcept;
 
-} // namespace maicord::app_detail::server_settings
+}
 
 namespace maicord::app_detail::server_settings {
 namespace guild_settings_detail {}
@@ -868,10 +879,10 @@ struct ChannelCreate {
 extern ChannelCreate creation;
 void poll_picker() noexcept;
 
-} // namespace guild_settings_detail
-} // namespace maicord::app_detail::server_settings
+}
+}
 namespace maicord::app_detail {
 
 using namespace server_settings;
 
-} // namespace maicord::app_detail
+}
