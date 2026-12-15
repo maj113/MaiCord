@@ -59,19 +59,25 @@ enum class CdnHost : u8 {
     // i.ytimg.com: a YouTube track's thumbnail. A media page's queue shows "/vi/<id>/mqdefault.jpg". A page's stage and
     // the viewer show "/vi/<id>/maxresdefault.jpg" for a track without a picture of its own.
     track_art,
+    // static-cdn.jtvnw.net: a live Twitch stream's preview ("/previews-ttv/live_user_<login>-<width>x<height>.jpg"),
+    // the picture of the activity asset `twitch:<login>`.
+    twitch_art,
 };
 inline constexpr char kActivityArtHost[] = "i.scdn.co";
 inline constexpr char kWebAssetHost[] = "discord.com";
 inline constexpr char kTrackArtHost[] = "i.ytimg.com";
-// A track art target: "/vi/", an 11-character video id and "/mqdefault.jpg" (320 x 180) or "/maxresdefault.jpg"
-// (1280 x 720).
+inline constexpr char kTwitchArtHost[] = "static-cdn.jtvnw.net";
+// A track art target: "/vi/", an 11-character video id and "/mqdefault.jpg" (320 x 180), "/maxresdefault.jpg"
+// (1280 x 720) or "/hqdefault_live.jpg" (480 x 360, a live stream's preview: the activity asset `youtube:<id>`).
 constexpr bool track_art_target_valid(ConstSlice<u8> target) noexcept {
-    constexpr char prefix[] = "/vi/", small[] = "/mqdefault.jpg", large[] = "/maxresdefault.jpg";
+    constexpr char prefix[] = "/vi/", small[] = "/mqdefault.jpg", large[] = "/maxresdefault.jpg",
+                   live[] = "/hqdefault_live.jpg";
     constexpr u32 prefix_bytes = sizeof(prefix) - 1, small_bytes = prefix_bytes + 11 + sizeof(small) - 1,
-                  large_bytes = prefix_bytes + 11 + sizeof(large) - 1;
-    if (!target.data || (target.count != small_bytes && target.count != large_bytes))
+                  large_bytes = prefix_bytes + 11 + sizeof(large) - 1,
+                  live_bytes = prefix_bytes + 11 + sizeof(live) - 1;
+    if (!target.data || (target.count != small_bytes && target.count != large_bytes && target.count != live_bytes))
         return false;
-    const char* suffix = target.count == large_bytes ? large : small;
+    const char* suffix = target.count == large_bytes ? large : target.count == live_bytes ? live : small;
     for (u32 i = 0; i < target.count; ++i) {
         const u8 c = target[i];
         if (i < prefix_bytes ? c != static_cast<u8>(prefix[i])
@@ -81,29 +87,66 @@ constexpr bool track_art_target_valid(ConstSlice<u8> target) noexcept {
     }
     return true;
 }
+// A YouTube video id: 11 letters, digits, '-' or '_'.
+constexpr bool track_art_id_valid(const char* id, u32 bytes) noexcept {
+    if (bytes != 11) return false;
+    for (u32 i = 0; i < bytes; ++i)
+        if (!ascii_is_alnum(id[i]) && id[i] != '-' && id[i] != '_') return false;
+    return true;
+}
+// A Twitch login: 1 to 25 letters, digits or underscores.
+constexpr bool twitch_art_login_char(u8 c) noexcept {
+    return ascii_is_alnum(static_cast<char>(c)) || c == '_';
+}
+constexpr bool twitch_art_login_valid(const char* login, u32 bytes) noexcept {
+    if (!bytes || bytes > 25) return false;
+    for (u32 i = 0; i < bytes; ++i)
+        if (!twitch_art_login_char(static_cast<u8>(login[i]))) return false;
+    return true;
+}
+// A Twitch art target: "/previews-ttv/live_user_", the login, '-', the width, 'x', the height (1 to 4 digits each)
+// and ".jpg".
+constexpr bool twitch_art_target_valid(ConstSlice<u8> target) noexcept {
+    constexpr char prefix[] = "/previews-ttv/live_user_", suffix[] = ".jpg";
+    constexpr u32 prefix_bytes = sizeof(prefix) - 1, suffix_bytes = sizeof(suffix) - 1;
+    if (!target.data || target.count <= prefix_bytes + suffix_bytes) return false;
+    for (u32 i = 0; i < prefix_bytes; ++i)
+        if (target[i] != static_cast<u8>(prefix[i])) return false;
+    for (u32 i = 0; i < suffix_bytes; ++i)
+        if (target[target.count - suffix_bytes + i] != static_cast<u8>(suffix[i])) return false;
+    u32 at = prefix_bytes;
+    const u32 end = target.count - suffix_bytes;
+    while (at < end && twitch_art_login_char(target[at])) ++at;
+    if (at == prefix_bytes || at - prefix_bytes > 25 || at == end || target[at] != '-') return false;
+    // "<width>x<height>": digits, one 'x', digits.
+    u32 digits = 0, parts = 0;
+    for (++at; at < end; ++at) {
+        const u8 c = target[at];
+        if (c >= '0' && c <= '9' && ++digits <= 4) continue;
+        if (c != 'x' || !digits || parts++) return false;
+        digits = 0;
+    }
+    return parts == 1 && digits;
+}
 // Writes the URL of a video's track art and returns its length: the 320 x 180 picture, or the 1280 x 720 one for
 // `large`. `video` is 11 characters.
 inline constexpr u32 kTrackArtUrlBytes = 52;
 constexpr u32 track_art_url(const char* video, bool large, char* out) noexcept {
     u32 bytes = 0;
     const auto put = [&](const char* text, u32 count) noexcept {
-        for (u32 i = 0; i < count; ++i)
-            out[bytes++] = text[i];
+        for (u32 i = 0; i < count; ++i) out[bytes++] = text[i];
     };
     put("https://i.ytimg.com/vi/", 23);
     put(video, 11);
-    if (large)
-        put("/maxresdefault.jpg", 18);
-    else
-        put("/mqdefault.jpg", 14);
+    if (large) put("/maxresdefault.jpg", 18);
+    else put("/mqdefault.jpg", 14);
     return bytes;
 }
 // An activity art target: "/image/" and 1-64 ASCII letters or digits.
 constexpr bool activity_art_target_valid(ConstSlice<u8> target) noexcept {
     static constexpr char prefix[] = "/image/";
     constexpr u32 prefix_bytes = sizeof(prefix) - 1;
-    if (!target.data || target.count <= prefix_bytes || target.count > prefix_bytes + 64)
-        return false;
+    if (!target.data || target.count <= prefix_bytes || target.count > prefix_bytes + 64) return false;
     for (u32 i = 0; i < target.count; ++i) {
         const u8 c = target[i];
         if (i < prefix_bytes ? c != static_cast<u8>(prefix[i])
@@ -116,8 +159,7 @@ constexpr bool activity_art_target_valid(ConstSlice<u8> target) noexcept {
 constexpr bool web_asset_target_valid(ConstSlice<u8> target) noexcept {
     static constexpr char prefix[] = "/assets/", suffix[] = ".png";
     constexpr u32 prefix_bytes = sizeof(prefix) - 1, hex_bytes = 16, suffix_bytes = sizeof(suffix) - 1;
-    if (!target.data || target.count != prefix_bytes + hex_bytes + suffix_bytes)
-        return false;
+    if (!target.data || target.count != prefix_bytes + hex_bytes + suffix_bytes) return false;
     for (u32 i = 0; i < target.count; ++i) {
         const u8 c = target[i];
         const bool hex = (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f');
@@ -143,21 +185,14 @@ enum class CdnMediaFormat : u8 {
     source, // Resize without changing the encoding (notably animated GIF).
 };
 
-enum class CdnTargetError : u8 {
-    none,
-    invalid_input,
-    unsupported_format,
-    output_capacity,
-};
+enum class CdnTargetError : u8 { none, invalid_input, unsupported_format, output_capacity };
 
 struct CdnTargetResult {
     u32 bytes;
     CdnHost host;
     CdnTargetError error;
 
-    constexpr bool ok() const noexcept {
-        return error == CdnTargetError::none;
-    }
+    constexpr bool ok() const noexcept { return error == CdnTargetError::none; }
 };
 
 enum class AttachmentUrlError : u8 {
@@ -201,9 +236,7 @@ struct AttachmentUrlResult {
     bool ephemeral;
     AttachmentQueryError query_error;
 
-    constexpr bool ok() const noexcept {
-        return error == AttachmentUrlError::none;
-    }
+    constexpr bool ok() const noexcept { return error == AttachmentUrlError::none; }
 };
 
 static_assert(sizeof(AttachmentUrlResult) == 16);
@@ -223,9 +256,7 @@ struct MediaUrlResult {
     CdnHost host;
     MediaUrlError error;
 
-    constexpr bool ok() const noexcept {
-        return error == MediaUrlError::none;
-    }
+    constexpr bool ok() const noexcept { return error == MediaUrlError::none; }
 };
 
 // Parses a Discord signed attachment URL into a credential-free HTTP
@@ -315,8 +346,7 @@ inline constexpr u32 kCdnIdentityDisplayDips = 40;
 constexpr u32 cdn_image_size(u32 display_dips, u32 dpi) noexcept {
     const u64 pixels = (static_cast<u64>(display_dips) * (dpi ? dpi : 96u) + 95u) / 96u;
     u32 size = 16;
-    while (size < pixels && size < kCdnIdentityDefaultSize)
-        size <<= 1;
+    while (size < pixels && size < kCdnIdentityDefaultSize) size <<= 1;
     return size;
 }
 

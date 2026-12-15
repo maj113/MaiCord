@@ -125,8 +125,8 @@ u32 path(const DashTrack& t, u32 index, bool init, u8* output) noexcept {
     const auto text = init ? t.initialization : t.media;
     if (!identifier(t.id) || !text.data || !text.bytes || text.bytes > 256 || text.data[0] == '/' ||
         !t.segment_count || index >= t.segment_count || t.start_number > ~u32{0} - index) return 0;
-    char digits[10]; u32 digit_count = 0, n = t.start_number + index;
-    do { digits[digit_count++] = static_cast<char>('0' + n % 10); n /= 10; } while (n);
+    char digits[10];
+    const u32 digit_count = decimal_write(digits, t.start_number + index);
     u32 size = 0, numbers = 0;
     const auto put = [&](char c) noexcept { if (output) output[size] = static_cast<u8>(c); ++size; };
     for (u32 at = 0; at < text.bytes;) {
@@ -150,7 +150,7 @@ u32 path(const DashTrack& t, u32 index, bool init, u8* output) noexcept {
                 token.data[token.bytes - 1] != 'd' || !decimal_parse_padded({token.data + 8, token.bytes - 9}, &width) ||
                 !width || width > 10)) return 0;
             for (u32 i = digit_count; i < width; ++i) put('0');
-            for (u32 i = digit_count; i-- > 0;) put(digits[i]);
+            for (u32 i = 0; i < digit_count; ++i) put(digits[i]);
         }
     }
     return !init && numbers != 1 ? 0 : size;

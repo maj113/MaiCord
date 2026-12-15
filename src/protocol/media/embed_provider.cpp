@@ -160,12 +160,9 @@ bool seconds(Utf8View input, u32* out) noexcept {
 }
 } // namespace
 EmbedUrl::EmbedUrl(Utf8View url) noexcept {
-    if (parse(url, this))
-        provider = host_provider(*this);
+    if (parse(url, this)) provider = host_provider(*this);
 }
-EmbedProvider embed_provider(Utf8View url) noexcept {
-    return EmbedUrl{url}.provider;
-}
+EmbedProvider embed_provider(Utf8View url) noexcept { return EmbedUrl{url}.provider; }
 SoundcloudStation soundcloud_station_locator(const Utf8View& path) noexcept {
     constexpr auto track = utf8_literal("/discover/sets/track-stations:"), artist = utf8_literal("/discover/sets/artist-stations:");
     const bool from_track = prefix(path, track);
@@ -439,8 +436,7 @@ static Utf8View vimeo_id(const Url& parsed, Utf8View* privacy_hash) noexcept {
             const bool channel = count == 3 && (equal(parts[0], utf8_literal("channels")) || equal(parts[0], utf8_literal("ondemand")));
             const bool group = count == 4 && equal(parts[0], utf8_literal("groups")) && equal(parts[2], utf8_literal("videos"));
             const bool album = count == 4 && equal(parts[0], utf8_literal("album")) && equal(parts[2], utf8_literal("video")) && steam_id(parts[1]);
-            if (!channel && !group && !album) return {};
-            if (!slug_chars(parts[1])) return {};
+            if ((!channel && !group && !album) || !slug_chars(parts[1])) return {};
             id = parts[count - 1];
         }
         if (!steam_id(id) || (privacy.data && !vimeo_privacy_hash(privacy))) return {};

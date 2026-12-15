@@ -30,7 +30,7 @@ bool embed_stream_location(CdnHost cdn, const Utf8View& url_view, EmbedStreamLoc
     if (cdn == CdnHost::twitch_vod) return twitch_vod_location(url, false, out);
     constexpr auto scheme = utf8_literal("https://");
     constexpr auto suffix = utf8_literal(".googlevideo.com");
-    if (!url.data || url.bytes > kEmbedStreamUrlBytes || !utf8_starts_with(url, scheme)) return false;
+    if (url.bytes > kEmbedStreamUrlBytes || !utf8_starts_with(url, scheme)) return false;
     u32 end = scheme.bytes;
     for (; end < url.bytes && url.data[end] != '/'; ++end)
         if (!ascii_is_alnum(url.data[end]) && url.data[end] != '-' && url.data[end] != '.') return false;
@@ -199,8 +199,7 @@ EmbedPlayerError youtube_player_streams(Utf8View json, Utf8View id, u16 maximum_
         staged.video.url_bytes=decoded.bytes;staged.expires_seconds=expires;staged.live=true;*output=staged;return E::none;
     }
     for (u32 i = 0; i < 2; ++i)
-        if (data[i].seen && !visit_array(s.doc, data[i].value, format, &s))
-            return E::malformed;
+        if (data[i].seen && !visit_array(s.doc, data[i].value, format, &s)) return E::malformed;
     // Opus at 48 kHz keeps the sound up to 20 kHz, and YouTube's AAC stops near 16 kHz. The Opus format wins when its
     // quality class is not below the AAC format's. It loses when it is the compressed twin of an original AAC format.
     // The AAC format stays as the fallback for a WebM file the client cannot read.
@@ -259,7 +258,7 @@ bool amazon_music_track_id(Utf8View id) noexcept {
 }
 bool amazon_music_redirect(Utf8View url,Utf8View id,EmbedStreamLocation* out) noexcept {
     constexpr auto origin=utf8_literal("https://d2usgkmxlnua9y.cloudfront.net");
-    if(!url.data || !amazon_music_track_id(id) || url.bytes!=origin.bytes+14 || !utf8_starts_with(url,origin)) return false;
+    if(!amazon_music_track_id(id) || url.bytes!=origin.bytes+14 || !utf8_starts_with(url,origin)) return false;
     const auto target=Utf8View{url.data+origin.bytes,url.bytes-origin.bytes};
     if(target.data[0]!='/' || target.data[3]!='/' || target.data[1]<'A' || target.data[1]>'Z' ||
         target.data[2]<'A' || target.data[2]>'Z' || !utf8_equal({target.data+4,10},id)) return false;
@@ -274,7 +273,7 @@ EmbedPlayerError amazon_music_preview_stream(Utf8View url,u64 now,EmbedStreams* 
     EmbedStreams staged{};
     copy_bytes(staged.audio.url,url.data,url.bytes);staged.audio.url_bytes=url.bytes;
     staged.expires_seconds=static_cast<u32>(minimum<u64>(expires-now,3600));
-    *out=staged;secure_clear_bytes(&staged,sizeof(staged));return E::none;
+    *out=staged;return E::none;
 }
 u64 twitter_post_id(const Utf8View& id) noexcept { return numeric_id(id); }
 #pragma float_control(precise, on, push)
@@ -351,7 +350,6 @@ EmbedPlayerError twitter_video_streams(Utf8View json,Utf8View id,u16 height,u8 m
         reset_value(output);output->video=variants.selected;output->combined=true;output->expires_seconds=3600;
         error=E::none;
     }
-    secure_clear_bytes(&variants.selected,sizeof(variants.selected));
     return error;
 }
 bool pornhub_video_id(Utf8View id) noexcept {
@@ -367,7 +365,7 @@ u32 pornhub_embed_target(Utf8View id, Slice<u8> output) noexcept {
 bool pornhub_metadata_location(Utf8View url, EmbedStreamLocation* output) noexcept {
     constexpr auto origin = utf8_literal("https://www.pornhub.com");
     constexpr auto prefix = utf8_literal("https://www.pornhub.com/video/get_media?");
-    if (!url.data || url.bytes <= prefix.bytes || url.bytes > kEmbedStreamUrlBytes || !utf8_starts_with(url, prefix)) return false;
+    if (url.bytes <= prefix.bytes || url.bytes > kEmbedStreamUrlBytes || !utf8_starts_with(url, prefix)) return false;
     for (u32 i = prefix.bytes; i < url.bytes; ++i) {
         const char c = url.data[i];
         if (!ascii_is_alnum(c) && c != '&' && c != '=' && c != '_' && c != '-') return false;
@@ -377,7 +375,7 @@ bool pornhub_metadata_location(Utf8View url, EmbedStreamLocation* output) noexce
 }
 bool vimeo_location(Utf8View url, bool playlist, EmbedStreamLocation* out) noexcept {
     constexpr auto scheme = utf8_literal("https://");
-    if (!url.data || url.bytes > kEmbedStreamUrlBytes || !utf8_starts_with(url, scheme)) return false;
+    if (url.bytes > kEmbedStreamUrlBytes || !utf8_starts_with(url, scheme)) return false;
     u32 end = scheme.bytes;
     while (end < url.bytes && url.data[end] != '/') ++end;
     const Utf8View host{url.data + scheme.bytes, end - scheme.bytes};
@@ -489,7 +487,6 @@ EmbedPlayerError pornhub_embed_metadata(Utf8View html, Utf8View id, Slice<u32> s
         }, &selected);
     const auto error = !visited.ok() ? E::malformed : !selected.target.url_bytes ? E::unsupported : E::none;
     if (error == E::none) *output = selected.target;
-    secure_clear_bytes(&selected, sizeof(selected));
     return error;
 }
 EmbedPlayerError pornhub_video_streams(Utf8View json, u16 height, u64 now, Slice<u32> scratch, EmbedStreams* output) noexcept {
@@ -518,12 +515,10 @@ EmbedPlayerError pornhub_video_streams(Utf8View json, u16 height, u64 now, Slice
                 s.streams.video = candidate; s.streams.combined = true;
                 s.streams.expires_seconds = static_cast<u32>(minimum<u64>(expiry - s.now, 86400));
             }
-            secure_clear_bytes(&candidate, sizeof(candidate));
             return valid;
         }, &selected);
     const auto error = !visited.ok() ? E::malformed : !selected.streams.video.url_bytes ? E::unavailable : E::none;
     if (error == E::none) *output = selected.streams;
-    secure_clear_bytes(&selected, sizeof(selected));
     return error;
 }
 bool imgur_video_id(const Utf8View& id) noexcept {
@@ -578,7 +573,7 @@ EmbedPlayerError streamable_video_streams(Utf8View json, Utf8View id, u16 height
         if (pixels > 2048 || width > 2048 || bytes > kMediaMaximumProgressiveVideoBytes) continue;
         EmbedStream candidate{};
         const auto decoded = decode(source, candidate.url + 6, sizeof(candidate.url) - 6);
-        if (!decoded.ok()) { secure_clear_bytes(&candidate, sizeof(candidate)); error = E::malformed; break; }
+        if (!decoded.ok()) { error = E::malformed; break; }
         if (has_prefix({candidate.url + 6, decoded.bytes}, "//")) {
             copy_bytes(candidate.url, "https:", 6); candidate.url_bytes = decoded.bytes + 6;
         } else {
@@ -604,11 +599,9 @@ EmbedPlayerError streamable_video_streams(Utf8View json, Utf8View id, u16 height
                 staged.combined = true;
             }
         }
-        secure_clear_bytes(&candidate, sizeof(candidate));
         if (error == E::malformed) break;
     }
     if (error != E::malformed && staged.video.url_bytes) { *output = staged; error = E::none; }
-    secure_clear_bytes(&staged, sizeof(staged));
     return error;
 }
 } // namespace maicord

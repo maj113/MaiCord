@@ -91,14 +91,29 @@ AttachmentDownloadRequestResult attachment_download_write_request(Utf8View url, 
 
 AttachmentDownloadRequestResult attachment_download_write_media_request(const Utf8View& url,
                                                                         const Slice<u8>& output) noexcept {
-    if (!url.bytes)
-        return {0, CdnHost::none, AttachmentDownloadRequestError::invalid_input};
+    if (!url.bytes) return {0, CdnHost::none, AttachmentDownloadRequestError::invalid_input};
     u8 target[kCdnMaximumTargetBytes];
     const auto parsed = parse_media_url(url, {target, sizeof(target)});
     if (!parsed.ok() || (parsed.host != CdnHost::cdn && parsed.host != CdnHost::media &&
                          parsed.host != CdnHost::images_ext_1 && parsed.host != CdnHost::images_ext_2))
         return {0, CdnHost::none, AttachmentDownloadRequestError::invalid_url};
     return write_get({target, parsed.target_bytes}, parsed.host, output);
+}
+
+u32 attachment_download_media_url(const Utf8View& url, bool animated_webp, Slice<u8> output) noexcept {
+    bool animation = false;
+    if (animated_webp) {
+        u8 target[kCdnMaximumTargetBytes];
+        const auto parsed = parse_media_url(url, {target, sizeof(target)});
+        animation = parsed.ok() && parsed.host != CdnHost::cdn;
+    }
+    bool query = false;
+    for (u32 i = 0; i < url.bytes; ++i) query = query || url.data[i] == '?';
+    ProtocolWriter writer{output, 0};
+    if (!protocol_write(&writer, url) ||
+        (animation && !protocol_write(&writer, query ? "&animated=true" : "?animated=true")))
+        return 0;
+    return writer.used;
 }
 
 HttpHeadResult attachment_download_parse_response_head(void* context, ConstSlice<u8> input,
@@ -149,6 +164,19 @@ bool attachment_download_risk_extension(Utf8View name) noexcept {
     return false;
 }
 
+#if defined(__ANDROID__) || defined(MAICORD_TOUCH_SHELL)
+bool attachment_download_risk_package(Utf8View name) noexcept {
+    // The last extension, read as the desktop list reads it.
+    u32 end = name.bytes;
+    while (end && (name.data[end - 1] == '.' || name.data[end - 1] == ' ')) --end;
+    u32 dot = end;
+    while (dot && name.data[dot - 1] != '.') --dot;
+    const Utf8View extension{name.data + dot, dot ? end - dot : 0};
+    return equal_ascii(extension, "apk", 3) || equal_ascii(extension, "apks", 4) ||
+           equal_ascii(extension, "xapk", 4) || equal_ascii(extension, "apkm", 4);
+}
+#endif
+
 AttachmentDownloadFilenameResult attachment_download_safe_filename(Utf8View name,
                                                                    const Slice<char>& output) noexcept {
     if (name.bytes > kAttachmentDownloadMaximumFilenameBytes || !utf8_validate(name).valid)
@@ -181,11 +209,10 @@ AttachmentDownloadFilenameResult attachment_download_safe_filename(Utf8View name
         used = prefix + used - suffix;
         while (used && (safe[used - 1] == '.' || safe[used - 1] == ' ')) --used;
     }
-    if (used >= output.count)
-        return {0, AttachmentDownloadFilenameError::output_capacity, false};
+    if (used >= output.count) return {0, AttachmentDownloadFilenameError::output_capacity, false};
     copy_bytes(output.data, safe, used);
     output.data[used] = 0;
-    return {used, AttachmentDownloadFilenameError::none, attachment_download_risk_extension({safe, used})};
+    return {used, AttachmentDownloadFilenameError::none, attachment_download_risky({safe, used})};
 }
 
 } // namespace maicord

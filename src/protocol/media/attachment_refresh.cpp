@@ -12,8 +12,7 @@ bool reference(const Utf8View& url, Slice<u8> target, AttachmentUrlResult* resul
     // The id is the segment after the fifth slash (https://host/attachments/channel/id/name); the parse below checks
     // the whole URL, that segment and that id, so a URL it accepts gave the id read here.
     u32 at = 0;
-    for (u32 slashes = 0; at < url.bytes && slashes < 5; ++at)
-        slashes += url.data[at] == '/';
+    for (u32 slashes = 0; at < url.bytes && slashes < 5; ++at) slashes += url.data[at] == '/';
     u64 id = 0;
     for (; at < url.bytes && url.data[at] != '/'; ++at) {
         const u8 digit = static_cast<u8>(url.data[at] - '0');

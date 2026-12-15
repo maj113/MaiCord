@@ -11,8 +11,7 @@
 namespace maicord {
 bool catalog_provider_request_valid(CdnHost host, CdnImageType type,
                                     const ConstSlice<u8>& target) noexcept {
-    if (!catalog_provider_target_valid(host, target) || target.count < 5)
-        return false;
+    if (!catalog_provider_target_valid(host, target) || target.count < 5) return false;
     const auto suffix = [&](const char* text, u32 bytes) noexcept {
         return bytes_equal(target.data + target.count - bytes, text, bytes);
     };
@@ -29,8 +28,7 @@ bool cdn_target_valid(ConstSlice<u8> target) noexcept {
         return false;
     for (u32 index = 0; index < target.count; ++index) {
         const u8 value = target[index];
-        if (value <= 0x20 || value > 0x7E || value == '#' || value == '\\')
-            return false;
+        if (value <= 0x20 || value > 0x7E || value == '#' || value == '\\') return false;
     }
     return true;
 }
@@ -62,9 +60,8 @@ struct ResponseFields {
 
 bool parse_delta_seconds(ConstSlice<u8> value, u64* result) noexcept {
     value = http_trim_ows(value);
-    if (value.count >= 2 && value[0] == '"' && value[value.count - 1] == '"') {
+    if (value.count >= 2 && value[0] == '"' && value[value.count - 1] == '"')
         value = ConstSlice<u8>{value.data + 1, value.count - 2};
-    }
     return decimal_parse_padded(value, result);
 }
 
@@ -87,13 +84,9 @@ bool parse_cache_control(ResponseFields* fields, ConstSlice<u8> value) noexcept 
             }
             ++end;
         }
-        if (quoted || escaped) {
-            return false;
-        }
+        if (quoted || escaped) return false;
         ConstSlice<u8> directive = http_trim_ows(ConstSlice<u8>{value.data + begin, end - begin});
-        if (directive.count == 0) {
-            return false;
-        }
+        if (directive.count == 0) return false;
         u32 equals = directive.count;
         for (u32 index = 0; index < directive.count; ++index) {
             if (directive[index] == '=') {
@@ -113,15 +106,12 @@ bool parse_cache_control(ResponseFields* fields, ConstSlice<u8> value) noexcept 
             fields->no_cache = true;
         } else if (known == 2) {
             u64 seconds = 0;
-            if (!has_value || fields->has_max_age || !parse_delta_seconds(directive_value, &seconds)) {
+            if (!has_value || fields->has_max_age || !parse_delta_seconds(directive_value, &seconds))
                 return false;
-            }
             fields->has_max_age = true;
             fields->max_age = seconds;
         }
-        if (end < value.count && end + 1 == value.count) {
-            return false;
-        }
+        if (end < value.count && end + 1 == value.count) return false;
         begin = end + (end < value.count ? 1u : 0u);
     }
     return true;
@@ -185,149 +175,16 @@ bool parse_content_range(ConstSlice<u8> value, u64* first, u64* last, u64* lengt
         !http_ascii_equal_case_insensitive({value.data, unit_bytes}, unit))
         return false;
     u32 dash = unit_bytes;
-    while (dash < value.count && value[dash] != '-')
-        ++dash;
+    while (dash < value.count && value[dash] != '-') ++dash;
     u32 slash = dash;
-    while (slash < value.count && value[slash] != '/')
-        ++slash;
-    if (dash >= value.count || slash >= value.count)
-        return false;
+    while (slash < value.count && value[slash] != '/') ++slash;
+    if (dash >= value.count || slash >= value.count) return false;
     return decimal_parse_padded({value.data + unit_bytes, dash - unit_bytes}, first) &&
            decimal_parse_padded({value.data + dash + 1, slash - dash - 1}, last) &&
            decimal_parse_padded({value.data + slash + 1, value.count - slash - 1}, length) && *first <= *last &&
            *last < *length;
 }
 
-CdnResponseResult validate_response(CdnImageType image_type, ConstSlice<u8> response_head,
-                                    u32 decoded_body_bytes, u64 now_seconds,
-                                    const CdnByteRange* range, CdnHost host) noexcept;
-
-} // namespace
-
-CdnRequestResult write_static_cdn_get_request(CdnImageType image_type,
-                                              CdnHost host, ConstSlice<u8> target,
-                                              ConstSlice<u8> etag, Slice<u8> output,
-                                              CdnByteRange range) noexcept {
-    if (image_type == CdnImageType::hls_playlist || image_type == CdnImageType::mpeg_ts) return {0, CdnHttpError::invalid_input};
-    if (range.bytes && ((image_type != CdnImageType::mp4 && image_type != CdnImageType::m4a) || etag.count ||
-                        range.bytes > kMediaMaximumProgressiveVideoBytes ||
-                        range.first > kMediaMaximumProgressiveVideoBytes - u64{range.bytes}))
-        return CdnRequestResult{0, CdnHttpError::invalid_input};
-    const Utf8View host_name = cdn_host_name(host);
-    if (host_name.empty() || !cdn_target_valid(target) ||
-        (image_type == CdnImageType::soundboard_sound &&
-         (host != CdnHost::cdn || !soundboard_target_valid(target))) ||
-        (image_type == CdnImageType::lottie_json &&
-         (host != CdnHost::cdn || !sticker_json_target_valid(target))) ||
-        (host == CdnHost::activity_art && (image_type != CdnImageType::jpeg || !activity_art_target_valid(target))) ||
-        (host == CdnHost::web_asset && (image_type != CdnImageType::png || !web_asset_target_valid(target))) ||
-        (host == CdnHost::track_art && (image_type != CdnImageType::jpeg || !track_art_target_valid(target))) ||
-        (cdn_catalog_provider(host) && !catalog_provider_request_valid(host, image_type, target))) {
-        return CdnRequestResult{0, CdnHttpError::invalid_target};
-    }
-    if (!cdn_etag_valid(etag)) {
-        return CdnRequestResult{0, CdnHttpError::invalid_etag};
-    }
-    ProtocolWriter writer{output, 0};
-    const char* accept = "video/mp4";
-    switch (image_type) {
-    case CdnImageType::png: accept = "image/png"; break;
-    case CdnImageType::webp: accept = "image/webp"; break;
-    case CdnImageType::gif: accept = "image/gif"; break;
-    case CdnImageType::jpeg: accept = "image/jpeg"; break;
-    case CdnImageType::ogg_opus: accept = "audio/ogg"; break;
-    case CdnImageType::mp3: accept = "audio/mpeg"; break;
-    case CdnImageType::wav: accept = "audio/wav"; break;
-    case CdnImageType::m4a: accept = "audio/mp4"; break;
-    case CdnImageType::soundboard_sound: accept = "audio/mpeg, audio/ogg"; break;
-    case CdnImageType::lottie_json: accept = "application/json"; break;
-    default: break;
-    }
-    const bool written =
-        protocol_write(&writer, "GET ", target, " HTTP/1.1\r\nHost: ", host_name, "\r\nUser-Agent: ", kClientUserAgent,
-                       "\r\nAccept: ", accept, "\r\nAccept-Encoding: identity\r\nConnection: keep-alive\r\n") &&
-        (etag.count == 0 || protocol_write(&writer, "If-None-Match: ", etag, "\r\n")) &&
-        (range.bytes == 0 ||
-         protocol_write(&writer, "Range: bytes=", range.first, '-', range.first + range.bytes - 1, "\r\n")) &&
-        protocol_write(&writer, "\r\n");
-    if (!written) {
-        return CdnRequestResult{0, CdnHttpError::output_capacity};
-    }
-    return CdnRequestResult{writer.used, CdnHttpError::none};
-}
-
-CdnRedirectResult parse_cdn_redirect(CdnHost current_host, ConstSlice<u8> location,
-                                     Slice<u8> target_output) noexcept {
-    if (cdn_host_name(current_host).empty() || location.count == 0) {
-        return CdnRedirectResult{CdnHost::none, 0, CdnHttpError::invalid_input};
-    }
-    CdnHost target_host = current_host;
-    ConstSlice<u8> target = location;
-    if (location[0] != '/') {
-        static constexpr char scheme[] = "https://";
-        constexpr u32 scheme_bytes = sizeof(scheme) - 1;
-        if (location.count <= scheme_bytes ||
-            !http_ascii_equal_case_insensitive({location.data, scheme_bytes}, scheme)) {
-            return CdnRedirectResult{CdnHost::none, 0, CdnHttpError::invalid_location};
-        }
-        u32 slash = scheme_bytes;
-        while (slash < location.count && location[slash] != '/') {
-            ++slash;
-        }
-        if (slash == location.count) {
-            return CdnRedirectResult{CdnHost::none, 0, CdnHttpError::invalid_location};
-        }
-        const Utf8View authority{reinterpret_cast<const char*>(location.data) + scheme_bytes, slash - scheme_bytes};
-        CdnHost parsed_host = CdnHost::none;
-        if (cdn_catalog_provider(current_host)) {
-            if (ascii_equal_ignore_case(authority, cdn_host_name(current_host)))
-                parsed_host = current_host;
-        } else {
-            static constexpr CdnHost allowed_hosts[] = {CdnHost::cdn, CdnHost::media, CdnHost::images_ext_1,
-                                                        CdnHost::images_ext_2};
-            for (CdnHost candidate : allowed_hosts) {
-                if (ascii_equal_ignore_case(authority, cdn_host_name(candidate))) {
-                    parsed_host = candidate;
-                    break;
-                }
-            }
-        }
-        if (parsed_host == CdnHost::none) {
-            return CdnRedirectResult{CdnHost::none, 0, CdnHttpError::invalid_location};
-        }
-        target_host = parsed_host;
-        target = ConstSlice<u8>{location.data + slash, location.count - slash};
-    }
-    if (!cdn_target_valid(target) ||
-        (cdn_catalog_provider(current_host) && !catalog_provider_target_valid(current_host, target))) {
-        return CdnRedirectResult{CdnHost::none, 0, CdnHttpError::invalid_location};
-    }
-    if (target.count > target_output.count) {
-        return CdnRedirectResult{CdnHost::none, 0, CdnHttpError::output_capacity};
-    }
-    copy_bytes(target_output.data, target.data, target.count);
-    return CdnRedirectResult{target_host, target.count, CdnHttpError::none};
-}
-
-CdnResponseResult validate_static_image_response(CdnImageType image_type,
-                                                 ConstSlice<u8> response_head,
-                                                 u32 decoded_body_bytes,
-                                                 u64 now_seconds, CdnHost host) noexcept {
-    return validate_response(image_type, response_head, decoded_body_bytes, now_seconds, nullptr, host);
-}
-
-CdnResponseResult validate_cdn_range_response(CdnImageType image_type,
-                                              ConstSlice<u8> response_head,
-                                              u32 decoded_body_bytes,
-                                              CdnByteRange requested,
-                                              u64 now_seconds, CdnHost host) noexcept {
-    if ((image_type != CdnImageType::mp4 && image_type != CdnImageType::m4a && image_type != CdnImageType::mpeg_ts) || !requested.bytes)
-        return response_failure(CdnHttpError::invalid_input);
-    return validate_response(image_type, response_head, decoded_body_bytes, now_seconds, &requested,
-                             host);
-}
-
-namespace {
 CdnResponseResult validate_response(CdnImageType image_type, ConstSlice<u8> response_head,
                                     u32 decoded_body_bytes, u64 now_seconds,
                                     const CdnByteRange* range, CdnHost host) noexcept {
@@ -337,33 +194,25 @@ CdnResponseResult validate_response(CdnImageType image_type, ConstSlice<u8> resp
     if (playlist != embed_playlist_host(host) || (playlist && range)) return response_failure(CdnHttpError::invalid_input);
     const bool binary_video = (image_type == CdnImageType::mp4 || image_type == CdnImageType::mpeg_ts) &&
         (host == CdnHost::twitch_video || host == CdnHost::twitch_live || host == CdnHost::youtube_live);
-    if (response_head.count == 0) {
-        return response_failure(CdnHttpError::invalid_input);
-    }
+    if (response_head.count == 0) return response_failure(CdnHttpError::invalid_input);
     ResponseFields fields{};
     const HttpHeadResult parsed =
         http_parse_response_head(response_head, kCdnMaximumResponseHeaderBytes,
                                  kCdnMaximumResponseFields, response_field_visitor, &fields);
     if (!parsed.ok()) {
-        if (fields.error != CdnHttpError::none) {
+        if (fields.error != CdnHttpError::none)
             return response_failure(fields.error, parsed.head.status_code);
-        }
         return response_failure(parsed.state == HttpParseState::need_more
                                     ? CdnHttpError::incomplete_head
                                     : CdnHttpError::malformed_head,
                                 parsed.head.status_code);
     }
-    if (parsed.head.header_bytes != response_head.count) {
+    if (parsed.head.header_bytes != response_head.count)
         return response_failure(CdnHttpError::malformed_head, parsed.head.status_code);
-    }
     const HttpResponseHead& head = parsed.head;
     const u32 body_limit = cdn_encoded_body_limit(image_type);
-    if (head.has_content_length && head.content_length > body_limit) {
+    if ((head.has_content_length && head.content_length > body_limit) || decoded_body_bytes > body_limit)
         return response_failure(CdnHttpError::body_too_large, head.status_code);
-    }
-    if (decoded_body_bytes > body_limit) {
-        return response_failure(CdnHttpError::body_too_large, head.status_code);
-    }
 
     CdnResponseResult result{};
     result.etag = fields.etag;
@@ -373,9 +222,7 @@ CdnResponseResult validate_response(CdnImageType image_type, ConstSlice<u8> resp
     result.store_allowed = !fields.no_store;
     result.must_revalidate = fields.no_cache || !fields.has_max_age;
     u64 freshness = fields.has_max_age ? minimum(fields.max_age, kCdnMaximumFreshnessSeconds) : 0;
-    if (fields.has_age) {
-        freshness = fields.age >= freshness ? 0 : freshness - fields.age;
-    }
+    if (fields.has_age) freshness = fields.age >= freshness ? 0 : freshness - fields.age;
     result.expires_at_seconds = deadline_after(now_seconds, freshness);
 
     const bool partial = range && head.status_code == 206;
@@ -386,7 +233,7 @@ CdnResponseResult validate_response(CdnImageType image_type, ConstSlice<u8> resp
             image_type == CdnImageType::mp3 || image_type == CdnImageType::wav ||
             image_type == CdnImageType::m4a || image_type == CdnImageType::soundboard_sound;
         auto content_type = fields.content_type;
-        if ((normalized_audio || playlist || image_type == CdnImageType::mpeg_ts) && fields.has_content_type) {
+        if (normalized_audio || playlist || image_type == CdnImageType::mpeg_ts) {
             for (u32 i = 0; i < content_type.count; ++i)
                 if (content_type[i] == ';') {
                     content_type.count = i;
@@ -442,28 +289,22 @@ CdnResponseResult validate_response(CdnImageType image_type, ConstSlice<u8> resp
             ((normalized_audio || binary_video) &&
              (http_ascii_equal_case_insensitive(content_type, "application/octet-stream") ||
               http_ascii_equal_case_insensitive(content_type, "binary/octet-stream")));
-        if (!fields.has_content_type ||
-            (!http_ascii_equal_case_insensitive(content_type, expected_content_type) &&
-             !audio_content_type)) {
+        if (!http_ascii_equal_case_insensitive(content_type, expected_content_type) && !audio_content_type)
             return response_failure(CdnHttpError::invalid_content_type, head.status_code);
-        }
         if (fields.has_content_encoding &&
-            !http_ascii_equal_case_insensitive(fields.content_encoding, "identity")) {
+            !http_ascii_equal_case_insensitive(fields.content_encoding, "identity"))
             return response_failure(CdnHttpError::invalid_content_encoding, head.status_code);
-        }
         if (decoded_body_bytes == 0 ||
-            (head.has_content_length && head.content_length != decoded_body_bytes)) {
+            (head.has_content_length && head.content_length != decoded_body_bytes))
             return response_failure(CdnHttpError::body_size_mismatch, head.status_code);
-        }
         result.disposition = CdnResponseDisposition::accept_body;
         result.entity_bytes = decoded_body_bytes;
         if (partial) {
             u64 first = 0, last = 0, length = 0;
             if (!fields.has_content_range || !parse_content_range(fields.content_range, &first, &last, &length) ||
                 first != range->first || last - first + 1 != decoded_body_bytes ||
-                last - first >= range->bytes || length > kMediaMaximumProgressiveVideoBytes) {
+                last - first >= range->bytes || length > kMediaMaximumProgressiveVideoBytes)
                 return response_failure(CdnHttpError::invalid_content_range, head.status_code);
-            }
             result.disposition = CdnResponseDisposition::accept_partial;
             result.range_first = first;
             result.entity_bytes = length;
@@ -471,15 +312,13 @@ CdnResponseResult validate_response(CdnImageType image_type, ConstSlice<u8> resp
     } else if (range && (head.status_code == 403 || head.status_code == 410)) {
         result.disposition = CdnResponseDisposition::source_expired;
     } else if (head.status_code == 304) {
-        if (decoded_body_bytes != 0) {
+        if (decoded_body_bytes != 0)
             return response_failure(CdnHttpError::body_size_mismatch, head.status_code);
-        }
         result.disposition = CdnResponseDisposition::not_modified;
     } else if (head.status_code == 301 || head.status_code == 302 || head.status_code == 307 ||
                head.status_code == 308) {
-        if (!fields.has_location || fields.location.count == 0) {
+        if (!fields.has_location || fields.location.count == 0)
             return response_failure(CdnHttpError::invalid_location, head.status_code);
-        }
         result.disposition = CdnResponseDisposition::redirect;
     } else {
         return response_failure(CdnHttpError::unsupported_status, head.status_code);
@@ -488,5 +327,116 @@ CdnResponseResult validate_response(CdnImageType image_type, ConstSlice<u8> resp
     return result;
 }
 } // namespace
+
+CdnRequestResult write_static_cdn_get_request(CdnImageType image_type,
+                                              CdnHost host, ConstSlice<u8> target,
+                                              ConstSlice<u8> etag, Slice<u8> output,
+                                              CdnByteRange range) noexcept {
+    if (image_type == CdnImageType::hls_playlist || image_type == CdnImageType::mpeg_ts) return {0, CdnHttpError::invalid_input};
+    if (range.bytes && ((image_type != CdnImageType::mp4 && image_type != CdnImageType::m4a) || etag.count ||
+                        range.bytes > kMediaMaximumProgressiveVideoBytes ||
+                        range.first > kMediaMaximumProgressiveVideoBytes - u64{range.bytes}))
+        return CdnRequestResult{0, CdnHttpError::invalid_input};
+    const Utf8View host_name = cdn_host_name(host);
+    if (host_name.empty() || !cdn_target_valid(target) ||
+        (image_type == CdnImageType::soundboard_sound &&
+         (host != CdnHost::cdn || !soundboard_target_valid(target))) ||
+        (image_type == CdnImageType::lottie_json &&
+         (host != CdnHost::cdn || !sticker_json_target_valid(target))) ||
+        (host == CdnHost::activity_art && (image_type != CdnImageType::jpeg || !activity_art_target_valid(target))) ||
+        (host == CdnHost::web_asset && (image_type != CdnImageType::png || !web_asset_target_valid(target))) ||
+        (host == CdnHost::track_art && (image_type != CdnImageType::jpeg || !track_art_target_valid(target))) ||
+        (host == CdnHost::twitch_art && (image_type != CdnImageType::jpeg || !twitch_art_target_valid(target))) ||
+        (cdn_catalog_provider(host) && !catalog_provider_request_valid(host, image_type, target))) {
+        return CdnRequestResult{0, CdnHttpError::invalid_target};
+    }
+    if (!cdn_etag_valid(etag)) return CdnRequestResult{0, CdnHttpError::invalid_etag};
+    ProtocolWriter writer{output, 0};
+    const char* accept = "video/mp4";
+    switch (image_type) {
+    case CdnImageType::png: accept = "image/png"; break;
+    case CdnImageType::webp: accept = "image/webp"; break;
+    case CdnImageType::gif: accept = "image/gif"; break;
+    case CdnImageType::jpeg: accept = "image/jpeg"; break;
+    case CdnImageType::ogg_opus: accept = "audio/ogg"; break;
+    case CdnImageType::mp3: accept = "audio/mpeg"; break;
+    case CdnImageType::wav: accept = "audio/wav"; break;
+    case CdnImageType::m4a: accept = "audio/mp4"; break;
+    case CdnImageType::soundboard_sound: accept = "audio/mpeg, audio/ogg"; break;
+    case CdnImageType::lottie_json: accept = "application/json"; break;
+    default: break;
+    }
+    const bool written =
+        protocol_write(&writer, "GET ", target, " HTTP/1.1\r\nHost: ", host_name, "\r\nUser-Agent: ", kClientUserAgent,
+                       "\r\nAccept: ", accept, "\r\nAccept-Encoding: identity\r\nConnection: keep-alive\r\n") &&
+        (etag.count == 0 || protocol_write(&writer, "If-None-Match: ", etag, "\r\n")) &&
+        (range.bytes == 0 ||
+         protocol_write(&writer, "Range: bytes=", range.first, '-', range.first + range.bytes - 1, "\r\n")) &&
+        protocol_write(&writer, "\r\n");
+    if (!written) return CdnRequestResult{0, CdnHttpError::output_capacity};
+    return CdnRequestResult{writer.used, CdnHttpError::none};
+}
+
+CdnRedirectResult parse_cdn_redirect(CdnHost current_host, ConstSlice<u8> location,
+                                     Slice<u8> target_output) noexcept {
+    if (cdn_host_name(current_host).empty() || location.count == 0)
+        return CdnRedirectResult{CdnHost::none, 0, CdnHttpError::invalid_input};
+    CdnHost target_host = current_host;
+    ConstSlice<u8> target = location;
+    if (location[0] != '/') {
+        static constexpr char scheme[] = "https://";
+        constexpr u32 scheme_bytes = sizeof(scheme) - 1;
+        if (location.count <= scheme_bytes ||
+            !http_ascii_equal_case_insensitive({location.data, scheme_bytes}, scheme))
+            return CdnRedirectResult{CdnHost::none, 0, CdnHttpError::invalid_location};
+        u32 slash = scheme_bytes;
+        while (slash < location.count && location[slash] != '/') ++slash;
+        if (slash == location.count)
+            return CdnRedirectResult{CdnHost::none, 0, CdnHttpError::invalid_location};
+        const Utf8View authority{reinterpret_cast<const char*>(location.data) + scheme_bytes, slash - scheme_bytes};
+        CdnHost parsed_host = CdnHost::none;
+        if (cdn_catalog_provider(current_host)) {
+            if (ascii_equal_ignore_case(authority, cdn_host_name(current_host))) parsed_host = current_host;
+        } else {
+            static constexpr CdnHost allowed_hosts[] = {CdnHost::cdn, CdnHost::media, CdnHost::images_ext_1,
+                                                        CdnHost::images_ext_2};
+            for (CdnHost candidate : allowed_hosts) {
+                if (ascii_equal_ignore_case(authority, cdn_host_name(candidate))) {
+                    parsed_host = candidate;
+                    break;
+                }
+            }
+        }
+        if (parsed_host == CdnHost::none)
+            return CdnRedirectResult{CdnHost::none, 0, CdnHttpError::invalid_location};
+        target_host = parsed_host;
+        target = ConstSlice<u8>{location.data + slash, location.count - slash};
+    }
+    if (!cdn_target_valid(target) ||
+        (cdn_catalog_provider(current_host) && !catalog_provider_target_valid(current_host, target)))
+        return CdnRedirectResult{CdnHost::none, 0, CdnHttpError::invalid_location};
+    if (target.count > target_output.count)
+        return CdnRedirectResult{CdnHost::none, 0, CdnHttpError::output_capacity};
+    copy_bytes(target_output.data, target.data, target.count);
+    return CdnRedirectResult{target_host, target.count, CdnHttpError::none};
+}
+
+CdnResponseResult validate_static_image_response(CdnImageType image_type,
+                                                 ConstSlice<u8> response_head,
+                                                 u32 decoded_body_bytes,
+                                                 u64 now_seconds, CdnHost host) noexcept {
+    return validate_response(image_type, response_head, decoded_body_bytes, now_seconds, nullptr, host);
+}
+
+CdnResponseResult validate_cdn_range_response(CdnImageType image_type,
+                                              ConstSlice<u8> response_head,
+                                              u32 decoded_body_bytes,
+                                              CdnByteRange requested,
+                                              u64 now_seconds, CdnHost host) noexcept {
+    if ((image_type != CdnImageType::mp4 && image_type != CdnImageType::m4a && image_type != CdnImageType::mpeg_ts) || !requested.bytes)
+        return response_failure(CdnHttpError::invalid_input);
+    return validate_response(image_type, response_head, decoded_body_bytes, now_seconds, &requested,
+                             host);
+}
 
 } // namespace maicord

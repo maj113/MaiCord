@@ -100,10 +100,8 @@ bool attachment_upload_valid_reference(const UploadedAttachment& attachment) noe
     if (!attachment_upload_valid_filename(attachment.filename) ||
         !valid_text(attachment.uploaded_filename, kAttachmentUploadMaximumUploadedFilenameBytes, true))
         return false;
-    if (!attachment.description.bytes)
-        return true;
-    if (!attachment.description.data || attachment.description.bytes > 4096)
-        return false;
+    if (!attachment.description.bytes) return true;
+    if (!attachment.description.data || attachment.description.bytes > 4096) return false;
     const auto description = utf8_validate(attachment.description);
     return description.valid && description.codepoints <= 1024;
 }

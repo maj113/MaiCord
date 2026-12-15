@@ -36,17 +36,8 @@ enum class MediaCatalogOperation : u8 {
 // The catalog offers these formats. Native previews default to its tinywebp
 // path; the composer's inline /gif strip asks for webp. Selecting a format does
 // not change the item's send URL.
-enum class MediaCatalogFormat : u8 {
-    tiny_webp,
-    webm,
-    webp
-};
-enum class MediaCatalogItemKind : u8 {
-    category,
-    gif,
-    suggestion,
-    sticker
-};
+enum class MediaCatalogFormat : u8 { tiny_webp, webm, webp };
+enum class MediaCatalogItemKind : u8 { category, gif, suggestion, sticker };
 
 struct MediaCatalogQuery {
     MediaCatalogOperation operation;
@@ -59,11 +50,9 @@ struct MediaCatalogQuery {
     u64 object_id = 0;
 };
 
-// These views belong to caller-provided output text, never the response body.
-// Provider IDs are opaque strings. Allocate monotonic gallery/source IDs in
-// the scoped application owner; a provider ID or URL hash is not a lifetime.
+// These views belong to caller-provided output text, never the response body. The provider's record id is
+// validated but not kept.
 struct MediaCatalogItem {
-    Utf8View provider_id;
     Utf8View name;
     Utf8View description;
     Utf8View tags;
@@ -81,6 +70,8 @@ struct MediaCatalogItem {
     bool available;
     // The pack's cover_sticker_id (its icon in the picker rail).
     bool cover;
+    // A server sticker that only Nitro makes sendable here (StickerSendability::premium).
+    bool premium_locked;
 };
 
 enum class MediaCatalogError : u8 {
@@ -99,21 +90,14 @@ struct MediaCatalogDecodeResult {
     u32 text_bytes;
     MediaCatalogError error;
     bool truncated;
-    constexpr bool ok() const noexcept {
-        return error == MediaCatalogError::none;
-    }
+    constexpr bool ok() const noexcept { return error == MediaCatalogError::none; }
 };
 
 // Whether a server sticker can be sent in a channel, as in the official
 // picker: its own server always; elsewhere (a DM, or a channel granting Use
 // External Stickers) only with Nitro or Nitro Basic, else it shows locked.
 // A sticker its server can no longer use (lost boosts) shows unavailable.
-enum class StickerSendability : u8 {
-    sendable,
-    premium,
-    unavailable,
-    hidden,
-};
+enum class StickerSendability : u8 { sendable, premium, unavailable, hidden };
 StickerSendability guild_sticker_sendability(u64 sticker_guild_id, u64 channel_guild_id, bool available,
                                              bool external_permission, u8 premium_type) noexcept;
 

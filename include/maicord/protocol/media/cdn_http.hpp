@@ -86,9 +86,7 @@ struct CdnRedirectResult {
     u32 target_bytes;
     CdnHttpError error;
 
-    constexpr bool ok() const noexcept {
-        return error == CdnHttpError::none;
-    }
+    constexpr bool ok() const noexcept { return error == CdnHttpError::none; }
 };
 
 // Accepts only an origin-form target on the current host or an absolute HTTPS
@@ -122,9 +120,7 @@ struct CdnResponseResult {
     u64 range_first;
     u64 entity_bytes;
 
-    constexpr bool ok() const noexcept {
-        return error == CdnHttpError::none;
-    }
+    constexpr bool ok() const noexcept { return error == CdnHttpError::none; }
 };
 
 // Parses and validates a fully received response head plus the decoded entity

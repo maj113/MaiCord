@@ -117,8 +117,7 @@ u32 spotify_audio_target(Utf8View id, Slice<u8> output, bool episode) noexcept {
 }
 EmbedPlayerError spotify_audio_preview(Utf8View html, Utf8View id, Slice<u32> scratch, EmbedStream* output, bool episode) noexcept {
     using E = EmbedPlayerError;
-    if (!html.bytes || html.bytes > kSpotifyEmbedMaximumBytes)
-        return E::invalid_input;
+    if (!html.bytes || html.bytes > kSpotifyEmbedMaximumBytes) return E::invalid_input;
     constexpr auto begin = utf8_literal("<script id=\"__NEXT_DATA__\" type=\"application/json\">");
     constexpr auto end = utf8_literal("</script>");
     Utf8View json{};
@@ -161,7 +160,7 @@ EmbedPlayerError spotify_audio_preview(Utf8View html, Utf8View id, Slice<u32> sc
 }
 bool soundcloud_location(Utf8View url, bool playlist, EmbedStreamLocation* out) noexcept {
     constexpr auto origin = utf8_literal("https://playback.media-streaming.soundcloud.cloud");
-    if (!url.data || url.bytes > kEmbedStreamUrlBytes || !utf8_starts_with(url, origin) ||
+    if (url.bytes > kEmbedStreamUrlBytes || !utf8_starts_with(url, origin) ||
         url.bytes <= origin.bytes || url.data[origin.bytes] != '/') return false;
     u32 end = origin.bytes;
     while (end < url.bytes && url.data[end] != '?') ++end;
@@ -288,8 +287,7 @@ void soundcloud_detail(const JsonIndexedDocument& doc, const Field& user, const 
     u32 ms = 0;
     if (user.seen && json_value_as_string(child<"username">(doc, user.value), &name))
         decode_title(name, &by);
-    if (!number(duration, &ms))
-        ms = 0;
+    if (!number(duration, &ms)) ms = 0;
     append_track_detail(title, {by.text, by.bytes}, ms / 1000);
 }
 }
@@ -612,7 +610,6 @@ EmbedPlayerError soundcloud_track_request(Utf8View html, Utf8View path, Slice<u3
     valid = valid && protocol_write(&request, "?client_id=", percent_text({key, key_decoded.bytes}),
         "&track_authorization=", percent_text({grant, grant_decoded.bytes}));
     if (valid) { staged.url_bytes = request.used; staged.bitrate = r.bitrate * 1000; *out = staged; }
-    secure_clear_bytes(key, sizeof(key)); secure_clear_bytes(grant, sizeof(grant)); secure_clear_bytes(&staged, sizeof(staged));
     return valid ? E::none : E::malformed;
 }
 EmbedPlayerError soundcloud_collection(Utf8View html, Utf8View path, u64 expected_id,

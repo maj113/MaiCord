@@ -61,6 +61,26 @@ void test_attachment_download(void (*check)(bool, const char*) noexcept) noexcep
                    utf8_literal("https://media.tenor.com/abc/tenor.gif"), {request, sizeof(request)})
                    .ok(),
           "embed media GET uses Discord's media proxy target as is and refuses a direct third-party host");
+    // The proxy serves an animated WebP's first frame without animated=true: Save wrote a still (a shipped bug).
+    const auto saved = [&](Utf8View source, bool animated_webp, Utf8View expected_url) noexcept {
+        const u32 written = attachment_download_media_url(source, animated_webp, {request, sizeof(request)});
+        return written == expected_url.bytes && bytes_equal(request, expected_url.data, written);
+    };
+    check(saved(utf8_literal("https://images-ext-1.discordapp.net/external/AbC/https/gif.fxtwitter.com/v.webp"),
+                true,
+                utf8_literal("https://images-ext-1.discordapp.net/external/AbC/https/gif.fxtwitter.com/v.webp"
+                             "?animated=true")) &&
+              saved(utf8_literal("https://media.discordapp.net/external/AbC/https/example.com/a.webp?width=10"), true,
+                    utf8_literal("https://media.discordapp.net/external/AbC/https/example.com/a.webp?width=10"
+                                 "&animated=true")) &&
+              saved(utf8_literal("https://images-ext-1.discordapp.net/external/AbC/https/example.com/a.webp"), false,
+                    utf8_literal("https://images-ext-1.discordapp.net/external/AbC/https/example.com/a.webp")) &&
+              saved(utf8_literal("https://cdn.discordapp.com/attachments/1/2/a.webp"), true,
+                    utf8_literal("https://cdn.discordapp.com/attachments/1/2/a.webp")) &&
+              attachment_download_media_url(utf8_literal("https://images-ext-1.discordapp.net/external/AbC/https/e.com/a.webp"),
+                                            true, {request, 70}) == 0,
+          "embed media Save asks the media proxy for an animated WebP's animation, keeps other URLs and refuses "
+          "an overflow");
     AttachmentDownloadResponsePolicy unsized{kHttpResponseLengthFromHead, 100,
                                              AttachmentDownloadResponseError::none};
     check(
@@ -85,9 +105,8 @@ void test_attachment_download(void (*check)(bool, const char*) noexcept) noexcep
     bool admitted = true;
     for (const auto wire : {utf8_literal("HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\n"),
             utf8_literal("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\nContent-Encoding: IDENTITY\r\n\r\n"),
-            utf8_literal("HTTP/1.0 200 OK\r\nContent-Type: application/octet-stream\r\n\r\n")}) {
+            utf8_literal("HTTP/1.0 200 OK\r\nContent-Type: application/octet-stream\r\n\r\n")})
         admitted = admitted && attachment_download_parse_response_head(&policy, bytes(wire), 1024, 32).ok();
-    }
     check(admitted, "attachment response admits200 opaque file bytes with fixed/chunked/close framing and identity encoding");
     bool rejected = true;
     for (const auto wire : {utf8_literal("HTTP/1.1 302 Found\r\nLocation: https://evil.test/file\r\n\r\n"),
@@ -186,5 +205,14 @@ void test_attachment_download(void (*check)(bool, const char*) noexcept) noexcep
         extensions = extensions && !attachment_download_risk_extension(name);
     check(extensions, "risk policy matches case-insensitive last suffix and the official "
                       "archive/script/macro/package list");
+    // Android warns only for installable packages: archives and other systems' executables cannot run there.
+    bool packages = true;
+    for (const auto name : {utf8_literal("file.apk"), utf8_literal("file.APKS"), utf8_literal("file.xapk"),
+                            utf8_literal("file.apkm"), utf8_literal(".apk")})
+        packages = packages && attachment_download_risk_package(name);
+    for (const auto name : {utf8_literal("file.rar"), utf8_literal("file.zip"), utf8_literal("file.exe"),
+                            utf8_literal("file.7z"), utf8_literal("file.apk.png"), utf8_literal("apk")})
+        packages = packages && !attachment_download_risk_package(name);
+    check(packages, "Android's risk policy lists the installable packages and no archive or Windows executable");
 }
 } // namespace maicord

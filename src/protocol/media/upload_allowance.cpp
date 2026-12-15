@@ -31,8 +31,7 @@ bool assignment(void* opaque, u32, JsonValue value) noexcept {
     // Murmur3 hashes of the four assignment names the policy reads.
     static constexpr u32 hashes[]{3942863072u, 587404649u, 981354709u, 3383307794u};
     for (u32 i = 0; i < 4; ++i) if (fields.hash == hashes[i]) {
-        if (!fields.valid || (fields.seen & 3) != 3) return false;
-        if (context.seen & (1u << i)) return false;
+        if (!fields.valid || (fields.seen & 3) != 3 || context.seen & (1u << i)) return false;
         context.seen |= static_cast<u8>(1u << i);
         // Eligibility-only assignments do not activate a client configuration.
         if (!(fields.flags & 8) && fields.variant <= ~u32{0}) context.variants[i] = static_cast<u32>(fields.variant);
@@ -51,7 +50,6 @@ bool user_entry(const JsonIndexedDocument& document, JsonValue apex, u64 user_id
     *entry = find(document, value, {id, id_bytes});
     return true;
 }
-// Resets the policy and reads it from the user's entry.
 bool decode_entry(const JsonIndexedDocument& document, JsonValue entry, UploadPolicy* policy) noexcept {
     reset_value(policy);
     const auto value = find(document, entry, utf8_literal("assignments"));

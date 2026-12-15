@@ -18,7 +18,7 @@ namespace {
 bool location(Utf8View url, bool manifest, Utf8View app, EmbedStreamLocation* out) noexcept {
     constexpr auto origin = utf8_literal("https://video.akamai.steamstatic.com");
     constexpr auto prefix = utf8_literal("/store_trailers/");
-    if (!url.data || url.bytes > kEmbedStreamUrlBytes || !utf8_starts_with(url, origin) ||
+    if (url.bytes > kEmbedStreamUrlBytes || !utf8_starts_with(url, origin) ||
         !utf8_starts_with({url.data + origin.bytes, url.bytes - origin.bytes}, prefix)) return false;
     u32 at = origin.bytes + prefix.bytes;
     Utf8View parts[4]{};

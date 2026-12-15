@@ -101,7 +101,6 @@ void embed_offer_summary(const EmbedOffer& offer, bool music, LogEvent* line) no
 // then hdr, drc, original and dubbed. The reason is an EmbedFormatReason: protected, container, codec, size, length,
 // channels, track or bitrate.
 void embed_offer_format(const EmbedFormat& format, LogEvent* line) noexcept;
-// What the picked formats give the player's page.
 MediaPlaybackQuality embed_offer_quality(const EmbedOffer& offer, bool music) noexcept;
 // Exact Google video CDN boundary and /videoplayback target, HTTPS only.
 // Does not authorize forwarding browser cookies to that CDN.

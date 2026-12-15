@@ -13,9 +13,7 @@ constexpr char kPlaces[] = "video_pick\0video_playable_best\0video_best\0h264_be
                            "audio_pick\0audio_playable_best\0audio_best\0aac_best\0opus_best\0";
 constexpr u32 kVideoPlaces = 6, kPlaceCount = 11;
 
-bool is_audio(const EmbedFormat& format) noexcept {
-    return (format.flags & embed_format_audio) != 0;
-}
+bool is_audio(const EmbedFormat& format) noexcept { return (format.flags & embed_format_audio) != 0; }
 // Orders two video formats or two audio formats. The size of a picture is its shorter side. Audio has no size and no
 // frame rate, so its bitrate decides.
 bool better(const EmbedFormat& a, const EmbedFormat& b) noexcept {
@@ -26,8 +24,7 @@ struct Text {
     char data[64];
     u32 bytes;
     void put(const char* text) noexcept {
-        while (*text && bytes + 1 < sizeof(data))
-            data[bytes++] = *text++;
+        while (*text && bytes + 1 < sizeof(data)) data[bytes++] = *text++;
         data[bytes] = 0;
     }
     void number(u32 value, const char* unit) noexcept {
@@ -59,20 +56,16 @@ void describe(const EmbedFormat& format, Text* text) noexcept {
         text->number(format.sample_rate, "Hz ");
         text->number(format.channels, "ch");
     }
-    if (format.flags & embed_format_hdr)
-        text->put(" hdr");
+    if (format.flags & embed_format_hdr) text->put(" hdr");
 }
 // The format whose sound the client plays: the picked audio format, or the picked combined format.
 const EmbedFormat* sound_pick(const EmbedOffer& offer) noexcept {
     const EmbedFormat* combined = nullptr;
     for (u32 i = 0; i < offer.count; ++i) {
         const auto& format = offer.formats[i];
-        if (!(format.flags & embed_format_picked))
-            continue;
-        if (is_audio(format))
-            return &format;
-        if (format.flags & embed_format_combined)
-            combined = &format;
+        if (!(format.flags & embed_format_picked)) continue;
+        if (is_audio(format)) return &format;
+        if (format.flags & embed_format_combined) combined = &format;
     }
     return combined;
 }
@@ -81,8 +74,7 @@ const EmbedFormat* sound_pick(const EmbedOffer& offer) noexcept {
 // range compression gets no gain. A format without a loudness value gets no gain. The result is the attenuation in
 // 1/100 dB.
 u32 attenuation(const EmbedFormat& format, bool music) noexcept {
-    if ((format.flags & (embed_format_loudness | embed_format_drc)) != embed_format_loudness)
-        return 0;
+    if ((format.flags & (embed_format_loudness | embed_format_drc)) != embed_format_loudness) return 0;
     const i32 over = format.loudness - (music ? -700 : -1400);
     return over > 0 ? static_cast<u32>(over) : 0;
 }
@@ -97,10 +89,8 @@ void embed_offer_summary(const EmbedOffer& offer, bool music, LogEvent* line) no
         const u32 base = is_audio(format) ? kVideoPlaces : 0;
         const bool can = format.reason == EmbedFormatReason::none;
         playable += can;
-        if (format.flags & embed_format_picked)
-            best[base] = &format;
-        if (format.flags & (embed_format_drc | embed_format_dubbed))
-            continue;
+        if (format.flags & embed_format_picked) best[base] = &format;
+        if (format.flags & (embed_format_drc | embed_format_dubbed)) continue;
         // After the pick come the best playable format and the best format. Then comes the codec's own place: h264,
         // vp9 and av1 for video, aac and opus for audio. Place 0 here means "none".
         static constexpr u8 kCodecPlace[]{0, 3, 4, 5, 3, 0, 4}; // in the order of EmbedCodec
@@ -135,10 +125,8 @@ void embed_offer_format(const EmbedFormat& format, LogEvent* line) noexcept {
         .field("codec", name_list_at(kCodecs, static_cast<u32>(format.codec)).data)
         .field("container", name_list_at("other\0mp4\0webm\0", static_cast<u32>(format.container)).data);
     const u64 sound[]{format.sample_rate, format.channels}, picture[]{format.width, format.height, format.fps};
-    if (is_audio(format))
-        line->fields("sample_rate\0channels", sound);
-    else
-        line->fields("width\0height\0fps", picture);
+    if (is_audio(format)) line->fields("sample_rate\0channels", sound);
+    else line->fields("width\0height\0fps", picture);
     Text flags{};
     flags.put(format.flags & embed_format_combined ? "combined" : "adaptive");
     // In the order of the flag bits from embed_format_hdr.
@@ -150,8 +138,7 @@ void embed_offer_format(const EmbedFormat& format, LogEvent* line) noexcept {
         }
     const u64 state[]{can, (format.flags & embed_format_picked) != 0};
     line->field("bitrate", format.bitrate).field("flags", flags.data).fields("playable\0picked", state);
-    if (!can)
-        line->field("reason", name_list_at(kReasons, static_cast<u32>(format.reason)).data);
+    if (!can) line->field("reason", name_list_at(kReasons, static_cast<u32>(format.reason)).data);
 }
 
 MediaPlaybackQuality embed_offer_quality(const EmbedOffer& offer, bool music) noexcept {
@@ -160,8 +147,7 @@ MediaPlaybackQuality embed_offer_quality(const EmbedOffer& offer, bool music) no
         quality.attenuation = static_cast<u16>(attenuation(*sound, music));
     for (u32 i = 0; i < offer.count; ++i) {
         const auto& format = offer.formats[i];
-        if (!(format.flags & embed_format_picked))
-            continue;
+        if (!(format.flags & embed_format_picked)) continue;
         quality.provider = music ? MediaQualityProvider::youtube_music : MediaQualityProvider::youtube;
         if (is_audio(format)) {
             quality.audio_bitrate = format.bitrate;

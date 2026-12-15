@@ -25,6 +25,11 @@ AttachmentDownloadRequestResult attachment_download_write_request(
 // media proxy (images-ext-N, media.discordapp.net), never another host.
 AttachmentDownloadRequestResult attachment_download_write_media_request(const Utf8View& url,
                                                                         const Slice<u8>& output) noexcept;
+// The URL that saves embed media whole. The media proxy sends the first frame of an animated WebP unless the
+// query asks for the animation (animated=true, WebP only), so a proxy URL of one gains it; the CDN sends the
+// stored file. `animated_webp`: the media is a WebP that Discord flags IS_ANIMATED. Returns the bytes written to
+// output, 0 when they do not fit.
+u32 attachment_download_media_url(const Utf8View& url, bool animated_webp, Slice<u8> output) noexcept;
 
 enum class AttachmentDownloadResponseError : u8 {
     none, invalid_input, http_head, status, content_encoding, size_limit, size_mismatch,
@@ -67,5 +72,16 @@ AttachmentDownloadFilenameResult attachment_download_safe_filename(
 // warning signal, never a statement that the server scanned bytes or that an
 // unlisted file is safe to execute.
 bool attachment_download_risk_extension(Utf8View filename) noexcept;
+#if defined(__ANDROID__) || defined(MAICORD_TOUCH_SHELL)
+// Android's list: the installable packages (apk, apks, xapk, apkm). Archives and other systems' executables cannot
+// run on Android, so they need no warning there.
+bool attachment_download_risk_package(Utf8View filename) noexcept;
+#endif
+inline constexpr bool (*attachment_download_risky)(Utf8View filename) noexcept =
+#if defined(__ANDROID__)
+    attachment_download_risk_package;
+#else
+    attachment_download_risk_extension;
+#endif
 
 } // namespace maicord

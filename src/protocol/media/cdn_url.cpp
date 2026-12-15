@@ -9,9 +9,7 @@
 namespace maicord {
 namespace {
 
-bool image_size_valid(u32 size) noexcept {
-    return size >= 16 && size <= 4'096 && (size & (size - 1)) == 0;
-}
+bool image_size_valid(u32 size) noexcept { return size >= 16 && size <= 4'096 && (size & (size - 1)) == 0; }
 
 bool ascii_equal(const char* value, u32 bytes, const char* literal) noexcept {
     return bytes == c_string_length(literal) && bytes_equal(value, literal, bytes);
@@ -36,13 +34,11 @@ bool parse_decimal(const char* value, u32 bytes, u64* output) noexcept {
 }
 
 bool parse_hexadecimal(const char* value, u32 bytes, u64* output) noexcept {
-    if (bytes == 0 || bytes > 16)
-        return false;
+    if (bytes == 0 || bytes > 16) return false;
     u64 parsed = 0;
     for (u32 index = 0; index < bytes; ++index) {
         const i32 digit = ascii_hex_value(value[index]);
-        if (digit < 0)
-            return false;
+        if (digit < 0) return false;
         parsed = (parsed << 4) | static_cast<u64>(digit);
     }
     *output = parsed;
@@ -63,10 +59,14 @@ MediaUrlResult media_url_failure(MediaUrlError error) noexcept {
     result.error = error;
     return result;
 }
-
-CdnTargetResult failure(CdnTargetError error) noexcept {
-    return CdnTargetResult{0, CdnHost::none, error};
+// `bytes` of target into output: the result, or output_capacity when it does not fit.
+MediaUrlResult media_url_target(CdnHost host, const void* target, u32 bytes, const Slice<u8>& output) noexcept {
+    if (bytes > output.count) return media_url_failure(MediaUrlError::output_capacity);
+    copy_bytes(output.data, target, bytes);
+    return {bytes, host, MediaUrlError::none};
 }
+
+CdnTargetResult failure(CdnTargetError error) noexcept { return CdnTargetResult{0, CdnHost::none, error}; }
 
 CdnTargetResult written_target(bool written, const ProtocolWriter& writer, CdnHost host) noexcept {
     return written ? CdnTargetResult{writer.used, host, CdnTargetError::none} : failure(CdnTargetError::output_capacity);
@@ -86,16 +86,14 @@ AttachmentUrlResult parse_signed_attachment_url(const Utf8View& url_view, u64 at
     if (url.bytes <= scheme_bytes || !ascii_equal(url.data, scheme_bytes, scheme))
         return attachment_url_failure(AttachmentUrlError::invalid_scheme);
     u32 path_begin = scheme_bytes;
-    while (path_begin < url.bytes && url.data[path_begin] != '/')
-        ++path_begin;
+    while (path_begin < url.bytes && url.data[path_begin] != '/') ++path_begin;
     CdnHost parsed_host = CdnHost::none;
     if (path_begin != url.bytes && ascii_equal(url.data + scheme_bytes, path_begin - scheme_bytes, kCdnHost))
         parsed_host = CdnHost::cdn;
     else if (path_begin != url.bytes &&
              ascii_equal(url.data + scheme_bytes, path_begin - scheme_bytes, kMediaProxyHost))
         parsed_host = CdnHost::media;
-    else
-        return attachment_url_failure(AttachmentUrlError::invalid_host);
+    else return attachment_url_failure(AttachmentUrlError::invalid_host);
     const u32 target_bytes = url.bytes - path_begin;
     if (target_bytes == 0 || target_bytes > kCdnMaximumTargetBytes)
         return attachment_url_failure(AttachmentUrlError::invalid_path);
@@ -123,15 +121,13 @@ AttachmentUrlResult parse_signed_attachment_url(const Utf8View& url_view, u64 at
     }
 
     u32 slash = offset;
-    while (slash < url.bytes && url.data[slash] != '/')
-        ++slash;
+    while (slash < url.bytes && url.data[slash] != '/') ++slash;
     u64 owner_id = 0;
     if (slash == url.bytes || !parse_decimal(url.data + offset, slash - offset, &owner_id) || owner_id == 0)
         return attachment_url_failure(AttachmentUrlError::invalid_path);
     offset = slash + 1;
     slash = offset;
-    while (slash < url.bytes && url.data[slash] != '/')
-        ++slash;
+    while (slash < url.bytes && url.data[slash] != '/') ++slash;
     u64 parsed_attachment_id = 0;
     if (slash == url.bytes || !parse_decimal(url.data + offset, slash - offset, &parsed_attachment_id))
         return attachment_url_failure(AttachmentUrlError::invalid_path);
@@ -140,8 +136,7 @@ AttachmentUrlResult parse_signed_attachment_url(const Utf8View& url_view, u64 at
     offset = slash + 1;
     u32 query = offset;
     while (query < url.bytes && url.data[query] != '?') {
-        if (url.data[query] == '/')
-            return attachment_url_failure(AttachmentUrlError::invalid_path);
+        if (url.data[query] == '/') return attachment_url_failure(AttachmentUrlError::invalid_path);
         if (url.data[query] == '%') {
             if (query + 2 >= url.bytes || !ascii_is_hex_digit(url.data[query + 1]) ||
                 !ascii_is_hex_digit(url.data[query + 2]))
@@ -151,8 +146,7 @@ AttachmentUrlResult parse_signed_attachment_url(const Utf8View& url_view, u64 at
             ++query;
         }
     }
-    if (query == offset)
-        return attachment_url_failure(AttachmentUrlError::invalid_path);
+    if (query == offset) return attachment_url_failure(AttachmentUrlError::invalid_path);
 
     // Unsigned attachment paths are not fetchable but still identify the file in
     // older message payloads. Return the validated target already expired, so the
@@ -185,13 +179,11 @@ AttachmentUrlResult parse_signed_attachment_url(const Utf8View& url_view, u64 at
     offset = query + 1;
     while (offset < url.bytes) {
         u32 end = offset;
-        while (end < url.bytes && url.data[end] != '&')
-            ++end;
+        while (end < url.bytes && url.data[end] != '&') ++end;
         if (end == offset)
             return attachment_url_failure(AttachmentUrlError::invalid_query, AttachmentQueryError::empty_component);
         u32 equals = offset;
-        while (equals < end && url.data[equals] != '=')
-            ++equals;
+        while (equals < end && url.data[equals] != '=') ++equals;
         if (equals == end)
             return attachment_url_failure(AttachmentUrlError::invalid_query, AttachmentQueryError::missing_equals);
         // Some attachment URLs carry an empty `=` media-proxy marker. It grants
@@ -274,8 +266,7 @@ AttachmentUrlResult parse_signed_attachment_url(const Utf8View& url_view, u64 at
     }
     if (!has_expiry || !has_issued || !has_signature)
         return attachment_url_failure(AttachmentUrlError::invalid_query, AttachmentQueryError::missing_authority);
-    if (issued_at > expires_at)
-        return attachment_url_failure(AttachmentUrlError::invalid_timestamp);
+    if (issued_at > expires_at) return attachment_url_failure(AttachmentUrlError::invalid_timestamp);
     if (target_bytes > target_output.count)
         return attachment_url_failure(AttachmentUrlError::output_capacity);
     copy_bytes(target_output.data, url.data + path_begin, target_bytes);
@@ -286,21 +277,14 @@ AttachmentUrlResult parse_signed_attachment_url(const Utf8View& url_view, u64 at
 MediaUrlResult parse_media_url(const Utf8View& url_view, const Slice<u8>& output_view) noexcept {
     const Utf8View url = url_view;
     const Slice<u8> target_output = output_view;
-    if (url.bytes == 0) {
-        return media_url_failure(MediaUrlError::invalid_input);
-    }
+    if (url.bytes == 0) return media_url_failure(MediaUrlError::invalid_input);
     static constexpr char scheme[] = "https://";
     constexpr u32 scheme_bytes = sizeof(scheme) - 1;
-    if (url.bytes <= scheme_bytes || !ascii_equal(url.data, scheme_bytes, scheme)) {
+    if (url.bytes <= scheme_bytes || !ascii_equal(url.data, scheme_bytes, scheme))
         return media_url_failure(MediaUrlError::invalid_scheme);
-    }
     u32 path_begin = scheme_bytes;
-    while (path_begin < url.bytes && url.data[path_begin] != '/') {
-        ++path_begin;
-    }
-    if (path_begin == url.bytes) {
-        return media_url_failure(MediaUrlError::invalid_target);
-    }
+    while (path_begin < url.bytes && url.data[path_begin] != '/') ++path_begin;
+    if (path_begin == url.bytes) return media_url_failure(MediaUrlError::invalid_target);
     CdnHost host = CdnHost::none;
     const u32 host_bytes = path_begin - scheme_bytes;
     if (ascii_equal(url.data + scheme_bytes, host_bytes, kCdnHost)) {
@@ -315,25 +299,18 @@ MediaUrlResult parse_media_url(const Utf8View& url_view, const Slice<u8>& output
         return media_url_failure(MediaUrlError::invalid_host);
     }
     const u32 target_bytes = url.bytes - path_begin;
-    if (target_bytes == 0 || target_bytes > kCdnMaximumTargetBytes) {
+    if (target_bytes == 0 || target_bytes > kCdnMaximumTargetBytes)
         return media_url_failure(MediaUrlError::invalid_target);
-    }
     for (u32 index = path_begin; index < url.bytes; ++index) {
         const u8 current = static_cast<u8>(url.data[index]);
-        if (current <= 0x20 || current > 0x7E || current == '#' || current == '\\') {
+        if (current <= 0x20 || current > 0x7E || current == '#' || current == '\\')
             return media_url_failure(MediaUrlError::invalid_target);
-        }
         if (current == '%' &&
             (index + 2 >= url.bytes || !ascii_is_hex_digit(url.data[index + 1]) ||
-             !ascii_is_hex_digit(url.data[index + 2]))) {
+             !ascii_is_hex_digit(url.data[index + 2])))
             return media_url_failure(MediaUrlError::invalid_target);
-        }
     }
-    if (target_bytes > target_output.count) {
-        return media_url_failure(MediaUrlError::output_capacity);
-    }
-    copy_bytes(target_output.data, url.data + path_begin, target_bytes);
-    return MediaUrlResult{target_bytes, host, MediaUrlError::none};
+    return media_url_target(host, url.data + path_begin, target_bytes, target_output);
 }
 
 namespace {
@@ -360,25 +337,19 @@ bool klipy_asset_valid(ConstSlice<u8> target, const char* suffix, u32 suffix_byt
 // bare path. Returns the path's length, 0 for any other shape or parameter.
 u32 klipy_favourite_path(ConstSlice<u8> target, const char* suffix, u32 suffix_bytes) noexcept {
     u32 query = 0;
-    while (query < target.count && target[query] != '?')
-        ++query;
-    if (!klipy_asset_valid({target.data, query}, suffix, suffix_bytes))
-        return 0;
-    if (query == target.count)
-        return query;
+    while (query < target.count && target[query] != '?') ++query;
+    if (!klipy_asset_valid({target.data, query}, suffix, suffix_bytes)) return 0;
+    if (query == target.count) return query;
     u32 seen = 0, cursor = query + 1;
-    if (cursor == target.count)
-        return 0;
+    if (cursor == target.count) return 0;
     while (cursor < target.count) {
         u32 end = cursor;
-        while (end < target.count && target[end] != '&')
-            ++end;
+        while (end < target.count && target[end] != '&') ++end;
         const char* field = reinterpret_cast<const char*>(target.data + cursor);
         const u32 bit = ascii_equal(field, end - cursor, "format=webp")     ? 1u
                         : ascii_equal(field, end - cursor, "animated=true") ? 2u
                                                                             : 0u;
-        if (!bit || (seen & bit) || end + 1 == target.count)
-            return 0;
+        if (!bit || (seen & bit) || end + 1 == target.count) return 0;
         seen |= bit;
         cursor = end + 1;
     }
@@ -405,8 +376,7 @@ KlipyOrigin klipy_origin(const Utf8View& url) noexcept {
 // for any other path, parameter, value, duplicate or empty trailing field.
 u32 catalog_proxy_query_bits(ConstSlice<u8> target) noexcept {
     constexpr u32 invalid = ~0u;
-    if (!bytes_begin_with(target, target.count, "/external/"))
-        return invalid;
+    if (!bytes_begin_with(target, target.count, "/external/")) return invalid;
     u32 cursor = 10;
     const u32 token_begin = cursor;
     while (cursor < target.count && target[cursor] != '/') {
@@ -417,18 +387,13 @@ u32 catalog_proxy_query_bits(ConstSlice<u8> target) noexcept {
     }
     static constexpr char provider[] = "/https/static.klipy.com";
     static constexpr char provider2[] = "/https/static2.klipy.com";
-    if (cursor == token_begin || cursor - token_begin > 128)
-        return invalid;
+    if (cursor == token_begin || cursor - token_begin > 128) return invalid;
     const ConstSlice<u8> wrapped{target.data + cursor, target.count - cursor};
-    if (bytes_begin_with(wrapped, wrapped.count, provider))
-        cursor += sizeof(provider) - 1;
-    else if (bytes_begin_with(wrapped, wrapped.count, provider2))
-        cursor += sizeof(provider2) - 1;
-    else
-        return invalid;
+    if (bytes_begin_with(wrapped, wrapped.count, provider)) cursor += sizeof(provider) - 1;
+    else if (bytes_begin_with(wrapped, wrapped.count, provider2)) cursor += sizeof(provider2) - 1;
+    else return invalid;
     u32 query = cursor;
-    while (query < target.count && target[query] != '?')
-        ++query;
+    while (query < target.count && target[query] != '?') ++query;
     const ConstSlice<u8> provider_target{target.data + cursor, query - cursor};
     if (!klipy_asset_valid(provider_target, ".gif", 4) && !klipy_asset_valid(provider_target, ".webp", 5))
         return invalid;
@@ -438,11 +403,9 @@ u32 catalog_proxy_query_bits(ConstSlice<u8> target) noexcept {
     cursor = query + 1;
     while (cursor < target.count) {
         u32 end = cursor;
-        while (end < target.count && target[end] != '&')
-            ++end;
+        while (end < target.count && target[end] != '&') ++end;
         u32 equals = cursor;
-        while (equals < end && target[equals] != '=')
-            ++equals;
+        while (equals < end && target[equals] != '=') ++equals;
         const char* name = reinterpret_cast<const char*>(target.data + cursor);
         const u32 name_bytes = equals - cursor;
         const char* value = reinterpret_cast<const char*>(target.data + equals + (equals < end));
@@ -455,8 +418,7 @@ u32 catalog_proxy_query_bits(ConstSlice<u8> target) noexcept {
                            : known == 1 ? ascii_equal(value, value_bytes, "true")
                            : known < 4  ? parse_decimal(value, value_bytes, &dimension) && dimension && dimension <= 512
                                         : known == 4 && name_index(value, value_bytes, "true\0false\0") < 2;
-        if (!valid || (seen & bit) || (end < target.count && end + 1 == target.count))
-            return invalid;
+        if (!valid || (seen & bit) || (end < target.count && end + 1 == target.count)) return invalid;
         seen |= bit;
         cursor = end < target.count ? end + 1 : end;
     }
@@ -544,10 +506,7 @@ MediaUrlResult publish_provider(CdnHost host, const u8* target, u32 bytes,
                                 const Slice<u8>& output) noexcept {
     if (!catalog_provider_target_valid(host, {target, bytes}))
         return media_url_failure(MediaUrlError::invalid_target);
-    if (bytes > output.count)
-        return media_url_failure(MediaUrlError::output_capacity);
-    copy_bytes(output.data, target, bytes);
-    return {bytes, host, MediaUrlError::none};
+    return media_url_target(host, target, bytes, output);
 }
 bool tenor_host(const char* host, u32 bytes) noexcept {
     return name_index(host, bytes, "media.tenor.com\0media.tenor.co\0c.tenor.com\0media1.tenor.com\0") < 4;
@@ -643,47 +602,38 @@ struct ExternalProxyTarget {
 };
 bool external_proxy_target(ConstSlice<u8> target, ExternalProxyTarget* out) noexcept {
     constexpr u32 prefix = sizeof("/external/") - 1;
-    if (!bytes_begin_with(target, target.count, "/external/"))
-        return false;
+    if (!bytes_begin_with(target, target.count, "/external/")) return false;
     const auto text = reinterpret_cast<const char*>(target.data);
     u32 cursor = prefix;
     while (cursor < target.count && target[cursor] != '/') {
         const u8 c = target[cursor++];
-        if (!ascii_is_alnum(c) && c != '_' && c != '-')
-            return false;
+        if (!ascii_is_alnum(c) && c != '_' && c != '-') return false;
     }
-    if (cursor == prefix || cursor - prefix > 128 || cursor == target.count)
-        return false;
+    if (cursor == prefix || cursor - prefix > 128 || cursor == target.count) return false;
     if (target.count - cursor > 4 && target[cursor + 1] == '%' && target[cursor + 2] == '3' &&
         (target[cursor + 3] == 'F' || target[cursor + 3] == 'f')) {
         ++cursor;
-        while (cursor < target.count && target[cursor] != '/' && target[cursor] != '?')
-            ++cursor;
-        if (cursor == target.count || target[cursor] != '/')
-            return false;
+        while (cursor < target.count && target[cursor] != '/' && target[cursor] != '?') ++cursor;
+        if (cursor == target.count || target[cursor] != '/') return false;
     }
     const u32 remaining = target.count - cursor;
     const u32 scheme = remaining > 7 && bytes_equal(text + cursor, "/https/", 7)  ? 7
                        : remaining > 6 && bytes_equal(text + cursor, "/http/", 6) ? 6
                                                                                   : 0;
-    if (!scheme)
-        return false;
+    if (!scheme) return false;
     cursor += scheme;
     const u32 host = cursor;
     while (cursor < target.count && target[cursor] != '/' && target[cursor] != '?') {
         const u8 c = target[cursor++];
-        if (!ascii_is_alnum(c) && c != '.' && c != '-' && c != ':')
-            return false;
+        if (!ascii_is_alnum(c) && c != '.' && c != '-' && c != ':') return false;
     }
     if (cursor == host || cursor - host > 253 || cursor == target.count || target[cursor] != '/')
         return false;
     const u32 path = cursor;
-    while (cursor < target.count && target[cursor] != '?')
-        ++cursor;
+    while (cursor < target.count && target[cursor] != '?') ++cursor;
     for (u32 begin = path; begin < cursor;) {
         u32 end = begin + 1;
-        while (end < cursor && target[end] != '/')
-            ++end;
+        while (end < cursor && target[end] != '/') ++end;
         const u32 length = end - begin - 1;
         if (!length || (length == 1 && target[begin + 1] == '.') ||
             (length == 2 && target[begin + 1] == '.' && target[begin + 2] == '.'))
@@ -691,11 +641,9 @@ bool external_proxy_target(ConstSlice<u8> target, ExternalProxyTarget* out) noex
         begin = end;
     }
     for (u32 i = path; i + 2 < cursor; ++i) {
-        if (target[i] != '%')
-            continue;
+        if (target[i] != '%') continue;
         const u8 high = target[i + 1], low = ascii_lower(target[i + 2]);
-        if ((high == '2' && (low == 'e' || low == 'f')) || (high == '5' && low == 'c'))
-            return false;
+        if ((high == '2' && (low == 'e' || low == 'f')) || (high == '5' && low == 'c')) return false;
     }
     *out = {text + host, text + path, path - host, cursor - path, cursor};
     return true;
@@ -711,10 +659,7 @@ MediaUrlResult external_proxy_webp(ConstSlice<u8> wrapped, u32 path_end, CdnHost
     if (!protocol_write(&writer, ConstSlice<u8>{wrapped.data, path_end}, "?format=webp&animated=true&width=", w,
                         "&height=", h))
         return media_url_failure(MediaUrlError::invalid_target);
-    if (writer.used > output.count)
-        return media_url_failure(MediaUrlError::output_capacity);
-    copy_bytes(output.data, rewritten, writer.used);
-    return {writer.used, host, MediaUrlError::none};
+    return media_url_target(host, rewritten, writer.used, output);
 }
 // A VIDEO favourite played as a muted looping tile: a Klipy MP4 asset (stored
 // when Klipy had no gif_src), a Discord attachment MP4, or an MP4 behind the
@@ -729,20 +674,14 @@ MediaUrlResult video_favourite(const Utf8View& url, const Slice<u8>& output) noe
     if (ascii_equal(host, host_bytes, kCatalogKlipyHost) || ascii_equal(host, host_bytes, kCatalogKlipyStatic2Host)) {
         const ConstSlice<u8> target{reinterpret_cast<const u8*>(path),
                                     static_cast<u32>(url.data + url.bytes - path)};
-        if (!klipy_asset_valid(target, ".mp4", 4))
-            return media_url_failure(MediaUrlError::invalid_target);
-        if (target.count > output.count)
-            return media_url_failure(MediaUrlError::output_capacity);
-        copy_bytes(output.data, target.data, target.count);
-        return {target.count,
-                ascii_equal(host, host_bytes, kCatalogKlipyHost) ? CdnHost::catalog_klipy
-                                                                 : CdnHost::catalog_klipy2,
-                MediaUrlError::none};
+        if (!klipy_asset_valid(target, ".mp4", 4)) return media_url_failure(MediaUrlError::invalid_target);
+        return media_url_target(ascii_equal(host, host_bytes, kCatalogKlipyHost) ? CdnHost::catalog_klipy
+                                                                                 : CdnHost::catalog_klipy2,
+                                target.data, target.count, output);
     }
     u8 source[kCdnMaximumTargetBytes];
     const auto parsed = parse_media_url(url, {source, sizeof(source)});
-    if (!parsed.ok())
-        return parsed;
+    if (!parsed.ok()) return parsed;
     ConstSlice<u8> target{source, parsed.target_bytes};
     ExternalProxyTarget external{};
     if (parsed.host != CdnHost::cdn && external_proxy_target(target, &external)) {
@@ -752,29 +691,21 @@ MediaUrlResult video_favourite(const Utf8View& url, const Slice<u8>& output) noe
         target.count = external.path_end;
     } else {
         u32 query = 0;
-        while (query < target.count && target[query] != '?')
-            ++query;
+        while (query < target.count && target[query] != '?') ++query;
         if ((parsed.host != CdnHost::cdn && parsed.host != CdnHost::media) ||
             !bytes_begin_with(target, query, "/attachments/") ||
             !path_ends_with(reinterpret_cast<const char*>(source), query, ".mp4"))
             return media_url_failure(MediaUrlError::invalid_target);
     }
-    if (target.count > output.count)
-        return media_url_failure(MediaUrlError::output_capacity);
-    copy_bytes(output.data, target.data, target.count);
-    return {target.count, parsed.host, MediaUrlError::none};
+    return media_url_target(parsed.host, target.data, target.count, output);
 }
 // A Klipy favourite's bare asset path ending in suffix, fetched from its origin.
 MediaUrlResult klipy_favourite(const Utf8View& url, const KlipyOrigin& klipy, const char* suffix,
                                u32 suffix_bytes, const Slice<u8>& output) noexcept {
     const ConstSlice<u8> target{reinterpret_cast<const u8*>(url.data + klipy.bytes), url.bytes - klipy.bytes};
     const u32 path = klipy_favourite_path(target, suffix, suffix_bytes);
-    if (!path)
-        return media_url_failure(MediaUrlError::invalid_target);
-    if (path > output.count)
-        return media_url_failure(MediaUrlError::output_capacity);
-    copy_bytes(output.data, target.data, path);
-    return {path, klipy.host, MediaUrlError::none};
+    if (!path) return media_url_failure(MediaUrlError::invalid_target);
+    return media_url_target(klipy.host, target.data, path, output);
 }
 } // namespace
 
@@ -796,12 +727,10 @@ MediaUrlResult parse_catalog_preview_url(const Utf8View& url_view, const Slice<u
     const Utf8View url = url_view;
     const Slice<u8> target_output = output_view;
     const KlipyOrigin klipy = klipy_origin(url);
-    if (!url.bytes)
-        return media_url_failure(MediaUrlError::invalid_input);
+    if (!url.bytes) return media_url_failure(MediaUrlError::invalid_input);
     if (format == MediaAttachmentFormat::lottie) {
         auto parsed = parse_media_url(url, target_output);
-        if (!parsed.ok())
-            return parsed;
+        if (!parsed.ok()) return parsed;
         if (parsed.host != CdnHost::cdn ||
             !sticker_json_target_valid({target_output.data, parsed.target_bytes}))
             return media_url_failure(MediaUrlError::invalid_target);
@@ -814,8 +743,7 @@ MediaUrlResult parse_catalog_preview_url(const Utf8View& url_view, const Slice<u
     }
     if (format == MediaAttachmentFormat::png || format == MediaAttachmentFormat::gif) {
         auto parsed = parse_media_url(url, target_output);
-        if (!parsed.ok())
-            return parsed;
+        if (!parsed.ok()) return parsed;
         const ConstSlice<u8> target{target_output.data, parsed.target_bytes};
         if ((parsed.host != CdnHost::cdn && parsed.host != CdnHost::media) ||
             !bytes_begin_with(target, target.count, "/stickers/") || target.count <= 13)
@@ -828,10 +756,8 @@ MediaUrlResult parse_catalog_preview_url(const Utf8View& url_view, const Slice<u
             return media_url_failure(MediaUrlError::invalid_target);
         return parsed;
     }
-    if (format == MediaAttachmentFormat::mp4)
-        return video_favourite(url, target_output);
-    if (format != MediaAttachmentFormat::webp)
-        return media_url_failure(MediaUrlError::invalid_input);
+    if (format == MediaAttachmentFormat::mp4) return video_favourite(url, target_output);
+    if (format != MediaAttachmentFormat::webp) return media_url_failure(MediaUrlError::invalid_input);
     static constexpr char proxy_1[] = "https://images-ext-1.discordapp.net/";
     static constexpr char proxy_2[] = "https://images-ext-2.discordapp.net/";
     static constexpr char media_external[] = "https://media.discordapp.net/external/";
@@ -840,14 +766,12 @@ MediaUrlResult parse_catalog_preview_url(const Utf8View& url_view, const Slice<u
     if (images_ext ||
         (url.bytes >= sizeof(media_external) - 1 && ascii_equal(url.data, sizeof(media_external) - 1, media_external))) {
         const auto parsed = parse_media_url(url, target_output);
-        if (!parsed.ok())
-            return parsed;
+        if (!parsed.ok()) return parsed;
         u8 wrapped_bytes[kCdnMaximumTargetBytes];
         copy_bytes(wrapped_bytes, target_output.data, parsed.target_bytes);
         const ConstSlice<u8> wrapped{wrapped_bytes, parsed.target_bytes};
         // Discord's category tiles: the exact animated WebP query it issued.
-        if (images_ext && catalog_proxy_target_valid(wrapped))
-            return parsed;
+        if (images_ext && catalog_proxy_target_valid(wrapped)) return parsed;
         // Any other external favourite (proxied embed media such as a Klipy gifv
         // thumbnail) keeps its signed proxy path; Tenor and Giphy media load
         // their providers' tiny rendition instead.
@@ -857,8 +781,7 @@ MediaUrlResult parse_catalog_preview_url(const Utf8View& url_view, const Slice<u
         if (tenor_host(external.host, external.host_bytes) || giphy_host(external.host, external.host_bytes)) {
             const auto provider =
                 provider_preview(external.host, external.host_bytes, external.path, external.path_bytes, target_output);
-            if (provider.ok() || provider.error == MediaUrlError::output_capacity)
-                return provider;
+            if (provider.ok() || provider.error == MediaUrlError::output_capacity) return provider;
         }
         // Video favourites play through the mp4 format instead.
         if (video_path(external.path, external.path_bytes))
@@ -875,8 +798,7 @@ MediaUrlResult parse_catalog_preview_url(const Utf8View& url_view, const Slice<u
                 u8 source[kCdnMaximumTargetBytes];
                 const auto parsed = parse_media_url(url, {source, sizeof(source)});
                 u32 query = 0;
-                while (parsed.ok() && query < parsed.target_bytes && source[query] != '?')
-                    ++query;
+                while (parsed.ok() && query < parsed.target_bytes && source[query] != '?') ++query;
                 // A video attachment plays through the mp4 format instead.
                 if (!parsed.ok() || !bytes_begin_with({source, parsed.target_bytes}, parsed.target_bytes, "/attachments/") ||
                     video_path(reinterpret_cast<const char*>(source), query))
@@ -898,8 +820,7 @@ MediaUrlResult parse_catalog_preview_url(const Utf8View& url_view, const Slice<u
             return provider_preview(host, host_bytes, path, path_bytes, target_output);
         }
     }
-    if (!klipy.bytes)
-        return media_url_failure(MediaUrlError::invalid_host);
+    if (!klipy.bytes) return media_url_failure(MediaUrlError::invalid_host);
     // A direct Klipy animated WebP, or an IMAGE favourite of a Klipy gifv embed
     // (its thumbnail, stored with ?animated=true), fetched as the bare asset
     // path. MP4 VIDEO favourites use the mp4 format.
@@ -907,8 +828,7 @@ MediaUrlResult parse_catalog_preview_url(const Utf8View& url_view, const Slice<u
 }
 
 MediaAttachmentFormat catalog_favorite_format(Utf8View src) noexcept {
-    if (!src.bytes)
-        return MediaAttachmentFormat::webp;
+    if (!src.bytes) return MediaAttachmentFormat::webp;
     const KlipyOrigin klipy = klipy_origin(src);
     if (klipy.bytes &&
         klipy_favourite_path({reinterpret_cast<const u8*>(src.data + klipy.bytes), src.bytes - klipy.bytes}, ".gif",
@@ -917,10 +837,8 @@ MediaAttachmentFormat catalog_favorite_format(Utf8View src) noexcept {
     // Pickers ask per visible tile and frame: only an .mp4 path pays for the
     // full admission parse.
     u32 path_end = 0;
-    while (path_end < src.bytes && src.data[path_end] != '?' && src.data[path_end] != '#')
-        ++path_end;
-    if (!path_ends_with(src.data, path_end, ".mp4"))
-        return MediaAttachmentFormat::webp;
+    while (path_end < src.bytes && src.data[path_end] != '?' && src.data[path_end] != '#') ++path_end;
+    if (!path_ends_with(src.data, path_end, ".mp4")) return MediaAttachmentFormat::webp;
     u8 scratch[kCdnMaximumTargetBytes];
     return video_favourite(src, {scratch, sizeof(scratch)}).ok() ? MediaAttachmentFormat::mp4
                                                                  : MediaAttachmentFormat::webp;
@@ -929,20 +847,17 @@ MediaAttachmentFormat catalog_favorite_format(Utf8View src) noexcept {
 u32 media_url_log_fields(Utf8View url, Slice<char> output) noexcept {
     u32 used = 0;
     const auto put = [&](const char* text) noexcept {
-        while (*text && used < output.count)
-            output[used++] = *text++;
+        while (*text && used < output.count) output[used++] = *text++;
     };
     // Only host-name bytes are copied, so nothing else of a URL can leak.
     const auto host_field = [&](const char* key, const char* host, u32 bytes) noexcept {
         put(key);
         for (u32 i = 0; i < bytes && i < 253 && used < output.count; ++i) {
             const char c = host[i];
-            if (ascii_is_alnum(c) || c == '.' || c == '-')
-                output[used++] = c;
+            if (ascii_is_alnum(c) || c == '.' || c == '-') output[used++] = c;
         }
     };
-    if (!output.data || !url.data)
-        return 0;
+    if (!output.data || !url.data) return 0;
     const char* host = nullptr;
     const char* path = nullptr;
     u32 host_bytes = 0, path_bytes = 0;
@@ -953,20 +868,16 @@ u32 media_url_log_fields(Utf8View url, Slice<char> output) noexcept {
     host_field(" host=", host, host_bytes);
     // The last path segment's extension: one to five letters or digits.
     u32 segment = path_bytes, dot = path_bytes;
-    while (segment && path[segment - 1] != '/')
-        --segment;
-    while (dot > segment && path[dot - 1] != '.')
-        --dot;
+    while (segment && path[segment - 1] != '/') --segment;
+    while (dot > segment && path[dot - 1] != '.') --dot;
     bool extension = dot > segment && path_bytes - dot >= 1 && path_bytes - dot <= 5;
     for (u32 i = dot; extension && i < path_bytes; ++i) {
         const char c = path[i];
         extension = ascii_is_alnum(c);
     }
     put(" ext=");
-    if (!extension)
-        put("none");
-    for (u32 i = dot; extension && i < path_bytes && used < output.count; ++i)
-        output[used++] = path[i];
+    if (!extension) put("none");
+    for (u32 i = dot; extension && i < path_bytes && used < output.count; ++i) output[used++] = path[i];
     ExternalProxyTarget external{};
     if (external_proxy_target({reinterpret_cast<const u8*>(path), path_bytes}, &external))
         host_field(" via=", external.host, external.host_bytes);
@@ -980,34 +891,25 @@ CdnTargetResult write_media_proxy_target(ConstSlice<u8> source_target,
     if (source_target.count == 0 || source_target[0] != '/' ||
         (source_host != CdnHost::cdn && source_host != CdnHost::media &&
          source_host != CdnHost::images_ext_1 && source_host != CdnHost::images_ext_2) ||
-        target_width == 0 || target_height == 0 || target_width > 4'096 || target_height > 4'096) {
+        target_width == 0 || target_height == 0 || target_width > 4'096 || target_height > 4'096)
         return failure(CdnTargetError::invalid_input);
-    }
     u32 query = 0;
-    while (query < source_target.count && source_target[query] != '?') {
-        ++query;
-    }
+    while (query < source_target.count && source_target[query] != '?') ++query;
     const bool size_endpoint = bytes_begin_with(source_target, query, "/avatars/") ||
                                bytes_begin_with(source_target, query, "/icons/") ||
                                bytes_begin_with(source_target, query, "/embed/avatars/");
-    if (size_endpoint && (target_width != target_height || !image_size_valid(target_width))) {
+    if (size_endpoint && (target_width != target_height || !image_size_valid(target_width)))
         return failure(CdnTargetError::invalid_input);
-    }
     ProtocolWriter writer{output, 0};
-    if (!protocol_write(&writer, ConstSlice<u8>{source_target.data, query})) {
+    if (!protocol_write(&writer, ConstSlice<u8>{source_target.data, query}))
         return failure(CdnTargetError::output_capacity);
-    }
     bool has_query = false;
     u32 cursor = query < source_target.count ? query + 1 : query;
     while (cursor < source_target.count) {
         u32 end = cursor;
-        while (end < source_target.count && source_target[end] != '&') {
-            ++end;
-        }
+        while (end < source_target.count && source_target[end] != '&') ++end;
         u32 equals = cursor;
-        while (equals < end && source_target[equals] != '=') {
-            ++equals;
-        }
+        while (equals < end && source_target[equals] != '=') ++equals;
         bool proxy_hint = equals == cursor && equals + 1 == end;
         if (equals < end && equals != cursor) {
             // The client sets these itself; animated (5) only when it asks for animation.
@@ -1017,24 +919,20 @@ CdnTargetResult write_media_proxy_target(ConstSlice<u8> source_target,
         }
         if (!proxy_hint && end != cursor) {
             if (!protocol_write(&writer, has_query ? '&' : '?',
-                                ConstSlice<u8>{source_target.data + cursor, end - cursor})) {
+                                ConstSlice<u8>{source_target.data + cursor, end - cursor}))
                 return failure(CdnTargetError::output_capacity);
-            }
             has_query = true;
         }
         cursor = end < source_target.count ? end + 1 : end;
     }
     if (!protocol_write(&writer, has_query ? '&' : '?', size_endpoint ? "size=" : "width=", target_width) ||
-        (!size_endpoint && !protocol_write(&writer, "&height=", target_height))) {
+        (!size_endpoint && !protocol_write(&writer, "&height=", target_height)))
         return failure(CdnTargetError::output_capacity);
-    }
     if (!size_endpoint && format != CdnMediaFormat::source &&
-        !protocol_write(&writer, "&format=", format == CdnMediaFormat::png ? "png" : format == CdnMediaFormat::webp ? "webp" : "jpeg")) {
+        !protocol_write(&writer, "&format=", format == CdnMediaFormat::png ? "png" : format == CdnMediaFormat::webp ? "webp" : "jpeg"))
         return failure(CdnTargetError::output_capacity);
-    }
-    if (animated && !protocol_write(&writer, "&animated=true")) {
+    if (animated && !protocol_write(&writer, "&animated=true"))
         return failure(CdnTargetError::output_capacity);
-    }
     return CdnTargetResult{writer.used, size_endpoint ? CdnHost::cdn : CdnHost::media,
                            CdnTargetError::none};
 }
@@ -1042,9 +940,7 @@ CdnTargetResult write_media_proxy_target(ConstSlice<u8> source_target,
 CdnTargetResult write_custom_emoji_cdn_target(u64 emoji_id, bool animated, u32 size,
                                               Slice<u8> output) noexcept {
     // The only caller (account_media_requests.cpp) asks for 64 pixels.
-    if (emoji_id == 0) {
-        return failure(CdnTargetError::invalid_input);
-    }
+    if (emoji_id == 0) return failure(CdnTargetError::invalid_input);
     ProtocolWriter writer{output, 0};
     const bool written = protocol_write(&writer, "/emojis/", emoji_id, ".webp?size=", size) &&
                          (!animated || protocol_write(&writer, "&animated=true"));
@@ -1059,9 +955,8 @@ namespace {
 // "<prefix><id>/<hash>.webp?size=<size>", animated when allowed and the hash is.
 CdnTargetResult write_hashed_asset_target(const char* prefix, u64 id, Utf8View hash, u32 size,
                                           bool animate, Slice<u8> output) noexcept {
-    if (id == 0 || !asset_hash_hex_valid(hash) || !image_size_valid(size)) {
+    if (id == 0 || !asset_hash_hex_valid(hash) || !image_size_valid(size))
         return failure(CdnTargetError::invalid_input);
-    }
     ProtocolWriter writer{output, 0};
     const bool animated = animate && asset_hash_animated(hash);
     const bool written =
@@ -1088,9 +983,7 @@ CdnTargetResult write_channel_icon_cdn_target(u64 channel_id, Utf8View icon_hash
 
 CdnTargetResult write_sticker_cdn_target(u64 sticker_id, u32 format_type,
                                          Slice<u8> output) noexcept {
-    if (sticker_id == 0) {
-        return failure(CdnTargetError::invalid_input);
-    }
+    if (sticker_id == 0) return failure(CdnTargetError::invalid_input);
     const char* extension = nullptr;
     CdnHost host = CdnHost::cdn;
     switch (format_type) {
@@ -1105,8 +998,7 @@ CdnTargetResult write_sticker_cdn_target(u64 sticker_id, u32 format_type,
         extension = ".gif";
         host = CdnHost::media;
         break;
-    default:
-        return failure(CdnTargetError::unsupported_format);
+    default: return failure(CdnTargetError::unsupported_format);
     }
     ProtocolWriter writer{output, 0};
     const bool written = protocol_write(&writer, "/stickers/", sticker_id, extension);
@@ -1115,30 +1007,19 @@ CdnTargetResult write_sticker_cdn_target(u64 sticker_id, u32 format_type,
 
 Utf8View cdn_host_name(CdnHost host) noexcept {
     switch (host) {
-    case CdnHost::cdn:
-        return utf8_literal("cdn.discordapp.com");
-    case CdnHost::media:
-        return utf8_literal("media.discordapp.net");
-    case CdnHost::images_ext_1:
-        return utf8_literal("images-ext-1.discordapp.net");
-    case CdnHost::images_ext_2:
-        return utf8_literal("images-ext-2.discordapp.net");
-    case CdnHost::catalog_klipy:
-        return utf8_literal("static.klipy.com");
-    case CdnHost::catalog_klipy2:
-        return utf8_literal("static2.klipy.com");
-    case CdnHost::catalog_tenor:
-        return utf8_literal("media.tenor.com");
-    case CdnHost::catalog_giphy:
-        return utf8_literal("media.giphy.com");
-    case CdnHost::activity_art:
-        return utf8_literal(kActivityArtHost);
-    case CdnHost::web_asset:
-        return utf8_literal(kWebAssetHost);
-    case CdnHost::track_art:
-        return utf8_literal(kTrackArtHost);
-    default:
-        return Utf8View{};
+    case CdnHost::cdn: return utf8_literal("cdn.discordapp.com");
+    case CdnHost::media: return utf8_literal("media.discordapp.net");
+    case CdnHost::images_ext_1: return utf8_literal("images-ext-1.discordapp.net");
+    case CdnHost::images_ext_2: return utf8_literal("images-ext-2.discordapp.net");
+    case CdnHost::catalog_klipy: return utf8_literal("static.klipy.com");
+    case CdnHost::catalog_klipy2: return utf8_literal("static2.klipy.com");
+    case CdnHost::catalog_tenor: return utf8_literal("media.tenor.com");
+    case CdnHost::catalog_giphy: return utf8_literal("media.giphy.com");
+    case CdnHost::activity_art: return utf8_literal(kActivityArtHost);
+    case CdnHost::web_asset: return utf8_literal(kWebAssetHost);
+    case CdnHost::track_art: return utf8_literal(kTrackArtHost);
+    case CdnHost::twitch_art: return utf8_literal(kTwitchArtHost);
+    default: return Utf8View{};
     }
 }
 

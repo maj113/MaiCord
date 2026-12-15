@@ -141,7 +141,6 @@ bool valid_text(Utf8View input) noexcept {
     }
     return true;
 }
-// A segment or map URI of a media playlist in this mode.
 bool segment_uri(HlsPlaylistMode mode, Utf8View s) noexcept {
     return mode == HlsPlaylistMode::complete_uri ? reference_uri(s)
            : mode == HlsPlaylistMode::sliding    ? master_uri(s)
@@ -191,8 +190,7 @@ u32 hls_resolve_uri(Utf8View base, Utf8View reference, Slice<char> output) noexc
                 if (staged[used - 1] == '/') --used;
                 while (used > root + 1 && staged[used - 1] != '/') --used;
             } else if (!equal(part, utf8_literal("."))) {
-                if (staged[used - 1] != '/' && !append(utf8_literal("/"))) return false;
-                if (!append(part)) return false;
+                if ((staged[used - 1] != '/' && !append(utf8_literal("/"))) || !append(part)) return false;
                 if (at < value.bytes && !append(utf8_literal("/"))) return false;
             }
         }

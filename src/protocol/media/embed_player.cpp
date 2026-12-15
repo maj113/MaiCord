@@ -92,7 +92,6 @@ bool hundredths(const Field& f, i32* out) noexcept {
     *out = negative ? -value : value;
     return true;
 }
-// Builds the structural index of one JSON document in the caller's scratch.
 EmbedPlayerError index_json(const Utf8View& json, const Slice<u32>& scratch, JsonIndexedDocument* doc) noexcept {
     const auto scan = json_scan_structurals_avx1(json, scratch);
     if (!scan.ok()) return scan.error == JsonScanError::output_overflow ? EmbedPlayerError::capacity : EmbedPlayerError::malformed;
@@ -111,8 +110,7 @@ JsonStringDecodeResult decode_title(const JsonString& name, MediaTrackTitle* tit
 void append_track_detail(MediaTrackTitle* title, Utf8View author, u32 seconds) noexcept {
     char digits[10];
     const u32 count = seconds ? decimal_write(digits, seconds) : 0;
-    if ((!author.bytes && !count) || 2 + author.bytes + count > sizeof(title->text) - title->bytes)
-        return;
+    if ((!author.bytes && !count) || 2 + author.bytes + count > sizeof(title->text) - title->bytes) return;
     char* at = title->text + title->bytes;
     *at++ = kMediaTrackDetail;
     copy_bytes(at, author.data, author.bytes);
@@ -127,10 +125,8 @@ bool track_page_is(const JsonString& page, u64 id, const Utf8View& country, u32 
     const auto match = decoded.ok() ? apple_music_track_locator({url, decoded.bytes}) : AppleMusicTrackLocator{};
     return decimal(match.id) == id && !match.video && ascii_equal_ignore_case(match.country, country);
 }
-// Publishes a decoded, validated stream URL and wipes the staging copy either way.
 EmbedPlayerError publish_stream(EmbedStream* staged, u32 url_bytes, bool valid, EmbedStream* output) noexcept {
     if (valid) { staged->url_bytes = url_bytes; *output = *staged; }
-    secure_clear_bytes(staged, sizeof(*staged));
     return valid ? EmbedPlayerError::none : EmbedPlayerError::malformed;
 }
 EmbedPlayerError embedded_json(Utf8View html, Utf8View marker, Utf8View* output, bool array) noexcept {
@@ -245,8 +241,7 @@ bool format(void* opaque, u32, JsonValue value) noexcept {
     };
     if (f[9].seen || f[10].seen || f[11].seen || !f[0].seen) return done(R::protection);
     if (!located || !mime_text) return false;
-    if (!video && !audio)
-        return done(info.container == EmbedContainer::mp4 ? R::codec : R::container);
+    if (!video && !audio) return done(info.container == EmbedContainer::mp4 ? R::codec : R::container);
     // A long video has formats of 4 GiB and more. The client skips a format above its limit. It does not fail the list.
     u64 content = 0;
     if (f[2].seen && (!number64(f[2], &content) || !content)) return false;
@@ -356,7 +351,6 @@ bool tiktok_profile(void* opaque, u32, JsonValue value) noexcept {
         candidate.combined = true;
         s.best = candidate;
     }
-    secure_clear_bytes(&candidate, sizeof(candidate));
     return true;
 }
 bool tiktok_item(void* opaque, u32, JsonValue value) noexcept {
@@ -403,7 +397,7 @@ bool clip_asset(void* opaque, u32, JsonValue value) noexcept {
 // post's original_info dimensions. Keep them tied to the exact media host.
 bool twitter_location(Utf8View url, EmbedStreamLocation* out, u16* width, u16* height) noexcept {
     constexpr auto origin=utf8_literal("https://video.twimg.com");
-    if(!url.data || url.bytes>kEmbedStreamUrlBytes || !utf8_starts_with(url,origin)) return false;
+    if(url.bytes>kEmbedStreamUrlBytes || !utf8_starts_with(url,origin)) return false;
     const Utf8View target{url.data+origin.bytes,url.bytes-origin.bytes};
     const bool amplify=has_prefix(target, "/amplify_video/");
     const auto prefix=amplify?utf8_literal("/amplify_video/"):utf8_literal("/ext_tw_video/");
@@ -467,7 +461,6 @@ bool twitter_variant(void* context,u32,JsonValue value) noexcept {
         if(valid && better_rendition(candidate.height,candidate.bitrate,s.selected.height,s.selected.bitrate,s.cap))
             s.selected=candidate;
     }
-    secure_clear_bytes(&candidate,sizeof(candidate));
     // Unsupported media paths/codecs may coexist with a usable AVC rendition.
     return decoded.ok();
 }
@@ -522,12 +515,9 @@ EmbedPlayerError twitch_clip_streams(Utf8View json, Utf8View id, u16 height, u64
     ProtocolWriter w{{reinterpret_cast<u8*>(s.best.url), sizeof(s.best.url)}, s.best.url_bytes};
     const bool written = protocol_write(&w, "?sig=", percent_text({signature_text, sig.bytes}), "&token=",
                                         percent_text(token_json));
-    secure_clear_bytes(token_text, sizeof(token_text));
-    secure_clear_bytes(signature_text, sizeof(signature_text));
-    if (!written) { secure_clear_bytes(&s.best, sizeof(s.best)); return E::capacity; }
+    if (!written) return E::capacity;
     s.best.url_bytes = w.used;
     *out = {s.best, {}, static_cast<u32>(minimum<u64>(expires - now, 86400)), true};
-    secure_clear_bytes(&s.best, sizeof(s.best));
     return E::none;
 }
 u32 tiktok_player_target(Utf8View id, Slice<u8> output) noexcept {
@@ -548,7 +538,6 @@ EmbedPlayerError tiktok_player_streams(Utf8View json, Utf8View id, u16 height, u
     if (!root[1].seen || !visit_array(s.doc, root[1].value, tiktok_item, &s)) return E::malformed;
     if (!s.best.video.url_bytes) return E::unsupported;
     *out = s.best;
-    secure_clear_bytes(&s.best, sizeof(s.best));
     return E::none;
 }
 } // namespace maicord

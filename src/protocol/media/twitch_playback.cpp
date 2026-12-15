@@ -35,7 +35,6 @@ __forceinline bool fields(const JsonIndexedDocument& doc, const JsonValue& value
 struct Scratch {
     char signature[128], token[2048];
     EmbedStream result{};
-    ~Scratch() noexcept { secure_clear_bytes(this, sizeof(*this)); }
 };
 }
 EmbedPlayerError twitch_playback_manifest(Utf8View json, Utf8View id, u64 now, Slice<u32> scratch, EmbedStream* output, bool live) noexcept {
@@ -99,7 +98,7 @@ EmbedPlayerError twitch_playback_manifest(Utf8View json, Utf8View id, u64 now, S
 bool twitch_vod_location(const Utf8View& url_view, bool playlist, EmbedStreamLocation* output) noexcept {
     const Utf8View url = url_view;
     constexpr auto origin = utf8_literal("https://d2nvs31859zcd8.cloudfront.net");
-    if (!url.data || url.bytes > kEmbedStreamUrlBytes || !utf8_starts_with(url, origin) ||
+    if (url.bytes > kEmbedStreamUrlBytes || !utf8_starts_with(url, origin) ||
         url.bytes <= origin.bytes || url.data[origin.bytes] != '/') return false;
     u32 start = origin.bytes + 1, parts = 0;
     for (u32 i = start; i <= url.bytes; ++i) {
@@ -117,7 +116,7 @@ bool twitch_vod_location(const Utf8View& url_view, bool playlist, EmbedStreamLoc
 bool twitch_live_location(const Utf8View& url_view, bool playlist, EmbedStreamLocation* output, bool transport) noexcept {
     const Utf8View url = url_view;
     constexpr auto scheme = utf8_literal("https://");
-    if (!url.data || url.bytes > kEmbedStreamUrlBytes || !utf8_starts_with(url, scheme)) return false;
+    if (url.bytes > kEmbedStreamUrlBytes || !utf8_starts_with(url, scheme)) return false;
     u32 end = scheme.bytes;
     while (end < url.bytes && url.data[end] != '/') ++end;
     const Utf8View host{url.data + scheme.bytes, end - scheme.bytes};
