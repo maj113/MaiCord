@@ -58,7 +58,6 @@ struct Reader {
             if (!read(offset, buffer, chunk)) return false;
             const i32 native = hash_stream_update(hash, buffer, chunk);
             if (native < 0) return fail(UpdatePackageError::hash, 0, native);
-            // Chain the published IEEE CRC over the same bounded read chunks.
             if (crc) check = crc32_extend(check, buffer, chunk);
             if (destination) {
                 u32 done = 0;
@@ -199,7 +198,7 @@ UpdatePackageResult finish(Reader& reader, HANDLE* files, u32 count) noexcept {
     return reader.status;
 }
 UpdatePackageResult invalid() noexcept { UpdatePackageResult result{}; result.error = UpdatePackageError::invalid_input; return result; }
-} // namespace
+}
 
 UpdatePackageResult update_package_extract(const UpdateArtifact& source, ConstSlice<wchar_t> destination,
     UpdatePackage* output) noexcept {
@@ -217,7 +216,6 @@ UpdatePackageResult update_package_extract(const UpdateArtifact& source, ConstSl
     if (created == INVALID_HANDLE_VALUE) { reader.fail(UpdatePackageError::create, thread_last_error()); return finish(reader, owned, 2); }
     owned[0] = created;
     if (!regular(owned[0], 0, &reader.status)) return finish(reader, owned, 2);
-    // One pass: the member goes to the stage while its SHA-256 and CRC are taken; the readback checks the image.
     u32 crc = 0;
     if (!reader.stream(member.data, member.bytes, candidate.sha256, &crc, owned[0])) return finish(reader, owned, 2);
     if (crc != member.crc) { reader.fail(UpdatePackageError::crc); return finish(reader, owned, 2); }
@@ -246,4 +244,4 @@ UpdatePackageResult update_package_release(UpdatePackage* package, bool discard)
     }
     SecureZeroMemory(package, sizeof(*package)); return status;
 }
-} // namespace maicord
+}

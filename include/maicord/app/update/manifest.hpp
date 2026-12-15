@@ -12,15 +12,19 @@ namespace maicord {
 //
 // Each system has its own manifests and package, signed with the same publisher key:
 // the Windows client reads a zip of MaiCord.exe from updates/p2/, the Linux client a
-// release tarball from updates/p2/linux/. The schema has no room for either to carry
-// the other's entry (a member the reader doesn't know fails the manifest), so a
-// system never sees the other's file. What a manifest names is checked against the
-// system that reads it: its architecture field and the artifact's name, both signed.
+// release tarball from updates/p2/linux/, the Android client its APK from updates/p2/android/.
+// The schema has no room for one to carry another's entry (a member the reader doesn't know
+// fails the manifest), so a system never sees another's file. What a manifest names is checked
+// against the system that reads it: its architecture field and the artifact's name, both signed.
 inline constexpr u32 kUpdateProtocol = 2;
 inline constexpr Utf8View kUpdateProtocolDirectory = utf8_literal("/updates/p2/");
 #if defined(_WIN32)
 inline constexpr Utf8View kUpdateManifestArchitecture = utf8_literal("x64");
 inline constexpr Utf8View kUpdateArtifactPrefix = utf8_literal("MaiCord-x64-p2-");
+#elif defined(__ANDROID__)
+// Pages directory of the Android manifests, below the protocol directory; their architecture is android-arm64.
+inline constexpr Utf8View kUpdateAndroidDirectory = utf8_literal("android/");
+inline constexpr Utf8View kUpdateManifestArchitecture = utf8_literal("android-arm64");
 #else
 // Pages directory of the Linux manifests, below the protocol directory.
 inline constexpr Utf8View kUpdateLinuxDirectory = utf8_literal("linux/");
@@ -70,8 +74,9 @@ struct UpdateManifest {
 // The package of a version, as the file the build's packaging makes and the manifest's `artifact` field must name:
 // on Windows the release zip, MaiCord-x64-p2-<version>.zip; on Linux the release tarball (packaging/build_tarball.py),
 // maicord-<X.Y.Z>-linux-x86_64.tar.gz, or the AppImage (packaging/appimage/build_appimage.py),
-// MaiCord-<X.Y.Z>-x86_64.AppImage, X.Y.Z-dev.N for a development build. Written into output without a terminator;
-// returns the length, or 0 when it does not fit or (Linux) for a version with no sequence number.
+// MaiCord-<X.Y.Z>-x86_64.AppImage; on Android the APK as one zstd frame (src/app/update/android/package.cpp),
+// MaiCord-<X.Y.Z>-android-arm64.apk.zst; X.Y.Z-dev.N for a development build. Written into output without a
+// terminator; returns the length, or 0 when it does not fit or (Linux, Android) for a version with no sequence number.
 u32 update_artifact_name(u64 version, Slice<char> output) noexcept;
 
 // Authenticates a fetched offer: the publisher signature over the domain and
@@ -93,4 +98,4 @@ UpdateManifestResult update_manifest_authenticate(Utf8View document, ConstSlice<
 // digest in policy; a changed same-version offer is refused (rollback).
 UpdateManifestResult update_manifest_admit(const UpdateManifest& authenticated, const UpdateManifestPolicy& policy) noexcept;
 
-} // namespace maicord
+}

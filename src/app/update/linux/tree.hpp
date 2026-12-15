@@ -1,6 +1,5 @@
 #pragma once
 
-
 // The updater's on-disk helpers on Linux (stage.cpp). The stage and the replaced install are directories there, where
 // Windows has one executable file each, so what Windows removes with file_remove is a tree here.
 namespace maicord {
@@ -10,4 +9,4 @@ namespace maicord {
 // directory's children, two levels): anything deeper fails.
 bool update_tree_remove(const wchar_t* path) noexcept;
 
-} // namespace maicord
+}

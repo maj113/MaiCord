@@ -8,7 +8,7 @@
 #include "maicord/core/win32_kernel.hpp"
 #include "maicord/os/path.hpp"
 #include "maicord/os/file.hpp"
-#if !defined(_WIN32)
+#if !defined(_WIN32) && !defined(__ANDROID__)
 #include "linux/tree.hpp"
 #endif
 
@@ -112,7 +112,6 @@ UpdateCheckResult fetch_failed(const UpdateFetchResult& fetched) noexcept {
     r.fetch_error = fetched.error; r.retry_at_unix = fetched.retry_at_unix; r.native_error = fetched.native_error;
     return r;
 }
-// One summary line per failed check, after the phase's own detail line.
 UpdateCheckResult report(UpdateCheckResult r, const char* phase) noexcept {
     UpdateLog line("check_failed");
     line.add(" phase=").add(phase);
@@ -122,7 +121,6 @@ UpdateCheckResult report(UpdateCheckResult r, const char* phase) noexcept {
     line.write(LogLevel::warning);
     return r;
 }
-// Nothing newer to install: a package an earlier session kept is stale.
 UpdateCheckResult up_to_date(const UpdateService* s, u64 floor, u64 offered) noexcept {
     UpdateLog line("up_to_date");
     line.field("floor", floor).field("offered", offered);
@@ -163,7 +161,6 @@ UpdateChangelogError changelog_verify(UpdateService* s, UpdateChannel channel) n
     }
     return error;
 }
-// Replaces the buffer with the channel's cached changelog, verified again.
 const UpdateChangelog* changelog_load(UpdateService* s, UpdateChannel channel) noexcept {
     auto* d = s->changelog;
     wchar_t path[kUpdatePathCapacity];
@@ -178,6 +175,8 @@ const UpdateChangelog* changelog_load(UpdateService* s, UpdateChannel channel) n
     return error == UpdateChangelogError::none ? &d->changelog : nullptr;
 }
 const UpdateChangelog* changelog_held(UpdateService* s, UpdateChannel channel) noexcept {
+    // The owner's copy of the last verified changelog spares the cache file's read and verification.
+    if (const UpdateChangelog* shown = s->published; shown && shown->version && shown->channel == channel) return shown;
     const auto& held = s->changelog->changelog;
     return held.version && held.channel == channel ? &held : changelog_load(s, channel);
 }
@@ -205,28 +204,27 @@ const UpdateChangelog* changelog_refresh(UpdateService* s, const UpdateTransport
     wchar_t path[kUpdatePathCapacity];
     u32 path_count = 0;
     if (matches) {
-        // Cached for the next start; a failed write only costs the next fetch.
         if (ensure_storage(s->paths) && changelog_path(s->paths, channel, path, &path_count))
             file_persistence_write_atomic(path, path_count, {d->file, 64 + d->document_bytes}, false);
         return &d->changelog;
     }
-    // The buffer was overwritten: the old document comes back from the cache.
     return changelog_load(s, channel);
 }
 // A tarball install and an AppImage of the same profile each keep their own record: their manifests for one version differ.
 inline const wchar_t* acceptance_file() noexcept {
-#if !defined(_WIN32)
+#if !defined(_WIN32) && !defined(__ANDROID__)
     if (g_update_flavor == UpdateFlavor::appimage) return L"acceptance-appimage.bin";
 #endif
     return L"acceptance.bin";
 }
-// The stage this session left or an earlier one did: one file on Windows and for an AppImage, a directory tree for the tarball.
-#if defined(_WIN32)
+// The stage this session left or an earlier one did: one file on Windows, on Android and for an AppImage, a directory
+// tree for the tarball.
+#if defined(_WIN32) || defined(__ANDROID__)
 bool remove_stage(const UpdatePaths& paths) noexcept { return file_remove(paths.staged); }
 #else
 bool remove_stage(const UpdatePaths& paths) noexcept { return update_tree_remove(paths.staged); }
 #endif
-} // namespace
+}
 
 bool update_service_config(Utf8View repository, Utf8View key_hex, u64 own_version, UpdateServiceConfig* out) noexcept {
     if (!own_version) return false;
@@ -257,6 +255,19 @@ bool update_paths_build(ConstSlice<wchar_t> base, ConstSlice<wchar_t> executable
 }
 bool update_paths_default(UpdatePaths* out) noexcept {
     wchar_t base[kUpdatePathCapacity]{}, executable[kUpdatePathCapacity]{};
+#if defined(__ANDROID__)
+    // No executable: the stage is <cache>/maicord/updates/MaiCord.apk.update, and the download goes beside it.
+    const DataPathResult built = data_path(base, kUpdatePathCapacity, L"updates");
+    const DataPathResult cached = cache_path(executable, kUpdatePathCapacity, L"updates\\MaiCord.apk", true);
+    UpdatePaths paths{};
+    if (!built.ok() || !cached.ok() || !update_paths_build({base, built.length}, {executable, cached.length}, &paths))
+        return false;
+    const DataPathResult download = cache_path(paths.download, kUpdatePathCapacity, L"updates\\package.download");
+    if (!download.ok()) return false;
+    paths.download_count = download.length;
+    *out = paths;
+    return true;
+#else
     const DataPathResult built = data_path(base, kUpdatePathCapacity, L"updates");
 #if defined(_WIN32)
     const u32 n = executable_path(executable, kUpdatePathCapacity);
@@ -266,8 +277,9 @@ bool update_paths_default(UpdatePaths* out) noexcept {
                                                             : executable_path(executable, kUpdatePathCapacity);
 #endif
     return built.ok() && n && update_paths_build({base, built.length}, {executable, n}, out);
+#endif
 }
-#if defined(_WIN32)
+#if defined(_WIN32) || defined(__ANDROID__)
 void update_paths_cleanup(const UpdatePaths& paths) noexcept {
     const bool replaced = file_remove(paths.replaced);
     const bool stale = file_remove(paths.staged);
@@ -278,8 +290,9 @@ void update_paths_cleanup(const UpdatePaths& paths) noexcept {
 Utf8View update_service_error_text(UpdateServiceError e) noexcept {
     switch (e) {
     case SE::none: return {};
-    case SE::configuration: return MAICORD_OS_TEXT("Updates aren't configured for this build.",
-                                                   "This install doesn't update itself. Use your package manager or download a new release.");
+    case SE::configuration: return MAICORD_OS_TEXT3("Updates aren't configured for this build.",
+                                                    "This install doesn't update itself. Use your package manager or download a new release.",
+                                                    "This build doesn't update itself. Install MaiCord's release APK to get updates.");
     case SE::transport: return utf8_literal("Couldn't reach GitHub. Check your connection.");
     case SE::rate_limited: return utf8_literal("GitHub is limiting requests. MaiCord will try again later.");
     case SE::not_found: return utf8_literal("No update is published for this channel yet.");
@@ -289,6 +302,10 @@ Utf8View update_service_error_text(UpdateServiceError e) noexcept {
     case SE::expired: return utf8_literal("The update information has expired. Check your clock.");
     case SE::manifest: return utf8_literal("The update information isn't valid.");
     case SE::state: return utf8_literal("There's no update to apply.");
+#if defined(__ANDROID__)
+    case SE::permission: return utf8_literal("Allow MaiCord to install unknown apps, then install the update again.");
+    case SE::signer: return utf8_literal("Android refused the update: another key signed this build. Install MaiCord's release APK to get updates.");
+#endif
     default: return utf8_literal("Couldn't install the update.");
     }
 }
@@ -308,12 +325,11 @@ UpdateServiceError update_service_initialize(UpdateService* s, const UpdateServi
 void update_service_release(UpdateService* s) noexcept {
     if (!s->initialized) return;
     release_work(s);
-#if !defined(_WIN32)
+#if !defined(_WIN32) && !defined(__ANDROID__)
     const bool staged = s->staged.file != nullptr;
 #endif
     update_package_release(&s->staged, true);
-#if !defined(_WIN32)
-    // The stage is a directory here: the file goes with its handle, the rest of the tree with its name.
+#if !defined(_WIN32) && !defined(__ANDROID__)
     if (staged) remove_stage(s->paths);
 #endif
     p256_release(&s->key); kdf_sha256_release(&s->workspace);
@@ -330,7 +346,6 @@ UpdateCheckResult update_service_check(UpdateService* s, const UpdateTransport& 
     UpdateLocation location{};
     UpdateManifest manifest{};
     UpdateManifestPolicy policy{};
-    // 1. Channel manifest and detached signature from the Pages site.
     UpdateBufferSink document{reinterpret_cast<u8*>(s->document), sizeof(s->document), 0};
     if (!update_asset_location(repository, channel, UpdateAsset::manifest, 0, &location)) return report(failed(SE::configuration), "location");
     auto fetched = update_fetch(transport, location, kUpdateManifestMaximumBytes, 0, update_buffer_sink, &document, now);
@@ -376,7 +391,6 @@ UpdateCheckResult update_service_check(UpdateService* s, const UpdateTransport& 
     const auto fresh = update_manifest_admit(manifest, policy);
     if (fresh.error == UpdateManifestError::rollback) return up_to_date(s, floor, manifest.version);
     if (!fresh.ok()) return report(manifest_failed(manifest_error(fresh.error), fresh.error), "freshness");
-    // 4. Durable admission before any package byte is fetched.
     if (!ensure_storage(s->paths)) { auto r = failed(SE::storage); r.native_error = thread_last_error(); return report(r, "storage"); }
     const auto admitted = admit(s, manifest, &policy);
     update_acceptance_release(&s->acceptance);
@@ -472,7 +486,6 @@ UpdateSwapResult update_swap(const UpdatePaths& paths) noexcept {
     }
     if (file_rename_noreplace(paths.staged, paths.executable)) return r;
     r.error = UpdateSwapError::install; r.native_error = thread_last_error();
-    // Put the running executable back; a copy is the last resort.
     if (!file_rename_noreplace(paths.replaced, paths.executable)) {
         r.restore_error = thread_last_error();
         if (file_copy_new(paths.replaced, paths.executable)) r.restore_error = 0;
@@ -480,6 +493,7 @@ UpdateSwapResult update_swap(const UpdatePaths& paths) noexcept {
     return r;
 }
 #endif
+#if !defined(__ANDROID__)
 UpdateSwapResult update_service_swap(UpdateService* s) noexcept {
     UpdateSwapResult r{};
     if (!s->initialized || !s->staged.file) { r.error = UpdateSwapError::nothing_staged; return r; }
@@ -496,12 +510,12 @@ UpdateSwapResult update_service_swap(UpdateService* s) noexcept {
     else if (!intact) { r.error = UpdateSwapError::release; r.native_error = intact_error; }
 #endif
     else r = update_swap(s->paths);
-    // Installed: the package it came from is not needed again.
     if (r.ok()) file_remove(s->paths.download);
     UpdateLog("swap").field("version", version).field("error", static_cast<u8>(r.error)).field("native", r.native_error)
         .field("restore", r.restore_error).write(r.ok() ? LogLevel::info : LogLevel::warning);
     return r;
 }
+#endif
 
 namespace {
 u8 load_choice(const wchar_t* path, u8 maximum, u8 fallback) noexcept {
@@ -511,14 +525,9 @@ u8 load_choice(const wchar_t* path, u8 maximum, u8 fallback) noexcept {
     return ok && value <= maximum ? value : fallback;
 }
 bool save_choice(const UpdatePaths& paths, bool interval, u8 value) noexcept {
-    if (!ensure_storage(paths)) return false;
-    HANDLE h = file_open(interval ? paths.interval : paths.channel, {FileAccess::write, FileCreate::create_always, 0, 0});
-    if (h == INVALID_HANDLE_VALUE) return false;
-    const bool ok = write_exact(h, &value, 1);
-    file_close(h);
-    return ok;
+    return ensure_storage(paths) && file_write_new(interval ? paths.interval : paths.channel, &value, 1);
 }
-} // namespace
+}
 
 UpdateChannel update_channel_load(const UpdatePaths& paths, UpdateChannel fallback) noexcept {
     return static_cast<UpdateChannel>(load_choice(paths.channel, static_cast<u8>(UpdateChannel::preview), static_cast<u8>(fallback)));
@@ -533,4 +542,4 @@ bool update_interval_save(const UpdatePaths& paths, UpdateCheckInterval interval
     return save_choice(paths, true, static_cast<u8>(interval));
 }
 
-} // namespace maicord
+}

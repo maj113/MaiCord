@@ -6,11 +6,14 @@
 #include "maicord/ui/settings/scene.hpp"
 #include "../settings/catalog.hpp"
 #include "maicord/core/win32_types.hpp"
+#if defined(__ANDROID__)
+#include "maicord/sys/android/jni.hpp"
+#endif
 
 namespace maicord::app_detail {
 
 // Exe-only build inputs (entry.cpp): repository, publisher
-// key, the installed version and its source commit compiled from CMake.
+// key, the installed version and its source commit compiled from the build.
 UpdateServiceConfig application_update_build_config() noexcept;
 // The first seven hex digits of the build's commit; empty when unknown.
 Utf8View application_update_build_commit() noexcept;
@@ -37,7 +40,6 @@ struct ApplicationUpdatesView {
     // The newest verified offer on the channel (zero when none): its size,
     // and from its changelog the release or build date and commit.
     u64 offer_version, offer_bytes, offer_date;
-    // Bumped whenever the published changelog changes.
     u64 changelog_revision;
     // The last check that reached a verified manifest (unix seconds, zero
     // until one has).
@@ -79,7 +81,6 @@ struct ApplicationUpdatesChangelogRow {
     bool checked;
 };
 struct ApplicationUpdatesChangelogRows {
-    // What the rows were built from.
     u64 built_revision, built_own, built_offer, built_stamp;
     u32 count;
     bool built;
@@ -94,7 +95,6 @@ struct ApplicationUpdatesChangelogRows {
     TextBank bank;
     char text[kUpdateChangelogMaximumBytes + 8192];
 };
-// Rebuilds the rows for the view's own build and offer from the changelog.
 void application_updates_changelog_build(const ApplicationUpdatesView&, const UpdateChangelog&,
     ApplicationUpdatesChangelogRows*) noexcept;
 // The heading row's inline note (false when there is nothing to list), and the
@@ -125,7 +125,6 @@ bool application_updates_initialize(const UpdateServiceConfig&, Utf8View commit 
 // this never comes (a window hidden at startup), it runs 1 to 3 minutes after
 // launch.
 void application_updates_ready() noexcept;
-// Each loop turn: starts the worker when its next check is due.
 void application_updates_tick(u64 now_ms) noexcept;
 // The monotonic time of the next check, 0 while the worker runs (the loop's wake time).
 u64 application_updates_next_wake() noexcept;
@@ -170,25 +169,28 @@ bool application_updates_activate(SettingBinding, u32 choice) noexcept;
 // The view as of the last poll; the next poll changes it.
 const ApplicationUpdatesView& application_updates_view() noexcept;
 // Restart to update: installs a ready update (a normal exit swaps it in, then
-// relaunches); false in any other state.
+// relaunches; on Android the package installer takes it); false in any other state.
 bool application_updates_restart() noexcept;
+#if defined(__ANDROID__)
+// On Android the status card's Install update hands the ready update to the package installer
+// (android/install.hpp): these are the user's return from the "Install unknown apps" page (the activity's result,
+// entry.cpp) and the install session's status intents (share.cpp's route).
+void application_updates_install_permission() noexcept;
+void application_updates_install_status(jobject intent) noexcept;
+#endif
 
 // The caption's update badge: shown while an update downloads, is verified or
 // waits for Restart to update, and after an update that failed to download or
 // stage. A click installs a ready update and otherwise opens the Updates page.
 constexpr UiCaptionUpdate application_update_badge(const ApplicationUpdatesView& view) noexcept {
     switch (view.state) {
-    case ApplicationUpdateState::downloading:
-        return UiCaptionUpdate::downloading;
-    case ApplicationUpdateState::installing:
-        return UiCaptionUpdate::installing;
+    case ApplicationUpdateState::downloading: return UiCaptionUpdate::downloading;
+    case ApplicationUpdateState::installing: return UiCaptionUpdate::installing;
     case ApplicationUpdateState::ready:
-    case ApplicationUpdateState::restarting:
-        return UiCaptionUpdate::ready;
+    case ApplicationUpdateState::restarting: return UiCaptionUpdate::ready;
     case ApplicationUpdateState::error:
         return view.offer_version > view.own_version ? UiCaptionUpdate::failed : UiCaptionUpdate::hidden;
-    default:
-        return UiCaptionUpdate::hidden;
+    default: return UiCaptionUpdate::hidden;
     }
 }
 constexpr float application_update_progress(const ApplicationUpdatesView& view) noexcept {
@@ -200,4 +202,4 @@ constexpr bool application_update_badge_restarts(ApplicationUpdateState state) n
     return state == ApplicationUpdateState::ready;
 }
 
-} // namespace maicord::app_detail
+}

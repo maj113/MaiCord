@@ -72,4 +72,4 @@ UpdateAcceptanceResult update_acceptance_commit(UpdateAcceptanceTransaction* tra
     const UpdateManifest& authenticated, UpdateManifestPolicy* policy) noexcept;
 UpdateAcceptanceResult update_acceptance_release(UpdateAcceptanceTransaction* transaction) noexcept;
 
-} // namespace maicord
+}

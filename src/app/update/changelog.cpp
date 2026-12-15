@@ -25,12 +25,6 @@ bool fail(Parse& parse, UpdateChangelogError error) noexcept {
     if (parse.error == UpdateChangelogError::none) parse.error = error;
     return false;
 }
-bool plain_string(JsonValue value, Utf8View* output) noexcept {
-    JsonString parsed{};
-    if (!json_value_as_string(value, &parsed) || parsed.has_escapes) return false;
-    *output = parsed.encoded;
-    return true;
-}
 // Keeps valid UTF-8 without C0/C1 controls (except '\n'; tabs become spaces),
 // DEL or bidirectional embeddings, overrides and isolates. Returns the length.
 u32 sanitize(char* text, u32 bytes) noexcept {
@@ -59,7 +53,7 @@ bool visit_entry(void* opaque, JsonString name, JsonValue value) noexcept {
     case entry_date: return json_value_to_u64(value, &e.entry.date_unix_seconds) || fail(parse, UpdateChangelogError::field);
     case entry_commit: {
         Utf8View text{};
-        if (!plain_string(value, &text) || (text.bytes != 0 && text.bytes != 40)) return fail(parse, UpdateChangelogError::field);
+        if (!json_value_as_plain_string(value, &text) || (text.bytes != 0 && text.bytes != 40)) return fail(parse, UpdateChangelogError::field);
         for (u32 i = 0; i < text.bytes; ++i)
             if (!ascii_is_lower_hex_digit(text.data[i])) return fail(parse, UpdateChangelogError::field);
         copy_bytes(e.entry.commit, text.data, text.bytes);
@@ -110,9 +104,9 @@ bool visit_root(void* opaque, JsonString name, JsonValue value) noexcept {
     bool valid = true;
     switch (field) {
     case format: valid = json_value_to_u64(value, &number) && number == 1; break;
-    case product: valid = plain_string(value, &text) && utf8_equal(text, utf8_literal("MaiCord")); break;
+    case product: valid = json_value_as_plain_string(value, &text) && utf8_equal(text, utf8_literal("MaiCord")); break;
     case channel:
-        valid = plain_string(value, &text);
+        valid = json_value_as_plain_string(value, &text);
         if (valid && utf8_equal(text, utf8_literal("stable"))) log.channel = UpdateChannel::stable;
         else if (valid && utf8_equal(text, utf8_literal("preview"))) log.channel = UpdateChannel::preview;
         else valid = false;
@@ -123,7 +117,7 @@ bool visit_root(void* opaque, JsonString name, JsonValue value) noexcept {
     }
     return valid || fail(parse, UpdateChangelogError::field);
 }
-} // namespace
+}
 
 UpdateChangelogError update_changelog_verify(Utf8View document, ConstSlice<u8> signature, const P256Key& trusted_key,
     KdfSha256Workspace& workspace, Slice<u32> scratch, UpdateChangelog* output) noexcept {
@@ -173,4 +167,4 @@ u32 update_changelog_date_text(u64 unix_seconds, bool year, Slice<char> output) 
     return used;
 }
 
-} // namespace maicord
+}

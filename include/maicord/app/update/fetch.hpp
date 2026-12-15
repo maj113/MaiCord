@@ -4,9 +4,6 @@
 
 namespace maicord {
 
-// Release coordinates shared with tools/release: version numbers, update
-// locations, redirect allowlist, rate limits and check scheduling. The
-// network is reached only through an UpdateTransport, so tests use a fake.
 inline constexpr u32 kUpdateRepositoryMaximumBytes = 100;
 inline constexpr u32 kUpdateOwnerMaximumBytes = 39; // a GitHub login
 inline constexpr u32 kUpdateHostNameCapacity = 64;  // "<owner>.github.io" and the fixed hosts
@@ -23,9 +20,6 @@ inline constexpr u32 kUpdateStableSequence = 999;
 // ((major*1000 + minor)*1000 + patch)*1000 + n, n = preview number or 999.
 constexpr u64 update_version_number(u32 major, u32 minor, u32 patch, u32 preview) noexcept {
     return ((static_cast<u64>(major) * 1000 + minor) * 1000 + patch) * 1000 + (preview ? preview : kUpdateStableSequence);
-}
-constexpr bool update_version_components_valid(u32 major, u32 minor, u32 patch, u32 preview) noexcept {
-    return major < 1000 && minor < 1000 && patch < 1000 && preview < kUpdateStableSequence;
 }
 // Stable releases end in 999; every other sequence (1-998) is a preview:
 // the master build that many commits after the last stable release.
@@ -90,6 +84,10 @@ enum class UpdateAsset : u8 { manifest, signature, package, changelog, changelog
 // The AppImage (g_update_flavor) reads the same layout one directory down, linux/appimage/, and MaiCord-<X.Y.Z>[-dev.<N>]-x86_64.AppImage:
 //   https://<owner>.github.io/<repo>/updates/p<protocol>/linux/appimage/preview/maicord-preview.manifest.json[.sig]
 //   https://github.com/<owner>/<repo>/releases/download/v<X.Y.Z>/MaiCord-<X.Y.Z>-x86_64.AppImage
+// The Android client reads the same layout in android/, its package the signed APK as one zstd frame:
+//   https://<owner>.github.io/<repo>/updates/p<protocol>/android/preview/maicord-preview.manifest.json[.sig]
+//   https://github.com/<owner>/<repo>/releases/download/v<X.Y.Z>/MaiCord-<X.Y.Z>-android-arm64.apk.zst
+//   https://<owner>.github.io/<repo>/updates/p<protocol>/android/preview/MaiCord-<X.Y.Z>-dev.<N>-android-arm64.apk.zst
 bool update_asset_location(Utf8View repository, UpdateChannel, UpdateAsset, u64 version, UpdateLocation*) noexcept;
 // Location header: absolute https on an allowed host, or origin-relative on
 // the current host. github.com and the release-asset hosts redirect among
@@ -164,10 +162,8 @@ bool update_buffer_sink(void* context, ConstSlice<u8> bytes) noexcept;
 UpdateFetchResult update_fetch(const UpdateTransport&, const UpdateLocation& start, u64 maximum_bytes,
     u64 exact_bytes, UpdateBodySink, void* sink_context, u64 now_unix) noexcept;
 
-// How often MaiCord checks in the background.
 enum class UpdateCheckInterval : u8 { hour, four_hours, twelve_hours, day };
 inline constexpr u32 kUpdateCheckIntervalCount = 4;
-// Preview builds land several times a day.
 inline constexpr UpdateCheckInterval kUpdateDefaultCheckInterval = UpdateCheckInterval::four_hours;
 constexpr u64 update_check_interval_seconds(UpdateCheckInterval interval) noexcept {
     switch (interval) {
@@ -204,4 +200,4 @@ constexpr bool update_schedule_due(const UpdateSchedule& schedule, u64 now_unix)
     return now_unix >= schedule.next_unix;
 }
 
-} // namespace maicord
+}

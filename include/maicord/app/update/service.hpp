@@ -39,16 +39,21 @@ struct UpdatePaths {
 };
 // base and executable are absolute drive paths without a trailing separator.
 bool update_paths_build(ConstSlice<wchar_t> base, ConstSlice<wchar_t> executable, UpdatePaths*) noexcept;
-// %LOCALAPPDATA%\MaiCord\updates and this process's executable.
+// %LOCALAPPDATA%\MaiCord\updates and this process's executable. On Android the
+// stage, <cache>/maicord/updates/MaiCord.apk.update (the APK the package installer
+// reads), and the package download beside it are the cache's: the system may
+// clear them, and the next check downloads again.
 bool update_paths_default(UpdatePaths*) noexcept;
 // Startup: deletes <executable>.old and a stage an earlier session left
 // behind (on Linux whole directories). A stage is only ever swapped in by the process that verified it; a
 // package that session kept is verified and staged again by the next check.
 void update_paths_cleanup(const UpdatePaths&) noexcept;
 
+// permission and signer: Android's package installer refused the staged APK, for want of the user's permission to
+// install apps, or because another key signed this build (src/app/update/android/install.hpp).
 enum class UpdateServiceError : u8 {
     none, configuration, storage, transport, rate_limited, not_found, redirect, oversize,
-    size, signature, expired, manifest, acceptance, stage, install, state, unavailable,
+    size, signature, expired, manifest, acceptance, stage, install, state, unavailable, permission, signer,
 };
 Utf8View update_service_error_text(UpdateServiceError) noexcept;
 
@@ -89,15 +94,17 @@ struct UpdateService {
     UpdatePaths paths;
     P256Key key;
     KdfSha256Workspace workspace;
-    // While a check stages a package: the acceptance lock and the verified package file.
     UpdateAcceptanceTransaction acceptance;
     UpdateArtifact artifact;
     // The executable this service verified and staged at paths.staged; held
     // until the swap so nothing can write or delete it meanwhile.
     UpdatePackage staged;
-    u64 received, total; // the package download in progress
+    u64 received, total;
     // Optional: a changelog buffer (null skips the changelog) and an observer.
     UpdateChangelogDownload* changelog;
+    // Optional: the owner's copy of the last changelog `verified` gave, which only this worker writes. A held
+    // changelog of the channel is taken from it before the buffer or the cache file.
+    const UpdateChangelog* published;
     UpdateCheckObserver observer;
     HANDLE download;
     char document[kUpdateManifestMaximumBytes];
@@ -122,6 +129,8 @@ UpdateCheckResult update_service_check(UpdateService*, const UpdateTransport&, U
 // whenever the manifest's version differs from the held one, and caches it.
 const UpdateChangelog* update_service_cached_changelog(UpdateService*, UpdateChannel) noexcept;
 
+#if !defined(__ANDROID__)
+// Android has no swap: the package installer takes the stage (src/app/update/android/install.hpp).
 enum class UpdateSwapError : u8 { none, nothing_staged, release, replace, install };
 struct UpdateSwapResult {
     UpdateSwapError error;
@@ -149,6 +158,7 @@ UpdateSwapResult update_swap(const UpdatePaths&) noexcept;
 // staged, then deletes its package. Never moves a stage it did not verify
 // (nothing_staged); the stage handle is closed just before the moves.
 UpdateSwapResult update_service_swap(UpdateService*) noexcept;
+#endif
 
 UpdateChannel update_channel_load(const UpdatePaths&, UpdateChannel fallback) noexcept;
 bool update_channel_save(const UpdatePaths&, UpdateChannel) noexcept;
@@ -156,4 +166,4 @@ bool update_channel_save(const UpdatePaths&, UpdateChannel) noexcept;
 UpdateCheckInterval update_interval_load(const UpdatePaths&, UpdateCheckInterval fallback) noexcept;
 bool update_interval_save(const UpdatePaths&, UpdateCheckInterval) noexcept;
 
-} // namespace maicord
+}

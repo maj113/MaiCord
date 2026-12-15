@@ -30,6 +30,7 @@ enum class UpdatePackageError : u8 {
     none, invalid_input, file = 5, size, read, hash, digest,
     zip, crc, pe, create, write, flush, seal, release,
     // Linux: the gzip stream or the tar inside it is not the producer's layout; the executable is not an x86-64 ELF.
+    // Android: the zstd frame or the APK in it is not the producer's (src/app/update/android/package.cpp).
     archive, elf,
 };
 struct UpdatePackageResult {
@@ -66,7 +67,12 @@ UpdatePackageResult update_package_extract(const UpdateArtifact& source, ConstSl
 // A failed disposition or close keeps the handle for a retry.
 UpdatePackageResult update_package_release(UpdatePackage* package, bool discard) noexcept;
 
-#if !defined(_WIN32)
+// Android's update_package_extract (src/app/update/android/package.cpp) takes the same inputs: the package, read whole
+// while its SHA-256 is taken, is one zstd frame that declares its content size, and holds a signed APK (a zip whose
+// central directory follows an APK signing block). It is written to `destination` (a new file), flushed, read back and
+// hashed again, and `output` holds that read-only descriptor for the package installer. The other checks of the APK
+// (its signature, its package name, its version above the installed one) are the installer's.
+#if !defined(_WIN32) && !defined(__ANDROID__)
 // On Linux update_package_extract takes the same inputs, with these differences. Every check runs before it creates
 // anything. `destination` names a directory that must not exist yet: the call creates it and fills it with the
 // program and the files of fonts/ and licenses/ (so a swap can move each into the install). The package is read whole
@@ -84,4 +90,4 @@ UpdatePackageResult update_package_release(UpdatePackage* package, bool discard)
 bool update_package_intact(const UpdatePackage& package, ConstSlice<wchar_t> stage) noexcept;
 #endif
 
-} // namespace maicord
+}

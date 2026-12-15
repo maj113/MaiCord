@@ -34,9 +34,7 @@ u32 length(const wchar_t* text) noexcept {
     while (text[n]) ++n;
     return n;
 }
-bool exists(const wchar_t* path) noexcept {
-    return file_path_kind(path, nullptr);
-}
+bool exists(const wchar_t* path) noexcept { return file_path_kind(path, nullptr); }
 
 bool remove_directory(Path* path, u32 depth) noexcept;
 // Removes one child of the directory `path` names, below `base` characters of it.
@@ -118,13 +116,12 @@ void restore(Item* items, UpdateSwapResult* result) noexcept {
         if (file_replace(items[n].kept.text, items[n].live.text, true)) { items[n].away = false; continue; }
         if (n == kExecutable) {
             result->restore_error = thread_last_error();
-            // The last resort, as on Windows: a copy of the running program.
             if (file_copy_new(items[n].kept.text, items[n].live.text)) result->restore_error = 0;
         }
     }
 }
 
-} // namespace
+}
 
 bool update_tree_remove(const wchar_t* path) noexcept {
     if (!path || !*path) return false;
@@ -168,7 +165,6 @@ UpdateSwapResult update_swap(const UpdatePaths& paths) noexcept {
     }
     // The replaced install is a directory holding the moved entries, but an AppImage's is the old file itself.
     if (g_update_flavor != UpdateFlavor::appimage && !dir_create(paths.replaced)) { r.error = UpdateSwapError::replace; r.native_error = thread_last_error(); return r; }
-    // The old version goes out: fonts/ and licenses/ where the new one brings its own, then the program.
     for (u32 i = 0; i < kItems; ++i) {
         if (!staged[i] || (i != kExecutable && !exists(items[i].live.text))) continue;
         if (!(i == kExecutable ? file_rename_noreplace(items[i].live.text, items[i].kept.text)
@@ -176,7 +172,6 @@ UpdateSwapResult update_swap(const UpdatePaths& paths) noexcept {
             return fail(UpdateSwapError::replace);
         items[i].away = true;
     }
-    // The new one comes in, the program first.
     const u32 order[kItems]{kExecutable, 0, 1};
     for (const u32 i : order) {
         if (!staged[i]) continue;
@@ -190,4 +185,4 @@ UpdateSwapResult update_swap(const UpdatePaths& paths) noexcept {
     return r;
 }
 
-} // namespace maicord
+}

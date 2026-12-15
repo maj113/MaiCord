@@ -41,4 +41,4 @@ UpdateArtifactResult update_artifact_verify(ConstSlice<wchar_t> absolute_path,
     const UpdateManifest& approved_manifest, UpdateArtifact* output) noexcept;
 UpdateArtifactResult update_artifact_release(UpdateArtifact* artifact) noexcept;
 
-} // namespace maicord
+}

@@ -125,7 +125,6 @@ void test_update_acceptance(void (*check)(bool, const char*) noexcept) noexcept 
         u8 digest[32]{};
         return sha256(workspace, {parts, 2}, {digest, 32}).ok() && p256_sign_digest(signer, {digest, 32}, {signature, 64}).ok();
     };
-    // The service authenticates an offer once and commits that manifest.
     auto admit = [&](Utf8View document) noexcept {
         UpdateManifest manifest{};
         if (!update_manifest_authenticate(document, {signature, 64}, trusted, workspace, 65536, 1000, {scratch, 256}, &manifest).ok())
@@ -193,7 +192,6 @@ void test_update_acceptance(void (*check)(bool, const char*) noexcept) noexcept 
         bytes_equal(&policy, &accepted_policy, sizeof(policy)) && bytes_equal(&approved, &accepted_manifest, sizeof(approved)),
         "acceptance: changed same-version signed bytes and lower-version replay preserve durable authority");
 
-    // Simulate process restart using a fresh owner and fresh policy configuration.
     check(update_acceptance_release(&owner).ok() && update_acceptance_begin(storage, &peer).ok(),
         "acceptance: explicit release permits a fresh process-owner snapshot to reload durable acceptance");
     UpdateManifestPolicy fresh{4, 0, 100, UpdateChannel::stable}, captured{};

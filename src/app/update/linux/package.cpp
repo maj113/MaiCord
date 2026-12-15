@@ -17,7 +17,6 @@
 namespace maicord {
 namespace {
 
-bool file_owner(HANDLE file) noexcept { return file && file != INVALID_HANDLE_VALUE; }
 UpdatePackageResult refused(UpdatePackageError error) noexcept {
     UpdatePackageResult result{};
     result.error = error;
@@ -26,7 +25,6 @@ UpdatePackageResult refused(UpdatePackageError error) noexcept {
 
 constexpr u32 kTarBlock = 512;
 constexpr u32 kPathCharacters = kUpdateArtifactMaximumPathCharacters + 1 + 16 + kUpdatePackageMaximumNameBytes + 1;
-constexpr u32 kIoChunkBytes = 1u << 20;
 constexpr u32 kDirectoryMode = 0755, kProgramMode = 0755, kDataMode = 0644;
 constexpr u32 kExtensionBytes = 7; // ".tar.gz"
 
@@ -46,64 +44,12 @@ struct Layout {
     u32 count;
 };
 
-struct Failure {
-    UpdatePackageResult result;
-    bool fail(UpdatePackageError error, DWORD native = 0, i32 crypto = 0) noexcept {
-        result.error = error; result.native_error = native; result.crypto_status = crypto;
-        return false;
-    }
-};
-
-// Zeroed pages, released when the owner leaves its scope.
-struct Pages {
-    u8* data = nullptr;
-    usize bytes = 0;
-    bool allocate(u64 count) noexcept {
-        bytes = static_cast<usize>(count);
-        data = static_cast<u8*>(pages_allocate(bytes));
-        return data != nullptr;
-    }
-    void release() noexcept { if (data) pages_release(data, bytes); data = nullptr; }
-    ~Pages() noexcept { release(); }
-};
 struct Inflater {
     DeflateWorkspace* workspace = deflate_workspace_allocate();
     ~Inflater() noexcept { deflate_workspace_free(workspace); }
 };
 
-// ---------------------------------------------------------------------------------------------------- the artifact
-
-bool regular_file(HANDLE file, u64 bytes, Failure* out) noexcept {
-    FileStat info{};
-    if (!file_owner(file) || !file_stat(file, &info) || info.kind == FileKind::other)
-        return out->fail(UpdatePackageError::file, thread_last_error());
-    if (info.kind != FileKind::regular || info.links != 1 || info.bytes != bytes) return out->fail(UpdatePackageError::size);
-    return true;
-}
-
-// The SHA-256 of the `bytes` of `file`, read in bounded chunks: into `into` when it is given (the package, kept for
-// the gunzip), else through a small buffer.
-bool read_hashed(HANDLE file, u64 bytes, u8* into, u8* digest, Failure* out) noexcept {
-    HashStream hash = nullptr;
-    i32 native = hash_stream_begin(&hash, HashAlgorithm::sha256);
-    if (native < 0) return out->fail(UpdatePackageError::hash, 0, native);
-    u8 buffer[kUpdatePackageReadBufferBytes];
-    bool ok = true;
-    for (u64 done = 0; ok && done < bytes; ) {
-        u8* at = into ? into + done : buffer;
-        const u32 chunk = static_cast<u32>(minimum<u64>(bytes - done, into ? kIoChunkBytes : sizeof(buffer)));
-        u32 got = 0;
-        if (!file_read_at(file, done, at, chunk, &got)) ok = out->fail(UpdatePackageError::read, thread_last_error());
-        else if (got != chunk) ok = out->fail(UpdatePackageError::size);
-        else if ((native = hash_stream_update(hash, at, chunk)) < 0) ok = out->fail(UpdatePackageError::hash, 0, native);
-        done += chunk;
-    }
-    if (ok && (native = hash_stream_finish(hash, digest, 32)) < 0) ok = out->fail(UpdatePackageError::hash, 0, native);
-    if (hash_stream_destroy(hash) < 0 && ok) ok = out->fail(UpdatePackageError::hash);
-    return ok;
-}
-
-// ---------------------------------------------------------------------------------------------------- the tar
+#include "package_shared.inc"
 
 // A tar number: octal digits between optional spaces and the field's NUL. The base-256 form is not the producer's.
 bool octal(const u8* field, u32 count, u64* value) noexcept {
@@ -165,7 +111,6 @@ bool inside(const u8* name, u32 bytes, Utf8View directory) noexcept {
 bool classify(const u8* relative, u32 bytes, bool directory, u64 mode, Place* place, const u8** leaf, u32* leaf_bytes) noexcept {
     *place = place_count;
     if (is_name(relative, bytes, kPlaceNames[program])) {
-        // The program: an executable file.
         if (directory || !(mode & 0100)) return false;
         *place = program; *leaf = relative; *leaf_bytes = bytes;
         return true;
@@ -176,7 +121,6 @@ bool classify(const u8* relative, u32 bytes, bool directory, u64 mode, Place* pl
         if (!inside(relative, bytes, kPlaceNames[p])) continue;
         *leaf = relative + kPlaceNames[p].bytes + 1;
         *leaf_bytes = bytes - kPlaceNames[p].bytes - 1;
-        // Flat: files only, and names a file here can have.
         if (directory || !flat_name(*leaf, *leaf_bytes)) return false;
         *place = static_cast<Place>(p);
         return true;
@@ -258,8 +202,6 @@ bool walk(const u8* tar, u64 bytes, Utf8View top, Layout* out) noexcept {
     return false;
 }
 
-// ---------------------------------------------------------------------------------------------------- the image
-
 // An x86-64 ELF executable of the kind the client is (a position-independent image): program headers inside the file,
 // loadable segments that fit the file and the address space without overlapping, and an entry point in an executable one.
 bool elf_image(const u8* data, u64 bytes) noexcept {
@@ -299,13 +241,11 @@ bool elf_image(const u8* data, u64 bytes) noexcept {
 bool appimage_header(const u8* data, u64 bytes) noexcept {
     return bytes > 64 && byte_load_le32(data) == 0x464c457f && (byte_load_le32(data + 8) & 0xffffff) == 0x024941;
 }
-// ---------------------------------------------------------------------------------------------------- the stage
 
 struct Wide {
     wchar_t text[kPathCharacters];
     u32 count;
 };
-// base, a slash and the ASCII leaf, terminated.
 bool join(Wide* out, ConstSlice<wchar_t> base, const u8* leaf, u32 leaf_bytes) noexcept {
     if (base.count + 1 + leaf_bytes >= kPathCharacters) return false;
     copy_bytes(out->text, base.data, base.count * sizeof(wchar_t));
@@ -315,7 +255,6 @@ bool join(Wide* out, ConstSlice<wchar_t> base, const u8* leaf, u32 leaf_bytes) n
     out->text[out->count] = 0;
     return true;
 }
-// A copy of the whole path, terminated.
 bool whole(Wide* out, ConstSlice<wchar_t> path) noexcept {
     if (path.count >= kPathCharacters) return false;
     copy_bytes(out->text, path.data, path.count * sizeof(wchar_t));
@@ -356,7 +295,7 @@ struct Stage {
     }
 };
 
-} // namespace
+}
 
 UpdatePackageResult update_package_extract(const UpdateArtifact& source, ConstSlice<wchar_t> destination, UpdatePackage* output) noexcept {
     if (destination.count > kUpdateArtifactMaximumPathCharacters) return refused(UpdatePackageError::invalid_input);
@@ -370,7 +309,6 @@ UpdatePackageResult update_package_extract(const UpdateArtifact& source, ConstSl
         return failure.result;
     }
 
-    // 1. The package, whole, with the digest of exactly those bytes; then the tar, whole.
     Pages packed, tar;
     u8 package_hash[32]{};
     if (!regular_file(source.file, source.bytes, &failure)) return failure.result;
@@ -400,10 +338,8 @@ UpdatePackageResult update_package_extract(const UpdateArtifact& source, ConstSl
             return failure.result;
         }
         packed.release();
-        // 2. The layout, before anything is written.
         if (!walk(tar.data, tar_bytes, top, &layout)) { failure.fail(UpdatePackageError::archive); return failure.result; }
     }
-    // The program, and its image.
     const Entry* program_entry = nullptr;
     for (u32 i = 0; i < layout.count; ++i) if (layout.entries[i].place == program) program_entry = &layout.entries[i];
     if (!program_entry) { failure.fail(UpdatePackageError::archive); return failure.result; }
@@ -518,4 +454,4 @@ bool update_package_intact(const UpdatePackage& package, ConstSlice<wchar_t> sta
     return true;
 }
 
-} // namespace maicord
+}

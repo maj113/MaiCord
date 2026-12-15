@@ -9,12 +9,6 @@ struct Parse {
     u32 seen;
     UpdateManifestError error;
 };
-bool string(JsonValue value, Utf8View* output) noexcept {
-    JsonString parsed{};
-    if (!json_value_as_string(value, &parsed) || parsed.has_escapes) return false;
-    *output = parsed.encoded;
-    return true;
-}
 i32 hex(char value) noexcept {
     if (value >= '0' && value <= '9') return value - '0';
     if (value >= 'a' && value <= 'f') return value - 'a' + 10;
@@ -35,17 +29,17 @@ bool visit(void* opaque, JsonString name, JsonValue value) noexcept {
     case format:
         valid = json_value_to_u64(value, &number) && number == kUpdateProtocol;
         break;
-    case product: valid = string(value, &text) && utf8_equal(text, utf8_literal("MaiCord")); break;
-#if defined(_WIN32)
-    case arch: valid = string(value, &text) && utf8_equal(text, kUpdateManifestArchitecture); break;
+    case product: valid = json_value_as_plain_string(value, &text) && utf8_equal(text, utf8_literal("MaiCord")); break;
+#if defined(_WIN32) || defined(__ANDROID__)
+    case arch: valid = json_value_as_plain_string(value, &text) && utf8_equal(text, kUpdateManifestArchitecture); break;
 #else
     case arch:
-        valid = string(value, &text) && (g_update_flavor == UpdateFlavor::appimage ? utf8_equal(text, utf8_literal("linux-x64-appimage"))
+        valid = json_value_as_plain_string(value, &text) && (g_update_flavor == UpdateFlavor::appimage ? utf8_equal(text, utf8_literal("linux-x64-appimage"))
                                                                                   : utf8_equal(text, kUpdateManifestArchitecture));
         break;
 #endif
     case channel:
-        valid = string(value, &text);
+        valid = json_value_as_plain_string(value, &text);
         if (valid && utf8_equal(text, utf8_literal("stable"))) parsed.candidate.channel = UpdateChannel::stable;
         else if (valid && utf8_equal(text, utf8_literal("preview"))) parsed.candidate.channel = UpdateChannel::preview;
         else valid = false;
@@ -55,7 +49,7 @@ bool visit(void* opaque, JsonString name, JsonValue value) noexcept {
     case expires: valid = json_value_to_u64(value, &parsed.candidate.expires_unix_seconds); break;
     case bytes: valid = json_value_to_u64(value, &parsed.candidate.artifact_bytes); break;
     case digest:
-        valid = string(value, &text) && text.bytes == 64;
+        valid = json_value_as_plain_string(value, &text) && text.bytes == 64;
         for (u32 i = 0; valid && i < 32; ++i) {
             const i32 high = hex(text.data[i * 2]), low = hex(text.data[i * 2 + 1]);
             valid = high >= 0 && low >= 0;
@@ -63,7 +57,7 @@ bool visit(void* opaque, JsonString name, JsonValue value) noexcept {
         }
         break;
     case artifact:
-        valid = string(value, &text) && text.bytes && text.bytes < kUpdateArtifactNameCapacity;
+        valid = json_value_as_plain_string(value, &text) && text.bytes && text.bytes < kUpdateArtifactNameCapacity;
         if (valid) {
             copy_bytes(parsed.candidate.artifact_name, text.data, text.bytes);
             parsed.candidate.artifact_name_bytes = text.bytes;
@@ -79,7 +73,7 @@ bool artifact_matches_version(const UpdateManifest& manifest) noexcept {
     const u32 used = update_artifact_name(manifest.version, {name, sizeof(name)});
     return used && utf8_equal({name, used}, {manifest.artifact_name, manifest.artifact_name_bytes});
 }
-} // namespace
+}
 
 UpdateManifestResult update_manifest_authenticate(Utf8View document, ConstSlice<u8> signature,
     const P256Key& trusted_key, KdfSha256Workspace& workspace,
@@ -123,4 +117,4 @@ UpdateManifestResult update_manifest_admit(const UpdateManifest& manifest, const
         return {UpdateManifestError::time};
     return {UpdateManifestError::none};
 }
-} // namespace maicord
+}

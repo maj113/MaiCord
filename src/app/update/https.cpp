@@ -9,7 +9,7 @@
 
 namespace maicord {
 namespace {
-constexpr u32 kHeadBytes = 32 * 1024, kFields = 128;
+constexpr u32 kHeadBytes = kUpdateHttpsHeadBytes, kFields = 128;
 using E = UpdateTransportError;
 
 bool cancelled(const UpdateHttpsTransport* t) noexcept { return read_acquire(&t->cancelled) != 0; }
@@ -23,7 +23,6 @@ void drop(u8* buffer, u32* bytes, u32 consumed) noexcept {
     for (u32 i = 0; i < rest; ++i) buffer[i] = buffer[consumed + i];
     *bytes = rest;
 }
-// One request's response reader, the stream's read callback context.
 struct Exchange {
     UpdateHttpsTransport* t;
     const UpdateHttpRequest* request;
@@ -39,6 +38,7 @@ TlsStreamReadAction read_plaintext(void* context, ConstSlice<u8> plaintext, bool
     if (plaintext.count <= sizeof(t->plain) - t->plain_bytes) {
         copy_bytes(t->plain + t->plain_bytes, plaintext.data, plaintext.count);
         t->plain_bytes += plaintext.count;
+        t->plain_written = maximum(t->plain_written, t->plain_bytes);
         error = update_http_read(&x->reader, *x->request, x->response, t->plain, &t->plain_bytes, sizeof(t->plain),
                                  closed, x->read_error_body);
         // A TCP close or close_notify ends only a close-delimited body.
@@ -99,11 +99,13 @@ E exchange(UpdateHttpsTransport* t, const UpdateHttpRequest& request, UpdateHttp
            const HttpsExchangeOptions& options) noexcept {
     const Utf8View host_name = request.host_name;
     if (!host_wide(host_name, t->host) || !request.sink || !request.maximum_body_bytes) return E::invalid_input;
+    // The head is wiped once, over its bytes, on return.
     struct Head {
         u8 bytes[8192];
-        ~Head() noexcept { secure_clear_bytes(bytes, sizeof(bytes)); }
+        u32 used;
+        ~Head() noexcept { secure_clear_bytes(bytes, used); }
     } head;
-    const u32 n = https_exchange_head(request, options, {head.bytes, sizeof(head.bytes)});
+    const u32 n = head.used = https_exchange_head(request, options, {head.bytes, sizeof(head.bytes)});
     if (!n) return E::invalid_input;
     if (!tls_stream_initialize(&t->stream, t->host,
                                {{t->encrypted, sizeof(t->encrypted)}, {t->token, sizeof(t->token)}, {t->record, sizeof(t->record)}}))
@@ -114,14 +116,13 @@ E exchange(UpdateHttpsTransport* t, const UpdateHttpRequest& request, UpdateHttp
     error = drive(t, tls_stream_start_write(&t->stream, {spans, options.body.count ? 2u : 1u}),
                   TlsStreamEventKind::write_complete, nullptr);
     if (error != E::none) return error;
-    secure_clear_bytes(head.bytes, sizeof(head.bytes));
     Exchange x{t, &request, response, {}, E::none, options.read_error_body};
     return drive(t, tls_stream_start_read(&t->stream, read_plaintext, &x), TlsStreamEventKind::read_complete, &x);
 }
 UpdateTransportError get(void* context, const UpdateHttpRequest& request, UpdateHttpResponse* response) noexcept {
     return https_exchange(static_cast<UpdateHttpsTransport*>(context), request, {}, response);
 }
-} // namespace
+}
 
 u32 https_exchange_head(const UpdateHttpRequest& request, const HttpsExchangeOptions& options,
                         Slice<u8> output) noexcept {
@@ -133,8 +134,7 @@ u32 https_exchange_head(const UpdateHttpRequest& request, const HttpsExchangeOpt
         const char c = request.target[i];
         if (c <= ' ' || c > '~' || c == '#' || c == '\\') return 0;
     }
-    u8 staged[8192];
-    ProtocolWriter w{{staged, sizeof(staged)}, 0};
+    ProtocolWriter w{output, 0};
     const auto add = [&](Utf8View text) noexcept {
         return protocol_writer_append_bytes(&w, reinterpret_cast<const u8*>(text.data), text.bytes);
     };
@@ -164,9 +164,9 @@ u32 https_exchange_head(const UpdateHttpRequest& request, const HttpsExchangeOpt
     if (!accept) ok = ok && add(utf8_literal("Accept: */*\r\n"));
     if (options.body.count) ok = ok && add(utf8_literal("Content-Length: ")) &&
         protocol_writer_append_u64(&w, options.body.count) && add(utf8_literal("\r\n"));
-    ok = ok && add(utf8_literal("\r\n")) && w.used <= output.count;
-    if (ok) copy_bytes(output.data, staged, w.used);
-    secure_clear_bytes(staged, sizeof(staged));
+    ok = ok && add(utf8_literal("\r\n"));
+    // A refused head leaves no part of itself in the output.
+    if (!ok) secure_clear_bytes(output.data, w.used);
     return ok ? w.used : 0;
 }
 UpdateTransportError https_exchange(UpdateHttpsTransport* t, const UpdateHttpRequest& request,
@@ -174,7 +174,7 @@ UpdateTransportError https_exchange(UpdateHttpsTransport* t, const UpdateHttpReq
     if (!t || !t->winsock || !response) return E::invalid_input;
     if (cancelled(t)) return E::cancelled;
     reset_value(response);
-    t->plain_bytes = 0; t->native = 0;
+    t->plain_bytes = t->plain_written = 0; t->native = 0;
     const NetworkResult loop = network_loop_initialize(&t->loop);
     if (!loop.ok()) {
         response->native_error = static_cast<u32>(loop.native_error);
@@ -192,7 +192,7 @@ UpdateTransportError https_exchange(UpdateHttpsTransport* t, const UpdateHttpReq
             tls_stream_handle_completion(&t->stream, &t->loop, polled.completion);
     }
     network_loop_release(&t->loop);
-    SecureZeroMemory(t->plain, sizeof(t->plain));
+    SecureZeroMemory(t->plain, t->plain_written);
     return error;
 }
 
@@ -276,4 +276,4 @@ void update_https_release(UpdateHttpsTransport* t) noexcept {
 }
 UpdateTransport update_https_transport(UpdateHttpsTransport* t) noexcept { return {t, get}; }
 
-} // namespace maicord
+}

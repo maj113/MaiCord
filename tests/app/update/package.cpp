@@ -23,7 +23,7 @@ constexpr u32 kImageBytes = signed_update_fixture::kNativeImageBytes;
 constexpr u32 kNameBytes = 11, kNotesBytes = 64;
 // MaiCord.exe (an image with `overlay` trailing bytes) and, for the refused
 // two-member layout, a data member after it.
-struct ZipLayout { u32 bytes, local, data, central, size, end; };
+struct ZipLayout { u32 bytes, data, central, size; };
 ZipLayout fixture(u8* out, u32 overlay = 0, bool second = false) noexcept {
     const u32 capacity = 4096 + overlay;
     SecureZeroMemory(out, capacity);
@@ -56,14 +56,13 @@ ZipLayout fixture(u8* out, u32 overlay = 0, bool second = false) noexcept {
         copy_bytes(h + 46, "notes.txt", 9); offset += 46 + 9;
     }
     const u16 members = second ? 2 : 1;
-    z.end = offset; h = out + offset; put32(h, 0x06054b50); put16(h + 8, members); put16(h + 10, members);
+    h = out + offset; put32(h, 0x06054b50); put16(h + 8, members); put16(h + 10, members);
     put32(h + 12, offset - central_start); put32(h + 16, central_start); z.bytes = offset + 22; return z;
 }
 void repair_crc(u8* bytes, const ZipLayout& z) noexcept {
     const u32 crc = crc32(bytes + z.data, z.size);
     put32(bytes + 14, crc); put32(bytes + z.central + 16, crc);
 }
-// Renames the member in both its local and central headers.
 void rename(u8* bytes, const ZipLayout& z, const char* name) noexcept {
     copy_bytes(bytes + 30, name, kNameBytes);
     copy_bytes(bytes + z.central + 46, name, kNameBytes);

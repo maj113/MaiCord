@@ -64,7 +64,7 @@ UpdateAcceptanceResult store(const wchar_t* path, u32 characters, const UpdateAc
     const auto result = update_acceptance_encode(state, {record, sizeof(record)});
     return result.ok() ? convert(acceptance_record_write(path, characters, {record, sizeof(record)})) : result;
 }
-} // namespace
+}
 
 UpdateAcceptanceResult update_acceptance_encode(const UpdateAcceptanceState& state, Slice<u8> record) noexcept {
     if (!valid_state(state)) return fail(UpdateAcceptanceError::invalid_input);
@@ -173,4 +173,4 @@ UpdateAcceptanceResult update_acceptance_release(UpdateAcceptanceTransaction* tr
     secure_clear_bytes(transaction, sizeof(*transaction));
     return {};
 }
-} // namespace maicord
+}

@@ -50,4 +50,4 @@ inline Utf8View update_changelog_text(const UpdateChangelog& log, const UpdateCh
 // "Oct 19, 2026", or "Oct 19" without the year (UTC); 0 when it does not fit.
 u32 update_changelog_date_text(u64 unix_seconds, bool year, Slice<char> output) noexcept;
 
-} // namespace maicord
+}

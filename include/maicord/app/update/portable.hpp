@@ -35,6 +35,6 @@ bool update_portable_install(ConstSlice<wchar_t> executable) noexcept;
 void update_portable_gate(UpdateServiceConfig* config, bool published, ConstSlice<wchar_t> executable,
                           ConstSlice<wchar_t> image) noexcept;
 
-} // namespace maicord
+}
 
 #endif

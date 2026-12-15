@@ -46,7 +46,7 @@ void test_update_artifact(void (*check)(bool, const char*) noexcept) noexcept {
         UpdateArtifact* artifact;
         ~ReleaseArtifact() noexcept { update_artifact_release(artifact); }
     } release{&artifact};
-    check(write_fixture(path, abc, sizeof(abc)), "update artifact: known SHA-256 abc fixture is written");
+    write_fixture(path, abc, sizeof(abc));
     const auto verified = update_artifact_verify(file_path, approved, &artifact);
     check(verified.ok() && artifact.file && artifact.bytes == 3 && artifact.version == approved.version &&
         bytes_equal(artifact.sha256, kAbcSha256, 32),

@@ -60,4 +60,4 @@ struct UpdateLog {
     }
 };
 
-} // namespace maicord
+}

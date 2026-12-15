@@ -53,7 +53,7 @@ TextWriter version_writer(u64 version, Slice<char> output, Utf8View preview_tag)
     if (n != kUpdateStableSequence) { w.add(preview_tag); w.number(n); }
     return w;
 }
-} // namespace
+}
 
 u32 update_version_text(u64 version, const Slice<char>& output) noexcept {
     const TextWriter w = version_writer(version, output, utf8_literal("-preview."));
@@ -76,7 +76,6 @@ bool update_repository_valid(Utf8View repository) noexcept {
     for (u32 i = 0; i < slash; ++i) if (!ascii_is_alnum(p[i]) && p[i] != '-') return false;
     const char* name = p + slash + 1;
     const u32 n = repository.bytes - slash - 1;
-    // "." and ".." would change the request path; a second '/' is refused below.
     if (!n || (n == 1 && name[0] == '.') || (n == 2 && name[0] == '.' && name[1] == '.')) return false;
     for (u32 i = 0; i < n; ++i) if (!ascii_is_alnum(name[i]) && name[i] != '-' && name[i] != '_' && name[i] != '.') return false;
     return true;
@@ -163,28 +162,29 @@ bool update_asset_location(Utf8View repository, UpdateChannel channel, UpdateAss
         out->origin_bytes = slash + kPagesSuffix.bytes;
         w.add("/", 1); w.add({repository.data + slash + 1, repository.bytes - slash - 1});
         w.add(kUpdateProtocolDirectory);
-#if !defined(_WIN32)
-        // The Linux manifests and packages sit in their own directory, the AppImage's in a directory of its own below it.
-        const auto linux_directory = [&]() noexcept {
+#if defined(__ANDROID__)
+        const auto system_directory = [&]() noexcept { w.add(kUpdateAndroidDirectory); };
+#elif !defined(_WIN32)
+        const auto system_directory = [&]() noexcept {
             w.add(kUpdateLinuxDirectory);
             if (g_update_flavor == UpdateFlavor::appimage) w.add(utf8_literal("appimage/"));
         };
 #endif
         if (asset == UpdateAsset::package) {
-            // A development build's package sits beside the preview manifest (on Linux, the Linux one).
+            // A development build's package sits beside the preview manifest (on Linux and Android, their own).
             char name[kUpdateArtifactNameCapacity];
             const u32 name_bytes = update_artifact_name(version, {name, sizeof(name)});
             if (!name_bytes) return false;
 #if !defined(_WIN32)
-            linux_directory();
+            system_directory();
 #endif
             w.add(utf8_literal("preview/")); w.add(name, name_bytes);
         } else {
             const bool changelog = asset == UpdateAsset::changelog || asset == UpdateAsset::changelog_signature;
 #if !defined(_WIN32)
-            // The changelog describes versions, not packages: both systems read the same document. A Linux manifest sits
-            // in its own directory, with the same channel layout as the Windows ones.
-            if (!changelog) linux_directory();
+            // The changelog describes versions, not packages: every system reads the same document. A Linux or Android
+            // manifest sits in its own directory, with the same channel layout as the Windows ones.
+            if (!changelog) system_directory();
 #endif
             w.add(channel == UpdateChannel::stable ? utf8_literal("maicord-stable.") : utf8_literal("preview/maicord-preview."));
             w.add(changelog ? utf8_literal("changelog.json") : utf8_literal("manifest.json"));
@@ -195,6 +195,8 @@ bool update_asset_location(Utf8View repository, UpdateChannel channel, UpdateAss
     return w.ok;
 }
 
+#if !defined(__ANDROID__)
+// Android's is beside its package reader (android/package.cpp).
 u32 update_artifact_name(u64 version, Slice<char> output) noexcept {
     char name[kUpdateArtifactNameCapacity];
     u32 used = 0;
@@ -219,6 +221,7 @@ u32 update_artifact_name(u64 version, Slice<char> output) noexcept {
     copy_bytes(output.data, name, used);
     return used;
 }
+#endif
 
 bool update_redirect_target(const UpdateLocation& current, ConstSlice<u8> location, UpdateLocation* next) noexcept {
     if (!location_valid(current) || !location.data || !location.count) return false;
@@ -361,4 +364,4 @@ void update_schedule_retarget(UpdateSchedule* s, u64 interval, u32 random) noexc
     if (s->checked_unix) s->next_unix = update_next_check(s->checked_unix, s->failures, s->retry_at_unix, random, interval);
 }
 
-} // namespace maicord
+}

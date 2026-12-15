@@ -11,7 +11,6 @@
 #define MAICORD_TEST_ARTIFACT(version) "maicord-0.0.0-dev." #version "-linux-x86_64.tar.gz"
 #endif
 
-// A complete manifest of one channel, version, size and digest, valid between times 90 and 200.
 #define MAICORD_TEST_MANIFEST(channel, version, bytes, sha256)                                                          \
     R"({"format":2,"product":"MaiCord","arch":")" MAICORD_TEST_ARCH R"(","channel":")" channel R"(","version":)" #version \
         R"(,"issued":90,"expires":200,"bytes":)" #bytes R"(,"sha256":")" sha256 R"(","artifact":")"                       \

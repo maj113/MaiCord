@@ -67,7 +67,6 @@ void test_update_manifest(void (*check)(bool, const char*) noexcept) noexcept {
         reject(bad_fields[i], i < 2 ? UpdateManifestError::duplicate_field : UpdateManifestError::field);
     reject(utf8_literal(R"({"format":2})"), UpdateManifestError::missing_field);
     reject(utf8_literal(R"({"format":2,})"), UpdateManifestError::json);
-    // Exercise policy separately from signature/JSON rejection.
     policy.installed_version = 6;
     reject(good, UpdateManifestError::rollback);
     policy.installed_version = 4; policy.highest_accepted_version = 7;

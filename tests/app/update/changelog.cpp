@@ -1,14 +1,8 @@
-// Signed channel changelog: the publisher's exact layout (byte-for-byte the
-// document tools/release/test_release_tools.py renders), its signature
-// domain, schema and bounds, untrusted-text cleanup, the display subset and
-// date text. Synthetic content and throwaway keys only.
 #include "maicord/app/update/changelog.hpp"
-#include "../../support/test_output.hpp"
+#include "../../support/test_check.hpp"
 
 namespace maicord {
 namespace {
-u32 failures;
-void check(bool success, const char* name) noexcept { test_check(&failures, success, name); }
 bool same(Utf8View a, const char* b) noexcept {
     const u32 n = c_string_length(b);
     return a.bytes == n && bytes_equal(a.data, b, n);
@@ -36,13 +30,11 @@ bool sign(Utf8View document, const P256Key& key, Utf8View domain, u8* signature)
                                  {reinterpret_cast<const u8*>(document.data), document.bytes}};
     return sha256(g->workspace, {parts, 2}, {digest, 32}).ok() && p256_sign_digest(key, {digest, 32}, {signature, 64}).ok();
 }
-// Signs document with the publisher key under the changelog domain and verifies it.
 UpdateChangelogError verify(Utf8View document) noexcept {
     if (!sign(document, g->signer, kUpdateChangelogSignatureDomain, g->signature)) return UpdateChangelogError::invalid_input;
     return update_changelog_verify(document, {g->signature, 64}, g->signer, g->workspace,
                                    {g->scratch, kUpdateChangelogStructurals}, &g->log);
 }
-// The accepted document with one substring replaced.
 Utf8View edited(const char* find, const char* replace) noexcept {
     const Utf8View base{kAccepted, sizeof(kAccepted) - 1};
     const u32 f = c_string_length(find), r = c_string_length(replace);
@@ -55,7 +47,6 @@ Utf8View edited(const char* find, const char* replace) noexcept {
         }
     return {};
 }
-// A document with count entries of text_bytes 'x' each.
 Utf8View crowded(u32 count, u32 text_bytes) noexcept {
     u32 n = 0;
     const auto add = [&](const char* s) noexcept { const u32 b = c_string_length(s); copy_bytes(g->document + n, s, b); n += b; };
@@ -79,7 +70,6 @@ void test_accepted() noexcept {
               same(update_changelog_text(log, log.entries[0]), "Fix \"quoted\" names\nin the caf\xC3\xA9 list") &&
               same(update_changelog_text(log, log.entries[1]), "Add a theme picker"),
           "changelog: the publisher's layout verifies and decodes escapes into entry text");
-    // A manifest-domain signature, a stranger's key or one flipped byte fail.
     sign(accepted, g->signer, kUpdateManifestSignatureDomain, g->signature);
     const bool domain = update_changelog_verify(accepted, {g->signature, 64}, g->signer, g->workspace,
                                                 {g->scratch, kUpdateChangelogStructurals}, &g->log) == UpdateChangelogError::signature;
@@ -133,8 +123,6 @@ void test_schema() noexcept {
 }
 
 void test_untrusted_text() noexcept {
-    // Controls (escaped and raw C1), bidi overrides and tabs are cleaned; text
-    // made only of controls is refused.
     const auto log = verify(edited("Add a theme picker",
                                    "A\\u0007d\\td\\u202e \\u0085x\xE2\x80\xAE\\r\\ny"));
     check(log == UpdateChangelogError::none && same(update_changelog_text(g->log, g->log.entries[1]), "Ad d x\ny"),
@@ -170,5 +158,5 @@ extern "C" __declspec(noreturn) void WINAPI maicord_update_changelog_tests_entry
         p256_release(&g->stranger);
         kdf_sha256_release(&g->workspace);
     }
-    maicord::test_process_exit(failures ? 1 : 0);
+    maicord::test_process_exit(g_failures ? 1 : 0);
 }

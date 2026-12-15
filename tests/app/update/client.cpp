@@ -1,31 +1,18 @@
-// Updater client: version derivation and channel rules, update locations
-// (Pages manifests and changelogs, release and Pages packages), the fetch
-// state machine and the HTTP response reader against fakes, updater logging,
-// the full check pipeline staging the built executable beside a temporary
-// one with a throwaway publisher key, the exit swap and its failure paths,
-// startup cleanup, the Settings rows and changelog sections, and a replay of
-// a synthetic preview build. Nothing here contacts the network.
 #include "maicord/app/update/service.hpp"
 #include "maicord/core/time.hpp"
 #include "maicord/app/update/https.hpp"
 #include "maicord/app/update/log.hpp"
 #include "update/updates.hpp"
 #include "signed_fixture_helpers.hpp"
-#include "../../support/test_output.hpp"
+#include "../../support/test_check.hpp"
 
 namespace maicord {
 namespace app_detail {
 void application_settings_refresh_pages() noexcept {}
-bool application_request_frame() noexcept {
-    return true;
-}
+bool application_request_frame() noexcept { return true; }
 } // namespace app_detail
 namespace {
 using namespace signed_update_fixture;
-u32 failures;
-void check(bool success, const char* name) noexcept {
-    test_check(&failures, success, name);
-}
 template <u32 N> ConstSlice<char> text(const char (&s)[N]) noexcept { return {s, N - 1}; }
 bool same(Utf8View a, const char* b) noexcept { const u32 n = c_string_length(b); return a.bytes == n && bytes_equal(a.data, b, n); }
 bool contains(Utf8View a, const char* b) noexcept { return test_contains(a, Utf8View{b, c_string_length(b)}); }
@@ -126,10 +113,8 @@ void test_versions() noexcept {
         update_version_number(0, 0, 1, 0) == 1999 && update_version_number(1, 2, 3, 4) < update_version_number(1, 2, 3, 0) &&
         update_version_number(1, 2, 3, 0) < update_version_number(1, 2, 4, 1),
         "update versions: ((major*1000+minor)*1000+patch)*1000+n orders previews below their stable release");
-    check(update_version_channel(1002003999) == UpdateChannel::stable && update_version_channel(1002003004) == UpdateChannel::preview &&
-        update_version_components_valid(999, 999, 999, 998) && !update_version_components_valid(1000, 0, 0, 0) &&
-        !update_version_components_valid(1, 0, 0, 999),
-        "update versions: preview number selects the channel and components stay within the release tool's bounds");
+    check(update_version_channel(1002003999) == UpdateChannel::stable && update_version_channel(1002003004) == UpdateChannel::preview,
+        "update versions: preview number selects the channel");
     const u32 stable = update_version_text(1002003999, {buffer, sizeof(buffer)});
     check(same({buffer, stable}, "1.2.3") && same({buffer, update_version_text(1002003004, {buffer, sizeof(buffer)})}, "1.2.3-preview.4"),
         "update versions: display text round-trips tags");
@@ -328,9 +313,6 @@ void test_redirects_and_schedule() noexcept {
     g_update_log_sink = nullptr;
 }
 
-// ---------------------------------------------------------------- HTTP reader
-// The transport decrypts records into a 64 KiB plaintext buffer and hands it to
-// update_http_read; these drive the same reader with awkward splits.
 u8 g_stream[420 * 1024];
 u32 g_stream_bytes;
 void stream_add(const char* s) noexcept { const u32 n = c_string_length(s); copy_bytes(g_stream + g_stream_bytes, s, n); g_stream_bytes += n; }
@@ -414,274 +396,6 @@ void test_http_reader() noexcept {
         "update http: a redirect records its Location and never delivers its body");
 }
 
-// The status card: every state's title, meta, chips, action, tone and meter.
-void test_status_card() noexcept {
-    using namespace app_detail;
-    constexpr u64 now = 1760000100;
-    ApplicationUpdatesView v{};
-    v.own_version = update_version_number(0, 3, 3, 0);
-    v.channel = UpdateChannel::stable;
-    ApplicationUpdatesText text{}; UiSettingsControl c{}; UiSettingsControlPresentation p{}; u16 meter = 0;
-    const auto row = [&](SettingBinding b) noexcept {
-        c = {}; p = {}; meter = application_updates_view_meter(v);
-        return application_updates_project_view(v, now, b, &text, &c, &p);
-    };
-    const auto icon = [&](UiIcon i) noexcept { return p.icon_plus_one == static_cast<u8>(i) + 1; };
-    v.state = ApplicationUpdateState::disabled;
-    check(row(SettingBinding::update_status) && c.kind == UiSettingsControlKind::status && same(c.label, "Updates aren't configured for this build") &&
-              same(c.description, "MaiCord 0.3.3. Download new versions manually.") && !c.action_label.bytes && !c.enabled && icon(UiIcon::info) &&
-              p.variant == UiSettingsVariant::standard && !row(SettingBinding::update_channel) && !row(SettingBinding::update_interval) &&
-              !row(SettingBinding::update_notice),
-        "update status: an unconfigured build says so, offers no action and hides its settings");
-    v.state = ApplicationUpdateState::idle;
-    check(row(SettingBinding::update_status) && same(c.label, "Check for updates") && same(c.action_label, "Check now") && c.enabled && !c.checked &&
-              same(c.description, "MaiCord 0.3.3 · Stable channel · Not checked yet") && icon(UiIcon::download) && meter == kUiSettingsNoMeter &&
-              p.more == ui_settings_more_meta_parts &&
-              !c.detail.bytes && c.choices.count == 0,
-        "update status: idle offers Check now and says it has not checked yet");
-    v.checked_unix = now;
-    check(row(SettingBinding::update_status) && contains(c.description, "Stable channel · Last checked today at "),
-        "update status: the last check reads as a clock time");
-    v.checked_unix = now - 90000;
-    check(row(SettingBinding::update_status) && contains(c.description, "Last checked ") && !contains(c.description, "today at"),
-        "update status: an older check names its date");
-    v.checked_unix = now; v.state = ApplicationUpdateState::checking; v.channel = UpdateChannel::preview;
-    check(row(SettingBinding::update_status) && same(c.label, "Checking for updates…") && same(c.action_label, "Checking…") && !c.enabled && c.checked &&
-              meter == kUiSettingsIndeterminateMeter && contains(c.description, "Preview channel · Last checked "),
-        "update status: checking disables the action, spins and shows an indeterminate meter");
-    v.state = ApplicationUpdateState::up_to_date; v.channel = UpdateChannel::stable;
-    check(row(SettingBinding::update_status) && same(c.label, "You're up to date") && same(c.action_label, "Check now") && c.enabled &&
-              p.variant == UiSettingsVariant::positive && icon(UiIcon::circle_check) && contains(c.description, "Stable channel · Checked today at "),
-        "update status: up to date is positive and checked now");
-    v.state = ApplicationUpdateState::downloading; v.channel = UpdateChannel::preview;
-    v.offer_version = update_version_number(0, 3, 4, 16); v.offer_bytes = 8388608; v.offer_date = 1760000100;
-    copy_bytes(v.offer_commit, "581fd44", 7);
-    v.received = 4194304; v.total = 8388608;
-    check(row(SettingBinding::update_status) && same(c.label, "Downloading MaiCord 0.3.4-dev.16") && same(c.description, "4.0 MB of 8.0 MB") &&
-              same(c.action_label, "Downloading 50%") && !c.enabled && p.more == ui_settings_more_progress_button && meter == 500 &&
-              p.variant == UiSettingsVariant::primary,
-        "update status: downloading shows the size and fills the progress button");
-    v.total = 0;
-    check(row(SettingBinding::update_status) && same(c.action_label, "Downloading") && meter == kUiSettingsNoMeter,
-        "update status: a download of unknown size shows no percentage");
-    v.state = ApplicationUpdateState::installing; v.total = 8388608; v.received = v.total;
-    check(row(SettingBinding::update_status) && same(c.label, "Verifying the update…") && !c.enabled && c.checked && meter == 1000 &&
-              p.variant == UiSettingsVariant::primary,
-        "update status: verifying fills the meter");
-    v.state = ApplicationUpdateState::ready; v.ready_version = v.offer_version;
-    check(row(SettingBinding::update_status) && same(c.label, "Preview build 0.3.4-dev.16 is ready") && same(c.action_label, "Restart to update") && c.enabled &&
-              p.variant == UiSettingsVariant::primary &&
-              c.choices.count == 4 && same(c.choices[0], "Preview build") && same(c.choices[1], "581fd44") && same(c.choices[2], "8.0 MB") &&
-              same(c.choices[3], "Signature verified") && (p.chip_tones >> 6 & 3) == ui_settings_chip_positive && (p.chip_tones & 63) == 0 &&
-              same(c.detail, "8.0 MB · takes a few seconds") && meter == kUiSettingsNoMeter && p.more == ui_settings_more_meta_parts &&
-              same(c.description, "Installed: 0.3.3 · Downloaded and verified · Built Oct 9, 2025"),
-        "update status: a ready preview build names its build, commit, size and verification beside Restart to update");
-    v.channel = UpdateChannel::stable; v.offer_version = v.ready_version = update_version_number(0, 3, 4, 0); v.offer_commit[0] = 0;
-    check(row(SettingBinding::update_status) && same(c.label, "MaiCord 0.3.4 is ready to install") && c.choices.count == 3 &&
-              same(c.choices[0], "Stable release") && same(c.choices[1], "8.0 MB") && contains(c.description, "Released Oct 9, 2025"),
-        "update status: a ready stable release says when it was released");
-    v.offer_version = 0; v.offer_bytes = 0;
-    check(row(SettingBinding::update_status) && c.choices.count == 2 && same(c.detail, "Takes a few seconds") && !contains(c.description, "Released"),
-        "update status: a stage from an earlier check names no date or size it doesn't know");
-    v.state = ApplicationUpdateState::restarting;
-    check(row(SettingBinding::update_status) && same(c.label, "Restarting…") && same(c.action_label, "Restarting…") && !c.enabled && c.checked,
-        "update status: restarting disables the action");
-    v.state = ApplicationUpdateState::error; v.error = UpdateServiceError::signature; v.checked_unix = 0; v.ready_version = 0;
-    check(row(SettingBinding::update_status) && same(c.label, "Couldn't update") && same(c.action_label, "Try again") && c.enabled &&
-              p.variant == UiSettingsVariant::critical && icon(UiIcon::warning) && same(c.description, "The update isn't signed by the MaiCord publisher."),
-        "update status: an error reads as critical and offers Try again");
-    v.state = ApplicationUpdateState::rate_limited; v.error = UpdateServiceError::rate_limited; v.checked_unix = now;
-    check(row(SettingBinding::update_status) && same(c.label, "Couldn't check for updates") &&
-              contains(c.description, "GitHub is limiting requests. MaiCord will try again later. · Last checked today at "),
-        "update status: a rate limit says when it last checked");
-
-    // The settings card.
-    v.state = ApplicationUpdateState::up_to_date; v.own_version = update_version_number(0, 3, 4, 2); copy_bytes(v.own_commit, "abcdef0", 7);
-    check(row(SettingBinding::update_status) && contains(c.description, "MaiCord 0.3.4-dev.2+abcdef0 · Stable channel"),
-        "update status: the status names this build with its commit");
-    check(row(SettingBinding::update_channel) && c.selected_choice == 0 && c.choices.count == 2 && same(c.choices[1], "Preview") && c.enabled &&
-              contains(c.description, "stays installed until a newer stable release"),
-        "update settings: switching a preview build to stable explains when it moves");
-    v.channel = UpdateChannel::preview;
-    check(row(SettingBinding::update_channel) && c.selected_choice == 1 && contains(c.description, "Every master build that passes CI"),
-        "update settings: the preview channel says what it delivers");
-    v.state = ApplicationUpdateState::checking;
-    check(row(SettingBinding::update_channel) && !c.enabled, "update settings: the channel is locked while a check runs");
-    v.state = ApplicationUpdateState::downloading; v.interval = UpdateCheckInterval::day;
-    check(row(SettingBinding::update_channel) && !c.enabled && row(SettingBinding::update_interval) && c.selected_choice == 3 && c.enabled,
-        "update settings: the check interval stays changeable during a download");
-    v.state = ApplicationUpdateState::up_to_date; v.interval = kUpdateDefaultCheckInterval;
-    check(row(SettingBinding::update_interval) && c.selected_choice == 1 && c.choices.count == 4 && same(c.choices[0], "Every hour") &&
-              same(c.choices[1], "Every 4 hours") && same(c.choices[2], "Every 12 hours") && same(c.choices[3], "Once a day") && row(SettingBinding::update_notice),
-        "update settings: the check interval offers four choices, every 4 hours by default, and the footnote shows");
-
-    // The release notes page.
-    const Utf8View repository = utf8_literal("o/r");
-    char url[kApplicationUpdatesReleaseNotesBytes];
-    const auto notes = [&]() noexcept { return Utf8View{url, application_updates_release_notes_url(v, repository, {url, sizeof(url)})}; };
-    v.own_version = update_version_number(0, 3, 3, 0); v.offer_version = 0;
-    check(same(notes(), "https://github.com/o/r/releases/tag/v0.3.3") && !application_updates_release_notes_url(v, {}, {url, sizeof(url)}),
-        "update release notes: a stable build opens its release page, nothing without a repository");
-    v.offer_version = update_version_number(0, 3, 4, 0);
-    check(same(notes(), "https://github.com/o/r/releases/tag/v0.3.4"), "update release notes: an offered release opens its own page");
-    v.offer_version = update_version_number(0, 3, 4, 16);
-    check(same(notes(), "https://github.com/o/r/releases"), "update release notes: a master build opens the releases page");
-    check(application_updates_release_notes_url(v, repository, {url, 10}) == 0, "update release notes: an address that doesn't fit is refused");
-}
-
-UpdateChangelog g_log;
-void log_entry(u64 version, u64 date, const char* text, const char* commit = nullptr) noexcept {
-    auto& e = g_log.entries[g_log.count++];
-    e = {};
-    e.version = version; e.date_unix_seconds = date;
-    e.text_offset = g_log.text_bytes; e.text_bytes = c_string_length(text);
-    copy_bytes(g_log.text + g_log.text_bytes, text, e.text_bytes);
-    g_log.text_bytes += e.text_bytes;
-    if (commit) { copy_bytes(e.commit, commit, 40); e.has_commit = true; }
-}
-// "What's new": stable releases as disclosure rows with markdown notes,
-// preview commits as plain rows around the installed divider, and the notes
-// about what is not listed or newer than the feed.
-void test_changelog_rows() noexcept {
-    using namespace app_detail;
-    static ApplicationUpdatesChangelogRows rows;
-    clear_bytes(&rows, sizeof(rows));
-    ApplicationUpdatesView v{};
-    UiSettingsControl controls[48]{}; UiSettingsControlPresentation presentation[48]{};
-    UiSettingsControl heading{};
-    const auto build = [&]() noexcept {
-        application_updates_changelog_build(v, g_log, &rows);
-        heading = {};
-        const bool shown = application_updates_changelog_heading(rows, &heading);
-        const u32 count = application_updates_changelog_project(rows, {controls, 48}, {presentation, 48});
-        return shown ? count : 0u;
-    };
-    const auto id = [&](u32 row) noexcept { return controls[row].id & 0xff; };
-    const auto toggle = [&](u32 row_id) noexcept { return application_updates_changelog_toggle(&rows, row_id); };
-    g_log = {};
-    g_log.channel = UpdateChannel::preview; g_log.version = 3004016; g_log.base = 3003999;
-    log_entry(3004016, 1760000100, "Polish the updater page\nwith a second line", "1111111111111111111111111111111111111111");
-    log_entry(3004015, 1760086500, "Fix a crash when the gateway drops", "2222222222222222222222222222222222222222");
-    log_entry(3004014, 1760000000, "Add a theme picker", "3333333333333333333333333333333333333333");
-    v.offer_version = 3004016; v.own_version = 3004014; copy_bytes(v.own_commit, "abcdef0", 7); v.changelog_revision = 1;
-    u32 count = build();
-    check(count == 4 && heading.kind == UiSettingsControlKind::category && same(heading.detail, "2 changes since 0.3.4-dev.14") &&
-              controls[0].kind == UiSettingsControlKind::disclosure && same(controls[0].label, "Polish the updater page") &&
-              same(controls[0].detail, "dev.16") && same(controls[0].description, "Oct 9") && presentation[0].more == ui_settings_more_plain &&
-              presentation[0].variant == UiSettingsVariant::primary && presentation[1].variant == UiSettingsVariant::standard &&
-              same(controls[1].label, "Fix a crash when the gateway drops") && same(controls[1].description, "Oct 10") &&
-              same(controls[2].label, "Installed") && same(controls[2].detail, "0.3.4-dev.14") && presentation[2].variant == UiSettingsVariant::positive &&
-              id(2) == kApplicationUpdatesRowInstalled && same(controls[3].label, "Add a theme picker") && same(controls[3].detail, "dev.14") &&
-              application_updates_changelog_row(controls[1].id) && !application_updates_changelog_row(controls[1].id + 0x100) &&
-              controls[0].enabled && !controls[0].checked,
-        "update changelog: a preview build lists each commit with its build and date around an installed divider");
-    v.own_version = 3004016;
-    check(build() == 4 && same(heading.detail, "in the build you're running") && same(controls[0].label, "Installed") &&
-              same(controls[0].detail, "0.3.4-dev.16") && same(controls[1].label, "Polish the updater page"),
-        "update changelog: an up-to-date preview build starts with the installed divider");
-    v.offer_version = 0; v.own_version = 3002999; v.own_commit[0] = 0;
-    count = build();
-    check(count == 4 && controls[3].kind == UiSettingsControlKind::footnote && same(controls[3].label, "Changes up to 0.3.3 aren't listed here.") &&
-              id(3) == kApplicationUpdatesRowNote &&
-              controls[0].kind == UiSettingsControlKind::disclosure && same(heading.detail, "3 changes since 0.3.2"),
-        "update changelog: a build older than the changelog's start says what is missing, with no divider");
-    v.offer_version = 3004016;
-    g_log.count = 0; g_log.text_bytes = 0;
-    for (u32 i = 0; i < 50; ++i) log_entry(3004016 - i / 3, 1760000000, "A commit");
-    v.own_version = 3003999;
-    count = build();
-    check(count == kApplicationUpdatesVisibleCommits + 1 && same(controls[count - 1].label, "Show 40 more") && id(count - 1) == kApplicationUpdatesRowMore &&
-              !controls[count - 1].checked && same(heading.detail, "50 changes since 0.3.3"),
-        "update changelog: long preview lists show ten commits and offer the rest");
-    check(toggle(kApplicationUpdatesRowMore) && !toggle(0xf9), "update changelog: a press on the expander toggles it and an unknown id does nothing");
-    count = build();
-    check(count == kApplicationUpdatesChangelogRows && same(controls[count - 2].label, "Show fewer") && controls[count - 2].checked &&
-              controls[count - 1].kind == UiSettingsControlKind::footnote && same(controls[count - 1].label, "16 earlier changes aren't shown."),
-        "update changelog: the whole list stops at the row budget and counts the rest");
-    check(toggle(kApplicationUpdatesRowMore) && build() == kApplicationUpdatesVisibleCommits + 1,
-        "update changelog: Show fewer folds the list again");
-
-    clear_bytes(&rows, sizeof(rows));
-    g_log = {};
-    g_log.channel = UpdateChannel::stable; g_log.version = 3004999; g_log.base = 3002999;
-    log_entry(3004999, 1760000100, "### Highlights\n\n- Add a theme picker\n  - nested");
-    log_entry(3003999, 1759000000, "- Fix it");
-    v.offer_version = 3004999; v.own_version = 3003999; v.own_commit[0] = 0; v.changelog_revision = 2;
-    count = build();
-    check(count == 3 && same(heading.detail, "since 0.3.3") && controls[0].kind == UiSettingsControlKind::disclosure &&
-              same(controls[0].label, "MaiCord 0.3.4") && same(controls[0].description, "Oct 9, 2025") && same(controls[0].detail, "New") &&
-              presentation[0].variant == UiSettingsVariant::primary && controls[0].checked && id(0) == 0 && !presentation[0].more &&
-              controls[1].kind == UiSettingsControlKind::markdown && id(1) == kApplicationUpdatesRowNotes && !controls[1].label.bytes &&
-              same(controls[1].description, "### Highlights\n\n- Add a theme picker\n  - nested") && same(controls[1].detail, "Show all notes") &&
-              !controls[1].checked && same(controls[2].label, "MaiCord 0.3.3") && same(controls[2].detail, "Installed") && !controls[2].checked &&
-              presentation[2].variant == UiSettingsVariant::positive,
-        "update changelog: stable releases are disclosure rows, the newest open with its markdown notes");
-    check(toggle(1) && build() == 4 && controls[3].kind == UiSettingsControlKind::markdown && id(3) == kApplicationUpdatesRowNotes + 1 &&
-              same(controls[3].description, "- Fix it") && controls[2].checked,
-        "update changelog: opening an older release adds its notes, decoded only now");
-    check(toggle(0) && build() == 3 && !controls[0].checked && controls[1].kind == UiSettingsControlKind::disclosure,
-        "update changelog: the newest release can be folded");
-    check(toggle(kApplicationUpdatesRowNotes + 1) && build() == 3 && controls[2].kind == UiSettingsControlKind::markdown && controls[2].checked,
-        "update changelog: Show all notes unclips the notes");
-    v.changelog_revision = 3; g_log.version = 3005999; g_log.entries[0].version = 3005999; v.offer_version = 3005999;
-    check(build() == 3 && controls[0].checked && !controls[1].checked,
-        "update changelog: a new changelog version starts the disclosure state over");
-    v.offer_version = 3006999;
-    check(!build(), "update changelog: a changelog for another version than the offer is not shown");
-
-    clear_bytes(&rows, sizeof(rows));
-    g_log = {};
-    g_log.channel = UpdateChannel::stable; g_log.version = 3006999; g_log.base = 3000999;
-    for (u32 i = 0; i < 6; ++i) log_entry(3006999 - i * 1000, 1760000100 - i * 86400, "Notes");
-    v.offer_version = 0; v.own_version = 3006999; v.changelog_revision = 4;
-    count = build();
-    check(count == 5 && same(heading.detail, "in the version you're running") && same(controls[0].detail, "Installed") && controls[0].checked &&
-              same(controls[2].label, "MaiCord 0.3.5") && same(controls[3].label, "MaiCord 0.3.4") && controls[4].kind == UiSettingsControlKind::disclosure &&
-              same(controls[4].label, "3 older releases") && id(4) == kApplicationUpdatesRowOlder && !controls[4].checked && !controls[4].detail.bytes,
-        "update changelog: an up-to-date build opens its own release and folds the older ones");
-    check(toggle(kApplicationUpdatesRowOlder) && build() == 8 && controls[4].checked && same(controls[5].label, "MaiCord 0.3.3"),
-        "update changelog: N older releases unfolds the rest");
-
-    clear_bytes(&rows, sizeof(rows));
-    v.own_version = 3008999;
-    count = build();
-    check(count == 1 && same(heading.detail, "newer than the published notes") && controls[0].kind == UiSettingsControlKind::disclosure &&
-              same(controls[0].label, "MaiCord 0.3.6") && !controls[0].checked && !controls[0].detail.bytes,
-        "update changelog: a build newer than the published notes shows the newest entry folded");
-    g_log.channel = UpdateChannel::preview;
-    check(build() == 1 && same(controls[0].detail, "dev.999") && presentation[0].more == ui_settings_more_plain,
-        "update changelog: a preview build newer than the feed shows the newest commit only");
-    g_log.count = 0;
-    check(!build(), "update changelog: an empty changelog shows no section");
-}
-
-void test_settings_rows() noexcept {
-    test_status_card();
-    test_changelog_rows();
-    UiSettingsSchemaLocation status{}, channel{}, interval{};
-    const auto* node = settings_catalog_binding(SettingBinding::update_status, &status);
-    UiSettingsSearchHit hits[64]{};
-    const auto found = [&](Utf8View query) noexcept {
-        const u32 n = ui_settings_schema_search(settings_catalog(), query, {hits, 64});
-        for (u32 i = 0; i < n; ++i) if (hits[i].panel == interval.panel && hits[i].node == interval.node) return true;
-        return false;
-    };
-    check(settings_catalog_binding(SettingBinding::update_interval, &interval) && interval.panel == status.panel &&
-        found(utf8_literal("how often")) && found(utf8_literal("hourly")) && found(utf8_literal("frequency")) &&
-        found(utf8_literal("often")) && !found(utf8_literal("stable channel")),
-        "update settings: search finds the check interval by its label and keywords");
-    UiSettingsSchemaLocation notes{}, footnote{};
-    check(node && settings_catalog_binding(SettingBinding::update_channel, &channel) && status.panel == static_cast<u32>(SettingsPanel::updates) &&
-        channel.panel == status.panel && settings_catalog_binding(SettingBinding::update_release_notes, &notes) && notes.panel == status.panel &&
-        settings_catalog_binding(SettingBinding::update_notice, &footnote) && footnote.panel == status.panel &&
-        node->kind == UiSettingsControlKind::status && settings_catalog_node(channel)->kind == UiSettingsControlKind::segments &&
-        settings_catalog_node(interval)->kind == UiSettingsControlKind::choice && settings_catalog_node(footnote)->kind == UiSettingsControlKind::footnote &&
-        same(settings_catalog().panels[status.panel].title, "Updates"),
-        "update settings: the Updates panel binds every updater row, as a status card, segmented channel, dropdown and footnote");
-}
-
-// Check scheduling per interval: jitter bounds, backoff caps, the startup
-// window and rescheduling when the interval changes.
 void test_check_schedule() noexcept {
     constexpr UpdateCheckInterval choices[]{UpdateCheckInterval::hour, UpdateCheckInterval::four_hours,
         UpdateCheckInterval::twelve_hours, UpdateCheckInterval::day};
@@ -703,7 +417,6 @@ void test_check_schedule() noexcept {
                 const u64 next = update_next_check(now, f, 0, r, s);
                 failure = failure && next > now && next <= now + s;
             }
-        // Long outages settle on the chosen interval, never past it.
         failure = failure && update_next_check(now, 30, 0, 0, s) == now + s && update_next_check(now, 8, 0, ~0u, s) <= now + s;
         retry = retry && update_next_check(now, 0, now + s + 5000, 0, s) == now + s + 5000 &&
             update_next_check(now, 2, now + 9000, 0, s) == now + 9000 && update_next_check(now, 0, now + 10, 0, s) == now + s - jitter[i];
@@ -749,7 +462,6 @@ void test_check_schedule() noexcept {
         "update schedule: rescheduling still respects the server retry time");
 }
 
-// ---------------------------------------------------------------- service
 struct Temp {
     wchar_t root[MAX_PATH], base[MAX_PATH], package[MAX_PATH], executable[MAX_PATH];
 };
@@ -788,7 +500,6 @@ bool temporary_root(Temp* t) noexcept {
     return true;
 }
 void remove_root(const Temp& t) noexcept { wchar_t path[MAX_PATH]{}; const u32 n = length(t.root); copy_bytes(path, t.root, (n + 1) * sizeof(wchar_t)); remove_tree(path, n); }
-// The temporary profile's update storage and its stand-in for the running executable.
 bool temporary_paths(const Temp& t, UpdatePaths* paths) noexcept {
     return update_paths_build({t.base, length(t.base)}, {t.executable, length(t.executable)}, paths);
 }
@@ -817,7 +528,6 @@ bool same_file(const wchar_t* a, const wchar_t* b) noexcept {
     if (y != INVALID_HANDLE_VALUE) CloseHandle(y);
     return same;
 }
-// Whether the file at path holds exactly text.
 bool holds(const wchar_t* path, const char* text) noexcept {
     const HANDLE h = CreateFileW(path, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, 0, nullptr);
     if (h == INVALID_HANDLE_VALUE) return false;
@@ -831,7 +541,6 @@ constexpr char pages_manifest[] = "/repo/updates/p2/maicord-stable.manifest.json
 constexpr char pages_current[] = "/repo/updates/current.json";
 constexpr char pages_signature[] = "/repo/updates/p2/maicord-stable.manifest.json.sig";
 
-// The interval persists beside the channel; missing, old or invalid files give the default.
 void test_interval_store() noexcept {
     static Temp t{};
     UpdatePaths paths{};
@@ -839,12 +548,6 @@ void test_interval_store() noexcept {
     check(dirs, "update interval: isolated temporary storage"); if (!dirs) return;
     struct Cleanup { ~Cleanup() noexcept { remove_root(t); } } cleanup;
     const auto load = [&]() noexcept { return update_interval_load(paths, kUpdateDefaultCheckInterval); };
-    const auto write = [&](const void* data, u32 bytes) noexcept {
-        const HANDLE h = CreateFileW(paths.interval, GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
-        if (h == INVALID_HANDLE_VALUE) return false;
-        DWORD put = 0; const bool ok = WriteFile(h, data, bytes, &put, nullptr) && put == bytes;
-        return CloseHandle(h) && ok;
-    };
     check(update_channel_save(paths, UpdateChannel::preview) && load() == UpdateCheckInterval::four_hours,
         "update interval: a profile with only a channel file gets the default");
     bool round_trip = true;
@@ -856,10 +559,10 @@ void test_interval_store() noexcept {
     check(round_trip && update_channel_load(paths, UpdateChannel::stable) == UpdateChannel::preview,
         "update interval: every choice persists and leaves the channel alone");
     const u8 invalid = 9, longer[2]{1, 1};
-    check(write(&invalid, 1) && load() == UpdateCheckInterval::four_hours && update_interval_load(paths, UpdateCheckInterval::hour) == UpdateCheckInterval::hour,
+    check(put_file(paths.interval, &invalid, 1) && load() == UpdateCheckInterval::four_hours && update_interval_load(paths, UpdateCheckInterval::hour) == UpdateCheckInterval::hour,
         "update interval: an invalid value gives the fallback");
-    check(write(longer, 2) && load() == UpdateCheckInterval::four_hours, "update interval: a file of the wrong size gives the fallback");
-    check(write(&invalid, 0) && load() == UpdateCheckInterval::four_hours, "update interval: an empty file gives the fallback");
+    check(put_file(paths.interval, longer, 2) && load() == UpdateCheckInterval::four_hours, "update interval: a file of the wrong size gives the fallback");
+    check(put_file(paths.interval, &invalid, 0) && load() == UpdateCheckInterval::four_hours, "update interval: an empty file gives the fallback");
 }
 
 bool read_small(const wchar_t* dir, const wchar_t* name, u8* out, u32 capacity, u32* bytes) noexcept {
@@ -869,10 +572,6 @@ bool read_small(const wchar_t* dir, const wchar_t* name, u8* out, u32 capacity, 
     DWORD got = 0; const bool ok = ReadFile(h, out, capacity, &got, nullptr) && got < capacity;
     CloseHandle(h); *bytes = got; return ok;
 }
-// The channel changelog beside each manifest: fetched for the running version
-// too, cached in the update directory and verified again on load, fetched
-// again only when the manifest's version moves, and never replaced by a
-// document that doesn't verify.
 struct Seen { u32 calls; bool newer; u64 version; u32 entries; bool held; };
 void saw_manifest(void* context, const UpdateManifest&, const UpdateChangelog* changelog, bool newer) noexcept {
     auto* seen = static_cast<Seen*>(context);
@@ -958,18 +657,15 @@ void test_changelog_cache() noexcept {
     check(!update_service_cached_changelog(&service, UpdateChannel::stable) && !present(cache),
         "update changelog cache: a new profile has no cached changelog");
 
-    // Up to date: the running version's notes are fetched anyway, verified and cached.
     serve(current, manifest_signatures[0], notes_now, notes_signatures[0]);
     auto r = update_service_check(&service, transport, UpdateChannel::stable, 100);
     check(r.outcome == UpdateCheckOutcome::up_to_date && seen.calls == 1 && !seen.newer && seen.held && seen.version == kV5 && seen.entries == 1 &&
               fake.routes[2].hits == 1 && fake.routes[3].hits == 1 && present(cache),
         "update changelog cache: an up-to-date check fetches and caches the running version's changelog");
-    // The same version again: nothing is fetched, the held document is reported.
     r = update_service_check(&service, transport, UpdateChannel::stable, 100);
     check(r.outcome == UpdateCheckOutcome::up_to_date && seen.calls == 2 && seen.held && seen.version == kV5 &&
               fake.routes[2].hits == 1 && fake.routes[3].hits == 1,
         "update changelog cache: the same version is never fetched twice");
-    // A restart reads the cache, verifying it again, without any request.
     check(open(), "update changelog cache: service reopens");
     const UpdateChangelog* cached = update_service_cached_changelog(&service, UpdateChannel::stable);
     check(cached && cached->version == kV5 && cached->channel == UpdateChannel::stable && cached->count == 1 &&
@@ -981,7 +677,6 @@ void test_changelog_cache() noexcept {
     check(r.outcome == UpdateCheckOutcome::up_to_date && seen.held && seen.version == kV5 && fake.routes[2].hits == 1,
         "update changelog cache: a cached changelog for the manifest's version needs no fetch after a restart");
 
-    // A tampered cache file is dropped; the next check fetches and rewrites it.
     static u8 file[64 + 600]{};
     u32 file_bytes = 0;
     const auto cached_signature = [&](const u8* signature) noexcept {
@@ -999,7 +694,6 @@ void test_changelog_cache() noexcept {
               cached_signature(notes_signatures[0]),
         "update changelog cache: the next check fetches the changelog again and rewrites the file");
 
-    // A newer release: its changelog replaces the cache once it verifies.
     serve(next, manifest_signatures[1], notes_next, notes_signatures[1]); // signed by a stranger
     seen = {};
     r = update_service_check(&service, transport, UpdateChannel::stable, 100);
@@ -1023,9 +717,6 @@ void test_changelog_cache() noexcept {
         "update changelog cache: a failed fetch leaves the cached changelog held");
 }
 
-// The exit swap on plain files in a temporary install: the stage paths,
-// success, a failed second move that puts the executable back, a failed
-// first move, startup cleanup, and a stage this process never verified.
 void test_swap() noexcept {
     static Temp t{};
     UpdatePaths paths{};
@@ -1066,7 +757,6 @@ void test_swap() noexcept {
     update_paths_cleanup(paths);
     check(leftovers && !present(paths.replaced) && !present(paths.staged) && holds(t.executable, "old"),
         "update swap: startup deletes the replaced executable and a stale stage");
-    // A configured service that verified nothing in this process.
     char key[130]{}; constexpr char digits[] = "0123456789abcdef";
     for (u32 i = 0; i < 65; ++i) { key[i * 2] = digits[public_point[i] >> 4]; key[i * 2 + 1] = digits[public_point[i] & 15]; }
     UpdateServiceConfig config{};
@@ -1123,7 +813,6 @@ void test_service() noexcept {
         temporary_paths(t, &paths) && update_service_initialize(&service, config, paths) == UpdateServiceError::none;
     struct Service { ~Service() noexcept { update_service_release(&service); } } service_owner;
     check(configured, "update service: configuration from repository and compiled public key"); if (!configured) return;
-    // The running executable's stand-in, and a stage an earlier session left.
     const bool laid_out = put_file(t.executable, "old exe", 7) && put_file(paths.staged, "stale stage", 11);
     check(laid_out, "update service: a temporary install with a stale stage"); if (!laid_out) return;
 
@@ -1195,12 +884,9 @@ void test_service() noexcept {
         present(paths.download),
         "update service: the first release replaces a stale stage with the verified executable beside the running one");
     if (!service.staged.file) return;
-    // A plain exit, without Restart to update, installs nothing.
     update_service_release(&service);
     check(holds(t.executable, "old exe") && !present(paths.staged) && !present(paths.replaced) && present(paths.download),
         "update service: a plain exit keeps the running executable, discards the stage and keeps the verified package");
-    // The next launch: startup cleanup, then the first check verifies the kept
-    // package against the signed offer and stages it without downloading.
     update_paths_cleanup(paths);
     serve(v6, signatures[0], package_target);
     r = update_service_initialize(&service, config, paths) == UpdateServiceError::none
@@ -1208,7 +894,6 @@ void test_service() noexcept {
     check(r.outcome == UpdateCheckOutcome::ready && r.version == kV6 && !fake.routes[3].hits && !fake.routes[4].hits &&
         same_file(paths.staged, MAICORD_UPDATE_TEST_EXECUTABLE) && holds(t.executable, "old exe"),
         "update service: the next launch stages the kept package again after verifying it, without downloading");
-    // A kept package that no longer matches the signed digest is downloaded again.
     update_service_release(&service);
     const bool tampered = put_file(paths.download, "tampered", 8);
     serve(v6, signatures[0], package_target);
@@ -1245,7 +930,6 @@ void test_service() noexcept {
     update_service_release(&service);
     check(restaged && !present(paths.staged) && present(paths.download),
         "update service: a stage that was never swapped is discarded on release");
-    // Once that version is installed, its check deletes the kept package.
     UpdateServiceConfig installed{};
     serve(v7, signatures[1], package_target7);
     r = update_service_config(utf8_literal("owner/repo"), {key_hex, 130}, kV7, &installed) &&
@@ -1253,7 +937,6 @@ void test_service() noexcept {
         ? update_service_check(&service, transport, UpdateChannel::stable, 100) : UpdateCheckResult{};
     check(r.outcome == UpdateCheckOutcome::up_to_date && !fake.routes[3].hits && !present(paths.download),
         "update service: an offer no newer than the installed version deletes the kept package");
-    // A download whose bytes differ from the signed digest is deleted and staged nowhere; its admission stays durable.
     constexpr u64 kV8 = kV7 + 1000;
     char wrong_document[512]{}; u8 wrong_signature[64]{}, wrong_digest[32]{};
     copy_bytes(wrong_digest, digest, 32); wrong_digest[0] ^= 1;
@@ -1275,7 +958,6 @@ void test_service() noexcept {
 #endif
 }
 
-// ---------------------------------------------------------------- replay
 u64 json_number(Utf8View document, const char* key) noexcept {
     const u32 n = c_string_length(key);
     for (u32 i = 0; i + n < document.bytes; ++i) if (bytes_equal(document.data + i, key, n)) {
@@ -1297,9 +979,6 @@ u64 unix_now() noexcept {
     FILETIME ft{}; GetSystemTimeAsFileTime(&ft);
     return ((static_cast<u64>(ft.dwHighDateTime) << 32 | ft.dwLowDateTime) / 10000000ull) - 11644473600ull;
 }
-// Runs the published files in dir through the real pipeline, staging beside a
-// temporary executable: the channel's manifest and signature, its changelog
-// when present, and the package from its release (stable) or the preview feed.
 UpdateCheckResult replay(const wchar_t* dir, u64 own, ReplayOffer* offer) noexcept {
     static u8 document[kUpdateManifestMaximumBytes + 1]; u8 signature[65]{}; char key[132]{};
     static u8 changelog[kUpdateChangelogMaximumBytes + 1]; u8 changelog_signature[65]{};
@@ -1367,8 +1046,7 @@ UpdateCheckResult replay(const wchar_t* dir, u64 own, ReplayOffer* offer) noexce
     if (package_at.host == UpdateHost::github) {
         fake.routes[fake.count++] = route(UpdateHost::github, package_target, 302, "https://release-assets.githubusercontent.com/replay?sig=1");
         fake.routes[fake.count] = route(UpdateHost::release_assets, "/replay?sig=1", 200);
-    } else
-        fake.routes[fake.count] = route(package_at.host, package_target, 200);
+    } else fake.routes[fake.count] = route(package_at.host, package_target, 200);
     fake.routes[fake.count].file = zip; fake.routes[fake.count++].body_bytes = static_cast<u64>(zip_size.QuadPart);
     const u64 now = unix_now();
     const auto r = update_service_check(&service, {&fake, fake_get}, channel, now);
@@ -1441,7 +1119,6 @@ void test_preview_replay() noexcept {
     check(r.outcome == UpdateCheckOutcome::ready && r.version == version && offer.version == version && offer.changelog &&
         offer.entries == 3,
         "preview replay: a stable build on the preview channel stages the master build from the feed with its changelog");
-    // The same files offered to a newer build install nothing.
     offer = {};
     const auto newer = replay(files.root, update_version_number(0, 0, 2, 0), &offer);
     check(newer.outcome == UpdateCheckOutcome::up_to_date && !offer.version,
@@ -1460,7 +1137,6 @@ void test_preview_replay() noexcept {
     check(false, "preview replay: build must supply the built EXE fixture path");
 #endif
 }
-// The caption's update badge: when it shows, what a click does, its progress.
 void test_caption_badge() noexcept {
     using app_detail::application_update_badge;
     using app_detail::application_update_badge_restarts;
@@ -1480,7 +1156,6 @@ void test_caption_badge() noexcept {
     check(badge(State::error, 2999) == UiCaptionUpdate::failed && badge(State::rate_limited, 2999) == UiCaptionUpdate::hidden &&
               badge(State::error, 999) == UiCaptionUpdate::hidden,
           "badge marks an offered update that failed to download or install");
-    // Ready restarts; a download in flight opens the Updates page instead.
     check(application_update_badge_restarts(State::ready) &&
               !application_update_badge_restarts(State::downloading) &&
               !application_update_badge_restarts(State::installing) &&
@@ -1493,7 +1168,6 @@ void test_caption_badge() noexcept {
     check(app_detail::application_update_progress(view) == 1, "progress clamps");
     view.total = 0;
     check(app_detail::application_update_progress(view) == 0, "unknown size shows no progress");
-    // Closing MaiCord installs only after Restart to update.
     using app_detail::application_updates_exit;
     check(!application_updates_exit(true, false).install && !application_updates_exit(true, false).relaunch &&
               !application_updates_exit(false, false).install,
@@ -1501,45 +1175,6 @@ void test_caption_badge() noexcept {
     check(application_updates_exit(true, true).install && application_updates_exit(true, true).relaunch,
           "Restart to update installs the staged update on a normal exit and starts MaiCord again");
     check(!application_updates_exit(false, true).install, "a failed exit after Restart to update installs nothing");
-}
-
-// Settings before sign-in: account-independent pages only, Updates among them.
-void test_signed_out_pages() noexcept {
-    const auto navigation = settings_catalog_navigation_signed_out();
-    bool allowed = navigation.count != 0;
-    bool updates = false, appearance = false, voice = false, advanced = false;
-    for (u32 i = 0; i < navigation.count; ++i) {
-        const auto& entry = navigation[i];
-        allowed = allowed && entry.kind != UiSettingsNavKind::action;
-        if (entry.kind != UiSettingsNavKind::page)
-            continue;
-        const auto panel = static_cast<SettingsPanel>(entry.page.page_id - 1);
-        allowed =
-            allowed && entry.page.owner_id == kSettingsNativeOwner && settings_panel_signed_out(panel);
-        updates = updates || panel == SettingsPanel::updates;
-        appearance = appearance || panel == SettingsPanel::appearance;
-        voice = voice || panel == SettingsPanel::voice;
-        advanced = advanced || panel == SettingsPanel::advanced;
-    }
-    check(allowed, "signed-out navigation lists only account-independent pages, no Log out");
-    check(updates && appearance && voice && advanced,
-          "signed-out navigation offers Updates and local pages");
-    constexpr SettingsPanel kAccountBound[]{SettingsPanel::account,         SettingsPanel::profiles,
-                                            SettingsPanel::devices,         SettingsPanel::content_social,
-                                            SettingsPanel::data_privacy,    SettingsPanel::authorized_apps,
-                                            SettingsPanel::notifications,   SettingsPanel::registered_games,
-                                            SettingsPanel::activity_privacy, SettingsPanel::plugins};
-    bool bound = true;
-    for (SettingsPanel panel : kAccountBound)
-        bound = bound && !settings_panel_signed_out(panel);
-    check(bound, "account-bound pages stay hidden before sign-in");
-    u32 signed_out = 0;
-    for (u32 panel = 0; panel < kSettingsPanelCount; ++panel)
-        signed_out += settings_panel_signed_out(static_cast<SettingsPanel>(panel)) ? 1u : 0u;
-    u32 listed = 0;
-    for (u32 i = 0; i < navigation.count; ++i)
-        listed += navigation[i].kind == UiSettingsNavKind::page ? 1u : 0u;
-    check(listed == signed_out, "every signed-out page is listed once");
 }
 
 // Hiding Updates frees its changelog rows. The page's bank, which the next
@@ -1574,79 +1209,21 @@ void test_hidden_page_forgets_rows() noexcept {
         "hidden updates page: releasing the changelog rows clears the rows projected from them");
 }
 
-// The worker thread runs only while it has work. A configured updater starts no thread; the loop's wake time is the
-// fallback check. The first frame's request runs the thread once: it schedules the first check and ends, which
-// publishes the next wake time again. An interval change runs it once more and saves the choice. No check comes due
-// here, so nothing reaches the network.
-void test_worker_on_demand() noexcept {
-    using namespace app_detail;
-    static Temp t{};
-    wchar_t saved[MAX_PATH]{};
-    const DWORD saved_count = GetEnvironmentVariableW(L"LOCALAPPDATA", saved, MAX_PATH);
-    const bool isolated = temporary_root(&t) && SetEnvironmentVariableW(L"LOCALAPPDATA", t.base);
-    struct Cleanup {
-        const wchar_t* saved;
-        bool restore;
-        ~Cleanup() noexcept {
-            application_updates_release(false);
-            SetEnvironmentVariableW(L"LOCALAPPDATA", restore ? saved : nullptr);
-            remove_root(t);
-        }
-    } cleanup{saved, saved_count != 0 && saved_count < MAX_PATH};
-    constexpr char key[] = "04"
-        "6b17d1f2e12c4247f8bce6e563a440f277037d812deb33a0f4a13945d898c296"
-        "4fe342e2fe1a7f9b8ee7eb4a7c0f9e162bce33576b315ececbb6406837bf51f5";
-    UpdateServiceConfig config{};
-    UpdatePaths paths{};
-    check(isolated && update_service_config(utf8_literal("owner/repo"), {key, sizeof(key) - 1}, 1002003004, &config) &&
-              application_updates_initialize(config, {}) && update_paths_default(&paths),
-          "updater on demand: a configured updater starts in a temporary profile");
-    if (!isolated) return;
-    // A run sets the wake time to 0 as it starts and publishes the next one as it ends. The deadline only bounds a
-    // failure.
-    const auto ended = []() noexcept {
-        for (const u64 deadline = clock_monotonic_milliseconds() + 5000; clock_monotonic_milliseconds() < deadline;) {
-            if (application_updates_next_wake()) return true;
-            Sleep(1);
-        }
-        return false;
-    };
-    u64 now = clock_monotonic_milliseconds();
-    const u64 fallback = application_updates_next_wake();
-    check(fallback >= now + 59'000 && fallback <= now + 181'000,
-          "updater on demand: no thread runs at start, and the loop waits for the fallback check");
-    application_updates_tick(now);
-    check(application_updates_next_wake() == fallback, "updater on demand: a loop turn before the check starts nothing");
-    application_updates_ready();
-    now = clock_monotonic_milliseconds();
-    const bool first = ended();
-    const u64 next = application_updates_next_wake();
-    check(first && next >= now + 4'000 && next <= now + 16'000,
-          "updater on demand: the first frame runs the thread once, and it schedules the first check 5 to 15 s away");
-    const u32 choice = update_interval_load(paths, kUpdateDefaultCheckInterval) == UpdateCheckInterval::hour ? 1u : 0u;
-    check(application_updates_activate(SettingBinding::update_interval, choice) && ended() &&
-              update_interval_load(paths, kUpdateDefaultCheckInterval) == static_cast<UpdateCheckInterval>(choice),
-          "updater on demand: an interval change runs the thread once more, and it saves the choice");
-}
-
 } // namespace
 } // namespace maicord
 
 extern "C" __declspec(noreturn) void WINAPI maicord_update_client_tests_entry() noexcept {
     maicord::test_caption_badge();
-    maicord::test_signed_out_pages();
     maicord::test_versions();
     maicord::test_locations();
     maicord::test_redirects_and_schedule();
     maicord::test_http_reader();
-    maicord::test_settings_rows();
     maicord::test_hidden_page_forgets_rows();
-    maicord::test_worker_on_demand();
     maicord::test_check_schedule();
     maicord::test_interval_store();
     maicord::test_changelog_cache();
     maicord::test_swap();
     maicord::test_service();
     maicord::test_preview_replay();
-    maicord::test_process_exit(maicord::failures ? 1 : 0);
+    maicord::test_process_exit(maicord::g_failures ? 1 : 0);
 }

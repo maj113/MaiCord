@@ -18,6 +18,10 @@
 #include "maicord/os/process.hpp"
 #include "maicord/os/thread.hpp"
 #include "maicord/core/win32_records.hpp"
+#if defined(__ANDROID__)
+#include "../shell/toast.hpp"
+#include "android/install.hpp"
+#endif
 
 namespace maicord::app_detail {
 namespace {
@@ -29,11 +33,16 @@ constexpr char kIntervalNames[] = "Every hour\0" "Every 4 hours\0" "Every 12 hou
 static_assert(name_list_count(kIntervalNames) == kUpdateCheckIntervalCount);
 using State = ApplicationUpdateState;
 
+// The buffers of one run of the thread: committed when it starts and released when it ends, as nothing needs them
+// between runs. The changelog the page shows stays in Worker::published.
+struct RunBuffers {
+    UpdateHttpsTransport https;
+    UpdateChangelogDownload download;
+};
 // The worker thread runs only while it has work: a request, or a check that is due. It exits when it has none and
 // leaves the time of the next check in due_ms, which the UI thread's loop waits for (application_updates_tick).
 struct Worker {
     UpdateService service;
-    UpdateHttpsTransport https;
     UpdateServiceConfig config;
     UpdatePaths paths;
     SrwLock lock;
@@ -45,12 +54,18 @@ struct Worker {
     // Monotonic ms when the next check is due, 0 while the thread runs. The thread writes it as it exits.
     volatile Atomic64 due_ms;
     UpdateSchedule schedule; // the running thread, else the UI thread
+    RunBuffers* run;         // the running thread's buffers; guarded by lock
     u32 failures;
     bool configured;
     bool running, stopping;  // guarded by lock
     bool check_requested, channel_requested, interval_requested, ready_requested, restart, quit;
-    UpdateChangelogDownload download; // worker thread
-    UpdateChangelog published;        // guarded by lock
+#if defined(__ANDROID__)
+    // The install of the staged update (android/install.hpp); install_requested asks the worker to write the session.
+    UpdateInstallPhase install_phase; // guarded by lock
+    bool install_requested;           // guarded by lock
+#endif
+    // Written by the worker alone, under lock; the page shows it while its channel is the view's.
+    UpdateChangelog published;
     ApplicationUpdatesSettingsBank bank;  // UI thread
 };
 Worker* g_worker;
@@ -60,6 +75,10 @@ ApplicationUpdatesText g_text[3];
 ApplicationUpdatesChangelogRows* g_rows;
 u64 g_seen_revision;
 bool g_quit_reported, g_ready_reported;
+#if defined(__ANDROID__)
+// The ready version a toast announced (Android has no caption badge).
+u64 g_toasted_version;
+#endif
 // The executable a Restart starts once the exit swapped it; empty otherwise.
 wchar_t g_relaunch[kUpdatePathCapacity];
 u32 g_relaunch_count;
@@ -97,15 +116,10 @@ void clear_offer(Worker* w) noexcept {
     v.offer_version = v.offer_bytes = v.offer_date = 0;
     clear_bytes(v.offer_commit, sizeof(v.offer_commit));
 }
-// Under the lock: the changelog the page shows; null forgets it.
+// Under the lock: the changelog the page shows.
 void set_changelog(Worker* w, const UpdateChangelog* log) noexcept {
     auto& v = w->view;
     auto& out = w->published;
-    if (!log) {
-        if (out.version) ++v.changelog_revision;
-        out.version = out.count = out.text_bytes = 0;
-        return;
-    }
     if (out.version == log->version && out.channel == log->channel) return;
     out.version = log->version; out.base = log->base; out.channel = log->channel;
     out.count = log->count; out.text_bytes = log->text_bytes;
@@ -143,7 +157,6 @@ void verified(void* context, const UpdateManifest& manifest, const UpdateChangel
         }
     }, &c);
 }
-// Worker: package download progress, published at a bounded rate.
 void downloaded(void* context, u64 received, u64 total) noexcept {
     auto* w = static_cast<Worker*>(context);
     const u64 now = clock_monotonic_milliseconds();
@@ -161,7 +174,8 @@ void downloaded(void* context, u64 received, u64 total) noexcept {
 // Returns the server-requested earliest retry, if any.
 u64 run_check(Worker* w, UpdateChannel channel) noexcept {
     set_state(w, State::checking);
-    const auto result = update_service_check(&w->service, update_https_transport(&w->https), channel, now_unix());
+    const auto result =
+        update_service_check(&w->service, update_https_transport(&w->run->https), channel, now_unix());
     // A stage verified by an earlier check stays ready, whatever this check
     // found, until the user installs it with Restart to update.
     const u64 staged = w->service.staged.file ? w->service.staged.version : 0;
@@ -188,31 +202,61 @@ u64 run_check(Worker* w, UpdateChannel channel) noexcept {
 UpdateCheckInterval current_interval(Worker* w) noexcept {
     return *static_cast<const volatile UpdateCheckInterval*>(&w->view.interval); // one byte: the lock added nothing
 }
-// The monotonic time of the schedule's next check, at most an hour ahead: a change of the system clock moves a
-// check by at most an hour, as the hour-long waits of the earlier always-running thread did.
+// The monotonic time of the schedule's next check, at most an hour ahead: a change of the system clock
+// moves a check by at most an hour.
 u64 schedule_due_ms(const UpdateSchedule& schedule) noexcept {
     const u64 now = now_unix();
     const u64 wait = schedule.next_unix > now ? minimum<u64>(schedule.next_unix - now, 3600) : 0;
     return clock_monotonic_milliseconds() + wait * 1000;
 }
+#if defined(__ANDROID__)
+void install_event(Worker* w, UpdateInstallEvent event, i32 status = 0, jobject intent = nullptr) noexcept;
+#endif
 u32 worker_main(void* parameter) noexcept {
     auto* w = static_cast<Worker*>(parameter);
     auto& schedule = w->schedule;
+    RunBuffers* const run = commit_pages<RunBuffers>();
+    if (run) {
+        update_https_initialize(&run->https);
+        w->service.changelog = &run->download;
+    } else {
+        UpdateLog("run_buffers_failed").field("native", thread_last_error()).write(LogLevel::warning);
+        set_state(w, State::error, UpdateServiceError::storage);
+    }
+    AcquireSRWLockExclusive(w->lock.native());
+    w->run = run;
+    ReleaseSRWLockExclusive(w->lock.native());
     for (;;) {
         AcquireSRWLockExclusive(w->lock.native());
+#if defined(__ANDROID__)
+        if (w->install_requested && !w->stopping) {
+            w->install_requested = false;
+            ReleaseSRWLockExclusive(w->lock.native());
+            const bool written = w->service.staged.file && update_android_write(w->service.staged);
+            install_event(w, written ? UpdateInstallEvent::written : UpdateInstallEvent::write_failed);
+            continue;
+        }
+#endif
         const bool check = w->check_requested, quit = w->quit;
         const bool channel_changed = w->channel_requested, interval_changed = w->interval_requested, ready = w->ready_requested;
         const UpdateChannel channel = w->view.channel;
         const UpdateCheckInterval interval = w->view.interval;
         // Nothing asked and nothing due: the thread ends, and the UI thread starts it again for the next request or
-        // at due_ms. Restart to update (quit) and the exit end it for good.
+        // at due_ms. Restart to update (quit) and the exit end it for good. A run without its buffers ends at once
+        // and tries again when the next check is due.
         const bool idle = !check && !channel_changed && !interval_changed && !ready &&
                           !update_schedule_due(schedule, now_unix());
-        if (w->stopping || quit || idle) {
+        if (w->stopping || quit || idle || !run) {
             const bool timed = !w->stopping && !quit;
             write_release(&w->due_ms, timed ? static_cast<Atomic64>(schedule_due_ms(schedule)) : 0);
+            w->run = nullptr;
             w->running = false;
             ReleaseSRWLockExclusive(w->lock.native());
+            if (run) {
+                w->service.changelog = nullptr;
+                update_https_release(&run->https);
+                pages_release(run);
+            }
             // The loop may wait without a deadline since this run began: it wakes and takes the new one.
             if (timed) event_set(w->notify);
             return 0;
@@ -258,6 +302,50 @@ void start_worker(Worker* w) noexcept {
     UpdateLog("worker_start_failed").field("native", thread_last_error()).write(LogLevel::warning);
     set_state(w, State::error, UpdateServiceError::storage);
 }
+#if defined(__ANDROID__)
+void notify_ready(u64 version) noexcept;
+// One step of the install (android/install.hpp) under the lock, then its action. The phase shows as restarting
+// ("Installing…"); an install that ends goes back to ready, with the error the step names, and the notification comes
+// back for another try. Every event but the worker's (written, write_failed) comes on the UI thread.
+void install_event(Worker* w, UpdateInstallEvent event, i32 status, jobject intent) noexcept {
+    const bool allowed =
+        (event == UpdateInstallEvent::install || event == UpdateInstallEvent::permission) && update_android_can_install();
+    struct C { UpdateInstallEvent event; bool allowed, ended; i32 status; u64 version; UpdateInstallStep step; } c{
+        event, allowed, false, status, 0, {}};
+    publish(w, [](Worker* worker, void* p) noexcept {
+        auto& c = *static_cast<C*>(p);
+        const UpdateInstallPhase before = worker->install_phase;
+        c.step = update_install_step(before, c.event, c.allowed, c.status);
+        worker->install_phase = c.step.phase;
+        worker->install_requested |= c.step.action == UpdateInstallAction::write;
+        auto& v = worker->view;
+        c.ended = c.step.phase == UpdateInstallPhase::none && before != UpdateInstallPhase::none;
+        c.version = v.ready_version;
+        if (c.step.phase != UpdateInstallPhase::none) {
+            v.state = State::restarting; v.error = UpdateServiceError::none;
+        } else if (c.ended) {
+            v.state = State::ready; v.error = c.step.error;
+        }
+    }, &c);
+    UpdateLog("install_step").field("event", static_cast<u8>(event)).field("allowed", allowed)
+        .field("phase", static_cast<u8>(c.step.phase)).field("action", static_cast<u8>(c.step.action))
+        .field("error", static_cast<u8>(c.step.error)).write();
+    if (c.ended) notify_ready(c.version);
+    switch (c.step.action) {
+    case UpdateInstallAction::ask_permission:
+        if (!update_android_ask_permission()) install_event(w, UpdateInstallEvent::permission);
+        break;
+    case UpdateInstallAction::write:
+        update_android_notify({});
+        start_worker(w);
+        break;
+    case UpdateInstallAction::confirm:
+        if (!update_android_confirm(intent)) install_event(w, UpdateInstallEvent::status, 1); // STATUS_FAILURE
+        break;
+    default: break;
+    }
+}
+#endif
 Utf8View commit_of(const char (&commit)[kApplicationUpdatesCommitChars]) noexcept {
     return {commit, commit[0] ? kApplicationUpdatesCommitChars : 0u};
 }
@@ -265,6 +353,14 @@ void add_build(TextBank& t, u64 version, const Utf8View& commit = {}) noexcept {
     char text[40];
     t.add({text, update_build_version_text(version, commit, {text, sizeof(text)})});
 }
+#if defined(__ANDROID__)
+void notify_ready(u64 version) noexcept {
+    char text[64];
+    TextBank body{text, sizeof(text), 0};
+    body.add("MaiCord "); add_build(body, version); body.add(". Tap to install it.");
+    update_android_notify(body.view());
+}
+#endif
 // 1024-based like Windows Explorer: "8.2 MB", "640 KB".
 void add_size(TextBank& t, u64 bytes) noexcept {
     if (bytes >= 1024 * 1024) {
@@ -296,7 +392,6 @@ void add_when(TextBank& t, u64 unix_seconds, u64 now) noexcept {
         when[0] = static_cast<char>(when[0] + 32);
     t.add({when, formatted.bytes});
 }
-// "MaiCord 0.5.4 · Stable channel"
 inline void add_identity(TextBank& t, const ApplicationUpdatesView& v) noexcept {
     t.add("MaiCord "); add_build(t, v.own_version, own_commit(v));
     t.add(v.channel == UpdateChannel::preview ? utf8_literal(" · Preview channel") : utf8_literal(" · Stable channel"));
@@ -310,7 +405,6 @@ inline void add_checked(TextBank& t, const ApplicationUpdatesView& v, u64 now, b
 inline void set_chip_tone(UiSettingsControlPresentation* presentation, u32 chip, UiSettingsChipTone tone) noexcept {
     presentation->chip_tones = static_cast<u16>(presentation->chip_tones | static_cast<u32>(tone) << (chip * 2));
 }
-// The status card: one state, one action.
 void project_status(const ApplicationUpdatesView& v, u64 now, ApplicationUpdatesText* text, UiSettingsControl* control,
     UiSettingsControlPresentation* presentation) noexcept {
     TextBank title{text->label, sizeof(text->label), 0};
@@ -326,9 +420,11 @@ void project_status(const ApplicationUpdatesView& v, u64 now, ApplicationUpdates
     switch (v.state) {
     case State::disabled:
         icon = UiIcon::info;
-        title.add(MAICORD_OS_TEXT("Updates aren't configured for this build", "This install doesn't update itself"));
+        title.add(MAICORD_OS_TEXT3("Updates aren't configured for this build", "This install doesn't update itself",
+                                   "This build doesn't update itself"));
         meta.add("MaiCord "); add_build(meta, v.own_version, own_commit(v));
-        meta.add(MAICORD_OS_TEXT(". Download new versions manually.", ". Update it with your package manager or download a new release."));
+        meta.add(MAICORD_OS_TEXT3(". Download new versions manually.", ". Update it with your package manager or download a new release.",
+                                  ". Android installs updates only over an APK with the same signature: install MaiCord's release APK to get them."));
         control->enabled = false;
         break;
     case State::idle:
@@ -371,12 +467,23 @@ void project_status(const ApplicationUpdatesView& v, u64 now, ApplicationUpdates
         const u64 version = v.ready_version > v.own_version ? v.ready_version : offer;
         const bool built = update_version_channel(version) == UpdateChannel::preview;
         presentation->variant = UiSettingsVariant::primary;
+#if defined(__ANDROID__)
+        if (restarting) title.add("Installing…");
+#else
         if (restarting) title.add("Restarting…");
+#endif
         else if (built) { title.add("Preview build "); add_build(title, version); title.add(" is ready"); }
         else { title.add("MaiCord "); add_build(title, version); title.add(" is ready to install"); }
         // The date, commit and size belong to the offer when it is this version.
         const bool described = version == v.offer_version;
         meta.add("Installed: "); add_build(meta, v.own_version, own_commit(v)); meta.add(" · Downloaded and verified");
+#if defined(__ANDROID__)
+        // An install that Android refused, or that the user did not allow, says why; the update stays ready.
+        if (v.error != UpdateServiceError::none) {
+            icon = UiIcon::warning;
+            meta.add(" · "); meta.add(update_service_error_text(v.error));
+        }
+#endif
         lead = true;
         if (described && v.offer_date) {
             meta.add(built ? utf8_literal(" · Built ") : utf8_literal(" · Released "));
@@ -395,7 +502,11 @@ void project_status(const ApplicationUpdatesView& v, u64 now, ApplicationUpdates
         set_chip_tone(presentation, count, ui_settings_chip_positive);
         text->chips[count++] = chips.add("Signature verified");
         control->choices = {text->chips, count};
+#if defined(__ANDROID__)
+        control->action_label = restarting ? utf8_literal("Installing…") : utf8_literal("Install update");
+#else
         control->action_label = restarting ? utf8_literal("Restarting…") : utf8_literal("Restart to update");
+#endif
         control->enabled = !restarting; control->checked = restarting;
         break;
     }
@@ -410,11 +521,9 @@ void project_status(const ApplicationUpdatesView& v, u64 now, ApplicationUpdates
         break;
     }
     control->label = title.view(); control->description = meta.view(); control->detail = caption.view();
-    if (lead)
-        presentation->more |= ui_settings_more_meta_parts;
+    if (lead) presentation->more |= ui_settings_more_meta_parts;
     presentation->icon_plus_one = icon_of(icon);
 }
-// The Update settings rows.
 inline void project_setting(const ApplicationUpdatesView& v, SettingBinding binding, ApplicationUpdatesText* text,
     UiSettingsControl* control) noexcept {
     if (binding == SettingBinding::update_interval) {
@@ -445,7 +554,7 @@ inline Utf8View first_line(Utf8View text) noexcept {
 }
 bool entry_bit(const u64 (&bits)[2], u32 entry) noexcept { return entry < 128 && (bits[entry >> 6] >> (entry & 63) & 1) != 0; }
 void flip_entry_bit(u64 (&bits)[2], u32 entry) noexcept { if (entry < 128) bits[entry >> 6] ^= u64{1} << (entry & 63); }
-} // namespace
+}
 
 bool application_updates_project_view(const ApplicationUpdatesView& v, u64 now, SettingBinding binding, ApplicationUpdatesText* text,
     UiSettingsControl* control, UiSettingsControlPresentation* presentation) noexcept {
@@ -458,10 +567,8 @@ bool application_updates_project_view(const ApplicationUpdatesView& v, u64 now, 
     case SettingBinding::update_interval:
         project_setting(v, binding, text, control);
         return !disabled;
-    case SettingBinding::update_notice:
-        return !disabled;
-    default:
-        return false;
+    case SettingBinding::update_notice: return !disabled;
+    default: return false;
     }
 }
 u16 application_updates_view_meter(const ApplicationUpdatesView& v) noexcept {
@@ -479,14 +586,16 @@ void application_updates_changelog_build(const ApplicationUpdatesView& v, const 
     const u64 own = v.own_version, offer = offered_version(v);
     out->built_revision = v.changelog_revision; out->built_own = own; out->built_offer = offer; out->built_stamp = out->stamp;
     out->bank = {out->text, sizeof(out->text), 0};
+    // Another channel's changelog (the view switched channels) shows as none until its own arrives.
+    const u64 version = log.channel == v.channel ? log.version : 0;
     // The choices belong to one changelog version: a new one starts over.
-    if (out->state_version != log.version) {
-        out->state_version = log.version;
+    if (out->state_version != version) {
+        out->state_version = version;
         out->flipped[0] = out->flipped[1] = out->unclipped[0] = out->unclipped[1] = 0;
         out->older_open = out->more_open = false;
     }
     // An offer is described only by the changelog of its own version.
-    if (!log.version || !log.count || (offer && log.version != offer)) return;
+    if (!version || !log.count || (offer && log.version != offer)) return;
     TextBank& bank = out->bank;
     const bool preview = log.channel == UpdateChannel::preview;
     // A build newer than the published notes (a local or unpublished build)
@@ -513,7 +622,6 @@ void application_updates_changelog_build(const ApplicationUpdatesView& v, const 
     }
     u32 hidden = 0, total = 0;
     if (!preview) {
-        // One disclosure row per release, the newest open; the rest fold behind "N older releases".
         u32 k = 0;
         for (; k < limit; ++k) {
             if (k == kApplicationUpdatesVisibleReleases) {
@@ -540,7 +648,6 @@ void application_updates_changelog_build(const ApplicationUpdatesView& v, const 
                     utf8_literal("Show all notes"), UiSettingsVariant::standard, entry_bit(out->unclipped, k), 0);
         }
     } else {
-        // One plain row per commit with its build and date; a divider marks the installed build.
         const u32 visible = out->more_open ? room : kApplicationUpdatesVisibleCommits;
         bool divider = ahead;
         u32 shown = 0;
@@ -570,7 +677,6 @@ void application_updates_changelog_build(const ApplicationUpdatesView& v, const 
                 entry.version == offer ? UiSettingsVariant::primary : UiSettingsVariant::standard, false, ui_settings_more_plain);
             ++shown;
         }
-        // The installed build below every listed change.
         if (!divider && !hidden && own >= log.base && shown < visible) {
             const u32 start = bank.used;
             add_build(bank, own);
@@ -587,7 +693,6 @@ void application_updates_changelog_build(const ApplicationUpdatesView& v, const 
             add(UiSettingsControlKind::disclosure, kApplicationUpdatesRowMore, utf8_literal("Show fewer"), {}, {},
                 UiSettingsVariant::standard, true, 0);
     }
-    // A truncated list, and changelogs that start after this build, say so.
     const u32 start = bank.used;
     if (hidden) {
         bank.number(hidden);
@@ -670,16 +775,21 @@ bool application_updates_initialize(const UpdateServiceConfig& config, Utf8View 
     if (located) update_paths_cleanup(w->paths);
     if (!config.configured || !located) return true;
     w->notify = event_create(false, false);
-    w->configured = w->notify && update_service_initialize(&w->service, config, w->paths) == UpdateServiceError::none &&
-                    update_https_initialize(&w->https);
+    w->configured = w->notify && update_service_initialize(&w->service, config, w->paths) == UpdateServiceError::none;
     if (!w->configured) { w->view.state = State::error; w->view.error = UpdateServiceError::storage; g_view = w->view; return false; }
-    w->service.changelog = &w->download;
+    w->service.published = &w->published;
     w->service.observer = {w, verified, downloaded};
     // No thread runs yet: the first one starts for the first frame's request (application_updates_ready) or at this
     // fallback time.
     w->schedule.next_unix = now_unix() + kFallbackCheckDelaySeconds + random32() % kFallbackCheckJitterSeconds;
     write_release(&w->due_ms, static_cast<Atomic64>(schedule_due_ms(w->schedule)));
-    publish_cached(w, w->view.channel);
+    // The cached changelog shows before the first check: its buffer is this read's alone (each run commits its own).
+    if (auto* download = commit_pages<UpdateChangelogDownload>()) {
+        w->service.changelog = download;
+        publish_cached(w, w->view.channel);
+        w->service.changelog = nullptr;
+        pages_release(download);
+    }
     return true;
 }
 void application_updates_release(bool normal_exit) noexcept {
@@ -688,7 +798,6 @@ void application_updates_release(bool normal_exit) noexcept {
     g_worker = nullptr;
     application_updates_visible(false);
     const auto plan = application_updates_exit(normal_exit, w->restart);
-    // Restart to update starts the executable path at the very end of the exit.
     if (plan.relaunch) {
         g_relaunch_count = w->paths.executable_count;
         copy_bytes(g_relaunch, w->paths.executable, (g_relaunch_count + 1) * sizeof(wchar_t));
@@ -696,9 +805,9 @@ void application_updates_release(bool normal_exit) noexcept {
     if (w->thread) {
         AcquireSRWLockExclusive(w->lock.native());
         w->stopping = true;
-        const bool running = w->running;
+        // Under the lock: the run releases its buffers only after it took them from w->run under it.
+        if (w->run) update_https_cancel(&w->run->https);
         ReleaseSRWLockExclusive(w->lock.native());
-        if (running) update_https_cancel(&w->https);
         // Staging in flight finishes first: never swap from or free storage
         // the worker may still touch.
         if (!thread_wait(w->thread, 3000)) return;
@@ -707,9 +816,10 @@ void application_updates_release(bool normal_exit) noexcept {
     // Restart to update: the executable this process verified replaces the
     // running one, so the relaunch starts the new version. Any other exit
     // keeps the running version; the service keeps the package.
+#if !defined(__ANDROID__)
     if (plan.install) update_service_swap(&w->service);
+#endif
     update_service_release(&w->service);
-    update_https_release(&w->https);
     if (w->notify) waitable_close(w->notify);
     pages_release(w);
 }
@@ -739,11 +849,9 @@ void application_updates_ready() noexcept {
     ReleaseSRWLockExclusive(w->lock.native());
     start_worker(w);
 }
-// UI thread, each loop turn: the check that due_ms names starts the thread.
 void application_updates_tick(u64 now_ms) noexcept {
     Worker* w = g_worker;
-    if (w && deadline_due(now_ms, static_cast<u64>(read_acquire(&w->due_ms))))
-        start_worker(w);
+    if (w && deadline_due(now_ms, static_cast<u64>(read_acquire(&w->due_ms)))) start_worker(w);
 }
 u64 application_updates_next_wake() noexcept {
     return g_worker ? static_cast<u64>(read_acquire(&g_worker->due_ms)) : 0;
@@ -760,8 +868,19 @@ bool application_updates_poll() noexcept {
     if (revision != g_seen_revision) {
         g_seen_revision = revision;
         application_settings_refresh_pages();
-        // The caption's update badge follows the view.
         application_request_frame();
+#if defined(__ANDROID__)
+        // No caption badge here: a toast and a notification (whose tap installs it) tell once of each update that is
+        // ready to install.
+        if (g_view.state == State::ready && g_view.ready_version > g_toasted_version) {
+            g_toasted_version = g_view.ready_version;
+            char text[96];
+            TextBank toast{text, sizeof(text), 0};
+            toast.add("MaiCord "); add_build(toast, g_view.ready_version); toast.add(" is ready to install in Settings, Updates");
+            application_toast_show(UiToastKind::success, toast.view());
+            notify_ready(g_view.ready_version);
+        }
+#endif
     }
     if (quit && !g_quit_reported) { g_quit_reported = true; return true; }
     return false;
@@ -782,7 +901,7 @@ ApplicationUpdatesChangelogRows* page_rows() noexcept {
     }
     return rows;
 }
-} // namespace
+}
 bool application_updates_project(SettingBinding binding, UiSettingsControl* control,
                                  UiSettingsControlPresentation* presentation) noexcept {
     if (binding == SettingBinding::update_changelog) {
@@ -827,9 +946,7 @@ u32 application_updates_release_notes(const Slice<char>& output) noexcept {
 ApplicationUpdatesSettingsBank* application_updates_settings_bank() noexcept {
     return g_worker ? &g_worker->bank : nullptr;
 }
-const ApplicationUpdatesView& application_updates_view() noexcept {
-    return g_view;
-}
+const ApplicationUpdatesView& application_updates_view() noexcept { return g_view; }
 bool application_updates_restart() noexcept {
     return application_update_badge_restarts(g_view.state) &&
            application_updates_activate(SettingBinding::update_status, 0);
@@ -837,6 +954,9 @@ bool application_updates_restart() noexcept {
 bool application_updates_activate(SettingBinding binding, u32 choice) noexcept {
     Worker* w = g_worker;
     if (!w || !w->configured) return false;
+#if defined(__ANDROID__)
+    bool install = false;
+#endif
     AcquireSRWLockExclusive(w->lock.native());
     const auto state = w->view.state;
     bool accepted = !busy_state(state);
@@ -849,21 +969,38 @@ bool application_updates_activate(SettingBinding binding, u32 choice) noexcept {
         }
     } else if (accepted) {
         if (binding == SettingBinding::update_status && state == State::ready) {
-            // The window closes for real; its normal exit installs the stage.
+#if defined(__ANDROID__)
+            install = true;
+#else
             w->restart = w->quit = true;
             w->view.state = State::restarting;
             ++w->revision;
+#endif
         } else if (binding == SettingBinding::update_status) w->check_requested = true;
         else if (binding == SettingBinding::update_channel && choice <= 1 && choice != static_cast<u32>(w->view.channel)) {
             // The other channel's offer and changelog are unknown until its check.
             w->view.channel = static_cast<UpdateChannel>(choice); w->channel_requested = true;
-            clear_offer(w); set_changelog(w, nullptr);
+            clear_offer(w); ++w->view.changelog_revision;
             ++w->revision;
         } else accepted = false;
     }
     ReleaseSRWLockExclusive(w->lock.native());
+#if defined(__ANDROID__)
+    if (install) {
+        install_event(w, UpdateInstallEvent::install);
+        return true;
+    }
+#endif
     if (accepted) { start_worker(w); event_set(w->notify); }
     return accepted;
 }
+#if defined(__ANDROID__)
+void application_updates_install_permission() noexcept {
+    if (Worker* w = g_worker) install_event(w, UpdateInstallEvent::permission);
+}
+void application_updates_install_status(jobject intent) noexcept {
+    if (Worker* w = g_worker) install_event(w, UpdateInstallEvent::status, update_android_status(intent), intent);
+}
+#endif
 
-} // namespace maicord::app_detail
+}

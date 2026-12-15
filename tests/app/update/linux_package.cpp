@@ -27,8 +27,6 @@ namespace {
 void (*g_check)(bool, const char*) noexcept;
 void check(bool valid, const char* label) noexcept { g_check(valid, label); }
 
-// ------------------------------------------------------------------------------------------------ small helpers
-
 u32 length(const wchar_t* text) noexcept {
     u32 n = 0;
     while (text[n]) ++n;
@@ -54,7 +52,6 @@ bool make_file(const wchar_t* path, const void* data, u32 count, u32 mode = 0644
     char text[1100];
     return ok && path_to_utf8(path, text, sizeof(text)) && !syscall_failed(sys_chmod(text, mode));
 }
-// The file at `path` holds exactly these bytes.
 bool holds(const wchar_t* path, const void* data, u32 count) noexcept {
     const FileHandle file = file_open(path, {FileAccess::read, FileCreate::existing, kFileShareRead | kFileShareWrite, 0});
     if (file == INVALID_HANDLE_VALUE) return false;
@@ -75,8 +72,6 @@ bool set_mode(const wchar_t* path, u32 mode) noexcept {
     char text[1100];
     return path_to_utf8(path, text, sizeof(text)) && !syscall_failed(sys_chmod(text, mode));
 }
-
-// ------------------------------------------------------------------------------------------------ tarball fixtures
 
 // A little-endian x86-64 ELF executable of the structure the updater checks, never run: a code segment holding the
 // entry point and a data segment with a zero-filled tail. `tag` fills the code, so each image is its own file.
@@ -169,11 +164,9 @@ void gzip(const Tar& tar, Package* out, bool damage_crc = false) noexcept {
 
 // What the tarball holds: a program and the files of fonts/ and licenses/, under maicord-0.0.<patch>-linux-x86_64/.
 struct Release {
-    u32 patch;
     u8 image[kImageBytes];
     char top[64];
     void name(u32 value) noexcept {
-        patch = value;
         const char head[] = "maicord-0.0.";
         copy_bytes(top, head, sizeof(head) - 1);
         u32 n = sizeof(head) - 1;
@@ -188,7 +181,6 @@ struct Release {
         copy_bytes(top, text, n - 7);
         top[n - 7] = 0;
     }
-    // top + "/" + leaf
     const char* at(const char* leaf) const noexcept {
         static char path[160];
         u32 n = c_string_length(top);
@@ -217,8 +209,6 @@ void good_members(Tar* tar, const Release& release) noexcept {
                    "long", 4);
 }
 
-// ------------------------------------------------------------------------------------------------ publisher
-
 struct Publisher {
     KdfSha256Workspace workspace;
     P256Key key, stranger;
@@ -245,7 +235,6 @@ bool digest_of(Publisher& p, Package* package) noexcept {
     return sha256(p.workspace, {parts, 1}, {package->digest, 32}).ok();
 }
 
-// A manifest of the version, with the architecture and artifact a given system reads.
 struct Manifest {
     char text[kUpdateManifestMaximumBytes];
     u32 count;
@@ -274,8 +263,6 @@ bool linux_manifest(Publisher& p, Manifest* m, u64 version, const Package& packa
     manifest_text(m, version, package.count, package.digest, "linux-x64", artifact, channel);
     return n && sign(p, stranger ? p.stranger : p.key, m->view(), m->signature);
 }
-
-// ------------------------------------------------------------------------------------------------ the fake network
 
 struct Route {
     UpdateHost host;
@@ -323,9 +310,6 @@ UpdateTransportError fake_get(void* context, const UpdateHttpRequest& request, U
     return UpdateTransportError::none;
 }
 
-// ------------------------------------------------------------------------------------------------ the install
-
-// A temporary install of the tarball's layout (old files and the marker), update storage and a Fake network.
 struct Site {
     wchar_t root[512], install[540], executable[560], base[540], marker[560], fonts[560], licenses[560], kalam[580], old_font[580], license[580];
     UpdatePaths paths;
@@ -360,7 +344,6 @@ bool install_is(const Site& s, const Release& r) noexcept {
            !present(s.old_font);
 }
 
-// What a package served to the service becomes: service, transport and the package behind the release download.
 struct Stand {
     Site site;
     Publisher publisher;
@@ -392,7 +375,6 @@ void serve_release(Stand* s, const Manifest& manifest, const u8* package, u32 pa
         s->fake.routes[s->fake.count++] = {UpdateHost::pages, package_target, 200, nullptr, package, package_bytes, 0};
     }
 }
-// A release 0.0.<patch>.
 void serve(Stand* s, const Manifest& manifest, const Package& package, u32 patch) noexcept {
     serve_release(s, manifest, package.data, package.count, update_version_number(0, 0, patch, 0));
 }
@@ -500,7 +482,6 @@ void preview_replay(Stand* s) noexcept {
     check(r.outcome == UpdateCheckOutcome::ready && r.version == version && s->service.staged.file && s->fake.routes[2].hits == 1 &&
               holds(staged, release.image, kImageBytes) && !s->fake.wrong_host,
           "linux preview replay: a stable build on the preview channel stages the development build from the feed");
-    // The same files offered to a newer release install nothing, and neither to builds at or after that master build.
     const u64 later[]{update_version_number(0, 0, 4, 0), update_version_number(0, 0, 4, 5), version};
     for (const u64 installed : later) {
         serve_feed();
@@ -508,7 +489,6 @@ void preview_replay(Stand* s) noexcept {
         check(up_to_date.outcome == UpdateCheckOutcome::up_to_date && !s->service.staged.file,
               "linux preview replay: a release or build at or after the development build is up to date");
     }
-    // The stable channel never offers a development build, whatever its manifest says.
     static Manifest dev_on_stable;
     char artifact[kUpdateArtifactNameCapacity + 1]{};
     artifact[update_artifact_name(version, {artifact, kUpdateArtifactNameCapacity})] = 0;
@@ -580,7 +560,6 @@ void appimage_replay(Stand* s) noexcept {
     if (!laid) return;
     const auto installed_is_old = [&]() noexcept { return holds(image, old_bytes, kAppImageBytes) && mode_of(image) == 0755; };
 
-    // The gate: a regular AppImage file in a directory this user can write, in a build whose channels carry it.
     {
         const auto gated = [&](bool published, const wchar_t* path, bool* appimage) noexcept {
             UpdateServiceConfig gate{};
@@ -664,7 +643,6 @@ void appimage_replay(Stand* s) noexcept {
         check(start(&config), "linux appimage: the service for the AppImage install again");
     }
 
-    // The good AppImage is staged beside the file the runtime started, which stays as it was.
     serve_release(s, m2, pkg2.data, pkg2.count, v2);
     auto r = run_check(s);
     check(r.outcome == UpdateCheckOutcome::ready && r.version == v2 && s->service.staged.file && holds(paths.staged, pkg2.data, kAppImageBytes) &&
@@ -672,7 +650,6 @@ void appimage_replay(Stand* s) noexcept {
           "linux appimage: a verified AppImage is staged (mode 0755) beside the file the runtime started, which stays as it was");
     if (!s->service.staged.file) return;
 
-    // A swap that cannot move the AppImage aside changes nothing: the directory cannot be written, so the rename fails.
     {
         wchar_t probe[640];
         join(probe, directory, L"probe");
@@ -688,7 +665,6 @@ void appimage_replay(Stand* s) noexcept {
         } else set_mode(directory, 0755);
     }
 
-    // The swap: the new AppImage at the path, the old one beside it, and the relaunch command on the same path.
     const auto swap = update_service_swap(&s->service);
     check(swap.ok() && !s->service.staged.file && holds(image, pkg2.data, kAppImageBytes) && mode_of(image) == 0755 && !present(paths.staged) &&
               !present(paths.download) && holds(paths.replaced, old_bytes, kAppImageBytes),
@@ -726,7 +702,6 @@ void appimage_replay(Stand* s) noexcept {
               "linux appimage: the tarball is no AppImage, even under an AppImage's name and manifest");
     }
 
-    // The preview feed: a development build, beside the preview manifest.
     {
         update_service_release(&s->service);
         UpdateServiceConfig current{};
@@ -742,11 +717,8 @@ void appimage_replay(Stand* s) noexcept {
 
 } // namespace
 
-// ------------------------------------------------------------------------------------------------ the package reader
-
 void test_update_package(void (*check_fn)(bool, const char*) noexcept) noexcept {
     g_check = check_fn;
-    // Names, locations and the foreign manifest, which need no service.
     char name[64];
     check(update_artifact_name(1002003999, {name, 64}) == 33 && bytes_equal(name, "maicord-1.2.3-linux-x86_64.tar.gz", 33) &&
               update_artifact_name(1002003005, {name, 64}) > 0 && bytes_equal(name, "maicord-1.2.3-dev.5-linux-x86_64.tar.gz", 39) &&
@@ -823,7 +795,6 @@ void test_update_package(void (*check_fn)(bool, const char*) noexcept) noexcept 
               bytes_equal(verified.artifact_name, linux_name, verified.artifact_name_bytes),
           "linux update: a manifest for the tarball of its version verifies");
 
-    // The process seam the relaunch uses.
     ProcessCommand command{};
     u32 native = 0;
     check(process_command(L"/home/u/.local/opt/MaiCord/MaiCord", &command, &native) &&
@@ -831,8 +802,6 @@ void test_update_package(void (*check_fn)(bool, const char*) noexcept) noexcept 
               native == ERROR_INVALID_PARAMETER && !process_command(L"", &command, &native),
           "linux update: the relaunch command is the install's absolute program path");
 }
-
-// ------------------------------------------------------------------------------------------------ the service
 
 void test_update_linux_replay(void (*check_fn)(bool, const char*) noexcept) noexcept {
     g_check = check_fn;
@@ -1062,7 +1031,6 @@ void test_update_linux_replay(void (*check_fn)(bool, const char*) noexcept) noex
         t->file(r.at("fonts/Late.ttf"), "late", 4);
     });
 
-    // A damaged package leaves the service usable: the next signed release stages and installs normally.
     {
         static Release good;
         static Package next;
