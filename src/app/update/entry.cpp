@@ -25,11 +25,17 @@ static_assert(sizeof(public_key) == 1 || sizeof(public_key) == 131, "MAICORD_UPD
 // after the marker by the build's =stamp_identity step once the image is linked. The code reads them through an opaque pointer,
 // so no use of them is folded at compile or link time. An image the stamp has not reached has version 0: its updater
 // is off (update_service_config refuses version 0).
+// The stamp writes the whole commit (rules/client.txt identity_commit, 40 digits): a shorter field let it overwrite the
+// constant the linker placed next. The Updates page shows the commit's first kApplicationUpdatesCommitChars digits.
+constexpr u32 kBuildIdentityCommitBytes = 40;
 struct BuildIdentity {
     char marker[24];
     u64 version;
-    char commit[kApplicationUpdatesCommitChars];
+    char commit[kBuildIdentityCommitBytes];
 };
+static_assert(sizeof(BuildIdentity) == 24 + sizeof(u64) + kBuildIdentityCommitBytes,
+              "=stamp_identity writes the version and 40 commit bytes after the 24-byte marker");
+static_assert(kApplicationUpdatesCommitChars <= kBuildIdentityCommitBytes);
 constexpr BuildIdentity kBuildIdentity{"MaiCord build identity:", 0, {}};
 const BuildIdentity& build_identity() noexcept {
     const BuildIdentity* identity = &kBuildIdentity;
