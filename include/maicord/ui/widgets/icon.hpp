@@ -4,6 +4,10 @@ namespace maicord {
 enum class UiIcon : u8 {
 #define MAICORD_ICON(name, source) name,
 #include "maicord/ui/widgets/icon_ids.inc"
+// The touch shell's own icons follow (in its pack only: src/ui/widgets/icon_pack.cpp).
+#if defined(MAICORD_TOUCH_SHELL)
+#include "maicord/ui/widgets/icon_ids_touch.inc"
+#endif
 #undef MAICORD_ICON
     count,
 };
@@ -21,23 +25,12 @@ struct UiIconQuadData {
     bool solid;
     float weight;
 };
-constexpr bool ui_icon_quad(const PaintQuad& quad) noexcept {
-    return quad.border_width == kPaintIconMode;
-}
+constexpr bool ui_icon_quad(const PaintQuad& quad) noexcept { return quad.border_width == kPaintIconMode; }
 constexpr UiIconQuadData ui_icon_quad_data(const PaintQuad& quad) noexcept {
     return {static_cast<u32>(quad.border.red), quad.border.green != 0, quad.border.blue};
 }
 
-enum class UiIconRole : u8 {
-    normal,
-    muted,
-    accent,
-    danger,
-    success,
-    warning,
-    on_accent,
-    count
-};
+enum class UiIconRole : u8 { normal, muted, accent, danger, success, warning, on_accent, count };
 struct UiIconStyle {
     Color ink;
     Color fill;   // Alpha zero draws the outline only; otherwise a solid underlay.
@@ -51,6 +44,8 @@ bool ui_icon_paint_styled(PaintStream* paint, UiIcon icon, const UiRect& bounds,
 bool ui_icon_paint_turned(PaintStream* paint, UiIcon icon, const UiRect& bounds, const Color& color,
                           float radians) noexcept;
 Color ui_icon_role_color(const Theme& theme, UiIconRole role) noexcept;
+// The glyph of a Discord channel type; the text channel's for any other type.
+UiIcon ui_channel_icon(u8 type) noexcept;
 float ui_icon_theme_weight(const Theme& theme) noexcept;
 // Largest standard extent (16, 20 or 24 DIP) that fits a control slot.
 float ui_icon_button_extent(float slot) noexcept;

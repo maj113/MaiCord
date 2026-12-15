@@ -23,7 +23,6 @@ struct UiHoverCard {
     u8 spinner_phase; // Host frame clock (paint only).
 };
 
-// The entrance spring of one card kind.
 struct UiHoverCardMotion {
     UiMotionStyle style;
     u64 owner;

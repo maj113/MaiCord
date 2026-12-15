@@ -16,8 +16,7 @@ bool ui_hover_card_initialize(UiHoverCard& card, const Utf8View& name) noexcept 
 }
 
 void ui_hover_card_close(UiHoverCard* card) noexcept {
-    if (!card || !card->active)
-        return;
+    if (!card->active) return;
     card->active = card->hovered = card->pressed = false;
     card->identity = 0;
     ++card->entrance_generation;
@@ -42,8 +41,7 @@ void ui_hover_card_publish(UiHoverCard* card, u64 content_hash) noexcept {
 
 bool ui_hover_card_advance(UiHoverCard* card, const UiHoverCardMotion& motion, u64 now_ms,
                            bool reduced_motion) noexcept {
-    if (!card || !card->active || (!card->entrance.active && card->entrance.value >= 1))
-        return false;
+    if (!card->active || (!card->entrance.active && card->entrance.value >= 1)) return false;
     if (!ui_motion_transition_tick(&card->entrance, scope(*card, motion), 1, now_ms, motion.style, reduced_motion))
         return false;
     card->progress = card->entrance.value;
@@ -62,16 +60,14 @@ bool ui_hover_card_contains(const UiHoverCard& card, float x, float y) noexcept 
 }
 
 bool ui_hover_card_set_hovered(UiHoverCard* card, bool hovered) noexcept {
-    if (!card || hovered == card->hovered)
-        return false;
+    if (hovered == card->hovered) return false;
     card->hovered = hovered;
     ++card->revision;
     return true;
 }
 
 bool ui_hover_card_set_pressed(UiHoverCard* card, bool pressed) noexcept {
-    if (!card || card->pressed == pressed)
-        return false;
+    if (card->pressed == pressed) return false;
     card->pressed = pressed;
     ++card->revision;
     return true;
@@ -86,7 +82,12 @@ bool ui_hover_card_paint_surface(PaintStream* paint, const UiHoverCard& card, co
 }
 
 Color ui_hover_card_button_color(const UiHoverCard& card, const Theme& theme) noexcept {
+#if defined(MAICORD_TOUCH_SHELL)
+    // The touch sheets' primary button takes the theme's accent (the gradient's on a gradient theme).
+    Color button = theme.tokens.emphasis.fill;
+#else
     Color button = theme.tokens.accent.brand;
+#endif
     const float shade = card.pressed && card.hovered ? .8f : card.hovered ? .9f : 1.f;
     button.red *= shade;
     button.green *= shade;

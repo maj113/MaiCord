@@ -10,9 +10,7 @@ bool ui_card_hairline_paint(PaintStream* paint, const UiSettingsTokens& t, const
                              row.bottom, t.color.hairline);
 }
 
-float ui_chip_width(float label_width) noexcept {
-    return kChipPadding * 2 + label_width;
-}
+float ui_chip_width(float label_width) noexcept { return kChipPadding * 2 + label_width; }
 UiRect ui_chip_label_rect(const UiRect& chip) noexcept {
     const float left = chip.left + kChipPadding;
     return {left, chip.top, maximum(left, chip.right - kChipPadding), chip.bottom};
@@ -20,16 +18,11 @@ UiRect ui_chip_label_rect(const UiRect& chip) noexcept {
 Color ui_chip_ink(const UiSettingsTokens& t, UiChipTone tone) noexcept {
     const auto& c = t.color;
     switch (tone) {
-    case UiChipTone::positive:
-        return c.positive;
-    case UiChipTone::warning:
-        return c.warning;
-    case UiChipTone::dev:
-        return c.critical_text;
-    case UiChipTone::brand:
-        return c.on_brand;
-    default:
-        return c.text_subtle;
+    case UiChipTone::positive: return c.positive;
+    case UiChipTone::warning: return c.warning;
+    case UiChipTone::dev: return c.critical_text;
+    case UiChipTone::brand: return c.on_brand;
+    default: return c.text_subtle;
     }
 }
 bool ui_chip_paint(PaintStream* paint, const UiSettingsTokens& t, const UiRect& chip, UiChipTone tone) noexcept {

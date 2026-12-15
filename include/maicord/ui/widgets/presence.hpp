@@ -2,13 +2,7 @@
 #include "maicord/protocol/gateway/client_status.hpp"
 #include "maicord/ui/core/paint.hpp"
 namespace maicord {
-enum class UiPresence : u8 {
-    unknown,
-    online,
-    idle,
-    busy,
-    offline
-};
+enum class UiPresence : u8 { unknown, online, idle, busy, offline };
 
 // Phone-shaped status for a user online on mobile only; replaces the online
 // dot for other users.

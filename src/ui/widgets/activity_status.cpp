@@ -6,28 +6,21 @@ namespace maicord {
 UiActivityGlyph ui_activity_glyph(UserActivityType type) noexcept {
     switch (type) {
     case UserActivityType::playing:
-    case UserActivityType::competing:
-        return UiActivityGlyph::game;
-    case UserActivityType::listening:
-        return UiActivityGlyph::music;
+    case UserActivityType::competing: return UiActivityGlyph::game;
+    case UserActivityType::listening: return UiActivityGlyph::music;
     case UserActivityType::watching:
-    case UserActivityType::streaming:
-        return UiActivityGlyph::screen;
-    default:
-        return UiActivityGlyph::none;
+    case UserActivityType::streaming: return UiActivityGlyph::screen;
+    default: return UiActivityGlyph::none;
     }
 }
 namespace {
 // Fills the appearance part; the glyph and activity text are the caller's.
 void custom_status(const UserAppearanceRecord* appearance, bool rich, UiActivityStatus* output) noexcept {
-    if (!appearance || !(appearance->fields & appearance_activity))
-        return;
+    if (!appearance || !(appearance->fields & appearance_activity)) return;
     // A "Playing X" line stands in only while no rich activity says more.
-    if (!(appearance->fields & appearance_custom_status) && rich)
-        return;
+    if (!(appearance->fields & appearance_custom_status) && rich) return;
     output->emoji_id = appearance->status_emoji_id;
-    if (!appearance->status_emoji_id)
-        output->emoji = appearance->status_emoji.view();
+    if (!appearance->status_emoji_id) output->emoji = appearance->status_emoji.view();
     output->text = appearance->activity.view();
 }
 bool shown(const UiActivityStatus& s) noexcept {
@@ -52,8 +45,7 @@ bool ui_user_activity_status(const UserStore& users, u64 user_id, const UserAppe
     UserActivityType type{};
     const bool rich = user_activity_first_type(users.activities, user_id, &type);
     custom_status(appearance, rich, output);
-    if (!rich)
-        return shown(*output);
+    if (!rich) return shown(*output);
     const auto* global = user_appearance_find(users.appearance, user_id);
     output->glyph = global && global->bot ? UiActivityGlyph::none : ui_activity_glyph(type);
     if (!output->text.bytes && storage.data) {
@@ -65,14 +57,10 @@ bool ui_user_activity_status(const UserStore& users, u64 user_id, const UserAppe
 }
 UiIcon ui_activity_glyph_icon(UiActivityGlyph glyph) noexcept {
     switch (glyph) {
-    case UiActivityGlyph::game:
-        return UiIcon::controller;
-    case UiActivityGlyph::music:
-        return UiIcon::music;
-    case UiActivityGlyph::screen:
-        return UiIcon::monitor;
-    default:
-        return UiIcon::count;
+    case UiActivityGlyph::game: return UiIcon::controller;
+    case UiActivityGlyph::music: return UiIcon::music;
+    case UiActivityGlyph::screen: return UiIcon::monitor;
+    default: return UiIcon::count;
     }
 }
 UiRect ui_activity_glyph_rectangle(UiRect line) noexcept {

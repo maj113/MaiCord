@@ -34,7 +34,6 @@ float ui_kit_text_height(UiTextMeasureCache*, const Utf8View&, u32 style, float 
 // measure it: callers fall back to their estimate.
 float ui_kit_styled_text_height(UiTextMeasureCache*, const Utf8View&, ConstSlice<TextStyleSpan>, float width) noexcept;
 
-// Fixed chip metrics that are not theme tokens.
 inline constexpr float kUiKitChipHeight = 24, kUiKitChipGap = 8;
 
 // SegmentedControl: equal measured items in a bordered track, control_height high.
@@ -63,7 +62,6 @@ bool ui_segmented_fits(float track_width, float row_width) noexcept;
 // The select shell's width: its padding and the widest value, within the row's share.
 float ui_dropdown_width(const UiSettingsLayoutTokens&, float widest_value_width, float maximum_width) noexcept;
 
-// The neutral hairline between rows of a card.
 bool ui_card_hairline_paint(PaintStream*, const UiSettingsTokens&, const UiRect& row) noexcept;
 
 // Passive chips (24 high).

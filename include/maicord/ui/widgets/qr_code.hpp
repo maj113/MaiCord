@@ -20,30 +20,13 @@ template <u32 MaximumSize> struct QrCodeOf {
     u8 size;
     u8 mask;
 };
-// The sign-in QR (version 5) and an authenticator link's (up to version 10).
 struct QrCode : QrCodeOf<kQrCodeSize> {};
 struct QrCodeLarge : QrCodeOf<kQrCodeMaximumSize> {};
 
-// A symbol's modules as the functions below read them: bit y * size + x of `modules`, size 0 when there is none.
+// A symbol's modules as qr_code_paint reads them: bit y * size + x of `modules`, size 0 when there is none.
 struct QrCodeModules {
     const u8* modules;
     u32 size;
-};
-
-struct QrCodeRect {
-    u8 left;
-    u8 top;
-    u8 right;
-    u8 bottom;
-};
-
-struct QrCodeRectResult {
-    u32 count;
-    bool output_too_small;
-
-    constexpr bool ok() const noexcept {
-        return !output_too_small;
-    }
 };
 
 // Encodes payload in the smallest version from minimum_version that holds it, up to the largest version
@@ -54,23 +37,15 @@ bool qr_code_encode_m(ConstSlice<u8> payload, u32 minimum_version, u32 maximum_s
                       u8* mask) noexcept;
 template <u32 MaximumSize>
 bool qr_code_encode_m(ConstSlice<u8> payload, u32 minimum_version, QrCodeOf<MaximumSize>* output) noexcept {
-    return output && qr_code_encode_m(payload, minimum_version, MaximumSize, output->modules, &output->size,
-                                      &output->mask);
+    return qr_code_encode_m(payload, minimum_version, MaximumSize, output->modules, &output->size, &output->mask);
 }
 template <u32 MaximumSize> QrCodeModules qr_code_modules(const QrCodeOf<MaximumSize>& code) noexcept {
-    return {code.modules, code.size <= MaximumSize ? code.size : 0u};
+    return {code.modules, code.size};
 }
 
-// Coalesces adjacent rows with identical horizontal black runs. A null/zero output is a size query. A too small
-// output holds the first rectangles that fit, and the result reports the count the symbol needs.
-QrCodeRectResult qr_code_compact_rects(QrCodeModules code, Slice<QrCodeRect> output) noexcept;
-template <u32 MaximumSize>
-QrCodeRectResult qr_code_compact_rects(const QrCodeOf<MaximumSize>& code, Slice<QrCodeRect> output) noexcept {
-    return qr_code_compact_rects(qr_code_modules(code), output);
-}
 // Paints the symbol's modules in `dark` over the light square `area` (DIPs) the caller filled: its `quiet_dip` padding
 // is the quiet zone and the symbol fills the rest in whole device pixels per module (dpi_scale device pixels to a
-// DIP), centred.
+// DIP), centred. Adjacent rows' identical runs of dark modules share one quad.
 bool qr_code_paint(PaintStream* stream, const UiRect& area, QrCodeModules code, float dpi_scale, float quiet_dip,
                    Color dark) noexcept;
 

@@ -24,16 +24,8 @@ inline constexpr float kUiTooltipRowPicture = 24, kUiTooltipRowGap = 4, kUiToolt
 inline constexpr u64 kUiTooltipPointerDelayMs = 500;
 inline constexpr u64 kUiTooltipKeyboardDelayMs = 350;
 
-enum class UiTooltipTrigger : u8 {
-    pointer,
-    keyboard
-};
-enum class UiTooltipPlacement : u8 {
-    above,
-    below,
-    left,
-    right
-};
+enum class UiTooltipTrigger : u8 { pointer, keyboard };
+enum class UiTooltipPlacement : u8 { above, below, left, right };
 // How the label lays out. label: text (with bold runs, an emoji, a detail line); chips: one outlined chip per line;
 // card: the first line bold, the following lines in the muted colour below it, left-aligned (a badge's title and
 // its subtitles); rows: one line per row beside the host's picture for it (row_media).

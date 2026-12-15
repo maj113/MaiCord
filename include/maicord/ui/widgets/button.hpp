@@ -1,12 +1,7 @@
 #pragma once
 #include "maicord/ui/widgets/icon.hpp"
 namespace maicord {
-enum class UiButtonPointerEvent : u8 {
-    move,
-    press,
-    release,
-    cancel
-};
+enum class UiButtonPointerEvent : u8 { move, press, release, cancel };
 struct UiButtonPointerResult {
     UiWidgetHandle target = ui_widget_invalid_handle();
     bool handled = false, activate = false, changed = false;
@@ -21,8 +16,16 @@ UiButtonPointerResult ui_button_pointer_target(UiWidgetManager* owner, UiButtonP
                                                UiWidgetHandle target) noexcept;
 enum class UiButtonSurface : u8 {
     opaque,
-    palette
+    palette,
+    // The composer's Send, a palette button: while it can send (selected) on the raised fill (theme.interactive) with
+    // the normal icon, and while disabled with the muted icon at full strength (3:1 on the AMOLED field).
+    send,
+    // Send on the touch shell (MAICORD_TOUCH_SHELL): filled with the accent and drawing the on-accent icon while it can
+    // send, as Discord's mobile send button: a rounded square with kUiTouchSendRadius.
+    accent
 };
+// The touch composer box's corner radius minus Send's inset from it, so the corners look concentric.
+inline constexpr float kUiTouchSendRadius = 8;
 Color ui_button_background(const UiWidgetManager& owner, UiWidgetHandle button, const Theme& theme,
                            const Color& idle = {}, UiButtonSurface surface = UiButtonSurface::opaque) noexcept;
 bool ui_button_icon_paint(PaintStream* paint, const UiWidgetManager& owner, UiWidgetHandle button,

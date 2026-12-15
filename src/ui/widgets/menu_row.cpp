@@ -7,10 +7,7 @@ bool ui_menu_row_project(UiRect content, UiRect clip, UiMenuRowPresentation pres
                          bool has_shortcut, UiMenuRowGeometry* output,
                          const UiResolvedThemeStyles* styles) noexcept {
     const auto& metrics = styles && styles->ready ? styles->metrics : kUiThemeMetricsDefault;
-    if (!output || !ui_rect_valid_or_empty(content) || !ui_rect_valid_or_empty(clip) ||
-        !ui_menu_row_presentation_valid(presentation)) {
-        return false;
-    }
+    if (!ui_rect_valid_or_empty(content) || !ui_rect_valid_or_empty(clip)) return false;
     UiMenuRowGeometry geometry{};
     geometry.clip = ui_rect_intersection(content, clip);
     if (!ui_rect_has_area(content)) {
@@ -38,7 +35,6 @@ bool ui_menu_row_project(UiRect content, UiRect clip, UiMenuRowPresentation pres
     }
     geometry.primary = content;
     if (has_detail && presentation.secondary_line) {
-        // The label takes the first line; the detail the line or wrapped lines below it.
         const float line = ui_rect_height(content) / static_cast<float>(2 + presentation.extra_detail_lines);
         geometry.primary.bottom = content.top + line;
         geometry.detail = {content.left, geometry.primary.bottom, content.right, content.bottom};

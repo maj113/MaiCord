@@ -32,8 +32,7 @@ UiBadgeLayout ui_badge_layout(UiTextMeasureCache* cache, const Utf8View& label, 
     UiBadgeLayout result{};
     result.outer = {maximum(line.left, line.right - width - 12 - (icon ? 20 : 0)), cy - 10, line.right, cy + 10};
     result.text = {result.outer.left + 6 + (icon ? 20 : 0), cy - 10, result.outer.right - 6, cy + 10};
-    if (icon)
-        result.icon = {result.outer.left + 6, cy - 8, result.outer.left + 22, cy + 8};
+    if (icon) result.icon = {result.outer.left + 6, cy - 8, result.outer.left + 22, cy + 8};
     result.clipped = ui_rect_width(result.text) + .01f < width;
     return result;
 }
@@ -62,7 +61,6 @@ UiBadgeLayout ui_badge_widget_layout(UiTextMeasureCache* cache, const UiBadgeWid
                          : ui_badge_layout(cache, badge.label, line, badge.leading, badge.style);
 }
 namespace {
-// The chip's geometry inside its owner's laid-out node.
 UiBadgeLayout node_geometry(const UiBadgeWidget& badge, const UiLayoutNode& node) noexcept {
     UiBadgeLayout r{};
     r.outer = ui_rect_has_area(badge.rectangle) ? badge.rectangle : node.rectangle;
@@ -73,8 +71,7 @@ UiBadgeLayout node_geometry(const UiBadgeWidget& badge, const UiLayoutNode& node
                   r.outer.bottom};
         // A chip narrower than its padding and mark has no room for its label.
         r.text.right = maximum(r.text.left, r.text.right);
-        if (badge.leading && badge.accent)
-            r.icon = ui_app_badge_check_rectangle(r.outer);
+        if (badge.leading && badge.accent) r.icon = ui_app_badge_check_rectangle(r.outer);
         else if (badge.leading)
             r.icon = {r.outer.left + kUiBadgeCompactPadding, cy - kUiBadgeCompactIcon * .5f,
                       r.outer.left + kUiBadgeCompactPadding + kUiBadgeCompactIcon, cy + kUiBadgeCompactIcon * .5f};
@@ -82,8 +79,7 @@ UiBadgeLayout node_geometry(const UiBadgeWidget& badge, const UiLayoutNode& node
     }
     r.text = {r.outer.left + 6 + (badge.leading ? 20 : 0), r.outer.top, r.outer.right - 6, r.outer.bottom};
     r.text.right = maximum(r.text.left, r.text.right);
-    if (badge.leading)
-        r.icon = {r.outer.left + 6, cy - 7, r.outer.left + 20, cy + 7};
+    if (badge.leading) r.icon = {r.outer.left + 6, cy - 7, r.outer.left + 20, cy + 7};
     return r;
 }
 } // namespace
@@ -94,11 +90,9 @@ UiBadgeLayout ui_badge_geometry(const UiBadgeWidget& badge, const UiWidgetManage
 bool ui_badge_paint(const UiBadgeWidget& b, const UiWidgetManager& manager, const Theme& theme,
                     PaintStream* paint) noexcept {
     const auto* n = ui_widget_manager_layout_node(manager, b.owner);
-    if (!n)
-        return false;
+    if (!n) return false;
     const auto r = node_geometry(b, *n);
-    if (!paint_stream_push_clip(paint, n->clip_rectangle))
-        return false;
+    if (!paint_stream_push_clip(paint, n->clip_rectangle)) return false;
     if (b.compact) {
         // The muted chip fill without a border; accent is the APP tag: the
         // brand fill and, for a verified app, a check in the label's colour.
@@ -116,15 +110,13 @@ bool ui_badge_paint(const UiBadgeWidget& b, const UiWidgetManager& manager, cons
     }
     bool ok = paint_stream_push_rounded_border(paint, r.outer, Color{},
                                                ui_theme_color_alpha(theme.tokens.border.strong, b.opacity), 7, 1);
-    if (ok && b.leading && b.marker.alpha)
-        ok = paint_stream_push_rounded(paint, r.icon, b.marker, 7);
+    if (ok && b.leading && b.marker.alpha) ok = paint_stream_push_rounded(paint, r.icon, b.marker, 7);
     return paint_stream_pop_clip(paint) && ok;
 }
 bool ui_badge_text_output(const UiBadgeWidget& b, const UiWidgetManager& manager, const Theme& theme,
                           UiTextOutput* text) noexcept {
     const auto* n = ui_widget_manager_layout_node(manager, b.owner);
-    if (!n)
-        return false;
+    if (!n) return false;
     const auto r = node_geometry(b, *n);
     auto color = b.accent ? theme.tokens.text.on_accent : theme.text_primary;
     color.alpha *= b.opacity;

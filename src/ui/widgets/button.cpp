@@ -19,8 +19,7 @@ UiButtonPointerResult ui_button_pointer(UiWidgetManager* owner, UiButtonPointerE
 }
 UiButtonPointerResult ui_button_pointer_target(UiWidgetManager* owner, UiButtonPointerEvent event,
                                                UiWidgetHandle target) noexcept {
-    if (!owner)
-        return {};
+    if (!owner) return {};
     const auto captured = owner->captured;
     const auto hovered = owner->hovered;
     const auto* captured_widget = ui_widget_manager_resolve(*owner, captured);
@@ -45,8 +44,7 @@ UiButtonPointerResult ui_button_pointer_target(UiWidgetManager* owner, UiButtonP
 }
 Color ui_button_background(const UiWidgetManager& owner, UiWidgetHandle handle, const Theme& theme,
                            const Color& idle, UiButtonSurface surface) noexcept {
-    if (!button(owner, handle) || !ui_widget_handle_equal(owner.hovered, handle))
-        return idle;
+    if (!button(owner, handle) || !ui_widget_handle_equal(owner.hovered, handle)) return idle;
     if (ui_background_active(theme)) {
         const Color emphasis = theme.tokens.emphasis.fill;
         if (idle.alpha == 1 && idle.red == emphasis.red && idle.green == emphasis.green &&
@@ -65,30 +63,40 @@ Color ui_button_background(const UiWidgetManager& owner, UiWidgetHandle handle, 
 bool ui_button_icon_paint(PaintStream* paint, const UiWidgetManager& owner, UiWidgetHandle handle,
                           UiIcon icon, const Theme& theme, bool selected, bool keyboard_focus,
                           UiButtonSurface surface) noexcept {
-    const bool palette = surface == UiButtonSurface::palette && ui_background_active(theme);
+    const bool palette = surface != UiButtonSurface::opaque && ui_background_active(theme);
     const auto* node = ui_widget_manager_layout_node(owner, handle);
-    if (!node)
-        return false;
+    if (!node) return false;
     const bool enabled = ui_widget_manager_input_enabled(owner, handle);
+    // Send (and its touch form) is selected only while it can send.
+    const bool send = surface >= UiButtonSurface::send;
+#if defined(MAICORD_TOUCH_SHELL)
+    const bool accent = surface == UiButtonSurface::accent && selected;
+#else
+    constexpr bool accent = false;
+#endif
     const bool hover = enabled && ui_widget_handle_equal(owner.hovered, handle);
     const bool pressed = hover && ui_widget_handle_equal(owner.captured, handle);
     const bool focus = keyboard_focus && enabled && ui_widget_handle_equal(owner.focused, handle);
     const auto r = node->rectangle;
-    if (!paint_stream_push_clip(paint, node->clip_rectangle))
-        return false;
-    Color background = ui_button_background(owner, handle, theme, palette || selected ? theme.surface : Color{});
-    if (palette)
-        background.alpha = 1;
-    const float radius = ui_theme_metrics(theme.styles).control_radius;
-    bool ok = palette ? ui_background_paint_surface(
-                            paint, r, theme, background, focus ? theme.tokens.border.focus : background,
-                            radius, focus ? 1.5f : .75f,
-                            pressed ? .90f
-                            : hover ? 1.f
-                                    : .80f,
-                            UiBackgroundSurfaceMode::gradient, UiBackgroundTier::highest,
-                            focus ? UiBackgroundBorderTone::semantic : UiBackgroundBorderTone::palette)
-                      : paint_stream_push_rounded_border(paint, r, background, focus ? theme.tokens.border.focus : background, radius, focus ? 1.5f : 0);
+    if (!paint_stream_push_clip(paint, node->clip_rectangle)) return false;
+    const Color raised = send ? theme.interactive : theme.surface;
+    Color background = ui_button_background(owner, handle, theme, palette || selected ? raised : Color{});
+    if (palette) background.alpha = 1;
+    if (accent) background = theme.tokens.emphasis.fill;
+    const float radius = accent ? kUiTouchSendRadius : ui_theme_metrics(theme.styles).control_radius;
+    bool ok = palette && !accent
+                  ? ui_background_paint_surface(
+                        paint, r, theme, background, focus ? theme.tokens.border.focus : background, radius,
+                        focus ? 1.5f : .75f,
+                        pressed ? .90f
+                        : hover ? 1.f
+                                : .80f,
+                        UiBackgroundSurfaceMode::gradient, UiBackgroundTier::highest,
+                        focus ? UiBackgroundBorderTone::semantic : UiBackgroundBorderTone::palette)
+                  : (!focus && background.alpha <= 0) ||
+                        paint_stream_push_rounded_border(paint, r, background,
+                                                         focus ? theme.tokens.border.focus : background, radius,
+                                                         focus ? 1.5f : 0);
     const float extent = ui_icon_button_extent(minimum(ui_rect_width(r), ui_rect_height(r)));
     const float x = (r.left + r.right - extent) * .5f,
                 y = (r.top + r.bottom - extent) * .5f + (pressed ? 1 : 0);
@@ -96,12 +104,14 @@ bool ui_button_icon_paint(PaintStream* paint, const UiWidgetManager& owner, UiWi
     Color idle = normal;
     idle.alpha *= .72f;
     Color disabled_ink = ui_icon_role_color(theme, UiIconRole::muted);
-    disabled_ink.alpha *= .55f;
+    if (palette) disabled_ink.alpha *= .55f;
+    else if (!send) disabled_ink = theme.interactive;
     ok = ok && ui_icon_paint(paint, icon, {x, y, x + extent, y + extent},
-                             !enabled           ? (palette ? disabled_ink : theme.interactive)
-                             : hover || palette ? normal
-                             : selected         ? ui_icon_role_color(theme, UiIconRole::accent)
-                                                : idle);
+                             accent                                   ? ui_icon_role_color(theme, UiIconRole::on_accent)
+                             : !enabled                               ? disabled_ink
+                             : hover || palette || (send && selected) ? normal
+                             : selected                               ? ui_icon_role_color(theme, UiIconRole::accent)
+                                                                      : idle);
     return paint_stream_pop_clip(paint) && ok;
 }
 } // namespace maicord

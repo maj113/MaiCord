@@ -7,23 +7,24 @@
 
 namespace maicord {
 namespace {
+// The touch shell's pack adds its own icons (icon_ids_touch.inc) after the desktop's.
+#if defined(MAICORD_TOUCH_SHELL)
+#include "ui_icon_pack_touch.inc"
+#else
 #include "ui_icon_pack.inc"
+#endif
 
 constexpr u32 kHeaderBytes = 40;
 constexpr u32 kRecordBytes = 16;
 constexpr u32 kStemBytes = 4;
 enum : u8 { op_move_stroke, op_move_fill, op_line, op_cubic, op_close };
 
-constexpr u16 read_u16(const u8* p) noexcept {
-    return static_cast<u16>(p[0] | (p[1] << 8));
-}
+constexpr u16 read_u16(const u8* p) noexcept { return static_cast<u16>(p[0] | (p[1] << 8)); }
 constexpr u32 read_u32(const u8* p) noexcept {
     return static_cast<u32>(p[0]) | (static_cast<u32>(p[1]) << 8) | (static_cast<u32>(p[2]) << 16) |
            (static_cast<u32>(p[3]) << 24);
 }
-constexpr i32 read_i16(const u8* p) noexcept {
-    return static_cast<i16>(read_u16(p));
-}
+constexpr i32 read_i16(const u8* p) noexcept { return static_cast<i16>(read_u16(p)); }
 
 static_assert(sizeof(kUiIconPackData) > kHeaderBytes && kUiIconPackData[0] == 'M' &&
               kUiIconPackData[1] == 'I' && kUiIconPackData[2] == 'P' && kUiIconPackData[3] == 'K' &&
@@ -64,8 +65,7 @@ const IconPack& icon_pack_builtin() noexcept {
 }
 
 u32 icon_pack_stems(const IconPack& pack, u32 index, IconStem* stems, u32 capacity) noexcept {
-    if (!pack.data || index >= pack.icon_count)
-        return 0;
+    if (!pack.data || index >= pack.icon_count) return 0;
     const Record r = record(pack, index);
     const u8* p = pack.data + header(pack).stems + r.stem_first * kStemBytes;
     const u32 count = minimum<u32>(r.stem_count, capacity);
@@ -105,21 +105,17 @@ bool icon_pack_decode(const IconPack& pack, u32 index, const IconOutlineTransfor
             end_contour(true);
             continue;
         }
-        if ((op == op_move_stroke || op == op_move_fill) && open)
-            end_contour(false);
+        if ((op == op_move_stroke || op == op_move_fill) && open) end_contour(false);
         GlyphPathCommand& command = outline->commands[count++];
         reset_value(&command);
         u32 points = 1;
         if (op == op_move_stroke || op == op_move_fill) {
             const auto closed_follows = [&]() noexcept {
-                // Scan ahead to this contour's terminator for the solid variant.
                 u32 scan = at + 4;
                 while (scan < r.command_bytes) {
                     const u8 next = p[scan];
-                    if (next == op_close)
-                        return true;
-                    if (next == op_move_stroke || next == op_move_fill)
-                        return false;
+                    if (next == op_close) return true;
+                    if (next == op_move_stroke || next == op_move_fill) return false;
                     scan += next == op_line ? 5 : 13;
                 }
                 return false;
@@ -155,8 +151,7 @@ bool icon_pack_decode(const IconPack& pack, u32 index, const IconOutlineTransfor
             command.y3 = xy[5];
         }
     }
-    if (open)
-        end_contour(false);
+    if (open) end_contour(false);
     outline->count = count;
     outline->minimum_x = min_x;
     outline->minimum_y = min_y;

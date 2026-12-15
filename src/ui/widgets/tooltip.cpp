@@ -11,8 +11,7 @@ namespace {
 // Hosts offer UiTooltipStyle values built from constants and the theme's bounded scales (space_4 + space_2 <= 32),
 // so the style needs no validation here.
 bool source_current(const UiTooltipKey& key) noexcept {
-    if (!key.owner.manager || !key.scope || !key.identity || !key.action)
-        return false;
+    if (!key.owner.manager || !key.scope || !key.identity || !key.action) return false;
     const auto* widget = ui_widget_manager_resolve(*key.owner.manager, key.owner.handle);
     const auto* node = ui_widget_manager_layout_node(*key.owner.manager, key.owner.handle);
     if (!widget || !node || !node->visible || (widget->flags & ui_widget_block_input) ||
@@ -29,8 +28,7 @@ bool source_current(const UiTooltipKey& key) noexcept {
         if (!ancestor || !layout || !layout->visible || (ancestor->flags & ui_widget_block_input))
             return false;
         handle = ui_widget_manager_parent(*key.owner.manager, handle);
-        if (!handle.generation)
-            return true;
+        if (!handle.generation) return true;
     }
     return false;
 }
@@ -39,14 +37,12 @@ bool valid_label(const Utf8View& label) noexcept {
         !utf8_validate(label).valid)
         return false;
     for (u32 i = 0; i < label.bytes; ++i)
-        if (static_cast<u8>(label.data[i]) < 0x20 && label.data[i] != '\n')
-            return false;
+        if (static_cast<u8>(label.data[i]) < 0x20 && label.data[i] != '\n') return false;
     return true;
 }
 // Bold ranges lie inside the label, ascending and disjoint.
 bool valid_bold(ConstSlice<TextStyleSpan> bold, u32 bytes) noexcept {
-    if (bold.count > kUiTooltipMaximumBold || (bold.count && !bold.data))
-        return false;
+    if (bold.count > kUiTooltipMaximumBold || (bold.count && !bold.data)) return false;
     u32 at = 0;
     for (u32 i = 0; i < bold.count; ++i) {
         if (!bold[i].byte_count || bold[i].byte_offset < at || bold[i].byte_offset > bytes ||
@@ -76,28 +72,23 @@ bool inline_icon(const UiTooltipScene& scene) noexcept {
     return scene.emoji_icon && scene.detail_bytes && !media_asset_key_valid(scene.emoji_media) &&
            !scene.emoji_glyph_bytes;
 }
-// The emoji column before the label: the square and its gap.
 float leading(const UiTooltipScene& scene) noexcept {
     return has_emoji(scene) && !inline_icon(scene) ? scene.style.emoji_size + scene.style.emoji_gap : 0;
 }
-// Plain and bold runs covering the whole label.
 u8 label_runs(u32 bytes, const ConstSlice<TextStyleSpan>& bold, TextStyleSpan* runs) noexcept {
     u8 count = 0;
     u32 at = 0;
     for (u32 i = 0; i < bold.count; ++i) {
-        if (bold[i].byte_offset > at)
-            runs[count++] = {at, bold[i].byte_offset - at, text_style_subtext};
+        if (bold[i].byte_offset > at) runs[count++] = {at, bold[i].byte_offset - at, text_style_subtext};
         runs[count++] = {bold[i].byte_offset, bold[i].byte_count, text_style_subtext | text_style_bold};
         at = bold[i].byte_offset + bold[i].byte_count;
     }
-    if (at < bytes || !count)
-        runs[count++] = {at, bytes - at, text_style_subtext};
+    if (at < bytes || !count) runs[count++] = {at, bytes - at, text_style_subtext};
     return count;
 }
 bool same_rows(const UiTooltipScene& scene, const UiTooltipTarget& target) noexcept {
     const u32 count = minimum<u32>(static_cast<u32>(target.row_media.count), kUiTooltipMaximumRows);
-    if (scene.layout != UiTooltipLayout::rows)
-        return !count;
+    if (scene.layout != UiTooltipLayout::rows) return !count;
     for (u32 i = 0; i < kUiTooltipMaximumRows; ++i)
         if (!media_asset_key_equal(scene.row_media[i], i < count ? target.row_media[i] : MediaAssetKey{}))
             return false;
@@ -146,13 +137,11 @@ Utf8View part_line(const UiTooltipScene& scene, u32 index) noexcept {
     u32 start = 0, found = 0;
     for (u32 i = 0; i <= scene.text_bytes; ++i)
         if (i == scene.text_bytes || scene.text[i] == '\n') {
-            if (found++ == index)
-                return {scene.text + start, i - start};
+            if (found++ == index) return {scene.text + start, i - start};
             start = i + 1;
         }
     return {};
 }
-// A card's subtitles: everything after its first line.
 Utf8View card_body(const UiTooltipScene& scene) noexcept {
     const u32 title = part_line(scene, 0).bytes;
     return title < scene.text_bytes ? Utf8View{scene.text + title + 1, scene.text_bytes - title - 1u} : Utf8View{};
@@ -182,8 +171,7 @@ UiRect chip_rectangle(const UiTooltipScene& scene, u32 index, float left, float 
             x = 0;
             y += kUiTooltipChipHeight + kUiTooltipChipGap;
         }
-        if (i == index)
-            return {left + x, top + y, left + x + w, top + y + kUiTooltipChipHeight};
+        if (i == index) return {left + x, top + y, left + x + w, top + y + kUiTooltipChipHeight};
         x += w + kUiTooltipChipGap;
     }
     return {};
@@ -193,8 +181,7 @@ bool measure_chips(UiTooltipScene* scene, UiTextMeasureCache* measure, float wid
     scene->chip_count = 0;
     for (u32 i = 0; i < kUiTooltipMaximumChips; ++i) {
         const Utf8View chip = part_line(*scene, i);
-        if (!chip.bytes)
-            break;
+        if (!chip.bytes) break;
         UiSize size{};
         if (!measure_text(measure, chip, kTextStyleSizeCodeSm, width - kUiTooltipChipInset * 2, kUiTooltipChipHeight,
                           true, 0x544f4f4c43484950ull, &size))
@@ -202,15 +189,13 @@ bool measure_chips(UiTooltipScene* scene, UiTextMeasureCache* measure, float wid
         scene->chip_widths[i] = static_cast<u16>(minimum(width, size.width + kUiTooltipChipInset * 2));
         scene->chip_count = static_cast<u8>(i + 1);
     }
-    if (!scene->chip_count)
-        return false;
+    if (!scene->chip_count) return false;
     float widest = 0;
     for (u32 i = 0; i < scene->chip_count; ++i)
         widest = maximum(widest, chip_rectangle(*scene, i, 0, 0, width).right);
     scene->text_size = scene->label_size = {widest, chip_rectangle(*scene, scene->chip_count - 1, 0, 0, width).bottom};
     return true;
 }
-// A card: its bold title, then its subtitles wrapping within width.
 bool measure_card(UiTooltipScene* scene, UiTextMeasureCache* measure, float width, float height) noexcept {
     const Utf8View body = card_body(*scene);
     if (!measure_text(measure, part_line(*scene, 0), text_style_subtext | text_style_bold, width, height, true,
@@ -224,20 +209,17 @@ bool measure_card(UiTooltipScene* scene, UiTextMeasureCache* measure, float widt
                         scene->label_size.height + scene->detail_size.height};
     return true;
 }
-// The index-th row's box (its picture leads it) from (left, top).
 UiRect row_rectangle(const UiTooltipScene& scene, u32 index, float left, float top) noexcept {
     const float y = top + static_cast<float>(index) * (kUiTooltipRowPicture + kUiTooltipRowGap);
     return {left, y, left + scene.text_size.width, y + kUiTooltipRowPicture};
 }
-// Rows: each line beside its picture; the widest line sets the width.
 bool measure_rows(UiTooltipScene* scene, UiTextMeasureCache* measure, float width) noexcept {
     scene->row_count = 0;
     float widest = 0;
     const float line_width = width - kUiTooltipRowPicture - kUiTooltipRowPictureGap;
     for (u32 i = 0; i < kUiTooltipMaximumRows; ++i) {
         const Utf8View line = part_line(*scene, i);
-        if (!line.bytes)
-            break;
+        if (!line.bytes) break;
         UiSize size{};
         if (!(line_width >= 12) ||
             !measure_text(measure, line, text_style_subtext, line_width, kUiTooltipRowPicture, true,
@@ -246,20 +228,17 @@ bool measure_rows(UiTooltipScene* scene, UiTextMeasureCache* measure, float widt
         widest = maximum(widest, size.width);
         scene->row_count = static_cast<u8>(i + 1);
     }
-    if (!scene->row_count)
-        return false;
+    if (!scene->row_count) return false;
     scene->label_size = {widest, kUiTooltipRowPicture};
     scene->text_size = {kUiTooltipRowPicture + kUiTooltipRowPictureGap + widest,
                         scene->row_count * (kUiTooltipRowPicture + kUiTooltipRowGap) - kUiTooltipRowGap};
     return true;
 }
-// The top of the label line: the text block centres in the box.
 float text_top(const UiTooltipScene& scene) noexcept {
     const auto r = scene.rectangle;
     const float inner = ui_rect_height(r) - scene.style.padding_y * 2;
     return r.top + scene.style.padding_y + (inner - scene.text_size.height) * .5f;
 }
-// The label line's left edge when an icon leads it, centred in the box.
 float inline_left(const UiTooltipScene& scene) noexcept {
     const auto r = scene.rectangle;
     const float line = scene.style.emoji_size + scene.style.emoji_gap + scene.label_size.width;
@@ -322,7 +301,6 @@ void place(UiTooltipScene* scene) noexcept {
     scene->rectangle = {left, top, left + width, top + height};
     scene->placement = direction;
 }
-// The measured tooltip is placed and shown.
 bool reveal(UiTooltipScene* scene) noexcept {
     place(scene);
     scene->pending = false;
@@ -350,8 +328,7 @@ bool ui_tooltip_clear(UiTooltipScene* scene) noexcept {
 bool ui_tooltip_offer(UiTooltipScene* scene, const UiTooltipTarget& target, UiRect viewport,
                       UiTooltipTrigger trigger, u64 now_ms, const UiTooltipStyle& style) noexcept {
     // Reject raw descriptor coordinates before intersection can clamp them.
-    if (!ui_rect_valid(target.anchor))
-        return ui_tooltip_clear(scene);
+    if (!ui_rect_valid(target.anchor)) return ui_tooltip_clear(scene);
     const auto anchor = ui_rect_intersection(target.anchor, viewport);
     if (!source_current(target.key) || !valid_label(target.label) ||
         !valid_bold(target.bold, target.label.bytes) || !valid_emoji(target.emoji) || !valid_detail(target.detail) ||
@@ -369,8 +346,7 @@ bool ui_tooltip_offer(UiTooltipScene* scene, const UiTooltipTarget& target, UiRe
         if (!changed_content && !changed_style && ui_rect_equal(scene->anchor, anchor) &&
             ui_rect_equal(scene->viewport, viewport) && scene->preferred == target.placement)
             return false;
-        if (changed_content)
-            set_content(scene, target);
+        if (changed_content) set_content(scene, target);
         scene->anchor = anchor;
         scene->viewport = viewport;
         scene->preferred = target.placement;
@@ -379,16 +355,14 @@ bool ui_tooltip_offer(UiTooltipScene* scene, const UiTooltipTarget& target, UiRe
             // The same source with new content (reactors that finished loading):
             // a shown tooltip is re-measured at the next tick, a pending one keeps
             // its deadline.
-            if (scene->visible)
-                scene->show_at_ms = maximum<u64>(1, now_ms);
+            if (scene->visible) scene->show_at_ms = maximum<u64>(1, now_ms);
             scene->pending = true;
         } else if (changed_style) {
             if (scene->visible) {
                 scene->visible = false;
                 ++scene->revision;
                 scene->show_at_ms = maximum<u64>(1, now_ms);
-            } else
-                scene->show_at_ms = deadline_after(now_ms, delay_ms);
+            } else scene->show_at_ms = deadline_after(now_ms, delay_ms);
             scene->pending = true;
         } else if (scene->visible) {
             place(scene);
@@ -414,18 +388,14 @@ bool ui_tooltip_offer(UiTooltipScene* scene, const UiTooltipTarget& target, UiRe
     return true;
 }
 bool ui_tooltip_bind_text_owner(UiTooltipScene* scene, UiWidgetReference owner) noexcept {
-    if (!owner.manager || !ui_widget_manager_resolve(*owner.manager, owner.handle))
-        return false;
+    if (!ui_widget_reference_resolve(owner)) return false;
     scene->text_owner = owner;
     return true;
 }
 bool ui_tooltip_tick(UiTooltipScene* scene, u64 now_ms, UiTextMeasureCache* measure) noexcept {
-    if (!scene->pending && !scene->visible)
-        return false;
-    if (!source_current(scene->key))
-        return ui_tooltip_clear(scene);
-    if (!scene->pending || !deadline_due(now_ms, scene->show_at_ms))
-        return false;
+    if (!scene->pending && !scene->visible) return false;
+    if (!source_current(scene->key)) return ui_tooltip_clear(scene);
+    if (!scene->pending || !deadline_due(now_ms, scene->show_at_ms)) return false;
     const float width =
         minimum(scene->style.maximum_width, ui_rect_width(scene->viewport) - scene->style.margin * 2) -
         scene->style.padding_x * 2 - leading(*scene);
@@ -438,14 +408,11 @@ bool ui_tooltip_tick(UiTooltipScene* scene, u64 now_ms, UiTextMeasureCache* meas
                               (scene->layout == UiTooltipLayout::chips  ? measure_chips(scene, measure, width)
                                : scene->layout == UiTooltipLayout::card ? measure_card(scene, measure, width, height)
                                                                         : measure_rows(scene, measure, width));
-        if (!measured || scene->text_size.height > height)
-            return ui_tooltip_clear(scene);
-        if (scene->layout != UiTooltipLayout::card)
-            reset_value(&scene->detail_size);
+        if (!measured || scene->text_size.height > height) return ui_tooltip_clear(scene);
+        if (scene->layout != UiTooltipLayout::card) reset_value(&scene->detail_size);
         return reveal(scene);
     }
     const bool detail = scene->detail_bytes != 0;
-    // An icon leading the label on its line narrows that line.
     const float label_width = width - (inline_icon(*scene) ? scene->style.emoji_size + scene->style.emoji_gap : 0);
     const Utf8View label{scene->text, scene->text_bytes};
     UiTextMeasureValue value{};
@@ -491,8 +458,7 @@ u64 ui_tooltip_next_wake(const UiTooltipScene& scene) noexcept {
     return scene.pending ? scene.show_at_ms : 0;
 }
 bool ui_tooltip_visible(const UiTooltipScene& scene) noexcept {
-    if (!scene.visible || !source_current(scene.key) || !scene.text_owner.manager)
-        return false;
+    if (!scene.visible || !source_current(scene.key) || !scene.text_owner.manager) return false;
     const auto* node = ui_widget_manager_layout_node(*scene.text_owner.manager, scene.text_owner.handle);
     const auto covers = [&](const UiRect& outer) noexcept {
         return outer.left <= scene.rectangle.left && outer.top <= scene.rectangle.top &&
@@ -522,24 +488,19 @@ bool ui_tooltip_paint_box(PaintStream* paint, const Theme& theme, UiRect r, UiRe
             row = {middle - half, r.top - distance - 1, middle + half, r.top - distance};
         else if (placement == UiTooltipPlacement::left)
             row = {r.right + distance, middle - half, r.right + distance + 1, middle + half};
-        else
-            row = {r.left - distance - 1, middle - half, r.left - distance, middle + half};
-        if (!ui_surface_paint_material(paint, row, theme, surface, 0, surface.fill, {}, 0))
-            return false;
+        else row = {r.left - distance - 1, middle - half, r.left - distance, middle + half};
+        if (!ui_surface_paint_material(paint, row, theme, surface, 0, surface.fill, {}, 0)) return false;
     }
     return ui_surface_paint(paint, r, theme, UiElevation::tooltip, style.radius);
 }
 bool ui_tooltip_paint(const UiTooltipScene& scene, const Theme& theme, PaintStream* paint) noexcept {
-    if (!ui_tooltip_visible(scene))
-        return true;
-    if (!paint || !paint_stream_push_clip(paint, scene.viewport))
-        return false;
+    if (!ui_tooltip_visible(scene)) return true;
+    if (!paint || !paint_stream_push_clip(paint, scene.viewport)) return false;
     // An icon is paint, drawn in the label colour; images and glyphs are not.
     bool painted = ui_tooltip_paint_box(paint, theme, scene.rectangle, scene.anchor, scene.placement, scene.style);
     if (painted && scene.emoji_icon && !media_asset_key_valid(scene.emoji_media) && !scene.emoji_glyph_bytes)
         painted = ui_icon_paint(paint, static_cast<UiIcon>(scene.emoji_icon - 1), emoji_square(scene),
                                 theme.text_primary);
-    // Chips: outlined pills in the box, wrapped as measured.
     for (u32 i = 0; painted && scene.layout == UiTooltipLayout::chips && i < scene.chip_count; ++i)
         painted = paint_stream_push_rounded_border(paint, chip_rectangle(scene, i, scene.rectangle.left +
                                                                                        scene.style.padding_x,
@@ -549,8 +510,7 @@ bool ui_tooltip_paint(const UiTooltipScene& scene, const Theme& theme, PaintStre
 }
 bool ui_tooltip_text_output(const UiTooltipScene& scene, const Theme& theme,
                             UiTextOutput* output) noexcept {
-    if (!ui_tooltip_visible(scene))
-        return true;
+    if (!ui_tooltip_visible(scene)) return true;
     const auto r = scene.rectangle;
     const float box_left = r.left + scene.style.padding_x, box_top = text_top(scene),
                 box_right = r.right - scene.style.padding_x;
@@ -570,7 +530,6 @@ bool ui_tooltip_text_output(const UiTooltipScene& scene, const Theme& theme,
         }
         return true;
     case UiTooltipLayout::card: {
-        // The bold title, then the subtitles in the muted colour.
         const float middle = box_top + scene.label_size.height;
         return push(part_line(scene, 0), {box_left, box_top, box_right, middle}, theme.text_primary,
                     text_style_subtext | text_style_bold, TextWrapping::no_wrap) &&
@@ -657,8 +616,7 @@ bool ui_tooltip_text_output(const UiTooltipScene& scene, const Theme& theme,
                                         TextOverflow::ellipsis});
 }
 bool ui_tooltip_emoji(const UiTooltipScene& scene, UiRect* square) noexcept {
-    if (!has_emoji(scene) || !ui_tooltip_visible(scene))
-        return false;
+    if (!has_emoji(scene) || !ui_tooltip_visible(scene)) return false;
     *square = emoji_square(scene);
     return true;
 }

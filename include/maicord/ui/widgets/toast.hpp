@@ -66,6 +66,14 @@ struct UiToastEnvironment {
     // false settles each phase at once (hidden or minimized window);
     // reduced motion fades without sliding.
     bool animate, reduced_motion;
+#if defined(MAICORD_TOUCH_SHELL)
+    // A touch screen (`touch`), as Android places a toast: at the foot, centred in the safe area, a margin above
+    // `floor` (the composer's top; zero: none) and above the system bars and the keyboard (`safe`), never under the
+    // status bar. It slides up into place.
+    UiInsets safe;
+    float floor;
+    bool touch;
+#endif
 };
 
 // Copies the text (truncated at a code point). A repeat of the newest toast

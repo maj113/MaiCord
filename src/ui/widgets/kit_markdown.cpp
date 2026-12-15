@@ -10,20 +10,12 @@ constexpr u32 kListFlags = text_style_list | text_style_list_bullet | kTextStyle
 // A list item's text sits kMarkerLeft in plus kLevelStep per level; its marker ends kMarkerRight before the text.
 // Items are kItemGap apart.
 constexpr float kItemGap = 2, kMarkerLeft = 22, kMarkerRight = 6, kLevelStep = 18;
-// Body line height of a size code.
-float line_height(u8 body_size) noexcept {
-    return body_size == text_size_sm ? 20.f : 22.f;
-}
-float body_em(u8 size) noexcept {
-    return size == text_size_sm ? 14.f : 16.f;
-}
-float item_indent(u8 level) noexcept {
-    return kMarkerLeft + kLevelStep * level;
-}
+float line_height(u8 body_size) noexcept { return body_size == text_size_sm ? 20.f : 22.f; }
+float body_em(u8 size) noexcept { return size == text_size_sm ? 14.f : 16.f; }
+float item_indent(u8 level) noexcept { return kMarkerLeft + kLevelStep * level; }
 void ascii_upper(char* text, u32 bytes) noexcept {
     for (u32 i = 0; i < bytes; ++i)
-        if (text[i] >= 'a' && text[i] <= 'z')
-            text[i] = static_cast<char>(text[i] - 32);
+        if (text[i] >= 'a' && text[i] <= 'z') text[i] = static_cast<char>(text[i] - 32);
 }
 // Wrapped height of a part without a measure: per paragraph, from the style of its first byte.
 float estimate_height(u8 body_size, const Utf8View& text, ConstSlice<TextStyleSpan> spans, float width) noexcept {
@@ -31,10 +23,8 @@ float estimate_height(u8 body_size, const Utf8View& text, ConstSlice<TextStyleSp
     float height = 0;
     u32 start = 0, span = 0;
     for (u32 i = 0; i <= text.bytes; ++i) {
-        if (i != text.bytes && text.data[i] != '\n')
-            continue;
-        while (span + 1 < spans.count && spans[span].byte_offset + spans[span].byte_count <= start)
-            ++span;
+        if (i != text.bytes && text.data[i] != '\n') continue;
+        while (span + 1 < spans.count && spans[span].byte_offset + spans[span].byte_count <= start) ++span;
         const float size = text_style_font_size(em, (spans.count ? spans[span].flags : 0u) & ~text_style_subtext);
         const u32 lines = i == start ? 1u
                                      : maximum(1u, ui_settings_text_lines({text.data + start, i - start}, size * 1.04f, width));
@@ -55,8 +45,7 @@ bool add_part(Carving& c, u32 offset, u32 bytes, UiMarkdownMarker marker, u32 le
               u32 marker_bytes) noexcept {
     UiMarkdown& block = *c.block;
     const u32 capacity = block.spans.count / 2;
-    if (block.part_count >= block.parts.count)
-        return false;
+    if (block.part_count >= block.parts.count) return false;
     UiMarkdownPart part{offset, bytes, static_cast<u16>(block.span_count), 0, marker_offset, static_cast<u8>(marker_bytes),
                         static_cast<u8>(level), marker, 0, 0};
     const u32 end = offset + bytes;
@@ -65,16 +54,13 @@ bool add_part(Carving& c, u32 offset, u32 bytes, UiMarkdownMarker marker, u32 le
     for (u32 i = c.cursor; i < c.source_count && c.source[i].byte_offset < end; ++i) {
         const TextStyleSpan& from = c.source[i];
         const u32 low = maximum(from.byte_offset, offset), high = minimum(from.byte_offset + from.byte_count, end);
-        if (high <= low)
-            continue;
-        if (block.span_count >= capacity)
-            return false;
+        if (high <= low) continue;
+        if (block.span_count >= capacity) return false;
         TextStyleSpan& to = block.spans[block.span_count++];
         to = from;
         to.byte_offset = low - offset;
         to.byte_count = high - low;
-        if (marker != UiMarkdownMarker::none)
-            to.flags &= ~kListFlags;
+        if (marker != UiMarkdownMarker::none) to.flags &= ~kListFlags;
     }
     part.span_count = static_cast<u16>(block.span_count - part.span_first);
     block.parts[block.part_count++] = part;
@@ -82,8 +68,7 @@ bool add_part(Carving& c, u32 offset, u32 bytes, UiMarkdownMarker marker, u32 le
 }
 bool spaces(const char* text, u32 count) noexcept {
     for (u32 i = 0; i < count; ++i)
-        if (text[i] != ' ')
-            return false;
+        if (text[i] != ' ') return false;
     return true;
 }
 bool carve(UiMarkdown* block, const TextStyleSpan* source, u32 source_count) noexcept {
@@ -95,8 +80,7 @@ bool carve(UiMarkdown* block, const TextStyleSpan* source, u32 source_count) noe
     bool ok = true;
     for (u32 line = 0; ok && line <= bytes;) {
         u32 end = line;
-        while (end < bytes && text[end] != '\n')
-            ++end;
+        while (end < bytes && text[end] != '\n') ++end;
         UiMarkdownMarker marker = UiMarkdownMarker::none;
         u32 content = 0, marker_offset = 0, marker_bytes = 0, level = 0;
         if (end > line) {
@@ -113,8 +97,7 @@ bool carve(UiMarkdown* block, const TextStyleSpan* source, u32 source_count) noe
                     }
                 } else if (end - line >= indent + 3 && spaces(text + line, indent)) {
                     u32 i = line + indent;
-                    while (i < end && text[i] >= '0' && text[i] <= '9')
-                        ++i;
+                    while (i < end && text[i] >= '0' && text[i] <= '9') ++i;
                     if (i > line + indent && i + 1 < end && text[i] == '.' && text[i + 1] == ' ') {
                         marker = UiMarkdownMarker::number;
                         marker_offset = line + indent;
@@ -126,16 +109,14 @@ bool carve(UiMarkdown* block, const TextStyleSpan* source, u32 source_count) noe
         }
         if (marker != UiMarkdownMarker::none) {
             // The run before the item, the item, and one part left for the rest of the text.
-            if (block->part_count + 3 > block->parts.count)
-                break;
+            if (block->part_count + 3 > block->parts.count) break;
             ok = (run >= line || add_part(c, run, line - 1 - run, UiMarkdownMarker::none, 0, 0, 0)) &&
                  add_part(c, content, end - content, marker, level, marker_offset, marker_bytes);
             run = end + 1;
         }
         line = end + 1;
     }
-    if (ok && run < bytes)
-        ok = add_part(c, run, bytes - run, UiMarkdownMarker::none, 0, 0, 0);
+    if (ok && run < bytes) ok = add_part(c, run, bytes - run, UiMarkdownMarker::none, 0, 0, 0);
     if (!ok) {
         block->part_count = block->span_count = c.cursor = 0;
         ok = add_part(c, 0, bytes, UiMarkdownMarker::none, 0, 0, 0);
@@ -153,16 +134,14 @@ bool ui_markdown_parse(UiMarkdown* block, const Utf8View& source, u8 body_size, 
     }
     u64 signature = hash64_words(kHash64Seed, source.data, source.bytes);
     signature = hash64_mix(signature, body_size);
-    if (block->parsed && block->source_signature == signature)
-        return true;
+    if (block->parsed && block->source_signature == signature) return true;
     block->parsed = false;
     MessageMarkdownOptions parser{};
     parser.text_sizes = true;
     parser.base_size = body_size;
     Slice<TextStyleSpan> parsed{block->spans.data + half, half};
     const auto result = message_markdown_parse(source, block->text, scratch, parsed, parser, {});
-    if (!result.ok())
-        return false;
+    if (!result.ok()) return false;
     block->text_bytes = result.text.bytes;
     for (u32 i = 0; i < result.span_count; ++i) {
         auto& span = parsed[i];
@@ -190,11 +169,9 @@ bool ui_markdown_parse(UiMarkdown* block, const Utf8View& source, u8 body_size, 
 }
 
 float ui_markdown_height(UiMarkdown* block, float width, UiTextMeasureCache* measure) noexcept {
-    if (!block->parsed)
-        return 0;
+    if (!block->parsed) return 0;
     const float bucket = static_cast<float>(static_cast<u32>(width < 1 ? 1.f : width));
-    if (block->measured_width == bucket)
-        return block->height;
+    if (block->measured_width == bucket) return block->height;
     const float line = line_height(block->body_size);
     float top = 0;
     for (u32 i = 0; i < block->part_count; ++i) {
@@ -206,8 +183,7 @@ float ui_markdown_height(UiMarkdown* block, float width, UiTextMeasureCache* mea
             const ConstSlice<TextStyleSpan> spans{block->spans.data + part.span_first, part.span_count};
             const float available = maximum(1.f, bucket - (item ? item_indent(part.level) : 0.f));
             height = ui_kit_styled_text_height(measure, text, spans, available);
-            if (height < 0)
-                height = estimate_height(block->body_size, text, spans, available);
+            if (height < 0) height = estimate_height(block->body_size, text, spans, available);
         }
         part.top = top;
         part.height = height;
@@ -219,9 +195,7 @@ float ui_markdown_height(UiMarkdown* block, float width, UiTextMeasureCache* mea
     return block->height;
 }
 
-u32 ui_markdown_part_count(const UiMarkdown& block) noexcept {
-    return block.parsed ? block.part_count : 0;
-}
+u32 ui_markdown_part_count(const UiMarkdown& block) noexcept { return block.parsed ? block.part_count : 0; }
 
 UiTextCommand ui_markdown_command(UiMarkdown* block, u32 index, bool marker, UiTextMeasureCache* measure,
                                   UiWidgetReference owner, const UiRect& rectangle, const UiRect& clip,
@@ -230,14 +204,12 @@ UiTextCommand ui_markdown_command(UiMarkdown* block, u32 index, bool marker, UiT
     ui_markdown_height(block, ui_rect_width(rectangle), measure);
     const auto& part = block->parts[index];
     const bool item = part.marker != UiMarkdownMarker::none;
-    if (marker ? !item : !part.bytes)
-        return command;
+    if (marker ? !item : !part.bytes) return command;
     const float indent = item ? item_indent(part.level) : 0.f, top = rectangle.top + part.top;
     const UiRect box = marker ? UiRect{rectangle.left + indent - kMarkerLeft, top, rectangle.left + indent - kMarkerRight,
                                        top + line_height(block->body_size)}
                               : UiRect{rectangle.left + indent, top, rectangle.right, top + part.height};
-    if (!ui_rect_intersects(box, clip))
-        return command;
+    if (!ui_rect_intersects(box, clip)) return command;
     command.owner = owner;
     command.rectangle = box;
     command.clip = clip;
@@ -246,8 +218,7 @@ UiTextCommand ui_markdown_command(UiMarkdown* block, u32 index, bool marker, UiT
         // The part's last line sits in the fade band: the lower it is, the fainter (never fully gone).
         const float middle = minimum(top + part.height, rectangle.bottom) - line_height(block->body_size) * .5f,
                     start = rectangle.bottom - fade;
-        if (middle > start)
-            command.color.alpha *= maximum(.2f, 1.f - (middle - start) / fade * .8f);
+        if (middle > start) command.color.alpha *= maximum(.2f, 1.f - (middle - start) / fade * .8f);
     }
     command.wrapping = marker ? TextWrapping::no_wrap : TextWrapping::wrap;
     command.overflow = TextOverflow::clip;
@@ -266,8 +237,7 @@ UiTextCommand ui_markdown_command(UiMarkdown* block, u32 index, bool marker, UiT
 }
 
 UiMarkdown* ui_markdown_bank_block(UiMarkdownBank** slot, u64 owner) noexcept {
-    if (!owner)
-        return nullptr;
+    if (!owner) return nullptr;
     if (!*slot) {
         constexpr usize kBlock = kUiMarkdownSourceMaximum + kUiMarkdownSpanStorage * sizeof(TextStyleSpan) +
                                  kUiMarkdownPartMaximum * sizeof(UiMarkdownPart);
@@ -307,8 +277,7 @@ UiMarkdown* ui_markdown_bank_block(UiMarkdownBank** slot, u64 owner) noexcept {
             pick = i;
             break;
         }
-        if (bank->stamps[i] < bank->stamps[pick])
-            pick = i;
+        if (bank->stamps[i] < bank->stamps[pick]) pick = i;
     }
     if (bank->owners[pick] != owner) {
         bank->owners[pick] = owner;
@@ -318,13 +287,10 @@ UiMarkdown* ui_markdown_bank_block(UiMarkdownBank** slot, u64 owner) noexcept {
     return &bank->blocks[pick];
 }
 
-Slice<u32> ui_markdown_bank_scratch(UiMarkdownBank* bank) noexcept {
-    return bank->scratch;
-}
+Slice<u32> ui_markdown_bank_scratch(UiMarkdownBank* bank) noexcept { return bank->scratch; }
 
 void ui_markdown_bank_release(UiMarkdownBank** slot) noexcept {
-    if (!*slot)
-        return;
+    if (!*slot) return;
     Arena arena = (*slot)->arena;
     *slot = nullptr;
     arena_release(&arena);

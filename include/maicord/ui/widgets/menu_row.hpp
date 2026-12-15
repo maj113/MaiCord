@@ -5,10 +5,7 @@
 namespace maicord {
 struct UiResolvedThemeStyles;
 
-enum class UiMenuIconPlacement : u8 {
-    leading,
-    trailing
-};
+enum class UiMenuIconPlacement : u8 { leading, trailing };
 
 // One optional icon and placement bits. Zero preserves a plain row.
 // Popup descriptors store this in two bytes of their existing padding.
@@ -18,6 +15,10 @@ struct UiMenuRowPresentation {
     u8 trailing_icon : 1;
     // Lines a wrapped secondary line takes beyond its first (popup_scene_fit_content sets them).
     u8 extra_detail_lines : 2;
+#if defined(MAICORD_TOUCH_SHELL)
+    // A touch sheet's filled button (popup_item_sheet_button).
+    u8 sheet_button : 1;
+#endif
 };
 static_assert(sizeof(UiMenuRowPresentation) == 2 && alignof(UiMenuRowPresentation) == 1);
 // The most lines a wrapped secondary line takes; longer text ends in an ellipsis.

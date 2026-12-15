@@ -13,14 +13,10 @@ UiPoint circle_point(u32 phase) noexcept {
                                 {.1950903f, .9807853f}};
     const auto point = quarter[phase % 8];
     switch ((phase % kUiSpinnerPhases) / 8) {
-    case 1:
-        return {-point.y, point.x};
-    case 2:
-        return {-point.x, -point.y};
-    case 3:
-        return {point.y, -point.x};
-    default:
-        return point;
+    case 1: return {-point.y, point.x};
+    case 2: return {-point.x, -point.y};
+    case 3: return {point.y, -point.x};
+    default: return point;
     }
 }
 } // namespace
@@ -28,8 +24,7 @@ u8 ui_spinner_phase(u64 now_ms, bool reduced_motion) noexcept {
     return reduced_motion ? 0 : static_cast<u8>((now_ms / kUiSpinnerStepMs) % kUiSpinnerPhases);
 }
 u64 ui_spinner_next_wake(u64 now_ms, bool visible, bool reduced_motion) noexcept {
-    if (!visible || reduced_motion)
-        return 0;
+    if (!visible || reduced_motion) return 0;
     return now_ms + kUiSpinnerStepMs - now_ms % kUiSpinnerStepMs;
 }
 bool ui_spinner_clock_tick(UiSpinnerClock* clock, u64 now_ms, bool visible, bool reduced_motion) noexcept {
@@ -51,8 +46,7 @@ bool ui_spinner_paint(PaintStream* paint, const UiRect& bounds, const Color& col
                     (style.stroke <= kMaximumPaintCoordinate) & (style.tail_opacity >= 0) & (style.tail_opacity <= 1)))
         return false;
     const float size = minimum(ui_rect_width(bounds), ui_rect_height(bounds));
-    if (size < 4 * style.stroke)
-        return false;
+    if (size < 4 * style.stroke) return false;
     const UiPoint center{(bounds.left + bounds.right) * .5f, (bounds.top + bounds.bottom) * .5f};
     const float radius = (size - style.stroke) * .5f;
     for (u32 i = 0; i < kUiSpinnerSegments; ++i) {

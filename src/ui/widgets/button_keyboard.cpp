@@ -2,9 +2,7 @@
 #include "maicord/core/memory.hpp"
 
 namespace maicord {
-void ui_button_keyboard_cancel(UiButtonKeyboard* state) noexcept {
-    reset_value(&state->pressed);
-}
+void ui_button_keyboard_cancel(UiButtonKeyboard* state) noexcept { reset_value(&state->pressed); }
 
 UiButtonKeyResult ui_button_keyboard_key(UiButtonKeyboard* state, const UiWidgetManager* owner,
     UiButtonKey key, bool down, bool repeated) noexcept {
@@ -26,8 +24,7 @@ UiButtonKeyResult ui_button_keyboard_key(UiButtonKeyboard* state, const UiWidget
             if (!repeated) state->pressed = {owner, target};
             return {target, true, false};
         }
-        return {target, true, pressed.manager == owner && pressed.handle.slot == target.slot &&
-            pressed.handle.generation == target.generation};
+        return {target, true, pressed.manager == owner && ui_widget_handle_equal(pressed.handle, target)};
     }
     if (down && key == UiButtonKey::enter) return {target, true, !repeated};
     return {ui_widget_invalid_handle(), key == UiButtonKey::escape && pressed.manager != nullptr, false};
