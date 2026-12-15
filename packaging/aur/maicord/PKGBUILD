@@ -1,14 +1,17 @@
 # Maintainer: the MaiCord owner <https://github.com/maj113/MaiCord/issues>
 #
-# maicord: MaiCord built from source with Arch's clang, lld and llvm (23.1 today). The project's own builds use LLVM 24 of
-# maj113/llvm-pe; the build tool adds that toolchain's extra code generation options only for that release, so this
-# package builds the same program without them, somewhat bigger. A new LLVM major can still break the build until
+# maicord: MaiCord built from source with Arch's clang, lld and llvm (23.1 today). The project's own builds use Zap, an
+# LLVM 24 fork (github.com/maj113/zap); the build tool adds that toolchain's extra code generation options only for
+# that release, so this package builds the same program without them, somewhat bigger. The build tool itself,
+# zap-build, comes from the pinned Zap release: a static program, so it runs on any glibc. A new LLVM major can still break the build until
 # the project follows, and maicord-bin is the package that keeps working. No shader toolchain is needed: the client's shaders are
 # hand-written GLSL that the build packs with python.
 #
-# Per release: set pkgver; `updpkgsums`, `makepkg --printsrcinfo > .SRCINFO`, push to the AUR repository.
+# Per release: set pkgver, and _zap to the tag of tools/llvm_toolchain.json; `updpkgsums`,
+# `makepkg --printsrcinfo > .SRCINFO`, push to the AUR repository.
 pkgname=maicord
-pkgver=0.8.5
+pkgver=0.9.0
+_zap=zap-2026.12.15
 pkgrel=1
 pkgdesc='A lightweight, native Discord client (unofficial), built from source'
 arch=('x86_64')
@@ -41,13 +44,22 @@ conflicts=('maicord-bin')
 # tables, its own headers): makepkg's compiler flags and stripping do not apply.
 options=('!buildflags' '!strip' '!debug' '!lto')
 
-source=("git+https://github.com/maj113/MaiCord.git#tag=v$pkgver")
-sha256sums=('SKIP')
+source=("git+https://github.com/maj113/MaiCord.git#tag=v$pkgver"
+        "https://github.com/maj113/zap/releases/download/$_zap/zap-x86_64-linux.tar.xz")
+noextract=('zap-x86_64-linux.tar.xz')
+sha256sums=('SKIP'
+            '54f63bda55e3067f28287aa2d062603cbe2c65240c87484bbd0dbe89df5eba38')
+
+prepare() {
+    # The pinned Zap release where tools/build.sh looks for it, so the script fetches nothing
+    mkdir -p "$srcdir/cache/$_zap"
+    tar -xJf zap-x86_64-linux.tar.xz -C "$srcdir/cache/$_zap"
+}
 
 build() {
     cd MaiCord
-    # The build tool (tools/build.sh compiles it) with Arch's LLVM in /usr/bin, so nothing is fetched; its cache and the
-    # build directory are beside the source tree. The client carries the version of the tag (the checkout's git identity).
+    # Arch's LLVM in /usr/bin compiles; the build tool is the Zap release's zap-build from the cache that prepare() filled.
+    # The cache and the build directory are beside the source tree. The client carries the version of the tag (the checkout's git identity).
     MAICORD_LLVM_BIN=/usr/bin MAICORD_TOOLCHAIN_CACHE="$srcdir/cache" MAICORD_LINUX_BUILD="$srcdir/build" sh tools/build.sh
 }
 
