@@ -348,6 +348,35 @@ bool settings_back(bool go) noexcept {
     return g_touch_stack.top == UiTouchPage::section && application_settings_touch_back(go);
 }
 
+// A rightward swipe on such a section is that back, not the stack's pop to the list. Let go as the stack settles on the
+// page below (flung rightward, or past half the width), it goes back in place; else nothing changes. The x where the
+// swipe started is g_settings_swipe_x.
+bool g_settings_swipe;
+float g_settings_swipe_x;
+bool settings_swipe(const UiGestureEvent& event) noexcept {
+    switch (event.kind) {
+    case UiGestureKind::pan_start:
+        g_settings_swipe = event.axis == UiGestureAxis::horizontal && event.dx > 0 && !g_touch_stack.moving &&
+                           settings_back(false);
+        g_settings_swipe_x = event.x - event.dx;
+        return g_settings_swipe;
+    case UiGestureKind::pan: return g_settings_swipe;
+    case UiGestureKind::pan_end:
+        if (!g_settings_swipe) return false;
+        g_settings_swipe = false;
+        if (event.vx > kUiTouchStackFlingVelocity ||
+            (event.vx >= -kUiTouchStackFlingVelocity && event.x - g_settings_swipe_x >= g_touch_stack.width * .5f))
+            settings_back(true);
+        return true;
+    case UiGestureKind::cancel: {
+        const bool held = g_settings_swipe;
+        g_settings_swipe = false;
+        return held;
+    }
+    default: return false;
+    }
+}
+
 // A form over the pages (a colour picker, a name, a confirmation) or the profile editor's dialog (the image editor, a
 // picker) takes every gesture, and none reaches the pages, the stack or the lists under it: a tap is its click, a pan
 // from what it drags (a colour square or hue bar, the picture or its zoom slider) drags as the mouse does (pointer
@@ -870,6 +899,10 @@ void application_touch_shell_gesture(const UiGestureEvent& raw, u64 now_us) noex
             press_hold(tile, kSheetTilePressed, now_us);
         else if (bar && !application_touch_messages_sheet() && ui_rect_contains(bar->rectangle, event.x, event.y))
             press_hold(bar->rectangle, kYouBarPressed, now_us);
+    }
+    if (settings_swipe(event)) {
+        application_request_frame();
+        return;
     }
     const UiTouchShellAction action = touch_stack_gesture(&g_touch_stack, g_app.shell_scene, event, now_us);
     const ChatStateStore* state = g_app.account_ui ? &g_app.account_ui->chat_state : nullptr;

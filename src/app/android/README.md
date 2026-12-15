@@ -290,7 +290,7 @@ Theme page in the section's place (`kTouchCustomizeTheme`, `application_theme_pa
 desktop's theme editor: the base (Dark or Light), the colours (a tap opens the colour picker on one, Add makes
 another, up to five), the gradient's angle and intensity, the background effect and its speed, strength and density,
 and Surprise me, Remove color and Reset. Each change applies at once, as the editor's do, a slider's drag included
-from its first move; back returns to Appearance.
+from its first move. Back and a rightward swipe return to Appearance (`settings_swipe`), not to the list.
 Avatar and Profile Banner open the documents picker. The editor reads the chosen file through its upload source, as
 the composer's attachments do (Android gives no path), and opens Edit Image on it.
 The profile editor's dialogs (Edit Image, Change Avatar Decoration, Change Profile Effect, Change Nameplate) are pages
