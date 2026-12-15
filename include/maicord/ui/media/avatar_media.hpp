@@ -45,19 +45,16 @@ inline void default_avatar_path(u32 index, char (&path)[kDefaultAvatarPathBytes]
     static constexpr char tail[] = ".png";
     u32 at = 0;
     for (char byte : head)
-        if (byte)
-            path[at++] = byte;
+        if (byte) path[at++] = byte;
     path[at++] = static_cast<char>('0' + index);
     for (char byte : tail)
-        if (byte)
-            path[at++] = byte;
+        if (byte) path[at++] = byte;
 }
 
 // The key a user's avatar draws under: a valid hash's own, the default avatar's when there is none, and an
 // empty key (the native placeholder) for a malformed hash. user_id must be non-zero.
 __forceinline MediaAssetKey user_avatar_key(u64 user_id, const Utf8View& hash) noexcept {
-    if (!hash.bytes)
-        return default_avatar_key(default_avatar_index(user_id));
+    if (!hash.bytes) return default_avatar_key(default_avatar_index(user_id));
     const u32 variant = user_avatar_variant(hash);
     return variant ? media_asset_user_avatar(user_id, variant, asset_hash_animated(hash)) : MediaAssetKey{};
 }
@@ -72,8 +69,7 @@ __forceinline bool avatar_media_key(u64 user_id, const Utf8View& hash, MediaAsse
 __forceinline bool avatar_media_place(u64 user_id, const Utf8View& hash, const UiRect& rectangle, const UiRect& clip,
                                       AvatarMedia* out) noexcept {
     MediaAssetKey key;
-    if (!user_id || !avatar_media_key(user_id, hash, &key))
-        return false;
+    if (!user_id || !avatar_media_key(user_id, hash, &key)) return false;
     *out = {key, hash, rectangle, clip};
     return true;
 }
@@ -83,8 +79,7 @@ template <class Resolve>
 inline bool avatar_media_current(u32 first, u32 end, MediaAssetKey key, Resolve resolve) noexcept {
     for (u32 slot = first; slot < end; ++slot) {
         AvatarMedia media;
-        if (resolve(slot, &media) && media_asset_key_equal(media.key, key))
-            return true;
+        if (resolve(slot, &media) && media_asset_key_equal(media.key, key)) return true;
     }
     return false;
 }

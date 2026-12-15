@@ -28,11 +28,16 @@ __forceinline void track_segments(UiSettingsScene* scene, bool keep) noexcept {
     u64 ids[kUiSettingsSegmentMemory];
     u8 choices[kUiSettingsSegmentMemory];
     u32 count = 0;
-    if (!keep)
-        segment.control_id = 0;
+    if (!keep) segment.control_id = 0;
     for (u32 i = 0; i < controls.count && count < kUiSettingsSegmentMemory; ++i) {
         const auto& c = controls[i];
+#if defined(MAICORD_TOUCH_SHELL)
+        // A touch page's radio rows fade between their options as its segments slide.
+        if ((c.kind != UiSettingsControlKind::segments && !(scene->touch && c.kind == UiSettingsControlKind::radio)) ||
+            has_flag(scene->content, i, ui_settings_presentation_tristate))
+#else
         if (c.kind != UiSettingsControlKind::segments || has_flag(scene->content, i, ui_settings_presentation_tristate))
+#endif
             continue;
         const u8 choice = c.selected_choice < minimum<u32>(c.choices.count, kSegmentNone)
                               ? static_cast<u8>(c.selected_choice)
@@ -54,6 +59,36 @@ __forceinline void track_segments(UiSettingsScene* scene, bool keep) noexcept {
     copy_bytes(segment.memory_choices, choices, count);
     segment.memory_count = static_cast<u8>(count);
 }
+#if defined(MAICORD_TOUCH_SHELL)
+// A toggle animation the scene started itself: its clock starts at the next tick.
+constexpr u64 kToggleFromNextTick = ~0ull;
+// A touch page's switch that changed since the last projection flips (touch_switch.hpp: no switch changes without its
+// motion) unless the host already flips it. A new page, or another set of switches, starts from what it shows.
+__forceinline void track_toggles(UiSettingsScene* scene, bool keep) noexcept {
+    const auto& controls = scene->content.controls;
+    u64 on = 0, ids = 0;
+    for (u32 i = 0, n = 0; i < controls.count; ++i)
+        if (controls[i].kind == UiSettingsControlKind::toggle) {
+            ids = (ids ^ controls[i].id) * 0x100000001B3ull;
+            on |= n < 64 && controls[i].checked ? 1ull << n : 0;
+            ++n;
+        }
+    const u64 changed = keep && ids == scene->toggle_ids ? on ^ scene->toggle_on : 0;
+    scene->toggle_on = on;
+    scene->toggle_ids = ids;
+    if (!changed) return;
+    const u32 first = static_cast<u32>(__builtin_ctzll(changed));
+    auto& animation = scene->animation;
+    for (u32 i = 0, n = 0; i < controls.count; ++i) {
+        if (controls[i].kind != UiSettingsControlKind::toggle || n++ != first) continue;
+        if (!animation.started_ms || animation.control_id != controls[i].id || animation.checked != controls[i].checked) {
+            animation = {controls[i].id, kToggleFromNextTick, controls[i].checked};
+            ++scene->motion_revision;
+        }
+        return;
+    }
+}
+#endif
 __forceinline bool option_kind(UiSettingsControlKind kind) noexcept {
     return kind == UiSettingsControlKind::segments || kind == UiSettingsControlKind::swatches ||
            kind == UiSettingsControlKind::tabs || kind == UiSettingsControlKind::buttons ||
@@ -63,10 +98,8 @@ __forceinline bool option_kind(UiSettingsControlKind kind) noexcept {
 __forceinline u32 list_part(const UiSettingsLayoutTokens& t, const UiSettingsPageContent& content, u32 index, const UiRect& row, float x,
               float y) noexcept {
     const auto* item = list_item(content, index);
-    if (!item || !ui_rect_contains(row, x, y))
-        return ~0u;
-    if (item->style != UiSettingsListStyle::row)
-        return ui_settings_list_row;
+    if (!item || !ui_rect_contains(row, x, y)) return ~0u;
+    if (item->style != UiSettingsListStyle::row) return ui_settings_list_row;
     const auto parts = list_parts(t, content, index, row);
     for (u32 i = 0; i < kUiSettingsListActions; ++i)
         if (item->actions[i] != UiIcon::count && ui_rect_contains(parts.actions[i], x, y))
@@ -77,6 +110,45 @@ __forceinline u32 list_part(const UiSettingsLayoutTokens& t, const UiSettingsPag
         return ui_settings_list_count;
     return ui_settings_list_row;
 }
+#if defined(MAICORD_TOUCH_SHELL)
+// The pages' header, as Discord's stack header (kUiTouchSheetHeader): its back button a touch target square after a
+// 4-DIP padding, the title after it.
+constexpr float kStackHeader = kUiTouchSheetHeader, kStackBack = 48, kStackBackInset = 4;
+// The touch shell's settings pages (UiSettingsScene::stack_width): a compact modal whose sidebar (the list of
+// sections under its header and the search field) and panel (the section) each fill a page. A query's results take
+// the list's page under the field. The close button is the section's back button, in its header band, and the
+// section's rows start 16 under the band.
+UiSettingsModalLayout stack_layout(const UiSettingsLayoutTokens& tokens, const UiRect& viewport,
+                                   const UiSettingsScene& scene) noexcept {
+    const auto& m = tokens.metric;
+    const float width = scene.stack_width;
+    UiSettingsModalLayout l{};
+    l.compact = true;
+    l.modal = viewport;
+    const float top = viewport.top + scene.stack_top,
+                bottom = maximum(top + 1, viewport.bottom - scene.stack_bottom);
+    // The list page's header (ui_settings_scene_stack_header) above the search field.
+    l.sidebar = {viewport.left + scene.stack_list, minimum(top + kStackHeader, bottom),
+                 viewport.left + scene.stack_list + width, bottom};
+    l.panel = {viewport.left + scene.stack_section, top, viewport.left + scene.stack_section + width, bottom};
+    // The section's back button; beside (a tablet's width) the list shows next to the section, so the button is
+    // neither drawn nor built (its place still lays out the header band).
+    const float back_top = l.panel.top + (kStackHeader - kStackBack) * .5f;
+    l.close = {l.panel.left + kStackBackInset, back_top, l.panel.left + kStackBackInset + kStackBack,
+               back_top + kStackBack};
+    if (scene.search.view.text.bytes) {
+        l.panel = {l.sidebar.left,
+                   minimum(l.sidebar.bottom, l.sidebar.top + m.sidebar_top + m.search_height + m.sidebar_padding),
+                   l.sidebar.right, l.sidebar.bottom};
+        l.sidebar.bottom = l.panel.top;
+    }
+    const float left = l.panel.left + m.panel_padding_x * .5f;
+    l.column = {left,
+                l.panel.top + (scene.search.view.text.bytes ? m.sidebar_padding : kStackHeader + kUiTouchCardMargin),
+                maximum(left + 1, l.panel.right - m.panel_padding_x * .5f), l.panel.bottom};
+    return l;
+}
+#endif
 } // namespace
 
 UiSettingsModalLayout ui_settings_modal_layout(const UiSettingsLayoutTokens& tokens, const UiRect& viewport,
@@ -157,11 +229,9 @@ UiSettingsModalLayout ui_settings_modal_layout(const UiSettingsLayoutTokens& tok
 }
 
 void ui_settings_dialog_fit(UiSettingsModalLayout* layout, const UiRect& viewport, float content_height) noexcept {
-    if (layout->compact || !(content_height > 0))
-        return;
+    if (layout->compact || !(content_height > 0)) return;
     const float spare = ui_rect_height(layout->modal) - content_height;
-    if (spare <= 0)
-        return;
+    if (spare <= 0) return;
     // Centre within the viewport, inside the insets of the full-height dialog.
     const float centred = viewport.top + (ui_rect_height(viewport) - content_height) * .5f;
     const float top = minimum(layout->modal.top + spare, maximum(layout->modal.top, centred));
@@ -178,27 +248,50 @@ void ui_settings_dialog_fit(UiSettingsModalLayout* layout, const UiRect& viewpor
 }
 
 bool ui_settings_scene_bind_theme_styles(UiSettingsScene* scene, const UiResolvedThemeStyles* styles) noexcept {
-    const u32 revision = styles && styles->ready ? styles->geometry_revision : 0;
-    if (scene->theme_styles == styles && scene->theme_geometry_revision == revision)
-        return false;
-    scene->theme_styles = styles;
-    scene->theme_geometry_revision = revision;
+    if (!ui_theme_styles_bind(&scene->theme_styles, &scene->theme_geometry_revision, styles)) return false;
     scene->layout_signature = 0;
     return true;
 }
 
 bool ui_settings_scene_set_presentation(UiSettingsScene* scene, UiSettingsPresentation presentation) noexcept {
-    if (scene->presentation == presentation)
-        return false;
+    if (scene->presentation == presentation) return false;
     scene->presentation = presentation;
     scene->layout_signature = 0;
     return true;
 }
+#if defined(MAICORD_TOUCH_SHELL)
+bool ui_settings_scene_set_stack(UiSettingsScene* scene, float width, float list, float section, float top,
+                                 float bottom, bool beside) noexcept {
+    if (!(width >= 0) || !ui_coordinate_valid(list) || !ui_coordinate_valid(section) || !(top >= 0) ||
+        !(bottom >= 0) || !ui_coordinate_valid(top) || !ui_coordinate_valid(bottom) ||
+        (scene->stack_width == width && scene->stack_list == list && scene->stack_section == section &&
+         scene->stack_top == top && scene->stack_bottom == bottom && scene->stack_beside == beside))
+        return false;
+    scene->stack_width = width;
+    scene->stack_list = list;
+    scene->stack_section = section;
+    scene->stack_top = top;
+    scene->stack_bottom = bottom;
+    scene->stack_beside = beside;
+    scene->layout_signature = 0;
+    return true;
+}
+UiRect ui_settings_scene_stack_header(const UiSettingsScene& scene) noexcept {
+    const UiRect& s = scene.layout.sidebar;
+    return scene.stack_width > 0 ? UiRect{s.left, s.top - kStackHeader, s.right, s.top} : UiRect{};
+}
+UiRect ui_settings_scene_stack_back(const UiSettingsScene& scene) noexcept {
+    const UiRect h = ui_settings_scene_stack_header(scene);
+    const float top = h.top + (kStackHeader - kStackBack) * .5f;
+    return ui_rect_has_area(h) ? UiRect{h.left + kStackBackInset, top, h.left + kStackBackInset + kStackBack,
+                                        top + kStackBack}
+                               : UiRect{};
+}
+#endif
 
 bool ui_settings_scene_bind_navigation(UiSettingsScene* scene, ConstSlice<UiSettingsNavEntry> navigation,
                                        u32 revision) noexcept {
-    if (!valid_navigation(navigation))
-        return false;
+    if (!valid_navigation(navigation)) return false;
     if (scene->navigation.data == navigation.data && scene->navigation.count == navigation.count &&
         scene->navigation_revision == revision)
         return false;
@@ -226,8 +319,7 @@ bool ui_settings_scene_set_search(UiSettingsScene* scene, const UiSettingsEditor
         return false;
     const bool clear_changed = (a.view.text.bytes != 0) != (search.view.text.bytes != 0);
     scene->search = search;
-    if (clear_changed && scene->active)
-        synchronize_input(*scene);
+    if (clear_changed && scene->active) synchronize_input(*scene);
     ++scene->revision;
     return true;
 }
@@ -237,8 +329,7 @@ bool ui_settings_scene_search_geometry(const UiSettingsScene& scene, UiSettingsC
     const auto* node = current(scene) && scene.search_field.generation
                            ? ui_widget_manager_layout_node(scene.widgets, scene.search_field)
                            : nullptr;
-    if (!node)
-        return false;
+    if (!node) return false;
     const UiSettingsTarget target{UiSettingsTargetKind::search, {}, 0};
     *output = {target,
                {&scene.widgets, scene.search_field},
@@ -252,10 +343,8 @@ bool ui_settings_scene_search_geometry(const UiSettingsScene& scene, UiSettingsC
 }
 
 bool ui_settings_scene_set_flash(UiSettingsScene* scene, u64 control_id, float strength) noexcept {
-    if (!strength)
-        control_id = 0;
-    if (scene->flash_control == control_id && scene->flash == strength)
-        return false;
+    if (!strength) control_id = 0;
+    if (scene->flash_control == control_id && scene->flash == strength) return false;
     scene->flash_control = control_id;
     scene->flash = strength;
     ++scene->motion_revision;
@@ -264,10 +353,8 @@ bool ui_settings_scene_set_flash(UiSettingsScene* scene, u64 control_id, float s
 
 bool ui_settings_scene_animate_toggle(UiSettingsScene* scene, const UiSettingsTarget& target, bool checked,
                                       u64 now_ms) noexcept {
-    if (target.kind != UiSettingsTargetKind::control || !now_ms)
-        return false;
-    if (!ui_page_key_equal(target.page, scene->selected_page))
-        return false;
+    if (target.kind != UiSettingsTargetKind::control || !now_ms) return false;
+    if (!ui_page_key_equal(target.page, scene->selected_page)) return false;
     scene->animation = {target.control_id, now_ms, checked};
     scene->clock_ms = now_ms;
     ++scene->motion_revision;
@@ -279,11 +366,14 @@ bool ui_settings_scene_tick(UiSettingsScene* scene, u64 now_ms, bool reduced_mot
     bool animating = false;
     const auto& timing = ui_theme_settings(scene->theme_styles);
     const u32 duration = reduced_motion ? timing.switch_reduced_ms : timing.switch_ms;
+#if defined(MAICORD_TOUCH_SHELL)
+    if (scene->animation.started_ms == kToggleFromNextTick)
+        scene->animation.started_ms = now_ms ? now_ms : 1;
+#endif
     if (scene->animation.started_ms) {
         if (now_ms >= scene->animation.started_ms + duration + kUiTransitionFrameMs)
             reset_value(&scene->animation);
-        else
-            animating = true;
+        else animating = true;
     }
     if (scene->clock_ms != now_ms && (animating || scene->clock_ms)) {
         scene->clock_ms = animating ? now_ms : 0;
@@ -294,16 +384,20 @@ bool ui_settings_scene_tick(UiSettingsScene* scene, u64 now_ms, bool reduced_mot
     // others only repaint.
     if (auto& segment = scene->segment; segment.control_id) {
         const float before = segment.transition.value;
+#if defined(MAICORD_TOUCH_SHELL)
+        const bool moved = ui_motion_transition_tick(&segment.transition, kSegmentScope, 1.f, now_ms,
+                                                     scene->touch ? kUiTouchSelectionMotion : kSegmentMotion,
+                                                     reduced_motion);
+#else
         const bool moved = ui_motion_transition_tick(&segment.transition, kSegmentScope, 1.f, now_ms, kSegmentMotion,
                                                      reduced_motion);
+#endif
         const bool settled = !segment.transition.active;
-        if (settled)
-            segment.control_id = 0;
+        if (settled) segment.control_id = 0;
         if (settled || (before < .5f && segment.transition.value >= .5f)) {
             ++scene->revision;
             ++scene->motion_revision;
-        } else if (moved)
-            ++scene->motion_revision;
+        } else if (moved) ++scene->motion_revision;
     }
     // Button plates ease to and from their hover fill (paint only).
     if (ui_motion_hover_tick(&scene->hover_motion, hover_motion_id(scene->widgets.hovered), now_ms, kUiMotionHover,
@@ -326,8 +420,7 @@ bool ui_settings_scene_update(UiSettingsScene* scene, UiPageRegistry* registry, 
         ui_rect_height(viewport) < 200 || ui_rect_height(viewport) > 8192 || registry->count > 16384)
         return false;
     const auto* page = ui_page_registry_selected(*registry);
-    if (page && !page->context)
-        return false;
+    if (page && !page->context) return false;
     // The selected page's content (borrowed), or the placeholder of a registry with none selected.
     static constexpr UiSettingsPageContent none{utf8_literal("Settings"), {}, {}, 0};
     const auto& content = page ? *static_cast<const UiSettingsPageContent*>(page->context) : none;
@@ -338,22 +431,29 @@ bool ui_settings_scene_update(UiSettingsScene* scene, UiPageRegistry* registry, 
         ui_rect_equal(scene->viewport, viewport) &&
         scene->projected_theme_geometry_revision == scene->theme_geometry_revision &&
         scene->projected_navigation_revision == scene->navigation_revision && scene->layout_signature;
-    if (unchanged)
-        return true;
-    if (!valid_content(content))
-        return false;
+    if (unchanged) return true;
+    if (!valid_content(content)) return false;
     // A theme's form metrics replace the page's own style.
     UiSettingsStyle style = content.style && !(scene->theme_styles && scene->theme_styles->ready)
                                 ? *content.style
                                 : ui_theme_settings_style(scene->theme_styles);
     const bool changed_page = scene->registry != registry || !ui_page_key_equal(selected, scene->selected_page);
-    // Validate once before touching retained state, then reuse the same geometry.
     const SceneTokens tokens(*scene);
+#if defined(MAICORD_TOUCH_SHELL)
+    // An Android build lays every scene out as the touch shell's pages: one its host left without them shows its list
+    // and its section beside each other across the viewport.
+    if constexpr (kUiTouchShell)
+        if (!(scene->stack_width > 0))
+            ui_settings_scene_set_stack(scene, ui_rect_width(viewport) * .5f, 0, ui_rect_width(viewport) * .5f, 0, 0,
+                                        true);
+    const auto layout = stacked(*scene) ? stack_layout(tokens, viewport, *scene)
+                                        : ui_settings_modal_layout(tokens, viewport, scene->presentation, content.wide);
+#else
     const auto layout = ui_settings_modal_layout(tokens, viewport, scene->presentation, content.wide);
+#endif
     const float width = maximum(1.f, ui_rect_width(layout.column));
     // Markdown blocks live only while their page is shown.
-    if (changed_page)
-        ui_markdown_bank_release(&scene->markdown);
+    if (changed_page) ui_markdown_bank_release(&scene->markdown);
     // A layout that stays (the same signature) builds nothing, and only a dialog's fit reads its rows' height.
     const u64 signature = layout_signature(*scene, content, style, viewport, selected, registry->revision, width);
     const bool retain_layout = scene->active && scene->registry == registry && scene->layout_signature == signature &&
@@ -363,8 +463,7 @@ bool ui_settings_scene_update(UiSettingsScene* scene, UiPageRegistry* registry, 
     float rows = 0;
     for (u32 i = 0; (!retain_layout || dialog) && i < content.controls.count; ++i) {
         rows += row_layout(tokens, style, content, i, 0, 0, width, context).height;
-        if (rows > kMaximumUiCoordinate - 8192)
-            return false;
+        if (rows > kMaximumUiCoordinate - 8192) return false;
     }
     scene->registry = registry;
     copy_value(&scene->content, content);
@@ -372,18 +471,20 @@ bool ui_settings_scene_update(UiSettingsScene* scene, UiPageRegistry* registry, 
     scene->footer = content.footer ? *content.footer : UiSettingsFooter{};
     scene->viewport = viewport;
     scene->layout = layout;
+#if defined(MAICORD_TOUCH_SHELL)
+    // (A touch page fills its pane: no fit, which an Android build then leaves out.)
+    if (dialog && !stacked(*scene)) {
+#else
     if (dialog) {
-        // Fit the dialog to its title, rows and footer band.
+#endif
         const auto f = frame(*scene, tokens.metric);
         ui_settings_dialog_fit(&scene->layout, viewport,
                                f.body.top - scene->layout.modal.top + rows + kUiSettingsDialogBodyEnd +
                                    (scene->footer.visible ? dialog_footer_height(tokens.metric)
                                                           : kUiSettingsDialogPadding));
     }
-    if (!scene->active || changed_page)
-        ++scene->page_generation;
-    if (!scene->active)
-        ++scene->opens;
+    if (!scene->active || changed_page) ++scene->page_generation;
+    if (!scene->active) ++scene->opens;
     scene->registry_revision = registry->revision;
     scene->content_revision = content.revision;
     scene->projected_theme_geometry_revision = scene->theme_geometry_revision;
@@ -391,6 +492,9 @@ bool ui_settings_scene_update(UiSettingsScene* scene, UiPageRegistry* registry, 
     scene->layout_signature = signature;
     scene->selected_page = selected;
     track_segments(scene, scene->active && !changed_page);
+#if defined(MAICORD_TOUCH_SHELL)
+    track_toggles(scene, scene->active && !changed_page);
+#endif
     if (changed_page) {
         scene->content_offset = 0;
         scene->flash_control = 0;
@@ -403,8 +507,7 @@ bool ui_settings_scene_update(UiSettingsScene* scene, UiPageRegistry* registry, 
     if (retain_layout) {
         synchronize_input(*scene);
         ++scene->revision;
-        if (reveal)
-            ui_settings_scene_reveal(scene, entry);
+        if (reveal) ui_settings_scene_reveal(scene, entry);
         return true;
     }
     if (!build(scene)) {
@@ -412,8 +515,7 @@ bool ui_settings_scene_update(UiSettingsScene* scene, UiPageRegistry* registry, 
         return false;
     }
     scene->active = true;
-    if (reveal)
-        ui_settings_scene_reveal(scene, entry);
+    if (reveal) ui_settings_scene_reveal(scene, entry);
     return true;
 }
 void ui_settings_scene_release(UiSettingsScene* scene) noexcept {
@@ -432,29 +534,28 @@ void ui_settings_scene_release(UiSettingsScene* scene) noexcept {
     scene->measure = measure;
 }
 bool ui_settings_scene_bind_measure(UiSettingsScene* scene, UiTextMeasureCache* measure) noexcept {
-    if (scene->measure == measure)
-        return false;
+    if (scene->measure == measure) return false;
     scene->measure = measure;
     scene->layout_signature = 0;
     return true;
 }
 bool ui_settings_scene_host_rect(const UiSettingsScene& scene, UiRect* page, UiRect* clip) noexcept {
-    if (!current(scene) || !scene.content.host)
-        return false;
+    if (!current(scene) || !scene.content.host) return false;
     const auto* node = ui_widget_manager_layout_node(scene.widgets, scene.body);
-    if (!node)
-        return false;
+    if (!node) return false;
     // The page starts at the body's content edge; the clip keeps the body's focus ring gutter past it.
     *page = {scene.layout.column.left, node->content_rectangle.top, scene.layout.column.right, node->rectangle.bottom};
     *clip = ui_rect_overlap(node->rectangle, node->clip_rectangle);
     return true;
 }
 UiSettingsTarget ui_settings_scene_hit_test(const UiSettingsScene& scene, float x, float y) noexcept {
-    if (!current(scene))
-        return {};
+    if (!current(scene)) return {};
+#if defined(MAICORD_TOUCH_SHELL)
+    if (ui_rect_contains(ui_settings_scene_stack_back(scene), x, y))
+        return {UiSettingsTargetKind::close, {}, 0};
+#endif
     const auto handle = ui_widget_manager_hit_test(scene.widgets, x, y);
-    if (!handle.generation)
-        return {};
+    if (!handle.generation) return {};
     const auto target = entries(scene)[handle.slot].target;
     if (target.kind == UiSettingsTargetKind::search && scene.search.view.text.bytes) {
         const auto* node = ui_widget_manager_layout_node(scene.widgets, handle);
@@ -470,18 +571,15 @@ UiSettingsFocusZone ui_settings_scene_focus_zone(const UiSettingsScene& scene) n
     return current(scene) ? zone_of(scene.focus) : UiSettingsFocusZone::none;
 }
 bool ui_settings_scene_reveal(UiSettingsScene* scene, const UiSettingsTarget& target) noexcept {
-    if (!current(*scene))
-        return false;
+    if (!current(*scene)) return false;
     const SceneTokens t(*scene);
     const auto& m = t.metric;
     if (target.kind == UiSettingsTargetKind::page || target.kind == UiSettingsTargetKind::action) {
         float height = 0;
         const float top = nav_offset_of(*scene, m, target, &height);
         // Pinned pages stand in the foot and are always in view.
-        if (top == -2)
-            return true;
-        if (top < 0)
-            return false;
+        if (top == -2) return true;
+        if (top < 0) return false;
         const float previous = scene->sidebar_offset;
         reveal_range(scene, true, top, top + height, m);
         return apply_scroll(scene, true, previous);
@@ -494,27 +592,21 @@ bool ui_settings_scene_reveal(UiSettingsScene* scene, const UiSettingsTarget& ta
     return apply_scroll(scene, false, previous);
 }
 bool ui_settings_scene_focus(UiSettingsScene* scene, UiSettingsTarget target) noexcept {
-    if (!current(*scene) || !target_exists(*scene, target))
-        return false;
-    if (target.kind == UiSettingsTargetKind::search_clear)
-        target = {UiSettingsTargetKind::search, {}, 0};
-    if (!ui_settings_scene_reveal(scene, target))
-        return false;
+    if (!current(*scene) || !target_exists(*scene, target)) return false;
+    if (target.kind == UiSettingsTargetKind::search_clear) target = {UiSettingsTargetKind::search, {}, 0};
+    if (!ui_settings_scene_reveal(scene, target)) return false;
     const auto handle = target_handle(*scene, target);
-    if (handle.generation && !ui_widget_manager_focus(&scene->widgets, handle))
-        return false;
+    if (handle.generation && !ui_widget_manager_focus(&scene->widgets, handle)) return false;
     if (!ui_settings_target_equal(scene->focus, target)) {
         scene->focus = target;
         ++scene->revision;
     }
     find_control(*scene, target, &scene->focus_row);
-    if (!handle.generation)
-        return build(scene, true);
+    if (!handle.generation) return build(scene, true);
     return true;
 }
 bool ui_settings_scene_move_focus(UiSettingsScene* scene, bool reverse) noexcept {
-    if (!current(*scene))
-        return false;
+    if (!current(*scene)) return false;
     // Walks the (first 256) focusable targets in order; the second walk picks the one to move to.
     u32 count = 0, position = ~0u, ahead = ~0u;
     u32 parked_row = 0;
@@ -524,10 +616,8 @@ bool ui_settings_scene_move_focus(UiSettingsScene* scene, bool reverse) noexcept
         for (const auto zone : kFocusZones)
             visit_targets(*scene, zone, [&](UiSettingsTarget target) noexcept {
                 if (count < 256 && target_exists(*scene, target)) {
-                    if (picked && count == pick)
-                        *picked = target;
-                    if (ui_settings_target_equal(target, scene->focus))
-                        position = count;
+                    if (picked && count == pick) *picked = target;
+                    if (ui_settings_target_equal(target, scene->focus)) position = count;
                     // A parked focus continues from its slot: `ahead` is the first target past it.
                     if (parked && ahead == ~0u && after_parked_focus(*scene, target, parked_row))
                         ahead = count;
@@ -537,37 +627,31 @@ bool ui_settings_scene_move_focus(UiSettingsScene* scene, bool reverse) noexcept
             });
     };
     walk(0, nullptr);
-    if (!count)
-        return false;
+    if (!count) return false;
     u32 next = position == ~0u ? (reverse ? count - 1 : 0)
                : reverse       ? (position ? position - 1 : count - 1)
                                : (position + 1 == count ? 0 : position + 1);
-    if (parked && ahead != ~0u)
-        next = reverse ? (ahead ? ahead - 1 : count - 1) : ahead;
+    if (parked && ahead != ~0u) next = reverse ? (ahead ? ahead - 1 : count - 1) : ahead;
     UiSettingsTarget chosen{};
     walk(next, &chosen);
     return ui_settings_scene_focus(scene, chosen);
 }
 bool ui_settings_scene_move_zone(UiSettingsScene* scene, bool reverse) noexcept {
-    if (!current(*scene))
-        return false;
+    if (!current(*scene)) return false;
     const auto zone = zone_of(scene->focus);
     u32 position = 0;
     for (u32 i = 0; i < 4; ++i)
-        if (kFocusZones[i] == zone)
-            position = i;
+        if (kFocusZones[i] == zone) position = i;
     for (u32 step = 1; step <= 4; ++step) {
         const auto candidate = kFocusZones[reverse ? (position + 4 - step) % 4 : (position + step) % 4];
         UiSettingsTarget chosen{};
         if (candidate == UiSettingsFocusZone::sidebar) {
             const UiSettingsTarget selected{UiSettingsTargetKind::page, scene->selected_page, 0};
-            if (target_exists(*scene, selected))
-                chosen = selected;
+            if (target_exists(*scene, selected)) chosen = selected;
         }
         if (chosen.kind == UiSettingsTargetKind::none)
             visit_targets(*scene, candidate, [&](UiSettingsTarget target) noexcept {
-                if (!target_exists(*scene, target))
-                    return false;
+                if (!target_exists(*scene, target)) return false;
                 // The panel resumes at the first row still in view.
                 if (candidate == UiSettingsFocusZone::panel && target.kind == UiSettingsTargetKind::control) {
                     u32 row = 0;
@@ -577,24 +661,20 @@ bool ui_settings_scene_move_zone(UiSettingsScene* scene, bool reverse) noexcept 
                 chosen = target;
                 return true;
             });
-        if (chosen.kind != UiSettingsTargetKind::none)
-            return ui_settings_scene_focus(scene, chosen);
+        if (chosen.kind != UiSettingsTargetKind::none) return ui_settings_scene_focus(scene, chosen);
     }
     return false;
 }
 bool ui_settings_scene_move_within(UiSettingsScene* scene, bool reverse) noexcept {
-    if (!current(*scene))
-        return false;
+    if (!current(*scene)) return false;
     const auto zone = zone_of(scene->focus);
-    if (zone != UiSettingsFocusZone::sidebar && zone != UiSettingsFocusZone::panel)
-        return false;
+    if (zone != UiSettingsFocusZone::sidebar && zone != UiSettingsFocusZone::panel) return false;
     UiSettingsTarget previous{}, chosen{};
     bool found = false;
     u32 parked_row = 0;
     const bool parked = focus_parked(*scene, &parked_row);
     visit_targets(*scene, zone, [&](UiSettingsTarget target) noexcept {
-        if (!target_exists(*scene, target))
-            return false;
+        if (!target_exists(*scene, target)) return false;
         if (found) {
             if (!reverse) {
                 chosen = target;
@@ -619,19 +699,16 @@ bool ui_settings_scene_move_within(UiSettingsScene* scene, bool reverse) noexcep
         previous = target;
         return false;
     });
-    if (parked && !found && reverse)
-        chosen = previous;
+    if (parked && !found && reverse) chosen = previous;
     return chosen.kind != UiSettingsTargetKind::none && ui_settings_scene_focus(scene, chosen);
 }
 void ui_settings_scene_set_focus_visible(UiSettingsScene* scene, bool visible) noexcept {
-    if (scene->focus_visible == visible)
-        return;
+    if (scene->focus_visible == visible) return;
     scene->focus_visible = visible;
     ++scene->revision;
 }
 bool ui_settings_scene_scroll(UiSettingsScene* scene, bool sidebar, float delta) noexcept {
-    if (!current(*scene) || !ui_coordinate_valid(delta))
-        return false;
+    if (!current(*scene) || !ui_coordinate_valid(delta)) return false;
     const SceneTokens t(*scene);
     auto& offset = sidebar ? scene->sidebar_offset : scene->content_offset;
     const float previous = offset;
@@ -639,32 +716,26 @@ bool ui_settings_scene_scroll(UiSettingsScene* scene, bool sidebar, float delta)
     return apply_scroll(scene, sidebar, previous);
 }
 bool ui_settings_scene_scroll_viewport(const UiSettingsScene& scene, bool sidebar, UiRect* viewport) noexcept {
-    if (!current(scene))
-        return false;
+    if (!current(scene)) return false;
     const auto* node = ui_widget_manager_layout_node(scene.widgets, sidebar ? scene.sidebar : scene.body);
-    if (!node)
-        return false;
+    if (!node) return false;
     *viewport = ui_rect_overlap(node->rectangle, node->clip_rectangle);
     // The sidebar's scrollbar sits in its right padding, beside the rows.
-    if (sidebar)
-        viewport->right = minimum(scene.layout.sidebar.right, viewport->right + 12);
+    if (sidebar) viewport->right = minimum(scene.layout.sidebar.right, viewport->right + 12);
     return true;
 }
 UiScrollbarGeometry ui_settings_scene_scrollbar(const UiSettingsScene& scene, bool sidebar) noexcept {
     UiRect viewport{};
-    if (!ui_settings_scene_scroll_viewport(scene, sidebar, &viewport))
-        return {};
+    if (!ui_settings_scene_scroll_viewport(scene, sidebar, &viewport)) return {};
     const SceneTokens t(scene);
     return ui_scrollbar_geometry(viewport, sidebar ? scene.sidebar_offset : scene.content_offset,
                                  scroll_extent(scene, sidebar, t.metric));
 }
 bool ui_settings_scene_activation(const UiSettingsScene& scene, const UiSettingsTarget& target, bool reverse,
                                   UiSettingsActivation* activation) noexcept {
-    if (!current(scene) || !target_exists(scene, target))
-        return false;
+    if (!current(scene) || !target_exists(scene, target)) return false;
     *activation = {target, UiSettingsControlKind::action, false, 0};
-    if (target.kind != UiSettingsTargetKind::control)
-        return true;
+    if (target.kind != UiSettingsTargetKind::control) return true;
     const auto& c = *find_control(scene, target);
     activation->kind = c.kind;
     activation->checked = !c.checked;
@@ -694,11 +765,9 @@ const UiSettingsControl* ui_settings_scene_control(const UiSettingsScene& scene,
 }
 bool ui_settings_scene_control_anchor(const UiSettingsScene& scene, const UiSettingsTarget& target, UiRect* anchor) noexcept {
     const auto* control = ui_settings_scene_control(scene, target);
-    if (!control || !control->enabled)
-        return false;
+    if (!control || !control->enabled) return false;
     UiSettingsControlGeometry geometry;
-    if (!ui_settings_scene_control_geometry(scene, target, &geometry))
-        return false;
+    if (!ui_settings_scene_control_geometry(scene, target, &geometry)) return false;
     *anchor = geometry.clip;
     return true;
 }
@@ -707,14 +776,12 @@ bool ui_settings_scene_control_geometry(const UiSettingsScene& scene, const UiSe
     reset_value(output);
     u32 index = 0;
     const auto* control = ui_settings_scene_control(scene, target, &index);
-    if (!control)
-        return false;
+    if (!control) return false;
     const auto handle = target_handle(scene, target);
     const SceneTokens t(scene);
     RowLayout row;
     UiRect clip;
-    if (!row_layout_for(scene, t, handle, index, &row, &clip))
-        return false;
+    if (!row_layout_for(scene, t, handle, index, &row, &clip)) return false;
     UiRect field = ui_rect_has_area(row.control) ? row.control : row.row;
     UiRect text_rectangle = field;
     if (editor_kind(control->kind)) {
@@ -731,8 +798,7 @@ bool ui_settings_scene_control_geometry(const UiSettingsScene& scene, const UiSe
     } else if (control->kind == UiSettingsControlKind::choice)
         text_rectangle = ui_select_text_rect(t, field);
     const auto visible = ui_rect_overlap(field, clip);
-    if (!ui_rect_has_area(visible) || !ui_rect_has_area(text_rectangle))
-        return false;
+    if (!ui_rect_has_area(visible) || !ui_rect_has_area(text_rectangle)) return false;
     *output = {target,
                {&scene.widgets, handle},
                row.row,
@@ -770,27 +836,19 @@ bool ui_settings_scene_editor_hit(const UiSettingsScene& scene, float x, float y
     return editor_text_hit(scene, ui_settings_scene_hit_test(scene, x, y), x, y, output);
 }
 UiCursor ui_settings_scene_cursor(const UiSettingsScene& scene, float x, float y, bool dragging) noexcept {
-    if (dragging)
-        return UiCursor::move;
+    if (dragging) return UiCursor::move;
     const auto target = ui_settings_scene_hit_test(scene, x, y);
     switch (target.kind) {
-    case UiSettingsTargetKind::none:
-        return UiCursor::arrow;
-    case UiSettingsTargetKind::search:
-        return UiCursor::ibeam;
-    case UiSettingsTargetKind::control:
-        break;
-    default:
-        return UiCursor::hand;
+    case UiSettingsTargetKind::none: return UiCursor::arrow;
+    case UiSettingsTargetKind::search: return UiCursor::ibeam;
+    case UiSettingsTargetKind::control: break;
+    default: return UiCursor::hand;
     }
     UiSettingsControlGeometry geometry;
-    if (editor_text_hit(scene, target, x, y, &geometry))
-        return UiCursor::ibeam;
+    if (editor_text_hit(scene, target, x, y, &geometry)) return UiCursor::ibeam;
     const auto* control = ui_settings_scene_control(scene, target);
-    if (!control || !control->enabled)
-        return UiCursor::arrow;
-    if (ui_settings_scene_grip_hit(scene, target, x, y))
-        return UiCursor::move;
+    if (!control || !control->enabled) return UiCursor::arrow;
+    if (ui_settings_scene_grip_hit(scene, target, x, y)) return UiCursor::move;
     UiSettingsActivation activation{};
     switch (control->kind) {
     case UiSettingsControlKind::edit:
@@ -806,10 +864,8 @@ UiCursor ui_settings_scene_cursor(const UiSettingsScene& scene, float x, float y
     case UiSettingsControlKind::buttons:
     case UiSettingsControlKind::colors:
         return ui_action_cursor(ui_settings_scene_choice_pointer(scene, target, x, y, &activation));
-    case UiSettingsControlKind::error:
-        return UiCursor::arrow;
-    default:
-        return UiCursor::hand;
+    case UiSettingsControlKind::error: return UiCursor::arrow;
+    default: return UiCursor::hand;
     }
 }
 void ui_settings_scene_bind_palette(UiSettingsScene* scene, UiSettingsPaletteSource source) noexcept {
@@ -821,7 +877,6 @@ void ui_settings_scene_bind_palette(UiSettingsScene* scene, UiSettingsPaletteSou
     ++scene->revision;
 }
 namespace {
-// Fills the semantic request of choice `choice` on a control.
 bool report(const UiSettingsTarget& target, const UiSettingsControl& c, u32 choice, UiSettingsActivation* output) noexcept {
     *output = {target, c.kind, c.checked, choice};
     return true;
@@ -839,8 +894,7 @@ bool ui_settings_scene_slider_geometry(const UiSettingsScene& scene, const UiSet
     const auto slider = ui_slider_geometry(t, geometry.field, c->choices.count, c->selected_choice,
                                            marks(scene.content, index));
     const UiRect track{slider.track_left, slider.bar.top, slider.track_right, slider.bar.bottom};
-    if (!ui_rect_has_area(track) || !ui_rect_intersects(slider.bar, geometry.clip))
-        return false;
+    if (!ui_rect_has_area(track) || !ui_rect_intersects(slider.bar, geometry.clip)) return false;
     *output = {geometry, track, slider.grabber};
     return true;
 }
@@ -860,11 +914,35 @@ bool ui_settings_scene_slider_hit(const UiSettingsScene& scene, const UiSettings
         !ui_settings_scene_slider_geometry(scene, target, &geometry) || !geometry.control.enabled)
         return false;
     const float middle = (geometry.track.top + geometry.track.bottom) * .5f;
+#if defined(MAICORD_TOUCH_SHELL)
+    // A finger takes the track within half a touch target of its line, inside its row (the field is only the
+    // track's height; the row's hit test keeps the body's clip).
+    if (stacked(scene))
+        return ui_rect_contains(ui_rect_intersection({geometry.track.left - 10, middle - 24, geometry.track.right + 10,
+                                                      middle + 24},
+                                                     geometry.control.control),
+                                x, y);
+#endif
     return ui_rect_contains(ui_rect_intersection({geometry.track.left - 10, middle - 14, geometry.track.right + 10,
                                                   middle + 14},
                                                  geometry.control.clip),
                             x, y);
 }
+#if defined(MAICORD_TOUCH_SHELL)
+int ui_settings_scene_slider_step(const UiSettingsScene& scene, const UiSettingsTarget& target, float x,
+                                  float y) noexcept {
+    u32 index = 0;
+    const auto* c = ui_settings_scene_control(scene, target, &index);
+    RowLayout row;
+    UiRect clip;
+    if (!stacked(scene) || !c || c->kind != UiSettingsControlKind::slider || !c->enabled ||
+        !row_layout_for(scene, SceneTokens(scene), target_handle(scene, target), index, &row, &clip))
+        return 0;
+    return ui_rect_contains(ui_rect_overlap(row.icon, clip), x, y)  ? -1
+           : ui_rect_contains(ui_rect_overlap(row.tag, clip), x, y) ? 1
+                                                                    : 0;
+}
+#endif
 bool ui_settings_scene_slider_key(const UiSettingsScene& scene, const UiSettingsTarget& target, UiSettingsSliderKey key,
                                   UiSettingsActivation* output) noexcept {
     const auto* c = ui_settings_scene_control(scene, target);
@@ -907,8 +985,7 @@ __forceinline u32 option_hit(const UiSettingsLayoutTokens& t, const UiSettingsCo
                UiTextMeasureCache* measure) noexcept {
     const u32 count = c.choices.count + (c.kind == UiSettingsControlKind::colors && c.action_label.bytes ? 1u : 0u);
     for (u32 i = 0; i < count; ++i)
-        if (ui_rect_contains(option_rect(t, c, field, i, measure), x, y))
-            return i;
+        if (ui_rect_contains(option_rect(t, c, field, i, measure), x, y)) return i;
     return ~0u;
 }
 // A palette's swatch under the pointer, its caption included.
@@ -918,8 +995,7 @@ u32 palette_hit(const UiSettingsLayoutTokens& t, const UiSettingsControl& c, con
     for (u32 i = 0; i < c.choices.count; ++i) {
         auto swatch = ui_swatch_rect(t, field, i, columns);
         swatch.bottom += ui_swatch_label_height();
-        if (ui_rect_contains(swatch, x, y))
-            return i;
+        if (ui_rect_contains(swatch, x, y)) return i;
     }
     return ~0u;
 }
@@ -929,8 +1005,7 @@ bool ui_settings_scene_choice_pointer(const UiSettingsScene& scene, const UiSett
     u32 index = 0;
     const auto* c = ui_settings_scene_control(scene, target, &index);
     UiSettingsControlGeometry geometry;
-    if (!ui_coordinate_valid(x) || !ui_coordinate_valid(y) || !c || !c->enabled)
-        return false;
+    if (!ui_coordinate_valid(x) || !ui_coordinate_valid(y) || !c || !c->enabled) return false;
     const bool edit_cell = c->kind == UiSettingsControlKind::edit && more(scene.content, index, ui_settings_more_cell);
     if ((list_item(scene.content, index) && c->kind == UiSettingsControlKind::action) ||
         (c->kind == UiSettingsControlKind::edit && (c->action_label.bytes || edit_cell))) {
@@ -946,8 +1021,7 @@ bool ui_settings_scene_choice_pointer(const UiSettingsScene& scene, const UiSett
                                 : edit_cell && ui_rect_contains(row.lead, x, y) ? 1u
                                                                                 : ~0u)
                              : list_part(t, scene.content, index, row.row, x, y);
-        if (part == ~0u)
-            return false;
+        if (part == ~0u) return false;
         return report(target, *c, part, output);
     }
     if ((!option_kind(c->kind) && c->kind != UiSettingsControlKind::palette && c->kind != UiSettingsControlKind::radio) ||
@@ -955,6 +1029,13 @@ bool ui_settings_scene_choice_pointer(const UiSettingsScene& scene, const UiSett
         return false;
     const SceneTokens t(scene);
     const bool tristate = has_flag(scene.content, index, ui_settings_presentation_tristate);
+#if defined(MAICORD_TOUCH_SHELL)
+    if (touch_option_rows(*c, tristate, stacked(scene),
+                          (card_edges(scene.content, index, row_context(scene)) & card_member) != 0)) {
+        const u32 row = y >= geometry.field.top ? static_cast<u32>((y - geometry.field.top) / kUiTouchRowHeight) : ~0u;
+        return row < c->choices.count && report(target, *c, row, output);
+    }
+#endif
     const u32 choice = c->kind == UiSettingsControlKind::radio     ? ui_radio_hit(t, geometry.field, c->choices.count, x, y)
                        : c->kind == UiSettingsControlKind::palette ? palette_hit(t, *c, geometry.field, x, y)
                        : c->kind == UiSettingsControlKind::segments
@@ -967,8 +1048,7 @@ bool ui_settings_scene_choice_pointer(const UiSettingsScene& scene, const UiSett
                                   ? glyph_tile_hit(t, geometry.field, c->choices.count, x, y)
                                   : ui_color_grid_hit(t, geometry.field, c->choices.count, x, y))
                            : option_hit(t, *c, geometry.field, x, y, scene.measure);
-    if (choice == ~0u)
-        return false;
+    if (choice == ~0u) return false;
     return report(target, *c, choice, output);
 }
 bool ui_settings_scene_choice_rectangle(const UiSettingsScene& scene, const UiSettingsTarget& target, u32 choice,
@@ -979,8 +1059,7 @@ bool ui_settings_scene_choice_rectangle(const UiSettingsScene& scene, const UiSe
     if (c && list_style(scene.content, index, UiSettingsListStyle::row)) {
         const SceneTokens t(scene);
         RowLayout row;
-        if (!row_layout_for(scene, t, target_handle(scene, target), index, &row))
-            return false;
+        if (!row_layout_for(scene, t, target_handle(scene, target), index, &row)) return false;
         const auto parts = list_parts(t, scene.content, index, row.row);
         *output = choice == ui_settings_list_row     ? row.row
                   : choice == ui_settings_list_count ? parts.column
@@ -1007,26 +1086,22 @@ bool ui_settings_scene_choice_rectangle(const UiSettingsScene& scene, const UiSe
 bool ui_settings_scene_grip_hit(const UiSettingsScene& scene, const UiSettingsTarget& target, float x, float y) noexcept {
     u32 index = 0;
     const auto* c = ui_settings_scene_control(scene, target, &index);
-    if (!c || !c->enabled || !has_flag(scene.content, index, ui_settings_presentation_grip))
-        return false;
+    if (!c || !c->enabled || !has_flag(scene.content, index, ui_settings_presentation_grip)) return false;
     const SceneTokens t(scene);
     RowLayout row;
     UiRect clip;
-    if (!row_layout_for(scene, t, target_handle(scene, target), index, &row, &clip))
-        return false;
+    if (!row_layout_for(scene, t, target_handle(scene, target), index, &row, &clip)) return false;
     const UiRect grip{row.lead.left - 6, row.row.top, row.lead.left + t.metric.grip_width + 4, row.row.bottom};
     return ui_rect_contains(ui_rect_intersection(grip, clip), x, y);
 }
 bool ui_settings_scene_drop_target(const UiSettingsScene& scene, float y, u64* control_id, bool* after) noexcept {
-    if (!current(scene) || !ui_coordinate_valid(y))
-        return false;
+    if (!current(scene) || !ui_coordinate_valid(y)) return false;
     const SceneTokens t(scene);
     float best = kMaximumUiCoordinate;
     bool found = false;
     for (u32 i = 0; i < scene.widgets.count; ++i) {
         const auto& entry = entries(scene)[i];
-        if (entry.role != EntryRole::row)
-            continue;
+        if (entry.role != EntryRole::row) continue;
         RowLayout row;
         UiRect clip;
         if (!row_layout_for(scene, t, {static_cast<u16>(i), scene.widgets.generation}, entry.source_index,
@@ -1047,14 +1122,12 @@ bool ui_settings_scene_drop_target(const UiSettingsScene& scene, float y, u64* c
 void ui_settings_scene_set_drag(UiSettingsScene* scene, u64 dragged, u64 drop_control, bool after) noexcept {
     const auto row = [&](u64 id) noexcept -> u16 {
         for (u32 i = 0; id && i < scene->content.controls.count && i < 0xfffe; ++i)
-            if (scene->content.controls[i].id == id)
-                return static_cast<u16>(i + 1);
+            if (scene->content.controls[i].id == id) return static_cast<u16>(i + 1);
         return 0;
     };
     const u16 drag = row(dragged), drop = row(drop_control);
     after = after && drop;
-    if (scene->drag_row == drag && scene->drop_row == drop && scene->drop_after == after)
-        return;
+    if (scene->drag_row == drag && scene->drop_row == drop && scene->drop_after == after) return;
     scene->drag_row = drag;
     scene->drop_row = drop;
     scene->drop_after = after;
@@ -1063,8 +1136,7 @@ void ui_settings_scene_set_drag(UiSettingsScene* scene, u64 dragged, u64 drop_co
 bool ui_settings_scene_set_footer_motion(UiSettingsScene* scene, float shift, float alert) noexcept {
     const i16 shift_q = static_cast<i16>(shift * 16.f);
     const u8 alert_q = static_cast<u8>(alert * 255.f + .5f);
-    if (scene->footer_shift_q == shift_q && scene->footer_alert_q == alert_q)
-        return false;
+    if (scene->footer_shift_q == shift_q && scene->footer_alert_q == alert_q) return false;
     scene->footer_shift_q = shift_q;
     scene->footer_alert_q = alert_q;
     // Footer text moves with the bar, so text is rebuilt as well as paint.
@@ -1076,18 +1148,15 @@ bool ui_settings_scene_palette_hover(UiSettingsScene* scene, const UiSettingsTar
     UiSettingsActivation activation;
     const u32 index = ui_settings_scene_choice_pointer(*scene, target, x, y, &activation) ? activation.selected_choice
                                                                                            : ~u32{0};
-    if (scene->palette_hovered_index == index)
-        return false;
+    if (scene->palette_hovered_index == index) return false;
     scene->palette_hovered_index = index;
     ++scene->revision;
     return true;
 }
 bool ui_settings_scene_aside(const UiSettingsScene& scene, UiRect* heading, UiRect* card, UiRect* clip) noexcept {
-    if (!current(scene))
-        return false;
+    if (!current(scene)) return false;
     const auto aside = aside_layout(scene.content, body_width(scene));
-    if (!aside.active)
-        return false;
+    if (!aside.active) return false;
     const SceneTokens t(scene);
     const auto f = frame(scene, t.metric);
     const auto& content = scene.content;
@@ -1107,13 +1176,17 @@ bool ui_settings_scene_aside(const UiSettingsScene& scene, UiRect* heading, UiRe
     const UiRect visible = ui_rect_overlap(f.body, scene.layout.panel);
     if (!ui_rect_has_area(ui_rect_overlap({left, top, left + aside.width, top + aside.block}, visible)))
         return false;
-    if (heading)
-        *heading = head;
-    if (card)
-        *card = body;
-    if (clip)
-        *clip = visible;
+    if (heading) *heading = head;
+    if (card) *card = body;
+    if (clip) *clip = visible;
     return true;
+}
+bool ui_settings_scene_aside_holds(const UiSettingsScene& scene, const UiRect& anchor, const UiRect& clip,
+                                   bool shown) noexcept {
+    UiRect card{}, visible{};
+    return ui_settings_scene_aside(scene, nullptr, &card, &visible)
+               ? shown && ui_rect_equal(card, anchor) && ui_rect_equal(visible, clip)
+               : !shown;
 }
 bool ui_settings_scene_page_owner(const UiSettingsScene& scene, UiWidgetReference owner) noexcept {
     if (!current(scene) || owner.manager != &scene.widgets || !ui_widget_manager_resolve(scene.widgets, owner.handle))
@@ -1125,8 +1198,7 @@ bool ui_settings_scene_page_owner(const UiSettingsScene& scene, UiWidgetReferenc
            entry.target.kind == UiSettingsTargetKind::save || entry.target.kind == UiSettingsTargetKind::reset;
 }
 bool ui_settings_scene_spinner_visible(const UiSettingsScene& scene) noexcept {
-    if (!scene.active)
-        return false;
+    if (!scene.active) return false;
     for (u32 i = 0; i < scene.content.controls.count; ++i) {
         const auto& c = scene.content.controls[i];
         if ((c.kind == UiSettingsControlKind::notice && c.checked) || (c.kind == UiSettingsControlKind::status && c.checked) ||
@@ -1144,32 +1216,48 @@ constexpr u32 kMediaPhaseBits = 8, kMediaPhaseMask = (1u << kMediaPhaseBits) - 1
 bool ui_settings_scene_next_avatar(const UiSettingsScene& scene, UiSettingsAvatarCursor* cursor,
                                    UiSettingsAvatarGeometry* output) noexcept {
     const auto& content = scene.content;
+#if defined(MAICORD_TOUCH_SHELL)
+    // The touch list's banner picture (the server's icon) leads the walk.
+    if (!cursor->banner) {
+        cursor->banner = true;
+        bool found = false;
+        if (current(scene) && stacked(scene) && scene.stack_banner_media.key.kind != MediaAssetKind::none)
+            visit_nav_widgets(scene, [&](const NavWidget& nav) noexcept {
+                if (nav.row.kind != UiSettingsNavKind::banner) return true;
+                const UiRect icon = touch_banner_icon(nav.node->rectangle);
+                const UiRect visible = ui_rect_overlap(icon, nav.node->clip_rectangle);
+                if (ui_rect_has_area(visible)) {
+                    *output = {&scene.stack_banner_media, {&scene.widgets, nav.handle}, icon, visible, true, false,
+                               kTouchBannerRadius, 1.f};
+                    found = true;
+                }
+                return false;
+            });
+        if (found) return true;
+    }
+#endif
     if (!current(scene) || (!content.avatar_media && !content.glyph_tiles && !content.preview))
         return false;
     // The first call of a walk builds the layout tokens. The cursor keeps them for the rest of the walk.
-    if (!cursor->at)
-        ui_settings_fill_layout_tokens(scene.theme_styles, &cursor->tokens);
+    if (!cursor->at) ui_settings_fill_layout_tokens(scene.theme_styles, &cursor->tokens);
     const UiSettingsLayoutTokens& t = cursor->tokens;
     u32 phase = cursor->at & kMediaPhaseMask;
     for (u32 at = cursor->at >> kMediaPhaseBits; at < scene.widgets.count; ++at, phase = 0) {
         const auto& entry = entries(scene)[at];
         const u32 index = entry.source_index;
-        if (entry.role != EntryRole::row || index >= content.controls.count)
-            continue;
+        if (entry.role != EntryRole::row || index >= content.controls.count) continue;
         const auto& c = content.controls[index];
         const bool tiles = content.glyph_tiles && c.kind == UiSettingsControlKind::swatches &&
                            more(content, index, ui_settings_more_glyphs);
         const bool chip = content.glyph_tiles && c.kind == UiSettingsControlKind::action &&
                           more(content, index, ui_settings_more_name_tag);
         const bool avatar_row = avatar_backed(content, index);
-        const bool preview = c.kind == UiSettingsControlKind::preview && content.preview && content.preview->avatars;
-        if (!avatar_row && !tiles && !chip && !preview)
-            continue;
+        const bool preview = !kUiTouchShell && c.kind == UiSettingsControlKind::preview && content.preview && content.preview->avatars;
+        if (!avatar_row && !tiles && !chip && !preview) continue;
         const UiWidgetHandle handle{static_cast<u16>(at), scene.widgets.generation};
         RowLayout r;
         UiRect clip;
-        if (!row_layout_for(scene, t, handle, index, &r, &clip))
-            continue;
+        if (!row_layout_for(scene, t, handle, index, &r, &clip)) continue;
         if (preview) {
             // Accessibility's preview: your avatar at each cozy message, then the status column's three, one phase each.
             const auto& s = *content.preview;
@@ -1208,13 +1296,11 @@ bool ui_settings_scene_next_avatar(const UiSettingsScene& scene, UiSettingsAvata
         const u32 count = tiles ? c.choices.count : chip && ui_rect_has_area(r.tag) ? 1u : 0u;
         for (u32 i = phase ? phase - 1 : 0; i < count && i + 2 <= kMediaPhaseMask; ++i) {
             const auto* glyph = glyph_tile(content, index, i);
-            if (!glyph_image(glyph))
-                continue;
+            if (!glyph_image(glyph)) continue;
             const UiRect picture = tiles ? glyph_image_rect(glyph_tile_rect(t, r.control, i))
                                          : glyph_chip_image_rect(r.tag);
             const UiRect visible = ui_rect_overlap(picture, clip);
-            if (!ui_rect_has_area(visible))
-                continue;
+            if (!ui_rect_has_area(visible)) continue;
             *output = {&glyph->media, {&scene.widgets, handle}, picture, visible, true, false, 0.f,
                        tiles && !c.enabled ? t.disabled_alpha : 1.f};
             cursor->at = at << kMediaPhaseBits | (i + 2);

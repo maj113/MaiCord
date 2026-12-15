@@ -42,11 +42,7 @@ struct UiScrollHost {
     UiScrollEntry entries[kUiScrollHostCapacity];
     bool immediate;
 };
-enum class UiScrollDispatch : u8 {
-    unhandled,
-    handled,
-    failed
-};
+enum class UiScrollDispatch : u8 { unhandled, handled, failed };
 
 UiScrollDispatch ui_scroll_host_wheel(UiScrollHost* host, UiScrollBinding binding, UiPoint point,
                                       i32 wheel_delta, u32 lines, bool page, u64 now_us,

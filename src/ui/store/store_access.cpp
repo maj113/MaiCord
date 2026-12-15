@@ -11,14 +11,11 @@ void first_texts(const UiStoreScene& s, u16 index, Utf8View* name, Utf8View* hel
     for (u16 child = s.nodes[index].first; child != kUiStoreNone; child = s.nodes[child].next) {
         const auto& n = s.nodes[child];
         if (n.kind == UiStoreKind::text && n.text.bytes) {
-            if (!name->bytes)
-                *name = n.text;
-            else if (!help->bytes)
-                *help = n.text;
+            if (!name->bytes) *name = n.text;
+            else if (!help->bytes) *help = n.text;
         } else if (n.first != kUiStoreNone && n.kind != UiStoreKind::button)
             first_texts(s, child, name, help);
-        if (help->bytes)
-            return;
+        if (help->bytes) return;
     }
 }
 
@@ -32,14 +29,11 @@ bool describe(const UiStoreScene& s, u16 index, u8 surface, const Utf8View& cont
     case UiStoreKind::column:
     case UiStoreKind::row:
         // A clickable row is named by its texts unless it names itself (text: "Rank 1, Wowie", "View recent activity").
-        if (!name.bytes)
-            first_texts(s, index, &name, &help);
+        if (!name.bytes) first_texts(s, index, &name, &help);
         break;
-    case UiStoreKind::button:
-        break;
+    case UiStoreKind::button: break;
     case UiStoreKind::icon_button:
-        if (!name.bytes)
-            name = context;
+        if (!name.bytes) name = context;
         break;
     case UiStoreKind::toggle:
         role = UiAccessRole::toggle_button;
@@ -84,11 +78,9 @@ bool describe(const UiStoreScene& s, u16 index, u8 surface, const Utf8View& cont
         name = context;
         value = {};
         break;
-    default:
-        return false;
+    default: return false;
     }
-    if (n.flags & ui_store_disabled)
-        state = ui_access_disabled;
+    if (n.flags & ui_store_disabled) state = ui_access_disabled;
     UiAccessNodeDesc& d = *out = {};
     d.key = ui_access_key(surface, (static_cast<u64>(n.action) << 8) ^ static_cast<u64>(n.kind));
     d.item = n.action;
@@ -107,8 +99,7 @@ bool describe(const UiStoreScene& s, u16 index, u8 surface, const Utf8View& cont
 } // namespace
 
 u32 ui_access_add_store(UiAccessTree* tree, u32 parent, const UiStoreScene& s, u8 surface) noexcept {
-    if (!tree || !s.active || s.page_root == kUiStoreNone)
-        return kUiAccessNone;
+    if (!tree || !s.active || s.page_root == kUiStoreNone) return kUiAccessNone;
     u32 added = kUiAccessNone;
     Utf8View context{};
     // A dialog blocks the page: only its nodes are exposed then.
@@ -118,11 +109,9 @@ u32 ui_access_add_store(UiAccessTree* tree, u32 parent, const UiStoreScene& s, u
         if (n.kind == UiStoreKind::text && n.text.bytes && (n.type == static_cast<u8>(UiStoreType::body_bold) ||
                                                            n.type == static_cast<u8>(UiStoreType::heading)))
             context = n.text;
-        if (hidden(n) || !n.action)
-            continue;
+        if (hidden(n) || !n.action) continue;
         UiAccessNodeDesc d; // describe() writes all of it before it answers true
-        if (!describe(s, static_cast<u16>(i), surface, context, &d))
-            continue;
+        if (!describe(s, static_cast<u16>(i), surface, context, &d)) continue;
         if (const u32 node = ui_access_add(tree, parent, d); node != kUiAccessNone && added == kUiAccessNone)
             added = node;
     }

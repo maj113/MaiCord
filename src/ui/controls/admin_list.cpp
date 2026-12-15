@@ -30,16 +30,14 @@ UiRect ui_admin_chip_rect(const UiSettingsLayoutTokens& tokens, const ConstSlice
             x = area.left;
             y += m.chip_height + m.chip_gap;
         }
-        if (i == index)
-            return {x, y, x + width, y + m.chip_height};
+        if (i == index) return {x, y, x + width, y + m.chip_height};
         x += width + m.chip_gap;
     }
     return {};
 }
 
 u32 ui_admin_chip_rows(const UiSettingsLayoutTokens& tokens, const ConstSlice<Utf8View>& labels, bool dots, float width) noexcept {
-    if (!labels.count)
-        return 0;
+    if (!labels.count) return 0;
     const auto last = ui_admin_chip_rect(tokens, labels, dots, {0, 0, maximum(1.f, width), 0}, labels.count - 1);
     return static_cast<u32>(last.top / (tokens.metric.chip_height + tokens.metric.chip_gap) + .5f) + 1;
 }
@@ -93,17 +91,13 @@ Utf8View ui_admin_initials(const Utf8View& label, const Slice<char>& storage) no
     bool boundary = true;
     for (u32 offset = 0; offset < label.bytes && words < 2;) {
         const auto scalar = utf8_decode_one(label.data + offset, label.bytes - offset);
-        if (!scalar.valid)
-            break;
+        if (!scalar.valid) break;
         const bool space = scalar.codepoint == ' ' || scalar.codepoint == '-' || scalar.codepoint == '_';
         // A lowercase second word reads as a sentence, not a name: keep one initial.
-        if (boundary && !space && words == 1 && scalar.codepoint >= 'a' && scalar.codepoint <= 'z')
-            break;
+        if (boundary && !space && words == 1 && scalar.codepoint >= 'a' && scalar.codepoint <= 'z') break;
         if (boundary && !space) {
-            if (used + scalar.width > storage.count)
-                break;
-            for (u32 i = 0; i < scalar.width; ++i)
-                storage[used + i] = label.data[offset + i];
+            if (used + scalar.width > storage.count) break;
+            for (u32 i = 0; i < scalar.width; ++i) storage[used + i] = label.data[offset + i];
             if (scalar.width == 1 && storage[used] >= 'a' && storage[used] <= 'z')
                 storage[used] = static_cast<char>(storage[used] - 32);
             used += scalar.width;

@@ -19,7 +19,6 @@ inline constexpr u32 kUiStoreNodeCapacity = 3072;
 inline constexpr u32 kUiStoreTextBytes = 48 * 1024;
 
 enum class UiStoreKind : u8 {
-    // Containers.
     column,  // children stacked, stretched to the width
     row,     // children left to right at their own width; flex children share the rest
     flow,    // wrapping row (chips)
@@ -27,7 +26,6 @@ enum class UiStoreKind : u8 {
     split,   // main (flex) + rail (`w` wide); stacked when narrow
     card,    // a plate around its children
     preview, // an image plate of a fixed aspect; children sit at the corners (UiStoreAnchor)
-    // Leaves.
     text,
     markdown, // data = a retained UiMarkdown, text = its plain fallback
     icon,
@@ -37,14 +35,14 @@ enum class UiStoreKind : u8 {
     icon_button,
     toggle,  // the switch
     check,   // check box with a label
-    filter,  // filter chip
+    filter,
     tab,
     search,
     dropdown,
     segment, // one option of a segmented track (the parent is a `segments` row)
     slider,
     swatch,
-    bar,     // skeleton bar
+    bar,
     rule,
     spacer,
     disc,
@@ -61,7 +59,7 @@ enum class UiStoreType : u8 {
     eyebrow,    // 12/16 bold
     heading,    // 20/24 bold
     title,      // 24/30 bold
-    mono,       // 13 mono
+    mono,
     paragraph,  // 16/22
     count
 };

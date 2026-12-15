@@ -210,7 +210,6 @@ MAICORD_THEME_TOKEN(caption, pressed, T(state, pressed), T(state, pressed))
 MAICORD_THEME_TOKEN(caption, close_hover, T(accent, danger), T(accent, danger))
 MAICORD_THEME_TOKEN(caption, close_pressed, PA(notification, .8f), PA(notification, .8f))
 MAICORD_THEME_TOKEN(caption, close_icon, T(text, on_accent), T(text, on_accent))
-// The update badge: download progress on its track, and the ready state.
 MAICORD_THEME_TOKEN(caption, badge_track, T(fill, muted), T(fill, muted))
 MAICORD_THEME_TOKEN(caption, badge_progress, T(accent, brand), T(accent, brand))
 MAICORD_THEME_TOKEN(caption, badge_ready, T(accent, success), T(accent, success))

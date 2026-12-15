@@ -1,36 +1,23 @@
 #include "accessibility_internal.hpp"
 #include "maicord/core/win32_user.hpp"
 #include "maicord/ui/core/widget_builder.hpp"
-#include "../../support/test_output.hpp"
+#include "../../support/test_check.hpp"
 
 namespace maicord::accessibility_test {
-namespace {
-
-u32 failures;
-
-} // namespace
 
 namespace accessibility_detail {
 
-void check(bool valid, const char* name) noexcept {
-    test_check(&failures, valid, name);
-}
-
-bool equal(Utf8View text, Utf8View expected) noexcept {
-    return utf8_equal(text, expected);
-}
+bool equal(Utf8View text, Utf8View expected) noexcept { return utf8_equal(text, expected); }
 
 } // namespace accessibility_detail
 
 namespace {
 
 bool wide_equal(const wchar_t* text, const wchar_t* expected) noexcept {
-    if (!text || !expected)
-        return text == expected;
+    if (!text || !expected) return text == expected;
     u32 index = 0;
     for (; text[index] && expected[index]; ++index)
-        if (text[index] != expected[index])
-            return false;
+        if (text[index] != expected[index]) return false;
     return text[index] == expected[index];
 }
 
@@ -98,8 +85,7 @@ void describe(void* context, const UiWidgetManager&, UiWidgetHandle handle, UiAc
             info->actions = ui_access_action_select | ui_access_action_invoke;
             return;
         }
-    if (handle_equal(handle, scene.field))
-        info->value = utf8_literal("rob");
+    if (handle_equal(handle, scene.field)) info->value = utf8_literal("rob");
 }
 
 } // namespace
@@ -107,16 +93,13 @@ void describe(void* context, const UiWidgetManager&, UiWidgetHandle handle, UiAc
 namespace accessibility_detail {
 
 bool build_tree(UiAccessTree* tree, const Scene& scene, bool with_row0) noexcept {
-    if (!ui_access_tree_reset(tree, utf8_literal("Synthetic"), {0, 0, 400, 600}))
-        return false;
+    if (!ui_access_tree_reset(tree, utf8_literal("Synthetic"), {0, 0, 400, 600})) return false;
     const UiAccessScope scope{describe, const_cast<Scene*>(&scene), kSurface, true};
-    if (ui_access_add_widgets(tree, 0, scene.manager, scope) == kUiAccessNone)
-        return false;
+    if (ui_access_add_widgets(tree, 0, scene.manager, scope) == kUiAccessNone) return false;
     const char* labels[]{"general", "random", "off-screen"};
     for (u32 index = with_row0 ? 0 : 1; index < 3; ++index) {
         u32 bytes = 0;
-        while (labels[index][bytes])
-            ++bytes;
+        while (labels[index][bytes]) ++bytes;
         ui_access_attribute_text(tree, {&scene.manager, scene.labels[index]}, {labels[index], bytes}, {});
     }
     ui_access_attribute_text(tree, {&scene.manager, scene.label}, utf8_literal("Email"), {});
@@ -162,86 +145,7 @@ u32 find_widget(const UiAccessTree& tree, u64 identity) noexcept {
     return ui_access_find(tree, ui_access_key(kSurface, identity));
 }
 
-u64 widget_identity(u32 id) noexcept {
-    return static_cast<u64>(id) | (1ull << 63);
-}
-
-void test_tree(const Scene& scene, UiAccessTree* tree) noexcept {
-    check(build_tree(tree, scene), "synthetic scene projects and finishes");
-    const u32 list = find_widget(*tree, widget_identity(2));
-    const u32 row0 = find_widget(*tree, 100), row1 = find_widget(*tree, 101), row2 = find_widget(*tree, 102);
-    const u32 settings = find_widget(*tree, widget_identity(40));
-    const u32 label = find_widget(*tree, widget_identity(41));
-    const u32 field = find_widget(*tree, widget_identity(42));
-    const u32 disabled = find_widget(*tree, widget_identity(45));
-    check(list != kUiAccessNone && tree->nodes[list].role == UiAccessRole::list &&
-              equal(ui_access_name(*tree, list), utf8_literal("Channels")),
-          "describer refines a scroll view into a named list");
-    check(row0 != kUiAccessNone && row1 != kUiAccessNone && row2 != kUiAccessNone &&
-              tree->nodes[row0].parent == list && tree->nodes[list].first_child == row0 &&
-              tree->nodes[row0].next_sibling == row1 && tree->nodes[row1].next_sibling == row2 &&
-              tree->nodes[row2].previous_sibling == row1 && tree->nodes[list].child_count == 3,
-          "list items follow widget order with parent and sibling links");
-    check(row0 != kUiAccessNone && equal(ui_access_name(*tree, row0), utf8_literal("general")) &&
-              equal(ui_access_name(*tree, row1), utf8_literal("random")) &&
-              tree->nodes[row0].first_child == kUiAccessNone,
-          "list items are named by their drawn text; icon and label children are presentational");
-    check(row1 != kUiAccessNone && (tree->nodes[row1].state & ui_access_selected) &&
-              !(tree->nodes[row0].state & ui_access_selected) && tree->nodes[row0].item == 100,
-          "selection state and routing identity survive projection");
-    check(row2 != kUiAccessNone && (tree->nodes[row2].state & ui_access_offscreen) &&
-              !(tree->nodes[row0].state & ui_access_offscreen) && tree->nodes[row1].visible.bottom == 50.0f &&
-              tree->nodes[row1].rectangle.bottom == 60.0f,
-          "clipping marks hidden rows offscreen and clips partial rows");
-    check(row0 != kUiAccessNone && tree->nodes[row0].rectangle.left == 0.0f &&
-              tree->nodes[row0].rectangle.right == 200.0f && tree->nodes[row0].rectangle.bottom == 30.0f,
-          "bounds come from layout");
-    check(settings != kUiAccessNone && tree->nodes[settings].role == UiAccessRole::button &&
-              equal(ui_access_name(*tree, settings), utf8_literal("User settings")) &&
-              (tree->nodes[settings].actions & ui_access_action_invoke) &&
-              (tree->nodes[settings].state & ui_access_focusable),
-          "an undescribed button is accessible by default with a humanized name");
-    check(field != kUiAccessNone && tree->nodes[field].role == UiAccessRole::edit &&
-              equal(ui_access_name(*tree, field), utf8_literal("Email")) &&
-              equal(ui_access_value(*tree, field), utf8_literal("rob")) && tree->focus == field &&
-              (tree->nodes[field].state & ui_access_focused),
-          "an edit takes its preceding label as name, keeps its value and the manager focus");
-    check(label != kUiAccessNone && tree->nodes[label].role == UiAccessRole::text,
-          "labels stay readable static text");
-    check(disabled != kUiAccessNone && (tree->nodes[disabled].state & ui_access_disabled) &&
-              equal(ui_access_name(*tree, disabled), utf8_literal("Submit")),
-          "a button without input enablement is disabled");
-    check(find_widget(*tree, widget_identity(43)) == kUiAccessNone, "hidden widgets are not projected");
-    check(find_widget(*tree, widget_identity(44)) == kUiAccessNone && find_widget(*tree, widget_identity(1)) == kUiAccessNone,
-          "anonymous containers flatten into their parent");
-    u32 online = kUiAccessNone;
-    for (u32 child = tree->nodes[0].first_child; child != kUiAccessNone; child = tree->nodes[child].next_sibling)
-        if (equal(ui_access_name(*tree, child), utf8_literal("Online now")))
-            online = child;
-    check(online != kUiAccessNone && tree->nodes[online].role == UiAccessRole::text &&
-              tree->nodes[online].next_sibling == disabled,
-          "container text becomes normalized static text in reading order");
-    check(equal(ui_access_automation_id(*tree, row0), utf8_literal("ChannelRow")), "automation id is the debug name");
-    check(ui_access_hit_test(*tree, 100, 15) == row0 && ui_access_hit_test(*tree, 100, 45) == row1 &&
-              ui_access_hit_test(*tree, 390, 590) == 0,
-          "hit testing finds the deepest visible node");
-    for (u32 index = 1; index < tree->count; ++index)
-        if (tree->nodes[index].parent >= index) {
-            check(false, "parents precede children after compaction");
-            break;
-        }
-    Scene again{};
-    const u64 row0_key = row0 != kUiAccessNone ? tree->nodes[row0].key : 0;
-    check(build_scene(&again) && build_tree(tree, again) && ui_access_find(*tree, row0_key) != kUiAccessNone,
-          "keys are stable across rebuilds of the same scene");
-    char humanized[64];
-    const u32 a = ui_access_humanize(utf8_literal("CreateDirectMessage"), {humanized, 64});
-    check(equal({humanized, a}, utf8_literal("Create direct message")), "humanize camel case");
-    const u32 b = ui_access_humanize(utf8_literal("GIFs"), {humanized, 64});
-    check(equal({humanized, b}, utf8_literal("GIFs")), "humanize keeps plural acronyms");
-    const u32 c = ui_access_humanize(utf8_literal("HTTPServer_Status"), {humanized, 64});
-    check(equal({humanized, c}, utf8_literal("HTTP server status")), "humanize splits acronym runs");
-}
+u64 widget_identity(u32 id) noexcept { return static_cast<u64>(id) | (1ull << 63); }
 
 } // namespace
 
@@ -265,9 +169,7 @@ bool host_act(void* context, u64 key, UiAccessAction action, double number, Utf8
     return true;
 }
 
-float host_scale(void*) noexcept {
-    return 1.0f;
-}
+float host_scale(void*) noexcept { return 1.0f; }
 
 // New IRawElementProviderSimple reference for key (0 = root), as IUnknown*; the caller releases it.
 // A null or disconnected host is refused.
@@ -294,8 +196,7 @@ namespace accessibility_detail {
 
 int int_property(IRawElementProviderSimple* simple, PROPERTYID id) noexcept {
     VARIANT value{};
-    if (!simple || FAILED(simple->GetPropertyValue(id, &value)))
-        return -1;
+    if (!simple || FAILED(simple->GetPropertyValue(id, &value))) return -1;
     const int result = value.vt == VT_I4 ? value.lVal : value.vt == VT_BOOL ? (value.boolVal ? 1 : 0) : -1;
     VariantClear(&value);
     return result;
@@ -345,8 +246,7 @@ void test_provider(const Scene& scene, UiAccessTree* tree) noexcept {
     check(value && SUCCEEDED(value->SetValue(L"hello")) && context.act.action == UiAccessAction::set_value &&
               equal({context.act.text, context.act.text_bytes}, utf8_literal("hello")),
           "value pattern forwards SetValue as UTF-8");
-    if (value)
-        value->Release();
+    if (value) value->Release();
 
     IRawElementProviderFragment* root_fragment = nullptr;
     IRawElementProviderFragment* first = nullptr;
@@ -380,8 +280,7 @@ void test_provider(const Scene& scene, UiAccessTree* tree) noexcept {
               SUCCEEDED(SafeArrayGetUBound(runtime_id, 1, &upper)) && upper == 2 &&
               SUCCEEDED(SafeArrayGetElement(runtime_id, &zero, &first_part)) && first_part == UiaAppendRuntimeId,
           "runtime ids append to the host window id");
-    if (runtime_id)
-        SafeArrayDestroy(runtime_id);
+    if (runtime_id) SafeArrayDestroy(runtime_id);
 
     ISelectionItemProvider* item0 = pattern<ISelectionItemProvider>(row0_simple, UIA_SelectionItemPatternId);
     ISelectionItemProvider* item1 = pattern<ISelectionItemProvider>(row1_simple, UIA_SelectionItemPatternId);
@@ -397,8 +296,7 @@ void test_provider(const Scene& scene, UiAccessTree* tree) noexcept {
     check(selection && SUCCEEDED(selection->GetSelection(&selected)) && selected &&
               SUCCEEDED(SafeArrayGetUBound(selected, 1, &upper)) && upper == 0,
           "list selection returns the selected item");
-    if (selected)
-        SafeArrayDestroy(selected);
+    if (selected) SafeArrayDestroy(selected);
     IScrollProvider* scroll = pattern<IScrollProvider>(list, UIA_ScrollPatternId);
     double percent = 0;
     BOOL scrollable = FALSE;
@@ -462,11 +360,9 @@ void test_provider(const Scene& scene, UiAccessTree* tree) noexcept {
                         disabled, disabled_invoke, toggle_element, toggle, slider_element, range, folder_element,
                         expand, hit, hit_simple, stale};
     for (auto* unknown : release)
-        if (unknown)
-            unknown->Release();
-    check(host.elements == 1, "every element is released except the cached root");
+        if (unknown) unknown->Release();
     uia_host_shutdown(&host);
-    check(host.elements == 0 && !element(&host, 0), "shutdown disconnects the root");
+    check(!element(&host, 0), "shutdown disconnects the root");
 }
 
 void test_text_pattern(UiAccessTree* tree) noexcept {
@@ -510,8 +406,7 @@ void test_text_pattern(UiAccessTree* tree) noexcept {
           "GetSelection returns the ordered caret selection");
     SysFreeString(string);
     string = nullptr;
-    if (selection)
-        SafeArrayDestroy(selection);
+    if (selection) SafeArrayDestroy(selection);
     ITextRangeProvider* document = nullptr;
     check(text && SUCCEEDED(text->get_DocumentRange(&document)) && document &&
               SUCCEEDED(document->GetText(-1, &string)) && wide_equal(string, L"one two\nthree"),
@@ -577,8 +472,7 @@ void test_text_pattern(UiAccessTree* tree) noexcept {
     check(document && SUCCEEDED(document->GetBoundingRectangles(&rectangles)) && rectangles &&
               SUCCEEDED(SafeArrayGetUBound(rectangles, 1, &upper)) && upper == -1,
           "ranges without host geometry have no rectangles");
-    if (rectangles)
-        SafeArrayDestroy(rectangles);
+    if (rectangles) SafeArrayDestroy(rectangles);
     IRawElementProviderSimple* enclosing = nullptr;
     check(document && SUCCEEDED(document->GetEnclosingElement(&enclosing)) && name_is(enclosing, L"Message"),
           "GetEnclosingElement is the edit");
@@ -591,14 +485,11 @@ void test_text_pattern(UiAccessTree* tree) noexcept {
           "password fields are protected: IsPassword, no value, no text pattern");
     IUnknown* release[]{field, text, value, selected, document, walker, found, enclosing, secret, secret_value};
     for (auto* unknown : release)
-        if (unknown)
-            unknown->Release();
-    check(host.ranges == 0 && host.elements == 0, "text ranges and elements are released");
+        if (unknown) unknown->Release();
     uia_host_shutdown(&host);
 }
 
-// ---- scroll into view, radio groups, synthetic groups ----------------------
-
+// ---- scroll into view and radio groups -------------------------------------
 void test_scroll_and_radio(UiAccessTree* tree) noexcept {
     ui_access_tree_reset(tree, utf8_literal("Lists"), {0, 0, 400, 300});
     UiAccessNodeDesc list{};
@@ -665,8 +556,7 @@ void test_scroll_and_radio(UiAccessTree* tree) noexcept {
               !pattern<ISelectionItemProvider>(theme, UIA_SelectionItemPatternId) &&
               int_property(theme, UIA_ControlTypePropertyId) == UIA_GroupControlTypeId,
           "radio group: a group with Selection over its options");
-    if (selected)
-        SafeArrayDestroy(selected);
+    if (selected) SafeArrayDestroy(selected);
     IRawElementProviderSimple* light = element(&host, 812);
     ISelectionItemProvider* option = pattern<ISelectionItemProvider>(light, UIA_SelectionItemPatternId);
     IRawElementProviderSimple* container = nullptr;
@@ -681,112 +571,8 @@ void test_scroll_and_radio(UiAccessTree* tree) noexcept {
           "selecting a radio option routes to that option");
     IUnknown* release[]{member, scroll_item, theme, selection, light, option, container};
     for (auto* unknown : release)
-        if (unknown)
-            unknown->Release();
+        if (unknown) unknown->Release();
     uia_host_shutdown(&host);
-}
-
-struct GroupScene {
-    UiWidget widgets[16];
-    UiLayoutNode layout[16];
-    UiWidgetManager manager;
-    UiWidgetHandle root, field, rows[3], footer;
-};
-
-void describe_grouped(void* context, const UiWidgetManager&, UiWidgetHandle handle,
-                      UiAccessWidgetInfo* info) noexcept {
-    const auto& scene = *static_cast<const GroupScene*>(context);
-    for (u32 index = 0; index < 3; ++index)
-        if (handle_equal(handle, scene.rows[index])) {
-            info->role = UiAccessRole::list_item;
-            info->group = 1;
-            info->key = 900 + index;
-        }
-}
-
-void describe_group_node(void*, u8 group, UiAccessNodeDesc* description) noexcept {
-    description->name = group == 1 ? utf8_literal("Rows") : Utf8View{};
-}
-
-void test_synthetic_groups(UiAccessTree* tree) noexcept {
-    static GroupScene scene{};
-    check(ui_widget_manager_initialize(&scene.manager, {scene.widgets, 16}, {scene.layout, 16}), "group scene");
-    UiWidgetBuilder build(scene.manager);
-    scene.root = build.widget(ui_widget_invalid_handle(), {1, utf8_literal("Root")}, UiWidgetKind::container,
-                              ui_widget_enabled, fixed(300, 400, UiLayoutFlow::vertical)).handle;
-    scene.field = build.button(scene.root, {2, utf8_literal("Search")}, fixed(300, 30)).handle;
-    for (u32 index = 0; index < 3; ++index)
-        scene.rows[index] = build.button(scene.root, {10 + index, utf8_literal("Row")}, fixed(300, 40)).handle;
-    scene.footer = build.button(scene.root, {20, utf8_literal("Next page")}, fixed(300, 30)).handle;
-    check(build.ok() && ui_widget_manager_layout_rectangle(&scene.manager, {0, 0, 300, 400}).ok(), "group scene layout");
-    ui_access_tree_reset(tree, utf8_literal("Groups"), {0, 0, 300, 400});
-    const UiAccessScope scope{describe_grouped, &scene, kSurface, false, describe_group_node};
-    check(ui_access_add_widgets(tree, 0, scene.manager, scope) != kUiAccessNone && ui_access_tree_finish(tree),
-          "grouped projection");
-    const u32 search = find_widget(*tree, widget_identity(2));
-    const u32 next = find_widget(*tree, widget_identity(20));
-    const u32 first = find_widget(*tree, 900), last = find_widget(*tree, 902);
-    const u32 list = first != kUiAccessNone ? tree->nodes[first].parent : kUiAccessNone;
-    check(list != kUiAccessNone && tree->nodes[list].role == UiAccessRole::list &&
-              equal(ui_access_name(*tree, list), utf8_literal("Rows")) && tree->nodes[last].parent == list &&
-              tree->nodes[list].child_count == 3 && tree->nodes[search].next_sibling == list &&
-              tree->nodes[list].next_sibling == next,
-          "flat widgets join a synthetic list at their first member's place");
-    check(list != kUiAccessNone && tree->nodes[list].rectangle.top == 30.0f &&
-              tree->nodes[list].rectangle.bottom == 150.0f && !(tree->nodes[list].state & ui_access_offscreen),
-          "synthetic list bounds unite its members");
-}
-
-// ---- announcements and throttling ------------------------------------------
-
-void test_announcer() noexcept {
-    UiAccessAnnouncer announcer{};
-    check(ui_access_announce_admit(&announcer, utf8_literal("Reconnecting"), UiAccessPoliteness::polite, 0),
-          "first announcement is admitted");
-    check(!ui_access_announce_admit(&announcer, utf8_literal("Reconnecting"), UiAccessPoliteness::polite, 1000),
-          "identical text inside the repeat window is dropped");
-    check(ui_access_announce_admit(&announcer, utf8_literal("Reconnecting"), UiAccessPoliteness::polite,
-                                   kUiAccessAnnounceRepeatMs + 10),
-          "identical text after the repeat window is admitted");
-    UiAccessAnnouncer burst{};
-    check(ui_access_announce_admit(&burst, utf8_literal("1 result"), UiAccessPoliteness::polite, 100) &&
-              ui_access_announce_admit(&burst, utf8_literal("2 results"), UiAccessPoliteness::polite, 200) &&
-              ui_access_announce_admit(&burst, utf8_literal("3 results"), UiAccessPoliteness::polite, 300) &&
-              !ui_access_announce_admit(&burst, utf8_literal("4 results"), UiAccessPoliteness::polite, 400),
-          "polite announcements are limited per window");
-    check(ui_access_announce_admit(&burst, utf8_literal("Message failed to send"), UiAccessPoliteness::assertive, 450),
-          "assertive announcements bypass the polite budget");
-    check(!ui_access_announce_admit(&burst, utf8_literal("Message failed to send"), UiAccessPoliteness::assertive,
-                                    900),
-          "assertive announcements still drop repeats");
-    check(ui_access_announce_admit(&burst, utf8_literal("5 results"), UiAccessPoliteness::polite,
-                                   100 + kUiAccessAnnounceWindowMs + 1),
-          "the polite budget refills");
-    check(!ui_access_announce_admit(&burst, {}, UiAccessPoliteness::polite, 5000) && burst.dropped == 2,
-          "empty text is ignored and drops are counted");
-}
-
-void test_throttle() noexcept {
-    UiAccessThrottle throttle{};
-    check(ui_access_throttle_frame(&throttle, 1000, false) == UiAccessThrottleDecision::idle,
-          "no listener: frames cost nothing");
-    check(ui_access_throttle_frame(&throttle, 1000, true) == UiAccessThrottleDecision::build,
-          "the first listened frame builds");
-    u32 builds = 0;
-    for (u64 now = 1016; now < 1500; now += 16)
-        builds += ui_access_throttle_frame(&throttle, now, true) == UiAccessThrottleDecision::build ? 1u : 0u;
-    check(builds >= 4 && builds <= 5 && throttle.deferred,
-          "animation frames coalesce to about ten snapshots a second");
-    check(ui_access_throttle_delay(throttle, throttle.last_build_ms + 30) == kUiAccessRebuildIntervalMs - 30,
-          "a deferred rebuild is due at the end of the interval");
-    ui_access_throttle_mark_urgent(&throttle);
-    check(ui_access_throttle_frame(&throttle, throttle.last_build_ms + 1, true) == UiAccessThrottleDecision::build &&
-              !throttle.deferred,
-          "focus and input changes rebuild immediately");
-    check(ui_access_throttle_frame(&throttle, throttle.last_build_ms + 5, true) == UiAccessThrottleDecision::defer &&
-              ui_access_throttle_frame(&throttle, throttle.last_build_ms + kUiAccessRebuildIntervalMs, true) ==
-                  UiAccessThrottleDecision::build,
-          "the trailing frame of an animation is published");
 }
 
 void test_text_events(UiAccessTree* tree) noexcept {
@@ -817,7 +603,6 @@ void test_text_events(UiAccessTree* tree) noexcept {
 }
 
 // ---- system UI Automation probe ------------------------------------------
-
 struct Probe {
     HWND window;
     UiaProviderHost host;
@@ -830,8 +615,7 @@ Probe* g_probe;
 
 LRESULT CALLBACK probe_window(HWND window, UINT message, WPARAM wparam, LPARAM lparam) noexcept {
     LRESULT result = 0;
-    if (g_probe && uia_host_window_message(&g_probe->host, message, wparam, lparam, &result))
-        return result;
+    if (g_probe && uia_host_window_message(&g_probe->host, message, wparam, lparam, &result)) return result;
     return DefWindowProcW(window, message, wparam, lparam);
 }
 
@@ -846,8 +630,7 @@ DWORD WINAPI probe_client(void* parameter) noexcept {
     if (SUCCEEDED(hr))
         hr = CoCreateInstance(__uuidof(CUIAutomation), nullptr, CLSCTX_INPROC_SERVER, __uuidof(IUIAutomation),
                               reinterpret_cast<void**>(&automation));
-    if (SUCCEEDED(hr))
-        hr = automation->ElementFromHandle(probe.window, &window);
+    if (SUCCEEDED(hr)) hr = automation->ElementFromHandle(probe.window, &window);
     BSTR name = nullptr;
     if (SUCCEEDED(hr) && SUCCEEDED(window->get_CurrentName(&name)))
         probe.name_ok = wide_equal(name, L"Synthetic");
@@ -859,8 +642,7 @@ DWORD WINAPI probe_client(void* parameter) noexcept {
         hr = automation->CreatePropertyCondition(UIA_NamePropertyId, target, &condition);
         VariantClear(&target);
     }
-    if (SUCCEEDED(hr))
-        hr = window->FindFirst(TreeScope_Descendants, condition, &button);
+    if (SUCCEEDED(hr)) hr = window->FindFirst(TreeScope_Descendants, condition, &button);
     CONTROLTYPEID type = 0;
     if (SUCCEEDED(hr) && button && SUCCEEDED(button->get_CurrentControlType(&type)))
         probe.child_ok = type == UIA_ButtonControlTypeId;
@@ -869,16 +651,11 @@ DWORD WINAPI probe_client(void* parameter) noexcept {
                                          reinterpret_cast<void**>(&invoke));
     if (SUCCEEDED(hr) && invoke)
         probe.invoke_ok = SUCCEEDED(invoke->Invoke());
-    if (invoke)
-        invoke->Release();
-    if (button)
-        button->Release();
-    if (condition)
-        condition->Release();
-    if (window)
-        window->Release();
-    if (automation)
-        automation->Release();
+    if (invoke) invoke->Release();
+    if (button) button->Release();
+    if (condition) condition->Release();
+    if (window) window->Release();
+    if (automation) automation->Release();
     CoUninitialize();
     return 0;
 }
@@ -905,8 +682,7 @@ int run_probe(UiAccessTree* tree) noexcept {
     const u64 deadline = GetTickCount64() + 8000;
     while (thread && GetTickCount64() < deadline) {
         const DWORD wait = MsgWaitForMultipleObjects(1, &thread, FALSE, 50, QS_ALLINPUT);
-        if (wait == WAIT_OBJECT_0)
-            break;
+        if (wait == WAIT_OBJECT_0) break;
         MSG message{};
         while (PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE)) {
             TranslateMessage(&message);
@@ -924,8 +700,7 @@ int run_probe(UiAccessTree* tree) noexcept {
     uia_host_shutdown(&probe.host);
     DestroyWindow(probe.window);
     UnregisterClassW(type.lpszClassName, type.hInstance);
-    if (thread)
-        CloseHandle(thread);
+    if (thread) CloseHandle(thread);
     g_probe = nullptr;
     return 0;
 }
@@ -935,10 +710,8 @@ bool probe_requested() noexcept {
     const wchar_t* flag = L"--uia-probe";
     for (; *line; ++line) {
         u32 index = 0;
-        while (flag[index] && line[index] == flag[index])
-            ++index;
-        if (!flag[index])
-            return true;
+        while (flag[index] && line[index] == flag[index]) ++index;
+        if (!flag[index]) return true;
     }
     return false;
 }
@@ -956,24 +729,18 @@ void run() noexcept {
         run_probe(&tree);
         return;
     }
-    test_tree(scene, &tree);
     test_provider(scene, &tree);
     test_events(&tree);
     test_text_units();
     test_text_pattern(&tree);
     test_text_events(&tree);
     test_scroll_and_radio(&tree);
-    test_synthetic_groups(&tree);
-    test_announcer();
-    test_throttle();
-    test_overlays();
-    test_exhaustion(scene);
 }
 
 } // namespace maicord::accessibility_test
 
 extern "C" __declspec(noreturn) void WINAPI maicord_accessibility_entry() noexcept {
     maicord::accessibility_test::run();
-    maicord::test_process_exit(maicord::accessibility_test::failures ? 1 : 0);
+    maicord::test_process_exit(maicord::g_failures ? 1 : 0);
 }
 

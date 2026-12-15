@@ -6,7 +6,6 @@
 namespace maicord::call_stage {
 // Helpers shared with call_scene.cpp.
 UiRect centered(float x, float y, float width, float height) noexcept;
-// A fill darkened by hover and press.
 inline Color shaded(Color fill, bool hovered, bool pressed) noexcept {
     const float shade = pressed ? .8f : hovered ? .9f : 1.f;
     fill.red *= shade;
@@ -33,7 +32,6 @@ u64 hash(const UiCallScene& s, u64 seed) noexcept;
 Utf8View label(const UiCallScene& s, UiCallControl control) noexcept;
 bool paint(PaintStream* out, const UiCallScene& s, const Theme& theme) noexcept;
 bool paint_foreground(PaintStream* out, const UiCallScene& s, const Theme& theme) noexcept;
-// Stage labels through the call scene's text pen.
 void text(UiTextPen<UiTextClip::label>& pen, const UiCallScene& s, const Theme& theme) noexcept;
 bool avatar(const UiCallScene& s, u32 index, UiCallTileMedia* output) noexcept;
 } // namespace maicord::call_stage

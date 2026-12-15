@@ -53,8 +53,7 @@ bool ui_stream_card_show(UiStreamCardScene* s, u64 identity, const UiStreamCardC
                          UiRect viewport, u64 now_ms, bool reduced_motion) noexcept {
     if (!identity || !ui_rect_valid(viewport) || !ui_rect_has_area(anchor) ||
         !ui_hover_card_initialize(*s, utf8_literal("Stream preview"))) {
-        if (s->active)
-            ui_hover_card_close(s);
+        if (s->active) ui_hover_card_close(s);
         return false;
     }
     const bool fresh = !s->active || s->identity != identity;
@@ -67,8 +66,7 @@ bool ui_stream_card_show(UiStreamCardScene* s, u64 identity, const UiStreamCardC
     s->preview_state = content.preview_state;
     s->watching = content.watching;
     s->settled = place(anchor, viewport);
-    if (fresh)
-        ui_hover_card_restart(s, kEntrance, now_ms, reduced_motion);
+    if (fresh) ui_hover_card_restart(s, kEntrance, now_ms, reduced_motion);
     s->progress = s->entrance.value;
     layout(*s);
     if (!ui_widget_manager_layout_rectangle(&s->widgets, viewport).ok()) {
@@ -86,8 +84,7 @@ bool ui_stream_card_show(UiStreamCardScene* s, u64 identity, const UiStreamCardC
 }
 
 bool ui_stream_card_tick(UiStreamCardScene* s, u64 now_ms, bool reduced_motion) noexcept {
-    if (!ui_hover_card_advance(s, kEntrance, now_ms, reduced_motion))
-        return false;
+    if (!ui_hover_card_advance(s, kEntrance, now_ms, reduced_motion)) return false;
     layout(*s);
     ++s->revision;
     return true;
@@ -117,8 +114,7 @@ bool ui_stream_card_media(const UiStreamCardScene& s, const Theme& theme, UiStre
 }
 
 bool ui_stream_card_paint(const UiStreamCardScene& s, const Theme& theme, PaintStream* paint) noexcept {
-    if (!s.active)
-        return true;
+    if (!s.active) return true;
     UiPaint p{paint, theme};
     const float a = clamp_unit(s.progress);
     p.use<ui_hover_card_paint_surface>(s, theme, theme.scale.radius_md);
@@ -151,8 +147,7 @@ bool ui_stream_card_paint(const UiStreamCardScene& s, const Theme& theme, PaintS
 }
 
 bool ui_stream_card_text_output(const UiStreamCardScene& s, const Theme& theme, UiTextOutput* out) noexcept {
-    if (!s.active)
-        return true;
+    if (!s.active) return true;
     UiTextPen<UiTextClip::region> text{out, s.widgets, s.panel};
     const auto owner = s.owner.handle;
     const float a = clamp_unit(s.progress);
@@ -169,7 +164,6 @@ bool ui_stream_card_text_output(const UiStreamCardScene& s, const Theme& theme, 
     text(owner, {s.name, s.name_bytes}, name_line(s), ui_theme_color_alpha(theme.tokens.text.normal, a),
          text_style_bold);
     if (s.channel_bytes && text.ok()) {
-        // "Live in <channel>"; the prefix and name share one line.
         char line[kUiStreamCardTextBytes + 8];
         static constexpr char prefix[] = "Live in ";
         u32 bytes = sizeof(prefix) - 1;

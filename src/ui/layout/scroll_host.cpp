@@ -3,9 +3,7 @@
 
 namespace maicord {
 namespace {
-bool finite(double value) noexcept {
-    return value == value && value > -1e15 && value < 1e15;
-}
+bool finite(double value) noexcept { return value == value && value > -1e15 && value < 1e15; }
 bool valid(const UiScrollRange& range) noexcept {
     return ui_rect_has_area(range.viewport) && finite(range.offset) && finite(range.maximum) &&
            range.maximum >= 0 && range.offset >= 0 && finite(range.line) && range.line > 0 &&
@@ -31,8 +29,7 @@ UiScrollEntry* acquire_entry(UiScrollHost* host, UiScrollBinding binding,
             free = &candidate;
     }
     if (!entry) {
-        if (!free)
-            return nullptr;
+        if (!free) return nullptr;
         entry = free;
         reset_value<UiScrollEntry>(entry);
         entry->binding = binding;
@@ -71,10 +68,8 @@ UiScrollDispatch write_immediate(UiScrollEntry* entry, const UiScrollRange& rang
 // `handled` with the range read and its entry acquired; otherwise the dispatch to return.
 UiScrollDispatch bind_entry(UiScrollHost* host, UiScrollBinding binding, UiScrollRange* range,
                             UiScrollEntry** entry) noexcept {
-    if (!binding.read(binding.context, binding.key, range))
-        return UiScrollDispatch::unhandled;
-    if (!valid(*range))
-        return UiScrollDispatch::failed;
+    if (!binding.read(binding.context, binding.key, range)) return UiScrollDispatch::unhandled;
+    if (!valid(*range)) return UiScrollDispatch::failed;
     *entry = acquire_entry(host, binding, *range);
     return *entry ? UiScrollDispatch::handled : UiScrollDispatch::failed;
 }
@@ -95,8 +90,7 @@ UiScrollDispatch ui_scroll_host_wheel(UiScrollHost* host, UiScrollBinding bindin
     if (!binding.read(binding.context, binding.key, &range) ||
         !ui_rect_contains(range.viewport, point.x, point.y))
         return UiScrollDispatch::unhandled;
-    if (!valid(range))
-        return UiScrollDispatch::failed;
+    if (!valid(range)) return UiScrollDispatch::failed;
     const double distance =
         page ? ui_rect_height(range.viewport) * range.units_per_dip : lines * range.line;
     if (host->immediate) {
@@ -104,11 +98,9 @@ UiScrollDispatch ui_scroll_host_wheel(UiScrollHost* host, UiScrollBinding bindin
         if (!entry) return UiScrollDispatch::failed;
         return write_immediate(entry, range, entry->position - wheel_delta * distance / 120.0);
     }
-    if (range.maximum == 0 || wheel_delta == 0 || (!page && lines == 0))
-        return UiScrollDispatch::handled;
+    if (range.maximum == 0 || wheel_delta == 0 || (!page && lines == 0)) return UiScrollDispatch::handled;
     UiScrollEntry* entry = acquire_entry(host, binding, range);
-    if (!entry)
-        return UiScrollDispatch::failed;
+    if (!entry) return UiScrollDispatch::failed;
     return queue_scroll(entry, range, -static_cast<double>(wheel_delta) * distance / 120.0, now_us, dips_per_pixel);
 }
 
@@ -124,10 +116,8 @@ UiScrollDispatch ui_scroll_host_reveal(UiScrollHost* host, UiScrollBinding bindi
     const double pending = entry->position + (host->immediate ? 0.0 : entry->animation.remaining);
     double target = minimum(maximum(pending, 0.0), range.maximum);
     const double height = ui_rect_height(range.viewport) * range.units_per_dip;
-    if (first < target || last - first > height)
-        target = first;
-    else if (last > target + height)
-        target = last - height;
+    if (first < target || last - first > height) target = first;
+    else if (last > target + height) target = last - height;
     target = minimum(maximum(target, 0.0), range.maximum);
     if (host->immediate) return write_immediate(entry, range, target);
     // Retarget the existing curve. Repeated reveals must not accumulate the
@@ -157,15 +147,13 @@ bool ui_scroll_host_tick(UiScrollHost* host, u64 now_us, bool* changed) noexcept
         return true;
     }
     for (auto& entry : host->entries) {
-        if (!entry.animation.active)
-            continue;
+        if (!entry.animation.active) continue;
         UiScrollRange range{};
         if (!entry.binding.read(entry.binding.context, entry.binding.key, &range)) {
             ui_smooth_scroll_cancel(&entry.animation);
             continue;
         }
-        if (!valid(range))
-            return false;
+        if (!valid(range)) return false;
         if (range.generation != entry.generation) {
             ui_smooth_scroll_cancel(&entry.animation);
             continue;
@@ -185,8 +173,7 @@ bool ui_scroll_host_tick(UiScrollHost* host, u64 now_us, bool* changed) noexcept
             continue;
         }
         double delta = 0;
-        if (!ui_smooth_scroll_step(&entry.animation, now_us, &delta))
-            return false;
+        if (!ui_smooth_scroll_step(&entry.animation, now_us, &delta)) return false;
         entry.position = minimum(maximum(entry.position + delta, 0.0), range.maximum);
         if (delta != 0) {
             bool updated = false;
@@ -197,8 +184,7 @@ bool ui_scroll_host_tick(UiScrollHost* host, u64 now_us, bool* changed) noexcept
                 ui_smooth_scroll_cancel(&entry.animation);
                 continue;
             }
-            if (!valid(range))
-                return false;
+            if (!valid(range)) return false;
             rebase_entry(&entry, range);
             entry.reported_position = range.offset;
         }
@@ -213,12 +199,10 @@ bool ui_scroll_host_tick(UiScrollHost* host, u64 now_us, bool* changed) noexcept
 bool ui_scroll_host_active(const UiScrollHost& host) noexcept {
     if (host.immediate) return false;
     for (const auto& entry : host.entries)
-        if (entry.animation.active)
-            return true;
+        if (entry.animation.active) return true;
     return false;
 }
 void ui_scroll_host_cancel(UiScrollHost* host) noexcept {
-    for (auto& entry : host->entries)
-        reset_value(&entry);
+    for (auto& entry : host->entries) reset_value(&entry);
 }
 } // namespace maicord

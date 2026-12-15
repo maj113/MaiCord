@@ -29,13 +29,7 @@ inline float guild_rail_tile_radius(UiRect tile, float radius) noexcept {
     return minimum(radius * extent / kUiGuildRailTileExtent, extent * .5f);
 }
 
-enum class GuildRailSceneError : u8 {
-    none,
-    invalid_input,
-    capacity,
-    widget,
-    layout,
-};
+enum class GuildRailSceneError : u8 { none, invalid_input, capacity, widget, layout };
 
 struct GuildRailSceneResult {
     GuildRailSceneError error;
@@ -44,9 +38,7 @@ struct GuildRailSceneResult {
     float scroll_dips;
     bool changed;
 
-    constexpr bool ok() const noexcept {
-        return error == GuildRailSceneError::none;
-    }
+    constexpr bool ok() const noexcept { return error == GuildRailSceneError::none; }
 };
 
 struct GuildRailRowWidget {
@@ -91,7 +83,6 @@ struct GuildRailScene {
     u32 rebuilds;
     u32 layout_passes;
     u32 data_updates;
-    u32 rejected;
     bool active;
     GuildRailIndicator home_indicator;
     UiMotionTransition folder_motion[kGuildRailFolderMotionSlots];
@@ -104,6 +95,13 @@ struct GuildRailScene {
     // follows), how many are materialized, and their widgets (top first, then bottom).
     u8 plugin_top, plugin_bottom, materialized_top, materialized_bottom;
     UiWidgetHandle plugin_tiles[2 * kGuildRailPluginTiles];
+#if defined(MAICORD_TOUCH_SHELL)
+    // Host-set where the touch shell lays the rail out (its scene's ui_shell_layout_touch): Discord's 48-DIP tiles,
+    // else 0 (the theme's).
+    float touch_tile;
+    // Host-set (touch): the server of the call you are in, whose tile carries Discord's green speaker badge; 0 none.
+    u64 touch_voice_guild;
+#endif
 };
 
 // The add button's laid-out rectangle; empty while it is not materialized.
@@ -142,10 +140,6 @@ inline UiRect guild_rail_folder_preview_rectangle(const UiRect& tile, u32 index)
     return {left, top, left + extent, top + extent};
 }
 // Icons stay square and centered while a row's extent animates.
-inline UiRect guild_rail_icon_rectangle(const UiRect& row) noexcept {
-    const float extent = minimum(ui_rect_width(row), ui_rect_height(row));
-    const float x = (row.left + row.right - extent) * .5f, y = (row.top + row.bottom - extent) * .5f;
-    return {x, y, x + extent, y + extent};
-}
+inline UiRect guild_rail_icon_rectangle(const UiRect& row) noexcept { return ui_rect_centered_square(row); }
 
 } // namespace maicord

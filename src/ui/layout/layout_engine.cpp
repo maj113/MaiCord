@@ -16,21 +16,19 @@ inline float clamp_extent(float value, float minimum_value, float maximum_value)
 }
 
 bool valid_length(const UiLayoutLength& length) noexcept {
-    if (!ui_extent_valid(length.value)) {
-        return false;
-    }
+    if (!ui_extent_valid(length.value)) return false;
     return length.mode != UiLayoutLengthMode::fill || length.value > 0.0f;
 }
 
-inline bool valid_style(const UiLayoutNodeSpec& specification) noexcept {
-    const UiLayoutStyle& style = specification.style;
+inline bool valid_style(const UiLayoutNodeDesc& description) noexcept {
+    const UiLayoutStyle& style = description.style;
     return valid_length(style.width) && valid_length(style.height) &&
            ui_size_valid_or_empty(style.minimum_size) && ui_size_valid_or_empty(style.maximum_size) &&
            style.minimum_size.width <= style.maximum_size.width &&
            style.minimum_size.height <= style.maximum_size.height && ui_insets_valid(style.margin) &&
            ui_insets_valid(style.padding) && ui_extent_valid(style.gap) &&
-           ui_size_valid_or_empty(specification.intrinsic_size) &&
-           (specification.debug_name.data || specification.debug_name.bytes == 0);
+           ui_size_valid_or_empty(description.intrinsic_size) &&
+           (description.debug_name.data || description.debug_name.bytes == 0);
 }
 
 inline float outer_width(const UiLayoutNode& node) noexcept {
@@ -57,19 +55,15 @@ inline UiSize initial_measure_constraint(const UiLayoutNode& node, UiSize viewpo
     float width = maximum(0.0f, viewport.width - style.margin.left - style.margin.right -
                                     style.padding.left - style.padding.right);
     float height = kMaximumUiCoordinate;
-    if (style.width.mode == UiLayoutLengthMode::fixed) {
+    if (style.width.mode == UiLayoutLengthMode::fixed)
         width = maximum(0.0f, style.width.value - style.padding.left - style.padding.right);
-    }
-    if (style.height.mode == UiLayoutLengthMode::fixed) {
+    if (style.height.mode == UiLayoutLengthMode::fixed)
         height = maximum(0.0f, style.height.value - style.padding.top - style.padding.bottom);
-    }
     return UiSize{width, height};
 }
 
 inline UiLayoutError measure_intrinsic_content(UiLayoutEngine* engine, UiSize viewport) noexcept {
-    if (!engine->measure_callback && engine->wrap_nodes == 0) {
-        return UiLayoutError::none;
-    }
+    if (!engine->measure_callback && engine->wrap_nodes == 0) return UiLayoutError::none;
     for (u32 index = 0; index < engine->count; ++index) {
         UiLayoutNode& node = engine->storage[index];
         const bool wrap = node.spec.style.flow == UiLayoutFlow::horizontal_wrap;
@@ -77,19 +71,15 @@ inline UiLayoutError measure_intrinsic_content(UiLayoutEngine* engine, UiSize vi
                           engine->measure_callback && has_flag(node.spec.style, ui_layout_node_visible);
         if ((text || wrap) &&
             (!ui_extent_valid(node.measure_constraint.width) ||
-             !ui_extent_valid(node.measure_constraint.height) || node.measure_constraint.width <= 0.0f)) {
+             !ui_extent_valid(node.measure_constraint.height) || node.measure_constraint.width <= 0.0f))
             node.measure_constraint = initial_measure_constraint(node, viewport);
-        }
-        if (!text) {
-            continue;
-        }
+        if (!text) continue;
         UiSize measured{};
-        const UiLayoutMeasureRequest request{UiLayoutNodeHandle{static_cast<u16>(index), node.generation},
-                                             node.spec.key, node.measure_constraint};
+        const UiLayoutMeasureRequest request{UiLayoutNodeHandle{static_cast<u16>(index), engine->generation},
+                                             node.measure_constraint};
         if (!engine->measure_callback(engine->measure_context, request, &measured) ||
-            !ui_size_valid_or_empty(measured)) {
+            !ui_size_valid_or_empty(measured))
             return UiLayoutError::measurement_failed;
-        }
         node.spec.intrinsic_size = measured;
     }
     return UiLayoutError::none;
@@ -136,18 +126,12 @@ inline void measure_node(const UiLayoutNode* nodes, UiLayoutNode& node) noexcept
     u32 child_count = 0;
     if (style.flow == UiLayoutFlow::horizontal_wrap) {
         float available = node.measure_constraint.width;
-        if (!ui_extent_valid(available) || available <= 0.0f) {
-            available = kMaximumUiCoordinate;
-        }
+        if (!ui_extent_valid(available) || available <= 0.0f) available = kMaximumUiCoordinate;
         for (u16 first = node.first_child; first != kInvalidUiLayoutSlot;) {
             const WrapRowMetrics row = measure_wrap_row(nodes, first, available, style.gap);
-            if (row.count == 0) {
-                break;
-            }
+            if (row.count == 0) break;
             children_width = maximum(children_width, row.width);
-            if (children_height != 0.0f) {
-                children_height += style.gap;
-            }
+            if (children_height != 0.0f) children_height += style.gap;
             children_height += row.height;
             first = row.next;
         }
@@ -158,9 +142,7 @@ inline void measure_node(const UiLayoutNode* nodes, UiLayoutNode& node) noexcept
         for (u16 child_slot = node.first_child; child_slot != kInvalidUiLayoutSlot;
              child_slot = nodes[child_slot].next_sibling) {
             const UiLayoutNode& child = nodes[child_slot];
-            if (!has_flag(child.spec.style, ui_layout_node_visible)) {
-                continue;
-            }
+            if (!has_flag(child.spec.style, ui_layout_node_visible)) continue;
             const float child_width = outer_width(child);
             const float child_height = outer_height(child);
             children_width = horizontal ? children_width + child_width : maximum(children_width, child_width);
@@ -226,13 +208,10 @@ inline float aligned_position(float start, float available, float extent, float 
                               UiLayoutAlignment alignment) noexcept {
     const float usable = maximum(0.0f, available - margin_start - margin_end);
     switch (alignment) {
-    case UiLayoutAlignment::center:
-        return start + margin_start + maximum(0.0f, (usable - extent) * 0.5f);
-    case UiLayoutAlignment::end:
-        return start + available - margin_end - extent;
+    case UiLayoutAlignment::center: return start + margin_start + maximum(0.0f, (usable - extent) * 0.5f);
+    case UiLayoutAlignment::end: return start + available - margin_end - extent;
     case UiLayoutAlignment::start:
-    case UiLayoutAlignment::stretch:
-        return start + margin_start;
+    case UiLayoutAlignment::stretch: return start + margin_start;
     }
     return start + margin_start;
 }
@@ -274,9 +253,7 @@ inline void arrange_overlay_children(UiLayoutNode* nodes, UiLayoutNode& parent) 
     for (u16 child_slot = parent.first_child; child_slot != kInvalidUiLayoutSlot;
          child_slot = nodes[child_slot].next_sibling) {
         UiLayoutNode& child = nodes[child_slot];
-        if (!has_flag(child.spec.style, ui_layout_node_visible)) {
-            continue;
-        }
+        if (!has_flag(child.spec.style, ui_layout_node_visible)) continue;
         set_geometry(&child, overlay_child_rectangle(parent, child), inherited_clip);
     }
 }
@@ -291,9 +268,7 @@ inline void arrange_stack_children(UiLayoutNode* nodes, UiLayoutNode& parent, bo
     for (u16 child_slot = parent.first_child; child_slot != kInvalidUiLayoutSlot;
          child_slot = nodes[child_slot].next_sibling) {
         const UiLayoutNode& child = nodes[child_slot];
-        if (!has_flag(child.spec.style, ui_layout_node_visible)) {
-            continue;
-        }
+        if (!has_flag(child.spec.style, ui_layout_node_visible)) continue;
         const float weight = child_fill_weight(child, horizontal);
         occupied += (weight > 0.0f ? child_main_minimum(child, horizontal)
                                    : child_main_measured(child, horizontal)) +
@@ -301,9 +276,7 @@ inline void arrange_stack_children(UiLayoutNode* nodes, UiLayoutNode& parent, bo
         fill_weight += weight;
         ++child_count;
     }
-    if (child_count == 0) {
-        return;
-    }
+    if (child_count == 0) return;
     const float configured_gaps = parent.spec.style.gap * static_cast<float>(child_count - 1);
     occupied += configured_gaps;
     const float free_space = maximum(0.0f, available_main - occupied);
@@ -315,9 +288,7 @@ inline void arrange_stack_children(UiLayoutNode* nodes, UiLayoutNode& parent, bo
     for (u16 child_slot = parent.first_child; child_slot != kInvalidUiLayoutSlot;
          child_slot = nodes[child_slot].next_sibling) {
         UiLayoutNode& child = nodes[child_slot];
-        if (!has_flag(child.spec.style, ui_layout_node_visible)) {
-            continue;
-        }
+        if (!has_flag(child.spec.style, ui_layout_node_visible)) continue;
         const UiLayoutStyle& style = child.spec.style;
         const float weight = child_fill_weight(child, horizontal);
         // A positive weight is part of fill_weight, so the share needs no zero check.
@@ -361,17 +332,13 @@ inline void arrange_wrap_children(UiLayoutNode* nodes, UiLayoutNode& parent) noe
     u16 row_first = parent.first_child;
     while (row_first != kInvalidUiLayoutSlot) {
         const WrapRowMetrics row = measure_wrap_row(nodes, row_first, available_width, parent.spec.style.gap);
-        if (row.count == 0) {
-            break;
-        }
+        if (row.count == 0) break;
         const float free_space = maximum(0.0f, available_width - row.width);
         float cursor =
             available.left + (parent.spec.style.justification == UiLayoutJustification::end ? free_space : 0.0f);
         for (u16 slot = row_first; slot != row.next; slot = nodes[slot].next_sibling) {
             UiLayoutNode& child = nodes[slot];
-            if (!has_flag(child.spec.style, ui_layout_node_visible)) {
-                continue;
-            }
+            if (!has_flag(child.spec.style, ui_layout_node_visible)) continue;
             const UiLayoutStyle& style = child.spec.style;
             const float width =
                 clamp_extent(child.measured_size.width, style.minimum_size.width, style.maximum_size.width);
@@ -383,15 +350,12 @@ inline void arrange_wrap_children(UiLayoutNode* nodes, UiLayoutNode& parent) noe
                          UiRect{cursor - parent.scroll_offset.x, top - parent.scroll_offset.y,
                                 cursor - parent.scroll_offset.x + width, top - parent.scroll_offset.y + height},
                          inherited_clip);
-            // The cursor after the row's last child is not read.
             cursor += width + style.margin.right;
             cursor += parent.spec.style.gap;
         }
         row_top += row.height;
         row_first = row.next;
-        if (row_first != kInvalidUiLayoutSlot) {
-            row_top += parent.spec.style.gap;
-        }
+        if (row_first != kInvalidUiLayoutSlot) row_top += parent.spec.style.gap;
     }
 }
 
@@ -417,19 +381,13 @@ inline void arrange_children(UiLayoutNode* nodes, UiLayoutNode& parent) noexcept
 inline bool update_measure_constraint(UiLayoutNode& node, bool measures_text) noexcept {
     const bool text = measures_text && has_flag(node.spec.style, ui_layout_node_text_content);
     const bool wrap = node.spec.style.flow == UiLayoutFlow::horizontal_wrap;
-    if (!text && !wrap) {
-        return false;
-    }
+    if (!text && !wrap) return false;
     UiSize constraint{maximum(0.0f, ui_rect_width(node.content_rectangle)),
                       node.spec.style.height.mode == UiLayoutLengthMode::content
                           ? kMaximumUiCoordinate
                           : maximum(0.0f, ui_rect_height(node.content_rectangle))};
-    if (constraint.width <= 0.0f) {
-        constraint.width = node.measure_constraint.width;
-    }
-    if (extents_match(constraint, node.measure_constraint)) {
-        return false;
-    }
+    if (constraint.width <= 0.0f) constraint.width = node.measure_constraint.width;
+    if (extents_match(constraint, node.measure_constraint)) return false;
     node.measure_constraint = constraint;
     return true;
 }
@@ -483,9 +441,7 @@ UiLayoutStyle ui_layout_spacer_style(float height) noexcept {
 }
 
 bool ui_layout_engine_initialize(UiLayoutEngine* engine, Slice<UiLayoutNode> storage) noexcept {
-    if (!storage.data || storage.count == 0 || storage.count > kInvalidUiLayoutSlot) {
-        return false;
-    }
+    if (!storage.data || storage.count == 0 || storage.count > kInvalidUiLayoutSlot) return false;
     reset_value<UiLayoutEngine>(engine);
     engine->storage = storage;
     engine->generation = 1;
@@ -493,66 +449,51 @@ bool ui_layout_engine_initialize(UiLayoutEngine* engine, Slice<UiLayoutNode> sto
 }
 
 void ui_layout_engine_reset(UiLayoutEngine* engine) noexcept {
-    if (!engine->storage.data || engine->storage.count == 0) {
-        return;
-    }
-    ++engine->generation;
-    if (engine->generation == 0) {
-        engine->generation = 1;
-    }
+    if (!engine->storage.data || engine->storage.count == 0) return;
+    engine->generation = next_generation(engine->generation);
     engine->count = 0;
     engine->wrap_nodes = 0;
 }
 
 bool ui_layout_engine_set_measure_callback(UiLayoutEngine* engine, UiLayoutMeasureCallback callback,
                                            void* context) noexcept {
-    if (!engine->storage.data || (!callback && context)) {
-        return false;
-    }
+    if (!engine->storage.data || (!callback && context)) return false;
     engine->measure_callback = callback;
     engine->measure_context = context;
-    for (u32 index = 0; index < engine->count; ++index) {
+    for (u32 index = 0; index < engine->count; ++index)
         reset_value<UiSize>(&engine->storage[index].measure_constraint);
-    }
     return true;
 }
 
 UiLayoutResult ui_layout_engine_add(UiLayoutEngine* engine, UiLayoutNodeHandle parent,
-                                    const UiLayoutNodeSpec& specification,
+                                    const UiLayoutNodeDesc& description,
                                     UiLayoutNodeHandle* handle) noexcept {
     // The widget manager is the one caller: it passes its own engine and handle, and reads the handle only on success.
-    if (!engine->storage.data) {
-        return UiLayoutResult{UiLayoutError::invalid_argument, 0, 0};
-    }
-    if (engine->count >= engine->storage.count || engine->count >= kInvalidUiLayoutSlot) {
+    if (!engine->storage.data) return UiLayoutResult{UiLayoutError::invalid_argument, 0, 0};
+    if (engine->count >= engine->storage.count || engine->count >= kInvalidUiLayoutSlot)
         return UiLayoutResult{UiLayoutError::capacity, engine->count, engine->revision};
-    }
-    if (!valid_style(specification)) {
+    if (!valid_style(description))
         return UiLayoutResult{UiLayoutError::invalid_style, engine->count, engine->revision};
-    }
     const bool root = engine->count == 0;
     const UiLayoutNode* parent_node = root ? nullptr : ui_layout_engine_resolve(*engine, parent);
-    if ((root && parent.slot != kInvalidUiLayoutSlot) || (!root && !parent_node)) {
+    if ((root && parent.slot != kInvalidUiLayoutSlot) || (!root && !parent_node))
         return UiLayoutResult{UiLayoutError::invalid_parent, engine->count, engine->revision};
-    }
     const u32 depth = root ? 0 : parent_node->depth + 1u;
-    if (depth >= kMaximumUiLayoutDepth) {
+    if (depth >= kMaximumUiLayoutDepth)
         return UiLayoutResult{UiLayoutError::depth, engine->count, engine->revision};
-    }
     const u16 slot = static_cast<u16>(engine->count++);
     UiLayoutNode& node = engine->storage[slot];
-    // Skip the specification prefix, which is overwritten below.
     clear_bytes(reinterpret_cast<u8*>(&node) + sizeof(node.spec), sizeof(node) - sizeof(node.spec));
-    node.spec = specification;
+    node.spec.debug_name = description.debug_name.data;
+    node.spec.debug_name_bytes = description.debug_name.bytes;
+    node.spec.style = description.style;
+    node.spec.intrinsic_size = description.intrinsic_size;
     node.parent = root ? kInvalidUiLayoutSlot : parent.slot;
     node.first_child = kInvalidUiLayoutSlot;
     node.last_child = kInvalidUiLayoutSlot;
     node.next_sibling = kInvalidUiLayoutSlot;
-    node.generation = engine->generation;
     node.depth = static_cast<u8>(depth);
-    if (specification.style.flow == UiLayoutFlow::horizontal_wrap) {
-        ++engine->wrap_nodes;
-    }
+    if (description.style.flow == UiLayoutFlow::horizontal_wrap) ++engine->wrap_nodes;
     if (!root) {
         UiLayoutNode& mutable_parent = engine->storage[parent.slot];
         if (mutable_parent.last_child == kInvalidUiLayoutSlot) {
@@ -562,24 +503,20 @@ UiLayoutResult ui_layout_engine_add(UiLayoutEngine* engine, UiLayoutNodeHandle p
         }
         mutable_parent.last_child = slot;
     }
-    *handle = UiLayoutNodeHandle{slot, node.generation};
+    *handle = UiLayoutNodeHandle{slot, engine->generation};
     return UiLayoutResult{UiLayoutError::none, engine->count, engine->revision};
 }
 
 UiLayoutResult ui_layout_engine_layout_rectangle(UiLayoutEngine* engine, UiRect viewport_rectangle,
                                                  bool arrange_only) noexcept {
     // A node exists only in storage that add accepted.
-    if (engine->count == 0) {
-        return UiLayoutResult{UiLayoutError::missing_root, 0, 0};
-    }
-    if (!ui_rect_valid(viewport_rectangle)) {
+    if (engine->count == 0) return UiLayoutResult{UiLayoutError::missing_root, 0, 0};
+    if (!ui_rect_valid(viewport_rectangle))
         return UiLayoutResult{UiLayoutError::invalid_argument, engine->count, engine->revision};
-    }
     UiLayoutNode* const nodes = engine->storage.data;
     UiLayoutNode& root = nodes[0];
-    if (!has_flag(root.spec.style, ui_layout_node_visible)) {
+    if (!has_flag(root.spec.style, ui_layout_node_visible))
         return UiLayoutResult{UiLayoutError::missing_root, engine->count, engine->revision};
-    }
     const UiSize viewport{ui_rect_width(viewport_rectangle), ui_rect_height(viewport_rectangle)};
     const u32 count = engine->count;
     const bool measures_text = engine->measure_callback != nullptr;
@@ -601,9 +538,8 @@ UiLayoutResult ui_layout_engine_layout_rectangle(UiLayoutEngine* engine, UiRect 
     bool stable = arrange_only && arrange();
     for (u32 pass = arrange_only; !stable && pass < kMaximumUiLayoutMeasurePasses; ++pass) {
         const UiLayoutError measured = measure_intrinsic_content(engine, viewport);
-        if (measured != UiLayoutError::none) {
+        if (measured != UiLayoutError::none)
             return UiLayoutResult{measured, engine->count, engine->revision};
-        }
         // Measure bottom-up; the arrange pass below places only visible
         // subtrees, so every node starts the pass hidden and empty.
         for (u32 index = count; index-- != 0;) {
@@ -616,9 +552,7 @@ UiLayoutResult ui_layout_engine_layout_rectangle(UiLayoutEngine* engine, UiRect 
         }
         stable = arrange();
     }
-    if (!stable) {
-        return UiLayoutResult{UiLayoutError::unstable_layout, engine->count, engine->revision};
-    }
+    if (!stable) return UiLayoutResult{UiLayoutError::unstable_layout, engine->count, engine->revision};
     ++engine->revision;
     return UiLayoutResult{UiLayoutError::none, engine->count, engine->revision};
 }
@@ -628,21 +562,18 @@ bool ui_layout_engine_set_scroll(UiLayoutEngine* engine, UiLayoutNodeHandle hand
     auto* node = const_cast<UiLayoutNode*>(ui_layout_engine_resolve(*engine, handle));
     if (!node || !ui_extent_valid(offset.x) || !ui_extent_valid(offset.y) ||
         (offset.x != 0.0f && !has_flag(node->spec.style, ui_layout_node_scroll_horizontal)) ||
-        (offset.y != 0.0f && !has_flag(node->spec.style, ui_layout_node_scroll_vertical))) {
+        (offset.y != 0.0f && !has_flag(node->spec.style, ui_layout_node_scroll_vertical)))
         return false;
-    }
     node->scroll_offset = offset;
     return true;
 }
 
-// A node below the count was added under a nonzero engine generation, so a zero handle generation never matches it.
+// A node below the count was added under the engine's current generation, which is never zero, so a zero handle
+// generation never matches.
 const UiLayoutNode* ui_layout_engine_resolve(const UiLayoutEngine& engine,
                                              UiLayoutNodeHandle handle) noexcept {
-    if (handle.slot >= engine.count) {
-        return nullptr;
-    }
-    const UiLayoutNode& node = engine.storage[handle.slot];
-    return node.generation == handle.generation ? &node : nullptr;
+    return handle.slot < engine.count && handle.generation == engine.generation ? &engine.storage[handle.slot]
+                                                                                 : nullptr;
 }
 
 } // namespace maicord

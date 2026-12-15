@@ -12,9 +12,7 @@
 #include "maicord/ui/layout/surface_geometry.hpp"
 namespace maicord {
 namespace {
-u32 at(UiThemeEditorElement e) noexcept {
-    return static_cast<u32>(e);
-}
+u32 at(UiThemeEditorElement e) noexcept { return static_cast<u32>(e); }
 u32 effect_index(UiThemeEditorElement e) noexcept {
     return e >= UiThemeEditorElement::effect_none && e <= UiThemeEditorElement::effect_both
                ? at(e) - at(UiThemeEditorElement::effect_none)
@@ -39,16 +37,13 @@ UiControlState editor_button_state(const UiThemeEditorScene& s, UiWidgetHandle h
     // The focus ring is painted once, last, outside each clipped button.
     return {enabled, hovered, pressed, false};
 }
-float clamp(float v, float lo = 0, float hi = 1) noexcept {
-    return maximum(lo, minimum(v, hi));
-}
+float clamp(float v, float lo = 0, float hi = 1) noexcept { return maximum(lo, minimum(v, hi)); }
 bool control(UiThemeEditorElement e) noexcept {
     return at(e) >= at(UiThemeEditorElement::close) && e != UiThemeEditorElement::effect_label;
 }
 bool slider(UiThemeEditorElement e) noexcept {
     return ui_theme_editor_range(e) && e != UiThemeEditorElement::sv && e != UiThemeEditorElement::hue;
 }
-// The percentage field a slider element edits.
 u8 BackgroundTheme::*percent_field(UiThemeEditorElement e) noexcept {
     return e == UiThemeEditorElement::speed      ? &BackgroundTheme::speed
            : e == UiThemeEditorElement::strength ? &BackgroundTheme::strength
@@ -68,8 +63,7 @@ void rgb_hsv(UiThemeEditorScene& s, u32 rgb) noexcept {
 void numbers(UiThemeEditorScene& s) noexcept {
     s.hex[0] = '#';
     const u32 rgb = s.draft.colors[s.selected_stop];
-    for (u32 i = 0; i < 6; ++i)
-        s.hex[i + 1] = ascii_hex_digit_upper(rgb >> (20 - i * 4));
+    for (u32 i = 0; i < 6; ++i) s.hex[i + 1] = ascii_hex_digit_upper(rgb >> (20 - i * 4));
     s.hex[7] = 0;
     auto number = [](char* dst, u32 v) noexcept -> u8 {
         return static_cast<u8>(decimal_write(dst, v));
@@ -95,8 +89,7 @@ bool tree(UiThemeEditorScene& s) noexcept {
     ui_widget_manager_reset(&s.widgets);
     const float w = minimum(s.style.width, ui_rect_width(s.viewport) - 24),
                 h = minimum(s.style.height, ui_rect_height(s.viewport) - 24);
-    if (w < 260 || h < 220)
-        return false;
+    if (w < 260 || h < 220) return false;
     s.panel = {s.viewport.right - 12 - w, s.viewport.top + 12, s.viewport.right - 12,
                s.viewport.top + 12 + h};
     const float p = s.style.padding, footer_width = w - 2 * p, bw = footer_width - 12;
@@ -167,10 +160,8 @@ bool tree(UiThemeEditorScene& s) noexcept {
         UiWidgetHandle parent =
             i == 0 ? ui_widget_invalid_handle()
                    : s.elements[at(body_child ? UiThemeEditorElement::body : UiThemeEditorElement::panel)];
-        if (e == UiThemeEditorElement::panel)
-            parent = s.elements[0];
-        if (e == UiThemeEditorElement::body)
-            style.flags |= ui_layout_node_scroll_vertical;
+        if (e == UiThemeEditorElement::panel) parent = s.elements[0];
+        if (e == UiThemeEditorElement::body) style.flags |= ui_layout_node_scroll_vertical;
         // Hex opens the scoped native text form. It has no inline edit
         // document, so its launcher uses the same button dispatch as actions.
         // Icon-only buttons carry their action as the widget name.
@@ -188,8 +179,7 @@ bool tree(UiThemeEditorScene& s) noexcept {
             static_cast<u16>(control(e) ? ui_widget_enabled | ui_widget_hit_test | ui_widget_focusable
                                         : ui_widget_none),
             name.data, name.bytes, style);
-        if (!added.ok())
-            return false;
+        if (!added.ok()) return false;
         s.elements[i] = added.handle;
     }
     return ui_widget_manager_layout_rectangle(&s.widgets, s.panel).ok();
@@ -222,12 +212,9 @@ void enabled(UiThemeEditorScene& s) noexcept {
     set_interactive(s, UiThemeEditorElement::effect_next, packages);
     set_interactive(s, UiThemeEditorElement::effect_knobs, packages && s.package_knobs && s.package_name.bytes);
 }
-UiRect track(UiRect r) noexcept {
-    return {r.left + 8, r.bottom - 18, r.right - 8, r.bottom - 10};
-}
+UiRect track(UiRect r) noexcept { return {r.left + 8, r.bottom - 18, r.right - 8, r.bottom - 10}; }
 bool publish(UiThemeEditorScene& s, BackgroundTheme next, BackgroundTheme* output) noexcept {
-    if (!background_theme_valid(next) || background_theme_equal(next, s.draft))
-        return false;
+    if (!background_theme_valid(next) || background_theme_equal(next, s.draft)) return false;
     s.draft = next;
     const u32 profile = background_effect_profile_index(next.effect);
     if (profile < kBackgroundEffectProfileCount)
@@ -253,8 +240,7 @@ bool ui_theme_editor_update(UiThemeEditorScene* s, const BackgroundTheme& draft,
     const bool opening = !s->active;
     if (profiles)
         for (u32 i = 0; i < kBackgroundEffectProfileCount; ++i)
-            if (!background_effect_settings_valid(profiles[i]))
-                return false;
+            if (!background_effect_settings_valid(profiles[i])) return false;
     bool profiles_changed = false;
     for (u32 i = 0; i < kBackgroundEffectProfileCount; ++i) {
         const auto settings =
@@ -279,8 +265,7 @@ bool ui_theme_editor_update(UiThemeEditorScene* s, const BackgroundTheme& draft,
     if (profile < kBackgroundEffectProfileCount)
         s->effect_profiles[profile] = background_effect_settings(draft);
     s->selected_stop = selected;
-    if (selected_changed)
-        rgb_hsv(*s, draft.colors[selected]);
+    if (selected_changed) rgb_hsv(*s, draft.colors[selected]);
     numbers(*s);
     if (layout && !tree(*s)) {
         ui_theme_editor_close(s);
@@ -288,29 +273,23 @@ bool ui_theme_editor_update(UiThemeEditorScene* s, const BackgroundTheme& draft,
     }
     enabled(*s);
     s->active = true;
-    if (opening)
-        ++s->generation;
-    if (changed)
-        ++s->revision;
+    if (opening) ++s->generation;
+    if (changed) ++s->revision;
     return true;
 }
 void ui_theme_editor_close(UiThemeEditorScene* s) noexcept {
-    if (s->active)
-        ++s->revision;
+    if (s->active) ++s->revision;
     s->active = false;
     ui_widget_manager_reset(&s->widgets);
 }
-void ui_theme_editor_release(UiThemeEditorScene* s) noexcept {
-    ui_scene_release(s);
-}
+void ui_theme_editor_release(UiThemeEditorScene* s) noexcept { ui_scene_release(s); }
 const UiLayoutNode* ui_theme_editor_node(const UiThemeEditorScene& s, UiThemeEditorElement e) noexcept {
     return at(e) < kUiThemeEditorElements ? ui_widget_manager_layout_node(s.widgets, s.elements[at(e)])
                                           : nullptr;
 }
 UiThemeEditorElement ui_theme_editor_element(const UiThemeEditorScene& s, UiWidgetHandle handle) noexcept {
     for (u32 i = 0; i < kUiThemeEditorElements; ++i)
-        if (ui_widget_handle_equal(handle, s.elements[i]))
-            return static_cast<UiThemeEditorElement>(i);
+        if (ui_widget_handle_equal(handle, s.elements[i])) return static_cast<UiThemeEditorElement>(i);
     return UiThemeEditorElement::count;
 }
 UiThemeEditorElement ui_theme_editor_hit_test(const UiThemeEditorScene& s, UiPoint p) noexcept {
@@ -318,20 +297,17 @@ UiThemeEditorElement ui_theme_editor_hit_test(const UiThemeEditorScene& s, UiPoi
                                       : UiThemeEditorElement::count;
 }
 bool ui_theme_editor_focus(UiThemeEditorScene* s, UiThemeEditorElement e) noexcept {
-    if (!ui_theme_editor_current(*s) || at(e) >= kUiThemeEditorElements)
-        return false;
+    if (!ui_theme_editor_current(*s) || at(e) >= kUiThemeEditorElements) return false;
     const auto* widget = ui_widget_manager_resolve(s->widgets, s->elements[at(e)]);
     if (!widget || (widget->flags & (ui_widget_enabled | ui_widget_focusable)) !=
                        (ui_widget_enabled | ui_widget_focusable))
         return false;
     const auto result = ui_widget_reveal(&s->widgets, s->elements[at(e)]);
-    if (result.scrolled)
-        ++s->revision;
+    if (result.scrolled) ++s->revision;
     return result.ok() && ui_widget_manager_focus(&s->widgets, s->elements[at(e)]);
 }
 bool ui_theme_editor_move_focus(UiThemeEditorScene* s, bool reverse) noexcept {
-    if (!ui_theme_editor_current(*s))
-        return false;
+    if (!ui_theme_editor_current(*s)) return false;
     const auto old = s->widgets.focused;
     static constexpr UiThemeEditorElement order[]{UiThemeEditorElement::close,
                                            UiThemeEditorElement::dark,
@@ -366,28 +342,22 @@ bool ui_theme_editor_move_focus(UiThemeEditorScene* s, bool reverse) noexcept {
     constexpr u32 count = sizeof(order) / sizeof(order[0]);
     u32 current = 0;
     for (u32 i = 0; i < count; ++i)
-        if (s->elements[at(order[i])].slot == old.slot)
-            current = i;
+        if (s->elements[at(order[i])].slot == old.slot) current = i;
     for (u32 i = 1; i <= count; ++i) {
         const u32 n = reverse ? (current + count - i) % count : (current + i) % count;
-        if (ui_theme_editor_focus(s, order[n]))
-            return true;
+        if (ui_theme_editor_focus(s, order[n])) return true;
     }
     return false;
 }
 bool ui_theme_editor_scroll(UiThemeEditorScene* s, float delta) noexcept {
-    if (!ui_theme_editor_current(*s) || !paint_coordinate_valid(delta))
-        return false;
+    if (!ui_theme_editor_current(*s) || !paint_coordinate_valid(delta)) return false;
     UiWidgetScrollGeometry g{};
     const auto h = s->elements[at(UiThemeEditorElement::body)];
     const auto* w = ui_widget_manager_resolve(s->widgets, h);
-    if (!w || !ui_widget_scroll_geometry(s->widgets, h, &g))
-        return false;
+    if (!w || !ui_widget_scroll_geometry(s->widgets, h, &g)) return false;
     const float y = clamp(g.offset.y + delta, 0, g.maximum.y);
-    if (y == g.offset.y || !ui_widget_manager_set_scroll(&s->widgets, h, {0, y}))
-        return false;
-    if (!ui_widget_manager_layout_rectangle(&s->widgets, s->panel).ok())
-        return false;
+    if (y == g.offset.y || !ui_widget_manager_set_scroll(&s->widgets, h, {0, y})) return false;
+    if (!ui_widget_manager_layout_rectangle(&s->widgets, s->panel).ok()) return false;
     ++s->revision;
     return true;
 }
@@ -406,15 +376,13 @@ bool ui_theme_editor_pointer(UiThemeEditorScene* s, UiThemeEditorElement e, UiPo
         (!ui_theme_editor_range(e) && e != UiThemeEditorElement::gradient) || !paint_coordinate_valid(p.x) ||
         !paint_coordinate_valid(p.y))
         return false;
-    if (e == UiThemeEditorElement::direction && s->draft.color_count == 1)
-        return false;
+    if (e == UiThemeEditorElement::direction && s->draft.color_count == 1) return false;
     if ((e == UiThemeEditorElement::speed || e == UiThemeEditorElement::strength ||
          e == UiThemeEditorElement::density) &&
         s->draft.effect == BackgroundEffect::none)
         return false;
     const auto* n = ui_theme_editor_node(*s, e);
-    if (!n || !ui_rect_intersects(n->rectangle, n->clip_rectangle))
-        return false;
+    if (!n || !ui_rect_intersects(n->rectangle, n->clip_rectangle)) return false;
     auto next = s->draft;
     const auto r = slider(e) ? track(n->rectangle) : n->rectangle;
     const float x = clamp((p.x - r.left) / ui_rect_width(r)), y = clamp((p.y - r.top) / ui_rect_height(r));
@@ -434,10 +402,8 @@ bool ui_theme_editor_pointer(UiThemeEditorScene* s, UiThemeEditorElement e, UiPo
         next.colors[s->selected_stop] = color_picker_rgb({s->hue, s->saturation, s->value});
     } else if (e == UiThemeEditorElement::direction)
         next.angle_degrees = background_theme_snap_angle(x * 360);
-    else
-        next.*percent_field(e) = static_cast<u8>(x * 100 + .5f);
-    if (publish(*s, next, out))
-        return true;
+    else next.*percent_field(e) = static_cast<u8>(x * 100 + .5f);
+    if (publish(*s, next, out)) return true;
     if (old_hue != s->hue || old_saturation != s->saturation || old_value != s->value) {
         ++s->revision;
         *out = next;
@@ -447,26 +413,21 @@ bool ui_theme_editor_pointer(UiThemeEditorScene* s, UiThemeEditorElement e, UiPo
 }
 bool ui_theme_editor_key(UiThemeEditorScene* s, UiThemeEditorElement e, u32 key,
                          BackgroundTheme* out) noexcept {
-    if (!ui_theme_editor_range(e))
-        return false;
+    if (!ui_theme_editor_range(e)) return false;
     const auto* n = ui_theme_editor_node(*s, e);
-    if (!n)
-        return false;
+    if (!n) return false;
     if (e == UiThemeEditorElement::direction) {
         if (!out || !ui_theme_editor_current(*s) || s->draft.color_count == 1 ||
             !ui_rect_intersects(n->rectangle, n->clip_rectangle))
             return false;
         auto next = s->draft;
-        if (key == 0x24)
-            next.angle_degrees = 0;
-        else if (key == 0x23)
-            next.angle_degrees = 360;
+        if (key == 0x24) next.angle_degrees = 0;
+        else if (key == 0x23) next.angle_degrees = 360;
         else if (key == 0x25)
             next.angle_degrees = next.angle_degrees ? static_cast<u16>(next.angle_degrees - 1) : 0;
         else if (key == 0x27)
             next.angle_degrees = static_cast<u16>(minimum(360u, static_cast<u32>(next.angle_degrees) + 1));
-        else
-            return false;
+        else return false;
         return publish(*s, next, out);
     }
     const auto r = slider(e) ? track(n->rectangle) : n->rectangle;
@@ -476,33 +437,24 @@ bool ui_theme_editor_key(UiThemeEditorScene* s, UiThemeEditorElement e, u32 key,
           y = 1 - s->value;
     const float step =
         e == UiThemeEditorElement::direction || e == UiThemeEditorElement::hue ? 1 / 360.f : .01f;
-    if (key == 0x24)
-        x = 0;
-    else if (key == 0x23)
-        x = 1;
-    else if (key == 0x25)
-        x -= step;
-    else if (key == 0x27)
-        x += step;
-    else if (e == UiThemeEditorElement::sv && key == 0x26)
-        y -= .01f;
-    else if (e == UiThemeEditorElement::sv && key == 0x28)
-        y += .01f;
-    else
-        return false;
+    if (key == 0x24) x = 0;
+    else if (key == 0x23) x = 1;
+    else if (key == 0x25) x -= step;
+    else if (key == 0x27) x += step;
+    else if (e == UiThemeEditorElement::sv && key == 0x26) y -= .01f;
+    else if (e == UiThemeEditorElement::sv && key == 0x28) y += .01f;
+    else return false;
     return ui_theme_editor_pointer(
         s, e, {r.left + clamp(x) * ui_rect_width(r), r.top + clamp(y) * ui_rect_height(r)}, out);
 }
 bool ui_theme_editor_action(UiThemeEditorScene* s, UiThemeEditorElement e, u32 seed,
                             BackgroundTheme* out) noexcept {
-    if (!ui_theme_editor_current(*s))
-        return false;
+    if (!ui_theme_editor_current(*s)) return false;
     auto next = s->draft;
     bool profiles_reset = false;
     if (effect_index(e) < kBackgroundEffectCount) {
         const auto effect = static_cast<BackgroundEffect>(effect_index(e));
-        if (effect == next.effect)
-            return false;
+        if (effect == next.effect) return false;
         const u32 previous = background_effect_profile_index(next.effect);
         if (previous < kBackgroundEffectProfileCount)
             s->effect_profiles[previous] = background_effect_settings(next);
@@ -519,8 +471,7 @@ bool ui_theme_editor_action(UiThemeEditorScene* s, UiThemeEditorElement e, u32 s
     const u32 selected = s->selected_stop;
     if (e >= UiThemeEditorElement::stop0 && e <= UiThemeEditorElement::stop4) {
         const auto i = at(e) - at(UiThemeEditorElement::stop0);
-        if (i >= next.color_count || i == selected)
-            return false;
+        if (i >= next.color_count || i == selected) return false;
         s->selected_stop = static_cast<u8>(i);
         rgb_hsv(*s, next.colors[i]);
         numbers(*s);
@@ -528,19 +479,15 @@ bool ui_theme_editor_action(UiThemeEditorScene* s, UiThemeEditorElement e, u32 s
         *out = next;
         return true;
     }
-    if (e == UiThemeEditorElement::gradient)
-        return false;
+    if (e == UiThemeEditorElement::gradient) return false;
     if (e == UiThemeEditorElement::add) {
         BackgroundTheme added{};
-        if (!background_theme_add_color(next, &added))
-            return false;
+        if (!background_theme_add_color(next, &added)) return false;
         next = added;
         s->selected_stop = static_cast<u8>(next.color_count - 1);
     } else if (e == UiThemeEditorElement::remove) {
-        if (next.color_count == 1)
-            return false;
-        for (u32 i = selected; i + 1 < next.color_count; ++i)
-            next.colors[i] = next.colors[i + 1];
+        if (next.color_count == 1) return false;
+        for (u32 i = selected; i + 1 < next.color_count; ++i) next.colors[i] = next.colors[i + 1];
         next.colors[--next.color_count] = 0;
         s->selected_stop = static_cast<u8>(minimum(selected, static_cast<u32>(next.color_count - 1)));
     } else if (e == UiThemeEditorElement::reset) {
@@ -555,12 +502,10 @@ bool ui_theme_editor_action(UiThemeEditorScene* s, UiThemeEditorElement e, u32 s
         s->selected_stop = 0;
     } else if (e == UiThemeEditorElement::surprise) {
         BackgroundTheme randomized{};
-        if (!background_theme_randomized(next, seed, &randomized))
-            return false;
+        if (!background_theme_randomized(next, seed, &randomized)) return false;
         next = randomized;
         s->selected_stop = static_cast<u8>(minimum(selected, static_cast<u32>(next.color_count - 1)));
-    } else
-        return false;
+    } else return false;
     bool changed = publish(*s, next, out);
     if (!changed && (profiles_reset || selected != s->selected_stop)) {
         numbers(*s);
@@ -569,13 +514,11 @@ bool ui_theme_editor_action(UiThemeEditorScene* s, UiThemeEditorElement e, u32 s
         *out = next;
         changed = true;
     }
-    if (changed)
-        rgb_hsv(*s, next.colors[s->selected_stop]);
+    if (changed) rgb_hsv(*s, next.colors[s->selected_stop]);
     return changed;
 }
 bool ui_theme_editor_paint(const UiThemeEditorScene& s, const Theme& theme, PaintStream* paint) noexcept {
-    if (!ui_theme_editor_current(s))
-        return true;
+    if (!ui_theme_editor_current(s)) return true;
     UiSettingsThemeTokens tokens(theme);
     tokens.metric.control_radius = s.style.control_radius;
     UiPaint p{paint, theme};
@@ -589,11 +532,9 @@ bool ui_theme_editor_paint(const UiThemeEditorScene& s, const Theme& theme, Pain
             (package_element(e) && !s.packages_laid_out))
             continue;
         const auto* n = ui_theme_editor_node(s, e);
-        if (!n)
-            continue;
+        if (!n) continue;
         const auto clip = ui_rect_intersection(n->rectangle, n->clip_rectangle);
-        if (!ui_rect_has_area(clip))
-            continue;
+        if (!ui_rect_has_area(clip)) continue;
         p.clip(clip);
         const auto r = n->rectangle;
         if (e == UiThemeEditorElement::gradient) {
@@ -641,7 +582,6 @@ bool ui_theme_editor_paint(const UiThemeEditorScene& s, const Theme& theme, Pain
                 editor_primary(s, e) ? UiSettingsButtonVariant::primary : UiSettingsButtonVariant::secondary;
             const auto state = editor_button_state(s, s.elements[i]);
             p.use<ui_settings_button_paint>(tokens, r, variant, state);
-            // Close, the stop count and the installed-effect steppers are icon buttons, not text glyphs.
             if (p && (e == UiThemeEditorElement::close || e == UiThemeEditorElement::add ||
                       e == UiThemeEditorElement::remove || e == UiThemeEditorElement::effect_previous ||
                       e == UiThemeEditorElement::effect_next)) {
@@ -662,7 +602,6 @@ bool ui_theme_editor_paint(const UiThemeEditorScene& s, const Theme& theme, Pain
     return p.scrollbar(ui_theme_editor_scrollbar(s)).end();
 }
 namespace {
-// The caption an element draws: fixed ones from a table, the rest from the draft.
 Utf8View caption(const UiThemeEditorScene& s, UiThemeEditorElement e) noexcept {
     using E = UiThemeEditorElement;
     static constexpr struct {
@@ -678,11 +617,9 @@ Utf8View caption(const UiThemeEditorScene& s, UiThemeEditorElement e) noexcept {
         {E::surprise, utf8_literal("Surprise me")},  {E::reset, utf8_literal("Reset")},
         {E::effect_knobs, utf8_literal("Knobs")},
     };
-    if (package_element(e) && !s.packages_laid_out)
-        return {};
+    if (package_element(e) && !s.packages_laid_out) return {};
     for (const auto& entry : kCaptions)
-        if (entry.element == e)
-            return entry.text;
+        if (entry.element == e) return entry.text;
     return e == E::hex ? Utf8View{s.hex, 7}
            : e == E::effect_label
                ? (s.draft.effect == BackgroundEffect::none && !s.package_name.bytes
@@ -696,27 +633,22 @@ Utf8View caption(const UiThemeEditorScene& s, UiThemeEditorElement e) noexcept {
 } // namespace
 bool ui_theme_editor_text_output(const UiThemeEditorScene& s, const Theme& theme,
                                  UiTextOutput* output) noexcept {
-    if (!ui_theme_editor_current(s))
-        return true;
+    if (!ui_theme_editor_current(s)) return true;
     const UiSettingsThemeTokens tokens(theme);
     UiTextPen<UiTextClip::label> text{output, s.widgets, s.panel};
     for (u32 i = 0; text.ok() && i < kUiThemeEditorElements; ++i) {
         const auto e = static_cast<UiThemeEditorElement>(i);
         const Utf8View caption_text = caption(s, e);
-        if (!caption_text.bytes)
-            continue;
+        if (!caption_text.bytes) continue;
         const auto* n = ui_theme_editor_node(s, e);
-        if (!n)
-            continue;
+        if (!n) continue;
         UiRect r = n->rectangle;
         const UiRect clip = ui_rect_intersection(r, n->clip_rectangle);
-        if (!ui_rect_has_area(clip))
-            continue;
+        if (!ui_rect_has_area(clip)) continue;
         const bool field_slider = slider(e);
         const bool button_ink = !field_slider && e != UiThemeEditorElement::title &&
                                 e != UiThemeEditorElement::effect_label;
-        if (field_slider)
-            r.bottom = r.top + 22;
+        if (field_slider) r.bottom = r.top + 22;
         const Color ink = button_ink ? ui_settings_button_text(tokens,
                                                                editor_primary(s, e) ? UiSettingsButtonVariant::primary
                                                                                     : UiSettingsButtonVariant::secondary,

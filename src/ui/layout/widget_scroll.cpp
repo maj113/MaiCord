@@ -66,11 +66,9 @@ bool ui_widget_scroll_geometry(const UiWidgetManager& manager, UiWidgetHandle ow
 }
 
 UiWidgetRevealResult ui_widget_reveal(UiWidgetManager* manager, UiWidgetHandle target) noexcept {
-    if (!ui_widget_manager_input_enabled(*manager, target))
-        return {UiLayoutError::invalid_argument, 0};
+    if (!ui_widget_manager_input_enabled(*manager, target)) return {UiLayoutError::invalid_argument, 0};
     const auto* target_node = ui_widget_manager_layout_node(*manager, target);
-    if (!target_node || !ui_rect_valid(target_node->rectangle))
-        return {UiLayoutError::invalid_argument, 0};
+    if (!target_node || !ui_rect_valid(target_node->rectangle)) return {UiLayoutError::invalid_argument, 0};
     struct Move { UiLayoutNodeHandle node; UiPoint offset; };
     Move moves[kMaximumUiLayoutDepth];
     u32 count = 0;

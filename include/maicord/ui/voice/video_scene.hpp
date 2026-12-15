@@ -48,7 +48,7 @@ struct UiVideoScene {
     u64 capture_value{};
     UiVideoControl focus{}, hover{}, capture{};
     float play_opacity{1};
-    UiOpacityTransition controls_transition{};
+    UiMotionTransition controls_transition{};
     // Last host-reported pointer/key activity; zero arms on the next tick.
     u64 activity_ms{};
     float hover_x{};
@@ -67,13 +67,7 @@ struct UiVideoScene {
     bool preview_hovered{}, idle{};
     bool capture_value_valid{};
 };
-enum class UiVideoPointerEvent : u8 {
-    down,
-    move,
-    up,
-    leave,
-    cancel
-};
+enum class UiVideoPointerEvent : u8 { down, move, up, leave, cancel };
 struct UiVideoSceneResult {
     UiVideoAction action{};
     bool handled{}, request_capture{}, release_capture{}, action_requested{};
@@ -114,6 +108,20 @@ UiVideoSceneResult ui_video_scene_key(UiVideoScene*, UiVideoKey) noexcept;
 UiVideoSceneResult ui_video_scene_player_key(UiVideoScene*, UiVideoPlayerKey, u32 percent, u64 now_ms) noexcept;
 // Actual pointer movement or key input restarts the idle countdown.
 bool ui_video_scene_activity(UiVideoScene*, u64 now_ms) noexcept;
+#if defined(MAICORD_TOUCH_SHELL)
+// A finger's player, as Discord's mobile player: 48 DIP targets (the seek range's too, so a thumb drags it), a seek
+// track with its thumb always shown, no volume slider, and a full screen button that stays. With controls shown, a
+// playing player's centre button is Pause.
+void ui_video_touch_styles(UiVideoControlsStyle* controls, UiVideoSceneStyle* scene) noexcept;
+// A touch screen has no pointer to hover (the host calls this in place of ui_video_scene_hover): the player counts as
+// under the finger, so its controls show until playback idles them, and no control shows a hover.
+void ui_video_scene_touch_hover(UiVideoScene*) noexcept;
+// A finger's tap at `point`, as Discord's mobile viewer takes it: on the picture while the controls are hidden (or on
+// where they would show) it shows them, on the picture beside shown controls it hides them as idleness would (a
+// paused player keeps them). False, with nothing changed, when the tap misses the picture or lands on the shown
+// controls, which then take it as a pointer's press.
+bool ui_video_scene_tap(UiVideoScene*, UiPoint point, u64 now_ms) noexcept;
+#endif
 // Paint-cache fingerprint; interaction updates are independent of
 // text_revision and retained glyph text.
 u64 ui_video_scene_paint_revision(const UiVideoScene&) noexcept;
@@ -133,16 +141,12 @@ float ui_video_scene_chrome_opacity(const UiVideoScene&) noexcept;
 bool ui_video_scene_text_output(const UiVideoScene&, const Theme&, UiTextOutput*,
                                 UiWidgetReference text_owner) noexcept;
 inline UiCursor ui_video_scene_cursor(const UiVideoScene& scene, UiPoint point) noexcept {
-    if (!scene.active)
-        return UiCursor::arrow;
-    if (scene.capture != UiVideoControl::none)
-        return UiCursor::hand;
+    if (!scene.active) return UiCursor::arrow;
+    if (scene.capture != UiVideoControl::none) return UiCursor::hand;
     const auto id = ui_video_scene_hit(scene, point);
-    if (id == UiVideoControl::none)
-        return UiCursor::arrow;
+    if (id == UiVideoControl::none) return UiCursor::arrow;
     for (const auto& descriptor : scene.projection.controls)
-        if (descriptor.id == id)
-            return ui_action_cursor(descriptor.kind != UiVideoControlKind::label);
+        if (descriptor.id == id) return ui_action_cursor(descriptor.kind != UiVideoControlKind::label);
     return UiCursor::hand;
 }
 } // namespace maicord

@@ -6,11 +6,7 @@ namespace maicord {
 
 struct PaintStream;
 struct Theme;
-enum class UiScrollbarVisualState : u8 {
-    normal,
-    hovered,
-    pressed
-};
+enum class UiScrollbarVisualState : u8 { normal, hovered, pressed };
 
 // The bar the pointer lights, named by its track: every painted bar whose track equals `track` paints in
 // `state` (PaintStream::scrollbar_hot). The window's pointer tracker publishes it.
@@ -47,8 +43,7 @@ float ui_scrollbar_scroll_from_pointer(const UiScrollbarGeometry& geometry, floa
 // already held that value.
 inline bool ui_scroll_offset_store(float* scroll_dips, float offset, float maximum_scroll) noexcept {
     const float next = minimum(maximum(0.f, offset), maximum_scroll);
-    if (next == *scroll_dips)
-        return false;
+    if (next == *scroll_dips) return false;
     *scroll_dips = next;
     return true;
 }
@@ -59,12 +54,7 @@ inline bool ui_scroll_offset_store(float* scroll_dips, float offset, float maxim
 // the stream's hot state (scrollbar_hot) when the track matches it.
 bool ui_scrollbar_paint(PaintStream* paint, const UiScrollbarGeometry& geometry, const Theme& theme) noexcept;
 
-enum class UiScrollbarPointerEvent : u8 {
-    move,
-    press,
-    release,
-    leave
-};
+enum class UiScrollbarPointerEvent : u8 { move, press, release, leave };
 // The pointer's hold on a bar: the track a captured press landed on.
 struct UiScrollbarPointer {
     UiRect held;

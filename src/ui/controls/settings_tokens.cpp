@@ -8,9 +8,7 @@
 
 namespace maicord {
 namespace {
-constexpr Color neutral(float alpha) noexcept {
-    return {151 / 255.f, 151 / 255.f, 159 / 255.f, alpha};
-}
+constexpr Color neutral(float alpha) noexcept { return {151 / 255.f, 151 / 255.f, 159 / 255.f, alpha}; }
 Color scaled(const Color& color, float factor) noexcept {
     return {color.red * factor, color.green * factor, color.blue * factor, color.alpha};
 }
@@ -90,9 +88,7 @@ void set_layout_tokens(UiSettingsLayoutTokens& t, const UiThemeSettings& s, floa
 } // namespace
 
 Color ui_settings_color_mix(const Color& a, const Color& b, float t) noexcept {
-    t = t < 0 ? 0 : t > 1 ? 1 : t;
-    return {a.red + (b.red - a.red) * t, a.green + (b.green - a.green) * t, a.blue + (b.blue - a.blue) * t,
-            a.alpha + (b.alpha - a.alpha) * t};
+    return ui_theme_color_mix(a, b, t < 0 ? 0 : t > 1 ? 1 : t);
 }
 Color ui_settings_color_alpha(const Color& color, float alpha) noexcept {
     return {color.red, color.green, color.blue, color.alpha * (alpha < 0 ? 0 : alpha > 1 ? 1 : alpha)};

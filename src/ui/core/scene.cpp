@@ -1,13 +1,12 @@
 #include "maicord/ui/core/scene.hpp"
 #include "maicord/core/memory.hpp"
 #include "maicord/core/name_list.hpp"
+#include "maicord/ui/layout/density.hpp"
 
 namespace maicord {
 namespace {
 
-constexpr u32 semantic_id(UiSemantic semantic) noexcept {
-    return static_cast<u32>(semantic) + 1;
-}
+constexpr u32 semantic_id(UiSemantic semantic) noexcept { return static_cast<u32>(semantic) + 1; }
 
 // The widget names in one string; the offset of each is computed at compile time, so the lookup that every node of
 // every layout makes is two loads instead of a walk over the preceding names.
@@ -16,7 +15,11 @@ constexpr char kSemanticNames[] =
     "TitleLabel\0MemberToggle\0MessageView\0Composer\0MemberSidebar\0Home\0GuildNavigation\0UserSettings\0"
     "Friends\0PinnedMessages\0Threads\0ThreadHeader\0ThreadStatus\0ThreadPrimaryAction\0ThreadActions\0"
     "ThreadFeedback\0ThreadCancel\0CreateDirectMessage\0AddPeople\0StartCall\0ViewProfile\0Inbox\0ServerMenu\0InvitePeople\0"
-    "FindConversation\0DirectMessagesHeading\0";
+    "FindConversation\0DirectMessagesHeading\0"
+#if defined(MAICORD_TOUCH_SHELL)
+    "Back\0PageHeader\0PageBack\0Status\0Bookmarks\0Reminders\0ActiveNow\0"
+#endif
+    ;
 static_assert(name_list_count(kSemanticNames) == static_cast<u32>(UiSemantic::count));
 
 struct SemanticOffsets {
@@ -50,13 +53,17 @@ bool semantic_button(UiSemantic semantic) noexcept {
            semantic == UiSemantic::private_create || semantic == UiSemantic::private_add ||
            semantic == UiSemantic::private_call || semantic == UiSemantic::inbox_toggle ||
            semantic == UiSemantic::guild_menu || semantic == UiSemantic::guild_invite ||
-           semantic == UiSemantic::private_search || semantic == UiSemantic::private_identity;
+           semantic == UiSemantic::private_search || semantic == UiSemantic::private_identity
+#if defined(MAICORD_TOUCH_SHELL)
+           || semantic == UiSemantic::back_button || semantic == UiSemantic::page_back ||
+           semantic == UiSemantic::chat_search || semantic == UiSemantic::page_bookmarks ||
+           semantic == UiSemantic::page_reminders
+#endif
+        ;
 }
 
 UiWidgetKind semantic_kind(UiSemantic semantic) noexcept {
-    if (semantic_button(semantic)) {
-        return UiWidgetKind::button;
-    }
+    if (semantic_button(semantic)) return UiWidgetKind::button;
     return semantic == UiSemantic::channel_navigation || semantic == UiSemantic::message_view ||
                    semantic == UiSemantic::member_sidebar
                ? UiWidgetKind::scroll_view
@@ -75,10 +82,8 @@ bool add_node(UiScene* scene, UiSemantic semantic, UiWidgetHandle parent, const 
     const UiWidgetResult result = ui_widget_manager_add_prevalidated(
         &scene->widgets, parent,
         UiWidgetDesc{id, semantic_kind(semantic), admitted_flags,
-                     UiLayoutNodeSpec{semantic_name(semantic), style, UiSize{}, id}});
-    if (!result.ok()) {
-        return false;
-    }
+                     {semantic_name(semantic), style}});
+    if (!result.ok()) return false;
     scene->semantics[static_cast<u32>(semantic)] = result.handle;
     return true;
 }
@@ -99,7 +104,6 @@ UiLayoutStyle fixed_height(float height) noexcept {
     return style;
 }
 
-// A 36 x 32 title bar button at the end of the row.
 bool add_title_button(UiScene* scene, UiSemantic semantic, UiWidgetHandle title,
                       u16 extra_flags = 0) noexcept {
     UiLayoutStyle style = fixed_width(36.f);
@@ -119,7 +123,11 @@ bool shell_metrics_valid(const UiShellLayoutMetrics& metrics) noexcept {
     constexpr u16 known_flags =
         static_cast<u16>(ui_shell_layout_navigation | ui_shell_layout_members | ui_shell_layout_composer |
                          ui_shell_layout_pins | ui_shell_layout_threads | ui_shell_layout_private |
-                         ui_shell_layout_guild_invite | ui_shell_layout_page);
+                         ui_shell_layout_guild_invite | ui_shell_layout_page
+#if defined(MAICORD_TOUCH_SHELL)
+                         | ui_shell_layout_guild_members | ui_shell_layout_guild_banner | ui_shell_layout_active_now
+#endif
+        );
     const bool navigation = shell_flag(metrics, ui_shell_layout_navigation);
     const bool members = shell_flag(metrics, ui_shell_layout_members);
     const bool composer = shell_flag(metrics, ui_shell_layout_composer);
@@ -205,8 +213,7 @@ void update_header_controls(UiScene* scene, const UiShellLayoutMetrics& metrics,
                   controls_width + trailing) +
                   trailing;
     const auto set_margin = [&](UiWidgetHandle handle, float right) noexcept {
-        if (handle.generation)
-            scene->widgets.layout.storage[handle.slot].spec.style.margin.right = right;
+        if (handle.generation) scene->widgets.layout.storage[handle.slot].spec.style.margin.right = right;
     };
     // Reserve search plus the original icon button and its eight-DIP gaps.
     set_margin(label, search_width + controls_width);
@@ -223,43 +230,128 @@ void update_header_controls(UiScene* scene, const UiShellLayoutMetrics& metrics,
     }
 }
 
-bool build_shell(UiScene* scene, UiShellView view, const UiShellLayoutMetrics& metrics, u8 variant) noexcept {
+// The touch shell's pane space of `page`: the front page's at x = 0, the back page's one width right of it, and Home's
+// or the chat's two widths right when neither holds them (the shell's paint and text expect the rail, the lists, the
+// account panel, the header and the messages). Beside Home (UiTouchShellLayout::home) Home stays at x = 0 and the
+// pages' pane spaces lie right of it, the rest of the width apart.
+float pane_left(const UiTouchShellLayout& touch, UiTouchPage page, float width) noexcept {
+#if defined(MAICORD_TOUCH_SHELL)
+    if (touch.home > 0)
+        return page == UiTouchPage::root ? 0.f
+                                         : touch.home + (page == touch.front  ? 0.f
+                                                         : page == touch.back ? width - touch.home
+                                                                              : 2 * (width - touch.home));
+#endif
+    return page == touch.front ? 0.f : page == touch.back ? width : 2 * width;
+}
+
+// The touch pages' insets as the root's padding (the desktop clients have no side insets), and Home's width beside the
+// pages (none on the desktop). The root keeps the pages' own share of the keyboard out (UiTouchShellLayout::lift).
+UiInsets touch_padding(const UiTouchShellLayout& touch) noexcept {
+#if defined(MAICORD_TOUCH_SHELL)
+    return {touch.left_inset, touch.top_inset, touch.right_inset, touch.bottom_inset - touch.lift};
+#else
+    return {0, touch.top_inset, 0, touch.bottom_inset};
+#endif
+}
+float touch_home([[maybe_unused]] const UiTouchShellLayout& touch) noexcept {
+#if defined(MAICORD_TOUCH_SHELL)
+    return touch.home;
+#else
+    return 0;
+#endif
+}
+
+#if defined(MAICORD_TOUCH_SHELL)
+// The pages' share of the keyboard (UiTouchShellLayout::lift): a bottom margin of the chat's column and of the details
+// page's members over the root's padding, which keeps Home beside them on the bars.
+void lift_pages(UiScene* scene, float lift) noexcept {
+    static constexpr UiSemantic kPages[]{UiSemantic::content, UiSemantic::member_sidebar};
+    for (const UiSemantic page : kPages)
+        if (UiLayoutNode* node =
+                ui_widget_manager_layout_node(&scene->widgets, scene->semantics[static_cast<u32>(page)]))
+            node->spec.style.margin.bottom = lift;
+}
+bool pages_lifted(const UiScene& scene, const UiTouchShellLayout& touch) noexcept {
+    const UiLayoutNode* content =
+        ui_widget_manager_layout_node(scene.widgets, scene.semantics[static_cast<u32>(UiSemantic::content)]);
+    return content && content->spec.style.margin.bottom == touch.lift;
+}
+#endif
+
+// A 48-DIP square touch button at the leading or trailing end of a header row (the desktop layout names it only in its
+// discarded touch branches).
+[[maybe_unused]] bool add_touch_button(UiScene* scene, UiSemantic semantic, UiWidgetHandle parent,
+                                       bool trailing) noexcept {
+    UiLayoutStyle style = fixed_width(kUiTouchTarget);
+    style.height = ui_layout_fixed(kUiTouchTarget);
+    style.vertical_alignment = UiLayoutAlignment::center;
+    style.horizontal_alignment = trailing ? UiLayoutAlignment::end : UiLayoutAlignment::start;
+    style.flags |= static_cast<u16>(ui_layout_node_clip_children);
+    return add_node(scene, semantic, parent, style);
+}
+
+#if defined(MAICORD_TOUCH_SHELL)
+// A touch page's header row, a touch target high (at least the theme's header), with its back button at the start.
+UiLayoutStyle touch_header(const UiShellLayoutMetrics& metrics, float width, float left) noexcept {
+    UiLayoutStyle style = fixed_width(width);
+    style.height = ui_layout_fixed(maximum(kUiTouchTarget, metrics.title_bar_height));
+    style.flow = UiLayoutFlow::horizontal;
+    style.padding = {4.f, 0, 4.f, 0};
+    style.vertical_alignment = UiLayoutAlignment::start;
+    style.margin.left = left;
+    return style;
+}
+#endif
+
+// The desktop shell, or with kTouch the touch shell's pages in their pane spaces (pane_left): Home (the rail and the
+// lists over the You Bar, the account panel with the bell), the chat ([back] name [members] over the messages and the
+// composer) and a page pushed over them (its header; the members on the details page).
+template <bool kTouch>
+bool build_shell(UiScene* scene, UiShellView view, const UiShellLayoutMetrics& metrics, u8 variant,
+                 const UiTouchShellLayout& touch, float width) noexcept {
     // An uninitialized manager ignores the reset and refuses the root below.
     ui_widget_manager_reset(&scene->widgets);
-    for (u32 index = 0; index < static_cast<u32>(UiSemantic::count); ++index) {
+    for (u32 index = 0; index < static_cast<u32>(UiSemantic::count); ++index)
         scene->semantics[index] = ui_widget_invalid_handle();
-    }
 
     UiLayoutStyle root_style = ui_layout_fill_style(ui_layout_node_visible | ui_layout_node_clip_children);
     // The notice band (ui/shell/notice_band.hpp) takes the top of the root; the panes lay out below it.
     root_style.padding.top = metrics.notice_height;
-    if (!add_node(scene, UiSemantic::root, ui_widget_invalid_handle(), root_style)) {
-        return false;
-    }
+    if (!add_node(scene, UiSemantic::root, ui_widget_invalid_handle(), root_style)) return false;
     const UiWidgetHandle root = scene->semantics[static_cast<u32>(UiSemantic::root)];
+    // A touch page's width inside the side insets (the pane spaces stay a screen width apart), less Home beside the
+    // pages; Home's own.
+    const float page_width =
+        kTouch ? width - touch_padding(touch).left - touch_padding(touch).right - touch_home(touch) : width;
+    const float home_width = kTouch && touch_home(touch) > 0 ? touch_home(touch) : page_width;
     // The account panel, and the voice card reserved above it, spans the server
     // rail and the channel list; both lists end above that band.
-    const bool navigation = (variant & 1u) != 0;
-    const float account_band = metrics.navigation_footer_height + 2 * kUiFloatingSurfaceInset +
-                               metrics.navigation_footer_reserve;
-    UiLayoutStyle rail_style = fixed_width(metrics.guild_rail_width);
+    const bool navigation = kTouch || (variant & 1u) != 0;
+    const float account_band = kTouch ? 0.f
+                                      : metrics.navigation_footer_height + 2 * kUiFloatingSurfaceInset +
+                                            metrics.navigation_footer_reserve;
+    // The touch shell's rail is Discord's: 72 wide, 48-DIP tiles 12 apart (rail_scene.cpp). Read where used, so the
+    // desktop layout loads the theme's width as before.
+    const auto rail_width = [&]() noexcept { return kTouch ? kUiTouchGuildRailWidth : metrics.guild_rail_width; };
+    const float rail_tile = kTouch ? kUiTouchGuildRailTile : kUiGuildRailTileExtent;
+    UiLayoutStyle rail_style = fixed_width(rail_width());
     rail_style.flow = UiLayoutFlow::vertical;
-    if (!add_node(scene, UiSemantic::guild_rail, root, rail_style)) {
-        return false;
+    if constexpr (kTouch) {
+        rail_style.margin.left = pane_left(touch, UiTouchPage::root, width);
+        rail_style.margin.bottom = kUiTouchYouBarHeight;
     }
+    if (!add_node(scene, UiSemantic::guild_rail, root, rail_style)) return false;
     const UiWidgetHandle rail = scene->semantics[static_cast<u32>(UiSemantic::guild_rail)];
     // Home is a rail tile directly below the caption; the server list starts
     // below the separator, one gap under Home.
-    UiLayoutStyle home_style = fixed_height(kUiGuildRailTileExtent);
-    home_style.width = ui_layout_fixed(kUiGuildRailTileExtent);
+    UiLayoutStyle home_style = fixed_height(rail_tile);
+    home_style.width = ui_layout_fixed(rail_tile);
     home_style.horizontal_alignment = UiLayoutAlignment::center;
     home_style.flags = static_cast<u16>(ui_layout_node_visible | ui_layout_node_clip_children |
                                         ui_layout_node_text_content);
-    UiLayoutStyle guild_navigation_style = ui_layout_style();
-    guild_navigation_style.width = ui_layout_fill();
-    guild_navigation_style.height = ui_layout_fill();
-    guild_navigation_style.flags = static_cast<u16>(ui_layout_node_visible | ui_layout_node_clip_children);
-    guild_navigation_style.margin.top = kUiGuildRailGap + kUiGuildRailSeparatorHeight;
+    UiLayoutStyle guild_navigation_style = ui_layout_fill_style(ui_layout_node_visible | ui_layout_node_clip_children);
+    guild_navigation_style.margin.top = (kTouch ? kUiTouchGuildRailGap : kUiGuildRailGap) + kUiGuildRailSeparatorHeight;
     if (navigation && metrics.navigation_footer_height > 0)
         guild_navigation_style.margin.bottom = account_band;
     if (!add_node(scene, UiSemantic::home_button, rail, home_style) ||
@@ -268,79 +360,130 @@ bool build_shell(UiScene* scene, UiShellView view, const UiShellLayoutMetrics& m
 
     UiWidgetHandle channels = ui_widget_invalid_handle();
     if (navigation) {
-        UiLayoutStyle channels_style = fixed_width(metrics.navigation_width);
+        UiLayoutStyle channels_style =
+            fixed_width(kTouch ? home_width - rail_width() : metrics.navigation_width);
         channels_style.flow = UiLayoutFlow::vertical;
-        channels_style.margin.left = metrics.guild_rail_width + metrics.navigation_gutter_before;
-        if (!add_node(scene, UiSemantic::channel_sidebar, root, channels_style)) {
-            return false;
-        }
+        channels_style.margin.left = rail_width() + (kTouch ? pane_left(touch, UiTouchPage::root, width)
+                                                            : metrics.navigation_gutter_before);
+        if constexpr (kTouch)
+            channels_style.margin.bottom = kUiTouchYouBarHeight;
+        if (!add_node(scene, UiSemantic::channel_sidebar, root, channels_style)) return false;
         channels = scene->semantics[static_cast<u32>(UiSemantic::channel_sidebar)];
     }
 
-    UiLayoutStyle content_style = ui_layout_style();
+    UiLayoutStyle content_style = ui_layout_fill_style(ui_layout_node_visible);
     content_style.flow = UiLayoutFlow::vertical;
-    content_style.width = ui_layout_fill();
-    content_style.height = ui_layout_fill();
     const float content_left = shell_content_left(metrics, (variant & 1u) != 0);
     content_style.margin.left = content_left;
     content_style.margin.right = (variant & 2u) ? metrics.member_sidebar_width : 0.f;
     content_style.horizontal_alignment = UiLayoutAlignment::stretch;
     content_style.vertical_alignment = UiLayoutAlignment::stretch;
-    if (!add_node(scene, UiSemantic::content, root, content_style)) {
-        return false;
+    if constexpr (kTouch) {
+        content_style = fixed_width(page_width);
+        content_style.flow = UiLayoutFlow::vertical;
+        content_style.margin.left = pane_left(touch, UiTouchPage::chat, width);
     }
+    if (!add_node(scene, UiSemantic::content, root, content_style)) return false;
     const UiWidgetHandle content = scene->semantics[static_cast<u32>(UiSemantic::content)];
 
-    if ((variant & 2u) != 0) {
+    if (!kTouch && (variant & 2u) != 0) {
         UiLayoutStyle members_style = fixed_width(metrics.member_sidebar_width);
         members_style.horizontal_alignment = UiLayoutAlignment::end;
         members_style.margin.top = metrics.member_sidebar_top;
         members_style.flags = static_cast<u16>(ui_layout_node_visible | ui_layout_node_clip_children |
                                                ui_layout_node_scroll_vertical);
-        if (!add_node(scene, UiSemantic::member_sidebar, root, members_style)) {
-            return false;
-        }
+        if (!add_node(scene, UiSemantic::member_sidebar, root, members_style)) return false;
     }
 
     if (channels.generation != 0) {
         UiLayoutStyle header_style = fixed_height(metrics.navigation_header_height);
         header_style.padding = metrics.navigation_header_padding;
         const bool guild_header = view == UiShellView::guild_channel;
+        const float touch_name =
+            kUiTouchGuildName + (shell_flag(metrics, ui_shell_layout_guild_members) ? kUiTouchGuildMembers : 0.f);
         if (guild_header) {
             // The header pads 8 DIP around a 32-DIP dropdown whose own 8-DIP
             // inline padding keeps the name at a 16-DIP inset.
             const float vertical = maximum(0.f, (metrics.navigation_header_height - 32.f) * .5f);
             header_style.padding = {8.f, vertical, 8.f, vertical};
-        }
-        if (!add_node(scene, UiSemantic::channel_header, channels, header_style)) {
-            return false;
-        }
-        if (guild_header) {
-            // Invite People ends the header, 4 DIPs after the dropdown.
-            const bool invite = (variant & 128u) != 0;
-            UiLayoutStyle menu_style = fixed_height(32.f);
-            menu_style.vertical_alignment = UiLayoutAlignment::center;
-            menu_style.padding = {8.f, 0, 8.f, 0};
-            menu_style.margin.right = invite ? kUiShellGuildInvite + 4.f : 0.f;
-            const UiWidgetHandle header = scene->semantics[static_cast<u32>(UiSemantic::channel_header)];
-            if (!add_node(scene, UiSemantic::guild_menu, header, menu_style))
-                return false;
-            if (invite) {
-                UiLayoutStyle invite_style = fixed_width(kUiShellGuildInvite);
-                invite_style.height = ui_layout_fixed(kUiShellGuildInvite);
-                invite_style.horizontal_alignment = UiLayoutAlignment::end;
-                invite_style.vertical_alignment = UiLayoutAlignment::center;
-                invite_style.flags |= ui_layout_node_allow_overlap;
-                if (!add_node(scene, UiSemantic::guild_invite, header, invite_style))
-                    return false;
+            if constexpr (kTouch) {
+                header_style.height =
+                    ui_layout_fixed(2 * kUiTouchGuildHeaderPadding + touch_name + 8 + kUiTouchGuildSearch);
+                header_style.padding = {kUiTouchGuildHeaderPadding, kUiTouchGuildHeaderPadding,
+                                        kUiTouchGuildHeaderPadding, kUiTouchGuildHeaderPadding};
+                // A server's banner spans the panel above it at Discord's 2.609:1 (ui_guild_banner_geometry).
+                if (shell_flag(metrics, ui_shell_layout_guild_banner))
+                    header_style.margin.top = (home_width - rail_width()) / kUiTouchGuildBannerAspect;
             }
         }
+#if defined(MAICORD_TOUCH_SHELL)
+        // Touch Home: Discord's Messages header (the title over the search, Add Friends and New Message buttons).
+        if constexpr (kTouch) {
+            if (!guild_header) {
+                header_style.height = ui_layout_fixed(kUiTouchMessagesHeader);
+                header_style.padding = {kUiTouchGuildHeaderPadding, kUiTouchGuildHeaderPadding,
+                                        kUiTouchGuildHeaderPadding, kUiTouchMessagesHeaderBottom};
+            }
+        }
+#endif
+        if (!add_node(scene, UiSemantic::channel_header, channels, header_style)) return false;
+        if (guild_header) {
+            // Invite People ends the header, 4 DIPs after the dropdown. On touch the name and the members line (the
+            // server sheet's button) lead it, and the search pill and the invite button end it.
+            const bool invite = kTouch ? shell_flag(metrics, ui_shell_layout_guild_invite) : (variant & 128u) != 0;
+            UiLayoutStyle menu_style = fixed_height(kTouch ? touch_name : 32.f);
+            menu_style.vertical_alignment = kTouch ? UiLayoutAlignment::start : UiLayoutAlignment::center;
+            menu_style.padding = {kTouch ? 0.f : 8.f, 0, kTouch ? 0.f : 8.f, 0};
+            menu_style.margin.right = invite && !kTouch ? kUiShellGuildInvite + 4.f : 0.f;
+            const UiWidgetHandle header = scene->semantics[static_cast<u32>(UiSemantic::channel_header)];
+            if (!add_node(scene, UiSemantic::guild_menu, header, menu_style)) return false;
+            const float invite_extent = kTouch ? kUiTouchGuildSearch : kUiShellGuildInvite;
+            if constexpr (kTouch) {
+                UiLayoutStyle search = fixed_height(kUiTouchGuildSearch);
+                search.vertical_alignment = UiLayoutAlignment::end;
+                search.margin.right = invite ? invite_extent + 12.f : 0.f;
+                search.flags |= ui_layout_node_allow_overlap;
+                if (!add_node(scene, UiSemantic::private_search, header, search)) return false;
+            }
+            if (invite) {
+                UiLayoutStyle invite_style = fixed_width(invite_extent);
+                invite_style.height = ui_layout_fixed(invite_extent);
+                invite_style.horizontal_alignment = UiLayoutAlignment::end;
+                invite_style.vertical_alignment = kTouch ? UiLayoutAlignment::end : UiLayoutAlignment::center;
+                invite_style.flags |= ui_layout_node_allow_overlap;
+                if (!add_node(scene, UiSemantic::guild_invite, header, invite_style)) return false;
+            }
+        }
+#if defined(MAICORD_TOUCH_SHELL)
+        if (kTouch && (view == UiShellView::friends || view == UiShellView::private_channels)) {
+            // The header's button row: search and New Message squares at its ends, Add Friends between them.
+            const UiWidgetHandle header = scene->semantics[static_cast<u32>(UiSemantic::channel_header)];
+            UiLayoutStyle search = fixed_width(kUiTouchMessagesButton);
+            search.height = ui_layout_fixed(kUiTouchMessagesButton);
+            search.vertical_alignment = UiLayoutAlignment::end;
+            UiLayoutStyle friends = fixed_height(kUiTouchMessagesButton);
+            friends.vertical_alignment = UiLayoutAlignment::end;
+            friends.margin.left = friends.margin.right = kUiTouchMessagesButton + kUiTouchMessagesGap;
+            UiLayoutStyle create = search;
+            create.horizontal_alignment = UiLayoutAlignment::end;
+            if (!add_node(scene, UiSemantic::private_search, header, search) ||
+                !add_node(scene, UiSemantic::friends_button, header, friends) ||
+                !add_node(scene, UiSemantic::private_create, header, create))
+                return false;
+            // Active Now: friends' activities as cards under the header while any shows.
+            if (shell_flag(metrics, ui_shell_layout_active_now)) {
+                UiLayoutStyle strip = fixed_height(kUiTouchActiveNowCard);
+                strip.margin.bottom = kUiTouchActiveNowBottom;
+                strip.flags |= ui_layout_node_clip_children;
+                if (!add_node(scene, UiSemantic::active_now, channels, strip)) return false;
+            }
+        } else
+#endif
         if (view == UiShellView::friends || view == UiShellView::private_channels) {
             auto friends_style = fixed_height(40.f);
             friends_style.margin = {8.f, 4.f, 8.f, 4.f};
             friends_style.padding = {16.f, 0, 16.f, 0};
-            if (!add_node(scene, UiSemantic::friends_button, channels, friends_style))
-                return false;
+            if (!add_node(scene, UiSemantic::friends_button, channels, friends_style)) return false;
             // The header holds "Find or start a conversation"; "Direct Messages" and its + head the list.
             UiLayoutStyle search_style = ui_layout_style();
             search_style.width = ui_layout_fill();
@@ -354,8 +497,7 @@ bool build_shell(UiScene* scene, UiShellView view, const UiShellLayoutMetrics& m
             auto heading_style = fixed_height(32.f);
             heading_style.margin = {8.f, 8.f, 8.f, 0};
             heading_style.padding = {10.f, 0, 6.f, 0};
-            if (!add_node(scene, UiSemantic::private_heading, channels, heading_style))
-                return false;
+            if (!add_node(scene, UiSemantic::private_heading, channels, heading_style)) return false;
             UiLayoutStyle create_style = fixed_width(24.f);
             create_style.height = ui_layout_fixed(24.f);
             create_style.horizontal_alignment = UiLayoutAlignment::end;
@@ -382,89 +524,118 @@ bool build_shell(UiScene* scene, UiShellView view, const UiShellLayoutMetrics& m
         footer_style.height = ui_layout_fixed(metrics.navigation_footer_height);
         footer_style.vertical_alignment = UiLayoutAlignment::end;
         footer_style.margin = {kUiFloatingSurfaceInset, 0, 0, kUiFloatingSurfaceInset};
-        if (!add_node(scene, UiSemantic::channel_navigation, channels, navigation_style) ||
-            !add_node(scene, UiSemantic::channel_footer, root, footer_style)) {
-            return false;
+        if constexpr (kTouch) {
+            // The You Bar floats 16 from the page's sides, on the navigation bar's inset (Discord's).
+            footer_style = fixed_width(home_width - 2 * kUiTouchYouBarMargin);
+            footer_style.margin.left = pane_left(touch, UiTouchPage::root, width) + kUiTouchYouBarMargin;
+            footer_style.height = ui_layout_fixed(kUiTouchYouBarHeight);
+            footer_style.vertical_alignment = UiLayoutAlignment::end;
         }
-        UiLayoutStyle settings_style = fixed_width(32.f);
-        settings_style.height = ui_layout_fixed(32.f);
-        settings_style.horizontal_alignment = UiLayoutAlignment::end;
-        settings_style.vertical_alignment = UiLayoutAlignment::center;
-        settings_style.margin.right = 4.f;
-        settings_style.flags |= ui_layout_node_allow_overlap;
-        if (!add_node(scene, UiSemantic::settings,
-                      scene->semantics[static_cast<u32>(UiSemantic::channel_footer)], settings_style))
+        if (!add_node(scene, UiSemantic::channel_navigation, channels, navigation_style) ||
+            !add_node(scene, UiSemantic::channel_footer, root, footer_style))
             return false;
+        if constexpr (kTouch) {
+            // The bell (Notifications) ends the You Bar.
+            if (!add_touch_button(scene, UiSemantic::inbox_toggle,
+                                  scene->semantics[static_cast<u32>(UiSemantic::channel_footer)], true))
+                return false;
+        } else {
+            UiLayoutStyle settings_style = fixed_width(32.f);
+            settings_style.height = ui_layout_fixed(32.f);
+            settings_style.horizontal_alignment = UiLayoutAlignment::end;
+            settings_style.vertical_alignment = UiLayoutAlignment::center;
+            settings_style.margin.right = 4.f;
+            settings_style.flags |= ui_layout_node_allow_overlap;
+            if (!add_node(scene, UiSemantic::settings,
+                          scene->semantics[static_cast<u32>(UiSemantic::channel_footer)], settings_style))
+                return false;
+        }
     }
 
     UiLayoutStyle title_style = fixed_height(metrics.title_bar_height);
     title_style.flow = UiLayoutFlow::overlay;
     title_style.margin.left = content_left;
     title_style.padding = metrics.title_bar_padding;
-    if (!add_node(scene, UiSemantic::title_bar, root, title_style)) {
-        return false;
-    }
+#if defined(MAICORD_TOUCH_SHELL)
+    if constexpr (kTouch)
+        title_style = touch_header(metrics, page_width, 0);
+#endif
+    if (!add_node(scene, UiSemantic::title_bar, kTouch ? content : root, title_style)) return false;
     const UiWidgetHandle title = scene->semantics[static_cast<u32>(UiSemantic::title_bar)];
-    UiLayoutStyle title_label_style = ui_layout_style();
-    title_label_style.width = ui_layout_fill();
-    title_label_style.height = ui_layout_fill();
+#if defined(MAICORD_TOUCH_SHELL)
+    // Beside Home the chat has no back, but a page in its place has.
+    if (kTouch && (!(touch.home > 0) || shell_flag(metrics, ui_shell_layout_page)) &&
+        !add_touch_button(scene, UiSemantic::back_button, title, false))
+        return false;
+    // On touch the chat's name opens the channel details: the members toggle holds the label. Search ends the header.
+    UiWidgetHandle label_parent = title;
+    if (kTouch && metrics.member_sidebar_width > 0.0f && !shell_flag(metrics, ui_shell_layout_page)) {
+        if (!add_node(scene, UiSemantic::member_toggle, title,
+                      ui_layout_fill_style(ui_layout_node_visible | ui_layout_node_clip_children)))
+            return false;
+        label_parent = scene->semantics[static_cast<u32>(UiSemantic::member_toggle)];
+    }
+#else
+    const UiWidgetHandle label_parent = title;
+#endif
+    UiLayoutStyle title_label_style = ui_layout_fill_style(ui_layout_node_visible | ui_layout_node_clip_children |
+                                                           ui_layout_node_text_content | ui_layout_node_allow_zero_size);
     title_label_style.horizontal_alignment = UiLayoutAlignment::stretch;
     title_label_style.vertical_alignment = UiLayoutAlignment::stretch;
-    title_label_style.flags =
-        static_cast<u16>(ui_layout_node_visible | ui_layout_node_clip_children |
-                         ui_layout_node_text_content | ui_layout_node_allow_zero_size);
-    if (!add_node(scene, UiSemantic::title_label, title, title_label_style)) {
+    if (!add_node(scene, UiSemantic::title_label, label_parent, title_label_style)) return false;
+#if defined(MAICORD_TOUCH_SHELL)
+    // A DM's call, then search, end the touch chat's header.
+    if (kTouch && view == UiShellView::private_channels && shell_flag(metrics, ui_shell_layout_private) &&
+        !add_touch_button(scene, UiSemantic::private_call, title, true))
         return false;
-    }
+    if (kTouch && view != UiShellView::friends && !shell_flag(metrics, ui_shell_layout_page) &&
+        !add_touch_button(scene, UiSemantic::chat_search, title, true))
+        return false;
+#endif
     // The member-list toggle is part of the guild-channel title bar even
     // while the list itself is hidden. Friends views have no member width;
     // a content page has no toggle.
-    if (metrics.member_sidebar_width > 0.0f && !shell_flag(metrics, ui_shell_layout_page) &&
-        !add_title_button(scene, UiSemantic::member_toggle, title, ui_layout_node_text_content)) {
+    if (!kTouch && metrics.member_sidebar_width > 0.0f && !shell_flag(metrics, ui_shell_layout_page) &&
+        !add_title_button(scene, UiSemantic::member_toggle, title, ui_layout_node_text_content))
         return false;
-    }
-    if (view != UiShellView::friends && shell_flag(metrics, ui_shell_layout_pins) &&
+    if (!kTouch && view != UiShellView::friends && shell_flag(metrics, ui_shell_layout_pins) &&
         !add_title_button(scene, UiSemantic::pins_toggle, title))
         return false;
-    if (view != UiShellView::friends && (variant & 16u) &&
+    if (!kTouch && view != UiShellView::friends && (variant & 16u) &&
         !add_title_button(scene, UiSemantic::threads_toggle, title))
         return false;
-    if (view == UiShellView::private_channels && (variant & 32u) &&
+    if (!kTouch && view == UiShellView::private_channels && (variant & 32u) &&
         (!add_title_button(scene, UiSemantic::private_add, title) ||
          !add_title_button(scene, UiSemantic::private_call, title)))
         return false;
     // A one-to-one DM's identity (avatar and name) is one button over the label's start; its width follows the name
     // (update_header_controls).
-    if (view == UiShellView::private_channels && metrics.private_identity_width > 0.f) {
+    if (!kTouch && view == UiShellView::private_channels && metrics.private_identity_width > 0.f) {
         UiLayoutStyle identity = ui_layout_style();
         identity.width = ui_layout_fixed(metrics.private_identity_width);
         identity.height = ui_layout_fixed(32.f);
         identity.vertical_alignment = UiLayoutAlignment::center;
         identity.horizontal_alignment = UiLayoutAlignment::start;
         identity.flags |= static_cast<u16>(ui_layout_node_clip_children);
-        if (!add_node(scene, UiSemantic::private_identity, title, identity))
-            return false;
+        if (!add_node(scene, UiSemantic::private_identity, title, identity)) return false;
     }
-    if ((variant & 64u) && !add_title_button(scene, UiSemantic::inbox_toggle, title))
+    if (!kTouch && (variant & 64u) && !add_title_button(scene, UiSemantic::inbox_toggle, title))
         return false;
-    UiLayoutStyle message_style = ui_layout_style();
-    message_style.width = ui_layout_fill();
-    message_style.height = ui_layout_fill();
+    UiLayoutStyle message_style =
+        ui_layout_fill_style(ui_layout_node_visible | ui_layout_node_clip_children | ui_layout_node_scroll_vertical);
     message_style.margin.bottom = metrics.message_bottom_margin;
-    message_style.margin.top = metrics.title_bar_height;
+    message_style.margin.top = kTouch ? 0.f : metrics.title_bar_height;
     message_style.horizontal_alignment = UiLayoutAlignment::stretch;
     message_style.vertical_alignment = UiLayoutAlignment::stretch;
-    message_style.flags = static_cast<u16>(ui_layout_node_visible | ui_layout_node_clip_children |
-                                           ui_layout_node_scroll_vertical);
-    if (!add_node(scene, UiSemantic::message_view, content, message_style)) {
-        return false;
-    }
-    if ((variant & 4u) != 0) {
+    if (!add_node(scene, UiSemantic::message_view, content, message_style)) return false;
+    if (kTouch ? shell_flag(metrics, ui_shell_layout_composer) : (variant & 4u) != 0) {
         UiLayoutStyle composer_style = fixed_height(metrics.composer_height);
         composer_style.margin = metrics.composer_margin;
-        if (!add_node(scene, UiSemantic::composer, content, composer_style)) {
-            return false;
-        }
+        // Like the You Bar, the touch box sits on the navigation bar's or the keyboard's inset (the root's padding): a
+        // margin below it is a second gap.
+        if constexpr (kTouch)
+            composer_style.margin.bottom = 0.f;
+        if (!add_node(scene, UiSemantic::composer, content, composer_style)) return false;
     }
 
     // The optional component borrows these six shell slots. They stay hidden
@@ -474,24 +645,56 @@ bool build_shell(UiScene* scene, UiShellView view, const UiShellLayoutMetrics& m
     thread_style.width = ui_layout_fixed(0);
     thread_style.height = ui_layout_fixed(0);
     thread_style.flags = ui_layout_node_allow_zero_size;
-    if (!add_node(scene, UiSemantic::thread_header, content, thread_style))
-        return false;
+    if (!add_node(scene, UiSemantic::thread_header, content, thread_style)) return false;
     const auto thread_root = scene->semantics[static_cast<u32>(UiSemantic::thread_header)];
     static constexpr UiSemantic thread_children[]{UiSemantic::thread_status, UiSemantic::thread_primary,
                                            UiSemantic::thread_overflow, UiSemantic::thread_feedback,
                                            UiSemantic::thread_cancel};
     for (auto semantic : thread_children)
-        if (!add_node(scene, semantic, thread_root, thread_style))
+        if (!add_node(scene, semantic, thread_root, thread_style)) return false;
+#if defined(MAICORD_TOUCH_SHELL)
+    if constexpr (kTouch) {
+        // A page pushed over Home or the chat: its header, and on the channel details the members below it. The host
+        // lays Notifications and You out below their header (ui_scene_touch_page_body); You's header is empty and
+        // zero high (its card draws its own close and the Settings dock).
+        const UiTouchPage page = touch.front >= UiTouchPage::details ? touch.front : touch.back;
+        UiLayoutStyle members = fixed_width(page_width);
+        members.margin.left = pane_left(touch, page, width);
+        members.margin.top = maximum(kUiTouchTarget, metrics.title_bar_height);
+        members.flags = static_cast<u16>(ui_layout_node_visible | ui_layout_node_clip_children |
+                                         ui_layout_node_scroll_vertical);
+        UiLayoutStyle header = touch_header(metrics, page_width, members.margin.left);
+        if (page == UiTouchPage::you) {
+            header.height = ui_layout_fixed(0);
+            header.flags |= ui_layout_node_allow_zero_size;
+        }
+        if (page >= UiTouchPage::details &&
+            (!add_node(scene, UiSemantic::page_header, root, header) ||
+             (page != UiTouchPage::you &&
+              !add_touch_button(scene, UiSemantic::page_back,
+                                scene->semantics[static_cast<u32>(UiSemantic::page_header)], false)) ||
+             (page == UiTouchPage::details && !add_node(scene, UiSemantic::member_sidebar, root, members))))
             return false;
+        // Notifications' Bookmarks and Reminders end its header.
+        if (page == UiTouchPage::notifications) {
+            const UiWidgetHandle row = scene->semantics[static_cast<u32>(UiSemantic::page_header)];
+            UiLayoutStyle first = fixed_width(kUiTouchTarget);
+            first.height = ui_layout_fixed(kUiTouchTarget);
+            first.margin.left = maximum(0.f, page_width - 8 - 3 * kUiTouchTarget);
+            first.flags |= static_cast<u16>(ui_layout_node_clip_children);
+            if (!add_node(scene, UiSemantic::page_bookmarks, row, first) ||
+                !add_touch_button(scene, UiSemantic::page_reminders, row, true))
+                return false;
+        }
+    }
+#endif
     return true;
 }
 
 } // namespace
 
 bool ui_scene_initialize_bootstrap(UiScene* scene) noexcept {
-    if (scene->storage.arena.base) {
-        return false;
-    }
+    if (scene->storage.arena.base) return false;
     reset_value<UiScene>(scene);
     if (!ui_fixed_widget_storage_initialize(&scene->storage, kMaximumUiNodes) ||
         !ui_widget_manager_initialize(&scene->widgets, scene->storage.widgets, scene->storage.layout_nodes)) {
@@ -506,24 +709,51 @@ void ui_scene_release(UiScene* scene) noexcept {
     reset_value<UiScene>(scene);
 }
 
-bool ui_scene_layout_with_metrics(UiScene* scene, UiShellView view, const UiShellLayoutMetrics& metrics,
-                                  float width, float height) noexcept {
-    if (!ui_extent_valid(width) || !ui_extent_valid(height) || width <= 0.0f || height <= 0.0f ||
-        view >= UiShellView::count || !shell_metrics_valid(metrics))
-        return false;
-    const u8 variant = shell_variant(metrics, width);
+namespace {
+
+// Lays the desktop shell, or with kTouch the touch shell's three pane spaces side by side, out in the window and
+// records the layout. The callers validate the arguments and give the structure's variant.
+template <bool kTouch>
+bool lay_out(UiScene* scene, UiShellView view, const UiShellLayoutMetrics& metrics, u8 variant,
+             const UiTouchShellLayout& touch, float width, float height) noexcept {
+    // The touch layout records ui_shell_layout_touch with the metrics' flags.
+    const auto flags = [&metrics]() noexcept {
+        return static_cast<u16>(metrics.flags | (kTouch ? static_cast<u16>(ui_shell_layout_touch) : 0));
+    };
+    // The touch pages keep clear of the system bars and the cutout: the root's padding. Left and right set the pages'
+    // width (a rebuild); top and bottom only move them (the keyboard's inset changes each frame of its animation).
+    const auto insets = [scene]() noexcept -> UiInsets& {
+        return scene->widgets.layout.storage[scene->semantics[static_cast<u32>(UiSemantic::root)].slot]
+            .spec.style.padding;
+    };
     const bool same_structure = scene->count != 0 && scene->layout_variant == variant &&
-                                scene->view == view && scene->layout_metrics_revision == metrics.revision;
-    if (same_structure && scene->width == width && scene->height == height) {
-        return true;
+                                scene->view == view && scene->layout_metrics_revision == metrics.revision &&
+                                (!kTouch || (scene->layout_flags == flags() && scene->width == width &&
+                                             insets().left == touch_padding(touch).left &&
+                                             insets().right == touch_padding(touch).right));
+    if (same_structure && scene->width == width && scene->height == height &&
+        (!kTouch || (insets().top == touch.top_inset && insets().bottom == touch_padding(touch).bottom
+#if defined(MAICORD_TOUCH_SHELL)
+                     && pages_lifted(*scene, touch)
+#endif
+                         ))) { return true; }
+#if defined(MAICORD_TOUCH_SHELL)
+    // The lists (navigation_scene.cpp) follow the shell: Discord's mobile rows on touch.
+    g_ui_touch_lists = kTouch;
+#endif
+    if (!same_structure && !build_shell<kTouch>(scene, view, metrics, variant, touch, width)) return false;
+    if constexpr (kTouch) {
+        insets() = touch_padding(touch);
+#if defined(MAICORD_TOUCH_SHELL)
+        lift_pages(scene, touch.lift);
+#endif
+    } else {
+        update_header_controls(scene, metrics, width, variant);
     }
-    if (!same_structure && !build_shell(scene, view, metrics, variant))
-        return false;
-    update_header_controls(scene, metrics, width, variant);
-    if (!ui_widget_manager_layout_rectangle(&scene->widgets, {0, 0, width, height}).ok())
+    if (!ui_widget_manager_layout_rectangle(&scene->widgets, {0, 0, kTouch ? 3 * width : width, height}).ok())
         return false;
     // The composer's typing strip draws over the list's bottom space: the list reaches down by the overlap.
-    if (variant & 4u) {
+    if (kTouch ? shell_flag(metrics, ui_shell_layout_composer) : (variant & 4u) != 0) {
         if (UiLayoutNode* list = ui_widget_manager_layout_node(&scene->widgets,
                                                                scene->semantics[static_cast<u32>(UiSemantic::message_view)])) {
             list->rectangle.bottom += metrics.composer_overlap;
@@ -533,16 +763,57 @@ bool ui_scene_layout_with_metrics(UiScene* scene, UiShellView view, const UiShel
     }
     ++scene->layout_passes;
     scene->count = scene->widgets.count;
-    if (!same_structure)
-        ++scene->layout_rebuilds;
+    if (!same_structure) ++scene->layout_rebuilds;
     scene->width = width;
     scene->height = height;
     scene->layout_variant = variant;
     scene->layout_metrics_revision = metrics.revision;
-    scene->layout_flags = metrics.flags;
+    scene->layout_flags = flags();
     scene->view = view;
     return true;
 }
+} // namespace
+
+bool ui_scene_layout_with_metrics(UiScene* scene, UiShellView view, const UiShellLayoutMetrics& metrics,
+                                  float width, float height) noexcept {
+    if (!ui_extent_valid(width) || !ui_extent_valid(height) || width <= 0.0f || height <= 0.0f ||
+        view >= UiShellView::count || !shell_metrics_valid(metrics))
+        return false;
+    return lay_out<false>(scene, view, metrics, shell_variant(metrics, width), {}, width, height);
+}
+
+#if defined(MAICORD_TOUCH_SHELL)
+bool ui_scene_layout_touch(UiScene* scene, UiShellView view, const UiShellLayoutMetrics& metrics,
+                           const UiTouchShellLayout& touch, float width, float height) noexcept {
+    if (!ui_extent_valid(width) || !ui_extent_valid(height) || width <= 0.0f || height <= 0.0f ||
+        view >= UiShellView::count || !shell_metrics_valid(metrics) || touch.front > UiTouchPage::you ||
+        touch.back > UiTouchPage::you || touch.front == touch.back ||
+        // One page header: never two pushed pages beside each other.
+        (touch.front >= UiTouchPage::details && touch.back >= UiTouchPage::details) ||
+        !ui_extent_valid(touch.left_inset) || !ui_extent_valid(touch.top_inset) ||
+        !ui_extent_valid(touch.right_inset) || !ui_extent_valid(touch.bottom_inset) || !ui_extent_valid(touch.home) ||
+        !ui_extent_valid(touch.lift) || touch.lift > touch.bottom_inset ||
+        !(width - touch.left_inset - touch.right_inset - touch.home > 0))
+        return false;
+    return lay_out<true>(scene, view, metrics, ui_touch_shell_variant(touch), touch, width, height);
+}
+
+UiRect ui_scene_touch_page_body(const UiScene& scene) noexcept {
+    const UiLayoutNode* header = ui_scene_node(scene, UiSemantic::page_header);
+    const UiLayoutNode* root = ui_scene_node(scene, UiSemantic::root);
+    return header && root ? UiRect{header->rectangle.left, header->rectangle.bottom, header->rectangle.right,
+                                   maximum(header->rectangle.bottom, root->content_rectangle.bottom)}
+                          : UiRect{};
+}
+
+Utf8View ui_scene_touch_page_title(const UiScene& scene) noexcept {
+    const UiTouchPage page = ui_scene_touch_page(scene);
+    return page == UiTouchPage::notifications ? utf8_literal("Notifications")
+           : page == UiTouchPage::you         ? utf8_literal("You")
+           : scene.side_panel_profile         ? utf8_literal("Profile")
+                                              : utf8_literal("Members");
+}
+#endif
 
 bool ui_scene_header_stale(const UiScene& scene, u16 flags) noexcept {
     return scene.count != 0 && ((scene.layout_flags ^ flags) & kUiShellHeaderFlags) != 0;
@@ -572,8 +843,7 @@ UiRect ui_scene_content_rectangle(const UiScene& scene, UiSemantic semantic) noe
 UiShellHeaderGeometry ui_scene_header_geometry(const UiScene& scene) noexcept {
     UiShellHeaderGeometry geometry{};
     const auto* title = ui_scene_node(scene, UiSemantic::title_bar);
-    if (!title)
-        return geometry;
+    if (!title) return geometry;
     geometry.title = title->rectangle;
     const auto rectangle = [&](UiSemantic semantic) noexcept {
         const auto* node = ui_scene_node(scene, semantic);

@@ -7,31 +7,9 @@
 
 namespace maicord {
 
-enum class UiAudioControl : u8 {
-    none,
-    play_pause,
-    seek,
-    time,
-    mute,
-    volume,
-    download,
-    status,
-    title
-};
-enum class UiAudioControlKind : u8 {
-    button,
-    range,
-    label
-};
-enum class UiAudioKey : u8 {
-    activate,
-    previous,
-    next,
-    decrease,
-    increase,
-    home,
-    end
-};
+enum class UiAudioControl : u8 { none, play_pause, seek, time, mute, volume, download, status, title };
+enum class UiAudioControlKind : u8 { button, range, label };
+enum class UiAudioKey : u8 { activate, previous, next, decrease, increase, home, end };
 
 struct UiAudioPlaybackState {
     // Authority changes invalidate actions; elapsed ticks alone need not change revision.
@@ -126,9 +104,6 @@ UiAudioControl ui_audio_controls_hit(const UiAudioControlsProjection&, UiPoint) 
 UiRect ui_audio_controls_range_track(const UiAudioControlsProjection&, UiAudioControl) noexcept;
 bool ui_audio_controls_pointer_action(const UiAudioControlsProjection&, UiPoint, UiAudioAction*) noexcept;
 bool ui_audio_controls_action(const UiAudioControlsProjection&, UiAudioControl, u32 value, UiAudioAction*) noexcept;
-// Captured range drags clamp outside the range without admitting another control.
-bool ui_audio_controls_range_action(const UiAudioControlsProjection&, UiAudioControl, UiPoint,
-                                    UiAudioAction*) noexcept;
 bool ui_audio_controls_key(const UiAudioControlsProjection&, UiAudioKey, UiAudioControl* focus,
                            UiAudioAction*) noexcept;
 bool ui_audio_action_current(const UiAudioPlaybackState&, const UiAudioAction&) noexcept;
@@ -141,13 +116,7 @@ enum class UiAudioSourceSurface : u8 {
     // A media page (media tab): the card on the page's stage (ui_audio_page_layout).
     page
 };
-enum class UiAudioPointerEvent : u8 {
-    down,
-    move,
-    up,
-    leave,
-    cancel
-};
+enum class UiAudioPointerEvent : u8 { down, move, up, leave, cancel };
 struct UiAudioScene {
     UiAudioControlsProjection projection;
     UiAudioControlsStyle style;
@@ -173,10 +142,8 @@ void ui_audio_scene_blur(UiAudioScene*) noexcept;
 UiAudioSceneResult ui_audio_scene_pointer(UiAudioScene*, UiAudioPointerEvent, UiPoint) noexcept;
 UiAudioSceneResult ui_audio_scene_key(UiAudioScene*, UiAudioKey) noexcept;
 inline UiCursor ui_audio_scene_cursor(const UiAudioScene& scene, UiPoint point) noexcept {
-    if (!scene.active)
-        return UiCursor::arrow;
-    if (scene.capture != UiAudioControl::none)
-        return UiCursor::hand;
+    if (!scene.active) return UiCursor::arrow;
+    if (scene.capture != UiAudioControl::none) return UiCursor::hand;
     const auto* descriptor = ui_audio_controls_find(scene.projection, ui_audio_scene_hit(scene, point));
     return ui_action_cursor(descriptor && descriptor->kind != UiAudioControlKind::label);
 }

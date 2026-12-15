@@ -9,9 +9,7 @@ namespace maicord {
 namespace {
 constexpr UiLook kClose{.fill = UI_TOKEN(surface_high), .border = UI_TOKEN(interactive), .focus = UI_TOKEN(interactive),
                         .radius = 6, .flags = ui_look_hot_only | ui_look_dialog};
-bool current(const UiDownloadScene& s) noexcept {
-    return ui_row_scene_current(s);
-}
+bool current(const UiDownloadScene& s) noexcept { return ui_row_scene_current(s); }
 bool terminal(UiDownloadPhase phase) noexcept {
     return phase == UiDownloadPhase::saved || phase == UiDownloadPhase::failed || phase == UiDownloadPhase::cancelled;
 }
@@ -154,23 +152,19 @@ bool ui_download_scene_update(UiDownloadScene* s, const UiDownloadSource* source
     const UiDownloadContent* content, UiRect viewport) noexcept {
     if (!ui_rect_valid(viewport) || ui_rect_width(viewport) < 240 || ui_rect_height(viewport) < 300) return false;
     if (current(*s) && s->source == source && s->content == content && ui_rect_equal(s->viewport,viewport)) return true;
-    if (content->mode > UiDownloadMode::confirmation || !valid_view(content->heading,128) ||
-        !valid_view(content->status,512) || !valid_view(content->filename,1024) || !valid_view(content->warning,2048) ||
+    if (!valid_view(content->heading,128) || !valid_view(content->status,512) || !valid_view(content->filename,1024) ||
+        !valid_view(content->warning,2048) ||
         (content->mode == UiDownloadMode::confirmation && (!content->confirmation_id || !content->filename.bytes || !content->warning.bytes)) ||
-        (source && (source->count > kUiDownloadMaximumRows || !source->resolve ||
-        (source->current && !source->current(source->context))))) return false;
-    const u32 count = source ? source->count : 0, revision = source ? source->revision : 0;
-    const u32 content_revision = content->revision;
+        source->count > kUiDownloadMaximumRows || !source->current(source->context) || !initialize(*s)) return false;
+    const u32 count = source->count, revision = source->revision;
     const bool republished = !s->active || s->source != source || s->source_revision != revision || s->accepted_count != count;
     if (republished) {
+        // Rows resolve from the source's state alone, so the checks above still hold after them.
         UiDownloadRow accepted[kUiDownloadMaximumRows]{};
         for (u32 i = 0; i < count; ++i) {
             if (!source->resolve(source->context,i,&accepted[i]) || !valid_row(accepted[i])) return false;
             for (u32 j = 0; j < i; ++j) if (accepted[j].id == accepted[i].id) return false;
         }
-        if (source && (source->revision != revision || source->count != count ||
-            (source->current && !source->current(source->context)))) return false;
-        if (content->revision != content_revision || !initialize(*s)) return false;
         bool retain_capture = s->active && s->source == source;
         for (u32 i = 0; i < s->count; ++i) {
             const auto index = s->first + i;
@@ -184,12 +178,12 @@ bool ui_download_scene_update(UiDownloadScene* s, const UiDownloadSource* source
         if (!retain_capture) ui_widget_manager_release_pointer(&s->widgets);
         copy_bytes(s->accepted,accepted,sizeof(UiDownloadRow) * count);
         s->accepted_count = count;
-    } else if (!initialize(*s)) return false;
+    }
     const auto old_panel = s->panel;
     const bool entering_confirmation = content->mode == UiDownloadMode::confirmation &&
         (!s->active || s->mode != content->mode || s->confirmation_id != content->confirmation_id);
     if (s->mode != content->mode || s->confirmation_id != content->confirmation_id) ui_widget_manager_release_pointer(&s->widgets);
-    s->source = source; s->content = content; s->source_revision = revision; s->content_revision = content_revision;
+    s->source = source; s->content = content; s->source_revision = revision; s->content_revision = content->revision;
     s->mode = content->mode; s->confirmation_id = content->confirmation_id; s->viewport = viewport;
     const float inset = ui_rect_width(viewport) < 400 ? 8.f : 24.f;
     const float width = minimum(content->mode == UiDownloadMode::confirmation ? 520.f : 680.f,ui_rect_width(viewport) - inset * 2);
@@ -252,8 +246,7 @@ bool ui_download_scene_page(UiDownloadScene* s, u32 page) noexcept {
     ++s->revision; return true;
 }
 bool ui_download_scene_set_hover(UiDownloadScene* s, float x, float y, bool* changed) noexcept {
-    if (changed) *changed = false;
-    return s && current(*s) && ui_scene_hover(&s->widgets, &s->revision, x, y, changed);
+    return current(*s) && ui_scene_hover(&s->widgets, &s->revision, x, y, changed);
 }
 bool ui_download_scene_paint(const UiDownloadScene& s, const Theme& t, PaintStream* out) noexcept {
     if (!current(s)) return true;

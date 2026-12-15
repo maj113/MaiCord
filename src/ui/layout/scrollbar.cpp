@@ -4,13 +4,11 @@
 namespace maicord {
 
 bool ui_scrollbar_paint(PaintStream* paint, const UiScrollbarGeometry& geometry, const Theme& theme) noexcept {
-    if (!geometry.visible)
-        return true;
+    if (!geometry.visible) return true;
     // Every visible bar is recorded, filtered or not: the pointer tracker lights a bar the moment the
     // pointer reaches its track, in the same move that selects its viewport.
     auto& painted = paint->scrollbar_tracks;
-    if (painted.count < kUiScrollbarTrackCapacity)
-        painted.tracks[painted.count++] = geometry.track;
+    if (painted.count < kUiScrollbarTrackCapacity) painted.tracks[painted.count++] = geometry.track;
     if (paint->filter_scrollbars &&
         (geometry.track.right != paint->scrollbar_viewport.right || geometry.track.top != paint->scrollbar_viewport.top ||
          geometry.track.bottom != paint->scrollbar_viewport.bottom))
@@ -29,24 +27,19 @@ bool ui_scrollbar_paint(PaintStream* paint, const UiScrollbarGeometry& geometry,
 UiScrollbarHot ui_scrollbar_pointer_update(UiScrollbarPointer* pointer, const UiScrollbarTracks& painted,
                                            UiScrollbarPointerEvent event, float x, float y,
                                            bool captured) noexcept {
-    // The topmost painted track under the pointer.
     const auto under = [&]() noexcept -> const UiRect* {
         for (u32 i = minimum(painted.count, kUiScrollbarTrackCapacity); i-- > 0;)
-            if (ui_rect_contains(painted.tracks[i], x, y))
-                return &painted.tracks[i];
+            if (ui_rect_contains(painted.tracks[i], x, y)) return &painted.tracks[i];
         return nullptr;
     };
-    if (event == UiScrollbarPointerEvent::release || !captured)
-        pointer->holding = false;
+    if (event == UiScrollbarPointerEvent::release || !captured) pointer->holding = false;
     if (event == UiScrollbarPointerEvent::press && captured)
         if (const UiRect* track = under()) {
             pointer->held = *track;
             pointer->holding = true;
         }
-    if (pointer->holding)
-        return {pointer->held, UiScrollbarVisualState::pressed};
-    if (event == UiScrollbarPointerEvent::leave)
-        return {};
+    if (pointer->holding) return {pointer->held, UiScrollbarVisualState::pressed};
+    if (event == UiScrollbarPointerEvent::leave) return {};
     const UiRect* track = under();
     return track ? UiScrollbarHot{*track, UiScrollbarVisualState::hovered} : UiScrollbarHot{};
 }
@@ -54,14 +47,12 @@ UiScrollbarHot ui_scrollbar_pointer_update(UiScrollbarPointer* pointer, const Ui
 UiScrollbarGeometry ui_scrollbar_geometry(const UiRect& viewport, float scroll_dips,
                                           float content_height_dips) noexcept {
     UiScrollbarGeometry result{};
-    if (!is_finite(content_height_dips) || !is_finite(scroll_dips))
-        return result;
+    if (!is_finite(content_height_dips) || !is_finite(scroll_dips)) return result;
     const float viewport_height = ui_rect_height(viewport);
     // Logical list length can exceed local layout bounds; the thumb still
     // occupies only the validated viewport. Reject nonfinite scalar inputs.
-    if (!ui_rect_valid_or_empty(viewport) || !ui_rect_has_area(viewport) || !(content_height_dips > viewport_height)) {
+    if (!ui_rect_valid_or_empty(viewport) || !ui_rect_has_area(viewport) || !(content_height_dips > viewport_height))
         return result;
-    }
     constexpr float gutter = 12.0f;
     const float width = ui_rect_width(viewport);
     const float edge_inset = minimum(2.f, width * .125f);
@@ -94,16 +85,13 @@ bool ui_scrollbar_thumb_hit(const UiScrollbarGeometry& geometry, float x, float 
 float ui_scrollbar_scroll_from_pointer(const UiScrollbarGeometry& geometry, float pointer_y,
                                        float thumb_grab_offset) noexcept {
     if (!geometry.visible || geometry.maximum_scroll <= 0.0f || !ui_coordinate_valid(pointer_y) ||
-        !ui_coordinate_valid(thumb_grab_offset)) {
+        !ui_coordinate_valid(thumb_grab_offset))
         return 0.0f;
-    }
     const float thumb_height = ui_rect_height(geometry.thumb);
     const float vertical_inset = minimum(4.f, maximum(0.f, (ui_rect_height(geometry.track) - 1) * .5f));
     const float travel =
         maximum(0.0f, ui_rect_height(geometry.track) - vertical_inset * 2.0f - thumb_height);
-    if (travel == 0.0f) {
-        return 0.0f;
-    }
+    if (travel == 0.0f) return 0.0f;
     const float thumb_top =
         minimum(maximum(pointer_y - thumb_grab_offset, geometry.track.top + vertical_inset),
                 geometry.track.bottom - vertical_inset - thumb_height);

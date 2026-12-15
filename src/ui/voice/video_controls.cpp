@@ -1,4 +1,5 @@
 #include "maicord/ui/voice/video_controls.hpp"
+#include "control_keys.hpp"
 #include "maicord/core/memory.hpp"
 #include "maicord/ui/core/paint.hpp"
 #include "maicord/core/decimal.hpp"
@@ -8,45 +9,29 @@ namespace {
 const UiVideoControlDescriptor* find_control(const UiVideoControlsProjection& projection,
                                              UiVideoControl id) noexcept {
     for (const auto& descriptor : projection.controls)
-        if (descriptor.id == id)
-            return &descriptor;
+        if (descriptor.id == id) return &descriptor;
     return nullptr;
 }
-u32 seek_progress(u64 elapsed, u64 duration) noexcept {
-    if (!duration)
-        return 0;
-    return static_cast<u32>(static_cast<double>(elapsed) / static_cast<double>(duration) * 10000.0);
-}
 void append_number(char* text, u32& cursor, u64 value, bool pad_two_digits = false) noexcept {
-    if (pad_two_digits && decimal_digits(value) < 2)
-        text[cursor++] = '0';
+    if (pad_two_digits && decimal_digits(value) < 2) text[cursor++] = '0';
     cursor += decimal_write(text + cursor, value);
 }
 inline void append_unknown(char* text, u32& cursor) noexcept {
     static constexpr char unknown[] = "-:--";
-    for (u32 i = 0; i < 4; ++i)
-        text[cursor++] = unknown[i];
+    for (u32 i = 0; i < 4; ++i) text[cursor++] = unknown[i];
 }
 inline UiVideoAction fenced(const UiVideoPlaybackState& playback, UiVideoControl id) noexcept {
-    UiVideoAction request{};
-    request.control = id;
-    request.owner = playback.owner;
-    request.generation = playback.generation;
-    request.revision = playback.revision;
-    return request;
+    return {id, playback.owner, playback.generation, playback.revision};
 }
-bool make_control_action(const UiVideoControlsProjection& projection, UiVideoControl id, u32 value,
-                         UiVideoAction* out) noexcept {
+} // namespace
+bool ui_video_controls_action(const UiVideoControlsProjection& projection, UiVideoControl id, u32 value,
+                              UiVideoAction* out) noexcept {
     const auto* descriptor = find_control(projection, id);
-    if (!descriptor || !descriptor->enabled)
-        return false;
+    if (!descriptor || !descriptor->enabled) return false;
     auto request = fenced(projection.playback, id);
-    if (id == UiVideoControl::play_pause)
-        request.value = !projection.playback.playing;
-    else if (id == UiVideoControl::mute)
-        request.value = !projection.playback.muted;
-    else if (id == UiVideoControl::expand)
-        request.value = !projection.playback.expanded;
+    if (id == UiVideoControl::play_pause) request.value = !projection.playback.playing;
+    else if (id == UiVideoControl::mute) request.value = !projection.playback.muted;
+    else if (id == UiVideoControl::expand) request.value = !projection.playback.expanded;
     else if (id == UiVideoControl::seek)
         request.position_ms = ui_video_seek_position(projection.playback.duration_ms, minimum(value, 10000u));
     else if (id == UiVideoControl::previous_track)
@@ -55,17 +40,10 @@ bool make_control_action(const UiVideoControlsProjection& projection, UiVideoCon
         request.collection_track = projection.playback.collection_track + 1;
     else if (id == UiVideoControl::track)
         request.collection_track = static_cast<u16>(minimum(value, descriptor->maximum) + 1);
-    else if (id == UiVideoControl::volume)
-        request.volume = minimum(value, 100u);
-    else
-        return false;
+    else if (id == UiVideoControl::volume) request.volume = minimum(value, 100u);
+    else return false;
     *out = request;
     return true;
-}
-} // namespace
-bool ui_video_controls_action(const UiVideoControlsProjection& projection, UiVideoControl id, u32 value,
-                              UiVideoAction* out) noexcept {
-    return make_control_action(projection, id, value, out);
 }
 void ui_video_append_clock(char* text, u32& cursor, u64 milliseconds, bool hours_field) noexcept {
     const u64 seconds = milliseconds / 1000, hours = seconds / 3600;
@@ -78,8 +56,7 @@ void ui_video_append_clock(char* text, u32& cursor, u64 milliseconds, bool hours
     append_number(text, cursor, seconds % 60, true);
 }
 float ui_video_controls_height(const UiVideoControlsStyle& style, float width, bool collection) noexcept {
-    if (!paint_coordinate_valid(width) || width <= 0 || width < style.minimum_width)
-        return 0;
+    if (!paint_coordinate_valid(width) || width <= 0 || width < style.minimum_width) return 0;
     return 2 * style.padding + maximum(style.target, style.range_height) * (collection && !style.tracks_in_row ? 2 : 1);
 }
 u32 ui_video_format_time(const UiVideoPlaybackState& state, char (&text)[64]) noexcept {
@@ -87,17 +64,13 @@ u32 ui_video_format_time(const UiVideoPlaybackState& state, char (&text)[64]) no
     if (state.live) { text[0] = 'L'; text[1] = 'I'; text[2] = 'V'; text[3] = 'E'; return 4; }
     u32 cursor = 0;
     const bool hours = state.duration_ms >= 3'600'000;
-    if (!state.duration_ms && !state.elapsed_ms)
-        append_unknown(text, cursor);
-    else
-        ui_video_append_clock(text, cursor, state.elapsed_ms, hours);
+    if (!state.duration_ms && !state.elapsed_ms) append_unknown(text, cursor);
+    else ui_video_append_clock(text, cursor, state.elapsed_ms, hours);
     text[cursor++] = ' ';
     text[cursor++] = '/';
     text[cursor++] = ' ';
-    if (state.duration_ms)
-        ui_video_append_clock(text, cursor, state.duration_ms, false);
-    else
-        append_unknown(text, cursor);
+    if (state.duration_ms) ui_video_append_clock(text, cursor, state.duration_ms, false);
+    else append_unknown(text, cursor);
     return cursor;
 }
 bool ui_video_controls_project(const UiVideoPlaybackState& state, const UiRect& bounds,
@@ -111,12 +84,10 @@ bool ui_video_controls_project(const UiVideoPlaybackState& state, const UiRect& 
           ui_coordinate_valid(bounds.bottom)))
         return false;
     const bool collection = state.collection_count != 0;
-    // A playlist either keeps its track strip above the bar or puts previous and next beside play/pause.
     const bool strip = collection && !style.tracks_in_row, beside = collection && style.tracks_in_row;
     const float row_height = maximum(style.target, style.range_height);
     const float width = ui_rect_width(bounds), height = ui_video_controls_height(style, width, collection);
-    if (!height || ui_rect_height(bounds) < height)
-        return false;
+    if (!height || ui_rect_height(bounds) < height) return false;
     // Built in place: both hosts project into a local of their own.
     auto& projection = *out;
     reset_value(&projection);
@@ -124,6 +95,10 @@ bool ui_video_controls_project(const UiVideoPlaybackState& state, const UiRect& 
     projection.bounds = bounds;
     projection.compact = width < style.normal_width;
     projection.volume_expanded = volume_expanded && state.has_audio && state.can_volume && !state.error;
+#if defined(MAICORD_TOUCH_SHELL)
+    projection.touch = style.touch;
+    projection.volume_expanded = projection.volume_expanded && !style.touch;
+#endif
     projection.surface = theme.base_lowest;
     projection.focus = theme.tokens.border.focus;
     projection.time_bytes = ui_video_format_time(state, projection.time_text);
@@ -148,24 +123,24 @@ bool ui_video_controls_project(const UiVideoPlaybackState& state, const UiRect& 
         volume_left = mute_left - style.volume_width;
         const float time_right = time_left + time_width + style.gap;
         swap = projection.volume_expanded && volume_left - style.gap - time_right < style.range_height;
-        if (swap)
-            volume_left = time_left;
+        if (swap) volume_left = time_left;
         seek_left = swap ? volume_left + style.volume_width + style.gap : time_right;
         seek_right = (projection.volume_expanded && !swap ? volume_left : mute_left) - style.gap;
-        if (seek_right - seek_left >= style.range_height)
-            break;
+        if (seek_right - seek_left >= style.range_height) break;
+#if defined(MAICORD_TOUCH_SHELL)
+        if (expand && !style.touch)
+#else
         if (expand)
+#endif
             expand = false;
         else if (!time_clipped && time_width > style.time_width) {
             time_width = style.time_width;
             time_clipped = true;
-        } else
-            break;
+        } else break;
     }
     // Narrow players temporarily replace time with volume instead of wrapping
     // into another row. The seek and speaker targets remain available.
-    if (seek_right - seek_left < style.range_height || seek_left < time_left)
-        return false;
+    if (seek_right - seek_left < style.range_height || seek_left < time_left) return false;
     const float collection_top = button_top - row_height;
     const UiRect rectangles[]{
         {play_left, button_top, play_left + style.target, button_top + style.target},
@@ -198,7 +173,7 @@ bool ui_video_controls_project(const UiVideoPlaybackState& state, const UiRect& 
     projection.controls[0].enabled = state.can_play && !state.error;
     projection.controls[0].selected = state.playing;
     projection.controls[1].enabled = !state.live && state.can_seek && state.duration_ms && !state.error;
-    projection.controls[1].value = state.live ? 0 : seek_progress(state.elapsed_ms, state.duration_ms);
+    projection.controls[1].value = state.live ? 0 : ui_video_seek_value(state.elapsed_ms, state.duration_ms);
     projection.controls[1].maximum = 10000;
     projection.controls[3].label = !state.has_audio ? style.unavailable_audio
                                    : state.muted    ? style.unmute
@@ -241,17 +216,13 @@ bool ui_video_controls_project(const UiVideoPlaybackState& state, const UiRect& 
     return true;
 }
 Utf8View ui_video_controls_label(const UiVideoControlsProjection& projection, UiVideoControl id) noexcept {
-    if (id == UiVideoControl::track) return {projection.track_text, minimum<u32>(projection.track_bytes, sizeof(projection.track_text))};
-    if (id == UiVideoControl::time)
-        return projection.time_bytes <= sizeof(projection.time_text)
-                   ? Utf8View{projection.time_text, projection.time_bytes}
-                   : Utf8View{};
+    if (id == UiVideoControl::track) return {projection.track_text, projection.track_bytes};
+    if (id == UiVideoControl::time) return {projection.time_text, projection.time_bytes};
     const auto* descriptor = find_control(projection, id);
     return descriptor ? descriptor->label : Utf8View{};
 }
 UiVideoControl ui_video_controls_hit(const UiVideoControlsProjection& projection, UiPoint point) noexcept {
-    if (!(ui_coordinate_valid(point.x) & ui_coordinate_valid(point.y)))
-        return UiVideoControl::none;
+    if (!(ui_coordinate_valid(point.x) & ui_coordinate_valid(point.y))) return UiVideoControl::none;
     for (const auto& descriptor : projection.controls)
         if (!descriptor.hidden & descriptor.enabled & ui_rect_contains(descriptor.bounds, point.x, point.y))
             return descriptor.id;
@@ -261,57 +232,19 @@ bool ui_video_controls_pointer_action(const UiVideoControlsProjection& projectio
                                       UiVideoAction* out) noexcept {
     const auto id = ui_video_controls_hit(projection, point);
     const auto* descriptor = find_control(projection, id);
-    if (!descriptor)
-        return false;
+    if (!descriptor) return false;
     const float ratio = (point.x - descriptor->bounds.left) / ui_rect_width(descriptor->bounds);
-    return make_control_action(projection, id, static_cast<u32>(ratio * descriptor->maximum + .5f), out);
+    return ui_video_controls_action(projection, id, static_cast<u32>(ratio * descriptor->maximum + .5f), out);
 }
 bool ui_video_controls_key(const UiVideoControlsProjection& projection, UiVideoKey key,
                            UiVideoControl* focus, UiVideoAction* out) noexcept {
     static constexpr UiVideoControl order[]{UiVideoControl::play_pause, UiVideoControl::seek, UiVideoControl::mute,
                                      UiVideoControl::volume, UiVideoControl::expand, UiVideoControl::previous_track, UiVideoControl::track, UiVideoControl::next_track};
-    constexpr u32 count = sizeof(order) / sizeof(order[0]);
-    if (key == UiVideoKey::previous || key == UiVideoKey::next) {
-        u32 cursor = count;
-        for (u32 i = 0; i < count; ++i)
-            if (order[i] == *focus)
-                cursor = i;
-        for (u32 i = 0; i < count; ++i) {
-            cursor = cursor == count ? (key == UiVideoKey::next ? 0 : count - 1)
-                                     : (key == UiVideoKey::next ? (cursor + 1) % count
-                                                                : (cursor + count - 1) % count);
-            const auto* descriptor = find_control(projection, order[cursor]);
-            if (descriptor && descriptor->enabled) {
-                *focus = order[cursor];
-                if (out)
-                    reset_value(out);
-                return true;
-            }
-        }
-        *focus = UiVideoControl::none;
-        return false;
-    }
-    const auto* descriptor = find_control(projection, *focus);
-    if (!descriptor || !descriptor->enabled)
-        return false;
-    if (key == UiVideoKey::activate)
-        return descriptor->kind == UiVideoControlKind::button &&
-               make_control_action(projection, *focus, descriptor->value, out);
-    if (descriptor->kind != UiVideoControlKind::range)
-        return false;
-    u32 value = descriptor->value;
-    const u32 step = *focus == UiVideoControl::seek ? 500 : *focus == UiVideoControl::track ? 1 : kUiVideoVolumeStep;
-    if (key == UiVideoKey::home)
-        value = 0;
-    else if (key == UiVideoKey::end)
-        value = descriptor->maximum;
-    else if (key == UiVideoKey::decrease)
-        value = value > step ? value - step : 0;
-    else if (key == UiVideoKey::increase)
-        value = minimum(value + step, descriptor->maximum);
-    else
-        return false;
-    return make_control_action(projection, *focus, value, out);
+    return ui_control_keys::key<UiVideoControlKind>(
+        projection, key, focus, out, ConstSlice<UiVideoControl>{order, sizeof(order) / sizeof(order[0])},
+        find_control, ui_video_controls_action, [](UiVideoControl id) noexcept {
+            return id == UiVideoControl::seek ? 500u : id == UiVideoControl::track ? 1u : kUiVideoVolumeStep;
+        });
 }
 bool ui_video_controls_player_key(const UiVideoControlsProjection& projection, UiVideoPlayerKey key,
                                   u32 percent, UiVideoAction* out) noexcept {
@@ -322,23 +255,21 @@ bool ui_video_controls_player_key(const UiVideoControlsProjection& projection, U
     };
     switch (key) {
     case UiVideoPlayerKey::toggle_play:
-        return make_control_action(projection, UiVideoControl::play_pause, 0, out);
+        return ui_video_controls_action(projection, UiVideoControl::play_pause, 0, out);
     case UiVideoPlayerKey::toggle_mute:
-        return make_control_action(projection, UiVideoControl::mute, 0, out);
+        return ui_video_controls_action(projection, UiVideoControl::mute, 0, out);
     case UiVideoPlayerKey::expand:
         // Expansion is a host surface change, so a narrow layout that hid the
         // button still accepts the shortcut while the capability is present.
-        if (!playback.can_expand || playback.error)
-            return false;
+        if (!playback.can_expand || playback.error) return false;
         *out = fenced(playback, UiVideoControl::expand);
         out->value = !playback.expanded;
         return true;
     case UiVideoPlayerKey::volume_down:
     case UiVideoPlayerKey::volume_up: {
-        if (!enabled(UiVideoControl::volume))
-            return false;
+        if (!enabled(UiVideoControl::volume)) return false;
         const u32 volume = playback.volume;
-        return make_control_action(projection, UiVideoControl::volume,
+        return ui_video_controls_action(projection, UiVideoControl::volume,
                                    key == UiVideoPlayerKey::volume_up
                                        ? minimum(volume + kUiVideoVolumeStep, 100u)
                                        : (volume > kUiVideoVolumeStep ? volume - kUiVideoVolumeStep : 0),
@@ -355,8 +286,7 @@ bool ui_video_controls_player_key(const UiVideoControlsProjection& projection, U
             position = (duration / 100) * percent + (duration % 100) * percent / 100;
         else if (key == UiVideoPlayerKey::seek_forward)
             position = minimum(elapsed + kUiVideoSeekStepMs, duration);
-        else
-            position = elapsed > kUiVideoSeekStepMs ? elapsed - kUiVideoSeekStepMs : 0;
+        else position = elapsed > kUiVideoSeekStepMs ? elapsed - kUiVideoSeekStepMs : 0;
         *out = fenced(playback, UiVideoControl::seek);
         out->position_ms = position;
         return true;
@@ -364,8 +294,9 @@ bool ui_video_controls_player_key(const UiVideoControlsProjection& projection, U
     }
     return false;
 }
+// A request comes from a projection, whose owner, generation and revision are never zero.
 bool ui_video_action_current(const UiVideoPlaybackState& playback, const UiVideoAction& request) noexcept {
-    return playback.owner && playback.generation && playback.revision && request.owner == playback.owner &&
-           request.generation == playback.generation && request.revision == playback.revision;
+    return request.owner == playback.owner && request.generation == playback.generation &&
+           request.revision == playback.revision;
 }
 } // namespace maicord

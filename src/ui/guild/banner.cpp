@@ -18,18 +18,15 @@ constexpr u16 kProxySizes[]{16,  20,  22,  24,  28,  32,  40,  44,   48,   56,  
 // CDN asset hashes: 32 hexadecimal digits, a_ for animated assets.
 bool hash_valid(const Utf8View& hash) noexcept {
     const u32 begin = ui_guild_banner_animated_hash(hash) ? 2u : 0u;
-    if (!hash.data || hash.bytes != begin + 32)
-        return false;
+    if (!hash.data || hash.bytes != begin + 32) return false;
     for (u32 i = begin; i < hash.bytes; ++i) {
         const char c = hash.data[i];
-        if (!ascii_is_hex_digit(c))
-            return false;
+        if (!ascii_is_hex_digit(c)) return false;
     }
     return true;
 }
 bool finish(TextWriter& w, MediaAttachmentFormat format, bool animated, UiGuildImageMedia* output) noexcept {
-    if (!w.ok)
-        return false;
+    if (!w.ok) return false;
     output->url_bytes = w.used;
     output->key = media_asset_embed(hash64_words(kHash64Seed, output->url, w.used), 1, 0, MediaEmbedResource::image,
                                     format, animated, MediaResolutionTier::px512);
@@ -40,8 +37,7 @@ bool finish(TextWriter& w, MediaAttachmentFormat format, bool animated, UiGuildI
 
 u32 ui_media_proxy_size(u32 pixels) noexcept {
     for (const u16 size : kProxySizes)
-        if (pixels <= size)
-            return size;
+        if (pixels <= size) return size;
     return 4096;
 }
 
@@ -56,8 +52,7 @@ bool ui_guild_banner_animated_hash(const Utf8View& hash) noexcept {
 
 bool ui_guild_banner_media(u64 guild_id, const Utf8View& hash, u32 dpi, bool animate, bool gif,
                            UiGuildImageMedia* output) noexcept {
-    if (!guild_id || !hash_valid(hash))
-        return false;
+    if (!guild_id || !hash_valid(hash)) return false;
     reset_value(output);
     const bool animated = animate && ui_guild_banner_animated_hash(hash);
     TextWriter w{{output->url, kUiGuildImageUrlBytes}};
@@ -67,8 +62,7 @@ bool ui_guild_banner_media(u64 guild_id, const Utf8View& hash, u32 dpi, bool ani
     w.add(hash);
     w.add(animated && gif ? utf8_literal(".gif?size=") : utf8_literal(".webp?size="));
     w.number(ui_guild_image_request_size(360, dpi));
-    if (animated && !gif)
-        w.add("&animated=true");
+    if (animated && !gif) w.add("&animated=true");
     return finish(w, animated && gif ? MediaAttachmentFormat::gif : MediaAttachmentFormat::webp, animated, output);
 }
 
@@ -76,8 +70,7 @@ bool ui_guild_card_banner_media(u64 guild_id, Utf8View custom_banner, bool disco
                                 UiGuildImageMedia* output) noexcept {
     reset_value(output);
     // hash_valid refuses an empty hash.
-    if (!discoverable || !guild_id || !hash_valid(custom_banner))
-        return false;
+    if (!discoverable || !guild_id || !hash_valid(custom_banner)) return false;
     TextWriter w{{output->url, kUiGuildImageUrlBytes}};
     w.add("https://cdn.discordapp.com/discovery-splashes/");
     w.number(guild_id);
@@ -90,8 +83,7 @@ bool ui_guild_card_banner_media(u64 guild_id, Utf8View custom_banner, bool disco
 
 bool ui_guild_tag_badge_media(u64 guild_id, const Utf8View& hash, u32 size_dips, u32 dpi,
                               UiGuildImageMedia* output) noexcept {
-    if (!hash_valid(hash))
-        return false;
+    if (!hash_valid(hash)) return false;
     reset_value(output);
     TextWriter w{{output->url, kUiGuildImageUrlBytes}};
     w.add("https://cdn.discordapp.com/clan-badges/");
@@ -106,9 +98,17 @@ bool ui_guild_tag_badge_media(u64 guild_id, const Utf8View& hash, u32 size_dips,
 UiGuildBannerGeometry ui_guild_banner_geometry(const UiRect& sidebar, const UiRect& header, float scroll,
                                                bool header_hovered) noexcept {
     UiGuildBannerGeometry g{};
-    if (!ui_rect_has_area(sidebar) || !ui_rect_has_area(header) || !(scroll == scroll))
-        return g;
+    if (!ui_rect_has_area(sidebar) || !ui_rect_has_area(header) || !(scroll == scroll)) return g;
     scroll = scroll > 0 ? scroll : 0.f;
+#if defined(MAICORD_TOUCH_SHELL)
+    // Touch: the banner fills the channel panel above its header (scene.cpp). The header stays while the list scrolls
+    // under it, so the banner stays whole too; the header keeps its own look below it.
+    if (header.top > sidebar.top) {
+        g.value = g.opacity = 1;
+        g.image = g.clip = {sidebar.left, sidebar.top, sidebar.right, header.top};
+        return g;
+    }
+#endif
     // Reveal value runs 1 -> 0 over the scroll range; the banner is visible while it is non-zero.
     g.value = clamp_unit(1 - scroll / kUiGuildBannerScrollRange);
     g.visible = scroll < kUiGuildBannerScrollRange;
@@ -127,30 +127,30 @@ UiGuildBannerGeometry ui_guild_banner_geometry(const UiRect& sidebar, const UiRe
     g.glass = !g.visible ? 0.f : header_hovered ? 1.f : clamp_unit((1 - g.value) * 6);
     return g;
 }
+#if defined(MAICORD_TOUCH_SHELL)
+bool ui_guild_banner_shows(const UiGuildBannerGeometry& geometry) noexcept {
+    return geometry.visible || (geometry.opacity > 0 && ui_rect_has_area(geometry.clip));
+}
+#endif
 
 bool ui_guild_banner_animate(UiGuildBannerAnimation* s, u64 guild_id, bool eligible, bool visible, bool hovered,
                              bool gif_autoplay, u64 now_ms) noexcept {
-    if (s->guild_id != guild_id)
-        *s = {guild_id, 0, false, false};
+    if (s->guild_id != guild_id) *s = {guild_id, 0, false, false};
     if (!guild_id || !eligible) {
         s->autoplay_until_ms = 0;
         s->was_visible = visible && guild_id;
         s->hovered = false;
         return false;
     }
-    // Entering view starts the timed play; leaving it cancels it.
     if (visible && !s->was_visible && gif_autoplay)
         s->autoplay_until_ms = now_ms + kUiGuildBannerAutoplayMs;
-    if (!visible)
-        s->autoplay_until_ms = 0;
+    if (!visible) s->autoplay_until_ms = 0;
     s->was_visible = visible;
     hovered = hovered && visible;
     // Entering the hover strip takes over from the timer.
-    if (hovered && !s->hovered)
-        s->autoplay_until_ms = 0;
+    if (hovered && !s->hovered) s->autoplay_until_ms = 0;
     s->hovered = hovered;
-    if (s->autoplay_until_ms && now_ms >= s->autoplay_until_ms)
-        s->autoplay_until_ms = 0;
+    if (s->autoplay_until_ms && now_ms >= s->autoplay_until_ms) s->autoplay_until_ms = 0;
     return visible && (hovered || s->autoplay_until_ms != 0);
 }
 

@@ -12,13 +12,9 @@ struct UiRectEdge {
     u16 bits;
 };
 
-consteval UiRectEdge ui_start(int offset) noexcept {
-    return {static_cast<u16>(offset & 0x7fff)};
-}
+consteval UiRectEdge ui_start(int offset) noexcept { return {static_cast<u16>(offset & 0x7fff)}; }
 
-consteval UiRectEdge ui_end(int offset) noexcept {
-    return {static_cast<u16>(0x8000 | (offset & 0x7fff))};
-}
+consteval UiRectEdge ui_end(int offset) noexcept { return {static_cast<u16>(0x8000 | (offset & 0x7fff))}; }
 
 // Every edge is base.edge + offset (the same float addition a hand-written
 // brace initializer performs). The four edges are one vector: each 16-bit

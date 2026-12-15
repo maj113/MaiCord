@@ -23,8 +23,7 @@ u32 channel_context_policy_build(const ChatStateStore& state, u64 channel_id, u3
                                  u32 mark_unread_action, u32 retry_unread_action,
                                  UiScopedReadMenuState scoped) noexcept {
     const auto* channel = chat_state_store_find_channel(state, channel_id);
-    if (!context_eligible(state, channel))
-        return 0;
+    if (!context_eligible(state, channel)) return 0;
     const bool readable = channel_is_message_capable(channel->type) &&
                           (channel->actions & channel_action_read_history) != 0;
     const bool close = channel->type == 1;

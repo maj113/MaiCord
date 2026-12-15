@@ -61,6 +61,12 @@ constexpr u64 ui_voice_invite_channel(const UiVoiceInviteCountdown& countdown) n
 // Returns the bytes written.
 inline constexpr u32 kUiVoiceDurationBytes = 64;
 u32 ui_voice_duration_text(u64 elapsed_s, char (&output)[kUiVoiceDurationBytes]) noexcept;
+#if defined(MAICORD_TOUCH_SHELL)
+// A voice session's timer on a touch channel row (Discord's formatActiveTimestamp): "M:SS" under an hour, else
+// "H:MM:SS". Returns the bytes written.
+inline constexpr u32 kUiVoiceTimerBytes = 16;
+u32 ui_voice_timer_text(u64 elapsed_s, char (&output)[kUiVoiceTimerBytes]) noexcept;
+#endif
 
 // Status line under a voice channel's name (stage topic geometry) and the
 // invite row after its users; row_rectangle is the channel row's layout box.

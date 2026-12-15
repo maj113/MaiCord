@@ -45,6 +45,11 @@ inline constexpr u32 kUiVideoVolumeStep = 5;
 constexpr u64 ui_video_seek_position(u64 duration_ms, u32 value) noexcept {
     return (duration_ms / 10000) * value + (duration_ms % 10000) * value / 10000;
 }
+// The seek range value (0..10000) of a position; 0 without a duration.
+inline u32 ui_video_seek_value(u64 elapsed_ms, u64 duration_ms) noexcept {
+    return duration_ms ? static_cast<u32>(static_cast<double>(elapsed_ms) / static_cast<double>(duration_ms) * 10000.0)
+                       : 0;
+}
 struct UiVideoControlsStyle {
     float padding{0}, gap{4};
     float target{kUiVideoControlBarHeight}, range_height{kUiVideoControlBarHeight}, status_height{20};
@@ -56,6 +61,11 @@ struct UiVideoControlsStyle {
     // A playlist's previous and next buttons flank play/pause in the one bar (a media page, whose queue lists the
     // tracks) instead of the track strip above it.
     bool tracks_in_row{};
+#if defined(MAICORD_TOUCH_SHELL)
+    // A finger's player (ui_video_touch_styles): no volume slider (the device's volume keys set the volume), and the
+    // full screen button stays; the time label and the seek range yield space before it does.
+    bool touch{};
+#endif
     Utf8View play{utf8_literal("Play")}, pause{utf8_literal("Pause")};
     Utf8View mute{utf8_literal("Mute")}, unmute{utf8_literal("Unmute")};
     Utf8View unavailable_audio{utf8_literal("Audio unavailable")};
@@ -86,6 +96,9 @@ struct UiVideoControlsProjection {
     u32 track_bytes;
     bool compact;
     bool volume_expanded;
+#if defined(MAICORD_TOUCH_SHELL)
+    bool touch; // the style's
+#endif
 };
 struct UiVideoAction {
     UiVideoControl control;

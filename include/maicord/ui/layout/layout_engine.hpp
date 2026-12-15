@@ -9,30 +9,13 @@ inline constexpr u16 kInvalidUiLayoutSlot = 0xFFFFu;
 inline constexpr u16 kMaximumUiLayoutDepth = 64;
 inline constexpr u32 kMaximumUiLayoutMeasurePasses = 4;
 
-enum class UiLayoutFlow : u8 {
-    overlay,
-    horizontal,
-    horizontal_wrap,
-    vertical,
-};
+enum class UiLayoutFlow : u8 { overlay, horizontal, horizontal_wrap, vertical };
 
-enum class UiLayoutLengthMode : u8 {
-    content,
-    fixed,
-    fill,
-};
+enum class UiLayoutLengthMode : u8 { content, fixed, fill };
 
-enum class UiLayoutAlignment : u8 {
-    start,
-    center,
-    end,
-    stretch,
-};
+enum class UiLayoutAlignment : u8 { start, center, end, stretch };
 
-enum class UiLayoutJustification : u8 {
-    start,
-    end,
-};
+enum class UiLayoutJustification : u8 { start, end };
 
 enum UiLayoutNodeFlag : u16 {
     ui_layout_node_none = 0,
@@ -65,13 +48,21 @@ struct UiLayoutStyle {
     u16 flags;
 };
 
-struct UiLayoutNodeSpec {
+// What a caller adds: the debug name (the accessibility automation ID), the style and the declared content extent.
+struct UiLayoutNodeDesc {
     Utf8View debug_name;
+    UiLayoutStyle style;
+    UiSize intrinsic_size;
+};
+
+// A node's copy of its description, the name as a pointer and a byte count beside the style so that nothing pads it.
+struct UiLayoutNodeSpec {
+    const char* debug_name;
+    u32 debug_name_bytes;
     UiLayoutStyle style;
     // The declared content extent; a text node measured through the engine's
     // callback holds its latest measurement here instead.
     UiSize intrinsic_size;
-    u32 key;
 };
 
 struct UiLayoutNodeHandle {
@@ -79,14 +70,15 @@ struct UiLayoutNodeHandle {
     u16 generation;
 };
 
+// The node's slot is its widget's slot: the callback finds the widget's ID there.
 struct UiLayoutMeasureRequest {
     UiLayoutNodeHandle node;
-    u32 key;
     UiSize constraint;
 };
 
 using UiLayoutMeasureCallback = bool (*)(void* context, const UiLayoutMeasureRequest& request, UiSize* size) noexcept;
 
+// Every node below the engine's count was added under the engine's current generation.
 struct UiLayoutNode {
     UiLayoutNodeSpec spec;
     UiRect rectangle;
@@ -99,11 +91,10 @@ struct UiLayoutNode {
     u16 first_child;
     u16 last_child;
     u16 next_sibling;
-    u16 generation;
     u8 depth;
     bool visible;
 };
-static_assert(sizeof(UiLayoutNode) == 192 && kMaximumUiLayoutDepth <= 0xFF);
+static_assert(sizeof(UiLayoutNode) == 184 && kMaximumUiLayoutDepth <= 0xFF);
 
 enum class UiLayoutError : u8 {
     none,
@@ -122,9 +113,7 @@ struct UiLayoutResult {
     u32 nodes;
     u32 revision;
 
-    constexpr bool ok() const noexcept {
-        return error == UiLayoutError::none;
-    }
+    constexpr bool ok() const noexcept { return error == UiLayoutError::none; }
 };
 
 struct UiLayoutEngine {
@@ -151,7 +140,6 @@ constexpr UiLayoutLength ui_layout_fill() noexcept {
 
 UiLayoutStyle ui_layout_style() noexcept;
 
-// A node that stacks its children and fills its parent.
 UiLayoutStyle ui_layout_fill_style(u16 flags) noexcept;
 
 // The viewport of a virtualized list: fills its parent, stretches its rows and
@@ -171,7 +159,7 @@ void ui_layout_engine_reset(UiLayoutEngine* engine) noexcept;
 bool ui_layout_engine_set_measure_callback(UiLayoutEngine* engine, UiLayoutMeasureCallback callback,
                                            void* context) noexcept;
 UiLayoutResult ui_layout_engine_add(UiLayoutEngine* engine, UiLayoutNodeHandle parent,
-                                    const UiLayoutNodeSpec& specification,
+                                    const UiLayoutNodeDesc& description,
                                     UiLayoutNodeHandle* handle) noexcept;
 // `arrange_only` places the nodes with the sizes that the last successful layout measured. Use it only when nothing
 // but scroll offsets and the viewport changed since that layout. The result equals a full layout.

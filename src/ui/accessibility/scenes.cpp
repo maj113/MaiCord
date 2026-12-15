@@ -28,17 +28,10 @@ UiAccessNameBuilder g_name;
 // is still pending, so they compose into their own buffer.
 UiAccessNameBuilder g_group_name;
 
-bool same(UiWidgetHandle a, UiWidgetHandle b) noexcept {
-    return a.generation != 0 && a.slot == b.slot && a.generation == b.generation;
-}
-
-Utf8View pick(Utf8View text, Utf8View fallback) noexcept {
-    return text.bytes ? text : fallback;
-}
+Utf8View pick(Utf8View text, Utf8View fallback) noexcept { return text.bytes ? text : fallback; }
 
 UiAccessScrollState scroll_state(float offset, float maximum_offset, float viewport) noexcept {
-    if (maximum_offset <= 0.5f || viewport <= 0)
-        return {-1.0f, 100.0f};
+    if (maximum_offset <= 0.5f || viewport <= 0) return {-1.0f, 100.0f};
     const float percent = offset * 100.0f / maximum_offset;
     return {percent < 0 ? 0.0f : percent > 100.0f ? 100.0f : percent,
             viewport * 100.0f / (viewport + maximum_offset)};
@@ -61,8 +54,7 @@ void edit_field(UiAccessWidgetInfo* info, const Utf8View& name, const Utf8View& 
     info->placement.selection_caret = caret < text.bytes ? caret : text.bytes;
     info->actions = ui_access_action_value | ui_access_action_text | ui_access_action_focus;
     info->state |= ui_access_focusable;
-    if (focused)
-        info->state |= ui_access_focused;
+    if (focused) info->state |= ui_access_focused;
 }
 
 u32 byte_offset(const Utf8View& text, u32 utf16) noexcept {
@@ -81,8 +73,6 @@ u32 add_widgets(UiAccessTree* tree, u32 parent, const UiWidgetManager& manager, 
     return node == parent ? kUiAccessNone : node;
 }
 
-// Quick switcher
-
 Utf8View quick_kind(UiQuickSwitcherKind kind) noexcept {
     switch (kind) {
     case UiQuickSwitcherKind::text_channel: return utf8_literal("text channel");
@@ -96,8 +86,7 @@ Utf8View quick_kind(UiQuickSwitcherKind kind) noexcept {
 
 bool quick_checked(const UiQuickSwitcherContent& content, u64 key) noexcept {
     for (u32 index = 0; index < content.checked.count; ++index)
-        if (content.checked[index] == key)
-            return true;
+        if (content.checked[index] == key) return true;
     return false;
 }
 
@@ -106,14 +95,14 @@ void describe_quick(void* context, const UiWidgetManager&, UiWidgetHandle handle
     const auto& s = *static_cast<const UiQuickSwitcherScene*>(context);
     const auto* content = s.content;
     const bool picker = content && content->picker;
-    if (same(handle, s.root)) {
+    if (ui_widget_handle_matches(handle, s.root)) {
         info->role = UiAccessRole::dialog;
         info->state |= ui_access_modal;
         info->name = pick(content ? content->heading : Utf8View{},
                           picker ? utf8_literal("Select friends") : utf8_literal("Quick switcher"));
         return;
     }
-    if (same(handle, s.edit)) {
+    if (ui_widget_handle_matches(handle, s.edit)) {
         const UiEditView view = content ? content->edit : UiEditView{};
         edit_field(info, picker ? utf8_literal("Search friends") : utf8_literal("Search destinations"),
                    picker ? utf8_literal("Type the username of a friend") : utf8_literal("Where would you like to go?"),
@@ -123,17 +112,17 @@ void describe_quick(void* context, const UiWidgetManager&, UiWidgetHandle handle
         info->state |= s.count ? ui_access_expanded : ui_access_collapsed;
         return;
     }
-    if (same(handle, s.close)) {
+    if (ui_widget_handle_matches(handle, s.close)) {
         info->name = picker ? utf8_literal("Close") : utf8_literal("Close quick switcher");
         info->leaf = true;
         return;
     }
-    if (same(handle, s.confirm)) {
+    if (ui_widget_handle_matches(handle, s.confirm)) {
         info->name = pick(content ? content->action : Utf8View{}, utf8_literal("Confirm"));
         info->leaf = true;
         return;
     }
-    if (same(handle, s.body_owner)) {
+    if (ui_widget_handle_matches(handle, s.body_owner)) {
         info->role = UiAccessRole::list;
         g_name.clear().add(picker ? utf8_literal("Friends") : utf8_literal("Results"));
         info->name = g_name.view();
@@ -142,8 +131,7 @@ void describe_quick(void* context, const UiWidgetManager&, UiWidgetHandle handle
         return;
     }
     for (u32 slot = 0; slot < s.count && slot < kUiQuickSwitcherVisibleRows; ++slot) {
-        if (!same(handle, s.rows[slot]))
-            continue;
+        if (!ui_widget_handle_matches(handle, s.rows[slot])) continue;
         const auto& row = s.visible[slot];
         const u32 index = s.first + slot;
         info->leaf = true;
@@ -154,10 +142,8 @@ void describe_quick(void* context, const UiWidgetManager&, UiWidgetHandle handle
         g_name.clear().part(row.label).part(quick_kind(row.kind)).part(row.detail);
         info->name = g_name.view();
         info->state |= ui_access_selectable;
-        if (index == s.selected)
-            info->state |= ui_access_selected;
-        if (!row.enabled)
-            info->state |= ui_access_disabled;
+        if (index == s.selected) info->state |= ui_access_selected;
+        if (!row.enabled) info->state |= ui_access_disabled;
         info->actions = ui_access_action_select | ui_access_action_invoke | ui_access_action_scroll_item;
         if (picker && content) {
             info->state |= ui_access_toggleable | (quick_checked(*content, row.key) ? ui_access_checked : 0);
@@ -168,14 +154,7 @@ void describe_quick(void* context, const UiWidgetManager&, UiWidgetHandle handle
     }
 }
 
-// Search
-
-enum SearchGroup : u8 {
-    search_tabs = 1,
-    search_results,
-    search_filters,
-    search_sort,
-};
+enum SearchGroup : u8 { search_tabs = 1, search_results, search_filters, search_sort };
 
 Utf8View search_tab_label(u32 tab) noexcept {
     switch (tab) {
@@ -204,8 +183,7 @@ void search_group(void* context, u8 group, UiAccessNodeDesc* description) noexce
     case search_results:
         description->role = UiAccessRole::list;
         g_group_name.clear().add("Search results");
-        if (s.count_bytes)
-            g_group_name.part({s.count_text, s.count_bytes});
+        if (s.count_bytes) g_group_name.part({s.count_text, s.count_bytes});
         description->name = g_group_name.view();
         description->actions = ui_access_action_scroll;
         description->scroll = scroll_state(s.scroll_dips, ui_search_scene_scroll_maximum(s), ui_rect_height(s.body));
@@ -219,8 +197,7 @@ void search_group(void* context, u8 group, UiAccessNodeDesc* description) noexce
         description->name = utf8_literal("Sort results by");
         description->actions = ui_access_action_select;
         break;
-    default:
-        break;
+    default: break;
     }
 }
 
@@ -228,12 +205,12 @@ void describe_search(void* context, const UiWidgetManager&, UiWidgetHandle handl
                      UiAccessWidgetInfo* info) noexcept {
     const auto& s = *static_cast<const UiSearchScene*>(context);
     const auto* content = s.content;
-    if (same(handle, s.root)) {
+    if (ui_widget_handle_matches(handle, s.root)) {
         info->role = UiAccessRole::pane;
         info->name = pick(content ? content->heading : Utf8View{}, utf8_literal("Search"));
         return;
     }
-    if (same(handle, s.edit)) {
+    if (ui_widget_handle_matches(handle, s.edit)) {
         const UiEditView view = content ? content->edit : UiEditView{};
         // The placeholder names the scope ("Search threads in general"), so it
         // is the field's name; a scope chip is announced on its own node.
@@ -241,7 +218,7 @@ void describe_search(void* context, const UiWidgetManager&, UiWidgetHandle handl
         edit_field(info, scope, scope, view.text, view.anchor, view.caret, view.focused);
         return;
     }
-    if (same(handle, s.scope) && content) {
+    if (ui_widget_handle_matches(handle, s.scope) && content) {
         g_name.clear().add("Remove search scope: ").add(content->scope_chip);
         info->name = g_name.view();
         info->help = utf8_literal("Search the whole server instead");
@@ -249,8 +226,7 @@ void describe_search(void* context, const UiWidgetManager&, UiWidgetHandle handl
         info->actions = ui_access_action_invoke;
         return;
     }
-    if (!s.targets || !content)
-        return;
+    if (!s.targets || !content) return;
     const UiSearchTarget& target = s.targets[handle.slot];
     switch (target.action) {
     case UiSearchAction::submit:
@@ -331,17 +307,14 @@ void describe_search(void* context, const UiWidgetManager&, UiWidgetHandle handl
         info->item = static_cast<u64>(target.source_index) + 1;
         const UiSearchRow* row = nullptr;
         for (u32 slot = 0; slot < s.count && slot < kUiSearchVisibleRows; ++slot)
-            if (same(handle, s.rows[slot]))
-                row = &s.visible[slot];
+            if (ui_widget_handle_matches(handle, s.rows[slot])) row = &s.visible[slot];
         g_name.clear();
         if (row && row->unavailable) {
             g_name.add("Unavailable message");
         } else if (row) {
             g_name.part(pick(row->author, utf8_literal("Unknown author"))).part(row->detail);
-            if (row->body.bytes)
-                g_name.add(": ").add(row->body);
-            if (row->channel.bytes)
-                g_name.add(", in ").add(row->channel);
+            if (row->body.bytes) g_name.add(": ").add(row->body);
+            if (row->channel.bytes) g_name.add(", in ").add(row->channel);
         } else {
             g_name.add("Search result");
         }
@@ -387,18 +360,15 @@ void describe_search(void* context, const UiWidgetManager&, UiWidgetHandle handl
     }
 }
 
-// Pinned messages
-
 void describe_pins(void* context, const UiWidgetManager&, UiWidgetHandle handle,
                    UiAccessWidgetInfo* info) noexcept {
     const auto& s = *static_cast<const UiPinnedMessagesScene*>(context);
     const auto* content = s.content;
     const auto focused = s.focused;
-    if (same(handle, s.root)) {
+    if (ui_widget_handle_matches(handle, s.root)) {
         info->role = UiAccessRole::pane;
         g_name.clear().add("Pinned messages");
-        if (content && content->channel.bytes)
-            g_name.add(" in ").add(content->channel);
+        if (content && content->channel.bytes) g_name.add(" in ").add(content->channel);
         info->name = g_name.view();
         return;
     }
@@ -413,14 +383,13 @@ void describe_pins(void* context, const UiWidgetManager&, UiWidgetHandle handle,
                           {s.next, utf8_literal("Older pins"), UiPinnedMessagesAction::next},
                           {s.retry, utf8_literal("Retry loading pins"), UiPinnedMessagesAction::retry}};
     for (const auto& button : buttons)
-        if (same(handle, button.handle)) {
+        if (ui_widget_handle_matches(handle, button.handle)) {
             info->name = button.name;
             info->leaf = true;
-            if (focused.action == button.action)
-                info->state |= ui_access_focused;
+            if (focused.action == button.action) info->state |= ui_access_focused;
             return;
         }
-    if (same(handle, s.body_owner)) {
+    if (ui_widget_handle_matches(handle, s.body_owner)) {
         info->role = UiAccessRole::list;
         info->name = utf8_literal("Pinned messages");
         info->actions = ui_access_action_scroll;
@@ -430,7 +399,7 @@ void describe_pins(void* context, const UiWidgetManager&, UiWidgetHandle handle,
     }
     for (u32 slot = 0; slot < s.count && slot < kUiPinnedMessagesVisibleRows; ++slot) {
         const auto& row = s.visible[slot];
-        if (same(handle, s.rows[slot])) {
+        if (ui_widget_handle_matches(handle, s.rows[slot])) {
             info->role = UiAccessRole::list_item;
             info->leaf = true;
             info->ignore_text = true;
@@ -441,28 +410,24 @@ void describe_pins(void* context, const UiWidgetManager&, UiWidgetHandle handle,
             info->name = g_name.view();
             info->help = utf8_literal("Jump to message");
             info->state |= ui_access_focusable;
-            if (!row.jump_enabled)
-                info->state |= ui_access_disabled;
+            if (!row.jump_enabled) info->state |= ui_access_disabled;
             if (focused.action == UiPinnedMessagesAction::jump && focused.message_id == row.message_id)
                 info->state |= ui_access_focused | ui_access_selected;
             info->actions = ui_access_action_invoke | ui_access_action_focus | ui_access_action_scroll_item;
             set_position(info, static_cast<u64>(s.first) + slot + 1, s.source ? s.source->count : s.count);
             return;
         }
-        if (same(handle, s.unpin[slot])) {
+        if (ui_widget_handle_matches(handle, s.unpin[slot])) {
             g_name.clear().add("Unpin message from ").add(pick(row.author, utf8_literal("unknown author")));
             info->name = g_name.view();
             info->leaf = true;
-            if (row.unpin_pending)
-                info->state |= ui_access_disabled;
+            if (row.unpin_pending) info->state |= ui_access_disabled;
             if (focused.action == UiPinnedMessagesAction::unpin && focused.message_id == row.message_id)
                 info->state |= ui_access_focused;
             return;
         }
     }
 }
-
-// Thread browser
 
 Utf8View thread_kind(u8 type) noexcept {
     return type == 10 ? utf8_literal("announcement thread")
@@ -479,22 +444,20 @@ void describe_threads(void* context, const UiWidgetManager&, UiWidgetHandle hand
                       UiAccessWidgetInfo* info) noexcept {
     const auto& s = *static_cast<const UiThreadBrowserScene*>(context);
     const auto* view = s.view;
-    const bool focused = same(handle, s.focused.widget);
-    if (focused)
-        info->state |= ui_access_focused;
-    if (same(handle, s.root)) {
+    const bool focused = ui_widget_handle_matches(handle, s.focused.widget);
+    if (focused) info->state |= ui_access_focused;
+    if (ui_widget_handle_matches(handle, s.root)) {
         info->role = UiAccessRole::pane;
         g_name.clear().add(s.forum ? utf8_literal("Posts") : utf8_literal("Threads"));
-        if (view && view->title.bytes)
-            g_name.add(" in ").add(view->title);
+        if (view && view->title.bytes) g_name.add(" in ").add(view->title);
         info->name = g_name.view();
         // The panel has no field of its own; the header search bar is scoped to it.
         info->help = s.forum ? utf8_literal("Search post titles with the header search bar")
                              : utf8_literal("Search thread names with the header search bar");
         return;
     }
-    if (same(handle, s.active_tab) || same(handle, s.archived_tab)) {
-        const bool active = same(handle, s.active_tab);
+    if (ui_widget_handle_matches(handle, s.active_tab) || ui_widget_handle_matches(handle, s.archived_tab)) {
+        const bool active = ui_widget_handle_matches(handle, s.active_tab);
         info->role = UiAccessRole::tab;
         info->group = 1;
         info->leaf = true;
@@ -513,21 +476,22 @@ void describe_threads(void* context, const UiWidgetManager&, UiWidgetHandle hand
                           {s.next, utf8_literal("Next page")},          {s.retry, utf8_literal("Retry loading threads")},
                           {s.create_post, utf8_literal("Create post")}};
     for (const auto& button : buttons)
-        if (same(handle, button.handle)) {
-            info->name = same(handle, s.create_post) && s.forum ? utf8_literal("New post") : button.name;
+        if (ui_widget_handle_matches(handle, button.handle)) {
+            info->name =
+                ui_widget_handle_matches(handle, s.create_post) && s.forum ? utf8_literal("New post") : button.name;
             info->leaf = true;
             return;
         }
     if (view && view->forum && s.backing) {
         const auto& forum = *view->forum;
-        if (same(handle, s.forum_sort)) {
+        if (ui_widget_handle_matches(handle, s.forum_sort)) {
             g_name.clear().add("Sort by: ").add(ui_forum_sort_label(forum.sort));
             info->name = g_name.view();
             info->leaf = true;
             return;
         }
-        if (same(handle, s.forum_list) || same(handle, s.forum_gallery)) {
-            const bool list = same(handle, s.forum_list);
+        if (ui_widget_handle_matches(handle, s.forum_list) || ui_widget_handle_matches(handle, s.forum_gallery)) {
+            const bool list = ui_widget_handle_matches(handle, s.forum_list);
             info->name = list ? utf8_literal("List") : utf8_literal("Gallery");
             info->leaf = true;
             const bool chosen = (forum.layout == UiForumLayout::list) == list;
@@ -535,8 +499,7 @@ void describe_threads(void* context, const UiWidgetManager&, UiWidgetHandle hand
             return;
         }
         for (u32 i = 0; i < forum.tags.count && i < kUiForumTagCapacity; ++i) {
-            if (!same(handle, s.backing->chips[i]))
-                continue;
+            if (!ui_widget_handle_matches(handle, s.backing->chips[i])) continue;
             g_name.clear().part(pick(forum.tags[i].name, utf8_literal("Tag"))).part(utf8_literal("tag filter"));
             info->name = g_name.view();
             info->leaf = true;
@@ -544,7 +507,7 @@ void describe_threads(void* context, const UiWidgetManager&, UiWidgetHandle hand
             return;
         }
     }
-    if (same(handle, s.body_owner)) {
+    if (ui_widget_handle_matches(handle, s.body_owner)) {
         info->role = UiAccessRole::list;
         g_name.clear().add(s.tab == UiThreadBrowserTab::archived ? utf8_literal("Archived threads")
                            : s.tab == UiThreadBrowserTab::search  ? utf8_literal("Matching threads")
@@ -554,11 +517,9 @@ void describe_threads(void* context, const UiWidgetManager&, UiWidgetHandle hand
         info->scroll = scroll_state(s.scroll_dips, ui_thread_browser_scene_scroll_maximum(s), ui_rect_height(s.body));
         return;
     }
-    if (!s.backing || !view)
-        return;
+    if (!s.backing || !view) return;
     for (u32 index = 0; index < s.count && index < view->rows.count && index < kUiThreadBrowserPageCapacity; ++index) {
-        if (!same(handle, s.backing->rows[index]))
-            continue;
+        if (!ui_widget_handle_matches(handle, s.backing->rows[index])) continue;
         const auto& row = view->rows[index];
         info->role = UiAccessRole::list_item;
         info->leaf = true;
@@ -570,26 +531,20 @@ void describe_threads(void* context, const UiWidgetManager&, UiWidgetHandle hand
             const auto& forum = *view->forum;
             const auto& post = forum.posts[index];
             g_name.clear().part(pick(row.name, utf8_literal("Untitled post")));
-            if (post.pinned)
-                g_name.part(utf8_literal("pinned"));
+            if (post.pinned) g_name.part(utf8_literal("pinned"));
             for (u32 tag = 0; tag < post.tag_count; ++tag)
                 for (u32 known = 0; known < forum.tags.count; ++known)
-                    if (forum.tags[known].id == post.tags[tag])
-                        g_name.part(forum.tags[known].name);
-            if (post.author_name.bytes)
-                g_name.part(utf8_literal("by ")).add(post.author_name);
+                    if (forum.tags[known].id == post.tags[tag]) g_name.part(forum.tags[known].name);
+            if (post.author_name.bytes) g_name.part(utf8_literal("by ")).add(post.author_name);
             if (post.metadata_known) {
-                if (g_name.bytes)
-                    g_name.add(", ");
+                if (g_name.bytes) g_name.add(", ");
                 add_count(&g_name, post.reply_count, utf8_literal("message"), utf8_literal("messages"));
             }
-            if (post.activity.bytes)
-                g_name.part(post.activity);
+            if (post.activity.bytes) g_name.part(post.activity);
         } else {
             g_name.clear().part(pick(row.name, utf8_literal("Unnamed thread"))).part(thread_kind(row.type));
             g_name.part(row.archived ? utf8_literal("archived") : utf8_literal("active"));
-            if (row.membership_known && row.joined)
-                g_name.part(utf8_literal("joined"));
+            if (row.membership_known && row.joined) g_name.part(utf8_literal("joined"));
         }
         info->name = g_name.view();
         info->state |= ui_access_focusable | (focused ? ui_access_selected : 0);
@@ -600,8 +555,6 @@ void describe_threads(void* context, const UiWidgetManager&, UiWidgetHandle hand
         return;
     }
 }
-
-// Inbox
 
 void inbox_group(void*, u8, UiAccessNodeDesc* description) noexcept {
     description->role = UiAccessRole::tab_list;
@@ -615,13 +568,13 @@ void describe_inbox(void* context, const UiWidgetManager&, UiWidgetHandle handle
     if (handle.slot < kUiInboxWidgetCapacity && s.focused.action != UiInboxAction::none &&
         ui_inbox_target_equal(s.targets[handle.slot], s.focused))
         info->state |= ui_access_focused;
-    if (same(handle, s.root)) {
+    if (ui_widget_handle_matches(handle, s.root)) {
         info->role = UiAccessRole::pane;
         info->name = utf8_literal("Inbox");
         return;
     }
     for (u32 tab = 0; tab < 2; ++tab)
-        if (same(handle, s.tabs[tab])) {
+        if (ui_widget_handle_matches(handle, s.tabs[tab])) {
             info->role = UiAccessRole::tab;
             info->group = 1;
             info->leaf = true;
@@ -632,13 +585,13 @@ void describe_inbox(void* context, const UiWidgetManager&, UiWidgetHandle handle
             set_position(info, tab + 1, 2);
             return;
         }
-    if (same(handle, s.close)) {
+    if (ui_widget_handle_matches(handle, s.close)) {
         info->name = utf8_literal("Close inbox");
         info->leaf = true;
         return;
     }
     for (u32 chip = 0; chip < 3; ++chip)
-        if (same(handle, s.chips[chip])) {
+        if (ui_widget_handle_matches(handle, s.chips[chip])) {
             info->role = UiAccessRole::check_box;
             info->leaf = true;
             info->name = chip == 0   ? utf8_literal("Only this server")
@@ -650,7 +603,7 @@ void describe_inbox(void* context, const UiWidgetManager&, UiWidgetHandle handle
             info->actions = ui_access_action_toggle;
             return;
         }
-    if (same(handle, s.body_owner)) {
+    if (ui_widget_handle_matches(handle, s.body_owner)) {
         info->role = UiAccessRole::list;
         info->name = s.tab == UiInboxTab::mentions ? utf8_literal("Recent mentions") : utf8_literal("Unread channels");
         info->actions = ui_access_action_scroll;
@@ -659,7 +612,7 @@ void describe_inbox(void* context, const UiWidgetManager&, UiWidgetHandle handle
     }
     for (u32 slot = 0; slot < s.count && slot < kUiInboxVisibleRows; ++slot) {
         const auto& row = s.visible[slot];
-        if (same(handle, s.rows[slot])) {
+        if (ui_widget_handle_matches(handle, s.rows[slot])) {
             info->role = UiAccessRole::list_item;
             info->leaf = true;
             info->ignore_text = true;
@@ -668,19 +621,15 @@ void describe_inbox(void* context, const UiWidgetManager&, UiWidgetHandle handle
             g_name.clear();
             if (row.kind == UiInboxRowKind::mention) {
                 g_name.part(pick(row.title, utf8_literal("Unknown author"))).part(row.timestamp);
-                if (row.body.bytes)
-                    g_name.add(": ").add(row.body);
-                if (row.detail.bytes)
-                    g_name.add(", in ").add(row.detail);
+                if (row.body.bytes) g_name.add(": ").add(row.body);
+                if (row.detail.bytes) g_name.add(", in ").add(row.detail);
             } else {
                 g_name.part(row.title);
                 if (row.mention_count)
                     g_name.add(", ").number(row.mention_count).add(
                         row.mention_count == 1 ? utf8_literal(" mention") : utf8_literal(" mentions"));
-                else
-                    g_name.part(utf8_literal("unread"));
-                if (row.muted)
-                    g_name.part(utf8_literal("muted"));
+                else g_name.part(utf8_literal("unread"));
+                if (row.muted) g_name.part(utf8_literal("muted"));
             }
             info->name = g_name.view();
             info->state |= ui_access_focusable;
@@ -688,12 +637,10 @@ void describe_inbox(void* context, const UiWidgetManager&, UiWidgetHandle handle
             set_position(info, static_cast<u64>(s.first) + slot + 1, s.source ? s.source->count : s.count);
             return;
         }
-        if (same(handle, s.actions[slot])) {
+        if (ui_widget_handle_matches(handle, s.actions[slot])) {
             g_name.clear();
-            if (row.kind == UiInboxRowKind::group)
-                g_name.add("Mark all as read in ").add(row.title);
-            else
-                g_name.add("Mark ").add(row.title).add(" as read");
+            if (row.kind == UiInboxRowKind::group) g_name.add("Mark all as read in ").add(row.title);
+            else g_name.add("Mark ").add(row.title).add(" as read");
             info->name = g_name.view();
             info->leaf = true;
             return;
@@ -701,21 +648,20 @@ void describe_inbox(void* context, const UiWidgetManager&, UiWidgetHandle handle
     }
 }
 
-// Forum post
-
 void describe_forum(void* context, const UiWidgetManager&, UiWidgetHandle handle,
                     UiAccessWidgetInfo* info) noexcept {
     const auto& s = *static_cast<const ForumPostScene*>(context);
     const auto& c = s.content;
     const ForumPostTarget focus = forum_post_focused(s);
-    auto element = [&](ForumPostElement e) noexcept { return same(handle, s.elements[static_cast<u32>(e)]); };
+    auto element = [&](ForumPostElement e) noexcept {
+        return ui_widget_handle_matches(handle, s.elements[static_cast<u32>(e)]);
+    };
     if (focus.element != ForumPostElement::count) {
         const UiWidgetHandle focused = focus.element == ForumPostElement::tags && focus.tag < kForumPostTagCapacity
                                            ? s.tags[focus.tag]
                                        : focus.attachment_widget.generation ? focus.attachment_widget
                                                                             : s.elements[static_cast<u32>(focus.element)];
-        if (same(handle, focused))
-            info->state |= ui_access_focused;
+        if (ui_widget_handle_matches(handle, focused)) info->state |= ui_access_focused;
     }
     if (element(ForumPostElement::root)) {
         info->transparent = true;
@@ -733,8 +679,7 @@ void describe_forum(void* context, const UiWidgetManager&, UiWidgetHandle handle
         return;
     }
     for (u32 field = 0; field < 2; ++field) {
-        if (!element(field == 0 ? ForumPostElement::title : ForumPostElement::body))
-            continue;
+        if (!element(field == 0 ? ForumPostElement::title : ForumPostElement::body)) continue;
         const auto& view = c.fields[field];
         const bool focused = focus.element == (field == 0 ? ForumPostElement::title : ForumPostElement::body);
         edit_field(info,
@@ -742,10 +687,8 @@ void describe_forum(void* context, const UiWidgetManager&, UiWidgetHandle handle
                         field == 0 ? utf8_literal("Post title") : utf8_literal("Post content")),
                    field == 0 ? Utf8View{} : c.hint, view.text, byte_offset(view.text, view.anchor_utf16),
                    byte_offset(view.text, view.caret_utf16), focused);
-        if (field == 1)
-            info->state |= ui_access_multiline;
-        if (!c.editable)
-            info->state |= ui_access_read_only;
+        if (field == 1) info->state |= ui_access_multiline;
+        if (!c.editable) info->state |= ui_access_read_only;
         return;
     }
     if (element(ForumPostElement::tags)) {
@@ -754,7 +697,7 @@ void describe_forum(void* context, const UiWidgetManager&, UiWidgetHandle handle
         return;
     }
     for (u32 tag = 0; tag < c.tags.count && tag < kForumPostTagCapacity; ++tag)
-        if (same(handle, s.tags[tag])) {
+        if (ui_widget_handle_matches(handle, s.tags[tag])) {
             info->role = UiAccessRole::check_box;
             info->leaf = true;
             info->name = forum_post_tag_label(c.tags[tag].name);
@@ -784,16 +727,15 @@ void describe_forum(void* context, const UiWidgetManager&, UiWidgetHandle handle
     }
 }
 
-// Text form
-
 void describe_text_form(void* context, const UiWidgetManager&, UiWidgetHandle handle,
                         UiAccessWidgetInfo* info) noexcept {
     const auto& s = *static_cast<const TextFormScene*>(context);
     const auto& c = s.content;
     const TextFormElement focus = text_form_focused(s);
-    auto element = [&](TextFormElement e) noexcept { return same(handle, s.elements[static_cast<u32>(e)]); };
-    if (focus != TextFormElement::count && element(focus))
-        info->state |= ui_access_focused;
+    auto element = [&](TextFormElement e) noexcept {
+        return ui_widget_handle_matches(handle, s.elements[static_cast<u32>(e)]);
+    };
+    if (focus != TextFormElement::count && element(focus)) info->state |= ui_access_focused;
     if (element(TextFormElement::root)) {
         info->transparent = true;
         return;
@@ -813,10 +755,8 @@ void describe_text_form(void* context, const UiWidgetManager&, UiWidgetHandle ha
         edit_field(info, pick(c.label, pick(c.title, utf8_literal("Text"))), Utf8View{}, c.text,
                    byte_offset(c.text, c.anchor_utf16), byte_offset(c.text, c.caret_utf16),
                    focus == TextFormElement::edit);
-        if (!c.single_line)
-            info->state |= ui_access_multiline;
-        if (!c.editable)
-            info->state |= ui_access_read_only;
+        if (!c.single_line) info->state |= ui_access_multiline;
+        if (!c.editable) info->state |= ui_access_read_only;
         return;
     }
     if (element(TextFormElement::status)) {
@@ -828,8 +768,7 @@ void describe_text_form(void* context, const UiWidgetManager&, UiWidgetHandle ha
     if (element(TextFormElement::accept)) {
         info->leaf = true;
         info->name = pick(c.accept, utf8_literal("OK"));
-        if (c.danger)
-            info->help = utf8_literal("This action cannot be undone");
+        if (c.danger) info->help = utf8_literal("This action cannot be undone");
         return;
     }
     if (element(TextFormElement::cancel)) {
@@ -841,16 +780,14 @@ void describe_text_form(void* context, const UiWidgetManager&, UiWidgetHandle ha
         info->role = UiAccessRole::check_box;
         info->leaf = true;
         info->name = c.option;
-        if (c.option_checked)
-            info->state |= ui_access_checked;
+        if (c.option_checked) info->state |= ui_access_checked;
         return;
     }
     if (element(TextFormElement::select)) {
         info->role = UiAccessRole::combo_box;
         info->leaf = true;
         info->name = pick(c.select_label, utf8_literal("Options"));
-        if (c.select_selected < c.select_options.count)
-            info->value = c.select_options[c.select_selected];
+        if (c.select_selected < c.select_options.count) info->value = c.select_options[c.select_selected];
         info->state |= c.select_expanded ? ui_access_expanded : ui_access_collapsed;
         return;
     }
@@ -861,7 +798,7 @@ void describe_text_form(void* context, const UiWidgetManager&, UiWidgetHandle ha
         info->role = UiAccessRole::slider;
         info->leaf = true;
         info->name = hue ? utf8_literal("Hue") : utf8_literal("Saturation and brightness");
-        info->value = Utf8View{s.color_values[hue], static_cast<u32>(c_string_length(s.color_values[hue]))};
+        info->value = Utf8View{s.color_values[hue], c_string_length(s.color_values[hue])};
         info->range = hue ? UiAccessRange{c.color.hsv.hue * 360, 0, 360, 1, 10}
                           : UiAccessRange{c.color.hsv.saturation * 100, 0, 100, 1, 10};
         info->help = hue ? Utf8View{} : utf8_literal("Arrow keys change saturation and brightness");
@@ -878,7 +815,7 @@ void describe_text_form(void* context, const UiWidgetManager&, UiWidgetHandle ha
         info->role = UiAccessRole::list;
         info->leaf = true;
         info->name = utf8_literal("Suggested colors");
-        info->value = Utf8View{s.color_values[2], static_cast<u32>(c_string_length(s.color_values[2]))};
+        info->value = Utf8View{s.color_values[2], c_string_length(s.color_values[2])};
         info->help = utf8_literal("Arrow keys choose a color; Enter applies it");
         return;
     }
@@ -887,20 +824,16 @@ void describe_text_form(void* context, const UiWidgetManager&, UiWidgetHandle ha
         const auto e = static_cast<TextFormElement>(
             choice ? static_cast<u32>(TextFormElement::choice_0) + i
                    : static_cast<u32>(TextFormElement::select_0) + i - kTextFormChoices);
-        if (!element(e))
-            continue;
+        if (!element(e)) continue;
         const u32 at = choice ? i : i - kTextFormChoices;
         info->role = UiAccessRole::radio_button;
         info->leaf = true;
         info->name = choice ? (at < c.choices.count ? c.choices[at] : Utf8View{})
                             : (at < c.select_options.count ? c.select_options[at] : Utf8View{});
-        if ((choice ? c.choice_selected : c.select_selected) == at)
-            info->state |= ui_access_checked;
+        if ((choice ? c.choice_selected : c.select_selected) == at) info->state |= ui_access_checked;
         return;
     }
 }
-
-// Image viewer
 
 // What the viewer holds: a page says its kind, a modal viewer an image or a video.
 UiImageViewerPageKind viewer_kind(const UiImageViewer& v) noexcept {
@@ -963,8 +896,7 @@ void mount_viewer_media(void* context, UiAccessTree* tree, u32 node) noexcept {
     media.role = UiAccessRole::image;
     media.surface = tree->nodes[node].surface;
     g_name.clear().add(viewer_noun(v));
-    if (v.item_count > 1)
-        g_name.add(" ").number(v.item + 1u).add(" of ").number(v.item_count);
+    if (v.item_count > 1) g_name.add(" ").number(v.item + 1u).add(" of ").number(v.item_count);
     media.name = g_name.view();
     UiAccessNameBuilder help; // composed from clear() below; the bytes beyond its length are never read
     // 100% is one source pixel per device pixel.
@@ -975,21 +907,17 @@ void mount_viewer_media(void* context, UiAccessTree* tree, u32 node) noexcept {
             .add("%");
         media.help = help.view();
     }
-    if (v.page && v.media == UiImageViewerMedia::failed)
-        media.value = utf8_literal("Media unavailable");
-    else if (v.caption_bytes)
-        media.value = {v.caption, v.caption_bytes};
+    if (v.page && v.media == UiImageViewerMedia::failed) media.value = utf8_literal("Media unavailable");
+    else if (v.caption_bytes) media.value = {v.caption, v.caption_bytes};
     ui_access_add(tree, node, media);
-    if (!v.page)
-        return;
+    if (!v.page) return;
     const u8 surface = tree->nodes[node].surface;
     const auto layout = ui_image_viewer_page_layout(v);
     // A player that has not started: the stage is its play button.
     if (v.video && v.idle)
         add_player_node(tree, node, surface, 1, UiAccessRole::button, layout.player, layout.player,
                         utf8_literal("Play"), ui_access_focusable, ui_access_action_invoke);
-    if (!v.queue || !ui_rect_has_area(layout.queue))
-        return;
+    if (!v.queue || !ui_rect_has_area(layout.queue)) return;
     // The queue: its rows in view as a list (their artist as help), the current track selected; a row plays its track.
     const auto& queue = *v.queue;
     UiAccessNodeDesc list{};
@@ -1006,8 +934,7 @@ void mount_viewer_media(void* context, UiAccessTree* tree, u32 node) noexcept {
         UiAccessNodeDesc row{};
         row.rectangle = ui_image_viewer_queue_row(v, n);
         row.visible = ui_rect_intersection(row.rectangle, body);
-        if (!ui_rect_has_area(row.visible))
-            continue;
+        if (!ui_rect_has_area(row.visible)) continue;
         row.key = ui_access_key(surface, 0x54524B00ull + track);
         row.item = track;
         row.role = UiAccessRole::list_item;
@@ -1037,8 +964,7 @@ __declspec(noinline) void add_player_controls(UiAccessTree* tree, u32 parent, u8
     // The time reads in the seek slider's value too.
     Utf8View time{};
     for (u32 i = 0; i < count; ++i)
-        if (controls[i].kind == 2 && controls[i].id == 3)
-            time = controls[i].label;
+        if (controls[i].kind == 2 && controls[i].id == 3) time = controls[i].label;
     for (u32 i = 0; i < count; ++i) {
         const auto& control = controls[i];
         const u32 id = control.id, kind = control.kind;
@@ -1087,13 +1013,12 @@ void describe_viewer(void* context, const UiWidgetManager&, UiWidgetHandle handl
         info->role = UiAccessRole::dialog;
         info->state |= ui_access_modal;
         g_name.clear().add(v.video ? utf8_literal("Video viewer") : utf8_literal("Image viewer"));
-        if (v.item_count > 1)
-            g_name.add(", ").number(v.item + 1u).add(" of ").number(v.item_count);
+        if (v.item_count > 1) g_name.add(", ").number(v.item + 1u).add(" of ").number(v.item_count);
         info->name = g_name.view();
         return;
     }
     for (u32 index = 0; index < ui_image_viewer_button_count; ++index)
-        if (same(handle, v.buttons[index])) {
+        if (ui_widget_handle_matches(handle, v.buttons[index])) {
             if (!ui_rect_has_area(ui_image_viewer_button(v, index))) {
                 info->skip = true;
                 return;
@@ -1104,8 +1029,6 @@ void describe_viewer(void* context, const UiWidgetManager&, UiWidgetHandle handl
             return;
         }
 }
-
-// Media picker
 
 struct PickerContext {
     const UiMediaPickerScene* scene;
@@ -1141,18 +1064,15 @@ void picker_group(void* context, u8 group, UiAccessNodeDesc* description) noexce
         description->role = UiAccessRole::list;
         description->name = utf8_literal("Categories");
         break;
-    default:
-        break;
+    default: break;
     }
 }
 
 const UiMediaPickerSection* picker_section(const UiMediaPickerScene& s, u32 source_index) noexcept {
-    if (!s.source)
-        return nullptr;
+    if (!s.source) return nullptr;
     for (u32 index = 0; index < s.source->sections.count; ++index) {
         const auto& section = s.source->sections[index];
-        if (source_index >= section.first && source_index < section.first + section.count)
-            return &section;
+        if (source_index >= section.first && source_index < section.first + section.count) return &section;
     }
     return nullptr;
 }
@@ -1163,7 +1083,7 @@ void describe_picker(void* context, const UiWidgetManager&, UiWidgetHandle handl
     const auto& s = *p.scene;
     const auto* content = s.content;
     const UiMediaPickerKind kind = content ? content->kind : s.kind;
-    if (same(handle, s.root)) {
+    if (ui_widget_handle_matches(handle, s.root)) {
         info->role = UiAccessRole::dialog;
         info->name = kind == UiMediaPickerKind::gif       ? utf8_literal("GIF picker")
                      : kind == UiMediaPickerKind::sticker ? utf8_literal("Sticker picker")
@@ -1171,7 +1091,7 @@ void describe_picker(void* context, const UiWidgetManager&, UiWidgetHandle handl
         return;
     }
     for (u32 tab = 0; tab < 3; ++tab)
-        if (same(handle, s.tab_widgets[tab])) {
+        if (ui_widget_handle_matches(handle, s.tab_widgets[tab])) {
             info->role = UiAccessRole::tab;
             info->group = 1;
             info->leaf = true;
@@ -1180,7 +1100,7 @@ void describe_picker(void* context, const UiWidgetManager&, UiWidgetHandle handl
             info->actions = ui_access_action_select;
             return;
         }
-    if (same(handle, s.edit)) {
+    if (ui_widget_handle_matches(handle, s.edit)) {
         const UiEditView view = content ? content->edit : UiEditView{};
         g_name.clear().add("Search ").add(kind == UiMediaPickerKind::gif ? utf8_literal("GIFs")
                                                         : kind == UiMediaPickerKind::sticker ? utf8_literal("stickers")
@@ -1189,16 +1109,15 @@ void describe_picker(void* context, const UiWidgetManager&, UiWidgetHandle handl
                    view.focused);
         return;
     }
-    if (same(handle, s.back)) {
+    if (ui_widget_handle_matches(handle, s.back)) {
         info->name = utf8_literal("Back");
         info->leaf = true;
         return;
     }
-    if (!s.projection)
-        return;
+    if (!s.projection) return;
     const auto& projection = *s.projection;
     for (u32 index = 0; index < s.header_count && index < kUiMediaPickerVisibleSections; ++index)
-        if (same(handle, projection.headers[index].widget)) {
+        if (ui_widget_handle_matches(handle, projection.headers[index].widget)) {
             const auto section = projection.headers[index].section_index;
             info->role = UiAccessRole::header;
             info->group = 2;
@@ -1211,7 +1130,7 @@ void describe_picker(void* context, const UiWidgetManager&, UiWidgetHandle handl
             return;
         }
     for (u32 index = 0; index < s.rail_count && index < kUiMediaPickerVisibleSections; ++index)
-        if (same(handle, projection.rail[index].widget)) {
+        if (ui_widget_handle_matches(handle, projection.rail[index].widget)) {
             const auto section = projection.rail[index].section_index;
             info->role = UiAccessRole::list_item;
             info->group = 3;
@@ -1223,8 +1142,7 @@ void describe_picker(void* context, const UiWidgetManager&, UiWidgetHandle handl
         }
     for (u32 index = 0; index < s.cell_count && index < kUiMediaPickerVisibleCells; ++index) {
         const auto& cell = projection.cells[index];
-        if (!same(handle, cell.widget))
-            continue;
+        if (!ui_widget_handle_matches(handle, cell.widget)) continue;
         const auto& item = cell.item;
         info->role = UiAccessRole::list_item;
         info->group = 2;
@@ -1235,18 +1153,13 @@ void describe_picker(void* context, const UiWidgetManager&, UiWidgetHandle handl
         g_name.clear();
         if (!item.enabled)
             g_name.part(pick(item.label, utf8_literal("Item"))).part(utf8_literal("unavailable"));
-        else
-            g_name.part(pick(item.label, item.glyph)).part(item.detail);
-        if (item.kind == UiMediaPickerItemKind::category)
-            g_name.part(utf8_literal("category"));
-        if (item.favorite)
-            g_name.part(utf8_literal("favorite"));
+        else g_name.part(pick(item.label, item.glyph)).part(item.detail);
+        if (item.kind == UiMediaPickerItemKind::category) g_name.part(utf8_literal("category"));
+        if (item.favorite) g_name.part(utf8_literal("favorite"));
         info->name = g_name.view();
         info->state |= ui_access_selectable | ui_access_focusable;
-        if (cell.source_index == s.selected_index)
-            info->state |= ui_access_selected | ui_access_focused;
-        if (!item.enabled)
-            info->state |= ui_access_disabled;
+        if (cell.source_index == s.selected_index) info->state |= ui_access_selected | ui_access_focused;
+        if (!item.enabled) info->state |= ui_access_disabled;
         info->actions = ui_access_action_select | ui_access_action_invoke | ui_access_action_scroll_item |
                         ui_access_action_grid_item;
         info->placement.grid_row = p.row[index];
@@ -1261,8 +1174,7 @@ void describe_picker(void* context, const UiWidgetManager&, UiWidgetHandle handl
 void measure_picker_grid(PickerContext* context) noexcept {
     const auto& s = *context->scene;
     context->rows = context->columns = 0;
-    if (!s.projection)
-        return;
+    if (!s.projection) return;
     float top = 0;
     u16 row = 0, column = 0;
     for (u32 index = 0; index < s.cell_count && index < kUiMediaPickerVisibleCells; ++index) {
@@ -1276,13 +1188,10 @@ void measure_picker_grid(PickerContext* context) noexcept {
         }
         context->row[index] = row;
         context->column[index] = column++;
-        if (column > context->columns)
-            context->columns = column;
+        if (column > context->columns) context->columns = column;
         context->rows = static_cast<u16>(row + 1);
     }
 }
-
-// Call
 
 constexpr u64 kCallKey = 0x43414C4C00000000ull;
 
@@ -1312,21 +1221,16 @@ bool call_toggle(UiCallControl control) noexcept {
 
 void add_call_control(UiAccessTree* tree, u32 parent, u8 surface, const UiCallScene& s, UiCallControl control,
                       u64 user = 0, UiRect rectangle = {}) noexcept {
-    if (!ui_rect_has_area(rectangle))
-        rectangle = s.controls[static_cast<u32>(control)];
-    if (!ui_rect_has_area(rectangle))
-        return;
+    if (!ui_rect_has_area(rectangle)) rectangle = s.controls[static_cast<u32>(control)];
+    if (!ui_rect_has_area(rectangle)) return;
     const bool toggle = call_toggle(control);
     u16 state = ui_access_focusable;
-    if (!ui_call_control_enabled(s, control))
-        state |= ui_access_disabled;
+    if (!ui_call_control_enabled(s, control)) state |= ui_access_disabled;
     if (toggle)
         state |= ui_access_toggleable | (ui_call_control_active(s, control) ? ui_access_checked : 0);
     Utf8View name = ui_call_control_label(s, control);
-    if (control == UiCallControl::stage_invite)
-        name = utf8_literal("Invite to speak");
-    else if (control == UiCallControl::stream_dismiss && !name.bytes)
-        name = utf8_literal("Dismiss");
+    if (control == UiCallControl::stage_invite) name = utf8_literal("Invite to speak");
+    else if (control == UiCallControl::stream_dismiss && !name.bytes) name = utf8_literal("Dismiss");
     add_synthetic(tree, parent, surface, (static_cast<u64>(control) << 48) ^ user,
                   toggle ? UiAccessRole::toggle_button : UiAccessRole::button, rectangle, s.viewport,
                   pick(name, utf8_literal("Call control")), state,
@@ -1336,17 +1240,14 @@ void add_call_control(UiAccessTree* tree, u32 parent, u8 surface, const UiCallSc
 void call_tile_name(const UiCallParticipant& p, UiAccessNameBuilder* name) noexcept {
     name->clear();
     if (p.stream != UiCallStream::none) {
-        if (p.self)
-            name->add(utf8_literal("Your stream"));
-        else
-            name->add(pick(p.name, utf8_literal("Someone"))).add("'s stream");
+        if (p.self) name->add(utf8_literal("Your stream"));
+        else name->add(pick(p.name, utf8_literal("Someone"))).add("'s stream");
         switch (p.stream) {
         case UiCallStream::available: name->part(utf8_literal("live, not watching")); break;
         case UiCallStream::connecting: name->part(utf8_literal("connecting")); break;
         case UiCallStream::live:
             name->part(p.self ? utf8_literal("live") : utf8_literal("watching"));
-            if (p.paused)
-                name->part(utf8_literal("paused"));
+            if (p.paused) name->part(utf8_literal("paused"));
             else if (p.video_failed && !(p.video_width && p.video_height))
                 name->part(ui_call_video_failed_text());
             break;
@@ -1362,24 +1263,17 @@ void call_tile_name(const UiCallParticipant& p, UiAccessNameBuilder* name) noexc
         return;
     }
     name->add(pick(p.name, utf8_literal("Participant")));
-    if (p.self)
-        name->part(utf8_literal("you"));
-    if (p.speaking)
-        name->part(utf8_literal("speaking"));
-    if (p.deafened)
-        name->part(utf8_literal("deafened"));
-    else if (p.muted)
-        name->part(utf8_literal("muted"));
-    if (p.video_ssrc)
-        name->part(utf8_literal("camera on"));
-    if (p.live)
-        name->part(utf8_literal("live"));
+    if (p.self) name->part(utf8_literal("you"));
+    if (p.speaking) name->part(utf8_literal("speaking"));
+    if (p.deafened) name->part(utf8_literal("deafened"));
+    else if (p.muted) name->part(utf8_literal("muted"));
+    if (p.video_ssrc) name->part(utf8_literal("camera on"));
+    if (p.live) name->part(utf8_literal("live"));
 }
 
 void mount_call(void* context, UiAccessTree* tree, u32 node) noexcept {
     const auto& s = *static_cast<const UiCallScene*>(context);
     const u8 surface = tree->nodes[node].surface;
-    // Header: title (live stage topic), status, header controls.
     const Utf8View title = s.stage_active && s.stage_topic_bytes ? Utf8View{s.stage_topic, s.stage_topic_bytes}
                                                                   : Utf8View{s.title, s.title_bytes};
     if (title.bytes)
@@ -1392,15 +1286,13 @@ void mount_call(void* context, UiAccessTree* tree, u32 node) noexcept {
                       {s.stage_notice, s.stage_notice_bytes}, ui_access_live);
     static constexpr UiCallControl kHeader[]{UiCallControl::stage_start, UiCallControl::stage_topic,
                                              UiCallControl::stage_end, UiCallControl::close};
-    for (const auto control : kHeader)
-        add_call_control(tree, node, surface, s, control);
+    for (const auto control : kHeader) add_call_control(tree, node, surface, s, control);
     if (ui_rect_has_area(s.stage_banner)) {
         add_synthetic(tree, node, surface, 4, UiAccessRole::text, s.stage_banner, s.viewport,
                       utf8_literal("You're invited to speak"));
         add_call_control(tree, node, surface, s, UiCallControl::stage_accept);
         add_call_control(tree, node, surface, s, UiCallControl::stage_decline);
     }
-    // Participants (stage speakers) with speaking and mute state.
     g_name.clear().add(s.stage_active ? utf8_literal("Speakers") : utf8_literal("Participants"));
     g_name.add(", ").number(s.tile_count);
     const UiRect area = s.stage_active && ui_rect_has_area(s.stage_speakers) ? s.stage_speakers : s.stage;
@@ -1411,8 +1303,7 @@ void mount_call(void* context, UiAccessTree* tree, u32 node) noexcept {
         tree->nodes[list].scroll = scroll_state(s.scroll, maximum_scroll, ui_rect_height(s.stage));
         for (u32 index = 0; index < s.tile_count && index < kUiCallMaximumTiles; ++index) {
             const auto& tile = s.tiles[index];
-            if (tile.participant >= s.participant_count)
-                continue;
+            if (tile.participant >= s.participant_count) continue;
             const auto& participant = s.participants[tile.participant];
             UiAccessNameBuilder name; // call_tile_name clears it first
             call_tile_name(participant, &name);
@@ -1420,8 +1311,7 @@ void mount_call(void* context, UiAccessTree* tree, u32 node) noexcept {
             const u32 item = add_synthetic(tree, list, surface, 0x100000000ull ^ tile.user_id, UiAccessRole::list_item,
                                            tile.display, ui_rect_intersection(tile.clip, s.viewport), name.view(),
                                            state, ui_access_action_invoke);
-            if (item == kUiAccessNone)
-                break;
+            if (item == kUiAccessNone) break;
             tree->nodes[item].item = tile.user_id;
             tree->nodes[item].placement.position = index + 1;
             tree->nodes[item].placement.set_size = s.tile_count;
@@ -1464,26 +1354,22 @@ void mount_call(void* context, UiAccessTree* tree, u32 node) noexcept {
     }
     const u32 bar = add_synthetic(tree, node, surface, 8, UiAccessRole::group, s.bar, s.viewport,
                                   utf8_literal("Call controls"));
-    if (bar == kUiAccessNone)
-        return;
+    if (bar == kUiAccessNone) return;
     static constexpr UiCallControl kBar[]{UiCallControl::mute,           UiCallControl::deafen,
                                           UiCallControl::camera,         UiCallControl::screen_share,
                                           UiCallControl::stage_hand,     UiCallControl::stage_become,
                                           UiCallControl::stage_audience, UiCallControl::soundboard,
                                           UiCallControl::disconnect,     UiCallControl::fullscreen};
-    for (const auto control : kBar)
-        add_call_control(tree, bar, surface, s, control);
+    for (const auto control : kBar) add_call_control(tree, bar, surface, s, control);
 }
 
 void describe_call(void* context, const UiWidgetManager&, UiWidgetHandle handle,
                    UiAccessWidgetInfo* info) noexcept {
     const auto& s = *static_cast<const UiCallScene*>(context);
-    if (handle.slot != 0)
-        return;
+    if (handle.slot != 0) return;
     info->role = UiAccessRole::pane;
     g_name.clear().add(s.stage_active ? utf8_literal("Stage") : utf8_literal("Call"));
-    if (s.title_bytes)
-        g_name.add(": ").add({s.title, s.title_bytes});
+    if (s.title_bytes) g_name.add(": ").add({s.title, s.title_bytes});
     info->name = g_name.view();
     info->leaf = true;
     info->ignore_text = true; // names, badges and labels are projected by mount_call
@@ -1504,14 +1390,12 @@ u32 add_scene(UiAccessTree* tree, u32 parent, const Scene& scene, UiAccessDescri
 void describe_go_live(void* context, const UiWidgetManager&, UiWidgetHandle handle,
                       UiAccessWidgetInfo* info) noexcept {
     const auto& s = *static_cast<const UiGoLiveScene*>(context);
-    if (same(handle, s.root)) {
+    if (ui_widget_handle_matches(handle, s.root)) {
         info->role = UiAccessRole::dialog;
         info->state |= ui_access_modal;
         info->name = s.mode == UiGoLiveMode::picker ? utf8_literal("Screen Share") : Utf8View{s.title, s.title_bytes};
-        // The unavailable reason, or the stream quality summary and an error.
         g_name.clear();
-        if (s.mode == UiGoLiveMode::unavailable)
-            g_name.add({s.body_text, s.body_bytes});
+        if (s.mode == UiGoLiveMode::unavailable) g_name.add({s.body_text, s.body_bytes});
         else
             g_name.part({s.notice, s.notice_bytes}).part({s.summary, s.summary_bytes}).part({s.detail, s.detail_bytes});
         info->help = g_name.view();
@@ -1519,21 +1403,21 @@ void describe_go_live(void* context, const UiWidgetManager&, UiWidgetHandle hand
     }
     info->leaf = true;
     for (u32 i = 0; i < 2; ++i) {
-        if (same(handle, s.tabs[i])) {
+        if (ui_widget_handle_matches(handle, s.tabs[i])) {
             info->role = UiAccessRole::tab;
             info->actions = ui_access_action_select | ui_access_action_invoke;
             info->state |= ui_access_selectable | (static_cast<u32>(s.tab) == i ? ui_access_selected : 0);
             set_position(info, i + 1, 2);
             return;
         }
-        if (same(handle, s.kinds[i])) {
+        if (ui_widget_handle_matches(handle, s.kinds[i])) {
             info->role = UiAccessRole::radio_button;
             info->state |= static_cast<u32>(s.kind) == i + 1 ? ui_access_checked : 0;
             set_position(info, i + 1, 2);
             return;
         }
     }
-    if (same(handle, s.grid)) {
+    if (ui_widget_handle_matches(handle, s.grid)) {
         info->leaf = false;
         info->role = UiAccessRole::list;
         g_name.clear().add(s.tab == UiGoLiveTab::applications ? utf8_literal("Applications")
@@ -1544,8 +1428,7 @@ void describe_go_live(void* context, const UiWidgetManager&, UiWidgetHandle hand
         return;
     }
     for (u32 i = 0; i < s.source_count; ++i) {
-        if (!same(handle, s.tiles[i]))
-            continue;
+        if (!ui_widget_handle_matches(handle, s.tiles[i])) continue;
         info->role = UiAccessRole::list_item;
         info->ignore_text = true;
         info->item = static_cast<u64>(i) + 1;
@@ -1558,9 +1441,9 @@ void describe_go_live(void* context, const UiWidgetManager&, UiWidgetHandle hand
         set_position(info, i + 1, s.source_count);
         return;
     }
-    if (same(handle, s.select) && s.kind == UiGoLiveSystemKind::none)
+    if (ui_widget_handle_matches(handle, s.select) && s.kind == UiGoLiveSystemKind::none)
         info->state |= ui_access_disabled;
-    if (same(handle, s.options)) {
+    if (ui_widget_handle_matches(handle, s.options)) {
         info->name = utf8_literal("Options");
         info->actions = ui_access_action_invoke | ui_access_action_expand;
         info->state |= ui_access_collapsed;
@@ -1609,8 +1492,7 @@ u32 ui_access_add_text_form(UiAccessTree* tree, u32 parent, const TextFormScene&
 }
 
 u32 ui_access_add_image_viewer(UiAccessTree* tree, u32 parent, const UiImageViewer& viewer, u8 surface) noexcept {
-    if (!viewer.active)
-        return kUiAccessNone;
+    if (!viewer.active) return kUiAccessNone;
     return add_widgets(tree, parent, viewer.widgets, describe_viewer, const_cast<UiImageViewer*>(&viewer), surface,
                        nullptr, viewer.keyboard_focus);
 }
@@ -1632,16 +1514,14 @@ void ui_access_add_audio_controls(UiAccessTree* tree, u32 parent, const UiAudioS
 
 u32 ui_access_add_media_picker(UiAccessTree* tree, u32 parent, const UiMediaPickerScene& scene,
                                u8 surface) noexcept {
-    if (!scene.active)
-        return kUiAccessNone;
+    if (!scene.active) return kUiAccessNone;
     g_picker.scene = &scene;
     measure_picker_grid(&g_picker);
     return add_widgets(tree, parent, scene.widgets, describe_picker, &g_picker, surface, picker_group);
 }
 
 bool ui_access_quick_switcher_summary(const UiQuickSwitcherScene& scene, UiAccessNameBuilder* output) noexcept {
-    if (!scene.active || !scene.content)
-        return false;
+    if (!scene.active || !scene.content) return false;
     output->clear();
     switch (scene.content->phase) {
     case UiQuickSwitcherPhase::ready:
@@ -1653,8 +1533,7 @@ bool ui_access_quick_switcher_summary(const UiQuickSwitcherScene& scene, UiAcces
     case UiQuickSwitcherPhase::unavailable:
         output->add("Results unavailable");
         return true;
-    default:
-        return false;
+    default: return false;
     }
 }
 

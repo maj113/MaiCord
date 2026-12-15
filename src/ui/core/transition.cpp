@@ -5,60 +5,8 @@
 
 namespace maicord {
 namespace {
-float normalized(float value) noexcept {
-    return value >= 0 && value <= 1 ? value : 0;
-}
-void sample(UiOpacityTransition& transition, u64 now_ms) noexcept {
-    if (!transition.active)
-        return;
-    const u64 elapsed = now_ms >= transition.started_ms ? now_ms - transition.started_ms : 0;
-    const float progress =
-        transition.duration_ms
-            ? static_cast<float>(minimum<u64>(elapsed, transition.duration_ms)) / transition.duration_ms
-            : 1.0f;
-    transition.value = transition.from + (transition.target - transition.from) * progress;
-    if (progress >= 1) {
-        transition.value = transition.target;
-        transition.active = false;
-    }
-}
-} // namespace
-
-void ui_opacity_transition_reset(UiOpacityTransition* transition, float value) noexcept {
-    *transition = {0, normalized(value), normalized(value), normalized(value), 0, false};
-}
-
-bool ui_opacity_transition_tick(UiOpacityTransition* transition, float requested, u64 now_ms,
-                                u32 duration_ms, bool reduced_motion, bool visible) noexcept {
-    const float previous = transition->value;
-    const float target = normalized(requested);
-    sample(*transition, now_ms);
-    if (!visible || reduced_motion || !duration_ms) {
-        ui_opacity_transition_reset(transition, target);
-    } else if (target != transition->target || duration_ms != transition->duration_ms) {
-        transition->from = transition->value;
-        transition->target = target;
-        transition->started_ms = now_ms;
-        transition->duration_ms = duration_ms;
-        transition->active = transition->from != target;
-    }
-    return transition->value != previous;
-}
-
-u64 ui_opacity_transition_next_wake(const UiOpacityTransition& transition, u64 now_ms, bool visible) noexcept {
-    if (!transition.active || !visible)
-        return 0;
-    const u64 elapsed = now_ms >= transition.started_ms ? now_ms - transition.started_ms : 0;
-    if (elapsed >= transition.duration_ms)
-        return now_ms;
-    const u64 remaining = transition.duration_ms - elapsed;
-    return now_ms + minimum<u64>(remaining, kUiTransitionFrameMs);
-}
-
-namespace {
-bool motion_scope_valid(UiMotionScope scope) noexcept {
-    return scope.owner && scope.generation;
-}
+float normalized(float value) noexcept { return value >= 0 && value <= 1 ? value : 0; }
+bool motion_scope_valid(UiMotionScope scope) noexcept { return scope.owner && scope.generation; }
 bool motion_scope_matches(const UiMotionTransition& transition, UiMotionScope scope) noexcept {
     return motion_scope_valid(scope) && transition.scope.owner == scope.owner &&
            transition.scope.generation == scope.generation;
@@ -96,17 +44,13 @@ float spring_sample(const SpringTable& table, float progress) noexcept {
 }
 float eased(float progress, UiMotionCurve curve) noexcept {
     switch (curve) {
-    case UiMotionCurve::spring:
-        return spring_sample(spring_table, progress);
-    case UiMotionCurve::spring_exit:
-        return spring_sample(exit_spring_table, progress);
-    case UiMotionCurve::spring_quick:
-        return spring_sample(quick_spring_table, progress);
+    case UiMotionCurve::spring: return spring_sample(spring_table, progress);
+    case UiMotionCurve::spring_exit: return spring_sample(exit_spring_table, progress);
+    case UiMotionCurve::spring_quick: return spring_sample(quick_spring_table, progress);
     case UiMotionCurve::css_ease_out: {
         // CSS ease-out: cubic-bezier(0, 0, .58, 1), so x = t^2 (1.74 - .74 t) and y = t^2 (3 - 2 t). x grows as t^2
         // from 0, so Newton from t = sqrt(x) solves it within 5e-5 in two steps.
-        if (!(progress > 0))
-            return 0;
+        if (!(progress > 0)) return 0;
         float t = __builtin_elementwise_sqrt(progress);
         for (u32 i = 0; i < 2; ++i)
             t -= (t * t * (1.74f - .74f * t) - progress) / (t * (3.48f - 2.22f * t));
@@ -124,15 +68,12 @@ float eased(float progress, UiMotionCurve curve) noexcept {
         const float remaining = 1 - progress;
         return 1 - remaining * remaining * remaining;
     }
-    case UiMotionCurve::ease_in_out:
-        return progress * progress * (3 - 2 * progress);
-    default:
-        return progress;
+    case UiMotionCurve::ease_in_out: return progress * progress * (3 - 2 * progress);
+    default: return progress;
     }
 }
 void motion_sample(UiMotionTransition& transition, u64 now_ms) noexcept {
-    if (!transition.active)
-        return;
+    if (!transition.active) return;
     const u64 elapsed = now_ms - transition.started_ms;
     if (elapsed >= transition.style.duration_ms) {
         transition.value = transition.target;
@@ -163,15 +104,12 @@ void ui_motion_transition_reset(UiMotionTransition* transition, const UiMotionSc
         transition->value = transition->from = transition->target = normalized(value);
     }
 }
-void ui_motion_transition_cancel(UiMotionTransition* transition) noexcept {
-    reset_value(transition);
-}
+void ui_motion_transition_cancel(UiMotionTransition* transition) noexcept { reset_value(transition); }
 
 bool ui_motion_transition_tick(UiMotionTransition* transition, const UiMotionScope& scope_view, float requested,
                                u64 now_ms, const UiMotionStyle& requested_style, bool reduced_motion) noexcept {
     const UiMotionScope scope = scope_view; // *transition is written below
-    if (!motion_scope_matches(*transition, scope))
-        return false;
+    if (!motion_scope_matches(*transition, scope)) return false;
     const float previous = transition->value;
     const float target = normalized(requested);
     const UiMotionStyle style =
@@ -196,24 +134,14 @@ bool ui_motion_transition_tick(UiMotionTransition* transition, const UiMotionSco
 
 u64 ui_motion_transition_next_wake(const UiMotionTransition& transition, UiMotionScope scope,
                                    bool reduced_motion) noexcept {
-    if (!motion_scope_matches(transition, scope) || !transition.active || reduced_motion)
-        return 0;
-    const u64 completion = transition.started_ms + transition.style.duration_ms;
-    // Scheduler observation cannot postpone an already scheduled frame. Even
-    // overdue queries retain this deadline until a host tick samples the value.
-    const u64 sampled = maximum(transition.sampled_ms, transition.started_ms);
-    return minimum(completion, sampled + kUiTransitionFrameMs);
+    return motion_scope_matches(transition, scope) && transition.active && !reduced_motion ? kUiNextFrame : 0;
 }
 
 UiMotionEdge ui_motion_edge(const UiRect& anchor, const UiRect& surface) noexcept {
-    if (surface.top >= anchor.bottom)
-        return UiMotionEdge::bottom;
-    if (surface.bottom <= anchor.top)
-        return UiMotionEdge::top;
-    if (surface.left >= anchor.right)
-        return UiMotionEdge::right;
-    if (surface.right <= anchor.left)
-        return UiMotionEdge::left;
+    if (surface.top >= anchor.bottom) return UiMotionEdge::bottom;
+    if (surface.bottom <= anchor.top) return UiMotionEdge::top;
+    if (surface.left >= anchor.right) return UiMotionEdge::right;
+    if (surface.right <= anchor.left) return UiMotionEdge::left;
     return UiMotionEdge::none;
 }
 
@@ -222,19 +150,15 @@ constexpr UiMotionScope kHoverScope{1, 1};
 }
 bool ui_motion_hover_tick(UiMotionHover* hover, u64 hovered_id, u64 now_ms, const UiMotionStyle& style,
                           bool reduced_motion) noexcept {
-    if (!hover->in.scope.owner)
-        ui_motion_transition_reset(&hover->in, kHoverScope);
-    if (!hover->out.scope.owner)
-        ui_motion_transition_reset(&hover->out, kHoverScope);
+    if (!hover->in.scope.owner) ui_motion_transition_reset(&hover->in, kHoverScope);
+    if (!hover->out.scope.owner) ui_motion_transition_reset(&hover->out, kHoverScope);
     bool changed = hovered_id != hover->in_id;
     if (changed) {
         // The control the pointer left eases out from where it was; one it comes back to resumes its fade.
         const UiMotionTransition left = hover->in;
         const u64 left_id = hover->in_id;
-        if (hovered_id && hovered_id == hover->out_id)
-            hover->in = hover->out;
-        else
-            ui_motion_transition_reset(&hover->in, kHoverScope);
+        if (hovered_id && hovered_id == hover->out_id) hover->in = hover->out;
+        else ui_motion_transition_reset(&hover->in, kHoverScope);
         hover->out = left;
         hover->out_id = left_id;
         hover->in_id = hovered_id;

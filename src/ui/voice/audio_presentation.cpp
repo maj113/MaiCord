@@ -14,9 +14,6 @@ bool rounded(PaintStream* paint, const UiRect& rectangle, const Color& fill, flo
     return !ui_rect_has_area(rectangle) ||
            paint_stream_push_rounded(paint, rectangle, fill, radius);
 }
-bool owner_current(UiWidgetReference owner) noexcept {
-    return owner.manager && ui_widget_manager_resolve(*owner.manager, owner.handle);
-}
 bool range_paint(PaintStream* paint, const UiRect& bounds, float fraction, const Color& track, const Color& played) noexcept {
     const float center = (bounds.top + bounds.bottom) * .5f;
     const UiRect rail{bounds.left, center - 2, bounds.right, center + 2};
@@ -33,8 +30,6 @@ bool waveform_paint(const UiAudioControlsProjection& projection, const UiAudioCo
                                : 0;
     if (!state.waveform.count)
         return range_paint(paint, bounds, fraction, projection.track, projection.played);
-    if (!state.waveform.data || state.waveform.count > kUiAudioWaveformMaximum)
-        return false;
     const float width = ui_rect_width(bounds);
     const u32 count =
         minimum(24u, minimum(state.waveform.count,
@@ -47,8 +42,7 @@ bool waveform_paint(const UiAudioControlsProjection& projection, const UiAudioCo
         const u32 first = i * state.waveform.count / count;
         const u32 end = (i + 1) * state.waveform.count / count;
         u8 peak{};
-        for (u32 sample = first; sample < end; ++sample)
-            peak = maximum(peak, state.waveform[sample]);
+        for (u32 sample = first; sample < end; ++sample) peak = maximum(peak, state.waveform[sample]);
         const float height = maximum(style.minimum_peak_height, maximum_height * peak / 255.f);
         const float left = bounds.left + i * step + (step - bar) * .5f;
         const Color color =
@@ -65,8 +59,7 @@ bool ui_audio_attachment_project(const MessageRichStore& store, const MessageRic
                                  u64 generation, u64 revision, bool voice, const UiRect& bounds,
                                  const Theme& theme, const Slice<u8>& waveform_scratch,
                                  UiAudioControlsProjection* out) noexcept {
-    if (!message_rich_attachment_audio_supported(store, attachment))
-        return false;
+    if (!message_rich_attachment_audio_supported(store, attachment)) return false;
     UiAudioPlaybackState state{};
     state.owner = attachment.id;
     state.generation = generation;
@@ -78,24 +71,20 @@ bool ui_audio_attachment_project(const MessageRichStore& store, const MessageRic
     state.can_play = message_rich_store_string(store, attachment.url).bytes != 0;
     state.can_download = state.can_play;
     state.title = message_rich_store_string(store, attachment.filename);
-    if (!state.title.bytes)
-        state.title = utf8_literal("Audio attachment");
+    if (!state.title.bytes) state.title = utf8_literal("Audio attachment");
     u32 title_bytes{};
     while (title_bytes < state.title.bytes && title_bytes < 512) {
         const auto scalar =
             utf8_decode_one(state.title.data + title_bytes, state.title.bytes - title_bytes);
-        if (!scalar.valid)
-            return false;
-        if (scalar.width > 512 - title_bytes)
-            break;
+        if (!scalar.valid) return false;
+        if (scalar.width > 512 - title_bytes) break;
         title_bytes += scalar.width;
     }
     state.title.bytes = title_bytes;
     const auto waveform = message_rich_store_string(store, attachment.waveform);
     if (waveform.bytes && waveform_scratch.count) {
         const auto decoded = base64_decode(waveform, waveform_scratch);
-        if (!decoded.ok() || decoded.bytes > kUiAudioWaveformMaximum)
-            return false;
+        if (!decoded.ok() || decoded.bytes > kUiAudioWaveformMaximum) return false;
         state.waveform = {waveform_scratch.data, decoded.bytes};
     }
     return ui_audio_controls_project(state, bounds, ui_theme_audio_style(theme), theme, out);
@@ -104,14 +93,12 @@ bool ui_audio_attachment_project(const MessageRichStore& store, const MessageRic
 bool ui_audio_controls_paint(const UiAudioControlsProjection& projection, const UiAudioControlsStyle& style,
                              const UiRect& clip, const Theme& theme, UiWidgetReference owner, PaintStream* paint,
                              UiAudioControl focus, UiAudioControl hover, bool keyboard_focus) noexcept {
-    if (!paint || !owner_current(owner) || !ui_rect_has_area(projection.geometry.bounds) ||
+    if (!paint || !ui_widget_reference_resolve(owner) || !ui_rect_has_area(projection.geometry.bounds) ||
         !ui_rect_valid_or_empty(clip))
         return false;
     const auto visible = ui_rect_intersection(projection.geometry.bounds, clip);
-    if (!ui_rect_has_area(visible))
-        return true;
-    if (!paint_stream_push_clip(paint, visible))
-        return false;
+    if (!ui_rect_has_area(visible)) return true;
+    if (!paint_stream_push_clip(paint, visible)) return false;
     const float control_radius = ui_theme_metrics(theme.styles).control_radius;
     const auto paint_controls = [&]() noexcept {
         const auto& bounds = projection.geometry.bounds;
@@ -123,8 +110,7 @@ bool ui_audio_controls_paint(const UiAudioControlsProjection& projection, const 
             !waveform_paint(projection, style, paint))
             return false;
         for (const auto& control : projection.controls) {
-            if (control.hidden || !ui_rect_has_area(control.bounds))
-                continue;
+            if (control.hidden || !ui_rect_has_area(control.bounds)) continue;
             if (control.kind == UiAudioControlKind::button) {
                 const bool primary = control.id == UiAudioControl::play_pause;
                 const auto fill = primary && control.enabled               ? theme.tokens.emphasis.fill
@@ -134,24 +120,19 @@ bool ui_audio_controls_paint(const UiAudioControlsProjection& projection, const 
                              primary ? ui_rect_width(control.bounds) * .5f : control_radius))
                     return false;
                 UiIcon icon{};
-                if (primary)
-                    icon = projection.playback.playing ? UiIcon::pause : UiIcon::play;
+                if (primary) icon = projection.playback.playing ? UiIcon::pause : UiIcon::play;
                 else if (control.id == UiAudioControl::mute)
                     icon = projection.playback.muted ? UiIcon::speaker_muted : UiIcon::speaker;
-                else if (control.id == UiAudioControl::download)
-                    icon = UiIcon::download;
-                else
-                    continue;
+                else if (control.id == UiAudioControl::download) icon = UiIcon::download;
+                else continue;
                 const Color color =
                     primary && control.enabled ? ui_surface_foreground(theme, fill) : control.foreground;
-                if (!ui_icon_paint(paint, icon, ui_rect_shrink(control.bounds, 6), color))
-                    return false;
+                if (!ui_icon_paint(paint, icon, ui_rect_shrink(control.bounds, 6), color)) return false;
             } else if (control.id == UiAudioControl::volume) {
                 const float fraction =
                     control.maximum ? static_cast<float>(control.value) / control.maximum : 0;
                 const auto track = ui_audio_controls_range_track(projection, UiAudioControl::volume);
-                if (!range_paint(paint, track, fraction, projection.track, projection.played))
-                    return false;
+                if (!range_paint(paint, track, fraction, projection.track, projection.played)) return false;
                 const float x = track.left + ui_rect_width(track) * fraction;
                 const float y = (track.top + track.bottom) * .5f;
                 const float radius = projection.volume_thumb_inset;
@@ -172,19 +153,14 @@ bool ui_audio_controls_paint(const UiAudioControlsProjection& projection, const 
 
 bool ui_audio_controls_text_output(const UiAudioControlsProjection& projection, const UiRect& clip,
                                    UiWidgetReference owner, UiTextOutput* output) noexcept {
-    if (!owner_current(owner) || !ui_rect_valid_or_empty(clip))
-        return false;
+    if (!ui_widget_reference_resolve(owner) || !ui_rect_valid_or_empty(clip)) return false;
     const auto visible = ui_rect_intersection(projection.geometry.bounds, clip);
     for (const auto& control : projection.controls) {
-        if (control.hidden || control.kind != UiAudioControlKind::label)
-            continue;
+        if (control.hidden || control.kind != UiAudioControlKind::label) continue;
         const auto label = ui_audio_controls_label(projection, control.id);
-        if (!label.bytes || !ui_rect_intersects(control.bounds, visible))
-            continue;
-        bool compact_time_lines{};
-        if (projection.geometry.compact && control.id == UiAudioControl::time)
-            for (u32 i = 0; i < label.bytes; ++i)
-                compact_time_lines = compact_time_lines || label.data[i] == '\n';
+        if (!label.bytes || !ui_rect_intersects(control.bounds, visible)) continue;
+        // A compact card's time has a line break (ui_audio_controls_project).
+        const bool compact_time_lines = projection.geometry.compact && control.id == UiAudioControl::time;
         if (!ui_text_output_push_owned(output,
                                        {label, owner, control.bounds, visible, control.foreground,
                                         control.text_style, UiTextAlignment::start, UiTextAlignment::center,
@@ -205,13 +181,12 @@ bool ui_audio_scene_text_output(const UiAudioScene& scene, UiTextOutput* output)
            ui_audio_controls_text_output(scene.projection, scene.clip, scene.owner, output);
 }
 u64 ui_audio_scene_text_revision(const UiAudioScene& scene) noexcept {
-    return scene.active && owner_current(scene.owner)
+    return scene.active && ui_widget_reference_resolve(scene.owner)
                ? ui_text_output_signature<UiAudioScene, ui_audio_scene_text_output>(scene)
                : 0;
 }
 u64 ui_audio_scene_paint_revision(const UiAudioScene& scene) noexcept {
-    if (!scene.active || !owner_current(scene.owner))
-        return 0;
+    if (!scene.active || !ui_widget_reference_resolve(scene.owner)) return 0;
     const auto& projection = scene.projection;
     const auto& state = projection.playback;
     const auto& geometry = projection.geometry;

@@ -36,20 +36,17 @@ static_assert(sizeof(kUiElevationLift) / sizeof(kUiElevationLift[0]) == kUiEleva
 // gradient stop composed onto the appearance plate (the theme contrast check).
 inline float ui_elevation_readable_reveal(const Theme& theme, float reveal) noexcept {
     Color stops[5]{};
-    if (!ui_background_palette(theme, stops))
-        return 0;
+    if (!ui_background_palette(theme, stops)) return 0;
     const float plate = theme.appearance == ThemeAppearance::light ? 1.f : 0.f;
     const auto readable = [&](float share) noexcept {
         for (u32 i = 0; i < theme.background.color_count; ++i) {
             const Color composed{plate + (stops[i].red - plate) * share, plate + (stops[i].green - plate) * share,
                                  plate + (stops[i].blue - plate) * share, 1};
-            if (ui_theme_contrast_ratio(theme.tokens.text.normal, composed) < 4.5f)
-                return false;
+            if (ui_theme_contrast_ratio(theme.tokens.text.normal, composed) < 4.5f) return false;
         }
         return true;
     };
-    if (readable(reveal))
-        return reveal;
+    if (readable(reveal)) return reveal;
     float low = 0, high = reveal;
     for (u32 i = 0; i < 8; ++i) {
         const float middle = (low + high) * .5f;
@@ -62,8 +59,7 @@ inline float ui_elevation_readable_reveal(const Theme& theme, float reveal) noex
 // canvas share plus the elevation's lift, capped for text contrast. Monotonic
 // non-decreasing in elevation for both appearances and every intensity.
 inline float ui_elevation_gradient_share(const Theme& theme, UiElevation elevation) noexcept {
-    if (!ui_background_active(theme))
-        return 0;
+    if (!ui_background_active(theme)) return 0;
     const float canvas = 1 - ui_background_tier_opacity(theme, UiBackgroundTier::chat);
     return ui_elevation_readable_reveal(theme,
                                         minimum(.8f, canvas + kUiElevationLift[static_cast<u32>(elevation)]));
@@ -89,8 +85,7 @@ inline UiSurfaceStyle ui_surface_style(const Theme& theme, UiElevation elevation
         style.fill = theme.base_lowest;
         style.border = theme.base_low;
         break;
-    default:
-        break;
+    default: break;
     }
     return style;
 }
@@ -102,8 +97,7 @@ __declspec(noinline) inline bool ui_surface_paint_material(PaintStream* stream, 
                                                            const Theme& theme, const UiSurfaceStyle& style,
                                                            float radius, Color fill, Color border,
                                                            float border_width) noexcept {
-    if (!stream)
-        return false;
+    if (!stream) return false;
     const u32 first = stream->count;
     if (!ui_background_paint_surface(stream, rectangle, theme, fill, border, radius, border_width, 1, style.mode,
                                      UiBackgroundTier::highest, style.border_tone))
@@ -136,13 +130,11 @@ inline Color ui_surface_shadow_color(const Theme& theme, UiElevation elevation, 
 __declspec(noinline) inline bool ui_surface_shadow_paint(PaintStream* stream, UiRect rectangle,
                                                          const Theme& theme, UiElevation elevation,
                                                          float radius, float alpha = 1) noexcept {
-    if (!ui_surface_casts_shadow(elevation) || !(alpha > 0))
-        return true;
+    if (!ui_surface_casts_shadow(elevation) || !(alpha > 0)) return true;
     return paint_stream_push_shadow(stream, rectangle, ui_surface_shadow_color(theme, elevation, alpha), radius,
                                     kUiSurfaceShadowStep, kUiSurfaceShadowLayers, ui_surface_shadow_offset(theme));
 }
 
-// Extent of the shadow plates around a surface rectangle.
 inline UiRect ui_surface_shadow_bounds(UiRect rectangle, const Theme& theme) noexcept {
     const float grow = kUiSurfaceShadowStep * kUiSurfaceShadowLayers, offset = ui_surface_shadow_offset(theme);
     return {rectangle.left - grow, rectangle.top - grow + offset, rectangle.right + grow,
@@ -153,14 +145,12 @@ inline UiRect ui_surface_shadow_bounds(UiRect rectangle, const Theme& theme) noe
 // batch of its own above the base layer; then ui_surface_paint_plate.
 inline bool ui_surface_shadow_paint_isolated(PaintStream* stream, const UiRect& rectangle, const Theme& theme,
                                              UiElevation elevation, float radius) noexcept {
-    if (!ui_surface_casts_shadow(elevation))
-        return true;
+    if (!ui_surface_casts_shadow(elevation)) return true;
     const auto bounds = ui_surface_shadow_bounds(rectangle, theme);
     return stream && paint_stream_push_clip(stream, bounds) &&
            ui_surface_shadow_paint(stream, rectangle, theme, elevation, radius) &&
            paint_stream_pop_clip(stream);
 }
-// The elevation's plate without its shadow (see ui_surface_paint).
 inline bool ui_surface_paint_plate(PaintStream* stream, const UiRect& rectangle, const Theme& theme, UiElevation elevation,
                                    float radius, const Color* plain_fill = nullptr,
                                    const Color* plain_border = nullptr) noexcept {
@@ -186,8 +176,7 @@ inline bool ui_surface_paint(PaintStream* stream, const UiRect& rectangle, const
 // resolver reserved contrast headroom for the full boost.
 inline Color ui_emphasis_selected(const Theme& theme, UiElevation elevation = UiElevation::card) noexcept {
     Color selected = theme.tokens.emphasis.selected;
-    if (!ui_background_active(theme))
-        return selected;
+    if (!ui_background_active(theme)) return selected;
     const float top = ui_elevation_gradient_share(theme, UiElevation::tooltip);
     const float share = ui_elevation_gradient_share(theme, elevation);
     const float boost = top > 0 ? 1 + (kUiThemeEmphasisElevationBoost - 1) * (share / top) : 1;

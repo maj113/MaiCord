@@ -56,9 +56,7 @@ constexpr bool ui_theme_editor_range(UiThemeEditorElement e) noexcept {
 struct UiThemeEditorStyle {
     float width, height, padding, gap, radius, control_radius;
 };
-constexpr UiThemeEditorStyle ui_theme_editor_style() noexcept {
-    return {420, 640, 20, 12, 16, 8};
-}
+constexpr UiThemeEditorStyle ui_theme_editor_style() noexcept { return {420, 640, 20, 12, 16, 8}; }
 struct UiThemeEditorScene {
     UiFixedWidgetStorageOwner storage;
     UiWidgetManager widgets;

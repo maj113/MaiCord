@@ -19,10 +19,16 @@ inline constexpr u32 kUiGoLiveMaximumSources = 32;
 inline constexpr u32 kUiGoLiveNameBytes = 192;
 inline constexpr u32 kUiGoLiveWidgetCapacity = 16 + kUiGoLiveMaximumSources;
 inline constexpr float kUiGoLiveTileAspect = 16.f / 9.f;
+// Whether the client has a Go Live dialog of its own. Android asks the system's dialog at once and never shows this
+// one, so the scene, its paint and its accessibility nodes are not in that image.
+#if defined(__ANDROID__)
+inline constexpr bool kUiGoLiveDialog = false;
+#else
+inline constexpr bool kUiGoLiveDialog = true;
+#endif
 
 enum class UiGoLiveMode : u8 { picker, system_picker, unavailable };
 enum class UiGoLiveTab : u8 { applications, screens };
-// The system picker's two cards.
 enum class UiGoLiveSystemKind : u8 { none, screen, window };
 enum class UiGoLiveAction : u8 {
     none,

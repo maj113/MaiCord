@@ -132,23 +132,36 @@ inline constexpr u32 kUiInlineResultsStickerLimit = 8;
 // 32 DIP squares 8 DIP inside the strip's ends.
 inline constexpr float kUiInlineResultsPadding = kUiFloatingSurfaceInset;
 inline constexpr float kUiInlineResultsHeadingHeight = kUiFloatingSurfaceInset * 3 + 18;
-enum class UiMediaPickerKind : u8 {
-    gif,
-    sticker,
-    emoji
-};
+#if defined(MAICORD_TOUCH_SHELL)
+// The expression keyboard on a phone, in the soft keyboard's place (Discord Android's, DiscordMobileRef.md §2.4,
+// measured on the owner's capture at 411 DIP; the grid from Discord's emoji picker list, PhoenixRE.md §2.3): under the
+// sheet's handle (touch_table.hpp) a segmented control 42 high 16 below the panel's top, its selected segment 4 inside
+// it, and a search field 40 high 8 below it, both 8 from the sides; the grid's 40-DIP section headings over 33-DIP
+// emoji, rows 41 apart, as many columns as 41-DIP steps fit in the width less 8 at each side and an 8-DIP margin,
+// spread across the width less 12 at each side; along the bottom, over the navigation bar, a category bar 40 high
+// whose items are 40 apart, a backspace at its end. A locked emoji keeps its place under a 20 % shade and a 16-DIP lock
+// at its centre.
+inline constexpr float kUiPickerKeyboardSide = 8, kUiPickerKeyboardTop = 16, kUiPickerKeyboardSegment = 42;
+inline constexpr float kUiPickerKeyboardSegmentInset = 4, kUiPickerKeyboardSearch = 40, kUiPickerKeyboardHeading = 40;
+inline constexpr float kUiPickerKeyboardEmoji = 33, kUiPickerKeyboardEmojiMargin = 8, kUiPickerKeyboardList = 12;
+inline constexpr float kUiPickerKeyboardEmojiPitch = kUiPickerKeyboardEmoji + kUiPickerKeyboardEmojiMargin;
+inline constexpr float kUiPickerKeyboardBar = 40, kUiPickerKeyboardLockShade = .2f, kUiPickerKeyboardLock = 16;
+// The rows of Unicode emoji the band holds at most at a phone's 3.5x (kUiPickerKeyboardGlyphDpi): their colour glyphs
+// (162 at 26 SP: 5.6 MB of the 16 MB colour atlas) all fit beside the page's other text, so a text build never evicts
+// its own glyphs. A glyph's tile shrinks with the square of the density, so a lower density holds more rows (the host
+// gives the scene its glyph_rows).
+inline constexpr u32 kUiPickerKeyboardGlyphRows = 18, kUiPickerKeyboardGlyphDpi = 336;
+#endif
+enum class UiMediaPickerKind : u8 { gif, sticker, emoji };
 enum class UiMediaPickerItemKind : u8 {
     category,
     gif,
     sticker,
-    emoji
+    emoji,
+    // The media sheet's photos and videos (gallery variant): local thumbnails, cover-fitted.
+    photo
 };
-enum class UiMediaPickerPhase : u8 {
-    loading,
-    ready,
-    empty,
-    failed
-};
+enum class UiMediaPickerPhase : u8 { loading, ready, empty, failed };
 enum class UiMediaPickerAction : u8 {
     none,
     tab,
@@ -161,8 +174,24 @@ enum class UiMediaPickerAction : u8 {
     favorite,
     // The inline GIF strip's paging arrows (toward its start or its end).
     page_back,
-    page_forward
+    page_forward,
+#if defined(MAICORD_TOUCH_SHELL)
+    // The expression keyboard's backspace: deletes before the composer's caret.
+    backspace,
+    // The media sheet's controls by the target's source_index: a floating bar button (from 0), its Send button (the
+    // bar's count) or the notice (kUiMediaPickerGalleryNotice).
+    bar
+#endif
 };
+#if defined(MAICORD_TOUCH_SHELL)
+inline constexpr u32 kUiMediaPickerGalleryNotice = 0xffff;
+// A floating bar button of the media sheet: its label under its icon (a UiIcon).
+struct UiMediaPickerBarButton {
+    Utf8View label;
+    u8 icon;
+};
+inline constexpr u32 kUiMediaPickerBarCapacity = 4;
+#endif
 constexpr u8 ui_media_picker_tab_bit(UiMediaPickerKind kind) noexcept {
     return static_cast<u8>(1u << static_cast<u8>(kind));
 }
@@ -173,6 +202,7 @@ struct UiMediaPickerItem {
     u64 id, asset_id;
     Utf8View label, detail;
     u32 variant, width, height;
+    u32 regional_flag;
     UiMediaPickerItemKind kind;
     bool enabled;
     u16 asset_flags;
@@ -180,11 +210,23 @@ struct UiMediaPickerItem {
     // a successful mutation. Only enabled, favoritable GIF records expose it.
     bool favoritable, favorite, favorite_pending, favorite_failed;
     Utf8View glyph;
-    u32 regional_flag;
     // Inline sticker rows: the client's "Similar to: <match>" line under the
     // name when a tag, pack or server name matched instead of the name.
     Utf8View note;
+#if defined(MAICORD_TOUCH_SHELL)
+    // The media sheet (gallery variant): a photo's badge, its place among the attachments (0: not attached; the sheet
+    // checks an attached photo), and the camera tile's icon (a UiIcon).
+    u8 badge, icon;
+#endif
 };
+// A custom emoji or a sticker this account cannot use here (it needs Nitro, or
+// a sticker's server lost it) keeps its art under a lock. Its footer explains
+// why on hover; it never activates (the expression keyboard's tap asks its
+// host, which says why).
+inline bool ui_media_picker_item_locked(const UiMediaPickerItem& item) noexcept {
+    return !item.enabled && item.asset_id &&
+           (item.kind == UiMediaPickerItemKind::sticker || item.kind == UiMediaPickerItemKind::emoji);
+}
 enum class UiMediaPickerSectionVisual : u8 {
     generic,
     recent,
@@ -211,22 +253,21 @@ Utf8View ui_media_picker_section_glyph(UiMediaPickerSectionVisual) noexcept;
 // (a message's Add Reaction control).
 // inline_results: the composer's /gif or /sticker results row (no tabs,
 // search field, rail or footer), the anchor's width directly above it.
-enum class UiMediaPickerVariant : u8 {
-    expression,
-    reaction,
-    inline_results
-};
+// gallery (touch shell): the composer's media sheet: a GIF-kind source of action tiles (categories) and photos,
+// a notice (the content's status) over a dense square grid, no tabs, search field, rail or footer.
+enum class UiMediaPickerVariant : u8 { expression, reaction, inline_results, gallery };
+// Owners set the first five fields positionally; the others follow largest last so that nothing pads the record.
 struct UiMediaPickerSection {
     u64 id;
     u32 first, count;
     Utf8View label;
     bool expanded;
     UiMediaPickerSectionVisual visual;
-    u64 guild_id;
-    u32 icon_variant;
     bool icon_animated;
-    u64 asset_id;
     u16 asset_flags;
+    u32 icon_variant;
+    u64 guild_id;
+    u64 asset_id;
 };
 struct UiMediaPickerSource {
     void* context;
@@ -249,6 +290,11 @@ struct UiMediaPickerContent {
     // on drawn bold.
     Utf8View heading;
     u32 heading_plain;
+#if defined(MAICORD_TOUCH_SHELL)
+    // The media sheet: its floating bar's buttons, and how many attachments its Send button sends (0: no Send).
+    ConstSlice<UiMediaPickerBarButton> bar;
+    u32 send;
+#endif
 };
 struct UiMediaPickerTarget {
     u64 account_scope, query_generation, item_id;
@@ -268,10 +314,7 @@ struct UiMediaPickerSectionSlot {
     UiWidgetHandle widget;
     u16 section_index;
 };
-enum class UiMediaPickerFit : u8 {
-    cover,
-    contain
-};
+enum class UiMediaPickerFit : u8 { cover, contain };
 struct UiMediaPickerMediaSlot {
     UiMediaPickerTarget target;
     UiWidgetReference owner;
@@ -368,6 +411,23 @@ struct UiMediaPickerScene {
     float page_from, page_to;
     u64 page_started_ms;
     u32 page_duration_ms, page_source_revision;
+#if defined(MAICORD_TOUCH_SHELL)
+    // The expression keyboard (the touch shell on a phone; the host sets it, bar_inset, glyph_rows and the viewport,
+    // which the panel fills): the layout of kUiPickerKeyboard*, no rail or inspector card, the categories in a bar
+    // along the bottom (`rail`, laid out sideways, then the backspace) over bar_inset DIPs of navigation bar. Its band
+    // holds glyph_rows rows of Unicode emoji at most (kUiPickerKeyboardGlyphRows at the window's density).
+    bool sheet;
+    float bar_inset, glyph_rows;
+    UiWidgetHandle backspace;
+    // A scroll of the grid poses it instead of laying it out again: the projection holds every row of `band` (the
+    // grid grown above and below by what the visible cells leave of the bounded projection) as laid out at
+    // projected_dips, and draws them scroll_dips - projected_dips higher, clipped to `window` (the grid below its
+    // pinned header). A scroll lays the grid out again only when the band no longer covers the window or another
+    // header pins (ui_media_picker_scene_scroll); so does a press (the widgets are where the layout put them).
+    UiRect band, window;
+    float projected_dips;
+    u32 pinned_section; // ~0: none
+#endif
 };
 // Placement shrinks into the available viewport. Fixed storage commits only on
 // first use and remains bounded independently of the source item count.
@@ -388,6 +448,31 @@ bool ui_media_picker_scene_pointer_down(UiMediaPickerScene*, float x, float y) n
 UiMediaPickerTarget ui_media_picker_scene_pointer_up(UiMediaPickerScene*, float x, float y) noexcept;
 void ui_media_picker_scene_cancel_capture(UiMediaPickerScene*) noexcept;
 bool ui_media_picker_scene_scroll(UiMediaPickerScene*, float delta, bool rail = false) noexcept;
+#if defined(MAICORD_TOUCH_SHELL)
+// How far the expression keyboard's grid has scrolled since it was laid out: the renderer draws what `band` clips
+// that much higher, inside `window`. Zero for every other picker (the media sheet included).
+inline float ui_media_picker_scene_scroll_pose(const UiMediaPickerScene& scene) noexcept {
+    const bool posed = scene.sheet && scene.variant != UiMediaPickerVariant::inline_results &&
+                       scene.variant != UiMediaPickerVariant::gallery;
+    return posed ? scene.scroll_dips - scene.projected_dips : 0.f;
+}
+// Whether the expression keyboard's grid shows `rectangle` (a cell as laid out in its band) in its window at the scroll
+// pose, or within a row of it: only those load and animate their art, not the whole band. Every other picker shows
+// each projected cell.
+inline bool ui_media_picker_scene_grid_shows(const UiMediaPickerScene& scene, const UiRect& rectangle) noexcept {
+    if (!scene.sheet || scene.variant == UiMediaPickerVariant::inline_results ||
+        scene.variant == UiMediaPickerVariant::gallery)
+        return true;
+    const float pose = ui_media_picker_scene_scroll_pose(scene), margin = scene.cell_pitch;
+    return rectangle.bottom - pose > scene.window.top - margin && rectangle.top - pose < scene.window.bottom + margin;
+}
+// The text style the grid draws its Unicode emoji in: a fling decodes the glyphs it lands on at that size.
+u32 ui_media_picker_scene_grid_emoji_style(const UiMediaPickerScene& scene) noexcept;
+#endif
+// The source indices of the grid items in the rows that show when the grid is scrolled `scroll` DIPs (clamped to the
+// content), and in the row past each edge of the window, in grid order; at most `capacity`. A fling knows where it
+// lands when it starts: these are the rows to load first (the touch shell's).
+u32 ui_media_picker_scene_items_at(const UiMediaPickerScene& scene, float scroll, u32* items, u32 capacity) noexcept;
 UiScrollbarGeometry ui_media_picker_scene_scrollbar(const UiMediaPickerScene&, bool rail = false) noexcept;
 bool ui_media_picker_scene_scroll_section(UiMediaPickerScene*, u64 section_id) noexcept;
 bool ui_media_picker_scene_select(UiMediaPickerScene*, u32 source_index) noexcept;

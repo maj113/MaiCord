@@ -20,12 +20,9 @@ constexpr bool background_animation_allowed(const BackgroundTheme& background, b
 constexpr BackgroundAnimationSample background_animation_sample(u64 next_frame_ms, float phase_seconds,
                                                                 bool running, u64 now_ms, bool allowed,
                                                                 u64 interval_ms = kBackgroundAnimationIntervalMs) noexcept {
-    if (!allowed)
-        return {0, phase_seconds, false};
-    if (!running || !next_frame_ms)
-        return {now_ms + interval_ms, phase_seconds, true};
-    if (now_ms < next_frame_ms)
-        return {next_frame_ms, phase_seconds, true};
+    if (!allowed) return {0, phase_seconds, false};
+    if (!running || !next_frame_ms) return {now_ms + interval_ms, phase_seconds, true};
+    if (now_ms < next_frame_ms) return {next_frame_ms, phase_seconds, true};
     const u64 previous = next_frame_ms >= interval_ms ? next_frame_ms - interval_ms : 0;
     const u64 elapsed = now_ms > previous ? minimum(now_ms - previous, interval_ms * 2) : 0;
     return {now_ms + interval_ms, phase_seconds + static_cast<float>(elapsed) * .001f, true};

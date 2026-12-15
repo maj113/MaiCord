@@ -4,11 +4,9 @@
 
 namespace maicord {
 inline bool ui_background_direction(u16 degrees, float* x, float* y) noexcept {
-    if (degrees > 360)
-        return false;
+    if (degrees > 360) return false;
     float angle = degrees * (3.14159265358979323846f / 180.f);
-    if (angle > 3.14159265358979323846f)
-        angle -= 6.28318530717958647692f;
+    if (angle > 3.14159265358979323846f) angle -= 6.28318530717958647692f;
     float sign = 1;
     if (angle > 1.57079632679489661923f) {
         angle = 3.14159265358979323846f - angle;
@@ -30,20 +28,9 @@ inline float ui_background_luminance(Color color) noexcept {
     return .2126f * color.red * color.red + .7152f * color.green * color.green +
            .0722f * color.blue * color.blue;
 }
-enum class UiBackgroundTier : u8 {
-    chat,
-    lowest,
-    lower,
-    low,
-    high,
-    higher,
-    highest,
-    app_frame = higher
-};
+enum class UiBackgroundTier : u8 { chat, lowest, lower, low, high, higher, highest, app_frame = higher };
 // Every background is a valid gradient or has no colours (client_theme_projection, client_theme_document_valid).
-inline bool ui_background_active(const Theme& theme) noexcept {
-    return theme.background.color_count != 0;
-}
+inline bool ui_background_active(const Theme& theme) noexcept { return theme.background.color_count != 0; }
 // Tier opacities keep raw stop saturation. Intensity varies the
 // black/white canvas layer instead of rescaling the color stops. Only for a
 // theme whose background is active (ui_background_active): every caller has
@@ -61,27 +48,21 @@ inline float ui_background_tier_opacity(const Theme& theme, UiBackgroundTier tie
     return row[2] * (row[0] + row[1] * multiplier);
 }
 inline bool ui_background_palette(const Theme& theme, Color* colors) noexcept {
-    if (!ui_background_active(theme))
-        return false;
-    for (u32 i = 0; i < theme.background.color_count; ++i) {
+    if (!ui_background_active(theme)) return false;
+    for (u32 i = 0; i < theme.background.color_count; ++i)
         colors[i] = color_from_rgb24(theme.background.colors[i]);
-    }
-    for (u32 i = theme.background.color_count; i < 5; ++i)
-        reset_value(&colors[i]);
+    for (u32 i = theme.background.color_count; i < 5; ++i) reset_value(&colors[i]);
     return true;
 }
 inline Color ui_background_canvas_color(const Theme& theme, Color plate) noexcept {
-    if (!ui_background_active(theme))
-        return plate;
+    if (!ui_background_active(theme)) return plate;
     const float mode = theme.appearance == ThemeAppearance::light ? 1.f : 0.f;
     return {mode, mode, mode, plate.alpha * ui_background_tier_opacity(theme, UiBackgroundTier::chat)};
 }
 inline Color ui_background_surface_color(const Theme& theme, const Color& color, float opacity) noexcept {
     Color result = color;
-    if (!ui_background_active(theme))
-        return result;
-    if (!(opacity >= 0))
-        opacity = 0;
+    if (!ui_background_active(theme)) return result;
+    if (!(opacity >= 0)) opacity = 0;
     result.alpha *= minimum(opacity, 1.f);
     return result;
 }
@@ -91,8 +72,7 @@ inline Color ui_background_surface_color(const Theme& theme, const Color& color,
 // black or tinted toward white, so it reads as the theme rather than gray.
 inline Color ui_background_hover_color(const Theme& theme, const Color& color, float opacity = .20f) noexcept {
     Color result = color;
-    if (!ui_background_active(theme))
-        return result;
+    if (!ui_background_active(theme)) return result;
     const Color hue = theme.tokens.state.tint;
     const auto tone = [](const Color& c) noexcept { return .2126f * c.red + .7152f * c.green + .0722f * c.blue; };
     const float want = tone(color), have = tone(hue);
@@ -116,7 +96,5 @@ inline Color ui_background_line_color(const Theme& theme) noexcept {
 inline Color ui_separator_color(const Theme& theme) noexcept {
     return ui_background_active(theme) ? ui_background_line_color(theme) : theme.tokens.border.subtle;
 }
-inline Color ui_background_muted_text_color(const Theme& theme) noexcept {
-    return theme.text_secondary;
-}
+inline Color ui_background_muted_text_color(const Theme& theme) noexcept { return theme.text_secondary; }
 } // namespace maicord

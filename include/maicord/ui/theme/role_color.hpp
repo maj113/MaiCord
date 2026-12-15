@@ -7,9 +7,7 @@ namespace maicord {
 // Role colours are server data and show exactly in every theme (no contrast or
 // gradient-canvas remapping); only enhanced role styles add their gradient,
 // which light themes dim to 85% brightness.
-inline Color ui_role_color(u32 rgb) noexcept {
-    return color_from_rgb24(rgb);
-}
+inline Color ui_role_color(u32 rgb) noexcept { return color_from_rgb24(rgb); }
 
 // Text effect kind for enhanced role styles: a left-to-right linear gradient of
 // primary, secondary, primary (primary, secondary, tertiary, primary for the
@@ -23,8 +21,7 @@ inline constexpr u8 kUiTextEffectRoleGradient = 9;
 // The official client paints the gradient only for a role with primary and secondary colours in a server that has
 // ENHANCED_ROLE_COLORS; a role keeps its colours after the server loses the feature and then shows the primary one.
 inline bool ui_role_gradient(const ChatStateStore& state, const RoleRecord& role) noexcept {
-    if (role.color == 0 || !role_color_present(role.secondary_color))
-        return false;
+    if (role.color == 0 || !role_color_present(role.secondary_color)) return false;
     const auto* guild = chat_state_store_find_guild(state, role.guild_id);
     return guild && guild->enhanced_role_colors;
 }
@@ -32,8 +29,7 @@ inline bool ui_role_gradient(const ChatStateStore& state, const RoleRecord& role
 inline UiTextEffect ui_role_gradient_effect(const Theme& theme, const ChatStateStore& state, const RoleRecord& role,
                                             bool animate = false, u64 started_ms = 0) noexcept {
     UiTextEffect effect{};
-    if (!ui_role_gradient(state, role))
-        return effect;
+    if (!ui_role_gradient(state, role)) return effect;
     const u32 colors[]{role.color, role.secondary_color, role.tertiary_color};
     const u8 count = role_color_present(role.tertiary_color) ? 3 : 2;
     const bool light = theme.appearance == ThemeAppearance::light;

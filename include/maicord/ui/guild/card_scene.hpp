@@ -3,6 +3,9 @@
 #include "maicord/ui/widgets/hover_card.hpp"
 #include "maicord/ui/core/paint.hpp"
 #include "maicord/ui/text/presentation.hpp"
+#if defined(MAICORD_TOUCH_SHELL)
+#include "maicord/ui/guild/sheet_scene.hpp"
+#endif
 
 namespace maicord {
 struct UiTextMeasureCache;
@@ -35,12 +38,15 @@ enum class UiGuildCardPhase : u8 {
     private_profile, // 50001: "Private Server".
     failed,          // Anything else: "Unable to load server profile" (click retries).
 };
-// The card's single full-width button.
 enum class UiGuildCardAction : u8 {
     none,
     go_to_server, // Already a member.
     join,         // Discoverable server, or a known invite.
     joining,      // Join sent; disabled until the server arrives.
+#if defined(MAICORD_TOUCH_SHELL)
+    adopt,    // A member who does not wear the server's tag (the phone's tag sheet): "Adopt Tag".
+    adopting, // Adoption sent; disabled until the account's primary guild changes.
+#endif
 };
 enum class UiGuildCardControl : u8 { none, action, retry };
 // The badge between the server's name and its tag chip, as in the official
@@ -54,6 +60,11 @@ struct UiGuildCardServer {
     u32 boosts;         // premium_subscription_count
 };
 UiGuildCardBadge ui_guild_card_badge(const UiGuildCardServer&) noexcept;
+// The one server badge painter (the card, the server header, and on a phone the server and tag sheets): the badge in
+// `badge`, scaled from the card's 18 DIPs to its width. premium_tier and whether the server has boosts pick its colours;
+// alpha fades it.
+bool ui_guild_badge_paint(PaintStream* paint, const UiRect& badge, UiGuildCardBadge kind, u8 boost_tier, bool boosted,
+                          const Theme& theme, float alpha) noexcept;
 struct UiGuildCardContent {
     u64 guild_id; // Its snowflake dates "Est. Mon YYYY".
     UiGuildCardPhase phase;
@@ -84,6 +95,19 @@ struct UiGuildCardContent {
     MediaAssetKey trait_emoji_media[kUiGuildCardTraits];
     // A preview pinned with its top-left corner at the anchor's (the Server Profile settings aside): no entrance.
     bool pinned;
+#if defined(MAICORD_TOUCH_SHELL)
+    // The server sheet (sheet_scene.hpp) instead of the popout: laid out at the bottom of the viewport with no
+    // entrance; the sheet's presentation slides it. Null for the popout.
+    const UiGuildSheetContent* sheet;
+    // The server tag sheet (capture 25): the card's fields as the content of a bottom sheet (UiGuildTagSheet), as wide
+    // as the viewport up to the sheet's widest and scrolling when the sheet is not high enough, with no entrance (the
+    // sheet's presentation slides it). False for the popout.
+    bool tag_sheet;
+    // The adopt sheet (sheet_scene.hpp, UiGuildAdopt) for the account named `self_name`: `icon` is its avatar, `badge`
+    // and `tag` the server's tag, `action` adopt or adopting.
+    bool adopt;
+    Utf8View self_name;
+#endif
 };
 struct UiGuildCardScene : UiHoverCard {
     // Panel-relative geometry, offset by the entrance in paint and text.
@@ -123,6 +147,11 @@ struct UiGuildCardScene : UiHoverCard {
     u8 boost_tier;
     bool boosted;
     bool has_banner_color;
+#if defined(MAICORD_TOUCH_SHELL)
+    UiGuildSheet sheet;
+    UiGuildTagSheet tag_sheet;
+    UiGuildAdopt adopt;
+#endif
 };
 
 // Shows (or re-projects) the card for identity (the guild) beside anchor
@@ -132,6 +161,22 @@ bool ui_guild_card_show(UiGuildCardScene*, u64 identity, const UiGuildCardConten
 bool ui_guild_card_tick(UiGuildCardScene*, u64 now_ms, bool reduced_motion) noexcept;
 u64 ui_guild_card_next_wake(const UiGuildCardScene&, bool reduced_motion) noexcept;
 UiGuildCardControl ui_guild_card_hit(const UiGuildCardScene&, float x, float y) noexcept;
+#if defined(MAICORD_TOUCH_SHELL)
+// The server sheet: what lies under a DIP point (a tile or a row in sight). The sheet's content (the server sheet's or
+// the tag sheet's) scrolled to `offset` DIPs (clamped to the content; true when it moved). The content in sight is the
+// card's settled rectangle.
+UiGuildSheetTarget ui_guild_card_sheet_hit(const UiGuildCardScene&, float x, float y) noexcept;
+// The tile under a DIP point with its label, as one column (its press feedback); empty off the tiles.
+UiRect ui_guild_card_sheet_tile(const UiGuildCardScene&, float x, float y) noexcept;
+bool ui_guild_card_sheet_scroll(UiGuildCardScene*, float offset) noexcept;
+// The scrolling sheet's range (the server sheet's or the tag sheet's): DIPs scrolled and the content's height; false
+// when the card is neither.
+bool ui_guild_card_sheet_range(const UiGuildCardScene&, float* scroll, float* content) noexcept;
+// The place the scrolling sheet's content shows in, which every quad, glyph and picture of it is clipped to: the
+// settled rectangle with the icon's 10 DIPs (the server sheet) or the handle's band (the tag sheet) over it. The
+// stretch overscroll poses what a list clips, so the list it stretches is this place, not the settled rectangle.
+UiRect ui_guild_card_sheet_view(const UiGuildCardScene&) noexcept;
+#endif
 // The tooltip of what lies under the pointer, as the official card offers them: the server badge (a card: its kind,
 // then who can join and its boost level; below it), "+ N more" (the folded traits as chips; above it), a game icon
 // (its name; below) and "+N" (the other games beside their pictures; below).
@@ -156,14 +201,19 @@ bool ui_guild_card_set_hover(UiGuildCardScene*, float x, float y) noexcept;
 bool ui_guild_card_spinner_visible(const UiGuildCardScene&) noexcept;
 // Media the host draws: 0 the icon, 1 the tag badge, 2 the banner picture,
 // kUiGuildCardGameMedia + i the shown game icons, then the dimmed icon under
-// "+N" and kUiGuildCardTraitEmojiMedia + i the traits' custom emoji. The banner
-// covers its rectangle (cover = true, centred), masked to the card's rounded
+// "+N", kUiGuildCardTraitEmojiMedia + i the traits' custom emoji and, on a touch screen, kUiGuildCardSheetEmojiMedia +
+// i the server sheet's emoji. The banner covers its rectangle (cover = true, centred), masked to the card's rounded
 // top corners (mask, mask_radius).
 inline constexpr u32 kUiGuildCardBannerMedia = 2;
 inline constexpr u32 kUiGuildCardGameMedia = 3;
 inline constexpr u32 kUiGuildCardGamesMoreMedia = kUiGuildCardGameMedia + kUiGuildCardGames;
 inline constexpr u32 kUiGuildCardTraitEmojiMedia = kUiGuildCardGamesMoreMedia + 1;
-inline constexpr u32 kUiGuildCardMediaCount = kUiGuildCardTraitEmojiMedia + kUiGuildCardTraits;
+inline constexpr u32 kUiGuildCardSheetEmojiMedia = kUiGuildCardTraitEmojiMedia + kUiGuildCardTraits;
+#if defined(MAICORD_TOUCH_SHELL)
+inline constexpr u32 kUiGuildCardMediaCount = kUiGuildCardSheetEmojiMedia + kUiGuildSheetEmoji;
+#else
+inline constexpr u32 kUiGuildCardMediaCount = kUiGuildCardSheetEmojiMedia;
+#endif
 struct UiGuildCardMedia {
     MediaAssetKey key;
     UiRect rectangle, clip;

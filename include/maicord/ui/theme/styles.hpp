@@ -50,12 +50,7 @@ enum class UiThemeToken : u8 {
 #include "maicord/ui/theme/tokens.inc"
     count
 };
-enum class UiThemeTokenSourceKind : u8 {
-    inherit,
-    literal,
-    core,
-    token
-};
+enum class UiThemeTokenSourceKind : u8 { inherit, literal, core, token };
 // A token value: a literal colour, or a core/semantic reference whose alpha
 // is multiplied by alpha. inherit selects the table default for the appearance.
 struct UiThemeTokenSource {
@@ -77,18 +72,11 @@ static_assert(sizeof(UiThemeTokenDescriptor) == 6);
 inline constexpr u32 kUiThemeTokenMaximumDepth = 8;
 ConstSlice<UiThemeTokenDescriptor> ui_theme_token_descriptors() noexcept;
 const Color* ui_theme_token_get(const Theme&, UiThemeToken) noexcept;
-enum class UiThemeTokenError : u8 {
-    none,
-    invalid_input,
-    cycle,
-    depth
-};
+enum class UiThemeTokenError : u8 { none, invalid_input, cycle, depth };
 struct UiThemeTokenResult {
     UiThemeTokenError error{};
     UiThemeToken token{UiThemeToken::count};
-    bool ok() const noexcept {
-        return error == UiThemeTokenError::none;
-    }
+    bool ok() const noexcept { return error == UiThemeTokenError::none; }
 };
 // Apply-time only: resolves every token over the theme's core palette from
 // overrides (UiThemeToken::count entries, or null for table defaults).
@@ -305,7 +293,6 @@ struct UiThemeSettings {
         slider_width{220}, value_width{48}, status_icon{48}, card_gap{16};
     u16 switch_ms{300}, switch_reduced_ms{200}, modal_enter_ms{320}, flash_ms{2000}, flash_fade_ms{200};
 };
-// One shared copy of each default bank, for consumers that fall back to it.
 inline constexpr UiThemeMetrics kUiThemeMetricsDefault{};
 inline constexpr UiThemeSettings kUiThemeSettingsDefault{};
 struct UiResolvedThemeStyles {
@@ -316,19 +303,22 @@ struct UiResolvedThemeStyles {
     UiThemeIcons icons{};
     UiThemeSettings settings{};
 };
-enum class UiThemeStylesError : u8 {
-    none,
-    invalid_input
-};
+// Records `styles` and their geometry revision (0 until they are ready) in the two fields of a scene. False when
+// the scene already holds both.
+inline bool ui_theme_styles_bind(const UiResolvedThemeStyles** bound, u32* bound_revision,
+                                 const UiResolvedThemeStyles* styles) noexcept {
+    const u32 revision = styles && styles->ready ? styles->geometry_revision : 0;
+    if (*bound == styles && *bound_revision == revision) return false;
+    *bound = styles;
+    *bound_revision = revision;
+    return true;
+}
+enum class UiThemeStylesError : u8 { none, invalid_input };
 struct UiThemeStylesResult {
     UiThemeStylesError error{};
     u32 changes{};
-    bool ok() const noexcept {
-        return error == UiThemeStylesError::none;
-    }
-    bool changed() const noexcept {
-        return changes != 0;
-    }
+    bool ok() const noexcept { return error == UiThemeStylesError::none; }
+    bool changed() const noexcept { return changes != 0; }
 };
 // Apply-time only, allocation-free and transactional. Invalid input preserves
 // all bytes and revisions. Identical input performs no publication/invalidation.

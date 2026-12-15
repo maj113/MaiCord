@@ -5,7 +5,7 @@ namespace maicord {
 namespace {
 
 void append_storage_bytes(usize* cursor, usize bytes, usize alignment) noexcept {
-    *cursor = ((*cursor + alignment - 1) & ~(alignment - 1)) + bytes;
+    *cursor = align_up(*cursor, alignment) + bytes;
 }
 
 } // namespace
@@ -13,14 +13,11 @@ void append_storage_bytes(usize* cursor, usize bytes, usize alignment) noexcept 
 bool ui_widget_storage_initialize(UiWidgetStorageOwner* storage, u32 reserved_capacity,
                                   u32 initial_capacity) noexcept {
     if (reserved_capacity == 0 || initial_capacity == 0 ||
-        initial_capacity > reserved_capacity || reserved_capacity > kInvalidUiWidgetSlot) {
+        initial_capacity > reserved_capacity || reserved_capacity > kInvalidUiWidgetSlot)
         return false;
-    }
     reset_value<UiWidgetStorageOwner>(storage);
-    if (!stable_storage_initialize(&storage->widgets, reserved_capacity, 0, sizeof(UiWidget),
-                                   alignof(UiWidget)) ||
-        !stable_storage_initialize(&storage->layout_nodes, reserved_capacity, 0, sizeof(UiLayoutNode),
-                                   alignof(UiLayoutNode))) {
+    if (!stable_storage_initialize(&storage->widgets, reserved_capacity, 0, sizeof(UiWidget)) ||
+        !stable_storage_initialize(&storage->layout_nodes, reserved_capacity, 0, sizeof(UiLayoutNode))) {
         ui_widget_storage_release(storage);
         return false;
     }
@@ -34,12 +31,9 @@ bool ui_widget_storage_initialize(UiWidgetStorageOwner* storage, u32 reserved_ca
 
 bool ui_widget_storage_reserve(UiWidgetStorageOwner* storage, u32 required_capacity) noexcept {
     if (!storage || !storage->widgets.arena.base || !storage->layout_nodes.arena.base ||
-        required_capacity == 0 || required_capacity > storage->reserved_capacity) {
+        required_capacity == 0 || required_capacity > storage->reserved_capacity)
         return false;
-    }
-    if (required_capacity <= storage->capacity) {
-        return true;
-    }
+    if (required_capacity <= storage->capacity) return true;
     const ArenaMark widget_mark = arena_mark(&storage->widgets.arena);
     const ArenaMark layout_mark = arena_mark(&storage->layout_nodes.arena);
     if (!stable_storage_reserve(&storage->widgets, required_capacity) ||
@@ -55,21 +49,15 @@ bool ui_widget_storage_reserve(UiWidgetStorageOwner* storage, u32 required_capac
 }
 
 void ui_widget_storage_release(UiWidgetStorageOwner* storage) noexcept {
-    if (!storage) {
-        return;
-    }
     stable_storage_release(&storage->widgets);
     stable_storage_release(&storage->layout_nodes);
     reset_value<UiWidgetStorageOwner>(storage);
 }
 
 bool ui_virtual_row_storage_initialize(UiVirtualRowStorageOwner* storage, u32 reserved_capacity,
-                                       u32 initial_capacity, u32 row_bytes, u32 row_alignment) noexcept {
-    if (storage->rows.arena.base || initial_capacity == 0) {
-        return false;
-    }
-    return stable_storage_initialize(&storage->rows, reserved_capacity, initial_capacity, row_bytes,
-                                     row_alignment);
+                                       u32 initial_capacity, u32 row_bytes) noexcept {
+    if (storage->rows.arena.base || initial_capacity == 0) return false;
+    return stable_storage_initialize(&storage->rows, reserved_capacity, initial_capacity, row_bytes);
 }
 
 bool ui_virtual_row_storage_grow(UiVirtualRowStorageOwner* storage, u32 required_capacity) noexcept {
@@ -83,20 +71,14 @@ void ui_virtual_row_storage_release(UiVirtualRowStorageOwner* storage) noexcept 
 
 bool ui_fixed_widget_storage_initialize(UiFixedWidgetStorageOwner* storage, u32 capacity, u32 sidecar_bytes,
                                         u32 sidecar_alignment) noexcept {
-    if (!storage || storage->arena.base || capacity == 0) {
-        return false;
-    }
+    if (!storage || storage->arena.base || capacity == 0) return false;
     usize reserve_bytes = 0;
     append_storage_bytes(&reserve_bytes, static_cast<usize>(capacity) * sizeof(UiWidget), alignof(UiWidget));
     append_storage_bytes(&reserve_bytes, static_cast<usize>(capacity) * sizeof(UiLayoutNode),
                          alignof(UiLayoutNode));
-    if (sidecar_bytes != 0) {
-        append_storage_bytes(&reserve_bytes, sidecar_bytes, sidecar_alignment);
-    }
+    if (sidecar_bytes != 0) append_storage_bytes(&reserve_bytes, sidecar_bytes, sidecar_alignment);
     reset_value<UiFixedWidgetStorageOwner>(storage);
-    if (!arena_initialize(&storage->arena, reserve_bytes, 0, 4 * 1024, ArenaTag::ui)) {
-        return false;
-    }
+    if (!arena_initialize(&storage->arena, reserve_bytes, 0, 4 * 1024, ArenaTag::ui)) return false;
     UiWidget* widgets = arena_allocate_zero<UiWidget>(&storage->arena, capacity);
     UiLayoutNode* layout_nodes = arena_allocate_zero<UiLayoutNode>(&storage->arena, capacity);
     void* sidecar = sidecar_bytes != 0
@@ -114,9 +96,6 @@ bool ui_fixed_widget_storage_initialize(UiFixedWidgetStorageOwner* storage, u32 
 }
 
 void ui_fixed_widget_storage_release(UiFixedWidgetStorageOwner* storage) noexcept {
-    if (!storage) {
-        return;
-    }
     arena_release(&storage->arena);
     reset_value<UiFixedWidgetStorageOwner>(storage);
 }

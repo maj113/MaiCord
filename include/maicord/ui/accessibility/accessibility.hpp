@@ -81,12 +81,15 @@ enum UiAccessActions : u16 {
     ui_access_action_focus = 1u << 7,
     // Text pattern over the value with selection_anchor/selection_caret.
     ui_access_action_text = 1u << 8,
-    // ScrollItem: the host can bring the item into view.
     ui_access_action_scroll_item = 1u << 9,
     // Grid container (grid_row/grid_column hold the row and column counts).
     ui_access_action_grid = 1u << 10,
     // Grid cell (grid_row/grid_column hold its zero-based position).
     ui_access_action_grid_item = 1u << 11,
+    // A message's named actions, as Discord's app offers them: Reply, View Profile (its author's) and Add Reaction
+    // (UiAccessAction reply, view_profile, add_reaction). AT-SPI (named actions) and Android (custom actions) show them;
+    // UI Automation has no pattern for them, so Windows never sets the bit.
+    ui_access_action_message = 1u << 12,
 };
 
 enum class UiAccessAction : u8 {
@@ -104,6 +107,10 @@ enum class UiAccessAction : u8 {
     scroll_into_view,
     // Text selection: number carries ui_access_text_selection_pack(anchor, caret).
     select_text,
+    // A message's named actions (ui_access_action_message).
+    reply,
+    view_profile,
+    add_reaction,
 };
 
 // Byte offsets into a node value, packed into an action number.
@@ -117,13 +124,7 @@ constexpr void ui_access_text_selection_unpack(double number, u32* anchor, u32* 
 }
 
 // Scroll actions carry their amount as the request number.
-enum class UiAccessScroll : u8 {
-    none,
-    small_decrement,
-    small_increment,
-    large_decrement,
-    large_increment,
-};
+enum class UiAccessScroll : u8 { none, small_decrement, small_increment, large_decrement, large_increment };
 
 struct UiAccessRange {
     float value, minimum, maximum, step;
@@ -297,16 +298,13 @@ Utf8View ui_access_help(const UiAccessTree& tree, u32 node) noexcept;
 Utf8View ui_access_automation_id(const UiAccessTree& tree, u32 node) noexcept;
 // Nearest ancestor (exclusive) with one of the roles in the mask (1 << role).
 u32 ui_access_ancestor(const UiAccessTree& tree, u32 node, u32 role_mask) noexcept;
-constexpr u32 ui_access_role_bit(UiAccessRole role) noexcept {
-    return 1u << static_cast<u32>(role);
-}
+constexpr u32 ui_access_role_bit(UiAccessRole role) noexcept { return 1u << static_cast<u32>(role); }
 
 // "CreateDirectMessage" -> "Create direct message". Returns bytes written.
 u32 ui_access_humanize(Utf8View debug_name, Slice<char> output) noexcept;
 u16 ui_access_default_actions(UiAccessRole role) noexcept;
 u64 ui_access_key(u8 surface, u64 identity) noexcept;
 
-// Event decisions between consecutive snapshots.
 enum class UiAccessProperty : u8 {
     name,
     toggle,
@@ -377,15 +375,7 @@ bool ui_access_message_should_announce(UiAccessMessageCursor* cursor, u64 channe
 // and CRLF together; words are a run of word or punctuation characters plus the
 // spaces that follow; lines and paragraphs end after a line feed; format, page
 // and document are the whole text.
-enum class UiAccessTextUnit : u8 {
-    character,
-    format,
-    word,
-    line,
-    paragraph,
-    page,
-    document,
-};
+enum class UiAccessTextUnit : u8 { character, format, word, line, paragraph, page, document };
 
 // Clamps offset onto the nearest boundary at or before it.
 u32 ui_access_text_align(const Utf8View& text, u32 offset) noexcept;
@@ -415,7 +405,6 @@ struct UiAccessAnnouncer {
     u64 times[kUiAccessAnnounceHistory];
     u64 polite_times[kUiAccessAnnouncePoliteBurst];
     u32 next, polite_next;
-    u32 dropped;
 };
 // Rate limiting decision; records admitted announcements.
 bool ui_access_announce_admit(UiAccessAnnouncer* announcer, Utf8View text, UiAccessPoliteness politeness,
@@ -454,10 +443,8 @@ struct UiAccessNameBuilder {
         // Locals: the stores into data may alias the source, which would force reloads in the loop.
         const u32 room = static_cast<u32>(sizeof(data)) - bytes;
         u32 length = total < room ? total : room;
-        while (length && length < total && (static_cast<u8>(source[length]) & 0xC0u) == 0x80u)
-            --length;
-        for (u32 index = 0; index < length; ++index)
-            data[bytes + index] = source[index];
+        while (length && length < total && (static_cast<u8>(source[length]) & 0xC0u) == 0x80u) --length;
+        for (u32 index = 0; index < length; ++index) data[bytes + index] = source[index];
         bytes += length;
         return *this;
     }
@@ -470,10 +457,8 @@ struct UiAccessNameBuilder {
     }
     // Adds separator before text when both the name so far and text are non-empty.
     __declspec(noinline) UiAccessNameBuilder& part(const Utf8View& text, const Utf8View& separator = {", ", 2}) noexcept {
-        if (!text.bytes)
-            return *this;
-        if (bytes)
-            add(separator);
+        if (!text.bytes) return *this;
+        if (bytes) add(separator);
         return add(text);
     }
     __declspec(noinline) UiAccessNameBuilder& number(u64 value) noexcept {
@@ -483,13 +468,10 @@ struct UiAccessNameBuilder {
             digits[count++] = static_cast<char>('0' + value % 10);
             value /= 10;
         } while (value);
-        while (count && bytes < sizeof(data))
-            data[bytes++] = digits[--count];
+        while (count && bytes < sizeof(data)) data[bytes++] = digits[--count];
         return *this;
     }
-    Utf8View view() const noexcept {
-        return {data, bytes};
-    }
+    Utf8View view() const noexcept { return {data, bytes}; }
 };
 
 } // namespace maicord

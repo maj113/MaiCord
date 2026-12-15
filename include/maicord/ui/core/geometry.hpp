@@ -54,9 +54,7 @@ constexpr bool ui_insets_valid(const UiInsets& insets) noexcept {
            ui_extent_valid(insets.bottom);
 }
 
-constexpr float ui_rect_width(const UiRect& rectangle) noexcept {
-    return rectangle.right - rectangle.left;
-}
+constexpr float ui_rect_width(const UiRect& rectangle) noexcept { return rectangle.right - rectangle.left; }
 
 constexpr float ui_rect_height(const UiRect& rectangle) noexcept {
     return rectangle.bottom - rectangle.top;
@@ -80,6 +78,29 @@ constexpr bool ui_rect_valid_or_empty(const UiRect& rectangle) noexcept {
 
 constexpr bool ui_rect_valid(const UiRect& rectangle) noexcept {
     return ui_rect_valid_or_empty(rectangle) & ui_rect_has_area(rectangle);
+}
+
+// Every edge in range and the area positive; unlike ui_rect_valid it does not bound the extents.
+constexpr bool ui_rect_usable(const UiRect& rectangle) noexcept {
+    return ui_coordinate_valid(rectangle.left) & ui_coordinate_valid(rectangle.top) &
+           ui_coordinate_valid(rectangle.right) & ui_coordinate_valid(rectangle.bottom) & ui_rect_has_area(rectangle);
+}
+
+// The nearest device pixel of a DIP coordinate at a positive, valid pixel_scale (dpi / 96).
+constexpr float ui_snap_to_pixel(float dip, float pixel_scale) noexcept {
+    const float pixels = dip * pixel_scale;
+    return static_cast<float>(static_cast<i64>(pixels + (pixels < 0 ? -.5f : .5f))) / pixel_scale;
+}
+
+// The point is in range and inside `rectangle`.
+constexpr bool ui_rect_hit(const UiRect& rectangle, UiPoint point) noexcept {
+    return ui_coordinate_valid(point.x) & ui_coordinate_valid(point.y) & ui_rect_contains(rectangle, point.x, point.y);
+}
+
+// `inner` lies within `outer` (an empty or inverted rectangle included, as the edges compare).
+constexpr bool ui_rect_covers(const UiRect& outer, const UiRect& inner) noexcept {
+    return (inner.left >= outer.left) & (inner.top >= outer.top) & (inner.right <= outer.right) &
+           (inner.bottom <= outer.bottom);
 }
 
 constexpr bool ui_rect_equal(const UiRect& left, const UiRect& right) noexcept {
@@ -112,5 +133,15 @@ UiRect ui_rect_overlap(const UiRect& a, const UiRect& b) noexcept;
 // Every edge moved inward by amount (outward when negative); unclamped.
 UiRect ui_rect_shrink(const UiRect& rectangle, float amount) noexcept;
 UiRect ui_rect_lerp(const UiRect& from, const UiRect& to, float t) noexcept;
+// A square of side `extent` centred on the rectangle's centre.
+inline UiRect ui_rect_centered(const UiRect& r, float extent) noexcept {
+    const float x = (r.left + r.right) * .5f, y = (r.top + r.bottom) * .5f;
+    return {x - extent * .5f, y - extent * .5f, x + extent * .5f, y + extent * .5f};
+}
+inline UiRect ui_rect_centered_square(const UiRect& r) noexcept {
+    const float extent = minimum(ui_rect_width(r), ui_rect_height(r));
+    const float x = (r.left + r.right - extent) * .5f, y = (r.top + r.bottom - extent) * .5f;
+    return {x, y, x + extent, y + extent};
+}
 
 } // namespace maicord

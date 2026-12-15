@@ -25,15 +25,13 @@ float ui_tristate_radius(const UiSettingsLayoutTokens& tokens) noexcept {
 }
 
 UiRect ui_tristate_option(const UiSettingsLayoutTokens& tokens, const UiRect& group, u32 index) noexcept {
-    if (index >= kUiTristateCount)
-        return {};
+    if (index >= kUiTristateCount) return {};
     const float width = tokens.metric.tristate_segment, left = group.left + index * width;
     return {left, group.top, left + width, group.bottom};
 }
 
 u32 ui_tristate_hit(const UiSettingsLayoutTokens& tokens, const UiRect& group, float x, float y) noexcept {
-    if (!ui_rect_contains(group, x, y) || !(tokens.metric.tristate_segment > 0))
-        return ~0u;
+    if (!ui_rect_contains(group, x, y) || !(tokens.metric.tristate_segment > 0)) return ~0u;
     const u32 index = static_cast<u32>((x - group.left) / tokens.metric.tristate_segment);
     return index < kUiTristateCount ? index : kUiTristateCount - 1;
 }
@@ -52,10 +50,8 @@ bool ui_tristate_paint(PaintStream* paint, const UiSettingsTokens& tokens, const
         const auto option = ui_tristate_option(tokens, group, i);
         const bool on = i == selected, hover = state.enabled && i == hovered;
         Color fill{};
-        if (on)
-            fill = i == 0 ? c.critical : i == 2 ? positive : c.mod_strong;
-        else if (hover)
-            fill = state.pressed ? c.mod_strong : c.mod_normal;
+        if (on) fill = i == 0 ? c.critical : i == 2 ? positive : c.mod_strong;
+        else if (hover) fill = state.pressed ? c.mod_strong : c.mod_normal;
         if (fill.alpha > 0) {
             // End segments clip the inner shape to their span, keeping its
             // outer corners; the middle one is a plain rectangle.
@@ -70,11 +66,8 @@ bool ui_tristate_paint(PaintStream* paint, const UiSettingsTokens& tokens, const
                             : i == 0 ? c.critical_text
                             : i == 2 ? c.positive
                                      : c.text_subtle;
-        const float size = tokens.metric.segment_size * .5f, cx = (option.left + option.right) * .5f,
-                    cy = (option.top + option.bottom) * .5f;
-        const UiRect icon{cx - size * .5f, cy - size * .5f, cx + size * .5f, cy + size * .5f};
-        if (!ok)
-            break;
+        const UiRect icon = ui_rect_centered(option, tokens.metric.segment_size * .5f);
+        if (!ok) break;
         if (i == 1)
             ok = paint_stream_push_line(paint, {icon.right - 2, icon.top + 2}, {icon.left + 2, icon.bottom - 2}, 2,
                                         ui_settings_color_alpha(glyph, alpha));
@@ -82,8 +75,7 @@ bool ui_tristate_paint(PaintStream* paint, const UiSettingsTokens& tokens, const
             ok = ui_icon_paint(paint, i == 0 ? UiIcon::close : UiIcon::check, icon,
                                ui_settings_color_alpha(glyph, alpha));
     }
-    if (ok && state.focused)
-        ok = ui_settings_focus_paint(paint, tokens, group, radius);
+    if (ok && state.focused) ok = ui_settings_focus_paint(paint, tokens, group, radius);
     return ok;
 }
 

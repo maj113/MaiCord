@@ -12,7 +12,8 @@ enum class UiSettingsControlKind : u8;
 enum UiSettingsSchemaFlag : u16 {
     ui_settings_schema_search_hidden = 1u << 0,
     ui_settings_schema_marks = 1u << 1,
-    ui_settings_schema_dynamic = 1u << 2,
+    // A desktop's row, which a phone never shows: the Android catalog leaves it out (pack_settings_catalog.py).
+    ui_settings_schema_desktop = 1u << 2,
 };
 
 // Text pointers first, then the small fields, so the node packs to one cache
@@ -22,13 +23,11 @@ enum UiSettingsSchemaFlag : u16 {
 namespace ui_settings_schema_detail {
 void field_out_of_range() noexcept; // Deliberately undefined: only a failed range check calls it.
 constexpr u8 narrow_text(u32 bytes) noexcept {
-    if (bytes > 0xff)
-        field_out_of_range();
+    if (bytes > 0xff) field_out_of_range();
     return static_cast<u8>(bytes);
 }
 constexpr u16 narrow_field(u32 value) noexcept {
-    if (value > 0xffff)
-        field_out_of_range();
+    if (value > 0xffff) field_out_of_range();
     return static_cast<u16>(value);
 }
 } // namespace ui_settings_schema_detail

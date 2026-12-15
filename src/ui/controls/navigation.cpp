@@ -1,12 +1,14 @@
 #include "maicord/ui/controls/settings_controls.hpp"
 #include "maicord/ui/controls/settings_tokens.hpp"
 #include "maicord/ui/widgets/icon.hpp"
+#if defined(MAICORD_TOUCH_SHELL)
+#include "maicord/ui/core/scene.hpp"
+#endif
 
 namespace maicord {
 namespace {
 constexpr float kSearchIcon = 16, kSearchInset = 12, kSearchEdge = 8, kClearSize = 24, kHintWidth = 44,
                 kHintHeight = 20, kCloseGlyph = 20;
-// The close buttons' glyph ink and hover plate.
 Color close_color(const UiSettingsTokens& tokens, UiControlState state) noexcept {
     return state.hovered || state.pressed || state.focused ? tokens.color.text_strong : tokens.color.text_subtle;
 }
@@ -19,8 +21,7 @@ bool ui_settings_nav_item_paint(PaintStream* paint, const UiSettingsTokens& toke
                                 bool destructive, UiControlState state) noexcept {
     const auto& c = tokens.color;
     Color fill{};
-    if (destructive)
-        fill = selected || state.hovered || state.pressed ? c.critical_tint : Color{};
+    if (destructive) fill = selected || state.hovered || state.pressed ? c.critical_tint : Color{};
     else
         fill = selected ? c.nav_selected : state.pressed ? c.mod_strong : state.hovered ? c.mod_subtle : Color{};
     const float radius = tokens.metric.nav_item_radius;
@@ -34,10 +35,8 @@ bool ui_settings_nav_item_paint(PaintStream* paint, const UiSettingsTokens& toke
 Color ui_settings_nav_item_text(const UiSettingsTokens& tokens, bool selected, bool destructive,
                                 UiControlState state) noexcept {
     const auto& c = tokens.color;
-    if (!state.enabled)
-        return ui_settings_color_alpha(c.text_subtle, .5f);
-    if (destructive)
-        return c.critical_text;
+    if (!state.enabled) return ui_settings_color_alpha(c.text_subtle, .5f);
+    if (destructive) return c.critical_text;
     return selected || state.hovered ? c.text_strong : c.text_subtle;
 }
 
@@ -70,13 +69,17 @@ bool ui_settings_separator_paint(PaintStream* paint, const UiSettingsTokens& tok
                              tokens.color.separator);
 }
 
+#if defined(MAICORD_TOUCH_SHELL)
+bool ui_settings_search_paint(PaintStream* paint, const UiSettingsTokens& tokens, const UiRect& field, bool has_text,
+                              UiControlState state, bool hint) noexcept {
+#else
 bool ui_settings_search_paint(PaintStream* paint, const UiSettingsTokens& tokens, const UiRect& field, bool has_text,
                               UiControlState state) noexcept {
+#endif
     const auto& c = tokens.color;
     const float radius = tokens.metric.control_radius;
     const Color fill = ui_settings_color_alpha(c.input_background, state.enabled ? 1.f : .5f);
     const float cy = (field.top + field.bottom) * .5f;
-    // The accent outline shows while the field holds the caret; at rest it is the plain input border.
     bool ok = paint_stream_push_rounded_border(paint, field, fill, state.focused ? c.brand : c.input_border, radius,
                                                state.focused ? 2.f : 1.f);
     ok = ok && ui_icon_paint(paint, UiIcon::search,
@@ -84,8 +87,12 @@ bool ui_settings_search_paint(PaintStream* paint, const UiSettingsTokens& tokens
                               cy + kSearchIcon * .5f},
                              c.text_subtle);
     if (ok && !has_text) {
-        ok = paint_stream_push_rounded_border(paint, ui_settings_search_hint_rect(field), c.mod_subtle, c.border_subtle,
-                                              radius * .5f, 1);
+#if defined(MAICORD_TOUCH_SHELL)
+        // An Android build has no keyboard shortcut hint at all.
+        if (!kUiTouchShell && hint)
+#endif
+            ok = paint_stream_push_rounded_border(paint, ui_settings_search_hint_rect(field), c.mod_subtle,
+                                                  c.border_subtle, radius * .5f, 1);
     } else if (ok) {
         const auto clear = ui_settings_search_clear_rect(field);
         if (state.hovered)
@@ -124,12 +131,8 @@ bool ui_settings_close_paint(PaintStream* paint, const UiSettingsTokens& tokens,
                              UiControlState state) noexcept {
     const Color fill = close_fill(tokens, state);
     const float radius = tokens.metric.control_radius;
-    const float cx = (square.left + square.right) * .5f, cy = (square.top + square.bottom) * .5f;
     bool ok = !fill.alpha || paint_stream_push_rounded(paint, square, fill, radius);
-    ok = ok && ui_icon_paint(paint, UiIcon::close,
-                             {cx - kCloseGlyph * .5f, cy - kCloseGlyph * .5f, cx + kCloseGlyph * .5f,
-                              cy + kCloseGlyph * .5f},
-                             close_color(tokens, state));
+    ok = ok && ui_icon_paint(paint, UiIcon::close, ui_rect_centered(square, kCloseGlyph), close_color(tokens, state));
     return ok && (!state.focused || ui_settings_focus_paint(paint, tokens, square, radius));
 }
 
@@ -137,12 +140,10 @@ bool ui_settings_dialog_close_paint(PaintStream* paint, const UiSettingsTokens& 
                                     UiControlState state) noexcept {
     const auto& c = tokens.color;
     const Color fill = close_fill(tokens, state);
-    const float icon = 24, cx = (target.left + target.right) * .5f, cy = (target.top + target.bottom) * .5f;
-    const float half = icon * .5f + 4;
-    const UiRect plate{cx - half, cy - half, cx + half, cy + half};
+    // The 24 glyph on a plate 4 wider on each side.
+    const UiRect plate = ui_rect_centered(target, 32);
     bool ok = !fill.alpha || paint_stream_push_rounded(paint, plate, fill, tokens.metric.nav_item_radius);
-    ok = ok && ui_icon_paint(paint, UiIcon::close, {cx - icon * .5f, cy - icon * .5f, cx + icon * .5f, cy + icon * .5f},
-                             close_color(tokens, state));
+    ok = ok && ui_icon_paint(paint, UiIcon::close, ui_rect_centered(target, 24), close_color(tokens, state));
     if (ok && state.focused)
         ok = paint_stream_push_rounded_border(paint, plate.left - 2, plate.top - 2, plate.right + 2, plate.bottom + 2, {},
                                               c.focus_ring, tokens.metric.nav_item_radius + 2, 2);

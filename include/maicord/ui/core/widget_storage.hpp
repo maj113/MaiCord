@@ -38,7 +38,7 @@ bool ui_widget_storage_reserve(UiWidgetStorageOwner* storage, u32 required_capac
 void ui_widget_storage_release(UiWidgetStorageOwner* storage) noexcept;
 
 bool ui_virtual_row_storage_initialize(UiVirtualRowStorageOwner* storage, u32 reserved_capacity,
-                                       u32 initial_capacity, u32 row_bytes, u32 row_alignment) noexcept;
+                                       u32 initial_capacity, u32 row_bytes) noexcept;
 bool ui_virtual_row_storage_grow(UiVirtualRowStorageOwner* storage, u32 required_capacity) noexcept;
 void ui_virtual_row_storage_release(UiVirtualRowStorageOwner* storage) noexcept;
 

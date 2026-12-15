@@ -1,6 +1,7 @@
 #include "scene_internal.hpp"
 #include "maicord/core/utf.hpp"
 #include "maicord/core/hash.hpp"
+#include "maicord/model/chat/sorted_search.hpp"
 #include "maicord/ui/text/measure_cache.hpp"
 #include "maicord/ui/widgets/kit.hpp"
 #include "maicord/ui/widgets/icon.hpp"
@@ -16,8 +17,6 @@ namespace {
 constexpr u16 interactive = ui_widget_enabled | ui_widget_hit_test | ui_widget_focusable;
 // The page heading: 24/30 in the modal, 20/26 elsewhere; the official scroll-into-view paddings.
 constexpr float kTitleLine = 30, kTitleLineCompact = 26, kRevealPadding = 16, kSidebarRevealPadding = 12;
-// Subtitle: 8 below the title, at most 560 wide. Status cards pad 20 and carry a 4 DIP meter; markdown clips
-// at 180 DIP; footnotes sit 20 DIP under the card.
 constexpr float kSubtitleGap = 8, kSubtitleWidth = 560, kStatusPadding = 20, kMeterHeight = 4, kMarkdownClip = 180,
                 kFootnoteGap = 20, kDisclosureChevron = 16, kDisclosureMinimum = 48,
                 kPlainLine = 20, kNavGroupBelow = 4, kNavGroupAbove = 14, kNavFootRule = 9;
@@ -55,15 +54,13 @@ __forceinline bool grouped_kind(UiSettingsControlKind kind) noexcept {
 // Sectioned pages: the space after a row that ends its section (the divider
 // sits in its middle); none while error rows or a footnote follow, and after the last.
 float section_trailing(const UiSettingsPageContent& content, u32 index) noexcept {
-    if (!content.sectioned)
-        return 0;
+    if (!content.sectioned) return 0;
     const u32 next = index + 1;
     if (next >= content.controls.count || content.controls[next].kind == UiSettingsControlKind::error ||
         content.controls[next].kind == UiSettingsControlKind::footnote)
         return 0;
     // A grid's cells continue the section of the row before them.
-    if (more(content, next, ui_settings_more_cell))
-        return 0;
+    if (more(content, next, ui_settings_more_cell)) return 0;
     return kSectionGap * 2 + 1;
 }
 const UiSettingsControlPresentation* presentation(const UiSettingsPageContent& content, u32 index) noexcept {
@@ -71,8 +68,7 @@ const UiSettingsControlPresentation* presentation(const UiSettingsPageContent& c
 }
 RowLook row_look(const UiSettingsPageContent& content, u32 index) noexcept {
     const auto* p = presentation(content, index);
-    if (!p)
-        return {};
+    if (!p) return {};
     return {p->flags, p->more, p->variant <= UiSettingsVariant::positive ? p->variant : UiSettingsVariant::standard};
 }
 bool marks(const UiSettingsPageContent& content, u32 index) noexcept {
@@ -93,8 +89,7 @@ bool accent(const UiSettingsPageContent& content, u32 index) noexcept {
 // A styled list entry that fits its control: rows and cards on action rows,
 // headers on category rows.
 const UiSettingsListItem* list_item(const UiSettingsPageContent& content, u32 index) noexcept {
-    if (!content.list_items || index >= content.controls.count)
-        return nullptr;
+    if (!content.list_items || index >= content.controls.count) return nullptr;
     const auto& item = content.list_items[index];
     const auto kind = content.controls[index].kind;
     const bool fits = item.style == UiSettingsListStyle::header
@@ -119,13 +114,26 @@ bool chips(const UiSettingsPageContent& content, u32 index) noexcept {
 float button_label_width(UiTextMeasureCache* measure, const Utf8View& label) noexcept {
     return ui_kit_text_width(measure, label, kUiKitTextLabelBold);
 }
+#if defined(MAICORD_TOUCH_SHELL)
+namespace {
+// An avatar row's circle on a touch page: the row's own size in DIPs (its default_choice, as the invite page's 32 of
+// Discord's table rows), else the theme's.
+float row_avatar_size(const UiSettingsMetrics& m, const UiSettingsPageContent& content, u32 index) noexcept {
+    const u16 own = content.presentation ? content.presentation[index].default_choice : kUiSettingsNoDefault;
+    return own && own != kUiSettingsNoDefault && !more(content, index, ui_settings_more_cell) ? own : m.avatar_size;
+}
+} // namespace
+#endif
 // The circle of an avatar row's lead, after the drag handle's slot when the row has one.
 UiRect avatar_rect(const UiSettingsMetrics& m, const UiSettingsPageContent& content, u32 index, const UiRect& lead) noexcept {
     // A grid cell's cover fills its lead.
-    if (more(content, index, ui_settings_more_cell))
-        return lead;
+    if (more(content, index, ui_settings_more_cell)) return lead;
     const float left = lead.left + (has_flag(content, index, ui_settings_presentation_grip) ? m.grip_width + 4 : 0.f);
+#if defined(MAICORD_TOUCH_SHELL)
+    const float size = row_avatar_size(m, content, index), cy = (lead.top + lead.bottom) * .5f;
+#else
     const float size = m.avatar_size, cy = (lead.top + lead.bottom) * .5f;
+#endif
     return {left, cy - size * .5f, left + size, cy + size * .5f};
 }
 // A status row whose button fills with the meter level (a download's progress) instead of the meter drawing a bar.
@@ -156,12 +164,10 @@ u32 status_meta_flow(UiTextMeasureCache* measure, const Utf8View& meta, const Ui
     float x = 0;
     while (begin < meta.bytes && parts < kStatusMetaParts) {
         u32 end = begin;
-        while (end < meta.bytes && (parts + 1 == kStatusMetaParts || !separator(end)))
-            ++end;
+        while (end < meta.bytes && (parts + 1 == kStatusMetaParts || !separator(end))) ++end;
         Utf8View label{meta.data + begin, end - begin};
         float left = 0, label_width = ui_kit_text_width(measure, label, parts ? kUiKitTextSmall : kUiKitTextSmallBold);
-        if (!parts)
-            lines = 1;
+        if (!parts) lines = 1;
         else {
             // The separator belongs to the part behind it and is drawn only when that part stays on the line.
             const Utf8View dotted{meta.data + begin - 3, end - begin + 3};
@@ -170,8 +176,7 @@ u32 status_meta_flow(UiTextMeasureCache* measure, const Utf8View& meta, const Ui
                 label = dotted;
                 label_width = dotted_width;
                 left = x + kGap;
-            } else
-                ++lines;
+            } else ++lines;
         }
         if (out)
             out[parts] = {label, {box.left + left, box.top + static_cast<float>(lines - 1) * line, box.left + left + label_width,
@@ -180,25 +185,41 @@ u32 status_meta_flow(UiTextMeasureCache* measure, const Utf8View& meta, const Ui
         ++parts;
         begin = end + (end < meta.bytes ? 4 : 0);
     }
-    if (count)
-        *count = parts;
+    if (count) *count = parts;
     return lines;
 }
 RowContext row_context(const UiSettingsScene& scene) noexcept {
+#if defined(MAICORD_TOUCH_SHELL)
+    return {scene.measure, &scene.markdown, scene.presentation == UiSettingsPresentation::modal || stacked(scene),
+            stacked(scene), stacked(scene) && scene.search.view.text.bytes != 0, touch_hero(scene)};
+#else
     return {scene.measure, &scene.markdown, scene.presentation == UiSettingsPresentation::modal};
+#endif
 }
 u8 card_edges(const UiSettingsPageContent& content, u32 index, const RowContext& context) noexcept {
-    if (!context.cards || content.sectioned)
-        return card_none;
+    if (!context.cards || content.sectioned) return card_none;
     const auto kind = content.controls[index].kind;
-    if (kind == UiSettingsControlKind::status)
+#if defined(MAICORD_TOUCH_SHELL)
+    // A phone's search results: each row its own card.
+    if (context.results && kind == UiSettingsControlKind::disclosure)
         return card_member | card_first | card_last;
+    // A hero page's status row is the page's centre, with no card.
+    if (context.hero && kind == UiSettingsControlKind::status) return card_none;
+#endif
+    if (kind == UiSettingsControlKind::status) return card_member | card_first | card_last;
     // List rows and cards draw their own plates; the rest of the field kinds share one.
+#if defined(MAICORD_TOUCH_SHELL)
+    // On a touch page a field stands alone under its title, outlined, as Discord's (a grid's cells excepted).
+    const auto member = [&](u32 i) noexcept {
+        return i < content.controls.count && grouped_kind(content.controls[i].kind) && !list_item(content, i) &&
+               !(context.touch && editor_kind(content.controls[i].kind) && !more(content, i, ui_settings_more_cell));
+    };
+#else
     const auto member = [&](u32 i) noexcept {
         return i < content.controls.count && grouped_kind(content.controls[i].kind) && !list_item(content, i);
     };
-    if (!member(index))
-        return card_none;
+#endif
+    if (!member(index)) return card_none;
     return static_cast<u8>(card_member | (index && member(index - 1) ? 0 : card_first) |
                            (member(index + 1) ? 0 : card_last));
 }
@@ -224,8 +245,7 @@ void flow_chips(const UiSettingsControl& c, UiTextMeasureCache* measure, float l
             x = 0;
             y += kUiKitChipHeight + kUiKitChipGap;
         }
-        if (x > 0)
-            x += kUiKitChipGap;
+        if (x > 0) x += kUiKitChipGap;
         out[i] = {left + x, top + y, left + x + chip, top + y + kUiKitChipHeight};
         x += chip;
     }
@@ -239,20 +259,17 @@ float slider_label_width(const Utf8View& label) noexcept {
 // The value label of a slider without marks sits at the end of its label
 // line, as wide as its widest end or current label.
 __forceinline float slider_value_width(const UiSettingsControl& c) noexcept {
-    if (!c.choices.count)
-        return 0;
+    if (!c.choices.count) return 0;
     const Utf8View ends[]{c.choices[0], c.choices[c.choices.count - 1],
                           c.choices[minimum(c.selected_choice, c.choices.count - 1)]};
     float width = 0;
-    for (const auto label : ends)
-        width = maximum(width, slider_label_width(label));
+    for (const auto label : ends) width = maximum(width, slider_label_width(label));
     return width;
 }
 // Mark sliders inset their track so the end labels, centred on the end
 // ticks, stay inside the column.
 float slider_mark_inset(const UiSettingsLayoutTokens& t, const UiSettingsControl& c) noexcept {
-    if (!c.choices.count)
-        return 0;
+    if (!c.choices.count) return 0;
     const float half = maximum(slider_label_width(c.choices[0]), slider_label_width(c.choices[c.choices.count - 1])) * .5f;
     return maximum(0.f, half - t.metric.slider_grabber * .5f);
 }
@@ -281,11 +298,9 @@ ListParts list_parts(const UiSettingsLayoutTokens& t, const UiSettingsPageConten
     const auto& m = t.metric;
     ListParts parts{};
     const auto* item = list_item(content, index);
-    if (!item)
-        return parts;
+    if (!item) return parts;
     const float cy = (row.top + row.bottom) * .5f;
     if (item->style == UiSettingsListStyle::card) {
-        // A raised card inside the row's vertical padding.
         const float inset = m.row_padding * .5f;
         parts.content = {row.left, row.top + inset, row.right, row.bottom - inset};
         const float pad = m.notice_padding, tile = m.avatar_size;
@@ -311,16 +326,12 @@ ListParts list_parts(const UiSettingsLayoutTokens& t, const UiSettingsPageConten
     return parts;
 }
 namespace {
-// Width taken by a row's leading handle, avatar or dot.
 float lead_width(const UiSettingsLayoutTokens& t, const UiSettingsControl& c, u8 flags) noexcept {
-    if (c.kind != UiSettingsControlKind::action)
-        return 0;
+    if (c.kind != UiSettingsControlKind::action) return 0;
     const auto& m = t.metric;
     float width = flags & ui_settings_presentation_grip ? m.grip_width + 4 : 0;
-    if (flags & ui_settings_presentation_avatar)
-        width += m.avatar_size + m.lead_gap + 4;
-    else if (flags & ui_settings_presentation_accent)
-        width += m.accent_dot + m.lead_gap;
+    if (flags & ui_settings_presentation_avatar) width += m.avatar_size + m.lead_gap + 4;
+    else if (flags & ui_settings_presentation_accent) width += m.accent_dot + m.lead_gap;
     return width;
 }
 float text_block(const UiSettingsMetrics& m, const Utf8View& label, const Utf8View& description, float width,
@@ -348,8 +359,7 @@ float segmented_width(const UiSettingsLayoutTokens& t, const UiSettingsControl& 
 void shift_rows(RowLayout* r, float dy) noexcept {
     UiRect* const parts[]{&r->label, &r->description, &r->control, &r->lead, &r->chips, &r->value};
     for (UiRect* rect : parts)
-        if (ui_rect_has_area(*rect))
-            rect->top += dy, rect->bottom += dy;
+        if (ui_rect_has_area(*rect)) rect->top += dy, rect->bottom += dy;
 }
 __forceinline float swatch_rows_height(const UiSettingsLayoutTokens& t, u32 count, float width) noexcept {
     const u32 columns = ui_swatch_columns(t, width);
@@ -380,8 +390,7 @@ CellPlace cell_place(const UiSettingsPageContent& content, u32 index) noexcept {
         return place;
     place.cell = true;
     place.run_first = index;
-    while (place.run_first && same_run(content, place.run_first - 1, index))
-        --place.run_first;
+    while (place.run_first && same_run(content, place.run_first - 1, index)) --place.run_first;
     place.run_end = index + 1;
     while (place.run_end < content.controls.count && same_run(content, place.run_end, index))
         ++place.run_end;
@@ -409,8 +418,7 @@ inline float banner_tiles_height(const UiSettingsLayoutTokens& t, u32 count, flo
 }
 u32 banner_tile_hit(const UiSettingsLayoutTokens& t, const UiRect& field, u32 count, float x, float y) noexcept {
     for (u32 i = 0; i < count; ++i)
-        if (ui_rect_contains(banner_tile_rect(t, field, i), x, y))
-            return i;
+        if (ui_rect_contains(banner_tile_rect(t, field, i), x, y)) return i;
     return ~0u;
 }
 namespace {
@@ -435,13 +443,11 @@ inline float glyph_tiles_height(const UiSettingsLayoutTokens& t, u32 count, floa
 }
 u32 glyph_tile_hit(const UiSettingsLayoutTokens& t, const UiRect& field, u32 count, float x, float y) noexcept {
     for (u32 i = 0; i < count; ++i)
-        if (ui_rect_contains(glyph_tile_rect(t, field, i), x, y))
-            return i;
+        if (ui_rect_contains(glyph_tile_rect(t, field, i), x, y)) return i;
     return ~0u;
 }
 const UiSettingsGlyphTile* glyph_tile(const UiSettingsPageContent& content, u32 index, u32 offset) noexcept {
-    if (!content.glyph_tiles || !content.presentation || index >= content.controls.count)
-        return nullptr;
+    if (!content.glyph_tiles || !content.presentation || index >= content.controls.count) return nullptr;
     const u32 at = content.presentation[index].default_choice + offset;
     return at < content.glyph_tile_count ? &content.glyph_tiles[at] : nullptr;
 }
@@ -473,6 +479,14 @@ RowLayout row_layout(const UiSettingsLayoutTokens& t, const UiSettingsStyle& sty
     auto* measure = context.measure;
     const auto look = row_look(content, index);
     RowLayout r{};
+#if defined(MAICORD_TOUCH_SHELL)
+    if (context.touch && c.kind == UiSettingsControlKind::category && !c.label.bytes && !c.description.bytes) {
+        // A touch page's untitled group: only the gap between two cards.
+        r.height = kUiTouchCardGap;
+        r.row = {left, top, left + width, top + r.height};
+        return r;
+    }
+#endif
     if (c.kind == UiSettingsControlKind::category) {
         const float gap = index ? m.category_gap : 0;
         // Headings of a card page sit 4 DIP in, where the card's corner curve starts.
@@ -523,8 +537,7 @@ RowLayout row_layout(const UiSettingsLayoutTokens& t, const UiSettingsStyle& sty
             const float height = m.button_small, middle = (r.control.top + r.control.bottom) * .5f;
             r.control = {r.control.right - pad - button_width, middle - height * .5f, r.control.right - pad,
                          middle + height * .5f};
-        } else
-            reset_value(&r.control);
+        } else reset_value(&r.control);
         r.height = ui_rect_height(r.row);
         return r;
     }
@@ -541,6 +554,31 @@ RowLayout row_layout(const UiSettingsLayoutTokens& t, const UiSettingsStyle& sty
         r.row = {left, top, left + width, top + r.height};
         return r;
     }
+#if defined(MAICORD_TOUCH_SHELL)
+    if (context.hero && c.kind == UiSettingsControlKind::status) {
+        // A hero page's centre: the round tile, then the title, the text and the detail (a warning) centred under it,
+        // each wrapped in the page's width.
+        const float text_width = maximum(1.f, width);
+        const float middle = left + width * .5f, tile_top = top + kTouchHeroTop;
+        r.lead = {middle - kTouchHeroTile * .5f, tile_top, middle + kTouchHeroTile * .5f, tile_top + kTouchHeroTile};
+        const float title = ui_kit_text_height(measure, c.label, kUiKitTextHeading, text_width);
+        r.label = {left, r.lead.bottom + kTouchHeroGap, left + width, r.lead.bottom + kTouchHeroGap + title};
+        float bottom = r.label.bottom;
+        if (c.description.bytes) {
+            const float text = ui_kit_text_height(measure, c.description, kUiKitTextBody, text_width);
+            r.description = {left, bottom + kTouchHeroTextGap, left + width, bottom + kTouchHeroTextGap + text};
+            bottom = r.description.bottom;
+        }
+        if (c.detail.bytes) {
+            const float text = ui_kit_text_height(measure, c.detail, kUiKitTextBody, text_width);
+            r.value = {left, bottom + kTouchHeroTextGap, left + width, bottom + kTouchHeroTextGap + text};
+            bottom = r.value.bottom;
+        }
+        r.height = bottom - top + kTouchHeroGap;
+        r.row = {left, top, left + width, top + r.height};
+        return r;
+    }
+#endif
     if (c.kind == UiSettingsControlKind::status) {
         // A card of its own: icon tile, title, meta line and chips, the action (and its caption) at the end, an
         // optional meter along the bottom.
@@ -586,8 +624,7 @@ RowLayout row_layout(const UiSettingsLayoutTokens& t, const UiSettingsStyle& sty
         if (chips_height > 0)
             r.chips = {text_left, bottom + m.field_gap, text_right, bottom + m.field_gap + chips_height};
         const float action_top = inner_top + (inner - action_height) * .5f;
-        if (button)
-            r.control = {right - button_width, action_top, right, action_top + m.button_medium};
+        if (button) r.control = {right - button_width, action_top, right, action_top + m.button_medium};
         if (caption) {
             const float at = button ? r.control.bottom + 4 : action_top;
             r.value = {right - caption_width, at, right, at + kUiSettingsCaptionLine};
@@ -596,6 +633,89 @@ RowLayout row_layout(const UiSettingsLayoutTokens& t, const UiSettingsStyle& sty
             r.meter = {left + pad, inner_top + inner + gap, right, inner_top + inner + gap + kMeterHeight};
         return r;
     }
+#if defined(MAICORD_TOUCH_SHELL)
+    if (touch_table_row(c, context, (card_edges(content, index, context) & card_member) != 0)) {
+        // A table row (ui/theme/touch_table.hpp): a search hit's label with its place under it, a link's label with
+        // its description under it, or a choice's label with its value at the end; a chevron last. The whole row is
+        // the control: a tap opens the hit's page, the link's page or the choice's sheet. Each search hit is a card
+        // of its own, kUiTouchCardGap under the one before.
+        // The chevron's glyph box is centred in a square as tall as the row at its end (ui_touch_row_inset). A hit's
+        // label and place keep a line each (the place is a breadcrumb); elsewhere the texts wrap in the width the
+        // value leaves, and the row grows by the lines they add.
+        const bool link = c.kind == UiSettingsControlKind::disclosure;
+        const bool below = link && c.description.bytes;
+        const float pad = m.card_inset, row = below ? kUiTouchRowTallHeight : kUiTouchRowHeight;
+        const float end = left + width - ui_touch_row_inset(row, kUiTouchRowIconGlyph);
+        const float text_right = end - kUiTouchRowIconGlyph - kUiTouchRowChevronGap;
+        const Utf8View shown = link ? Utf8View{} : touch_choice_value(c);
+        const float value =
+            shown.bytes ? minimum(ui_kit_text_width(measure, shown, kUiKitTextLabel), width * .45f) : 0.f;
+        const float label_right =
+            maximum(left + pad + 1, text_right - value - (value > 0 ? kUiTouchRowChevronGap : 0.f));
+        const float text_width = label_right - left - pad;
+        const float label = context.results ? kUiTouchLabelLine
+                                            : maximum(kUiTouchLabelLine,
+                                                      ui_kit_text_height(measure, c.label, kUiKitTextBody, text_width));
+        const float sub = !below           ? 0.f
+                          : context.results ? kUiTouchSubLabelLine
+                                            : maximum(kUiTouchSubLabelLine, ui_kit_text_height(measure, c.description,
+                                                                                               kUiKitTextLabel, text_width));
+        const float above = context.results && index ? kUiTouchCardGap : 0.f;
+        const float height = maximum(row, label + sub + 2 * kUiTouchRowPadding);
+        r.height = above + height;
+        top += above;
+        r.row = r.control = {left, top, left + width, top + height};
+        const float middle = top + height * .5f, text_top = middle - (label + sub) * .5f;
+        r.lead = {end - kUiTouchRowIconGlyph, middle - kUiTouchRowIconGlyph * .5f, end,
+                  middle + kUiTouchRowIconGlyph * .5f};
+        r.label = {left + pad, text_top, label_right, text_top + label};
+        if (below) r.description = {left + pad, r.label.bottom, label_right, r.label.bottom + sub};
+        // The value is drawn at the end of its box and a pixel grid can draw it wider than measured: the box keeps the
+        // label's gap to spare, which would otherwise shorten the value to an ellipsis.
+        if (!link)
+            r.value = {text_right - value - (value > 0 ? kUiTouchRowChevronGap : 0.f), middle - kUiTouchSubLabelLine * .5f,
+                       text_right, middle + kUiTouchSubLabelLine * .5f};
+        return r;
+    }
+    if (touch_danger_row(c, look.variant, context, (card_edges(content, index, context) & card_member) != 0)) {
+        // The danger row: its glyph in a 32 box 12 from the card's edge (ui_touch_row_inset), its label from the
+        // table rows' label inset, wrapped.
+        const float box = ui_touch_row_inset(kUiTouchRowHeight, kUiTouchRowIconBox);
+        const float text_left = left + kUiTouchRowLabelInset, text_right = left + width - m.card_inset;
+        const float label = maximum(kUiTouchLabelLine, ui_kit_text_height(measure, c.label, kUiKitTextBody,
+                                                                         maximum(1.f, text_right - text_left)));
+        r.height = maximum(kUiTouchRowHeight, label + 2 * kUiTouchRowPadding);
+        r.row = r.control = {left, top, left + width, top + r.height};
+        const float middle = top + r.height * .5f;
+        r.lead = {left + box, middle - kUiTouchRowIconBox * .5f, left + box + kUiTouchRowIconBox,
+                  middle + kUiTouchRowIconBox * .5f};
+        r.label = {text_left, middle - label * .5f, maximum(text_left + 1, text_right), middle + label * .5f};
+        return r;
+    }
+    if (touch_option_rows(c, (look.flags & ui_settings_presentation_tristate) != 0, context.touch,
+                          (card_edges(content, index, context) & card_member) != 0)) {
+        // The group's label and description, then a table row per option (its label, the radio at the end). An
+        // untitled group (the category row above names it) is its rows alone.
+        const float pad = m.card_inset, text_width = maximum(1.f, width - pad * 2);
+        float y = top;
+        if (c.label.bytes || c.description.bytes) {
+            const float label =
+                maximum(kUiTouchLabelLine, ui_kit_text_height(measure, c.label, kUiKitTextBody, text_width));
+            r.label = {left + pad, top + kUiTouchRowPadding, left + pad + text_width, top + kUiTouchRowPadding + label};
+            y = r.label.bottom;
+            if (c.description.bytes) {
+                const float height = ui_kit_text_height(measure, c.description, kUiKitTextLabel, text_width);
+                r.description = {left + pad, y + 2, left + pad + text_width, y + 2 + height};
+                y = r.description.bottom;
+            }
+            y += kUiTouchRowPadding;
+        }
+        r.control = {left, y, left + width, y + static_cast<float>(c.choices.count) * kUiTouchRowHeight};
+        r.height = r.control.bottom - top;
+        r.row = {left, top, left + width, r.control.bottom};
+        return r;
+    }
+#endif
     if (c.kind == UiSettingsControlKind::disclosure) {
         const bool plain = (look.more & ui_settings_more_plain) != 0;
         const float inset = m.card_inset, gap = m.lead_gap;
@@ -641,6 +761,28 @@ RowLayout row_layout(const UiSettingsLayoutTokens& t, const UiSettingsStyle& sty
         r.row = {left, top, left + width, top + r.height};
         return r;
     }
+#if defined(MAICORD_TOUCH_SHELL)
+    if (context.touch && c.kind == UiSettingsControlKind::footnote) {
+        // A touch page's helper text, 8 under its card, as wide as it; the next card follows kUiTouchCardGap below.
+        // Its link (the invite page's "Edit invite link.") follows the text a space after it on its line when both
+        // fit, else starts the next line.
+        const float text_height = maximum(kUiTouchSubLabelLine, ui_kit_text_height(measure, c.label, kUiKitTextLabel, width));
+        r.label = {left, top + kUiTouchGroupGap, left + width, top + kUiTouchGroupGap + text_height};
+        float bottom = r.label.bottom;
+        if (c.action_label.bytes) {
+            constexpr float space = 4;
+            const float link = ui_kit_text_width(measure, c.action_label, kUiKitTextLabel),
+                        line = ui_kit_text_width(measure, c.label, kUiKitTextLabel);
+            const bool beside = line + space + link <= width;
+            const float x = beside ? left + line + space : left, y = beside ? r.label.top : r.label.bottom;
+            r.control = {x, y, x + link, y + kUiTouchSubLabelLine};
+            bottom = maximum(bottom, r.control.bottom);
+        }
+        r.height = bottom - top + kUiTouchCardGap;
+        r.row = {left, top, left + width, top + r.height};
+        return r;
+    }
+#endif
     if (c.kind == UiSettingsControlKind::footnote) {
         const float icon = 16, text_left = left + 4 + icon + 8;
         const float link_width = c.action_label.bytes ? ui_kit_text_width(measure, c.action_label, kUiKitTextSmall) : 0;
@@ -654,7 +796,7 @@ RowLayout row_layout(const UiSettingsLayoutTokens& t, const UiSettingsStyle& sty
         r.row = {left, top, left + width, top + r.height};
         return r;
     }
-    if (c.kind == UiSettingsControlKind::preview && content.preview) {
+    if (!kUiTouchShell && c.kind == UiSettingsControlKind::preview && content.preview) {
         // Accessibility's preview, as the official card: its title, then a card (24 DIP of padding) of two messages
         // beside a column, 8 DIP apart. Each message is its own group (cozy: a 40 DIP avatar, the name and time
         // over the text; compact: a time column, then the name and the text on one line), the first with its
@@ -669,7 +811,15 @@ RowLayout row_layout(const UiSettingsLayoutTokens& t, const UiSettingsStyle& sty
         const float card_top = r.label.bottom + 8, inner = left + 1 + kPreviewPadding;
         const float edge = left + width - 1 - kPreviewPadding - 8, y0 = card_top + 1 + kPreviewPadding;
         const float text_left = cozy ? inner + 56 : inner + 60 * scale;
+#if defined(MAICORD_TOUCH_SHELL)
+        // On a touch page the example button goes under the messages, so their lines keep the width up to the
+        // status column.
+        const float text_right = maximum(text_left + 1, edge - (context.touch ? kPreviewStatusAvatar
+                                                                              : maximum(kPreviewStatusAvatar, button)) -
+                                                            8);
+#else
         const float text_right = maximum(text_left + 1, edge - maximum(kPreviewStatusAvatar, button) - 8);
+#endif
         r.icon = {edge - kPreviewStatusAvatar, y0, edge, y0 + 2 * kPreviewStatusPitch + kPreviewStatusAvatar};
         r.control = {edge - button, r.icon.bottom + 20, edge, r.icon.bottom + 20 + m.button_small};
         float y = y0;
@@ -693,6 +843,9 @@ RowLayout row_layout(const UiSettingsLayoutTokens& t, const UiSettingsStyle& sty
         // The group's padding and min-height (44 cozy), then the gap before the next group.
         y = maximum(y + 2, y0 + (cozy ? 44.f : 0.f)) + s.group_gap;
         message(&r.value);
+#if defined(MAICORD_TOUCH_SHELL)
+        if (context.touch) r.control = {text_left, y + 12, text_left + button, y + 12 + m.button_small};
+#endif
         r.body = {left, card_top, left + width, maximum(y + 2, r.control.bottom) + kPreviewPadding + 1};
         r.height = r.body.bottom - top;
         r.row = {left, top, left + width, top + r.height};
@@ -714,8 +867,7 @@ RowLayout row_layout(const UiSettingsLayoutTokens& t, const UiSettingsStyle& sty
             const float height = maximum(m.control_height, style.single_height);
             r.control = {left, start, left + width, start + height};
             r.lead = cell_lead_button(t, r.control);
-            if (c.action_label.bytes)
-                r.value = cell_clear_button(t, r.control);
+            if (c.action_label.bytes) r.value = cell_clear_button(t, r.control);
             r.height = above + height + trailing;
         } else {
             // A game tile: a 3:4 cover, its check at the top end, the name under it.
@@ -767,13 +919,16 @@ RowLayout row_layout(const UiSettingsLayoutTokens& t, const UiSettingsStyle& sty
     const float pad_bottom = content.sectioned ? section_trailing(content, index) : pad;
     const float row_left = left, row_width = width;
     // Rows of a card keep the card's side padding; compact list rows inset inside the hover and selection fill.
-    if (card)
-        left += m.card_inset, width = maximum(1.f, width - m.card_inset * 2);
-    else if (compact)
-        left += m.lead_gap, width = maximum(1.f, width - m.lead_gap * 2);
+    if (card) left += m.card_inset, width = maximum(1.f, width - m.card_inset * 2);
+    else if (compact) left += m.lead_gap, width = maximum(1.f, width - m.lead_gap * 2);
     const bool tristate = c.kind == UiSettingsControlKind::segments && (look.flags & ui_settings_presentation_tristate);
     const bool marked = (look.flags & ui_settings_presentation_marks) && c.choices.count <= 32; // marks()
-    const bool trailing_slider = card && c.kind == UiSettingsControlKind::slider && !marked;
+    const bool trailing_slider = card && c.kind == UiSettingsControlKind::slider && !marked
+#if defined(MAICORD_TOUCH_SHELL)
+                                 // On a touch page the track runs the card's width under its label and value.
+                                 && !context.touch
+#endif
+        ;
     float control_width = 0, control_height = 0;
     if (c.kind == UiSettingsControlKind::toggle)
         control_width = m.switch_width, control_height = m.switch_height;
@@ -791,19 +946,41 @@ RowLayout row_layout(const UiSettingsLayoutTokens& t, const UiSettingsStyle& sty
         control_width = m.slider_width + 8 + m.value_width, control_height = ui_slider_height(t, false);
     // A segmented track wider than 60% of its row goes under the text instead of beside it.
     const bool side = (side_control(c.kind) || trailing_slider || (card && c.kind == UiSettingsControlKind::choice)) &&
-                      !(c.kind == UiSettingsControlKind::segments && !tristate && !ui_segmented_fits(control_width, width));
+                      !(c.kind == UiSettingsControlKind::segments && !tristate && !ui_segmented_fits(control_width, width))
+#if defined(MAICORD_TOUCH_SHELL)
+                      // On a touch page only a switch, a tri-state and a button that leaves the text most of the
+                      // width stand beside the text: the rest go under it, so the text keeps the card's width.
+                      && (!context.touch || c.kind == UiSettingsControlKind::toggle || tristate ||
+                          (c.kind == UiSettingsControlKind::action && control_width <= width * .45f))
+#endif
+        ;
+#if defined(MAICORD_TOUCH_SHELL)
+    const float lead = lead_width(t, c, look.flags) +
+                       (c.kind == UiSettingsControlKind::action && (look.flags & ui_settings_presentation_avatar)
+                            ? row_avatar_size(m, content, index) - m.avatar_size
+                            : 0.f);
+#else
     const float lead = lead_width(t, c, look.flags);
+#endif
     const float text_left = left + lead;
     const float text_width = side ? maximum(1.f, width - lead - control_width - m.control_gap) : width;
     float text_height = text_block(m, c.label, c.description, text_width, measure);
     const float content_top = top + pad_top;
     r.label = {text_left, content_top, text_left + text_width, content_top + kUiSettingsLabelLine};
     if (c.kind == UiSettingsControlKind::slider && !marked && !trailing_slider) {
-        // The value shares the label line; the label stops a gap before it.
         const float value = minimum(slider_value_width(c), text_width * .5f);
         r.value = {r.label.right - value, r.label.top, r.label.right, r.label.bottom};
         r.label.right = maximum(r.label.left, r.value.left - m.control_gap);
     }
+#if defined(MAICORD_TOUCH_SHELL)
+    if (context.touch && c.label.bytes) {
+        // A touch page's label wraps in its width instead of ending in an ellipsis; the text block grows by the
+        // lines it adds.
+        const float extra = ui_kit_text_height(measure, c.label, kUiKitTextBody, ui_rect_width(r.label)) -
+                            ui_kit_line_height(kUiKitTextBody);
+        if (extra > 0) r.label.bottom += extra, text_height += extra;
+    }
+#endif
     if (c.description.bytes) {
         const float desc_top = c.label.bytes ? r.label.bottom + m.label_gap : content_top;
         r.description = {text_left, desc_top, text_left + text_width, content_top + text_height};
@@ -817,7 +994,6 @@ RowLayout row_layout(const UiSettingsLayoutTokens& t, const UiSettingsStyle& sty
         text_height += 8 + height;
     }
     if (c.kind == UiSettingsControlKind::action && content.meters && content.meters[index] != kUiSettingsNoMeter) {
-        // The progress bar runs under the text, as wide as it.
         const float bar_top = content_top + text_height + m.field_gap;
         r.value = {text_left, bar_top, text_left + text_width, bar_top + m.slider_bar};
         text_height += m.field_gap + m.slider_bar;
@@ -827,7 +1003,11 @@ RowLayout row_layout(const UiSettingsLayoutTokens& t, const UiSettingsStyle& sty
     const bool decorated = avatar || ui_rect_has_area(r.chips);
     float inner = text_height;
     if (side) {
+#if defined(MAICORD_TOUCH_SHELL)
+        inner = maximum(maximum(text_height, control_height), avatar ? row_avatar_size(m, content, index) : 0.f);
+#else
         inner = maximum(maximum(text_height, control_height), avatar ? m.avatar_size : 0.f);
+#endif
         // Cards centre the trailing control on the text block; elsewhere it sits on the first line.
         const float control_top =
             !card && c.description.bytes && !decorated ? content_top + (kUiSettingsLabelLine - control_height) * .5f
@@ -839,35 +1019,34 @@ RowLayout row_layout(const UiSettingsLayoutTokens& t, const UiSettingsStyle& sty
             r.control.right = r.value.left - 8;
         }
         if (card ? inner > text_height : (!c.description.bytes || (decorated && inner > text_height))) {
-            // Center the text block against a taller control or avatar.
             const float shift = (inner - text_height) * .5f;
             r.label.top += shift, r.label.bottom += shift;
-            if (c.description.bytes)
-                r.description.top += shift, r.description.bottom += shift;
-            if (ui_rect_has_area(r.chips))
-                r.chips.top += shift, r.chips.bottom += shift;
+            if (c.description.bytes) r.description.top += shift, r.description.bottom += shift;
+            if (ui_rect_has_area(r.chips)) r.chips.top += shift, r.chips.bottom += shift;
         }
     } else {
         float height = maximum(m.control_height, style.single_height);
-        if (c.kind == UiSettingsControlKind::multiline)
-            height = multiline_height(style, c, width);
-        else if (c.kind == UiSettingsControlKind::radio)
-            height = ui_radio_group_height(t, c.choices.count);
-        else if (c.kind == UiSettingsControlKind::slider)
-            height = ui_slider_height(t, marked);
+        if (c.kind == UiSettingsControlKind::multiline) height = multiline_height(style, c, width);
+        else if (c.kind == UiSettingsControlKind::radio) height = ui_radio_group_height(t, c.choices.count);
+        else if (c.kind == UiSettingsControlKind::slider) height = ui_slider_height(t, marked);
         else if (c.kind == UiSettingsControlKind::palette)
             height = swatch_rows_height(t, c.choices.count, width);
         else if (c.kind == UiSettingsControlKind::swatches)
             height = look.more & ui_settings_more_banner_tiles ? banner_tiles_height(t, c.choices.count, width)
                      : look.more & ui_settings_more_glyphs     ? glyph_tiles_height(t, c.choices.count, width)
                                                                : ui_color_grid_height(t, c.choices.count, width - 8);
-        else if (c.kind == UiSettingsControlKind::buttons)
-            height = m.button_small;
+        else if (c.kind == UiSettingsControlKind::buttons) height = m.button_small;
         else if (c.kind == UiSettingsControlKind::colors)
+#if defined(MAICORD_TOUCH_SHELL)
+            height = touch_colors_bare(c, context.touch)
+                         ? kColorSwatchHeight
+                         : kColorSwatchHeight + kColorCaption +
+                               (color_row(t, c, width, measure).button_below ? kColorButtonGap + m.button_small : 0);
+#else
             height = kColorSwatchHeight + kColorCaption +
                      (color_row(t, c, width, measure).button_below ? kColorButtonGap + m.button_small : 0);
-        else if (c.kind == UiSettingsControlKind::segments && !tristate)
-            height = control_height;
+#endif
+        else if (c.kind == UiSettingsControlKind::segments && !tristate) height = control_height;
         const float control_top = content_top + text_height + (text_height > 0 ? m.field_gap : 0);
         const float control_right = c.kind == UiSettingsControlKind::choice ? left + minimum(width, 360.f)
                                     : c.kind == UiSettingsControlKind::segments ? left + minimum(width, control_width)
@@ -887,6 +1066,17 @@ RowLayout row_layout(const UiSettingsLayoutTokens& t, const UiSettingsStyle& sty
             r.control.left += inset, r.control.right -= inset;
             r.control.top += 4, r.control.bottom += 4, height += 4;
         }
+#if defined(MAICORD_TOUCH_SHELL)
+        if (context.touch && c.kind == UiSettingsControlKind::slider) {
+            // A touch slider's − and + at the track's ends step its value (ui_settings_scene_slider_step).
+            const float middle = (r.control.top + r.control.bottom) * .5f, half = kTouchSliderStep * .5f;
+            r.icon = {left, middle - half, left + kTouchSliderStep, middle + half};
+            r.tag = {left + width - kTouchSliderStep, middle - half, left + width, middle + half};
+            r.control.left = maximum(r.control.left, r.icon.right + 8);
+            r.control.right = minimum(r.control.right, r.tag.left - 8);
+        } else if (context.touch && c.kind == UiSettingsControlKind::action)
+            r.control.right = left + minimum(width, control_width);
+#endif
         inner = text_height + (text_height > 0 ? m.field_gap : 0) + height;
     }
     r.lead = {left, content_top, text_left, content_top + inner};
@@ -911,15 +1101,17 @@ RowLayout row_layout(const UiSettingsLayoutTokens& t, const UiSettingsStyle& sty
 namespace {
 bool page_registered(const UiSettingsScene& scene, UiPageKey key) noexcept {
     for (u32 i = 0; i < scene.registry->count; ++i)
-        if (ui_page_key_equal(scene.registry->storage[i].key, key))
-            return true;
+        if (ui_page_key_equal(scene.registry->storage[i].key, key)) return true;
     return false;
 }
 // Flat sidebar rows: the bound entries, or a header plus every registered page when nothing is bound. Pinned
 // entries are the trailing ones.
+#if defined(MAICORD_TOUCH_SHELL)
+void visit_nav_rows(const UiSettingsScene& scene, UiVisitRef<const NavRow&> visit) noexcept {
+#else
 void visit_nav(const UiSettingsScene& scene, UiVisitRef<const NavRow&> visit) noexcept {
-    if (scene.presentation == UiSettingsPresentation::dialog)
-        return;
+#endif
+    if (scene.presentation == UiSettingsPresentation::dialog) return;
     if (!scene.navigation.count) {
         if (!visit(NavRow{UiSettingsNavKind::header, false, false, UiIcon::count, utf8_literal("Settings"), {}, 0}))
             return;
@@ -934,21 +1126,72 @@ void visit_nav(const UiSettingsScene& scene, UiVisitRef<const NavRow&> visit) no
     for (u32 i = 0; i < scene.navigation.count; ++i) {
         const auto& e = scene.navigation[i];
         NavRow row{e.kind, e.destructive, e.pinned, e.icon, e.label, {}, e.badge};
+#if defined(MAICORD_TOUCH_SHELL)
+        row.value = e.value;
+#endif
         if (e.kind == UiSettingsNavKind::page) {
-            if (!page_registered(scene, e.page))
-                continue;
+            if (!page_registered(scene, e.page)) continue;
             row.target = {UiSettingsTargetKind::page, e.page, 0};
             row.subpage = e.subpage;
-        } else if (e.kind == UiSettingsNavKind::action)
+        } else if (e.kind == UiSettingsNavKind::action
+#if defined(MAICORD_TOUCH_SHELL)
+                   || e.kind == UiSettingsNavKind::banner
+#endif
+        )
             row.target = {UiSettingsTargetKind::action, {}, e.action};
-        if (!visit(row))
-            return;
+        if (!visit(row)) return;
     }
 }
+#if defined(MAICORD_TOUCH_SHELL)
+// On the touch shell's list the pages and actions sit in cards: a header, a separator, a pinned row after an unpinned
+// one or a destructive row after another starts a new card.
+bool card_break(const NavRow& a, const NavRow& b) noexcept {
+    const auto row = [](const NavRow& r) noexcept {
+        return r.kind == UiSettingsNavKind::page || r.kind == UiSettingsNavKind::action;
+    };
+    return !row(a) || !row(b) || a.pinned != b.pinned || a.destructive != b.destructive;
+}
+// The sidebar rows; on the touch shell's list each with its card edges and the gap above it: a card or a group title
+// kUiTouchCardGap below the one before, the first 8 below the search field (whose own padding makes 24).
+void visit_nav(const UiSettingsScene& scene, UiVisitRef<const NavRow&> visit) noexcept {
+    if (stacked(scene)) {
+        // Each row goes out once the next is known: whether its card ends at it.
+        NavRow held{};
+        bool holding = false, going = true;
+        visit_nav_rows(scene, [&](const NavRow& row) noexcept {
+            NavRow next = row;
+            const bool header = holding && held.kind == UiSettingsNavKind::header;
+            next.card_first = !holding || card_break(held, row);
+            next.above = !next.card_first || header ? 0.f : holding ? kUiTouchCardGap : 8.f;
+            if (holding) {
+                held.card_last = next.card_first;
+                going = visit(held);
+            }
+            held = next;
+            holding = true;
+            return going;
+        });
+        if (going && holding) {
+            held.card_last = true;
+            visit(held);
+        }
+        return;
+    }
+    visit_nav_rows(scene, visit);
+}
+// Whether the sidebar keeps pinned rows in its foot: a modal's does, the touch shell's list ends with them in cards.
+__forceinline bool pins(const UiSettingsScene& scene) noexcept {
+    return scene.presentation == UiSettingsPresentation::modal && !stacked(scene);
+}
+#endif
 // Pinned rows, which a modal sidebar keeps in its foot: the bound entries visit_nav keeps that pin. Only pinned
 // entries need the registry lookup.
 __forceinline u32 pinned_count(const UiSettingsScene& scene) noexcept {
+#if defined(MAICORD_TOUCH_SHELL)
+    if (!pins(scene))
+#else
     if (scene.presentation != UiSettingsPresentation::modal)
+#endif
         return 0;
     u32 count = 0;
     for (u32 i = 0; i < scene.navigation.count; ++i) {
@@ -971,13 +1214,15 @@ void visit_nav_widgets(const UiSettingsScene& scene, UiVisitRef<const NavWidget&
         while (slot < scene.widgets.count &&
                (entries(scene)[slot].role != EntryRole::nav || entries(scene)[slot].source_index < at))
             ++slot;
-        if (slot == scene.widgets.count)
-            return false;
-        if (entries(scene)[slot].source_index != at)
-            return true;
+        if (slot == scene.widgets.count) return false;
+        if (entries(scene)[slot].source_index != at) return true;
         NavWidget widget{{static_cast<u16>(slot++), scene.widgets.generation}, nullptr, row};
         // Only a modal has a foot to pin rows to.
+#if defined(MAICORD_TOUCH_SHELL)
+        widget.row.pinned = row.pinned && pins(scene);
+#else
         widget.row.pinned = row.pinned && scene.presentation == UiSettingsPresentation::modal;
+#endif
         widget.node = ui_widget_manager_layout_node(scene.widgets, widget.handle);
         return !widget.node || !ui_rect_has_area(ui_rect_overlap(widget.node->rectangle, widget.node->clip_rectangle)) ||
                visit(widget);
@@ -990,18 +1235,33 @@ float nav_height(const UiSettingsMetrics& m, UiSettingsNavKind kind, u32 index) 
            : kind == UiSettingsNavKind::separator ? 1 + m.separator_margin * 2
                                                   : m.nav_item_height + m.nav_item_gap;
 }
+#if defined(MAICORD_TOUCH_SHELL)
+// A row's height; on the touch shell's list a group title line and a row take the gap above them (NavRow::above).
+__forceinline float nav_height(const UiSettingsScene& scene, const UiSettingsMetrics& m, const NavRow& row,
+                               u32 index) noexcept {
+    if (stacked(scene))
+        return row.above + (row.kind == UiSettingsNavKind::header      ? m.nav_header_height
+                            : row.kind == UiSettingsNavKind::separator ? 0.f
+                            : row.kind == UiSettingsNavKind::banner    ? kTouchBannerHeight
+                                                                       : m.nav_item_height);
+    return nav_height(m, row.kind, index);
+}
+#endif
 } // namespace
 float nav_extent(const UiSettingsScene& scene, const UiSettingsMetrics& m, u32* rows) noexcept {
     float extent = 0;
     u32 index = 0;
     visit_nav(scene, [&](const NavRow& row) noexcept {
+#if defined(MAICORD_TOUCH_SHELL)
+        if (!(row.pinned && pins(scene))) extent += nav_height(scene, m, row, index);
+#else
         if (!(row.pinned && scene.presentation == UiSettingsPresentation::modal))
             extent += nav_height(m, row.kind, index);
+#endif
         ++index;
         return true;
     });
-    if (rows)
-        *rows = index;
+    if (rows) *rows = index;
     return extent;
 }
 float scroll_extent(const UiSettingsScene& scene, bool sidebar, const UiSettingsMetrics& m) noexcept {
@@ -1015,8 +1275,7 @@ float dialog_footer_height(const UiSettingsMetrics& m) noexcept {
 namespace {
 // The subtitle's text height: one or two lines at 13/18, at most 560 wide in the modal.
 __forceinline float description_text_height(const UiSettingsScene& scene) noexcept {
-    if (!scene.content.description.bytes || scene.content.host)
-        return 0;
+    if (!scene.content.description.bytes || scene.content.host) return 0;
     const bool modal = scene.presentation == UiSettingsPresentation::modal;
     const float width = modal ? minimum(ui_rect_width(scene.layout.column), kSubtitleWidth) : ui_rect_width(scene.layout.column);
     const float height = ui_kit_text_height(scene.measure, scene.content.description, kUiKitTextSmall, width);
@@ -1038,6 +1297,12 @@ Frame frame(const UiSettingsScene& scene, const UiSettingsMetrics& m) noexcept {
         f.nav.top = l.sidebar.top + 56;
         f.nav.bottom = l.sidebar.bottom - 24;
     }
+#if defined(MAICORD_TOUCH_SHELL)
+    // The touch shell's list page (Server Settings): its sections fill the page under the header, as Settings' do.
+    if (!modal && stacked(scene))
+        f.nav = {l.sidebar.left + m.sidebar_padding, l.sidebar.top + m.sidebar_top, l.sidebar.right - m.sidebar_padding,
+                 l.sidebar.bottom - m.sidebar_top};
+#endif
     // The note's lines (12/16 under an 8 DIP gap), a modal sidebar's last.
     u32 note_lines = 0;
     if (modal && scene.navigation_note.bytes) {
@@ -1058,19 +1323,47 @@ Frame frame(const UiSettingsScene& scene, const UiSettingsMetrics& m) noexcept {
         f.nav.bottom = f.nav_foot.top;
     }
     const bool dialog = scene.presentation == UiSettingsPresentation::dialog;
-    if (dialog)
-        f.nav = {l.modal.left, l.modal.top, l.modal.left, l.modal.top};
+    if (dialog) f.nav = {l.modal.left, l.modal.top, l.modal.left, l.modal.top};
     const bool host = scene.content.host;
     const float line = modal ? kTitleLine : kTitleLineCompact;
     // A host page draws its own header: the column starts at the top of the panel's padding.
     f.title = {l.column.left, l.column.top, l.column.right, l.column.top + (host ? 0.f : line)};
-    if (dialog)
-        f.title.right = maximum(f.title.left + 1, minimum(f.title.right, l.close.left - 8));
+    if (dialog) f.title.right = maximum(f.title.left + 1, minimum(f.title.right, l.close.left - 8));
     const float description = description_text_height(scene);
     const float description_gap = modal ? kSubtitleGap : 4;
     f.description = {l.column.left, f.title.bottom + (description ? description_gap : 0),
                      modal ? minimum(l.column.right, l.column.left + kSubtitleWidth) : l.column.right,
                      f.title.bottom + (description ? description_gap : 0) + description};
+#if defined(MAICORD_TOUCH_SHELL)
+    if (stacked(scene)) {
+        // The touch shell's page: its title in the header band after the back button, no description; a query's
+        // results start at the column's top. A page that is not one of Settings' own (a dialog, a channel's or a
+        // server's settings) centres its title, and its footer's save button stands at the band's end.
+        const bool own = scene.presentation == UiSettingsPresentation::modal;
+        // A hero page's save is a button at the page's bottom instead (below).
+        const float save = scene.footer.visible && !touch_hero(scene)
+                               ? button_label_width(scene.measure, touch_save_label(scene)) + 2 * kUiTouchRowPadding
+                               : 0.f;
+        if (save > 0) f.footer = {l.panel.right - 4 - save, l.close.top, l.panel.right - 4, l.close.bottom};
+        const float side = maximum(l.close.right - l.panel.left + 8, save + 8);
+        f.title = scene.search.view.text.bytes ? UiRect{l.column.left, l.column.top, l.column.right, l.column.top}
+                  : own ? UiRect{l.close.right + 8, l.close.top,
+                                 maximum(l.close.right + 9, l.panel.right - 16 - save), l.close.bottom}
+                        : UiRect{l.panel.left + side, l.close.top, maximum(l.panel.left + side + 1, l.panel.right - side),
+                                 l.close.bottom};
+        f.description = {l.column.left, l.column.top, l.column.right, l.column.top};
+        f.body = {l.column.left, l.column.top, l.panel.right - kUiSettingsBodyEdgeInset,
+                  maximum(l.column.top + 1, l.panel.bottom)};
+        f.rule = {l.panel.left, l.column.top - 1, l.panel.right, l.column.top};
+        if (scene.footer.visible && touch_hero(scene)) {
+            // The hero page's buttons across the column at its bottom, the body above them.
+            const float bottom = l.panel.bottom - kUiTouchCardMargin;
+            f.footer = {l.column.left, bottom - touch_hero_footer_height(scene), l.column.right, bottom};
+            f.body.bottom = maximum(f.body.top + 1, f.footer.top - kTouchHeroButtonGap);
+        }
+        return f;
+    }
+#endif
     const float body_top = host ? f.title.bottom : (description ? f.description.bottom : f.title.bottom) + m.title_gap;
     const float footer_height = m.button_small + m.notice_padding * 2, footer_gap = m.notice_padding;
     if (dialog) {
@@ -1078,8 +1371,7 @@ Frame frame(const UiSettingsScene& scene, const UiSettingsMetrics& m) noexcept {
         const float band = scene.footer.visible ? dialog_footer_height(m) : 0;
         f.body = {l.column.left, body_top, l.panel.right - kUiSettingsBodyEdgeInset,
                   maximum(body_top + 1, l.panel.bottom - band)};
-        if (scene.footer.visible)
-            f.footer = {l.modal.left, f.body.bottom, l.modal.right, l.modal.bottom};
+        if (scene.footer.visible) f.footer = {l.modal.left, f.body.bottom, l.modal.right, l.modal.bottom};
         return f;
     }
     const float footer = scene.footer.visible ? footer_height + footer_gap * 2 : 0;
@@ -1095,8 +1387,7 @@ float body_width(const UiSettingsScene& scene) noexcept {
 }
 AsideLayout aside_layout(const UiSettingsPageContent& c, float full) noexcept {
     AsideLayout a{};
-    if (!(c.aside_width > 0) || !(c.aside_height > 0) || c.aside_row > c.controls.count)
-        return a;
+    if (!(c.aside_width > 0) || !(c.aside_height > 0) || c.aside_row > c.controls.count) return a;
     a.active = true;
     a.width = minimum(c.aside_width, full);
     a.block = (c.aside_label.bytes ? kUiSettingsLabelLine + kAsideHeadingGap : 0) + c.aside_height;
@@ -1122,15 +1413,8 @@ float content_extent(const UiSettingsScene& scene, const UiSettingsMetrics& m) n
 }
 namespace {
 u32 first_row(const UiSettingsScene& scene, float offset) noexcept {
-    u32 first = 0, end = scene.content.controls.count;
-    while (first < end) {
-        const u32 middle = first + (end - first) / 2;
-        if (prefixes(scene)[middle + 1] <= offset)
-            first = middle + 1;
-        else
-            end = middle;
-    }
-    return first;
+    return sorted_lower_bound(scene.content.controls.count,
+                              [&](u32 middle) noexcept { return prefixes(scene)[middle + 1] <= offset; });
 }
 float visible_height(const Frame& f, bool sidebar) noexcept {
     return maximum(1.f, ui_rect_height(sidebar ? f.nav : f.body));
@@ -1141,8 +1425,7 @@ float clamp_offset(float offset, float extent, const Frame& f, bool sidebar) noe
 }
 
 bool geometry_valid(const UiEditGeometry* geometry) noexcept {
-    if (!geometry)
-        return true;
+    if (!geometry) return true;
     // A borrowed renderer bank is empty before its first native measure, and
     // a hidden caret may have zero width. Neither represents invalid bounds;
     // nor does a selected empty line, which the edit layout reports as a
@@ -1151,18 +1434,15 @@ bool geometry_valid(const UiEditGeometry* geometry) noexcept {
         !ui_rect_valid_or_empty(geometry->caret))
         return false;
     for (u32 i = 0; i < geometry->selection_count; ++i)
-        if (!ui_rect_valid_or_empty(geometry->selections[i]))
-            return false;
+        if (!ui_rect_valid_or_empty(geometry->selections[i])) return false;
     return true;
 }
 bool current(const UiSettingsScene& scene) noexcept {
     if (!scene.active || !scene.registry || scene.registry->revision != scene.registry_revision)
         return false;
     const auto* selected = ui_page_registry_selected(*scene.registry);
-    if (!selected)
-        return !scene.selected_page.owner_id;
-    if (!ui_page_key_equal(selected->key, scene.selected_page) || !selected->context)
-        return false;
+    if (!selected) return !scene.selected_page.owner_id;
+    if (!ui_page_key_equal(selected->key, scene.selected_page) || !selected->context) return false;
     const auto* content = static_cast<const UiSettingsPageContent*>(selected->context);
     return content->format == kUiSettingsPageFormat && content->revision == scene.content_revision;
 }
@@ -1183,15 +1463,12 @@ constexpr ChoiceRule kChoiceRules[]{
 };
 __forceinline const ChoiceRule* choice_rule(UiSettingsControlKind kind) noexcept {
     for (const auto& rule : kChoiceRules)
-        if (rule.kind == kind)
-            return &rule;
+        if (rule.kind == kind) return &rule;
     return nullptr;
 }
 } // namespace
 // utf8_validate rejects a null view with bytes itself.
-bool valid_text(const Utf8View& text) noexcept {
-    return utf8_validate(text).valid;
-}
+bool valid_text(const Utf8View& text) noexcept { return utf8_validate(text).valid; }
 bool valid_content(const UiSettingsPageContent& content) noexcept {
     if (content.format != kUiSettingsPageFormat || !content.title.bytes || !valid_text(content.title) ||
         !valid_text(content.description) ||
@@ -1205,15 +1482,25 @@ bool valid_content(const UiSettingsPageContent& content) noexcept {
         // Notices may be text only; a radio group's options can stand alone
         // under the category row that names them (report steps).
         // A search field may stand on its placeholder alone.
+#if defined(MAICORD_TOUCH_SHELL)
+        // A touch page's untitled group is the gap between two cards; an untitled button row is a page's own row of
+        // actions (the invite page's Share Invite and Copy Link).
+        if (!c.label.bytes && !(c.kind == UiSettingsControlKind::notice && c.description.bytes) &&
+            c.kind != UiSettingsControlKind::radio && c.kind != UiSettingsControlKind::markdown &&
+            c.kind != UiSettingsControlKind::category && c.kind != UiSettingsControlKind::buttons &&
+            !(c.kind == UiSettingsControlKind::edit && c.editor && c.editor->placeholder.bytes))
+            return false;
+#else
         if (!c.label.bytes && !(c.kind == UiSettingsControlKind::notice && c.description.bytes) &&
             c.kind != UiSettingsControlKind::radio && c.kind != UiSettingsControlKind::markdown &&
             !(c.kind == UiSettingsControlKind::edit && c.editor && c.editor->placeholder.bytes))
             return false;
+#endif
         // Markdown rows carry their source in the description, parsed from at most this much.
         if (c.kind == UiSettingsControlKind::markdown && c.description.bytes > kUiMarkdownSourceMaximum)
             return false;
         // A preview row carries its sample.
-        if (c.kind == UiSettingsControlKind::preview &&
+        if (!kUiTouchShell && c.kind == UiSettingsControlKind::preview &&
             (!content.preview || !valid_text(content.preview->author) || !valid_text(content.preview->time)))
             return false;
         // Status chips are plain, non-empty labels.
@@ -1226,19 +1513,27 @@ bool valid_content(const UiSettingsPageContent& content) noexcept {
             return false;
         if (rule || chips(content, i) || c.kind == UiSettingsControlKind::status)
             for (u32 j = 0; j < c.choices.count; ++j)
-                if (!c.choices[j].bytes || !valid_text(c.choices[j]))
-                    return false;
-        // Buttonless action rows are list items and need a list decoration.
+                if (!c.choices[j].bytes || !valid_text(c.choices[j])) return false;
+        // Buttonless action rows are list items and need a list decoration (or, on a touch page, are its danger rows:
+        // critical, with a glyph).
+#if defined(MAICORD_TOUCH_SHELL)
+        const auto* look = content.presentation ? &content.presentation[i] : nullptr;
+        if (c.kind == UiSettingsControlKind::action && !c.action_label.bytes && !chips(content, i) &&
+            !accent(content, i) && !list_item(content, i) &&
+            !has_flag(content, i, ui_settings_presentation_avatar | ui_settings_presentation_grip) &&
+            !(look && look->variant == UiSettingsVariant::critical && look->icon_plus_one))
+            return false;
+#else
         if (c.kind == UiSettingsControlKind::action && !c.action_label.bytes && !chips(content, i) &&
             !accent(content, i) && !list_item(content, i) &&
             !has_flag(content, i, ui_settings_presentation_avatar | ui_settings_presentation_grip))
             return false;
+#endif
         if (const auto* item = list_item(content, i)) {
             if (item->lead > UiIcon::count || item->count_icon > UiIcon::count ||
                 item->actions[0] > UiIcon::count || item->actions[1] > UiIcon::count)
                 return false;
-            if (c.choices.count && (!c.choices.data || !valid_text(c.choices[0])))
-                return false;
+            if (c.choices.count && (!c.choices.data || !valid_text(c.choices[0]))) return false;
         }
         if (editor_kind(c.kind) && (!c.editor || !valid_text(c.editor->view.text) ||
                                     !valid_text(c.editor->placeholder) || !geometry_valid(c.editor->geometry)))
@@ -1250,8 +1545,7 @@ bool valid_content(const UiSettingsPageContent& content) noexcept {
     return true;
 }
 bool valid_navigation(ConstSlice<UiSettingsNavEntry> navigation) noexcept {
-    if (navigation.count > kUiSettingsNavigationMaximum)
-        return false;
+    if (navigation.count > kUiSettingsNavigationMaximum) return false;
     for (u32 i = 0; i < navigation.count; ++i) {
         const auto& e = navigation[i];
         if (!valid_text(e.label) || (e.kind != UiSettingsNavKind::separator && !e.label.bytes))
@@ -1269,17 +1563,13 @@ const UiSettingsControl* find_control(const UiSettingsScene& scene, const UiSett
         if (entry.target.control_id != target.control_id || !ui_settings_target_equal(entry.target, target))
             continue;
         const auto& control = scene.content.controls[entry.source_index];
-        if (control.id != target.control_id)
-            continue;
-        if (index)
-            *index = entry.source_index;
+        if (control.id != target.control_id) continue;
+        if (index) *index = entry.source_index;
         return &control;
     }
     for (u32 i = 0; i < scene.content.controls.count; ++i) {
-        if (scene.content.controls[i].id != target.control_id)
-            continue;
-        if (index)
-            *index = i;
+        if (scene.content.controls[i].id != target.control_id) continue;
+        if (index) *index = i;
         return &scene.content.controls[i];
     }
     return nullptr;
@@ -1287,29 +1577,22 @@ const UiSettingsControl* find_control(const UiSettingsScene& scene, const UiSett
 namespace {
 bool focusable_control(const UiSettingsScene& scene, u32 index) noexcept {
     const auto& c = scene.content.controls[index];
-    if (!c.enabled)
-        return false;
+    if (!c.enabled) return false;
     // Info lines and chips have nothing to focus; status cards focus their button, notices and footnotes their
     // button or link, markdown its "show all" link, a plain disclosure line nothing.
     switch (c.kind) {
-    case UiSettingsControlKind::category:
-        return link(scene.content, index);
+    case UiSettingsControlKind::category: return link(scene.content, index);
     case UiSettingsControlKind::notice:
     case UiSettingsControlKind::status:
-    case UiSettingsControlKind::footnote:
-        return c.action_label.bytes != 0;
+    case UiSettingsControlKind::footnote: return c.action_label.bytes != 0;
     case UiSettingsControlKind::error:
-    case UiSettingsControlKind::preview:
-        return false;
-    case UiSettingsControlKind::markdown:
-        return !c.checked && c.detail.bytes != 0;
-    case UiSettingsControlKind::disclosure:
-        return !more(scene.content, index, ui_settings_more_plain);
+    case UiSettingsControlKind::preview: return false;
+    case UiSettingsControlKind::markdown: return !c.checked && c.detail.bytes != 0;
+    case UiSettingsControlKind::disclosure: return !more(scene.content, index, ui_settings_more_plain);
     case UiSettingsControlKind::action:
         // A name preview focuses only its button.
         return !more(scene.content, index, ui_settings_more_name_tag) || c.action_label.bytes != 0;
-    default:
-        return true;
+    default: return true;
     }
 }
 } // namespace
@@ -1321,11 +1604,16 @@ bool target_exists(const UiSettingsScene& scene, const UiSettingsTarget& target)
     case UiSettingsTargetKind::search_clear:
         return scene.presentation == UiSettingsPresentation::modal && !target.page.owner_id && !target.control_id &&
                (target.kind == UiSettingsTargetKind::search || scene.search.view.text.bytes);
-    case UiSettingsTargetKind::page:
-        return !target.control_id && page_registered(scene, target.page);
+    case UiSettingsTargetKind::page: return !target.control_id && page_registered(scene, target.page);
     case UiSettingsTargetKind::action: {
         for (u32 i = 0; i < scene.navigation.count; ++i)
+#if defined(MAICORD_TOUCH_SHELL)
+            if ((scene.navigation[i].kind == UiSettingsNavKind::action ||
+                 scene.navigation[i].kind == UiSettingsNavKind::banner) &&
+                scene.navigation[i].action == target.control_id)
+#else
             if (scene.navigation[i].kind == UiSettingsNavKind::action && scene.navigation[i].action == target.control_id)
+#endif
                 return !target.page.owner_id;
         return false;
     }
@@ -1339,14 +1627,17 @@ bool target_exists(const UiSettingsScene& scene, const UiSettingsTarget& target)
     }
     case UiSettingsTargetKind::host:
         return scene.content.host && target.control_id && ui_page_key_equal(target.page, scene.selected_page);
-    default:
-        return false;
+    default: return false;
     }
 }
 namespace {
 UiSettingsTarget fallback_focus(const UiSettingsScene& scene) noexcept {
-    if (scene.presentation == UiSettingsPresentation::modal)
-        return {UiSettingsTargetKind::search, {}, 0};
+#if defined(MAICORD_TOUCH_SHELL)
+    // A touch screen raises its keyboard for a focused field: the selected page's row instead of the search field.
+    if (scene.touch && scene.presentation == UiSettingsPresentation::modal)
+        return {UiSettingsTargetKind::page, scene.selected_page, 0};
+#endif
+    if (scene.presentation == UiSettingsPresentation::modal) return {UiSettingsTargetKind::search, {}, 0};
     return {UiSettingsTargetKind::close, {}, 0};
 }
 // Where the focus goes once its target is gone: the focusable control that took the removed row's place (else the
@@ -1354,8 +1645,7 @@ UiSettingsTarget fallback_focus(const UiSettingsScene& scene) noexcept {
 // attaches text input only when it focuses an editor itself.
 UiSettingsTarget recovered_focus(const UiSettingsScene& scene) noexcept {
     const auto& lost = scene.focus;
-    if (lost.kind == UiSettingsTargetKind::none)
-        return fallback_focus(scene);
+    if (lost.kind == UiSettingsTargetKind::none) return fallback_focus(scene);
     const u32 count = scene.content.controls.count;
     if (lost.kind == UiSettingsTargetKind::control && ui_page_key_equal(lost.page, scene.selected_page)) {
         const u32 row = minimum(scene.focus_row, count);
@@ -1371,8 +1661,7 @@ UiSettingsTarget recovered_focus(const UiSettingsScene& scene) noexcept {
     }
     if (scene.presentation == UiSettingsPresentation::modal) {
         const UiSettingsTarget selected{UiSettingsTargetKind::page, scene.selected_page, 0};
-        if (target_exists(scene, selected))
-            return selected;
+        if (target_exists(scene, selected)) return selected;
     }
     return fallback_focus(scene);
 }
@@ -1389,16 +1678,13 @@ bool after_parked_focus(const UiSettingsScene& scene, const UiSettingsTarget& ta
     switch (zone_of(target)) {
     case UiSettingsFocusZone::panel:
         return target.kind != UiSettingsTargetKind::control || (find_control(scene, target, &other) && other > row);
-    case UiSettingsFocusZone::close:
-        return true;
-    default:
-        return false;
+    case UiSettingsFocusZone::close: return true;
+    default: return false;
     }
 }
 void settle_focus(UiSettingsScene& scene) noexcept {
     const bool parked = focus_parked(scene, &scene.focus_row);
-    if (!parked && !target_exists(scene, scene.focus))
-        scene.focus = recovered_focus(scene);
+    if (!parked && !target_exists(scene, scene.focus)) scene.focus = recovered_focus(scene);
     if (!parked && scene.focus.kind == UiSettingsTargetKind::control)
         find_control(scene, scene.focus, &scene.focus_row);
     // A parked focus leaves no widget focused, so no ring and no stale handle remain.
@@ -1422,7 +1708,7 @@ UiWidgetHandle add(UiSettingsScene* scene, UiWidgetHandle parent, UiWidgetKind k
         {id,
          kind,
          static_cast<u16>(target.kind != UiSettingsTargetKind::none && enabled ? interactive : ui_widget_none),
-         {name, style, {}, id}});
+         {name, style}});
     if (!result.ok()) {
         scene->build_failed = true;
         return ui_widget_invalid_handle();
@@ -1435,7 +1721,6 @@ UiWidgetHandle add(UiSettingsScene* scene, UiWidgetHandle parent, UiWidgetKind k
                    const UiLayoutStyle& style) noexcept {
     return add(scene, parent, kind, name, style, {}, 0, true, EntryRole::normal);
 }
-// A node answering to `target`.
 UiWidgetHandle add(UiSettingsScene* scene, UiWidgetHandle parent, UiWidgetKind kind, const Utf8View& name,
                    const UiLayoutStyle& style, const UiSettingsTarget& target) noexcept {
     return add(scene, parent, kind, name, style, target, 0, true, EntryRole::normal);
@@ -1471,8 +1756,7 @@ bool build(UiSettingsScene* scene, bool scrolled) noexcept {
         cells += more(scene->content, i, ui_settings_more_cell) ? 2u : 0u;
     const u32 required = 24 + navs + visible_rows + cells;
     const u32 prefix_required = scene->content.controls.count + 1;
-    if (required > kUiSettingsMaterializedWidgetLimit)
-        return false;
+    if (required > kUiSettingsMaterializedWidgetLimit) return false;
     const u32 measure_generation = scene->measure ? scene->measure->generation : 0;
     bool measured = scrolled && scene->layout_signature && scene->rows_measure_generation == measure_generation;
     if (scene->capacity < required || scene->prefix_capacity < prefix_required) {
@@ -1490,8 +1774,7 @@ bool build(UiSettingsScene* scene, bool scrolled) noexcept {
         scene->prefix_capacity = prefix_required;
         if (!ui_widget_manager_initialize(&scene->widgets, scene->storage.widgets, scene->storage.layout_nodes))
             return false;
-    } else
-        ui_widget_manager_reset(&scene->widgets);
+    } else ui_widget_manager_reset(&scene->widgets);
     scene->build_failed = false;
     scene->widgets.hit_filter = row_pointer_region;
     scene->widgets.hit_filter_context = scene;
@@ -1549,10 +1832,16 @@ bool build(UiSettingsScene* scene, bool scrolled) noexcept {
     visit_nav(*scene, [&](const NavRow& row) noexcept {
         const u32 i = nav_index++;
         const bool button = row.kind == UiSettingsNavKind::page || row.kind == UiSettingsNavKind::action;
+#if defined(MAICORD_TOUCH_SHELL)
+        auto item = sized(-1, button ? m.nav_item_height : nav_height(*scene, m, row, i));
+        if (button) item.margin.bottom = m.nav_item_gap;
+        item.margin.top = button ? row.above : 0.f;
+        add(scene, row.pinned && pins(*scene) && foot.generation ? foot : scene->sidebar,
+#else
         auto item = sized(-1, button ? m.nav_item_height : nav_height(m, row.kind, i));
-        if (button)
-            item.margin.bottom = m.nav_item_gap;
+        if (button) item.margin.bottom = m.nav_item_gap;
         add(scene, row.pinned && foot.generation ? foot : scene->sidebar,
+#endif
             row.target.kind != UiSettingsTargetKind::none ? UiWidgetKind::button : UiWidgetKind::container,
             utf8_literal("Navigation"), item, row.target, i, true, EntryRole::nav);
         return true;
@@ -1572,12 +1861,10 @@ bool build(UiSettingsScene* scene, bool scrolled) noexcept {
     const u32 count = scene->content.controls.count;
     u32 first = first_row(*scene, scene->content_offset);
     // Lines of cells materialize whole.
-    if (const auto place = cell_place(scene->content, first); place.cell)
-        first = place.line_first;
+    if (const auto place = cell_place(scene->content, first); place.cell) first = place.line_first;
     u32 end = first;
     const float bottom = scene->content_offset + ui_rect_height(f.body);
-    while (end < count && row_start(*scene, end) < bottom)
-        ++end;
+    while (end < count && row_start(*scene, end) < bottom) ++end;
     end = minimum(count, end + 1);
     if (const auto place = cell_place(scene->content, end - 1); end > first && place.cell)
         end = place.line_end;
@@ -1615,6 +1902,27 @@ bool build(UiSettingsScene* scene, bool scrolled) noexcept {
         add(scene, root, UiWidgetKind::container, utf8_literal("Store"), placed(f.body, viewport),
             {UiSettingsTargetKind::host, scene->selected_page, 1});
     scene->footer_status = scene->footer_save = scene->footer_reset = ui_widget_invalid_handle();
+#if defined(MAICORD_TOUCH_SHELL)
+    // The touch shell's page: the footer is its save button at the header band's end (frame); a hero page's, a
+    // full-width save at the page's bottom over its reset.
+    if (scene->footer.visible && settings_scene_detail::touch_hero(*scene)) {
+        const UiRect save{f.footer.left, f.footer.top, f.footer.right, f.footer.top + kTouchHeroButton};
+        scene->footer_save = add(scene, root, UiWidgetKind::button, touch_save_label(*scene), placed(save, viewport),
+                                 {UiSettingsTargetKind::save, scene->selected_page, 0}, 0,
+                                 scene->footer.can_save && !scene->footer.saving, EntryRole::normal);
+        if (scene->footer.reset_label.bytes)
+            scene->footer_reset = add(scene, root, UiWidgetKind::button, scene->footer.reset_label,
+                                      placed({save.left, save.bottom + kTouchHeroButtonGap, save.right,
+                                              save.bottom + kTouchHeroButtonGap + kTouchHeroButton},
+                                             viewport),
+                                      {UiSettingsTargetKind::reset, scene->selected_page, 0}, 0,
+                                      !scene->footer.saving, EntryRole::normal);
+    } else if (scene->footer.visible && settings_scene_detail::stacked(*scene))
+        scene->footer_save = add(scene, root, UiWidgetKind::button, utf8_literal("Save draft"), placed(f.footer, viewport),
+                                 {UiSettingsTargetKind::save, scene->selected_page, 0}, 0,
+                                 scene->footer.can_save && !scene->footer.saving, EntryRole::normal);
+    else
+#endif
     if (scene->footer.visible) {
         style = placed(f.footer, viewport);
         // The bar centres its buttons; pin its own box with the bottom margin
@@ -1648,8 +1956,16 @@ bool build(UiSettingsScene* scene, bool scrolled) noexcept {
                 {UiSettingsTargetKind::save, scene->selected_page, 0}, 0,
                 scene->footer.can_save && !scene->footer.saving, EntryRole::normal);
     }
+#if defined(MAICORD_TOUCH_SHELL)
+    // Beside the list (stack_beside) the section has no back button: the close is the list header's cross, which a tap
+    // (the window's pointer, on a tablet's widths) activates as the desktop's close button.
+    scene->close = add(scene, root, UiWidgetKind::button, utf8_literal("Close settings"),
+                       placed(scene->stack_beside ? ui_settings_scene_stack_back(*scene) : scene->layout.close, viewport),
+                       {UiSettingsTargetKind::close, {}, 0});
+#else
     scene->close = add(scene, root, UiWidgetKind::button, utf8_literal("Close settings"),
                        placed(scene->layout.close, viewport), {UiSettingsTargetKind::close, {}, 0});
+#endif
     // The scroll offsets index the sidebar and body slots, so a failed add stops here.
     if (scene->build_failed ||
         !ui_widget_manager_set_scroll(&scene->widgets, scene->sidebar, {0, scene->sidebar_offset}) ||
@@ -1663,12 +1979,10 @@ bool build(UiSettingsScene* scene, bool scrolled) noexcept {
 bool row_layout_for(const UiSettingsScene& scene, const UiSettingsLayoutTokens& t, UiWidgetHandle handle, u32 source,
                     RowLayout* layout, UiRect* clip) noexcept {
     const auto* node = ui_widget_manager_layout_node(scene.widgets, handle);
-    if (!node)
-        return false;
+    if (!node) return false;
     *layout = row_layout(t, scene.style, scene.content, source, node->rectangle.left, node->rectangle.top,
                          ui_rect_width(node->rectangle), row_context(scene));
-    if (clip)
-        *clip = node->clip_rectangle;
+    if (clip) *clip = node->clip_rectangle;
     return true;
 }
 namespace {
@@ -1678,19 +1992,19 @@ namespace {
 // rows) keep the whole row, and a grip keeps its handle for dragging.
 bool row_pointer_region(const void* context, UiWidgetHandle handle, float x, float y) noexcept {
     const auto& scene = *static_cast<const UiSettingsScene*>(context);
-    if (handle.slot >= scene.widgets.count)
-        return false;
+    if (handle.slot >= scene.widgets.count) return false;
     const auto& entry = entries(scene)[handle.slot];
-    if (entry.role != EntryRole::row || entry.target.kind != UiSettingsTargetKind::control)
-        return true;
+    if (entry.role != EntryRole::row || entry.target.kind != UiSettingsTargetKind::control) return true;
     const u32 index = entry.source_index;
     const auto& c = scene.content.controls[index];
     UiSettingsActivation activation;
     switch (c.kind) {
     case UiSettingsControlKind::category:
-    case UiSettingsControlKind::disclosure:
-        return true;
+    case UiSettingsControlKind::disclosure: return true;
     case UiSettingsControlKind::slider:
+#if defined(MAICORD_TOUCH_SHELL)
+        if (ui_settings_scene_slider_step(scene, entry.target, x, y)) return true;
+#endif
         return ui_settings_scene_slider_hit(scene, entry.target, x, y);
     case UiSettingsControlKind::palette:
     case UiSettingsControlKind::radio:
@@ -1700,20 +2014,16 @@ bool row_pointer_region(const void* context, UiWidgetHandle handle, float x, flo
     case UiSettingsControlKind::buttons:
     case UiSettingsControlKind::colors:
         return ui_settings_scene_choice_pointer(scene, entry.target, x, y, &activation);
-    case UiSettingsControlKind::error:
-        return false;
+    case UiSettingsControlKind::error: return false;
     case UiSettingsControlKind::action:
-        if (!c.action_label.bytes || ui_settings_scene_grip_hit(scene, entry.target, x, y))
-            return true;
+        if (!c.action_label.bytes || ui_settings_scene_grip_hit(scene, entry.target, x, y)) return true;
         break;
     case UiSettingsControlKind::toggle:
     case UiSettingsControlKind::choice:
         // The whole row of a card is the target of its switch or dropdown.
-        if (card_edges(scene.content, index, row_context(scene)) & card_member)
-            return true;
+        if (card_edges(scene.content, index, row_context(scene)) & card_member) return true;
         break;
-    default:
-        break;
+    default: break;
     }
     // Toggles, selects, editors, notice and row buttons: the control itself
     // (and the button beside an edit field).
@@ -1741,6 +2051,9 @@ u64 layout_signature(const UiSettingsScene& scene, const UiSettingsPageContent& 
     if (content.description.bytes)
         hash = hash64_words(hash, content.description.data, content.description.bytes);
     hash = hash64_mix(hash, content.sectioned);
+#if defined(MAICORD_TOUCH_SHELL)
+    hash = hash64_mix(hash, content.touch_hero);
+#endif
     hash = hash64_mix(hash, __builtin_bit_cast(u32, content.aside_width) |
                                 static_cast<u64>(__builtin_bit_cast(u32, content.aside_height)) << 32);
     hash = hash64_mix(hash, content.aside_row);
@@ -1761,13 +2074,11 @@ u64 layout_signature(const UiSettingsScene& scene, const UiSettingsPageContent& 
         hash = hash64_words(hash, c.action_label.data, c.action_label.bytes);
         hash = hash64_words(hash, c.detail.data, c.detail.bytes);
         // The clipped state of a markdown row, and the texts of a status card's chips, change its height.
-        if (c.kind == UiSettingsControlKind::markdown)
-            hash = hash64_mix(hash, c.checked);
+        if (c.kind == UiSettingsControlKind::markdown) hash = hash64_mix(hash, c.checked);
         if (c.kind == UiSettingsControlKind::status)
             for (u32 j = 0; j < c.choices.count; ++j)
                 hash = hash64_words(hash, c.choices[j].data, c.choices[j].bytes);
-        if (content.meters)
-            hash = hash64_mix(hash, content.meters[i] != kUiSettingsNoMeter);
+        if (content.meters) hash = hash64_mix(hash, content.meters[i] != kUiSettingsNoMeter);
         if (content.presentation)
             hash = hash64_bytes(hash, &content.presentation[i], sizeof(UiSettingsControlPresentation));
         if (const auto* item = list_item(content, i))
@@ -1833,8 +2144,7 @@ void reveal_range(UiSettingsScene* scene, bool sidebar, float first, float last,
     const auto f = frame(*scene, m);
     const float visible = visible_height(f, sidebar);
     const float padding = sidebar ? kSidebarRevealPadding : kRevealPadding;
-    if (first - padding < offset)
-        offset = first - padding;
+    if (first - padding < offset) offset = first - padding;
     else if (last + padding > offset + visible)
         offset = last - first + padding * 2 > visible ? first - padding : last + padding - visible;
     offset = clamp_offset(offset, scroll_extent(*scene, sidebar, m), f, sidebar);
@@ -1845,14 +2155,21 @@ float nav_offset_of(const UiSettingsScene& scene, const UiSettingsMetrics& m, co
     u32 index = 0;
     bool found = false;
     visit_nav(scene, [&](const NavRow& row) noexcept {
+#if defined(MAICORD_TOUCH_SHELL)
+        const float h = nav_height(scene, m, row, index++);
+        const bool pinned = row.pinned && pins(scene);
+        found = ui_settings_target_equal(row.target, target);
+        if (found && pinned) offset = -2, *height = h;
+        else if (found) *height = h;
+        else if (!pinned) offset += h;
+#else
         const float h = nav_height(m, row.kind, index++);
         found = ui_settings_target_equal(row.target, target);
         if (found && row.pinned && scene.presentation == UiSettingsPresentation::modal)
             offset = -2, *height = h;
-        else if (found)
-            *height = h;
-        else if (!(row.pinned && scene.presentation == UiSettingsPresentation::modal))
-            offset += h;
+        else if (found) *height = h;
+        else if (!(row.pinned && scene.presentation == UiSettingsPresentation::modal)) offset += h;
+#endif
         return !found;
     });
     // -2: a pinned row, always in view; -1: not a navigation row.
@@ -1860,10 +2177,8 @@ float nav_offset_of(const UiSettingsScene& scene, const UiSettingsMetrics& m, co
 }
 bool apply_scroll(UiSettingsScene* scene, bool sidebar, float previous) noexcept {
     const float offset = sidebar ? scene->sidebar_offset : scene->content_offset;
-    if (offset == previous)
-        return true;
-    if (!sidebar && first_row(*scene, previous) != first_row(*scene, offset))
-        return build(scene, true);
+    if (offset == previous) return true;
+    if (!sidebar && first_row(*scene, previous) != first_row(*scene, offset)) return build(scene, true);
     const auto scroller = sidebar ? scene->sidebar : scene->body;
     // Only build writes layout specifications, so the measured sizes are current.
     if (!ui_widget_manager_set_scroll(&scene->widgets, scroller, {0, offset}) ||
@@ -1904,20 +2219,15 @@ bool visit_targets(const UiSettingsScene& scene, UiSettingsFocusZone zone,
 UiSettingsFocusZone zone_of(const UiSettingsTarget& target) noexcept {
     switch (target.kind) {
     case UiSettingsTargetKind::search:
-    case UiSettingsTargetKind::search_clear:
-        return UiSettingsFocusZone::search;
+    case UiSettingsTargetKind::search_clear: return UiSettingsFocusZone::search;
     case UiSettingsTargetKind::page:
-    case UiSettingsTargetKind::action:
-        return UiSettingsFocusZone::sidebar;
+    case UiSettingsTargetKind::action: return UiSettingsFocusZone::sidebar;
     case UiSettingsTargetKind::control:
     case UiSettingsTargetKind::host:
     case UiSettingsTargetKind::save:
-    case UiSettingsTargetKind::reset:
-        return UiSettingsFocusZone::panel;
-    case UiSettingsTargetKind::close:
-        return UiSettingsFocusZone::close;
-    default:
-        return UiSettingsFocusZone::none;
+    case UiSettingsTargetKind::reset: return UiSettingsFocusZone::panel;
+    case UiSettingsTargetKind::close: return UiSettingsFocusZone::close;
+    default: return UiSettingsFocusZone::none;
     }
 }
 } // namespace settings_scene_detail

@@ -101,24 +101,20 @@ consteval NamePool build_name_pool() noexcept {
     for (u32 i = 0; i < kNameCount; ++i) {
         const char* name = kNameSource[i];
         u32 length = c_string_length(name);
-        if (length && name[length - 1] == '_')
-            --length;
+        if (length && name[length - 1] == '_') --length;
         bool shared{};
         for (u32 j = 0; j < i && !shared; ++j) {
             const u32 at = pool.offsets[j];
             u32 k{};
-            while (k < length && pool.text[at + k] == name[k])
-                ++k;
+            while (k < length && pool.text[at + k] == name[k]) ++k;
             if (k == length && !pool.text[at + k]) {
                 pool.offsets[i] = static_cast<u16>(at);
                 shared = true;
             }
         }
-        if (shared)
-            continue;
+        if (shared) continue;
         pool.offsets[i] = static_cast<u16>(pool.used);
-        for (u32 k = 0; k < length; ++k)
-            pool.text[pool.used++] = name[k];
+        for (u32 k = 0; k < length; ++k) pool.text[pool.used++] = name[k];
         ++pool.used; // the terminator
     }
     return pool;
@@ -129,14 +125,11 @@ template <u32 Bytes> struct PoolText {
 };
 template <u32 Bytes> consteval PoolText<Bytes> pool_text() noexcept {
     PoolText<Bytes> pool{};
-    for (u32 i = 0; i < Bytes; ++i)
-        pool.text[i] = kBuiltNames.text[i];
+    for (u32 i = 0; i < Bytes; ++i) pool.text[i] = kBuiltNames.text[i];
     return pool;
 }
 constexpr auto kNames = pool_text<kBuiltNames.used>();
-constexpr u16 name_slot(u32 index) noexcept {
-    return kBuiltNames.offsets[index];
-}
+constexpr u16 name_slot(u32 index) noexcept { return kBuiltNames.offsets[index]; }
 #define COLOR_DESCRIPTOR(name)                                                                             \
     {name_slot(static_cast<u32>(UiThemeColor::name)), UiThemeColor::name},
 constexpr UiThemeColorDescriptor colors[]{THEME_COLORS(COLOR_DESCRIPTOR)};
@@ -182,17 +175,13 @@ consteval SourceSlots dedupe_sources() noexcept {
     for (u32 pass = 0; pass < 2; ++pass) {
         const u32 first = count;
         for (u32 i = 0; i < kSourceCount; ++i) {
-            if ((kTokenSources[i].kind == UiThemeTokenSourceKind::literal) != (pass == 0))
-                continue;
+            if ((kTokenSources[i].kind == UiThemeTokenSourceKind::literal) != (pass == 0)) continue;
             u32 at = first;
-            while (at < count && !same_source(slots.unique[at], kTokenSources[i]))
-                ++at;
-            if (at == count)
-                slots.unique[count++] = kTokenSources[i];
+            while (at < count && !same_source(slots.unique[at], kTokenSources[i])) ++at;
+            if (at == count) slots.unique[count++] = kTokenSources[i];
             slots.slot[i] = static_cast<u8>(at);
         }
-        if (!pass)
-            slots.literals = count;
+        if (!pass) slots.literals = count;
     }
     slots.references = count - slots.literals;
     return slots;
@@ -209,8 +198,7 @@ template <typename Row, u32 Count> struct SourceTable {
 };
 consteval auto literal_table() noexcept {
     SourceTable<Color, kSlots.literals> table{};
-    for (u32 i = 0; i < kSlots.literals; ++i)
-        table.row[i] = kSlots.unique[i].literal;
+    for (u32 i = 0; i < kSlots.literals; ++i) table.row[i] = kSlots.unique[i].literal;
     return table;
 }
 consteval auto reference_table() noexcept {
@@ -224,8 +212,7 @@ consteval auto reference_table() noexcept {
 constexpr auto kLiterals = literal_table();
 constexpr auto kReferences = reference_table();
 inline UiThemeTokenSource default_source(u32 slot) noexcept {
-    if (slot < kSlots.literals)
-        return {kLiterals.row[slot], 1, 0, UiThemeTokenSourceKind::literal};
+    if (slot < kSlots.literals) return {kLiterals.row[slot], 1, 0, UiThemeTokenSourceKind::literal};
     const auto& reference = kReferences.row[slot - kSlots.literals];
     return {{}, reference.alpha, reference.target, reference.kind};
 }
@@ -263,23 +250,14 @@ bool color_valid(const Color& c) noexcept {
 bool color_equal(const Color& a, const Color& b) noexcept {
     return a.red == b.red && a.green == b.green && a.blue == b.blue && a.alpha == b.alpha;
 }
-Color composite(Color top, Color bottom) noexcept {
-    const float a = top.alpha;
-    return {top.red * a + bottom.red * (1 - a), top.green * a + bottom.green * (1 - a),
-            top.blue * a + bottom.blue * (1 - a), 1};
-}
-u32 advance(u32 value) noexcept {
-    return value == ~0u ? 1u : value + 1u;
-}
+u32 advance(u32 value) noexcept { return value == ~0u ? 1u : value + 1u; }
 } // namespace
 Utf8View ui_theme_name(u16 offset) noexcept {
     const char* data = kNames.text + offset;
     const u32 bytes = c_string_length(data);
     return {data, bytes};
 }
-Utf8View ui_theme_token_group_name(u8 group) noexcept {
-    return ui_theme_name(kGroupNames[group]);
-}
+Utf8View ui_theme_token_group_name(u8 group) noexcept { return ui_theme_name(kGroupNames[group]); }
 ConstSlice<UiThemeColorDescriptor> ui_theme_color_descriptors() noexcept {
     return {colors, static_cast<u32>(UiThemeColor::count)};
 }
@@ -292,8 +270,7 @@ const Color* ui_theme_color_get(const Theme& theme, UiThemeColor id) noexcept {
     return id < UiThemeColor::count ? &theme.base_lowest + static_cast<u32>(id) : nullptr;
 }
 bool ui_theme_color_set(Theme* theme, UiThemeColor id, const Color& color) noexcept {
-    if (!color_valid(color) || id >= UiThemeColor::count)
-        return false;
+    if (!color_valid(color) || id >= UiThemeColor::count) return false;
     (&theme->base_lowest)[static_cast<u32>(id)] = color;
     return true;
 }
@@ -301,18 +278,15 @@ bool ui_theme_color_set(Theme* theme, UiThemeColor id, const Color& color) noexc
 // tokens, scales and motion.
 bool ui_theme_palette_valid(const Theme& theme) noexcept {
     for (const auto& descriptor : colors)
-        if (!color_valid(*ui_theme_color_get(theme, descriptor.id)))
-            return false;
+        if (!color_valid(*ui_theme_color_get(theme, descriptor.id))) return false;
     for (const auto& descriptor : tokens)
-        if (!color_valid(*ui_theme_token_get(theme, descriptor.id)))
-            return false;
+        if (!color_valid(*ui_theme_token_get(theme, descriptor.id))) return false;
     for (const auto& descriptor : scales)
         if (!between(ui_theme_scale_value(theme.scale, descriptor.id), descriptor.minimum(), descriptor.maximum()))
             return false;
     auto motion = theme.motion;
     for (const auto& descriptor : motions)
-        if (!ui_motion_style_valid(*ui_theme_motion_slot(&motion, descriptor.id)))
-            return false;
+        if (!ui_motion_style_valid(*ui_theme_motion_slot(&motion, descriptor.id))) return false;
     return true;
 }
 bool ui_theme_palette_equal(const Theme& a, const Theme& b) noexcept {
@@ -329,8 +303,7 @@ bool ui_theme_palette_equal(const Theme& a, const Theme& b) noexcept {
     for (const auto& descriptor : motions) {
         const auto* x = ui_theme_motion_slot(&ma, descriptor.id);
         const auto* y = ui_theme_motion_slot(&mb, descriptor.id);
-        if (x->duration_ms != y->duration_ms || x->curve != y->curve)
-            return false;
+        if (x->duration_ms != y->duration_ms || x->curve != y->curve) return false;
     }
     return true;
 }
@@ -355,8 +328,7 @@ struct TokenResolution {
     UiThemeTokenResult result;
 };
 bool resolve_token(TokenResolution& r, u32 id) noexcept {
-    if (r.state[id] == 2)
-        return true;
+    if (r.state[id] == 2) return true;
     if (r.state[id] == 1) {
         r.result = {UiThemeTokenError::cycle, static_cast<UiThemeToken>(id)};
         return false;
@@ -368,13 +340,11 @@ bool resolve_token(TokenResolution& r, u32 id) noexcept {
             ? r.overrides[id]
             : default_source(r.theme->appearance == ThemeAppearance::light ? descriptor.light : descriptor.dark);
     const Color* reference = nullptr;
-    if (source.kind == UiThemeTokenSourceKind::literal)
-        reference = &source.literal;
+    if (source.kind == UiThemeTokenSourceKind::literal) reference = &source.literal;
     else if (source.kind == UiThemeTokenSourceKind::core && source.target < static_cast<u8>(UiThemeColor::count))
         reference = ui_theme_color_get(*r.theme, static_cast<UiThemeColor>(source.target));
     else if (source.kind == UiThemeTokenSourceKind::token && source.target < static_cast<u8>(UiThemeToken::count)) {
-        if (!resolve_token(r, source.target))
-            return false;
+        if (!resolve_token(r, source.target)) return false;
         r.depth[id] = static_cast<u8>(r.depth[source.target] + 1);
         if (r.depth[id] > kUiThemeTokenMaximumDepth) {
             r.result = {UiThemeTokenError::depth, static_cast<UiThemeToken>(id)};
@@ -398,9 +368,7 @@ bool resolve_token(TokenResolution& r, u32 id) noexcept {
 UiThemeTokenResult ui_theme_tokens_resolve(Theme* theme, const UiThemeTokenSource* overrides) noexcept {
     TokenResolution r{theme, overrides, {}, {}, {}, {}};
     for (u32 i = 0; i < static_cast<u32>(UiThemeToken::count); ++i)
-        if (!resolve_token(r, i))
-            return r.result;
-    // The schema orders both the resolved array and the typed token fields.
+        if (!resolve_token(r, i)) return r.result;
     static_assert(sizeof(theme->tokens) == sizeof(r.values));
 #define MAICORD_THEME_TOKEN(group, name, dark, light) \
     static_assert(offsetof(UiThemeTokens, group.name) == static_cast<u32>(UiThemeToken::group##_##name) * sizeof(Color));
@@ -417,11 +385,9 @@ float ui_theme_scale_value(const UiThemeScale& scale, UiThemeScaleToken id) noex
     return reinterpret_cast<const float*>(&scale)[static_cast<u8>(id)];
 }
 bool ui_theme_scale_set(UiThemeScale* scale, UiThemeScaleToken id, float input) noexcept {
-    if (id >= UiThemeScaleToken::count)
-        return false;
+    if (id >= UiThemeScaleToken::count) return false;
     const auto& descriptor = scales[static_cast<u8>(id)];
-    if (!between(input, descriptor.minimum(), descriptor.maximum()))
-        return false;
+    if (!between(input, descriptor.minimum(), descriptor.maximum())) return false;
     reinterpret_cast<float*>(scale)[static_cast<u8>(id)] = input;
     return true;
 }
@@ -434,12 +400,11 @@ UiMotionStyle* ui_theme_motion_slot(UiThemeMotion* motion, UiThemeMotionToken id
     case UiThemeMotionToken::name:                                                                         \
         return &motion->name;
 #include "maicord/ui/theme/tokens.inc"
-    default:
-        return nullptr;
+    default: return nullptr;
     }
 }
 float ui_theme_contrast_ratio(const Color& foreground, const Color& background) noexcept {
-    const Color composed = composite(foreground, background);
+    const Color composed = ui_theme_color_over(foreground, background);
     const double x = background_color_luminance(composed), y = background_color_luminance(background);
     return static_cast<float>((maximum(x, y) + .05) / (minimum(x, y) + .05));
 }
@@ -460,8 +425,7 @@ bool ui_theme_contrast_warning(const Theme& theme, UiThemeContrastWarning* warni
     for (auto pair : pairs) {
         pair.ratio = ui_theme_contrast_ratio(*ui_theme_token_get(theme, pair.foreground),
                                              *ui_theme_token_get(theme, pair.background));
-        if (pair.ratio >= pair.minimum)
-            continue;
+        if (pair.ratio >= pair.minimum) continue;
         *warning = pair;
         return true;
     }
@@ -475,8 +439,7 @@ bool readable_over(const Color& foreground, const Color& first, const Color& sec
 } // namespace
 bool ui_theme_gradient_emphasis(const Theme& theme, UiThemeEmphasis* output) noexcept {
     Color stops[5]{};
-    if (!ui_background_palette(theme, stops))
-        return false;
+    if (!ui_background_palette(theme, stops)) return false;
     // Hue: the most chromatic stop (OKLab), so muted ramps borrow their accent
     // from the one colour that carries it.
     double best = -1;
@@ -489,8 +452,7 @@ bool ui_theme_gradient_emphasis(const Theme& theme, UiThemeEmphasis* output) noe
             hue = lab;
         }
     }
-    if (best < .02 * .02)
-        return false;
+    if (best < .02 * .02) return false;
     const double chroma = background_color_root(best, 2);
     const double target = chroma * 1.25 < .09 ? .09 : chroma * 1.25 > .18 ? .18 : chroma * 1.25;
     const double a = hue.a / chroma * target, b = hue.b / chroma * target;
@@ -524,8 +486,8 @@ bool ui_theme_gradient_emphasis(const Theme& theme, UiThemeEmphasis* output) noe
     for (; alpha > .04f; alpha -= .02f) {
         Color boosted = value.outline;
         boosted.alpha = minimum(1.f, alpha * kUiThemeEmphasisElevationBoost);
-        if (readable_over(theme.tokens.text.normal, composite(boosted, floating), composite(boosted, primary),
-                          4.5f))
+        if (readable_over(theme.tokens.text.normal, ui_theme_color_over(boosted, floating),
+                          ui_theme_color_over(boosted, primary), 4.5f))
             break;
     }
     value.selected.alpha = alpha;
@@ -535,8 +497,7 @@ bool ui_theme_gradient_emphasis(const Theme& theme, UiThemeEmphasis* output) noe
 }
 bool ui_theme_resolve_emphasis(Theme* theme) noexcept {
     UiThemeEmphasis derived{};
-    if (!ui_theme_gradient_emphasis(*theme, &derived))
-        return false;
+    if (!ui_theme_gradient_emphasis(*theme, &derived)) return false;
     // Table defaults over the current palette identify untouched values.
     TokenResolution defaults{theme, nullptr, {}, {}, {}, {}};
     // Neutral white/black glass leans halfway to the hue, keeping its alpha.
@@ -578,17 +539,14 @@ ConstSlice<UiThemeMetricDescriptor> ui_theme_metric_descriptors() noexcept {
 THEME_METRICS(METRIC_SLOT)
 #undef METRIC_SLOT
 bool ui_theme_metric_get(const UiThemeMetrics& value, UiThemeMetric id, float* output) noexcept {
-    if (id >= UiThemeMetric::count)
-        return false;
+    if (id >= UiThemeMetric::count) return false;
     *output = reinterpret_cast<const float*>(&value)[static_cast<u8>(id)];
     return true;
 }
 bool ui_theme_metric_set(UiThemeMetrics* output, UiThemeMetric id, float value) noexcept {
-    if (id >= UiThemeMetric::count)
-        return false;
+    if (id >= UiThemeMetric::count) return false;
     const auto& descriptor = metrics[static_cast<u8>(id)];
-    if (!between(value, descriptor.minimum(), descriptor.maximum()))
-        return false;
+    if (!between(value, descriptor.minimum(), descriptor.maximum())) return false;
     reinterpret_cast<float*>(output)[static_cast<u8>(id)] = value;
     return true;
 }
@@ -610,8 +568,7 @@ bool ui_theme_metrics_valid(const UiThemeMetrics& value) noexcept {
     for (const auto& descriptor : metrics) {
         float current{};
         ui_theme_metric_get(value, descriptor.id, &current);
-        if (!between(current, descriptor.minimum(), descriptor.maximum()))
-            return false;
+        if (!between(current, descriptor.minimum(), descriptor.maximum())) return false;
     }
     return value.audio_minimum_width <= value.audio_maximum_width &&
            value.poll_minimum_width <= value.poll_maximum_width &&
@@ -624,31 +581,22 @@ bool ui_theme_metrics_equal(const UiThemeMetrics& a, const UiThemeMetrics& b) no
         float left{}, right{};
         ui_theme_metric_get(a, descriptor.id, &left);
         ui_theme_metric_get(b, descriptor.id, &right);
-        if (left != right)
-            return false;
+        if (left != right) return false;
     }
     return true;
 }
 float ui_theme_text_size(const UiThemeTypography& typography, float em, u32 flags) noexcept {
     // The typography must already be validated: no schema scan in a glyph
     // loop. Flag priority is fixed; the picker em is constant.
-    if (flags & text_style_picker_emoji)
-        return text_style_picker_emoji_size(flags);
-    if (flags & text_style_jumbo_emoji)
-        return em * 3;
+    if (flags & text_style_picker_emoji) return text_style_picker_emoji_size(flags);
+    if (flags & text_style_jumbo_emoji) return em * 3;
     // A folded span size (two heading bits) is a fixed rem ratio.
-    if (const float ratio = text_style_size_code_ratio(flags))
-        return em * ratio;
-    if (flags & text_style_heading_1)
-        return em * typography.heading_1_ratio;
-    if (flags & text_style_heading_2)
-        return em * typography.heading_2_ratio;
-    if (flags & text_style_heading_3)
-        return em * typography.heading_3_ratio;
-    if (flags & text_style_subtext)
-        return em * typography.subtext_ratio;
-    if (flags & text_style_monospace)
-        return em * typography.mono_ratio;
+    if (const float ratio = text_style_size_code_ratio(flags)) return em * ratio;
+    if (flags & text_style_heading_1) return em * typography.heading_1_ratio;
+    if (flags & text_style_heading_2) return em * typography.heading_2_ratio;
+    if (flags & text_style_heading_3) return em * typography.heading_3_ratio;
+    if (flags & text_style_subtext) return em * typography.subtext_ratio;
+    if (flags & text_style_monospace) return em * typography.mono_ratio;
     return em;
 }
 UiThemeStylesResult ui_theme_styles_apply(UiResolvedThemeStyles* output,
@@ -663,21 +611,17 @@ UiThemeStylesResult ui_theme_styles_apply(UiResolvedThemeStyles* output,
         float previous{}, next{};
         ui_theme_metric_get(output->metrics, descriptor.id, &previous);
         ui_theme_metric_get(value, descriptor.id, &next);
-        if (!output->ready || previous != next)
-            changes |= descriptor.changes;
+        if (!output->ready || previous != next) changes |= descriptor.changes;
     }
-    if (!changes)
-        return {};
+    if (!changes) return {};
     // Validated above: nothing below can fail, so the output is written in place.
     output->typography = typography;
     output->metrics = value;
     output->revision = advance(output->revision);
     if (changes & ui_theme_style_typography)
         output->typography_revision = advance(output->typography_revision);
-    if (changes & ui_theme_style_geometry)
-        output->geometry_revision = advance(output->geometry_revision);
-    if (changes & ui_theme_style_paint)
-        output->paint_revision = advance(output->paint_revision);
+    if (changes & ui_theme_style_geometry) output->geometry_revision = advance(output->geometry_revision);
+    if (changes & ui_theme_style_paint) output->paint_revision = advance(output->paint_revision);
     output->ready = true;
     return {UiThemeStylesError::none, changes};
 }

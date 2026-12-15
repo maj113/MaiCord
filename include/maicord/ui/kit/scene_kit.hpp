@@ -11,7 +11,7 @@
 
 // Building blocks for retained scenes: a scene describes each control's look
 // once (a UiLook of theme tokens) and paints and emits text through two pens
-// that skip everything after the first failure, so paint and text passes read
+// that keep the first failure as the pass result, so paint and text passes read
 // as straight lists without `ok &&` chains.
 namespace maicord {
 
@@ -26,11 +26,7 @@ inline const Color& ui_token(const Theme& theme, UiToken token) noexcept {
 }
 
 // Plate state bits of one handle (zero-generation handles match nothing).
-enum UiStateBit : u8 {
-    ui_state_hovered = 1,
-    ui_state_focused = 2,
-    ui_state_selected = 4,
-};
+enum UiStateBit : u8 { ui_state_hovered = 1, ui_state_focused = 2, ui_state_selected = 4 };
 inline u8 ui_widget_state(const UiWidgetManager& widgets, UiWidgetHandle handle) noexcept {
     return static_cast<u8>((ui_widget_handle_matches(handle, widgets.hovered) ? ui_state_hovered : 0) |
                            (ui_widget_handle_matches(handle, widgets.focused) ? ui_state_focused : 0));
@@ -75,46 +71,46 @@ inline constexpr UiLook kUiGhostButton{.fill = UI_TOKEN(surface_high), .radius =
 inline constexpr UiLook kUiTab{.fill = UI_TOKEN(surface), .selected = UI_TOKEN(surface_high),
                                .border = UI_TOKEN(surface_high), .flags = ui_look_hot_only | ui_look_pill};
 
-// Paint pen: every call is skipped after the first failure; clips it pushed
-// are popped by unclip()/end() only when they were pushed. Pushes, the clip
-// stack and constant looks are force-inlined, so the pen stays in registers
-// and a call site compiles to the `ok && push(...)` it replaces; the frames and
+// Paint pen on a live stream: the result is false after the first failure.
+// Every call runs after a failure too and only adds its result: a failed pass
+// discards its stream, and a call site is then its arguments and the call.
+// Clips it pushed are popped by unclip()/end() only when they were pushed.
+// Pushes, the clip stack and constant looks are force-inlined; the frames and
 // run-time looks are out of line, one copy for all scenes.
 class UiPaint {
   public:
-    UiPaint(PaintStream* out, const Theme& theme) noexcept : out_(out), theme_(&theme), ok_(out != nullptr) {}
+    UiPaint(PaintStream* out, const Theme& theme) noexcept : out_(out), theme_(&theme), ok_(true) {}
 
     const Theme& theme() const noexcept { return *theme_; }
     bool ok() const noexcept { return ok_; }
     explicit operator bool() const noexcept { return ok_; }
 
     __forceinline UiPaint& fill(const UiRect& r, const Color& color) noexcept {
-        ok_ = ok_ && paint_stream_push(out_, r, color);
+        ok_ &= paint_stream_push(out_, r, color);
         return *this;
     }
     __forceinline UiPaint& rounded(const UiRect& r, const Color& color, float radius) noexcept {
-        ok_ = ok_ && paint_stream_push_rounded(out_, r, color, radius);
+        ok_ &= paint_stream_push_rounded(out_, r, color, radius);
         return *this;
     }
     __forceinline UiPaint& rounded_border(const UiRect& r, const Color& fill, const Color& border, float radius,
                                           float width) noexcept {
-        ok_ = ok_ && paint_stream_push_rounded_border(out_, r, fill, border, radius, width);
+        ok_ &= paint_stream_push_rounded_border(out_, r, fill, border, radius, width);
         return *this;
     }
-    // Paint another function draws on the same stream (`Paint(stream, args...)`, returning success); skipped after
-    // a failure, a failure stops the pen.
+    // Paint another function draws on the same stream (`Paint(stream, args...)`, returning success).
     template <auto Paint, class... Args> __forceinline UiPaint& use(Args&&... args) noexcept {
-        ok_ = ok_ && Paint(out_, static_cast<Args&&>(args)...);
+        ok_ &= Paint(out_, static_cast<Args&&>(args)...);
         return *this;
     }
     __forceinline UiPaint& icon(UiIcon icon, const UiRect& r, const Color& color) noexcept {
-        ok_ = ok_ && ui_icon_paint(out_, icon, r, color);
+        ok_ &= ui_icon_paint(out_, icon, r, color);
         return *this;
     }
     // A raised plate: popover material (.9 palette share, high tier) or, with dialog, the dialog material.
     __forceinline UiPaint& surface(const UiRect& r, const Color& fill, const Color& border, float radius = 8,
                                    bool dialog = false) noexcept {
-        ok_ = ok_ && plate(out_, *theme_, r, fill, border, radius, dialog);
+        ok_ &= plate(out_, *theme_, r, fill, border, radius, dialog);
         return *this;
     }
     // A control plate for `state` (UiStateBit bits). The template forms take a constant look, resolve its tokens
@@ -126,8 +122,7 @@ class UiPaint {
         constexpr UiToken selected = L.selected == kUiTokenNone ? hover : L.selected;
         constexpr UiToken border = L.border == kUiTokenNone ? L.fill : L.border;
         constexpr UiToken selected_border = L.selected_border == kUiTokenNone ? border : L.selected_border;
-        if (!ok_ || ((L.flags & ui_look_hot_only) && !state))
-            return *this;
+        if ((L.flags & ui_look_hot_only) && !state) return *this;
         const UiToken fill = (state & ui_state_selected) ? selected : (state & ui_state_hovered) ? hover : L.fill;
         const UiToken edge = (state & ui_state_focused)    ? L.focus
                              : (state & ui_state_selected) ? selected_border
@@ -143,8 +138,7 @@ class UiPaint {
     }
     template <UiLook L>
     __forceinline UiPaint& control(const UiWidgetManager& widgets, UiWidgetHandle handle, bool selected = false) noexcept {
-        if (!handle.generation)
-            return *this;
+        if (!handle.generation) return *this;
         return look<L>(ui_widget_manager_rectangle(widgets, handle),
                        static_cast<u8>(ui_widget_state(widgets, handle) | (selected ? ui_state_selected : 0)));
     }
@@ -168,23 +162,23 @@ class UiPaint {
         return separator(ui_rect_edges(band, ui_start(0), ui_start(0), ui_end(0), ui_start(1)));
     }
     __forceinline UiPaint& spinner(const UiRect& r, const Color& color, u8 phase) noexcept {
-        ok_ = ok_ && ui_spinner_paint(out_, r, color, phase);
+        ok_ &= ui_spinner_paint(out_, r, color, phase);
         return *this;
     }
     __forceinline UiPaint& scrollbar(const UiScrollbarGeometry& geometry) noexcept {
-        ok_ = ok_ && ui_scrollbar_paint(out_, geometry, *theme_);
+        ok_ &= ui_scrollbar_paint(out_, geometry, *theme_);
         return *this;
     }
     // A popover panel: isolated shadow, the panel clip, then the plate (with the surface_high border unless
     // `bordered` is false).
     __forceinline UiPaint& popover(const UiRect& panel, float radius, bool bordered = true) noexcept {
-        return frame(ok_ && popover_frame(out_, *theme_, panel, radius, bordered));
+        return frame(popover_frame(out_, *theme_, panel, radius, bordered));
     }
     // A modal dialog: the viewport clip and scrim, then the dialog surface with its shadow.
     __forceinline UiPaint& dialog(const UiRect& viewport, const UiRect& panel) noexcept {
-        return frame(ok_ && dialog_frame(out_, *theme_, viewport, panel));
+        return frame(dialog_frame(out_, *theme_, viewport, panel));
     }
-    __forceinline UiPaint& clip(const UiRect& r) noexcept { return frame(ok_ && paint_stream_push_clip(out_, r)); }
+    __forceinline UiPaint& clip(const UiRect& r) noexcept { return frame(paint_stream_push_clip(out_, r)); }
     // Pops the innermost clip this pen pushed, even after a failure.
     __forceinline UiPaint& unclip() noexcept {
         if (clips_) {
@@ -214,10 +208,8 @@ class UiPaint {
                               bool bordered) noexcept;
     static bool dialog_frame(PaintStream* out, const Theme& theme, const UiRect& viewport, const UiRect& panel) noexcept;
     __forceinline UiPaint& frame(bool pushed) noexcept {
-        if (pushed)
-            ++clips_;
-        else
-            ok_ = false;
+        clips_ += pushed;
+        ok_ &= pushed;
         return *this;
     }
 
@@ -307,8 +299,7 @@ template <UiTextClip Policy = UiTextClip::intersect> class UiTextPen : public Ui
     // A label clipped to the layout clip of the owner's node; the pen fails when the owner has no node.
     __forceinline Clipped at(UiWidgetHandle owner) noexcept {
         const auto* node = ui_widget_manager_layout_node(*widgets_, owner);
-        if (!node)
-            ok_ = false;
+        if (!node) ok_ = false;
         return {this, node ? node->clip_rectangle : UiRect{}};
     }
 };
@@ -337,8 +328,7 @@ bool ui_scene_open(UiFixedWidgetStorageOwner* storage, UiWidgetManager* widgets,
                    u32 sidecar_bytes = 0, u32 sidecar_alignment = 1) noexcept;
 // Releases a scene that owns `storage` and resets it to its empty state.
 template <class Scene> void ui_scene_release(Scene* s) noexcept {
-    if (!s)
-        return;
+    if (!s) return;
     ui_fixed_widget_storage_release(&s->storage);
     reset_value(s);
 }
@@ -364,14 +354,12 @@ template <class Scene> using UiSceneTarget = typename UiArrayElement<decltype(Sc
 template <class Scene>
 UiWidgetHandle ui_scene_add(Scene& s, const UiRect& r, const UiSceneTarget<Scene>& target, const Utf8View& name,
                             bool enabled, UiWidgetHandle parent) noexcept {
-    if (!ui_rect_has_area(r))
-        return {};
+    if (!ui_rect_has_area(r)) return {};
     const auto origin = s.body_owner.generation && parent.slot == s.body_owner.slot ? s.body : s.panel;
     const auto result = ui_widget_manager_add_placed(
         &s.widgets, parent, target.action == decltype(target.action){} ? UiWidgetKind::container : UiWidgetKind::button,
         static_cast<u16>(enabled ? ui_widget_enabled | ui_widget_hit_test | ui_widget_focusable : 0), name, r, origin);
-    if (!result.ok())
-        return {};
+    if (!result.ok()) return {};
     s.targets[result.handle.slot] = target;
     return result.handle;
 }
@@ -398,8 +386,7 @@ template <class Scene> __forceinline bool ui_row_scene_current(const Scene& s) n
 template <class Target, class Equal>
 bool ui_scene_commit(UiWidgetManager* widgets, const UiRect& viewport, const Target* targets, const Target& focused,
                      Equal equal, u32* revision) noexcept {
-    if (!ui_widget_manager_layout_rectangle(widgets, viewport).ok())
-        return false;
+    if (!ui_widget_manager_layout_rectangle(widgets, viewport).ok()) return false;
     for (u32 i = 1; i < widgets->count; ++i)
         if (equal(targets[i], focused))
             ui_widget_manager_focus(widgets, {static_cast<u16>(i), widgets->generation});
@@ -423,9 +410,10 @@ bool ui_scene_hover(UiWidgetManager* widgets, u32* revision, float x, float y, b
 // so the list never needs storage. `selected` is the current target, if any is in the list. Scene focus-move
 // enums start with next, previous, first, last and convert with ui_ring().
 enum class Ring : u8 { next, previous, first, last };
-template <class Move> constexpr Ring ui_ring(Move move) noexcept {
-    return static_cast<Ring>(move);
-}
+template <class Move> constexpr Ring ui_ring(Move move) noexcept { return static_cast<Ring>(move); }
+// The candidate a move lands on among `count` (not zero) candidates; `found` is the index of the selected one, a value
+// of count or more when none is.
+u32 ui_ring_index(Ring move, u32 count, u32 found) noexcept;
 template <class Target, class Enumerate, class Equal>
 bool ui_ring_pick(Enumerate enumerate, Equal equal, const Target& selected, Ring move, Target* out) noexcept {
     u32 count = 0, found = ~0u, index = 0;
@@ -434,23 +422,16 @@ bool ui_ring_pick(Enumerate enumerate, Equal equal, const Target& selected, Ring
         u32 at = 0;
         if (!enumerate([&](const Target& candidate) noexcept {
                 if (pick) {
-                    if (at++ == index)
-                        *out = candidate;
+                    if (at++ == index) *out = candidate;
                 } else {
-                    if (equal(candidate, selected))
-                        found = count;
+                    if (equal(candidate, selected)) found = count;
                     ++count;
                 }
             }))
             return false;
-        if (pick)
-            return true;
-        if (!count)
-            return false;
-        index = move == Ring::first ? 0
-                : move == Ring::last ? count - 1
-                : move == Ring::previous ? (found >= count || !found ? count - 1 : found - 1)
-                                         : (found >= count || found + 1 == count ? 0 : found + 1);
+        if (pick) return true;
+        if (!count) return false;
+        index = ui_ring_index(move, count, found);
     }
 }
 

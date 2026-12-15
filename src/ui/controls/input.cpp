@@ -38,8 +38,7 @@ UiRect ui_select_text_rect(const UiSettingsLayoutTokens& tokens, const UiRect& f
 
 bool ui_select_paint(PaintStream* paint, const UiSettingsTokens& tokens, const UiRect& field, UiControlState state,
                      bool error) noexcept {
-    if (!ui_input_shell_paint(paint, tokens, field, state, error))
-        return false;
+    if (!ui_input_shell_paint(paint, tokens, field, state, error)) return false;
     const float icon = tokens.metric.nav_icon + 2, cell = ui_rect_height(field);
     const float cx = field.right - cell * .5f, cy = (field.top + field.bottom) * .5f;
     return ui_icon_paint(paint, UiIcon::chevron_down,
@@ -84,8 +83,7 @@ bool ui_settings_button_paint(PaintStream* paint, const UiSettingsTokens& tokens
     bool ok = (!fill.alpha && !border.alpha) ||
               paint_stream_push_rounded_border(paint, rect, ui_settings_color_alpha(fill, alpha),
                                                ui_settings_color_alpha(border, alpha), radius, 1);
-    if (ok && state.focused)
-        ok = ui_settings_focus_paint(paint, tokens, rect, radius);
+    if (ok && state.focused) ok = ui_settings_focus_paint(paint, tokens, rect, radius);
     return ok;
 }
 
@@ -103,8 +101,7 @@ bool ui_settings_button_progress_paint(PaintStream* paint, const UiSettingsToken
              paint_stream_push_rounded(paint, rect, ui_settings_color_alpha(c.brand, alpha), radius) &&
              paint_stream_pop_clip(paint);
     }
-    if (ok && state.focused)
-        ok = ui_settings_focus_paint(paint, tokens, rect, radius);
+    if (ok && state.focused) ok = ui_settings_focus_paint(paint, tokens, rect, radius);
     return ok;
 }
 

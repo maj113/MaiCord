@@ -58,15 +58,24 @@ enum class UiSemantic : u8 {
     private_search,
     // Home's "Direct Messages" heading above the conversations, holding private_create.
     private_heading,
+#if defined(MAICORD_TOUCH_SHELL)
+    // The touch shell (ui_scene_layout_touch): the chat page's back button and search, and the header of a page pushed
+    // over Home or the chat (channel details, Notifications) with its back button. You's page has no header row (its
+    // card draws its own close): a zero-height header marks where its page starts.
+    back_button,
+    chat_search,
+    page_header,
+    page_back,
+    // Notifications' header ends with Discord's For Later buttons: Bookmarks and Reminders.
+    page_bookmarks,
+    page_reminders,
+    // Touch Home: the strip of friends' activities under the Messages header (ui_shell_layout_active_now).
+    active_now,
+#endif
     count,
 };
 
-enum class UiShellView : u8 {
-    guild_channel,
-    friends,
-    private_channels,
-    count,
-};
+enum class UiShellView : u8 { guild_channel, friends, private_channels, count };
 
 enum UiShellLayoutFlags : u16 {
     ui_shell_layout_navigation = 1u << 0,
@@ -81,6 +90,14 @@ enum UiShellLayoutFlags : u16 {
     // A content page (the Server Hub, Channels & Roles) covers the channel: the header holds the page's title alone
     // (no member toggle, search field or inbox) and the member list makes way.
     ui_shell_layout_page = 1u << 7,
+    // Set by ui_scene_layout_touch in UiScene::layout_flags: the scene holds the touch shell's pane spaces.
+    ui_shell_layout_touch = 1u << 8,
+    // Touch: the selected server is a community or discoverable, so its header shows the members line under the name.
+    ui_shell_layout_guild_members = 1u << 9,
+    // Touch: the selected server has a banner, which spans the channel panel's top above its header.
+    ui_shell_layout_guild_banner = 1u << 10,
+    // Touch Home: a friend shows an activity, so the Active Now strip sits under the Messages header.
+    ui_shell_layout_active_now = 1u << 11,
 };
 
 struct UiShellLayoutMetrics {
@@ -201,6 +218,58 @@ struct UiShellHeaderGeometry {
     UiRect inbox;
 };
 
+// The touch shell (Android): Home (the server rail with the conversations at its top, and the channel or conversation
+// list) over the You Bar (the account panel: avatar, name and status, the bell), with pages pushed over it: the chat,
+// Notifications and You over Home, the channel details over the chat, and Settings (its list of sections, then a
+// section) over You. Each page is laid out at the full screen width. Two pane spaces are laid out side by side: the
+// front page at x = 0 and the back page one width to its right, off screen until the stack controller slides it in
+// with the renderer's stack pose (ui/shell/touch_stack.hpp). Pointer hits at x < width therefore reach only the front
+// page. With `home` (the medium class) Home stands that wide at x = 0 and the pages take the rest, their pane spaces
+// from x = home. The settings pages are the settings scene's (its pane spaces likewise); the shell keeps You laid out
+// under them. Search is a full-window surface pushed over the page it searches from, which stays laid out under it.
+enum class UiTouchPage : u8 { root, chat, details, notifications, you, settings, section, search };
+struct UiTouchShellLayout {
+    float top_inset, bottom_inset; // the status and navigation bars and the keyboard, DIPs
+    UiTouchPage front, back;
+#if defined(MAICORD_TOUCH_SHELL)
+    float left_inset, right_inset; // the cutout or the navigation bar in landscape, DIPs
+    float home;                    // Home's width beside the pages, DIPs (0: Home is a page)
+    // The part of bottom_inset that only the pages take (the keyboard under a field on them, beside Home), DIPs: Home
+    // and the root keep bottom_inset less it. 0: every pane sits on bottom_inset.
+    float lift;
+#endif
+};
+// The minimum touch target, the You Bar's height and its margin from the page's sides.
+inline constexpr float kUiTouchTarget = 48.0f, kUiTouchYouBarHeight = 56.0f, kUiTouchYouBarMargin = 16.0f;
+// The touch server header (Discord's, captures 04, 04b and 18).
+inline constexpr float kUiTouchGuildHeaderPadding = 16.0f, kUiTouchGuildName = 24.0f, kUiTouchGuildMembers = 18.0f;
+inline constexpr float kUiTouchGuildSearch = 32.0f;
+// The touch Messages header (Discord's, capture 05; PhoenixRE): the title's line, then a row of 32-high buttons
+// (search and New Message squares, Add Friends between them). The Active Now strip under it: cards 88 high, 16 above
+// the conversations.
+inline constexpr float kUiTouchMessagesButton = 32.0f, kUiTouchMessagesGap = 12.0f,
+                       kUiTouchMessagesHeaderBottom = 12.0f;
+inline constexpr float kUiTouchMessagesHeader =
+    kUiTouchGuildHeaderPadding + kUiTouchGuildName + 8.0f + kUiTouchMessagesButton + kUiTouchMessagesHeaderBottom;
+inline constexpr float kUiTouchActiveNowCard = 88.0f, kUiTouchActiveNowBottom = 16.0f;
+// The platform lays the shell out for touch: compiled everywhere, used only on Android.
+#if defined(__ANDROID__)
+inline constexpr bool kUiTouchShell = true;
+#else
+inline constexpr bool kUiTouchShell = false;
+#endif
+// The theme's metrics on touch: menu rows (context menu sheets) a touch target high, controls at least 40 DIP, and
+// Discord's mobile message rows (PhoenixRE.md §5.1): the 40 avatar 12 from the left, the content 12 beside it (64
+// in), 12 from the right, 16 above each group.
+constexpr UiThemeMetrics ui_touch_theme_metrics(UiThemeMetrics metrics) noexcept {
+    metrics.menu_compact_height = maximum(metrics.menu_compact_height, kUiTouchTarget);
+    metrics.menu_row_height = maximum(metrics.menu_row_height, kUiTouchTarget);
+    metrics.control_height = maximum(metrics.control_height, 40.f);
+    metrics.message_left = metrics.message_right = metrics.message_avatar_gap = 12.f;
+    metrics.message_top = 16.f;
+    return metrics;
+}
+
 // The height a message row is given before it is measured.
 inline constexpr float kUiBootstrapMessageRowHeight = 68.0f;
 
@@ -208,10 +277,39 @@ bool ui_scene_initialize_bootstrap(UiScene* scene) noexcept;
 void ui_scene_release(UiScene* scene) noexcept;
 bool ui_scene_layout_with_metrics(UiScene* scene, UiShellView view, const UiShellLayoutMetrics& metrics,
                                   float width, float height) noexcept;
-// The flags that decide the header's controls.
+// The touch shell's pane spaces from metrics' rail width, headers and composer (ui_shell_layout_navigation and
+// ui_shell_layout_members are ignored: Home has its lists, the details page the members). A changed front, back,
+// view, flags, revision or width rebuilds the widgets; insets and height only move them.
+bool ui_scene_layout_touch(UiScene* scene, UiShellView view, const UiShellLayoutMetrics& metrics,
+                           const UiTouchShellLayout& touch, float width, float height) noexcept;
+// The touch shell's structure as ui_scene_layout_touch records it in UiScene::layout_variant: front and back.
+constexpr u8 ui_touch_shell_variant(const UiTouchShellLayout& touch) noexcept {
+    return static_cast<u8>(static_cast<u32>(touch.front) | static_cast<u32>(touch.back) << 3);
+}
+// The pushed page a touch shell's page header belongs to (details, Notifications or You), root without one or in a
+// desktop layout (a wide window).
+inline UiTouchPage ui_scene_touch_page(const UiScene& scene) noexcept {
+    const u32 front = scene.layout_variant & 7u, back = scene.layout_variant >> 3 & 7u;
+    return !(scene.layout_flags & ui_shell_layout_touch)              ? UiTouchPage::root
+           : front >= static_cast<u32>(UiTouchPage::details) ? static_cast<UiTouchPage>(front)
+           : back >= static_cast<u32>(UiTouchPage::details)  ? static_cast<UiTouchPage>(back)
+                                                             : UiTouchPage::root;
+}
+// The body of a touch page's header page (Notifications, You): below its header, down to the bottom inset. The host
+// lays the inbox and the profile card out there. Empty without a page header.
+UiRect ui_scene_touch_page_body(const UiScene& scene) noexcept;
+// The title of the touch page's header: Notifications, You, and on the details page Profile in a one-to-one DM (the
+// scene's side_panel_profile, the other user's profile) else Members.
+Utf8View ui_scene_touch_page_title(const UiScene& scene) noexcept;
+// The flags that decide the header's controls (on touch the server header's members line and banner too).
 inline constexpr u16 kUiShellHeaderFlags = static_cast<u16>(ui_shell_layout_pins | ui_shell_layout_threads |
                                                              ui_shell_layout_private | ui_shell_layout_guild_invite |
-                                                             ui_shell_layout_page);
+                                                             ui_shell_layout_page
+#if defined(MAICORD_TOUCH_SHELL)
+                                                             | ui_shell_layout_guild_members
+                                                             | ui_shell_layout_guild_banner | ui_shell_layout_active_now
+#endif
+);
 // The last layout used other header flags than `flags` (a channel's type or
 // permissions arrived since): the host lays the shell out again.
 bool ui_scene_header_stale(const UiScene& scene, u16 flags) noexcept;

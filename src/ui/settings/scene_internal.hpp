@@ -6,15 +6,15 @@
 #include "maicord/ui/core/visit_ref.hpp"
 #include "maicord/ui/widgets/kit.hpp"
 #include "maicord/ui/widgets/kit_markdown.hpp"
+#include "maicord/ui/core/scene.hpp"
+#if defined(MAICORD_TOUCH_SHELL)
+#include "maicord/ui/theme/touch_table.hpp"
+#include "maicord/ui/controls/touch_switch.hpp"
+#endif
 
 namespace maicord::settings_scene_detail {
 
-enum class EntryRole : u8 {
-    normal,
-    nav,
-    row,
-    footer_status
-};
+enum class EntryRole : u8 { normal, nav, row, footer_status };
 struct Entry {
     UiSettingsTarget target;
     u32 source_index;
@@ -34,27 +34,154 @@ constexpr float kColorButtonGap = 8;
 // kAsideFormMaximum: a form beside its aside stops this wide (the official Server Profile form), the aside following
 // it at kAsideGap; only a wide page has room past it.
 constexpr float kAsideGap = 36, kAsideFormMinimum = 280, kAsideFormMaximum = 525, kAsideHeadingGap = 8;
+#if defined(MAICORD_TOUCH_SHELL)
+// The touch shell's settings pages (UiSettingsScene::stack_width) take Discord Android's table rows
+// (ui/theme/touch_table.hpp): the list's sections are 56-DIP rows in cards 16 from the page's sides, their glyph 24
+// wide 16 in (the label 56 in), under a 40-DIP search field; a section's rows sit in cards of radius 12 16 from the
+// sides, at least a row high, with the touch switch and radio. The layout (SceneTokens), the paint and the text take
+// the same metrics. An Android build has no other layout: there stacked() is a constant, so the desktop's sidebar,
+// modal and section chrome compile out of the image (ui_settings_scene_update lays every scene out as the pages).
+inline bool stacked(const UiSettingsScene& scene) noexcept {
+    if constexpr (kUiTouchShell)
+        return static_cast<void>(scene), true;
+    else return scene.stack_width > 0;
+}
+inline void touch_metrics(const UiSettingsScene& scene, UiSettingsMetrics* m) noexcept {
+    if (!stacked(scene)) return;
+    m->sidebar_top = 8;
+    m->search_height = 40;
+    m->sidebar_padding = kUiTouchCardMargin;
+    m->nav_header_height = kUiTouchLabelLine + kUiTouchGroupGap;
+    m->nav_item_height = kUiTouchRowHeight;
+    m->nav_item_gap = 0;
+    m->nav_item_padding = kUiTouchRowLabelInset - kUiTouchRowIconGlyph - kUiTouchRowIconBox * .5f;
+    m->nav_icon = kUiTouchRowIconGlyph;
+    m->panel_padding_x = 2 * kUiTouchCardMargin;
+    m->card_radius = kUiTouchCardRadius;
+    m->card_gap = kUiTouchCardGap;
+    m->row_min_height = kUiTouchRowHeight;
+    m->switch_width = kUiTouchSwitchWidth;
+    // A row's switch (and its text) keeps the gap to the card's edge it has to the row's top (ui_touch_row_inset).
+    m->card_inset = ui_touch_row_inset(kUiTouchRowHeight, kUiTouchSwitchHeight);
+    m->switch_height = kUiTouchSwitchHeight;
+    m->switch_thumb = kUiTouchSwitchKnob;
+    m->radio_size = kUiTouchRadio;
+}
+// The touch list's banner (UiSettingsNavKind::banner), as Discord mobile's Server Settings header: the server's icon
+// (64, rounded 16) 28 under the row's top, a 26-DIP image badge in its top-right corner, and the name on a 20-DIP line
+// 10 under the icon; 20 below it the first group's gap starts.
+inline constexpr float kTouchBannerTop = 28, kTouchBannerIcon = 64, kTouchBannerRadius = 16, kTouchBannerBadge = 26,
+                       kTouchBannerGap = 10, kTouchBannerName = 20, kTouchBannerBottom = 20;
+inline constexpr float kTouchBannerHeight =
+    kTouchBannerTop + kTouchBannerIcon + kTouchBannerGap + kTouchBannerName + kTouchBannerBottom;
+inline UiRect touch_banner_icon(const UiRect& row) noexcept {
+    const float middle = (row.left + row.right) * .5f, top = row.top + kTouchBannerTop;
+    return {middle - kTouchBannerIcon * .5f, top, middle + kTouchBannerIcon * .5f, top + kTouchBannerIcon};
+}
+inline UiRect touch_banner_badge(const UiRect& row) noexcept {
+    const UiRect icon = touch_banner_icon(row);
+    return {icon.right - kTouchBannerBadge, icon.top, icon.right, icon.top + kTouchBannerBadge};
+}
+inline UiRect touch_banner_name(const UiRect& row) noexcept {
+    const float top = touch_banner_icon(row).bottom + kTouchBannerGap;
+    return {row.left, top, row.right, top + kTouchBannerName};
+}
+#endif
 // The scene's layout tokens, computed in place (a by-value return would be copied).
 struct SceneTokens : UiSettingsLayoutTokens {
     explicit SceneTokens(const UiSettingsScene& scene) noexcept {
         ui_settings_fill_layout_tokens(scene.theme_styles, this);
+#if defined(MAICORD_TOUCH_SHELL)
+        touch_metrics(scene, &metric);
+#endif
     }
 };
+#if defined(MAICORD_TOUCH_SHELL)
+struct PaintTokens : UiSettingsThemeTokens {
+    PaintTokens(const UiSettingsScene& scene, const Theme& theme) noexcept : UiSettingsThemeTokens(theme) {
+        touch_metrics(scene, &metric);
+    }
+};
+#endif
 // How a row meets its neighbours: grouped rows share one card, solo rows (a status card)
 // are a card of their own, and the rest (headings, notices, footnotes, list rows) draw their own plate or none.
-enum CardEdge : u8 {
-    card_none = 0,
-    card_member = 1,
-    card_first = 2,
-    card_last = 4,
-};
+enum CardEdge : u8 { card_none = 0, card_member = 1, card_first = 2, card_last = 4 };
 // What a layout needs besides the content: text measuring (null estimates), the retained markdown blocks and
 // whether field rows group into cards (the modal's pages).
 struct RowContext {
     UiTextMeasureCache* measure;
     UiMarkdownBank** markdown;
     bool cards;
+#if defined(MAICORD_TOUCH_SHELL)
+    // The touch shell's pages (stacked): Discord's table rows (row_layout); results: a query's, each its own card;
+    // hero: the page's status row is its centre (UiSettingsPageContent::touch_hero).
+    bool touch, results, hero;
+#endif
 };
+#if defined(MAICORD_TOUCH_SHELL)
+// On the touch shell's pages a radio group or a segmented row of a card is a group of table rows: its label and
+// description, then one row per option with its radio at the end (row_layout); option `i` is the i-th row.
+inline bool touch_option_rows(const UiSettingsControl& c, bool tristate, bool touch, bool card) noexcept {
+    return touch && card &&
+           (c.kind == UiSettingsControlKind::radio || (c.kind == UiSettingsControlKind::segments && !tristate));
+}
+// The touch shell's table rows (row_layout): a query's hit, and in a card of a touch page a choice (its value at the
+// end, its sheet on a tap) or a link (a disclosure, its description under its label); each ends with a chevron.
+inline bool touch_table_row(const UiSettingsControl& c, const RowContext& context, bool card) noexcept {
+    return (context.results && c.kind == UiSettingsControlKind::disclosure) ||
+           (context.touch && card &&
+            (c.kind == UiSettingsControlKind::choice || c.kind == UiSettingsControlKind::disclosure));
+}
+// A touch page's danger row (Delete Channel), as the list's Delete Server: a critical action without a button in a
+// card, its icon (the presentation's) and its label in the critical colour; the whole row is the control.
+inline bool touch_danger_row(const UiSettingsControl& c, UiSettingsVariant variant, const RowContext& context,
+                             bool card) noexcept {
+    return context.touch && card && c.kind == UiSettingsControlKind::action && !c.action_label.bytes &&
+           variant == UiSettingsVariant::critical;
+}
+#endif
+#if defined(MAICORD_TOUCH_SHELL)
+// The footer's save button as the touch shell's page header shows it (Discord's "Save"): its own label, else Save.
+inline Utf8View touch_save_label(const UiSettingsScene& scene) noexcept {
+    return scene.footer.save_label.bytes ? scene.footer.save_label : utf8_literal("Save");
+}
+#endif
+#if defined(MAICORD_TOUCH_SHELL)
+// A touch hero page (UiSettingsPageContent::touch_hero): its round glyph tile kTouchHeroTile wide (the glyph
+// kTouchHeroGlyph) kTouchHeroTop under the page's top, the title kTouchHeroGap under it and the text kTouchHeroTextGap
+// under the title; at the page's bottom the footer's buttons, kTouchHeroButton tall and kTouchHeroButtonGap apart, end
+// kUiTouchCardMargin above it, and the body ends kTouchHeroButtonGap above them.
+inline constexpr float kTouchHeroTop = 48, kTouchHeroTile = 88, kTouchHeroGlyph = 40, kTouchHeroGap = 24,
+                       kTouchHeroTextGap = 8, kTouchHeroButton = 48, kTouchHeroButtonGap = 8;
+inline bool touch_hero(const UiSettingsScene& scene) noexcept {
+    return stacked(scene) && scene.content.touch_hero;
+}
+// The hero page's footer: the save button over the reset (when labelled).
+inline float touch_hero_footer_height(const UiSettingsScene& scene) noexcept {
+    return kTouchHeroButton + (scene.footer.reset_label.bytes ? kTouchHeroButtonGap + kTouchHeroButton : 0.f);
+}
+#endif
+#if defined(MAICORD_TOUCH_SHELL)
+// The value a touch choice row shows at its end: its detail when set (a host's own wording, "Tomorrow at 8:31 PM"),
+// else the selected choice; empty for none.
+inline Utf8View touch_choice_value(const UiSettingsControl& c) noexcept {
+    return c.detail.bytes                       ? c.detail
+           : c.selected_choice < c.choices.count ? c.choices[c.selected_choice]
+                                                 : Utf8View{};
+}
+#endif
+#if defined(MAICORD_TOUCH_SHELL)
+// A touch page's colors row of one swatch captioned as the row (the profile editor's Banner Color) shows the swatch
+// alone under its title: no caption, and no caption line in its height. A row with a button keeps its caption.
+inline bool touch_colors_bare(const UiSettingsControl& c, bool touch) noexcept {
+    return touch && c.kind == UiSettingsControlKind::colors && c.choices.count == 1 && !c.action_label.bytes &&
+           utf8_equal(c.choices[0], c.label);
+}
+#endif
+#if defined(MAICORD_TOUCH_SHELL)
+// A touch slider's − and + buttons (RowLayout::icon and ::tag): round, at the ends of its track.
+inline constexpr float kTouchSliderStep = 32;
+#endif
 // One row's geometry, shared by measurement, paint, text and hit-testing. Rectangles a kind does not use
 // stay empty: control is the one pointer target (a button, switch, field, the markdown link), value the
 // slider's value column or a status caption, tag the chip of a disclosure or the note after a category title,
@@ -99,6 +226,13 @@ struct NavRow {
     UiSettingsTarget target;
     u16 badge;
     UiPageKey subpage{};
+#if defined(MAICORD_TOUCH_SHELL)
+    // On the touch shell's list a row's card starts or ends at it, and the gap above it (visit_nav); its value at its
+    // end (UiSettingsNavEntry::value).
+    bool card_first{}, card_last{};
+    float above{};
+    Utf8View value{};
+#endif
 };
 // Whether a sidebar row shows as the selected one: its page, or its subpage, is shown.
 bool nav_selected(const UiSettingsScene& scene, const NavRow& row) noexcept;
@@ -219,7 +353,6 @@ float body_width(const UiSettingsScene& scene) noexcept;
 AsideLayout aside_layout(const UiSettingsPageContent& content, float full) noexcept;
 float row_start(const UiSettingsScene& scene, u32 row) noexcept;
 float content_extent(const UiSettingsScene& scene, const UiSettingsMetrics& m) noexcept;
-// The height the sidebar or the page scrolls over.
 float scroll_extent(const UiSettingsScene& scene, bool sidebar, const UiSettingsMetrics& m) noexcept;
 // An offset of the sidebar or the page kept between 0 and the extent past its visible height in the frame.
 float clamp_offset(float offset, float extent, const Frame& f, bool sidebar) noexcept;

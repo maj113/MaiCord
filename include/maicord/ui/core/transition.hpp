@@ -6,21 +6,8 @@ namespace maicord {
 struct UiRect;
 
 inline constexpr u32 kUiTransitionFrameMs = 16;
-
-// Borrowed host time, no timer or allocation. The value is always normalized.
-struct UiOpacityTransition {
-    u64 started_ms;
-    float value, from, target;
-    u32 duration_ms;
-    bool active;
-};
-
-void ui_opacity_transition_reset(UiOpacityTransition*, float value = 0) noexcept;
-bool ui_opacity_transition_tick(UiOpacityTransition*, float target, u64 now_ms, u32 duration_ms,
-                                bool reduced_motion, bool visible) noexcept;
-u64 ui_opacity_transition_next_wake(const UiOpacityTransition&, u64 now_ms, bool visible) noexcept;
-
-static_assert(sizeof(UiOpacityTransition) == 32);
+// The wake of a running animation: due at once in any clock, so the host draws it on the next display frame.
+inline constexpr u64 kUiNextFrame = 1;
 
 // Easing curves. Theme documents name the first five (client_theme_document.cpp); the rest are fixed presets.
 enum class UiMotionCurve : u8 {
@@ -93,9 +80,7 @@ struct UiMotionPose {
 };
 // The side of its anchor a surface opens on (a popout above its button is `top`).
 enum class UiMotionEdge : u8 { none, top, bottom, left, right };
-constexpr UiMotionPose ui_motion_fade(float value) noexcept {
-    return {value, 1, 0, 0};
-}
+constexpr UiMotionPose ui_motion_fade(float value) noexcept { return {value, 1, 0, 0}; }
 // Fades with value while growing from `from` (scale 1 under reduced motion: pass from = 1).
 constexpr UiMotionPose ui_motion_scale(float value, float from) noexcept {
     return {value, from + (1 - from) * value, 0, 0};
@@ -134,7 +119,7 @@ void ui_motion_transition_cancel(UiMotionTransition*) noexcept;
 // Returns paint-value change, not whether a deadline was started or retired.
 bool ui_motion_transition_tick(UiMotionTransition*, const UiMotionScope&, float target, u64 now_ms,
                                const UiMotionStyle&, bool reduced_motion) noexcept;
-// Absolute deadline anchored to the last tick, never postponed by observation.
+// kUiNextFrame while the transition runs, else 0.
 u64 ui_motion_transition_next_wake(const UiMotionTransition&, UiMotionScope, bool reduced_motion) noexcept;
 
 static_assert(sizeof(UiMotionStyle) == 8);

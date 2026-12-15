@@ -18,8 +18,7 @@ u32 guild_context_policy_build(const ChatStateStore& state, u64 guild_id, u32 co
                                const Slice<PopupItem>& output, UiScopedReadMenuState scoped,
                                u32 settings_action, bool developer_mode) noexcept {
     const auto* guild = chat_state_store_find_guild(state, guild_id);
-    if (!guild || guild->unavailable)
-        return 0;
+    if (!guild || guild->unavailable) return 0;
     const bool mark = scoped.available && guild->permissions_resolved;
     const bool retry = mark && scoped.retry_available && !scoped.pending;
     // Server Settings is offered only with a permission one of its pages uses.
@@ -52,9 +51,7 @@ bool guild_context_can_create_channel(const ChatStateStore& state, u64 guild_id,
 }
 
 namespace {
-bool text_like(u8 type) noexcept {
-    return type == 0 || type == 5 || type == 15 || type == 16;
-}
+bool text_like(u8 type) noexcept { return type == 0 || type == 5 || type == 15 || type == 16; }
 bool invite_target(const ChatStateStore& state, const ChannelRecord* channel, u64 guild_id) noexcept {
     return channel && channel->guild_id == guild_id && channel_controls_can_invite(state, *channel);
 }
@@ -62,8 +59,7 @@ bool invite_target(const ChatStateStore& state, const ChannelRecord* channel, u6
 
 u64 guild_context_invite_channel(const ChatStateStore& state, u64 guild_id, u64 preferred_channel) noexcept {
     const auto* guild = chat_state_store_find_guild(state, guild_id);
-    if (!guild || guild->unavailable)
-        return 0;
+    if (!guild || guild->unavailable) return 0;
     if (const auto* preferred = chat_state_store_find_channel(state, preferred_channel);
         invite_target(state, preferred, guild_id))
         return preferred->id;
@@ -87,8 +83,7 @@ u64 guild_context_invite_channel(const ChatStateStore& state, u64 guild_id, u64 
 
 u32 guild_context_invite_item(const ChatStateStore& state, u64 guild_id, u64 preferred_channel, u32 action,
                               const Slice<PopupItem>& output) noexcept {
-    if (!guild_context_invite_channel(state, guild_id, preferred_channel))
-        return 0;
+    if (!guild_context_invite_channel(state, guild_id, preferred_channel)) return 0;
     popup_item_set(&output[0], utf8_literal("Invite people"), action,
                    static_cast<u16>(popup_item_enabled | popup_item_separator_before));
     output[0].presentation = ui_menu_row_presentation(UiIcon::link);
@@ -108,8 +103,7 @@ u32 guild_context_settings_item(const ChatStateStore& state, u64 guild_id, u32 a
 
 u32 guild_context_copy_id_item(const ChatStateStore& state, u64 guild_id, u32 action,
                                const Slice<PopupItem>& output) noexcept {
-    if (!guild_context_target_valid(state, guild_id))
-        return 0;
+    if (!guild_context_target_valid(state, guild_id)) return 0;
     popup_item_set(&output[0], utf8_literal("Copy server ID"), action,
                    static_cast<u16>(popup_item_enabled | popup_item_separator_before));
     return 1;
@@ -133,8 +127,7 @@ u32 guild_context_leave_item(const ChatStateStore& state, u64 guild_id, u32 acti
 
 u32 guild_context_create_channel_items(const ChatStateStore& state, u64 guild_id, u64 category_id,
                                        u32 text_action, u32 voice_action, const Slice<PopupItem>& output) noexcept {
-    if (!guild_context_can_create_channel(state, guild_id, category_id))
-        return 0;
+    if (!guild_context_can_create_channel(state, guild_id, category_id)) return 0;
     const bool voice = category_id && voice_action;
     popup_item_set(&output[0], category_id ? utf8_literal("Create text channel") : utf8_literal("Create channel"), text_action,
                    static_cast<u16>(popup_item_enabled | popup_item_separator_before));
@@ -147,8 +140,7 @@ u32 guild_context_create_channel_items(const ChatStateStore& state, u64 guild_id
 }
 u32 guild_context_create_category_item(const ChatStateStore& state, u64 guild_id, u32 action,
                                        const Slice<PopupItem>& output) noexcept {
-    if (!guild_context_can_create_channel(state, guild_id, 0))
-        return 0;
+    if (!guild_context_can_create_channel(state, guild_id, 0)) return 0;
     popup_item_set(&output[0], utf8_literal("Create category"), action, popup_item_enabled);
     return 1;
 }
@@ -156,8 +148,7 @@ u32 guild_context_create_category_item(const ChatStateStore& state, u64 guild_id
 u32 guild_context_hide_muted_item(const ChatStateStore& state, u64 guild_id, u32 action,
                                   const Slice<PopupItem>& output) noexcept {
     const auto* guild = chat_state_store_find_guild(state, guild_id);
-    if (!guild || guild->unavailable)
-        return 0;
+    if (!guild || guild->unavailable) return 0;
     popup_item_set(&output[0], utf8_literal("Hide muted channels"), action,
                    static_cast<u16>(popup_item_enabled | (guild->hide_muted_channels ? popup_item_checked : 0u)));
     return 1;
@@ -165,14 +156,12 @@ u32 guild_context_hide_muted_item(const ChatStateStore& state, u64 guild_id, u32
 
 u32 guild_header_menu_build(const ChatStateStore& state, u64 guild_id, u64 preferred_channel,
                             const GuildMenuActions& actions, u16 capabilities, Slice<PopupItem> output) noexcept {
-    if (!guild_context_target_valid(state, guild_id))
-        return 0;
+    if (!guild_context_target_valid(state, guild_id)) return 0;
     PopupItem* const rows = output.data; // a row is read only after popup_item_set wrote it
     u32 count = 0;
     bool group = false; // the next row starts a separated group
     const auto add = [&](u32 produced) noexcept {
-        if (!produced)
-            return;
+        if (!produced) return;
         auto& first = rows[count];
         first.flags = static_cast<u16>(group && count ? first.flags | popup_item_separator_before
                                                       : first.flags & ~popup_item_separator_before);
@@ -182,8 +171,7 @@ u32 guild_header_menu_build(const ChatStateStore& state, u64 guild_id, u64 prefe
         group = false;
     };
     const auto row = [&](Utf8View label, u32 action, UiIcon icon = UiIcon::count, u16 flags = 0) noexcept {
-        if (!action)
-            return 0u;
+        if (!action) return 0u;
         popup_item_set(&rows[count], label, action, static_cast<u16>(popup_item_enabled | flags));
         if (icon != UiIcon::count)
             rows[count].presentation = ui_menu_row_presentation(icon, false, UiMenuIconPlacement::trailing);
@@ -192,7 +180,6 @@ u32 guild_header_menu_build(const ChatStateStore& state, u64 guild_id, u64 prefe
     const auto trailing = [&](UiIcon icon) noexcept {
         rows[count].presentation = ui_menu_row_presentation(icon, false, UiMenuIconPlacement::trailing);
     };
-    // Invite, settings and creation.
     if (guild_context_invite_item(state, guild_id, preferred_channel, actions.invite, {rows + count, 1})) {
         trailing(UiIcon::link);
         add(1);
@@ -207,7 +194,6 @@ u32 guild_header_menu_build(const ChatStateStore& state, u64 guild_id, u64 prefe
     }
     if (capabilities & guild_menu_capability_create_event)
         add(row(utf8_literal("Create event"), actions.create_event));
-    // Channel opt-in, notifications and privacy.
     group = true;
     if (capabilities & guild_menu_capability_show_all)
         add(row(utf8_literal("Show all channels"), actions.show_all_channels, UiIcon::count,
@@ -215,7 +201,6 @@ u32 guild_header_menu_build(const ChatStateStore& state, u64 guild_id, u64 prefe
     if (capabilities & guild_menu_capability_notifications)
         add(row(utf8_literal("Notification settings"), actions.notifications, UiIcon::chevron_right));
     add(row(utf8_literal("Privacy settings"), actions.privacy, UiIcon::shield));
-    // This server's profile and channel list.
     group = true;
     if (capabilities & guild_menu_capability_profile)
         add(row(utf8_literal("Edit per-server profile"), actions.profile, UiIcon::edit));

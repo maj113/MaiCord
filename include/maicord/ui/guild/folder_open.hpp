@@ -19,7 +19,6 @@ using UiFolderOpenObserver = void (*)(void* context, u64 folder_row_id, bool ope
 // another folder.
 bool ui_folder_open_set(UiFolderOpenSet* set, u64 folder_row_id, bool open, bool close_others,
                         UiFolderOpenObserver observer, void* context) noexcept;
-// Closes every open folder.
 void ui_folder_open_close_all(UiFolderOpenSet* set, UiFolderOpenObserver observer, void* context) noexcept;
 // "Open the folder of the selected server": when the selected server's row sits in a
 // closed folder, opens that folder. True when it opened one.

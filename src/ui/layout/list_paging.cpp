@@ -3,9 +3,7 @@
 
 namespace maicord {
 namespace {
-bool valid(UiListRowBounds row, u64 total) noexcept {
-    return row.first < row.last && row.last <= total;
-}
+bool valid(UiListRowBounds row, u64 total) noexcept { return row.first < row.last && row.last <= total; }
 u32 seek(u32 count, u32 from, bool reverse, UiListEligible eligible, void* context) noexcept {
     if (eligible(context, from)) return from;
     const u32 found = ui_list_next(count, from, reverse, false, eligible, context);

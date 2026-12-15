@@ -18,60 +18,63 @@ inline constexpr u32 kGuildRailAddWidgetId = 0x7FFF0000u;
 // Plugin tiles: top ones at kGuildRailPluginWidgetId + index, bottom ones after the top ones' range.
 inline constexpr u32 kGuildRailPluginWidgetId = 0x7FFE0000u;
 static_assert(kGuildRailPluginTiles == kUiPluginSlotServerTiles);
-// One gap below the separator above the list.
-inline constexpr float kGuildRailTopInset = kUiGuildRailGap;
-inline constexpr float kGuildRailRowExtent = kUiGuildRailTileExtent;
-inline constexpr float kGuildRailRowGap = kGuildRailRowGapDips;
-inline constexpr float kGuildRailRowStride = kGuildRailRowExtent + kGuildRailRowGap;
-inline constexpr float kGuildRailOverscanDips = 2 * kGuildRailRowStride;
+// Rows: the theme's tiles one gap apart, or in the touch shell's rail Discord's 48-DIP tiles 12 apart
+// (GuildRailScene::touch_tile). The list starts one gap below the separator.
+#if defined(MAICORD_TOUCH_SHELL)
+float row_extent(const GuildRailScene& scene) noexcept {
+    return scene.touch_tile > 0 ? scene.touch_tile : kUiGuildRailTileExtent;
+}
+float row_gap(const GuildRailScene& scene) noexcept {
+    return scene.touch_tile > 0 ? kUiTouchGuildRailGap : kGuildRailRowGapDips;
+}
+#else
+constexpr float row_extent(const GuildRailScene&) noexcept { return kUiGuildRailTileExtent; }
+constexpr float row_gap(const GuildRailScene&) noexcept { return kGuildRailRowGapDips; }
+#endif
+float row_stride(const GuildRailScene& scene) noexcept { return row_extent(scene) + row_gap(scene); }
 // Folder expand/collapse: 150 ms CSS ease-out on member row extent.
 inline constexpr UiMotionStyle kFolderMotion{150, UiMotionCurve::css_ease_out};
 
-GuildRailSceneResult scene_error(GuildRailScene* scene, GuildRailSceneError error) noexcept {
-    saturating_increment(scene->rejected);
+GuildRailSceneResult scene_error(const GuildRailScene* scene, GuildRailSceneError error) noexcept {
     return GuildRailSceneResult{error, scene->first, scene->count, scene->scroll_dips, false};
 }
 
 // Rows are centred in whatever width the theme gives the rail.
-UiLayoutStyle row_style(float reveal) noexcept {
+UiLayoutStyle row_style(const GuildRailScene& scene, float reveal) noexcept {
     UiLayoutStyle style = ui_layout_style();
-    style.width = ui_layout_fixed(kGuildRailRowExtent);
-    style.height = ui_layout_fixed(kGuildRailRowExtent * reveal);
+    style.width = ui_layout_fixed(row_extent(scene));
+    style.height = ui_layout_fixed(row_extent(scene) * reveal);
     style.horizontal_alignment = UiLayoutAlignment::center;
-    style.margin.bottom = kGuildRailRowGap * reveal;
+    style.margin.bottom = row_gap(scene) * reveal;
     return style;
 }
 
 const UiMotionTransition* folder_slot(const GuildRailScene& scene, u64 folder_id) noexcept {
     for (const auto& slot : scene.folder_motion)
-        if (slot.scope.owner == folder_id && folder_id)
-            return &slot;
+        if (slot.scope.owner == folder_id && folder_id) return &slot;
     return nullptr;
 }
 
 // Settled extents use only the view; the scene adds running transitions.
 float reveal_of(const GuildRailScene& scene, const GuildViewRow& row) noexcept {
-    if (row.folder_role != GuildFolderRole::member)
-        return 1.0f;
-    if (const auto* slot = folder_slot(scene, row.folder_id); slot && slot->active)
-        return slot->value;
+    if (row.folder_role != GuildFolderRole::member) return 1.0f;
+    if (const auto* slot = folder_slot(scene, row.folder_id); slot && slot->active) return slot->value;
     return row.folder_expanded ? 1.0f : 0.0f;
 }
 
 float content_height(const GuildRailScene& scene, const NavigationView* view) noexcept {
-    if (!view)
-        return 0.0f;
-    float height = kGuildRailTopInset + static_cast<float>(scene.plugin_top + scene.plugin_bottom) * kGuildRailRowStride;
+    if (!view) return 0.0f;
+    float height = row_gap(scene) + static_cast<float>(scene.plugin_top + scene.plugin_bottom) * row_stride(scene);
     for (u32 i = 0; i < view->guild_count; ++i)
-        height += reveal_of(scene, view->guild_rows[i]) * kGuildRailRowStride;
-    return height + kGuildRailRowStride; // "Add a server"
+        height += reveal_of(scene, view->guild_rows[i]) * row_stride(scene);
+    return height + row_stride(scene); // "Add a server"
 }
 
 // Content-space top of a source row, plus its stride.
 float row_top(const GuildRailScene& scene, const NavigationView& view, u32 index) noexcept {
-    float top = kGuildRailTopInset + static_cast<float>(scene.plugin_top) * kGuildRailRowStride;
+    float top = row_gap(scene) + static_cast<float>(scene.plugin_top) * row_stride(scene);
     for (u32 i = 0; i < index && i < view.guild_count; ++i)
-        top += reveal_of(scene, view.guild_rows[i]) * kGuildRailRowStride;
+        top += reveal_of(scene, view.guild_rows[i]) * row_stride(scene);
     return top;
 }
 
@@ -83,14 +86,15 @@ struct VisibleRange {
 };
 VisibleRange visible_range(const GuildRailScene& scene, const NavigationView& view, float scroll,
                            float height) noexcept {
-    const float tiles_extent = static_cast<float>(scene.plugin_top) * kGuildRailRowStride;
-    VisibleRange range{0, 0, kGuildRailTopInset + tiles_extent, false, 0, 0};
-    const float low = scroll - kGuildRailOverscanDips, high = scroll + height + kGuildRailOverscanDips;
-    float top = kGuildRailTopInset + tiles_extent;
+    const float stride = row_stride(scene), inset = row_gap(scene);
+    const float tiles_extent = static_cast<float>(scene.plugin_top) * stride;
+    VisibleRange range{0, 0, inset + tiles_extent, false, 0, 0};
+    const float low = scroll - 2 * stride, high = scroll + height + 2 * stride;
+    float top = inset + tiles_extent;
     bool started = false, below = true; // below: the rows end inside the window, so the add button may too
     for (u32 i = 0; i < view.guild_count; ++i) {
-        const float stride = reveal_of(scene, view.guild_rows[i]) * kGuildRailRowStride;
-        if (stride > 0 && top + stride > low && top < high) {
+        const float row = reveal_of(scene, view.guild_rows[i]) * stride;
+        if (row > 0 && top + row > low && top < high) {
             if (!started) {
                 started = true;
                 range.first = i;
@@ -101,13 +105,13 @@ VisibleRange visible_range(const GuildRailScene& scene, const NavigationView& vi
             below = false;
             break;
         }
-        top += stride;
+        top += row;
     }
     if (below) {
-        range.add = top + kGuildRailRowStride > low && top < high;
+        range.add = top + stride > low && top < high;
         // The bottom tiles follow the add button; either one keeps the button (the tiles' anchor) materialized.
-        const float bottom_top = top + kGuildRailRowStride;
-        if (scene.plugin_bottom && bottom_top + static_cast<float>(scene.plugin_bottom) * kGuildRailRowStride > low &&
+        const float bottom_top = top + stride;
+        if (scene.plugin_bottom && bottom_top + static_cast<float>(scene.plugin_bottom) * stride > low &&
             bottom_top < high) {
             range.tiles_bottom = scene.plugin_bottom;
             range.add = true;
@@ -119,9 +123,9 @@ VisibleRange visible_range(const GuildRailScene& scene, const NavigationView& vi
         }
     }
     // The top tiles lead the rows, so the first row materialized is row 0 right behind them.
-    if (scene.plugin_top && kGuildRailTopInset + tiles_extent > low) {
+    if (scene.plugin_top && inset + tiles_extent > low) {
         range.tiles_top = scene.plugin_top;
-        range.spacer = kGuildRailTopInset;
+        range.spacer = inset;
     }
     return range;
 }
@@ -131,23 +135,20 @@ template <typename Visit> void each_visible(const GuildRailScene& scene, const N
                                             VisibleRange range, Visit visit) noexcept {
     u32 local = 0;
     for (u32 i = range.first; i < view.guild_count && local < range.count; ++i)
-        if (reveal_of(scene, view.guild_rows[i]) > 0)
-            visit(local++, i);
+        if (reveal_of(scene, view.guild_rows[i]) > 0) visit(local++, i);
 }
 
 void clear_materialization(GuildRailScene* scene) noexcept {
     ui_widget_manager_reset(&scene->widgets);
     scene->root = ui_widget_invalid_handle();
     scene->add_button = ui_widget_invalid_handle();
-    for (auto& tile : scene->plugin_tiles)
-        tile = ui_widget_invalid_handle();
+    for (auto& tile : scene->plugin_tiles) tile = ui_widget_invalid_handle();
     scene->materialized_top = scene->materialized_bottom = 0;
     scene->first = 0;
     scene->count = 0;
     scene->active = false;
 }
 
-// A failed rebuild keeps nothing half-built.
 GuildRailSceneResult rebuild_failed(GuildRailScene* scene, GuildRailSceneError error) noexcept {
     clear_materialization(scene);
     return scene_error(scene, error);
@@ -187,10 +188,8 @@ void update_retained_rows(GuildRailScene* scene, const NavigationView& view, Vis
         retained.view = source;
         retained.source_index = index;
         UiWidget* widget = ui_widget_manager_resolve(&scene->widgets, retained.widget);
-        if (widget)
-            widget->flags = row_flags(source);
-        if (source.unavailable && scene->widgets.focused.slot == retained.widget.slot &&
-            scene->widgets.focused.generation == retained.widget.generation) {
+        if (widget) widget->flags = row_flags(source);
+        if (source.unavailable && ui_widget_handle_equal(scene->widgets.focused, retained.widget)) {
             ui_widget_manager_focus(&scene->widgets, ui_widget_invalid_handle());
             scene->focused_guild_id = 0;
         }
@@ -226,9 +225,7 @@ __declspec(noinline) GuildRailSceneResult materialize(GuildRailScene* scene, con
                                                      const UiRect& viewport, float scroll, float height,
                                                      VisibleRange range) noexcept {
     u64 restore_focus = focused_guild(*scene);
-    if (restore_focus == 0) {
-        restore_focus = view->selected_guild_id;
-    }
+    if (restore_focus == 0) restore_focus = view->selected_guild_id;
     // Indicator motion belongs to a guild, not a widget slot. The snapshot (about 8 KB) stays uninitialized: the
     // row loop below reads only the `kept` entries written here.
     struct Snapshot {
@@ -245,19 +242,16 @@ __declspec(noinline) GuildRailSceneResult materialize(GuildRailScene* scene, con
     const UiWidgetResult root = ui_widget_manager_add_keyed(
         &scene->widgets, ui_widget_invalid_handle(), kGuildRailRootWidgetId, UiWidgetKind::scroll_view,
         ui_widget_enabled, "GuildRail", ui_layout_scroll_root_style());
-    if (!root.ok())
-        return rebuild_failed(scene, GuildRailSceneError::widget);
+    if (!root.ok()) return rebuild_failed(scene, GuildRailSceneError::widget);
     scene->root = root.handle;
-    for (auto& tile : scene->plugin_tiles)
-        tile = ui_widget_invalid_handle();
+    for (auto& tile : scene->plugin_tiles) tile = ui_widget_invalid_handle();
     // Plugin tiles: the top ones at slots [0, count), the bottom ones after kGuildRailPluginTiles.
     const auto add_tiles = [&](u32 first, u32 count) noexcept {
         for (u32 i = first; i < first + count; ++i) {
             const UiWidgetResult tile = ui_widget_manager_add_keyed(
                 &scene->widgets, root.handle, kGuildRailPluginWidgetId + i, UiWidgetKind::button,
-                static_cast<u16>(ui_widget_enabled | ui_widget_hit_test), "PluginTile", row_style(1.0f));
-            if (!tile.ok())
-                return false;
+                static_cast<u16>(ui_widget_enabled | ui_widget_hit_test), "PluginTile", row_style(*scene, 1.0f));
+            if (!tile.ok()) return false;
             scene->plugin_tiles[i] = tile.handle;
         }
         return true;
@@ -269,36 +263,31 @@ __declspec(noinline) GuildRailSceneResult materialize(GuildRailScene* scene, con
         return rebuild_failed(scene, GuildRailSceneError::widget);
     bool added_all = true;
     each_visible(*scene, *view, range, [&](u32 local, u32 index) noexcept {
-        if (!added_all)
-            return;
+        if (!added_all) return;
         const GuildViewRow& source = view->guild_rows[index];
         const float reveal = reveal_of(*scene, source);
         const u32 widget_id = index + 3;
         const UiWidgetResult added = ui_widget_manager_add_keyed(
             &scene->widgets, root.handle, widget_id, UiWidgetKind::button, row_flags(source), "GuildRow",
-            row_style(reveal));
+            row_style(*scene, reveal));
         if (!added.ok()) {
             added_all = false;
             return;
         }
         GuildRailIndicator indicator{};
         for (u32 k = 0; k < kept; ++k)
-            if (indicator_ids[k] == source.id)
-                copy_value(&indicator, snapshot.indicators[k]);
+            if (indicator_ids[k] == source.id) copy_value(&indicator, snapshot.indicators[k]);
         scene->rows[local] = GuildRailRowWidget{source, added.handle, index, indicator, reveal};
     });
-    if (!added_all)
-        return rebuild_failed(scene, GuildRailSceneError::widget);
+    if (!added_all) return rebuild_failed(scene, GuildRailSceneError::widget);
     scene->add_button = ui_widget_invalid_handle();
     if (range.add) {
         const UiWidgetResult add = ui_widget_manager_add_keyed(
             &scene->widgets, root.handle, kGuildRailAddWidgetId, UiWidgetKind::button,
-            static_cast<u16>(ui_widget_enabled | ui_widget_hit_test), "AddServer", row_style(1.0f));
-        if (!add.ok())
-            return rebuild_failed(scene, GuildRailSceneError::widget);
+            static_cast<u16>(ui_widget_enabled | ui_widget_hit_test), "AddServer", row_style(*scene, 1.0f));
+        if (!add.ok()) return rebuild_failed(scene, GuildRailSceneError::widget);
         scene->add_button = add.handle;
     }
-    // Plugin tiles after "Add a server".
     if (!add_tiles(kGuildRailPluginTiles, range.tiles_bottom))
         return rebuild_failed(scene, GuildRailSceneError::widget);
 
@@ -321,17 +310,14 @@ __declspec(noinline) GuildRailSceneResult materialize(GuildRailScene* scene, con
     scene->active = true;
     saturating_increment(scene->rebuilds);
     saturating_increment(scene->layout_passes);
-    if (restore_focus != 0) {
-        guild_rail_scene_focus_guild(scene, restore_focus);
-    }
+    if (restore_focus != 0) guild_rail_scene_focus_guild(scene, restore_focus);
     return GuildRailSceneResult{GuildRailSceneError::none, range.first, range.count, scroll, true};
 }
 
 GuildRailSceneResult guild_rail_scene_update(GuildRailScene* scene, const NavigationView* view,
                                              const UiRect& viewport, float requested_scroll_dips) noexcept {
-    if (!ui_rect_valid_or_empty(viewport) || !ui_coordinate_valid(requested_scroll_dips)) {
+    if (!ui_rect_valid_or_empty(viewport) || !ui_coordinate_valid(requested_scroll_dips))
         return scene_error(scene, GuildRailSceneError::invalid_input);
-    }
     // The tiles take rail rows of their own, so their number is part of every height and offset below.
     scene->plugin_top = plugin_tile_count(kUiPluginSlotServerTop);
     scene->plugin_bottom = plugin_tile_count(kUiPluginSlotServerBottom);
@@ -340,17 +326,14 @@ GuildRailSceneResult guild_rail_scene_update(GuildRailScene* scene, const Naviga
         const bool materialized =
             scene->active || scene->count != 0 || scene->widgets.count != 0 || scene->root.generation != 0;
         const bool changed = materialized || !ui_rect_equal(scene->viewport, viewport);
-        if (materialized)
-            clear_materialization(scene);
+        if (materialized) clear_materialization(scene);
         scene->viewport = viewport;
         scene->source_rows = view ? view->guild_rows : nullptr;
         scene->source_revision = view ? view->guild_revision : 0;
         scene->source_count = view ? view->guild_count : 0;
         scene->content_height = content_height(*scene, view);
         scene->scroll_dips = 0.0f;
-        if (!view) {
-            scene->focused_guild_id = 0;
-        }
+        if (!view) scene->focused_guild_id = 0;
         return GuildRailSceneResult{GuildRailSceneError::none, 0, 0, 0.0f, changed};
     }
 
@@ -363,26 +346,22 @@ GuildRailSceneResult guild_rail_scene_update(GuildRailScene* scene, const Naviga
         height > ui_rect_height(viewport) ? height - ui_rect_height(viewport) : 0.0f;
     const float scroll = minimum(maximum(requested_scroll_dips, 0.0f), maximum_scroll);
     if (!source_changed && scene->active && ui_rect_equal(scene->viewport, viewport) &&
-        scene->scroll_dips == scroll && scene->content_height == height) {
+        scene->scroll_dips == scroll && scene->content_height == height)
         return GuildRailSceneResult{GuildRailSceneError::none, scene->first, scene->count, scroll, false};
-    }
 
     VisibleRange range = visible_range(*scene, *view, scroll, ui_rect_height(viewport));
     if (range.count > scene->rows.count &&
-        (!scene->row_storage || !ui_virtual_row_storage_grow(scene->row_storage, range.count))) {
+        (!scene->row_storage || !ui_virtual_row_storage_grow(scene->row_storage, range.count)))
         return scene_error(scene, GuildRailSceneError::capacity);
-    }
-    if (scene->row_storage) {
+    if (scene->row_storage)
         scene->rows = ui_virtual_row_storage_rows<GuildRailRowWidget>(*scene->row_storage);
-    }
     // Rows come first: storage sized only for them leaves out the add button.
     if (range.add && !ui_widget_manager_reserve(&scene->widgets, 3 + range.count + range.tiles_top + range.tiles_bottom)) {
         range.add = false;
         range.tiles_bottom = 0;
     }
-    if (range.count > scene->rows.count || !ui_widget_manager_reserve(&scene->widgets, 2 + range.count + range.tiles_top)) {
+    if (range.count > scene->rows.count || !ui_widget_manager_reserve(&scene->widgets, 2 + range.count + range.tiles_top))
         return scene_error(scene, GuildRailSceneError::capacity);
-    }
 
     if (materialization_matches(*scene, *view, range)) {
         const bool geometry_changed = !ui_rect_equal(scene->viewport, viewport) || scene->scroll_dips != scroll;
@@ -390,9 +369,8 @@ GuildRailSceneResult guild_rail_scene_update(GuildRailScene* scene, const Naviga
         if (geometry_changed) {
             // Only materialize() writes layout specifications, so the measured sizes are current.
             if (!ui_widget_manager_set_scroll(&scene->widgets, scene->root, UiPoint{0.0f, scroll}) ||
-                !ui_widget_manager_layout_rectangle(&scene->widgets, viewport, true).ok()) {
+                !ui_widget_manager_layout_rectangle(&scene->widgets, viewport, true).ok())
                 return scene_error(scene, GuildRailSceneError::layout);
-            }
             saturating_increment(scene->layout_passes);
         }
         scene->viewport = viewport;
@@ -410,9 +388,7 @@ GuildRailSceneResult guild_rail_scene_update(GuildRailScene* scene, const Naviga
 
 GuildRailSceneResult guild_rail_scene_scroll(GuildRailScene* scene, const NavigationView* view,
                                              float delta_dips) noexcept {
-    if (!ui_coordinate_valid(delta_dips)) {
-        return scene_error(scene, GuildRailSceneError::invalid_input);
-    }
+    if (!ui_coordinate_valid(delta_dips)) return scene_error(scene, GuildRailSceneError::invalid_input);
     return guild_rail_scene_update(scene, view, scene->viewport, scene->scroll_dips + delta_dips);
 }
 
@@ -433,13 +409,11 @@ const UiLayoutNode* guild_rail_scene_layout_node(const GuildRailScene& scene,
 GuildRailHit guild_rail_scene_hit_test(const GuildRailScene& scene, float x, float y) noexcept {
     const UiWidgetHandle widget = ui_widget_manager_hit_test(scene.widgets, x, y);
     const GuildRailRowWidget* row = guild_rail_scene_resolve(scene, widget);
-    if (!row && scene.add_button.generation && widget.slot == scene.add_button.slot &&
-        widget.generation == scene.add_button.generation)
+    if (!row && ui_widget_handle_matches(scene.add_button, widget))
         return {0, widget, 0, false, false, true};
     if (!row && (scene.materialized_top || scene.materialized_bottom))
         for (u32 i = 0; i < 2 * kGuildRailPluginTiles; ++i) {
-            const UiWidgetHandle tile = scene.plugin_tiles[i];
-            if (tile.generation && widget.slot == tile.slot && widget.generation == tile.generation)
+            if (ui_widget_handle_matches(scene.plugin_tiles[i], widget))
                 return {0, widget, 0, false, false, false, false, static_cast<u8>(i / kGuildRailPluginTiles + 1),
                         static_cast<u8>(i % kGuildRailPluginTiles)};
         }
@@ -487,7 +461,7 @@ bool guild_rail_scene_reveal_guild(GuildRailScene* scene, const NavigationView& 
         const float top = row_top(*scene, view, target);
         const float height = ui_rect_height(scene->viewport);
         float scroll = scene->scroll_dips;
-        if (!ui_scroll_reveal_offset(top, top + kGuildRailRowExtent, scroll, scroll + height, scroll,
+        if (!ui_scroll_reveal_offset(top, top + row_extent(*scene), scroll, scroll + height, scroll,
                 maximum(0.0f, content_height(*scene, &view) - height), &scroll)) return false;
         return guild_rail_scene_update(scene, &view, scene->viewport, scroll).ok() &&
             guild_rail_scene_focus_guild(scene, view.guild_rows[target].id);
@@ -498,9 +472,8 @@ bool guild_rail_scene_reveal_guild(GuildRailScene* scene, const NavigationView& 
 GuildRailHit guild_rail_scene_page(GuildRailScene* scene, const NavigationView& view,
                                   bool reverse, bool from_home) noexcept {
     constexpr u32 kTops = 1024;
-    if (!scene->active || !ui_coordinate_valid(scene->scroll_dips) || scene->scroll_dips < 0 ||
-        !ui_rect_valid(scene->viewport) || !view.guild_rows ||
-        view.guild_count > kTops) return {};
+    // An active scene holds a clamped scroll and a viewport with an area.
+    if (!scene->active || view.guild_count > kTops) return {};
     struct Source {
         const NavigationView* view;
         u64 tops[kTops], extents[kTops];
@@ -509,12 +482,12 @@ GuildRailHit guild_rail_scene_page(GuildRailScene* scene, const NavigationView& 
     if (!scratch.data) return {};
     Source& source = *scratch.data;
     source.view = &view;
-    float top = kGuildRailTopInset + static_cast<float>(scene->plugin_top) * kGuildRailRowStride;
+    float top = row_gap(*scene) + static_cast<float>(scene->plugin_top) * row_stride(*scene);
     for (u32 i = 0; i < view.guild_count; ++i) {
         const float reveal = reveal_of(*scene, view.guild_rows[i]);
         source.tops[i] = ui_extent_units(top);
-        source.extents[i] = ui_extent_units(kGuildRailRowExtent * reveal);
-        top += kGuildRailRowStride * reveal;
+        source.extents[i] = ui_extent_units(row_extent(*scene) * reveal);
+        top += row_stride(*scene) * reveal;
     }
     u32 current = kUiListNoSelection;
     if (!from_home)
@@ -540,12 +513,10 @@ GuildRailHit guild_rail_scene_page(GuildRailScene* scene, const NavigationView& 
 
 bool guild_rail_scene_folder_toggled(GuildRailScene* scene, u64 folder_id, bool expanded, u64 now_ms,
                                      bool animate) noexcept {
-    if (!folder_id)
-        return false;
+    if (!folder_id) return false;
     UiMotionTransition* slot = nullptr;
     for (auto& candidate : scene->folder_motion)
-        if (candidate.scope.owner == folder_id)
-            slot = &candidate;
+        if (candidate.scope.owner == folder_id) slot = &candidate;
     const float from = slot && slot->active ? slot->value : expanded ? 0.0f : 1.0f;
     if (!slot)
         for (auto& candidate : scene->folder_motion)
@@ -553,15 +524,12 @@ bool guild_rail_scene_folder_toggled(GuildRailScene* scene, u64 folder_id, bool 
                 slot = &candidate;
                 break;
             }
-    if (!slot)
-        return false;
+    if (!slot) return false;
     const UiMotionScope scope{folder_id, 1};
-    if (slot->scope.owner != folder_id)
-        ui_motion_transition_reset(slot, scope, from);
+    if (slot->scope.owner != folder_id) ui_motion_transition_reset(slot, scope, from);
     // Ticking with an unchanged sample time starts the deadline at now_ms.
     ui_motion_transition_tick(slot, scope, expanded ? 1.0f : 0.0f, now_ms, kFolderMotion, !animate);
-    if (!slot->active)
-        slot->scope.owner = 0;
+    if (!slot->active) slot->scope.owner = 0;
     scene->content_height = -1.0f; // force the next update to re-layout
     return true;
 }
@@ -569,8 +537,7 @@ bool guild_rail_scene_folder_toggled(GuildRailScene* scene, u64 folder_id, bool 
 bool guild_rail_scene_tick(GuildRailScene* scene, u64 now_ms, bool animate) noexcept {
     bool changed = false;
     for (auto& slot : scene->folder_motion) {
-        if (!slot.scope.owner)
-            continue;
+        if (!slot.scope.owner) continue;
         changed = ui_motion_transition_tick(&slot, slot.scope, slot.target, now_ms, kFolderMotion, !animate) ||
                   changed;
         if (!slot.active) {
@@ -610,8 +577,7 @@ bool guild_rail_indicator_tick(GuildRailIndicator* pill, UiMotionScope scope,
 
 u64 guild_rail_indicator_next_wake(const GuildRailIndicator& pill) noexcept {
     // A pill at rest has no deadline.
-    if (!pill.height.active && !pill.visibility.active)
-        return 0;
+    if (!pill.height.active && !pill.visibility.active) return 0;
     return earliest_deadline(ui_motion_transition_next_wake(pill.height, pill.height.scope, false),
                              ui_motion_transition_next_wake(pill.visibility, pill.visibility.scope, false));
 }

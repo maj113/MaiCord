@@ -75,6 +75,11 @@ struct UiGuildBannerGeometry {
 // list's scroll offset in DIPs.
 UiGuildBannerGeometry ui_guild_banner_geometry(const UiRect& sidebar, const UiRect& header, float scroll,
                                                bool header_hovered) noexcept;
+#if defined(MAICORD_TOUCH_SHELL)
+// Whether the banner's picture is on screen: its media is requested and its animation plays only then. On touch the
+// picture sits above the header (not under its text), so visible stays false while the picture shows.
+bool ui_guild_banner_shows(const UiGuildBannerGeometry& geometry) noexcept;
+#endif
 
 // The host's channel-header banner for the renderer: the picture to draw
 // (the animated one while it plays) and the still drawn until it is resident.

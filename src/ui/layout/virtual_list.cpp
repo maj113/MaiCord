@@ -39,16 +39,13 @@ void rebuild_fenwick(UiVariableList* list) noexcept {
     }
     for (u32 index = 0; index < list->count; ++index) {
         const u32 parent = index | (index + 1);
-        if (parent < list->count) {
-            list->fenwick[parent] += list->fenwick[index];
-        }
+        if (parent < list->count) list->fenwick[parent] += list->fenwick[index];
     }
 }
 
 // The item that holds `offset_units`, or the count when the offset is not below total_units. Every caller returns
 // before this on an empty list.
 u32 lower_bound_item(const UiVariableList& list, u64 offset_units) noexcept {
-    // The largest power of two not above the count.
     u32 step = 1u << (31 - __builtin_clz(list.count));
     u32 index = 0;
     u64 prefix = 0;
@@ -63,47 +60,24 @@ u32 lower_bound_item(const UiVariableList& list, u64 offset_units) noexcept {
     return index;
 }
 
-inline void update_anchor_insert(UiScrollAnchor* anchor, u16 old_generation,
-                          u16 new_generation, u32 index, u32 item_count) noexcept {
-    if (!anchor) {
-        return;
-    }
-    if (!anchor->valid || anchor->generation != old_generation) {
+// Follows `inserted` items put in at `index` or `removed` items taken out there (one of them is zero). An anchor of
+// another generation, or on a removed item, is dropped.
+void update_anchor(UiScrollAnchor* anchor, u16 old_generation, u16 new_generation, u32 index, u32 inserted,
+                   u32 removed) noexcept {
+    if (!anchor) return;
+    const u32 end = index + removed;
+    if (!anchor->valid || anchor->generation != old_generation || (anchor->index >= index && anchor->index < end)) {
         reset_value<UiScrollAnchor>(anchor);
         return;
     }
-    if (anchor->index >= index) {
-        anchor->index += item_count;
-    }
-    anchor->generation = new_generation;
-}
-
-void update_anchor_remove(UiScrollAnchor* anchor, u16 old_generation,
-                          u16 new_generation, u32 index, u32 item_count) noexcept {
-    if (!anchor) {
-        return;
-    }
-    if (!anchor->valid || anchor->generation != old_generation) {
-        reset_value<UiScrollAnchor>(anchor);
-        return;
-    }
-    const u32 end = index + item_count;
-    if (anchor->index >= index && anchor->index < end) {
-        reset_value<UiScrollAnchor>(anchor);
-        return;
-    }
-    if (anchor->index >= end) {
-        anchor->index -= item_count;
-    }
+    if (anchor->index >= end) anchor->index = anchor->index + inserted - removed;
     anchor->generation = new_generation;
 }
 
 } // namespace
 
 u32 ui_extent_units(float dips) noexcept {
-    if (dips != dips || dips < 0.0f || dips > 1'048'576.0f) {
-        return 0;
-    }
+    if (dips != dips || dips < 0.0f || dips > 1'048'576.0f) return 0;
     return static_cast<u32>(dips * static_cast<float>(kUiExtentUnitsPerDip) + 0.5f);
 }
 
@@ -118,21 +92,18 @@ float ui_signed_extent_dips(i64 units) noexcept {
 bool ui_variable_list_initialize(UiVariableList* list, const Slice<u32>& item_units,
                                  const Slice<u64>& fenwick, u32 item_count,
                                  u32 default_item_units) noexcept {
-    if (!list || !item_units.data || item_units.count == 0 || !fenwick.data ||
+    if (!item_units.data || item_units.count == 0 || !fenwick.data ||
         fenwick.count != item_units.count || item_count > item_units.count ||
         item_units.count > kMaximumUiVariableItems ||
-        !valid_item_units(default_item_units)) {
+        !valid_item_units(default_item_units))
         return false;
-    }
     reset_value<UiVariableList>(list);
     list->item_units = item_units.data;
     list->fenwick = fenwick.data;
     list->count = item_count;
     list->capacity = item_units.count;
     list->generation = 1;
-    for (u32 index = 0; index < item_count; ++index) {
-        list->item_units[index] = default_item_units;
-    }
+    for (u32 index = 0; index < item_count; ++index) list->item_units[index] = default_item_units;
     rebuild_fenwick(list);
     return true;
 }
@@ -154,27 +125,22 @@ u64 ui_variable_list_prefix_units(const UiVariableList& list,
 
 bool ui_variable_list_set_height(UiVariableList* list, u32 index,
                                  u32 item_units) noexcept {
-    if (!list || index >= list->count || !valid_item_units(item_units))
-        return false;
+    if (!list || index >= list->count || !valid_item_units(item_units)) return false;
     const u32 previous = list->item_units[index];
-    if (previous == item_units) {
-        return true;
-    }
+    if (previous == item_units) return true;
     list->item_units[index] = item_units;
     // Unsigned wraparound turns a decrease into a subtraction.
     const u64 delta = static_cast<u64>(item_units) - previous;
     list->total_units += delta;
-    for (u32 position = index + 1; position <= list->count; position += position & (~position + 1)) {
+    for (u32 position = index + 1; position <= list->count; position += position & (~position + 1))
         list->fenwick[position - 1] += delta;
-    }
     ++list->height_updates;
     return true;
 }
 
 UiScrollAnchor ui_variable_list_capture_anchor(const UiVariableList& list, u64 scroll_units) noexcept {
     // Every item has nonzero units, so a zero total is an empty list.
-    if (list.total_units == 0)
-        return {};
+    if (list.total_units == 0) return {};
     scroll_units = minimum(scroll_units, list.total_units - 1);
     const u32 index = lower_bound_item(list, scroll_units);
     return {index, static_cast<u32>(scroll_units - ui_variable_list_prefix_units(list, index)), list.generation, true};
@@ -183,9 +149,8 @@ UiScrollAnchor ui_variable_list_capture_anchor(const UiVariableList& list, u64 s
 bool ui_variable_list_restore_anchor(const UiVariableList& list,
                                      const UiScrollAnchor& anchor,
                                      u64* scroll_units) noexcept {
-    if (!scroll_units || !anchor.valid || anchor.generation != list.generation || anchor.index >= list.count) {
+    if (!scroll_units || !anchor.valid || anchor.generation != list.generation || anchor.index >= list.count)
         return false;
-    }
     const u32 height = list.item_units[anchor.index];
     const u32 within = minimum(anchor.within_item_units, height - 1);
     *scroll_units = ui_variable_list_prefix_units(list, anchor.index) + within;
@@ -207,9 +172,7 @@ UiVariableRange ui_variable_list_buffered_range(const UiVariableList& list, u64 
 
 UiVariableRange ui_variable_list_range(const UiVariableList& list, u64 scroll_units,
                                        u64 viewport_units, u32 overscan) noexcept {
-    if (list.total_units == 0 || viewport_units == 0) {
-        return UiVariableRange{};
-    }
+    if (list.total_units == 0 || viewport_units == 0) return UiVariableRange{};
     scroll_units = minimum(scroll_units, list.total_units - 1);
     const u64 remaining = list.total_units - 1 - scroll_units;
     const u64 end_offset = scroll_units + minimum(viewport_units - 1, remaining);
@@ -229,15 +192,13 @@ bool ui_variable_list_insert(UiVariableList* list, u32 index, u32 item_count,
         item_count > list->capacity - list->count || !valid_item_units(default_item_units))
         return false;
     const u16 previous_generation = list->generation;
-    for (u32 source = list->count; source > index; --source) {
+    for (u32 source = list->count; source > index; --source)
         list->item_units[source - 1 + item_count] = list->item_units[source - 1];
-    }
-    for (u32 inserted = 0; inserted < item_count; ++inserted) {
+    for (u32 inserted = 0; inserted < item_count; ++inserted)
         list->item_units[index + inserted] = default_item_units;
-    }
     list->count += item_count;
     list->generation = next_generation(list->generation);
-    update_anchor_insert(anchor, previous_generation, list->generation, index, item_count);
+    update_anchor(anchor, previous_generation, list->generation, index, item_count, 0);
     rebuild_fenwick(list);
     ++list->structural_updates;
     return true;
@@ -250,12 +211,11 @@ bool ui_variable_list_remove(UiVariableList* list, u32 index, u32 item_count,
         return false;
     const u16 previous_generation = list->generation;
     const u32 end = index + item_count;
-    for (u32 source = end; source < list->count; ++source) {
+    for (u32 source = end; source < list->count; ++source)
         list->item_units[source - item_count] = list->item_units[source];
-    }
     list->count -= item_count;
     list->generation = next_generation(list->generation);
-    update_anchor_remove(anchor, previous_generation, list->generation, index, item_count);
+    update_anchor(anchor, previous_generation, list->generation, index, 0, item_count);
     rebuild_fenwick(list);
     ++list->structural_updates;
     return true;

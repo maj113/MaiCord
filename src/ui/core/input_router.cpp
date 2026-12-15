@@ -15,10 +15,8 @@ UiInputRouteResult ui_input_route(ConstSlice<UiInputLayer> layers, const UiInput
     for (u32 i = 0; i < layers.count; ++i) {
         const UiInputLayer layer = layers[i];
         const auto result = layer.handler ? layer.handler(layer.context, event) : UiInputDisposition::ignored;
-        if (result != UiInputDisposition::ignored)
-            return {result, layer.id};
-        if (layer.barrier & mask)
-            return {UiInputDisposition::blocked, layer.id};
+        if (result != UiInputDisposition::ignored) return {result, layer.id};
+        if (layer.barrier & mask) return {UiInputDisposition::blocked, layer.id};
     }
     return {UiInputDisposition::ignored, 0};
 }

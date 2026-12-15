@@ -18,29 +18,23 @@ bool visible(const UiStoreScene& s, u16 index) noexcept {
     return ui_rect_has_area(ui_rect_intersection(screen_rect(s, index), clip_of(s, index)));
 }
 
-float centre_x(const UiRect& r) noexcept {
-    return (r.left + r.right) * .5f;
-}
+float centre_x(const UiRect& r) noexcept { return (r.left + r.right) * .5f; }
 
 // Reveals a page node inside the panel (keyboard focus).
 void reveal(UiStoreScene* s, u16 index) noexcept {
-    if (in_dialog(*s, index))
-        return;
+    if (in_dialog(*s, index)) return;
     // A row of the pane scrolls into the pane first, then the pane into the page.
     if (s->pane != kUiStoreNone && index > s->pane && index < s->pane_end) {
         const UiRect r = screen_rect(*s, index), pane = screen_rect(*s, s->pane);
-        if (r.top < pane.top)
-            ui_store_scene_pane_scroll_to(s, s->pane_scroll + r.top - pane.top);
+        if (r.top < pane.top) ui_store_scene_pane_scroll_to(s, s->pane_scroll + r.top - pane.top);
         else if (r.bottom > pane.bottom)
             ui_store_scene_pane_scroll_to(s, s->pane_scroll + r.bottom - pane.bottom);
         index = s->pane;
     }
     const UiRect r = screen_rect(*s, index);
     const float top = s->column.top, bottom = s->panel.bottom - 16;
-    if (r.top < top)
-        ui_store_scene_scroll_to(s, s->scroll + r.top - top - 16);
-    else if (r.bottom > bottom)
-        ui_store_scene_scroll_to(s, s->scroll + r.bottom - bottom);
+    if (r.top < top) ui_store_scene_scroll_to(s, s->scroll + r.top - top - 16);
+    else if (r.bottom > bottom) ui_store_scene_scroll_to(s, s->scroll + r.bottom - bottom);
 }
 
 // Page Up/Down and Home/End outside a group move the page (or the open dialog's body), not the focus.
@@ -71,19 +65,16 @@ void labels_follow(UiStoreScene* s, u32 before, u32 after) noexcept {
 bool set_focus(UiStoreScene* s, u16 index) noexcept {
     const u32 action = s->nodes[index].action;
     const bool changed = s->focus_action != action || !s->focus_visible;
-    if (changed)
-        labels_follow(s, s->focus_action, action);
+    if (changed) labels_follow(s, s->focus_action, action);
     s->focus_action = action;
     s->focus_visible = true;
     reveal(s, index);
-    if (changed)
-        ++s->motion;
+    if (changed) ++s->motion;
     return changed;
 }
 
 bool fill_event(UiStoreScene& s, u16 index, UiStoreEventKind kind, u32 value, UiStoreEvent* event) noexcept {
-    if (!event)
-        return true;
+    if (!event) return true;
     const auto& n = s.nodes[index];
     *event = {kind, n.action, value, screen_rect(s, index)};
     // An activated switch turns to the other state: remember it for its slide. An answer tile turns chosen or not on
@@ -98,9 +89,7 @@ bool fill_event(UiStoreScene& s, u16 index, UiStoreEventKind kind, u32 value, Ui
     return true;
 }
 
-u32 slider_steps(const UiStoreNode& n) noexcept {
-    return n.count > 1 ? n.count : 2;
-}
+u32 slider_steps(const UiStoreNode& n) noexcept { return n.count > 1 ? n.count : 2; }
 
 u32 slider_value_at(const UiStoreNode& n, const UiRect& r, float x) noexcept {
     const float left = r.left + 8, right = r.right - 8;
@@ -120,12 +109,9 @@ u16 neighbour(const UiStoreScene& s, u16 from, UiStoreKey key) noexcept {
         u16 best = kUiStoreNone;
         for (u32 i = range.first; i < range.end; ++i) {
             const auto& n = s.nodes[i];
-            if (n.group != origin.group || !interactive(n) || i == from)
-                continue;
-            if (forward ? i > from && (best == kUiStoreNone) : i < from)
-                best = static_cast<u16>(i);
-            if (forward && best != kUiStoreNone)
-                break;
+            if (n.group != origin.group || !interactive(n) || i == from) continue;
+            if (forward ? i > from && (best == kUiStoreNone) : i < from) best = static_cast<u16>(i);
+            if (forward && best != kUiStoreNone) break;
         }
         return best;
     }
@@ -134,8 +120,7 @@ u16 neighbour(const UiStoreScene& s, u16 from, UiStoreKey key) noexcept {
     float best_gap = 1e9f, best_cross = 1e9f;
     for (u32 i = range.first; i < range.end; ++i) {
         const auto& n = s.nodes[i];
-        if (n.group != origin.group || !interactive(n) || i == from)
-            continue;
+        if (n.group != origin.group || !interactive(n) || i == from) continue;
         const UiRect c = screen_rect(s, static_cast<u16>(i));
         const float gap = down ? c.top - r.top : r.top - c.top;
         // A row below (or above) the current one, not just a taller sibling on the same line.
@@ -158,15 +143,12 @@ u16 group_edge(const UiStoreScene& s, u16 from, bool last, bool row_only) noexce
     u16 found = kUiStoreNone;
     for (u32 i = range.first; i < range.end; ++i) {
         const auto& n = s.nodes[i];
-        if (n.group != origin.group || !interactive(n))
-            continue;
+        if (n.group != origin.group || !interactive(n)) continue;
         if (row_only) {
             const UiRect c = screen_rect(s, static_cast<u16>(i));
-            if (c.top > r.bottom - 1 || c.bottom < r.top + 1)
-                continue;
+            if (c.top > r.bottom - 1 || c.bottom < r.top + 1) continue;
         }
-        if (!last)
-            return static_cast<u16>(i);
+        if (!last) return static_cast<u16>(i);
         found = static_cast<u16>(i);
     }
     return found;
@@ -176,13 +158,11 @@ u16 group_edge(const UiStoreScene& s, u16 from, bool last, bool row_only) noexce
 u16 scan(const UiStoreScene& s, u32 first, u32 end, bool reverse) noexcept {
     if (!reverse) {
         for (u32 i = first; i < end; ++i)
-            if (interactive(s.nodes[i]))
-                return static_cast<u16>(i);
+            if (interactive(s.nodes[i])) return static_cast<u16>(i);
         return kUiStoreNone;
     }
     for (u32 i = end; i > first; --i)
-        if (interactive(s.nodes[i - 1]))
-            return static_cast<u16>(i - 1);
+        if (interactive(s.nodes[i - 1])) return static_cast<u16>(i - 1);
     return kUiStoreNone;
 }
 } // namespace
@@ -196,8 +176,7 @@ u16 hit_node(const UiStoreScene& s, float x, float y) noexcept {
     const Range range = s.dialog_bar ? (in_bar ? Range{s.dialog_root, s.count} : Range{0, s.dialog_root}) : active_range(s);
     for (u32 i = range.end; i > range.first; --i) {
         const auto& n = s.nodes[i - 1];
-        if (!interactive(n) || concealed(s, n))
-            continue;
+        if (!interactive(n) || concealed(s, n)) continue;
         const UiRect r = screen_rect(s, static_cast<u16>(i - 1));
         if (ui_rect_contains(r, x, y) && ui_rect_contains(clip_of(s, static_cast<u16>(i - 1)), x, y))
             return static_cast<u16>(i - 1);
@@ -213,16 +192,13 @@ u32 ui_store_scene_action_at(const UiStoreScene& s, float x, float y) noexcept {
 
 bool ui_store_scene_tooltip_at(const UiStoreScene& s, float x, float y, Utf8View* text, UiRect* anchor,
                                u32* index) noexcept {
-    if (!s.active || s.page_root == kUiStoreNone || s.dialog_open)
-        return false;
+    if (!s.active || s.page_root == kUiStoreNone || s.dialog_open) return false;
     for (u32 i = s.dialog_root != kUiStoreNone ? s.dialog_root : s.count; i-- > 0;) {
         const auto& n = s.nodes[i];
         const bool named = n.kind <= UiStoreKind::preview || n.kind == UiStoreKind::swatch || n.kind == UiStoreKind::chip;
-        if (!named || !n.text2.bytes || hidden(n))
-            continue;
+        if (!named || !n.text2.bytes || hidden(n)) continue;
         const UiRect r = ui_rect_intersection(screen_rect(s, static_cast<u16>(i)), clip_of(s, static_cast<u16>(i)));
-        if (!ui_rect_contains(r, x, y))
-            continue;
+        if (!ui_rect_contains(r, x, y)) continue;
         *text = n.text2;
         *anchor = r;
         *index = i;
@@ -232,14 +208,12 @@ bool ui_store_scene_tooltip_at(const UiStoreScene& s, float x, float y, Utf8View
 }
 
 bool ui_store_scene_hover(UiStoreScene* s, float x, float y) noexcept {
-    if (!s->active)
-        return false;
+    if (!s->active) return false;
     const u16 hit = hit_node(*s, x, y);
     const u32 action = hit == kUiStoreNone ? 0 : s->nodes[hit].action;
     const bool clear = hit != kUiStoreNone && s->nodes[hit].kind == UiStoreKind::search && s->nodes[hit].value != 0 &&
                        ui_rect_contains(search_clear_rect(screen_rect(*s, hit)), x, y);
-    if (action == s->hover_action && clear == s->hover_clear)
-        return false;
+    if (action == s->hover_action && clear == s->hover_clear) return false;
     labels_follow(s, s->hover_action, action);
     s->hover_action = action;
     s->hover_clear = clear;
@@ -253,17 +227,14 @@ bool ui_store_scene_modal_hit(const UiStoreScene& s, float x, float y) noexcept 
 
 bool ui_store_scene_slider(UiStoreScene* s, u32 action, float x, UiStoreEvent* event) noexcept {
     const u16 index = find_action(*s, action);
-    if (index == kUiStoreNone || s->nodes[index].kind != UiStoreKind::slider)
-        return false;
+    if (index == kUiStoreNone || s->nodes[index].kind != UiStoreKind::slider) return false;
     const u32 value = slider_value_at(s->nodes[index], screen_rect(*s, index), x);
-    if (value == s->nodes[index].value)
-        return false;
+    if (value == s->nodes[index].value) return false;
     return fill_event(*s, index, UiStoreEventKind::value, value, event);
 }
 
 bool ui_store_scene_press(UiStoreScene* s, float x, float y, UiStoreEvent* event) noexcept {
-    if (!s->active)
-        return false;
+    if (!s->active) return false;
     const u16 hit = hit_node(*s, x, y);
     if (hit == kUiStoreNone) {
         s->press_action = 0;
@@ -275,8 +246,7 @@ bool ui_store_scene_press(UiStoreScene* s, float x, float y, UiStoreEvent* event
     ++s->motion;
     if (s->nodes[hit].kind == UiStoreKind::slider) {
         const u32 value = slider_value_at(s->nodes[hit], screen_rect(*s, hit), x);
-        if (value != s->nodes[hit].value)
-            fill_event(*s, hit, UiStoreEventKind::value, value, event);
+        if (value != s->nodes[hit].value) fill_event(*s, hit, UiStoreEventKind::value, value, event);
     }
     return true;
 }
@@ -284,8 +254,7 @@ bool ui_store_scene_press(UiStoreScene* s, float x, float y, UiStoreEvent* event
 bool ui_store_scene_release_pointer(UiStoreScene* s, float x, float y, UiStoreEvent* event) noexcept {
     const u32 pressed = s->press_action;
     s->press_action = 0;
-    if (!pressed)
-        return false;
+    if (!pressed) return false;
     ++s->motion;
     const u16 hit = hit_node(*s, x, y);
     if (hit == kUiStoreNone || s->nodes[hit].action != pressed || s->nodes[hit].kind == UiStoreKind::slider)
@@ -293,14 +262,11 @@ bool ui_store_scene_release_pointer(UiStoreScene* s, float x, float y, UiStoreEv
     return fill_event(*s, hit, UiStoreEventKind::activate, 0, event);
 }
 
-u32 ui_store_scene_focused(const UiStoreScene& s) noexcept {
-    return s.focus_action;
-}
+u32 ui_store_scene_focused(const UiStoreScene& s) noexcept { return s.focus_action; }
 
 bool ui_store_scene_rect(const UiStoreScene& s, u32 action, UiRect* rect) noexcept {
     const u16 index = find_action(s, action);
-    if (index == kUiStoreNone)
-        return false;
+    if (index == kUiStoreNone) return false;
     *rect = screen_rect(s, index);
     return true;
 }
@@ -316,8 +282,7 @@ u32 ui_store_scene_value(const UiStoreScene& s, u32 action) noexcept {
 }
 
 bool ui_store_scene_key(UiStoreScene* s, UiStoreKey key, UiStoreEvent* event) noexcept {
-    if (!s->active)
-        return false;
+    if (!s->active) return false;
     u16 current = s->focus_action ? find_action(*s, s->focus_action) : kUiStoreNone;
     const Range range = active_range(*s);
     if (key == UiStoreKey::tab || key == UiStoreKey::back_tab) {
@@ -327,14 +292,12 @@ bool ui_store_scene_key(UiStoreScene* s, UiStoreKey key, UiStoreEvent* event) no
                                            : scan(*s, current + 1u, range.end, false);
         if (next == kUiStoreNone && s->dialog_open && s->focus_action)
             next = scan(*s, range.first, range.end, reverse); // A dialog traps focus: wrap around.
-        if (next == kUiStoreNone)
-            return false;
+        if (next == kUiStoreNone) return false;
         set_focus(s, next);
         return true;
     }
     if (current == kUiStoreNone) {
-        if (paging(key))
-            return page_scroll(s, key);
+        if (paging(key)) return page_scroll(s, key);
         if (key == UiStoreKey::down || key == UiStoreKey::right) {
             const u16 first = scan(*s, range.first, range.end, false);
             if (first != kUiStoreNone) {
@@ -346,8 +309,7 @@ bool ui_store_scene_key(UiStoreScene* s, UiStoreKey key, UiStoreEvent* event) no
     }
     const auto& n = s->nodes[current];
     if (key == UiStoreKey::enter || key == UiStoreKey::space) {
-        if (n.kind == UiStoreKind::search || n.kind == UiStoreKind::slider)
-            return false;
+        if (n.kind == UiStoreKind::search || n.kind == UiStoreKind::slider) return false;
         // Enter opens a card or presses a button; Space toggles and presses (the host decides by action).
         return fill_event(*s, current, UiStoreEventKind::activate, 0, event);
     }
@@ -375,15 +337,12 @@ bool ui_store_scene_key(UiStoreScene* s, UiStoreKey key, UiStoreEvent* event) no
         case UiStoreKey::end:
             value = steps - 1;
             break;
-        default:
-            return false;
+        default: return false;
         }
-        if (value != n.value)
-            fill_event(*s, current, UiStoreEventKind::value, value, event);
+        if (value != n.value) fill_event(*s, current, UiStoreEventKind::value, value, event);
         return true;
     }
-    if (!n.group)
-        return paging(key) && page_scroll(s, key);
+    if (!n.group) return paging(key) && page_scroll(s, key);
     u16 target = kUiStoreNone;
     switch (key) {
     case UiStoreKey::left:
@@ -407,15 +366,13 @@ bool ui_store_scene_key(UiStoreScene* s, UiStoreKey key, UiStoreEvent* event) no
         u16 at = current;
         for (float k = 0; k < rows; ++k) {
             const u16 next = neighbour(*s, at, step);
-            if (next == kUiStoreNone)
-                break;
+            if (next == kUiStoreNone) break;
             at = next;
         }
         target = at == current ? kUiStoreNone : at;
         break;
     }
-    default:
-        return false;
+    default: return false;
     }
     if (target == kUiStoreNone)
         return true; // the key belongs to the group even at its edge
@@ -433,8 +390,7 @@ bool ui_store_scene_tick(UiStoreScene* s, u64 now_ms, bool reduced_motion, u32 s
     // The last switch's slide starts at its first tick and ends a frame after its duration, so the last frame paints
     // it settled.
     if (s->toggle_action) {
-        if (!s->toggle_started_ms)
-            s->toggle_started_ms = now_ms ? now_ms : 1;
+        if (!s->toggle_started_ms) s->toggle_started_ms = now_ms ? now_ms : 1;
         if (now_ms >= s->toggle_started_ms + switch_ms + kUiTransitionFrameMs) {
             s->toggle_action = 0;
             s->toggle_started_ms = 0;
@@ -443,8 +399,7 @@ bool ui_store_scene_tick(UiStoreScene* s, u64 now_ms, bool reduced_motion, u32 s
     }
     // A frame is needed only while a skeleton is on screen or a switch slides. A second tick in the same millisecond
     // (the host synchronizes more than once per frame) still reports it, so the frame chain never drops.
-    if (!ui_store_scene_animating(*s))
-        return false;
+    if (!ui_store_scene_animating(*s)) return false;
     if (s->clock_ms != now_ms) {
         s->clock_ms = now_ms;
         ++s->motion;
@@ -454,11 +409,9 @@ bool ui_store_scene_tick(UiStoreScene* s, u64 now_ms, bool reduced_motion, u32 s
 
 namespace {
 bool any_visible(const UiStoreScene& s, bool (*match)(const UiStoreNode&) noexcept) noexcept {
-    if (!s.active)
-        return false;
+    if (!s.active) return false;
     for (u32 i = 0; i < s.count; ++i) {
-        if (match(s.nodes[i]) && visible(s, static_cast<u16>(i)))
-            return true;
+        if (match(s.nodes[i]) && visible(s, static_cast<u16>(i))) return true;
     }
     return false;
 }

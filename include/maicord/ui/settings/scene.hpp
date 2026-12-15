@@ -134,12 +134,7 @@ struct UiSettingsControl {
     Utf8View detail;
 };
 
-enum class UiSettingsVariant : u8 {
-    standard,
-    primary,
-    critical,
-    positive
-};
+enum class UiSettingsVariant : u8 { standard, primary, critical, positive };
 enum UiSettingsPresentationFlag : u8 {
     // Sliders show every choice label as a mark above the bar.
     ui_settings_presentation_marks = 1u << 0,
@@ -164,7 +159,8 @@ enum UiSettingsPresentationFlag : u8 {
 // Chips (action-row choices) ask for their choice index; a "+" label has no dot.
 inline constexpr u32 kUiSettingsAccentChoice = 0xFFFF'FFFEu;
 // Optional per-control presentation parallel to UiSettingsPageContent::controls.
-// default_choice marks a slider's default value; kUiSettingsNoDefault for none.
+// default_choice marks a slider's default value; kUiSettingsNoDefault for none. On a touch page an avatar action row's
+// default_choice (other than zero and kUiSettingsNoDefault) is its avatar's size in DIPs.
 inline constexpr u16 kUiSettingsNoDefault = 0xffff;
 inline constexpr u16 kUiSettingsNoMeter = 0xffff;
 // A status card's meter that runs without a level (a check in progress).
@@ -238,17 +234,8 @@ struct UiSettingsAvatarMedia {
 // aligned with the rows below it. UiIcon::count leaves a glyph out; set
 // every icon of a styled entry. Pointer activations of a row report the part
 // (UiSettingsListPart) in selected_choice; the keyboard reports the row.
-enum class UiSettingsListStyle : u8 {
-    none,
-    row,
-    card,
-    header
-};
-enum UiSettingsListPart : u32 {
-    ui_settings_list_row,
-    ui_settings_list_count,
-    ui_settings_list_action,
-};
+enum class UiSettingsListStyle : u8 { none, row, card, header };
+enum UiSettingsListPart : u32 { ui_settings_list_row, ui_settings_list_count, ui_settings_list_action };
 inline constexpr u32 kUiSettingsListActions = 2;
 struct UiSettingsListItem {
     UiSettingsListStyle style;
@@ -321,6 +308,13 @@ struct UiSettingsPageContent {
     u32 glyph_tile_count = 0;
     // The sample of the page's preview row (kind preview); null on pages without one.
     const UiSettingsPreview* preview = nullptr;
+#if defined(MAICORD_TOUCH_SHELL)
+    // A touch page that asks one thing (a QR code login's confirmation, its result): its status row is the page's
+    // centre, a large round glyph tile over its title, its text and its detail (a warning, in the critical colour),
+    // centred and with no card (a checked row's tile a spinner). The footer's save is a full-width primary button at
+    // the page's bottom, its reset (when labelled) a text button under it, instead of a save in the header.
+    bool touch_hero = false;
+#endif
 };
 
 enum class UiSettingsTargetKind : u8 {
@@ -364,14 +358,7 @@ struct UiSettingsSliderGeometry {
 };
 // Arrows step by one; Page keys by ui_slider_page_step on sliders and by
 // one on option rows.
-enum class UiSettingsSliderKey : u8 {
-    decrease,
-    increase,
-    home,
-    end,
-    page_decrease,
-    page_increase
-};
+enum class UiSettingsSliderKey : u8 { decrease, increase, home, end, page_decrease, page_increase };
 struct UiSettingsPaletteSource {
     void* context;
     bool (*resolve)(void*, u64 control_id, u32 choice, BackgroundTheme*) noexcept;
@@ -383,11 +370,7 @@ static_assert(sizeof(UiSettingsPaletteSource) == 24);
 // layer fills the viewport (channel settings). Dialog is a single-page form
 // (rules, reports, events, custom status): a compact centred dialog without
 // sidebar or search, sized to its content, with a footer band for its actions.
-enum class UiSettingsPresentation : u8 {
-    layer,
-    modal,
-    dialog
-};
+enum class UiSettingsPresentation : u8 { layer, modal, dialog };
 inline constexpr float kUiSettingsDialogWidth = 600;
 inline constexpr float kUiSettingsDialogPadding = 24;
 // Space below the last row of a dialog's body before its footer band.
@@ -398,7 +381,13 @@ enum class UiSettingsNavKind : u8 {
     header,
     page,
     separator,
-    action
+    action,
+#if defined(MAICORD_TOUCH_SHELL)
+    // The touch list's banner over its groups (Discord mobile's Server Settings): the server's icon centred, an
+    // image badge at its corner and the label (the server's name) under it. It reports its action as an action
+    // entry does; the picture is the scene's stack_banner_media.
+    banner
+#endif
 };
 // A badge on a page entry: none, an attention dot, or a count.
 inline constexpr u16 kUiSettingsNavDot = 0xffff;
@@ -414,6 +403,10 @@ struct UiSettingsNavEntry {
     u16 badge;
     // A page entry also shows selected while this page (one of its subpages) is the one shown.
     UiPageKey subpage;
+#if defined(MAICORD_TOUCH_SHELL)
+    // On the touch shell's list, the row's current value at its end before the chevron ("Dark").
+    Utf8View value;
+#endif
 };
 inline constexpr u32 kUiSettingsNavigationMaximum = 48;
 
@@ -432,7 +425,6 @@ UiSettingsModalLayout ui_settings_modal_layout(const UiSettingsLayoutTokens&, co
 // height and scrolls its body.
 void ui_settings_dialog_fit(UiSettingsModalLayout*, const UiRect& viewport, float content_height) noexcept;
 
-// Toggle animation of one control on the selected page.
 struct UiSettingsAnimation {
     u64 control_id, started_ms;
     bool checked;
@@ -514,7 +506,44 @@ struct UiSettingsScene {
     // The modal sidebar's last lines, under its pinned rows (the build and system, as the official client's version
     // info): borrowed, at most kUiSettingsNavigationNoteLines '\n'-separated lines.
     Utf8View navigation_note;
+#if defined(MAICORD_TOUCH_SHELL)
+    // The touch shell's settings pages (ui/shell/touch_stack.hpp), a compact modal laid out as two pages: the list of
+    // sections (a page header with its back button and title, the search field, the sidebar) and the section (the
+    // panel), each stack_width wide, at stack_list and stack_section from the viewport's left, clear of the viewport's
+    // top and bottom by stack_top and stack_bottom (the system bars, which the pages' background still fills). A query
+    // shows its results on the list's page, under the field. Beside: both pages show side by side (a tablet's width),
+    // so the section has no back button. Zero width: the presentation's own layout; an Android build has no other
+    // layout than the pages (ui_settings_scene_update lays a scene without them out beside).
+    float stack_width, stack_list, stack_section, stack_top, stack_bottom;
+    bool stack_beside;
+    // A touch screen (set by the host before the first update): the search field shows no keyboard shortcut hint.
+    bool touch;
+    // The list page's title (empty: "Settings"), the host's own (Server Settings, Channel Settings). Outside Settings
+    // itself (the modal presentation) the pages' titles are centred, as Discord's.
+    Utf8View stack_title;
+    // The banner entry's picture (UiSettingsNavKind::banner): the server's icon, drawn when resident.
+    UiSettingsAvatarMedia stack_banner_media;
+    // A touch page's switches as the last projection showed them: the on ones by their order on the page (the first
+    // 64) and a hash of their ids. A switch that changed since flips (animation) without the host saying so.
+    u64 toggle_on, toggle_ids;
+#endif
 };
+#if defined(MAICORD_TOUCH_SHELL)
+// Whether the touch shell's pages have a list of sections; a single page (a dialog) lies with its list past the strip
+// (two pages or more from the page's left).
+constexpr bool ui_settings_scene_stack_paged(const UiSettingsScene& scene) noexcept {
+    return scene.stack_width > 0 && scene.stack_list < 2 * scene.stack_width;
+}
+#endif
+// Whether the touch list shows its banner (UiSettingsNavKind::banner), whose badge goes over its picture
+// (ui_settings_scene_paint_cell_marks). Off the touch shell there is none.
+inline bool ui_settings_scene_banner([[maybe_unused]] const UiSettingsScene& scene) noexcept {
+#if defined(MAICORD_TOUCH_SHELL)
+    for (u32 i = 0; i < scene.navigation.count; ++i)
+        if (scene.navigation[i].kind == UiSettingsNavKind::banner) return true;
+#endif
+    return false;
+}
 inline constexpr u32 kUiSettingsNavigationNoteLines = 3;
 void ui_settings_scene_set_navigation_note(UiSettingsScene*, Utf8View note) noexcept;
 // True while the page shows a loading notice, whose spinner needs the clock.
@@ -540,13 +569,7 @@ bool ui_settings_scene_focus(UiSettingsScene* scene, UiSettingsTarget target) no
 bool ui_settings_scene_move_focus(UiSettingsScene* scene, bool reverse) noexcept;
 // Modal keyboard zones: search, sidebar, panel and close. Tab moves between
 // zones; arrows move within the sidebar or between panel rows.
-enum class UiSettingsFocusZone : u8 {
-    none,
-    search,
-    sidebar,
-    panel,
-    close
-};
+enum class UiSettingsFocusZone : u8 { none, search, sidebar, panel, close };
 UiSettingsFocusZone ui_settings_scene_focus_zone(const UiSettingsScene&) noexcept;
 bool ui_settings_scene_move_zone(UiSettingsScene* scene, bool reverse) noexcept;
 bool ui_settings_scene_move_within(UiSettingsScene* scene, bool reverse) noexcept;
@@ -575,6 +598,10 @@ void ui_settings_scene_bind_palette(UiSettingsScene*, UiSettingsPaletteSource) n
 bool ui_settings_scene_slider_geometry(const UiSettingsScene&, const UiSettingsTarget&,
                                        UiSettingsSliderGeometry*) noexcept;
 bool ui_settings_scene_slider_hit(const UiSettingsScene&, const UiSettingsTarget&, float x, float y) noexcept;
+#if defined(MAICORD_TOUCH_SHELL)
+// On the touch shell's pages a slider has − and + at its track's ends: -1 or 1 when the point is on one, else 0.
+int ui_settings_scene_slider_step(const UiSettingsScene&, const UiSettingsTarget&, float x, float y) noexcept;
+#endif
 bool ui_settings_scene_slider_pointer(const UiSettingsScene&, const UiSettingsTarget&, float x,
                                       UiSettingsActivation*) noexcept;
 bool ui_settings_scene_slider_key(const UiSettingsScene&, const UiSettingsTarget&, UiSettingsSliderKey,
@@ -592,7 +619,6 @@ bool ui_settings_scene_button_hit(const UiSettingsScene&, const UiSettingsTarget
 // list row (what the pointer helpers above hit-test); false for other kinds
 // or an unmaterialized row.
 bool ui_settings_scene_choice_rectangle(const UiSettingsScene&, const UiSettingsTarget&, u32 choice, UiRect*) noexcept;
-// The leading drag handle of a grip row.
 bool ui_settings_scene_grip_hit(const UiSettingsScene&, const UiSettingsTarget&, float x, float y) noexcept;
 // Materialized row nearest to y and whether y falls in its lower half.
 bool ui_settings_scene_drop_target(const UiSettingsScene&, float y, u64* control_id, bool* after) noexcept;
@@ -603,6 +629,17 @@ bool ui_settings_scene_set_footer_motion(UiSettingsScene*, float shift, float al
 
 // Modal chrome and host-driven state. All return whether anything changed.
 bool ui_settings_scene_set_presentation(UiSettingsScene*, UiSettingsPresentation) noexcept;
+#if defined(MAICORD_TOUCH_SHELL)
+// Lays the scene out as the touch shell's settings pages (see UiSettingsScene::stack_width; width 0 ends it), from
+// the next update on. The sidebar's sections are then a touch target high, and the close button is the section's back
+// button at its top left. Returns whether anything changed.
+bool ui_settings_scene_set_stack(UiSettingsScene*, float width, float list, float section, float top, float bottom,
+                                 bool beside) noexcept;
+// The list page's header, as the touch shell's page headers: a touch target high, its back button a touch target wide
+// at its start (it hit tests as close, as the section's back button does), then the title. Empty outside the pages.
+UiRect ui_settings_scene_stack_header(const UiSettingsScene&) noexcept;
+UiRect ui_settings_scene_stack_back(const UiSettingsScene&) noexcept;
+#endif
 bool ui_settings_scene_bind_navigation(UiSettingsScene*, ConstSlice<UiSettingsNavEntry>, u32 revision) noexcept;
 // The host owns query text and editing; geometry comes from the renderer.
 bool ui_settings_scene_set_search(UiSettingsScene*, const UiSettingsEditor&) noexcept;
@@ -625,6 +662,10 @@ bool ui_settings_scene_page_owner(const UiSettingsScene&, UiWidgetReference) noe
 // The host-drawn aside (UiSettingsPageContent::aside_*) in page coordinates:
 // its heading line, its card and the visible clip. False when the page has none or it is out of view.
 bool ui_settings_scene_aside(const UiSettingsScene&, UiRect* heading, UiRect* card, UiRect* clip) noexcept;
+// Whether a card the host laid out in the aside (at `anchor`, clipped to `clip`; `shown` while it draws) is where the
+// scene's aside is now: the scene lays out again with its host's pane spaces, which the touch stack changes when its
+// page settles, and a card left where it was draws off its page until the host lays it out once more.
+bool ui_settings_scene_aside_holds(const UiSettingsScene&, const UiRect& anchor, const UiRect& clip, bool shown) noexcept;
 // Visible avatar rows with media and glyph tiles with a picture (UiSettingsGlyphTile::media), in page coordinates
 // (before the modal layer transform), one each call; false after the last one.
 struct UiSettingsAvatarGeometry {
@@ -643,6 +684,10 @@ struct UiSettingsAvatarGeometry {
 struct UiSettingsAvatarCursor {
     u32 at = 0;
     UiSettingsLayoutTokens tokens;
+#if defined(MAICORD_TOUCH_SHELL)
+    // The touch list's banner picture went out (it leads the walk).
+    bool banner = false;
+#endif
 };
 bool ui_settings_scene_next_avatar(const UiSettingsScene&, UiSettingsAvatarCursor* cursor,
                                    UiSettingsAvatarGeometry*) noexcept;

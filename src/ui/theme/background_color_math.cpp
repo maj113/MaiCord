@@ -3,20 +3,16 @@
 namespace maicord {
 
 double background_color_root(double value, u32 degree) noexcept {
-    if (value <= 0)
-        return 0;
-    if (value >= 1)
-        return 1;
-    if (degree == 2)
-        return __builtin_elementwise_sqrt(value);
+    if (value <= 0) return 0;
+    if (value >= 1) return 1;
+    if (degree == 2) return __builtin_elementwise_sqrt(value);
     // Newton's method from a seed that divides the distance of the value's bits from those of 1.0 by the degree (the
     // bit pattern read as a logarithm, within 7%): four steps reach full double precision for degrees 3 and 5.
     constexpr u64 one = 0x3ff0000000000000ull;
     double root = __builtin_bit_cast(double, one - (one - __builtin_bit_cast(u64, value)) / degree);
     for (u32 step = 0; step < 4; ++step) {
         double power = root;
-        for (u32 i = 2; i < degree; ++i)
-            power *= root;
+        for (u32 i = 2; i < degree; ++i) power *= root;
         root += (value / power - root) / degree;
     }
     return root;
@@ -24,20 +20,16 @@ double background_color_root(double value, u32 degree) noexcept {
 
 double background_color_linear(float channel) noexcept {
     const double value = background_color_unit(channel);
-    if (value <= .04045)
-        return value / 12.92;
+    if (value <= .04045) return value / 12.92;
     const double scaled = (value + .055) / 1.055;
     const double squared = scaled * scaled;
     return squared * background_color_root(squared, 5);
 }
 
 float background_color_srgb(double channel) noexcept {
-    if (!(channel > 0))
-        return 0;
-    if (channel >= 1)
-        return 1;
-    if (channel <= .0031308)
-        return static_cast<float>(12.92 * channel);
+    if (!(channel > 0)) return 0;
+    if (channel >= 1) return 1;
+    if (channel <= .0031308) return static_cast<float>(12.92 * channel);
     // x^(5/12), the square root of x^(1/2) x^(1/3).
     return static_cast<float>(
         1.055 * __builtin_elementwise_sqrt(__builtin_elementwise_sqrt(channel) * background_color_root(channel, 3)) - .055);
@@ -53,26 +45,22 @@ BackgroundHsl background_color_hsl(const Color& color) noexcept {
                 blue = background_color_unit(color.blue);
     const float high = maximum(red, maximum(green, blue)), low = minimum(red, minimum(green, blue));
     const float delta = high - low, lightness = (high + low) * .5f;
-    if (!delta)
-        return {0, 0, lightness};
+    if (!delta) return {0, 0, lightness};
     const float saturation = delta / (lightness < .5f ? high + low : 2 - high - low);
     float hue = red == high     ? (green - blue) / delta
                 : green == high ? 2 + (blue - red) / delta
                                 : 4 + (red - green) / delta;
     hue *= 60;
-    if (hue < 0)
-        hue += 360;
+    if (hue < 0) hue += 360;
     return {hue, saturation, lightness};
 }
 
 Color background_color_from_hsl(BackgroundHsl hsl) noexcept {
     const float saturation = background_color_unit(hsl.saturation),
                 lightness = background_color_unit(hsl.lightness);
-    if (!saturation)
-        return {lightness, lightness, lightness, 1};
+    if (!saturation) return {lightness, lightness, lightness, 1};
     float hue = hsl.hue >= 0 && hsl.hue <= 360 ? hsl.hue / 60 : 0;
-    if (hue == 6)
-        hue = 0;
+    if (hue == 6) hue = 0;
     const float chroma = (1 - (lightness * 2 > 1 ? lightness * 2 - 1 : 1 - lightness * 2)) * saturation;
     const u32 sector = static_cast<u32>(hue);
     const float fraction = hue - static_cast<float>(sector);
@@ -127,8 +115,7 @@ Color background_color_from_oklab(BackgroundOklab lab, float alpha) noexcept {
 }
 
 Color background_color_mix(const Color& original, BackgroundOklab anchor, float tint_percent) noexcept {
-    if (!(tint_percent > 0))
-        return original;
+    if (!(tint_percent > 0)) return original;
     const double share = minimum(tint_percent, 100.f) / (100.0 + minimum(tint_percent, 100.f));
     const auto base = background_color_oklab(original);
     return background_color_from_oklab({base.lightness + (anchor.lightness - base.lightness) * share,
@@ -139,8 +126,7 @@ Color background_color_mix(const Color& original, BackgroundOklab anchor, float 
 
 bool background_color_anchors(const BackgroundTheme& draft, bool light,
                               BackgroundColorAnchors* output) noexcept {
-    if (!background_theme_valid(draft))
-        return false;
+    if (!background_theme_valid(draft)) return false;
     Color darkest = color_from_rgb24(draft.colors[0]), lightest = darkest;
     double minimum_luminance = background_color_luminance(darkest), maximum_luminance = minimum_luminance;
     for (u32 i = 1; i < draft.color_count; ++i) {
@@ -157,10 +143,8 @@ bool background_color_anchors(const BackgroundTheme& draft, bool light,
     }
     auto base = background_color_hsl(light ? lightest : darkest), text = base;
     // An achromatic source has no hue to saturate; preserve its neutral anchor.
-    if (base.saturation)
-        base.saturation = 1;
+    if (base.saturation) base.saturation = 1;
     base.lightness = light ? .9f : .05f;
-    // Lightness is rounded to two decimal places.
     const double text_lightness = light ? .05 - draft.intensity * .0005 : .9 + draft.intensity * .001;
     text.lightness = static_cast<float>(static_cast<u32>(text_lightness * 100 + .500000001) / 100.0);
     *output = {background_color_from_hsl(base), background_color_from_hsl(text),
@@ -178,10 +162,8 @@ u32 background_color_pack(const Color& color) noexcept {
 u32 background_color_rotate_hue(u32 rgb, float degrees) noexcept {
     auto hsl = background_color_hsl(color_from_rgb24(rgb));
     hsl.hue += degrees;
-    if (hsl.hue >= 360)
-        hsl.hue -= 360;
-    if (hsl.hue < 0)
-        hsl.hue += 360;
+    if (hsl.hue >= 360) hsl.hue -= 360;
+    if (hsl.hue < 0) hsl.hue += 360;
     return background_color_pack(background_color_from_hsl(hsl));
 }
 
@@ -194,8 +176,7 @@ u32 background_color_lrgb_midpoint(u32 first, u32 second) noexcept {
 }
 
 bool background_theme_add_color(const BackgroundTheme& draft, BackgroundTheme* output) noexcept {
-    if (!background_theme_valid(draft) || draft.color_count == 5)
-        return false;
+    if (!background_theme_valid(draft) || draft.color_count == 5) return false;
     auto next = draft;
     next.colors[next.color_count] = background_color_rotate_hue(next.colors[next.color_count - 1], 15);
     ++next.color_count;
@@ -204,13 +185,11 @@ bool background_theme_add_color(const BackgroundTheme& draft, BackgroundTheme* o
 }
 
 u16 background_theme_snap_angle(float angle) noexcept {
-    if (!(angle >= 0))
-        return 0;
+    if (!(angle >= 0)) return 0;
     angle = minimum(angle, 360.f);
     static constexpr u16 targets[]{90, 180, 270};
     for (const u16 target : targets)
-        if (angle >= target - 10 && angle <= target + 10)
-            return target;
+        if (angle >= target - 10 && angle <= target + 10) return target;
     return static_cast<u16>(angle + .5f);
 }
 
@@ -223,28 +202,24 @@ u32 background_color_random_index(u32& state, u32 count) noexcept {
 
 bool background_theme_randomized(const BackgroundTheme& draft, u32 seed,
                                  BackgroundTheme* output) noexcept {
-    if (!background_theme_valid(draft))
-        return false;
+    if (!background_theme_valid(draft)) return false;
     static constexpr u32 seeds[]{0x94e0cf, 0x9af0b1, 0x9a90ff, 0x9a53ff, 0xfda6e4, 0xffe6c0, 0xefb4aa,
                           0x56b69f, 0x29c566, 0x5348ca, 0x6d24d4, 0xca48c8, 0xf0ae29, 0xdf4232};
     auto next = draft;
-    for (auto& color : next.colors)
-        color = 0;
+    for (auto& color : next.colors) color = 0;
     // Avalanche small/adjacent clock seeds before drawing the discrete choices.
     u32 state = seed + 0x9e3779b9;
     state = (state ^ (state >> 16)) * 0x7feb352d;
     state = (state ^ (state >> 15)) * 0x846ca68b;
     state ^= state >> 16;
-    if (!state)
-        state = 0x9e3779b9;
+    if (!state) state = 0x9e3779b9;
     next.intensity = static_cast<u8>(20 * (background_color_random_index(state, 4) + 1));
     next.angle_degrees = static_cast<u16>(45 * background_color_random_index(state, 8));
     const bool pair = background_color_random_index(state, 5) == 0;
     const u32 selected = background_color_random_index(state, 14), color = seeds[selected];
     if (pair) {
         u32 other = background_color_random_index(state, 13);
-        if (other >= selected)
-            ++other;
+        if (other >= selected) ++other;
         next.color_count = 2;
         next.colors[0] = color;
         next.colors[1] = seeds[other];

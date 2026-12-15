@@ -3,6 +3,13 @@
 #include "maicord/core/memory.hpp"
 
 namespace maicord {
+// Whether plugins can run. Android loads none (src/app/plugins/android/absent.cpp): no query is installed there, and
+// the decoration and slot lookups test this first, so the plugin paint and layout paths leave its image.
+#if defined(__ANDROID__)
+inline constexpr bool kUiPlugins = false;
+#else
+inline constexpr bool kUiPlugins = true;
+#endif
 
 // Plugin message decorations as the message scene, text
 // projection and renderer read them. The application installs one query that
@@ -56,9 +63,12 @@ struct UiPluginRenderCard {
     u8 tone;
 };
 struct UiPluginRenderDecoration {
-    u8 visibility, media, name_tone;
+    // mark_tone colours `mark`: the host's own word at the end of the author line (a kept deleted message's
+    // "deleted", message_scene_tombstone_decoration), after the timestamp so the name's tag and the time keep their
+    // places. Plugins do not set it.
+    u8 visibility, media, name_tone, mark_tone;
     bool replace_content, has_card;
-    Utf8View collapsed_label, name_prefix, name_suffix, content;
+    Utf8View collapsed_label, name_prefix, name_suffix, content, mark;
     u32 badge_count, accessory_count;
     UiPluginRenderNode badges[kUiPluginRenderBadges];
     UiPluginRenderNode accessories[kUiPluginRenderAccessories];
@@ -110,7 +120,8 @@ __declspec(noinline) inline const UiPluginRenderDecoration* ui_plugin_render_loo
 // Null means "no decoration": the message renders unchanged (and nothing is touched when no query is installed).
 // The view stays valid until a third message is asked for; read it before looking up more than one other.
 inline const UiPluginRenderDecoration* ui_plugin_render(u64 message_id, u32 revision) noexcept {
-    return g_ui_plugin_render_query && message_id ? ui_plugin_render_lookup(message_id, revision) : nullptr;
+    return kUiPlugins && g_ui_plugin_render_query && message_id ? ui_plugin_render_lookup(message_id, revision)
+                                                                 : nullptr;
 }
 constexpr bool ui_plugin_render_source(u16 source_id) noexcept {
     return (source_id & kUiPluginRenderSourceMask) == kUiPluginRenderSource;

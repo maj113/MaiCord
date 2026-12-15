@@ -3,14 +3,8 @@
 #include "maicord/ui/core/paint.hpp"
 
 namespace maicord {
-enum class UiBackgroundSurfaceMode : u8 {
-    tinted,
-    gradient
-};
-enum class UiBackgroundBorderTone : u8 {
-    semantic,
-    palette
-};
+enum class UiBackgroundSurfaceMode : u8 { tinted, gradient };
+enum class UiBackgroundBorderTone : u8 { semantic, palette };
 // Every canvas quad carries this in reserved_x (unread by its shader paths) so
 // the renderer finds canvases for the effect pass on any theme.
 inline constexpr float kUiBackgroundCanvasMarker = -8;
@@ -24,13 +18,10 @@ inline bool ui_background_canvas_quad(const PaintQuad& quad) noexcept {
 __declspec(noinline) inline bool ui_background_paint_canvas(
     PaintStream* stream, const UiRect& rectangle, const Theme& theme, const Color& fill,
     UiBackgroundTier tier = UiBackgroundTier::chat) noexcept {
-    if (!stream)
-        return false;
+    if (!stream) return false;
     const u32 first = stream->count;
-    if (!paint_stream_push(stream, rectangle, fill))
-        return false;
-    if (stream->count == first)
-        return true;
+    if (!paint_stream_push(stream, rectangle, fill)) return false;
+    if (stream->count == first) return true;
     auto& quad = stream->quads[first];
     quad.reserved_x = kUiBackgroundCanvasMarker;
     const bool active = ui_background_active(theme);
@@ -45,13 +36,10 @@ __declspec(noinline) inline bool ui_background_paint_canvas(
 // skips it when no package effect is drawing and the plate stays.
 __declspec(noinline) inline bool ui_background_paint_tile(PaintStream* stream, const UiRect& rectangle,
                                                           const Color& fill, float radius) noexcept {
-    if (!stream || !(radius > 0))
-        return false;
+    if (!stream || !(radius > 0)) return false;
     const u32 first = stream->count;
-    if (!paint_stream_push_rounded(stream, rectangle, fill, radius))
-        return false;
-    if (stream->count != first)
-        stream->quads[first].reserved_x = kUiBackgroundCanvasMarker;
+    if (!paint_stream_push_rounded(stream, rectangle, fill, radius)) return false;
+    if (stream->count != first) stream->quads[first].reserved_x = kUiBackgroundCanvasMarker;
     return true;
 }
 // Static caller tokens remain opaque; only gradientable controls
@@ -62,8 +50,7 @@ __declspec(noinline) inline bool ui_background_paint_surface(
     UiBackgroundSurfaceMode mode = UiBackgroundSurfaceMode::tinted,
     UiBackgroundTier tier = UiBackgroundTier::highest,
     UiBackgroundBorderTone border_tone = UiBackgroundBorderTone::semantic) noexcept {
-    if (!stream || !(palette_share >= 0 && palette_share <= 1))
-        return false;
+    if (!stream || !(palette_share >= 0 && palette_share <= 1)) return false;
     const u32 first = stream->count;
     if (!paint_stream_push_rounded_border(stream, rectangle, fill, border, radius, border_width))
         return false;

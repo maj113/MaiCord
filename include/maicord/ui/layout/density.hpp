@@ -18,5 +18,12 @@ constexpr float ui_density_channel_head(UiDensity density) noexcept {
 constexpr float ui_density_list_item(UiDensity density) noexcept {
     return density == UiDensity::compact ? 38.0f : density == UiDensity::spacious ? 48.0f : 42.0f;
 }
+#if defined(MAICORD_TOUCH_SHELL)
+// The shell is laid out for touch (the touch shell's layout sets it, the desktop layout of a wide window clears it):
+// its lists take Discord's mobile rows, process wide as the density.
+inline bool g_ui_touch_lists;
+#else
+inline constexpr bool g_ui_touch_lists = false;
+#endif
 
 } // namespace maicord

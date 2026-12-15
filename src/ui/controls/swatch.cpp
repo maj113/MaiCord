@@ -8,9 +8,7 @@ namespace {
 constexpr float kLabelHeight = 32;
 } // namespace
 
-float ui_swatch_label_height() noexcept {
-    return kLabelHeight;
-}
+float ui_swatch_label_height() noexcept { return kLabelHeight; }
 
 u32 ui_swatch_columns(const UiSettingsLayoutTokens& tokens, float width) noexcept {
     const float pitch = tokens.metric.swatch + tokens.metric.swatch_gap + 12;

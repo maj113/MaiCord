@@ -32,8 +32,7 @@ u64 unix_seconds_of(u64 snowflake) noexcept {
 
 u32 hidden_channel_menu_build(const ChatStateStore& state, const UserStore& users, const ChannelRecord& channel,
                               u64 now_unix_seconds, TextBank* bank, Slice<PopupItem> output) noexcept {
-    if (!chat_state_store_channel_hidden(state, channel))
-        return 0;
+    if (!chat_state_store_channel_hidden(state, channel)) return 0;
     u32 count = 0;
     PopupItem* items = output.data;
     items[count++] = info_row(chat_state_store_channel_name(state, channel), UiIcon::lock,
@@ -54,19 +53,16 @@ u32 hidden_channel_menu_build(const ChatStateStore& state, const UserStore& user
         items[count++] = info_row(bank->since(last), UiIcon::recent);
     }
 
-    // Who sees it: roles (highest first), then members an overwrite names.
     const RoleRecord* roles[kRoleRows]{};
     u32 role_count = 0, role_total = 0;
     const auto guild_roles = chat_state_store_guild_roles(state, channel.guild_id);
     for (u32 index = 0; index < guild_roles.count; ++index) {
         const RoleRecord& role = guild_roles[index];
-        if (role.id == channel.guild_id || role.managed || !role_sees(state, channel, role.id))
-            continue;
+        if (role.id == channel.guild_id || role.managed || !role_sees(state, channel, role.id)) continue;
         ++role_total;
         u32 at = role_count;
         while (at && roles[at - 1]->position < role.position) {
-            if (at < kRoleRows)
-                roles[at] = roles[at - 1];
+            if (at < kRoleRows) roles[at] = roles[at - 1];
             --at;
         }
         if (at < kRoleRows) {
@@ -81,8 +77,7 @@ u32 hidden_channel_menu_build(const ChatStateStore& state, const UserStore& user
         if (overwrites[index].type != 1 || !permission_has(overwrites[index].allow, kPermissionViewChannel))
             continue;
         ++member_total;
-        if (member_count < kMemberRows)
-            members[member_count++] = overwrites[index].id;
+        if (member_count < kMemberRows) members[member_count++] = overwrites[index].id;
     }
     const u32 heading = count;
     items[count++] = info_row(role_total || member_total ? utf8_literal("Who can view it")
@@ -111,8 +106,7 @@ u32 hidden_channel_menu_build(const ChatStateStore& state, const UserStore& user
         items[count++] = info_row(bank->since(start), UiIcon::members);
     }
     // The popup requires a distinct action per row; none is enabled, so none can fire.
-    for (u32 index = 0; index < count; ++index)
-        items[index].action = 0x48430000u + index + 1;
+    for (u32 index = 0; index < count; ++index) items[index].action = 0x48430000u + index + 1;
     return count;
 }
 

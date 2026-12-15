@@ -7,15 +7,13 @@ constexpr float kTrackInset = 5;
 // A hovered, dragged or focused slider grows its grabber and bar about their
 // centres; hit-testing keeps the resting geometry.
 UiSliderGeometry active(const UiSettingsTokens& tokens, UiSliderGeometry g, UiControlState state) noexcept {
-    if (!state.enabled || !(state.hovered || state.pressed || state.focused))
-        return g;
+    if (!state.enabled || !(state.hovered || state.pressed || state.focused)) return g;
     const float grow = tokens.metric.slider_grabber_grow * .5f, thicken = tokens.metric.slider_bar_grow * .5f;
     g.grabber = {g.grabber.left - grow, g.grabber.top - grow, g.grabber.right + grow, g.grabber.bottom + grow};
     g.bar.top -= thicken, g.bar.bottom += thicken;
     g.fill.top = g.bar.top, g.fill.bottom = g.bar.bottom;
     return g;
 }
-// The grabber: its shadow, its plate and, when focused, the focus ring.
 bool paint_grabber(PaintStream* paint, const UiSettingsTokens& tokens, const UiRect& grabber, float alpha,
                    bool focused) noexcept {
     const auto& c = tokens.color;
@@ -32,8 +30,7 @@ float ui_slider_height(const UiSettingsLayoutTokens& tokens, bool marks) noexcep
 }
 
 float ui_slider_position(const UiSliderGeometry& geometry, u32 count, u32 index) noexcept {
-    if (count < 2)
-        return geometry.track_left;
+    if (count < 2) return geometry.track_left;
     const float fraction = static_cast<float>(minimum(index, count - 1)) / static_cast<float>(count - 1);
     return geometry.track_left + (geometry.track_right - geometry.track_left) * fraction;
 }
@@ -55,8 +52,7 @@ UiSliderGeometry ui_slider_geometry(const UiSettingsLayoutTokens& tokens, const 
 }
 
 u32 ui_slider_index_at(const UiSliderGeometry& geometry, u32 count, float x) noexcept {
-    if (count < 2 || !(geometry.track_right > geometry.track_left))
-        return 0;
+    if (count < 2 || !(geometry.track_right > geometry.track_left)) return 0;
     float fraction = (x - geometry.track_left) / (geometry.track_right - geometry.track_left);
     fraction = fraction < 0 ? 0 : fraction > 1 ? 1 : fraction;
     return static_cast<u32>(fraction * static_cast<float>(count - 1) + .5f);

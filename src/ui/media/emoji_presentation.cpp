@@ -2,13 +2,24 @@
 #include "maicord/core/memory.hpp"
 #include "maicord/text/unicode/unicode.hpp"
 #include "maicord/core/utf.hpp"
+#include "maicord/core/byte_order.hpp"
 namespace maicord {namespace {
 inline bool text_emoji_scalar(u32 cp) noexcept {return unicode_properties(cp)->has(UnicodeFlag::emoji);}
 inline bool keycap_base(u32 cp) noexcept {return cp=='#'||cp=='*'||(cp>='0'&&cp<='9');}
+// ASCII selects nothing (a keycap needs U+20E3), so a run takes all of it up to the first non-ASCII byte, eight bytes
+// a step, less a keycap base just before that byte (its atom takes the bytes after it). The shorter atoms a run joins
+// were all unselected, and the atom after it starts at the same byte. Out of line: the scalar path stays as it was.
+__declspec(noinline) u32 ascii_run_end(Utf8View text,u32 byte) noexcept {
+    const auto* data=reinterpret_cast<const u8*>(text.data);
+    while(byte+8<=text.bytes&&!(byte_load_le64(data+byte)&0x8080808080808080ull))byte+=8;
+    while(byte<text.bytes&&data[byte]<0x80)++byte;
+    return byte<text.bytes&&keycap_base(data[byte-1])?byte-1:byte;
+}
 inline bool atom(Utf8View text,TextEmojiCursor& cursor,bool* selected) noexcept {
     const u8 lead=static_cast<u8>(text.data[cursor.byte]);
     if(lead<0x80&&!keycap_base(lead)){
-        do{++cursor.byte;++cursor.unit;}while(cursor.byte<text.bytes&&static_cast<u8>(text.data[cursor.byte])<0x80&&!keycap_base(static_cast<u8>(text.data[cursor.byte])));
+        const u32 end=ascii_run_end(text,cursor.byte+1);
+        cursor.unit+=end-cursor.byte;cursor.byte=end;
         *selected=false;return true;
     }
     const auto first=lead<0x80?Utf8DecodeResult{lead,1,true}:utf8_decode_one(text.data+cursor.byte,text.bytes-cursor.byte);

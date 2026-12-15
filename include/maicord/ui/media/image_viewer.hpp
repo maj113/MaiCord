@@ -26,6 +26,12 @@ enum UiImageViewerButton : u32 {
     ui_image_viewer_retry,
     // Message viewer only (never on a page): turns the item into a page in a new title bar tab.
     ui_image_viewer_new_tab,
+#if defined(MAICORD_TOUCH_SHELL)
+    // Touch presentation only: the top bar's More (its menu), the message strip's React and the top bar's star.
+    ui_image_viewer_more,
+    ui_image_viewer_react,
+    ui_image_viewer_star,
+#endif
     ui_image_viewer_button_count
 };
 // Optional actions; each hidden action is unfocusable and paints nothing.
@@ -70,6 +76,29 @@ struct UiImageViewerQueue {
 };
 // Zoom bounds relative to fit, and one wheel notch (120 units).
 inline constexpr float kUiImageViewerMaximumZoom = 16, kUiImageViewerWheelStep = 1.25f;
+#if defined(MAICORD_TOUCH_SHELL)
+// The touch presentation's message strip (Discord mobile's): the author's avatar (`author_id`, which the renderer
+// draws over its placeholder), the name, the server tag and the time on one line, the text under them in one or two
+// lines, then the React pill. The strings are borrowed from the host, which measures the name and the tag
+// (`name_width`, `tag_width`, DIPs in bold and in bold subtext) and the text's lines (0 without text).
+struct UiImageViewerMessage {
+    u64 author_id;
+    Utf8View name, tag, time, text;
+    float name_width, tag_width;
+    u8 text_lines;
+};
+// More's menu, top to bottom.
+enum UiImageViewerMenuRow : u8 {
+    ui_image_viewer_menu_save,
+    ui_image_viewer_menu_forward,
+    ui_image_viewer_menu_share,
+    ui_image_viewer_menu_open,
+    ui_image_viewer_menu_jump,
+    ui_image_viewer_menu_count
+};
+// The top bar's star, left of More.
+enum class UiImageViewerStar : u8 { none, off, on };
+#endif
 // Reusable media surface: a modal viewer, or a page (ui_image_viewer_set_page). Image ownership and decoding
 // remain external.
 struct UiImageViewer {
@@ -105,24 +134,60 @@ struct UiImageViewer {
     bool copied; // Copy image confirmation: the action shows a check briefly.
     char counter[16], caption[160];
     u32 counter_bytes, caption_bytes;
+#if defined(MAICORD_TOUCH_SHELL)
+    // Touch presentation (a phone's full-screen viewer, ui_image_viewer_set_touch): the picture on black above the
+    // message strip, under a top bar of Close and More clear of the system bars (`safe`). `shift` moves what is shown
+    // (a drag to dismiss, a page to the next item), `backdrop` dims the black as a drag to dismiss goes on, and `bar`
+    // fades the top bar, the strip and the labels (a tap on the picture hides them). `menu` is More's menu, open, with
+    // the rows of `menu_rows` (bits of UiImageViewerMenuRow).
+    UiInsets safe;
+    UiPoint shift;
+    float backdrop, bar;
+    UiImageViewerMessage message;
+    u8 menu_rows;
+    bool touch, strip, menu, star_pending;
+    UiImageViewerStar star;
+#endif
 };
 // At fit (zoom 1): a fitted image has nothing to pan.
 constexpr bool ui_image_viewer_fitted(const UiImageViewer& viewer) noexcept {
     return viewer.zoom - 1 < 1e-3f && 1 - viewer.zoom < 1e-3f;
 }
+#if defined(MAICORD_TOUCH_SHELL)
+// Turns an open viewer into the touch presentation, or follows new insets of the system bars.
+void ui_image_viewer_set_touch(UiImageViewer* viewer, const UiInsets& safe) noexcept;
+// Poses the touch presentation for this frame: the shift of what is shown, and the backdrop's and the bar's opacity.
+void ui_image_viewer_set_touch_pose(UiImageViewer* viewer, UiPoint shift, float backdrop, float bar) noexcept;
+// The message strip under the picture (null: none, the picture takes the whole screen), copied with its borrowed
+// strings.
+void ui_image_viewer_set_touch_message(UiImageViewer* viewer, const UiImageViewerMessage* message) noexcept;
+// More's rows (bits of UiImageViewerMenuRow; none hides More) and whether its menu is open.
+void ui_image_viewer_set_menu(UiImageViewer* viewer, u8 rows, bool open) noexcept;
+// The top bar's star for the shown item (Discord's GIF favourite): none hides it, on is the saved GIF's filled star,
+// and a change in flight (`pending`) dims it.
+void ui_image_viewer_set_star(UiImageViewer* viewer, UiImageViewerStar star, bool pending) noexcept;
+// The width of the strip's text column (the host measures the text's lines in it).
+float ui_image_viewer_strip_text_width(const UiImageViewer& viewer) noexcept;
+// The strip and its avatar, and a row of the open menu (empty without one).
+UiRect ui_image_viewer_strip(const UiImageViewer& viewer) noexcept;
+UiRect ui_image_viewer_strip_avatar(const UiImageViewer& viewer) noexcept;
+UiRect ui_image_viewer_menu_row(const UiImageViewer& viewer, u32 row) noexcept;
+// The open menu's labels, over the overlay (the menu's panel): the renderer emits them after the viewer's other text.
+bool ui_image_viewer_menu_text_output(const UiImageViewer& viewer, const Theme& theme, UiTextOutput* text) noexcept;
+#endif
 bool ui_image_viewer_open(UiImageViewer* viewer, const UiRect& viewport, UiSize pixels) noexcept;
 // For an active viewer (and from ui_image_viewer_open, once it added the buttons).
 bool ui_image_viewer_layout(UiImageViewer* viewer, const UiRect& viewport) noexcept;
 // Device pixels per DIP; actual size and 1:1 pixel snapping follow it.
 bool ui_image_viewer_set_dpi(UiImageViewer* viewer, u32 dpi) noexcept;
-bool ui_image_viewer_set_save_available(UiImageViewer* viewer, bool available) noexcept;
-// Optional Open original / Copy image actions (Save keeps its own setter).
-bool ui_image_viewer_set_actions(UiImageViewer* viewer, u8 actions) noexcept;
+void ui_image_viewer_set_save_available(UiImageViewer* viewer, bool available) noexcept;
+// Optional actions (bits of UiImageViewerAction); Save keeps its own setter.
+void ui_image_viewer_set_actions(UiImageViewer* viewer, u8 actions) noexcept;
 // Gallery position: resets zoom/pan for the new item; videos have no zoom.
 bool ui_image_viewer_set_item(UiImageViewer* viewer, UiSize pixels, u32 item, u32 count, bool video) noexcept;
 // Footer caption (alt text or file name); truncated, never owned by the caller.
-bool ui_image_viewer_set_caption(UiImageViewer* viewer, Utf8View caption) noexcept;
-bool ui_image_viewer_set_media(UiImageViewer* viewer, UiImageViewerMedia media) noexcept;
+void ui_image_viewer_set_caption(UiImageViewer* viewer, Utf8View caption) noexcept;
+void ui_image_viewer_set_media(UiImageViewer* viewer, UiImageViewerMedia media) noexcept;
 void ui_image_viewer_set_chrome(UiImageViewer* viewer, float opacity) noexcept;
 void ui_image_viewer_set_fullscreen(UiImageViewer* viewer, bool fullscreen) noexcept;
 // Open/close progress in [0, 1]; scales the scrim and interpolates `display`.
@@ -207,29 +272,11 @@ enum class UiImageViewerCommand : u8 {
     activate,
     video, // the hosted player handles the key (Space, M, digits, arrows)
 };
-enum class UiImageViewerKey : u8 {
-    escape,
-    tab,
-    enter,
-    space,
-    left,
-    right,
-    up,
-    down,
-    home,
-    plus,
-    minus,
-    zero,
-    one,
-    f,
-    s,
-    c,
-    other,
-};
 struct UiImageViewerKeyModifiers {
     bool control, shift, alt;
 };
-UiImageViewerCommand ui_image_viewer_key_command(const UiImageViewer& viewer, UiImageViewerKey key,
+// The command of a key (a portable key code, platform/window/key.hpp).
+UiImageViewerCommand ui_image_viewer_key_command(const UiImageViewer& viewer, u32 code,
                                                  UiImageViewerKeyModifiers modifiers) noexcept;
 // Applies a geometry command (zoom, fit, actual size, pan) and Tab's focus_next and focus_previous (over the buttons,
 // a video's too); others return false.

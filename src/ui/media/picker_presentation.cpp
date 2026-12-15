@@ -6,8 +6,16 @@
 #include "maicord/ui/theme/style_projection.hpp"
 #include "maicord/ui/theme/background_surface.hpp"
 #include "maicord/ui/theme/styles.hpp"
+#include "picker_internal.hpp"
+#if defined(MAICORD_TOUCH_SHELL)
+#include "maicord/ui/theme/touch_table.hpp"
+#endif
 
 namespace maicord {
+#if defined(MAICORD_TOUCH_SHELL)
+using ui_media_picker_detail::keyboard;
+using ui_media_picker_detail::keyboard_backspace;
+#endif
 namespace {
 UiRect widget_rectangle(const UiMediaPickerScene& scene, UiWidgetHandle widget) noexcept {
     const auto* node = ui_widget_manager_layout_node(scene.widgets, widget);
@@ -31,12 +39,10 @@ Utf8View rail_acronym(Utf8View name, Slice<char> storage) noexcept {
     bool word = false;
     for (u32 at = 0; at < name.bytes && characters < 3;) {
         const auto decoded = utf8_decode_one(name.data + at, name.bytes - at);
-        if (!decoded.valid)
-            break;
+        if (!decoded.valid) break;
         const bool space = decoded.codepoint == ' ' || decoded.codepoint == '\t';
         if (!space && !word) {
-            if (used + decoded.width > storage.count)
-                break;
+            if (used + decoded.width > storage.count) break;
             copy_bytes(storage.data + used, name.data + at, decoded.width);
             used += decoded.width;
             ++characters;
@@ -52,8 +58,12 @@ u32 emoji_style(const UiMediaPickerScene& scene) noexcept {
                ? text_style_picker_large_emoji
                : text_style_picker_grid_emoji;
 }
-// The visible grid: below a pinned section header.
+// The visible grid: below a pinned section header (the expression keyboard's: its band, which the scroll pose moves
+// and the renderer clips to the visible grid).
 UiRect grid_region(const UiMediaPickerScene& scene) noexcept {
+#if defined(MAICORD_TOUCH_SHELL)
+    if (keyboard(scene)) return scene.band;
+#endif
     auto region = scene.body;
     region.top = maximum(region.top, scene.pinned_bottom);
     return region;
@@ -63,9 +73,6 @@ UiRect footer_text(const UiMediaPickerScene& scene) noexcept {
     const auto r = scene.footer;
     return {r.left + m.padding + m.footer_art + m.gap, r.top, r.right - m.padding, r.bottom};
 }
-// Inline results: the popover plate, the loading spinner, the hovered and the
-// keyboard-selected result's highlight,
-// missing-art placeholders and the GIF strip's paging arrows.
 bool paint_inline(const UiMediaPickerScene& scene, const Theme& theme, PaintStream* paint) noexcept {
     UiPaint p{paint, theme};
     p.popover(scene.panel, scene.style.panel_radius, false);
@@ -103,8 +110,7 @@ bool paint_inline_arrows(const UiMediaPickerScene& scene, const Theme& theme, Pa
     p.clip(scene.body);
     for (u32 i = 0; p && i < 2; ++i) {
         const auto widget = scene.page_widgets[i];
-        if (!widget.generation)
-            continue;
+        if (!widget.generation) continue;
         const auto r = widget_rectangle(scene, widget);
         const bool hot = ui_widget_handle_matches(scene.widgets.hovered, widget) ||
                          ui_widget_handle_matches(scene.widgets.captured, widget);
@@ -140,13 +146,11 @@ bool text_inline(const UiMediaPickerScene& scene, const Theme& theme, UiTextOutp
                    {},
                    {&scene.heading_span, scene.heading_span.byte_count ? 1u : 0u}});
     }
-    if (scene.kind != UiMediaPickerKind::sticker)
-        return text.ok();
+    if (scene.kind != UiMediaPickerKind::sticker) return text.ok();
     for (u32 i = 0; i < scene.cell_count; ++i) {
         const auto& cell = scene.projection->cells[i];
         const auto row = widget_rectangle(scene, cell.widget);
         const float left = cell.rectangle.right + pad, right = row.right - pad;
-        // The pack column ends the row; the name keeps the rest.
         const float detail = cell.item.detail.bytes
                                  ? minimum(kUiMenuDetailMaximumWidth, (right - left) * kUiMenuDetailWidthFraction)
                                  : 0;
@@ -167,13 +171,162 @@ bool text_inline(const UiMediaPickerScene& scene, const Theme& theme, UiTextOutp
     }
     return text.ok();
 }
+// The tab labels (the current tab's in `label`, the others in `other`) and the search field's text.
+void text_tabs_and_field(UiTextPen<>& text, const UiMediaPickerScene& scene, UiTextOutput* output,
+                         const UiEditGeometry* edit, Color label, Color other) noexcept {
+    const Utf8View labels[]{utf8_literal("GIFs"), utf8_literal("Stickers"), utf8_literal("Emoji")};
+    for (u32 i = 0; i < 3; ++i)
+        if (scene.tab_widgets[i].generation)
+            text.in(scene.tabs)(scene.tab_widgets[i], labels[i], widget_rectangle(scene, scene.tab_widgets[i]),
+                                i == static_cast<u32>(scene.kind) ? label : other, text_style_bold, ui_text_center);
+    if (text.ok() && !ui_edit_field_text_output(output, {&scene.widgets, scene.edit}, scene.text, scene.content->edit,
+                                                edit, scene.content->placeholder, label))
+        text.fail();
+}
+// The rail's sections without resident art: a server's or a media section's acronym, else the section's glyph.
+void text_rail(UiTextPen<>& text, const UiMediaPickerScene& scene, Color color) noexcept {
+    for (u32 i = 0; i < scene.rail_count; ++i) {
+        const auto& slot = scene.projection->rail[i];
+        const auto& section = scene.source->sections[slot.section_index];
+        UiMediaPickerRailMediaSlot media;
+        if (ui_media_picker_scene_rail_media(scene, i, &media)) continue;
+        char storage[16];
+        if (section.visual == UiMediaPickerSectionVisual::guild || section.visual == UiMediaPickerSectionVisual::media)
+            text.in(scene.rail)(slot.widget, rail_acronym(section.label, {storage, sizeof(storage)}), slot.rectangle,
+                                color, text_style_bold, ui_text_center | ui_text_clip);
+        else
+            emoji_text(text, scene, slot.widget, ui_media_picker_section_glyph(section.visual), slot.rectangle,
+                       scene.rail, color, text_style_picker_emoji);
+    }
+}
+#if defined(MAICORD_TOUCH_SHELL)
+// The expression keyboard: the panel (on the touch ground, its top corners rounded) with the sheet's handle, the
+// segmented control (the current tab's segment filled), the search field, the grid's highlights and missing-art marks
+// (clipped to its band, which its scroll pose moves), and the category bar along the bottom under a hairline, ending
+// in the backspace.
+bool paint_keyboard(const UiMediaPickerScene& scene, const Theme& theme, PaintStream* paint, const UiEditGeometry* edit,
+                    u32 dpi) noexcept {
+    const auto& m = scene.style.metrics;
+    const auto colors = ui_touch_table_colors(theme);
+    const auto panel = scene.panel;
+    const float radius = scene.style.panel_radius, middle = (panel.left + panel.right) * .5f;
+    UiPaint p{paint, theme};
+    p.clip(panel)
+        .use<ui_touch_docked_ground_paint>(UiRect{panel.left, panel.top, panel.right, panel.bottom + radius}, theme,
+                                           radius)
+        .rounded({middle - kUiTouchHandleWidth * .5f, panel.top + kUiTouchHandleTop, middle + kUiTouchHandleWidth * .5f,
+                  panel.top + kUiTouchHandleTop + kUiTouchHandleHeight},
+                 colors.handle, theme.scale.radius_full);
+    if (ui_rect_has_area(scene.tabs) && scene.variant != UiMediaPickerVariant::reaction)
+        p.rounded(scene.tabs, colors.tile, kUiTouchCardRadius);
+    const auto current = scene.tab_widgets[static_cast<u32>(scene.kind)];
+    if (current.generation) p.rounded(widget_rectangle(scene, current), colors.segment, kUiTouchTileRadius);
+    p.use<ui_edit_field_paint>(scene.field, scene.text, scene.content->edit, edit, theme.base_lowest, theme, dpi,
+                               kUiTouchTileRadius)
+        .icon(UiIcon::search,
+              {scene.text.left - m.gap - m.icon_extent, (scene.field.top + scene.field.bottom - m.icon_extent) * .5f,
+               scene.text.left - m.gap, (scene.field.top + scene.field.bottom + m.icon_extent) * .5f},
+              colors.muted);
+    if (scene.content->back) {
+        const auto r = widget_rectangle(scene, scene.back);
+        const float y = (r.top + r.bottom) * .5f;
+        p.icon(UiIcon::chevron_left, {r.left, y - m.icon_extent * .5f, r.left + m.icon_extent, y + m.icon_extent * .5f},
+               colors.muted);
+    }
+    // The grid's paint clips to the band alone (as its glyphs do), which the renderer poses into the visible grid.
+    p.unclip().clip(scene.band);
+    const bool gif = scene.kind == UiMediaPickerKind::gif;
+    const Color highlight = ui_background_hover_color(theme, theme.surface_high, .28f);
+    for (u32 i = 0; p && i < scene.cell_count; ++i) {
+        const auto& cell = scene.projection->cells[i];
+        const auto r = cell.rectangle;
+        if (gif)
+            p.rounded(r, active_widget(scene, cell.widget) ? highlight : theme.base_low, scene.style.control_radius);
+        else if (active_widget(scene, cell.widget)) p.rounded(r, highlight, scene.style.control_radius);
+        if ((cell.item.enabled && (cell.item.asset_id || cell.item.glyph.bytes || cell.item.regional_flag)) ||
+            ui_media_picker_item_locked(cell.item) ||
+            (cell.item.kind == UiMediaPickerItemKind::category && cell.item.label.bytes))
+            continue;
+        const float extent = minimum(m.icon_extent, ui_rect_height(r) * .5f);
+        const float left = (r.left + r.right - extent) * .5f, top = (r.top + r.bottom - extent) * .5f;
+        p.icon(cell.item.enabled ? UiIcon::image : UiIcon::image_off, {left, top, left + extent, top + extent},
+               colors.muted);
+    }
+    p.unclip().clip(panel);
+    if (!ui_rect_has_area(scene.rail)) return p.end();
+    p.separator({panel.left, scene.rail.top, panel.right, scene.rail.top + kUiTouchRowDivider});
+    if (!scene.backspace.generation) return p.end();
+    // The backspace: a key outline pointing left with a cross in it (24 DIP), drawn in lines.
+    const auto box = keyboard_backspace(scene);
+    const float x = (box.left + box.right) * .5f - 12, y = (box.top + box.bottom) * .5f - 12;
+    const auto at = [&](float u, float v) noexcept { return UiPoint{x + u, y + v}; };
+    const UiPoint outline[]{at(8, 5), at(21, 5), at(21, 19), at(8, 19), at(2, 12), at(8, 5)};
+    for (u32 i = 0; p && i + 1 < sizeof(outline) / sizeof(outline[0]); ++i)
+        p.use<paint_stream_push_line>(outline[i], outline[i + 1], 2.f, colors.muted);
+    return p.use<paint_stream_push_line>(at(11.5f, 9), at(17.5f, 15), 2.f, colors.muted)
+        .use<paint_stream_push_line>(at(17.5f, 9), at(11.5f, 15), 2.f, colors.muted)
+        .end();
+}
+// A grid label: clipped to the band, so that the scroll pose moves it.
+void band_label(UiTextPen<>& text, const UiMediaPickerScene& scene, UiWidgetHandle owner, const Utf8View& value,
+                const UiRect& rectangle, const Color& color, u32 flags, UiTextAlignment alignment) noexcept {
+    if (value.bytes)
+        text.emit({value, {&scene.widgets, owner}, rectangle, scene.band, color, flags, alignment,
+                   UiTextAlignment::center, TextWrapping::no_wrap, TextOverflow::ellipsis, UiTextFace::normal, {}, {}});
+}
+bool text_keyboard(const UiMediaPickerScene& scene, const Theme& theme, UiTextOutput* output,
+                   const UiEditGeometry* edit) noexcept {
+    const auto& m = scene.style.metrics;
+    const auto colors = ui_touch_table_colors(theme);
+    UiTextPen text{output, scene.widgets, kUiNoRect};
+    text_tabs_and_field(text, scene, output, edit, colors.label, colors.muted);
+    text_rail(text, scene, colors.label);
+    constexpr bool kPinned[]{true, false};
+    for (const bool pinned : kPinned)
+        for (u32 i = 0; i < scene.header_count; ++i) {
+            const auto& slot = scene.projection->headers[i];
+            const bool held = slot.section_index == scene.pinned_section && slot.rectangle.top <= scene.body.top;
+            if (held != pinned) continue;
+            const UiRect r{slot.rectangle.left + m.list_inset, slot.rectangle.top,
+                           slot.rectangle.right - m.list_inset, slot.rectangle.bottom};
+            const auto label = scene.source->sections[slot.section_index].label;
+            if (held) text.in(scene.body)(slot.widget, label, r, colors.muted, text_style_bold);
+            else
+                band_label(text, scene, slot.widget, label, r, colors.muted, text_style_bold, UiTextAlignment::start);
+        }
+    for (u32 i = 0; i < scene.cell_count; ++i) {
+        const auto& cell = scene.projection->cells[i];
+        const auto r = cell.rectangle;
+        if (!cell.item.enabled && !ui_media_picker_item_locked(cell.item))
+            band_label(text, scene, cell.widget, utf8_literal("Unavailable"),
+                       {r.left + m.text_inset, r.bottom - m.icon_extent - m.text_inset, r.right - m.text_inset,
+                        r.bottom - m.text_inset},
+                       colors.muted, text_style_subtext, UiTextAlignment::center);
+        else if (cell.item.kind == UiMediaPickerItemKind::emoji && cell.item.glyph.bytes && !cell.item.regional_flag)
+            emoji_text(text, scene, cell.widget, cell.item.glyph, r, scene.band, theme.text_primary,
+                       ui_media_picker_scene_grid_emoji_style(scene));
+        else if (cell.item.kind == UiMediaPickerItemKind::category)
+            band_label(text, scene, cell.widget, cell.item.label, {r.left + m.gap, r.top, r.right - m.gap, r.bottom},
+                       kDefaultTheme.text_primary, text_style_bold, UiTextAlignment::center);
+    }
+    if (scene.content->phase != UiMediaPickerPhase::ready || !scene.source || !scene.source->count)
+        text.in(scene.body)(scene.root, scene.content->status,
+                            {scene.body.left + m.list_inset, scene.body.top + m.padding * 2,
+                             scene.body.right - m.list_inset, scene.body.top + m.padding * 2 + m.search_height},
+                            colors.muted, 0, ui_text_center);
+    return text.ok();
+}
+#endif
 } // namespace
 bool ui_media_picker_scene_paint(const UiMediaPickerScene& scene, const Theme& theme, PaintStream* paint,
                                  const UiEditGeometry* edit, u32 dpi) noexcept {
-    if (!ui_media_picker_scene_current(scene))
-        return true;
-    if (scene.variant == UiMediaPickerVariant::inline_results)
-        return paint_inline(scene, theme, paint);
+    if (!ui_media_picker_scene_current(scene)) return true;
+    if (scene.variant == UiMediaPickerVariant::inline_results) return paint_inline(scene, theme, paint);
+#if defined(MAICORD_TOUCH_SHELL)
+    if (scene.variant == UiMediaPickerVariant::gallery)
+        return ui_media_picker_detail::gallery_paint(scene, theme, paint);
+    if (keyboard(scene)) return paint_keyboard(scene, theme, paint, edit, dpi);
+#endif
     const auto& style = scene.style;
     const auto& m = style.metrics;
     const auto panel = scene.panel;
@@ -186,8 +339,7 @@ bool ui_media_picker_scene_paint(const UiMediaPickerScene& scene, const Theme& t
         .use<ui_background_paint_card>(scene.footer, theme, theme.base_lower, card_radius, UiBackgroundTier::lower);
     for (u32 i = 0; p && i < 3; ++i) {
         const auto widget = scene.tab_widgets[i];
-        if (!widget.generation)
-            continue;
+        if (!widget.generation) continue;
         const bool current_tab = i == static_cast<u32>(scene.kind);
         if (current_tab || active_widget(scene, widget))
             p.rounded(widget_rectangle(scene, widget),
@@ -211,7 +363,6 @@ bool ui_media_picker_scene_paint(const UiMediaPickerScene& scene, const Theme& t
     for (u32 i = 0; p && i < scene.cell_count; ++i) {
         const auto& cell = scene.projection->cells[i];
         const bool selected = active_widget(scene, cell.widget);
-        // Emoji and stickers rest on the panel; the inspected cell is filled.
         if (!gif) {
             if (selected)
                 p.rounded(cell.rectangle, ui_background_hover_color(theme, theme.surface_high, .28f),
@@ -227,7 +378,8 @@ bool ui_media_picker_scene_paint(const UiMediaPickerScene& scene, const Theme& t
     }
     for (u32 i = 0; p && i < scene.cell_count; ++i) {
         const auto& cell = scene.projection->cells[i];
-        if (cell.item.enabled && (cell.item.asset_id || cell.item.glyph.bytes || cell.item.regional_flag))
+        if ((cell.item.enabled && (cell.item.asset_id || cell.item.glyph.bytes || cell.item.regional_flag)) ||
+            ui_media_picker_item_locked(cell.item))
             continue;
         // A labelled category already has a centered native affordance.
         // Its missing artwork must not put an image symbol under that ink.
@@ -240,11 +392,9 @@ bool ui_media_picker_scene_paint(const UiMediaPickerScene& scene, const Theme& t
         // Asset token zero is a neutral source placeholder, never a claim
         // about loading or GPU residency; unavailable items cross it out.
         auto color = theme.text_secondary;
-        if (cell.item.enabled)
-            color.alpha *= .65f;
+        if (cell.item.enabled) color.alpha *= .65f;
         p.icon(cell.item.enabled ? UiIcon::image : UiIcon::image_off, {left, top, left + extent, top + extent}, color);
     }
-    // Section headers: label after the list inset, chevron before the gutter.
     p.unclip().clip(scene.body);
     for (u32 i = 0; p && i < scene.header_count; ++i) {
         const auto& slot = scene.projection->headers[i];
@@ -255,8 +405,7 @@ bool ui_media_picker_scene_paint(const UiMediaPickerScene& scene, const Theme& t
                {right - m.icon_extent, y - m.icon_extent * .5f, right, y + m.icon_extent * .5f}, theme.text_secondary);
     }
     p.unclip();
-    if (scene.rail_count)
-        p.clip(scene.rail);
+    if (scene.rail_count) p.clip(scene.rail);
     // Rail artwork is text (emoji glyphs, server acronyms) or server icon
     // media; only the hover/current-category plate and the separator after the
     // last server are painted here.
@@ -281,25 +430,49 @@ bool ui_media_picker_scene_paint(const UiMediaPickerScene& scene, const Theme& t
             p.rounded(r, ui_background_hover_color(theme, hovered ? theme.surface_high : theme.surface, .28f),
                       scene.style.control_radius);
     }
-    if (scene.rail_count)
-        p.unclip();
+    if (scene.rail_count) p.unclip();
     p.scrollbar(ui_media_picker_scene_scrollbar(scene))
         .use<paint_stream_push_focus>(scene.widgets, theme.tokens.border.focus);
     return p.end();
 }
 bool ui_media_picker_scene_paint_foreground(const UiMediaPickerScene& scene, const Theme& theme,
                                             PaintStream* paint) noexcept {
-    if (!ui_media_picker_scene_current(scene))
-        return true;
-    // Inline results draw no tile outline or favorite button: only the GIF strip's arrows.
+    if (!ui_media_picker_scene_current(scene)) return true;
     if (scene.variant == UiMediaPickerVariant::inline_results)
         return paint_inline_arrows(scene, theme, paint);
+#if defined(MAICORD_TOUCH_SHELL)
+    if (scene.variant == UiMediaPickerVariant::gallery)
+        return ui_media_picker_detail::gallery_paint_foreground(scene, theme, paint);
+#endif
     UiPaint p{paint, theme};
     p.clip(grid_region(scene));
     for (u32 i = 0; p && i < scene.cell_count; ++i) {
         const auto& cell = scene.projection->cells[i];
-        if (!active_widget(scene, cell.widget) || cell.item.kind != UiMediaPickerItemKind::gif)
+        if (ui_media_picker_item_locked(cell.item)) {
+#if defined(MAICORD_TOUCH_SHELL)
+            // Discord Android's locked emoji: a 20 % shade over the cell and a 16-DIP lock at its centre.
+            if (keyboard(scene) && cell.item.kind == UiMediaPickerItemKind::emoji) {
+                const auto& r = cell.rectangle;
+                const float x = (r.left + r.right - kUiPickerKeyboardLock) * .5f;
+                const float y = (r.top + r.bottom - kUiPickerKeyboardLock) * .5f;
+                Color shade = theme.tokens.overlay.scrim;
+                shade.alpha = kUiPickerKeyboardLockShade;
+                p.rounded(r, shade, scene.style.control_radius);
+                p.icon(UiIcon::lock, {x, y, x + kUiPickerKeyboardLock, y + kUiPickerKeyboardLock},
+                       theme.tokens.overlay.text);
+                continue;
+            }
+#endif
+            // Discord's lock badge in the art's top corner.
+            const float extent = minimum(scene.style.metrics.icon_extent * .75f, ui_rect_width(cell.rectangle) * .3f);
+            const UiRect badge{cell.rectangle.right - extent - 8, cell.rectangle.top + 2, cell.rectangle.right - 2,
+                               cell.rectangle.top + extent + 8};
+            p.rounded(badge, theme.base_lower, (extent + 6) * .5f);
+            p.icon(UiIcon::lock, {badge.left + 3, badge.top + 3, badge.right - 3, badge.bottom - 3},
+                   theme.text_primary);
             continue;
+        }
+        if (!active_widget(scene, cell.widget) || cell.item.kind != UiMediaPickerItemKind::gif) continue;
         p.rounded_border(cell.rectangle, Color{}, theme.tokens.emphasis.outline, scene.style.control_radius,
                          scene.style.selection_width);
         UiRect button_clip, button;
@@ -309,9 +482,7 @@ bool ui_media_picker_scene_paint_foreground(const UiMediaPickerScene& scene, con
             const float x = (button.left + button.right) * .5f;
             const float y = (button.top + button.bottom) * .5f;
             auto color = cell.item.favorite ? theme.tokens.emphasis.outline : theme.text_primary;
-            if (cell.item.favorite_pending)
-                color.alpha *= .5f;
-            // The star button nests in the tile's corner: concentric radius.
+            if (cell.item.favorite_pending) color.alpha *= .5f;
             p.clip(button_clip)
                 .rounded_border(button, theme.base_lower, theme.interactive,
                                 maximum(0.f, minimum(scene.style.control_radius - m.emoji_padding,
@@ -333,20 +504,16 @@ bool ui_media_picker_scene_paint_foreground(const UiMediaPickerScene& scene, con
 }
 bool ui_media_picker_scene_text_output(const UiMediaPickerScene& scene, const Theme& theme,
                                        UiTextOutput* output, const UiEditGeometry* edit) noexcept {
-    if (!ui_media_picker_scene_current(scene))
-        return true;
-    if (scene.variant == UiMediaPickerVariant::inline_results)
-        return text_inline(scene, theme, output);
+    if (!ui_media_picker_scene_current(scene)) return true;
+    if (scene.variant == UiMediaPickerVariant::inline_results) return text_inline(scene, theme, output);
+#if defined(MAICORD_TOUCH_SHELL)
+    if (scene.variant == UiMediaPickerVariant::gallery)
+        return ui_media_picker_detail::gallery_text(scene, theme, output);
+    if (keyboard(scene)) return text_keyboard(scene, theme, output, edit);
+#endif
     const auto& m = scene.style.metrics;
-    const Utf8View labels[]{utf8_literal("GIFs"), utf8_literal("Stickers"), utf8_literal("Emoji")};
     UiTextPen text{output, scene.widgets, kUiNoRect};
-    for (u32 i = 0; i < 3; ++i)
-        if (scene.tab_widgets[i].generation)
-            text.in(scene.tabs)(scene.tab_widgets[i], labels[i], widget_rectangle(scene, scene.tab_widgets[i]),
-                                theme.text_primary, text_style_bold, ui_text_center);
-    if (text.ok() && !ui_edit_field_text_output(output, {&scene.widgets, scene.edit}, scene.text, scene.content->edit,
-                                                edit, scene.content->placeholder, theme.text_primary))
-        text.fail();
+    text_tabs_and_field(text, scene, output, edit, theme.text_primary, theme.text_primary);
     for (u32 i = 0; i < scene.header_count; ++i) {
         const auto& slot = scene.projection->headers[i];
         auto r = slot.rectangle;
@@ -355,25 +522,12 @@ bool ui_media_picker_scene_text_output(const UiMediaPickerScene& scene, const Th
         text.in(scene.body)(slot.widget, scene.source->sections[slot.section_index].label, r, theme.text_secondary,
                             text_style_bold);
     }
-    for (u32 i = 0; i < scene.rail_count; ++i) {
-        const auto& slot = scene.projection->rail[i];
-        const auto& section = scene.source->sections[slot.section_index];
-        UiMediaPickerRailMediaSlot media;
-        if (ui_media_picker_scene_rail_media(scene, i, &media))
-            continue;
-        char storage[16];
-        if (section.visual == UiMediaPickerSectionVisual::guild || section.visual == UiMediaPickerSectionVisual::media)
-            text.in(scene.rail)(slot.widget, rail_acronym(section.label, {storage, sizeof(storage)}), slot.rectangle,
-                                theme.text_primary, text_style_bold, ui_text_center | ui_text_clip);
-        else
-            emoji_text(text, scene, slot.widget, ui_media_picker_section_glyph(section.visual), slot.rectangle,
-                       scene.rail, theme.text_primary, text_style_picker_emoji);
-    }
+    text_rail(text, scene, theme.text_primary);
     const auto grid = grid_region(scene);
     const u32 glyph_style = emoji_style(scene);
     for (u32 i = 0; i < scene.cell_count; ++i) {
         const auto& cell = scene.projection->cells[i];
-        if (!cell.item.enabled) {
+        if (!cell.item.enabled && !ui_media_picker_item_locked(cell.item)) {
             const auto r = cell.rectangle;
             const float glyph = minimum(m.icon_extent, (ui_rect_height(r) - m.text_inset * 2) * .5f);
             text.in(cell.clip)(cell.widget, utf8_literal("Unavailable"),
@@ -394,8 +548,7 @@ bool ui_media_picker_scene_text_output(const UiMediaPickerScene& scene, const Th
                             {scene.body.left + m.padding + m.text_inset, scene.body.top + m.padding * 2,
                              scene.body.right - m.padding - m.text_inset, scene.body.top + m.padding * 2 + m.search_height},
                             theme.text_secondary, 0, ui_text_center);
-    if (!ui_rect_has_area(scene.footer))
-        return text.ok();
+    if (!ui_rect_has_area(scene.footer)) return text.ok();
     // Discord's inspector: 28 DIP art, then ":name:" over "from <source>".
     const auto r = footer_text(scene);
     auto footer = text.in(scene.footer);
@@ -419,4 +572,9 @@ bool ui_media_picker_scene_text_output(const UiMediaPickerScene& scene, const Th
     }
     return text.ok();
 }
+#if defined(MAICORD_TOUCH_SHELL)
+u32 ui_media_picker_scene_grid_emoji_style(const UiMediaPickerScene& scene) noexcept {
+    return keyboard(scene) ? text_style_picker_touch_emoji : emoji_style(scene);
+}
+#endif
 } // namespace maicord

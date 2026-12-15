@@ -1,6 +1,7 @@
 #include "maicord/ui/controls/settings_controls.hpp"
 #include "maicord/ui/controls/settings_tokens.hpp"
 #include "maicord/ui/layout/surface_geometry.hpp"
+#include "maicord/ui/theme/touch_table.hpp"
 
 namespace maicord {
 namespace {
@@ -31,8 +32,7 @@ UiRect ui_radio_label(const UiSettingsLayoutTokens& tokens, const UiRect& option
 
 u32 ui_radio_hit(const UiSettingsLayoutTokens& tokens, const UiRect& group, u32 count, float x, float y) noexcept {
     for (u32 i = 0; i < count; ++i)
-        if (ui_rect_contains(ui_radio_option(tokens, group, i), x, y))
-            return i;
+        if (ui_rect_contains(ui_radio_option(tokens, group, i), x, y)) return i;
     return ~0u;
 }
 
@@ -49,14 +49,28 @@ bool ui_radio_paint(PaintStream* paint, const UiSettingsTokens& tokens, const Ui
     const Color border = selected ? c.border_subtle : pressed || hovered ? c.radio_border_hover : c.radio_border;
     bool ok = paint_stream_push_rounded_border(paint, indicator, ui_settings_color_alpha(fill, alpha), ui_settings_color_alpha(border, alpha), radius, 2);
     if (ok && selected) {
-        // The dot is concentric with the ring: inset by (size - dot) / 2.
         const float dot = ui_rect_width(indicator) * .4f, inset = (ui_rect_width(indicator) - dot) * .5f;
         ok = paint_stream_push_rounded(paint, indicator.left + inset, indicator.top + inset, indicator.right - inset,
                                        indicator.bottom - inset, ui_settings_color_alpha(c.on_brand, alpha),
                                        ui_inner_radius(radius, inset));
     }
-    if (ok && state.focused)
-        ok = ui_settings_focus_paint(paint, tokens, indicator, radius);
+    if (ok && state.focused) ok = ui_settings_focus_paint(paint, tokens, indicator, radius);
+    return ok;
+}
+
+bool ui_touch_radio_paint(PaintStream* paint, const UiSettingsTokens& tokens, const UiRect& radio, float chosen,
+                          float alpha) noexcept {
+    const auto& c = tokens.color;
+    const float radius = ui_rect_width(radio) * .5f;
+    bool ok = chosen >= 1 || paint_stream_push_rounded_border(
+                                 paint, radio, {}, ui_settings_color_alpha(c.text_subtle, alpha * (1 - chosen)),
+                                 radius, 1.5f);
+    if (ok && chosen > 0) {
+        const UiRect dot = ui_rect_shrink(radio, (ui_rect_width(radio) - kUiTouchRadioDot) * .5f);
+        ok = paint_stream_push_rounded(paint, radio, ui_settings_color_alpha(c.brand, alpha * chosen), radius) &&
+             paint_stream_push_rounded(paint, dot, ui_settings_color_alpha(c.on_brand, alpha * chosen),
+                                       kUiTouchRadioDot * .5f);
+    }
     return ok;
 }
 

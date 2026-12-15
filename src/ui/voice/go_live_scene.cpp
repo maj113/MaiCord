@@ -14,13 +14,10 @@ constexpr UiLook kClose{.fill = UI_TOKEN(surface_high), .border = UI_TOKEN(inter
                         .radius = 6, .flags = ui_look_hot_only | ui_look_dialog};
 
 bool initialize(UiGoLiveScene& s) noexcept {
-    if (s.storage.arena.base)
-        return true;
-    if (!ui_scene_open(&s.storage, &s.widgets, kUiGoLiveWidgetCapacity))
-        return false;
+    if (s.storage.arena.base) return true;
+    if (!ui_scene_open(&s.storage, &s.widgets, kUiGoLiveWidgetCapacity)) return false;
     s.root = ui_scene_part_root(&s.widgets, utf8_literal("Screen Share"));
-    if (!s.root.generation)
-        return false;
+    if (!s.root.generation) return false;
     const auto add = [&](Utf8View name) noexcept { return ui_scene_part(&s.widgets, s.root, UiWidgetKind::button, name); };
     s.close = add(utf8_literal("Close"));
     s.tabs[0] = add(utf8_literal("Applications"));
@@ -34,7 +31,7 @@ bool initialize(UiGoLiveScene& s) noexcept {
         ok = (s.tiles[i] = ui_scene_part(&s.widgets, s.grid, UiWidgetKind::button, utf8_literal("Source"))).generation;
     s.select = add(utf8_literal("Make Selection"));
     s.options = add(utf8_literal("Options"));
-    s.upsell_button = add(utf8_literal("Stream in HD resolution with Nitro"));
+    s.upsell_button = add(utf8_literal("HD streams need Nitro"));
     return ok && s.select.generation && s.options.generation && s.upsell_button.generation;
 }
 float scroll_limit(const UiGoLiveScene& s) noexcept {
@@ -71,8 +68,7 @@ bool layout(UiGoLiveScene& s, bool force) noexcept {
     dirty |= place(s, s.select, s.select_rectangle, system && !s.busy);
     dirty |= place(s, s.options, s.options_rectangle, s.mode != UiGoLiveMode::unavailable);
     dirty |= place(s, s.upsell_button, s.upsell, s.nitro && s.mode != UiGoLiveMode::unavailable);
-    if (dirty && !ui_widget_manager_layout_rectangle(&s.widgets, s.viewport).ok())
-        return false;
+    if (dirty && !ui_widget_manager_layout_rectangle(&s.widgets, s.viewport).ok()) return false;
     ui_widget_manager_reconcile_input(&s.widgets);
     return true;
 }
@@ -117,20 +113,16 @@ void measure(UiGoLiveScene& s) noexcept {
 }
 u32 focused_tile(const UiGoLiveScene& s) noexcept {
     for (u32 i = 0; i < s.source_count; ++i)
-        if (ui_focused(s, s.tiles[i]))
-            return i;
+        if (ui_focused(s, s.tiles[i])) return i;
     return kUiGoLiveMaximumSources;
 }
 // Scrolls tile `index` fully into the body, then focuses it.
 bool focus_tile(UiGoLiveScene& s, u32 index) noexcept {
     const auto r = s.tile_rectangles[index];
     const float view = ui_rect_height(s.body);
-    if (r.top < s.scroll)
-        s.scroll = maximum(0.f, r.top - 8);
-    else if (r.bottom > s.scroll + view)
-        s.scroll = minimum(scroll_limit(s), r.bottom - view + 8);
-    if (!layout(s, false))
-        return false;
+    if (r.top < s.scroll) s.scroll = maximum(0.f, r.top - 8);
+    else if (r.bottom > s.scroll + view) s.scroll = minimum(scroll_limit(s), r.bottom - view + 8);
+    if (!layout(s, false)) return false;
     ui_widget_manager_focus(&s.widgets, s.tiles[index]);
     ++s.revision;
     return true;
@@ -138,15 +130,11 @@ bool focus_tile(UiGoLiveScene& s, u32 index) noexcept {
 } // namespace
 
 bool ui_go_live_scene_update(UiGoLiveScene* s, const UiGoLiveContent& c, const UiRect& viewport) noexcept {
-    if (!ui_rect_valid(viewport) || ui_rect_width(viewport) < 360 || ui_rect_height(viewport) < 320 ||
-        c.mode > UiGoLiveMode::unavailable || c.tab > UiGoLiveTab::screens || c.kind > UiGoLiveSystemKind::window ||
-        c.sources.count > kUiGoLiveMaximumSources || !initialize(*s))
+    if (!ui_rect_valid(viewport) || ui_rect_width(viewport) < 360 || ui_rect_height(viewport) < 320 || !initialize(*s))
         return false;
-    if (s->active && s->content_revision == c.revision && ui_rect_equal(s->viewport, viewport))
-        return true;
+    if (s->active && s->content_revision == c.revision && ui_rect_equal(s->viewport, viewport)) return true;
     const bool reset = !s->active || s->mode != c.mode || s->tab != c.tab;
-    if (!s->active)
-        ++s->opens;
+    if (!s->active) ++s->opens;
     const UiRect old_panel = s->panel;
     s->viewport = viewport;
     s->mode = c.mode;
@@ -171,22 +159,18 @@ bool ui_go_live_scene_update(UiGoLiveScene* s, const UiGoLiveContent& c, const U
         s->sources[i] = source;
         s->sources[i].name = {s->names[i], bytes};
     }
-    if (reset)
-        s->scroll = 0;
+    if (reset) s->scroll = 0;
     measure(*s);
     s->active = true;
-    if (!ui_rect_equal(old_panel, s->panel))
-        ui_widget_manager_release_pointer(&s->widgets);
+    if (!ui_rect_equal(old_panel, s->panel)) ui_widget_manager_release_pointer(&s->widgets);
     if (!layout(*s, true)) {
         s->active = false;
         return false;
     }
     u32 refocus = kUiGoLiveMaximumSources;
     for (u32 i = 0; focus_id && i < s->source_count; ++i)
-        if (s->sources[i].id == focus_id)
-            refocus = i;
-    if (refocus < s->source_count)
-        ui_widget_manager_focus(&s->widgets, s->tiles[refocus]);
+        if (s->sources[i].id == focus_id) refocus = i;
+    if (refocus < s->source_count) ui_widget_manager_focus(&s->widgets, s->tiles[refocus]);
     else if (reset || !s->widgets.focused.generation)
         ui_widget_manager_focus(&s->widgets, c.mode == UiGoLiveMode::picker      ? s->tabs[static_cast<u32>(c.tab)]
                                              : c.mode == UiGoLiveMode::system_picker ? s->kinds[0]
@@ -195,78 +179,59 @@ bool ui_go_live_scene_update(UiGoLiveScene* s, const UiGoLiveContent& c, const U
     return true;
 }
 
-void ui_go_live_scene_release(UiGoLiveScene* s) noexcept {
-    ui_scene_release(s);
-}
+void ui_go_live_scene_release(UiGoLiveScene* s) noexcept { ui_scene_release(s); }
 
 UiGoLiveTarget ui_go_live_scene_target(const UiGoLiveScene& s, UiWidgetHandle handle) noexcept {
-    if (!s.active || !ui_widget_manager_input_enabled(s.widgets, handle))
-        return {};
-    if (ui_widget_handle_matches(handle, s.close))
-        return {UiGoLiveAction::close};
+    if (!s.active || !ui_widget_manager_input_enabled(s.widgets, handle)) return {};
+    if (ui_widget_handle_matches(handle, s.close)) return {UiGoLiveAction::close};
     for (u32 i = 0; i < 2; ++i) {
-        if (ui_widget_handle_matches(handle, s.tabs[i]))
-            return {UiGoLiveAction::tab, i};
-        if (ui_widget_handle_matches(handle, s.kinds[i]))
-            return {UiGoLiveAction::kind, i + 1};
+        if (ui_widget_handle_matches(handle, s.tabs[i])) return {UiGoLiveAction::tab, i};
+        if (ui_widget_handle_matches(handle, s.kinds[i])) return {UiGoLiveAction::kind, i + 1};
     }
     for (u32 i = 0; i < s.source_count; ++i)
         if (ui_widget_handle_matches(handle, s.tiles[i]))
             return {UiGoLiveAction::source, i, s.sources[i].id};
-    if (ui_widget_handle_matches(handle, s.select))
-        return {UiGoLiveAction::select};
-    if (ui_widget_handle_matches(handle, s.options))
-        return {UiGoLiveAction::options};
-    if (ui_widget_handle_matches(handle, s.upsell_button))
-        return {UiGoLiveAction::nitro};
+    if (ui_widget_handle_matches(handle, s.select)) return {UiGoLiveAction::select};
+    if (ui_widget_handle_matches(handle, s.options)) return {UiGoLiveAction::options};
+    if (ui_widget_handle_matches(handle, s.upsell_button)) return {UiGoLiveAction::nitro};
     return {};
 }
 
 UiGoLiveTarget ui_go_live_scene_hit_test(const UiGoLiveScene& s, float x, float y) noexcept {
-    if (!s.active || !ui_rect_contains(s.viewport, x, y))
-        return {};
-    if (!ui_rect_contains(s.panel, x, y))
-        return {UiGoLiveAction::close};
+    if (!s.active || !ui_rect_contains(s.viewport, x, y)) return {};
+    if (!ui_rect_contains(s.panel, x, y)) return {UiGoLiveAction::close};
     return ui_go_live_scene_target(s, ui_widget_manager_hit_test(s.widgets, x, y));
 }
 
 bool ui_go_live_scene_set_hover(UiGoLiveScene* s, float x, float y, bool* changed) noexcept {
-    if (changed)
-        *changed = false;
+    if (changed) *changed = false;
     return s && s->active && ui_scene_hover(&s->widgets, &s->revision, x, y, changed);
 }
 
 bool ui_go_live_scene_scroll(UiGoLiveScene* s, float delta) noexcept {
-    if (!s->active || s->mode != UiGoLiveMode::picker)
-        return false;
+    if (!s->active || s->mode != UiGoLiveMode::picker) return false;
     const float next = minimum(scroll_limit(*s), maximum(0.f, s->scroll + delta));
-    if (next == s->scroll)
-        return false;
+    if (next == s->scroll) return false;
     s->scroll = next;
-    if (!layout(*s, false))
-        return false;
+    if (!layout(*s, false)) return false;
     ++s->revision;
     return true;
 }
 
 bool ui_go_live_scene_focus_next(UiGoLiveScene* s, bool reverse) noexcept {
-    if (!s->active)
-        return false;
+    if (!s->active) return false;
     const auto next = ui_widget_manager_next_focus(s->widgets, s->widgets.focused, reverse, true);
-    if (!next.generation)
-        return false;
+    if (!next.generation) return false;
     // Tabbing onto a tile outside the body scrolls it in (a hidden tile takes no focus, so start at the first).
     for (u32 i = 0; i < s->source_count; ++i)
-        if (ui_widget_handle_matches(next, s->tiles[i]))
-            return focus_tile(*s, i);
+        if (ui_widget_handle_matches(next, s->tiles[i])) return focus_tile(*s, i);
     ui_widget_manager_focus(&s->widgets, next);
     ++s->revision;
     return true;
 }
 
 bool ui_go_live_scene_focus_arrow(UiGoLiveScene* s, i32 dx, i32 dy) noexcept {
-    if (!s->active)
-        return false;
+    if (!s->active) return false;
     const auto focused = s->widgets.focused;
     for (u32 i = 0; i < 2; ++i) {
         const bool tab = ui_widget_handle_matches(focused, s->tabs[i]), kind = ui_widget_handle_matches(focused, s->kinds[i]);
@@ -276,12 +241,10 @@ bool ui_go_live_scene_focus_arrow(UiGoLiveScene* s, i32 dx, i32 dy) noexcept {
             ++s->revision;
             return true;
         }
-        if (tab && dy > 0 && s->source_count)
-            return focus_tile(*s, 0);
+        if (tab && dy > 0 && s->source_count) return focus_tile(*s, 0);
     }
     const u32 tile = focused_tile(*s);
-    if (tile >= s->source_count)
-        return false;
+    if (tile >= s->source_count) return false;
     const i32 columns = static_cast<i32>(s->columns);
     const i32 next = static_cast<i32>(tile) + dx + dy * columns;
     if (dy < 0 && next < 0) {
@@ -289,14 +252,12 @@ bool ui_go_live_scene_focus_arrow(UiGoLiveScene* s, i32 dx, i32 dy) noexcept {
         ++s->revision;
         return true;
     }
-    if (next < 0 || next >= static_cast<i32>(s->source_count))
-        return false;
+    if (next < 0 || next >= static_cast<i32>(s->source_count)) return false;
     return focus_tile(*s, static_cast<u32>(next));
 }
 
 bool ui_go_live_scene_thumbnail(const UiGoLiveScene& s, u32 index, UiRect* picture, UiRect* clip, bool* dim) noexcept {
-    if (!s.active || s.mode != UiGoLiveMode::picker || index >= s.source_count)
-        return false;
+    if (!s.active || s.mode != UiGoLiveMode::picker || index >= s.source_count) return false;
     const auto& source = s.sources[index];
     const auto box = thumbnail_box(tile_absolute(s, index));
     const auto visible = ui_rect_intersection(box, s.body);
@@ -309,29 +270,25 @@ bool ui_go_live_scene_thumbnail(const UiGoLiveScene& s, u32 index, UiRect* pictu
     *picture = {x, y, x + w, y + h};
     *clip = visible;
     // Hovered or focused: dimmed under the "Share Screen" call to action.
-    if (dim)
-        *dim = ui_widget_state(s.widgets, s.tiles[index]) != 0;
+    if (dim) *dim = ui_widget_state(s.widgets, s.tiles[index]) != 0;
     return true;
 }
 
 bool ui_go_live_scene_paint(const UiGoLiveScene& s, const Theme& t, PaintStream* out) noexcept {
-    if (!s.active)
-        return true;
+    if (!s.active) return true;
     UiPaint p{out, t};
     p.dialog(s.viewport, s.panel)
         .look<kClose>(s.close_rectangle, ui_widget_state(s.widgets, s.close))
         .icon(UiIcon::close, ui_rect_shrink(s.close_rectangle, 7), t.text_secondary);
     const Color muted = ui_foreground_color(t, t.text_secondary);
     if (s.mode == UiGoLiveMode::picker) {
-        // Pill tabs: the selected one filled, the others a plate while hot.
         for (u32 i = 0; i < 2; ++i)
             p.look<kUiTab>(s.tab_rectangles[i], static_cast<u8>(ui_widget_state(s.widgets, s.tabs[i]) |
                                                                 (static_cast<u32>(s.tab) == i ? ui_state_selected : 0)));
         p.clip(s.body);
         for (u32 i = 0; p && i < s.source_count; ++i) {
             const auto tile = tile_absolute(s, i);
-            if (!ui_rect_intersects(tile, s.body))
-                continue;
+            if (!ui_rect_intersects(tile, s.body)) continue;
             const auto box = thumbnail_box(tile);
             const u8 state = ui_widget_state(s.widgets, s.tiles[i]);
             p.rounded(box, t.base_lowest, kRadius);
@@ -367,8 +324,7 @@ bool ui_go_live_scene_paint(const UiGoLiveScene& s, const Theme& t, PaintStream*
             const u8 state = ui_widget_state(s.widgets, s.select);
             const bool enabled = s.kind != UiGoLiveSystemKind::none;
             Color fill = t.tokens.emphasis.fill;
-            if (!enabled)
-                fill.alpha *= .5f;
+            if (!enabled) fill.alpha *= .5f;
             p.surface(s.select_rectangle, fill,
                       (state & ui_state_focused) ? ui_foreground_color(t, t.tokens.border.focus) : fill, 6, true);
             if (enabled && (state & ui_state_hovered))
@@ -397,8 +353,7 @@ bool ui_go_live_scene_paint(const UiGoLiveScene& s, const Theme& t, PaintStream*
 }
 
 bool ui_go_live_scene_text_output(const UiGoLiveScene& s, const Theme& t, UiTextOutput* out) noexcept {
-    if (!s.active)
-        return true;
+    if (!s.active) return true;
     UiTextPen<UiTextClip::region> text{out, s.widgets, s.panel};
     const Color muted = t.text_secondary;
     if (s.mode == UiGoLiveMode::picker) {
@@ -408,8 +363,7 @@ bool ui_go_live_scene_text_output(const UiGoLiveScene& s, const Theme& t, UiText
                  ui_text_center | ui_text_middle);
         for (u32 i = 0; text.ok() && i < s.source_count; ++i) {
             const auto tile = tile_absolute(s, i);
-            if (!ui_rect_intersects(tile, s.body))
-                continue;
+            if (!ui_rect_intersects(tile, s.body)) continue;
             const auto box = thumbnail_box(tile);
             const UiRect label{tile.left + 24, box.bottom, tile.right, tile.bottom};
             const bool hot = ui_widget_state(s.widgets, s.tiles[i]) != 0;
@@ -451,8 +405,7 @@ bool ui_go_live_scene_text_output(const UiGoLiveScene& s, const Theme& t, UiText
         if (!s.busy) {
             const bool enabled = s.kind != UiGoLiveSystemKind::none;
             Color ink = ui_surface_foreground(t, t.tokens.emphasis.fill);
-            if (!enabled)
-                ink.alpha *= .6f;
+            if (!enabled) ink.alpha *= .6f;
             text(s.select, utf8_literal("Make Selection"), s.select_rectangle, ink, text_style_bold | text_style_subtext,
                  ui_text_center | ui_text_middle);
         } else
@@ -477,7 +430,7 @@ bool ui_go_live_scene_text_output(const UiGoLiveScene& s, const Theme& t, UiText
     text(s.root, {s.detail, s.detail_bytes}, {s.footer.left, middle, right, s.footer.bottom - 8}, muted,
          text_style_subtext, ui_text_middle);
     if (ui_rect_has_area(s.upsell))
-        text(s.upsell_button, utf8_literal("Stream in HD resolution with Nitro"),
+        text(s.upsell_button, utf8_literal("HD streams need Nitro"),
              {s.upsell.left + kPadding + 22, s.upsell.top, s.upsell.right - kPadding, s.upsell.bottom}, muted,
              text_style_subtext, ui_text_middle);
     return text.ok();

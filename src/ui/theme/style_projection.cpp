@@ -86,9 +86,7 @@ UiThemeEditorStyle ui_theme_editor_style(const UiResolvedThemeStyles* bank) noex
 UiAudioControlsStyle ui_theme_audio_style(const Theme& theme) noexcept {
     return ui_theme_audio_style(theme.styles);
 }
-UiPollStyle ui_theme_poll_style(const Theme& theme) noexcept {
-    return ui_theme_poll_style(theme.styles);
-}
+UiPollStyle ui_theme_poll_style(const Theme& theme) noexcept { return ui_theme_poll_style(theme.styles); }
 UiPollVotersStyle ui_theme_poll_voters_style(const Theme& theme) noexcept {
     return ui_theme_poll_voters_style(theme.styles);
 }

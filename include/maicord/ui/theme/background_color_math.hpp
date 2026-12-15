@@ -8,9 +8,7 @@ struct BackgroundHsl {
 struct BackgroundOklab {
     double lightness, a, b;
 };
-inline float background_color_unit(float value) noexcept {
-    return value >= 0 ? minimum(value, 1.f) : 0;
-}
+inline float background_color_unit(float value) noexcept { return value >= 0 ? minimum(value, 1.f) : 0; }
 // Fixed, local arithmetic avoids a CRT math import or lookup-table owner. All
 // callers use the closed unit interval and degree 2, 3 or 5: a square root, or
 // Newton's method with a fixed step count.

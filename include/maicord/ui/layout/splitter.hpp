@@ -16,7 +16,6 @@ enum class UiSplitterEdge : u8 {
 
 // Half of the grip's width on each side of the edge.
 inline constexpr float kUiSplitterGripDips = 4.0f;
-// Side-pane width limits.
 inline constexpr float kUiSplitterMinimumPaneDips = 180.0f;
 inline constexpr float kUiSplitterMaximumPaneDips = 420.0f;
 
@@ -34,14 +33,12 @@ constexpr UiSplitterLimits ui_splitter_limits(float available) noexcept {
 }
 
 constexpr float ui_splitter_clamp(float width, UiSplitterLimits limits) noexcept {
-    if (width != width)
-        return limits.minimum;
+    if (width != width) return limits.minimum;
     return minimum(maximum(width, limits.minimum), limits.maximum);
 }
 
 constexpr bool ui_splitter_hit(UiRect pane, UiSplitterEdge edge, float x, float y) noexcept {
-    if (!(pane.right > pane.left) || !(y >= pane.top) || !(y < pane.bottom))
-        return false;
+    if (!(pane.right > pane.left) || !(y >= pane.top) || !(y < pane.bottom)) return false;
     const float line = edge == UiSplitterEdge::right ? pane.right : pane.left;
     return x >= line - kUiSplitterGripDips && x < line + kUiSplitterGripDips;
 }

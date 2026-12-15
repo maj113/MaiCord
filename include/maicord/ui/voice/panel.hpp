@@ -8,18 +8,8 @@ struct PaintStream;
 // Voice connection card floating above the account panel, plus the account
 // panel's microphone and deafen buttons. Geometry here is shared by paint,
 // text emission and input so all three agree.
-enum class UiVoicePanelState : u8 {
-    hidden,
-    connecting,
-    connected,
-    failed
-};
-enum class UiVoiceSignal : u8 {
-    unknown,
-    good,
-    fair,
-    poor
-};
+enum class UiVoicePanelState : u8 { hidden, connecting, connected, failed };
+enum class UiVoiceSignal : u8 { unknown, good, fair, poor };
 enum class UiVoiceControl : u8 {
     none,
     mute,
@@ -58,8 +48,15 @@ bool ui_voice_panel_paint(PaintStream* stream, const UiVoicePanelView& view, con
                           const Theme& theme) noexcept;
 bool ui_voice_account_controls_paint(PaintStream* stream, const UiVoicePanelView& view, const UiRect& footer,
                                      const Theme& theme) noexcept;
-// The user's avatar at the left of the account panel.
+// The user's avatar at the left of the account panel; the touch You Bar's (56 high, the desktop panel's 48) holds a
+// 52 avatar at its edge, as Discord's.
 constexpr UiRect ui_account_avatar_rectangle(UiRect footer) noexcept {
+#if defined(MAICORD_TOUCH_SHELL)
+    if (footer.bottom - footer.top >= 56) {
+        const float middle = (footer.top + footer.bottom) * .5f;
+        return {footer.left + 2, middle - 26, footer.left + 54, middle + 26};
+    }
+#endif
     const float top = (footer.top + footer.bottom - 32) * .5f;
     return {footer.left + 10, top, footer.left + 42, top + 32};
 }

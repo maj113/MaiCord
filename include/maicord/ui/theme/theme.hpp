@@ -24,10 +24,7 @@ constexpr Color color_from_rgba(u32 rgba) noexcept {
 }
 
 struct UiResolvedThemeStyles;
-enum class ThemeAppearance : u32 {
-    dark,
-    light
-};
+enum class ThemeAppearance : u32 { dark, light };
 
 // Semantic tier (maicord/ui/theme/tokens.inc). Every token is resolved once
 // when a theme is built or imported; consumers read plain fields.
@@ -87,6 +84,19 @@ struct Theme {
 constexpr Color ui_theme_color_alpha(Color color, float alpha) noexcept {
     color.alpha *= alpha;
     return color;
+}
+
+// `top` composited onto `base` as an opaque colour (base's alpha does not count).
+constexpr Color ui_theme_color_over(const Color& top, const Color& base) noexcept {
+    const float a = top.alpha;
+    return {top.red * a + base.red * (1 - a), top.green * a + base.green * (1 - a),
+            top.blue * a + base.blue * (1 - a), 1};
+}
+
+// `a` moved towards `b` by `t`, each channel (alpha too) on its own.
+constexpr Color ui_theme_color_mix(const Color& a, const Color& b, float t) noexcept {
+    return {a.red + (b.red - a.red) * t, a.green + (b.green - a.green) * t, a.blue + (b.blue - a.blue) * t,
+            a.alpha + (b.alpha - a.alpha) * t};
 }
 
 // The built-in presets (presets.hpp), resolved once at compile time in

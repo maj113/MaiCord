@@ -47,9 +47,7 @@ constexpr bool has_role(u32 mask, UiAccessRole role) noexcept {
     return (mask & ui_access_role_bit(role)) != 0;
 }
 
-bool utf8_continuation(char byte) noexcept {
-    return (static_cast<u8>(byte) & 0xC0u) == 0x80u;
-}
+bool utf8_continuation(char byte) noexcept { return (static_cast<u8>(byte) & 0xC0u) == 0x80u; }
 
 // Appends normalized text: whitespace runs collapse to one space, U+FFFC and
 // other C0 controls are dropped, and the total stays within limit on a scalar
@@ -70,14 +68,10 @@ u32 append_normalized(UiAccessTree* tree, const Utf8View& text, u32 used, u32 li
             continue;
         }
         u32 width = 1;
-        if ((static_cast<u8>(byte) & 0xE0u) == 0xC0u)
-            width = 2;
-        else if ((static_cast<u8>(byte) & 0xF0u) == 0xE0u)
-            width = 3;
-        else if ((static_cast<u8>(byte) & 0xF8u) == 0xF0u)
-            width = 4;
-        if (index + width > text.bytes)
-            break;
+        if ((static_cast<u8>(byte) & 0xE0u) == 0xC0u) width = 2;
+        else if ((static_cast<u8>(byte) & 0xF0u) == 0xE0u) width = 3;
+        else if ((static_cast<u8>(byte) & 0xF8u) == 0xF0u) width = 4;
+        if (index + width > text.bytes) break;
         // U+FFFC object replacement marks inline objects; it has no speech.
         if (width == 3 && static_cast<u8>(text.data[index]) == 0xEFu &&
             static_cast<u8>(text.data[index + 1]) == 0xBFu && static_cast<u8>(text.data[index + 2]) == 0xBCu) {
@@ -85,8 +79,7 @@ u32 append_normalized(UiAccessTree* tree, const Utf8View& text, u32 used, u32 li
             continue;
         }
         const u32 needed = width + (pending_space ? 1u : 0u);
-        if (used + written + needed > limit)
-            break;
+        if (used + written + needed > limit) break;
         if (tree->text_used + written + needed > capacity) {
             tree->exhausted |= ui_access_exhausted_text;
             break;
@@ -97,8 +90,7 @@ u32 append_normalized(UiAccessTree* tree, const Utf8View& text, u32 used, u32 li
             ++written;
             pending_space = false;
         }
-        for (u32 i = 0; i < width; ++i)
-            out[i] = text.data[index + i];
+        for (u32 i = 0; i < width; ++i) out[i] = text.data[index + i];
         written += width;
         index += width;
     }
@@ -116,10 +108,8 @@ bool write_field(UiAccessTree* tree, const Utf8View& text, u32 limit, u32* offse
 // Values keep their line structure (edit content); only the limit applies.
 bool write_raw(UiAccessTree* tree, Utf8View text, u32 limit, u32* offset, u32* bytes) noexcept {
     u32 length = minimum(text.bytes, minimum(limit, tree->text.count - tree->text_used));
-    if (length < minimum(text.bytes, limit))
-        tree->exhausted |= ui_access_exhausted_text;
-    while (length != 0 && length < text.bytes && utf8_continuation(text.data[length]))
-        --length;
+    if (length < minimum(text.bytes, limit)) tree->exhausted |= ui_access_exhausted_text;
+    while (length != 0 && length < text.bytes && utf8_continuation(text.data[length])) --length;
     *offset = tree->text_used;
     copy_bytes(tree->text.data + tree->text_used, text.data, length);
     tree->text_used += length;
@@ -136,8 +126,7 @@ bool append_name(UiAccessTree* tree, u32 node_index, const Utf8View& text) noexc
             tree->exhausted |= ui_access_exhausted_text;
             return false;
         }
-        if (bytes)
-            copy_bytes(tree->text.data + tree->text_used, tree->text.data + node.name_offset, bytes);
+        if (bytes) copy_bytes(tree->text.data + tree->text_used, tree->text.data + node.name_offset, bytes);
         node.name_offset = tree->text_used;
         tree->text_used += bytes;
     }
@@ -149,16 +138,11 @@ bool append_name(UiAccessTree* tree, u32 node_index, const Utf8View& text) noexc
 
 UiAccessRole default_role(UiWidgetKind kind) noexcept {
     switch (kind) {
-    case UiWidgetKind::text:
-        return UiAccessRole::text;
-    case UiWidgetKind::button:
-        return UiAccessRole::button;
-    case UiWidgetKind::text_field:
-        return UiAccessRole::edit;
-    case UiWidgetKind::image:
-        return UiAccessRole::image;
-    case UiWidgetKind::scroll_view:
-        return UiAccessRole::pane;
+    case UiWidgetKind::text: return UiAccessRole::text;
+    case UiWidgetKind::button: return UiAccessRole::button;
+    case UiWidgetKind::text_field: return UiAccessRole::edit;
+    case UiWidgetKind::image: return UiAccessRole::image;
+    case UiWidgetKind::scroll_view: return UiAccessRole::pane;
     default: // container, custom
         return UiAccessRole::group;
     }
@@ -174,15 +158,14 @@ struct WalkContext {
     const UiAccessScope* scope;
     UiAccessOwner* owner;
     u32 groups[kUiAccessGroupMaximum];
-    bool group_bounds[kUiAccessGroupMaximum]; // bounds follow the members
+    bool group_bounds[kUiAccessGroupMaximum];
     bool failed;
 };
 
 // Node of synthetic group `group`, created before its first member.
 u32 group_node(WalkContext& context, u8 group, u32 parent) noexcept {
     u32& node = context.groups[group - 1];
-    if (node != kUiAccessNone)
-        return node;
+    if (node != kUiAccessNone) return node;
     UiAccessNodeDesc description{};
     description.role = UiAccessRole::list;
     context.scope->group(context.scope->context, group, &description);
@@ -191,16 +174,13 @@ u32 group_node(WalkContext& context, u8 group, u32 parent) noexcept {
     description.surface = context.scope->surface;
     context.group_bounds[group - 1] = !ui_rect_has_area(description.rectangle);
     node = ui_access_add(context.tree, parent, description);
-    if (node == kUiAccessNone)
-        context.failed = true;
-    else if (context.group_bounds[group - 1])
-        context.tree->nodes[node].state |= ui_access_offscreen;
+    if (node == kUiAccessNone) context.failed = true;
+    else if (context.group_bounds[group - 1]) context.tree->nodes[node].state |= ui_access_offscreen;
     return node;
 }
 
 void grow_group(WalkContext& context, u8 group, const UiAccessNode& member) noexcept {
-    if (!context.group_bounds[group - 1])
-        return;
+    if (!context.group_bounds[group - 1]) return;
     auto& node = context.tree->nodes[context.groups[group - 1]];
     const bool first = !ui_rect_has_area(node.rectangle);
     auto unite = [](UiRect a, UiRect b) noexcept {
@@ -219,12 +199,10 @@ void grow_group(WalkContext& context, u8 group, const UiAccessNode& member) noex
 // The engine links only live slots and bounds the depth (kMaximumUiLayoutDepth), so the walk needs no bounds.
 void walk(WalkContext& context, u16 slot, u32 parent, bool leaf) noexcept {
     const auto& manager = *context.manager;
-    if (context.failed)
-        return;
+    if (context.failed) return;
     const UiLayoutNode& layout = manager.layout.storage[slot];
     const UiWidget& widget = manager.storage[slot];
-    if (!layout_visible(layout))
-        return;
+    if (!layout_visible(layout)) return;
     auto* tree = context.tree;
     u32* map = tree->slot_map.data + context.owner->slot_base;
     if (leaf) {
@@ -238,25 +216,20 @@ void walk(WalkContext& context, u16 slot, u32 parent, bool leaf) noexcept {
     UiAccessWidgetInfo info{};
     info.role = default_role(widget.kind);
     const bool interactive = widget.kind == UiWidgetKind::button || widget.kind == UiWidgetKind::text_field;
-    if (widget.flags & ui_widget_focusable)
-        info.state |= ui_access_focusable;
-    if (interactive && !ui_widget_manager_input_enabled(manager, handle))
-        info.state |= ui_access_disabled;
+    if (widget.flags & ui_widget_focusable) info.state |= ui_access_focusable;
+    if (interactive && !ui_widget_manager_input_enabled(manager, handle)) info.state |= ui_access_disabled;
     if (context.scope->focus_owner && manager.focused.slot == slot && manager.focused.generation == manager.generation)
         info.state |= ui_access_focused;
     info.actions = ui_access_default_actions(info.role);
-    if (context.scope->describe)
-        context.scope->describe(context.scope->context, manager, handle, &info);
-    if (info.skip)
-        return;
+    if (context.scope->describe) context.scope->describe(context.scope->context, manager, handle, &info);
+    if (info.skip) return;
     u32 node = parent;
     u32 attach = parent;
     const bool grouped = info.group && info.group <= kUiAccessGroupMaximum && context.scope->group &&
                          !info.transparent;
     if (grouped) {
         attach = group_node(context, info.group, parent);
-        if (attach == kUiAccessNone)
-            return;
+        if (attach == kUiAccessNone) return;
     }
     if (!info.transparent) {
         UiAccessNodeDesc description{};
@@ -277,17 +250,15 @@ void walk(WalkContext& context, u16 slot, u32 parent, bool leaf) noexcept {
         description.actions = info.actions;
         description.surface = context.scope->surface;
         description.ignore_text = info.ignore_text;
-        if (!ui_rect_has_area(description.visible))
-            description.state |= ui_access_offscreen;
+        if (!ui_rect_has_area(description.visible)) description.state |= ui_access_offscreen;
         node = ui_access_add(tree, attach, description);
         if (node == kUiAccessNone) {
             context.failed = true;
             return;
         }
         auto& created = tree->nodes[node];
-        if (grouped)
-            grow_group(context, info.group, created);
-        const Utf8View debug_name = layout.spec.debug_name;
+        if (grouped) grow_group(context, info.group, created);
+        const Utf8View debug_name{layout.spec.debug_name, layout.spec.debug_name_bytes};
         if (debug_name.bytes) {
             u32 bytes = 0;
             write_field(tree, debug_name, 128, &created.id_offset, &bytes);
@@ -298,25 +269,21 @@ void walk(WalkContext& context, u16 slot, u32 parent, bool leaf) noexcept {
     for (u16 child = layout.first_child; child != kInvalidUiLayoutSlot;
          child = manager.layout.storage[child].next_sibling)
         walk(context, child, node, info.leaf && !info.transparent);
-    if (info.mount && !info.transparent && !context.failed)
-        info.mount(info.mount_context, tree, node);
+    if (info.mount && !info.transparent && !context.failed) info.mount(info.mount_context, tree, node);
 }
 
 const UiAccessOwner* find_owner(const UiAccessTree& tree, const UiWidgetManager* manager) noexcept {
     for (u32 index = tree.owner_count; index != 0; --index) {
         const auto& owner = tree.owners[index - 1];
-        if (owner.manager == manager)
-            return &owner;
+        if (owner.manager == manager) return &owner;
     }
     return nullptr;
 }
 
 bool rect_before(const UiRect& a, const UiRect& b) noexcept {
     // Reading order: rows first (with a little tolerance), then left to right.
-    if (a.bottom <= b.top + 1.0f)
-        return true;
-    if (b.bottom <= a.top + 1.0f)
-        return false;
+    if (a.bottom <= b.top + 1.0f) return true;
+    if (b.bottom <= a.top + 1.0f) return false;
     return a.left < b.left;
 }
 
@@ -330,22 +297,15 @@ u16 ui_access_default_actions(UiAccessRole role) noexcept {
     switch (role) {
     case UiAccessRole::button:
     case UiAccessRole::menu_item:
-    case UiAccessRole::link:
-        return ui_access_action_invoke;
+    case UiAccessRole::link: return ui_access_action_invoke;
     case UiAccessRole::toggle_button:
-    case UiAccessRole::check_box:
-        return ui_access_action_toggle;
+    case UiAccessRole::check_box: return ui_access_action_toggle;
     case UiAccessRole::radio_button:
-    case UiAccessRole::tab:
-        return ui_access_action_select;
-    case UiAccessRole::edit:
-        return ui_access_action_value | ui_access_action_focus;
-    case UiAccessRole::slider:
-        return ui_access_action_range;
-    case UiAccessRole::combo_box:
-        return ui_access_action_expand;
-    default:
-        return ui_access_action_none;
+    case UiAccessRole::tab: return ui_access_action_select;
+    case UiAccessRole::edit: return ui_access_action_value | ui_access_action_focus;
+    case UiAccessRole::slider: return ui_access_action_range;
+    case UiAccessRole::combo_box: return ui_access_action_expand;
+    default: return ui_access_action_none;
     }
 }
 
@@ -365,8 +325,7 @@ bool ui_access_tree_initialize(UiAccessTree* tree, Slice<UiAccessNode> nodes, Sl
 }
 
 bool ui_access_tree_reset(UiAccessTree* tree, Utf8View window_name, UiRect bounds) noexcept {
-    if (!tree->nodes.data)
-        return false;
+    if (!tree->nodes.data) return false;
     tree->count = 0;
     tree->text_used = 0;
     tree->slot_used = 0;
@@ -385,8 +344,7 @@ bool ui_access_tree_reset(UiAccessTree* tree, Utf8View window_name, UiRect bound
 u32 ui_access_add(UiAccessTree* tree, u32 parent, const UiAccessNodeDesc& description) noexcept {
     if (tree->count >= tree->nodes.count || (tree->count != 0 && parent >= tree->count) ||
         (tree->count == 0 && parent != kUiAccessNone)) {
-        if (tree->count >= tree->nodes.count)
-            tree->exhausted |= ui_access_exhausted_nodes;
+        if (tree->count >= tree->nodes.count) tree->exhausted |= ui_access_exhausted_nodes;
         return kUiAccessNone;
     }
     const u32 index = tree->count++;
@@ -406,31 +364,24 @@ u32 ui_access_add(UiAccessTree* tree, u32 parent, const UiAccessNodeDesc& descri
     node.role = description.role;
     node.actions = description.actions;
     node.surface = description.surface;
-    if (description.ignore_text)
-        node.internal |= internal_ignore_text;
+    if (description.ignore_text) node.internal |= internal_ignore_text;
     if (parent != kUiAccessNone) {
         // Provisional links; finish rebuilds them after pruning.
         auto& owner = tree->nodes[parent];
         node.previous_sibling = owner.last_child;
-        if (owner.last_child != kUiAccessNone)
-            tree->nodes[owner.last_child].next_sibling = index;
-        else
-            owner.first_child = index;
+        if (owner.last_child != kUiAccessNone) tree->nodes[owner.last_child].next_sibling = index;
+        else owner.first_child = index;
         owner.last_child = index;
         ++owner.child_count;
     }
-    if (description.name.bytes)
-        ui_access_set_name(tree, index, description.name);
-    if (description.value.bytes)
-        ui_access_set_value(tree, index, description.value);
-    if (description.help.bytes)
-        ui_access_set_help(tree, index, description.help);
+    if (description.name.bytes) ui_access_set_name(tree, index, description.name);
+    if (description.value.bytes) ui_access_set_value(tree, index, description.value);
+    if (description.help.bytes) ui_access_set_help(tree, index, description.help);
     return index;
 }
 
 bool ui_access_set_name(UiAccessTree* tree, u32 node, const Utf8View& name) noexcept {
-    if (node >= tree->count)
-        return false;
+    if (node >= tree->count) return false;
     u32 offset = 0, bytes = 0;
     const bool complete = write_field(tree, name, kUiAccessNameMaximumBytes, &offset, &bytes);
     tree->nodes[node].name_offset = offset;
@@ -440,8 +391,7 @@ bool ui_access_set_name(UiAccessTree* tree, u32 node, const Utf8View& name) noex
 }
 
 bool ui_access_set_value(UiAccessTree* tree, u32 node, Utf8View value) noexcept {
-    if (node >= tree->count)
-        return false;
+    if (node >= tree->count) return false;
     u32 offset = 0, bytes = 0;
     const bool complete = write_raw(tree, value, kUiAccessValueMaximumBytes, &offset, &bytes);
     tree->nodes[node].value_offset = offset;
@@ -450,8 +400,7 @@ bool ui_access_set_value(UiAccessTree* tree, u32 node, Utf8View value) noexcept 
 }
 
 bool ui_access_set_help(UiAccessTree* tree, u32 node, Utf8View help) noexcept {
-    if (node >= tree->count)
-        return false;
+    if (node >= tree->count) return false;
     u32 offset = 0, bytes = 0;
     const bool complete = write_field(tree, help, kUiAccessNameMaximumBytes, &offset, &bytes);
     tree->nodes[node].help_offset = offset;
@@ -475,17 +424,14 @@ u32 ui_access_add_widgets(UiAccessTree* tree, u32 parent, const UiWidgetManager&
         tree->slot_map[owner.slot_base + index] = kUiAccessNone;
     const u32 first = tree->count;
     WalkContext context{tree, &manager, &scope, &owner, {}, {}, false};
-    for (u32& group : context.groups)
-        group = kUiAccessNone;
+    for (u32& group : context.groups) group = kUiAccessNone;
     walk(context, 0, parent, false);
-    if (context.failed)
-        return kUiAccessNone;
+    if (context.failed) return kUiAccessNone;
     return tree->count > first ? first : parent;
 }
 
 u32 ui_access_widget_node(const UiAccessTree& tree, UiWidgetReference widget) noexcept {
-    if (!widget.manager || tree.finished)
-        return kUiAccessNone;
+    if (!widget.manager || tree.finished) return kUiAccessNone;
     const auto* owner = find_owner(tree, widget.manager);
     if (!owner || widget.handle.slot >= owner->slot_count ||
         !ui_widget_manager_resolve(*widget.manager, widget.handle))
@@ -495,13 +441,10 @@ u32 ui_access_widget_node(const UiAccessTree& tree, UiWidgetReference widget) no
 
 bool ui_access_attribute_text(UiAccessTree* tree, UiWidgetReference owner, const Utf8View& text,
                               const UiRect& rectangle) noexcept {
-    if (!text.bytes)
-        return false;
+    if (!text.bytes) return false;
     const u32 node = ui_access_widget_node(*tree, owner);
-    if (node == kUiAccessNone)
-        return false;
-    if (tree->nodes[node].internal & internal_ignore_text)
-        return true;
+    if (node == kUiAccessNone) return false;
+    if (tree->nodes[node].internal & internal_ignore_text) return true;
     u32 target = node;
     while (target != kUiAccessNone && has_role(kPassThroughRoles, tree->nodes[target].role))
         target = tree->nodes[target].parent;
@@ -527,12 +470,10 @@ bool ui_access_attribute_text(UiAccessTree* tree, UiWidgetReference owner, const
     description.role = UiAccessRole::text;
     description.surface = owner_node.surface;
     description.state = static_cast<u16>(owner_node.state & ui_access_offscreen);
-    if (!ui_rect_has_area(description.visible))
-        description.state |= ui_access_offscreen;
+    if (!ui_rect_has_area(description.visible)) description.state |= ui_access_offscreen;
     description.name = text;
     const u32 created = ui_access_add(tree, node, description);
-    if (created == kUiAccessNone)
-        return false;
+    if (created == kUiAccessNone) return false;
     tree->nodes[created].internal |= internal_synthesized | internal_text_attributed;
     return true;
 }
@@ -544,8 +485,7 @@ bool ui_access_text_consumer(void* context, const UiTextCommand& command, u32) n
 }
 
 bool ui_access_tree_finish(UiAccessTree* tree) noexcept {
-    if (tree->count == 0 || tree->finished)
-        return false;
+    if (tree->count == 0 || tree->finished) return false;
     const u32 count = tree->count;
     auto* nodes = tree->nodes.data;
     // 1. Labels: a labelled control takes the text of its preceding sibling.
@@ -555,8 +495,7 @@ bool ui_access_tree_finish(UiAccessTree* tree) noexcept {
                                  node.role == UiAccessRole::radio_button))
             continue;
         for (u32 sibling = index - 1; sibling > node.parent && sibling != kUiAccessNone; --sibling) {
-            if (nodes[sibling].parent != node.parent)
-                continue;
+            if (nodes[sibling].parent != node.parent) continue;
             if (nodes[sibling].role == UiAccessRole::text && nodes[sibling].name_bytes) {
                 const Utf8View label{tree->text.data + nodes[sibling].name_offset, nodes[sibling].name_bytes};
                 char copy[kUiAccessNameMaximumBytes];
@@ -566,19 +505,16 @@ bool ui_access_tree_finish(UiAccessTree* tree) noexcept {
             break;
         }
     }
-    // 2. Fallback names from debug names.
     for (u32 index = 1; index < count; ++index) {
         auto& node = nodes[index];
-        if (node.name_bytes || !node.id_bytes || !has_role(kFallbackNameRoles, node.role))
-            continue;
+        if (node.name_bytes || !node.id_bytes || !has_role(kFallbackNameRoles, node.role)) continue;
         if (has_role(kContainerRoles, node.role) && node.role != UiAccessRole::dialog &&
             node.role != UiAccessRole::list && node.role != UiAccessRole::menu)
             continue;
         char humanized[160];
         const u32 bytes = ui_access_humanize({tree->text.data + node.id_offset, node.id_bytes},
                                              {humanized, sizeof(humanized)});
-        if (bytes)
-            ui_access_set_name(tree, index, {humanized, bytes});
+        if (bytes) ui_access_set_name(tree, index, {humanized, bytes});
     }
     // 3. Removal: unnamed text, presentational children, anonymous groups.
     u32* composite = tree->key_index.data;
@@ -611,8 +547,7 @@ bool ui_access_tree_finish(UiAccessTree* tree) noexcept {
         new_index[index] = (nodes[index].internal & internal_remove) ? kUiAccessNone : kept++;
     }
     for (u32 index = 0; index < count; ++index) {
-        if (new_index[index] == kUiAccessNone)
-            continue;
+        if (new_index[index] == kUiAccessNone) continue;
         UiAccessNode node = nodes[index];
         node.parent = index == 0 ? kUiAccessNone : new_index[keep_parent[index]];
         node.first_child = node.last_child = node.next_sibling = node.previous_sibling = kUiAccessNone;
@@ -635,28 +570,22 @@ bool ui_access_tree_finish(UiAccessTree* tree) noexcept {
         }
         if (before == kUiAccessNone) {
             node.previous_sibling = parent.last_child;
-            if (parent.last_child != kUiAccessNone)
-                nodes[parent.last_child].next_sibling = index;
-            else
-                parent.first_child = index;
+            if (parent.last_child != kUiAccessNone) nodes[parent.last_child].next_sibling = index;
+            else parent.first_child = index;
             parent.last_child = index;
         } else {
             node.next_sibling = before;
             node.previous_sibling = nodes[before].previous_sibling;
-            if (node.previous_sibling != kUiAccessNone)
-                nodes[node.previous_sibling].next_sibling = index;
-            else
-                parent.first_child = index;
+            if (node.previous_sibling != kUiAccessNone) nodes[node.previous_sibling].next_sibling = index;
+            else parent.first_child = index;
             nodes[before].previous_sibling = index;
         }
         ++parent.child_count;
     }
     for (u32 index = 0; index < kept; ++index)
-        if (nodes[index].state & ui_access_focused)
-            tree->focus = index;
+        if (nodes[index].state & ui_access_focused) tree->focus = index;
     // 6. Key index; duplicates are re-keyed by position.
-    for (u32 index = 0; index <= tree->key_mask; ++index)
-        tree->key_index[index] = kUiAccessNone;
+    for (u32 index = 0; index <= tree->key_mask; ++index) tree->key_index[index] = kUiAccessNone;
     for (u32 index = 0; index < kept; ++index) {
         for (u32 attempt = 0; attempt < 4; ++attempt) {
             u32 bucket = static_cast<u32>(hash64_pair(nodes[index].key, 0)) & tree->key_mask;
@@ -682,30 +611,25 @@ bool ui_access_tree_finish(UiAccessTree* tree) noexcept {
 }
 
 u32 ui_access_find(const UiAccessTree& tree, u64 key) noexcept {
-    if (!tree.finished)
-        return kUiAccessNone;
+    if (!tree.finished) return kUiAccessNone;
     u32 bucket = static_cast<u32>(hash64_pair(key, 0)) & tree.key_mask;
     for (u32 probe = 0; probe <= tree.key_mask; ++probe) {
         const u32 index = tree.key_index[bucket];
-        if (index == kUiAccessNone)
-            return kUiAccessNone;
-        if (tree.nodes[index].key == key)
-            return index;
+        if (index == kUiAccessNone) return kUiAccessNone;
+        if (tree.nodes[index].key == key) return index;
         bucket = (bucket + 1) & tree.key_mask;
     }
     return kUiAccessNone;
 }
 
 bool ui_access_needs_reveal(const UiAccessNode& node) noexcept {
-    if ((node.state & ui_access_offscreen) || !ui_rect_has_area(node.visible))
-        return true;
+    if ((node.state & ui_access_offscreen) || !ui_rect_has_area(node.visible)) return true;
     const float full = ui_rect_height(node.rectangle);
     return full > 0 && ui_rect_height(node.visible) < full * 0.5f;
 }
 
 u32 ui_access_hit_test(const UiAccessTree& tree, float x, float y) noexcept {
-    if (!tree.count || !ui_rect_contains(tree.nodes[0].rectangle, x, y))
-        return kUiAccessNone;
+    if (!tree.count || !ui_rect_contains(tree.nodes[0].rectangle, x, y)) return kUiAccessNone;
     u32 current = 0;
     for (u32 depth = 0; depth < 256; ++depth) {
         u32 found = kUiAccessNone;
@@ -717,8 +641,7 @@ u32 ui_access_hit_test(const UiAccessTree& tree, float x, float y) noexcept {
                 break;
             }
         }
-        if (found == kUiAccessNone)
-            return current;
+        if (found == kUiAccessNone) return current;
         current = found;
     }
     return current;
@@ -745,11 +668,9 @@ Utf8View ui_access_automation_id(const UiAccessTree& tree, u32 node) noexcept {
 }
 
 u32 ui_access_ancestor(const UiAccessTree& tree, u32 node, u32 role_mask) noexcept {
-    if (node >= tree.count)
-        return kUiAccessNone;
+    if (node >= tree.count) return kUiAccessNone;
     for (u32 current = tree.nodes[node].parent; current != kUiAccessNone; current = tree.nodes[current].parent)
-        if (role_mask & ui_access_role_bit(tree.nodes[current].role))
-            return current;
+        if (role_mask & ui_access_role_bit(tree.nodes[current].role)) return current;
     return kUiAccessNone;
 }
 
@@ -770,8 +691,7 @@ u32 ui_access_humanize(Utf8View debug_name, Slice<char> output) noexcept {
         u32 end = start + 1;
         while (end < bytes && !separator(in[end])) {
             const char previous = in[end - 1], next = in[end];
-            if (upper(next) && (lower(previous) || digit(previous)))
-                break;
+            if (upper(next) && (lower(previous) || digit(previous))) break;
             // "HTTPServer": the last capital of a run starts the next word,
             // except for a plural acronym ("GIFs").
             if (upper(next) && upper(previous) && end + 1 < bytes && lower(in[end + 1]) &&
@@ -787,14 +707,12 @@ u32 ui_access_humanize(Utf8View debug_name, Slice<char> output) noexcept {
         const bool plural = end - start >= 3 && in[end - 1] == 's' && capitals == letters - 1;
         const bool acronym = capitals >= 2 && (capitals == letters || plural);
         if (!first) {
-            if (written >= output.count)
-                break;
+            if (written >= output.count) break;
             output[written++] = ' ';
         }
         for (u32 index = start; index < end && written < output.count; ++index) {
             char c = in[index];
-            if (index == start && !first && !acronym && upper(c))
-                c = static_cast<char>(c - 'A' + 'a');
+            if (index == start && !first && !acronym && upper(c)) c = static_cast<char>(c - 'A' + 'a');
             output[written++] = c;
         }
         first = false;
@@ -805,8 +723,7 @@ u32 ui_access_humanize(Utf8View debug_name, Slice<char> output) noexcept {
 
 bool ui_access_event_state_initialize(UiAccessEventState* state, Slice<UiAccessObservation> current,
                                       Slice<UiAccessObservation> previous) noexcept {
-    if (!current.data || !previous.data || current.count != previous.count || !current.count)
-        return false;
+    if (!current.data || !previous.data || current.count != previous.count || !current.count) return false;
     reset_value<UiAccessEventState>(state);
     state->current = current;
     state->previous = previous;
@@ -814,8 +731,7 @@ bool ui_access_event_state_initialize(UiAccessEventState* state, Slice<UiAccessO
 }
 
 bool ui_access_plan_events(UiAccessEventState* state, const UiAccessTree& tree, UiAccessEventPlan* plan) noexcept {
-    if (!tree.finished || !state->current.data)
-        return false;
+    if (!tree.finished || !state->current.data) return false;
     reset_value<UiAccessEventPlan>(plan);
     plan->focus_node = kUiAccessNone;
     constexpr u16 observed_states = ui_access_checked | ui_access_mixed | ui_access_selected | ui_access_expanded |
@@ -827,8 +743,7 @@ bool ui_access_plan_events(UiAccessEventState* state, const UiAccessTree& tree, 
     for (u32 index = 0; index < tree.count; ++index) {
         const auto& node = tree.nodes[index];
         const bool container = has_role(kContainerRoles, node.role);
-        if (!container && !(node.state & observed_states) && !(node.actions & observed_actions))
-            continue;
+        if (!container && !(node.state & observed_states) && !(node.actions & observed_actions)) continue;
         if (observed >= state->current.count) {
             overflow = true;
             break;
@@ -868,8 +783,7 @@ bool ui_access_plan_events(UiAccessEventState* state, const UiAccessTree& tree, 
     if (primed) {
         plan->structure_root = overflow;
         auto add_property = [&](u64 key, UiAccessProperty property, const UiAccessObservation& old) noexcept {
-            if (plan->property_count >= kUiAccessPlanPropertyMaximum)
-                return;
+            if (plan->property_count >= kUiAccessPlanPropertyMaximum) return;
             const u32 node = ui_access_find(tree, key);
             if (node != kUiAccessNone)
                 plan->properties[plan->property_count++] = {node, property, old.state, old.range};
@@ -879,15 +793,13 @@ bool ui_access_plan_events(UiAccessEventState* state, const UiAccessTree& tree, 
             const auto& entry = state->current[index];
             while (old_index < state->previous_count && state->previous[old_index].key < entry.key)
                 ++old_index;
-            if (old_index >= state->previous_count || state->previous[old_index].key != entry.key)
-                continue;
+            if (old_index >= state->previous_count || state->previous[old_index].key != entry.key) continue;
             const auto& old = state->previous[old_index];
             if (has_role(kContainerRoles, entry.role)) {
                 if (old.value_hash != entry.value_hash) {
                     if (plan->structure_count < kUiAccessPlanStructureMaximum) {
                         const u32 node = ui_access_find(tree, entry.key);
-                        if (node != kUiAccessNone)
-                            plan->structures[plan->structure_count++] = node;
+                        if (node != kUiAccessNone) plan->structures[plan->structure_count++] = node;
                     } else {
                         plan->structure_root = true;
                     }
@@ -901,8 +813,7 @@ bool ui_access_plan_events(UiAccessEventState* state, const UiAccessTree& tree, 
                 add_property(entry.key, UiAccessProperty::selected, old);
             if ((old.state ^ entry.state) & (ui_access_expanded | ui_access_collapsed))
                 add_property(entry.key, UiAccessProperty::expanded, old);
-            if (old.range != entry.range)
-                add_property(entry.key, UiAccessProperty::range, old);
+            if (old.range != entry.range) add_property(entry.key, UiAccessProperty::range, old);
             if (old.name_hash != entry.name_hash && (entry.state & (ui_access_focused | ui_access_live)))
                 add_property(entry.key, UiAccessProperty::name, old);
             if (old.selection != entry.selection && (entry.state & ui_access_focused))
@@ -920,30 +831,21 @@ bool ui_access_plan_events(UiAccessEventState* state, const UiAccessTree& tree, 
 bool ui_access_message_should_announce(UiAccessMessageCursor* cursor, u64 channel_id, u64 newest_message_id,
                                        bool authored_locally) noexcept {
     if (!channel_id || !newest_message_id) {
-        if (cursor->channel_id != channel_id)
-            *cursor = {channel_id, 0, false};
+        if (cursor->channel_id != channel_id) *cursor = {channel_id, 0, false};
         return false;
     }
     if (!cursor->primed || cursor->channel_id != channel_id) {
         *cursor = {channel_id, newest_message_id, true};
         return false;
     }
-    if (newest_message_id <= cursor->newest_message_id)
-        return false;
+    if (newest_message_id <= cursor->newest_message_id) return false;
     cursor->newest_message_id = newest_message_id;
     return !authored_locally;
 }
 
-// Text units
-
 namespace {
 
-enum TextClass : u8 {
-    text_space,
-    text_newline,
-    text_word,
-    text_punctuation,
-};
+enum TextClass : u8 { text_space, text_newline, text_word, text_punctuation };
 
 u32 decode_scalar(const Utf8View& text, u32 index, u32* width) noexcept {
     const Utf8DecodeResult decoded = utf8_decode_one(text.data + index, text.bytes - index);
@@ -959,9 +861,7 @@ bool extends_cluster(u32 scalar) noexcept {
            (scalar >= 0xE0100u && scalar <= 0xE01EFu);
 }
 
-bool regional_indicator(u32 scalar) noexcept {
-    return scalar >= 0x1F1E6u && scalar <= 0x1F1FFu;
-}
+bool regional_indicator(u32 scalar) noexcept { return scalar >= 0x1F1E6u && scalar <= 0x1F1FFu; }
 
 // End of the cluster starting at index; type receives its class.
 u32 next_cluster(const Utf8View& text, u32 index, TextClass* type) noexcept {
@@ -969,8 +869,7 @@ u32 next_cluster(const Utf8View& text, u32 index, TextClass* type) noexcept {
     const u32 scalar = decode_scalar(text, index, &width);
     u32 next = index + width;
     if (scalar == '\r' || scalar == '\n') {
-        if (scalar == '\r' && next < text.bytes && text.data[next] == '\n')
-            ++next;
+        if (scalar == '\r' && next < text.bytes && text.data[next] == '\n') ++next;
         *type = text_newline;
         return next;
     }
@@ -982,12 +881,10 @@ u32 next_cluster(const Utf8View& text, u32 index, TextClass* type) noexcept {
                         (scalar >= 'A' && scalar <= 'Z') || scalar == '_' || scalar == 0x27u
                     ? text_word
                     : text_punctuation;
-    else
-        *type = text_word;
+    else *type = text_word;
     if (regional_indicator(scalar) && next < text.bytes) {
         u32 pair = 0;
-        if (regional_indicator(decode_scalar(text, next, &pair)))
-            next += pair;
+        if (regional_indicator(decode_scalar(text, next, &pair))) next += pair;
     }
     while (next < text.bytes) {
         u32 step = 0;
@@ -1011,18 +908,14 @@ u32 next_cluster(const Utf8View& text, u32 index, TextClass* type) noexcept {
 
 bool unit_boundary(UiAccessTextUnit unit, TextClass previous, TextClass current) noexcept {
     switch (unit) {
-    case UiAccessTextUnit::character:
-        return true;
+    case UiAccessTextUnit::character: return true;
     case UiAccessTextUnit::word:
-        if (previous == text_newline)
-            return true;
+        if (previous == text_newline) return true;
         return (current == text_word || current == text_punctuation) &&
                (previous == text_space || previous != current);
     case UiAccessTextUnit::line:
-    case UiAccessTextUnit::paragraph:
-        return previous == text_newline;
-    default:
-        return false;
+    case UiAccessTextUnit::paragraph: return previous == text_newline;
+    default: return false;
     }
 }
 
@@ -1037,14 +930,11 @@ struct BoundaryScan {
     bool started, done;
 
     u32 next() noexcept {
-        if (done)
-            return kNoBoundary;
+        if (done) return kNoBoundary;
         if (!started) {
             started = true;
-            if (!text.bytes)
-                done = true;
-            else
-                position = next_cluster(text, 0, &previous);
+            if (!text.bytes) done = true;
+            else position = next_cluster(text, 0, &previous);
             return 0;
         }
         while (position < text.bytes) {
@@ -1053,8 +943,7 @@ struct BoundaryScan {
             position = next_cluster(text, here, &current);
             const bool boundary = unit_boundary(unit, previous, current);
             previous = current;
-            if (boundary)
-                return here;
+            if (boundary) return here;
         }
         done = true;
         return text.bytes;
@@ -1068,8 +957,7 @@ BoundaryScan boundary_scan(Utf8View text, UiAccessTextUnit unit) noexcept {
 } // namespace
 
 u32 ui_access_text_align(const Utf8View& text, u32 offset) noexcept {
-    if (offset >= text.bytes)
-        return text.bytes;
+    if (offset >= text.bytes) return text.bytes;
     auto boundaries = boundary_scan(text, UiAccessTextUnit::character);
     u32 aligned = 0;
     for (u32 boundary = boundaries.next(); boundary != kNoBoundary && boundary <= offset;
@@ -1095,12 +983,9 @@ void ui_access_text_expand(const Utf8View& text, UiAccessTextUnit unit, u32* sta
 }
 
 i32 ui_access_text_move_endpoint(const Utf8View& text, UiAccessTextUnit unit, i32 count, u32* offset) noexcept {
-    if (!offset)
-        return 0;
     const u32 position = ui_access_text_align(text, *offset);
     *offset = position;
-    if (count == 0)
-        return 0;
+    if (count == 0) return 0;
     auto boundaries = boundary_scan(text, unit);
     if (count > 0) {
         i32 moved = 0;
@@ -1156,30 +1041,22 @@ i32 ui_access_text_move(Utf8View text, UiAccessTextUnit unit, i32 count, u32* st
     return moved;
 }
 
-// Announcements
-
 bool ui_access_announce_admit(UiAccessAnnouncer* announcer, Utf8View text, UiAccessPoliteness politeness,
                               u64 now_ms) noexcept {
-    if (!text.bytes)
-        return false;
+    if (!text.bytes) return false;
     const u64 stamp = now_ms + 1; // zero marks an empty slot
     const u64 hash = hash64_words(kHash64Seed, text.data, text.bytes);
     for (u32 index = 0; index < kUiAccessAnnounceHistory; ++index)
         if (announcer->times[index] && announcer->hashes[index] == hash && stamp >= announcer->times[index] &&
-            stamp - announcer->times[index] < kUiAccessAnnounceRepeatMs) {
-            ++announcer->dropped;
+            stamp - announcer->times[index] < kUiAccessAnnounceRepeatMs)
             return false;
-        }
     if (politeness == UiAccessPoliteness::polite) {
         u32 recent = 0;
         for (u32 index = 0; index < kUiAccessAnnouncePoliteBurst; ++index) {
             const u64 time = announcer->polite_times[index];
             recent += time && stamp >= time && stamp - time < kUiAccessAnnounceWindowMs ? 1u : 0u;
         }
-        if (recent >= kUiAccessAnnouncePoliteBurst) {
-            ++announcer->dropped;
-            return false;
-        }
+        if (recent >= kUiAccessAnnouncePoliteBurst) return false;
         announcer->polite_times[announcer->polite_next] = stamp;
         announcer->polite_next = (announcer->polite_next + 1) % kUiAccessAnnouncePoliteBurst;
     }
@@ -1189,11 +1066,7 @@ bool ui_access_announce_admit(UiAccessAnnouncer* announcer, Utf8View text, UiAcc
     return true;
 }
 
-// Throttling
-
-void ui_access_throttle_mark_urgent(UiAccessThrottle* throttle) noexcept {
-    throttle->urgent = true;
-}
+void ui_access_throttle_mark_urgent(UiAccessThrottle* throttle) noexcept { throttle->urgent = true; }
 
 UiAccessThrottleDecision ui_access_throttle_frame(UiAccessThrottle* throttle, u64 now_ms, bool listening) noexcept {
     if (!listening) {
@@ -1213,8 +1086,7 @@ UiAccessThrottleDecision ui_access_throttle_frame(UiAccessThrottle* throttle, u6
 }
 
 u64 ui_access_throttle_delay(const UiAccessThrottle& throttle, u64 now_ms) noexcept {
-    if (!throttle.deferred || now_ms < throttle.last_build_ms)
-        return 0;
+    if (!throttle.deferred || now_ms < throttle.last_build_ms) return 0;
     const u64 elapsed = now_ms - throttle.last_build_ms;
     return elapsed >= kUiAccessRebuildIntervalMs ? 0 : kUiAccessRebuildIntervalMs - elapsed;
 }

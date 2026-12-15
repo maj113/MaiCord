@@ -5,16 +5,13 @@
 namespace maicord {
 void UiTextPenBase::push_region(const UiRect& region, UiWidgetHandle owner, const char* text, u32 bytes,
                                 const UiRect& r, const Color& color, u32 style, u32 mode) noexcept {
-    if (!ok_ || !bytes)
-        return;
+    if (!ok_ || !bytes) return;
     UiRect clip = region;
     if (policy_ == UiTextClip::intersect) {
         clip = ui_rect_intersection(r, region);
-        if (!ui_rect_has_area(clip))
-            return;
+        if (!ui_rect_has_area(clip)) return;
     } else if (policy_ == UiTextClip::region) {
-        if (!ui_rect_has_area(r))
-            return;
+        if (!ui_rect_has_area(r)) return;
     } else if (!ui_rect_intersects(r, region)) {
         return;
     }
@@ -28,8 +25,7 @@ void UiTextPenBase::push_region(const UiRect& region, UiWidgetHandle owner, cons
 }
 
 UiPaint& UiPaint::look(const UiRect& r, const UiLook& look, u8 state) noexcept {
-    if (!ok_ || ((look.flags & ui_look_hot_only) && !state))
-        return *this;
+    if ((look.flags & ui_look_hot_only) && !state) return *this;
     const UiToken hover = look.hover == kUiTokenNone ? look.fill : look.hover;
     const UiToken selected = look.selected == kUiTokenNone ? hover : look.selected;
     const UiToken border = look.border == kUiTokenNone ? look.fill : look.border;
@@ -48,8 +44,7 @@ UiPaint& UiPaint::look(const UiRect& r, const UiLook& look, u8 state) noexcept {
 }
 UiPaint& UiPaint::control(const UiWidgetManager& widgets, UiWidgetHandle handle, const UiLook& look,
                           bool selected) noexcept {
-    if (!handle.generation)
-        return *this;
+    if (!handle.generation) return *this;
     return this->look(ui_widget_manager_rectangle(widgets, handle), look,
                       static_cast<u8>(ui_widget_state(widgets, handle) | (selected ? ui_state_selected : 0)));
 }
@@ -71,8 +66,7 @@ bool UiPaint::popover_frame(PaintStream* out, const Theme& theme, const UiRect& 
     return false;
 }
 bool UiPaint::dialog_frame(PaintStream* out, const Theme& theme, const UiRect& viewport, const UiRect& panel) noexcept {
-    if (!paint_stream_push_clip(out, viewport))
-        return false;
+    if (!paint_stream_push_clip(out, viewport)) return false;
     if (paint_stream_push(out, viewport, theme.tokens.overlay.scrim) &&
         ui_surface_paint(out, panel, theme, UiElevation::dialog, theme.scale.radius_lg + theme.scale.space_1, nullptr,
                          &theme.interactive_hover))
@@ -98,8 +92,7 @@ bool ui_scene_open(UiFixedWidgetStorageOwner* storage, UiWidgetManager* widgets,
                    u32 sidecar_alignment) noexcept {
     if (!ui_fixed_widget_storage_initialize(storage, capacity, sidecar_bytes, sidecar_alignment))
         return false;
-    if (ui_widget_manager_initialize(widgets, storage->widgets, storage->layout_nodes))
-        return true;
+    if (ui_widget_manager_initialize(widgets, storage->widgets, storage->layout_nodes)) return true;
     ui_fixed_widget_storage_release(storage);
     return false;
 }
@@ -123,11 +116,15 @@ UiWidgetHandle ui_scene_part_root(UiWidgetManager* widgets, const Utf8View& name
     return root;
 }
 bool ui_scene_hover(UiWidgetManager* widgets, u32* revision, float x, float y, bool* changed) noexcept {
-    if (!changed || !ui_widget_manager_hover_at(widgets, x, y, changed))
-        return false;
-    if (*changed)
-        ++*revision;
+    if (!changed || !ui_widget_manager_hover_at(widgets, x, y, changed)) return false;
+    if (*changed) ++*revision;
     return true;
+}
+u32 ui_ring_index(Ring move, u32 count, u32 found) noexcept {
+    return move == Ring::first ? 0
+           : move == Ring::last ? count - 1
+           : move == Ring::previous ? (found >= count || !found ? count - 1 : found - 1)
+                                    : (found >= count || found + 1 == count ? 0 : found + 1);
 }
 
 } // namespace maicord

@@ -27,6 +27,11 @@ enum class UiExpressionCardControl : u8 {
     guild,  // The source server's icon or name (opens the server).
     button, // The pack layout's button.
 };
+#if defined(MAICORD_TOUCH_SHELL)
+// The sheet's button in Discord's variants: secondary (View More Stickers), primary (Add to Favorites) and tertiary
+// (Remove from Favorites).
+enum class UiExpressionCardButton : u8 { secondary, primary, tertiary };
+#endif
 struct UiExpressionCardContent {
     UiExpressionCardLayout layout;
     // head: a custom emoji or sticker image, else a Unicode emoji drawn as text.
@@ -45,6 +50,14 @@ struct UiExpressionCardContent {
     Utf8View guild_heading, guild_name, guild_subtitle, guild_acronym;
     MediaAssetKey guild_icon;
     bool guild_link;
+#if defined(MAICORD_TOUCH_SHELL)
+    // The phone's sheet (Discord's emoji and sticker sheets) instead of the popout: this many DIPs wide, laid out from
+    // its content's top with no surface of its own (the sheet's panel is the surface), the picture and the text
+    // beside it; `emoji` selects the emoji sheet's measures over the sticker sheet's. 0 for the popout.
+    float wide;
+    bool emoji;
+    UiExpressionCardButton button_style;
+#endif
 };
 struct UiExpressionCardScene : UiHoverCard {
     UiExpressionCardLayout layout;
@@ -58,6 +71,13 @@ struct UiExpressionCardScene : UiHoverCard {
     u32 title_bytes, description_bytes, glyph_bytes, button_bytes, guild_heading_bytes, guild_name_bytes,
         guild_subtitle_bytes, guild_acronym_bytes, emphasis_offset, emphasis_bytes, preview_count;
     bool guild_link, guild_hovered;
+#if defined(MAICORD_TOUCH_SHELL)
+    float wide;
+    bool emoji;
+    UiExpressionCardButton button_style;
+    // The rules above the source server and the button.
+    UiRect dividers[2];
+#endif
 };
 
 // Shows (or re-projects) the card for identity beside anchor inside viewport:

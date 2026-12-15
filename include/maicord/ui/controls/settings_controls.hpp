@@ -32,7 +32,6 @@ bool ui_settings_focus_paint(PaintStream*, const UiSettingsTokens&, const UiRect
 bool ui_switch_paint(PaintStream*, const UiSettingsTokens&, const UiRect& track, bool checked, float motion,
                      bool reduced_motion, UiControlState) noexcept;
 
-// Radio group: one option per line, indicator at the start.
 float ui_radio_group_height(const UiSettingsLayoutTokens&, u32 count) noexcept;
 UiRect ui_radio_option(const UiSettingsLayoutTokens&, const UiRect& group, u32 index) noexcept;
 UiRect ui_radio_indicator(const UiSettingsLayoutTokens&, const UiRect& option) noexcept;
@@ -40,6 +39,12 @@ UiRect ui_radio_label(const UiSettingsLayoutTokens&, const UiRect& option) noexc
 u32 ui_radio_hit(const UiSettingsLayoutTokens&, const UiRect& group, u32 count, float x, float y) noexcept;
 bool ui_radio_paint(PaintStream*, const UiSettingsTokens&, const UiRect& indicator, bool selected,
                     UiControlState) noexcept;
+// The touch shell's radio (Discord Android's, touch_table.hpp: kUiTouchRadio across with a kUiTouchRadioDot dot), the
+// one look of the settings pages' option rows, the menus' radio items and the sign-in's methods: a thin ring in the
+// subtle text colour, or chosen the brand disc with its on-brand dot. `chosen` (0..1) crossfades them while a choice
+// moves (kUiTouchSelectionMotion); `alpha` dims a disabled one.
+bool ui_touch_radio_paint(PaintStream*, const UiSettingsTokens&, const UiRect& radio, float chosen,
+                          float alpha = 1) noexcept;
 
 // Slider with optional value marks above the bar; the default mark is tinted.
 // Hovered, pressed or focused sliders paint a larger grabber and thicker bar
@@ -82,10 +87,7 @@ enum class UiSettingsButtonVariant : u8 {
     critical_secondary
 };
 // Button sizes: sm is 32 DIP, md 40 DIP.
-enum class UiSettingsButtonSize : u8 {
-    compact,
-    regular
-};
+enum class UiSettingsButtonSize : u8 { compact, regular };
 float ui_settings_button_width(const UiSettingsLayoutTokens&, UiSettingsButtonSize, float label_width) noexcept;
 bool ui_settings_button_paint(PaintStream*, const UiSettingsTokens&, const UiRect&, UiSettingsButtonVariant,
                               UiControlState) noexcept;
@@ -103,7 +105,6 @@ float ui_swatch_label_height() noexcept;
 bool ui_swatch_paint(PaintStream*, const UiSettingsTokens&, const UiRect& swatch, const Color& fill,
                      const BackgroundTheme* gradient, bool selected, UiControlState) noexcept;
 
-// Sidebar rows, search field and the close button.
 bool ui_settings_nav_item_paint(PaintStream*, const UiSettingsTokens&, const UiRect&, bool selected, bool destructive,
                                 UiControlState) noexcept;
 Color ui_settings_nav_item_text(const UiSettingsTokens&, bool selected, bool destructive,
@@ -114,9 +115,15 @@ UiRect ui_settings_nav_label_rect(const UiSettingsLayoutTokens&, const UiRect& i
 UiRect ui_settings_nav_badge_rect(const UiRect& item, bool dot, float digits_width) noexcept;
 bool ui_settings_nav_badge_paint(PaintStream*, const UiSettingsTokens&, const UiRect& badge) noexcept;
 bool ui_settings_separator_paint(PaintStream*, const UiSettingsTokens&, const UiRect& row) noexcept;
-// The search field: leading glyph, then the text, then a "Ctrl F" hint (empty) or the clear button.
+// The search field: leading glyph, then the text, then a "Ctrl F" hint (empty; on a touch screen only with `hint`) or
+// the clear button.
+#if defined(MAICORD_TOUCH_SHELL)
+bool ui_settings_search_paint(PaintStream*, const UiSettingsTokens&, const UiRect& field, bool has_text,
+                              UiControlState, bool hint) noexcept;
+#else
 bool ui_settings_search_paint(PaintStream*, const UiSettingsTokens&, const UiRect& field, bool has_text,
                               UiControlState) noexcept;
+#endif
 UiRect ui_settings_search_text_rect(const UiRect& field) noexcept;
 UiRect ui_settings_search_clear_rect(const UiRect& field) noexcept;
 UiRect ui_settings_search_hint_rect(const UiRect& field) noexcept;

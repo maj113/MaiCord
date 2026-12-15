@@ -2,12 +2,7 @@
 #include "maicord/core/slice.hpp"
 
 namespace maicord {
-enum class BackgroundEffect : u8 {
-    none,
-    stars,
-    comets,
-    stars_and_comets
-};
+enum class BackgroundEffect : u8 { none, stars, comets, stars_and_comets };
 inline constexpr u32 kBackgroundEffectCount = 4;
 inline constexpr u32 kBackgroundEffectProfileCount = kBackgroundEffectCount - 1;
 struct BackgroundEffectSettings {
@@ -16,21 +11,15 @@ struct BackgroundEffectSettings {
 static_assert(sizeof(BackgroundEffectSettings) == 3);
 constexpr BackgroundEffectSettings background_effect_settings_defaults(BackgroundEffect effect) noexcept {
     switch (effect) {
-    case BackgroundEffect::stars:
-        return {35, 22, 25};
-    case BackgroundEffect::comets:
-        return {24, 18, 16};
-    case BackgroundEffect::stars_and_comets:
-        return {28, 18, 22};
-    default:
-        return {50, 25, 35};
+    case BackgroundEffect::stars: return {35, 22, 25};
+    case BackgroundEffect::comets: return {24, 18, 16};
+    case BackgroundEffect::stars_and_comets: return {28, 18, 22};
+    default: return {50, 25, 35};
     }
 }
 // Stored ids outside the catalog (a removed effect) are not an error: callers
 // restore BackgroundEffect::none with its default tuning.
-constexpr bool background_effect_known(u32 stored) noexcept {
-    return stored < kBackgroundEffectCount;
-}
+constexpr bool background_effect_known(u32 stored) noexcept { return stored < kBackgroundEffectCount; }
 constexpr bool background_effect_settings_valid(BackgroundEffectSettings value) noexcept {
     return value.speed <= 100 && value.strength <= 100 && value.density <= 100;
 }
@@ -61,8 +50,7 @@ constexpr bool background_effects_valid(const BackgroundTheme& value) noexcept {
         !background_effect_settings_valid(background_effect_settings(value)))
         return false;
     for (const auto color : value.colors)
-        if (color)
-            return false;
+        if (color) return false;
     return true;
 }
 constexpr bool background_render_valid(const BackgroundTheme& value) noexcept {
@@ -74,8 +62,7 @@ constexpr bool background_effects_active(const BackgroundTheme& value) noexcept 
 }
 constexpr bool background_theme_equal(const BackgroundTheme& a, const BackgroundTheme& b) noexcept {
     for (u32 i = 0; i < 5; ++i)
-        if (a.colors[i] != b.colors[i])
-            return false;
+        if (a.colors[i] != b.colors[i]) return false;
     return a.angle_degrees == b.angle_degrees && a.color_count == b.color_count &&
            a.intensity == b.intensity && a.effect == b.effect && a.speed == b.speed &&
            a.strength == b.strength && a.density == b.density;
