@@ -1,0 +1,61 @@
+name: Bug on Android
+description: Something in MaiCord on Android (experimental) is broken, draws wrongly or crashes.
+title: "[Android] "
+labels: [bug]
+type: Bug
+body:
+  - type: markdown
+    attributes:
+      value: |
+        The Android build is **experimental**. Most Android faults come from the phone's GPU driver, and they differ
+        from phone to phone, so two things are needed: what happened, and a **logcat** captured right after it
+        happened. MaiCord on Android writes its log to logcat (tag `MaiCord`), which names its version, the GPU and
+        the driver; the driver's own messages are in the same capture. **Without the logcat the cause can't be found**,
+        so the form asks for it.
+  - type: input
+    id: device
+    attributes:
+      label: Phone and Android version
+      description: Settings > About phone shows both.
+      placeholder: Pixel 8, Android 16
+    validations:
+      required: true
+  - type: dropdown
+    id: kind
+    attributes:
+      label: Kind of fault
+      options:
+        - Drawing is wrong (black or flickering screen, missing or garbled parts, wrong colours)
+        - MaiCord closes or freezes
+        - Something else
+    validations:
+      required: true
+  - type: textarea
+    id: summary
+    attributes:
+      label: What happened?
+      description: What you did, what you expected and what happened instead. Steps that make it happen again help most.
+      placeholder: I opened a server with an animated banner, and the channel list turned black until I scrolled.
+    validations:
+      required: true
+  - type: upload
+    id: logcat
+    attributes:
+      label: logcat
+      description: >-
+        On the phone, turn on Developer options (tap Build number seven times in Settings > About phone), then USB
+        debugging (or Wireless debugging). On a computer, install Android's platform-tools, connect the phone and accept
+        the prompt. Make the fault happen, then run `adb logcat -d -b all -v threadtime > logcat.txt` at once (logcat
+        keeps only the last few minutes) and drag `logcat.txt` here. For a crash, run it right after MaiCord closes.
+        MaiCord keeps passwords, tokens and messages out of its lines; the capture also has other apps' lines, so look
+        through it before you attach it.
+    validations:
+      required: true
+      accept: ".txt,.log,.zip,.gz"
+  - type: upload
+    id: media
+    attributes:
+      label: Screenshots or a video
+      description: Strongly recommended for drawing faults. Hide names and messages you don't want public.
+    validations:
+      accept: ".png,.jpg,.jpeg,.gif,.webp,.mp4,.mov,.webm"
